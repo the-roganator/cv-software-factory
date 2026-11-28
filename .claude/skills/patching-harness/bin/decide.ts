@@ -1006,7 +1006,11 @@ export function waitsReading(
   words: ReadonlyMap<string, QueueWord>,
   want: 'stopped' | 'supervised' | 'either',
   moves: readonly Pick<ListedMove, 'name' | 'to'>[] | undefined,
-): { reads: 'waits' } | { reads: 'fault' | 'moved'; why: string } {
+): { reads: 'waits' } | { reads: 'fault' | 'moved' | 'none'; why: string } {
+  // With no pull request of a move's open there is nothing to wait, and nothing was queued: the pin watch read no
+  // scan that lists a move, which is the set-up's, so no verdict.
+  if (!pulls.length)
+    return { reads: 'none', why: 'no verdict: no move has a pull request open, so nothing shows what one waits for' };
   const fault = waitsFault(pulls, words, want);
   if (!fault) return { reads: 'waits' };
   const queued = pulls.find((p) => p.queued);

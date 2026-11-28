@@ -1611,6 +1611,15 @@ describe("the reset's own scan, under a run that stands on a later push's", () =
   });
 });
 
+describe('a phase with no move’s pull request open', () => {
+  it('has no verdict: nothing waits, and nothing was queued', () => {
+    expect(waitsReading([], new Map(), 'either', undefined)).toEqual({
+      reads: 'none',
+      why: 'no verdict: no move has a pull request open, so nothing shows what one waits for',
+    });
+  });
+});
+
 describe('a move within the major, and then the major', () => {
   const first = { name: 'prometheus', to: 'chart prometheus 29.49.0', major: false };
   const major = { name: 'prometheus', from: '29.49.0', to: 'chart prometheus 30.0.1 (a major)', major: true };

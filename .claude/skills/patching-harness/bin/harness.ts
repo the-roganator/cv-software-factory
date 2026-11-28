@@ -3623,7 +3623,8 @@ if (command === 'factory' || command === 'app') {
   // Batch D's question: whether every move's pull request the App opened since <since> waits as <want> says, unqueued,
   // its checks in, by the worker's last word at its newest head (decide.ts's `waitsReading`). Said, and the exit
   // status: 0 when they do, 1 when one does not, and 3 (`WAITS_NO_VERDICT`) when the only ones that do not are those
-  // a target moved under during the run, with no word of the worker's on the head for the new target in time. The
+  // a target moved under during the run, with no word of the worker's on the head for the new target in time, or
+  // when no move has a pull request open at all. The
   // worker says a wait once a head, so a word may be older than a change of the level or the stop it must answer:
   // with <said since>, the time of a restart of the worker after that change, only its words from then count.
   const [since = '', want = '', saidSince = since] = rest;
@@ -3672,7 +3673,7 @@ if (command === 'factory' || command === 'app') {
     );
   }
   console.log(reading.reads === 'waits' ? `every move's pull request waits, unqueued: ${want}` : reading.why);
-  process.exit(reading.reads === 'waits' ? 0 : reading.reads === 'moved' ? WAITS_NO_VERDICT : 1);
+  process.exit(reading.reads === 'waits' ? 0 : reading.reads === 'fault' ? 1 : WAITS_NO_VERDICT);
 } else if (command === 'rests') {
   // Whether the factory copy rests, as an app's test needs it to (decide.ts's `factoryBusy`): said, and the exit status.
   const busy = factoryBusy({

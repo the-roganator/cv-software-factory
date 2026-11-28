@@ -239,7 +239,39 @@ since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 batch 2,4
 # The worker stays stopped from the reset until that base has merged: started on the pushed baseline it opens the deploy
 # pull request at once, red, runs its checks again three times and is out of runs before the base is there.
+was=$(gh api "repos/$R/commits/main" -q .sha)
 (cd "$H" && KEEP_WORKER_DOWN=1 ./copies.sh reset factory) >"$LOGS/confirm-d.log" 2>&1 || broke "D: the reset (see $LOGS/confirm-d.log); what follows is no verdict"
+# The first scan after a reset has no state and lists no chart whose content it first saw today; the scan after it
+# lists D's moves. A reset that pushes main starts that first scan. One that finds main at the baseline already (D
+# after a baseline, the app's tests or W) pushes nothing, cancels any scan still running and deletes the state: so the
+# first scan is dispatched here, once code scanning has an analysis of main again, as a harness run does for itself.
+first_scan() {
+  local at
+  [ "$(gh api "repos/$R/commits/main" -q .sha)" = "$was" ] || return 0
+  for _ in $(seq 1 60); do
+    [ "$(gh api "repos/$R/code-scanning/analyses?ref=refs/heads/main&per_page=1" -q length 2>/dev/null)" = 1 ] && break
+    sleep 30
+  done
+  at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  gh workflow run vulnerabilities.yml -R "$R" --ref main >/dev/null || return 1
+  for _ in $(seq 1 20); do
+    [ "$(gh api "repos/$R/actions/workflows/vulnerabilities.yml/runs?branch=main&event=workflow_dispatch&per_page=5" \
+      -q "[.workflow_runs[] | select(.created_at >= \"$at\")] | length")" != 0 ] &&
+      { echo "the reset pushed nothing: a first scan of main dispatched $(date -u +%H:%MZ)"; return 0; }
+    sleep 6
+  done
+  return 1
+}
+# No scan of main running, waited for up to twenty minutes.
+scans_done() {
+  for _ in $(seq 1 60); do
+    [ "$(gh api "repos/$R/actions/workflows/vulnerabilities.yml/runs?branch=main&per_page=20" \
+      -q '[.workflow_runs[] | select(.status != "completed")] | length')" = 0 ] && return 0
+    sleep 20
+  done
+  return 1
+}
+first_scan || broke "D: the first scan after the reset; the moves' lines below are no verdict"
 # A reset pushes main, so the deploy pull request's check finds no merge-queue run of its base and is red. Here alone,
 # where the deploy pin merging at Supervised is the test, one docs pull request of Martin's goes through the queue: the
 # deploy watch then writes its pull request on a base the queue ran. Elsewhere the red one keeps a deploy from
@@ -260,13 +292,9 @@ queued_base() {
         fileChanges: { additions: [{ path: "README.md", contents: $readme }] } }) { commit { oid } } }' >/dev/null || return 1
   n=$(gh pr create -R "$R" --head "$branch" --base main --title "docs(scratch): put main on a commit the merge queue ran" \
     --body "The patching harness's batch D: a reset pushes main, so a deploy pull request's base has no merge-queue run." | grep -o '[0-9]*$') || return 1
-  # The reset's own scan first, which has no state and lists no chart whose content it first saw today: the scan of
-  # this merge's push must find the state that one left, so it lists D's moves (staged/factory/28-…).
-  for _ in $(seq 1 60); do
-    [ "$(gh api "repos/$R/actions/workflows/vulnerabilities.yml/runs?branch=main&per_page=20" \
-      -q '[.workflow_runs[] | select(.status != "completed")] | length')" = 0 ] && break
-    sleep 20
-  done
+  # The first scan after the reset first, which has no state and lists no chart whose content it first saw today: the
+  # scan of this merge's push must find the state that one left, so it lists D's moves (staged/factory/28-…).
+  scans_done || true
   gh pr merge "$n" -R "$R" --squash --auto >/dev/null || return 1
   for _ in $(seq 1 60); do
     [ "$(gh pr view "$n" -R "$R" --json state -q .state)" = MERGED ] && { echo "queued base: #$n merged $(date -u +%H:%MZ)"; return 0; }
@@ -283,6 +311,9 @@ queued_base() {
   echo "queued base: #$n did not merge in 30 minutes"; return 1
 }
 queued_base || broke "D: the queued base; the deploy pin's verdict below is no verdict"
+# The worker starts once the scan of that merge is in: its pin watch reads the newest scan as it starts and then once
+# an hour, and one that read the first scan, which lists none of D's moves, would open no pull request in the phase.
+scans_done || broke "D: a scan of main is still running twenty minutes after the queued base merged"
 (cd "$H" && ./copies.sh worker 1) || broke "D: the worker's start"
 k -n factory rollout restart deploy/patching >/dev/null
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -309,7 +340,8 @@ d_settled() {
 }
 # A phase after the first: watched until every move waits as <want> says, <minutes> at most, and then, for <hold>
 # seconds more, that none was queued meanwhile. One line: PASS or FAIL, and what the worker said; or NO VERDICT, where
-# the only pull request that does not wait so is one whose target moved during the run (`harness.ts waits` exits 3).
+# no move has a pull request open at all, or the only one that does not wait so is one whose target moved during the
+# run (`harness.ts waits` exits 3).
 phase() { # <label> <want> <minutes> <hold seconds>
   local until said mark=PASS
   until=$(($(date +%s) + $3 * 60))

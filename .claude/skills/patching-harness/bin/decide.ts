@@ -719,6 +719,8 @@ export interface LokiStream {
 /** A line a pod logged, and when, in nanoseconds. */
 export interface PodLine {
   pod: string;
+  /** The pod's uid, which tells a StatefulSet's pod from the one of its name before it; '' where Loki gives none. */
+  uid: string;
   ns: string;
   line: string;
 }
@@ -731,7 +733,9 @@ export const LOKI_PAGE = 5000;
  */
 export function lokiPage(streams: readonly LokiStream[], limit: number): { lines: PodLine[]; next?: string } {
   const lines = streams
-    .flatMap((s) => s.values.map(([ns, line]) => ({ pod: s.stream.k8s_pod_name ?? '', ns, line })))
+    .flatMap((s) =>
+      s.values.map(([ns, line]) => ({ pod: s.stream.k8s_pod_name ?? '', uid: s.stream.k8s_pod_uid ?? '', ns, line })),
+    )
     .filter((l) => l.pod)
     .sort((a, b) => (BigInt(a.ns) < BigInt(b.ns) ? -1 : BigInt(a.ns) > BigInt(b.ns) ? 1 : 0));
   const count = streams.reduce((sum, s) => sum + s.values.length, 0);
@@ -740,10 +744,18 @@ export function lokiPage(streams: readonly LokiStream[], limit: number): { lines
   if (lines[0]?.ns === last) return { lines, next: String(BigInt(last) + 1n) };
   return { lines: lines.filter((l) => l.ns !== last), next: last };
 }
-/** Each pod's log from its lines in the order given, a line each, as `kubectl logs` prints one. */
+/**
+ * Each pod's log from its lines in the order given, oldest first, a line each, as `kubectl logs` prints one, by the
+ * name its file takes: the pod's, for the newest pod of that name, and the name with the start of its uid for each
+ * one a pod of the same name replaced, as a StatefulSet's is.
+ */
 export function podLogs(lines: readonly PodLine[]): Map<string, string> {
+  const newest = new Map(lines.map((l) => [l.pod, l.uid]));
   const logs = new Map<string, string>();
-  for (const { pod, line } of lines) logs.set(pod, `${logs.get(pod) ?? ''}${line}\n`);
+  for (const { pod, uid, line } of lines) {
+    const name = uid === newest.get(pod) ? pod : `${pod}.${uid.slice(0, 8)}`;
+    logs.set(name, `${logs.get(name) ?? ''}${line}\n`);
+  }
   return logs;
 }
 

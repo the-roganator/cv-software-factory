@@ -932,13 +932,27 @@ describe("a run's pod logs, from Loki", () => {
 
   it('gives each pod its lines, one a line, as kubectl prints a log', () => {
     const logs = podLogs([
-      { pod: 'github-1', ns: '10', line: 'a' },
-      { pod: 'triage-1', ns: '20', line: 'b' },
-      { pod: 'github-1', ns: '30', line: 'c' },
+      { pod: 'github-1', uid: 'u1', ns: '10', line: 'a' },
+      { pod: 'triage-1', uid: 'u2', ns: '20', line: 'b' },
+      { pod: 'github-1', uid: 'u1', ns: '30', line: 'c' },
     ]);
     expect([...logs]).toEqual([
       ['github-1', 'a\nc\n'],
       ['triage-1', 'b\n'],
+    ]);
+  });
+
+  it('keeps a pod that one of the same name replaced under its name and uid, and gives the newest the name alone', () => {
+    const logs = podLogs([
+      { pod: 'postgres-0', uid: '1e3c66aa-0000', ns: '10', line: 'shut down' },
+      { pod: 'postgres-0', uid: '5407c3bb-0000', ns: '20', line: 'ready' },
+      { pod: 'postgres-0', uid: '5407c3bb-0000', ns: '30', line: 'postmaster exit' },
+      { pod: 'postgres-0', uid: '7e66b6cc-0000', ns: '40', line: 'ready again' },
+    ]);
+    expect([...logs]).toEqual([
+      ['postgres-0.1e3c66aa', 'shut down\n'],
+      ['postgres-0.5407c3bb', 'ready\npostmaster exit\n'],
+      ['postgres-0', 'ready again\n'],
     ]);
   });
 });

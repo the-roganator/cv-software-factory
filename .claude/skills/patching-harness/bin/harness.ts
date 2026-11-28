@@ -3476,11 +3476,22 @@ function runRestart(state: State) {
   );
   // Away for some 25 seconds, so at least two of the watcher's turns (every ten) fall inside: the StatefulSet puts the
   // pod back within seconds and Postgres serves a second after, so the pod is deleted a few times a second, each
-  // replacement before it is Ready. Only ever the pod.
+  // replacement before it is Ready. With a second's grace: a replacement deleted as its container starts never hears
+  // the signal, and with the pod's own thirty seconds its Postgres would serve the rest of the window from a pod on
+  // its way out, which the Service still sends to when it has no other. Only ever the pod.
   const awayFrom = Date.now();
   while (Date.now() - awayFrom < 25_000) {
     try {
-      kubectl(['-n', 'factory', 'delete', 'pod', 'postgres-0', '--wait=false', '--ignore-not-found']);
+      kubectl([
+        '-n',
+        'factory',
+        'delete',
+        'pod',
+        'postgres-0',
+        '--wait=false',
+        '--ignore-not-found',
+        '--grace-period=1',
+      ]);
     } catch {}
     sleep(250);
   }

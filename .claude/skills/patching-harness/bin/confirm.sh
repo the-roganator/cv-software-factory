@@ -38,11 +38,14 @@ level() { # <level> [show]
   out=$(cd "$H" && ./level.sh "$1") || { broke "level $1"; return 1; }
   if [ -n "${2:-}" ]; then grep '|' <<<"$out"; fi
 }
-# A harness run, its last lines shown: pipefail keeps harness.ts's own status past `tail` and `cut`.
-harness() { # <lines> <args…>
-  local lines=$1; shift
-  (cd "$H" && set -o pipefail && mise exec -- node harness.ts "$@" 2>&1 | tail -"$lines" | cut -c1-700) ||
-    broke "harness.ts $*"
+# A harness run, its report shown whole, from its `run <id>` line, so no verdict is cut however many tests the batch
+# has; of a run that ended before its report, its last lines.
+harness() { # <lines without a report> <args…>
+  local lines=$1 out status from; shift
+  out=$(cd "$H" && mise exec -- node harness.ts "$@" 2>&1); status=$?
+  from=$(grep -n '^run [^ ]*  .*finished  limit ' <<<"$out" | tail -1 | cut -d: -f1)
+  if [ -n "$from" ]; then tail -n +"$from" <<<"$out"; else tail -"$lines" <<<"$out"; fi | cut -c1-700
+  [ "$status" -eq 0 ] || broke "harness.ts $*"
 }
 
 # The switches of the title check that fails on purpose (staged/factory/15-checks-red-on-purpose.patch): repository

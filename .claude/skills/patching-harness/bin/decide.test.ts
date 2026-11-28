@@ -1694,7 +1694,10 @@ describe("the sense's day", () => {
     expect(rowFault(row({ rule: 'move' }), { state: 'open' })).toBeUndefined();
   });
 
-  it('holds a major for the level and a move for the stop only with its checks through', () => {
+  it('holds a major for the level whatever its checks, and a move for the stop only with them through', () => {
+    // A held major whose head the pin watch wrote again: its checks run anew, and it still waits for the level.
+    const rewritten = row({ rule: 'major', hold: 'level', checks: { state: 'running', try: 1, of: 3, failed: [] } });
+    expect(holdFault(rewritten, 'level')).toBeUndefined();
     expect(holdFault(row({ hold: 'level', checks: passed }), 'level')).toBeUndefined();
     expect(holdFault(row({ hold: 'level', checks: passed }), 'stopped')).toBe('hold `level` in the day, not `stopped`');
     expect(holdFault(row({ hold: 'stopped', checks: { ...passed, state: 'running' } }), 'stopped')).toMatch(/running/);

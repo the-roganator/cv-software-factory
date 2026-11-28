@@ -1526,10 +1526,15 @@ export function rowFault(row: DayRow | undefined, pull: Pick<DayAsk, 'state' | '
     return `rule ${said(row.rule)} and hold ${said(row.hold)} in the day, where the gate's rule on GitHub is ${said(pull.rule)}`;
   return undefined;
 }
-/** Why an open row does not wait for the level or the stop, which the worker asks last, its checks through. */
+/**
+ * Why an open row does not wait for the level or the stop. The stop is asked last, its checks through; the level's
+ * hold of a rule it never queues is said first and stands whatever the checks do (deploy-queue.ts's `levelHeld`), as
+ * when the pin watch writes a held major's head again and its checks run anew.
+ */
 export function holdFault(row: DayRow, hold: 'level' | 'stopped') {
   if (row.hold !== hold) return `hold ${said(row.hold)} in the day, not ${said(hold)}`;
-  if (row.checks?.state !== 'passed') return `hold ${said(hold)} with its checks ${row.checks?.state ?? 'unsaid'}`;
+  if (hold === 'stopped' && row.checks?.state !== 'passed')
+    return `hold ${said(hold)} with its checks ${row.checks?.state ?? 'unsaid'}`;
   return undefined;
 }
 /**

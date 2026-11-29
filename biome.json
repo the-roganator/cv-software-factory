@@ -2,7 +2,14 @@
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
-    "includes": ["**", "!docs", "!.release-please-manifest.json", "!**/*.md", "!**/*.yaml", "!**/*.yml"]
+    "includes": [
+      "**",
+      "!docs",
+      "!.release-please-manifest.json",
+      "!**/*.md",
+      "!deploy/base/flagd/featureflag-definition.yaml",
+      "!**/overlays/local/*image/kustomization.yaml"
+    ]
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
   "javascript": { "formatter": { "quoteStyle": "single" } },

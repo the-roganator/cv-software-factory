@@ -13,20 +13,20 @@ mirrors:
   docker.io:
     endpoint: [https://ghcr.io]
     rewrite:
-      '^(.*)$': the-roganator/cv-software-factory/mirror/docker/$1
+      "^(.*)$": the-roganator/cv-software-factory/mirror/docker/$1
   ecr-public.aws.com:
     endpoint: [https://ghcr.io]
     rewrite:
-      '^(.*)$': the-roganator/cv-software-factory/mirror/ecr-public/$1
+      "^(.*)$": the-roganator/cv-software-factory/mirror/ecr-public/$1
   quay.io:
     endpoint: [https://ghcr.io]
     rewrite:
-      '^(.*)$': the-roganator/cv-software-factory/mirror/quay/$1
+      "^(.*)$": the-roganator/cv-software-factory/mirror/quay/$1
   reg.kyverno.io:
     endpoint: [https://ghcr.io]
     rewrite:
-      '^(.*)$': the-roganator/cv-software-factory/mirror/kyverno/$1
+      "^(.*)$": the-roganator/cv-software-factory/mirror/kyverno/$1
   registry.k8s.io:
     endpoint: [https://ghcr.io]
     rewrite:
-      '^(.*)$': the-roganator/cv-software-factory/mirror/k8s/$1
+      "^(.*)$": the-roganator/cv-software-factory/mirror/k8s/$1

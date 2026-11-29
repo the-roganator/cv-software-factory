@@ -26,8 +26,8 @@ name: caches
 
 on:
   schedule:
-    - cron: '17 4 * * *' # images
-    - cron: '41 4 * * *' # toolchain
+    - cron: "17 4 * * *" # images
+    - cron: "41 4 * * *" # toolchain
   push:
     branches: [main]
   workflow_dispatch:

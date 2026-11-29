@@ -137,7 +137,7 @@ alertmanager:
             priority: "1"
             # What happened and when, from the rule's summary and description, and for a hold the links to answer it
             # by (`martin.message`, above). Of the labels, only the alert's name, and a hold's two numbers and its cause.
-            title: '{{ or .CommonAnnotations.summary .CommonLabels.alertname }}'
+            title: "{{ or .CommonAnnotations.summary .CommonLabels.alertname }}"
             message: '{{ template "martin.message" . }}'
             # Pushover's HTML, for links in the message: Alertmanager renders the message with Go's html/template, which
             # escapes each value for where it lands, a description's text or a link's address.

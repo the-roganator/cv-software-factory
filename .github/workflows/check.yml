@@ -341,7 +341,7 @@ jobs:
           POSTGRES_PASSWORD: test
         options: --health-cmd "pg_isready -U factory" --health-interval 2s --health-retries 30
     env:
-      SF_PINNED_BROWSER: '1'
+      SF_PINNED_BROWSER: "1"
       TEST_DATABASE_URL: postgres://factory:test@postgres:5432/postgres
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

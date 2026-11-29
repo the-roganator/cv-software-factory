@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HOLD_CAUSES } from '@software-factory/events';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import { objectives } from '../../../policy/objectives.ts';
 import { STUCK } from '../../../policy/stuck.ts';
 import { REPORT_TEXT } from '../../../policy/triage.ts';
@@ -22,6 +23,7 @@ import {
   NUMBER,
   OBJECTIVES,
   outOfDate,
+  quoted,
   RULES_FILE,
   render,
   routeRecords,
@@ -82,6 +84,22 @@ describe('alerting rules', () => {
     expect(outOfDate(objectives, file)).toBe(false);
     writeFileSync(file, `${render(objectives)}# edited\n`);
     expect(outOfDate(objectives, file)).toBe(true);
+  });
+});
+
+describe('a string in the rules file', () => {
+  it('is quoted as Biome quotes it, which `make check` holds the file to', () => {
+    expect(quoted('5..')).toBe('"5.."');
+    expect(quoted('{job="website"}')).toBe(`'{job="website"}'`);
+    expect(quoted(`the "line"'s`)).toBe(`'the "line"''s'`);
+    expect(quoted('a "b"\nc')).toBe('"a \\"b\\"\\nc"');
+    expect(quoted('a\\"b"')).toBe('"a\\\\\\"b\\""');
+  });
+
+  it('reads back as written', () => {
+    for (const value of ['5..', '{job="website"}', `the "line"'s`, 'a "b"\nc', 'a\\"b"']) {
+      expect(parse(`v: ${quoted(value)}`)).toEqual({ v: value });
+    }
   });
 });
 

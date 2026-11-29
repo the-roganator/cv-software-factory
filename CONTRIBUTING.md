@@ -32,6 +32,18 @@ make e2e      # every browser test CI runs: the console's (live ones against a t
 
 The toolchain moves only when someone upgrades it, or for a move the vulnerability scan lists, which the App's pull request makes in `mise.toml` and `mise.lock` as the pin step writes it: a tool within its range, Node with the images that run it, and neither before it is as old as `minimum_release_age`. `mise upgrade` takes the newest release in each tool's range that is at least three days old (`--bump` goes past the range, and rewrites it), and writes `mise.lock`; both files go in a `chore(toolchain)` pull request, through the same checks as any other change. Dependabot does not read mise, so nothing else proposes it. A tool held to a server's version (`kubectl`, `argocd`, `argo-rollouts`, `promtool`) moves past its minor release only with that server, Node only with the images (`scripts/image-pins.test.ts`), and pnpm with `packageManager` in `package.json` (`scripts/toolchain.test.ts` holds them together). That pnpm is the runners' too: the runner image installs the release `mise.lock` holds, checked against its checksum there, so each upgrade reaches the runners with the next image. mise itself is one release everywhere it is installed: the one every workflow's `jdx/mise-action` names, and the dev container's, which `.devcontainer/Dockerfile` downloads from its GitHub release with the checksum for each platform from that release's signed `SHASUMS256.txt`; it moves in all of them in one pull request, and `scripts/toolchain.test.ts` holds them together. The app pins its own pnpm and moves it on its own, within the same major; the runners install the app's dependencies with this repository's, and a new major is a deliberate `--bump` in both repositories. Without the lock, every install would take that day's release in each range, and CI would undo Dependabot's cooldown and pnpm's one-day minimum release age; with it, CI installs with `--locked`, and fails on a request the lock does not hold.
 
+### Upgrading the toolchain
+
+From a worktree of `main`:
+
+1. `mise upgrade --dry-run` lists what would move, and `mise upgrade` moves it and writes `mise.lock`.
+2. If pnpm moved, `packageManager` in `package.json` moves with it, as `pnpm@<version>+sha512.<hex>`, the hex being the release's integrity on npm: `node -e 'console.log(Buffer.from(process.argv[1].split("-")[1], "base64").toString("hex"))' "$(npm view pnpm@<version> dist.integrity)"`. Then `pnpm install`, which records the new pnpm in `pnpm-lock.yaml`.
+3. Every checksum in `mise.lock` is a SHA-256, which the runner image and `scripts/toolchain.test.ts` both expect, but mise can write a `sha512:` one for the platform it runs on. Download that release, check its SHA-512 is the one mise wrote, and put its SHA-256 (`shasum -a 256`) in its place.
+4. `mise install`, then `mise exec -- make check` and `mise exec -- make e2e`. Run them through mise: a shell where mise is not activated runs the previous pnpm, and `apps/runner/test/prepare.test.ts` fails on it.
+5. A `chore(toolchain)` pull request with `mise.lock` and whatever else moved, its description listing each tool from one version to the next.
+
+Once it merges, the main checkout takes it with `git pull --ff-only`, `mise install`, and `pnpm install` if pnpm moved.
+
 A snapshot that fails only on CI usually comes down to timing, and CI's runner is slower than a laptop. It often reproduces in the pinned image given less CPU: `make e2e CPUS=1.5 ARGS='-g "<test name>" --repeat-each=15'`, which runs only the console's tests, not the live ones, the speed test or the probes.
 
 Or open the repository in its dev container.

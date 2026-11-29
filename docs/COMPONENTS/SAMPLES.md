@@ -2,7 +2,7 @@
 
 What the console shows in development and in its tests, where there is no real work. Part of the [factory plane](README.md#factory-plane).
 
-- **v1:** nineteen hand-written work items (`packages/samples`), typed against the events.
+- **v1:** twenty-nine hand-written work items (`packages/samples`), typed against the events.
 
 ## What they cover
 

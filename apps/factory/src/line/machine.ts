@@ -548,6 +548,8 @@ export function fold(events: readonly LineEvent[]): WorkItemState {
         const moved = !state.merged && move?.to !== undefined && move.to !== state.issueNames?.to;
         if (moved && state.pullRequest) {
           state.behind = true;
+          // A round the older head was sent back for is not the new target's: its Build starts afresh, told why.
+          state.rebuild = undefined;
           state.review = undefined;
           state.accepted = undefined;
           endMergeWait(state);

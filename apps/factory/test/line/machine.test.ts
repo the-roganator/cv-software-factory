@@ -2671,6 +2671,15 @@ describe('a newer scan of a move the line has open', () => {
     expect(decide([...moved, dequeued, spec], facts).next).toEqual(afresh);
   });
 
+  it('starts afresh, told the target moved, though the older head had been sent back to the coder', () => {
+    const sentBack = [...open, started(), finished('failed'), returned('gates')];
+    expect(fold(sentBack).rebuild).toMatchObject({ from: 'gates' });
+    const moved = [...sentBack, scan('2.0.3'), names('2.0.3')];
+    expect(fold(moved)).toMatchObject({ behind: true, specBehind: true, rebuild: undefined });
+    expect(decide(moved, facts).next).toMatchObject({ do: 'step', agent: 'planner' });
+    expect(decide([...moved, spec], facts).next).toEqual(afresh);
+  });
+
   it('keeps both reasons when Martin sends a held change back to the planner after its target moved', () => {
     const held: LineEvent = {
       type: 'hold.started',

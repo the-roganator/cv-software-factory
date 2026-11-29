@@ -52,7 +52,7 @@ function report(item: string): NewEvent<'signal.received'> {
     ts: at(1),
     work_item: item,
     type: 'signal.received',
-    version: 6,
+    version: 7,
     actor: 'widget',
     summary: 'Report: the clock says ten past four',
     payload: {

@@ -66,9 +66,17 @@ export const refusalIdFor = (signalId: string): string => namedId(signalId, REFU
 /** A sense's signal as triage records it: as the sense left it, with triage's look at what it reads, if it took one. */
 export type Seen = InboxSignal & { environment?: Environment };
 
-/** Whether everything a sense reads was seen to be healthy: a dependency triage could not tell about was not. */
-export const healthy = (environment: Environment | undefined) =>
-  !environment || environment.dependencies.every((dependency) => dependency.healthy === true);
+/**
+ * Whether nothing a sense reads was unhealthy or could not be checked: a dependency triage could not tell about counts
+ * against it, but not one whose backend keeps nothing from then, which says nothing either way.
+ */
+export const healthy = (environment: Environment | undefined) => !environment || !holding(environment).length;
+
+/** What a sense reads that holds its signal: not healthy, or not checked when its backend keeps the time. */
+const holding = (environment: Environment) =>
+  environment.dependencies.filter(
+    (dependency) => dependency.healthy === false || (dependency.healthy === null && !('kept' in dependency)),
+  );
 
 /** Writes a work item's events in order, with ids from the signal and one time for all of them. */
 class Writer {
@@ -336,16 +344,26 @@ const DEPENDENCY_NAMES: Record<Dependency, string> = {
 };
 
 /**
- * A sense's signal that would have opened or reopened a ticket, seen while something the sense reads was not seen to
- * be healthy: a work item held for Martin, with the signal and triage's look as its first evidence and none of its
- * problems a ticket. No agent can mend the factory's environment.
+ * A sense's signal that would have opened or reopened a ticket, seen while something the sense reads was not healthy
+ * or could not be checked: a work item held for Martin, with the signal and triage's look as its first evidence and
+ * none of its problems a ticket. No agent can mend the factory's environment. The words say which it was: a backend
+ * that could not be asked was not seen to be unhealthy.
  */
 export function environmentEvents(signal: Seen, signalId: string, workItem: string, now: Date): NewEvent[] {
   const sense = SENSE_NAMES[signal.sense as Exclude<Sense, 'report'>];
-  const unhealthy = (signal.environment?.dependencies ?? []).filter((dependency) => dependency.healthy !== true);
-  const names = unhealthy.map((dependency) => DEPENDENCY_NAMES[dependency.name]);
-  const listed = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
-  const which = `${listed ?? 'what it reads'} ${names.length > 1 ? 'were' : 'was'} not healthy`;
+  const unhealthy = signal.environment ? holding(signal.environment) : [];
+  const named = (state: false | null) =>
+    unhealthy.filter((dependency) => dependency.healthy === state).map(({ name }) => DEPENDENCY_NAMES[name]);
+  const listed = (names: string[]) =>
+    names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+  const unwell = named(false);
+  const unchecked = named(null);
+  const parts = [
+    ...(unwell.length ? [`${listed(unwell)} ${unwell.length > 1 ? 'were' : 'was'} not healthy`] : []),
+    ...(unchecked.length ? [`${listed(unchecked)} could not be checked`] : []),
+  ];
+  const which = parts.join(' and ') || 'what it reads was not healthy';
+  const what = [...(unwell.length ? ['was not healthy'] : []), ...(unchecked.length ? ['could not be checked'] : [])];
   const title = `New problems from ${lower(sense)}, while ${which}`;
   const writer = new Writer(signalId, workItem, now);
   writer.add('work-item.opened', 'triage', `${sense} found a problem while ${which}`, {
@@ -355,12 +373,17 @@ export function environmentEvents(signal: Seen, signalId: string, workItem: stri
     category: SYMPTOMS[signal.symptom as SymptomClass].category,
   });
   signalEvent(writer, signal);
-  writer.add('hold.started', 'triage', 'Held for Martin: what the sense reads was not healthy', {
-    stage: 'triage',
-    kind: 'held',
-    cause: 'environment',
-    reason: `${sense} found a new problem while ${which}: the factory’s environment may be at fault, not the app, and no agent can mend that. None has a ticket until Martin looks. Approving opens a ticket for each; rejecting closes them all.`,
-  });
+  writer.add(
+    'hold.started',
+    'triage',
+    `Held for Martin: what the sense reads ${what.join(', or ') || 'was not healthy'}`,
+    {
+      stage: 'triage',
+      kind: 'held',
+      cause: 'environment',
+      reason: `${sense} found a new problem while ${which}: the factory’s environment may be at fault, not the app, and no agent can mend that. Approving opens a ticket for each; rejecting closes them all.`,
+    },
+  );
   const looked = unhealthy.map((dependency) => `${DEPENDENCY_NAMES[dependency.name]}, ${dependency.saw}`).join('; ');
   return summarise(writer, {
     title: cutTo(title, 120),

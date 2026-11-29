@@ -1746,7 +1746,9 @@ describe('triage', () => {
       await sendSignal(database.owner, logs({ route: '/unknown' }));
       expect(await triage({ look: all(null) }).takeOne()).toBe('held');
       const item = await heldIn();
-      expect((await payloads<{ reason: string }>(item, 'hold.started'))[0]?.reason).toContain('while Loki was not');
+      expect((await payloads<{ reason: string }>(item, 'hold.started'))[0]?.reason).toContain(
+        'while Loki could not be checked:',
+      );
 
       await sendSignal(database.owner, found({ route: '/known' }));
       expect(await triage().takeOne()).toBe('opened');
@@ -1756,6 +1758,30 @@ describe('triage', () => {
       expect(await triage({ look: disk }).takeOne()).toBe('evidence');
       const signals = await payloads<PayloadOf<'signal.received'>>(open, 'signal.received');
       expect(signals.at(-1)?.environment?.dependencies).toEqual([reading('disk', false)]);
+    });
+
+    it('holds nothing for a backend that keeps nothing from when the sense saw it, as after a long stop', async () => {
+      // As on 27 November: the crawler's signal waited ten days, and Prometheus kept only the last seven.
+      const unkept: Reading = {
+        name: 'disk',
+        healthy: null,
+        kept: false,
+        saw: 'Prometheus keeps nothing from then: its oldest sample is from 20 November',
+      };
+      await sendSignal(database.owner, found({ route: '/waited' }));
+      expect(await triage({ look: looking(unkept) }).takeOne()).toBe('opened');
+      const [item = ''] = await ticketsOn('/waited');
+      const [signal] = await payloads<PayloadOf<'signal.received'>>(item, 'signal.received');
+      expect(signal?.environment?.dependencies).toEqual([unkept]);
+
+      // What a backend that keeps the time could not be checked, or was not healthy, still holds beside it.
+      await sendSignal(database.owner, logs({ route: '/waited/logs' }));
+      const tempo = { ...unkept, name: 'tempo' as const };
+      expect(await triage({ look: looking(reading('loki', null), tempo) }).takeOne()).toBe('held');
+      const held = await heldIn();
+      expect((await payloads<{ reason: string }>(held, 'hold.started'))[0]?.reason).toMatch(
+        /^The log watcher found a new problem while Loki could not be checked: /,
+      );
     });
 
     it('holds a signal that would reopen a verified ticket, and lets it reopen when Martin approves', async () => {

@@ -4,11 +4,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import { signerOf as routedSigner } from '../../../../scripts/review-routing.ts';
 import { LOCKFILE as GATE_LOCKFILE } from '../../src/gates/lockfile-scan.ts';
 import { pipeline } from '../../src/github/signatures.ts';
 import {
   ciCopy,
+  clusterCopy,
   type Item,
   identity,
   inventory,
@@ -408,6 +410,43 @@ describe('reading a pin', () => {
     );
     expect(ciCopy(`nginxinc/nginx-unprivileged:1@${digest('e')}`)).toBeUndefined();
     expect(ciCopy('node:24')).toBeUndefined();
+  });
+
+  it("names CI's copy of an image the cluster runs as ci-images.sh makes it: by digest where pinned, else at its tag", () => {
+    const copies = 'ghcr.io/the-roganator/cv-software-factory/mirror/';
+    expect(clusterCopy('ecr-public.aws.com/docker/library/redis:8.6.4-alpine')).toBe(
+      `${copies}ecr-public/docker/library/redis:8.6.4-alpine`,
+    );
+    expect(clusterCopy(`quay.io/argoproj/argocd:v3.2.0@${digest('e')}`)).toBe(
+      `${copies}quay/argoproj/argocd@${digest('e')}`,
+    );
+    expect(clusterCopy(`nginxinc/nginx-unprivileged:1@${digest('e')}`)).toBe(
+      `${copies}docker/nginxinc/nginx-unprivileged@${digest('e')}`,
+    );
+    expect(clusterCopy('docker.io/library/busybox')).toBe(`${copies}docker/library/busybox:latest`);
+    expect(clusterCopy('busybox:1.37')).toBe(`${copies}docker/library/busybox:1.37`);
+    expect(clusterCopy('registry.k8s.io/ingress-nginx/controller:v1.0')).toBe(
+      `${copies}k8s/ingress-nginx/controller:v1.0`,
+    );
+    // GHCR's own images, and a registry the copies leave out, have none.
+    expect(clusterCopy('ghcr.io/open-feature/flagd:v0.19.0')).toBeUndefined();
+    expect(clusterCopy('gcr.io/example/image:1')).toBeUndefined();
+  });
+
+  it("names the copies deploy/k3d/ci-registries.yaml gives the platform check's cluster, for each registry it names", () => {
+    const registries = parse(
+      readFileSync(new URL('../../../../deploy/k3d/ci-registries.yaml', import.meta.url), 'utf-8'),
+    ) as {
+      mirrors: Record<string, { endpoint: string[]; rewrite: Record<string, string> }>;
+    };
+    for (const [registry, { endpoint, rewrite }] of Object.entries(registries.mirrors)) {
+      expect(endpoint, registry).toEqual(['https://ghcr.io']);
+      const path = registry === 'docker.io' ? 'library/busybox' : 'some/image';
+      const reference = registry === 'docker.io' ? 'busybox:1' : `${registry}/some/image:1`;
+      expect(clusterCopy(reference), registry).toBe(`ghcr.io/${(rewrite['^(.*)$'] ?? '').replace('$1', path)}:1`);
+    }
+    // And none the file does not.
+    expect(clusterCopy('mcr.microsoft.com/playwright:v1.0.0-noble')).toBeUndefined();
   });
 
   it("signs an image of ours as build.yml on its repository's main, for the repositories review routing trusts alone", () => {

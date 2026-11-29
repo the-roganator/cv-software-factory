@@ -87,6 +87,7 @@ describe('running a step', () => {
     expect(calls.filter((c) => !c.startsWith('GET'))).toEqual([
       'POST /api/v1/namespaces/runners/persistentvolumeclaims PersistentVolumeClaim work-1001',
       'POST /apis/batch/v1/namespaces/runners/jobs Job coder-1001-1-1-prepare',
+      'DELETE /api/v1/namespaces/runners/secrets/coder-1001-1-1-agent',
       'POST /api/v1/namespaces/runners/secrets Secret coder-1001-1-1-agent',
       'POST /apis/batch/v1/namespaces/runners/jobs Job coder-1001-1-1-agent',
       'DELETE /apis/batch/v1/namespaces/runners/jobs/coder-1001-1-1-prepare',
@@ -603,6 +604,22 @@ describe('a step’s logs', () => {
     await runners.cancel();
     await running;
     await close();
+  });
+
+  it('ends `stopped` at once, with no agent Job, when the line stops while the agent’s hosts are looked up', async () => {
+    // Each name the agent needs, the gateway's and the handback's, waits until the line has stopped.
+    const waiting: ((ip: string) => void)[] = [];
+    const { runners, calls, secrets, close } = await line(() => {}, undefined, quiet, {
+      lookup: () => new Promise((resolve) => waiting.push(resolve)),
+    });
+    const running = runners.run({ ...STEP, workItem: '1082', round: 1, deadlineSeconds: 600 });
+    while (waiting.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+    await runners.cancel();
+    for (const resolve of waiting) resolve('10.43.0.9');
+    expect(await running).toEqual({ kind: 'stopped', job: 'coder-1082-1-1' });
+    await close();
+    expect(calls.filter((c) => c.startsWith('POST') && c.includes('-agent'))).toEqual([]);
+    expect(secrets.size).toBe(0);
   });
 
   it('says so, and makes no Secret, when the work item’s volume is gone before the agent starts', async () => {

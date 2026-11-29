@@ -175,7 +175,20 @@ export async function line(
   agent: Parameters<typeof fakeKube>[0],
   prepare?: 'succeeded' | 'failed',
   log: Logger = quiet,
-  { podLogs, logs, hang, outOfTime }: { podLogs?: PodLogs; logs?: StepLogs; hang?: boolean; outOfTime?: boolean } = {},
+  {
+    podLogs,
+    logs,
+    hang,
+    outOfTime,
+    lookup,
+  }: {
+    podLogs?: PodLogs;
+    logs?: StepLogs;
+    hang?: boolean;
+    outOfTime?: boolean;
+    /** How the gateway's and the handback's names are looked up: at once, unless a test says otherwise. */
+    lookup?: (hostname: string) => Promise<string>;
+  } = {},
 ) {
   const { kube, calls, pods, secrets } = fakeKube(agent, prepare, podLogs, outOfTime);
   // An API that never gives a pod's log.
@@ -193,7 +206,7 @@ export async function line(
     logWaitMs: hang ? 50 : 2_000,
     pollMs: 10,
     graceMs: 10,
-    lookup: async () => '10.43.0.9',
+    lookup: lookup ?? (async () => '10.43.0.9'),
   });
   const server: Server = createServer(runners.handback());
   handbackUrl = `${(await listenLocal(server)).url}/v1/handback`;

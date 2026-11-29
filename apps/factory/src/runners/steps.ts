@@ -292,11 +292,19 @@ export class Runners {
 
     const handedBack = new Promise<Handback>((resolve) => this.#waiting.set(job, resolve));
     if (this.#stopped.has(job)) return { kind: 'stopped', job };
-    // The token goes in a Secret of the step's own, owned by the work item's volume, and the Job names it.
+    // The token goes in a Secret of the step's own, owned by the work item's volume, and the Job names it. Whatever the
+    // Job needs is looked up first, so nothing awaits between the Secret and the Job but their making: a stop in between
+    // deletes the Secret, and a Job made after would name one that is gone, and wait for it until its deadline.
+    const hosts = await this.#hosts();
     const claim = `/api/v1/namespaces/${NAMESPACE}/persistentvolumeclaims/${volume(workItem).metadata.name}`;
     const owner = await kube.get(claim, OWNER);
     if (!owner) return { kind: 'failed', job, reason: 'The work item’s volume was gone before the agent started.' };
-    await kube.create(`/api/v1/namespaces/${NAMESPACE}/secrets`, agentSecret(names, token, owner.metadata));
+    // One of the same name left behind holds another token, and a Secret's data cannot change: it goes first.
+    if (this.#stopped.has(job)) return { kind: 'stopped', job };
+    const secrets = `/api/v1/namespaces/${NAMESPACE}/secrets`;
+    await kube.remove(`${secrets}/${secretName(job)}`);
+    await kube.create(secrets, agentSecret(names, token, owner.metadata));
+    if (this.#stopped.has(job)) return { kind: 'stopped', job };
     await kube.create(
       jobs,
       agentJob(names, step, {
@@ -304,9 +312,11 @@ export class Runners {
         deadlineSeconds,
         gatewayUrl: this.#o.gatewayUrl,
         handbackUrl: this.#o.handbackUrl,
-        hosts: await this.#hosts(),
+        hosts,
       }),
     );
+    // Stopped while the Job was made: the step's Jobs and Secret go as it returns.
+    if (this.#stopped.has(job)) return { kind: 'stopped', job };
     log.info({ job, workItem, agent: step.agent }, 'the agent is working');
     // The pod ending is checked after the handback could have arrived: a pod hands back, then ends.
     const ended = this.#finished(`${jobs}/${job}-agent`, deadlineSeconds + 60).then(async (state) => {

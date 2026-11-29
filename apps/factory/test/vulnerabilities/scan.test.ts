@@ -123,6 +123,10 @@ interface Fake {
   lockfile?: TrivyReport;
   /** The Node version Syft's SBOM of each image names, as `pkg:generic/node`; none where it names no Node. */
   node?: Record<string, string>;
+  /** A registry's fault for an image, as Trivy's last line gives it, in place of its report. */
+  refused?: Record<string, string>;
+  /** What every chart renders. */
+  rendered?: string;
 }
 
 /** The scan's tools, answering from Trivy's JSON, and what was asked of them. */
@@ -140,6 +144,8 @@ function tools(fake: Fake) {
         return report;
       }
       const reference = args[args.length - 1] ?? '';
+      const refused = fake.refused?.[reference];
+      if (refused) throw Object.assign(new Error('pull failed'), { stderr: refused });
       const report = fake.images?.[reference];
       if (!report) throw Object.assign(new Error('pull failed'), { stderr: `MANIFEST_UNKNOWN: ${reference}` });
       return report;
@@ -155,7 +161,7 @@ function tools(fake: Fake) {
       return sboms.map((_, index) => ({ image, index, packages }));
     },
     async render() {
-      return '';
+      return fake.rendered ?? '';
     },
     async fetch() {
       return '';
@@ -428,6 +434,79 @@ const ENV = [
   '',
   '---',
 ].join('\n');
+
+describe("an image the cluster runs, from CI's copy", () => {
+  const COPIES = 'ghcr.io/the-roganator/cv-software-factory/mirror/';
+  const REDIS = 'ecr-public.aws.com/docker/library/redis:8.6.4-alpine';
+  const REDIS_COPY = `${COPIES}ecr-public/docker/library/redis:8.6.4-alpine`;
+  const LIMIT = `remote error: GET https://ecr-public.aws.com/v2/docker/library/redis/manifests/8.6.4-alpine: TOOMANYREQUESTS: Data limit exceeded`;
+  const argocd: Item = {
+    kind: 'chart',
+    name: 'argocd',
+    file: 'Makefile',
+    line: 9,
+    chart: { repo: 'https://example.test', chart: 'argo-cd', version: '1.0.0', release: 'argocd', values: [] },
+  };
+  const run = async (fake: Fake, image = REDIS) => {
+    const { tools: t, asked } = tools({ ...fake, rendered: `      image: ${image}` });
+    const outcome = await scan(t, checkout(), [...items(), argocd], [], DB, TRACKED);
+    return { outcome, asked: asked.map((args) => args.at(-1)) };
+  };
+
+  it('is read from the copy of its tag when its own registry refuses it, and the log says so', async () => {
+    const fake = everything();
+    fake.refused = { [REDIS]: LIMIT };
+    fake.images = { ...fake.images, [REDIS_COPY]: fixture('image-postgres') };
+    const { outcome, asked } = await run(fake);
+    expect(asked.indexOf(REDIS)).toBeLessThan(asked.indexOf(REDIS_COPY));
+    expect(outcome.unreadable).toEqual([]);
+    expect(outcome.targets.find((target) => target.label === REDIS)?.unread).toBeUndefined();
+    // Its findings are the chart's image's, labelled with the digest read, as a read from its own registry gives them.
+    expect(outcome.findings.some((finding) => finding.label.startsWith(`${REDIS} (sha256:`))).toBe(true);
+    expect(outcome.fromCopy).toEqual([{ name: REDIS, why: LIMIT }]);
+    const { lines, passes } = report(outcome, false);
+    expect(passes).toBe(true);
+    expect(lines).toContain("Read from CI's copy of its tag, as caches.yml last copied it (1):");
+    expect(lines).toContain(`  ${REDIS}: its own registry: ${LIMIT}`);
+  });
+
+  it('is read from its own registry while that serves it, and the copy is never asked for', async () => {
+    const fake = everything();
+    fake.images = { ...fake.images, [REDIS]: fixture('image-postgres'), [REDIS_COPY]: fixture('image-postgres') };
+    const { outcome, asked } = await run(fake);
+    expect(asked).not.toContain(REDIS_COPY);
+    expect(outcome.fromCopy).toEqual([]);
+  });
+
+  it('is not read from the copy when its registry answers that there is no such tag, nor when the copy fails too', async () => {
+    const answered = everything();
+    answered.images = { ...answered.images, [REDIS_COPY]: fixture('image-postgres') };
+    const { outcome, asked } = await run(answered);
+    expect(asked).not.toContain(REDIS_COPY);
+    expect(outcome.targets.find((target) => target.label === REDIS)?.unread).toBe(
+      `could not be read: MANIFEST_UNKNOWN: ${REDIS}`,
+    );
+    // Neither serves it: the registry's reason is the one given.
+    const neither = everything();
+    neither.refused = { [REDIS]: LIMIT };
+    const both = await run(neither);
+    expect(both.asked).toContain(REDIS_COPY);
+    expect(both.outcome.targets.find((target) => target.label === REDIS)?.unread).toBe(`could not be read: ${LIMIT}`);
+    expect(both.outcome.fromCopy).toEqual([]);
+  });
+
+  it('is read from the copy first when the chart pins it by digest, which is the image itself', async () => {
+    const pinned = `quay.io/argoproj/argocd:v3.2.0@${digest('7')}`;
+    const copy = `${COPIES}quay/argoproj/argocd@${digest('7')}`;
+    const fake = everything();
+    fake.images = { ...fake.images, [copy]: fixture('image-postgres') };
+    const { outcome, asked } = await run(fake, pinned);
+    expect(asked).toContain(copy);
+    expect(asked).not.toContain(pinned);
+    expect(outcome.fromCopy).toEqual([]);
+    expect(outcome.findings.some((finding) => finding.label === pinned)).toBe(true);
+  });
+});
 
 describe('a lockfile', () => {
   it('is read a document at a time, as the gate reads it: pnpm itself from its env document, the rest from the main', async () => {

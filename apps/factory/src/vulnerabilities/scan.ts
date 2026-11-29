@@ -10,8 +10,10 @@
  *   development dependencies included, as the lockfile gate scans it (gates/lockfile-scan.ts).
  * - An image of ours, from the SPDX SBOM of each platform `build.yml` attested, verified against its signer, and from
  *   the image itself when its SBOM gives no Node.
- * - Every other image by pulling it, from CI's copy where there is one, with retries; a chart's, from what `helm
- *   template` renders of it with the values it is installed with; k3s's, from the list its release publishes.
+ * - Every other image by pulling it, from CI's copy by digest where there is one, with retries; a chart's, from what
+ *   `helm template` renders of it with the values it is installed with; k3s's, from the list its release publishes. An
+ *   image the cluster runs by tag is read from CI's copy of the tag (`clusterCopy`) when its own registry could not
+ *   serve it, and the log names it.
  * - Node itself, which Trivy does not see: each image's Node version, from Syft's SBOM or the image's `NODE_VERSION`,
  *   matched against Node's own core vulnerability database (node.ts), fetched each run and refused, as Trivy's is,
  *   when it cannot be read. An image of ours whose Node version cannot be read is an item the scan cannot read.
@@ -66,7 +68,7 @@ import { documents, forTrivy, LINK, trackedLockfiles, unreadDocument } from '../
 import { type Retry, retried } from '../gates/retry.ts';
 import { apiVersionsOf } from './api-versions.ts';
 import { judge } from './exceptions.ts';
-import { type Chart, type Item, inventory, unlisted } from './inventory.ts';
+import { byDigest, type Chart, clusterCopy, type Item, inventory, unlisted } from './inventory.ts';
 import {
   advisoriesFor,
   type CoreEntry,
@@ -208,6 +210,11 @@ interface Target {
    */
   pin?: { file: string; line: number } | undefined;
   ci?: string | undefined;
+  /**
+   * For an image the cluster runs by tag, CI's copy of that tag (`clusterCopy`): read only when its own registry could
+   * not serve it, after its retries, and never when the registry answered that there is no such image.
+   */
+  copy?: string | undefined;
   signer?: string | undefined;
 }
 
@@ -222,6 +229,8 @@ export interface Read {
   unreadable?: string;
   /** Set with `unreadable` where Trivy's read of another's image failed: the one item not read a run can carry. */
   contained?: true;
+  /** Why an image by tag was read from CI's copy of it (`Target.copy`): its own registry's failure. */
+  fromCopy?: string;
 }
 
 export { repositoryOf };
@@ -471,9 +480,12 @@ class NoAnalysis extends Error {}
 const nodeOf = (report: TrivyReport) => nodeInConfig(report.Metadata?.ImageConfig) ?? nodeInPackages(report.Results);
 
 /**
- * Any other image: CI's copy where there is one, then its own registry, with retries. One Trivy could not read, for
- * the registry (a fault after its retries, or an answer: no such tag, a 404, a limit on pulls) or for its own failure
- * on the way (a timeout, a full disk), is `contained`: the reason is Trivy's last line, whichever it was.
+ * Any other image: CI's copy by digest where there is one, then its own registry, with retries, then, for an image the
+ * cluster runs by tag, CI's copy of the tag, unless the registry answered (`isAnswer`): a registry that limits pulls by
+ * address (ECR Public, Docker Hub) refuses hosted runners now and then, and the copy is what the tag named within the
+ * day. One Trivy could not read, for the registry (a fault after its retries, or an answer: no such tag, a 404, a limit
+ * on pulls) or for its own failure on the way (a timeout, a full disk), is `contained`: the reason is Trivy's last
+ * line, whichever it was.
  */
 async function readImage(tools: Tools, target: Target): Promise<Read> {
   const image = target.image ?? '';
@@ -487,8 +499,15 @@ async function readImage(tools: Tools, target: Target): Promise<Read> {
         // Not copied yet (caches.yml copies the factory's pins, daily): from its own registry instead.
       }
     }
-    const report = await tools.retry(() => scan(image));
-    return { target, reports: [report], node: nodeOf(report) };
+    try {
+      const report = await tools.retry(() => scan(image));
+      return { target, reports: [report], node: nodeOf(report) };
+    } catch (error) {
+      if (!target.copy || isAnswer(error)) throw error;
+      // The registry's failure is the reason given when the copy cannot be read either.
+      const report = await scan(target.copy).catch(() => Promise.reject(error));
+      return { target, reports: [report], node: nodeOf(report), fromCopy: firstLine(error) };
+    }
   } catch (error) {
     const unreadable = `could not be read: ${firstLine(error)}`;
     return { target, reports: [], unreadable, ...(error instanceof NoAnalysis ? {} : { contained: true as const }) };
@@ -511,14 +530,19 @@ async function targetsOf(
   kubeVersion?: string,
   apiVersions?: readonly string[],
 ) {
-  const image = (reference: string): Target => ({
-    item,
-    key: itemKey(item, reference),
-    label: reference,
-    image: reference,
-    ci: item.ci,
-    signer: item.signer,
-  });
+  const image = (reference: string): Target => {
+    // A chart's image, or one k3s's release lists, has CI's copy for the platform check's cluster.
+    const copy = item.ci ? undefined : clusterCopy(reference);
+    return {
+      item,
+      key: itemKey(item, reference),
+      label: reference,
+      image: reference,
+      ci: item.ci ?? (copy && byDigest(copy) ? copy : undefined),
+      copy: copy && !byDigest(copy) ? copy : undefined,
+      signer: item.signer,
+    };
+  };
   if (item.kind === 'lockfile') return { targets: [{ item, key: itemKey(item), label: item.file }] };
   if (item.kind === 'chart' && item.chart) {
     // A values file is a file the checkout tracks, inside it: a path that left it could hand a chart anything on the
@@ -598,6 +622,8 @@ export interface Outcome {
   targets: ReadTarget[];
   /** Each item that fails the run: every one not read, but an image not read. */
   unreadable: { name: string; why: string }[];
+  /** Each image by tag read from CI's copy, and why: its own registry's failure. */
+  fromCopy: { name: string; why: string }[];
   read: number;
   /** The Kubernetes version the charts are rendered for: the k3s node's. */
   kubeVersion?: string | undefined;
@@ -623,6 +649,7 @@ export async function scan(
     name: `${pin.reference} (${pin.file}:${pin.line})`,
     why: `a pin the list does not read: ${pin.why}`,
   }));
+  const fromCopy: Outcome['fromCopy'] = [];
   const findings: Finding[] = [];
   const targetsRead: ReadTarget[] = [];
   const lockfiles = new Map<string, string[]>();
@@ -675,6 +702,8 @@ export async function scan(
         ...(result.unreadable ? { unread: result.unreadable } : {}),
       });
       if (result.unreadable) continue;
+      if (result.fromCopy && !fromCopy.some((entry) => entry.name === target.label))
+        fromCopy.push({ name: target.label, why: result.fromCopy });
       read++;
       findings.push(...findingsOf(result, lockfiles.get(item.file)), ...nodeFindingsOf(result, database));
     }
@@ -699,6 +728,7 @@ export async function scan(
     findings,
     targets: targetsRead,
     unreadable,
+    fromCopy,
     read,
     kubeVersion,
     proof: { found, source: proofRead.source, unreadable: proofRead.unreadable, node: proofRead.node },
@@ -744,6 +774,10 @@ export function report(outcome: Outcome, upload: boolean, limits = LIMITS, trivy
     for (const target of unread) lines.push(`  ${targetName(target)}: ${target.unread}`);
   }
   if (!outcome.unreadable.length && !unread.length) lines.push('Every item was read.');
+  if (outcome.fromCopy.length) {
+    lines.push(`Read from CI's copy of its tag, as caches.yml last copied it (${outcome.fromCopy.length}):`);
+    for (const entry of outcome.fromCopy) lines.push(`  ${entry.name}: its own registry: ${entry.why}`);
+  }
   const proof = outcome.proof;
   lines.push(
     proof.unreadable
@@ -1000,6 +1034,8 @@ export async function main(args: string[]): Promise<number> {
   for (const line of lines) console.log(line);
   for (const warning of exceptions.warnings) console.log(`::warning::${warning}`);
   for (const entry of outcome.unreadable) console.log(`::error::Not read: ${entry.name}: ${entry.why}`);
+  for (const entry of outcome.fromCopy)
+    console.log(`::warning::Read from CI's copy of its tag: ${entry.name}: its own registry: ${entry.why}`);
   // Carried by the next step, or the run fails there: an error when this run fails on it, a warning until then.
   for (const target of unread)
     console.log(`::${passes ? 'warning' : 'error'}::Image not read: ${targetName(target)}: ${target.unread}`);

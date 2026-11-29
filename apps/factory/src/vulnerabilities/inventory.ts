@@ -39,7 +39,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { FACTORY_REPOSITORY, repositoryOfImage } from '../repositories.ts';
 import { PROOF } from './proof.ts';
-import { DIGEST_PATTERN, splitReference } from './reference.ts';
+import { DIGEST, DIGEST_PATTERN, hasRegistry, splitReference } from './reference.ts';
 
 export type Kind =
   | 'lockfile'
@@ -78,9 +78,9 @@ export interface Item {
   /** For an image of ours, the identity that signed it: `build.yml` on its repository's `main`, as signatures.ts has it. */
   signer?: string | undefined;
   /**
-   * CI's copy of a third-party image, by digest, as `scripts/ci-images.sh` names it: what the scan asks `ci-images.sh
-   * resolve` for, which falls back to the image's own registry when the copy is not there (caches.yml copies the
-   * factory's pins alone).
+   * CI's copy of a third-party image, by digest, as `scripts/ci-images.sh` names it (`ciCopy`, or `clusterCopy` for an
+   * image the cluster runs): what the scan reads first, falling back to the image's own registry when the copy is not
+   * there (caches.yml copies the factory's pins and the cluster's images alone).
    */
   ci?: string | undefined;
   chart?: Chart;
@@ -162,6 +162,43 @@ export function ciCopy(reference: string) {
   if (name === 'mcr.microsoft.com/playwright') return `${MIRROR}mcr/playwright${digest}`;
   return undefined;
 }
+
+/**
+ * Where caches.yml copies the images the cluster runs, by the registry each comes from, for the platform check's cluster
+ * (`scripts/ci-images.sh cluster`): deploy/k3d/ci-registries.yaml's rewrites, which a test holds these to. Written here,
+ * not read from the checkout, which is data: a checkout that could name the copies could have the scan read an image of
+ * its choosing in place of the one the cluster runs.
+ */
+const CLUSTER_COPIES: Readonly<Record<string, string>> = {
+  'docker.io': 'docker',
+  'ecr-public.aws.com': 'ecr-public',
+  'quay.io': 'quay',
+  'reg.kyverno.io': 'kyverno',
+  'registry.k8s.io': 'k8s',
+};
+
+/**
+ * CI's copy of an image the cluster runs, as `scripts/ci-images.sh cluster` makes it: by digest for one pinned by digest,
+ * which is the image byte for byte, and otherwise at its tag, which is what the tag named when the copy was last made
+ * (caches.yml, daily). Undefined for an image from a registry it copies nothing from, GHCR's own among them.
+ */
+export function clusterCopy(reference: string) {
+  const { repository, tag, digest } = splitReference(reference);
+  let registry = 'docker.io';
+  let path = repository;
+  if (hasRegistry(repository)) {
+    registry = repository.slice(0, repository.indexOf('/'));
+    path = repository.slice(registry.length + 1);
+  }
+  if (registry === 'index.docker.io') registry = 'docker.io';
+  if (registry === 'docker.io' && !path.includes('/')) path = `library/${path}`;
+  const prefix = CLUSTER_COPIES[registry];
+  if (!prefix || (digest !== undefined && !DIGEST.test(digest))) return undefined;
+  return `${MIRROR}${prefix}/${path}${digest ? `@${digest}` : `:${tag ?? 'latest'}`}`;
+}
+
+/** Whether a copy is by digest, and so the image itself: what the scan reads first. */
+export const byDigest = (reference: string) => splitReference(reference).digest !== undefined;
 
 /**
  * The identity `build.yml` on main signs an image of ours with, for the factory's and the app's images in GHCR alone:
@@ -371,7 +408,15 @@ export function inventory(root: string) {
         break;
       }
     }
-    if (placed) add({ kind: 'third-party', name: reference, ...placed, image: reference, ci: ciCopy(reference) });
+    if (placed)
+      add({
+        kind: 'third-party',
+        name: reference,
+        ...placed,
+        image: reference,
+        // Every one is pinned by digest: its copy is the image, as Docker's official images' and Playwright's are.
+        ci: ciCopy(reference) ?? (byDigest(reference) ? clusterCopy(reference) : undefined),
+      });
     else unread(reference, 'rendered, but pinned in no file');
   }
   for (const { application, name, namespace, source, values } of charts) {

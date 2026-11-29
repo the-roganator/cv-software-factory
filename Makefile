@@ -454,7 +454,9 @@ real-store: node_modules ## Replace the cluster's store with an empty one for re
 		node packages/store/src/real-store.ts $(if $(FORCE),--force)
 	@# The old store's work items go with their runners: a volume, and the step's Jobs, of a work item the new line never
 	@# heard of would stay for ever, each holding a share of the runners' quota. The job-token Secrets go with their volume.
-	@$(KUBECTL) -n runners delete jobs,persistentvolumeclaims -l factory.mrogan.dev/work-item --wait=false
+	@# Waited for, pods first, as the quota counts each until it is gone. The new store's line is not started, so it
+	@# starts no step that would make one again.
+	@$(KUBECTL) -n runners delete jobs,persistentvolumeclaims -l factory.mrogan.dev/work-item --cascade=foreground --timeout=2m
 	@# The samples' screenshots go too, and the console starts again from an empty history.
 	@$(KUBECTL) -n factory delete pod artifacts-copier --ignore-not-found --wait >/dev/null
 	@$(apply-artifacts-copier)

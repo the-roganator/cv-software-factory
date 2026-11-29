@@ -2050,9 +2050,12 @@ export class Line {
       // first round is: from main, on the pin step's move to the newest target, by a coder with no session of the rounds
       // before, whose work is not under it. Its push lands on the same pull request (`#pushAfresh`).
       const afresh = agent === 'coder' && state.behind;
+      // The planner that writes the spec again for the new target plans as a first plan does, from main: Build will
+      // start there, and nothing the pull request holds of the older target is the work so far.
+      const anew = agent === 'planner' && state.behind && state.specBehind;
       // Merged or closed since the line last read it: the next read of GitHub records that, and nothing is built.
       if (afresh && open?.state !== 'open') return;
-      const pr = afresh ? undefined : open;
+      const pr = afresh || anew ? undefined : open;
       const head = pr ? pr.head.sha : await github.read('head', repo, { branch: 'main' });
       const reads = pr && definition.readsChange;
       const plans = pr && definition.plansFromBase;

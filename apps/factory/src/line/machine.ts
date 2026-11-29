@@ -750,6 +750,7 @@ export function fold(events: readonly LineEvent[]): WorkItemState {
             ...(state.hold.needs ? { needs: state.hold.needs } : {}),
             ...(cause === 'scope' && state.fenced ? { fenced: state.fenced } : {}),
             ...(beyond?.length ? { beyond } : {}),
+            ...(state.specBehind ? { retargeted: true as const } : {}),
           };
         }
         state.hold = undefined;
@@ -804,7 +805,10 @@ export function fold(events: readonly LineEvent[]): WorkItemState {
       case 'pull-request.merged':
         state.merged = true;
         // Merged at the older target, from the queue: the spec is what shipped, and the newer target is Verify's.
-        if (state.specBehind) Object.assign(state, { specBehind: false, replan: undefined });
+        if (state.specBehind) {
+          state.specBehind = false;
+          if (state.replan?.cause === 'retargeted') state.replan = undefined;
+        }
         // What shipped is the last spec only if the change merged was built to it: Martin may merge a change he sent
         // back to the planner after it wrote another, which nothing has built yet.
         state.shipped =
@@ -935,6 +939,8 @@ export type Replan =
       fenced?: string;
       /** The review's findings that cite the ticket, beyond it or short of Martin's answer, for a `beyond-ticket` hold. */
       beyond?: PayloadOf<'review.submitted'>['findings'];
+      /** The move's issue names another target than the spec he sent back was written for, as well. */
+      retargeted?: true;
     }
   /** Returned from a stage after the merge, as when the signal persisted after the fix was released. */
   | { cause: 'returned'; from: Stage; reason: string }

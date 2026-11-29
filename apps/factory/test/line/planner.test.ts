@@ -1241,6 +1241,11 @@ describe('the planner planning again', () => {
     );
     expect(retargeted).toContain('a quote of the older target’s line no longer holds');
     expect(retargeted).not.toContain('He sent it to you');
+    // Sent back by Martin from a hold while the target had moved: his reason, and the target's.
+    const both = why({ ...held, cause: 'review', reason: 'The spec names 2.0.1', retargeted: true });
+    expect(both).toContain('the change was held for Martin at review: The spec names 2.0.1.');
+    expect(both).toContain('And since your last spec the scan names another target for the move');
+    expect(why({ ...held, cause: 'review', reason: 'The spec names 2.0.1' })).not.toContain('another target');
     // Sent back from a hold whose words would have gone to the coder: the spec is what he judges wrong.
     const review = why({ ...held, approved: false, cause: 'review', reason: 'Test integrity failed' });
     expect(review).toContain('the change was held for Martin at review: Test integrity failed.');

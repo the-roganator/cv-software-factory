@@ -2671,6 +2671,24 @@ describe('a newer scan of a move the line has open', () => {
     expect(decide([...moved, dequeued, spec], facts).next).toEqual(afresh);
   });
 
+  it('keeps both reasons when Martin sends a held change back to the planner after its target moved', () => {
+    const held: LineEvent = {
+      type: 'hold.started',
+      payload: { stage: 'gates', kind: 'held', cause: 'gates', reason: 'The gates failed: test' },
+    };
+    const sent: LineEvent = { type: 'hold.answered', payload: { decision: 'replanned', answer: 'Name the target' } };
+    const answered = [...open, held, scan('2.0.3'), names('2.0.3'), sent];
+    expect(fold(answered).replan).toMatchObject({ cause: 'gates', answered: true, retargeted: true });
+    expect(decide(answered, facts).next).toEqual(planAgain);
+    expect(fold([...answered, spec])).toMatchObject({ specBehind: false, replan: undefined, behind: true });
+    expect(decide([...answered, spec], facts).next).toEqual(afresh);
+    // Sent back with the target where the spec has it: his reason alone.
+    expect(fold([...open, held, sent]).replan).not.toHaveProperty('retargeted');
+    // A merge at the older target leaves a reason of his standing, and takes only the target's own away.
+    const merged: LineEvent = { type: 'pull-request.merged', payload: { number: 12, commit: SHA, by: 'martin' } };
+    expect(fold([...answered, merged]).replan).toMatchObject({ cause: 'gates' });
+  });
+
   it('reads a record that names no target as behind the first target written after it', () => {
     const bare: LineEvent = {
       type: 'issue.opened',

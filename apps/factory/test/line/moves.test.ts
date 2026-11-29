@@ -130,7 +130,8 @@ const planner = (request?: { prompt?: string }) =>
         {
           given: 'the change’s lockfile',
           when: 'the scan gates scan it',
-          expect: 'the scans no longer show the finding',
+          // Worded for the advisory the prompt names first: a spec written again for another target differs in a claim.
+          expect: `the scans no longer show ${/GHSA-\d{4}-\d{4}-\d{4}/.exec(request?.prompt ?? '')?.[0] ?? 'the finding'}`,
           from: 'signal 1',
           // Shown by a test, so the coder runs, as these tests of the issue and the pull request need.
           shownBy: 'test',
@@ -762,7 +763,10 @@ describe('a newer target for a move the line has open', () => {
     await newer(workItem);
     github.acts.length = 0;
     await pass(); // the issue again, and the planner again
-    expect(steps.requests.at(-1)).toMatchObject({ agent: 'planner' });
+    // It plans as a first plan does, from main, where Build will start: the pull request is not the work so far.
+    expect(steps.requests.at(-1)).toMatchObject({ agent: 'planner', commit: MAIN });
+    expect(steps.requests.at(-1)?.prompt).not.toContain('holds the work so far');
+    expect(steps.requests.at(-1)?.prompt).toContain('Build starts afresh on main for it');
     expect(await payloads(workItem, 'spec.written')).toHaveLength(2);
     await pass(); // Build afresh, and the pin step from main
     expect((await payloads(workItem, 'work.returned'))[0]).toEqual({
@@ -836,8 +840,10 @@ describe('a newer target for a move the line has open', () => {
     await pass(); // the issue again, and the planner again
     await pass(); // Build afresh
     expect(github.pulls.get(12)?.draft).toBe(true);
-    // Its description is the draft's a first push writes, at the push: no word of the older head's is left in it.
-    expect(github.bodies.get(12)).toBe(opened);
+    // Its description is the draft's a first push writes, at the push, of the spec written again for the new target:
+    // no word of the older head's is left in it.
+    expect(github.bodies.get(12)).toBe(opened?.replaceAll('GHSA-0000-0000-0001', 'GHSA-0000-0000-0002'));
+    expect(github.bodies.get(12)).not.toContain('Moves invented-pkg past its advisory.');
     expect(github.bodies.get(12)).toContain('_A draft until its gates and review have passed');
     expect(github.acts.filter((a) => a.action === 'enqueuePullRequest')).toEqual([]);
     github.pass(12);
@@ -877,6 +883,8 @@ describe('a newer target for a move the line has open', () => {
     expect(again).not.toHaveProperty('pinsOnly');
     expect(again?.resume).toBeUndefined();
     expect(again?.prompt).toContain(TARGET_MOVED);
+    // The spec was written again for the new target, and nothing of the spec before is in a checkout made afresh.
+    expect(again?.prompt).not.toContain('The planner wrote the spec again since your last push');
     // The checkout is main with the move made afresh, and the coder is told so: nothing it pushed before is in it.
     expect(again?.prompt).toContain(
       'The checkout is main, with the line’s move made on it afresh: nothing of the rounds before is in it.',

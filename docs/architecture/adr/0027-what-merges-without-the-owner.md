@@ -31,11 +31,11 @@ Controls the worker cannot read count as Supervised.
 
 ### The worker queues only its own watches' work
 
-The GitHub worker holds the one key that can add a pull request to the merge queue. It adds three kinds, each found by a watch of its own, at the head the gate judged:
+The GitHub worker holds the one key that can add a pull request to the merge queue. Of its own accord it adds three kinds, each found by a watch of its own, at the head the gate judged; the line's own pull request it adds only when the line asks:
 
 - **This repository's local deploy pin,** at every level. It only points the local cluster at an image `build.yml` already built and signed from `main`, so merging it decides nothing new.
 - **The scan's moves,** in this repository, as the level allows. Only the pin watch's own pull request, at the commit the watch itself wrote, is added.
-- **Dependabot's bump of the factory's workflows in the app.** The app calls the factory's gates at a commit of the factory's `main`. When Dependabot moves that commit forward, and every called workflow still asks its caller for the same inputs and secrets, the gate passes it as an exact pin and the worker queues it at Guarded and Lights-out.
+- **Dependabot's bump of the factory's workflows in the app.** The app calls the factory's gates at a commit of the factory's `main`. When Dependabot moves that commit forward, and every called workflow still declares the same inputs, secrets and outputs to its caller, the gate passes it as an exact pin and the worker queues it at Guarded and Lights-out.
 
 It also closes one kind of pull request: Dependabot's, once `main` already has every line it adds. It closes it with one comment, naming the pull request or commit that brought the lines in where git's blame gives it. A pull request it closed and someone opened again is left alone.
 
@@ -57,7 +57,7 @@ Each stop is read from a record GitHub or the event store keeps, never from the 
 | Closes a pin pull request | It is not opened again for the same edits | the worker |
 | Reverts a move on `main` | The move is not made again until its target changes, and one issue says so | the worker |
 
-Two rulesets back these up in each repository. Only the owner and Dependabot may create, update or delete a branch outside the automation's own (`main`, `factory/…`, `deploy/local`, release and queue branches). The gate passes nothing as the owner's own change from an automation branch. So where the App's key can write, a pull request is judged as the App's; and where a pull request passes as the owner's, the App's key cannot write. A third ruleset forbids a tag named `main`, since the scan's runs are found by the name of the ref they ran on.
+Two rulesets beside `main`'s back these up in each repository. By `branches`, only the owner and Dependabot may create, update or delete a branch outside the automation's own (`main`, `factory/…`, `deploy/local`, release and queue branches). The gate passes nothing as the owner's own change from an automation branch. So where the App's key can write, a pull request is judged as the App's; and where a pull request passes as the owner's, the App's key cannot write. `tag main` forbids a tag named `main`, since the scan's runs are found by the name of the ref they ran on.
 
 ## Why
 
@@ -80,7 +80,7 @@ Each is accepted knowingly, with what bounds it.
 3. **The owner's dequeue, close and revert are the worker's to honour.** Whoever held the App's key could open the same move from another `factory/` branch and queue it. Requested changes hold one pull request, so the same is true of them. What bounds it: what merges is still only the scan's move, made by the gate and compared byte for byte.
 4. **The workflow-pin door is transitive.** What reaches the factory's `main` unattended, a move among it, then judges the app once Dependabot's bump is queued. What bounds it: each such change passed the factory's own gate and checks, and the bump must leave every workflow asking its caller for the same.
 5. **Cluster-wide controllers move as routine updates.** Kyverno, Argo CD and Argo Rollouts hold rights across the whole cluster and run outside the namespaces admission control guards. Nor is admission control a brake on any third-party image's move: the digest it admits follows the pin. What bounds it: the waits, and the required checks, including the cluster made from the change. Nothing else does.
-6. **The packages the worker and the gate's job import wait three days like any other.** What bounds it: the job that holds the review App's key imports no package; the job that does holds only the state key, and removes it before any package loads; the worker, which holds the App's key, has the wait and pnpm's guards and nothing more.
+6. **The packages the worker and the gate's job import wait as any other does: three days for a routine update, pnpm's day for a fix.** What bounds it: the job that holds the review App's key imports no package; the job that does holds only the state key, and removes it before any package loads; the worker, which holds the App's key, has the wait and pnpm's guards and nothing more.
 7. **The factory has no canary and no automatic rollback.** A move that passes its checks is live. What bounds it: the required checks, and the owner's revert, which the worker honours. The app has both a canary and a rollback.
 8. **A dequeue holds one head.** When the pin watch next writes the pull request, the new head is queued. What bounds it: asking for changes, or closing, is the lasting stop. The worker's comment on the dequeue says the head is the owner's to add again or close, and that a new head starts again.
 9. **A verdict pending on an old scan waits for something to run the gate again.** The worker's pull requests get it when the next scan rewrites them; the line's does not, and the line holds it for the owner as having no verdict. What bounds it: the hold says what the gate waited for.

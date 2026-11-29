@@ -299,11 +299,12 @@ export class Runners {
     const claim = `/api/v1/namespaces/${NAMESPACE}/persistentvolumeclaims/${volume(workItem).metadata.name}`;
     const owner = await kube.get(claim, OWNER);
     if (!owner) return { kind: 'failed', job, reason: 'The work item’s volume was gone before the agent started.' };
-    // One of the same name left behind holds another token, and a Secret's data cannot change: it goes first.
     if (this.#stopped.has(job)) return { kind: 'stopped', job };
+    // One of the same name left behind holds another token, and a Secret's data cannot change: it goes first, and one
+    // still there after, still being deleted, fails the step rather than give the agent another token.
     const secrets = `/api/v1/namespaces/${NAMESPACE}/secrets`;
     await kube.remove(`${secrets}/${secretName(job)}`);
-    await kube.create(secrets, agentSecret(names, token, owner.metadata));
+    await kube.create(secrets, agentSecret(names, token, owner.metadata), { fresh: true });
     if (this.#stopped.has(job)) return { kind: 'stopped', job };
     await kube.create(
       jobs,

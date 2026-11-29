@@ -750,13 +750,21 @@ const signal = z.strictObject({
   /**
    * For a sense's signal: how what the sense reads besides the app stood when it saw this, as triage looked, at a
    * time within a minute of it. Each dependency is healthy, not, or null when triage could not tell, with what it
-   * saw. Triage writes it, never the sense; a signal triage took with nothing to look at has none.
+   * saw; `kept: false` with null when its backend keeps nothing from that time, which tells nothing either way. Triage
+   * writes it, never the sense; a signal triage took with nothing to look at has none.
    */
   environment: z
     .strictObject({
       at: timestamp,
       dependencies: z
-        .array(z.strictObject({ name: z.enum(V.DEPENDENCIES), healthy: z.boolean().nullable(), saw: text(160) }))
+        .array(
+          z.strictObject({
+            name: z.enum(V.DEPENDENCIES),
+            healthy: z.boolean().nullable(),
+            kept: z.literal(false).optional(),
+            saw: text(160),
+          }),
+        )
         .min(1)
         .max(V.DEPENDENCIES.length),
     })

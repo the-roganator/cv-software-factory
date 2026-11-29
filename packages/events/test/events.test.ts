@@ -1183,7 +1183,7 @@ describe('upcasting the real catalogue', () => {
       event: { version: 3, payload: opened.payload },
     });
     expect(upcast({ type: 'signal.received', version: 1, payload: signal.payload })).toMatchObject({
-      event: { version: 6, payload: signal.payload },
+      event: { version: 7, payload: signal.payload },
     });
     const finding = { kind: 'planner-finding', title: 'A finding on /about', sample: false };
     expect(validate({ ...opened, actor: 'planner', payload: finding })).toEqual({ ok: true });
@@ -1498,7 +1498,7 @@ describe('upcasting the real catalogue', () => {
   it('reads version 3 of signal.received as it was, and takes triage’s look at what the sense reads at 4', () => {
     const logs = { sense: 'logs', check: 'every request leaves a record', route: '/about', version: 'v0.9.2' };
     expect(upcast({ type: 'signal.received', version: 3, payload: logs })).toMatchObject({
-      event: { version: 6, payload: logs },
+      event: { version: 7, payload: logs },
     });
     const environment = {
       at: '2026-10-13T19:47:57.000Z',
@@ -1518,6 +1518,26 @@ describe('upcasting the real catalogue', () => {
     expect(validateSignal({ ...inbox, environment }).ok).toBe(false);
   });
 
+  it('reads version 6 of signal.received as it was, and says at 7 when a backend keeps nothing from then', () => {
+    const logs = { sense: 'logs', check: 'every request leaves a record', route: '/about', version: 'v0.9.2' };
+    expect(upcast({ type: 'signal.received', version: 6, payload: logs })).toMatchObject({
+      event: { version: 7, payload: logs },
+    });
+    const unkept = { name: 'tempo', healthy: null, kept: false, saw: 'Tempo keeps nothing from then: it keeps 3 days' };
+    const seen = (reading: object, version = 7) =>
+      validate({
+        ...signal,
+        version,
+        actor: 'logs',
+        summary: 'A request left no record',
+        payload: { ...logs, symptom: 'missing-log', environment: { at: signal.ts, dependencies: [reading] } },
+      });
+    expect(seen(unkept)).toEqual({ ok: true });
+    expect(seen(unkept, 6).ok).toBe(false);
+    // Only ever false: a backend that keeps the time says how it stood, or could not be asked.
+    expect(seen({ ...unkept, kept: true }).ok).toBe(false);
+  });
+
   it('reads version 4 of signal.received, and versions before of a verification and a look, as they were', () => {
     const http = {
       kind: 'http',
@@ -1530,7 +1550,7 @@ describe('upcasting the real catalogue', () => {
     };
     const crawler = { sense: 'crawler', check: 'missing-header@*', route: '*', version: 'd487739', evidence: [http] };
     expect(upcast({ type: 'signal.received', version: 4, payload: crawler })).toMatchObject({
-      event: { version: 6, payload: crawler },
+      event: { version: 7, payload: crawler },
     });
     for (const [type, from] of [
       ['verification.finished', 4],

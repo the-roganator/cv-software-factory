@@ -246,12 +246,14 @@ export const UPCASTERS: Partial<Record<EventType, Record<number, Upcaster>>> = {
   // what an error page gave away. A version 4 signal's evidence named nothing, and an agent is told what it has.
   // Version 6 adds the dependency sense, whose signal names a move in place of a route, with the scan's findings as its
   // evidence; every version 5 signal named a route, and reads as it was.
+  // Version 7 lets triage's look say a backend keeps nothing from when the sense saw it; a version 6 look never did.
   'signal.received': {
     1: (payload) => payload,
     2: (payload) => payload,
     3: (payload) => payload,
     4: (payload) => payload,
     5: (payload) => payload,
+    6: (payload) => payload,
   },
   // Version 2 lets the canary reopen a ticket as any sense may; a version 1 reopening reads as it was.
   // Version 3 adds the line's reopening of a ticket a dry run verified; a version 2 reopening was a sense's.

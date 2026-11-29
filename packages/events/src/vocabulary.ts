@@ -312,8 +312,8 @@ export const HOLD_CAUSES = [
    */
   'burst',
   /**
-   * Triage held a sense's new problem because something the sense reads besides the app was not seen to be healthy
-   * when it saw it: the problem may be the factory's environment, which no agent can mend, so it waits for Martin.
+   * Triage held a sense's new problem because something the sense reads besides the app was not healthy, or could not
+   * be checked, when it saw it: the problem may be the factory's environment, which no agent can mend, so it waits for Martin.
    */
   'environment',
   /**

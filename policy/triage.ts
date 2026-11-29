@@ -145,8 +145,9 @@ export const BURST = {
 
 /**
  * What each sense reads besides the app, and when triage counts each healthy. A sense's new problem, seen while one of
- * them was not healthy or could not be told, may be the factory's environment at fault, which no agent can mend: it
- * waits for Martin as one hold for the sense, before any of its problems has a ticket. All of them depend on the disk,
+ * them was not healthy or could not be checked, may be the factory's environment at fault, which no agent can mend: it
+ * waits for Martin as one hold for the sense, before any of its problems has a ticket. One seen longer ago than a
+ * backend keeps is not held for that backend: nothing says how it stood. All of them depend on the disk,
  * which the app, the senses and the backends share: a full one breaks them all.
  */
 export const ENVIRONMENT = {
@@ -181,6 +182,13 @@ export const ENVIRONMENT = {
    */
   lokiMinutes: 5,
   tempoMinutes: 10,
+  /**
+   * How long Loki and Tempo keep what they store, as their values in deploy/base/telemetry set it: a look at a time
+   * further back finds nothing kept, which says nothing about how either stood, and holds nothing. Prometheus, which
+   * also deletes by size, says itself how far back it keeps, by its oldest sample.
+   */
+  lokiKeepsHours: 168,
+  tempoKeepsHours: 72,
   /**
    * The disk is healthy while every volume the cluster's pods keep has at least this fraction of it free: below a
    * tenth of the node's disk, the kubelet starts evicting pods by default.

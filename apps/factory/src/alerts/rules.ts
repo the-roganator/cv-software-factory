@@ -395,7 +395,8 @@ export const HOLD_WORDS: Record<HoldCause, { summary: string; description: strin
   },
   environment: {
     summary: 'waits for you: held for its backends',
-    description: 'Something its sense reads besides the app was not healthy when it saw the problem.',
+    description:
+      'Something its sense reads besides the app was not healthy, or could not be checked, when it saw the problem.',
   },
   'report-undescribed': {
     summary: 'waits for you to describe a report',

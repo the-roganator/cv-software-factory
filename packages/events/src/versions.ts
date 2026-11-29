@@ -16,7 +16,7 @@ export const VERSIONS = {
   'attack.launched': 2,
   'attack.finished': 1,
   // Sense and triage
-  'signal.received': 6,
+  'signal.received': 7,
   'judgement.made': 2,
   'ticket.opened': 3,
   'ticket.rated': 1,

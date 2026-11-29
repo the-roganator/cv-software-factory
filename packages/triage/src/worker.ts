@@ -16,8 +16,9 @@
  *   `BURST.releaseMinutes` before, and a release has every sense see each open ticket's defect there again.
  * - Before it trusts a sense's signal, triage looks at what that sense reads besides the app, as it stood when the
  *   sense saw it (`ENVIRONMENT`), and records the look with the signal. One that would open or reopen a ticket while
- *   any of it was not seen to be healthy is held for Martin as a burst is, with its cause the environment: no agent
- *   can mend a full disk or a backend that stores nothing.
+ *   any of it was not healthy or could not be checked is held for Martin as a burst is, with its cause the
+ *   environment: no agent can mend a full disk or a backend that stores nothing. A backend that keeps nothing from
+ *   then, for a signal that waited longer than it keeps, holds nothing: it says nothing of how things stood.
  * - Every report becomes events, judged by Jev: a new ticket, a repeat that joins an open one, or a work item
  *   that says it was quarantined, parked or discarded.
  * - So does every finding the planner leaves, judged the same way and trusted no more, except that it never opens a
@@ -859,8 +860,8 @@ export class Triage {
   }
 
   /**
-   * Holds a signal that would open or reopen a ticket if it was seen while what its sense reads was not seen to be
-   * healthy; one that would add to an open ticket is never held for that. One that would open a ticket, or add to an
+   * Holds a signal that would open or reopen a ticket if it was seen while what its sense reads was not healthy or could
+   * not be checked; one that would add to an open ticket is never held for that. One that would open a ticket, or add to an
    * open one in a version no release explains, is also held if its sense has a hold waiting for Martin, or if with it the
    * sense has found more problems than `BURST.tickets` within `BURST.minutes` of it: the tickets it opened, the open
    * tickets it added to in versions no release explains, and those problems in its signals still waiting in the inbox,

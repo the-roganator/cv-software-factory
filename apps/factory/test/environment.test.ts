@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { ENVIRONMENT } from '../../../policy/triage.ts';
 import { Loki } from '../src/clients/loki.ts';
 import { Prometheus } from '../src/clients/prometheus.ts';
 import { Tempo } from '../src/clients/tempo.ts';
@@ -12,6 +13,9 @@ import { fakeFetch, vector } from './fakes.ts';
 const at = new Date('2026-10-13T19:47:57.000Z');
 const query = (text: string) => (url: URL) => url.searchParams.get('query') === text;
 const volumes = 'bottomk(1, kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes)';
+const lowest = 'min(prometheus_tsdb_lowest_timestamp_seconds)';
+/** Prometheus's oldest sample, a week before `at`. */
+const weekBefore = vector([{}, at.getTime() / 1000 - 7 * 86_400]);
 
 /** The targets the senses read, as the local cluster's `up` labels them, and one of the platform's that they do not. */
 const PROMETHEUS = { job: 'prometheus', instance: 'localhost:9090' };
@@ -26,11 +30,22 @@ const KYVERNO = { job: 'kubernetes-pods', namespace: 'kyverno', pod: 'kyverno-re
 const allUp = () => vector([PROMETHEUS, 1], [TRAEFIK, 1], [KUBELET, 1], [KYVERNO, 1]);
 
 /** A cluster's backends, each answering as told. */
-function backends(answers: { up?: unknown; otlp?: unknown; free?: unknown; records?: unknown; traces?: unknown[] }) {
+function backends(
+  answers: {
+    up?: unknown;
+    otlp?: unknown;
+    free?: unknown;
+    records?: unknown;
+    traces?: unknown[];
+    lowest?: unknown;
+  },
+  now = at,
+) {
   const seen: URL[] = [];
   const fetcher = fakeFetch(
     [
       { path: '/api/v1/query', when: query('up'), answer: () => answers.up ?? allUp() },
+      { path: '/api/v1/query', when: query(lowest), answer: () => answers.lowest ?? weekBefore },
       { path: '/api/v1/query', when: query('count(target_info)'), answer: () => answers.otlp ?? vector([{}, 10]) },
       {
         path: '/api/v1/query',
@@ -43,11 +58,14 @@ function backends(answers: { up?: unknown; otlp?: unknown; free?: unknown; recor
     ],
     seen,
   );
-  const look = environmentLook({
-    prometheus: new Prometheus('http://prometheus', fetcher),
-    loki: new Loki('http://loki', fetcher),
-    tempo: new Tempo('http://tempo', fetcher),
-  });
+  const look = environmentLook(
+    {
+      prometheus: new Prometheus('http://prometheus', fetcher),
+      loki: new Loki('http://loki', fetcher),
+      tempo: new Tempo('http://tempo', fetcher),
+    },
+    () => now,
+  );
   if (!look) throw new Error('no look');
   return { look, seen };
 }
@@ -139,6 +157,53 @@ describe('the look at what the senses read', () => {
     });
   });
 
+  describe('a time older than a backend keeps, as for a signal that waited out a stop of the line', () => {
+    // As on 27 November: the line stopped since the 17th, and Prometheus's oldest sample from the 20th.
+    const stopped = new Date('2026-11-17T21:21:35.000Z');
+    const started = new Date('2026-11-27T10:04:00.000Z');
+    const empty = { up: vector(), otlp: vector(), free: vector(), records: vector(), traces: [] };
+    const since = vector([{}, new Date('2026-11-20T08:00:00.000Z').getTime() / 1000]);
+
+    it('finds that each keeps nothing from then, which is neither healthy nor not', async () => {
+      expect(await byName(backends({ ...empty, lowest: since }, started).look(stopped))).toEqual({
+        prometheus: {
+          healthy: null,
+          kept: false,
+          saw: 'Prometheus keeps nothing from then: its oldest sample is from 20 November',
+        },
+        disk: {
+          healthy: null,
+          kept: false,
+          saw: 'Prometheus keeps nothing from then: its oldest sample is from 20 November',
+        },
+        loki: { healthy: null, kept: false, saw: 'Loki keeps nothing from then: it keeps 7 days' },
+        tempo: { healthy: null, kept: false, saw: 'Tempo keeps nothing from then: it keeps 3 days' },
+      });
+    });
+
+    it('reads what a backend still has from then, and asks how far back it keeps only when it has nothing', async () => {
+      const { look, seen } = backends({ lowest: since }, started);
+      expect((await look(stopped)).dependencies.every((reading) => reading.healthy === true)).toBe(true);
+      expect(seen.some((url) => url.searchParams.get('query') === lowest)).toBe(false);
+    });
+
+    it('still finds one unhealthy, or not checked, from a time it keeps', async () => {
+      // A day after Prometheus's oldest sample, and within the three days Tempo keeps.
+      const kept = new Date('2026-11-25T10:04:00.000Z');
+      const readings = await byName(backends({ ...empty, lowest: since }, started).look(kept));
+      expect(readings.prometheus).toEqual({ healthy: false, saw: 'no scrape stored at the time, not even of itself' });
+      expect(readings.disk).toEqual({ healthy: null, saw: 'no measure of the cluster’s volumes' });
+      expect(readings.loki).toEqual({ healthy: false, saw: 'no record stored from anything in the 5 minutes before' });
+      expect(readings.tempo).toEqual({ healthy: false, saw: 'no trace stored from anything in the 10 minutes before' });
+    });
+
+    it('cannot tell when Prometheus does not say how far back it keeps', async () => {
+      const readings = await byName(backends({ ...empty, lowest: vector() }, started).look(stopped));
+      expect(readings.disk).toEqual({ healthy: null, saw: 'no measure of the cluster’s volumes' });
+      expect(readings.prometheus).toMatchObject({ healthy: false });
+    });
+  });
+
   it('cannot tell about a backend that fails to answer twice, and asks again for the next signal', async () => {
     const seen: URL[] = [];
     const failing = (async (input: URL) => {
@@ -226,5 +291,19 @@ describe('Prometheus keeps what the look reads', () => {
       path: '/spec/sources/0/helm/valueFiles/-',
       value: '$values/deploy/overlays/local/values/prometheus.yaml',
     });
+  });
+});
+
+describe('Loki and Tempo keep what triage’s policy says they do', () => {
+  const values = async (file: string) => parse(await readFile(join(DEPLOY, file), 'utf-8'));
+
+  it('deletes logs past `lokiKeepsHours`, and traces past `tempoKeepsHours`', async () => {
+    const loki = (await values('base/telemetry/values/loki.yaml')) as {
+      loki: { limits_config: { retention_period: string }; compactor: { retention_enabled: boolean } };
+    };
+    expect(loki.loki.limits_config.retention_period).toBe(`${ENVIRONMENT.lokiKeepsHours}h`);
+    expect(loki.loki.compactor.retention_enabled).toBe(true);
+    const tempo = (await values('base/telemetry/values/tempo.yaml')) as { tempo: { retention: string } };
+    expect(tempo.tempo.retention).toBe(`${ENVIRONMENT.tempoKeepsHours}h`);
   });
 });

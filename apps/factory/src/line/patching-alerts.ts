@@ -167,7 +167,7 @@ const moveKey = (repository: string, move: Move, lockfiles: number) =>
  * A row the sense made, by what it found and what runs, never by its pod, whose name a rollout changes: the same image
  * in a new pod is the same thing to move.
  */
-function rowKey(row: Day['rows'][number]): string {
+export function rowKey(row: Day['rows'][number]): string {
   return row.row === 'not-running'
     ? `not-running ${row.repository} ${row.item}`
     : `${row.row} ${row.namespace} ${row.image}@${row.digest}`;

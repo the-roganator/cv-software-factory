@@ -7,8 +7,9 @@
  * - `unlisted-image`: a container runs an image the list does not have: no item of either repository names its
  *   repository, or one does at another reference while every reference the list has of it is running.
  * - `not-running`: a pin `main` holds that the cluster does not run yet, while it runs another reference of the same
- *   image instead: Argo CD after a merge, a k3s move not yet applied. A pin of an image no pod runs at all is no row,
- *   since an image may run only now and then (a runner's, a Job's).
+ *   image instead: Argo CD after a merge, a k3s move not yet applied, or the scan's list a commit behind the cluster.
+ *   A pin of an image no pod runs at all is no row, since an image may run only now and then (a runner's, a Job's).
+ *   The sense appends a new one only once it has stood half an hour (`sense.ts`).
  *
  * A reference is compared by its repository, normalised as Docker does (`postgres` is `docker.io/library/postgres`),
  * and

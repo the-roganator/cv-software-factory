@@ -5,6 +5,12 @@
  * from a sense that stopped. It keeps nothing between passes: the last day is the store's, so a restart appends nothing
  * new unless something changed.
  *
+ * A pass that finds a pin the cluster does not run yet (`not-running`) that the store's last day does not have appends
+ * nothing and reads again in five minutes, `MOST_SETTLING` times, and then appends the day as it is: the row is Argo
+ * CD's rollout in flight, or the scan's list a commit behind the cluster, far more often than anything Martin must do,
+ * and either is gone within the half hour. The row is known by the line's own key for it (`rowKey`), so what the sense
+ * holds back is what the line would count. The moves still go to triage from a pass that waits.
+ *
  * A read that fails, of either repository's moves or pull requests or of the cluster, appends nothing and says so: a
  * day is never made from part of what it says. A pass the worker's door refused outright, as when a deploy restarts the sense and the worker
  * together and the sense reads first, or the store refused it, is taken again shortly, for about five minutes, before it
@@ -16,11 +22,12 @@ import { type EventWriter, storeKind } from '@software-factory/store';
 import type { Logger } from 'pino';
 import type { Sql } from 'postgres';
 import type { Moves } from '../github/scanning.ts';
+import { rowKey } from '../line/patching-alerts.ts';
 import type { Outbox } from '../outbox.ts';
 import { compare } from './compare.ts';
 import { type Day, dayOf, type PatchPull, type RepositoryRead, sameDay, scannedOf } from './day.ts';
 import type { RunningContainer } from './running.ts';
-import { KEEP_DAY_HOURS, type Next } from './schedule.ts';
+import { KEEP_DAY_HOURS, type Next, SETTLING_MS } from './schedule.ts';
 import { sendsOf } from './sends.ts';
 
 /**
@@ -42,6 +49,11 @@ export type Pass =
    * moment when a deploy restarts it and the sense together. Nothing is appended.
    */
   | { pass: 'refused'; why: string[] }
+  /**
+   * The cluster does not run a pin yet that the last day did not say so of: nothing is appended while it may settle.
+   * `rows` are the new rows' keys.
+   */
+  | { pass: 'settling'; rows: string[] }
   | { pass: 'not-real' };
 
 interface SenseOptions {
@@ -87,16 +99,28 @@ export function unread(error: unknown): boolean {
  */
 export const MOST_REFUSED = 21;
 
-/** When the next pass is, after this one (`schedule.ts`): shortly after a pass refused, else an hour on. */
+/**
+ * How many passes in a row wait for a new `not-running` row to go before the day is appended with it: six, five
+ * minutes apart (`SETTLING_MS`), so a row Martin sees has stood half an hour. A sense restarted counts again, so a
+ * pass waits only while the store's last day is younger than `KEEP_DAY_HOURS`: restarts hold a day no longer than
+ * that, and never the day that says the sense still reads. With no day in the store there is nothing to wait by.
+ */
+export const MOST_SETTLING = 6;
+
+/**
+ * When the next pass is, after this one (`schedule.ts`): shortly after a pass refused, in five minutes after one that
+ * waits for a row to settle, else an hour on.
+ */
 export function nextAfter(result: Pass): { next: Next } {
-  return { next: result.pass === 'refused' ? 'shortly' : 'hour' };
+  return { next: result.pass === 'refused' ? 'shortly' : result.pass === 'settling' ? 'settling' : 'hour' };
 }
 
 /**
- * What `factory patching --once` exits with: 0 for a day read, 1 for a read that failed, 75 for a pass refused.
+ * What `factory patching --once` exits with: 0 for a day read, 1 for a read that failed, 75 for a pass refused or one
+ * that waits for a row to settle, which appended no day.
  */
 export function exitCode(result: Pass): number {
-  return result.pass === 'failed' ? 1 : result.pass === 'refused' ? 75 : 0;
+  return result.pass === 'failed' ? 1 : result.pass === 'refused' || result.pass === 'settling' ? 75 : 0;
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -111,6 +135,8 @@ export class PatchingSense {
   readonly #now: () => Date;
   /** How many passes in a row the worker's door has refused. */
   #refused = 0;
+  /** How many passes in a row have waited for a new `not-running` row to settle. */
+  #settling = 0;
 
   constructor({ sql, events, outbox, senses, repositories, log, now = () => new Date() }: SenseOptions) {
     // A day holds one or two repositories (`patching.read`): more could never be appended, so it would never read.
@@ -212,13 +238,25 @@ export class PatchingSense {
     const last = await this.#last();
     // A day unchanged is appended again once the last is `KEEP_DAY_HOURS` old, so a quiet day reads apart from a
     // sense that stopped.
-    const unchanged = sameDay(day, last?.day ?? null) && now.getTime() - (last?.at ?? 0) < KEEP_DAY_HOURS * 3_600_000;
-    if (!unchanged) await this.#events.append(dayEvent(day, now));
+    const kept = now.getTime() - (last?.at ?? 0) < KEEP_DAY_HOURS * 3_600_000;
+    const unchanged = sameDay(day, last?.day ?? null) && kept;
+    // A pin the cluster does not run yet, new since the last day, is most often a rollout or a scan in flight: the day
+    // waits for it to go, a few passes in a row, and never past the age at which a day is appended whatever it says.
+    const had = new Set((last?.day.rows ?? []).map(rowKey));
+    const fresh = day.rows.filter((row) => row.row === 'not-running' && !had.has(rowKey(row))).map(rowKey);
+    const settling = last !== null && kept && fresh.length > 0 && this.#settling < MOST_SETTLING;
+    this.#settling = settling ? this.#settling + 1 : 0;
+    if (settling)
+      this.#log.info(
+        { rows: fresh, pass: this.#settling, of: MOST_SETTLING },
+        `patching: the cluster does not run ${fresh.length === 1 ? 'a pin' : `${fresh.length} pins`} yet, so the day is read again in ${SETTLING_MS / 60_000} minutes`,
+      );
+    else if (!unchanged) await this.#events.append(dayEvent(day, now));
     // Every pass that reads sends, the day changed or not: the same send has the same id, and the inbox keeps the first,
     // so a sense restarted sends nothing twice, and a send that failed goes again at the next pass.
     const unsent = await this.#send(reads.map((read) => read.moves));
     if (unsent.length) {
-      const appended = unchanged ? 'the day unchanged' : 'the day appended';
+      const appended = settling ? 'the day waiting' : unchanged ? 'the day unchanged' : 'the day appended';
       // The store refused the connection, as a new pod's are until the network policy admits it: sent again shortly.
       if (unsent.every((u) => u.refused) && this.#refused + 1 < MOST_REFUSED) {
         this.#refused++;
@@ -230,6 +268,7 @@ export class PatchingSense {
       this.#log.error({ failed }, `patching: ${failed.length} of the moves were not sent to triage, ${appended}`);
       return { pass: 'failed', failed };
     }
+    if (settling) return { pass: 'settling', rows: fresh };
     return unchanged ? { pass: 'unchanged', day } : { pass: 'appended', day };
   }
 

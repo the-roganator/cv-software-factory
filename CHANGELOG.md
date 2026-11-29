@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.15.0](https://github.com/the-roganator/cv-software-factory/compare/v0.14.0...v0.15.0) (2026-11-29)
+
+
+### Features
+
+* **console:** Patching under Needs you, and a press anywhere on a summary or Spend opens it ([#1262](https://github.com/the-roganator/cv-software-factory/issues/1262)) ([9868325](https://github.com/the-roganator/cv-software-factory/commit/9868325c1910d4289aab0764be9648894cd738d5))
+* **line:** Just one takes the work items Martin picks, one at a time, each carried to its end ([#1267](https://github.com/the-roganator/cv-software-factory/issues/1267)) ([7082ca6](https://github.com/the-roganator/cv-software-factory/commit/7082ca6129c4e2277fb4038b49a68e1366701aa9))
+
+
+### Bug Fixes
+
+* **console:** no sense's name runs into Seen by's checks, and a sheet's GitHub links open a new tab ([#1269](https://github.com/the-roganator/cv-software-factory/issues/1269)) ([6785a88](https://github.com/the-roganator/cv-software-factory/commit/6785a88f128f22e03271121edeafafccc6c62539))
+* **console:** Patching's counts, headers and Done's line, tidied ([#1265](https://github.com/the-roganator/cv-software-factory/issues/1265)) ([b604d8a](https://github.com/the-roganator/cv-software-factory/commit/b604d8af327a9d3c82959066cf7991ec53c70924))
+* **patching:** report a pin the cluster does not run yet once it has stood half an hour ([#1258](https://github.com/the-roganator/cv-software-factory/issues/1258)) ([f3e574e](https://github.com/the-roganator/cv-software-factory/commit/f3e574eccef6880a7a402cdb91cf6393d9a2e7e6))
+* **store:** latestPhone reads Martin's latest switch whatever its version ([#1257](https://github.com/the-roganator/cv-software-factory/issues/1257)) ([cb01005](https://github.com/the-roganator/cv-software-factory/commit/cb0100572d9503b4e47d2082999dd73be813835f))
+* **triage:** hold nothing for a time a backend no longer keeps ([#1260](https://github.com/the-roganator/cv-software-factory/issues/1260)) ([623c513](https://github.com/the-roganator/cv-software-factory/commit/623c51394b1edb2c1b80b44f474f4e22606f0bbe))
+* **vulnerabilities:** read the cluster's images from CI's copies when their registry refuses ([#1249](https://github.com/the-roganator/cv-software-factory/issues/1249)) ([f070921](https://github.com/the-roganator/cv-software-factory/commit/f070921e4e29932113d6934215d240dbf66f2e25))
+
 ## [0.14.0](https://github.com/the-roganator/cv-software-factory/compare/v0.13.0...v0.14.0) (2026-11-29)
 
 

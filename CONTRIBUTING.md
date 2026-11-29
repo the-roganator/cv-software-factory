@@ -37,7 +37,7 @@ The toolchain moves only when someone upgrades it, or for a move the vulnerabili
 From a worktree of `main`:
 
 1. `mise upgrade --dry-run` lists what would move, and `mise upgrade` moves it and writes `mise.lock`.
-2. If pnpm moved, `packageManager` in `package.json` moves with it, as `pnpm@<version>+sha512.<hex>`, the hex being the release's integrity on npm: `npm view pnpm@<version> dist.integrity | cut -d- -f2 | base64 -d | xxd -p -c 256`. Then `pnpm install`, which records the new pnpm in `pnpm-lock.yaml`.
+2. If pnpm moved, `packageManager` in `package.json` moves with it, as `pnpm@<version>+sha512.<hex>`, the hex being the release's integrity on npm: `node -e 'console.log(Buffer.from(process.argv[1].split("-")[1], "base64").toString("hex"))' "$(npm view pnpm@<version> dist.integrity)"`. Then `pnpm install`, which records the new pnpm in `pnpm-lock.yaml`.
 3. Every checksum in `mise.lock` is a SHA-256, which the runner image and `scripts/toolchain.test.ts` both expect, but mise can write a `sha512:` one for the platform it runs on. Download that release, check its SHA-512 is the one mise wrote, and put its SHA-256 (`shasum -a 256`) in its place.
 4. `mise install`, then `mise exec -- make check` and `mise exec -- make e2e`. Run them through mise: a shell where mise is not activated runs the previous pnpm, and `apps/runner/test/prepare.test.ts` fails on it.
 5. A `chore(toolchain)` pull request with `mise.lock` and whatever else moved, its description listing each tool from one version to the next.

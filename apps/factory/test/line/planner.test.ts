@@ -1225,6 +1225,22 @@ describe('the planner planning again', () => {
       'Why it came back: the work returned from verify: The probe still saw it.',
     );
     expect(why({ ...held, answered: false, cause: 'spec' })).toContain('Martin sent it back to you.');
+    // The coder kept failing at the spec, and he sent it here rather than running the coder again.
+    const failing = why({ ...held, cause: 'failures', reason: 'The coder failed 2 times: no result' });
+    expect(failing).toContain(
+      'Why it came back: a step kept failing on the work your spec asks for, and was held for Martin: The coder failed 2 times: no result.',
+    );
+    expect(failing).toContain(
+      'He sent it to you rather than running the step again: the spec is what he judges must change.',
+    );
+    expect(failing).toContain('So change the spec as his answer asks, and keep the rest of it as it is.');
+    // A move whose issue names another target than the spec was written for: nobody's answer, and the quotes change.
+    const retargeted = why({ cause: 'retargeted' });
+    expect(retargeted).toContain(
+      'Why it came back: the scan names another target for the move than the one your last spec was written for.',
+    );
+    expect(retargeted).toContain('a quote of the older target’s line no longer holds');
+    expect(retargeted).not.toContain('He sent it to you');
     // Sent back from a hold whose words would have gone to the coder: the spec is what he judges wrong.
     const review = why({ ...held, approved: false, cause: 'review', reason: 'Test integrity failed' });
     expect(review).toContain('the change was held for Martin at review: Test integrity failed.');

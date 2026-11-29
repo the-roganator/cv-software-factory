@@ -761,6 +761,17 @@ function whyBack(replan: Replan, asked: Asked['kind'], hisWords: boolean, shippe
       return [`Why it came back: the work returned from ${replan.from}: ${replan.reason.replace(/[.\s]+$/, '')}.`];
     case 'reopened':
       return ['Why it came back: the ticket reopened, as said above.'];
+    case 'retargeted':
+      return [
+        'Why it came back: the scan names another target for the move than the one your last spec was written for. The newest of what the dependency sense saw, above, is the move as it is now, and the line writes its pins.',
+        'So write each criterion for that target, quoting the newest signal’s lines: a quote of the older target’s line no longer holds. Keep the scope and the rest of the spec unless the new target changes what the app needs.',
+      ];
+    case 'failures':
+      return [
+        `Why it came back: a step kept failing on the work your spec asks for, and was held for Martin: ${replan.reason.replace(/[.\s]+$/, '')}.`,
+        heDid(replan, 'He sent it to you rather than running the step again: the spec is what he judges must change.'),
+        `So change the spec ${replan.answered ? 'as his answer asks' : 'for why it was held'}, and keep the rest of it as it is.`,
+      ];
     case 'scope':
       if (replan.needs) {
         return [

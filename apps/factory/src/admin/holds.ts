@@ -45,6 +45,7 @@ import {
   MARTIN_ANSWER_CHARS,
   type NewEvent,
   type RawEvent,
+  type Stage,
   sharesWords,
   takesWords,
   upcast,
@@ -84,10 +85,11 @@ export interface Answered {
   shared: boolean;
 }
 
-/** A work item's open hold: its event's id, and its cause. */
+/** A work item's open hold: its event's id, its cause, and the stage it holds the work item at. */
 interface OpenHold {
   id: string;
   cause: HoldCause;
+  stage: Stage;
 }
 
 /**
@@ -149,7 +151,7 @@ export async function openHold(tx: TransactionSql, workItem: string): Promise<Ho
         ) {
           break;
         }
-        open = { id: row.id, cause: event.payload.cause };
+        open = { id: row.id, cause: event.payload.cause, stage: event.payload.stage };
         break;
       case 'spec.written':
         if (open?.cause === 'spec') {
@@ -315,7 +317,7 @@ export async function answerHold(
             : 'Your words here are public anyway: send them without sharing.',
         );
       }
-      if (!answersTo(open.cause).includes(decision)) {
+      if (!answersTo(open.cause, open.stage).includes(decision)) {
         throw new Refused('answer', 422, 'That answer does nothing for this hold, so it takes another.');
       }
       const takes = takesWords(decision);

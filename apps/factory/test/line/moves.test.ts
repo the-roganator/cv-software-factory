@@ -117,8 +117,11 @@ async function withholdPublic(workItem: string) {
   await owner`alter table events enable trigger events_only_forget`;
 }
 
-/** A spec for the move, its criteria quoting the signal's lines, as the planner's prompt asks. */
-const planner = () =>
+/**
+ * A spec for the move, its criteria quoting the signal's lines, as the planner's prompt asks: the advisory of the
+ * newest signal, the first the prompt names, since a quote of an older signal's line is refused.
+ */
+const planner = (request?: { prompt?: string }) =>
   handback({
     verdict: 'spec',
     spec: {
@@ -131,7 +134,7 @@ const planner = () =>
           from: 'signal 1',
           // Shown by a test, so the coder runs, as these tests of the issue and the pull request need.
           shownBy: 'test',
-          quote: 'GHSA-0000-0000-0001 in invented-pkg',
+          quote: `${/GHSA-\d{4}-\d{4}-\d{4}/.exec(request?.prompt ?? '')?.[0] ?? 'GHSA-0000-0000-0001'} in invented-pkg`,
         },
       ],
     },
@@ -585,8 +588,8 @@ describe('a newer target for a move the line has open', () => {
   const pinsTo = (to: string) =>
     `diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml\n--- a/pnpm-lock.yaml\n+++ b/pnpm-lock.yaml\n@@ -41 +41 @@\n-  invented-pkg@2.0.0:\n+  invented-pkg@${to}:\n`;
   /** A spec for the move that asks for nothing but the move: Build is the pin step alone. */
-  const alone = () => {
-    const spec = (planner().result as { spec: typeof SPEC }).spec;
+  const alone = (request?: { prompt?: string }) => {
+    const spec = (planner(request).result as { spec: typeof SPEC }).spec;
     return handback({
       verdict: 'spec',
       spec: {
@@ -614,7 +617,12 @@ describe('a newer target for a move the line has open', () => {
     const { pass, steps, github } = line({ planner, coder: () => handback(CODED, PATCH) });
     await pass(); // the issue, and the planner
     await newer(workItem);
-    await pass(); // the issue again, then the coder
+    await pass(); // the issue again, then the planner again, whose spec was written for the older target
+    expect(steps.requests.map((r) => r.agent)).toEqual(['planner', 'planner']);
+    expect(steps.requests.at(-1)?.prompt).toContain(
+      'Why it came back: the scan names another target for the move than the one your last spec was written for.',
+    );
+    await pass(); // the coder
     expect(github.acts.filter((a) => a.action === 'openIssue')).toHaveLength(1);
     const written = github.acts.filter((a) => a.action === 'updateIssue');
     expect(written).toHaveLength(1);
@@ -753,7 +761,10 @@ describe('a newer target for a move the line has open', () => {
     });
     await newer(workItem);
     github.acts.length = 0;
-    await pass(); // the issue again, Build afresh, and the pin step from main
+    await pass(); // the issue again, and the planner again
+    expect(steps.requests.at(-1)).toMatchObject({ agent: 'planner' });
+    expect(await payloads(workItem, 'spec.written')).toHaveLength(2);
+    await pass(); // Build afresh, and the pin step from main
     expect((await payloads(workItem, 'work.returned'))[0]).toEqual({
       from: 'review',
       to: 'build',
@@ -822,7 +833,8 @@ describe('a newer target for a move the line has open', () => {
     const older = github.pulls.get(12)?.head.sha;
     expect(github.bodies.get(12)).toContain('Moves invented-pkg past its advisory.');
     await newer(workItem);
-    await pass(); // the issue again, Build afresh
+    await pass(); // the issue again, and the planner again
+    await pass(); // Build afresh
     expect(github.pulls.get(12)?.draft).toBe(true);
     // Its description is the draft's a first push writes, at the push: no word of the older head's is left in it.
     expect(github.bodies.get(12)).toBe(opened);
@@ -858,6 +870,7 @@ describe('a newer target for a move the line has open', () => {
     expect(steps.requests.at(-1)).toMatchObject({ agent: 'coder', round: 1 });
     await newer(workItem);
     github.acts.length = 0;
+    await pass(); // the planner again
     await pass();
     const again = steps.requests.at(-1);
     expect(again).toMatchObject({ agent: 'coder', round: 2, commit: MAIN, move: { to: '2.0.3' } });
@@ -909,6 +922,7 @@ describe('a newer target for a move the line has open', () => {
     await pass();
     await pass();
     await events.append([event(workItem, 'signal.received', routine('2.0.3'), 'triage')]);
+    await pass(); // the planner again
     await pass();
     const { body } = (github.acts.find((a) => a.action === 'updateIssue')?.args ?? { body: '' }) as { body: string };
     expect(body).toContain('to `2.0.3`');

@@ -74,7 +74,7 @@ export function useChunks(parts: readonly { load: () => Promise<void> }[], now: 
 }
 
 interface LaterProps {
-  /** What the part is, in the notice's words: "Needs you, Controls, Flags, Patching, Guardrails and Spend". */
+  /** What the part is, in the notice's words: "Needs you, Patching, Controls, Flags, Guardrails and Spend". */
   what: string;
   /** Whether it is one thing ("it") rather than several ("them"). */
   one?: boolean;

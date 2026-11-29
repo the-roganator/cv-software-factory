@@ -34,6 +34,21 @@ async function patching(page: Page, as: 'visitor' | 'martin' = 'visitor', at?: n
 
 test.use({ viewport: WIDTHS.desktop });
 
+test('a press anywhere on the summary opens the sheet, as its link does, and the keyboard still has the one link', async ({
+  page,
+}) => {
+  await adminService(page, 'visitor');
+  await page.goto(consoleUrl());
+  await ready(page);
+  await expect(summary(page).getByRole('button')).toHaveCount(1);
+  // Its counts, well away from the link: the link's press covers the panel, so it is the panel that is pressed.
+  await summary(page).locator('.sum-clr').scrollIntoViewIfNeeded();
+  const counts = await summary(page).locator('.sum-clr').boundingBox();
+  if (!counts) throw new Error('no counts');
+  await page.mouse.click(counts.x + counts.width / 2, counts.y + counts.height / 2);
+  await expect(page.getByRole('dialog', { name: 'Patching' })).toBeVisible();
+});
+
 test('the summary counts every open finding and what the moves clear at a glance, and says why it needs Martin', async ({
   page,
 }) => {

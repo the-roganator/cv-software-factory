@@ -91,6 +91,21 @@ test('with attacks run, the summary says the last attack, and Martin reads that 
   await expect(lines.last()).toHaveText('An attack is running: Shipping an image it built itself');
 });
 
+test('a press anywhere on the summary, the strip too, opens the sheet, and the keyboard still has the one link', async ({
+  page,
+}) => {
+  await page.goto(consoleUrl());
+  await ready(page);
+  await expect(summary(page).getByRole('button')).toHaveCount(1);
+  // The strip, well away from the link: the link's press covers the panel, so it is the panel that is pressed.
+  const strip = summary(page).locator('.gr-strip');
+  await strip.scrollIntoViewIfNeeded();
+  const box = await strip.boundingBox();
+  if (!box) throw new Error('no strip');
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(panel(page)).toBeVisible();
+});
+
 test('a work item’s link hands the sheet over with no gap, while the work item’s code is still on its way', async ({
   page,
 }) => {

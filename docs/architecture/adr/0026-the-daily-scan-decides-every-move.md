@@ -24,7 +24,7 @@ Both are made, reviewed and merged the same way. A pin with a fix that day gets 
 ### How long a release waits
 
 - **Content waits a day.** An image's tag and a chart's version are whatever their publisher pushed last, and they have no release age of their own. No move lands at an image digest or a chart version the scan first saw less than a day ago. Packages already have this wait from pnpm, and tools from mise.
-- **A routine update waits three days, seven for a major,** on top of that. The wait counts from a date the publisher cannot write: npm's publish time, GitHub's publication of a k3s release, or for an image or a chart the day the scan first saw the release.
+- **A routine update waits three days, seven for a major.** The content's day runs within that wait, not after it. The wait counts from a date the publisher cannot write: npm's publish time, GitHub's publication of a k3s release, or for an image or a chart the day the scan first saw the release.
 - **A fix does not wait those days.** Not patching is the danger there.
 
 ### Who makes each move
@@ -35,6 +35,7 @@ Each move has a **lane** that says who makes it:
 - **The line,** in the app's repository, as a work item like any other.
 - **The cluster,** for k3s: its pull request merges as any other, and `make upgrade-cluster` then applies it.
 - **An issue, for the owner,** for what the App may not write (a workflow's pin) and for a fix of the Claude Agent SDK that clears no Critical. The SDK is the loop every agent step runs in, so its update waits for a live bench run.
+- **Nobody,** for a line no longer built: there is nothing to move to, and an issue says so.
 
 No lane waits for Dependabot. Dependabot's security updates move direct dependencies only, read no chart, no k3s and no mise, and keep their own schedule. It still proposes what the scan does not list, such as the actions the workflows use.
 
@@ -65,7 +66,7 @@ The scan must remember things from one run to the next: the day each finding was
 - **Publisher dates are not trusted.** An image's build time and a chart index's `created` field are written by whoever publishes them, so a backdated release would skip the wait it exists for. The day the scan first saw a release is the only date nobody else writes.
 - **A day, because every other pin already has one.** pnpm holds a package release a day by default; an image had nothing. The day delays the start of a fix, not its deadline: the clock starts when the wait ends.
 - **Better than the pin, because a move costs something.** Each move costs a round of checks and a merge, and may break something. Trading one finding for another as bad buys nothing for that cost.
-- **Within the major, because the smaller move merges sooner.** A move within the major can merge at the Guarded level, so it clears what it can while the major waits for the owner or for Lights-out.
+- **Within the major, because the smaller move merges sooner.** A move within the major can merge at the Guarded level, so it clears what it can while a major that clears no Critical waits for the owner or for Lights-out.
 - **A chart's major at once, because a small move must not delay a worse finding.** A chart release that clears only Lows would push the move that clears a High behind a second scan. A chart is one pin, so its major can be taken whole. A package cannot always: a copy that only another package brings in cannot cross a major without an override.
 - **Waiting is listed, because absence reads as success.** A fix that waits and is not listed looks fixed to anything that counts open findings from the moves.
 - **An artifact, not the alerts or a cache.** Reading the alerts back would mean paging about 10,000 of them, about 100 seconds each time, while they are still changing after an upload. A cache cannot be read from outside a workflow, and a pull request's run can restore one. One file, uploaded with `moves.json` on the same run, is one request and never out of step with it.
@@ -81,7 +82,7 @@ The scan must remember things from one run to the next: the day each finding was
 
 - A fix of an image or a chart lists a day after its release is first seen. A run with no state starts that wait again for every image and chart.
 - Where the move stays within the major and the next major clears more, the pin moves twice: the major is listed after the first move has merged.
-- A chart whose move is its major is held at Guarded as any major is, so the finding it clears waits for the owner or for Lights-out.
+- A chart whose move is its major and clears no Critical is held at Guarded as any such major is, so the finding it clears waits for the owner or for Lights-out. One that clears a Critical is a `move`.
 - A scan that stops holds every move in both repositories within 36 hours, and nothing else.
 - A routine update across a major waits for the owner at Guarded. Its pull request's description says so; it raises no alert and puts nothing in Needs you.
 - The app needs its own `scan-state` environment and key. Each repository's environment is open to `main` alone, and the settings check reports one missing or open wider.

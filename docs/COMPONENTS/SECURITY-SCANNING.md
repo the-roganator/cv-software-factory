@@ -116,7 +116,7 @@ What the state protects is the list of what is known to be vulnerable and not ye
 | Whoever can delete artifacts or runs (`actions: write`) | Delete the state. | The next scan reads the alerts. No deadline moves. |
 | What runs in the scan's jobs and the gate's `move` job (Trivy, crane, cosign, Helm, pnpm, mise, git) | Read the job's environment or files. | The key is in one step's environment, and the script deletes it before starting any of them. pnpm and mise run with no script and no pnpmfile, and nothing of the scanned repository or the pull request runs. |
 | Someone with the key (leaked from the cluster's Secret or from GitHub) | Open every state sealed with it until it is changed. | They learn what anyone scanning the public repository with Trivy would, plus the deadlines. They cannot make a state a reader takes: that needs a run of the scan on the default branch. `make scan-state-key`, after the Secret's entry is deleted, makes a new key; old states expire within 90 days. |
-| The GitHub worker, compromised | Open the states. | No more than its App's token already reads (the alerts). It cannot write one. |
+| The GitHub worker, compromised | Open the states. | It learns what anyone scanning the public repository with Trivy would, plus the deadlines, as someone with the key does. It cannot write one. |
 
 What this does not protect: a scan run by hand on the default branch writes a state as any run does, and Trivy's own answer is trusted, as everywhere in the scan.
 

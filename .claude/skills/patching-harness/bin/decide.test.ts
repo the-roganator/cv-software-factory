@@ -20,6 +20,7 @@ import {
   type FullMove,
   factoryBusy,
   forgeFault,
+  freshDayStep,
   type HoldFacts,
   holdBroken,
   holdDecided,
@@ -36,6 +37,7 @@ import {
   majorNotFirst,
   movedUnder,
   moveFits,
+  NO_DAY,
   NO_VERDICT,
   notListed,
   PIN_PASS_LIMIT_MS,
@@ -60,8 +62,11 @@ import {
   routineMajorBranch,
   rowFault,
   type ScanRun,
+  SENSE_PASS_MS,
+  SENSE_SETTLE_MS,
   saysNotPulled,
   sendOfScan,
+  sensePass,
   settleMs,
   shownAs,
   spentFault,
@@ -1822,5 +1827,35 @@ describe("the sense's day", () => {
     expect(stale.lines[1]).toMatch(/#41 4a: FAULT rule none and hold `verdict`/);
     expect(stale.lines.at(-1)).toBe("  the public's day: FAULT row 2, #42: the public has a move's package");
     expect(stale.lines.join('\n')).not.toContain('left-pad');
+  });
+});
+
+describe('the day a restarted sense is asked for', () => {
+  const waits =
+    '{"rows":["not-running o/r x"],"pass":1,"of":6,"msg":"patching: the cluster does not run a pin yet, so the day is read again in 5 minutes"}';
+  const four = '{"msg":"patching: the cluster does not run 4 pins yet, so the day is read again in 5 minutes"}';
+  const started = '{"msg":"patching: reading now, then each hour"}';
+
+  it('is read once a pass appended or found nothing changed, and waiting while its passes only wait on a pin', () => {
+    expect(sensePass('')).toBe('none');
+    expect(sensePass(started)).toBe('none');
+    expect(sensePass(`${started}\n${waits}`)).toBe('waiting');
+    expect(sensePass(`${started}\n${four}\n${four}`)).toBe('waiting');
+    expect(sensePass(`${started}\n${waits}\n{"msg":"patching: the day appended"}`)).toBe('read');
+    expect(sensePass(`${started}\n{"msg":"patching: nothing changed, nothing appended"}`)).toBe('read');
+  });
+
+  it('is kept when read, waited five minutes for, and never an older day in its place', () => {
+    const min = 60_000;
+    expect(freshDayStep('read', 0, false)).toBe('keep');
+    expect(freshDayStep('none', 4 * min, false)).toBe('wait');
+    expect(freshDayStep('none', 5 * min, true)).toBe('none');
+    expect(freshDayStep('waiting', 4 * min, false)).toBe('wait');
+    expect(freshDayStep('waiting', 5 * min, false)).toBe('waiting');
+    // The read at the end of a watch waits for the settled day, the sense's own half hour more and no longer.
+    expect(freshDayStep('waiting', 34 * min, true)).toBe('wait');
+    expect(freshDayStep('waiting', 35 * min, true)).toBe('waiting');
+    expect(SENSE_PASS_MS + SENSE_SETTLE_MS).toBe(35 * min);
+    expect(NO_DAY.waiting).toBe('the sense is waiting on a pin the cluster does not run yet: no day read');
   });
 });

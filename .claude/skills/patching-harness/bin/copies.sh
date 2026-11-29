@@ -306,7 +306,7 @@ refusal_images() {
   git -C . worktree remove --force "$sign"
   local run=
   for _ in $(seq 1 30); do
-    run=$(gh run list -R "$FACTORY_COPY" -w other-identity.yml -L 5 --json databaseId,headSha \
+    run=$(gh_retry run list -R "$FACTORY_COPY" -w other-identity.yml -L 5 --json databaseId,headSha \
       --jq ".[] | select(.headSha == \"$head\") | .databaseId" | head -1)
     [[ -n $run ]] && break; sleep 10
   done
@@ -474,7 +474,7 @@ SUMMONED="chore(scratch): ask Dependabot to look now"
 back_to_baseline() { # <copy> <its clone> <the baseline's commit> <main's commit>
   local copy=$1 dir=$2 base=$3 main=$4 beyond pushed=0
   [[ $main != "$base" ]] || return 0
-  beyond=$(gh api "repos/$copy/compare/$base...$main" \
+  beyond=$(gh_retry api "repos/$copy/compare/$base...$main" \
     -q '[.status, .behind_by, ([.commits[].commit.message | split("\n")[0]] | unique | join("|"))] | @tsv') || return 1
   [[ $beyond == $'ahead\t0\t'"$SUMMONED" ]] || return 1
   say "$copy: main is the baseline and a commit that summoned Dependabot: put back at the baseline"
@@ -504,7 +504,7 @@ pin_images() {
     gh_retry workflow run build.yml -R "$copy" --ref main
     # The run this dispatch started: by its event and its time, not merely the newest.
     for _ in $(seq 1 30); do
-      run=$(gh run list -R "$copy" -w build.yml -e workflow_dispatch -L 5 --json databaseId,createdAt,headSha \
+      run=$(gh_retry run list -R "$copy" -w build.yml -e workflow_dispatch -L 5 --json databaseId,createdAt,headSha \
         --jq "[.[] | select(.createdAt >= \"$since\" and .headSha == \"$sha\")][0].databaseId // empty")
       [[ -n $run ]] && break; sleep 10
     done
@@ -576,9 +576,9 @@ dependabot_remake() { # <copy>: the regex of those closed when stale, for a summ
 dependabot_fresh_or_closed() { # <copy> <number> <title> <branch>
   local copy=$1 n=$2 title=$3 branch=$4 oid head mergeable since
   since=$(baseline_pushed_at "$copy")
-  oid=$(gh pr view "$n" -R "$copy" --json headRefOid --jq .headRefOid)
-  mergeable=$(gh pr view "$n" -R "$copy" --json mergeable --jq .mergeable)
-  head=$(gh api "repos/$copy/commits/$oid" --jq .commit.committer.date)
+  oid=$(gh_retry pr view "$n" -R "$copy" --json headRefOid --jq .headRefOid)
+  mergeable=$(gh_retry pr view "$n" -R "$copy" --json mergeable --jq .mergeable)
+  head=$(gh_retry api "repos/$copy/commits/$oid" --jq .commit.committer.date)
   # Both are GitHub's UTC times to the second, which sort as text.
   if [[ $mergeable != CONFLICTING && ! $head < $since ]]; then
     echo "  kept Dependabot's #$n ($title): made since main was last put at the baseline"
@@ -586,7 +586,8 @@ dependabot_fresh_or_closed() { # <copy> <number> <title> <branch>
   fi
   gh_retry pr close "$n" -R "$copy" -c "Closed for the patching tests: it conflicts with main or is from before the baseline, and a run that needs one has Dependabot open it afresh." >/dev/null
   for _ in $(seq 1 12); do
-    if ! gh api "repos/$copy/git/ref/heads/$branch" >/dev/null 2>&1; then
+    # Gone only on GitHub's 404: a 5xx that outlasts its tries is no answer, and the branch is asked for again.
+    if gh_gone api "repos/$copy/git/ref/heads/$branch"; then
       echo "  closed Dependabot's #$n ($title): it conflicts with main or is from before the baseline, and Dependabot took the close"
       return 0
     fi
@@ -601,7 +602,7 @@ dependabot_keep() { # <copy>: the regex of the pull requests its tests need
 dependabot_only_needed() { # <copy>
   local copy=$1 keep as_is; keep=$(dependabot_keep "$1"); as_is=$(dependabot_as_is "$1")
   local remake; remake=$(dependabot_remake "$1")
-  gh pr list -R "$copy" --author app/dependabot --state open --limit 200 --json number,title,headRefName \
+  gh_retry pr list -R "$copy" --author app/dependabot --state open --limit 200 --json number,title,headRefName \
     --jq '.[] | "\(.number)\t\(.title | ascii_downcase)\t\(.headRefName)"' |
     while IFS=$'\t' read -r n title branch; do
       if ! grep -qE -- "$keep" <<<"$title"; then
@@ -623,17 +624,17 @@ dependabot_only_needed() { # <copy>
 # the baseline's commit was made (harness.ts's `baselinePushedAt`).
 baseline_pushed_at() { # <copy>
   local copy=$1 sha at
-  sha=$(gh api "repos/$copy/commits/baseline" --jq .sha)
-  at=$(gh api "repos/$copy/activity?ref=refs/heads/main&per_page=100" \
+  sha=$(gh_retry api "repos/$copy/commits/baseline" --jq .sha)
+  at=$(gh_retry api "repos/$copy/activity?ref=refs/heads/main&per_page=100" \
     --jq "[.[] | select(.after == \"$sha\")][0].timestamp // empty")
-  [[ -n $at ]] || at=$(gh api "repos/$copy/commits/baseline" --jq .commit.committer.date)
+  [[ -n $at ]] || at=$(gh_retry api "repos/$copy/commits/baseline" --jq .commit.committer.date)
   printf %s "$at"
 }
 dependabot_reopen() { # <copy>
   local copy=$1 keep as_is remake; keep=$(dependabot_keep "$1"); as_is=$(dependabot_as_is "$1"); remake=$(dependabot_remake "$1")
   local open closed one n title reopened=() since oid head mergeable behind=
-  open=$(gh pr list -R "$copy" --author app/dependabot --state open --limit 200 --json title --jq '.[].title | ascii_downcase')
-  closed=$(gh pr list -R "$copy" --author app/dependabot --state closed --limit 200 --json number,title,mergedAt \
+  open=$(gh_retry pr list -R "$copy" --author app/dependabot --state open --limit 200 --json title --jq '.[].title | ascii_downcase')
+  closed=$(gh_retry pr list -R "$copy" --author app/dependabot --state closed --limit 200 --json number,title,mergedAt \
     --jq '.[] | select(.mergedAt == null) | "\(.number)\t\(.title | ascii_downcase)"')
   while IFS= read -r one; do
     [[ -n $one && $one != '^$' ]] || continue
@@ -663,9 +664,9 @@ dependabot_reopen() { # <copy>
   [[ ${#reopened[@]} -gt 0 ]] || return 0
   since=$(baseline_pushed_at "$copy")
   for n in "${reopened[@]}"; do
-    oid=$(gh pr view "$n" -R "$copy" --json headRefOid --jq .headRefOid)
-    mergeable=$(gh pr view "$n" -R "$copy" --json mergeable --jq .mergeable)
-    head=$(gh api "repos/$copy/commits/$oid" --jq .commit.committer.date)
+    oid=$(gh_retry pr view "$n" -R "$copy" --json headRefOid --jq .headRefOid)
+    mergeable=$(gh_retry pr view "$n" -R "$copy" --json mergeable --jq .mergeable)
+    head=$(gh_retry api "repos/$copy/commits/$oid" --jq .commit.committer.date)
     # Both are GitHub's UTC times to the second, which sort as text.
     if [[ $mergeable == CONFLICTING || $head < $since ]]; then behind=$n; fi
   done
@@ -684,12 +685,12 @@ forget_closed() { # <copy>
   local copy=$1
   # shellcheck source=/dev/null
   source "$SKILL/app.env"
-  gh pr list -R "$copy" --author "app/$SCRATCH_APP_SLUG" --state closed --limit 500 --json number,title,mergedAt,body \
+  gh_retry pr list -R "$copy" --author "app/$SCRATCH_APP_SLUG" --state closed --limit 500 --json number,title,mergedAt,body \
     --jq '.[] | select(.mergedAt == null) | select((((.title | startswith("chore(reset): ")) or (.title | startswith("[reset] "))) | not) or (.body | test("<!-- factory: pin-edits [0-9a-f]{64} -->"))) | "\(.number)\t\(.title)"' |
     while IFS=$'\t' read -r n title; do
       # The body in a file, not a pipe, so the edit can be made again (gh_retry).
       local body; body=$(mktemp)
-      gh pr view "$n" -R "$copy" --json body --jq .body | sed -E 's/<!-- factory: pin-edits [0-9a-f]{64} -->/<!-- factory: pin-edits reset -->/' >"$body" &&
+      gh_retry pr view "$n" -R "$copy" --json body --jq .body | sed -E 's/<!-- factory: pin-edits [0-9a-f]{64} -->/<!-- factory: pin-edits reset -->/' >"$body" &&
         gh_retry pr edit "$n" -R "$copy" --title "chore(reset): $(printf %s "${title#\[reset\] }" | sed -E "s/^[a-z]+(\\([a-z0-9-]+\\))?!?: //")" --body-file "$body" >/dev/null && echo "  retitled #$n, closed by a reset"
       rm -f "$body"
     done
@@ -697,9 +698,9 @@ forget_closed() { # <copy>
 
 dependabot_like_real() { # <copy> <real>
   local copy=$1 real=$2 closed keep; keep=$(dependabot_keep "$1")
-  closed=$(gh pr list -R "$real" --author app/dependabot --state closed --limit 500 --json title,mergedAt \
+  closed=$(gh_retry pr list -R "$real" --author app/dependabot --state closed --limit 500 --json title,mergedAt \
     --jq '.[] | select(.mergedAt == null) | .title | ascii_downcase')
-  gh pr list -R "$copy" --author app/dependabot --state open --limit 200 --json number,title \
+  gh_retry pr list -R "$copy" --author app/dependabot --state open --limit 200 --json number,title \
     --jq '.[] | "\(.number)\t\(.title | ascii_downcase)"' |
     while IFS=$'\t' read -r n title; do
       # One a test needs stays, whatever the real repository did with its own of that title.
@@ -717,23 +718,23 @@ reset_one() { # <copy> <dir>
   # Pull requests: everything but Dependabot's is closed and its branch deleted. Dependabot's are closed by their
   # own rules (dependabot_like_real, dependabot_only_needed): closing one for a single dependency tells Dependabot to
   # skip that version for good.
-  gh pr list -R "$copy" --state open --limit 200 --json number,author,headRefName \
+  gh_retry pr list -R "$copy" --state open --limit 200 --json number,author,headRefName \
     --jq '.[] | select(.author.login != "app/dependabot") | "\(.number) \(.headRefName)"' |
     while read -r n branch; do gh_retry pr close "$n" -R "$copy" --delete-branch >/dev/null || true; done
   # Every other branch but main, baseline and Dependabot's.
-  gh api --paginate "repos/$copy/branches" --jq '.[].name' |
+  gh_retry api --paginate "repos/$copy/branches" --jq '.[].name' |
     { grep -vxE 'main|baseline|dependabot/.*' || true; } | while read -r b; do
       gh_retry api -X DELETE "repos/$copy/git/refs/heads/$b" >/dev/null || true
     done
   # Issues (the worker's), deleted, so the next run's numbers and texts are its own.
-  gh issue list -R "$copy" --state all --limit 500 --json id --jq '.[].id' | while read -r id; do
+  gh_retry issue list -R "$copy" --state all --limit 500 --json id --jq '.[].id' | while read -r id; do
     gh_retry api graphql -f query='mutation($id:ID!){deleteIssue(input:{issueId:$id}){clientMutationId}}' -f id="$id" >/dev/null
   done
   # Releases and every tag, which release-please makes from merges after the baseline.
-  gh release list -R "$copy" --limit 200 --json tagName --jq '.[].tagName' | while read -r t; do
+  gh_retry release list -R "$copy" --limit 200 --json tagName --jq '.[].tagName' | while read -r t; do
     gh_retry release delete "$t" -R "$copy" --yes --cleanup-tag >/dev/null || true
   done
-  gh api --paginate "repos/$copy/tags" --jq '.[].name' | while read -r t; do
+  gh_retry api --paginate "repos/$copy/tags" --jq '.[].name' | while read -r t; do
     gh_retry api -X DELETE "repos/$copy/git/refs/tags/$t" >/dev/null || true
   done
   # The scan's sealed state (the artifact `state`), so the next scan starts its clocks afresh: every image's digest
@@ -744,18 +745,18 @@ reset_one() { # <copy> <dir>
   # A scan still running (the baseline's own push starts one) would upload its state after the delete below, and the
   # next scan would read it: each is cancelled, and the delete waits until none runs, five minutes at most.
   local scans waited=0
-  while scans=$(gh run list -R "$copy" -w vulnerabilities.yml --limit 20 --json databaseId,status \
+  while scans=$(gh_retry run list -R "$copy" -w vulnerabilities.yml --limit 20 --json databaseId,status \
     --jq '[.[] | select(.status != "completed") | .databaseId] | join(" ")') && [[ -n "$scans" ]]; do
     for run in $scans; do gh run cancel "$run" -R "$copy" >/dev/null 2>&1 || true; done
     (( waited >= 300 )) && die "a scan of $copy is still running five minutes after it was cancelled: $scans"
     sleep 10; waited=$((waited + 10))
   done
-  gh api --paginate "repos/$copy/actions/artifacts?name=state" --jq '.artifacts[].id' | while read -r id; do
+  gh_retry api --paginate "repos/$copy/actions/artifacts?name=state" --jq '.artifacts[].id' | while read -r id; do
     gh_retry api -X DELETE "repos/$copy/actions/artifacts/$id" >/dev/null || true
   done
   # Code scanning: every analysis, and so every alert, so the next scan finds its findings anew.
   local next
-  while next=$(gh api "repos/$copy/code-scanning/analyses?per_page=100" --jq '[.[] | select(.deletable)][0].id' 2>/dev/null) \
+  while next=$(gh_retry api "repos/$copy/code-scanning/analyses?per_page=100" --jq '[.[] | select(.deletable)][0].id' 2>/dev/null) \
     && [[ -n "$next" && "$next" != null ]]; do
     gh_retry api -X DELETE "repos/$copy/code-scanning/analyses/$next?confirm_delete=true" >/dev/null || break
   done
@@ -767,7 +768,7 @@ reset_one() { # <copy> <dir>
   local sha; sha=$(git -C "$dir" rev-parse HEAD)
   if [[ $was == "$sha" ]]; then
     local codeql
-    codeql=$(gh run list -R "$copy" -w codeql.yml -e push -c "$sha" -L 1 --json databaseId --jq '.[0].databaseId // empty')
+    codeql=$(gh_retry run list -R "$copy" -w codeql.yml -e push -c "$sha" -L 1 --json databaseId --jq '.[0].databaseId // empty')
     if [[ -n $codeql ]] && gh_retry run rerun "$codeql" -R "$copy" >/dev/null; then
       echo "  main was already the baseline: CodeQL's push run $codeql on it runs again, for an analysis of main"
     else

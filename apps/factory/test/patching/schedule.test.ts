@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { everyHour, SHORTLY_MS, waitAfter } from '../../src/patching/schedule.ts';
+import { everyHour, SETTLING_MS, SHORTLY_MS, waitAfter } from '../../src/patching/schedule.ts';
 
 describe("the sense's reads", () => {
-  it('are an hour apart, or fifteen seconds after a pass the worker’s door refused', () => {
+  it('are an hour apart, fifteen seconds after a pass the worker’s door refused, or five minutes after one that waits', () => {
+    expect(waitAfter('settling')).toBe(SETTLING_MS);
+    expect(SETTLING_MS).toBe(300_000);
     expect(waitAfter('hour')).toBe(3_600_000);
     expect(waitAfter('shortly')).toBe(SHORTLY_MS);
     expect(SHORTLY_MS).toBe(15_000);

@@ -1606,6 +1606,41 @@ export function withheldFault(row: DayRow, pub: DayRow | undefined) {
     : undefined;
 }
 /**
+ * What the dependency sense's log says of its passes since it was restarted for a day: `read` once a pass appended the
+ * day or found it unchanged (commands/patching.ts's words), `waiting` while its passes have only waited for a pin the
+ * cluster does not run yet to settle (patching/sense.ts's), which appends no day, `none` before any pass.
+ */
+export function sensePass(log: string): 'read' | 'waiting' | 'none' {
+  if (/patching: (the day appended|nothing changed, nothing appended)/.test(log)) return 'read';
+  return /patching: the cluster does not run (a pin|\d+ pins) yet, so the day is read again/.test(log)
+    ? 'waiting'
+    : 'none';
+}
+/** How long a restarted sense has for its first pass, and how long its wait for a pin to settle is (patching/schedule.ts's `SETTLED_MS`). */
+export const SENSE_PASS_MS = 5 * 60_000;
+export const SENSE_SETTLE_MS = 30 * 60_000;
+/**
+ * What to do `waited` ms after the sense was restarted for a day: `keep` the day its pass read; `wait` on, five
+ * minutes for a first pass, and, where the read may wait for the settled day (`settle`: the one at the end of a watch),
+ * the settle more while the sense waits on a pin; or keep no day and say which, `waiting` or `none`. A day from
+ * before the restart is never kept in a fresh one's place.
+ */
+export function freshDayStep(
+  pass: ReturnType<typeof sensePass>,
+  waited: number,
+  settle: boolean,
+): 'keep' | 'wait' | 'waiting' | 'none' {
+  if (pass === 'read') return 'keep';
+  if (waited < SENSE_PASS_MS) return 'wait';
+  if (pass === 'none') return 'none';
+  return settle && waited < SENSE_PASS_MS + SENSE_SETTLE_MS ? 'wait' : 'waiting';
+}
+/** What a read that kept no day says, by why (`freshDayStep`). */
+export const NO_DAY = {
+  waiting: 'the sense is waiting on a pin the cluster does not run yet: no day read',
+  none: 'no day of the sense kept: it made no pass in five minutes',
+} as const;
+/**
  * A kept day judged: a line for each thing asked, as GitHub or what differs, and one for the whole public day, row by
  * row beside the store's. A lockfile's package is in no line.
  */

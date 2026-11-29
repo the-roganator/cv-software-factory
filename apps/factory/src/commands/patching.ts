@@ -8,7 +8,8 @@
  *
  *     factory patching          the sense, until stopped
  *     factory patching --once   one pass, then out: what it appended, or why not; it exits 0 for a day read, 1 for
- *                               a read that failed, and 75 for a pass the worker's door or the store refused
+ *                               a read that failed, and 75 for a pass the worker's door or the store refused, or
+ *                               one that waits for a pin the cluster does not run yet to settle
  *
  * Settings come from the environment:
  *

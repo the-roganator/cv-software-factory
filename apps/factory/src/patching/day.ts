@@ -17,6 +17,17 @@ import type { Counts, MovesFile } from '../vulnerabilities/moves.ts';
 import type { Row } from './compare.ts';
 
 export type Day = PayloadOf<'patching.read'>;
+
+/**
+ * A row's key across days, by what the sense found and what runs, never by its pod, whose name a rollout changes: the
+ * same image in a new pod is the same thing to move. The line counts a row by it (`line/patching-alerts.ts`), and the
+ * sense knows by it a `not-running` row the last day did not have (`sense.ts`), so the two agree.
+ */
+export function rowKey(row: Day['rows'][number]): string {
+  return row.row === 'not-running'
+    ? `not-running ${row.repository} ${row.item}`
+    : `${row.row} ${row.namespace} ${row.image}@${row.digest}`;
+}
 type DayMove = Day['repositories'][number]['moves'][number];
 type DayWaiting = Day['repositories'][number]['waiting'][number];
 /** A pull request or issue that carries a move, as the GitHub worker's `pulls` read gives it. */

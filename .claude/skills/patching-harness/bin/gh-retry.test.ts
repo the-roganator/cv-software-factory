@@ -6,7 +6,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 /**
  * gh-retry.sh, sourced through rulesets.sh as copies.sh sources it, beside a `gh` that stands for GitHub: each call
- * is logged and answered by the next line of a plan (`ok`, an HTTP status, or `net` for a connection that drops), and
+ * is logged and answered by the next line of a plan (`ok`, `json` for a read's answer, an HTTP status, a 504 after
+ * part of an answer, or `net` for a connection that drops), and
  * `ok` once the plan is spent. A listing of rulesets is answered with two ids, whatever the plan says of it.
  */
 const dirs: string[] = [];
@@ -30,6 +31,8 @@ answer=$(sed -n "$(wc -l <"${log}" | tr -d ' ')p" "${join(dir, 'plan')}")
 case "\${answer:-ok}" in
   ok) echo done; exit 0 ;;
   net) echo 'Post "https://api.github.com/graphql": dial tcp: lookup api.github.com: no such host' >&2; exit 1 ;;
+  504) echo '{"partial":'; echo "HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)" >&2; exit 1 ;;
+  json) echo '[{"number":3}]'; exit 0 ;;
   5*) echo "failed to set variable \\"SEEN\\": HTTP $answer: $answer Internal Server Error (https://api.github.com/x)" >&2; exit 1 ;;
   *) echo "gh: Not Found (HTTP $answer)" >&2; exit 1 ;;
 esac
@@ -87,6 +90,49 @@ describe('a write of gh’s that sets a run up', () => {
       [],
     );
     expect(ran).toMatchObject({ status: 0, log: ['api -X DELETE refs/a', 'api -X DELETE refs/b'] });
+  });
+});
+
+describe('a read of gh’s that a reset stands on', () => {
+  const LIST = 'pr list -R copy --author app/dependabot --state open --json number';
+  it('is made again after a 504, and gives the caller the second answer alone', () => {
+    const ran = run(`open=$(gh_retry ${LIST})\necho "read $open"`, ['504', 'json']);
+    expect(ran).toMatchObject({ status: 0, out: 'read [{"number":3}]\n', log: [LIST, LIST] });
+    expect(ran.err).toContain('HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)');
+    expect(ran.err).toContain("gh pr list: try 1 of 3 failed on GitHub's side or the network's (HTTP 504)");
+  });
+  it('fails at once on a 404, which is the caller’s to test', () => {
+    const ran = run(`if ! gh_retry api repos/copy/git/ref/heads/gone >/dev/null 2>&1; then echo gone; fi`, ['404']);
+    expect(ran).toMatchObject({ status: 0, out: 'gone\n', log: ['api repos/copy/git/ref/heads/gone'] });
+  });
+  it('ends the step after three 504s, in a pipe too', () => {
+    const ran = run(`gh_retry ${LIST} | while read -r each; do echo "$each"; done\necho went on`, [
+      '504',
+      '504',
+      '504',
+    ]);
+    expect(ran).toMatchObject({ status: 1, log: [LIST, LIST, LIST] });
+    expect(ran.out).not.toContain('went on');
+  });
+});
+
+describe('a read whose 404 is its answer', () => {
+  const REF = 'api repos/copy/git/ref/heads/dependabot/x';
+  const asked = `if gh_gone ${REF}; then echo gone; else echo "not gone"; fi`;
+  it('is gone on a 404, at once and saying nothing', () => {
+    expect(run(asked, ['404'])).toMatchObject({ status: 0, out: 'gone\n', err: '', log: [REF] });
+  });
+  it('is not gone when the read succeeds', () => {
+    expect(run(asked, ['json'])).toMatchObject({ status: 0, out: 'not gone\n', log: [REF] });
+  });
+  it('is gone on a 404 that follows a 500', () => {
+    expect(run(asked, ['500', '404'])).toMatchObject({ status: 0, out: 'gone\n', log: [REF, REF] });
+  });
+  it('is not gone when GitHub fails on every try, and says what gh said', () => {
+    const ran = run(asked, ['502', '502', '502']);
+    expect(ran).toMatchObject({ status: 0, out: 'not gone\n', log: [REF, REF, REF] });
+    expect(ran.err).toContain('HTTP 502');
+    expect(ran.err).toContain('failed 3 times');
   });
 });
 

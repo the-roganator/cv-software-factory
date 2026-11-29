@@ -116,7 +116,7 @@ kubectl --context k3d-software-factory -n factory port-forward svc/github 8082:8
 
 ## The dependency sense
 
-The dependency sense (`factory patching`, [its page](COMPONENTS/PATCHING.md#the-dependency-sense)) connects as its own role, `factory_patching` (`make up` makes `postgres-patching`), lists the cluster's pods through the Kubernetes API, and asks the GitHub worker's door for its one read, the day's moves (`GITHUB_URL`, the worker's `PATCHING_PORT`). `--once` makes one pass and says what it appended, or why not. Give it the Deployment's `PATCHING_NAMESPACES`: unset, it lists every namespace, `red-team` and `scoreboard` included. Scale the cluster's copy to nothing first (`kubectl --context k3d-software-factory -n factory scale deployment/patching --replicas=0`), and back to one after:
+The dependency sense (`factory patching`, [its page](COMPONENTS/PATCHING.md#the-dependency-sense)) connects as its own role, `factory_patching` (`make up` makes `postgres-patching`), lists the cluster's pods through the Kubernetes API, and asks the GitHub worker's door for its one read, the day's moves (`GITHUB_URL`, the worker's `PATCHING_PORT`). `--once` makes one pass and says what it appended, or why not. Give it the Deployment's `PATCHING_NAMESPACES`: unset, it lists every namespace, `runners` and its job tokens included. Scale the cluster's copy to nothing first (`kubectl --context k3d-software-factory -n factory scale deployment/patching --replicas=0`), and back to one after:
 
 ```sh
 kubectl --context k3d-software-factory proxy --port=8001 &

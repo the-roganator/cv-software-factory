@@ -1,10 +1,9 @@
 # The dependency sense's list of pods (apps/factory/src/patching/running.ts): in each namespace here, its account may
 # list pods, by the one ClusterRole `patching-lists-pods` (deploy/base/factory/patching.yaml), and nothing else. A
-# RoleBinding in each rather than one ClusterRoleBinding, so it reads no pod in `red-team` or `scoreboard`: each admits
-# only images `build.yml` signed or admission names (ADR 0010), so no image the list lacks can run there. `runners` is
-# read: an agent step's pod names the Secret that holds its job token, and its spec never holds the token. A namespace
-# made later is read once it is added here and to the sense's PATCHING_NAMESPACES (patching.yaml); a test holds the two
-# together.
+# RoleBinding in each rather than one ClusterRoleBinding, so it reads no pod in `runners`, whose agent steps' Jobs carry
+# a job token in their spec, nor in `red-team` or `scoreboard`: each of the three admits only images `build.yml` signed or
+# admission names (ADR 0010), so no image the list lacks can run there. A namespace made later is read once it is added
+# here and to the sense's PATCHING_NAMESPACES (patching.yaml); a test holds the two together.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
@@ -108,20 +107,6 @@ kind: RoleBinding
 metadata:
   name: patching-lists-pods
   namespace: pod-logs
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: patching-lists-pods
-subjects:
-  - kind: ServiceAccount
-    name: patching
-    namespace: factory
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: patching-lists-pods
-  namespace: runners
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole

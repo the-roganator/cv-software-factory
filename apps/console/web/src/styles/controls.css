@@ -210,8 +210,9 @@ button.pill.fresh:hover:not(:disabled) {
 }
 
 /*
- * The bottom row: Needs you on the left, and Controls, Flags, the summaries of Patching and Guardrails, and Spend one
- * above the other on the right, under the reel.
+ * The bottom row, under the reel: Needs you and Patching's summary on the left, the two that most often need Martin,
+ * and Controls, Flags, Guardrails' summary and Spend one above the other on the right. On a phone, one column, in that
+ * order.
  */
 .bottom {
   display: grid;
@@ -221,11 +222,33 @@ button.pill.fresh:hover:not(:disabled) {
   gap: 20px;
   margin-top: 56px;
 }
+.bottom-main,
 .bottom-side {
   display: flex;
   flex-direction: column;
   gap: 20px;
   min-width: 0;
+}
+/*
+ * A panel that opens one thing, Patching's and Guardrails' summaries and Spend: its link is stretched over the whole
+ * panel, so a press anywhere on it opens what the link does, while the keyboard and a screen reader still have the one
+ * link, by its name. Hovering anywhere on it is hovering the link.
+ */
+.panel.opens {
+  position: relative;
+}
+.panel.opens .opens-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.panel.opens:hover {
+  border-top-color: var(--line-strong);
+  border-right-color: var(--line-strong);
+  border-bottom-color: var(--line-strong);
+}
+.panel.opens:not(.attn):hover {
+  border-left-color: var(--line-strong);
 }
 /* A panel: a surface that holds a group of cards or controls, with its heading; the Canary panel is one too. */
 .panel {

@@ -1,7 +1,8 @@
 /**
- * Patching's and Guardrails' summaries, in the bottom row's right column between Flags and Spend (the design system's
- * README, "Patching" and "Guardrails", "The summary"). Each answers "do I need to look?" in a few lines, then opens its
- * panel whole in a sheet of its own (`Patching.tsx`, `Guardrails.tsx`), whose code arrives only then.
+ * Patching's and Guardrails' summaries, in the bottom row: Patching's under Needs you, and Guardrails' between Flags and
+ * Spend (the design system's README, "Patching" and "Guardrails", "The summary"). Each answers "do I need to look?" in
+ * a few lines, then opens its panel whole in a sheet of its own (`Patching.tsx`, `Guardrails.tsx`), whose code arrives
+ * only then: a press anywhere on the summary opens it, as its link does.
  *
  * One needs Martin when a move waits on him, a deadline is within a day or past, the scan failed, the dependency sense
  * has not read for 26 hours or a scan is past its 36, or a guardrail did not hold: then it takes Needs you's `attn` rule down its left edge, and each reason is in `attn`, in words. A
@@ -75,7 +76,7 @@ const PatchingCard = memo(function PatchingCard({
   renders.patching = (renders.patching ?? 0) + 1;
   if (view.state === 'unread') {
     return (
-      <article className="panel summary" id="patching-summary" aria-labelledby="patching-summary-title">
+      <article className="panel summary opens" id="patching-summary" aria-labelledby="patching-summary-title">
         <div className="panel-head">
           <h2 id="patching-summary-title">Patching</h2>
           <span className="label">No read yet</span>
@@ -84,7 +85,7 @@ const PatchingCard = memo(function PatchingCard({
           The dependency sense has not read a day’s scan yet. It reads each morning, after the scan, and when it starts.
         </p>
         <div className="links">
-          <button type="button" className="linkish" onClick={onSheet}>
+          <button type="button" className="linkish opens-link" onClick={onSheet}>
             Open Patching
           </button>
         </div>
@@ -103,7 +104,7 @@ const PatchingCard = memo(function PatchingCard({
   const clearing = countsLabel('The moves clear', clears);
   return (
     <article
-      className={needs ? 'panel summary attn' : 'panel summary'}
+      className={needs ? 'panel summary opens attn' : 'panel summary opens'}
       id="patching-summary"
       aria-labelledby="patching-summary-title"
     >
@@ -170,7 +171,7 @@ const PatchingCard = memo(function PatchingCard({
         )}
       </ul>
       <div className="links">
-        <button type="button" className="linkish" onClick={onSheet}>
+        <button type="button" className="linkish opens-link" onClick={onSheet}>
           {view.moves > 0 ? `All ${plural(view.moves, 'move')}` : 'Open Patching'}
         </button>
       </div>
@@ -213,7 +214,7 @@ export function GuardrailsSummary({
   const last = lastAttack(view);
   return (
     <article
-      className={failed.length ? 'panel summary attn' : 'panel summary'}
+      className={failed.length ? 'panel summary opens attn' : 'panel summary opens'}
       id="guardrails-summary"
       aria-labelledby="guardrails-summary-title"
     >
@@ -221,7 +222,7 @@ export function GuardrailsSummary({
         <h2 id="guardrails-summary-title">Guardrails</h2>
         <span className={failed.length ? 'label tone-attn' : 'label'}>{heldWords(view)}</span>
       </div>
-      {/* One picture, not eleven controls: the sheet is one press away. */}
+      {/* One picture, not eleven controls: the sheet is one press away, anywhere on the panel. */}
       <div
         className="gr-strip"
         role="img"
@@ -270,7 +271,7 @@ export function GuardrailsSummary({
         )}
       </ul>
       <div className="links">
-        <button type="button" className="linkish" onClick={onSheet}>
+        <button type="button" className="linkish opens-link" onClick={onSheet}>
           All eleven guardrails
         </button>
       </div>

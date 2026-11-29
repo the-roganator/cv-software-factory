@@ -44,9 +44,9 @@ const AuditLog = lazy(() => import('./components/AuditLog.tsx').then((module) =>
 
 /*
  * Everything under the reel arrives once the first view has shown, each panel's module in a chunk of its own: the
- * bottom row, Needs you, and Controls, Flags, the summaries of Patching and Guardrails, and Spend beside it (Controls
- * and Spend from one module and so one chunk, which the settings page shares; the two summaries from another, with
- * Patching's projection). The first view is the header, the intro, the line, the canary and the reel, and its entry
+ * bottom row, Needs you and Patching's summary under it, and Controls, Flags, Guardrails' summary and Spend beside
+ * them (Controls and Spend from one module and so one chunk, which the settings page shares; the two summaries from
+ * another, with Patching's projection). The first view is the header, the intro, the line, the canary and the reel, and its entry
  * chunk carries none of theirs. The bottom row draws once all of its chunks have come or failed, so nothing in it moves
  * as one arrives (`useChunks`), and a part whose chunk never came says so (`Later`).
  */
@@ -384,25 +384,33 @@ function Console({ from, admin: signedIn, theme, onTheme: setTheme, motion, onMo
               have arrived, so nothing above it moves as it does; only the footer under it does. Until then nothing
               holds its place. */}
           {settled && bottomRow && (
-            <Later what="Needs you, Controls, Flags, Patching, Guardrails and Spend">
+            <Later what="Needs you, Patching, Controls, Flags, Guardrails and Spend">
               <section
                 className="bottom"
                 aria-label={
                   admin.kind === 'martin'
-                    ? 'Needs you, controls, flags, patching, guardrails and spend'
-                    : 'Waiting on Martin, controls, flags, patching, guardrails and spend'
+                    ? 'Needs you, patching, controls, flags, guardrails and spend'
+                    : 'Waiting on Martin, patching, controls, flags, guardrails and spend'
                 }
               >
-                <NeedsYou
-                  needs={view.needs}
-                  flags={view.flags}
-                  admin={admin}
-                  app={factory.app}
-                  now={view.t}
-                  onOpen={setOpen}
-                  onPatching={openPatching}
-                  onMoved={held.refresh}
-                />
+                {/* Needs you, and Patching's summary under it: the two that most often need Martin, on the left. */}
+                <div className="bottom-main">
+                  <NeedsYou
+                    needs={view.needs}
+                    flags={view.flags}
+                    admin={admin}
+                    app={factory.app}
+                    now={view.t}
+                    onOpen={setOpen}
+                    onPatching={openPatching}
+                    onMoved={held.refresh}
+                  />
+                  {/* Each summary opens its panel whole in a sheet: they arrive with the rest of the bottom row, and only
+                      a failure of their own chunk is theirs. */}
+                  <Later what="Patching" one along>
+                    <PatchingSummary view={view} martin={admin.kind === 'martin'} onSheet={openPatching} />
+                  </Later>
+                </div>
                 <div className="bottom-side">
                   <Controls
                     profile={factory.profile}
@@ -419,10 +427,7 @@ function Console({ from, admin: signedIn, theme, onTheme: setTheme, motion, onMo
                     onOpen={setOpen}
                     onMoved={held.refresh}
                   />
-                  {/* Each a summary of its panel, opening it whole in a sheet: they arrive with the rest of the
-                      bottom row, and only a failure of their own chunk is theirs. */}
-                  <Later what="Patching and Guardrails" along>
-                    <PatchingSummary view={view} martin={admin.kind === 'martin'} onSheet={openPatching} />
+                  <Later what="Guardrails" one along>
                     <GuardrailsSummary
                       view={view.guardrails}
                       now={view.t}

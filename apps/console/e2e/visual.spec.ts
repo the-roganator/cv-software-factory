@@ -22,7 +22,7 @@
  * widths and in Ink; and an attack's card for each way one stands (refused twice, a refusal cut at five lines, not
  * refused, running), and a sheet's refusals whole. Task 32's Patching from the samples' day, in its sheet, in Paper and
  * Ink at all three widths, for Martin and for a visitor, a row opened, and All open under the rows; its summary in the
- * right column where it is narrowest, beside Needs you; and its cards in Needs you, a held pin's for Martin and a
+ * left column under Needs you, where the two columns are narrowest; and its cards in Needs you, a held pin's for Martin and a
  * running pod's for a visitor, the same. The summaries themselves are in the bottom row's. Part D's move of the app's
  * lockfile, its card and sheet before its issue opened and after, in Paper and Ink.
  */
@@ -1503,7 +1503,7 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
   });
 }
 
-test.describe('Patching’s summary beside Needs you, where the right column is narrowest', () => {
+test.describe('Patching’s summary under Needs you, where the two columns are narrowest', () => {
   test.use({ viewport: { width: 760, height: 900 } });
 
   for (const as of ['martin', 'visitor'] as const) {

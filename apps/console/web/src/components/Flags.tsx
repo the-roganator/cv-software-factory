@@ -244,7 +244,7 @@ function FlagLine({
 }
 
 /**
- * The Flags panel, between Controls and Spend in the bottom row's right column, for everyone: a row per flag in the
+ * The Flags panel, between Controls and Guardrails' summary in the bottom row's right column, for everyone: a row per flag in the
  * app, those turned off and closed folded at the foot, and whether the app holds them as set. With no flag yet, a
  * sentence on how one comes. A visitor's is read-only, says so in its head, as Controls does, and ends saying whose.
  */

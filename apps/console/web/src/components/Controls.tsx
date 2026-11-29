@@ -1,8 +1,9 @@
 /**
- * Controls and Spend, two of the three panels in the bottom row's right column, beside Needs you (`NeedsYou.tsx`), for
- * everyone: Controls, then Flags (`Flags.tsx`), then Spend. Controls holds the line's controls (Autonomy, Switches,
- * What the line takes) and Alerts, with a key to the key and a link to the audit log; Spend, its meters and a link to
- * the settings. The settings page draws the line's controls (`LineControls`) and Spend's meters from here too.
+ * Controls and Spend, the first and the last of the bottom row's right column, beside Needs you (`NeedsYou.tsx`), for
+ * everyone: Controls, then Flags (`Flags.tsx`), Guardrails' summary (`Summaries.tsx`), then Spend. Controls holds the
+ * line's controls (Autonomy, Switches, What the line takes) and Alerts, with a key to the key and a link to the audit
+ * log; Spend, its meters and a link to the settings, which a press anywhere on the panel follows. The settings page
+ * draws the line's controls (`LineControls`) and Spend's meters from here too.
  *
  * The line's controls are Martin's, in force as the latest `controls.changed` and policy's check say
  * (`projection/controls.ts`). Each change is one write to the admin service (`POST /admin/line/controls`), which
@@ -89,13 +90,13 @@ export function SpendGroup({ spend }: { spend: SpendView }) {
 }
 
 /**
- * The Spend panel, the third of the bottom row's right column, for everyone: the meters, who sets the caps, and the
+ * The Spend panel, the last of the bottom row's right column, for everyone: the meters, who sets the caps, and the
  * way to them. Nothing in it is a control, so it reads the same to Martin and to a visitor but for that line.
  */
 export function SpendPanel({ spend, admin }: { spend: SpendView; admin: Admin }) {
   const martin = admin.kind === 'martin';
   return (
-    <article className="panel spend" aria-labelledby="spend-title">
+    <article className="panel spend opens" aria-labelledby="spend-title">
       <div className="panel-head">
         <h2 id="spend-title">Spend</h2>
         <span className="label">{RESETS}</span>
@@ -109,7 +110,9 @@ export function SpendPanel({ spend, admin }: { spend: SpendView; admin: Admin })
           : 'Martin sets each cap within its ceiling, signed in with his passkey, and every change is an event for all to see.'}
       </p>
       <div className="links">
-        <a href="?view=settings">{martin ? 'Settings' : 'Models and spend caps'}</a>
+        <a className="opens-link" href="?view=settings">
+          {martin ? 'Settings' : 'Models and spend caps'}
+        </a>
       </div>
     </article>
   );

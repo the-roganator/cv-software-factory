@@ -1,7 +1,7 @@
 /**
  * What the cluster runs, as the dependency sense reads it: every container of every pod in the namespaces it is given,
  * or in every namespace when it is given none (on a host, through `kubectl proxy`), by the image its spec names and the
- * digest its runtime resolved. In the cluster its account may list pods in each namespace but three, and do nothing
+ * digest its runtime resolved. In the cluster its account may list pods in each namespace but two, and do nothing
  * else (deploy/base/patching-reads-pods).
  *
  * A pod that has finished (`Succeeded`, `Failed`) runs nothing, and a container not started yet has no digest: neither

@@ -384,6 +384,20 @@ describe('a move that goes and comes back', () => {
     for (const day of days) expect(day).toEqual(days[0]);
   });
 
+  it('keeps the deadlines it had, and counts no move, on a day whose scan named a time still to come', () => {
+    const tally = emptyPatchingTally();
+    addDay(tally, DAY, READ);
+    const before = { deadlines: new Map(tally.deadlines), fix: tally.kinds['move-fix'] };
+    const next = { name: 'next', deadline: '2027-04-16T17:49:00Z' };
+    const ahead = factory((r) => ({
+      judged: '2027-11-11T04:57:00Z',
+      moves: r.moves.filter((m) => m.name === 'k3s').map((m) => ({ ...m, ...next })),
+    }));
+    addDay(tally, ahead, READ + 24 * H);
+    expect(tally.deadlines).toEqual(before.deadlines);
+    expect(tally.kinds['move-fix']).toBe(before.fix);
+  });
+
   it('tells again of a pin the cluster does not run yet, once a day that compared the cluster had it gone', () => {
     const running = DAY.rows.filter((row) => row.row !== 'not-running');
     const uncompared: Day = { ...DAY, compared: false, rows: [] };

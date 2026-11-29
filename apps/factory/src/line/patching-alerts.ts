@@ -208,8 +208,9 @@ export function judgeDeadlines(tally: PatchingTally, t: number): void {
 
 /**
  * Adds the sense's day, which arrived at `at`: the day before's deadlines judged then, and this day's moves. A
- * repository whose run judged no moves (it failed early) keeps the deadlines it had: its moves did not go. Nor does a
- * key end but on a day that can say what it names has gone: a repository's on one its scan judged (`judgedAt`), a
+ * repository whose run judged no moves (it failed early, or named a time still to come) keeps the deadlines it had and
+ * counts none: its moves did not go. Nor does a key end but on a day that can say what it names has gone: a
+ * repository's on one its scan judged (`judgedAt`), a
  * `not-running` row's on one that compared the cluster. A row of something running never ends: its digest is in its
  * key, and a Job's pod comes and goes. Nor does a pin's `no-better`: a scan whose registry did not answer judges, and
  * lists no wait for the pin, and the day does not say which pins it could not read.
@@ -242,7 +243,7 @@ export function addDay(tally: PatchingTally, day: Day, at: number): void {
     if (judged !== null) {
       if (!scan?.judged || judged > scan.at) tally.scans.set(repository.repository, { judged: true, at: judged });
     } else if (!scan) tally.scans.set(repository.repository, { judged: false, at });
-    if (repository.judged === null) {
+    if (judged === null) {
       for (const [key, deadline] of tally.deadlines) {
         if (key.startsWith(`${repository.repository} `)) deadlines.set(key, deadline);
       }
@@ -264,7 +265,6 @@ export function addDay(tally: PatchingTally, day: Day, at: number): void {
       }
       deadlines.set(key, deadline);
     }
-    if (judged === null) continue;
     ended(tally, MOVE_KINDS, (key) => key.startsWith(`${repository.repository} `) && !listed.has(key));
   }
   const rows = new Set(day.rows.map(rowKey));

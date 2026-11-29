@@ -476,7 +476,7 @@ button.pill.fresh:hover:not(:disabled) {
   line-height: 1.4;
   color: var(--text-2);
 }
-.chosen-where.waits {
+.chosen-where.untaken {
   color: var(--text-muted);
 }
 .chosen-x {

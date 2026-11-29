@@ -656,7 +656,7 @@ function Chosen({
           ) : (
             <span />
           )}
-          <span className={`chosen-where${choice.taken ? '' : ' waits'}`}>
+          <span className={`chosen-where${choice.taken ? '' : ' untaken'}`}>
             {choice.taken && choice.stage ? stageName(choice.stage) : 'Waits for the line to take it'}
           </span>
         </li>

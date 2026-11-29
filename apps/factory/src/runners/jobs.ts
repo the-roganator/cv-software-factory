@@ -9,7 +9,9 @@
  * - On a dependency's work item, the prepare pod also writes the move's pins before the agent starts, and prints
  *   them for the line (apps/runner/src/pins.ts).
  * - The agent Job runs the agent. Its pod reaches the gateway and the line's handback, and nothing else, and has no
- *   DNS; it holds its job token, which is not a credential anywhere else.
+ *   DNS; it holds its job token, which is not a credential anywhere else. The token is in a Secret of the step's own,
+ *   which the pod reads by `secretKeyRef`, so the Job's spec, and its pod's, name the Secret and never hold the token:
+ *   whatever may list pods in `runners` reads no live token (`agentSecret`).
  * - After a coder's step that changed a manifest, a lockfile Job, a prepare pod by its label and its fence, writes
  *   the lockfile for it with pnpm, and prints it for the line (`runner lockfile`). It holds no token either, and has no
  *   part of the work item's volume, which the agent, handed back but perhaps not ended, may still write to.
@@ -79,7 +81,6 @@ export interface JobSettings {
 export interface AgentSettings extends JobSettings {
   gatewayUrl: string;
   handbackUrl: string;
-  token: string;
   /** The addresses of the gateway's and the handback's names: the agent pod has no DNS to look them up. */
   hosts: { ip: string; hostnames: string[] }[];
 }
@@ -87,7 +88,57 @@ export interface AgentSettings extends JobSettings {
 /** How long a Job outlasts its pod's deadline. */
 export const JOB_GRACE_SECONDS = 60;
 
-const env = (values: Record<string, string>) => Object.entries(values).map(([name, value]) => ({ name, value }));
+/** A container's variable: a value, or a key of a Secret, which the kubelet reads as the pod starts. */
+export interface EnvVar {
+  name: string;
+  value?: string;
+  valueFrom?: { secretKeyRef: { name: string; key: string } };
+}
+
+const env = (values: Record<string, string>): EnvVar[] =>
+  Object.entries(values).map(([name, value]) => ({ name, value }));
+
+/** The key the token has in its step's Secret. */
+const TOKEN_KEY = 'token';
+
+/** A step's Secret, named as its agent Job is. */
+export const secretName = (job: string) => `${job}-agent`;
+
+/**
+ * The work item's volume, by its name and uid, as the owner of a step's Secret: a Secret it owns goes when it does, so
+ * one the line could not delete, as when it stops mid-step, outlives its work item by nothing.
+ */
+export interface Owner {
+  name: string;
+  uid: string;
+}
+
+/**
+ * The agent step's Secret, which holds its job token and nothing else, made just before the agent Job and deleted with
+ * it. The line may create and delete Secrets in `runners`, and read none (deploy/base/runners/line-access.yaml): only
+ * the kubelet reads it, to start the agent's pod. Owned by the work item's volume, so the cluster deletes it with the
+ * volume if the line never does.
+ */
+export function agentSecret(names: JobNames, token: string, volume: Owner) {
+  return {
+    apiVersion: 'v1',
+    kind: 'Secret',
+    metadata: {
+      name: secretName(names.job),
+      namespace: NAMESPACE,
+      labels: {
+        'app.kubernetes.io/part-of': 'software-factory',
+        'app.kubernetes.io/component': 'runner',
+        [`${LABEL}/work-item`]: names.workItem,
+        [`${LABEL}/job`]: names.job,
+      },
+      ownerReferences: [{ apiVersion: 'v1', kind: 'PersistentVolumeClaim', name: volume.name, uid: volume.uid }],
+    },
+    type: 'Opaque',
+    immutable: true,
+    stringData: { [TOKEN_KEY]: token },
+  };
+}
 
 /** The Jobs of a step, by the command each runs: the lockfile's is a prepare pod, by its label and its fence. */
 export const JOB_PARTS = ['prepare', 'agent', 'lockfile'] as const;
@@ -99,6 +150,7 @@ function job(
   settings: JobSettings,
   variables: Record<string, string>,
   pod: Record<string, unknown> = {},
+  secrets: EnvVar[] = [],
 ) {
   const part = command === 'agent' ? 'agent' : 'prepare';
   const labels = {
@@ -138,18 +190,21 @@ function job(
               name: command,
               image: settings.image,
               args: [command],
-              env: env({
-                WORK: '/work',
-                // Named on each line the pod prints (apps/runner/src/log.ts).
-                RUNNER_JOB: names.job,
-                RUNNER_WORK_ITEM: names.workItem,
-                ...(part === 'prepare'
-                  ? { PREPARE: '/prepare', HOME: '/prepare/home', npm_config_store_dir: '/prepare/store' }
-                  : { HOME: '/work/home' }),
-                // The lockfile's checkout is its own: the agent may still be writing to the work item's volume.
-                ...(command === 'lockfile' ? { WORK: '/prepare/work' } : {}),
-                ...variables,
-              }),
+              env: [
+                ...env({
+                  WORK: '/work',
+                  // Named on each line the pod prints (apps/runner/src/log.ts).
+                  RUNNER_JOB: names.job,
+                  RUNNER_WORK_ITEM: names.workItem,
+                  ...(part === 'prepare'
+                    ? { PREPARE: '/prepare', HOME: '/prepare/home', npm_config_store_dir: '/prepare/store' }
+                    : { HOME: '/work/home' }),
+                  // The lockfile's checkout is its own: the agent may still be writing to the work item's volume.
+                  ...(command === 'lockfile' ? { WORK: '/prepare/work' } : {}),
+                  ...variables,
+                }),
+                ...secrets,
+              ],
               securityContext: {
                 allowPrivilegeEscalation: false,
                 readOnlyRootFilesystem: true,
@@ -191,9 +246,6 @@ export const agentJob = (names: JobNames, step: Step, settings: AgentSettings) =
     {
       RUNNER_STEP: JSON.stringify(step),
       ANTHROPIC_BASE_URL: settings.gatewayUrl,
-      // Its job token, where the Agent SDK looks for a key. The gateway and the handback take it, while the job runs. It
-      // is in the Job's spec, which only the line can read in `runners`; it is worth nothing once the job ends.
-      ANTHROPIC_API_KEY: settings.token,
       HANDBACK_URL: settings.handbackUrl,
     },
     {
@@ -203,4 +255,12 @@ export const agentJob = (names: JobNames, step: Step, settings: AgentSettings) =
       dnsConfig: { nameservers: ['127.0.0.1'] },
       hostAliases: settings.hosts,
     },
+    [
+      // Its job token, where the Agent SDK looks for a key, from the step's Secret: the spec names the Secret, never
+      // the token. The gateway and the handback take it while the job runs; it is worth nothing once the job ends.
+      {
+        name: 'ANTHROPIC_API_KEY',
+        valueFrom: { secretKeyRef: { name: secretName(names.job), key: TOKEN_KEY } },
+      },
+    ],
   );

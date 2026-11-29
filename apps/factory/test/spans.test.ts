@@ -115,23 +115,46 @@ const callGateway = (base: string, token: string) =>
 
 const DONE: Handback = { ending: 'finished', patch: '', note: 'Fixed.', turns: 1, session: null };
 
-/** Just enough of Kubernetes for one step: the prepare pod succeeds, and the agent pod runs `agent`, then ends. */
+/**
+ * Just enough of Kubernetes for one step: the prepare pod succeeds, and the agent pod runs `agent`, with its token from
+ * the step's Secret, then ends.
+ */
 function fakeKube(agent: (env: Record<string, string>) => Promise<void>): Kube {
   const jobs = new Map<string, unknown>();
+  const secrets = new Map<string, Record<string, string>>();
   return {
-    get: async <T>(path: string) => jobs.get(path.split('/').at(-1) ?? '') as T | undefined,
+    get: async <T>(path: string) => {
+      const name = path.split('/').at(-1) ?? '';
+      if (path.includes('/persistentvolumeclaims/')) return { metadata: { name, uid: 'u' } } as T;
+      return jobs.get(name) as T | undefined;
+    },
     text: async () => undefined,
     async create(_path, body) {
       const job = body as {
         kind: string;
         metadata: { name: string };
-        spec: { template: { spec: { containers: { env: { name: string; value: string }[] }[] } } };
+        stringData?: Record<string, string>;
+        spec: {
+          template: {
+            spec: {
+              containers: {
+                env: { name: string; value?: string; valueFrom?: { secretKeyRef: { name: string; key: string } } }[];
+              }[];
+            };
+          };
+        };
       };
+      if (job.kind === 'Secret') return void secrets.set(job.metadata.name, job.stringData ?? {});
       if (job.kind !== 'Job') return;
       const name = job.metadata.name;
       if (name.endsWith('-prepare')) return void jobs.set(name, { status: { succeeded: 1 } });
       jobs.set(name, { status: {} });
-      const env = Object.fromEntries(job.spec.template.spec.containers[0]?.env.map((e) => [e.name, e.value]) ?? []);
+      const env = Object.fromEntries(
+        job.spec.template.spec.containers[0]?.env.map((e) => {
+          const ref = e.valueFrom?.secretKeyRef;
+          return [e.name, ref ? (secrets.get(ref.name)?.[ref.key] ?? '') : (e.value ?? '')];
+        }) ?? [],
+      );
       // The pod is another process, with no span in hand.
       setTimeout(
         () =>

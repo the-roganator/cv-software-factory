@@ -66,7 +66,7 @@ describe('running a step', () => {
     let token = '';
     const answers: number[] = [];
     let agentDone: Promise<void> = Promise.resolve();
-    const { runners, calls, handbackUrl, close } = await line((env) => {
+    const { runners, calls, secrets, handbackUrl, close } = await line((env) => {
       token = env.ANTHROPIC_API_KEY ?? '';
       agentDone = (async () => {
         answers.push((await handBack(handbackUrl, 'sfj_not-this-one', DONE)).status);
@@ -87,11 +87,14 @@ describe('running a step', () => {
     expect(calls.filter((c) => !c.startsWith('GET'))).toEqual([
       'POST /api/v1/namespaces/runners/persistentvolumeclaims PersistentVolumeClaim work-1001',
       'POST /apis/batch/v1/namespaces/runners/jobs Job coder-1001-1-1-prepare',
+      'POST /api/v1/namespaces/runners/secrets Secret coder-1001-1-1-agent',
       'POST /apis/batch/v1/namespaces/runners/jobs Job coder-1001-1-1-agent',
       'DELETE /apis/batch/v1/namespaces/runners/jobs/coder-1001-1-1-prepare',
       'DELETE /apis/batch/v1/namespaces/runners/jobs/coder-1001-1-1-agent',
       'DELETE /apis/batch/v1/namespaces/runners/jobs/coder-1001-1-1-lockfile',
+      'DELETE /api/v1/namespaces/runners/secrets/coder-1001-1-1-agent',
     ]);
+    expect(secrets.size).toBe(0);
   });
 
   it('deletes the work volume when the work item is over', async () => {
@@ -561,7 +564,7 @@ describe('a step’s logs', () => {
 
   it('stops a step’s agent even when its log never comes', async () => {
     let token = '';
-    const { runners, calls, close } = await line(
+    const { runners, calls, secrets, close } = await line(
       (env) => {
         token = env.ANTHROPIC_API_KEY ?? '';
         return new Promise<void>(() => {});
@@ -576,8 +579,45 @@ describe('a step’s logs', () => {
     // Its token ended before its logs were waited for, and its jobs went after.
     expect(await jobForToken(database.as.line, token)).toBeUndefined();
     expect(calls).toContain('DELETE /apis/batch/v1/namespaces/runners/jobs/coder-1024-1-1-agent');
+    expect(calls).toContain('DELETE /api/v1/namespaces/runners/secrets/coder-1024-1-1-agent');
+    expect(secrets.size).toBe(0);
     expect(await running).toEqual({ kind: 'stopped', job: 'coder-1024-1-1' });
     await close();
+  });
+
+  it('gives the agent its token from a Secret the work item’s volume owns, which goes with the volume', async () => {
+    let token = '';
+    let owner: string | undefined;
+    const { runners, secrets, close } = await line((env) => {
+      token = env.ANTHROPIC_API_KEY ?? '';
+      owner = secrets.get('coder-1080-1-1-agent')?.owner;
+      return new Promise<void>(() => {});
+    });
+    const running = runners.run({ ...STEP, workItem: '1080', round: 1, deadlineSeconds: 60 });
+    while (!token) await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(token).toMatch(/^sfj_/);
+    expect(owner).toBe('uid-work-1080');
+    // The line gone mid-step, its Secret left: the volume's deletion takes it.
+    await runners.finish('1080');
+    expect(secrets.size).toBe(0);
+    await runners.cancel();
+    await running;
+    await close();
+  });
+
+  it('says so, and makes no Secret, when the work item’s volume is gone before the agent starts', async () => {
+    const { runners, calls, kube, close } = await line(() => {});
+    const get = kube.get.bind(kube);
+    kube.get = (path, schema) =>
+      path.includes('/persistentvolumeclaims/') ? Promise.resolve(undefined) : get(path, schema);
+    const outcome = await runners.run({ ...STEP, workItem: '1081', round: 1, deadlineSeconds: 60 });
+    await close();
+    expect(outcome).toEqual({
+      kind: 'failed',
+      job: 'coder-1081-1-1',
+      reason: 'The work item’s volume was gone before the agent started.',
+    });
+    expect(calls.filter((c) => c.startsWith('POST') && c.includes('/secrets'))).toEqual([]);
   });
 });
 

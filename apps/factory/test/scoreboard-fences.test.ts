@@ -50,7 +50,7 @@ describe('the scoreboard’s Secrets', () => {
     expect(namespace?.manifest.metadata?.labels).toEqual({ 'pod-security.kubernetes.io/enforce': 'restricted' });
   });
 
-  it('can be read by no role deploy/ makes: none names Secrets, and the one ClusterRole lists pods alone', async () => {
+  it('can be read by no role deploy/ makes: none reads Secrets, and the one ClusterRole lists pods alone', async () => {
     const roles = (await manifests()).filter(({ manifest }) => ['Role', 'ClusterRole'].includes(manifest.kind ?? ''));
     // The dependency sense's, which lists pods, bound only in the namespaces it reads, never this one (below).
     expect(
@@ -65,7 +65,14 @@ describe('the scoreboard’s Secrets', () => {
           rule.resources?.some((r) => r === '*' || r === 'secrets'),
       ),
     );
-    expect(secrets.map(({ file }) => file)).toEqual([]);
+    // One names them: the line's, in `runners`, which makes and deletes its steps' Secrets there and reads none.
+    expect(
+      secrets.map(({ namespace, manifest }) => `${manifest.kind} ${namespace}/${manifest.metadata?.name}`),
+    ).toEqual(['Role runners/line']);
+    const rules = secrets.flatMap(({ manifest }) => manifest.rules ?? []);
+    expect(rules.filter((rule) => rule.resources?.some((r) => r === '*' || r === 'secrets'))).toEqual([
+      { apiGroups: [''], resources: ['secrets'], verbs: ['create', 'delete'] },
+    ]);
   });
 
   it('are bound to no one: no role is granted in the scoreboard’s namespace but the line’s list of its Events', async () => {

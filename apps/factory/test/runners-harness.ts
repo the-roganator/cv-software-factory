@@ -45,6 +45,9 @@ export function fakeKube(
 ) {
   const calls: string[] = [];
   const jobs = new Map<string, { status: Record<string, unknown> }>();
+  /** The volumes and the Secrets made, by name: a Secret's data as the kubelet would read it. */
+  const volumes = new Map<string, { uid: string }>();
+  const secrets = new Map<string, { data: Record<string, string>; owner: string | undefined }>();
   const pods = new Map<
     string,
     { job: string; labels: Record<string, string>; log: string | undefined; reason: string | undefined }
@@ -62,7 +65,12 @@ export function fakeKube(
           })),
         } as T;
       }
-      return jobs.get(path.split('/').at(-1) ?? '') as T | undefined;
+      const name = path.split('/').at(-1) ?? '';
+      if (path.includes('/persistentvolumeclaims/')) {
+        const made = volumes.get(name);
+        return (made && { metadata: { name, uid: made.uid } }) as T | undefined;
+      }
+      return jobs.get(name) as T | undefined;
     },
     async text(path: string) {
       calls.push(`GET ${path}`);
@@ -75,15 +83,27 @@ export function fakeKube(
     async create(path: string, body: unknown) {
       const manifest = body as {
         kind: string;
-        metadata: { name: string };
+        metadata: { name: string; ownerReferences?: { uid: string }[] };
+        stringData?: Record<string, string>;
         spec: {
           template?: {
             metadata: { labels: Record<string, string> };
-            spec: { containers: { env: { name: string; value: string }[] }[] };
+            spec: {
+              containers: {
+                env: { name: string; value?: string; valueFrom?: { secretKeyRef: { name: string; key: string } } }[];
+              }[];
+            };
           };
         };
       };
       calls.push(`POST ${path} ${manifest.kind} ${manifest.metadata.name}`);
+      if (manifest.kind === 'PersistentVolumeClaim' && !volumes.has(manifest.metadata.name))
+        volumes.set(manifest.metadata.name, { uid: `uid-${manifest.metadata.name}` });
+      if (manifest.kind === 'Secret')
+        secrets.set(manifest.metadata.name, {
+          data: manifest.stringData ?? {},
+          owner: manifest.metadata.ownerReferences?.[0]?.uid,
+        });
       if (manifest.kind !== 'Job') return;
       const name = manifest.metadata.name;
       const labels = manifest.spec.template?.metadata.labels ?? {};
@@ -97,8 +117,15 @@ export function fakeKube(
         return;
       }
       jobs.set(name, { status: {} });
+      // The kubelet reads a Secret's key as the pod starts: a Secret not made yet is a pod that does not start.
       const env = Object.fromEntries(
-        manifest.spec.template?.spec.containers[0]?.env.map((e) => [e.name, e.value]) ?? [],
+        manifest.spec.template?.spec.containers[0]?.env.map((e) => {
+          const ref = e.valueFrom?.secretKeyRef;
+          if (!ref) return [e.name, e.value ?? ''];
+          const value = secrets.get(ref.name)?.data[ref.key];
+          if (value === undefined) throw new Error(`the pod's Secret ${ref.name} is not there`);
+          return [e.name, value];
+        }) ?? [],
       );
       // The pod runs, and ends a moment after.
       setTimeout(async () => {
@@ -109,12 +136,20 @@ export function fakeKube(
     async remove(path: string) {
       calls.push(`DELETE ${path}`);
       const name = path.split('/').at(-1) ?? '';
+      if (path.includes('/secrets/')) return void secrets.delete(name);
+      if (path.includes('/persistentvolumeclaims/')) {
+        // What the volume owns goes with it, as the cluster's garbage collector deletes it.
+        const uid = volumes.get(name)?.uid;
+        volumes.delete(name);
+        for (const [secret, { owner }] of secrets) if (owner === uid) secrets.delete(secret);
+        return;
+      }
       jobs.delete(name);
       // A Job's pods go with it.
       for (const [pod, { job }] of pods) if (job === name) pods.delete(pod);
     },
   };
-  return { kube, calls, pods };
+  return { kube, calls, pods, secrets };
 }
 
 /** Whether a label selector of equalities and absences (`key=value,!key`), as the line writes them, selects labels. */
@@ -142,7 +177,7 @@ export async function line(
   log: Logger = quiet,
   { podLogs, logs, hang, outOfTime }: { podLogs?: PodLogs; logs?: StepLogs; hang?: boolean; outOfTime?: boolean } = {},
 ) {
-  const { kube, calls, pods } = fakeKube(agent, prepare, podLogs, outOfTime);
+  const { kube, calls, pods, secrets } = fakeKube(agent, prepare, podLogs, outOfTime);
   // An API that never gives a pod's log.
   if (hang) kube.text = () => new Promise(() => {});
   let handbackUrl = '';
@@ -166,6 +201,8 @@ export async function line(
     runners,
     calls,
     pods,
+    secrets,
+    kube,
     handbackUrl,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };

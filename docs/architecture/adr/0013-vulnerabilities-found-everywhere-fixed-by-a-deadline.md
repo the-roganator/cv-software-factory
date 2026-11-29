@@ -36,7 +36,7 @@ On each push to `main`, a job submits Syft's SBOM of the lockfile to GitHub's de
 
 ### Deadlines
 
-A finding's severity is the higher of the scanner's rating and that of the project that published the fix, The publisher's rating counts wherever a machine can read one; where it cannot, the scanner's stands alone. Its deadline counts from the day its fix can be installed: the first fixed version's publish time in its registry, plus pnpm's day for a package, or the patched image's or chart's release, once the scan has known its content a day (ADR 0026). No first finding counts from before the day it is first scanned. Both are worked out from the registry, and kept from one run to the next in the scan's sealed state (ADR 0026), or read from the code-scanning alerts where it has none:
+A finding's severity is the higher of the scanner's rating and that of the project that published the fix. The publisher's rating counts wherever a machine can read one; where it cannot, the scanner's stands alone. Its deadline counts from the day its fix can be installed: the first fixed version's publish time in its registry, plus pnpm's day for a package, or the patched image's or chart's release, once the scan has known its content a day (ADR 0026). No first finding counts from before the day it is first scanned. Both are worked out from the registry, and kept from one run to the next in the scan's sealed state (ADR 0026), or read from the code-scanning alerts where it has none:
 
 | Severity | Fixed within |
 |---|---|
@@ -76,5 +76,5 @@ The daily scan fails on a new High or Critical finding whose fix can be installe
 - Each repository's code scanning shows one alert for each package and advisory, so a finding has a file or an image, and can be dismissed, with a reason, by an exception.
 - A day when Trivy's advisory database cannot be fetched is a failed run, not a clean one.
 - The factory's App reads the scan's runs and their artifacts in both repositories (`actions: read` in `scripts/github-settings.ts`), and no code scanning alert: a fix is read from the scan's own artifacts, never from an advisory's words.
-- Most chart images are pinned by tag, so each is scanned as the tag resolves that day. The few a values file pins by digest are pins of their own.
+- Most chart images are pinned by tag, so each is scanned as the tag resolves that day. The few that a values file pins by digest are pins of their own.
 - Scorecard's Vulnerabilities score rises only as findings are fixed or excepted.

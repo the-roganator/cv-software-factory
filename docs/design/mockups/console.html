@@ -795,6 +795,35 @@ select.field:disabled, input.field:disabled { color: var(--text-muted); backgrou
 .take { display: flex; flex-direction: column; gap: 8px; }
 .take .seg { width: 100%; }
 .take .seg button, #autonomy button { flex: 1; min-height: 36px; font-size: 12.5px; }
+/* Just one's choices: each work item Martin chose, until it ships or closes, and the picker that adds one more. */
+.chosen { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-card); }
+.chosen li { display: grid; grid-template-columns: 16px 1fr auto; gap: 2px 10px; padding: 10px 12px; align-items: start;
+  transition: opacity .45s ease, transform .45s ease; }
+.chosen li + li { border-top: 1px solid var(--line); }
+.chosen li .glyph { width: 16px; height: 16px; margin-top: 1px; }
+.chosen .what { min-width: 0; font-size: 13px; line-height: 1.4; }
+.chosen .what .id { font: 12px var(--font-mono); color: var(--text-2); margin-right: 6px; }
+.chosen .where { grid-column: 2; font-size: 12px; color: var(--text-2); line-height: 1.4; }
+.chosen .where.wait { color: var(--text-muted); }
+.chosen li.leaving { opacity: 0; transform: translateX(12px); }
+.chosen li.arrived { animation: arrive .5s ease; }
+@keyframes arrive { from { background: var(--line); } to { background: transparent; } }
+.chosen .x { width: 28px; height: 28px; margin: -4px -6px 0 0; border: 0; border-radius: var(--radius-small); background: none; color: var(--text-2); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.chosen .x:hover { background: var(--line); color: var(--text); }
+.chosen .x .glyph { width: 14px; height: 14px; margin: 0; }
+.chosen-empty { margin: 0; padding: 12px; border: 1px dashed var(--line-strong); border-radius: var(--radius-card); font-size: 13px; color: var(--text-2); }
+.pick { display: flex; flex-direction: column; gap: 6px; }
+.pick .row { display: flex; gap: 8px; }
+.pick input.field { min-height: 36px; font-size: 13px; }
+.pick [role="listbox"] { list-style: none; margin: 0; padding: 4px; max-height: 248px; overflow-y: auto; border: 1px solid var(--line-strong); border-radius: var(--radius-card); background: var(--raised); }
+.pick [role="option"] { display: grid; grid-template-columns: 16px 1fr; gap: 1px 10px; padding: 8px; border-radius: var(--radius-small); cursor: pointer; }
+.pick [role="option"] .glyph { width: 16px; height: 16px; margin-top: 1px; }
+.pick [role="option"] .t { font-size: 13px; line-height: 1.4; }
+.pick [role="option"] .t .id { font: 12px var(--font-mono); color: var(--text-2); margin-right: 6px; }
+.pick [role="option"] .m { grid-column: 2; font-size: 11.5px; color: var(--text-muted); }
+.pick [role="option"][aria-selected="true"], .pick [role="option"]:hover { background: var(--line); }
+.pick .none { padding: 10px 8px; font-size: 13px; color: var(--text-2); }
+.take-add { align-self: flex-start; }
 #autonomy { width: 100%; }
 .ctl-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-2); }
 .ctl-note code { font: 11.5px var(--font-mono); color: var(--text); }
@@ -2113,7 +2142,7 @@ const S = {
   openGuard: q.get('open'), openMove: q.get('move'), launched: null,
   // Admin: the canary's state (?canary=), the line's take, whether the passkey was given in the last five minutes,
   // the holds answered here, which hold's words are open, the dialog and the account menu.
-  canary: q.get('canary') || 'flight', take: { mode: 'next', next: 5, only: '1312' }, fresh: q.has('fresh'), freshUntil: q.has('fresh') ? Date.now() + 300000 : 0,
+  canary: q.get('canary') || 'flight', take: { mode: q.get('take') === 'only' ? 'only' : 'next', next: 5, chosen: ['1312', '1310', '1308'], waiting: [], picking: false, q: '', active: 0 }, fresh: q.has('fresh'), freshUntil: q.has('fresh') ? Date.now() + 300000 : 0,
   answered: {}, said: {}, kept: [], words: null, dialog: null, menu: q.has('menu'), view: q.get('view') || 'console',
   audit: { actor: '', item: '', kinds: { admin: true, agent: true, model: true } },
   P: asked >= 0 ? asked : n - 1, sheet: null, at: null, sheetPlay: false,
@@ -3137,6 +3166,88 @@ function flagHolds() {
   });
 }
 
+// Just one's choices. Each work item Martin chose is taken and carried to its end, however many he chooses after it,
+// and leaves the list once it ships or closes. He adds them one at a time from the open work items, by number or words.
+// [id, category, title, where it is on the line, or null before it starts, what it is].
+const OPEN_WORK = [
+  ['1312', 'functional', 'Server errors on /', 'Release · the canary at 25%', 'Ticket from the logs · high'],
+  ['1310', 'functional', 'Errors logged on every search', 'Build · the coder’s first pull request', 'Ticket from the logs · medium'],
+  ['1308', 'performance', 'Slow responses in a canary release', 'Verify · measuring the fix', 'Ticket from the canary · medium'],
+  ['1326', 'functional', 'Search ignores capital letters', 'Review · held for its risk tags', 'Ticket from the probes · medium'],
+  ['1300', 'improvement', 'Sort products by price', 'Plan · its spec waits for you', 'Improvement requested by Martin'],
+  ['1331', 'functional', 'The basket forgets what was in it after signing in', null, 'Ticket from the probes · high'],
+  ['1333', 'accessibility', 'The size picker reads only “button” to a screen reader', null, 'Ticket from the crawler · medium'],
+  ['1334', 'improvement', 'Show the delivery date on each product', null, 'Improvement requested by Martin'],
+  ['1336', 'observability', 'Checkout’s spans lose their parent', null, 'Ticket from the traces · low'],
+  ['1337', 'performance', 'Product images are served at full size', null, 'Ticket from the probes · low'],
+  ['1339', 'functional', 'The footer shows last year', null, 'Visitor report · low'],
+];
+const work = (id) => OPEN_WORK.find(([x]) => x === id);
+const whereNow = (id) => S.take.waiting.includes(id)
+  ? (S.stopped ? 'Waits for the line to start' : 'Waits to start: triage takes it within a minute')
+  : work(id)[3] ?? 'Triage · reading the ticket';
+// What the picker offers: every open work item not chosen already, matched by its number or its words.
+const pickable = () => {
+  const words = S.take.q.trim().toLowerCase().replace(/^#/, '');
+  return OPEN_WORK.filter(([id, , title, , what]) => !S.take.chosen.includes(id) && (!words || id.startsWith(words) || `${title} ${what}`.toLowerCase().includes(words)));
+};
+function pickOptions() {
+  const P = pickable(), a = Math.min(S.take.active, P.length - 1);
+  if (!P.length) return `<li class="none" role="presentation">${S.take.q.trim() ? 'No open work item matches.' : 'Every open work item is chosen already.'}</li>`;
+  return P.map(([id, cat, title, where, what], i) => `<li role="option" id="pick-${id}" data-pick="${id}" aria-selected="${i === a}">${glyph(cat)}
+    <span class="t"><span class="id">#${id}</span>${title}</span><span class="m">${what}${where ? ` · waiting at ${where.split(' · ')[0]}` : ''}</span></li>`).join('');
+}
+function renderPick() {
+  const list = $('pick-list'); if (!list) return;
+  list.innerHTML = pickOptions();
+  const sel = list.querySelector('[aria-selected="true"]');
+  $('pick-q').setAttribute('aria-activedescendant', sel ? sel.id : '');
+  sel?.scrollIntoView({ block: 'nearest' });
+}
+function choose(id) {
+  keyed(true, 'take', { what: `<b>The line takes #${id} too</b>, and carries it to its end, as it does the ${S.take.chosen.length === 1 ? 'one' : S.take.chosen.length} chosen already.` }, () => {
+    S.take.chosen.push(id); S.take.picking = false; S.take.q = ''; S.take.active = 0; S.take.arrived = id;
+    if (!work(id)[3]) {   // a work item not yet on the line waits a moment for triage, and may be taken back until then
+      S.take.waiting.push(id);
+      setTimeout(() => { S.take.waiting = S.take.waiting.filter((x) => x !== id); if (!S.stopped) renderControls(); }, 6000);
+    }
+    renderAll(); document.querySelector('[data-pick-open]')?.focus();
+  });
+}
+// The mockup's stand-in for a work item ending: #1308's fix is verified a few seconds after Just one is shown.
+let ending = null;
+function endSoon() {
+  if (ending || S.take.mode !== 'only' || !S.take.chosen.includes('1308')) return;
+  ending = setTimeout(() => {
+    const li = document.querySelector('.chosen [data-chosen="1308"]');
+    const gone = () => { S.take.chosen = S.take.chosen.filter((x) => x !== '1308'); renderControls(); };
+    if (!li) return gone();
+    li.querySelector('.where').textContent = 'Verified · shipped, and leaves the list';
+    setTimeout(() => { li.classList.add('leaving'); setTimeout(gone, 450); }, 1600);
+  }, 5000);
+}
+function chosenList(v) {
+  const C = S.take.chosen;
+  if (!C.length) return `<p class="chosen-empty">${v ? 'Martin has chosen nothing yet' : 'Nothing chosen yet'}: the line takes nothing new until ${v ? 'he adds' : 'you add'} a work item.</p>`;
+  return `<ul class="chosen" aria-label="Chosen work items">${C.map((id) => {
+    const [, cat, title] = work(id), wait = S.take.waiting.includes(id);
+    return `<li data-chosen="${id}" class="${S.take.arrived === id ? 'arrived' : ''}">${glyph(cat)}<span class="what"><span class="id">#${id}</span>${title}</span>
+      ${wait && !v ? `<button type="button" class="x" data-unchoose="${id}" aria-label="Take #${id} back" title="Take it back: it has not started">${glyph('cross')}</button>` : '<span></span>'}
+      <span class="where ${wait ? 'wait' : ''}">${whereNow(id)}</span></li>`;
+  }).join('')}</ul>`;
+}
+function takeOnly(v) {
+  if (v) return chosenList(v);
+  const pick = S.take.picking ? `<div class="pick">
+      <label class="label" for="pick-q">Add a work item</label>
+      <div class="row"><input id="pick-q" class="field" role="combobox" aria-expanded="true" aria-controls="pick-list" aria-autocomplete="list" autocomplete="off" placeholder="A number or some words" value="${S.take.q}" data-pick-q>
+        <button type="button" class="btn small" data-pick-cancel>Cancel</button></div>
+      <ul role="listbox" id="pick-list" aria-label="Open work items">${pickOptions()}</ul>
+      <p class="help">Open tickets and improvements, newest first. Choosing one asks for your passkey again, unless you gave it in the last five minutes.</p></div>`
+    : `<button type="button" class="btn small take-add" data-pick-open>${S.take.chosen.length ? 'Add another' : 'Add a work item'}${keyIf(!S.fresh)}</button>`;
+  return chosenList(v) + pick;
+}
+
 // The line's take: Just one, the next few, or every ticket, as with none set. Taking more than now asks for the passkey.
 // Tightest first, as Autonomy is: a key on each choice looser than the one in force.
 const TAKES = [['only', 'Just one'], ['next', 'The next few'], ['all', 'Every ticket']];
@@ -3171,13 +3282,14 @@ function renderControls() {
   const t = S.take;
   const takeHelp = { all: 'The oldest open ticket of the highest severity, one after another, for as long as the line runs.',
     next: `${t.next} work items in all, then it takes nothing new: 2 taken so far, each carried to its end.`,
-    only: `Only #${t.only} moves, one step at a time. Every other work item stays where it is.` }[t.mode];
+    only: `Only the work items ${v ? 'Martin chooses' : 'you choose'}, each carried to its end, even once ${v ? 'he chooses' : 'you choose'} another. Each leaves the list when it ships or closes. Nothing else is taken.` }[t.mode];
   const field = v ? '' : t.mode === 'next' ? `<label class="legend" style="font-size: 13px">How many <input class="field" style="width: 72px; min-height: 36px; font-family: var(--font-mono)" type="number" min="1" max="20" value="${t.next}" data-take-n></label>`
-    : t.mode === 'only' ? `<label class="legend" style="font-size: 13px">Work item # <input class="field" style="width: 96px; min-height: 36px; font-family: var(--font-mono)" inputmode="numeric" value="${t.only}" data-take-only></label>` : '';
+    : t.mode === 'only' ? takeOnly(v) : '';
   $('take').innerHTML = `<span class="label"><span>What the line takes</span></span>
     <div class="seg ${v ? 'ro-seg' : ''}" role="group" aria-label="What the line takes">${TAKES.map(([k, label]) =>
       `<button type="button" data-take="${k}" aria-pressed="${t.mode === k}" ${v ? 'disabled' : ''}>${label}${keyIf(!v && !S.fresh && takeSize(k) > takeSize(t.mode))}</button>`).join('')}</div>
     <p class="help">${takeHelp}</p>${field}`;
+  S.take.arrived = null; endSoon();
   renderFlags();
   $('spend').innerHTML = `<div class="meter"><div><span>Models today</span><span class="mono">$3.40 <span class="muted">of $10</span></span></div><div class="bar ink"><i style="width: 34%"></i></div></div>
     <div class="meter"><div><span>This month</span><span class="mono">$41.20 <span class="muted">of $60</span></span></div><div class="bar ink"><i style="width: 69%"></i></div></div>
@@ -3971,6 +4083,8 @@ function renderAll() { renderChrome(); renderLine(); renderStagePanel(); renderN
 /* ==== Events ============================================================================== */
 
 document.addEventListener('click', (e) => {
+  const opt = e.target.closest('[data-pick]');
+  if (opt) return choose(opt.dataset.pick);
   const t = e.target.closest('button');
   if (S.menu && !e.target.closest('.account')) { S.menu = false; renderMenu(); }
   if (!t) {
@@ -3979,6 +4093,9 @@ document.addEventListener('click', (e) => {
   }
   const d = t.dataset;
   // The pill ends the passkey's five minutes at once: it only tightens, so nothing asks first.
+  if ('pickOpen' in d) { S.take.picking = true; renderControls(); return $('pick-q').focus(); }
+  if ('pickCancel' in d) { S.take.picking = false; S.take.q = ''; renderControls(); return document.querySelector('[data-pick-open]')?.focus(); }
+  if (d.unchoose) { S.take.chosen = S.take.chosen.filter((x) => x !== d.unchoose); S.take.waiting = S.take.waiting.filter((x) => x !== d.unchoose); renderControls(); return (document.querySelector('[data-pick-open]') ?? $('take')).focus(); }
   if ('endFresh' in d) { S.fresh = false; S.freshUntil = 0; renderAll(); $('account-btn').focus(); return; }
   if (t.classList.contains('stage')) return openStage(+d.i);
   if ('add' in d) { if (S.stage !== null) openStage(S.stage); return openDialog('improve'); }
@@ -4076,6 +4193,7 @@ $('dialog-scrim').addEventListener('click', closeDialog);
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.matches('textarea')) { const c = t.parentElement.querySelector('.chars'); if (c) c.textContent = `${t.value.length} / ${t.maxLength}`; }
+  if (t.matches('[data-pick-q]')) { S.take.q = t.value; S.take.active = 0; return renderPick(); }
   if (t.matches('[data-audit-item]')) { S.audit.item = t.value.trim(); $('audit-rows').innerHTML = auditRows(); $('audit-caption').textContent = auditCaption(); }
 });
 document.addEventListener('change', (e) => {
@@ -4084,10 +4202,15 @@ document.addEventListener('change', (e) => {
     const n = Math.min(20, Math.max(1, Math.round(+t.value) || 1));
     return keyed(n > S.take.next, 'take', { what: `<b>The line takes ${n} work items in all.</b>` }, () => { S.take.next = n; renderAll(); });
   }
-  if (t.matches('[data-take-only]')) { S.take.only = t.value.replace(/\D/g, '') || S.take.only; return renderControls(); }
   if (e.target.matches('[data-audit-actor]')) { S.audit.actor = e.target.value; $('audit-rows').innerHTML = auditRows(); $('audit-caption').textContent = auditCaption(); }
 });
 document.addEventListener('keydown', (e) => {
+  if (e.target.matches?.('[data-pick-q]')) {   // the picker: arrows move through the options, Enter chooses, Escape closes
+    const n = pickable().length;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); S.take.active = (Math.min(S.take.active, n - 1) + (e.key === 'ArrowDown' ? 1 : n - 1)) % Math.max(n, 1); return renderPick(); }
+    if (e.key === 'Enter') { e.preventDefault(); const p = pickable()[Math.min(S.take.active, n - 1)]; if (p) choose(p[0]); return; }
+    if (e.key === 'Escape') { e.preventDefault(); S.take.picking = false; S.take.q = ''; renderControls(); return document.querySelector('[data-pick-open]')?.focus(); }
+  }
   if (S.dialog && e.key === 'Escape') return closeDialog();
   if (S.dialog && e.key === 'Tab') {   // keep focus inside the dialog while it is open
     const f = [...$('dialog').querySelectorAll('button:not([disabled]), a[href], textarea')];

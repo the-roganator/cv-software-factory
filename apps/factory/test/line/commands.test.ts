@@ -12,11 +12,12 @@ import { CLOSE_REASON_CHARS } from '../../src/admin/close.ts';
 import { closeAsked, newWorkAsked, run, takeAsked } from '../../src/commands/line.ts';
 
 describe('what take asks for', () => {
-  it('is every ticket, the next few, or just one work item, and nothing else', () => {
+  it('is every ticket, the next few, or a work item added to Just one or taken back, and nothing else', () => {
     expect(takeAsked(['every'])).toEqual({ take: { kind: 'every' } });
     expect(takeAsked(['next', '3'])).toEqual({ take: { kind: 'next-few', count: 3 } });
-    expect(takeAsked(['one', '1001'])).toEqual({ take: { kind: 'just-one', workItem: '1001' } });
-    expect(takeAsked(['one', '#1001'])).toEqual({ take: { kind: 'just-one', workItem: '1001' } });
+    expect(takeAsked(['one', '1001'])).toEqual({ take: { kind: 'just-one', add: '1001' } });
+    expect(takeAsked(['one', '#1001'])).toEqual({ take: { kind: 'just-one', add: '1001' } });
+    expect(takeAsked(['drop', '#1001'])).toEqual({ take: { kind: 'just-one', remove: '1001' } });
     for (const args of [
       [],
       ['every', '3'],
@@ -26,6 +27,8 @@ describe('what take asks for', () => {
       ['one', '10a'],
       ['all'],
       ['one', '1', '2'],
+      ['drop'],
+      ['drop', 'x'],
     ]) {
       expect(takeAsked(args), JSON.stringify(args)).toBeUndefined();
     }
@@ -164,7 +167,7 @@ describe('take and stop, against the store', () => {
     expect(await run(['close', workItem, '--reason', 'An invented report from a try'])).toBe(0);
     expect(said.slice(-2)).toEqual([
       `#${workItem} is closed: An invented report from a try. The line closes its pull request and issue, if it has them.`,
-      `The line still takes just #${workItem}, so it takes nothing: make take-the-line EVERY=1, or another.`,
+      `Just one has nothing open chosen but #${workItem}, so the line takes nothing new: make take-the-line ONLY=<another>, or EVERY=1.`,
     ]);
     expect(await closes()).toEqual([
       {
@@ -227,6 +230,6 @@ describe('take and stop, against the store', () => {
 
   it('says how to use it when asked for anything else', async () => {
     expect(await run(['take', 'all'])).toBe(2);
-    expect(said.at(-1)).toContain('factory line take (every | next <how many> | one <work item>)');
+    expect(said.at(-1)).toContain('factory line take (every | next <how many> | one <work item> | drop <work item>)');
   });
 });

@@ -560,7 +560,7 @@ describe('the line’s watch of the app’s release', () => {
 
   it('records a release of the one work item the line acts on, and the line’s own, while it acts on that alone', async () => {
     const workItem = await merged(30, FIX_3);
-    await setTake(database.admin, { kind: 'just-one', workItem });
+    await setTake(database.admin, { kind: 'just-one', workItems: [workItem] });
     const { line: it, github, kube } = line();
     github.history = HISTORY;
     github.revisions.set(digestOf(STABLE), commitOf(STABLE));
@@ -585,7 +585,7 @@ describe('the line’s watch of the app’s release', () => {
     kube.rollout = rollout({ current: STABLE, stable: STABLE });
     await whole.tick();
     const [workItem, other] = [await merged(30, FIX_3), await merged(31, FIX_4)];
-    await setTake(database.admin, { kind: 'just-one', workItem });
+    await setTake(database.admin, { kind: 'just-one', workItems: [workItem] });
     const only = line();
     only.github.history = HISTORY;
     for (const [digest, commit] of github.revisions) only.github.revisions.set(digest, commit);

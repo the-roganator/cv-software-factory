@@ -381,13 +381,13 @@ describe('a flag', () => {
         payload: {
           autonomy: 'guarded',
           newWork: true,
-          take: { kind: 'just-one', workItem },
-          change: { control: 'take', before: null, after: { kind: 'just-one', workItem } },
+          take: { kind: 'just-one', workItems: [workItem] },
+          change: { control: 'take', before: null, after: { kind: 'just-one', workItems: [workItem] } },
         },
       }) as unknown as (typeof item.events)[number];
-    expect(viewOf(item.events).flags[0]?.justOne).toBeUndefined();
-    expect(viewOf([...item.events, take('1302')]).flags[0]?.justOne).toBe('1302');
-    expect(viewOf([...item.events, take('2014')]).flags[0]?.justOne).toBeUndefined();
+    expect(viewOf(item.events).flags[0]?.justOne).toBe(false);
+    expect(viewOf([...item.events, take('1302')]).flags[0]?.justOne).toBe(true);
+    expect(viewOf([...item.events, take('2014')]).flags[0]?.justOne).toBe(false);
   });
 
   it('keeps a flag turned off and closed some other way among the flags, unfolded', () => {

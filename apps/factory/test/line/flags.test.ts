@@ -198,8 +198,8 @@ describe('what the flag pass decides', () => {
       const { flags } = atEveryone();
       expect(flagsNext({ flags, items: { '7': { ...open, sample: true } }, only: null, now: LATER })).toEqual([]);
       expect(flagsNext({ flags, items: { '7': { ...open, improvement: false } }, only: null, now: LATER })).toEqual([]);
-      expect(flagsNext({ flags, items: { '7': open }, only: '8', now: LATER })).toEqual([]);
-      expect(flagsNext({ flags, items: { '7': open }, only: '7', now: LATER })).toMatchObject([{ do: 'verified' }]);
+      expect(flagsNext({ flags, items: { '7': open }, only: ['8'], now: LATER })).toEqual([]);
+      expect(flagsNext({ flags, items: { '7': open }, only: ['7'], now: LATER })).toMatchObject([{ do: 'verified' }]);
     });
 
     it('closes nothing whose change only a dry run made: the line closes that one with no change once it runs live', () => {
@@ -220,8 +220,8 @@ describe('what the flag pass decides', () => {
       staged('wrap', '8', CHECKS, OFF, 'Nor this'),
     ]);
     const items = { '7': open, '8': open };
-    expect(flagsNext({ flags, items, only: '8', now: LATER }).map((next) => next.workItem)).toEqual(['8']);
-    expect(flagsNext({ flags, items, only: '9', now: LATER })).toEqual([]);
+    expect(flagsNext({ flags, items, only: ['8'], now: LATER }).map((next) => next.workItem)).toEqual(['8']);
+    expect(flagsNext({ flags, items, only: ['9'], now: LATER })).toEqual([]);
     expect(flagsNext({ flags, items, only: null, now: LATER }).map((next) => next.workItem)).toEqual(['7', '8']);
   });
 });
@@ -352,7 +352,7 @@ describe('which checks of a flag the pass asks the probes for', () => {
     ]) {
       expect(flagsNext({ flags, items: { '7': item }, only: null, now: LATER })).toEqual([]);
     }
-    expect(flagsNext({ flags, items: { '7': open }, only: '8', now: LATER })).toEqual([]);
+    expect(flagsNext({ flags, items: { '7': open }, only: ['8'], now: LATER })).toEqual([]);
     const turnedOff = told({ dates: '7' }, [
       staged('dates', '7', OFF, CHECKS),
       staged('dates', '7', CHECKS, OFF, 'No'),
@@ -989,7 +989,7 @@ describe('the flag pass, against the store', () => {
     const other = await improvement('other');
     await move(one, 'one', CHECKS, OFF, 'This one');
     await move(other, 'other', CHECKS, OFF, 'The other');
-    await setTake(database.admin, { kind: 'just-one', workItem: one });
+    await setTake(database.admin, { kind: 'just-one', workItems: [one] });
     await line().pass();
     expect(await closes(one)).toHaveLength(1);
     expect(await closes(other)).toEqual([]);

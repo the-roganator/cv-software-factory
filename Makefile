@@ -474,12 +474,13 @@ start-the-line: node_modules ## Start the line, first on a new store or again; w
 	@$(call as-operator,node apps/factory/src/cli.ts line start $(if $(REASON),--reason '$(subst ','\'',$(value REASON))'))
 
 # What the line takes, as the console's Controls set it, through the same check, keeping every other control: one of
-# ONLY (a work item's number), NEXT (how many, from now) or EVERY=1. From Martin's command line, it needs no passkey.
-take-the-line: node_modules ## Set what the line takes: ONLY=<work item>, NEXT=<how many> or EVERY=1
+# ONLY (a work item's number, added to Just one), DROP (one taken back out of it before the line takes it), NEXT (how
+# many, from now) or EVERY=1. From Martin's command line, it needs no passkey.
+take-the-line: node_modules ## Set what the line takes: ONLY=<work item>, DROP=<work item>, NEXT=<how many> or EVERY=1
 	@[ -z "$(EVERY)" ] || [ "$(EVERY)" = 1 ] || { echo "EVERY takes 1: EVERY=1." >&2; exit 2; }; \
-	set -- $(if $(ONLY),one '$(subst ','\'',$(value ONLY))') $(if $(NEXT),next '$(subst ','\'',$(value NEXT))') $(if $(EVERY),every); \
+	set -- $(if $(ONLY),one '$(subst ','\'',$(value ONLY))') $(if $(DROP),drop '$(subst ','\'',$(value DROP))') $(if $(NEXT),next '$(subst ','\'',$(value NEXT))') $(if $(EVERY),every); \
 	if [ "$$#" -eq 0 ] || { [ "$$1" = every ] && [ "$$#" -ne 1 ]; } || { [ "$$1" != every ] && [ "$$#" -ne 2 ]; }; then \
-		echo "Give one of ONLY=<work item>, NEXT=<how many> or EVERY=1." >&2; exit 2; fi; \
+		echo "Give one of ONLY=<work item>, DROP=<work item>, NEXT=<how many> or EVERY=1." >&2; exit 2; fi; \
 	$(call as-operator,node apps/factory/src/cli.ts line take "$$@")
 
 # The console's switch for new work, from Martin's command line, through the same check, keeping every other control:

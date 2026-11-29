@@ -360,8 +360,8 @@ export function limitsFor(
 
 /** What the line is carrying, as it last read Martin's controls and its settings. */
 export interface Carrying {
-  /** The one work item it acts on, under Just one: no other is carried. */
-  only: string | null;
+  /** The work items it acts on under Just one, those Martin chose: no other is carried. */
+  only: readonly string[] | null;
   /** Whether agents take new work: with it off no step starts, so a work item at Plan, Build or Review stands. */
   newWork: boolean;
   /** Each stage's limit in force (`limitsFor`). */
@@ -379,7 +379,7 @@ const STEP_STAGES = new Set<OpenStage>(Object.values(STAGE_OF));
  * - everything, while the line is stopped;
  * - Plan, Build and Review, where only a step moves a work item on, while a day's or a month's cap is reached, when it
  *   starts no step, or agents take no new work: gates, Release and Verify go on;
- * - every work item but the one, under Just one.
+ * - every work item but those chosen, under Just one.
  *
  * And the time a pause lasted does not count: a work item's time runs from the later of its move to the stage and the
  * line's last start, and at Plan, Build and Review from the last day's or month's cap cleared, or change of Martin's
@@ -412,7 +412,7 @@ export function observeTaken(sql: Sql, carrying: () => Carrying): () => void {
                  extract(epoch from clock_timestamp()
                    - greatest(min(moved_at), (select started from resumed), (select steps from resumed)))::float8
                    as stepping
-          from line where stage <> 'ended' ${only ? sql`and work_item = ${only}` : sql``}
+          from line where stage <> 'ended' ${only ? sql`and work_item = any(${only as string[]}::text[])` : sql``}
           group by stage`;
     const by = new Map(rows.map((row) => [row.stage, row]));
     for (const stage of OPEN_STAGES) {

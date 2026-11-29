@@ -7,6 +7,7 @@
 import type { Attack, PublicEvent, Stage } from '@software-factory/events';
 import { STAGES } from '@software-factory/events';
 import { attackAvailable } from '@software-factory/policy/attacks';
+import { type Choices, choicesOf } from './choices.ts';
 import { type ControlsView, controlsOf } from './controls.ts';
 import { type FlagsView, type FoldedFlags, flagsView, foldFlags } from './flags.ts';
 import { type FoldedProofs, foldProofs, type GuardrailsView, guardrailsView } from './guardrails.ts';
@@ -42,6 +43,7 @@ import {
 import { foldSettings, type SettingsFold } from './settings.ts';
 
 export type { Verdict } from './attacks.ts';
+export type { Choice, Choices } from './choices.ts';
 export type { ControlsView } from './controls.ts';
 export type { Attempt, RoundsNow, ThreadReview } from './fixing.ts';
 export { deployCaption, deployWords } from './fixing.ts';
@@ -126,6 +128,8 @@ export interface View {
   needs: NeedsView;
   /** The line's controls in force: the autonomy level, the switches and what the line takes. */
   controls: ControlsView;
+  /** Just one's choices: those chosen and still open, and the open work Martin may add. */
+  choices: Choices;
   /** The feature flags, each at its stage, and those waiting for Martin to widen them. */
   flags: FlagsView;
   /** What the "+" on Plan says: what a new improvement would wait behind, and Martin's latest request. */
@@ -147,6 +151,7 @@ export interface Fold {
   seen: readonly PublicEvent[];
   items: ItemState[];
   controls: ControlsView;
+  choices: Choices;
   header: Header;
   score: Score | undefined;
   sample: boolean;
@@ -202,6 +207,7 @@ export function fold(seen: readonly PublicEvent[]): Fold {
     seen,
     items,
     controls,
+    choices: choicesOf(items, controls.take),
     header: header(seen, controls.autonomy),
     score: score(seen),
     sample: items.some((item) => item.sample),
@@ -293,6 +299,7 @@ export function viewAt(
     timeline: folded.timeline,
     needs: needsView(items, t, inFlight(shipped), folded.patching),
     controls: folded.controls,
+    choices: folded.choices,
     flags: flagsView(folded.flags, items, shipped, t),
     improve: folded.improve,
     releases: shipped,

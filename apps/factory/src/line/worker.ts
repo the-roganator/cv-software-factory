@@ -434,8 +434,8 @@ export class Line {
   readonly #dryRunLeft = new Set<string>();
   /** Martin's commands that a role not his appended: ignored, and each logged once. */
   readonly #ignored: IgnoredCommands;
-  /** The one work item the line acts on, as this pass read Martin's take; none until the first pass. */
-  #only: string | null = null;
+  /** The work items the line acts on under Just one, as this pass read Martin's take; none until the first pass. */
+  #only: readonly string[] | null = null;
   /** What the line takes, as this pass read it. */
   #takes: Takes | undefined;
   /** Whether agents take new work, as this pass read Martin's switch. */
@@ -1744,7 +1744,7 @@ export class Line {
    * the releases since carried; one still seen waits to be taken, and is not looked at again for that release.
    */
   async #besideFix(workItem: string, first: FirstSignal | undefined, signal: AbortSignal): Promise<void> {
-    // A line of one leaves every other work item as it is.
+    // Just one leaves every other work item as it is.
     if (this.#only !== null || !first?.symptom || first.sense === 'report' || first.sense === 'planner') return;
     const promotion = await this.#latestPromotion();
     if (!promotion) return;
@@ -2272,8 +2272,9 @@ export class Line {
   }
 
   /**
-   * What the line is carrying, as this pass read Martin's controls and the settings in force: the one work item it acts
-   * on, if only one, whether agents take new work, and each stage's limit, longer where its agents run on the local model.
+   * What the line is carrying, as this pass read Martin's controls and the settings in force: the work items it acts
+   * on under Just one, whether agents take new work, and each stage's limit, longer where its agents run on the local
+   * model.
    */
   #carrying(): Carrying {
     return {
@@ -2673,10 +2674,10 @@ export class Line {
         append: (workItem, drafts) => this.#append(workItem, drafts),
         now: this.#o.now,
         // The app's deploy pull request alone may go to the merge queue by the line: the factory's are Martin's. Acting
-        // on one work item, the line adds it only when it carries no other, as the release watch leaves a release that
-        // carries another to the whole line.
+        // on those Martin chose, the line adds it only when it carries no other, as the release watch leaves a release
+        // that carries another to the whole line.
         ...(repo === APP_REPOSITORY ? { merging: this.#merging } : {}),
-        mayEnqueue: this.#only === null || (carries ?? []).every((c) => c.workItem === this.#only),
+        mayEnqueue: this.#only === null || (carries ?? []).every((c) => this.#only?.includes(c.workItem)),
       },
       proposal,
       new Set((carries ?? []).map((c) => c.workItem)),
@@ -2921,7 +2922,7 @@ export class Line {
     // Once, before the coder's first round: not after a coder's step has failed, or handed back work not yet done.
     const started = item.failures > 0 || item.effects !== null;
     const atCheck = !s.hold && !s.merged && s.spec && !s.waiting && !s.pullRequest && !s.rebuild && !started;
-    if (atCheck && s.spec && this.#only === null) facts.overlaps = await this.#overlaps(item.workItem, s.spec.scope);
+    if (atCheck && s.spec) facts.overlaps = await this.#overlaps(item.workItem, s.spec.scope);
     if (s.pullRequest && !s.merged && !s.enqueued && atMerge(s, events, facts)) {
       facts.merge = await this.#mergeFacts(item.workItem, s.pullRequest.number);
     }
@@ -3071,12 +3072,15 @@ export class Line {
   /**
    * The work items in flight whose latest specs share files with this scope, each with the entries of it they share:
    * every other on the line that has not ended or closed and has a spec, in any pass, but those that wait on this one,
-   * directly or through others.
+   * directly or through others. Under Just one, only the others chosen: the rest stand still, and waiting on one would
+   * never end.
    */
   async #overlaps(workItem: string, scope: readonly string[]): Promise<{ workItem: string; files: string[] }[]> {
     this.#flight ??= this.#readFlight();
-    const flight = await this.#flight;
-    const waitsOn = new Map(flight.map((f) => [f.workItem, f.waitsOn]));
+    const only = this.#only;
+    const acted = (other: string) => only === null || only.includes(other);
+    const flight = (await this.#flight).filter((f) => acted(f.workItem));
+    const waitsOn = new Map(flight.map((f) => [f.workItem, f.waitsOn.filter(acted)]));
     const reaches = (from: string, seen = new Set<string>()): boolean => {
       if (from === workItem) return true;
       if (seen.has(from)) return false;

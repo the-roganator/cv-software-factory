@@ -74,7 +74,7 @@ export const VERSIONS = {
   // Martin's settings: each agent's model and effort, and the spend caps (the admin service)
   'settings.changed': 1,
   // Martin's controls of the line: the autonomy level, the switches, and what the line takes (the admin service)
-  'controls.changed': 3,
+  'controls.changed': 4,
   // Whether alerts reach Martin's phone (the admin service)
   'alerts.switched': 1,
   // Martin's stage of a feature flag (the admin service), Verify's comparison of its two sides at the share stage, and

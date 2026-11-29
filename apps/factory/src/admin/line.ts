@@ -26,9 +26,12 @@
  * - Which action a change is (`autonomy.loosen`, `take.widen`, …) is decided from the controls in force as it is taken,
  *   read from the store under the lock every append takes, never from the request's word: the passkey again for one
  *   that loosens, asked again after the lock.
- * - A change outside policy is refused (422), having changed nothing: the next few beyond its most, or just one work
- *   item that is neither an open ticket nor an open improvement Martin asked for. The line checks what it reads again,
- *   whatever is written here.
+ * - A change outside policy is refused (422), having changed nothing: the next few beyond its most, or a work item
+ *   added to Just one that is neither an open ticket nor an open improvement Martin asked for. The line checks what it
+ *   reads again, whatever is written here.
+ * - Just one changes by one work item at a time: one added joins those chosen before that are still open, or starts
+ *   the list when the line took something else; one taken back leaves it, but only before the line has taken it, as
+ *   once taken it is carried to its end. Each change drops from the list those that have closed since.
  * - The next few count from when Martin chose them: any number chosen, larger, smaller or the same, counts again from
  *   then, so "the next two" are two from now.
  * - A change to what is already so records nothing.
@@ -50,7 +53,7 @@ import {
   storeClock,
 } from '@software-factory/store';
 import type { Logger } from 'pino';
-import type { TransactionSql } from 'postgres';
+import type { Sql, TransactionSql } from 'postgres';
 import { z } from 'zod';
 import { ACCESS } from '../../../../policy/access.ts';
 import {
@@ -167,7 +170,13 @@ export const CHANGE = z.union([
     take: z.discriminatedUnion('kind', [
       z.strictObject({ kind: z.literal('every') }),
       z.strictObject({ kind: z.literal('next-few'), count: z.number() }),
-      z.strictObject({ kind: z.literal('just-one'), workItem: z.string().max(20) }),
+    ]),
+  }),
+  // Just one, by one work item at a time: added, or taken back.
+  z.strictObject({
+    take: z.union([
+      z.strictObject({ kind: z.literal('just-one'), add: z.string().max(20) }),
+      z.strictObject({ kind: z.literal('just-one'), remove: z.string().max(20) }),
     ]),
   }),
 ]);
@@ -187,7 +196,13 @@ const takeWords = (take: Take) =>
     ? 'every ticket'
     : take.kind === 'next-few'
       ? `the next ${take.count === 1 ? 'one' : `${take.count}`} from now`
-      : `just #${take.workItem}`;
+      : take.workItems.length
+        ? `just ${listed(take.workItems.map((item) => `#${item}`))}`
+        : 'nothing new, with nothing chosen';
+
+/** Words joined as a sentence lists them: a, b and c. */
+const listed = (words: readonly string[]) =>
+  words.length < 2 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
 
 /** The summary of a change, in the console's words. */
 export function changeSummary(change: ControlChange): string {
@@ -210,18 +225,41 @@ export function changeSummary(change: ControlChange): string {
 }
 
 /**
- * The change asked for, against the controls in force: the next few start now, whatever came before. Unchecked: a
- * number outside policy stays as given, and is refused.
+ * The change asked for, against the controls in force: the next few start now, whatever came before, and Just one
+ * keeps those chosen before that are still open. Unchecked: a number outside policy stays as given, and is refused.
  */
-function changeOf(before: Controls, asked: Change, now: string): ControlChange {
+async function changeOf(tx: TransactionSql, before: Controls, asked: Change, now: string): Promise<ControlChange> {
   if ('autonomy' in asked) return { control: 'autonomy', before: before.autonomy, after: asked.autonomy };
   if ('newWork' in asked) return { control: 'new-work', before: before.newWork, after: asked.newWork };
   if ('autoRollback' in asked) {
     return { control: 'auto-rollback', before: before.autoRollback, after: asked.autoRollback };
   }
   const { take } = asked;
-  const after: Take = take.kind === 'next-few' ? { kind: 'next-few', count: take.count, since: now } : take;
-  return { control: 'take', before: before.take, after };
+  if (take.kind === 'every') return { control: 'take', before: before.take, after: take };
+  if (take.kind === 'next-few') {
+    return { control: 'take', before: before.take, after: { kind: 'next-few', count: take.count, since: now } };
+  }
+  const chosen = before.take.kind === 'just-one' ? before.take.workItems : [];
+  const open: string[] = [];
+  for (const item of chosen) if (await openWork(tx, item)) open.push(item);
+  const workItems =
+    'add' in take
+      ? open.includes(take.add.replace(/^#/, ''))
+        ? open
+        : [...open, take.add.replace(/^#/, '')]
+      : open.filter((item) => item !== take.remove.replace(/^#/, ''));
+  return { control: 'take', before: before.take, after: { kind: 'just-one', workItems } };
+}
+
+/**
+ * Whether the line has taken a work item: once it has, it carries it to its end. Asked under the line's own lock, the
+ * one its queue takes a work item under, held until the change commits: the queue then reads the take again, so a work
+ * item is either taken or taken back, never both.
+ */
+async function taken(tx: TransactionSql, workItem: string): Promise<boolean> {
+  await tx`select pg_advisory_xact_lock(hashtext('line'))`;
+  const [row] = await tx`select 1 from line where work_item = ${workItem}`;
+  return row !== undefined;
 }
 
 /** Whether a change leaves its control as it was. */
@@ -245,7 +283,7 @@ function withChange(controls: Controls, change: ControlChange): Controls {
  * Whether a work item is real work the line can take, and has not closed: one with a ticket, as `Queue.admit` reads it,
  * or an improvement Martin asked for, its opening and his request both appended by one of his roles.
  */
-async function openWork(tx: TransactionSql, workItem: string): Promise<boolean> {
+export async function openWork(tx: TransactionSql | Sql, workItem: string): Promise<boolean> {
   const [row] = await tx`
     select 1 from events t
     where t.work_item = ${workItem} and not t.sample
@@ -266,7 +304,19 @@ export async function decideChange(tx: TransactionSql, asked: Change): Promise<C
   await lockAppends(tx);
   const { outside: _, ...before } = controlsInForce(await latestControls(tx));
   // The store's clock, to the microsecond, as the line counts the next few by when each work item came onto it.
-  const change = changeOf(before, asked, await storeClock(tx));
+  const change = await changeOf(tx, before, asked, await storeClock(tx));
+  const take = 'take' in asked ? asked.take : undefined;
+  // Taken back only before the line has taken it, and only if chosen: checked before "so already", which a work item
+  // not chosen would otherwise be.
+  if (take?.kind === 'just-one' && 'remove' in take) {
+    const item = take.remove.replace(/^#/, '');
+    if (before.take.kind !== 'just-one' || !before.take.workItems.includes(item)) {
+      throw new Refused('policy', 422, `#${item} is not one of the work items Just one has chosen.`);
+    }
+    if (await taken(tx, item)) {
+      throw new Refused('policy', 422, `The line has taken #${item} already, and carries it to its end.`);
+    }
+  }
   if (same(change)) return { controls: before, change: null };
   const after = withChange(before, change);
   // Only a take can be: the request's shape holds the rest to what policy allows.
@@ -274,12 +324,14 @@ export async function decideChange(tx: TransactionSql, asked: Change): Promise<C
     const why =
       change.control === 'take' && change.after.kind === 'next-few'
         ? `the next few are 1 to ${TAKE.most} work items`
-        : 'just one is a work item, by its number';
+        : `Just one chooses work items by their numbers, at most ${TAKE.most} open at once`;
     throw new Refused('policy', 422, `That is outside policy: ${why}.`);
   }
-  if (change.control === 'take' && change.after.kind === 'just-one' && !(await openWork(tx, change.after.workItem))) {
-    const why = `#${change.after.workItem} has no open ticket or improvement for the line to take.`;
-    throw new Refused('policy', 422, why);
+  if (take?.kind === 'just-one' && 'add' in take) {
+    const item = take.add.replace(/^#/, '');
+    if (!(await openWork(tx, item))) {
+      throw new Refused('policy', 422, `#${item} has no open ticket or improvement for the line to take.`);
+    }
   }
   return { controls: after, change };
 }

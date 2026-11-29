@@ -33,9 +33,9 @@
  *
  * In a dry run (`LINE_MODE=dry-run`), a work item whose merge the dry run made, which never shipped, is released by the
  * dry run's word instead: started a while after its merge, stepped, and promoted, each marked `dryRun`, so a soak goes
- * round. With `only`, the line records a release only when it carries that work item or none (the line's own events
- * keep the record of what the app runs whole, which the next release is compared with), and answers for the dry
- * run's release of that work item alone.
+ * round. With `only`, the line records a release only when it carries no work item but those Martin chose (the
+ * line's own events keep the record of what the app runs whole, which the next release is compared with), and answers
+ * for the dry run's release of those alone.
  *
  * The watch goes on while the line is stopped (`worker.ts`): it only reads and records, and Stop the line's own abort
  * is one of the things it records.
@@ -114,8 +114,8 @@ export interface ReleasesOptions {
   dryRun: boolean;
   /** How long a dry run's release takes over each of its moves. */
   dryRunEveryMs: number;
-  /** The one work item the line acts on, or null for them all: its own default, until the line sets it (`act`). */
-  only: string | null;
+  /** The work items the line acts on under Just one, or null for them all: its own default, until the line sets it (`act`). */
+  only: readonly string[] | null;
 }
 
 /** A merged work item no closing has ended: its latest merge, and where its events put it. */
@@ -137,8 +137,8 @@ export class Releases {
     this.#o = { ...options };
   }
 
-  /** The one work item the line acts on from now, or null for them all: the line sets it each pass, from its take. */
-  actOn(only: string | null): void {
+  /** The work items the line acts on under Just one from now, or null for them all: the line sets it each pass. */
+  actOn(only: readonly string[] | null): void {
     this.#o.only = only;
   }
 
@@ -266,9 +266,9 @@ export class Releases {
     };
     const drafts = releaseEvents(o, recorded, facts);
     // With `only`, a release that carries another work item is left unrecorded, as that work item is left as it is:
-    // recorded on `only` alone, its start would never reach the other. Once the line acts on them all again, it is
+    // recorded on those chosen alone, its start would never reach the other. Once the line acts on them all again, it is
     // recorded whole, or found live if it has shipped by then.
-    const others = [...drafts.keys()].filter((target) => target !== null && target !== only);
+    const others = [...drafts.keys()].filter((target) => target !== null && !only?.includes(target));
     if (only !== null && others.length) {
       const release = namedReleases(o, recorded, lastRelease).current;
       log.info({ release, only, others }, 'the release carries other work items: left for the whole line');
@@ -372,7 +372,7 @@ export class Releases {
   async #dryRun(): Promise<void> {
     const { only, now, dryRunEveryMs } = this.#o;
     const merged = (await this.#merged()).filter(
-      (item) => item.number >= DRY_RUN_NUMBERS_FROM && (only === null || item.workItem === only),
+      (item) => item.number >= DRY_RUN_NUMBERS_FROM && (only === null || only.includes(item.workItem)),
     );
     if (!merged.length) return;
     const recorded = recordedFrom(

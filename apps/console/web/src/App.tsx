@@ -298,7 +298,13 @@ function Console({ from, admin: signedIn, theme, onTheme: setTheme, motion, onMo
               ) : auditPage ? (
                 <AuditLog events={source.events} t={t} profile={factory.profile} settled={settled} />
               ) : (
-                <Settings view={settings} controls={view.controls} allLocal={factory.allLocal} admin={admin} />
+                <Settings
+                  view={settings}
+                  controls={view.controls}
+                  choices={view.choices}
+                  allLocal={factory.allLocal}
+                  admin={admin}
+                />
               )}
             </Suspense>
           </div>
@@ -415,6 +421,7 @@ function Console({ from, admin: signedIn, theme, onTheme: setTheme, motion, onMo
                   <Controls
                     profile={factory.profile}
                     controls={view.controls}
+                    choices={view.choices}
                     admin={admin}
                     onGuardrails={openGuardrails}
                   />

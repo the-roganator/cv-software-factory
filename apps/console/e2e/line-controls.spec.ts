@@ -296,10 +296,18 @@ test('Martin tightens and loosens autonomy, turns a switch, and widens and narro
 
   await test.step('a take the service refuses says why under it', async () => {
     await take.getByRole('button', { name: 'Just one' }).click();
-    await panel.getByLabel('Work item #').fill('#1329');
-    await panel.getByRole('button', { name: 'Set' }).click();
+    // The picker opens on the open work, narrowed by what is typed, and Enter chooses the first that matches.
+    const picker = panel.getByRole('combobox', { name: 'Add a work item' });
+    await expect(picker).toBeFocused();
+    const first = panel.getByRole('option').first();
+    const number = /#(\d+)/.exec((await first.textContent()) ?? '')?.[1] ?? '';
+    await picker.fill(number);
+    await expect(panel.getByRole('option').first()).toContainText(`#${number}`);
+    await picker.press('Enter');
     // A sample's ticket is none the line takes.
-    await expect(panel.getByRole('alert')).toHaveText('#1329 has no open ticket or improvement for the line to take.');
+    await expect(panel.getByRole('alert')).toHaveText(
+      `#${number} has no open ticket or improvement for the line to take.`,
+    );
     await panel.getByRole('button', { name: 'Cancel' }).click();
     await expect(take.getByRole('button', { name: 'The next few' })).toHaveAttribute('aria-pressed', 'true');
   });

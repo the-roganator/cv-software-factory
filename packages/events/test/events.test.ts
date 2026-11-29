@@ -1745,10 +1745,10 @@ describe('upcasting the real catalogue', () => {
     const read = upcast({ type: 'controls.changed', version: 1, payload: v1 });
     expect(read).toEqual({
       ok: true,
-      event: expect.objectContaining({ version: 3, payload: { ...now, autoRollback: true } }),
+      event: expect.objectContaining({ version: 4, payload: { ...now, autoRollback: true } }),
     });
     const changed = (payload: object) =>
-      validate({ ...opened, work_item: null, type: 'controls.changed', version: 3, actor: 'martin', payload });
+      validate({ ...opened, work_item: null, type: 'controls.changed', version: 4, actor: 'martin', payload });
     expect(read.ok && changed(read.event.payload)).toEqual({ ok: true });
     const off = { ...now, autoRollback: false, change: { control: 'auto-rollback', before: true, after: false } };
     expect(changed(off)).toEqual({ ok: true });
@@ -1767,9 +1767,9 @@ describe('upcasting the real catalogue', () => {
     };
     const { autoMerge: _, ...now } = v2;
     const read = upcast({ type: 'controls.changed', version: 2, payload: v2 });
-    expect(read).toEqual({ ok: true, event: expect.objectContaining({ version: 3, payload: now }) });
+    expect(read).toEqual({ ok: true, event: expect.objectContaining({ version: 4, payload: now }) });
     const changed = (payload: object) =>
-      validate({ ...opened, work_item: null, type: 'controls.changed', version: 3, actor: 'martin', payload });
+      validate({ ...opened, work_item: null, type: 'controls.changed', version: 4, actor: 'martin', payload });
     expect(read.ok && changed(read.event.payload)).toEqual({ ok: true });
     // The controls carry no switch now.
     expect(changed(v2).ok).toBe(false);
@@ -1780,6 +1780,33 @@ describe('upcasting the real catalogue', () => {
     expect(quiet.ok && changed(quiet.event.payload)).toEqual({ ok: true });
     const supervised = upcast({ type: 'controls.changed', version: 2, payload: { ...off, autonomy: 'supervised' } });
     expect(supervised.ok && supervised.event.payload).toMatchObject({ autonomy: 'supervised' });
+  });
+
+  it('reads version 3 of controls.changed’s Just one as its one work item chosen alone', () => {
+    const one = { kind: 'just-one', workItem: '1290' };
+    const v3 = {
+      autonomy: 'guarded',
+      newWork: true,
+      take: one,
+      autoRollback: true,
+      change: { control: 'take', before: { kind: 'every' }, after: one },
+    };
+    const chosen = { kind: 'just-one', workItems: ['1290'] };
+    const read = upcast({ type: 'controls.changed', version: 3, payload: v3 });
+    expect(read).toEqual({
+      ok: true,
+      event: expect.objectContaining({
+        version: 4,
+        payload: { ...v3, take: chosen, change: { control: 'take', before: { kind: 'every' }, after: chosen } },
+      }),
+    });
+    const changed = (payload: object) =>
+      validate({ ...opened, work_item: null, type: 'controls.changed', version: 4, actor: 'martin', payload });
+    expect(read.ok && changed(read.event.payload)).toEqual({ ok: true });
+    expect(changed(v3).ok).toBe(false);
+    // Any other take, and a change of another control, read as they were.
+    const next = { ...v3, take: null, change: { control: 'new-work', before: false, after: true } };
+    expect(upcast({ type: 'controls.changed', version: 3, payload: next })).toMatchObject({ event: { payload: next } });
   });
 
   it('holds a canary paused for Martin from version 10 of hold.started', () => {

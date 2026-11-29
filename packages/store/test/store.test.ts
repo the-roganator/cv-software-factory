@@ -127,6 +127,7 @@ describe('migrations', () => {
       { version: 53, name: 'martin-closes' },
       { version: 54, name: 'github-reads-the-level' },
       { version: 55, name: 'github-reads-the-stop' },
+      { version: 56, name: 'admin-reads-what-the-line-took' },
     ]);
   });
 });

@@ -58,7 +58,7 @@ describe('the line on a new store', () => {
     await line(AGENTS, events, { log }).pass();
     expect(lines[0]).toEqual({
       message: 'the line takes what Martin set it to take',
-      details: { take: { kind: 'just-one', workItem }, newWork: true, set: 'set' },
+      details: { take: { kind: 'just-one', workItems: [workItem] }, newWork: true, set: 'set' },
     });
   });
 

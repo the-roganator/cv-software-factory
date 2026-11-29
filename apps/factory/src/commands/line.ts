@@ -18,9 +18,11 @@
  *
  * What the line takes is Martin's to set, in the console's Controls or with `take` (`make take-the-line`): every ticket,
  * the next few, or just one, which the line reads at each pass (`policy/line.ts`). With none set, it takes every ticket.
- * Just one has the line act on that work item alone: it takes its ticket onto the line if it is not there, whatever
- * else is in Plan or Build, and starts no step for any other, reads nothing for it and appends nothing, so a soak takes
- * one ticket end to end, with one step at a time on the local model. The next few have it take that many work items, by
+ * Just one has the line act on the work items Martin chose alone, added one at a time (`take one`): it takes each
+ * one's ticket onto the line if it is not there, whatever else is in Plan or Build, carries each to its end however
+ * many he adds after it, side by side, and starts no step for any other, reads nothing for it and appends nothing.
+ * With one chosen, a soak takes one ticket end to end, one step at a time on the local model. One not yet taken may be
+ * taken back (`take drop`). The next few have it take that many work items, by
  * its own rule, from when he chose them, and then no more, while it carries those on it to their end. `take` makes the
  * change the console's Controls would, through the same check (`admin/line.ts`'s `decideChange`), keeping every other
  * control as it stands, and records it as his; from his own command line it needs no passkey. The console's switch for
@@ -28,7 +30,8 @@
  * work item as his, from the same command line, as the console's Close does and by its rules (`admin/close.ts`): a
  * discard, with his reason or none, refused where a hold is open, once its change has merged, and with a reason on
  * one a visitor's report opened. Taken by the line or not, the line then closes its pull request and issue, whatever
- * it takes. A take of Just one that names the work item closed is said, since the line would then take nothing.
+ * it takes. A take of Just one left with nothing chosen but the work item closed is said, since the line would then
+ * take nothing new.
  *
  * `new-work` (`make new-work`) is the console's switch for new work, from the same command line, through the same check:
  * off, the line takes no ticket onto it and starts no agent's step, while the senses and triage go on opening tickets,
@@ -38,7 +41,7 @@
  * RELEASE_ROLLOUT, the app's Rollout as `<namespace>/<name>`, has the line watch the app's releases: it reads the
  * Rollout and its AnalysisRuns, and each version's figures from Prometheus at PROMETHEUS_URL (required with it), and
  * records each release on the work items it carries. It changes nothing in Kubernetes. With just one, it records a
- * release only when it carries that work item or none, and leaves one that carries another for the whole line. Unset,
+ * release only when it carries none but those chosen, and leaves one that carries another for the whole line. Unset,
  * as by default, the line watches no release. In `dry-run`, the line answers for the release of each merge the dry
  * run made, by its own word, taking LINE_DRY_RUN_RELEASE_SECONDS (60 by default) over each move: to start after the
  * merge, each step, and promotion.
@@ -190,7 +193,10 @@ export function takeAsked(args: string[]): TakeAsked | undefined {
     return { take: { kind: 'next-few', count: Number(value) } };
   }
   if (kind === 'one' && value !== undefined && /^#?\d{1,12}$/.test(value)) {
-    return { take: { kind: 'just-one', workItem: value.replace(/^#/, '') } };
+    return { take: { kind: 'just-one', add: value.replace(/^#/, '') } };
+  }
+  if (kind === 'drop' && value !== undefined && /^#?\d{1,12}$/.test(value)) {
+    return { take: { kind: 'just-one', remove: value.replace(/^#/, '') } };
   }
   return undefined;
 }
@@ -199,7 +205,7 @@ export function takeAsked(args: string[]): TakeAsked | undefined {
 async function setTake(args: string[]): Promise<number> {
   const asked = takeAsked(args);
   if (!asked) {
-    console.log(`Usage:\n  factory line take (every | next <how many> | one <work item>)`);
+    console.log(`Usage:\n  factory line take (every | next <how many> | one <work item> | drop <work item>)`);
     return 2;
   }
   return changeControl(asked, 'The line takes that already: nothing changed.');
@@ -298,10 +304,15 @@ async function close(args: string[]): Promise<number> {
       `#${workItem} is closed${reason ? `: ${reason}` : ''}. The line closes its pull request and issue, if it has them.`,
     );
     const take = controlsInForce(await latestControls(sql)).take;
-    if (take.kind === 'just-one' && take.workItem === workItem) {
-      console.log(
-        `The line still takes just #${workItem}, so it takes nothing: make take-the-line EVERY=1, or another.`,
-      );
+    if (take.kind === 'just-one' && take.workItems.includes(workItem)) {
+      const { openWork } = await import('../admin/line.ts');
+      let others = 0;
+      for (const item of take.workItems) if (item !== workItem && (await openWork(sql, item))) others++;
+      if (!others) {
+        console.log(
+          `Just one has nothing open chosen but #${workItem}, so the line takes nothing new: make take-the-line ONLY=<another>, or EVERY=1.`,
+        );
+      }
     }
     return 0;
   } catch (error) {

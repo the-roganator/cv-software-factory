@@ -44,7 +44,10 @@ export const ENQUEUES: Readonly<Record<Autonomy, readonly Rule[]>> = {
 export const enqueues = ({ autonomy }: Pick<Controls, 'autonomy'>, rule: Rule): boolean =>
   ENQUEUES[autonomy].includes(rule);
 
-/** The most work items "The next few" may take: the console's field allows 1 to this. */
+/**
+ * The most work items "The next few" may take, as the console's field allows 1 to this, and the most Just one may have
+ * chosen and open at once.
+ */
 export const TAKE = { most: 20 } as const;
 
 /** What the line takes, as the controls hold it. */
@@ -52,7 +55,12 @@ export type Take =
   | { kind: 'every' }
   /** The next `count` work items onto the line, counted from `since`, when Martin chose the next few. */
   | { kind: 'next-few'; count: number; since: string }
-  | { kind: 'just-one'; workItem: string };
+  /**
+   * The work items Martin chose, one at a time, in the order he chose them: the line takes each and carries it to its
+   * end, and no other. One leaves the list as it closes, at his next change; until then the line finds nothing left
+   * to do with it.
+   */
+  | { kind: 'just-one'; workItems: readonly string[] };
 
 /** The line's controls. */
 export interface Controls {
@@ -118,10 +126,15 @@ export function takeOf(value: unknown): Take | undefined {
       const when = typeof since === 'string' && Number.isFinite(Date.parse(since));
       return within && when ? { kind: 'next-few', count, since } : undefined;
     }
-    case 'just-one':
-      return typeof value.workItem === 'string' && WORK_ITEM.test(value.workItem)
-        ? { kind: 'just-one', workItem: value.workItem }
-        : undefined;
+    case 'just-one': {
+      const workItems = Array.isArray(value.workItems) ? (value.workItems as unknown[]) : undefined;
+      const within =
+        workItems !== undefined &&
+        workItems.length <= TAKE.most &&
+        new Set(workItems).size === workItems.length &&
+        workItems.every((item) => typeof item === 'string' && WORK_ITEM.test(item));
+      return within ? { kind: 'just-one', workItems: workItems as string[] } : undefined;
+    }
     default:
       return undefined;
   }
@@ -165,7 +178,8 @@ const breadth = (take: Take) => ({ 'just-one': 0, 'next-few': 1, every: 2 })[tak
  * again is what asks). A take is wider when it takes more kinds of work (every ticket, then the next few, then just
  * one) or, the next few still, a larger number or a count started again. Only the next few counted from the same start,
  * with a smaller number, are narrower: policy cannot prove a restart admits no more, since it sees neither how many the
- * line has taken nor when. Just one moved from one work item to another is no wider. With no take set the line takes
+ * line has taken nor when. Just one is wider when it names a work item it did not before, and no wider when it only
+ * names fewer. With no take set the line takes
  * every ticket, so the first take Martin chooses is no wider. A change recorded with no take before (`before` null)
  * was made over a default policy could not see, and counts as wider whatever it is.
  */
@@ -188,6 +202,9 @@ export function controlAction(change: ControlChange): ControlAction {
       // starts in one millisecond the same.
       if (after.kind === 'next-few' && before.kind === 'next-few') {
         return after.count > before.count || after.since !== before.since ? 'take.widen' : 'take.narrow';
+      }
+      if (after.kind === 'just-one' && before.kind === 'just-one') {
+        return after.workItems.some((item) => !before.workItems.includes(item)) ? 'take.widen' : 'take.narrow';
       }
       return 'take.narrow';
     }

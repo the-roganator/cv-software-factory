@@ -19,7 +19,7 @@ import { type ChangeEvent, useEffect, useMemo, useState } from 'react';
 import { SETTINGS_STEP_UP } from '../access.ts';
 import { type Admin, doorHref, leave, type Session } from '../admin.ts';
 import { capital, changeWords, clock, dayLabel, modelTitle, money, plural } from '../format.ts';
-import type { ControlsView, SettingsView } from '../projection/index.ts';
+import type { Choices, ControlsView, SettingsView } from '../projection/index.ts';
 import { KeyLegend, LineControls, SpendGroup } from './Controls.tsx';
 import { Key } from './StepUp.tsx';
 import { Refusal } from './Words.tsx';
@@ -74,11 +74,13 @@ const EMPTY: Draft = { agents: {}, caps: {} };
 export function Settings({
   view,
   controls,
+  choices,
   allLocal,
   admin,
 }: {
   view: SettingsView;
   controls: ControlsView;
+  choices: Choices;
   allLocal: boolean;
   admin: Admin;
 }) {
@@ -336,7 +338,7 @@ export function Settings({
         <h2 id="line-title">The line</h2>
         {readOnly && <span className="label">Read only</span>}
       </div>
-      <LineControls controls={controls} admin={admin} />
+      <LineControls controls={controls} choices={choices} admin={admin} />
       <p className="help">
         {readOnly ? (
           'Only Martin changes these, signed in with his passkey, and every change is an event for all to see.'

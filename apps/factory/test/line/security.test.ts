@@ -474,7 +474,7 @@ describe('what counts as a security event', () => {
     expect(changed({ control: 'new-work', before: false, after: true })).toEqual({ kind: 'new-work-on' });
     // A change of the auto-merge switch the line no longer has, stored before, counts as nothing.
     expect(changed({ control: 'auto-merge', before: false, after: true })).toBeNull();
-    const one = { kind: 'just-one', workItem: '1290' };
+    const one = { kind: 'just-one', workItems: ['1290'] };
     expect(changed({ control: 'take', before: one, after: { kind: 'every' } })).toEqual({ kind: 'take-widened' });
     expect(changed({ control: 'take', before: { kind: 'every' }, after: one })).toEqual({ kind: 'take-narrowed' });
     expect(changed({ control: 'take', before: null, after: one })).toEqual({ kind: 'take-widened' });

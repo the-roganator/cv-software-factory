@@ -141,7 +141,7 @@ export function FlagDialog({
           <p>
             Off for everyone within seconds, a preview too, with no deploy and no rollback.{' '}
             {row.open &&
-              `#${row.workItem} closes as turned off${row.justOne ? ` once the line takes more than #${row.justOne} alone` : ''}; its code stays in the app, off. `}
+              `#${row.workItem} closes as turned off${row.justOne ? ' once Just one chooses it, or the line takes more' : ''}; its code stays in the app, off. `}
             {row.done && `#${row.workItem} stays done. `}
             {row.stage.stage === 'everyone'
               ? 'It can be turned straight back on here, with your passkey.'

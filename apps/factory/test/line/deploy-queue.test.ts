@@ -219,7 +219,7 @@ describe('the line, adding the app’s deploy pull request to the merge queue', 
   it('acting on one work item, adds none that carries another', async () => {
     const one = await heldForDeploy(sha('2'));
     await heldForDeploy(sha('3'), '/cart');
-    await controls({ take: { kind: 'just-one', workItem: one } });
+    await controls({ take: { kind: 'just-one', workItems: [one] } });
     const { pass, enqueues } = lineWith('exact-pin');
     await pass();
     expect(enqueues()).toEqual([]);
@@ -233,7 +233,7 @@ describe('the line, adding the app’s deploy pull request to the merge queue', 
     const whole = lineWith('exact-pin');
     await whole.pass();
     expect(whole.enqueues()).toHaveLength(1);
-    await controls({ take: { kind: 'just-one', workItem: one } });
+    await controls({ take: { kind: 'just-one', workItems: [one] } });
     const soak = lineWith('exact-pin');
     soak.github.queued.add(DEPLOY);
     await soak.pass();

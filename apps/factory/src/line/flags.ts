@@ -39,7 +39,7 @@
  *     probes join the run already going; each run checks the app held the flag set Martin's latest move wrote, before
  *     and after, or it is tried again on the next pass. Then it appends `flag.checked`. Without the probes
  *     (`PROBES_URL`, Verify's), it waits.
- * - **With just one** (`only`), it acts on that work item alone.
+ * - **With just one** (`only`), it acts on the work items Martin chose alone.
  */
 import { inBothSchemes, VERSIONS } from '@software-factory/events';
 import { redactSecrets } from '@software-factory/events/public';
@@ -79,8 +79,8 @@ export interface FlagFacts {
   flags: FlagEvents;
   /** Each work item a flag was last staged on (`itemsAsked`), by number: one the store has no opening of is missing. */
   items: Readonly<Record<string, FlagItem>>;
-  /** The one work item the line acts on, or null for every one. */
-  only: string | null;
+  /** The work items the line acts on under Just one, or null for every one. */
+  only: readonly string[] | null;
   /** Now, in milliseconds: a move to Everyone closes its improvement only once the app has had time to hold it. */
   now: number;
 }
@@ -165,7 +165,7 @@ export function flagsNext({ flags, items, only, now: at }: FlagFacts): FlagNext[
       now.stage?.stage === 'off' &&
       named &&
       now.stagedOn !== named &&
-      (only === null || named === only) &&
+      (only === null || only.includes(named)) &&
       improvement?.improvement &&
       !improvement.sample &&
       !improvement.closed
@@ -190,7 +190,7 @@ export function flagsNext({ flags, items, only, now: at }: FlagFacts): FlagNext[
       });
     }
     const workItem = now.stagedOn;
-    if (!workItem || (only !== null && workItem !== only)) continue;
+    if (!workItem || (only !== null && !only.includes(workItem))) continue;
     const item = items[workItem];
     if (!item?.improvement || item.sample) continue;
     /** Whether this pass closes the work item already, for another of its flags: it closes once. */
@@ -292,7 +292,7 @@ export class FlagPass {
     this.#o = options;
   }
 
-  async pass(only: string | null): Promise<void> {
+  async pass(only: readonly string[] | null): Promise<void> {
     const flags = await flagEvents(this.#o.sql);
     const asked = itemsAsked(flags);
     if (!asked.length) return;

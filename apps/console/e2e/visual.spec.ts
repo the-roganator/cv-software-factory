@@ -681,6 +681,33 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
 }
 
 /**
+ * Just one in force, with two work items chosen: #1314, at Release, which the line has taken, and #1308, a ticket the
+ * planner has not yet started on, which may still be taken back.
+ */
+const CHOSEN = {
+  id: '00000000-0000-4000-8000-000000000901',
+  seq: 901,
+  ts: new Date(END - 60_000).toISOString(),
+  work_item: null,
+  type: 'controls.changed',
+  version: 4,
+  actor: 'martin',
+  summary: 'Martin widened what the line takes to just #1314 and #1308',
+  payload: {
+    autonomy: 'guarded',
+    newWork: true,
+    take: { kind: 'just-one', workItems: ['1314', '1308'] },
+    autoRollback: true,
+    change: {
+      control: 'take',
+      before: { kind: 'just-one', workItems: ['1314'] },
+      after: { kind: 'just-one', workItems: ['1314', '1308'] },
+    },
+  },
+  artifacts: [],
+};
+
+/**
  * Part C: a canary paused for Martin. He switched auto-rollback off, and the analysis judged the samples' release in
  * flight bad at its 50% step: the line records the step, inconclusive, and holds #1314, which it carries.
  */
@@ -692,7 +719,7 @@ const PAUSED = [
     ts: new Date(END - 30 * 60_000).toISOString(),
     work_item: null,
     type: 'controls.changed',
-    version: 3,
+    version: 4,
     actor: 'martin',
     summary: 'Martin turned auto-rollback off',
     payload: {
@@ -1240,9 +1267,17 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
       await ready(page);
       const controls = page.locator('article.controls');
       await controls.getByRole('button', { name: 'Just one' }).click();
-      await controls.getByLabel('Work item #').fill('1329');
-      await controls.getByLabel('Work item #').blur();
+      await controls.getByRole('combobox', { name: 'Add a work item' }).press('ArrowDown');
       await expect(controls).toHaveScreenshot(`m07-controls-just-one-${width}.png`);
+    });
+
+    test('Controls, Just one with work items chosen', async ({ page }) => {
+      await adminService(page, 'martin', [CHOSEN]);
+      await page.goto(consoleUrl());
+      await ready(page);
+      const controls = page.locator('article.controls');
+      await expect(controls.getByRole('list', { name: 'Chosen work items' })).toBeVisible();
+      await expect(controls).toHaveScreenshot(`m07-controls-just-one-chosen-${width}.png`);
     });
   });
 }

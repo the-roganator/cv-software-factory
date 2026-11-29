@@ -538,7 +538,7 @@ describe('the line’s metrics', () => {
 
     it('report only the one work item under Just one, and no step’s stage while agents take no new work', async () => {
       const [, build] = await three();
-      const stop = observeTaken(database.as.line, () => carrying({ only: build }));
+      const stop = observeTaken(database.as.line, () => carrying({ only: [build] }));
       try {
         expect(await read('gates', 'build')).toEqual([
           [0, 0],
@@ -586,7 +586,7 @@ describe('the line’s metrics', () => {
     const workItem = await ticket();
     await database.as.line`insert into line (work_item, stage) values (${workItem}, 'review')`;
     // A line for another work item leaves this one where it is; the figures are the whole store's.
-    await setTake(database.admin, { kind: 'just-one', workItem: '999999999' });
+    await setTake(database.admin, { kind: 'just-one', workItems: ['999999999'] });
     const { line: it } = line({});
     const abort = new AbortController();
     const running = it.run(abort.signal);

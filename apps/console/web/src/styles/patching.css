@@ -259,7 +259,7 @@
 /* What waits on Martin, grouped by what he does, each under its heading in `attn` and the line under it; then what
    moves by itself; then Done in the last 28 days, closed until its heading opens it. */
 .pm-lists,
-.pm-lists > div {
+.pm-lists > div:not(.pm-head) {
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -283,11 +283,13 @@
 }
 .pm-group.done button {
   display: inline-flex;
-  align-items: center;
+  /* The button's baseline is its label's, so Done's line sits on it as every group's does. */
+  align-items: baseline;
   gap: 6px;
   text-decoration: none;
 }
 .pm-group.done .done-chev {
+  align-self: center;
   width: 12px;
   height: 12px;
   color: var(--text-muted);

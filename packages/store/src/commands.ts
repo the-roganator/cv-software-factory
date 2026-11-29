@@ -91,15 +91,24 @@ export async function latestControls(sql: Sql | TransactionSql): Promise<unknown
 }
 
 /**
- * The payload of the latest `alerts.switched` one of Martin's roles appended, that this code can read, or undefined:
- * whether alerts reach his phone as he chose it, unchecked. `policy/phone.ts`'s `phoneInForce` says what is in force.
+ * The payload of the latest `alerts.switched` one of Martin's roles appended, or undefined: whether alerts reach his
+ * phone as he chose it, read as the current version, and otherwise unchecked. `policy/phone.ts`'s `phoneInForce` says
+ * what is in force.
+ *
+ * One of a version newer than this code knows, appended by a newer image while an upgrade is under way, is still his
+ * latest, and is read as it stands: `phoneInForce` takes the profile's default for a payload it cannot read. Passing
+ * over it to the last one this code knows would put back a switch he has since changed, such as alerts off after he
+ * switched them on again.
  */
 export async function latestPhone(sql: Sql | TransactionSql): Promise<unknown> {
-  const [row] = await sql<{ payload: unknown }[]>`
-    select e.payload from events e
-    where e.type = 'alerts.switched' and e.version <= ${VERSIONS['alerts.switched']} and ${fromMartin(sql, 'e')}
+  const [row] = await sql<{ version: number; payload: unknown }[]>`
+    select e.version, e.payload from events e
+    where e.type = 'alerts.switched' and ${fromMartin(sql, 'e')}
     order by e.seq desc limit 1`;
-  return row?.payload;
+  if (!row) return undefined;
+  if (row.version > VERSIONS['alerts.switched']) return row.payload;
+  const read = upcast({ type: 'alerts.switched', version: row.version, payload: row.payload });
+  return read.ok ? read.event.payload : row.payload;
 }
 
 /**

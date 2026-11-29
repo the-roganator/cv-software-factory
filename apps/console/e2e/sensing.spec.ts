@@ -101,12 +101,16 @@ test.describe('sensing and triage', () => {
     ]);
     await expect(sheet).toContainText('No model was called. A sense knows what it saw');
     await expect(sheet.locator('.facts-dl')).toContainText('/contact · server-error');
-    const commit = sheet.locator('.facts-dl').getByRole('link', { name: '4f9c2e1', exact: true });
+    const commit = sheet
+      .locator('.facts-dl')
+      .getByRole('link', { name: '4f9c2e1 (opens GitHub in a new tab)', exact: true });
     await expect(commit).toHaveAttribute(
       'href',
       'https://github.com/the-roganator/cv-worlds-worst-website/commit/4f9c2e1b7d3a6058e9b1c4d2a7f3e6b9c0d1e2f3',
     );
     await expect(commit).toHaveAttribute('title', '4f9c2e1b7d3a6058e9b1c4d2a7f3e6b9c0d1e2f3');
+    // GitHub opens in a new tab, so the sheet stays where it was, and a screen reader hears so.
+    await expect(commit).toHaveAttribute('target', '_blank');
   });
 
   test('a report’s ticket names Jev’s provider and each question set', async ({ page }) => {

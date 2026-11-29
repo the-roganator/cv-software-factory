@@ -457,12 +457,9 @@ function Raised({ sheet, index, count, motion, rise, onStep, onClose, app, admin
                 {card.sample ? (
                   `#${sheet.issue.number}`
                 ) : (
-                  <>
-                    <ToolMark name="github" />{' '}
-                    <a href={`https://github.com/${sheet.issue.repository}/issues/${sheet.issue.number}`}>
-                      #{sheet.issue.number} on GitHub
-                    </a>
-                  </>
+                  <OnGitHub href={`https://github.com/${sheet.issue.repository}/issues/${sheet.issue.number}`}>
+                    #{sheet.issue.number}
+                  </OnGitHub>
                 )}
               </Fact>
             )}
@@ -472,10 +469,7 @@ function Raised({ sheet, index, count, motion, rise, onStep, onClose, app, admin
                 {card.sample ? (
                   `#${card.pullRequest}`
                 ) : (
-                  <>
-                    <ToolMark name="github" />{' '}
-                    <a href={`${APP_REPO}/pull/${card.pullRequest}`}>#{card.pullRequest} on GitHub</a>
-                  </>
+                  <OnGitHub href={`${APP_REPO}/pull/${card.pullRequest}`}>#{card.pullRequest}</OnGitHub>
                 )}
               </Fact>
             )}
@@ -485,14 +479,11 @@ function Raised({ sheet, index, count, motion, rise, onStep, onClose, app, admin
                 {card.sample ? (
                   `#${sheet.deploy.deploy.pullRequest}`
                 ) : (
-                  <>
-                    <ToolMark name="github" />{' '}
-                    <a href={`${APP_REPO}/pull/${sheet.deploy.deploy.pullRequest}`}>
-                      #{sheet.deploy.deploy.pullRequest} on GitHub
-                    </a>
-                  </>
-                )}{' '}
-                · {deployWords(sheet.deploy.deploy).fact}
+                  <OnGitHub href={`${APP_REPO}/pull/${sheet.deploy.deploy.pullRequest}`}>
+                    #{sheet.deploy.deploy.pullRequest}
+                  </OnGitHub>
+                )}
+                <small>{deployWords(sheet.deploy.deploy).fact}</small>
               </Fact>
             )}
             {sheet.deploy?.deploy?.state === 'unsigned' && (
@@ -500,13 +491,15 @@ function Raised({ sheet, index, count, motion, rise, onStep, onClose, app, admin
                 {/* The build's job, where Martin runs it again: a sample's never ran, so it links nowhere. */}
                 {sheet.deploy.deploy.job && !card.sample ? (
                   <>
-                    <ToolMark name="github" /> {sheet.deploy.deploy.commit.slice(0, 7)} ·{' '}
-                    <a href={jobUrl(sheet.deploy.deploy.job)}>{sheet.deploy.deploy.job.name} on GitHub</a>
+                    {sheet.deploy.deploy.commit.slice(0, 7)} ·{' '}
+                    <OnGitHub href={jobUrl(sheet.deploy.deploy.job)} wraps>
+                      {sheet.deploy.deploy.job.name}
+                    </OnGitHub>
                   </>
                 ) : (
                   sheet.deploy.deploy.commit.slice(0, 7)
-                )}{' '}
-                · {deployWords(sheet.deploy.deploy).fact}
+                )}
+                <small>{deployWords(sheet.deploy.deploy).fact}</small>
               </Fact>
             )}
             {sheet.facts.reviews && (
@@ -1244,11 +1237,31 @@ function Version({ version, sample }: { version: string; sample: boolean }) {
   const short = shortVersion(version);
   if (sample) return <span title={version}>{short}</span>;
   return (
-    <a href={`${APP_REPO}/commit/${version}`} title={version}>
+    <a href={`${APP_REPO}/commit/${version}`} title={version} target="_blank" rel="noopener">
       {short}
+      <NewTab />
     </a>
   );
 }
+
+/**
+ * A fact's link to GitHub, after GitHub's mark: it opens in a new tab, so the sheet stays where it was. A number's
+ * mark and words never part across lines; a name GitHub gave, such as a build's job, may be long, so it wraps.
+ */
+function OnGitHub({ href, wraps = false, children }: { href: string; wraps?: boolean; children: ReactNode }) {
+  return (
+    <span className={wraps ? undefined : 'on-github'}>
+      <ToolMark name="github" />{' '}
+      <a href={href} target="_blank" rel="noopener">
+        {children} on GitHub
+        <NewTab />
+      </a>
+    </span>
+  );
+}
+
+/** What a screen reader hears of a link that leaves the sheet for a new tab, as the console's other such links say. */
+const NewTab = () => <span className="sr"> (opens GitHub in a new tab)</span>;
 
 function Fact({ name, children }: { name: string; children: ReactNode }) {
   return (

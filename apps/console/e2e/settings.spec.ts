@@ -187,7 +187,8 @@ test('a press anywhere on the Spend panel goes where its link does, and the keyb
   await page.goto(consoleUrl());
   await ready(page);
   const spend = page.getByRole('article', { name: 'Spend' });
-  await expect(spend.getByRole('link')).toHaveCount(1);
+  // Martin's panel, once the session has answered: until then the page draws a visitor's.
+  await expect(spend.getByRole('link')).toHaveText('Settings');
   await expect(spend.getByRole('button')).toHaveCount(0);
   // Its heading, well away from the link: the link's press covers the panel, so it is the panel that is pressed.
   const heading = spend.getByRole('heading', { name: 'Spend' });
@@ -195,7 +196,9 @@ test('a press anywhere on the Spend panel goes where its link does, and the keyb
   const box = await heading.boundingBox();
   if (!box) throw new Error('no heading');
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Models and spend');
+  await expect(page).toHaveURL(/[?&]view=settings\b/);
+  // Martin's settings, which the new page draws once its own session check answers, as a visitor's until then.
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings');
 });
 
 for (const [width, viewport] of Object.entries(WIDTHS)) {

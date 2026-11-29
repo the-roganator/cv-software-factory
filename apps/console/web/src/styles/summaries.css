@@ -1,11 +1,11 @@
 /*
- * Patching's and Guardrails' summaries, in the bottom row's right column: a panel's figures, small, and the way to its
+ * Patching's and Guardrails' summaries, in the bottom row, Patching's under Needs you: a panel's figures, small, and the way to its
  * sheet. Needing Martin, one takes Needs you's `attn` rule down its left edge, and each reason reads in `attn` in
- * words. It arrives with the summaries' chunk, so the first view's stylesheet carries none of it.
+ * words. A press anywhere on one opens its sheet (`.opens`, controls.css). It arrives with the summaries' chunk, so the first view's stylesheet carries none of it.
  */
 .summary {
   gap: 16px;
-  /* Its counts go by its own width, not the page's: the right column is narrowest beside Needs you. */
+  /* Its counts go by its own width, not the page's: each column is narrowest at the narrowest width that has two. */
   container-type: inline-size;
 }
 .summary.attn {

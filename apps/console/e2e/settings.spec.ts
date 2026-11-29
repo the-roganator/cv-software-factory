@@ -180,8 +180,26 @@ test('the Spend panel shows the spend against today’s caps, for everyone, with
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Models and spend');
 });
 
+test('a press anywhere on the Spend panel goes where its link does, and the keyboard still has the one link', async ({
+  page,
+}) => {
+  await adminService(page, 'martin');
+  await page.goto(consoleUrl());
+  await ready(page);
+  const spend = page.getByRole('article', { name: 'Spend' });
+  await expect(spend.getByRole('link')).toHaveCount(1);
+  await expect(spend.getByRole('button')).toHaveCount(0);
+  // Its heading, well away from the link: the link's press covers the panel, so it is the panel that is pressed.
+  const heading = spend.getByRole('heading', { name: 'Spend' });
+  await heading.scrollIntoViewIfNeeded();
+  const box = await heading.boundingBox();
+  if (!box) throw new Error('no heading');
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Models and spend');
+});
+
 for (const [width, viewport] of Object.entries(WIDTHS)) {
-  test(`the bottom row on ${width}: Needs you, then Controls, Flags, Patching, Guardrails and Spend one above the other`, async ({
+  test(`the bottom row on ${width}: Needs you and Patching, then Controls, Flags, Guardrails and Spend, each one above the other`, async ({
     page,
   }) => {
     await page.setViewportSize(viewport);
@@ -202,19 +220,21 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
       box('Spend'),
     ]);
     // In order, each under the one before, and as wide.
-    const column = [controls, flags, patching, guardrails, spend];
-    for (const [above, below] of column.slice(0, -1).map((panel, i) => [panel, column[i + 1]] as const)) {
-      if (!below) continue;
-      expect(below.y).toBeGreaterThan(above.y + above.height);
-      expect(below.x).toBe(controls.x);
-      expect(below.width).toBe(controls.width);
-    }
+    const inOrder = (column: (typeof needs)[]) => {
+      for (const [above, below] of column.slice(0, -1).map((panel, i) => [panel, column[i + 1]] as const)) {
+        if (!below) continue;
+        expect(below.y).toBeGreaterThan(above.y + above.height);
+        expect(below.x).toBe(above.x);
+        expect(below.width).toBe(above.width);
+      }
+    };
     if (width === 'phone') {
-      // One column: Needs you above them all, as wide as they are.
-      expect(controls.y).toBeGreaterThan(needs.y + needs.height);
-      expect(controls.x).toBe(needs.x);
+      // One column: Needs you and Patching above the rest, as wide as they are.
+      inOrder([needs, patching, controls, flags, guardrails, spend]);
     } else {
-      // Two columns: Needs you on the left, the five on the right, from the top of the row.
+      // Two columns from the top of the row: Needs you and Patching on the left, the four on the right.
+      inOrder([needs, patching]);
+      inOrder([controls, flags, guardrails, spend]);
       expect(controls.x).toBeGreaterThan(needs.x + needs.width);
       expect(controls.y).toBe(needs.y);
     }

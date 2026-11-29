@@ -181,7 +181,7 @@ test('a panel’s chunk that never arrives leaves the page as it is, with a noti
   await page.route('**/assets/NeedsYou-*.js', (route) => route.fulfill({ status: 404 }));
   await page.goto(consoleUrl());
   await expect(
-    page.getByText('Needs you, Controls, Flags, Patching, Guardrails and Spend couldn’t be shown.'),
+    page.getByText('Needs you, Patching, Controls, Flags, Guardrails and Spend couldn’t be shown.'),
   ).toContainText('Reloading the page may bring them back.');
   // The first view is whole, and nothing of the bottom row draws in its place.
   await expect(page.locator('sf-station')).toHaveCount(8);
@@ -197,15 +197,17 @@ test('a panel’s chunk that never arrives leaves the page as it is, with a noti
 test('the bottom row draws when the summaries can’t, and says what is missing in their place', async ({ page }) => {
   await page.route('**/assets/Summaries-*.js', (route) => route.fulfill({ status: 404 }));
   await page.goto(consoleUrl());
-  const notice = page.locator('.bottom-side .notice');
-  await expect(notice).toHaveText(
-    'Not loadedPatching and Guardrails couldn’t be shown. Reloading the page may bring them back.',
+  // Each in its place: Patching's under Needs you, and Guardrails' between Flags and Spend; the rest of the row is whole.
+  await expect(page.locator('.bottom-main > *')).toHaveCount(2);
+  await expect(page.locator('.bottom-main > :nth-child(1)')).toHaveClass(/needs/);
+  await expect(page.locator('.bottom-main > :nth-child(2)')).toHaveText(
+    'Not loadedPatching couldn’t be shown. Reloading the page may bring it back.',
   );
-  // In their place, between Flags and Spend, and the rest of the row is whole.
   await expect(page.locator('.bottom-side > *')).toHaveCount(4);
-  await expect(page.locator('.bottom-side > :nth-child(3)')).toHaveClass(/notice/);
-  await expect(page.locator('article.needs')).toBeVisible();
-  await expect(page.locator('#guardrails-summary')).toHaveCount(0);
+  await expect(page.locator('.bottom-side > :nth-child(3)')).toHaveText(
+    'Not loadedGuardrails couldn’t be shown. Reloading the page may bring it back.',
+  );
+  await expect(page.locator('#patching-summary, #guardrails-summary')).toHaveCount(0);
 });
 
 test('a panel’s sheet whose chunk never arrives says so over the page, and opening it again asks again', async ({

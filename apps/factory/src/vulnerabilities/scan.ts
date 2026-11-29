@@ -481,7 +481,7 @@ const nodeOf = (report: TrivyReport) => nodeInConfig(report.Metadata?.ImageConfi
 
 /**
  * Any other image: CI's copy by digest where there is one, then its own registry, with retries, then, for an image the
- * cluster runs by tag, CI's copy of the tag, unless the registry answered (`isAnswer`): a registry that limits pulls by
+ * cluster runs by tag, CI's copy of the tag, when the registry refused or failed the pull (`isRefusal`): a registry that limits pulls by
  * address (ECR Public, Docker Hub) refuses hosted runners now and then, and the copy is what the tag named within the
  * day. One Trivy could not read, for the registry (a fault after its retries, or an answer: no such tag, a 404, a limit
  * on pulls) or for its own failure on the way (a timeout, a full disk), is `contained`: the reason is Trivy's last
@@ -503,7 +503,7 @@ async function readImage(tools: Tools, target: Target): Promise<Read> {
       const report = await tools.retry(() => scan(image));
       return { target, reports: [report], node: nodeOf(report) };
     } catch (error) {
-      if (!target.copy || isAnswer(error)) throw error;
+      if (!target.copy || !isRefusal(error)) throw error;
       // The registry's failure is the reason given when the copy cannot be read either.
       const report = await scan(target.copy).catch(() => Promise.reject(error));
       return { target, reports: [report], node: nodeOf(report), fromCopy: firstLine(error) };
@@ -921,6 +921,20 @@ export function isAnswer(error: unknown) {
   const text = stderr || String((error as Error)?.message ?? error).trim();
   const last = text.split('\n').at(-1) ?? '';
   return /\bMANIFEST_UNKNOWN\b|\bNAME_UNKNOWN\b|\bmanifest unknown\b|\b404 Not Found\b|: 404$/i.test(last);
+}
+
+/**
+ * Whether a pull failed because the registry refused or failed it: a limit on pulls (`TOOMANYREQUESTS`, a 429, ECR
+ * Public's data limit) or a 5xx, on the failure's own line. The one failure CI's copy of a tag stands in for: Trivy's
+ * own (a report naming no image, a timeout, a full disk) and a registry's answer (`isAnswer`) are never covered by it.
+ */
+export function isRefusal(error: unknown) {
+  if (error instanceof NoAnalysis || isAnswer(error)) return false;
+  const stderr = String((error as { stderr?: unknown })?.stderr ?? '').trim();
+  const last = (stderr || String((error as Error)?.message ?? error).trim()).split('\n').at(-1) ?? '';
+  return /\bTOOMANYREQUESTS\b|\b429\b|too many requests|rate limit|data limit exceeded|\b50[0234]\b|service unavailable|bad gateway/i.test(
+    last,
+  );
 }
 
 /** A failure that is always tried again, whatever it says. */

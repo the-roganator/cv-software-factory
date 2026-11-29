@@ -36,6 +36,7 @@ import {
   handoff,
   imagesIn,
   isAnswer,
+  isRefusal,
   itemKey,
   links,
   lockfileLine,
@@ -493,6 +494,41 @@ describe("an image the cluster runs, from CI's copy", () => {
     expect(both.asked).toContain(REDIS_COPY);
     expect(both.outcome.targets.find((target) => target.label === REDIS)?.unread).toBe(`could not be read: ${LIMIT}`);
     expect(both.outcome.fromCopy).toEqual([]);
+  });
+
+  it("is not read from the copy when the read failed on Trivy's side: a timeout, or a report that names no image", async () => {
+    const timeout = everything();
+    timeout.refused = { [REDIS]: 'context deadline exceeded' };
+    timeout.images = { ...timeout.images, [REDIS_COPY]: fixture('image-postgres') };
+    const timedOut = await run(timeout);
+    expect(timedOut.asked).not.toContain(REDIS_COPY);
+    expect(timedOut.outcome.targets.find((target) => target.label === REDIS)?.unread).toBe(
+      'could not be read: context deadline exceeded',
+    );
+    const nothing = everything();
+    nothing.images = { ...nothing.images, [REDIS]: { Results: [] }, [REDIS_COPY]: fixture('image-postgres') };
+    const empty = await run(nothing);
+    expect(empty.asked).not.toContain(REDIS_COPY);
+    expect(empty.outcome.unreadable.map((entry) => entry.name)).toEqual([`argocd: ${REDIS}`]);
+  });
+
+  it('takes a refusal to be a limit on pulls or a 5xx, on the failure’s own line', () => {
+    const failed = (stderr: string) => Object.assign(new Error('pull failed'), { stderr });
+    for (const stderr of [
+      LIMIT,
+      'GET https://registry-1.docker.io/v2/library/node/manifests/24: 429 Too Many Requests',
+      'toomanyrequests: You have reached your unauthenticated pull rate limit.',
+      'unexpected status code 503 Service Unavailable',
+    ])
+      expect(isRefusal(failed(stderr)), stderr).toBe(true);
+    for (const stderr of [
+      `MANIFEST_UNKNOWN: ${REDIS}`,
+      'context deadline exceeded',
+      'no space left on device',
+      // A limit logged on the way to another failure is not the failure.
+      `${LIMIT}\ncontext deadline exceeded`,
+    ])
+      expect(isRefusal(failed(stderr)), stderr).toBe(false);
   });
 
   it('is read from the copy first when the chart pins it by digest, which is the image itself', async () => {

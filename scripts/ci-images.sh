@@ -191,7 +191,8 @@ parse() {
 # The digest a reference names now, with no credentials, as containerd would resolve it: the SHA-256 of its raw
 # manifest, kept in a file as it is (a command substitution would drop its last newline, and so change its digest).
 # Tried again on a fault, three times, as a registry that limits by address now and then refuses one; not on the
-# registry's answer that there is no such image, or none to read without a login.
+# registry's answer that there is no such image, or none to read without a login. Fails with 3 when the registry
+# still refuses after the retries (`refused`), and with 1 on anything else.
 digest_of() {
   local try manifest=$ANONYMOUS/manifest error=$ANONYMOUS/error
   for try in 1 2 3 4; do
@@ -203,7 +204,15 @@ digest_of() {
     [ "$try" -lt 4 ] && sleep $((try * 5))
   done
   cat "$error" >&2
+  refused "$error" && return 3
   return 1
+}
+
+# Whether a read failed because the registry refused or failed it, on the failure's last line: a limit on pulls
+# (`TOOMANYREQUESTS`, a 429, ECR Public's data limit) or a 5xx, as the scan's `isRefusal` reads Trivy's. Never a
+# registry's answer that there is no such image or tag.
+refused() {
+  tail -n 1 "$1" | grep -qiE 'TOOMANYREQUESTS|\b429\b|too many requests|rate limit|data limit exceeded|\b50[0234]\b|service unavailable|bad gateway'
 }
 
 # Each image the cluster runs, against its copy: `check` says whether each is there and current, `sync` copies each
@@ -227,7 +236,21 @@ cluster() {
     else
       from=$registry/$path:$tag
       target=$copy:$tag
-      if ! want=$(digest_of "$from"); then failed+=("$ref: could not read its digest"); continue; fi
+      want=$(digest_of "$from")
+      case $? in
+        0) ;;
+        # Refused by its registry, as ECR Public refuses hosted runners now and then: a copy already made is kept as
+        # it is, a day behind at most, and the next run reads the tag again. With no copy, nothing stands in for it.
+        3)
+          if have=$(digest_of "$target" 2> /dev/null); then
+            echo "::warning::$from: its registry refused the read, so $target is kept as it is, at $have"
+            continue
+          fi
+          failed+=("$ref: could not read its digest, and it has no copy yet")
+          continue
+          ;;
+        *) failed+=("$ref: could not read its digest") && continue ;;
+      esac
       have=$(digest_of "$target" 2> /dev/null) || have=
       if [ "$want" = "$have" ]; then echo "$target: copied already, at $want"; continue; fi
     fi

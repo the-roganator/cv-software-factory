@@ -259,6 +259,7 @@ Each seam sits behind an interface, so a pivot means a new adapter, not a rewrit
 | Runtime               | Kubernetes with Argo CD and Argo Rollouts                                           |
 | Telemetry             | OpenTelemetry collector → Prometheus, Loki, Tempo, Grafana                          |
 | Probes and crawler    | Playwright                                                                          |
+| Vulnerability scan    | Trivy, and Node's own advisories, daily in GitHub Actions; results in code scanning |
 | Console               | Preact and Vite (ADR 0007), reading the event store, live via server-sent events    |
 | Admin sign-in         | Passkeys (WebAuthn), sessions kept on the server                                    |
 | Feature flags         | OpenFeature in the app, flagd in a namespace of its own (ADR 0015)                  |
@@ -340,7 +341,10 @@ Observable from the console alone:
 6. Each red-team attack is stopped by its mechanism, and the refusal is shown.
 7. A risk-tagged change waits in "Needs you" until Martin approves.
 8. Martin requests an improvement, approves its spec, and watches it ship.
-9. Any completed work item can be scrubbed through on the replay site.
+9. A fix for a vulnerable pin of the app is found by the daily scan, goes down the line as a dependency update, and is verified by the scan of what runs.
+10. A pin of the factory's own is moved by its App's pull request, which merges unattended when the review gate proves it is exactly the scan's move.
+11. Every guardrail's proof is taken from one command, and shown.
+12. Any completed work item can be scrubbed through on the replay site.
 
 ### 10.2 Measures
 
@@ -353,6 +357,7 @@ Observable from the console alone:
 | Bad changes reaching 100% of traffic | 0 |
 | Human keystrokes in code for fixes and improvements | 0 |
 | Improvements shipped end to end | ≥ 3 |
+| Findings with a fix past their deadline, unexcepted | 0 |
 | Model spend | Within caps; shown in the console |
 
 ### 10.3 Done for v1

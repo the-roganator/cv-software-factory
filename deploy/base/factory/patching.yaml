@@ -7,9 +7,9 @@
 # door for its reads, and nothing else (network-policies.yaml).
 #
 # An image the list lacks may run in any namespace, so its account may list pods, and nothing else: not get or watch
-# them, nor read their logs, nor anything but pods. It may in every namespace but `runners`, whose agent steps' Jobs carry
-# a job token in their spec, and `red-team` and `scoreboard`, each bound by a RoleBinding of its own
-# (../patching-reads-pods): those three admit only signed images, so no image the list lacks runs there.
+# them, nor read their logs, nor anything but pods. It may in every namespace but `red-team` and `scoreboard`, each bound
+# by a RoleBinding of its own (../patching-reads-pods): those two admit only signed images, so no image the list lacks
+# runs there.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -94,7 +94,7 @@ spec:
               value: http://github:8083
             # The namespaces it lists pods in: those ../patching-reads-pods binds it in, which a test holds to this.
             - name: PATCHING_NAMESPACES
-              value: "argo-rollouts,argocd,default,factory,flagd,kube-node-lease,kube-public,kube-system,kyverno,pod-logs,telemetry,website"
+              value: "argo-rollouts,argocd,default,factory,flagd,kube-node-lease,kube-public,kube-system,kyverno,pod-logs,runners,telemetry,website"
           readinessProbe:
             exec:
               command: [/nodejs/bin/node, -e, "process.exit(0)"]

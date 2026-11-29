@@ -434,7 +434,7 @@ button.pill.fresh:hover:not(:disabled) {
  * Just one: the work items chosen, each with where it stands, and the picker that adds one more. A row's glyph is its
  * category's; one not yet taken has a cross to take it back.
  */
-.chosen,
+.take-chosen,
 .pick-list {
   list-style: none;
   margin: 0;
@@ -442,17 +442,17 @@ button.pill.fresh:hover:not(:disabled) {
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
 }
-.chosen li {
+.take-chosen li {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr) 28px;
   gap: 2px 10px;
   align-items: start;
   padding: 10px 12px;
 }
-.chosen li + li {
+.take-chosen li + li {
   border-top: 1px solid var(--line);
 }
-.chosen .glyph,
+.take-chosen .glyph,
 .pick-list .glyph {
   width: 16px;
   height: 16px;
@@ -480,9 +480,12 @@ button.pill.fresh:hover:not(:disabled) {
   color: var(--text-muted);
 }
 .chosen-x {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  align-self: center;
   width: 28px;
   height: 28px;
-  margin: -4px -6px 0 0;
+  margin: 0 -6px 0 0;
   padding: 0;
   border: 0;
   border-radius: var(--radius-small);

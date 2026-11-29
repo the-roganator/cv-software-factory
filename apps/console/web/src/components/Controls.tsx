@@ -29,7 +29,7 @@ import {
 import { type ControlChange, controlAction, TAKE, type Take } from '@software-factory/policy/line';
 import { phoneInForce } from '@software-factory/policy/phone';
 import type { Profile } from '@software-factory/policy/spend';
-import { type ReactNode, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { CONTROL_STEP_UP, PHONE_STEP_UP } from '../access.ts';
 import { type Admin, said as serviceSaid } from '../admin.ts';
 import { AUTONOMY, money, shortWhen } from '../format.ts';
@@ -543,6 +543,9 @@ function Picker({
   const shown = offers.filter((choice) => matches(choice, typed));
   const at = Math.min(active, shown.length - 1);
   const optionId = (workItem: string) => `${id}-${workItem}`;
+  // The picker opens at Martin's press, to be typed in.
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => field.current?.focus(), []);
   return (
     <div className="pick">
       <label className="label" htmlFor={`${id}-q`}>
@@ -558,8 +561,7 @@ function Picker({
           aria-autocomplete="list"
           aria-activedescendant={shown[at] ? optionId(shown[at].workItem) : undefined}
           autoComplete="off"
-          // biome-ignore lint/a11y/noAutofocus: the picker opens at Martin's press, to be typed in
-          autoFocus
+          ref={field}
           placeholder="A number or some words"
           value={typed}
           onChange={(event) => {
@@ -635,7 +637,7 @@ function Chosen({
     return <p className="chosen-empty">Nothing chosen: the line takes nothing new until a work item is added.</p>;
   }
   return (
-    <ul className="chosen" aria-label="Chosen work items">
+    <ul className="take-chosen" aria-label="Chosen work items">
       {chosen.map((choice) => (
         <li key={choice.workItem}>
           <Glyph name={choice.category} />

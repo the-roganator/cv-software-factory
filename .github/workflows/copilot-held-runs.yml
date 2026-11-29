@@ -21,7 +21,7 @@ name: copilot held runs
 
 on:
   schedule:
-    - cron: '7,37 * * * *'
+    - cron: "7,37 * * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -57,7 +57,7 @@ jobs:
           version: 2026.10.17
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           install_args: node
-          github_token: ''
+          github_token: ""
       - name: Delete Copilot's held runs of the review gate
         env:
           GH_TOKEN: ${{ github.token }}

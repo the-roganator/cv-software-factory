@@ -1208,17 +1208,28 @@ export function stuckRulesFor(stuck: Record<StuckStage, { minutes: number | null
 /** When the line last finished a step, as a Unix time, up to five minutes late: read it with `last_over_time`. */
 export const LAST_STEP = 'line:steps:last_timestamp_seconds';
 
-/** The values file's text. Strings are JSON strings, which YAML reads as written. */
+/**
+ * A string as Biome's YAML formatter quotes it, so the file this writes is the one Biome keeps: a JSON string, which YAML
+ * reads as written, but in single quotes, each of its own doubled, when the JSON string escapes its double quotes and
+ * nothing else.
+ */
+export function quoted(value: string): string {
+  const json = JSON.stringify(value);
+  const onlyQuotes = value.includes('"') && json === `"${value.replaceAll('"', '\\"')}"`;
+  return onlyQuotes ? `'${value.replaceAll("'", "''")}'` : json;
+}
+
+/** The values file's text. */
 export function render(o: Objectives, stuck = STUCK): string {
   const map = (values: Record<string, string>, indent: string) =>
     Object.entries(values)
-      .map(([key, value]) => `${indent}${key}: ${JSON.stringify(value)}`)
+      .map(([key, value]) => `${indent}${key}: ${quoted(value)}`)
       .join('\n');
   const alerts = (group: Rule[]) =>
     group
       .map(
         (rule) => `          - alert: ${rule.alert}
-            expr: ${JSON.stringify(rule.expr)}
+            expr: ${quoted(rule.expr)}
             for: ${rule.for}${rule.keepFiringFor ? `\n            keep_firing_for: ${rule.keepFiringFor}` : ''}
             labels:${Object.keys(rule.labels).length ? `\n${map(rule.labels, '              ')}` : ' {}'}
             annotations:
@@ -1229,7 +1240,7 @@ ${map(rule.annotations, '              ')}`,
     group
       .map(
         (rule) => `          - record: ${rule.record}
-            expr: ${JSON.stringify(rule.expr)}${rule.labels ? `\n            labels:\n${map(rule.labels, '              ')}` : ''}`,
+            expr: ${quoted(rule.expr)}${rule.labels ? `\n            labels:\n${map(rule.labels, '              ')}` : ''}`,
       )
       .join('\n');
   return `# Generated from policy/objectives.ts, policy/stuck.ts, policy/triage.ts and policy/flags.ts by

@@ -69,7 +69,7 @@ name: vulnerabilities
 
 on:
   schedule:
-    - cron: '17 4 * * *'
+    - cron: "17 4 * * *"
   push:
     branches: [main]
   workflow_dispatch:

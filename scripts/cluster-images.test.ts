@@ -207,11 +207,9 @@ describe('ci-images.sh cluster', () => {
     ]);
     expect(run.status, run.stdout).toBe(1);
     const lines = run.stdout.trim().split('\n');
-    expect(lines[0]).toMatch(
-      new RegExp(
-        `^::warning::${redis}: its registry refused the read, so ${copy('ecr-public/docker/library/redis:8.6.4-alpine')} is kept as it is, at sha256:[0-9a-f]{64}$`,
-      ),
-    );
+    const kept = `::warning::${redis}: its registry refused the read, so ${copy('ecr-public/docker/library/redis:8.6.4-alpine')} is kept as it is, at `;
+    expect(lines[0]?.startsWith(kept), lines[0]).toBe(true);
+    expect(lines[0]?.slice(kept.length)).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(lines).toContain(`::error::${valkey}: could not read its digest, and it has no copy yet`);
     expect(lines).not.toContain(`::error::${redis}: could not read its digest`);
   });

@@ -33,7 +33,7 @@ updates:
     cooldown:
       default-days: 1
     multi-ecosystem-group: playwright
-    patterns: ['playwright', 'playwright-core', '@playwright/test']
+    patterns: ["playwright", "playwright-core", "@playwright/test"]
 
   - package-ecosystem: npm
     directory: /
@@ -43,14 +43,14 @@ updates:
       # In the playwright group, above.
       - dependency-name: playwright
       - dependency-name: playwright-core
-      - dependency-name: '@playwright/test'
+      - dependency-name: "@playwright/test"
       # Node's own types follow the Node version in mise.toml, which moves by hand.
-      - dependency-name: '@types/node'
+      - dependency-name: "@types/node"
         update-types: [version-update:semver-major]
       # 2.1.15 was published without provenance (2.1.14 and 2.1.16 have it), so pnpm's trust policy refuses it and
       # fails the whole update. Remove once lefthook 2.1.16 or later is merged.
       - dependency-name: lefthook
-        versions: ['2.1.15']
+        versions: ["2.1.15"]
     # A week for a major: postgres.js 4.0.0 lost LISTEN after a failed reconnect and leaked cached rows, and 4.1.0 fixed
     # both a week later. The first release of a major is the one most often followed by a fix.
     cooldown:
@@ -65,13 +65,13 @@ updates:
     # update: sdk-node's minor pins sdk-metrics's major.
     groups:
       opentelemetry:
-        patterns: ['@opentelemetry/*']
+        patterns: ["@opentelemetry/*"]
       fonts:
-        patterns: ['@fontsource/*', '@fontsource-variable/*']
+        patterns: ["@fontsource/*", "@fontsource-variable/*"]
       tooling:
         dependency-type: development
         # A development dependency of OpenTelemetry's moves with the SDK it tests, which needs the same API.
-        exclude-patterns: ['@opentelemetry/*']
+        exclude-patterns: ["@opentelemetry/*"]
       production:
         dependency-type: production
         update-types: [minor, patch]
@@ -86,7 +86,7 @@ updates:
       prefix: ci
     groups:
       actions:
-        patterns: ['*']
+        patterns: ["*"]
 
   # CI pulls these images from its own copy in GHCR (scripts/ci-images.sh), but every pin names its upstream, which is
   # what Dependabot reads. Docker's official images are named on Docker Hub, as `node` and `postgres`: Amazon's copy
@@ -156,9 +156,9 @@ updates:
     # request per directory instead; nothing makes one for every image.
     groups:
       node:
-        patterns: ['node', 'distroless/nodejs*']
+        patterns: ["node", "distroless/nodejs*"]
       images:
-        patterns: ['*']
+        patterns: ["*"]
         group-by: dependency-name
 
   # flagd (deploy/base/flagd), from OpenFeature's GHCR. The cooldown below does not apply: GHCR gives Dependabot no

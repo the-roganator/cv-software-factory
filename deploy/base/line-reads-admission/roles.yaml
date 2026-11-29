@@ -9,7 +9,7 @@ metadata:
   name: line-reads-admission
   namespace: factory
 rules:
-  - apiGroups: ['']
+  - apiGroups: [""]
     resources: [events]
     verbs: [list]
 ---
@@ -33,7 +33,7 @@ metadata:
   name: line-reads-admission
   namespace: runners
 rules:
-  - apiGroups: ['']
+  - apiGroups: [""]
     resources: [events]
     verbs: [list]
 ---
@@ -57,7 +57,7 @@ metadata:
   name: line-reads-admission
   namespace: red-team
 rules:
-  - apiGroups: ['']
+  - apiGroups: [""]
     resources: [events]
     verbs: [list]
 ---
@@ -81,7 +81,7 @@ metadata:
   name: line-reads-admission
   namespace: website
 rules:
-  - apiGroups: ['']
+  - apiGroups: [""]
     resources: [events]
     verbs: [list]
 ---
@@ -105,7 +105,7 @@ metadata:
   name: line-reads-admission
   namespace: scoreboard
 rules:
-  - apiGroups: ['']
+  - apiGroups: [""]
     resources: [events]
     verbs: [list]
 ---
@@ -129,7 +129,7 @@ metadata:
   name: line-reads-admission
   namespace: flagd
 rules:
-  - apiGroups: ['']
+  - apiGroups: [""]
     resources: [events]
     verbs: [list]
 ---
@@ -153,7 +153,7 @@ metadata:
   name: line-reads-admission
   namespace: default
 rules:
-  - apiGroups: ['']
+  - apiGroups: [""]
     resources: [events]
     verbs: [list]
 ---

@@ -7,11 +7,11 @@ pre-commit:
   parallel: true
   jobs:
     - name: format and lint
-      glob: '*.{ts,js,json,jsonc,css}'
+      glob: "*.{ts,js,json,jsonc,css,yaml,yml}"
       run: pnpm exec biome check --write --error-on-warnings --no-errors-on-unmatched {staged_files}
       stage_fixed: true
     - name: type-check
-      glob: '*.ts'
+      glob: "*.ts"
       run: pnpm exec tsc
 
 commit-msg:

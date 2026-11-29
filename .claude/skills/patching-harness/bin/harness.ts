@@ -67,6 +67,7 @@ import {
   eitherVerdict,
   factoryBusy,
   forgeFault,
+  freshDayStep,
   holdBroken,
   holdDecided,
   isRoutine,
@@ -84,6 +85,7 @@ import {
   majorNotFirst,
   moveFits,
   N10_RULESETS,
+  NO_DAY,
   notListed,
   PIN_PASS_LIMIT_MS,
   type PodLine,
@@ -106,6 +108,7 @@ import {
   type StorePod,
   saysNotPulled,
   sendOfScan,
+  sensePass,
   settleMs,
   shownAs,
   startingPods,
@@ -2455,14 +2458,12 @@ function askDay(state?: State): string {
   kubectl(['-n', 'factory', 'rollout', 'restart', 'deployment/patching']);
   return at;
 }
-/** Whether the sense has made a pass since: its day appended, or the same as its last (commands/patching.ts's words). */
-function senseRead(since: string): boolean {
+/** What the sense's passes since have done, from its log (`sensePass`): none where the log cannot be read. */
+function sensePassed(since: string) {
   try {
-    return /patching: (the day appended|nothing changed, nothing appended)/.test(
-      kubectl(['-n', 'factory', 'logs', 'deployment/patching', `--since-time=${since}`]),
-    );
+    return sensePass(kubectl(['-n', 'factory', 'logs', 'deployment/patching', `--since-time=${since}`]));
   } catch {
-    return false;
+    return 'none' as const;
   }
 }
 /** A head's failed Actions runs, as GitHub lists its check runs: what a day's `failed` must name. */
@@ -2542,33 +2543,51 @@ function mergeDay(state: State) {
     if (Date.now() - Date.parse(merged) < 2 * (state.workerPollS ?? WORKER_POLL_S) * 1000) return;
     state.dayAsked = askDay(state);
     say(state, 'the dependency sense restarted, for its day after the first merge');
-  } else if (senseRead(state.dayAsked)) {
-    const day = keepDay(dir, 'merge', runAsks(state, true));
-    say(
-      state,
-      day ? `the sense's day after the first merge kept: seq ${day.seq}` : 'the store has no day of the sense',
-    );
+  } else {
+    const pass = sensePassed(state.dayAsked);
+    if (pass === 'read') {
+      const day = keepDay(dir, 'merge', runAsks(state, true));
+      say(
+        state,
+        day ? `the sense's day after the first merge kept: seq ${day.seq}` : 'the store has no day of the sense',
+      );
+    } else if (pass === 'waiting' && !mergeWaitSaid) {
+      // Said once: the watch goes on, and the day is kept on the turn after the pass that reads it.
+      mergeWaitSaid = true;
+      say(state, `${NO_DAY.waiting} yet after the first merge`);
+    }
   }
 }
-/** The day at the end of a factory run's watch, every test decided: the sense restarted, and five minutes for its pass. */
+let mergeWaitSaid = false;
+/**
+ * The day at the end of a factory run's watch, every test decided: the sense restarted, five minutes for its pass,
+ * and, while it waits on a pin the cluster does not run yet, its settle more for the day it then appends.
+ */
 function endDay(state: State) {
   const dir = dirOf(state.id);
   if (state.campaign !== 'factory' || state.flags.includes('--once') || existsSync(join(daysOf(dir), 'end.json')))
     return;
-  const day = freshDay(dir, 'end', runAsks(state, false), state);
-  say(
-    state,
-    day
-      ? `the sense's day at the end of the watch kept: seq ${day.seq}`
-      : 'no day of the sense kept: it made no pass in five minutes',
-  );
+  const day = freshDay(dir, 'end', runAsks(state, false), state, true);
+  say(state, day ? `the sense's day at the end of the watch kept: seq ${day.seq}` : NO_DAY[noDay]);
 }
-/** The sense restarted, its pass waited for, five minutes at most, and its day kept. */
-function freshDay(dir: string, label: string, asks: DayAsk[], state?: State): KeptDay | undefined {
+/** Why the last `freshDay` kept no day: the sense made no pass, or its passes waited on a pin (`freshDayStep`). */
+let noDay = 'none' as 'waiting' | 'none';
+/**
+ * The sense restarted, its pass waited for (`freshDayStep`: five minutes, and with `settle` the sense's own wait for a
+ * pin the cluster does not run yet), and its day kept; none, and `noDay` why, when no pass read one.
+ */
+function freshDay(dir: string, label: string, asks: DayAsk[], state?: State, settle = false): KeptDay | undefined {
   const asked = askDay(state);
-  const until = Date.now() + 5 * 60_000;
-  while (!senseRead(asked) && Date.now() < until) sleep(10_000);
-  return senseRead(asked) ? keepDay(dir, label, asks) : undefined;
+  const started = Date.now();
+  for (;;) {
+    const step = freshDayStep(sensePassed(asked), Date.now() - started, settle);
+    if (step === 'keep') return keepDay(dir, label, asks);
+    if (step !== 'wait') {
+      noDay = step;
+      return undefined;
+    }
+    sleep(10_000);
+  }
 }
 /** A read of the day that fails is said, and never ends the run; the read after the first merge is not tried again. */
 let dayFailed = false;
@@ -3811,7 +3830,11 @@ if (command === 'factory' || command === 'app') {
     else days = keptDays(dir);
   }
   if (!days.length || days.includes(undefined)) {
-    console.log('no day of the sense to judge: the run kept none, or the store has none, or the sense made no pass');
+    console.log(
+      restart && noDay === 'waiting'
+        ? NO_DAY.waiting
+        : 'no day of the sense to judge: the run kept none, or the store has none, or the sense made no pass',
+    );
     process.exit(1);
   }
   process.exit(days.filter((day) => day && printDay(day)).length ? 1 : 0);

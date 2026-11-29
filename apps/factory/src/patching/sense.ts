@@ -8,7 +8,7 @@
  * A pass that finds a pin the cluster does not run yet (`not-running`) that the store's last day does not have appends
  * nothing and reads again in five minutes, `MOST_SETTLING` times, and then appends the day as it is: the row is Argo
  * CD's rollout in flight, or the scan's list a commit behind the cluster, far more often than anything Martin must do,
- * and either is gone within the half hour. The row is known by the line's own key for it (`rowKey`), so what the sense
+ * and either is gone within the half hour. The row is known by the key the line counts it by (`rowKey`), so what the sense
  * holds back is what the line would count. The moves still go to triage from a pass that waits.
  *
  * A read that fails, of either repository's moves or pull requests or of the cluster, appends nothing and says so: a
@@ -22,10 +22,9 @@ import { type EventWriter, storeKind } from '@software-factory/store';
 import type { Logger } from 'pino';
 import type { Sql } from 'postgres';
 import type { Moves } from '../github/scanning.ts';
-import { rowKey } from '../line/patching-alerts.ts';
 import type { Outbox } from '../outbox.ts';
 import { compare } from './compare.ts';
-import { type Day, dayOf, type PatchPull, type RepositoryRead, sameDay, scannedOf } from './day.ts';
+import { type Day, dayOf, type PatchPull, type RepositoryRead, rowKey, sameDay, scannedOf } from './day.ts';
 import type { RunningContainer } from './running.ts';
 import { KEEP_DAY_HOURS, type Next, SETTLING_MS } from './schedule.ts';
 import { sendsOf } from './sends.ts';

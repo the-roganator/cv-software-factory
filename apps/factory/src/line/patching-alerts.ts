@@ -45,6 +45,7 @@
  */
 import type { PayloadOf } from '@software-factory/events';
 import { SCAN_CLOCK_SKEW_MS, SCAN_MAX_AGE_HOURS } from '../../../../policy/vulnerabilities.ts';
+import { rowKey } from '../patching/day.ts';
 import { KEEP_DAY_HOURS } from '../patching/schedule.ts';
 
 export const PATCHING_KINDS = [
@@ -162,16 +163,6 @@ const moveKey = (repository: string, move: Move, lockfiles: number) =>
   `${repository} ${
     move.lockfile ? `${move.pins[0]?.file ?? ''} ${move.package?.name ?? `lockfile ${lockfiles}`}` : move.name
   }`;
-
-/**
- * A row the sense made, by what it found and what runs, never by its pod, whose name a rollout changes: the same image
- * in a new pod is the same thing to move.
- */
-export function rowKey(row: Day['rows'][number]): string {
-  return row.row === 'not-running'
-    ? `not-running ${row.repository} ${row.item}`
-    : `${row.row} ${row.namespace} ${row.image}@${row.digest}`;
-}
 
 /** The kinds counted for a move, by its key (`moveKey`). */
 const MOVE_KINDS = ['move-fix', 'move-waits', 'move-due-soon', 'move-overdue'] as const;

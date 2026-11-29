@@ -75,7 +75,7 @@ export const healthy = (environment: Environment | undefined) => !environment ||
 /** What a sense reads that holds its signal: not healthy, or not checked when its backend keeps the time. */
 const holding = (environment: Environment) =>
   environment.dependencies.filter(
-    (dependency) => dependency.healthy === false || (dependency.healthy === null && dependency.kept !== false),
+    (dependency) => dependency.healthy === false || (dependency.healthy === null && !('kept' in dependency)),
   );
 
 /** Writes a work item's events in order, with ids from the signal and one time for all of them. */

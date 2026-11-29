@@ -758,12 +758,11 @@ const signal = z.strictObject({
       at: timestamp,
       dependencies: z
         .array(
-          z.strictObject({
-            name: z.enum(V.DEPENDENCIES),
-            healthy: z.boolean().nullable(),
-            kept: z.literal(false).optional(),
-            saw: text(160),
-          }),
+          z.union([
+            z.strictObject({ name: z.enum(V.DEPENDENCIES), healthy: z.boolean().nullable(), saw: text(160) }),
+            // What its backend keeps nothing from is neither healthy nor not.
+            z.strictObject({ name: z.enum(V.DEPENDENCIES), healthy: z.null(), kept: z.literal(false), saw: text(160) }),
+          ]),
         )
         .min(1)
         .max(V.DEPENDENCIES.length),

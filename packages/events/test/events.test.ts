@@ -1534,8 +1534,10 @@ describe('upcasting the real catalogue', () => {
       });
     expect(seen(unkept)).toEqual({ ok: true });
     expect(seen(unkept, 6).ok).toBe(false);
-    // Only ever false: a backend that keeps the time says how it stood, or could not be asked.
+    // Only ever false, and only with null: a backend that keeps the time says how it stood, or could not be asked.
     expect(seen({ ...unkept, kept: true }).ok).toBe(false);
+    expect(seen({ ...unkept, healthy: false }).ok).toBe(false);
+    expect(seen({ ...unkept, healthy: true }).ok).toBe(false);
   });
 
   it('reads version 4 of signal.received, and versions before of a verification and a look, as they were', () => {

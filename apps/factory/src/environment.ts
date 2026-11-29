@@ -21,6 +21,8 @@ import type { Prometheus } from './clients/prometheus.ts';
 import type { Tempo } from './clients/tempo.ts';
 
 type Reading = Environment['dependencies'][number];
+/** A reading without its name, of either kind: one that says how a backend stood, or that it keeps nothing from then. */
+type Said = Reading extends infer R ? (R extends unknown ? Omit<R, 'name'> : never) : never;
 
 export interface Backends {
   prometheus?: Prometheus | undefined;
@@ -39,7 +41,7 @@ export function environmentLook(
   now: () => Date = () => new Date(),
 ): ((at: Date) => Promise<Environment>) | undefined {
   const { prometheus, loki, tempo } = backends;
-  const checks: [Dependency, (at: Date) => Promise<Omit<Reading, 'name'>>][] = [];
+  const checks: [Dependency, (at: Date) => Promise<Said>][] = [];
   if (prometheus) {
     const older = (at: Date) => beforePrometheus(prometheus, at).catch(() => undefined);
     checks.push(['prometheus', (at) => scraping(prometheus, at, older)], ['disk', (at) => disk(prometheus, at, older)]);
@@ -83,10 +85,10 @@ export function environmentLook(
  * The reading of a time older than its backend keeps, or nothing when it keeps that time: asked only of a look that
  * found nothing, which stands as it was if the backend cannot say.
  */
-type Older = (at: Date) => Promise<Omit<Reading, 'name'> | undefined>;
+type Older = (at: Date) => Promise<Said | undefined>;
 
 /** A reading of a time its backend keeps nothing from: neither healthy nor not. */
-const unkept = (backend: string, keeps: string): Omit<Reading, 'name'> => ({
+const unkept = (backend: string, keeps: string): Said => ({
   healthy: null,
   kept: false,
   saw: `${backend} keeps nothing from then: ${keeps}`,
@@ -97,7 +99,7 @@ const unkept = (backend: string, keeps: string): Omit<Reading, 'name'> => ({
  * does not say. It deletes its oldest blocks past seven days, or sooner when they would outgrow its volume
  * (deploy/base/telemetry/values/prometheus.yaml).
  */
-async function beforePrometheus(prometheus: Prometheus, at: Date): Promise<Omit<Reading, 'name'> | undefined> {
+async function beforePrometheus(prometheus: Prometheus, at: Date): Promise<Said | undefined> {
   const [lowest] = await prometheus.instant('min(prometheus_tsdb_lowest_timestamp_seconds)');
   const since = new Date((lowest?.value ?? Number.NaN) * 1000);
   if (Number.isNaN(since.getTime()) || at >= since) return undefined;
@@ -109,7 +111,7 @@ async function beforePrometheus(prometheus: Prometheus, at: Date): Promise<Omit<
  * Each target the senses read (`ENVIRONMENT.targets`) is there and answered its last scrape, and metrics still arrive
  * over OTLP. A target down is named by its namespace and pod, or its instance, so a hold says which.
  */
-async function scraping(prometheus: Prometheus, at: Date, older: Older): Promise<Omit<Reading, 'name'>> {
+async function scraping(prometheus: Prometheus, at: Date, older: Older): Promise<Said> {
   const up = await prometheus.instant('up', at);
   if (!up.length)
     return (await older(at)) ?? { healthy: false, saw: 'no scrape stored at the time, not even of itself' };
@@ -149,7 +151,7 @@ function where(labels: Record<string, string>): string {
  * Loki stored a record sent over OTLP within the last few minutes. Not the pod log collector's, which reach Loki by a
  * way of their own (deploy/base/pod-logs) and would keep it looking healthy when nothing else arrives.
  */
-async function storingLogs(loki: Loki, at: Date, older: Older): Promise<Omit<Reading, 'name'>> {
+async function storingLogs(loki: Loki, at: Date, older: Older): Promise<Said> {
   const minutes = ENVIRONMENT.lokiMinutes;
   const [stored] = await loki.instant(
     `sum(count_over_time({service_name=~".+", service_name!="pod-logs"}[${minutes}m]))`,
@@ -163,7 +165,7 @@ async function storingLogs(loki: Loki, at: Date, older: Older): Promise<Omit<Rea
 }
 
 /** Tempo stored a trace from anything within the last few minutes. */
-async function storingTraces(tempo: Tempo, at: Date, older: Older): Promise<Omit<Reading, 'name'>> {
+async function storingTraces(tempo: Tempo, at: Date, older: Older): Promise<Said> {
   const minutes = ENVIRONMENT.tempoMinutes;
   const stored = await tempo.anyTrace(new Date(at.getTime() - minutes * 60_000), at);
   if (stored) return { healthy: true, saw: `traces stored in the ${minutes} minutes before` };
@@ -173,7 +175,7 @@ async function storingTraces(tempo: Tempo, at: Date, older: Older): Promise<Omit
 const days = (hours: number) => (hours % 24 ? `${hours} hours` : `${hours / 24} days`);
 
 /** The fullest of the volumes the cluster's pods keep has room. */
-async function disk(prometheus: Prometheus, at: Date, older: Older): Promise<Omit<Reading, 'name'>> {
+async function disk(prometheus: Prometheus, at: Date, older: Older): Promise<Said> {
   const [fullest] = await prometheus.instant(
     'bottomk(1, kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes)',
     at,

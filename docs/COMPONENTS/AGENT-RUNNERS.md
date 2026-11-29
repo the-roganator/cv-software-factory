@@ -31,7 +31,7 @@ sequenceDiagram
 ## The Jobs
 
 - **Named** by the agent, the work item, the agent's round and the step's number within the work item. `reviewer-1002-1-4` is the reviewer's first round and the work item's fourth step. The number follows both the line's count of the work item's steps and the last number among its job tokens, so a step tried again never meets the Jobs or the token of the attempt before it, even when the work item's row on the line was made afresh.
-- **On a volume** that lives until the work item merges or ends. `DELETE /v1/work-items/<id>` on the line ends it.
+- **On a volume** that lives until the work item merges or ends. `DELETE /v1/work-items/<id>` on the line ends it. `make real-store`, whose new store has none of the old one's work items, deletes every work item's volume and Jobs in `runners`.
 - **Fenced:** the restricted Pod Security Standard, no service account token, a read-only root and a deadline. The deadline is the pod's, so a pod out of time fails and stays, with its log, until the line has kept it; the Job's own, a minute later, is a backstop.
 - **One image:** every pod runs `factory-runner` (`apps/runner`: Node, git, this repository's pnpm, the Agent SDK).
 - **Logged** as JSON lines, each naming the job, the work item and the pod (`apps/runner/src/log.ts`). A step that fails says why in its last line.

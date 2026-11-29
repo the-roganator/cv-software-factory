@@ -35,9 +35,16 @@
  * (ended, or not yet ended when it reopened), and until then the line hands it to nobody.
  */
 import { cutTo } from '@software-factory/events';
-import { askedByMartin, byMartin, type JSONValue, lastEnd, openedAsImprovement } from '@software-factory/store';
+import {
+  askedByMartin,
+  byMartin,
+  type JSONValue,
+  lastEnd,
+  latestControls,
+  openedAsImprovement,
+} from '@software-factory/store';
 import type { Sql, TransactionSql } from 'postgres';
-import type { Take } from '../../../../policy/line.ts';
+import { controlsInForce, type Take } from '../../../../policy/line.ts';
 import type { Handback, Step } from '../runners/steps.ts';
 import type { Draft } from './gates.ts';
 import type { LineAgent, QueueStage } from './machine.ts';
@@ -206,14 +213,21 @@ export class Queue {
    * highest severity that has never been on the line, or, with none, the oldest improvement Martin asked for that has
    * never been on it. Returns its work item, or undefined. A queue of those chosen takes one of their tickets or
    * improvements that is open and not yet on the line, the first chosen first, whatever else is in Plan or Build, and
-   * no other. A queue with a limit takes none once the line has taken that many
+   * no other. Those chosen are read again under the line's lock, which Martin's taking one back takes too, so one he
+   * took back since the pass began is not taken, and one taken is never taken back. A queue with a limit takes none once the line has taken that many
    * work items since it was set, whichever they were, but for those that closed on the look as they were taken.
    */
   async admit(): Promise<string | undefined> {
-    const only = this.#only;
     const take = this.#take;
     return this.#sql.begin(async (tx) => {
       await tx`select pg_advisory_xact_lock(hashtext('line'))`;
+      let only = this.#only;
+      if (only !== null) {
+        const now = controlsInForce(await latestControls(tx)).take;
+        // Another take since the pass began: the next pass reads it.
+        if (now.kind !== 'just-one') return undefined;
+        only = only.filter((workItem) => now.workItems.includes(workItem));
+      }
       if (take !== null) {
         // `since` goes as text, for Postgres to read to the microsecond: as a timestamptz, postgres.js would make a
         // `Date` of it first, which keeps only milliseconds.

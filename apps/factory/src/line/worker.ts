@@ -3077,18 +3077,18 @@ export class Line {
    */
   async #overlaps(workItem: string, scope: readonly string[]): Promise<{ workItem: string; files: string[] }[]> {
     this.#flight ??= this.#readFlight();
-    const flight = await this.#flight;
-    const waitsOn = new Map(flight.map((f) => [f.workItem, f.waitsOn]));
+    const only = this.#only;
+    const acted = (other: string) => only === null || only.includes(other);
+    const flight = (await this.#flight).filter((f) => acted(f.workItem));
+    const waitsOn = new Map(flight.map((f) => [f.workItem, f.waitsOn.filter(acted)]));
     const reaches = (from: string, seen = new Set<string>()): boolean => {
       if (from === workItem) return true;
       if (seen.has(from)) return false;
       seen.add(from);
       return (waitsOn.get(from) ?? []).some((next) => reaches(next, seen));
     };
-    const only = this.#only;
     return flight.flatMap((other) => {
       if (other.workItem === workItem || !other.scope || reaches(other.workItem)) return [];
-      if (only !== null && !only.includes(other.workItem)) return [];
       const files = scopesOverlap(scope, other.scope);
       return files.length ? [{ workItem: other.workItem, files }] : [];
     });

@@ -20,8 +20,9 @@
  * the next few, or just one, which the line reads at each pass (`policy/line.ts`). With none set, it takes every ticket.
  * Just one has the line act on the work items Martin chose alone, added one at a time (`take one`): it takes each
  * one's ticket onto the line if it is not there, whatever else is in Plan or Build, carries each to its end however
- * many he adds after it, and starts no step for any other, reads nothing for it and appends nothing, so a soak takes
- * one ticket end to end, with one step at a time on the local model. One not yet taken may be taken back (`take drop`). The next few have it take that many work items, by
+ * many he adds after it, side by side, and starts no step for any other, reads nothing for it and appends nothing.
+ * With one chosen, a soak takes one ticket end to end, one step at a time on the local model. One not yet taken may be
+ * taken back (`take drop`). The next few have it take that many work items, by
  * its own rule, from when he chose them, and then no more, while it carries those on it to their end. `take` makes the
  * change the console's Controls would, through the same check (`admin/line.ts`'s `decideChange`), keeping every other
  * control as it stands, and records it as his; from his own command line it needs no passkey. The console's switch for
@@ -303,10 +304,15 @@ async function close(args: string[]): Promise<number> {
       `#${workItem} is closed${reason ? `: ${reason}` : ''}. The line closes its pull request and issue, if it has them.`,
     );
     const take = controlsInForce(await latestControls(sql)).take;
-    if (take.kind === 'just-one' && take.workItems.includes(workItem) && take.workItems.length === 1) {
-      console.log(
-        `Just one chose #${workItem} alone, so the line takes nothing new: make take-the-line ONLY=<another>, or EVERY=1.`,
-      );
+    if (take.kind === 'just-one' && take.workItems.includes(workItem)) {
+      const { openWork } = await import('../admin/line.ts');
+      let others = 0;
+      for (const item of take.workItems) if (item !== workItem && (await openWork(sql, item))) others++;
+      if (!others) {
+        console.log(
+          `Just one has nothing open chosen but #${workItem}, so the line takes nothing new: make take-the-line ONLY=<another>, or EVERY=1.`,
+        );
+      }
     }
     return 0;
   } catch (error) {

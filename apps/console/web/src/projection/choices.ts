@@ -3,10 +3,11 @@
  * may add, as the admin service takes one (`admin/line.ts`): a ticket, or an improvement he asked for, not yet closed.
  * One chosen leaves the list as it closes, before his next change drops it from the take.
  *
- * Whether the line has taken one is read as the controls' projection reads it (`controls.ts`): an agent of the line has
- * done something with it. The line takes a work item onto its own table a moment before, which no event records, so
- * for that moment one may still offer to be taken back, and the admin service, which reads the table, says it was
- * taken already.
+ * Whether the line has started one is read as the controls' projection reads the next few (`controls.ts`): an agent
+ * of the line has recorded something on it. The line takes a work item onto its own table before that, as the planner's
+ * first step starts, which no event records: until the step records something, which on the local model can be
+ * minutes, one is offered to be taken back, and the admin service, which reads the table, says it was taken already.
+ * The words say only what the events show.
  */
 import type { Category, Stage } from '@software-factory/events';
 import type { Take } from '@software-factory/policy/line';
@@ -21,7 +22,7 @@ export interface Choice {
   what: string;
   /** Where it stands on the line, or null before it reaches it. */
   stage: Stage | null;
-  /** Whether the line has taken it: from then on it is carried to its end, and cannot be taken back. */
+  /** Whether an agent of the line has recorded something on it: taken, it is carried to its end, and cannot go back. */
   taken: boolean;
 }
 

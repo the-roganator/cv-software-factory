@@ -53,7 +53,7 @@ import {
   storeClock,
 } from '@software-factory/store';
 import type { Logger } from 'pino';
-import type { TransactionSql } from 'postgres';
+import type { Sql, TransactionSql } from 'postgres';
 import { z } from 'zod';
 import { ACCESS } from '../../../../policy/access.ts';
 import {
@@ -251,8 +251,13 @@ async function changeOf(tx: TransactionSql, before: Controls, asked: Change, now
   return { control: 'take', before: before.take, after: { kind: 'just-one', workItems } };
 }
 
-/** Whether the line has taken a work item: once it has, it carries it to its end. */
+/**
+ * Whether the line has taken a work item: once it has, it carries it to its end. Asked under the line's own lock, the
+ * one its queue takes a work item under, held until the change commits: the queue then reads the take again, so a work
+ * item is either taken or taken back, never both.
+ */
 async function taken(tx: TransactionSql, workItem: string): Promise<boolean> {
+  await tx`select pg_advisory_xact_lock(hashtext('line'))`;
   const [row] = await tx`select 1 from line where work_item = ${workItem}`;
   return row !== undefined;
 }
@@ -278,7 +283,7 @@ function withChange(controls: Controls, change: ControlChange): Controls {
  * Whether a work item is real work the line can take, and has not closed: one with a ticket, as `Queue.admit` reads it,
  * or an improvement Martin asked for, its opening and his request both appended by one of his roles.
  */
-async function openWork(tx: TransactionSql, workItem: string): Promise<boolean> {
+export async function openWork(tx: TransactionSql | Sql, workItem: string): Promise<boolean> {
   const [row] = await tx`
     select 1 from events t
     where t.work_item = ${workItem} and not t.sample

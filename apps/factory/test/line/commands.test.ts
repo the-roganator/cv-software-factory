@@ -167,7 +167,7 @@ describe('take and stop, against the store', () => {
     expect(await run(['close', workItem, '--reason', 'An invented report from a try'])).toBe(0);
     expect(said.slice(-2)).toEqual([
       `#${workItem} is closed: An invented report from a try. The line closes its pull request and issue, if it has them.`,
-      `Just one chose #${workItem} alone, so the line takes nothing new: make take-the-line ONLY=<another>, or EVERY=1.`,
+      `Just one has nothing open chosen but #${workItem}, so the line takes nothing new: make take-the-line ONLY=<another>, or EVERY=1.`,
     ]);
     expect(await closes()).toEqual([
       {

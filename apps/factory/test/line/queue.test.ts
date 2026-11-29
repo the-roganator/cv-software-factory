@@ -5,6 +5,7 @@ import { type NewEvent, VERSIONS } from '@software-factory/events';
 import { DiskArtifacts, EventWriter, issueJobToken, nextWorkItem, storeClock } from '@software-factory/store';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type Database, freshDatabase } from '../../../../packages/store/test/database.ts';
+import { setTake } from '../../../../packages/store/test/line.ts';
 import { type Pending, Queue } from '../../src/line/queue.ts';
 
 let database: Database;
@@ -148,6 +149,7 @@ describe('a queue of the work items Just one chose', () => {
   it('takes each chosen, the first chosen first, side by side, and no other', async () => {
     const other = await ticket('broken', '/');
     const [first, second] = [await ticket('cosmetic', '/search'), await ticket('broken', '/contact')];
+    await setTake(database.admin, { kind: 'just-one', workItems: [second, first] });
     const chosen = new Queue(database.as.line, 'test', { only: [second, first] });
     expect(await chosen.admit()).toBe(second);
     // The first is in Plan, and the second is taken beside it.
@@ -155,6 +157,16 @@ describe('a queue of the work items Just one chose', () => {
     expect(await chosen.admit()).toBeUndefined();
     expect((await chosen.free()).map((i) => i.workItem).sort()).toEqual([first, second].sort());
     expect((await chosen.all()).map((i) => i.workItem)).not.toContain(other);
+  });
+
+  it('takes none Martin took back since the pass read the take, nor any once the take is another', async () => {
+    const [first, second] = [await ticket('broken', '/'), await ticket('broken', '/search')];
+    const chosen = new Queue(database.as.line, 'test', { only: [first, second] });
+    await setTake(database.admin, { kind: 'just-one', workItems: [second] });
+    expect(await chosen.admit()).toBe(second);
+    expect(await chosen.admit()).toBeUndefined();
+    await setTake(database.admin, { kind: 'every' });
+    expect(await new Queue(database.as.line, 'test', { only: [first] }).admit()).toBeUndefined();
   });
 
   it('takes nothing with none chosen', async () => {
@@ -346,6 +358,7 @@ describe('an improvement Martin asked for', () => {
   it('is taken at once with just one, and counted like a ticket in the next few', async () => {
     await ticket('broken', '/search');
     const asked = await improvement();
+    await setTake(database.admin, { kind: 'just-one', workItems: [asked] });
     const one = new Queue(database.as.line, 'test', { only: [asked] });
     expect(await one.admit()).toBe(asked);
     const queue = new Queue(database.as.line, 'other', { take: few(1) });

@@ -137,7 +137,7 @@ export class Releases {
     this.#o = { ...options };
   }
 
-  /** The one work item the line acts on from now, or null for them all: the line sets it each pass, from its take. */
+  /** The work items the line acts on under Just one from now, or null for them all: the line sets it each pass. */
   actOn(only: readonly string[] | null): void {
     this.#o.only = only;
   }

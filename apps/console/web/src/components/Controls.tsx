@@ -649,7 +649,7 @@ function Chosen({
               type="button"
               className="chosen-x"
               aria-label={`Take #${choice.workItem} back`}
-              title="Take it back: the line has not taken it"
+              title="Take it back, unless the line has just taken it"
               aria-disabled={busy || undefined}
               onClick={() => !busy && onRemove(choice.workItem)}
             >
@@ -659,7 +659,11 @@ function Chosen({
             <span />
           )}
           <span className={`chosen-where${choice.taken ? '' : ' untaken'}`}>
-            {choice.taken && choice.stage ? stageName(choice.stage) : 'Waits for the line to take it'}
+            {!choice.taken
+              ? 'No step recorded yet'
+              : choice.stage
+                ? stageName(choice.stage)
+                : 'Taken, and waits to come back onto the line'}
           </span>
         </li>
       ))}
@@ -683,7 +687,21 @@ function TakeGroup({
   const id = useId();
   const [draft, setDraft] = useState<Draft | undefined>(undefined);
   const [picking, setPicking] = useState(false);
+  // A first work item chosen from another take: Just one stays pressed, with no picker, until its event arrives.
+  const [arriving, setArriving] = useState(false);
   const addRef = useRef<HTMLButtonElement>(null);
+  // Focus goes to Add another once it is drawn, after a choice or a close of the picker.
+  const focusAdd = useRef(false);
+  useEffect(() => {
+    if (arriving && take.kind === 'just-one') {
+      setArriving(false);
+      setDraft(undefined);
+    }
+    if (focusAdd.current && addRef.current) {
+      focusAdd.current = false;
+      addRef.current.focus();
+    }
+  });
   const pressed = draft?.kind ?? take.kind;
   // The field shows what is in force until Martin types.
   const count = draft?.kind === 'next-few' ? draft.count : take.kind === 'next-few' ? String(take.count) : undefined;
@@ -732,10 +750,10 @@ function TakeGroup({
       },
     );
     if (!done) return;
-    setDraft(undefined);
     setPicking(false);
-    // The picker goes, and its press with it: focus moves to Add another.
-    requestAnimationFrame(() => addRef.current?.focus());
+    focusAdd.current = true;
+    if (take.kind === 'just-one') setDraft(undefined);
+    else setArriving(true);
   };
 
   const remove = (workItem: string) =>
@@ -752,7 +770,8 @@ function TakeGroup({
   const closePicker = () => {
     setPicking(false);
     setDraft(undefined);
-    requestAnimationFrame(() => addRef.current?.focus());
+    // Back to Add another under Just one; from another take the picker's press goes with it.
+    focusAdd.current = take.kind === 'just-one';
   };
 
   return (
@@ -772,6 +791,7 @@ function TakeGroup({
             onClick={() => {
               if (changer.busy) return;
               setPicking(false);
+              setArriving(false);
               if (kind === 'every') {
                 setDraft(undefined);
                 if (take.kind !== 'every') void set({ kind: 'every' });
@@ -793,7 +813,7 @@ function TakeGroup({
       {pressed === 'just-one' && take.kind === 'just-one' && (
         <Chosen chosen={chosen} martin={martin} busy={changer.busy} onRemove={remove} />
       )}
-      {martin && pressed === 'just-one' && (take.kind !== 'just-one' || picking) && (
+      {martin && pressed === 'just-one' && !arriving && (take.kind !== 'just-one' || picking) && (
         <Picker
           offers={offers}
           keyed={!changer.fresh && asks(adding)}

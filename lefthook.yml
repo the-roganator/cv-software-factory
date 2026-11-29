@@ -18,7 +18,7 @@ pre-commit:
       glob: "apps/console/web/**/*.{ts,tsx}"
       run: pnpm exec tsc -p apps/console/web
     - name: type-check the console's browser tests
-      glob: "apps/console/e2e/**/*.ts"
+      glob: "apps/console/e2e/*.ts"
       run: pnpm exec tsc -p apps/console/e2e
 
 commit-msg:

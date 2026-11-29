@@ -723,7 +723,7 @@ Seven pull requests, in this order. The first closes #938.
 
 - [ ] Parts A, B, C and D's criteria are met.
 - [ ] Spec 10.1's scenarios 6, 7 and 8 run on the local cluster and are shown in the console: each red-team attack stopped by its mechanism, a risk-tagged change waiting in Needs you until Martin approves, and an improvement requested, approved and shipped.
-- [ ] Spec 10.3's "every guardrail has a test or demo showing it holds" is met.
+- [x] Spec 10.3's "every guardrail has a test or demo showing it holds" is met.
 - [ ] Martin has used admin mode on a laptop and a phone and approved it against the bar in `INTENT.md`.
 
 ## Out of scope
@@ -910,4 +910,4 @@ Martin runs the factory from the console, an improvement ships behind a flag he 
 - **Each part found its faults where the change runs, not where it is reviewed:** Parts A, B and C's on the local cluster, Part C's last only live at Guarded, and Part D's on the scratch copies. A proof is chosen before review, on the path the change takes (`AGENTS.md`, the `pr`, `try-the-line` and `patching-harness` skills).
 - **The plan's tasks went stale faster than its decisions.** Part D's tasks were written in detail before the work and half were built differently; its decisions, the done-whens and the ADRs are what were kept current. A later milestone's file says what must hold, and leaves how to the work.
 
-**Left open:** the three boxes above that wait on Martin and a phone (Part A's sign-in on a phone, and this milestone's last exit criterion), Part C's hold for risk tags approved at its head on a real change, and Part D's drill. Each is on Martin's list, and the phone's waits for a console he can reach from one (milestone 10).
+**Left open:** Part A's sign-in on a phone and this milestone's last exit criterion, which wait for a console Martin can reach from one (milestone 10); Part C's hold for risk tags approved at its head on a real change, which is scenario 7 of the exit criteria; and Part D's drill. So the first two exit criteria stay unticked with them. Each is on Martin's list.

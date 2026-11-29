@@ -2948,13 +2948,15 @@ function run(state: State) {
     save(state);
   }
 
-  // An app test's move is the line's. The restored line is stopped: it is parked first (a take of just one, on a
-  // ticket then closed, takes nothing), started so triage opens the scan's tickets, and then told the test's alone.
+  // An app test's move is the line's. The restored line is stopped: it is parked first (a take of Just one started
+  // afresh, on a ticket then closed, takes nothing), started so triage opens the scan's tickets, and then told the
+  // test's alone.
   if (only?.dependency && !state.startedAt) {
     const spare = store(
       `select o.work_item from events o where o.type = 'work-item.opened' and o.payload->>'kind' = 'defect-fix' and exists (select 1 from events t where t.work_item = o.work_item and t.type = 'ticket.opened') and not exists (select 1 from events c where c.work_item = o.work_item and c.type = 'work-item.closed') and not exists (select 1 from line l where l.work_item = o.work_item) order by o.seq limit 1`,
     )[0]?.[0];
     if (!spare) throw new Error('the store has no untaken defect ticket to park the line on');
+    say(state, make(['take-the-line', 'EVERY=1']).trim());
     say(state, make(['take-the-line', `ONLY=${spare}`]).trim());
     say(state, make(['close-work-item', `ONLY=${spare}`, 'REASON=parks the line for a patching test']).trim());
     say(state, make(['start-the-line', 'REASON=a patching test']).trim());

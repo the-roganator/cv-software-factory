@@ -59,24 +59,25 @@ Each stage can also hold for Martin (see [Holds](#holds-and-martins-answers)).
 What it takes is Martin's to set in the console's Controls ([admin service](ADMIN-SERVICE.md#the-lines-controls)), or with `make take-the-line` from his command line, read at each pass as `controls.changed`'s latest from his roles, held to policy by `policy/line.ts` as it is read: Every ticket, The next few, or Just one. With none in force, before he sets one or when the latest is outside policy, the line takes every ticket, and says at its start whether what it takes is his setting or that default.
 
 - **The next few** are counted from when he last chose a number, at most 20. They count improvements as they count tickets, and count the work items the line worked on: a ticket that closed on the look as it was taken (ended before its issue opened, with no step started) counts for nothing. The count comes from the `line` table, by when each work item came onto it, so a restart takes none more. Then the line takes no more, and carries those it has to their end.
-- **Just one** makes the line act on that work item alone.
-  - It takes that ticket or improvement onto the line at once, whatever else is in Plan or Build.
+- **Just one** makes the line act on the work items Martin chose alone, added one at a time, in the order he chose them.
+  - It takes each one's ticket or improvement onto the line at once, whatever else is in Plan or Build, side by side with those chosen before.
+  - It carries each to its end, however many he adds after it: a work item leaves the list only before the line takes it ([the admin service](ADMIN-SERVICE.md#the-lines-controls)), or as it closes.
   - It starts no step for any other work item, reads nothing for it and appends nothing, but ends one Martin closed ([below](#martin-closes-a-work-item)).
-  - It says nothing of what the deploy pull request carries, but still records where that pull request stands for this work item ([its state](RELEASE-AND-VERIFY.md#the-deploy-pull-requests-state)).
-  - It still watches the app's releases, and records one that carries that work item or none (those go on the line). A release that also carries another work item is left for the whole line. The work item stays held at Release (cause `deploy`, so Needs you lists it) until the line records that release, or finds it live.
+  - It says nothing of what the deploy pull request carries, but still records where that pull request stands for those chosen ([its state](RELEASE-AND-VERIFY.md#the-deploy-pull-requests-state)), and adds it to the merge queue only when it carries none but them.
+  - It still watches the app's releases, and records one that carries none but those chosen (those go on the line). A release that also carries another work item is left for the whole line. A chosen work item stays held at Release (cause `deploy`, so Needs you lists it) until the line records that release, or finds it live.
 
-`make take-the-line` takes one of `ONLY=<work item>`, `NEXT=<how many>` or `EVERY=1`. It makes the change the console's Controls would, through the same check (`decideChange` in `admin/line.ts`), keeps every other control as it stands, and records it as his, appended by his command line's role (`factory_operator`); like `make start-the-line`, it needs no passkey. A take Martin sets applies from the line's next pass, which his change wakes.
+`make take-the-line` takes one of `ONLY=<work item>` (added to Just one), `DROP=<work item>` (taken back out of it), `NEXT=<how many>` or `EVERY=1`. It makes the change the console's Controls would, through the same check (`decideChange` in `admin/line.ts`), keeps every other control as it stands, and records it as his, appended by his command line's role (`factory_operator`); like `make start-the-line`, it needs no passkey. A take Martin sets applies from the line's next pass, which his change wakes.
 
 ### Martin closes a work item
 
 Martin closes a work item nothing holds for him from its sheet's Close in the console, or with `make close-work-item ONLY=<work item>` (`REASON="…"`, at most 180 characters) from his command line, by the same rules ([the admin service](ADMIN-SERVICE.md#closing-a-work-item)): a discard, `work-item.closed` appended as his, with his reason or none, taken by the line or not. A ticket a try's invented report opened, one he is done with, or one the take has left on the line with nothing running. It is refused for a work item that is not open, one with a hold open (its card's Close, his rejection, closes it), one whose change has merged (Release and Verify end it) or whose pull request waits in the merge queue, an attack's, and with a reason on one a visitor's report opened, where his words would be public.
 
-- **The line ends it whatever it takes.** Each pass, before it moves anything else, the line ends every work item on it that has closed, Just one or not: a take that names another would otherwise leave it on the line for as long as the take does, its station working with nothing running.
+- **The line ends it whatever it takes.** Each pass, before it moves anything else, the line ends every work item on it that has closed, Just one or not: a take that has not chosen it would otherwise leave it on the line for as long as the take does, its station working with nothing running.
 - **What it leaves open closes with it.** On Martin's close, the line closes the work item's pull request, unmerged, with a comment giving his reason, as on his rejection, and its issue as not planned, then deletes its volume and ends its row. Each is safe to ask again, and a dry run's numbers, which GitHub never had, are asked nothing on a live line. A pull request or issue that is gone, or that GitHub or the worker's guard refuses, is left as it is.
 - **A step in hand stops.** An agent's step running on the work item is stopped, as stopping the line stops every step, and nothing of it is recorded; the next pass ends the work item. A kept handback's effects run to their end, and the store refuses what they would record; a pull request they opened closes with the rest.
 - **A merge it could not see.** A pull request that merged before his close, which the admin service cannot see until the line records it, cannot be closed: the line says so in its log, and the work item stays closed, its change shipping with nothing to verify it. The queue's refusal keeps that to a merge GitHub made outside it.
 
-It answers no hold. If the take in force is Just one and names the work item closed, the command says so: the line would take nothing until the take changes.
+It answers no hold. If the take in force is Just one and has chosen the work item closed alone, the command says so: the line would take nothing new until another is chosen.
 
 ### Agents take new work
 
@@ -95,7 +96,7 @@ Two tickets can be one defect, seen by two checks on two pages, and that shows o
 - **While it waits**, each release is looked at as for a hold, and one that clears its signal closes it.
 - **No cycles.** A work item never waits on one that waits on it, directly or through others.
 - A spec written again before any push is checked again; one written once there is a pull request is not.
-- **With just one work item** (Martin's take) there is no wait: a line of one work item sees nothing else.
+- **With Just one** (Martin's take), a spec waits only for the other work items chosen: every other stands still, and waiting on one would never end.
 
 ### An improvement
 

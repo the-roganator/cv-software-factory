@@ -492,7 +492,9 @@ function Raised({ sheet, index, count, motion, rise, onStep, onClose, app, admin
                 {sheet.deploy.deploy.job && !card.sample ? (
                   <>
                     {sheet.deploy.deploy.commit.slice(0, 7)} ·{' '}
-                    <OnGitHub href={jobUrl(sheet.deploy.deploy.job)}>{sheet.deploy.deploy.job.name}</OnGitHub>
+                    <OnGitHub href={jobUrl(sheet.deploy.deploy.job)} wraps>
+                      {sheet.deploy.deploy.job.name}
+                    </OnGitHub>
                   </>
                 ) : (
                   sheet.deploy.deploy.commit.slice(0, 7)
@@ -1237,24 +1239,29 @@ function Version({ version, sample }: { version: string; sample: boolean }) {
   return (
     <a href={`${APP_REPO}/commit/${version}`} title={version} target="_blank" rel="noopener">
       {short}
+      <NewTab />
     </a>
   );
 }
 
 /**
- * A fact's link to GitHub, after GitHub's mark: it opens in a new tab, so the sheet stays where it was, and the mark
- * and the words never part across lines.
+ * A fact's link to GitHub, after GitHub's mark: it opens in a new tab, so the sheet stays where it was. A number's
+ * mark and words never part across lines; a name GitHub gave, such as a build's job, may be long, so it wraps.
  */
-function OnGitHub({ href, children }: { href: string; children: ReactNode }) {
+function OnGitHub({ href, wraps = false, children }: { href: string; wraps?: boolean; children: ReactNode }) {
   return (
-    <span className="on-github">
+    <span className={wraps ? undefined : 'on-github'}>
       <ToolMark name="github" />{' '}
       <a href={href} target="_blank" rel="noopener">
         {children} on GitHub
+        <NewTab />
       </a>
     </span>
   );
 }
+
+/** What a screen reader hears of a link that leaves the sheet for a new tab, as the console's other such links say. */
+const NewTab = () => <span className="sr"> (opens GitHub in a new tab)</span>;
 
 function Fact({ name, children }: { name: string; children: ReactNode }) {
   return (

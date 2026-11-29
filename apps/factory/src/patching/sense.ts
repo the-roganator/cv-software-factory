@@ -6,7 +6,8 @@
  * new unless something changed.
  *
  * A pass that finds a pin the cluster does not run yet (`not-running`) that the store's last day does not have appends
- * nothing and reads again in five minutes, `MOST_SETTLING` times, and then appends the day as it is: the row is Argo
+ * nothing and reads again in five minutes, until the row has stood half an hour (`SETTLED_MS`), and then appends the
+ * day as it is: the row is Argo
  * CD's rollout in flight, or the scan's list a commit behind the cluster, far more often than anything Martin must do,
  * and either is gone within the half hour. The row is known by the key the line counts it by (`rowKey`), so what the sense
  * holds back is what the line would count. The moves still go to triage from a pass that waits.
@@ -26,7 +27,7 @@ import type { Outbox } from '../outbox.ts';
 import { compare } from './compare.ts';
 import { type Day, dayOf, type PatchPull, type RepositoryRead, rowKey, sameDay, scannedOf } from './day.ts';
 import type { RunningContainer } from './running.ts';
-import { KEEP_DAY_HOURS, type Next, SETTLING_MS } from './schedule.ts';
+import { KEEP_DAY_HOURS, type Next, SETTLED_MS, SETTLING_MS } from './schedule.ts';
 import { sendsOf } from './sends.ts';
 
 /**
@@ -99,14 +100,6 @@ export function unread(error: unknown): boolean {
 export const MOST_REFUSED = 21;
 
 /**
- * How many passes in a row wait for a new `not-running` row to go before the day is appended with it: six, five
- * minutes apart (`SETTLING_MS`), so a row Martin sees has stood half an hour. A sense restarted counts again, so a
- * pass waits only while the store's last day is younger than `KEEP_DAY_HOURS`: restarts hold a day no longer than
- * that, and never the day that says the sense still reads. With no day in the store there is nothing to wait by.
- */
-export const MOST_SETTLING = 6;
-
-/**
  * When the next pass is, after this one (`schedule.ts`): shortly after a pass refused, in five minutes after one that
  * waits for a row to settle, else an hour on.
  */
@@ -134,8 +127,15 @@ export class PatchingSense {
   readonly #now: () => Date;
   /** How many passes in a row the worker's door has refused. */
   #refused = 0;
-  /** How many passes in a row have waited for a new `not-running` row to settle. */
-  #settling = 0;
+  /**
+   * Each `not-running` row the last day does not have, by its key, and when this sense first read it: the day waits
+   * while any has stood less than `SETTLED_MS`. A row that goes is forgotten, and one that comes back stands anew; a
+   * pass that fails or is refused before it compares changes nothing here, so its row has stood since it was first
+   * read, neither anew nor sooner. A sense restarted holds each from its own first read, so a pass waits only while
+   * the store's last day is younger than `KEEP_DAY_HOURS`: restarts hold a day no longer than that, and never the day
+   * that says the sense still reads. With no day in the store there is nothing to wait by.
+   */
+  readonly #held = new Map<string, number>();
 
   constructor({ sql, events, outbox, senses, repositories, log, now = () => new Date() }: SenseOptions) {
     // A day holds one or two repositories (`patching.read`): more could never be appended, so it would never read.
@@ -240,14 +240,16 @@ export class PatchingSense {
     const kept = now.getTime() - (last?.at ?? 0) < KEEP_DAY_HOURS * 3_600_000;
     const unchanged = sameDay(day, last?.day ?? null) && kept;
     // A pin the cluster does not run yet, new since the last day, is most often a rollout or a scan in flight: the day
-    // waits for it to go, a few passes in a row, and never past the age at which a day is appended whatever it says.
+    // waits until each has stood half an hour, and never past the age at which a day is appended whatever it says.
     const had = new Set((last?.day.rows ?? []).map(rowKey));
     const fresh = day.rows.filter((row) => row.row === 'not-running' && !had.has(rowKey(row))).map(rowKey);
-    const settling = last !== null && kept && fresh.length > 0 && this.#settling < MOST_SETTLING;
-    this.#settling = settling ? this.#settling + 1 : 0;
+    for (const key of [...this.#held.keys()]) if (!fresh.includes(key)) this.#held.delete(key);
+    for (const key of fresh) if (!this.#held.has(key)) this.#held.set(key, now.getTime());
+    const newest = Math.max(...this.#held.values());
+    const settling = last !== null && kept && fresh.length > 0 && now.getTime() - newest < SETTLED_MS;
     if (settling)
       this.#log.info(
-        { rows: fresh, pass: this.#settling, of: MOST_SETTLING },
+        { rows: fresh, stood: Math.floor((now.getTime() - newest) / 60_000), of: SETTLED_MS / 60_000 },
         `patching: the cluster does not run ${fresh.length === 1 ? 'a pin' : `${fresh.length} pins`} yet, so the day is read again in ${SETTLING_MS / 60_000} minutes`,
       );
     else if (!unchanged) await this.#events.append(dayEvent(day, now));

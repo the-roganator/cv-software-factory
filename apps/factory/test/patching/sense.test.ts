@@ -12,11 +12,10 @@ import { GitHubWorker, GitHubWorkerError } from '../../src/github/worker-client.
 import { inbox } from '../../src/outbox.ts';
 import { dayOf, type PatchPull, sameDay } from '../../src/patching/day.ts';
 import { runningContainers } from '../../src/patching/running.ts';
-import { SETTLING_MS, waitAfter } from '../../src/patching/schedule.ts';
+import { SETTLED_MS, SETTLING_MS, waitAfter } from '../../src/patching/schedule.ts';
 import {
   exitCode,
   MOST_REFUSED,
-  MOST_SETTLING,
   nextAfter,
   type Pass,
   PatchingSense,
@@ -337,39 +336,56 @@ describe('the dependency sense', () => {
   const storedRows = async () =>
     (await days()).map((d) => PAYLOADS['patching.read'].parse(d.payload).rows.map((r) => r.row));
 
+  /** One sense, as one pod is, read at whatever minute after READ a test says, the cluster as it then is. */
+  function running(first = agreeing()) {
+    const at = { minute: 0, pods: first, fail: false };
+    const s = new PatchingSense({
+      sql: database.patching,
+      events: new EventWriter(database.patching, { kind: 'real', artifacts: new DiskArtifacts('/nonexistent') }),
+      senses: senses({
+        running: () =>
+          at.fail ? Promise.reject(new Error('the API server is away')) : runningContainers(kube(at.pods)),
+      }),
+      repositories: [FACTORY, APP],
+      log,
+      now: () => new Date(minutes(at.minute)),
+    });
+    const pass = async (minute: number, pods: unknown[] | 'fails') => {
+      Object.assign(at, { minute, fail: pods === 'fails' }, pods === 'fails' ? {} : { pods });
+      return (await s.pass()).pass;
+    };
+    return { s, pass };
+  }
+
   it('appends nothing while a pin the cluster does not run yet is new, and one clean day when it goes', async () => {
-    let pods = agreeing();
-    const s = sense(senses({ running: () => runningContainers(kube(pods)) }));
-    expect((await s.pass()).pass).toBe('appended');
-    pods = away();
+    const { s, pass } = running();
+    expect(await pass(0, agreeing())).toBe('appended');
+    expect(await pass(5, away())).toBe('settling');
     const waiting = await s.pass();
     expect(waiting).toEqual({ pass: 'settling', rows: [KEY] });
     expect(waitAfter(nextAfter(waiting).next)).toBe(SETTLING_MS);
     expect(SETTLING_MS).toBe(300_000);
-    expect((await s.pass()).pass).toBe('settling');
+    expect(await pass(10, away())).toBe('settling');
     expect(logged.at(-1)).toMatchObject({
       level: 30,
       msg: 'patching: the cluster does not run a pin yet, so the day is read again in 5 minutes',
       rows: [KEY],
-      pass: 2,
-      of: 6,
+      stood: 5,
+      of: 30,
     });
-    pods = agreeing();
-    expect((await s.pass()).pass).toBe('unchanged');
+    expect(await pass(15, agreeing())).toBe('unchanged');
     // No day ever held the row, so the line counts nothing and the console shows nothing.
     expect(await storedRows()).toEqual([[]]);
   });
 
-  it('appends the day with the row once it has stood six passes, and waits no more for a row the last day has', async () => {
-    let pods = agreeing();
-    const s = sense(senses({ running: () => runningContainers(kube(pods)) }));
-    await s.pass();
-    pods = away();
-    for (let i = 0; i < MOST_SETTLING; i++) expect((await s.pass()).pass).toBe('settling');
-    expect(MOST_SETTLING).toBe(6);
-    expect((await s.pass()).pass).toBe('appended');
+  it('appends the day with the row once it has stood half an hour, and waits no more for a row the last day has', async () => {
+    const { pass } = running();
+    await pass(0, agreeing());
+    for (const minute of [5, 10, 15, 20, 25, 30, 34]) expect(await pass(minute, away())).toBe('settling');
+    expect(SETTLED_MS).toBe(30 * 60_000);
+    expect(await pass(35, away())).toBe('appended');
     expect(await storedRows()).toEqual([[], ['not-running']]);
-    expect((await s.pass()).pass).toBe('unchanged');
+    expect(await pass(40, away())).toBe('unchanged');
     // Restarted, as a deploy restarts it: the store's last day has the row, so there is nothing to wait for.
     expect((await sense(senses({}, away())).pass()).pass).toBe('unchanged');
     // And a row that goes is a day at once.
@@ -377,10 +393,47 @@ describe('the dependency sense', () => {
     expect(await storedRows()).toEqual([[], ['not-running'], []]);
   });
 
+  it('holds a row from when it was first read through a pass that fails: neither anew, nor sooner', async () => {
+    const { pass } = running();
+    await pass(0, agreeing());
+    expect(await pass(5, away())).toBe('settling');
+    expect(await pass(10, away())).toBe('settling');
+    expect(await pass(15, 'fails')).toBe('failed');
+    // Not sooner: the failed pass is no reason to append, and the row has stood 25 minutes, not 30.
+    expect(await pass(30, away())).toBe('settling');
+    // Not anew: half an hour from minute 5, where a count begun again at the failure would wait until minute 45.
+    expect(await pass(35, away())).toBe('appended');
+    expect(await storedRows()).toEqual([[], ['not-running']]);
+  });
+
+  it('holds each row its own half hour: one that comes as another goes does not take the first’s time', async () => {
+    const behind = (name: string, container: string, image: string, d: number) => (p: ReturnType<typeof pod>) =>
+      p.metadata.name === name
+        ? pod(p.metadata.namespace, name, [
+            { name: container, image, imageID: `${image.split(/[:@]/)[0]}@${digest(d)}` },
+          ])
+        : p;
+    const b = agreeing().map(behind('postgres-0', 'postgres', 'postgres:17.5', 14));
+    const B = `not-running ${FACTORY} postgres:17.6@${digest(4)}`;
+    const { s, pass } = running();
+    await pass(0, agreeing());
+    for (const minute of [5, 10, 15]) expect(await pass(minute, away())).toBe('settling');
+    // The first row gone and a second come at minute 20: the second has stood no time at all.
+    expect(await pass(20, b)).toBe('settling');
+    expect(await s.pass()).toEqual({ pass: 'settling', rows: [B] });
+    for (const minute of [35, 45]) expect(await pass(minute, b)).toBe('settling');
+    // Half an hour from minute 20, where one count for every row would have appended it at minute 35.
+    expect(await pass(50, b)).toBe('appended');
+    expect(PAYLOADS['patching.read'].parse((await days()).at(-1)?.payload).rows).toMatchObject([
+      { row: 'not-running', item: `postgres:17.6@${digest(4)}` },
+    ]);
+  });
+
   it('waits by the store’s last day on a sense restarted at every pass, and no longer than the day is kept', async () => {
     await sense(senses()).pass();
-    // Each a new sense, whose count starts again: far more than six wait, while the last day is younger than 12 hours.
-    for (let i = 1; i <= 2 * MOST_SETTLING; i++)
+    // Each a new sense, which has read the row for the first time: every one waits, far past half an hour, while the
+    // last day is younger than 12 hours.
+    for (let i = 1; i <= 12; i++)
       expect((await sense(senses({}, away()), database.patching, minutes(5 * i)).pass()).pass).toBe('settling');
     expect((await sense(senses({}, away()), database.patching, minutes(12 * 60 - 1)).pass()).pass).toBe('settling');
     expect((await sense(senses({}, away()), database.patching, later(12)).pass()).pass).toBe('appended');

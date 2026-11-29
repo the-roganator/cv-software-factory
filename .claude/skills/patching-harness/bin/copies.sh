@@ -474,7 +474,7 @@ SUMMONED="chore(scratch): ask Dependabot to look now"
 back_to_baseline() { # <copy> <its clone> <the baseline's commit> <main's commit>
   local copy=$1 dir=$2 base=$3 main=$4 beyond pushed=0
   [[ $main != "$base" ]] || return 0
-  beyond=$(gh api "repos/$copy/compare/$base...$main" \
+  beyond=$(gh_retry api "repos/$copy/compare/$base...$main" \
     -q '[.status, .behind_by, ([.commits[].commit.message | split("\n")[0]] | unique | join("|"))] | @tsv') || return 1
   [[ $beyond == $'ahead\t0\t'"$SUMMONED" ]] || return 1
   say "$copy: main is the baseline and a commit that summoned Dependabot: put back at the baseline"
@@ -586,7 +586,8 @@ dependabot_fresh_or_closed() { # <copy> <number> <title> <branch>
   fi
   gh_retry pr close "$n" -R "$copy" -c "Closed for the patching tests: it conflicts with main or is from before the baseline, and a run that needs one has Dependabot open it afresh." >/dev/null
   for _ in $(seq 1 12); do
-    if ! gh api "repos/$copy/git/ref/heads/$branch" >/dev/null 2>&1; then
+    # Gone only on GitHub's 404: a 5xx that outlasts its tries is no answer, and the branch is asked for again.
+    if gh_gone api "repos/$copy/git/ref/heads/$branch"; then
       echo "  closed Dependabot's #$n ($title): it conflicts with main or is from before the baseline, and Dependabot took the close"
       return 0
     fi
@@ -755,7 +756,7 @@ reset_one() { # <copy> <dir>
   done
   # Code scanning: every analysis, and so every alert, so the next scan finds its findings anew.
   local next
-  while next=$(gh api "repos/$copy/code-scanning/analyses?per_page=100" --jq '[.[] | select(.deletable)][0].id' 2>/dev/null) \
+  while next=$(gh_retry api "repos/$copy/code-scanning/analyses?per_page=100" --jq '[.[] | select(.deletable)][0].id' 2>/dev/null) \
     && [[ -n "$next" && "$next" != null ]]; do
     gh_retry api -X DELETE "repos/$copy/code-scanning/analyses/$next?confirm_delete=true" >/dev/null || break
   done

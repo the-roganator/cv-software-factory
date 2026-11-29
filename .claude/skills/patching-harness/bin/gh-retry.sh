@@ -34,3 +34,15 @@ gh_retry() {
   rm -f "$said" "$out"
   return "$status"
 }
+
+# Whether a read's answer is that the thing is not there: `gh_gone <gh's arguments>` is true only when GitHub answered
+# 404, through `gh_retry`. A read that succeeds is false, and so is one that failed any other way, a 5xx that outlasted
+# its tries among them, which says so on standard error: GitHub failing is no answer, and the caller asks again.
+gh_gone() {
+  local status=0 said
+  said=$(gh_retry "$@" 2>&1 >/dev/null) || status=$?
+  [[ $status -ne 0 ]] || return 1
+  if grep -q 'HTTP 404' <<<"$said"; then return 0; fi
+  printf '%s\n' "$said" >&2
+  return 1
+}

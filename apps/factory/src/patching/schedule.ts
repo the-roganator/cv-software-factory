@@ -29,6 +29,12 @@ export const SHORTLY_MS = 15_000;
  */
 export const SETTLING_MS = 300_000;
 
+/**
+ * How long a new `not-running` row stands, as the running sense has seen it, before the day is appended with it: half
+ * an hour, as long as Argo CD's own alerts give a sync (`ArgoCDOutOfSync`).
+ */
+export const SETTLED_MS = 1_800_000;
+
 /** How long to wait after a pass. */
 export const waitAfter = (next: Next): number =>
   next === 'shortly' ? SHORTLY_MS : next === 'settling' ? SETTLING_MS : HOUR;

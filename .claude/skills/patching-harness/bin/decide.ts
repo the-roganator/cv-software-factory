@@ -1616,7 +1616,7 @@ export function sensePass(log: string): 'read' | 'waiting' | 'none' {
     ? 'waiting'
     : 'none';
 }
-/** How long a restarted sense has for its first pass, and how long its wait for a pin to settle is: six of five minutes. */
+/** How long a restarted sense has for its first pass, and how long its wait for a pin to settle is (patching/schedule.ts's `SETTLED_MS`). */
 export const SENSE_PASS_MS = 5 * 60_000;
 export const SENSE_SETTLE_MS = 30 * 60_000;
 /**

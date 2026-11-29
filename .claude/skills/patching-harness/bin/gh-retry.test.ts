@@ -116,6 +116,26 @@ describe('a read of gh’s that a reset stands on', () => {
   });
 });
 
+describe('a read whose 404 is its answer', () => {
+  const REF = 'api repos/copy/git/ref/heads/dependabot/x';
+  const asked = `if gh_gone ${REF}; then echo gone; else echo "not gone"; fi`;
+  it('is gone on a 404, at once and saying nothing', () => {
+    expect(run(asked, ['404'])).toMatchObject({ status: 0, out: 'gone\n', err: '', log: [REF] });
+  });
+  it('is not gone when the read succeeds', () => {
+    expect(run(asked, ['json'])).toMatchObject({ status: 0, out: 'not gone\n', log: [REF] });
+  });
+  it('is gone on a 404 that follows a 500', () => {
+    expect(run(asked, ['500', '404'])).toMatchObject({ status: 0, out: 'gone\n', log: [REF, REF] });
+  });
+  it('is not gone when GitHub fails on every try, and says what gh said', () => {
+    const ran = run(asked, ['502', '502', '502']);
+    expect(ran).toMatchObject({ status: 0, out: 'not gone\n', log: [REF, REF, REF] });
+    expect(ran.err).toContain('HTTP 502');
+    expect(ran.err).toContain('failed 3 times');
+  });
+});
+
 describe('a copy’s branch rulesets, when GitHub fails', () => {
   const put = (id: number, enforcement: string) =>
     `api -X PUT repos/${COPY}/rulesets/${id} -f enforcement=${enforcement}`;

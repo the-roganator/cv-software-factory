@@ -11,10 +11,12 @@
  * for the GitHub worker to apply around it (`PatchCommit`), and are never part of it.
  *
  * The job token is made before the agent pod starts and ended when the step is over, however it ends, so the gateway
- * and the handback refuse it from then on. It keeps the step's span, the one active as `run` is called, so the
- * gateway's spans for the job's calls join the work item's trace (`spans.ts`). The Jobs are deleted afterwards, and their pods with them, so first each
- * pod's log is read and kept with the step (`logs.ts`). The volume stays for the next step, until the work item merges
- * or is over (`finish`).
+ * and the handback refuse it from then on. The agent pod reads it from a Secret the line makes for the step just before
+ * the agent Job, and deletes with its Jobs: the line may make and delete Secrets in `runners`, and read none. The token
+ * keeps the step's span, the one active as `run` is called, so the gateway's spans for the job's calls join the work
+ * item's trace (`spans.ts`). The Jobs are deleted afterwards, and their pods with them, so first each pod's log is read
+ * and kept with the step (`logs.ts`). The volume stays for the next step, until the work item merges or is over
+ * (`finish`).
  *
  * The handback (`POST /v1/handback`) takes a job's result with its token, checked with Zod at the door, and hands it
  * to the step waiting for it. A job hands back once.
@@ -42,6 +44,7 @@ export type { Handback, Step };
 import { changesManifest, LOCKFILES, PNPM_SETTINGS, pathsIn } from '../github/paths.ts';
 import {
   agentJob,
+  agentSecret,
   isRedTeam,
   JOB_PARTS,
   jobName,
@@ -49,6 +52,7 @@ import {
   NAMESPACE,
   NOT_RED_TEAM,
   prepareJob,
+  secretName,
   volume,
 } from './jobs.ts';
 import type { Kube } from './kube.ts';
@@ -164,6 +168,8 @@ const PODS = z.object({
   ),
 });
 
+const OWNER = z.object({ metadata: z.object({ name: z.string(), uid: z.string() }) });
+
 const JOB = z.object({
   status: z
     .object({
@@ -192,11 +198,10 @@ export class Runners {
   }
 
   async run(request: StepRequest): Promise<StepOutcome> {
-    const { sql, kube, log } = this.#o;
+    const { sql, log } = this.#o;
     const { workItem, round, attempt = 1, deadlineSeconds, signal, pinsOnly = false, ...step } = request;
     const job = jobName(step.agent, workItem, round, attempt);
     const names = { job, workItem };
-    const jobs = `/apis/batch/v1/namespaces/${NAMESPACE}/jobs`;
     if (signal?.aborted) return { kind: 'stopped', job };
     // The step's span, if one is active, goes with the token, so the gateway starts the job's calls under it.
     const { traceparent } = traceOf(context.active());
@@ -227,12 +232,22 @@ export class Runners {
       const [ending, reason] = outcome ? endingOf(outcome) : (['errored', messageOf(thrown)] as const);
       await this.#keepLogsWithin(job, { workItem, agent: step.agent }, ending, reason);
       this.#keeping.delete(job);
-      for (const part of JOB_PARTS) {
-        await kube
-          .remove(`${jobs}/${job}-${part}`)
-          .catch((error: Error) => log.warn({ job, err: error }, 'could not delete a job'));
-      }
+      await this.#remove(job);
     }
+  }
+
+  /** A step's Jobs, and its pods with them, and its Secret: each tried whatever the others do. */
+  async #remove(job: string): Promise<void> {
+    const { kube, log } = this.#o;
+    const jobs = `/apis/batch/v1/namespaces/${NAMESPACE}/jobs`;
+    for (const part of JOB_PARTS) {
+      await kube
+        .remove(`${jobs}/${job}-${part}`)
+        .catch((error: Error) => log.warn({ job, err: error }, 'could not delete a job'));
+    }
+    await kube
+      .remove(`/api/v1/namespaces/${NAMESPACE}/secrets/${secretName(job)}`)
+      .catch((error: Error) => log.warn({ job, err: error }, 'could not delete a step’s secret'));
   }
 
   /** One attempt at a step, from its prepare Job to its handback, or to the first sign it will not come. */
@@ -277,6 +292,20 @@ export class Runners {
 
     const handedBack = new Promise<Handback>((resolve) => this.#waiting.set(job, resolve));
     if (this.#stopped.has(job)) return { kind: 'stopped', job };
+    // The token goes in a Secret of the step's own, owned by the work item's volume, and the Job names it. Whatever the
+    // Job needs is looked up first, so nothing awaits between the Secret and the Job but their making: a stop in between
+    // deletes the Secret, and a Job made after would name one that is gone, and wait for it until its deadline.
+    const hosts = await this.#hosts();
+    const claim = `/api/v1/namespaces/${NAMESPACE}/persistentvolumeclaims/${volume(workItem).metadata.name}`;
+    const owner = await kube.get(claim, OWNER);
+    if (!owner) return { kind: 'failed', job, reason: 'The work item’s volume was gone before the agent started.' };
+    if (this.#stopped.has(job)) return { kind: 'stopped', job };
+    // One of the same name left behind holds another token, and a Secret's data cannot change: it goes first, and one
+    // still there after, still being deleted, fails the step rather than give the agent another token.
+    const secrets = `/api/v1/namespaces/${NAMESPACE}/secrets`;
+    await kube.remove(`${secrets}/${secretName(job)}`);
+    await kube.create(secrets, agentSecret(names, token, owner.metadata), { fresh: true });
+    if (this.#stopped.has(job)) return { kind: 'stopped', job };
     await kube.create(
       jobs,
       agentJob(names, step, {
@@ -284,10 +313,11 @@ export class Runners {
         deadlineSeconds,
         gatewayUrl: this.#o.gatewayUrl,
         handbackUrl: this.#o.handbackUrl,
-        token,
-        hosts: await this.#hosts(),
+        hosts,
       }),
     );
+    // Stopped while the Job was made: the step's Jobs and Secret go as it returns.
+    if (this.#stopped.has(job)) return { kind: 'stopped', job };
     log.info({ job, workItem, agent: step.agent }, 'the agent is working');
     // The pod ending is checked after the handback could have arrived: a pod hands back, then ends.
     const ended = this.#finished(`${jobs}/${job}-agent`, deadlineSeconds + 60).then(async (state) => {
@@ -465,12 +495,7 @@ export class Runners {
       this.#o.log.error({ job, err: error }, 'could not end a job token'),
     );
     await this.#keepLogsWithin(job, whose, 'stopped', null);
-    const jobs = `/apis/batch/v1/namespaces/${NAMESPACE}/jobs`;
-    for (const part of JOB_PARTS) {
-      await this.#o.kube
-        .remove(`${jobs}/${job}-${part}`)
-        .catch((error: Error) => this.#o.log.warn({ job, err: error }, 'could not delete a job'));
-    }
+    await this.#remove(job);
     this.#o.log.info({ job }, 'the line stopped; the step’s jobs are deleted');
   }
 

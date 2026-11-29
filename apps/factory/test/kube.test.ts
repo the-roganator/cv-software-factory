@@ -21,6 +21,10 @@ const server = createServer((req, res) => {
   });
   req.on('end', () => {
     heard.push({ method: req.method ?? '', url: req.url ?? '', body });
+    // A name taken: the API's conflict.
+    if (req.url?.endsWith('/taken')) {
+      return void res.writeHead(409, { 'content-type': 'application/json' }).end('{"message":"already exists"}');
+    }
     res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
   });
 });
@@ -46,5 +50,12 @@ describe('the line’s Kubernetes client', () => {
       { method: 'DELETE', url: `${jobs}/a-agent?propagationPolicy=Background`, body: '' },
       { method: 'POST', url: jobs, body: '{"kind":"Job"}' },
     ]);
+  });
+
+  it('takes a name taken as made already, unless the object must be this one', async () => {
+    await expect(kube.create('/api/v1/namespaces/runners/taken', { kind: 'Job' })).resolves.toBeUndefined();
+    await expect(kube.create('/api/v1/namespaces/runners/taken', { kind: 'Secret' }, { fresh: true })).rejects.toThrow(
+      /answered 409: already exists/,
+    );
   });
 });

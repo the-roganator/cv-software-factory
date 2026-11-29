@@ -1,5 +1,7 @@
 # The line may start runners: create, read and delete Jobs, and the volume each work item's Jobs share, and list their
 # pods and read their logs, which it keeps with the step before it deletes its Jobs (apps/factory/src/runners/logs.ts).
+# It creates and deletes the Secret that holds an agent step's job token, which the agent pod reads by secretKeyRef, so
+# no Job's spec holds a token (apps/factory/src/runners/jobs.ts), and may read no Secret, its own or any other.
 # Nothing else here, and elsewhere only reading the app's Rollout and its runs and listing its pods
 # (deploy/base/analysis/line-reads-release.yaml): it cannot read a Secret or exec into a pod. A Job it makes can run any
 # command, but only here, under the restricted standard the namespace enforces, within its quota (quota.yaml), and
@@ -17,6 +19,9 @@ rules:
   - apiGroups: [""]
     resources: [persistentvolumeclaims]
     verbs: [create, get, delete]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create, delete]
   - apiGroups: [""]
     resources: [pods]
     verbs: [list]

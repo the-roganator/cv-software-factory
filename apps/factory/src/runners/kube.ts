@@ -1,6 +1,7 @@
 /**
  * The Kubernetes API, as much of it as the line needs to run jobs in the `runners` namespace: create, read and delete
- * a Job, create a work item's volume, and read a Job's pods and their logs; and as much as the admin service needs to
+ * a Job, create and read a work item's volume, create and delete the Secret that holds an agent step's job token, and
+ * read a Job's pods and their logs; and as much as the admin service needs to
  * control the app's Rollout, read it, and patch it or its status, and to stage the feature flags: read `flags`, and
  * replace it whole. In the cluster it uses the pod's service account; on a host, the address `kubectl proxy` serves
  * (KUBE_API_URL), which carries the person's own credentials. What each may do is its service account's Role, not
@@ -17,7 +18,11 @@ export interface Kube {
   get<T>(path: string, schema: z.ZodType<T>): Promise<T | undefined>;
   /** Something read as text, such as a pod's log, or undefined if there is none. */
   text(path: string): Promise<string | undefined>;
-  create(path: string, body: unknown): Promise<void>;
+  /**
+   * Makes an object. One of the same name is taken as made already, by an earlier attempt, unless `fresh` says the
+   * object must be this one: then a conflict is an error, as for a Secret whose data cannot change.
+   */
+  create(path: string, body: unknown, options?: { fresh?: boolean }): Promise<void>;
   remove(path: string): Promise<void>;
 }
 
@@ -84,10 +89,10 @@ export function client(send: Send): KubeWriter {
       check('GET', path, answer);
       return answer.text;
     },
-    async create(path: string, body: unknown) {
+    async create(path: string, body: unknown, options?: { fresh?: boolean }) {
       const answer = await send('POST', path, body);
-      // Made already, by an earlier attempt: the same name is the same thing.
-      if (answer.status === 409) return;
+      // Made already, by an earlier attempt: the same name is the same thing, unless it must be this one.
+      if (answer.status === 409 && !options?.fresh) return;
       check('POST', path, answer);
     },
     async remove(path: string) {

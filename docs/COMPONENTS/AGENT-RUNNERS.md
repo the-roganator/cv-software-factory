@@ -76,13 +76,13 @@ The coder reaches no registry, by design, so it never writes a lockfile: a step 
 
 **The result** is JSON the agent writes to `$WORK/out/result.json`, outside the checkout. Any field the step has it write as a Markdown file of its own beside it is read in, up to 64 KiB, each file measured before it is read. The line reads the result through that agent's schema (`line/agents/`).
 
-**Its only credential** is a job token, made for the step and ended when it is over ([gateway](LLM-GATEWAY.md#agents)).
+**Its only credential** is a job token, made for the step and ended when it is over ([gateway](LLM-GATEWAY.md#agents)). It is in a Secret of the step's own, which the pod reads by `secretKeyRef`, so the Job's spec and its pod's name the Secret and never hold the token: whatever may list pods in `runners` reads no live token. The line makes the Secret just before the agent Job and deletes it with the step's Jobs; the work item's volume owns it, so one the line never deleted, as when it stopped mid-step, goes with the volume.
 
 ## The line's side
 
 The line (`factory line serve`):
 
-- starts the Jobs with a service account that may create Jobs and volumes in `runners`, list their pods and read their logs, and nothing else;
+- starts the Jobs with a service account that may create Jobs and volumes in `runners`, create and delete the Secrets that hold the steps' tokens but read none, list their pods and read their logs, and nothing else;
 - keeps each pod's log with the step, however it ended, before it deletes the step's Jobs, since their pods go with them (below);
 - takes handbacks at `POST /v1/handback`, checked with Zod, each token once;
 - fences each patch to the spec's scope (`runners/scope.ts`), and never lets one change `.github/`, `deploy/`, a lockfile, pnpm's settings (`.npmrc`, `pnpm-workspace.yaml`, a pnpmfile, `patches/`) or a path the app's CODEOWNERS gives a person at the step's commit, which the line reads through the GitHub worker. The coder's prompt says so: it changes a dependency's range in `package.json` alone, and the pin step writes the lockfile after it. It tests each path against each entry by stepping it through the entry's automaton (`pattern` in the events package), in at most the path's length times the entry's, however many `*` the planner wrote, so no scope can stall the fence or the console that marks a spec's paths the same way.

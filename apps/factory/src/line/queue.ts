@@ -213,8 +213,9 @@ export class Queue {
    * highest severity that has never been on the line, or, with none, the oldest improvement Martin asked for that has
    * never been on it. Returns its work item, or undefined. A queue of those chosen takes one of their tickets or
    * improvements that is open and not yet on the line, the first chosen first, whatever else is in Plan or Build, and
-   * no other. Those chosen are read again under the line's lock, which Martin's taking one back takes too, so one he
-   * took back since the pass began is not taken, and one taken is never taken back. A queue with a limit takes none once the line has taken that many
+   * no other. The take is read again under the line's lock, which Martin's taking one back takes too, so one he took
+   * back since the pass began is not taken, one taken is never taken back, and none is taken by another take once he
+   * has chosen Just one. A queue with a limit takes none once the line has taken that many
    * work items since it was set, whichever they were, but for those that closed on the look as they were taken.
    */
   async admit(): Promise<string | undefined> {
@@ -222,11 +223,14 @@ export class Queue {
     return this.#sql.begin(async (tx) => {
       await tx`select pg_advisory_xact_lock(hashtext('line'))`;
       let only = this.#only;
+      const now = controlsInForce(await latestControls(tx)).take;
       if (only !== null) {
-        const now = controlsInForce(await latestControls(tx)).take;
         // Another take since the pass began: the next pass reads it.
         if (now.kind !== 'just-one') return undefined;
         only = only.filter((workItem) => now.workItems.includes(workItem));
+      } else if (now.kind === 'just-one') {
+        // Just one chosen since the pass began: none but those chosen, from the next pass.
+        return undefined;
       }
       if (take !== null) {
         // `since` goes as text, for Postgres to read to the microsecond: as a timestamptz, postgres.js would make a

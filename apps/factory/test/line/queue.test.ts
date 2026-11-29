@@ -167,6 +167,9 @@ describe('a queue of the work items Just one chose', () => {
     expect(await chosen.admit()).toBeUndefined();
     await setTake(database.admin, { kind: 'every' });
     expect(await new Queue(database.as.line, 'test', { only: [first] }).admit()).toBeUndefined();
+    // Just one chosen since a pass that read every ticket: that pass takes none.
+    await setTake(database.admin, { kind: 'just-one', workItems: [] });
+    expect(await new Queue(database.as.line, 'test').admit()).toBeUndefined();
   });
 
   it('takes nothing with none chosen', async () => {

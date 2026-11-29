@@ -114,7 +114,7 @@ test('a visitor reads what waits on Martin by what he does, what moves by itself
   for (const each of await withheld.all()) {
     await expect(each.locator('.v')).toHaveText('Waits on Martin');
     await expect(each.locator('.ft')).toHaveText('versions withheld');
-    await expect(each.locator('.clr')).toHaveText('withheld');
+    await expect(each.locator('.clr')).toBeEmpty();
     await expect(each.locator('.route')).toHaveText('Martin’s approval');
   }
   await withheld.first().click();
@@ -165,7 +165,7 @@ test('Done in the last 28 days is closed until opened: what merged, and what is 
   // A lockfile's merged move keeps its withholding: its package and what it cleared.
   const ws = rows(page).filter({ hasText: '#1327' });
   await expect(ws.locator('.name')).toHaveText('A package in the factory’s lockfile');
-  await expect(ws.locator('.clr')).toHaveText('withheld');
+  await expect(ws.locator('.clr')).toBeEmpty();
   const closed = rows(page).filter({ hasText: '#1180' });
   await closed.click();
   await expect(panel(page).locator('.more')).toContainText('The move goes on under its new target, 13.7.2.');

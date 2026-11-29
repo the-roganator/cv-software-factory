@@ -112,13 +112,21 @@ function pinAt(row: PatchingRow): string {
     .join(', ')}${more}`;
 }
 
-/** What a row clears, in the Clears column: four counts under C, H, M and L, or why it has none. */
+/** Nothing, by severity: what a routine update clears. */
+const NONE = { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 };
+
+/**
+ * What a row clears, in the Clears column: four counts under C, H, M and L, zeros for a routine update, or why it has
+ * none. A withheld row's is empty: the rest of its row says why.
+ */
 function Clears({ row }: { row: PatchingRow }) {
-  if (withheld(row)) return <span className="clr none">withheld</span>;
+  if (withheld(row)) return <span className="clr none" />;
+  const { source } = row;
+  const routine = (source.kind === 'move' || source.kind === 'waiting') && source.routine;
   const note = clearsNote(row);
   if (note && (!row.clears || total(row.clears) === 0)) return <span className="clr none">{note}</span>;
-  if (!row.clears) return <span className="clr none">not scanned</span>;
-  return <SeverityCounts counts={row.clears} words="clears" />;
+  if (!row.clears && !routine) return <span className="clr none">not scanned</span>;
+  return <SeverityCounts counts={row.clears ?? NONE} words="clears" />;
 }
 
 const done = (row: PatchingRow) => row.on !== undefined;

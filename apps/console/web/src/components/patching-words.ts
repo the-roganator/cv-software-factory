@@ -165,7 +165,6 @@ export function clearsNote(row: PatchingRow): string | undefined {
   if (source.kind === 'move' && source.unbuilt) return 'nothing to move to';
   if (source.kind === 'move' && source.lane === 'none' && row.clears && countOf(row.clears) === 0)
     return 'nothing: no fix yet';
-  if ((source.kind === 'move' || source.kind === 'waiting') && source.routine) return 'nothing: a routine update';
   return undefined;
 }
 

@@ -60,4 +60,22 @@ describe('the line’s series of whether alerts reach the phone', () => {
     await stored(false);
     expect(await phone(database.as.line, 'aws')).toBe(0);
   });
+
+  it('reads Martin’s latest switch of a version newer than it knows as it stands, not the one before it', async () => {
+    await stored(false);
+    await database.operator`
+      insert into events (id, ts, work_item, type, version, actor, summary, payload, artifacts, public, sample)
+      values (${crypto.randomUUID()}, now(), null, 'alerts.switched', ${VERSIONS['alerts.switched'] + 1}, 'martin',
+              'alerts.switched', ${database.operator.json({ phone: true, newer: { anything: 1 } })}, '[]', '{}', false)`;
+    expect(await phone(database.as.line, 'local')).toBe(1);
+  });
+
+  it('says the profile’s default for a newer switch it cannot read, not the one before it', async () => {
+    await stored(true);
+    await database.operator`
+      insert into events (id, ts, work_item, type, version, actor, summary, payload, artifacts, public, sample)
+      values (${crypto.randomUUID()}, now(), null, 'alerts.switched', ${VERSIONS['alerts.switched'] + 1}, 'martin',
+              'alerts.switched', ${database.operator.json({ phone: 'later' })}, '[]', '{}', false)`;
+    expect(await phone(database.as.line, 'local')).toBe(0);
+  });
 });

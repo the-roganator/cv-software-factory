@@ -1127,6 +1127,49 @@ describe("objects from the branch's render", () => {
     expect(after.calls.some((x) => x.startsWith('setImages patching') || x.startsWith('rollout patching'))).toBe(false);
   });
 
+  type Templated = K8sObject & { spec: { template: { metadata?: unknown } } };
+
+  /** github's Deployment live with the `restartedAt` a `kubectl rollout restart` wrote on its pod template, which main's
+   * render lacks, and a branch that changes it. */
+  function restartedGithub(): Cluster {
+    const c = new Cluster();
+    c.changes = ['deploy/base/factory/github.yaml'];
+    const mains = rendered('github', MAIN);
+    const live = structuredClone(mains) as Templated;
+    live.spec.template.metadata = { annotations: { 'kubectl.kubernetes.io/restartedAt': '2026-11-29T10:00:00Z' } };
+    live.metadata = { ...live.metadata, resourceVersion: '7', uid: 'u' };
+    c.objects.set('Deployment/factory/github', live);
+    c.renders['origin/main'] = [mains];
+    c.renders[COMMIT] = [
+      object('Deployment', 'github', 'factory', {
+        spec: { template: { spec: { containers: [{ name: 'github', image: MAIN, args: ['--new'] }] } } },
+      }),
+    ];
+    return c;
+  }
+
+  it("counts a Deployment back when root's sync took the restartedAt off the copy try end put back", async () => {
+    const c = restartedGithub();
+    expect(await begin(c, '--apply', 'Deployment/github')).toBe(0);
+    const after = fresh(c);
+    const replace = after.replaceObject.bind(after);
+    // Root's self-heal, a second after the copy is put back.
+    after.replaceObject = (o: K8sObject) => {
+      replace(o);
+      delete (after.objects.get('Deployment/factory/github') as Templated).spec.template.metadata;
+    };
+    const ended = await end(after);
+    expect(ended, said(after)).toBe(0);
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it("says a deployment it only set a variable on runs main's images", async () => {
+    const c = restartedGithub();
+    expect(await begin(c, '--apply', 'Deployment/github', '--env', 'github:GITHUB_DRY_RUN=true')).toBe(0);
+    expect(said(c)).toMatch(/github on main's images, with GITHUB_DRY_RUN\./);
+    expect(c.calls.some((x) => x.startsWith('setImages'))).toBe(false);
+  });
+
   describe('a name with copies the allow-list takes and copies it leaves to a person', () => {
     /** The sense's RoleBinding is in factory and telemetry, which a try may apply, and in flagd, which it may not. */
     function split(): Cluster {

@@ -346,14 +346,35 @@ const keyOf = (r: ObjectRef): string => `${r.kind}/${r.namespace ?? ''}/${r.name
 
 /** What an object says, without what the API adds to it: compared between renders, and with what was there. */
 function content(o: K8sObject): unknown {
-  const { metadata, status: _, ...rest } = o;
+  const { metadata, status: _, spec, ...rest } = o as K8sObject & { spec?: unknown };
   const { name, namespace, labels, annotations } = metadata as Record<string, unknown>;
+  return {
+    ...rest,
+    ...(spec === undefined ? {} : { spec: withoutWritten(spec) }),
+    metadata: { name, namespace, labels, annotations: ownAnnotations(annotations) },
+  };
+}
+
+/** Annotations without what Argo CD, kubectl and the Deployment controller write themselves (the revision rises on
+ * each template change). */
+function ownAnnotations(annotations: unknown): Record<string, string> {
   const kept = { ...((annotations as Record<string, string> | undefined) ?? {}) };
   for (const k of Object.keys(kept)) {
-    // What Argo CD, kubectl and the Deployment controller write themselves (the revision rises on each template change).
     if (/^(argocd\.argoproj\.io|kubectl\.kubernetes\.io|deployment\.kubernetes\.io)\//.test(k)) delete kept[k];
   }
-  return { ...rest, metadata: { name, namespace, labels, annotations: kept } };
+  return kept;
+}
+
+/** A spec whose pod template's annotations are its own: `kubectl rollout restart` writes `restartedAt` there, and
+ * root's sync takes it off a copy `try end` put back, so a copy that differs from what was there only by it is back. */
+function withoutWritten(spec: unknown): unknown {
+  const template = (spec as { template?: { metadata?: Record<string, unknown> } } | null)?.template;
+  if (!template?.metadata) return spec;
+  const { annotations, ...metadata } = template.metadata;
+  const own = ownAnnotations(annotations);
+  const kept = { ...metadata, ...(Object.keys(own).length ? { annotations: own } : {}) };
+  const { metadata: _, ...rest } = template;
+  return { ...(spec as object), template: Object.keys(kept).length ? { ...rest, metadata: kept } : rest };
 }
 
 /** The object as it is put back: the live copy without what the API owns, so a replace takes it whole. */
@@ -856,7 +877,9 @@ function opened(ops: Ops, path: string, options: BeginOptions): void {
   for (const d of recorded) {
     if (!ops.rollout(d.name, left(ops, rollouts)))
       throw new Refused(`${d.name} did not roll out within ten minutes of the first: \`try end\` puts it back`);
-    ops.say(`${d.name} on ${state.tag}${d.env.length ? `, with ${d.env.map((v) => v.name).join(', ')}` : ''}.`);
+    // A deployment the try only sets a variable on (`--env` beside `--apply`, without `--only`) keeps main's images.
+    const on = Object.keys(d.images).length ? state.tag : "main's images";
+    ops.say(`${d.name} on ${on}${d.env.length ? `, with ${d.env.map((v) => v.name).join(', ')}` : ''}.`);
   }
   state.phase = 'open';
   writeState(path, state);

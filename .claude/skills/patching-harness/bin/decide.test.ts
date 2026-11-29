@@ -61,6 +61,7 @@ import {
   rowFault,
   type ScanRun,
   saysNotPulled,
+  sendOfScan,
   settleMs,
   shownAs,
   spentFault,
@@ -1617,6 +1618,30 @@ describe('a phase with no move’s pull request open', () => {
       reads: 'none',
       why: 'no verdict: no move has a pull request open, so nothing shows what one waits for',
     });
+  });
+});
+
+describe("the signal an app's ticket is taken on", () => {
+  const node = 'image 24.22.3-alpine3.24@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5';
+
+  it("is the send of the scan the run stands on, never the first scan's lesser move of the name", () => {
+    // Test 11: the stateless scan's send names a bare release, and the scan after it the image's.
+    expect(sendOfScan('24.22.1', node)).toBe(false);
+    expect(sendOfScan('24.22.3', node)).toBe(true);
+    expect(sendOfScan('24.22', node)).toBe(false);
+    expect(sendOfScan(undefined, node)).toBe(false);
+  });
+
+  it("knows an image's send by its tag and digest", () => {
+    const syft = 'image v1.57.2@sha256:e97e20b6';
+    expect(sendOfScan('v1.57.2@sha256:e97e20b6', syft)).toBe(true);
+    expect(sendOfScan('v1.57.2@sha256:0000', syft)).toBe(false);
+    expect(sendOfScan('nonroot@sha256:675c', 'image nonroot@sha256:675c')).toBe(true);
+  });
+
+  it("cannot say for a lockfile's move, whose target the scan's document withholds", () => {
+    expect(sendOfScan('1.14.7', '')).toBeUndefined();
+    expect(sendOfScan('1.14.7', undefined)).toBeUndefined();
   });
 });
 

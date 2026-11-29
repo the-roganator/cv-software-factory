@@ -1319,6 +1319,25 @@ export function waitedVerdict(o: {
   };
 }
 
+// ── The signal an app's ticket is taken on ──────────────────────────────────────────────────────────────────────────
+
+/**
+ * Whether a dependency signal's target (`move.to`, as the sense sends it) is the target of a scan's move of that
+ * name (`to` in its `moves.json`), or undefined where the scan's document cannot say. The first scan after a reset
+ * may list a lesser move of an image's name (Node to a bare release, while the image's content waits its day), and
+ * the sense sends that too: a ticket is the test's only once the send of the scan the run stands on has reached it,
+ * or the line plans for the lesser target and is then given another. An image's move is sent as its tag and digest;
+ * Node's own, by the release its image's tag begins with. A lockfile's move withholds its target from the document,
+ * and both scans list it alike, so nothing can or need be said of it.
+ */
+export function sendOfScan(sent: string | undefined, scanTo: string | undefined): boolean | undefined {
+  const target = /^image (\S+)$/.exec(scanTo ?? '')?.[1];
+  if (!target) return undefined;
+  if (!sent) return false;
+  const tag = target.split('@')[0] ?? '';
+  return sent === target || (!sent.includes('@') && (tag === sent || tag.startsWith(`${sent}-`)));
+}
+
 // ── The line under an app's test, before its scan ───────────────────────────────────────────────────────────────────
 
 /**

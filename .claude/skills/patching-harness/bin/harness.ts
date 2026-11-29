@@ -105,6 +105,7 @@ import {
   rulesetsFault,
   type StorePod,
   saysNotPulled,
+  sendOfScan,
   settleMs,
   shownAs,
   startingPods,
@@ -2956,14 +2957,35 @@ function run(state: State) {
       if (open) say(state, `triage put this scan's signal for ${dependency} on #${open} (${row?.[1]})`);
       return open;
     };
+    // The target of the test's own move in the scan the run stands on, where its document gives one (an image's):
+    // the first scan after the reset may list a lesser move of the same name, which the sense sends too, and a ticket
+    // taken on that send has the line plan for the wrong target (decide.ts's `sendOfScan`).
+    const stands = (state.scan1.moves ?? []).find((m) => only.moves.includes(m.name))?.to;
+    const bySend = sendOfScan(undefined, stands) !== undefined;
+    // The open ticket triage put a signal with that target on, since the scan started.
+    const sent = (dependency: string) => {
+      const row = store(
+        `select work_item, signal->'move'->>'to' from inbox where sense = 'dependency' and signal->'move'->>'name' = '${dependency}' and received_at >= '${scanned}' and triaged_at is not null and work_item is not null order by received_at desc`,
+      ).find(([, to]) => sendOfScan(to, stands));
+      const open = row?.[0] && row[0] === ticket(dependency, false) ? row[0] : undefined;
+      if (open) say(state, `triage put the signal for ${dependency} to ${row?.[1]}, this scan's target, on #${open}`);
+      return open;
+    };
     for (let i = 0; !state.workItem; i++) {
-      // The ticket the scan's send made or joined: one with a dependency signal since the scan started, or the one the
-      // inbox says triage counted the send on. With neither in four minutes (an inbox that cannot be read), the open
-      // ticket for the dependency is taken as it stands.
+      // The ticket the scan's send made or joined. Where the scan's document gives the move's target, the one the
+      // inbox says triage put a signal with that target on. Where it does not (a lockfile's move, which both scans
+      // list alike), one with a dependency signal since the scan started, or the one the inbox says triage counted
+      // the send on. With none in four minutes (an inbox that cannot be read), the open ticket for the dependency is
+      // taken as it stands.
       const fresh = i <= 24;
       if (i === 25)
-        say(state, `no new signal on a ticket for ${name} in four minutes: taking the open ticket as it stands`);
-      state.workItem ??= ticket(name, fresh) ?? (fresh ? triaged(name) : undefined);
+        say(
+          state,
+          bySend
+            ? `no signal for ${name} with this scan's target on a ticket in four minutes: taking the open ticket as it stands`
+            : `no new signal on a ticket for ${name} in four minutes: taking the open ticket as it stands`,
+        );
+      state.workItem ??= !fresh ? ticket(name, false) : bySend ? sent(name) : (ticket(name, true) ?? triaged(name));
       if (state.workItem) break;
       if (i > 120) {
         say(state, make(['stop-the-line', 'REASON=the patching test found no ticket']).trim());

@@ -154,13 +154,15 @@ export const STORE_GRANTS = {
     for:
       "The admin service: appends Martin's commands and nothing else, but the work item of kind improvement his request " +
       'opens, and of kind red-team his launch of an attack opens, each of which it numbers ' +
-      '(0035_improvement-requests.sql, 0045_red-team-attacks.sql); reads the full events his views need; and keeps the ' +
-      'passkeys, enrolment codes, sessions and WebAuthn challenges of signing in (0023_martins-commands.sql).',
+      '(0035_improvement-requests.sql, 0045_red-team-attacks.sql); reads the full events his views need, and which work ' +
+      'items the line has taken, as one leaves Just one only before then (0056_admin-reads-what-the-line-took.sql); ' +
+      'and keeps the passkeys, enrolment codes, sessions and WebAuthn challenges of signing in (0023_martins-commands.sql).',
     martin: true,
     on: {
       events: ['select', 'insert'],
       store: ['select', 'insert'],
       work_items: ['usage'],
+      line: ['select (work_item)'],
       passkeys: [
         'select',
         'insert (id, public_key, sign_count, transports, name, enrolled_with)',
@@ -190,9 +192,10 @@ export const STORE_GRANTS = {
       'Martin from the command line: `make stop-the-line`, `make start-the-line`, `make take-the-line` and ' +
       '`make samples`. It appends any ' +
       "event, his commands among them, but the line's record of a release, which only as a sample " +
-      '(0039_release-events-the-lines.sql); no pod holds its password.',
+      '(0039_release-events-the-lines.sql), and reads which work items the line has taken, as the admin service does ' +
+      '(0056_admin-reads-what-the-line-took.sql); no pod holds its password.',
     martin: true,
-    on: { events: ['select', 'insert'], store: ['select', 'insert'] },
+    on: { events: ['select', 'insert'], store: ['select', 'insert'], line: ['select (work_item)'] },
     rows: { events: { select: READ, insert: '(NOT line_only_event(type)) OR sample' } },
   },
   factory_enrol: {

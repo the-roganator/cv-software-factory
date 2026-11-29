@@ -2050,9 +2050,9 @@ describe('the line’s controls', () => {
     });
     expect(await changes()).toHaveLength(before);
     // A first take narrows every ticket, whatever it is, and asks nothing.
-    expect(await browser.post('/admin/line/controls', { take: { kind: 'just-one', workItem } })).toMatchObject({
+    expect(await browser.post('/admin/line/controls', { take: { kind: 'just-one', add: workItem } })).toMatchObject({
       status: 200,
-      body: { controls: { take: { kind: 'just-one', workItem } } },
+      body: { controls: { take: { kind: 'just-one', workItems: [workItem] } } },
     });
     expect((await changes()).at(-1)?.summary).toBe(`Martin narrowed what the line takes to just #${workItem}`);
     // The next few are wider than just one.
@@ -2086,14 +2086,68 @@ describe('the line’s controls', () => {
     ]) {
       expect((await other.post('/admin/line/controls', { take })).body.refused, JSON.stringify(take)).toBe('step-up');
     }
-    expect(await other.post('/admin/line/controls', { take: { kind: 'just-one', workItem } })).toMatchObject({
+    // Just one, chosen again from the next few, starts with the work item added alone, and is narrower.
+    expect(await other.post('/admin/line/controls', { take: { kind: 'just-one', add: workItem } })).toMatchObject({
       status: 200,
+      body: { controls: { take: { kind: 'just-one', workItems: [workItem] } } },
     });
-    // Just one, moved to another work item, is no wider.
+    // Another added to it is wider: the line takes it too.
     const another = await ticketed();
-    expect(await other.post('/admin/line/controls', { take: { kind: 'just-one', workItem: another } })).toMatchObject({
+    expect((await other.post('/admin/line/controls', { take: { kind: 'just-one', add: another } })).body.refused).toBe(
+      'step-up',
+    );
+    expect(await browser.post('/admin/line/controls', { take: { kind: 'just-one', add: another } })).toMatchObject({
       status: 200,
+      body: { controls: { take: { kind: 'just-one', workItems: [workItem, another] } } },
     });
+    expect((await changes()).at(-1)?.summary).toBe(
+      `Martin widened what the line takes to just #${workItem} and #${another}`,
+    );
+    // Taken back before the line takes it, it is narrower, and asks nothing.
+    expect(await other.post('/admin/line/controls', { take: { kind: 'just-one', remove: another } })).toMatchObject({
+      status: 200,
+      body: { controls: { take: { kind: 'just-one', workItems: [workItem] } } },
+    });
+  });
+
+  it('keeps each work item Just one chose until it closes, and gives back none the line has taken', async () => {
+    await stored({ take: { kind: 'every' } });
+    const [first, second, third] = [await ticketed(), await ticketed(), await ticketed()];
+    const { browser, passkey } = await signedIn();
+    expect((await stepUp(browser, passkey)).status).toBe(200);
+    for (const workItem of [first, second, third]) {
+      expect((await browser.post('/admin/line/controls', { take: { kind: 'just-one', add: workItem } })).status).toBe(
+        200,
+      );
+    }
+    // One chosen already is so already: nothing is recorded.
+    const before = (await changes()).length;
+    expect(await browser.post('/admin/line/controls', { take: { kind: 'just-one', add: second } })).toMatchObject({
+      status: 200,
+      body: { change: null },
+    });
+    expect(await changes()).toHaveLength(before);
+    // Once the line has taken one, it carries it to its end: it is not taken back.
+    await db.as.line`insert into line (work_item, stage) values (${first}, 'plan')`;
+    expect(await browser.post('/admin/line/controls', { take: { kind: 'just-one', remove: first } })).toMatchObject({
+      status: 422,
+      body: { refused: 'policy', message: `The line has taken #${first} already, and carries it to its end.` },
+    });
+    // Nor is one never chosen.
+    const other = await ticketed();
+    expect(await browser.post('/admin/line/controls', { take: { kind: 'just-one', remove: other } })).toMatchObject({
+      status: 422,
+      body: { refused: 'policy', message: `#${other} is not one of the work items Just one has chosen.` },
+    });
+    // One that has closed leaves the list at the next change.
+    await append(db.as.triage, [
+      event(second, 'work-item.closed', 'triage', { outcome: 'no-change', reason: 'Closed for the test' }),
+    ]);
+    expect(await browser.post('/admin/line/controls', { take: { kind: 'just-one', remove: third } })).toMatchObject({
+      status: 200,
+      body: { controls: { take: { kind: 'just-one', workItems: [first] } } },
+    });
+    expect((await changes()).at(-1)?.summary).toBe(`Martin narrowed what the line takes to just #${first}`);
   });
 
   it('takes just one improvement Martin asked for, and none without his request', async () => {
@@ -2120,15 +2174,13 @@ describe('the line’s controls', () => {
     ]);
     const { browser, passkey } = await signedIn();
     expect((await stepUp(browser, passkey)).status).toBe(200);
-    expect(await browser.post('/admin/line/controls', { take: { kind: 'just-one', workItem: unasked } })).toMatchObject(
-      {
-        status: 422,
-        body: { refused: 'policy', message: `#${unasked} has no open ticket or improvement for the line to take.` },
-      },
-    );
-    expect(await browser.post('/admin/line/controls', { take: { kind: 'just-one', workItem: asked } })).toMatchObject({
+    expect(await browser.post('/admin/line/controls', { take: { kind: 'just-one', add: unasked } })).toMatchObject({
+      status: 422,
+      body: { refused: 'policy', message: `#${unasked} has no open ticket or improvement for the line to take.` },
+    });
+    expect(await browser.post('/admin/line/controls', { take: { kind: 'just-one', add: asked } })).toMatchObject({
       status: 200,
-      body: { change: { control: 'take', after: { kind: 'just-one', workItem: asked } } },
+      body: { change: { control: 'take', after: { kind: 'just-one', workItems: [asked] } } },
     });
     // Released and handed over, it is still his to choose: the flag pass then judges its flag alone.
     const released = await nextWorkItem(db.as.triage);
@@ -2141,9 +2193,9 @@ describe('the line’s controls', () => {
       event(released, 'pull-request.merged', 'martin', { number: 12, commit: 'c'.repeat(40), by: 'martin' }),
       event(released, 'release.promoted', 'rollouts', release),
     ]);
-    expect(
-      (await browser.post('/admin/line/controls', { take: { kind: 'just-one', workItem: released } })).status,
-    ).toBe(200);
+    expect((await browser.post('/admin/line/controls', { take: { kind: 'just-one', add: released } })).status).toBe(
+      200,
+    );
   });
 
   it('refuses a change outside policy, passkey or no, and records nothing for one already in force', async () => {
@@ -2156,9 +2208,9 @@ describe('the line’s controls', () => {
       { kind: 'next-few', count: 0 },
       { kind: 'next-few', count: 21 },
       { kind: 'next-few', count: 2.5 },
-      { kind: 'just-one', workItem: 'abc' },
-      { kind: 'just-one', workItem: '999999' },
-      { kind: 'just-one', workItem: closed },
+      { kind: 'just-one', add: 'abc' },
+      { kind: 'just-one', add: '999999' },
+      { kind: 'just-one', add: closed },
     ]) {
       expect(await browser.post('/admin/line/controls', { take }), JSON.stringify(take)).toMatchObject({
         status: 422,

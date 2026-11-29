@@ -122,13 +122,13 @@ const scanEvidence = z.strictObject({
 });
 
 /**
- * What the line takes: every ticket; the next few, counted from when Martin chose it (`since`); or just one work item.
- * Its bounds are policy's (`policy/line.ts`), checked where it is read.
+ * What the line takes: every ticket; the next few, counted from when Martin chose it (`since`); or just one, the work
+ * items Martin chose, one at a time. Its bounds are policy's (`policy/line.ts`), checked where it is read.
  */
 const take = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('every') }),
   z.strictObject({ kind: z.literal('next-few'), count: z.number().int().positive().max(1000), since: timestamp }),
-  z.strictObject({ kind: z.literal('just-one'), workItem }),
+  z.strictObject({ kind: z.literal('just-one'), workItems: z.array(workItem).max(1000).readonly() }),
 ]);
 
 /**

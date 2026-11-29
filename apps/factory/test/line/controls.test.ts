@@ -18,7 +18,7 @@ import { takesOf } from '../../src/line/queue.ts';
 const SINCE = '2026-10-24T09:00:00.000Z';
 const every: Take = { kind: 'every' };
 const next = (count: number): Take => ({ kind: 'next-few', count, since: SINCE });
-const one = (workItem: string): Take => ({ kind: 'just-one', workItem });
+const one = (...workItems: string[]): Take => ({ kind: 'just-one', workItems });
 
 describe('the controls in force', () => {
   it('are policy’s defaults before Martin sets any: Supervised, new work, every ticket, and auto-rollback', () => {
@@ -45,6 +45,8 @@ describe('the controls in force', () => {
     const chosen = { autonomy: 'guarded', newWork: false, take: next(3), autoRollback: false };
     expect(controlsInForce(chosen)).toEqual({ ...chosen, outside: [] });
     expect(controlsInForce({ ...chosen, take: one('1290') }).take).toEqual(one('1290'));
+    expect(controlsInForce({ ...chosen, take: one('1290', '1291') }).take).toEqual(one('1290', '1291'));
+    expect(controlsInForce({ ...chosen, take: one() }).take).toEqual(one());
     expect(controlsInForce({ ...chosen, take: next(TAKE.most) }).take).toEqual(next(TAKE.most));
   });
 
@@ -58,6 +60,9 @@ describe('the controls in force', () => {
       { kind: 'next-few', count: 3, since: 'yesterday' },
       one('0'),
       one('12a'),
+      one('1290', '1290'),
+      one(...Array.from({ length: TAKE.most + 1 }, (_, i) => String(1000 + i))),
+      { kind: 'just-one' },
       { kind: 'all' },
       'every',
     ]) {
@@ -88,7 +93,7 @@ describe('what the line takes', () => {
   it('is Martin’s take in force', () => {
     expect(takesOf(every)).toEqual({ only: null, take: null });
     expect(takesOf(next(3))).toEqual({ only: null, take: { most: 3, since: SINCE } });
-    expect(takesOf(one('1290'))).toEqual({ only: '1290', take: null });
+    expect(takesOf(one('1290', '1291'))).toEqual({ only: ['1290', '1291'], take: null });
     expect(takesOf(controlsInForce().take)).toEqual({ only: null, take: null });
   });
 });
@@ -138,8 +143,11 @@ describe('each change', () => {
         { kind: 'next-few', count: 3, since: '2026-10-24T10:00:00.000200Z' },
       ),
     ).toBe('take.widen');
-    // Just one, moved to another work item, is still one.
-    expect(change('take', one('1290'), one('1291'))).toBe('take.narrow');
+    // Just one is wider with a work item it did not name before, and no wider with fewer.
+    expect(change('take', one('1290'), one('1290', '1291'))).toBe('take.widen');
+    expect(change('take', one('1290'), one('1291'))).toBe('take.widen');
+    expect(change('take', one('1290', '1291'), one('1291'))).toBe('take.narrow');
+    expect(change('take', one('1290'), one())).toBe('take.narrow');
   });
 
   it('narrows, or leaves, every ticket, which is what the line takes with no take set', () => {

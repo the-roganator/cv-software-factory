@@ -54,6 +54,13 @@ function ruleNow(rule: unknown): unknown {
   return rule === 'pin-move' || rule === 'critical-fix' ? 'move' : rule;
 }
 
+/** A version 3 take of Just one, which named one work item, as that one chosen alone; any other take as it was. */
+function chosenAlone(take: unknown): unknown {
+  if (typeof take !== 'object' || take === null) return take;
+  const { kind, workItem, ...rest } = take as Record<string, unknown>;
+  return kind === 'just-one' && workItem !== undefined ? { ...rest, kind, workItems: [workItem] } : take;
+}
+
 /** A payload with its gate's rule as the gate names it now, where it names one. */
 function withRuleNow(payload: Record<string, unknown>): Record<string, unknown> {
   return 'rule' in payload ? { ...payload, rule: ruleNow(payload.rule) } : payload;
@@ -136,6 +143,8 @@ export const UPCASTERS: Partial<Record<EventType, Record<number, Upcaster>>> = {
   // Version 2 adds auto-rollback to the controls; until it had a switch, it was always on.
   // Version 3 has no auto-merge switch: the level alone decides. A version 2 record's controls read without it, and a
   // change of it reads as it was, the change Martin made then.
+  // Version 4's Just one is the work items Martin chose, one at a time. A version 3 Just one named one, and reads as
+  // that one chosen alone, in force and in the change.
   'controls.changed': {
     1: (payload) => ({ ...payload, autoRollback: true }),
     // Version 3 has no auto-merge switch: the level alone decides what is queued. A version 2 record with the switch
@@ -143,6 +152,16 @@ export const UPCASTERS: Partial<Record<EventType, Record<number, Upcaster>>> = {
     // controls in force queue no more than they did until Martin sets a level again.
     2: ({ autoMerge, ...payload }) =>
       autoMerge === false && payload.autonomy !== 'supervised' ? { ...payload, autonomy: 'supervised' } : payload,
+    3: (payload) => {
+      const change = payload.change as Record<string, unknown> | undefined;
+      return {
+        ...payload,
+        take: chosenAlone(payload.take),
+        ...(change?.control === 'take'
+          ? { change: { ...change, before: chosenAlone(change.before), after: chosenAlone(change.after) } }
+          : {}),
+      };
+    },
   },
   // Version 2 of a release's events names the release, says whether the line watched it and whether the dry run
   // answers for it, and records the analysis's own measures. A version 1 release was told apart by its version, was

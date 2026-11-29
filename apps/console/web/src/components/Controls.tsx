@@ -19,15 +19,21 @@
  * the month's, and the dearest work item today against a work item's cap, with when the day resets, in UTC. A meter at
  * its cap turns `attn`.
  */
-import { type Autonomy, AUTONOMY as LEVELS, TAKES as LOOSEST_FIRST, type TakeKind } from '@software-factory/events';
+import {
+  type Autonomy,
+  AUTONOMY as LEVELS,
+  TAKES as LOOSEST_FIRST,
+  type Stage,
+  type TakeKind,
+} from '@software-factory/events';
 import { type ControlChange, controlAction, TAKE, type Take } from '@software-factory/policy/line';
 import { phoneInForce } from '@software-factory/policy/phone';
 import type { Profile } from '@software-factory/policy/spend';
-import { type ReactNode, useId, useState } from 'react';
+import { type ReactNode, useId, useRef, useState } from 'react';
 import { CONTROL_STEP_UP, PHONE_STEP_UP } from '../access.ts';
 import { type Admin, said as serviceSaid } from '../admin.ts';
 import { AUTONOMY, money, shortWhen } from '../format.ts';
-import type { ControlsView, Meter, SpendView } from '../projection/index.ts';
+import type { Choice, Choices, ControlsView, Meter, SpendView } from '../projection/index.ts';
 import { Glyph } from './Glyph.tsx';
 import { type Asked, Key } from './StepUp.tsx';
 import { Refusal } from './Words.tsx';
@@ -188,12 +194,16 @@ function takeWords(take: Take, nextFew: ControlsView['nextFew']): string {
       return `${many} from ${shortWhen(since)}, then nothing new: ${nextFew?.taken ?? 0} taken so far, each carried to its end.`;
     }
     case 'just-one':
-      return `Only #${take.workItem} moves, one step at a time. Every other work item stays where it is.`;
+      return 'Only the work items chosen, one added at a time, each carried to its end however many are chosen after it. Each leaves the list as it closes, and every other work item stays where it is.';
   }
 }
 
 /** A take as Martin sends it: the admin service stamps when the next few start. */
-type TakeBody = { kind: 'every' } | { kind: 'next-few'; count: number } | { kind: 'just-one'; workItem: string };
+type TakeBody =
+  | { kind: 'every' }
+  | { kind: 'next-few'; count: number }
+  | { kind: 'just-one'; add: string }
+  | { kind: 'just-one'; remove: string };
 
 /** What Martin may send: one change, as `POST /admin/line/controls` takes it, or a switch of alerts to his phone. */
 type Change = { autonomy: Autonomy } | { newWork: boolean } | { autoRollback: boolean } | { take: TakeBody } | Phone;
@@ -205,7 +215,7 @@ const takeAsked = (take: Take) =>
     ? 'The line takes every ticket, and each improvement after them.'
     : take.kind === 'next-few'
       ? `The line takes the next ${take.count === 1 ? 'work item' : `${take.count} work items`}, counted from now.`
-      : `The line takes only #${take.workItem}.`;
+      : 'The line takes only the work items chosen.';
 
 /** A group's place in the panel, so a refusal shows under the control that was pressed. */
 type Where = 'autonomy' | 'switches' | 'take' | 'alerts';
@@ -483,52 +493,210 @@ const DASHBOARD = 'Off: none reaches the phone. Grafana’s Alerts dashboard sti
 /** How many the next few's field offers first. */
 const FIRST_FEW = 3;
 
-/** What Martin is choosing under What the line takes, before he sets it: how many, or which work item. */
-type Draft = { kind: 'next-few'; count: string } | { kind: 'just-one'; workItem: string };
+/** What Martin is choosing under What the line takes, before he sets it: how many, or Just one's first work item. */
+type Draft = { kind: 'next-few'; count: string } | { kind: 'just-one' };
 
-/** The take a draft would set, as the admin service would make it, or none while it is not one policy allows. */
-function draftTake(draft: Draft, now: number): Take | undefined {
-  if (draft.kind === 'next-few') {
-    const count = Number(draft.count);
-    if (!Number.isInteger(count) || count < 1 || count > TAKE.most) return undefined;
-    // Whatever the number, they count again from now.
-    return { kind: 'next-few', count, since: new Date(now).toISOString() };
-  }
-  const workItem = draft.workItem.trim().replace(/^#/, '');
-  return /^[1-9]\d{0,8}$/.test(workItem) ? { kind: 'just-one', workItem } : undefined;
+/** The next few a count would set, as the admin service would make it, or none while it is not one policy allows. */
+function nextFewOf(count: string, now: number): Take | undefined {
+  const n = Number(count);
+  if (!Number.isInteger(n) || n < 1 || n > TAKE.most) return undefined;
+  // Whatever the number, they count again from now.
+  return { kind: 'next-few', count: n, since: new Date(now).toISOString() };
 }
 
-/** The take a button offers, as it would first set it: the next few at the field's first number. */
+/** The take a button offers, as it would first set it: the next few at the field's first number, Just one with one. */
 const offered = (kind: TakeKind): Take =>
   kind === 'every'
     ? { kind }
     : kind === 'next-few'
       ? { kind, count: FIRST_FEW, since: new Date().toISOString() }
-      : { kind, workItem: '1' };
+      : { kind, workItems: ['1'] };
 
-function TakeGroup({ controls, viewer, changer }: { controls: ControlsView; viewer: Viewer; changer: Changer }) {
+/** A stage's name, as the line's stations say it. */
+const stageName = (stage: Stage) => stage[0]?.toUpperCase() + stage.slice(1);
+
+/** Whether a work item matches what Martin typed in the picker: its number from the start, or any of its words. */
+function matches(choice: Choice, typed: string): boolean {
+  const words = typed.trim().toLowerCase().replace(/^#/, '');
+  if (!words) return true;
+  return choice.workItem.startsWith(words) || `${choice.title} ${choice.what}`.toLowerCase().includes(words);
+}
+
+/**
+ * The picker: a field that narrows the open work by number or words, and the list it narrows, as a combobox. The
+ * arrows move through the list, Enter chooses, Escape closes it; a press chooses too.
+ */
+function Picker({
+  offers,
+  keyed,
+  onChoose,
+  onClose,
+}: {
+  offers: readonly Choice[];
+  keyed: boolean;
+  onChoose: (workItem: string) => void;
+  onClose: () => void;
+}) {
+  const id = useId();
+  const [typed, setTyped] = useState('');
+  const [active, setActive] = useState(0);
+  const shown = offers.filter((choice) => matches(choice, typed));
+  const at = Math.min(active, shown.length - 1);
+  const optionId = (workItem: string) => `${id}-${workItem}`;
+  return (
+    <div className="pick">
+      <label className="label" htmlFor={`${id}-q`}>
+        Add a work item{keyed && <Key />}
+      </label>
+      <div className="pick-row">
+        <input
+          id={`${id}-q`}
+          className="field"
+          role="combobox"
+          aria-expanded="true"
+          aria-controls={`${id}-list`}
+          aria-autocomplete="list"
+          aria-activedescendant={shown[at] ? optionId(shown[at].workItem) : undefined}
+          autoComplete="off"
+          // biome-ignore lint/a11y/noAutofocus: the picker opens at Martin's press, to be typed in
+          autoFocus
+          placeholder="A number or some words"
+          value={typed}
+          onChange={(event) => {
+            setTyped(event.currentTarget.value);
+            setActive(0);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault();
+              if (shown.length) setActive((at + (event.key === 'ArrowDown' ? 1 : shown.length - 1)) % shown.length);
+            } else if (event.key === 'Enter') {
+              event.preventDefault();
+              const chosen = shown[at];
+              if (chosen) onChoose(chosen.workItem);
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              onClose();
+            }
+          }}
+        />
+        <button type="button" className="btn small" onClick={onClose}>
+          Cancel
+        </button>
+      </div>
+      <div className="pick-list" role="listbox" id={`${id}-list`} aria-label="Open work items">
+        {shown.length === 0 && (
+          <div className="pick-none">
+            {offers.length ? 'No open work item matches.' : 'Every open work item is chosen already.'}
+          </div>
+        )}
+        {shown.map((choice, i) => (
+          // biome-ignore lint/a11y/useKeyWithClickEvents: the field above takes the keys, as a combobox's list does
+          <div
+            key={choice.workItem}
+            id={optionId(choice.workItem)}
+            role="option"
+            // Reached by the field's arrows, as a combobox's options are, never by Tab.
+            tabIndex={-1}
+            aria-selected={i === at}
+            // Pressed, the field keeps its focus.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => onChoose(choice.workItem)}
+          >
+            <Glyph name={choice.category} />
+            <span className="pick-title">
+              <span className="mono">#{choice.workItem}</span> {choice.title}
+            </span>
+            <span className="pick-what">
+              {choice.what}
+              {choice.stage && ` · at ${stageName(choice.stage)}`}
+            </span>
+          </div>
+        ))}
+      </div>
+      <p className="help">Open tickets and improvements, newest first.</p>
+    </div>
+  );
+}
+
+/** Just one's work items, chosen and still open, each where it stands: one not yet taken may be taken back. */
+function Chosen({
+  chosen,
+  martin,
+  busy,
+  onRemove,
+}: {
+  chosen: readonly Choice[];
+  martin: boolean;
+  busy: boolean;
+  onRemove: (workItem: string) => void;
+}) {
+  if (!chosen.length) {
+    return <p className="chosen-empty">Nothing chosen: the line takes nothing new until a work item is added.</p>;
+  }
+  return (
+    <ul className="chosen" aria-label="Chosen work items">
+      {chosen.map((choice) => (
+        <li key={choice.workItem}>
+          <Glyph name={choice.category} />
+          <span className="chosen-title">
+            <span className="mono">#{choice.workItem}</span> {choice.title}
+          </span>
+          {martin && !choice.taken ? (
+            <button
+              type="button"
+              className="chosen-x"
+              aria-label={`Take #${choice.workItem} back`}
+              title="Take it back: the line has not taken it"
+              aria-disabled={busy || undefined}
+              onClick={() => !busy && onRemove(choice.workItem)}
+            >
+              <Glyph name="cross" />
+            </button>
+          ) : (
+            <span />
+          )}
+          <span className={`chosen-where${choice.taken ? '' : ' waits'}`}>
+            {choice.taken && choice.stage ? stageName(choice.stage) : 'Waits for the line to take it'}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function TakeGroup({
+  controls,
+  choices,
+  viewer,
+  changer,
+}: {
+  controls: ControlsView;
+  choices: Choices;
+  viewer: Viewer;
+  changer: Changer;
+}) {
   const martin = viewer === 'martin';
   const { take, nextFew } = controls;
   const id = useId();
   const [draft, setDraft] = useState<Draft | undefined>(undefined);
-  // The field shows what is in force until Martin types: the next few's number, or the work item.
-  const shown: Draft | undefined =
-    draft ??
-    (take.kind === 'next-few'
-      ? { kind: 'next-few', count: String(take.count) }
-      : take.kind === 'just-one'
-        ? { kind: 'just-one', workItem: take.workItem }
-        : undefined);
-  const pressed = shown?.kind ?? take.kind;
-  const after = shown && draftTake(shown, Date.now());
+  const [picking, setPicking] = useState(false);
+  const addRef = useRef<HTMLButtonElement>(null);
+  const pressed = draft?.kind ?? take.kind;
+  // The field shows what is in force until Martin types.
+  const count = draft?.kind === 'next-few' ? draft.count : take.kind === 'next-few' ? String(take.count) : undefined;
+  const after = count === undefined ? undefined : nextFewOf(count, Date.now());
+  const chosen = take.kind === 'just-one' ? choices.chosen : [];
+  const offers = choices.open.filter((choice) => !chosen.some((c) => c.workItem === choice.workItem));
+  // Adding one, from whatever is in force: the key shows where the access table asks for the passkey again.
+  const adding: ControlChange = {
+    control: 'take',
+    before: take,
+    after: { kind: 'just-one', workItems: [...chosen.map((c) => c.workItem), '0'] },
+  };
 
   const set = async (next: Take) => {
-    const body: TakeBody =
-      next.kind === 'next-few'
-        ? { kind: 'next-few', count: next.count }
-        : next.kind === 'just-one'
-          ? { kind: 'just-one', workItem: next.workItem }
-          : { kind: 'every' };
+    const body: TakeBody = next.kind === 'next-few' ? { kind: 'next-few', count: next.count } : { kind: 'every' };
     const done = await changer.change(
       'take',
       { take: body },
@@ -543,6 +711,46 @@ function TakeGroup({ controls, viewer, changer }: { controls: ControlsView; view
       },
     );
     if (done) setDraft(undefined);
+  };
+
+  const add = async (workItem: string) => {
+    const done = await changer.change(
+      'take',
+      { take: { kind: 'just-one', add: workItem } },
+      {
+        title: 'Take more work',
+        what: (
+          <b>
+            {chosen.length
+              ? `The line takes #${workItem} too, and carries it to its end, as it does those chosen already.`
+              : `The line takes only #${workItem}, and carries it to its end.`}
+          </b>
+        ),
+        why: 'Taking more work raises spend',
+      },
+    );
+    if (!done) return;
+    setDraft(undefined);
+    setPicking(false);
+    // The picker goes, and its press with it: focus moves to Add another.
+    requestAnimationFrame(() => addRef.current?.focus());
+  };
+
+  const remove = (workItem: string) =>
+    void changer.change(
+      'take',
+      { take: { kind: 'just-one', remove: workItem } },
+      {
+        title: 'Take a work item back',
+        what: <b>The line will not take #{workItem}.</b>,
+        why: 'Taking work back',
+      },
+    );
+
+  const closePicker = () => {
+    setPicking(false);
+    setDraft(undefined);
+    requestAnimationFrame(() => addRef.current?.focus());
   };
 
   return (
@@ -561,17 +769,14 @@ function TakeGroup({ controls, viewer, changer }: { controls: ControlsView; view
             aria-disabled={(martin && changer.busy) || undefined}
             onClick={() => {
               if (changer.busy) return;
+              setPicking(false);
               if (kind === 'every') {
                 setDraft(undefined);
                 if (take.kind !== 'every') void set({ kind: 'every' });
                 return;
               }
               if (kind === take.kind) return setDraft(undefined);
-              setDraft(
-                kind === 'next-few'
-                  ? { kind, count: String(FIRST_FEW) }
-                  : { kind, workItem: take.kind === 'just-one' ? take.workItem : '' },
-              );
+              setDraft(kind === 'next-few' ? { kind, count: String(FIRST_FEW) } : { kind });
             }}
           >
             {TAKE_LABEL[kind]}
@@ -582,8 +787,31 @@ function TakeGroup({ controls, viewer, changer }: { controls: ControlsView; view
           </button>
         ))}
       </div>
-      <p className="help">{takeWords(take, nextFew)}</p>
-      {martin && shown && (
+      <p className="help">{takeWords(pressed === 'just-one' ? offered(pressed) : take, nextFew)}</p>
+      {pressed === 'just-one' && take.kind === 'just-one' && (
+        <Chosen chosen={chosen} martin={martin} busy={changer.busy} onRemove={remove} />
+      )}
+      {martin && pressed === 'just-one' && (take.kind !== 'just-one' || picking) && (
+        <Picker
+          offers={offers}
+          keyed={!changer.fresh && asks(adding)}
+          onChoose={(workItem) => !changer.busy && void add(workItem)}
+          onClose={closePicker}
+        />
+      )}
+      {martin && pressed === 'just-one' && take.kind === 'just-one' && !picking && (
+        <button
+          ref={addRef}
+          type="button"
+          className="btn small take-add"
+          aria-disabled={changer.busy || undefined}
+          onClick={() => !changer.busy && setPicking(true)}
+        >
+          {chosen.length ? 'Add another' : 'Add a work item'}
+          {!changer.fresh && asks(adding) && <Key />}
+        </button>
+      )}
+      {martin && count !== undefined && pressed === 'next-few' && (
         <form
           className="take-field"
           onSubmit={(event) => {
@@ -592,31 +820,19 @@ function TakeGroup({ controls, viewer, changer }: { controls: ControlsView; view
           }}
         >
           <span className="take-input">
-            <label htmlFor={`${id}-take`}>{shown.kind === 'next-few' ? 'How many' : 'Work item #'}</label>
-            {shown.kind === 'next-few' ? (
-              <input
-                id={`${id}-take`}
-                className="field mono"
-                type="number"
-                min={1}
-                max={TAKE.most}
-                step={1}
-                value={shown.count}
-                onChange={(event) => setDraft({ kind: 'next-few', count: event.currentTarget.value })}
-              />
-            ) : (
-              <input
-                id={`${id}-take`}
-                className="field mono"
-                inputMode="numeric"
-                autoComplete="off"
-                maxLength={10}
-                value={shown.workItem}
-                onChange={(event) => setDraft({ kind: 'just-one', workItem: event.currentTarget.value })}
-              />
-            )}
+            <label htmlFor={`${id}-take`}>How many</label>
+            <input
+              id={`${id}-take`}
+              className="field mono"
+              type="number"
+              min={1}
+              max={TAKE.most}
+              step={1}
+              value={count}
+              onChange={(event) => setDraft({ kind: 'next-few', count: event.currentTarget.value })}
+            />
           </span>
-          {/* Set once he has typed: the number or the work item in force is what the line takes already. */}
+          {/* Set once he has typed: the number in force is what the line takes already. */}
           {draft && (
             <>
               <button type="submit" className="btn small" disabled={!after} aria-disabled={changer.busy || undefined}>
@@ -626,11 +842,7 @@ function TakeGroup({ controls, viewer, changer }: { controls: ControlsView; view
               <button type="button" className="btn small" onClick={() => setDraft(undefined)}>
                 Cancel
               </button>
-              {!after && (
-                <span className="help">
-                  {draft.kind === 'next-few' ? `From 1 to ${TAKE.most}.` : 'A ticket’s or an improvement’s number.'}
-                </span>
-              )}
+              {!after && <span className="help">From 1 to {TAKE.most}.</span>}
             </>
           )}
         </form>
@@ -645,14 +857,14 @@ function TakeGroup({ controls, viewer, changer }: { controls: ControlsView; view
  * place keeps its own refusal and busy state; both read the same controls in force, so a change made in one shows in
  * the other as its event arrives.
  */
-export function LineControls({ controls, admin }: { controls: ControlsView; admin: Admin }) {
+export function LineControls({ controls, choices, admin }: { controls: ControlsView; choices: Choices; admin: Admin }) {
   const viewer: Viewer = admin.kind === 'martin' ? 'martin' : 'visitor';
   const changer = useChange(admin);
   return (
     <>
       <AutonomyGroup controls={controls} viewer={viewer} changer={changer} />
       <SwitchesGroup controls={controls} viewer={viewer} changer={changer} />
-      <TakeGroup controls={controls} viewer={viewer} changer={changer} />
+      <TakeGroup controls={controls} choices={choices} viewer={viewer} changer={changer} />
     </>
   );
 }
@@ -671,13 +883,15 @@ interface ControlsProps {
   /** The page's profile, whose default says whether alerts reach the phone before Martin switches them. */
   profile: Profile;
   controls: ControlsView;
+  /** Just one's choices: those chosen and still open, and the open work Martin may add. */
+  choices: Choices;
   admin: Admin;
   /** Opens Guardrails' sheet, which its line on the guardrails names. */
   onGuardrails: () => void;
 }
 
 /** The Controls panel, the first of the bottom row's right column: the line's controls and Alerts, nothing else. */
-export function Controls({ profile, controls, admin, onGuardrails }: ControlsProps) {
+export function Controls({ profile, controls, choices, admin, onGuardrails }: ControlsProps) {
   const martin = admin.kind === 'martin';
   const changer = useChange(admin);
   return (
@@ -686,7 +900,7 @@ export function Controls({ profile, controls, admin, onGuardrails }: ControlsPro
         <h2 id="controls-title">Controls</h2>
         {!martin && <span className="label">Read only</span>}
       </div>
-      <LineControls controls={controls} admin={admin} />
+      <LineControls controls={controls} choices={choices} admin={admin} />
       <AlertsGroup
         on={phoneInForce(profile, controls.phone)}
         viewer={martin ? 'martin' : 'visitor'}

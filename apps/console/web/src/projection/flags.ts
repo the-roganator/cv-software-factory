@@ -130,10 +130,10 @@ export interface FlagRow {
   /** Its work item closed as verified, once the flag was on for everyone: turning it off then closes nothing more. */
   done: boolean;
   /**
-   * The work item Martin's take of Just one names, when it is another: the line acts on that one alone, so it closes
-   * this one as turned off only once it takes more.
+   * Whether Martin's take is Just one and has not chosen this work item: the line acts on those chosen alone, so it
+   * closes this one as turned off only once he chooses it, or the line takes more.
    */
-  justOne: string | undefined;
+  justOne: boolean;
   /** When it came to stand where it does: Martin's last move, or its release. */
   since: number;
   /** The release that shipped it, with the flag off. */
@@ -383,7 +383,7 @@ export function flagsView(
       closed: stage.stage === 'off' && (item.outcome === 'turned-off' || item.outcome === 'verified') && !backOn,
       open: item.closedAt === undefined,
       done: item.outcome === 'verified',
-      justOne: take?.kind === 'just-one' && take.workItem !== workItem ? take.workItem : undefined,
+      justOne: take?.kind === 'just-one' && !take.workItems.includes(workItem),
       since: staged ? Date.parse(staged.ts) : (released?.at ?? item.openedAt),
       released,
     });

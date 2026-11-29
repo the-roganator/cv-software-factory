@@ -144,11 +144,30 @@ describe("a step's number", () => {
   });
 });
 
+describe('a queue of the work items Just one chose', () => {
+  it('takes each chosen, the first chosen first, side by side, and no other', async () => {
+    const other = await ticket('broken', '/');
+    const [first, second] = [await ticket('cosmetic', '/search'), await ticket('broken', '/contact')];
+    const chosen = new Queue(database.as.line, 'test', { only: [second, first] });
+    expect(await chosen.admit()).toBe(second);
+    // The first is in Plan, and the second is taken beside it.
+    expect(await chosen.admit()).toBe(first);
+    expect(await chosen.admit()).toBeUndefined();
+    expect((await chosen.free()).map((i) => i.workItem).sort()).toEqual([first, second].sort());
+    expect((await chosen.all()).map((i) => i.workItem)).not.toContain(other);
+  });
+
+  it('takes nothing with none chosen', async () => {
+    await ticket('broken', '/');
+    expect(await new Queue(database.as.line, 'test', { only: [] }).admit()).toBeUndefined();
+  });
+});
+
 describe('a queue of one work item', () => {
   it('sees only that work item on the line, and the whole line sees them all', async () => {
     await database.as
       .line`insert into line (work_item, stage) values ('1001', 'build'), ('1002', 'plan'), ('1003', 'review')`;
-    const one = new Queue(database.as.line, 'test', { only: '1002' });
+    const one = new Queue(database.as.line, 'test', { only: ['1002'] });
     expect((await one.free()).map((i) => i.workItem)).toEqual(['1002']);
     expect(await one.claim('1002', 60)).toMatchObject({ workItem: '1002' });
     expect(await one.free()).toEqual([]);
@@ -254,7 +273,7 @@ describe('a queue set to take what Martin chose', () => {
     await database.as.line`insert into line (work_item, stage) values ('1001', 'build'), ('1002', 'plan')`;
     const queue = new Queue(database.as.line, 'test');
     expect((await queue.free()).map((i) => i.workItem).sort()).toEqual(['1001', '1002']);
-    queue.takes({ only: '1001', take: null });
+    queue.takes({ only: ['1001'], take: null });
     expect((await queue.free()).map((i) => i.workItem)).toEqual(['1001']);
   });
 });
@@ -327,7 +346,7 @@ describe('an improvement Martin asked for', () => {
   it('is taken at once with just one, and counted like a ticket in the next few', async () => {
     await ticket('broken', '/search');
     const asked = await improvement();
-    const one = new Queue(database.as.line, 'test', { only: asked });
+    const one = new Queue(database.as.line, 'test', { only: [asked] });
     expect(await one.admit()).toBe(asked);
     const queue = new Queue(database.as.line, 'other', { take: few(1) });
     expect(await queue.admit()).toBeUndefined();
@@ -338,8 +357,8 @@ describe('an improvement Martin asked for', () => {
     const unasked = await improvement({ by: 'no-request' });
     const queue = new Queue(database.as.line, 'test');
     expect(await queue.admit()).toBeUndefined();
-    expect(await new Queue(database.as.line, 'one', { only: forged }).admit()).toBeUndefined();
-    expect(await new Queue(database.as.line, 'one', { only: unasked }).admit()).toBeUndefined();
+    expect(await new Queue(database.as.line, 'one', { only: [forged] }).admit()).toBeUndefined();
+    expect(await new Queue(database.as.line, 'one', { only: [unasked] }).admit()).toBeUndefined();
     // A worker's ticket on his improvement does not make it a ticket: it waits as an improvement.
     const asked = await improvement();
     const later = await ticket('cosmetic', '/');
@@ -537,7 +556,7 @@ describe('a reopened work item', () => {
     await database.owner`insert into line (work_item, stage, moved_at) values (${workItem}, 'ended', now() - interval '1 hour')`;
     await closeOrReopen(workItem, 'work-item.closed');
     await closeOrReopen(workItem, 'work-item.reopened');
-    expect(await new Queue(database.as.line, 'test', { only: '1999' }).reopened()).toEqual([]);
+    expect(await new Queue(database.as.line, 'test', { only: ['1999'] }).reopened()).toEqual([]);
     await closeOrReopen(workItem, 'work-item.closed', 'no-change');
     expect(await new Queue(database.as.line, 'test').reopened()).toEqual([]);
     expect(await new Queue(database.as.line, 'test').revive(workItem)).toBe(false);

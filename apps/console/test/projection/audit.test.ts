@@ -346,10 +346,10 @@ describe('the detail under a row', () => {
     expect(marked({ control: 'auto-rollback', before: true, after: false })).toBe(true);
     expect(marked({ control: 'auto-rollback', before: false, after: true })).toBe(false);
     expect(marked({ control: 'new-work', before: false, after: true })).toBe(false);
-    expect(marked({ control: 'take', before: { kind: 'just-one', workItem: '7' }, after: { kind: 'every' } })).toBe(
+    expect(marked({ control: 'take', before: { kind: 'just-one', workItems: ['7'] }, after: { kind: 'every' } })).toBe(
       true,
     );
-    expect(marked({ control: 'take', before: { kind: 'every' }, after: { kind: 'just-one', workItem: '7' } })).toBe(
+    expect(marked({ control: 'take', before: { kind: 'every' }, after: { kind: 'just-one', workItems: ['7'] } })).toBe(
       false,
     );
   });

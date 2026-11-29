@@ -19,9 +19,9 @@
  * What the queue takes (`Takes`) is Martin's take from the console's Controls, read each pass, and every ticket while he
  * has set none:
  *
- * - A queue for one work item only (`only`: Just one) sees nothing else on the line, and takes that ticket or
- *   improvement onto it whatever else is in Plan or Build: every other work item is left as it is, so it holds up
- *   nothing.
+ * - A queue for the work items Martin chose (`only`: Just one) sees nothing else on the line, and takes each one's
+ *   ticket or improvement onto it whatever else is in Plan or Build, side by side: every other work item is left as it
+ *   is, so none holds them up.
  * - A queue with a limit (`take`: The next few) takes work by the same rule until that many work items have come onto
  *   the line since the limit was set (`since`), and then no more, while those on it go on to their end. It counts the
  *   line's own rows, which are never deleted, by when each was taken, under the same lock: a restart, or a second
@@ -162,8 +162,8 @@ const VOLUME_GONE_SECONDS = 60;
 
 /** What the queue takes. */
 export interface Takes {
-  /** The one work item it sees, if it sees only one. */
-  only: string | null;
+  /** The work items it sees, under Just one: those Martin chose. */
+  only: readonly string[] | null;
   /** How many work items the line takes, if it takes only so many, counted from `since`, the store's clock. */
   take: { most: number; since: string } | null;
 }
@@ -176,7 +176,7 @@ export function takesOf(take: Take): Takes {
     case 'next-few':
       return { only: null, take: { most: take.count, since: take.since } };
     case 'just-one':
-      return { only: take.workItem, take: null };
+      return { only: take.workItems, take: null };
   }
 }
 
@@ -184,7 +184,7 @@ export class Queue {
   readonly #sql: Sql;
   /** Who this worker is, as its leases name it. */
   readonly #me: string;
-  #only: string | null;
+  #only: readonly string[] | null;
   #take: Takes['take'];
 
   /** A queue that takes every ticket, or, for a test, what `takes` says, until the line sets it from Martin's take. */
@@ -204,8 +204,9 @@ export class Queue {
   /**
    * Takes the next work item into Plan, if nothing is in Plan or waiting for Build: the oldest open ticket of the
    * highest severity that has never been on the line, or, with none, the oldest improvement Martin asked for that has
-   * never been on it. Returns its work item, or undefined. A queue of one takes its own ticket or improvement, if it
-   * is open and not yet on the line, and no other. A queue with a limit takes none once the line has taken that many
+   * never been on it. Returns its work item, or undefined. A queue of those chosen takes one of their tickets or
+   * improvements that is open and not yet on the line, the first chosen first, whatever else is in Plan or Build, and
+   * no other. A queue with a limit takes none once the line has taken that many
    * work items since it was set, whichever they were, but for those that closed on the look as they were taken.
    */
   async admit(): Promise<string | undefined> {
@@ -223,17 +224,19 @@ export class Queue {
         if ((row?.taken ?? 0) >= take.most) return undefined;
       }
       const [busy] = only ? [] : await tx`select 1 from line where stage in ('plan', 'build') limit 1`;
+      if (only?.length === 0) return undefined;
       if (busy) return undefined;
       // Tickets first (0), by severity; then improvements (1). Within each, the oldest first.
       const [taken] = await tx<{ work_item: string }[]>`
         insert into line (work_item, stage)
         select t.work_item, 'plan' from events t
-        where not t.sample ${only ? tx`and t.work_item = ${only}` : tx``}
+        where not t.sample ${only ? tx`and t.work_item = any(${only as string[]}::text[])` : tx``}
           and ((t.type = 'ticket.opened' and not ${openedAsImprovement(tx, 't.work_item')})
                or (t.type = 'improvement.requested' and ${byMartin(tx, 't')} and ${askedByMartin(tx, 't.work_item')}))
           and ${lastEnd(tx, 't.work_item')} is distinct from 'work-item.closed'
           and not exists (select 1 from line l where l.work_item = t.work_item)
-        order by case t.type when 'ticket.opened' then 0 else 1 end,
+        order by ${only ? tx`array_position(${only as string[]}::text[], t.work_item),` : tx``}
+                 case t.type when 'ticket.opened' then 0 else 1 end,
                  ${severityRank(tx, 't')} desc, t.seq
         limit 1
         returning work_item`;
@@ -243,7 +246,7 @@ export class Queue {
 
   /**
    * The work items that reopened since the line last took them back, nobody holds, and are ready to come back into
-   * Plan (`VOLUME_GONE_SECONDS` after an end): only the one, for a queue of one.
+   * Plan (`VOLUME_GONE_SECONDS` after an end): only those chosen, for a queue of them.
    */
   async reopened(): Promise<QueueItem[]> {
     const sql = this.#sql;
@@ -251,7 +254,7 @@ export class Queue {
       select ${sql(COLUMNS)} from line l
       where ${reopenedSince(sql)} and ${unheld(sql)}
         and (l.stage <> 'ended' or l.moved_at < clock_timestamp() - make_interval(secs => ${VOLUME_GONE_SECONDS}))
-        ${this.#only ? sql`and l.work_item = ${this.#only}` : sql``}
+        ${this.#only ? sql`and l.work_item = any(${this.#only as string[]}::text[])` : sql``}
       order by l.taken_at`;
     return rows.map(item);
   }
@@ -279,13 +282,13 @@ export class Queue {
 
   /**
    * Every work item the line has taken, ended or not, longest on it first, and whether it reopened and waits to come
-   * back into Plan: only the one, for a queue of one.
+   * back into Plan: only those chosen, for a queue of them.
    */
   async all(): Promise<(QueueItem & { waiting: boolean })[]> {
     const sql = this.#sql;
     const rows = await sql<(Row & { waiting: boolean })[]>`
       select ${sql(COLUMNS)}, ${reopenedSince(sql)} as waiting from line l
-      ${this.#only ? sql`where l.work_item = ${this.#only}` : sql``}
+      ${this.#only ? sql`where l.work_item = any(${this.#only as string[]}::text[])` : sql``}
       order by l.taken_at`;
     return rows.map((row) => ({ ...item(row), waiting: row.waiting }));
   }
@@ -302,12 +305,12 @@ export class Queue {
     return rows.map(item);
   }
 
-  /** The work items on the line that nobody holds, longest on it first: only the one, for a queue of one. */
+  /** The work items on the line that nobody holds, longest on it first: only those chosen, for a queue of them. */
   async free(): Promise<QueueItem[]> {
     const rows = await this.#sql<Row[]>`
       select ${this.#sql(COLUMNS)} from line l
       where l.stage <> 'ended' and ${unheld(this.#sql)} and not ${reopenedSince(this.#sql)}
-        ${this.#only ? this.#sql`and l.work_item = ${this.#only}` : this.#sql``}
+        ${this.#only ? this.#sql`and l.work_item = any(${this.#only as string[]}::text[])` : this.#sql``}
       order by l.taken_at`;
     return rows.map(item);
   }

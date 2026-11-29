@@ -471,7 +471,7 @@ export type MergeHold = (typeof MERGE_HOLDS)[number];
 export const LINE_CONTROLS = ['autonomy', 'new-work', 'take', 'auto-rollback'] as const;
 export type LineControl = (typeof LINE_CONTROLS)[number];
 
-/** What the line takes: every ticket, the next few from when Martin set it, or just one work item. */
+/** What the line takes: every ticket, the next few from when Martin set it, or just one, the work items he chose. */
 export const TAKES = ['every', 'next-few', 'just-one'] as const;
 export type TakeKind = (typeof TAKES)[number];
 

@@ -145,7 +145,7 @@ export const AGENTS: Record<string, Agent> = {
 export const takes = (take: Take) => setTake(database.admin, take);
 
 /** Just one work item, as Martin's take. */
-export const justOne = (workItem: string) => takes({ kind: 'just-one', workItem });
+export const justOne = (workItem: string) => takes({ kind: 'just-one', workItems: [workItem] });
 
 /** The next few, counting every work item the line has ever taken, as Martin's take. */
 export const nextFew = (count: number) => takes({ kind: 'next-few', count, since: EVER });

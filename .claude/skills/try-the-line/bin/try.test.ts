@@ -94,7 +94,7 @@ class Cluster implements Ops {
     deployment('postgres-exporter', [['postgres-exporter', 'quay.io/prometheuscommunity/postgres-exporter:v0.20.1']]),
   ];
   extra: Workload[] = [];
-  lineState: Line = { state: 'stopped', take: { kind: 'just-one', workItem: '1019' }, seq: 788 };
+  lineState: Line = { state: 'stopped', take: { kind: 'just-one', workItems: ['1019'] }, seq: 788 };
   moved: string[] = [];
   branches: Record<string, string> = { 'feat/x': COMMIT };
   changes: string[] = ['apps/factory/src/line/machine.ts'];
@@ -522,7 +522,7 @@ describe('try begin', () => {
     expect(state.phase).toBe('open');
     expect(state.root).toEqual(AUTOMATED);
     expect(state.policies['factory-images']).toEqual(['Deny']);
-    expect(state.line).toEqual({ state: 'stopped', take: { kind: 'just-one', workItem: '1019' }, seq: 788 });
+    expect(state.line).toEqual({ state: 'stopped', take: { kind: 'just-one', workItems: ['1019'] }, seq: 788 });
     expect(state.deployments.map((d) => d.name)).toEqual(['line', 'github', 'gateway']);
     expect(state.deployments[0]).toEqual({
       name: 'line',

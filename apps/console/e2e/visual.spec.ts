@@ -692,7 +692,7 @@ const PAUSED = [
     ts: new Date(END - 30 * 60_000).toISOString(),
     work_item: null,
     type: 'controls.changed',
-    version: 3,
+    version: 4,
     actor: 'martin',
     summary: 'Martin turned auto-rollback off',
     payload: {
@@ -1240,8 +1240,7 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
       await ready(page);
       const controls = page.locator('article.controls');
       await controls.getByRole('button', { name: 'Just one' }).click();
-      await controls.getByLabel('Work item #').fill('1329');
-      await controls.getByLabel('Work item #').blur();
+      await controls.getByRole('combobox', { name: 'Add a work item' }).press('ArrowDown');
       await expect(controls).toHaveScreenshot(`m07-controls-just-one-${width}.png`);
     });
   });

@@ -1148,7 +1148,7 @@ describe('the line', () => {
     expect(it.steps.requests.map((r) => [r.workItem, r.agent])).toEqual([[broken, 'planner']]);
     expect(await stage(cosmetic)).toBeUndefined();
     // Just the cosmetic one: taken on the next pass, though the broken one waits for Build, and nothing else moves.
-    const take = { kind: 'just-one', workItem: cosmetic } as const;
+    const take = { kind: 'just-one', workItems: [cosmetic] } as const;
     await controls({ take, change: { control: 'take', before: { kind: 'every' }, after: take } });
     await it.pass();
     expect(it.steps.requests.map((r) => [r.workItem, r.agent]).slice(1)).toEqual([[cosmetic, 'planner']]);
@@ -1159,6 +1159,27 @@ describe('the line', () => {
     expect(it.steps.requests.at(-1)?.agent).toBe('coder');
   });
 
+  it('carries a work item Just one chose on to its end once Martin adds another, side by side', async () => {
+    const first = await ticket('broken', '/search');
+    const second = await ticket('cosmetic', '/');
+    const other = await ticket('broken', '/contact');
+    const it = line(AGENTS, events);
+    const one = { kind: 'just-one', workItems: [first] } as const;
+    await controls({ take: one, change: { control: 'take', before: { kind: 'every' }, after: one } });
+    await it.pass(); // the first one's planner
+    const both = { kind: 'just-one', workItems: [first, second] } as const;
+    await controls({ take: both, change: { control: 'take', before: one, after: both } });
+    await it.pass(); // the first one's coder, and the second one's planner beside it
+    expect(
+      it.steps.requests
+        .slice(1)
+        .map((r) => `${r.workItem} ${r.agent}`)
+        .sort(),
+    ).toEqual([`${first} coder`, `${second} planner`].sort());
+    expect(await stage(first)).toBe('gates');
+    expect(await stage(other)).toBeUndefined();
+  });
+
   it('ends a work item Martin closed while it takes another, closing its pull request and issue', async () => {
     const broken = await ticket('broken', '/search');
     const it = line(AGENTS, events);
@@ -1166,7 +1187,7 @@ describe('the line', () => {
     await it.pass(); // the coder's pull request
     expect(await stage(broken)).toBe('gates');
     const cosmetic = await ticket('cosmetic', '/');
-    const take = { kind: 'just-one', workItem: cosmetic } as const;
+    const take = { kind: 'just-one', workItems: [cosmetic] } as const;
     await controls({ take, change: { control: 'take', before: { kind: 'every' }, after: take } });
     await it.pass(); // the cosmetic one's planner, and nothing of the broken one's
     const before = it.github.acts.length;

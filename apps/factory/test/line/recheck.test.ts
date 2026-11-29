@@ -475,7 +475,7 @@ describe('a spec that overlaps work in flight', () => {
     expect(await stage(first)).toBe('build');
 
     const third = await planned('plan', 31, ['src/departments.ts']);
-    await setTake(database.admin, { kind: 'just-one', workItem: third });
+    await setTake(database.admin, { kind: 'just-one', workItems: [third] });
     await pass(line(probes).line);
     expect(await payloads(third, 'wait.started')).toEqual([]);
   });

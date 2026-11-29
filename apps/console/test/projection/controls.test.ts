@@ -135,7 +135,7 @@ describe('the line’s controls', () => {
     expect(changeAction({ control: 'auto-merge', before: false, after: true })).toBeUndefined();
     expect(changeAction({ control: 'auto-rollback', before: true, after: false })).toBe('auto-rollback.off');
     expect(changeAction({ control: 'auto-rollback', before: false, after: true })).toBe('auto-rollback.on');
-    expect(changeAction({ control: 'take', before: null, after: { kind: 'just-one', workItem: '7' } })).toBe(
+    expect(changeAction({ control: 'take', before: null, after: { kind: 'just-one', workItems: ['7'] } })).toBe(
       'take.widen',
     );
     for (const change of [

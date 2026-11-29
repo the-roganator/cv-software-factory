@@ -111,7 +111,7 @@ const controlsChanged = (
   ts,
   work_item: null,
   type: 'controls.changed',
-  version: 3,
+  version: 4,
   actor: 'martin',
   summary,
   payload,

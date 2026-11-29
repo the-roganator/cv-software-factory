@@ -41,7 +41,7 @@ export function environmentLook(
   const { prometheus, loki, tempo } = backends;
   const checks: [Dependency, (at: Date) => Promise<Omit<Reading, 'name'>>][] = [];
   if (prometheus) {
-    const older = (at: Date) => beforePrometheus(prometheus, at);
+    const older = (at: Date) => beforePrometheus(prometheus, at).catch(() => undefined);
     checks.push(['prometheus', (at) => scraping(prometheus, at, older)], ['disk', (at) => disk(prometheus, at, older)]);
   }
   // Loki and Tempo say nothing of how far back they keep, so the policy says it, as their values set it.
@@ -79,7 +79,10 @@ export function environmentLook(
   };
 }
 
-/** The reading of a time older than its backend keeps, or nothing when it keeps that time: asked only of a look that found nothing. */
+/**
+ * The reading of a time older than its backend keeps, or nothing when it keeps that time: asked only of a look that
+ * found nothing, which stands as it was if the backend cannot say.
+ */
 type Older = (at: Date) => Promise<Omit<Reading, 'name'> | undefined>;
 
 /** A reading of a time its backend keeps nothing from: neither healthy nor not. */

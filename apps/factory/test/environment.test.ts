@@ -197,6 +197,13 @@ describe('the look at what the senses read', () => {
       expect(readings.tempo).toEqual({ healthy: false, saw: 'no trace stored from anything in the 10 minutes before' });
     });
 
+    it('finds Prometheus unhealthy as before when it fails to say how far back it keeps', async () => {
+      const failing = { lowest: { status: 'error' } };
+      const readings = await byName(backends({ ...empty, ...failing }, started).look(stopped));
+      expect(readings.prometheus).toEqual({ healthy: false, saw: 'no scrape stored at the time, not even of itself' });
+      expect(readings.disk).toEqual({ healthy: null, saw: 'no measure of the cluster’s volumes' });
+    });
+
     it('cannot tell when Prometheus does not say how far back it keeps', async () => {
       const readings = await byName(backends({ ...empty, lowest: vector() }, started).look(stopped));
       expect(readings.disk).toEqual({ healthy: null, saw: 'no measure of the cluster’s volumes' });

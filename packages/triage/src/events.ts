@@ -74,7 +74,9 @@ export const healthy = (environment: Environment | undefined) => !environment ||
 
 /** What a sense reads that holds its signal: not healthy, or not checked when its backend keeps the time. */
 const holding = (environment: Environment) =>
-  environment.dependencies.filter((dependency) => dependency.healthy !== true && dependency.kept !== false);
+  environment.dependencies.filter(
+    (dependency) => dependency.healthy === false || (dependency.healthy === null && dependency.kept !== false),
+  );
 
 /** Writes a work item's events in order, with ids from the signal and one time for all of them. */
 class Writer {
@@ -379,7 +381,7 @@ export function environmentEvents(signal: Seen, signalId: string, workItem: stri
       stage: 'triage',
       kind: 'held',
       cause: 'environment',
-      reason: `${sense} found a new problem while ${which}: the factory’s environment may be at fault, not the app, and no agent can mend that. None has a ticket until Martin looks. Approving opens a ticket for each; rejecting closes them all.`,
+      reason: `${sense} found a new problem while ${which}: the factory’s environment may be at fault, not the app, and no agent can mend that. Approving opens a ticket for each; rejecting closes them all.`,
     },
   );
   const looked = unhealthy.map((dependency) => `${DEPENDENCY_NAMES[dependency.name]}, ${dependency.saw}`).join('; ');

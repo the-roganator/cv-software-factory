@@ -80,6 +80,34 @@ describe('a problem held while what its sense reads was not healthy', () => {
   });
 });
 
+describe('a problem held for every mix of what the log watcher reads', () => {
+  it('fits its events to the store, however many were not healthy and how many could not be checked', () => {
+    const names = ['prometheus', 'loki', 'tempo', 'disk'] as const;
+    const states = [true, false, null] as const;
+    for (let mix = 0; mix < states.length ** names.length; mix++) {
+      const dependencies = names.map((name, i) => ({
+        name,
+        healthy: states[Math.floor(mix / states.length ** i) % states.length] ?? null,
+        saw: 'x'.repeat(160),
+      }));
+      if (dependencies.every((dependency) => dependency.healthy === true)) continue;
+      const signal = {
+        sense: 'logs' as const,
+        check: 'every request leaves a record',
+        route: '/products/:slug',
+        version: 'v0.9.2',
+        symptom: 'missing-log' as const,
+        observedAt: '2026-10-13T19:47:57.000Z',
+        artifacts: [],
+        environment: { at: '2026-10-13T19:47:57.000Z', dependencies },
+      };
+      for (const event of environmentEvents(signal, 'signal-1', '1037', new Date(signal.observedAt))) {
+        expect(validate(event), JSON.stringify(dependencies.map((d) => d.healthy))).toEqual({ ok: true });
+      }
+    }
+  });
+});
+
 describe('whether what a sense reads holds its signal', () => {
   const at = '2026-11-17T21:21:35.000Z';
   const environment = (...dependencies: { healthy: boolean | null; kept?: false }[]) => ({
@@ -95,6 +123,7 @@ describe('whether what a sense reads holds its signal', () => {
 
   it('is not with one unhealthy, or one that could not be checked', () => {
     expect(healthy(environment({ healthy: false }))).toBe(false);
+    expect(healthy(environment({ healthy: false, kept: false }))).toBe(false);
     expect(healthy(environment({ healthy: null }, { healthy: null, kept: false }))).toBe(false);
   });
 });

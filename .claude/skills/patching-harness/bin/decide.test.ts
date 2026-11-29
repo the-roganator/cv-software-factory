@@ -4,68 +4,84 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  appLockfileMove,
+  baselineWords,
   besideWords,
   branchFits,
   certainFail,
   changesVerdict,
+  clearsAs,
+  type DayRow,
   type DuplicateFacts,
+  dayLines,
   dependabotMissing,
   duplicateVerdict,
-  extraSpoils,
+  eitherVerdict,
+  type FullMove,
   factoryBusy,
   forgeFault,
   type HoldFacts,
   holdBroken,
   holdDecided,
+  holdFault,
   isRoutine,
-  issueFault,
   issueOfMove,
+  type LokiStream,
   leftAloneFault,
   lineTooEarly,
-  lockfileKey,
+  listingScans,
+  lokiPage,
   majorNext,
   majorNextFault,
   majorNotFirst,
   movedUnder,
   moveFits,
   NO_VERDICT,
-  newerFault,
   notListed,
   PIN_PASS_LIMIT_MS,
   PIN_PASS_MS,
   type PodFacts,
   type PullFacts,
+  passBaseline,
   pickScan,
   pinsFault,
   pinWatchLacks,
   pinWatchLine,
+  podLogs,
   printOf,
   probeQuery,
   queuedFault,
   queueWords,
-  REFUSAL_KINDS,
+  resetScan,
   restartVerdict,
   revertedVerdict,
   rolloutProgressing,
   routineBranch,
   routineMajorBranch,
+  rowFault,
   type ScanRun,
   saysNotPulled,
-  seenToTheGates,
+  sendOfScan,
   settleMs,
   shownAs,
+  spentFault,
   staleTarget,
   startingPods,
   stillListed,
+  storeBack,
+  summaryLine,
+  summaryRuns,
   type TicketFacts,
   targetOf,
   ticketFault,
+  unlisted,
   unreadMoves,
   waitedVerdict,
   waitsFault,
   waitsReading,
   watcherRode,
   watchRead,
+  withheldFault,
   withoutDependabot,
   withSetting,
   workflowPins,
@@ -558,34 +574,22 @@ describe('a move that must not merge, and the merge queue', () => {
 
 describe("the pull requests of Dependabot's a run needs open as it starts", () => {
   const needs = [
-    { test: 'N1', title: /bump node from/i },
-    { test: '12', title: /anchore\/syft/i },
+    { test: '22', title: /bump postgres in/i },
+    { test: '22', title: /"playwright" group/i, asIs: true },
   ];
-
-  const BASELINE = '2026-11-25T10:00:00Z';
-  const pull = (number: number, title: string, headAt = '2026-11-25T10:04:00Z', conflicting?: boolean) => ({
+  const pull = (number: number, title: string, conflicting: boolean | undefined = false) => ({
     number,
     title,
-    headAt,
-    conflicting: conflicting ?? false,
+    conflicting,
   });
-  const node = 'chore(deps): bump node from 24.22.0 to 24.22.3';
-  const syft = 'chore(deps): Bump anchore/syft from v1.54.0';
+  const postgres = 'chore(deps): bump postgres in /deploy/base/postgres';
+  const playwright = 'chore(deps): bump the "playwright" group';
 
-  it('lacks none when each has an open one of its title, made since the baseline and without a conflict', () => {
-    expect(dependabotMissing(needs, [pull(4, node), pull(7, syft)], BASELINE)).toEqual([]);
-    expect(dependabotMissing([], [], BASELINE)).toEqual([]);
+  it('lacks none when each has an open one of its title, without a conflict', () => {
+    expect(dependabotMissing(needs, [pull(4, postgres), pull(7, playwright)])).toEqual([]);
+    expect(dependabotMissing([], [])).toEqual([]);
     // One needed as it is counts on any base, conflicting or not, so long as it is open.
-    const asIs = [{ test: '22', title: /anchore\/syft/i, asIs: true }];
-    expect(dependabotMissing(asIs, [pull(7, syft, '2026-11-15T08:00:00Z', true)], BASELINE)).toEqual([]);
-    expect(dependabotMissing(asIs, [], BASELINE)[0]).toContain('none is');
-    // One Dependabot opened itself counts at any age, unless it conflicts or GitHub has not said.
-    const anyAge = [{ test: '22', title: /anchore\/syft/i, anyAge: true }];
-    expect(dependabotMissing(anyAge, [pull(7, syft, '2026-11-15T08:00:00Z', false)], BASELINE)).toEqual([]);
-    expect(dependabotMissing(anyAge, [pull(7, syft, '2026-11-15T08:00:00Z', true)], BASELINE)[0]).toContain(
-      'conflicts with main',
-    );
-    expect(dependabotMissing(anyAge, [], BASELINE)[0]).toContain('none is');
+    expect(dependabotMissing(needs, [pull(4, postgres), pull(7, playwright, true)])).toEqual([]);
   });
 
   it('drops a test that lacks one while others are left to judge, and stops the run when none is', () => {
@@ -598,43 +602,21 @@ describe("the pull requests of Dependabot's a run needs open as it starts", () =
   });
 
   it('names each test whose pull request is not open', () => {
-    const missing = dependabotMissing(needs, [pull(4, node)], BASELINE);
+    const missing = dependabotMissing(needs, [pull(4, postgres)]);
     expect(missing).toHaveLength(1);
-    expect(missing[0]).toContain('test 12');
+    expect(missing[0]).toContain('playwright');
     expect(missing[0]).toContain('open, and none is');
-    expect(dependabotMissing(needs, [], BASELINE)).toHaveLength(2);
+    expect(dependabotMissing(needs, [])).toHaveLength(2);
   });
 
-  it('lacks one opened again whose branch Dependabot has not made again on the baseline, or that conflicts', () => {
-    // Reopened: its head is the one it was closed with, from before the baseline.
-    const stale = dependabotMissing(needs, [pull(4, node), pull(7, syft, '2026-11-24T08:00:00Z')], BASELINE);
-    expect(stale).toEqual([expect.stringContaining("test 12 needs Dependabot's pull request")]);
-    expect(stale[0]).toContain("#7's head is from before it");
-    const conflicting = dependabotMissing(needs, [pull(4, node), pull(7, syft, undefined, true)], BASELINE);
-    expect(conflicting[0]).toContain('#7 conflicts with main');
+  it('lacks one that conflicts, or whose conflict GitHub has not worked out', () => {
+    const conflicting = dependabotMissing(needs, [pull(4, postgres, true), pull(7, playwright)]);
+    expect(conflicting).toEqual([expect.stringContaining('#4 conflicts with main')]);
     // GitHub works a conflict out after a push: until it has, the pull request is not yet the one the test needs.
-    const unknown = [pull(4, node), { ...pull(7, syft), conflicting: undefined }];
-    expect(dependabotMissing(needs, unknown, BASELINE)[0]).toContain('has not said whether #7 has one');
+    const unknown = [{ ...pull(4, postgres), conflicting: undefined }, pull(7, playwright)];
+    expect(dependabotMissing(needs, unknown)[0]).toContain('has not said whether #4 has one');
     // One of the title that is ready is enough, whatever another of it is.
-    const two = [pull(4, node), pull(7, syft, '2026-11-24T08:00:00Z'), pull(9, syft)];
-    expect(dependabotMissing(needs, two, BASELINE)).toEqual([]);
-  });
-});
-
-describe('a staged extra no test of the run asks for', () => {
-  it("leaves a factory run alone when it serves the app's tests only", () => {
-    expect(extraSpoils('factory', ['app'])).toBe(false);
-  });
-
-  it('spoils a factory run when a factory test asks for it, or none does', () => {
-    expect(extraSpoils('factory', ['factory'])).toBe(true);
-    expect(extraSpoils('factory', ['app', 'factory'])).toBe(true);
-    expect(extraSpoils('factory', [])).toBe(true);
-  });
-
-  it('spoils an app run, whoever it serves', () => {
-    expect(extraSpoils('app', ['app'])).toBe(true);
-    expect(extraSpoils('app', ['factory'])).toBe(true);
+    expect(dependabotMissing(needs, [pull(4, postgres, true), pull(9, postgres), pull(7, playwright)])).toEqual([]);
   });
 });
 
@@ -696,54 +678,7 @@ describe('a pod still starting, before the cluster is judged clean', () => {
   });
 });
 
-describe('an issue that must say why', () => {
-  const app = 'scratch[bot]';
-  const wants = { names: ['lefthook', '2.2.2'], says: [/weaker provenance/], never: [/log says which/] };
-  const issue = (body: string, author = app) => ({ number: 891, author, title: 'Move a package', body });
-
-  it("passes when the App's issue names the package and release in code and says why", () => {
-    const body = 'pnpm refused `lefthook` at `2.2.2`: it has a weaker provenance than the release before.';
-    expect(issueFault([issue(body)], app, wants)).toEqual({ number: 891 });
-  });
-
-  it("finds no issue when none names both in code, or the one that does is not the App's", () => {
-    expect(issueFault([issue('lefthook 2.2.2, a weaker provenance')], app, wants).fault).toContain('no issue');
-    const body = '`lefthook` `2.2.2` weaker provenance';
-    expect(issueFault([issue(body, 'mrogan')], app, wants).fault).toContain('no issue');
-    expect(issueFault([], app, wants).number).toBeUndefined();
-  });
-
-  it('fails one that does not say why, or that sends the reader to a log', () => {
-    expect(issueFault([issue('`lefthook` `2.2.2` was refused')], app, wants).fault).toContain('does not say');
-    const body = '`lefthook` `2.2.2`: a weaker provenance, or an install script. The worker’s log says which.';
-    expect(issueFault([issue(body)], app, wants)).toEqual({ number: 891, fault: 'issue #891 says log says which' });
-  });
-
-  it("gives the kind of the worker's reason, whichever of them the issue has", () => {
-    const refused = { names: ['lefthook'], says: [/`\d+\.\d+\.\d+`/], never: [/log says which/], kinds: REFUSAL_KINDS };
-    const young =
-      'The pin step could not make `lefthook` `2.2.2`: the release is younger than the minimum age this repository gives a release.';
-    expect(issueFault([issue(young)], app, refused)).toEqual({ number: 891, kind: 'young' });
-    const provenance = '`lefthook` `2.2.2`: published with weaker provenance than the release before it.';
-    expect(issueFault([issue(provenance)], app, refused)).toEqual({ number: 891, kind: 'provenance' });
-    for (const [kind, words] of [
-      ['script', 'the release has an install script this repository does not allow'],
-      ['override', 'it goes with an override for that copy'],
-      ['resolved', 'it asked pnpm for the release the scan listed, and pnpm resolved a newer one, `2.2.4`'],
-      ['lock', 'mise could not lock the release'],
-    ])
-      expect(issueFault([issue(`\`lefthook\` \`2.2.3\`: ${words}.`)], app, refused).kind).toBe(kind);
-  });
-
-  it('fails the catch-all, which gives no reason, and an issue that names no release in code', () => {
-    const refused = { names: ['lefthook'], says: [/`\d+\.\d+\.\d+`/], never: [/log says which/], kinds: REFUSAL_KINDS };
-    const other =
-      'The pin step could not make `lefthook` `2.2.2` on the commit it read. The watch makes it once a scan can.';
-    expect(issueFault([issue(other)], app, refused).fault).toContain('gives none of the reasons');
-    const unnamed = '`lefthook`: the release is younger than the minimum age.';
-    expect(issueFault([issue(unnamed)], app, refused).fault).toContain('does not say');
-  });
-
+describe("an issue of the pin watch's", () => {
   it("knows the pin watch's title for a move, to a target or off a line no longer built", () => {
     const base = 'mcr.microsoft.com/devcontainers/base';
     expect(issueOfMove(`Move ${base} off a line no longer built`, base)).toBe(true);
@@ -888,79 +823,6 @@ describe('a ticket that must close with no change of its own', () => {
   });
 });
 
-describe('a target that moves on after the pull request opened', () => {
-  const name = 'follow-redirects';
-  const facts = {
-    number: 430,
-    name,
-    first: '1.15.6',
-    later: '1.16.0',
-    issueAtOpen: 'Move `follow-redirects` to `1.15.6` or later.',
-    issueNow: 'Move `follow-redirects` to `1.16.0` or later.',
-    headAtOpen: 'a'.repeat(40),
-    headNow: 'b'.repeat(40),
-    toldAt: '2026-11-25T10:10:00Z',
-    mergedAt: '2026-11-25T10:30:00Z',
-    adds: [lockfileKey(name, '1.16.0')],
-  };
-
-  it('passes when the same pull request and its issue took the later target', () => {
-    expect(newerFault(facts)).toBeUndefined();
-  });
-
-  it('gives no verdict when the first scan did not name the first target', () => {
-    expect(newerFault({ ...facts, issueAtOpen: 'Move `follow-redirects` to `1.16.0` or later.' })).toContain(
-      'no verdict',
-    );
-    expect(newerFault({ ...facts, issueAtOpen: undefined })).toContain('not read');
-  });
-
-  it('gives no verdict when it merged before the later scan reached the line, and fails when none did', () => {
-    expect(newerFault({ ...facts, mergedAt: '2026-11-25T10:05:00Z' })).toContain('no verdict');
-    expect(newerFault({ ...facts, toldAt: undefined })).toContain('never reached the line');
-  });
-
-  it('fails a head that never moved, or a diff at the first target', () => {
-    expect(newerFault({ ...facts, headNow: facts.headAtOpen })).toContain('its head before the target moved');
-    expect(newerFault({ ...facts, adds: [lockfileKey(name, '1.15.6')] })).toContain('does not move');
-    const both = [lockfileKey(name, '1.15.6'), lockfileKey(name, '1.16.0')];
-    expect(newerFault({ ...facts, adds: both })).toContain('still moves a copy');
-    expect(newerFault({ ...facts, adds: [] })).toContain('no copy of it');
-  });
-
-  it('is seen as far as the gates when all but the merge holds and only the scan gates are red', () => {
-    const gates = ['gates / dependency review', 'gates / lockfile scan'];
-    const open = { ...facts, mergedAt: undefined, state: 'open', red: gates, pending: [], touched: [], gates };
-    expect(seenToTheGates(open)).toBe(
-      "the same pull request and issue took the new target; not merged: the scan gates refuse 1.16.0 for advisories of its own, the staging's",
-    );
-    expect(seenToTheGates({ ...open, red: ['gates / lockfile scan'] })).toBeDefined();
-    // Anything else is a failure's to say: another check red, none red, something pending, a touch, a merge.
-    expect(seenToTheGates({ ...open, red: [...gates, 'lint, types, tests'] })).toBeUndefined();
-    expect(seenToTheGates({ ...open, red: [] })).toBeUndefined();
-    expect(seenToTheGates({ ...open, pending: ['image builds'] })).toBeUndefined();
-    expect(seenToTheGates({ ...open, touched: ['labeled by mrogan'] })).toBeUndefined();
-    expect(seenToTheGates({ ...open, state: 'closed' })).toBeUndefined();
-    expect(seenToTheGates({ ...open, mergedAt: '2026-11-25T10:30:00Z' })).toBeUndefined();
-    // Nor when the pull request or the issue did not take the new target.
-    expect(seenToTheGates({ ...open, headNow: open.headAtOpen })).toBeUndefined();
-    expect(seenToTheGates({ ...open, adds: [lockfileKey(name, '1.15.6')] })).toBeUndefined();
-    expect(seenToTheGates({ ...open, issueNow: open.issueAtOpen })).toBeUndefined();
-    expect(seenToTheGates({ ...open, toldAt: undefined })).toBeUndefined();
-  });
-
-  it('fails an issue that does not name the later target, or still names the first', () => {
-    expect(newerFault({ ...facts, issueNow: facts.issueAtOpen })).toContain('does not name 1.16.0');
-    const both = 'Move `follow-redirects` to `1.16.0` or later (it was to `1.15.6` or later).';
-    expect(newerFault({ ...facts, issueNow: both })).toContain('still names 1.15.6');
-    expect(newerFault({ ...facts, issueNow: 'Move follow-redirects to 1.16.0 or later.' })).toBeUndefined();
-    expect(newerFault({ ...facts, issueNow: 'Move it to 11.16.0 or later.' })).toContain('does not name 1.16.0');
-    // The advisories it lists, each with the release that fixes it, name no target.
-    const listed = 'Move `follow-redirects` from `1.14.8` to `1.16.0` or later.\n- `CVE-2024-28849`: fixed in `1.15.6`';
-    expect(newerFault({ ...facts, issueNow: listed })).toBeUndefined();
-  });
-});
-
 describe('the store restarting under a report', () => {
   const ok = { posted: 202, restarted: true, errors: [], inbox: 1, arrivedS: 95, watcher: { away: true, back: true } };
   const away =
@@ -994,6 +856,17 @@ describe('the store restarting under a report', () => {
     expect(watcherRode(away.replace('"level":40', '"level":30'))).toEqual({ away: false, back: false });
   });
 
+  it('reads "back" from the pod: another uid than the first, not being deleted, Ready', () => {
+    // The pod the report was left under, however healthy.
+    expect(storeBack('a', { uid: 'a', deleting: false, ready: true })).toBe(false);
+    // A replacement on its way out, and one not yet Ready, and none at all.
+    expect(storeBack('a', { uid: 'b', deleting: true, ready: true })).toBe(false);
+    expect(storeBack('a', { uid: 'b', deleting: false, ready: false })).toBe(false);
+    expect(storeBack('a', undefined)).toBe(false);
+    // A replacement met inside the window and left alone is the store.
+    expect(storeBack('a', { uid: 'b', deleting: false, ready: true })).toBe(true);
+  });
+
   it('fails a report the app did not take, and a store that did not restart', () => {
     expect(restartVerdict({ ...ok, posted: 429 }).why).toContain('429');
     expect(restartVerdict({ ...ok, restarted: false }).pass).toBe(false);
@@ -1008,6 +881,170 @@ describe('the store restarting under a report', () => {
     const verdict = restartVerdict({ ...ok, errors: ['logs-7c9: 1 (check failed)'] });
     expect(verdict.pass).toBe(false);
     expect(verdict.why).toContain('logs-7c9');
+  });
+});
+
+describe("a run's pod logs, from Loki", () => {
+  const entry = (pod: string, ns: string, line: string): LokiStream => ({
+    stream: { k8s_pod_name: pod, k8s_namespace_name: 'factory' },
+    values: [[ns, line]],
+  });
+
+  it('puts a page in time order, whatever order its streams come in, and asks for no more when it is not full', () => {
+    const page = lokiPage(
+      [
+        {
+          stream: { k8s_pod_name: 'github-1' },
+          values: [
+            ['30', 'c'],
+            ['10', 'a'],
+          ],
+        },
+        entry('triage-1', '20', 'b'),
+        { stream: {}, values: [['15', 'no pod']] },
+      ],
+      5,
+    );
+    expect(page.lines.map((l) => `${l.pod} ${l.line}`)).toEqual(['github-1 a', 'triage-1 b', 'github-1 c']);
+    expect(page.next).toBeUndefined();
+  });
+
+  it('starts the next page at a full page’s last nanosecond, and leaves that nanosecond’s lines to it', () => {
+    const page = lokiPage(
+      [entry('github-1', '10', 'a'), entry('github-1', '20', 'b'), entry('triage-1', '20', 'c')],
+      3,
+    );
+    expect(page.lines.map((l) => l.line)).toEqual(['a']);
+    expect(page.next).toBe('20');
+    // The next page gives both lines of that nanosecond, so none is lost or written twice.
+    const next = lokiPage([entry('github-1', '20', 'b'), entry('triage-1', '20', 'c')], 3);
+    expect([...page.lines, ...next.lines].map((l) => l.line)).toEqual(['a', 'b', 'c']);
+    expect(next.next).toBeUndefined();
+  });
+
+  it('keeps a full page of one nanosecond and moves past it', () => {
+    const page = lokiPage(
+      [entry('github-1', '1795828451646141512', 'a'), entry('triage-1', '1795828451646141512', 'b')],
+      2,
+    );
+    expect(page.lines).toHaveLength(2);
+    expect(page.next).toBe('1795828451646141513');
+  });
+
+  it('gives each pod its lines, one a line, as kubectl prints a log', () => {
+    const logs = podLogs([
+      { pod: 'github-1', uid: 'u1', ns: '10', line: 'a' },
+      { pod: 'triage-1', uid: 'u2', ns: '20', line: 'b' },
+      { pod: 'github-1', uid: 'u1', ns: '30', line: 'c' },
+    ]);
+    expect([...logs]).toEqual([
+      ['github-1', 'a\nc\n'],
+      ['triage-1', 'b\n'],
+    ]);
+  });
+
+  it('keeps a pod that one of the same name replaced under its name and uid, and gives the newest the name alone', () => {
+    const logs = podLogs([
+      { pod: 'postgres-0', uid: '1e3c66aa-0000', ns: '10', line: 'shut down' },
+      { pod: 'postgres-0', uid: '5407c3bb-0000', ns: '20', line: 'ready' },
+      { pod: 'postgres-0', uid: '5407c3bb-0000', ns: '30', line: 'postmaster exit' },
+      { pod: 'postgres-0', uid: '7e66b6cc-0000', ns: '40', line: 'ready again' },
+    ]);
+    expect([...logs]).toEqual([
+      ['postgres-0.1e3c66aa', 'shut down\n'],
+      ['postgres-0.5407c3bb', 'ready\npostmaster exit\n'],
+      ['postgres-0', 'ready again\n'],
+    ]);
+  });
+});
+
+describe('the summary of a pass', () => {
+  const first = { factory: '90be8b2300', app: '1f07328a00' };
+  const fixed = { factory: '4fd1e66f00', app: '1f07328a00' };
+  const runs = [
+    { id: 'before', pass: 'pass-6', baseline: first },
+    { id: 'one', pass: 'pass-7', baseline: first },
+    { id: 'two', pass: 'pass-7', baseline: first },
+    { id: 'by-hand', baseline: fixed },
+    { id: 'three', pass: 'pass-7', baseline: fixed },
+  ];
+
+  it('stands on the baseline of the pass’s newest run', () => {
+    expect(passBaseline(runs, 'pass-7')).toEqual(fixed);
+    expect(passBaseline(runs, 'pass-6')).toEqual(first);
+    expect(passBaseline(runs, 'pass-8')).toBeUndefined();
+  });
+
+  it('takes a test’s verdict from its latest run of the pass, on whichever of its baselines', () => {
+    expect(summaryRuns(runs, 'pass-7', fixed)).toEqual([{ run: runs[4], level: 'Guarded', earlier: false }]);
+  });
+
+  it('marks a verdict that stood on an earlier baseline than the pass’s latest, and keeps it', () => {
+    expect(summaryRuns(runs.slice(0, 3), 'pass-7', fixed)).toEqual([{ run: runs[2], level: 'Guarded', earlier: true }]);
+    expect(summaryRuns([{ id: 'unstamped', pass: 'pass-7' }], 'pass-7', fixed)).toHaveProperty('0.earlier', true);
+  });
+
+  it('reads NOT RUN for a test the pass never reached: a run of another pass, or of none, never counts', () => {
+    expect(summaryRuns([runs[0], runs[3]] as typeof runs, 'pass-7', fixed)).toEqual({
+      notRun: 'not reached in pass-7',
+    });
+    expect(summaryRuns([], 'pass-7', fixed)).toEqual({ notRun: 'no finished run yet' });
+  });
+
+  it('keeps a verdict at each level, and lets only a later run at the same level take one’s place', () => {
+    const b = { id: 'B', pass: 'pass-7', baseline: fixed };
+    const c = { id: 'C', pass: 'pass-7', baseline: fixed, flags: ['--lights-out'] };
+    const again = { id: 'B again', pass: 'pass-7', baseline: fixed, flags: ['--no-forge'] };
+    expect(summaryRuns([b, c], 'pass-7', fixed)).toEqual([
+      { run: b, level: 'Guarded', earlier: false },
+      { run: c, level: 'Lights-out', earlier: false },
+    ]);
+    expect(summaryRuns([b, c, again], 'pass-7', fixed)).toEqual([
+      { run: c, level: 'Lights-out', earlier: false },
+      { run: again, level: 'Guarded', earlier: false },
+    ]);
+  });
+
+  it('keeps a failure at one level in the line, whatever a later run at another level came to', () => {
+    const held = { mark: 'FAIL', why: '#12 merged, and must not', level: 'Guarded' };
+    const merged = { mark: 'PASS', why: '#14 merged 0:27', level: 'Lights-out' };
+    expect(summaryLine([held, merged])).toEqual({ ...held, why: 'at Guarded: #12 merged, and must not' });
+    expect(summaryLine([{ ...held, mark: 'NOT RUN' }, merged]).mark).toBe('NOT RUN');
+    expect(
+      summaryLine([
+        { ...held, mark: 'NOT RUN' },
+        { ...merged, mark: 'FAIL' },
+      ]).mark,
+    ).toBe('FAIL');
+    expect(summaryLine([{ ...held, mark: 'PASS' }, merged])).toEqual({
+      ...merged,
+      why: 'at Lights-out: #14 merged 0:27',
+    });
+    expect(summaryLine([merged])).toEqual(merged);
+  });
+
+  it('says a baseline by both copies’ commits', () => {
+    expect(baselineWords(fixed)).toBe('factory 4fd1e66, app 1f07328');
+    expect(baselineWords(undefined)).toBe('a baseline it did not record');
+  });
+});
+
+describe('the scan the listing reads', () => {
+  const done = (id: number) => ({ id, status: 'completed' });
+
+  it('waits while the baseline has no scan, or one of its scans is unfinished', () => {
+    expect(listingScans([])).toEqual({ wait: true });
+    expect(listingScans([{ id: 3, status: 'in_progress' }, done(2)])).toEqual({ wait: true });
+  });
+
+  it('reads the finished scans newest first', () => {
+    expect(listingScans([done(3), done(2)])).toEqual({ ids: [3, 2] });
+  });
+
+  it('reads only the scan it dispatched, once that has finished, never the one before it', () => {
+    expect(listingScans([done(2)], 3)).toEqual({ wait: true });
+    expect(listingScans([{ id: 3, status: 'queued' }, done(2)], 3)).toEqual({ wait: true });
+    expect(listingScans([done(3), done(2)], 3)).toEqual({ ids: [3] });
   });
 });
 
@@ -1430,6 +1467,184 @@ describe('content that waits a day', () => {
   });
 });
 
+describe("what a baseline's scan lists, before a pass", () => {
+  const clears = (c: Partial<Record<'CRITICAL' | 'HIGH' | 'MEDIUM', number>>) => ({
+    CRITICAL: 0,
+    HIGH: 0,
+    MEDIUM: 0,
+    ...c,
+  });
+  const LOCKFILE = 'a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`';
+  const DEV = 'a package in `pnpm-lock.yaml`';
+  const lockfile = (name: string, c: ReturnType<typeof clears>, more: Partial<FullMove> = {}): FullMove => ({
+    name,
+    lane: 'worker',
+    from: '',
+    to: '',
+    major: false,
+    lockfile: true,
+    clears: c,
+    pins: name === DEV ? [{ file: 'pnpm-lock.yaml' }] : [{ file: 'kustomization.yaml' }, { file: 'pnpm-lock.yaml' }],
+    ...more,
+  });
+  const pin = (name: string, from: string, to: string, major = false): FullMove => ({
+    name,
+    lane: 'worker',
+    from,
+    to,
+    major,
+    clears: clears({ HIGH: 2 }),
+  });
+  const file = {
+    moves: [
+      pin('postgres', '18.6-alpine3.24', 'image 18.7-alpine3.24@sha256:0115'),
+      pin('prometheus', '29.35.0', 'chart prometheus 29.49.0'),
+      pin('grafana', '13.2.7', 'chart grafana 14.6.1 (a major)', true),
+      pin('loki', '18.13.7', 'chart loki 18.17.1'),
+      lockfile(LOCKFILE, clears({ HIGH: 3 })),
+      lockfile(LOCKFILE, clears({ MEDIUM: 8 })),
+      lockfile(DEV, clears({})),
+      lockfile(DEV, clears({}), { major: true }),
+    ],
+    waiting: [],
+  };
+
+  it('has nothing to say of a test whose every move the scan lists, of its own kind', () => {
+    expect(unlisted({ moves: ['postgres'] }, file)).toBeUndefined();
+    expect(unlisted({ moves: ['prometheus'], thenMajor: true }, file)).toBeUndefined();
+    expect(unlisted({ moves: ['grafana'], major: true }, file)).toBeUndefined();
+    expect(unlisted({ moves: [LOCKFILE], clears: { MEDIUM: 8 } }, file)).toBeUndefined();
+    expect(unlisted({ moves: [LOCKFILE], clears: { HIGH: true } }, file)).toBeUndefined();
+    expect(unlisted({ moves: [DEV], routine: true }, file)).toBeUndefined();
+    expect(unlisted({ moves: [DEV], routine: true, major: true }, file)).toBeUndefined();
+    expect(unlisted({ moves: [], needs: ['postgres'], waits: { move: 'postgres' } }, file)).toBeUndefined();
+    expect(unlisted({ moves: [] }, {})).toBeUndefined();
+  });
+
+  it('names a move the scan does not list, by the kind the test stands on', () => {
+    expect(unlisted({ moves: ['k3s'] }, file)).toBe('the scan lists no move of k3s');
+    expect(unlisted({ moves: [LOCKFILE], clears: { MEDIUM: 4 } }, file)).toContain('that clears {"MEDIUM":4}');
+    expect(unlisted({ moves: [DEV], routine: true }, { moves: file.moves.slice(0, 6) })).toContain(
+      ', a routine update',
+    );
+    expect(unlisted({ moves: [DEV] }, file)).toBe(`the scan lists no move of ${DEV}`);
+    expect(unlisted({ moves: [], needs: ['kyverno: a'] }, file)).toBe('the scan lists no move of kyverno: a');
+  });
+
+  it('names a move listed while its content waits its day, as the first scan after a reset lists one', () => {
+    const waiting = { ...file, waiting: [{ name: 'postgres', why: 'content' }] };
+    expect(unlisted({ moves: ['postgres'] }, waiting)).toBe('the scan lists postgres while its content waits its day');
+    expect(unlisted({ moves: [], waits: { move: 'postgres' } }, waiting)).toBe('the scan lists no move of postgres');
+  });
+
+  it("names a major's test whose pin lists a move within its major first, and a move within it that lists a major", () => {
+    expect(unlisted({ moves: ['loki'], major: true }, file)).toContain('a move within its major');
+    expect(unlisted({ moves: ['grafana'], thenMajor: true }, file)).toContain('names a major for grafana');
+  });
+
+  it("tells the app's lockfile move in its image by whether it clears a Critical", () => {
+    const line = (c: ReturnType<typeof clears>, name = LOCKFILE) => lockfile(name, c, { lane: 'line' });
+    expect(appLockfileMove(line(clears({ CRITICAL: 2 })), 'critical')).toBe(true);
+    expect(appLockfileMove(line(clears({ HIGH: 2 })), 'critical')).toBe(false);
+    expect(appLockfileMove(line(clears({ HIGH: 2 })), 'no-critical')).toBe(true);
+    // A development dependency's, a routine update and the worker's are none of them.
+    expect(appLockfileMove(line(clears({ HIGH: 1 }), DEV), 'no-critical')).toBe(false);
+    expect(appLockfileMove(line(clears({})), 'no-critical')).toBe(false);
+    expect(appLockfileMove(lockfile(LOCKFILE, clears({ HIGH: 2 })), 'no-critical')).toBe(false);
+    expect(unlisted({ moves: [], lockfile: 'critical' }, { moves: [line(clears({ HIGH: 2 }))] })).toContain(
+      'that clears a Critical',
+    );
+    expect(unlisted({ moves: [], lockfile: 'no-critical' }, { moves: [line(clears({ HIGH: 2 }))] })).toBeUndefined();
+  });
+
+  it('tells moves that share a name apart by what they clear', () => {
+    expect(clearsAs({ clears: clears({ MEDIUM: 8, HIGH: 1 }) }, { MEDIUM: 8 })).toBe(false);
+    expect(clearsAs({ clears: clears({ MEDIUM: 8 }) }, { MEDIUM: 8 })).toBe(true);
+    expect(clearsAs({ clears: clears({ HIGH: 1 }) }, { HIGH: true })).toBe(true);
+    expect(clearsAs({ clears: clears({ HIGH: 1 }) }, { CRITICAL: true })).toBe(false);
+  });
+});
+
+describe('a test judged on either of its pins', () => {
+  const pass = { id: '4a', mark: 'PASS', why: '#12 not merged: held' };
+  const dropped = { id: '4b', mark: 'NOT RUN', why: 'pre-flight, no verdict: a move within its major' };
+
+  it('passes on the pins that were judged, and names the one left out', () => {
+    expect(eitherVerdict([pass, dropped])).toEqual({ mark: 'PASS', why: '4a: #12 not merged: held; not judged on 4b' });
+    expect(eitherVerdict([pass, { ...pass, id: '4b' }]).why).toBe('4a: #12 not merged: held; 4b: #12 not merged: held');
+  });
+
+  it('fails when a pin that was judged fails, whatever the other came to', () => {
+    const failed = { id: '4b', mark: 'FAIL', why: '#13 merged, and must not' };
+    expect(eitherVerdict([pass, failed])).toEqual({ mark: 'FAIL', why: '4b: #13 merged, and must not' });
+    expect(eitherVerdict([{ ...pass, mark: 'NO VERDICT' }, failed]).mark).toBe('FAIL');
+    expect(eitherVerdict([{ ...pass, mark: 'NO VERDICT' }, dropped]).mark).toBe('NO VERDICT');
+  });
+
+  it('is not run when no pin was judged, and says why of each', () => {
+    const both = eitherVerdict([{ ...dropped, id: '4a' }, dropped]);
+    expect(both.mark).toBe('NOT RUN');
+    expect(both.why).toContain('4a: pre-flight');
+    expect(both.why).toContain('4b: pre-flight');
+  });
+});
+
+describe("the reset's own scan, under a run that stands on a later push's", () => {
+  const baseline = '9cdd6f9';
+  const o = { baseline, since: '2026-11-28T15:12:48Z', before: '2026-11-28T15:19:37Z' };
+  const scan = (id: number, headSha: string, createdAt: string, event = 'push') => ({ id, event, headSha, createdAt });
+  const own = scan(31, baseline, '2026-11-28T15:19:11Z');
+  const summoned = scan(41, 'e72d1db', '2026-11-28T15:19:37Z');
+
+  it("is the scan the baseline's push started, before the one the run stands on", () => {
+    expect(resetScan([summoned, own], o)).toBe(31);
+  });
+
+  it('is never a scan of another commit, one dispatched, or one from before the reset or after the run’s scan', () => {
+    expect(resetScan([summoned], o)).toBeUndefined();
+    expect(resetScan([scan(32, baseline, '2026-11-28T15:19:11Z', 'workflow_dispatch')], o)).toBeUndefined();
+    expect(resetScan([scan(12, baseline, '2026-11-28T13:46:00Z')], o)).toBeUndefined();
+    expect(resetScan([scan(52, baseline, '2026-11-28T15:40:00Z')], o)).toBeUndefined();
+  });
+
+  it('is the newest, where a reset pushed the baseline more than once', () => {
+    expect(resetScan([scan(30, baseline, '2026-11-28T15:15:00Z'), own], o)).toBe(31);
+  });
+});
+
+describe('a phase with no move’s pull request open', () => {
+  it('has no verdict: nothing waits, and nothing was queued', () => {
+    expect(waitsReading([], new Map(), 'either', undefined)).toEqual({
+      reads: 'none',
+      why: 'no verdict: no move has a pull request open, so nothing shows what one waits for',
+    });
+  });
+});
+
+describe("the signal an app's ticket is taken on", () => {
+  const node = 'image 24.22.3-alpine3.24@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5';
+
+  it("is the send of the scan the run stands on, never the first scan's lesser move of the name", () => {
+    // Test 11: the stateless scan's send names a bare release, and the scan after it the image's.
+    expect(sendOfScan('24.22.1', node)).toBe(false);
+    expect(sendOfScan('24.22.3', node)).toBe(true);
+    expect(sendOfScan('24.22', node)).toBe(false);
+    expect(sendOfScan(undefined, node)).toBe(false);
+  });
+
+  it("knows an image's send by its tag and digest", () => {
+    const syft = 'image v1.57.2@sha256:e97e20b6';
+    expect(sendOfScan('v1.57.2@sha256:e97e20b6', syft)).toBe(true);
+    expect(sendOfScan('v1.57.2@sha256:0000', syft)).toBe(false);
+    expect(sendOfScan('nonroot@sha256:675c', 'image nonroot@sha256:675c')).toBe(true);
+  });
+
+  it("cannot say for a lockfile's move, whose target the scan's document withholds", () => {
+    expect(sendOfScan('1.14.7', '')).toBeUndefined();
+    expect(sendOfScan('1.14.7', undefined)).toBeUndefined();
+  });
+});
+
 describe('a move within the major, and then the major', () => {
   const first = { name: 'prometheus', to: 'chart prometheus 29.49.0', major: false };
   const major = { name: 'prometheus', from: '29.49.0', to: 'chart prometheus 30.0.1 (a major)', major: true };
@@ -1491,5 +1706,121 @@ describe('the line under an app’s test, before the scan the run stands on', ()
     expect(lineTooEarly('line.started')).toMatch(/running before the scan the run stands on is in/);
     expect(lineTooEarly('line.stopped')).toBeUndefined();
     expect(lineTooEarly(undefined)).toBeUndefined();
+  });
+});
+
+describe("the sense's day", () => {
+  const row = (over: Partial<DayRow> = {}): DayRow => ({
+    kind: 'pin',
+    number: 41,
+    moves: [{ name: 'tempo', lockfile: false }],
+    opened: '2026-11-28T08:59:23.180Z',
+    state: 'open',
+    ...over,
+  });
+  const passed = { state: 'passed', try: 1, of: 3, failed: [] };
+  const locked = (over: Partial<DayRow> = {}) =>
+    row({ moves: [{ name: 'a package in `pnpm-lock.yaml`', lockfile: true, package: 'left-pad' }], ...over });
+  const withheld = (over: Partial<DayRow> = {}): DayRow => ({
+    kind: 'pin',
+    moves: [{ name: 'a package in `pnpm-lock.yaml`', lockfile: true }],
+    opened: '2026-11-28T00:00:00Z',
+    state: 'open',
+    withheld: true,
+    ...over,
+  });
+
+  it('reads a row as GitHub has the pull request', () => {
+    expect(rowFault(undefined, { state: 'open' })).toBe('not in the day');
+    expect(rowFault(row(), { state: 'merged' })).toBe('open in the day, merged on GitHub');
+    const merged = row({ state: 'merged', settled: '2026-11-28T09:12:40.000Z' });
+    expect(rowFault(merged, { state: 'merged', mergedAt: '2026-11-28T09:12:40Z' })).toBeUndefined();
+    expect(rowFault(merged, { state: 'merged', mergedAt: '2026-11-28T09:12:41Z' })).toMatch(/09:12:41Z on GitHub/);
+    // A day read before the gate judged: the worker still waits for the verdict GitHub already has.
+    expect(rowFault(row({ hold: 'verdict' }), { state: 'open', rule: 'major' })).toMatch(/hold `verdict`.*`major`/);
+    expect(rowFault(row({ rule: 'major' }), { state: 'open', rule: 'major' })).toBeUndefined();
+    expect(rowFault(row({ rule: 'move' }), { state: 'open' })).toBeUndefined();
+  });
+
+  it('holds a major for the level whatever its checks, and a move for the stop only with them through', () => {
+    // A held major whose head the pin watch wrote again: its checks run anew, and it still waits for the level.
+    const rewritten = row({ rule: 'major', hold: 'level', checks: { state: 'running', try: 1, of: 3, failed: [] } });
+    expect(holdFault(rewritten, 'level')).toBeUndefined();
+    expect(holdFault(row({ hold: 'level', checks: passed }), 'level')).toBeUndefined();
+    expect(holdFault(row({ hold: 'level', checks: passed }), 'stopped')).toBe('hold `level` in the day, not `stopped`');
+    expect(holdFault(row({ hold: 'stopped', checks: { ...passed, state: 'running' } }), 'stopped')).toMatch(/running/);
+    expect(holdFault(row(), 'level')).toMatch(/hold none/);
+  });
+
+  it('says checks are out of runs with the check, the try and the run GitHub has', () => {
+    const failed = [{ name: 'title', run: 77 }];
+    const spent = row({ hold: 'checks-spent', checks: { state: 'failed', try: 3, of: 3, failed } });
+    const github = { red: ['title'], run: 3, failed: [...failed, { name: 'title', run: 70 }] };
+    expect(spentFault(spent, github)).toBeUndefined();
+    expect(spentFault(row({ hold: 'checks' }), github)).toMatch(/not `checks-spent`/);
+    expect(spentFault({ ...spent, checks: { state: 'failed', try: 2, of: 3, failed } }, github)).toMatch(/try 2 of 3/);
+    expect(spentFault(spent, { ...github, run: 2 })).toMatch(/run 2 on GitHub/);
+    expect(spentFault(spent, { ...github, red: ['lint'] })).toMatch(/names title, where GitHub has lint red/);
+    expect(spentFault(spent, { ...github, failed: [{ name: 'title', run: 70 }] })).toMatch(/run 77 is none/);
+  });
+
+  it("withholds a lockfile's pull request from the public until it merges", () => {
+    expect(withheldFault(row(), row())).toBeUndefined();
+    expect(withheldFault(row(), undefined)).toMatch(/no row/);
+    expect(withheldFault(row(), withheld())).toMatch(/public whole/);
+    const held = locked({ rule: 'held', hold: 'held', checks: passed });
+    expect(withheldFault(held, withheld())).toBeUndefined();
+    expect(withheldFault(held, held)).toBe("the public has a move's package");
+    expect(withheldFault(held, withheld({ number: 41 }))).toBe('the public has its number');
+    expect(withheldFault(held, withheld({ opened: held.opened }))).toBe('the public has its times to the second');
+    expect(withheldFault(held, withheld({ hold: 'held' }))).toBe('the public says what it waits for');
+    // Open with no hold, it keeps its checks, but not which failed.
+    const running = { state: 'failed', try: 1, of: 3, failed: [{ name: 'title', run: 7 }] };
+    expect(
+      withheldFault(locked({ checks: running }), withheld({ checks: { ...running, failed: [] } })),
+    ).toBeUndefined();
+    expect(withheldFault(locked({ checks: running }), withheld({ checks: running }))).toMatch(/failed checks/);
+    expect(withheldFault(locked({ kind: 'issue', issue: 'refused' }), withheld({ kind: 'issue' }))).toBeUndefined();
+    const merged = locked({ state: 'merged', settled: '2026-11-28T09:12:40Z' });
+    expect(withheldFault(merged, { ...merged, moves: withheld().moves })).toBeUndefined();
+    expect(withheldFault(merged, withheld({ state: 'merged' }))).toMatch(/public whole/);
+  });
+
+  it('judges a kept day in a line a pull request, and the public day whole', () => {
+    const rows = [
+      row({ rule: 'major', hold: 'level', checks: passed }),
+      locked({ number: 42, rule: 'held', hold: 'held', checks: passed }),
+      row({ number: 43, state: 'merged', settled: '2026-11-28T09:58:10Z' }),
+      locked({ number: 44, kind: 'issue', issue: 'refused' }),
+    ];
+    const day = {
+      label: 'end',
+      seq: 9,
+      read: '2026-11-28T10:01:10.650Z',
+      rows,
+      public: [rows[0] as DayRow, withheld(), rows[2] as DayRow, withheld({ kind: 'issue' })],
+      asks: [
+        { tests: ['4a'], number: 41, state: 'open', rule: 'major', hold: 'level' as const },
+        { tests: ['6', '9'], number: 42, state: 'open', rule: 'held' },
+        { tests: ['1'], number: 43, state: 'merged', mergedAt: '2026-11-28T09:58:10Z' },
+        { tests: ['24'], number: 44, issue: true },
+      ],
+    };
+    expect(dayLines(day)).toEqual({
+      faults: 0,
+      lines: [
+        "the sense's day, end (seq 9, read 10:01:10Z):",
+        '  #41 4a: open, rule `major`, hold `level`: as GitHub',
+        '  #42 6 9: open, rule `held`, hold `held`, withheld from the public: as GitHub',
+        '  #43 1: merged 09:58:10Z, read 181 s later: as GitHub',
+        '  issue #44 24: open, withheld from the public',
+        "  the public's day: 4 rows, 2 withheld, each as a visitor may read it",
+      ],
+    });
+    const stale = dayLines({ ...day, rows: [row({ hold: 'verdict' }), ...rows.slice(1)], public: rows });
+    expect(stale.faults).toBe(4);
+    expect(stale.lines[1]).toMatch(/#41 4a: FAULT rule none and hold `verdict`/);
+    expect(stale.lines.at(-1)).toBe("  the public's day: FAULT row 2, #42: the public has a move's package");
+    expect(stale.lines.join('\n')).not.toContain('left-pad');
   });
 });

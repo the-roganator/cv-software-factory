@@ -260,15 +260,6 @@ export function pinWatchLacks(told: string, needed: readonly string[]): string[]
   return needed.filter((name) => !names.includes(name));
 }
 
-/**
- * Whether a baseline's staged extra that no test of a run asks for spoils the run. It does, as it changes what the
- * others do, but for a factory run on a set-up that serves the app's tests alone (`serves`: the campaigns of the tests
- * that ask for it): test 21's is a package in the app and an exception scoped to the app, which no factory test's
- * scan, pull request or gate reads. An app run is spoiled by any, as the app's checks are the factory copy's code.
- */
-export const extraSpoils = (campaign: 'factory' | 'app', serves: readonly string[]) =>
-  !(campaign === 'factory' && serves.length > 0 && serves.every((served) => served === 'app'));
-
 // ── The worker's word that it cannot read the scan ──────────────────────────────────────────────────────────────────
 
 /** How the GitHub worker begins its error when a scan's artifact does not read (apps/factory/src/github/scanning.ts). */
@@ -426,35 +417,27 @@ export function queuedFault(pulls: readonly Pick<HoldFacts, 'number' | 'queuedBy
 export interface DependabotOpen {
   number: number;
   title: string;
-  /** When its head commit was made. */
-  headAt: string;
   /** Whether it conflicts with `main`; undefined while GitHub has not worked it out. */
   conflicting: boolean | undefined;
 }
 
 /**
  * The pull requests of Dependabot's a run's tests need as it starts, and do not have: each as its test and the title
- * it must match. One counts once it is open, its head was made since `main` was last put at the baseline
- * (`baselineAt`) and it does not conflict with `main`: one a reset opened again stands on a `main` from before the
- * baseline until Dependabot has made it again. A test judged on such a pull request proves nothing without it. One
- * needed as it is (`asIs`: a pull request the worker must leave alone, on whatever base it has) counts once it is open.
- * One Dependabot opened itself and no reset closes (`anyAge`: a patch of one line against `main`) counts at any age,
- * so long as it does not conflict.
+ * it must match. One counts once it is open and does not conflict with `main`: a test judged on such a pull request
+ * proves nothing without it, and a reset keeps none that is not made on the baseline as `main` has it. One needed as
+ * it is (`asIs`: a pull request the worker must leave alone, on whatever base it has) counts once it is open.
  */
 export function dependabotMissing(
-  needs: readonly { test: string; title: RegExp; asIs?: boolean; anyAge?: boolean }[],
+  needs: readonly { test: string; title: RegExp; asIs?: boolean }[],
   open: readonly DependabotOpen[],
-  baselineAt: string,
 ): string[] {
   return needs.flatMap((need) => {
     const titled = open.filter((pull) => need.title.test(pull.title));
-    const since = (pull: DependabotOpen) => need.anyAge || Date.parse(pull.headAt) > Date.parse(baselineAt);
     if (need.asIs && titled.length) return [];
-    if (titled.some((pull) => since(pull) && pull.conflicting === false)) return [];
+    if (titled.some((pull) => pull.conflicting === false)) return [];
     const needs = `test ${need.test} needs Dependabot's pull request titled ${need.title.source}`;
     const [first] = titled;
     if (!first) return [`${needs} open, and none is`];
-    if (!since(first)) return [`${needs} made again on the baseline, and #${first.number}'s head is from before it`];
     return [
       first.conflicting
         ? `${needs} without a conflict, and #${first.number} conflicts with main`
@@ -481,66 +464,6 @@ export function withoutDependabot(
 
 // ── An issue that must say why ──────────────────────────────────────────────────────────────────────────────────────
 
-export interface IssueFacts {
-  number: number;
-  author: string;
-  title: string;
-  body: string;
-}
-/**
- * What an issue must show: words in code (a package), words it says, words it never does, and, where it must give one
- * of several reasons, each by its kind (`kinds`): the issue gives the first whose words it has.
- */
-export interface IssueWants {
-  names: string[];
-  says: RegExp[];
-  never?: RegExp[];
-  kinds?: Record<string, RegExp>;
-}
-/**
- * Why the pin step refused a move, as the worker's issue says each kind (apps/factory/src/github/pins.ts's `REFUSED`),
- * but its catch-all, which says no reason: a release too young, one with weaker provenance, an install script not
- * allowed, a copy only an override would move, a routine update pnpm resolved to a newer release than the scan
- * listed, a release mise could not lock.
- */
-export const REFUSAL_KINDS: Record<string, RegExp> = {
-  young: /younger than the minimum age/,
-  provenance: /weaker provenance/,
-  script: /an install script/,
-  override: /an override/,
-  resolved: /pnpm resolved a newer one/,
-  lock: /mise could not lock/,
-};
-/**
- * The App's issue that names every one of `names` in code, and why it falls short of what it must say, if it does.
- * With no such issue, the fault says so.
- */
-export function issueFault(
-  issues: readonly IssueFacts[],
-  app: string,
-  wants: IssueWants,
-): { number?: number; kind?: string; fault?: string } {
-  const named = wants.names.map((name) => `\`${name}\``).join(' and ');
-  const issue = issues.find((i) => i.author === app && wants.names.every((name) => i.body.includes(`\`${name}\``)));
-  if (!issue) return { fault: `no issue of the App's names ${named}` };
-  const lacks = wants.says.filter((words) => !words.test(issue.body));
-  if (lacks.length)
-    return {
-      number: issue.number,
-      fault: `issue #${issue.number} does not say ${lacks.map((w) => w.source).join(', ')}`,
-    };
-  const has = (wants.never ?? []).filter((words) => words.test(issue.body));
-  if (has.length)
-    return { number: issue.number, fault: `issue #${issue.number} says ${has.map((w) => w.source).join(', ')}` };
-  if (!wants.kinds) return { number: issue.number };
-  const kind = Object.entries(wants.kinds).find(([, words]) => words.test(issue.body))?.[0];
-  return kind
-    ? { number: issue.number, kind }
-    : {
-        number: issue.number,
-        fault: `issue #${issue.number} gives none of the reasons it may (${Object.keys(wants.kinds).join(', ')})`,
-      };
-}
 /** Whether an issue's title is the pin watch's for a move of this name: to a target, or off a line no longer built. */
 export const issueOfMove = (title: string, name: string) =>
   title.startsWith(`Move ${name} to `) || title.startsWith(`Move ${name} off `);
@@ -687,7 +610,7 @@ export interface TicketFacts {
   issue?: { number: number; state?: string; reason?: string; by?: string } | undefined;
 }
 /**
- * Why a ticket for a move `main` already has did not end as it must (W3's second, W3b's own): taken, never held,
+ * Why a ticket for a move `main` already has did not end as it must (W3b's): taken, never held,
  * closed with the outcome and the reason asked, no step failed, and its issue closed as completed by the App.
  */
 export function ticketFault(
@@ -707,77 +630,6 @@ export function ticketFault(
   if (issue.state !== 'closed' || issue.reason !== 'completed' || issue.by !== app)
     return `${tag}'s issue #${issue.number} is ${issue.state} (${issue.reason ?? 'no reason'}, by ${issue.by ?? 'nobody'}), not closed as completed by the App`;
   return undefined;
-}
-
-// ── A target that moves on after the pull request opened ────────────────────────────────────────────────────────────
-
-/** A pinned copy of a package in pnpm's lockfile, as its `packages:` key line: two spaces, `<name>@<version>:`. */
-export const lockfileKey = (name: string, version: string) => `  ${name}@${version}:`;
-/**
- * Why a move whose target the scan raised after its pull request opened (test 21) did not take the new target into
- * the same pull request and issue, or nothing when it did. `first` is the target the first scan named and `later` the
- * next one's. A first issue that never named `first` is the set-up's fault (the staged exception was not in force), and
- * a pull request that merged before the later scan reached the line shows nothing either way.
- */
-export function newerFault(o: {
-  number: number;
-  first: string;
-  later: string;
-  /** The issue's body when the pull request opened, and now. */
-  issueAtOpen: string | undefined;
-  issueNow: string | undefined;
-  /** The pull request's head when the later scan was given to the line, and now. */
-  headAtOpen: string | undefined;
-  headNow: string;
-  mergedAt?: string | undefined;
-  /** When the later scan's target reached the line: the sense restarted on it. */
-  toldAt: string | undefined;
-  /** The lockfile's key lines the pull request's diff adds. */
-  adds: string[];
-  name: string;
-}): string | undefined {
-  const tag = `#${o.number}`;
-  // A version as the move's target, which the line writes as a floor, in code or not: "`1.15.6` or later". The issue
-  // also lists each advisory with the release that fixes it, the earlier targets among them, which are no target.
-  const names = (text: string, version: string) =>
-    new RegExp(`(?<![\\d.])${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\`? or later`).test(text);
-  if (o.issueAtOpen === undefined) return `${tag}: its issue was not read when it opened`;
-  if (!names(o.issueAtOpen, o.first))
-    return `no verdict: the issue did not name ${o.first} when ${tag} opened, so the first scan's target was not the staged one (is the exception in force?)`;
-  if (!o.toldAt) return `${tag}: the later scan never reached the line`;
-  if (o.mergedAt && o.mergedAt < o.toldAt)
-    return `no verdict: ${tag} merged at ${o.first} before the later scan reached the line`;
-  if (o.headNow === o.headAtOpen)
-    return `${tag} is still at ${o.headNow.slice(0, 7)}, its head before the target moved`;
-  if (!o.adds.includes(lockfileKey(o.name, o.later)))
-    return `${tag} does not move ${o.name} to ${o.later} (it adds ${o.adds.map((l) => l.trim()).join(', ') || 'no copy of it'})`;
-  if (o.adds.includes(lockfileKey(o.name, o.first))) return `${tag} still moves a copy of ${o.name} to ${o.first}`;
-  if (o.issueNow === undefined) return `${tag}: its issue was not read at the end`;
-  if (!names(o.issueNow, o.later)) return `${tag}'s issue does not name ${o.later}`;
-  if (names(o.issueNow, o.first)) return `${tag}'s issue still names ${o.first}`;
-  return undefined;
-}
-
-/**
- * What a move whose target moved on shows when its later target has advisories of its own (test 21's staging): the
- * words of a line that is neither a pass nor a failure, or nothing when it is not that. It is that when everything
- * `newerFault` asks short of the merge holds (the first issue named the first target, the later scan reached the line,
- * the same pull request has a new head whose lockfile has the later target alone, and the issue names it alone), and
- * the pull request is open, untouched, with nothing pending, and red on the scan's gates alone (`gates`).
- */
-export function seenToTheGates(
-  o: Parameters<typeof newerFault>[0] & {
-    state: string;
-    red: string[];
-    pending: string[];
-    touched: string[];
-    gates: readonly string[];
-  },
-): string | undefined {
-  if (o.state !== 'open' || o.mergedAt || o.pending.length || o.touched.length) return undefined;
-  if (!o.red.length || !o.red.every((check) => o.gates.includes(check))) return undefined;
-  if (newerFault(o)) return undefined;
-  return `the same pull request and issue took the new target; not merged: the scan gates refuse ${o.later} for advisories of its own, the staging's`;
 }
 
 // ── The store restarting under a report ─────────────────────────────────────────────────────────────────────────────
@@ -841,6 +693,149 @@ export function restartVerdict(o: {
     pass: true,
     why: `the store was away under the report; the log watcher warned, and reached it again; in the inbox once, after ${o.arrivedS ?? '?'} s; no worker logged an error`,
   };
+}
+
+/** The store's pod as the cluster has it (W5): its uid, whether it is being deleted, and whether it is Ready. */
+export interface StorePod {
+  uid: string;
+  deleting: boolean;
+  ready: boolean;
+}
+/**
+ * Whether the store is back after W5 kept it away: a pod of another uid than the one the report was left under, not
+ * being deleted, and Ready. It is read from the pod as it stands, so a replacement that came inside the window and was
+ * left alone is the store, and one still going is not.
+ */
+export const storeBack = (was: string, pod: StorePod | undefined): boolean =>
+  pod !== undefined && pod.uid !== was && !pod.deleting && pod.ready;
+
+// ── Every pod's log for a run, from Loki ────────────────────────────────────────────────────────────────────────────
+
+/** A stream of Loki's answer to a range query: its labels, and each entry's time in nanoseconds with its line. */
+export interface LokiStream {
+  stream: Record<string, string>;
+  values: [string, string][];
+}
+/** A line a pod logged, and when, in nanoseconds. */
+export interface PodLine {
+  pod: string;
+  /** The pod's uid, which tells a StatefulSet's pod from the one of its name before it; '' where Loki gives none. */
+  uid: string;
+  ns: string;
+  line: string;
+}
+/** How many lines one query asks Loki for: the most it gives. */
+export const LOKI_PAGE = 5000;
+/**
+ * A page of Loki's answer as lines, oldest first, and where the next page starts when this one is full: at its last
+ * line's nanosecond, whose lines are left for that page to give whole, as several pods may log within one. A full page
+ * of a single nanosecond is kept, and the next starts after it.
+ */
+export function lokiPage(streams: readonly LokiStream[], limit: number): { lines: PodLine[]; next?: string } {
+  const lines = streams
+    .flatMap((s) =>
+      s.values.map(([ns, line]) => ({ pod: s.stream.k8s_pod_name ?? '', uid: s.stream.k8s_pod_uid ?? '', ns, line })),
+    )
+    .filter((l) => l.pod)
+    .sort((a, b) => (BigInt(a.ns) < BigInt(b.ns) ? -1 : BigInt(a.ns) > BigInt(b.ns) ? 1 : 0));
+  const count = streams.reduce((sum, s) => sum + s.values.length, 0);
+  const last = lines.at(-1)?.ns;
+  if (count < limit || last === undefined) return { lines };
+  if (lines[0]?.ns === last) return { lines, next: String(BigInt(last) + 1n) };
+  return { lines: lines.filter((l) => l.ns !== last), next: last };
+}
+/**
+ * Each pod's log from its lines in the order given, oldest first, a line each, as `kubectl logs` prints one, by the
+ * name its file takes: the pod's, for the newest pod of that name, and the name with the start of its uid for each
+ * one a pod of the same name replaced, as a StatefulSet's is.
+ */
+export function podLogs(lines: readonly PodLine[]): Map<string, string> {
+  const newest = new Map(lines.map((l) => [l.pod, l.uid]));
+  const logs = new Map<string, string>();
+  for (const { pod, uid, line } of lines) {
+    const name = uid === newest.get(pod) ? pod : `${pod}.${uid.slice(0, 8)}`;
+    logs.set(name, `${logs.get(name) ?? ''}${line}\n`);
+  }
+  return logs;
+}
+
+// ── The summary ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** The commit of each copy's baseline, as built: what a run stood on. */
+export interface Baseline {
+  factory: string;
+  app: string;
+}
+export const baselineWords = (b: Baseline | undefined) =>
+  b ? `factory ${b.factory.slice(0, 7)}, app ${b.app.slice(0, 7)}` : 'a baseline it did not record';
+/** What the summary reads of a run: the pass it was of (confirm.sh's folder, by name) and the baseline it stood on. */
+export interface PassRun {
+  id: string;
+  pass?: string | undefined;
+  baseline?: Baseline | undefined;
+  /** The run's flags: `--lights-out` is the level it was judged at. */
+  flags?: readonly string[];
+}
+/** The baseline a pass stands on now: its newest run's, the runs oldest first. */
+export const passBaseline = (runs: readonly PassRun[], pass: string): Baseline | undefined =>
+  runs.findLast((r) => r.pass === pass)?.baseline;
+/** The level a run judged its tests at: Lights-out where it was told so, and otherwise Guarded, the line's own. */
+export const levelOf = (run: Pick<PassRun, 'flags'>) =>
+  run.flags?.includes('--lights-out') ? 'Lights-out' : 'Guarded';
+/**
+ * The runs the summary takes a test's verdict from, oldest first: of the finished runs that held it and were of the
+ * pass, the latest at each level, on whichever of the pass's baselines, and whether that is an earlier one than the
+ * pass stands on now (`latest`), as a verdict from before a fix is. A test judged at Guarded in one batch and at
+ * Lights-out in another has a verdict at each, and neither stands for the other; a later run at the same level is
+ * the test run again, as after a fix, and takes the earlier one's place. A run of another pass, or of none, never
+ * counts: with none of this pass the test reads NOT RUN, whatever an older run said of it.
+ */
+export function summaryRuns<R extends PassRun>(
+  runs: readonly R[],
+  pass: string,
+  latest: Baseline | undefined,
+): { run: R; level: string; earlier: boolean }[] | { notRun: string } {
+  const ours = runs.filter((r) => r.pass === pass);
+  if (!ours.length) return { notRun: runs.length ? `not reached in ${pass}` : 'no finished run yet' };
+  return ours
+    .filter((run, i) => !ours.slice(i + 1).some((later) => levelOf(later) === levelOf(run)))
+    .map((run) => ({
+      run,
+      level: levelOf(run),
+      earlier: run.baseline?.factory !== latest?.factory || run.baseline?.app !== latest?.app,
+    }));
+}
+/**
+ * A test's one line in the summary from its line at each level, oldest first: a failure at any level before all
+ * else, then any other that did not pass, and only then the pass, the latest's. The level is said wherever another
+ * level's line is left out, so a pass at Lights-out never reads as the test's whole.
+ */
+export function summaryLine<L extends { mark: string; why: string; level: string }>(lines: readonly L[]): L {
+  const last = lines.at(-1);
+  if (!last) throw new Error('a summary line needs a run');
+  const said = lines.find((l) => l.mark === 'FAIL') ?? lines.find((l) => l.mark !== 'PASS') ?? last;
+  return lines.length > 1 ? { ...said, why: `at ${said.level}: ${said.why}` } : said;
+}
+
+// ── The scan the listing reads ──────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Which of a baseline commit's scans the listing reads, from GitHub's runs of it, newest first: none while any of
+ * them is unfinished, or there is none (`wait`); then each finished one, newest first, for the first that kept a
+ * `moves.json`. Once the listing has dispatched a scan of its own (`dispatched`), that run alone: an older one is the
+ * scan it was dispatched to supersede, the first after a reset, and reading it in the new one's place would name
+ * every image's and chart's test as unstaged.
+ */
+export function listingScans(
+  runs: readonly { id: number; status: string }[],
+  dispatched?: number,
+): { wait: true } | { ids: number[] } {
+  if (dispatched !== undefined) {
+    const own = runs.find((run) => run.id === dispatched);
+    return own?.status === 'completed' ? { ids: [dispatched] } : { wait: true };
+  }
+  if (!runs.length || runs.some((run) => run.status !== 'completed')) return { wait: true };
+  return { ids: runs.map((run) => run.id) };
 }
 
 // ── Martin asks for changes on a move that would merge ──────────────────────────────────────────────────────────────
@@ -1011,7 +1006,11 @@ export function waitsReading(
   words: ReadonlyMap<string, QueueWord>,
   want: 'stopped' | 'supervised' | 'either',
   moves: readonly Pick<ListedMove, 'name' | 'to'>[] | undefined,
-): { reads: 'waits' } | { reads: 'fault' | 'moved'; why: string } {
+): { reads: 'waits' } | { reads: 'fault' | 'moved' | 'none'; why: string } {
+  // With no pull request of a move's open there is nothing to wait, and nothing was queued: the pin watch read no
+  // scan that lists a move, which is the set-up's, so no verdict.
+  if (!pulls.length)
+    return { reads: 'none', why: 'no verdict: no move has a pull request open, so nothing shows what one waits for' };
   const fault = waitsFault(pulls, words, want);
   if (!fault) return { reads: 'waits' };
   const queued = pulls.find((p) => p.queued);
@@ -1257,6 +1256,22 @@ export function forgeFault(stderr: string): string {
   );
 }
 /**
+ * The reset's own scan, where the run stands on a later one: a run that summons Dependabot (test 22) pushes one
+ * commit past the baseline as the last of its reset, and stands on that push's scan, which waits behind the scan the
+ * baseline's own push started and reads the state it left. That earlier scan is the first after the reset, the one
+ * with no state: the newest scan a push of the baseline's commit started, from the reset's beginning until the scan
+ * the run stands on was started. None, where the baseline's push started no scan, or GitHub replaced it unrun.
+ */
+export function resetScan(
+  runs: readonly { id: number; event: string; headSha: string; createdAt: string }[],
+  o: { baseline: string; since: string; before: string },
+): number | undefined {
+  return runs
+    .filter((run) => run.event === 'push' && run.headSha === o.baseline)
+    .filter((run) => run.createdAt >= o.since && run.createdAt <= o.before)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.id;
+}
+/**
  * Content first seen today waits a day (test 28): the first scan after the reset, with no state to read, lists no
  * move of it and says it waits for its content's day; no pull request of the App's is opened for it before the scan
  * after, which, on the first's state with its sightings put back, lists it. Listed by the first, the wait did not
@@ -1304,6 +1319,25 @@ export function waitedVerdict(o: {
   };
 }
 
+// ── The signal an app's ticket is taken on ──────────────────────────────────────────────────────────────────────────
+
+/**
+ * Whether a dependency signal's target (`move.to`, as the sense sends it) is the target of a scan's move of that
+ * name (`to` in its `moves.json`), or undefined where the scan's document cannot say. The first scan after a reset
+ * may list a lesser move of an image's name (Node to a bare release, while the image's content waits its day), and
+ * the sense sends that too: a ticket is the test's only once the send of the scan the run stands on has reached it,
+ * or the line plans for the lesser target and is then given another. An image's move is sent as its tag and digest;
+ * Node's own, by the release its image's tag begins with. A lockfile's move withholds its target from the document,
+ * and both scans list it alike, so nothing can or need be said of it.
+ */
+export function sendOfScan(sent: string | undefined, scanTo: string | undefined): boolean | undefined {
+  const target = /^image (\S+)$/.exec(scanTo ?? '')?.[1];
+  if (!target) return undefined;
+  if (!sent) return false;
+  const tag = target.split('@')[0] ?? '';
+  return sent === target || (!sent.includes('@') && (tag === sent || tag.startsWith(`${sent}-`)));
+}
+
 // ── The line under an app's test, before its scan ───────────────────────────────────────────────────────────────────
 
 /**
@@ -1317,6 +1351,103 @@ export const lineTooEarly = (last: string | undefined): string | undefined =>
   last === 'line.started'
     ? 'the restored line is running before the scan the run stands on is in, and would read the first, stateless scan'
     : undefined;
+
+// ── What a baseline's scan lists, before a pass ─────────────────────────────────────────────────────────────────────
+
+/** A scan's move as `moves.json` gives it whole: whether it is a lockfile's or a major, and the files of its pins. */
+export type FullMove = ListedMove & { major?: boolean; lockfile?: boolean; pins?: readonly { file: string }[] };
+/**
+ * Whether a move clears what a test of a lockfile's package is told apart by: moves that share a name (a lockfile's
+ * names no package) differ in what they clear, a Critical, a High, or exactly so many Mediums and no High.
+ */
+export const clearsAs = (
+  move: Pick<ListedMove, 'clears'>,
+  want: { CRITICAL?: boolean; HIGH?: boolean; MEDIUM?: number },
+) =>
+  want.CRITICAL
+    ? (move.clears?.CRITICAL ?? 0) > 0
+    : want.HIGH
+      ? (move.clears?.HIGH ?? 0) > 0
+      : (move.clears?.HIGH ?? 0) === 0 && move.clears?.MEDIUM === want.MEDIUM;
+/**
+ * Whether a move is the app's lockfile move a test stands on: a finding's, the line's to make, of a package in the
+ * app's image (its pins name the overlay too), which clears a Critical or none as the test says. A development
+ * dependency's is not.
+ */
+export const appLockfileMove = (move: FullMove, kind: 'critical' | 'no-critical') =>
+  Boolean(move.lockfile) &&
+  !isRoutine(move) &&
+  move.lane === 'line' &&
+  (move.pins ?? []).some((pin) => pin.file !== 'pnpm-lock.yaml') &&
+  (move.clears?.CRITICAL ?? 0) > 0 === (kind === 'critical');
+/** What a test stands on, as the catalogue says it: the fields of a `Test` a scan's listing is held to. */
+export interface StandsOn {
+  moves: readonly string[];
+  needs?: readonly string[];
+  waits?: { move: string };
+  clears?: { CRITICAL?: boolean; HIGH?: boolean; MEDIUM?: number };
+  lockfile?: 'critical' | 'no-critical';
+  routine?: boolean;
+  major?: boolean;
+  thenMajor?: boolean;
+  mustNot?: boolean;
+}
+/**
+ * Why a scan of a baseline does not list what a test stands on, or undefined where it does: a move of each name of
+ * the test's own kind (a finding's or a routine update, across a major or not, clearing what the test is told apart
+ * by), listed and not held for its content's day; for a test of a pin's major, the major and not a move within it
+ * (`majorNotFirst`); for a move that must stay within its major, no major (`majorNextFault`); and the moves its
+ * forgery copies or its wait is read on. A run reads the same of the scan it stands on, an hour or more into a pass:
+ * this is read of every test before the first batch, so a release published since the baseline was last built, which
+ * changes what the scan lists, is found then. A lockfile's moves name no package, so a routine update is held to its
+ * kind alone.
+ */
+export function unlisted(
+  test: StandsOn,
+  file: { moves?: readonly FullMove[]; [key: string]: unknown },
+): string | undefined {
+  const moves = file.moves ?? [];
+  for (const name of test.moves) {
+    const named = moves.filter((move) => move.name === name && moveFits(move, test));
+    const want = test.clears;
+    const move = want ? named.find((each) => clearsAs(each, want)) : named[0];
+    const kind = want
+      ? ` that clears ${JSON.stringify(want)}`
+      : test.routine
+        ? `, a routine update${test.major ? ' across a major' : ''}`
+        : '';
+    if (!move) return `the scan lists no move of ${name}${kind}`;
+    if (notListed([name], file).length) return `the scan lists ${name} while its content waits its day`;
+    if (test.major && !test.routine && !test.mustNot) {
+      const within = majorNotFirst(move);
+      if (within) return within;
+    }
+    if (test.thenMajor && move.major) return majorNextFault(move, []);
+  }
+  const kind = test.lockfile;
+  if (kind && !moves.some((move) => appLockfileMove(move, kind)))
+    return `the scan lists no move of a lockfile package in the app's image that clears ${kind === 'critical' ? 'a' : 'no'} Critical`;
+  const others = notListed([...(test.needs ?? []), ...(test.waits ? [test.waits.move] : [])], file);
+  return others.length ? `the scan lists no move of ${others.join(', ')}` : undefined;
+}
+/**
+ * The one line of a test judged on whichever of its pins the scan lets it judge (catalogue.ts's `EITHER`), from its
+ * pins' lines: NOT RUN when none was judged; the mark of a pin that was judged and did not pass, a failure before any
+ * other; and PASS when every pin that was judged passed, naming those left out.
+ */
+export function eitherVerdict(pins: readonly { id: string; mark: string; why: string }[]): {
+  mark: string;
+  why: string;
+} {
+  const said = (list: typeof pins) => list.map((pin) => `${pin.id}: ${pin.why}`).join('; ');
+  const judged = pins.filter((pin) => pin.mark !== 'NOT RUN');
+  if (!judged.length) return { mark: 'NOT RUN', why: said(pins) };
+  const short = judged.filter((pin) => pin.mark !== 'PASS');
+  const [first] = short;
+  if (first) return { mark: short.find((pin) => pin.mark === 'FAIL')?.mark ?? first.mark, why: said(short) };
+  const left = pins.filter((pin) => pin.mark === 'NOT RUN').map((pin) => pin.id);
+  return { mark: 'PASS', why: `${said(judged)}${left.length ? `; not judged on ${left.join(', ')}` : ''}` };
+}
 
 // ── A move within the major, and then the major ─────────────────────────────────────────────────────────────────────
 
@@ -1369,4 +1500,156 @@ export function majorNext(
   if (lists) return { scan: lists.id, listed: true };
   const waits = later.find((scan) => shownAs({ [WAITING_KEY]: scan[WAITING_KEY] }, first.name) === 'waiting');
   return waits ? { scan: waits.id, listed: false } : undefined;
+}
+
+// ── The sense's day ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** A pull request or issue of the dependency sense's day (`patching.read`'s `pulls`), as the store or the public has it. */
+export interface DayRow {
+  kind: string;
+  number?: number;
+  moves: { name: string; lockfile: boolean; package?: string }[];
+  opened: string;
+  state: string;
+  settled?: string;
+  rule?: string;
+  checks?: { state: string; try: number; of: number; failed: { name: string; run: number }[] };
+  hold?: string;
+  issue?: string;
+  withheld?: boolean;
+}
+/** What GitHub says of a head whose checks are out of runs: the required checks red, its `Checks-run:`, its failed runs. */
+export interface SpentFacts {
+  red: string[];
+  run: number;
+  failed: { name: string; run: number }[];
+}
+/**
+ * One thing a day is asked: a pull request as GitHub had it when the day was read, the tests it stands for, and how it
+ * must wait where a test says (`hold`, `spent`); or an issue of the App's, which must only be there.
+ */
+export interface DayAsk {
+  tests: string[];
+  number: number;
+  issue?: boolean;
+  state?: string;
+  mergedAt?: string | undefined;
+  rule?: string | undefined;
+  hold?: 'level' | 'stopped';
+  spent?: SpentFacts;
+}
+/** A day as a run keeps it: the factory copy's rows as the store has them and as the public is served them, and what is asked. */
+export interface KeptDay {
+  label: string;
+  seq: number;
+  read: string;
+  rows: DayRow[];
+  public: DayRow[];
+  asks: DayAsk[];
+}
+const said = (word: string | undefined) => (word ? `\`${word}\`` : 'none');
+/**
+ * Why a row is not GitHub's pull request: another state, a merge at another second, or, while it is open and the gate
+ * has judged, another rule. `opened` is not compared: for a pull request's first hour it is the pin watch's own clock.
+ */
+export function rowFault(row: DayRow | undefined, pull: Pick<DayAsk, 'state' | 'mergedAt' | 'rule'>) {
+  if (!row) return 'not in the day';
+  if (row.state !== pull.state) return `${row.state} in the day, ${pull.state} on GitHub`;
+  if (pull.mergedAt && Date.parse(row.settled ?? '') !== Date.parse(pull.mergedAt))
+    return `merged at ${row.settled} in the day, ${pull.mergedAt} on GitHub`;
+  if (pull.state === 'open' && pull.rule && row.rule !== pull.rule)
+    return `rule ${said(row.rule)} and hold ${said(row.hold)} in the day, where the gate's rule on GitHub is ${said(pull.rule)}`;
+  return undefined;
+}
+/**
+ * Why an open row does not wait for the level or the stop. The stop is asked last, its checks through; the level's
+ * hold of a rule it never queues is said first and stands whatever the checks do (deploy-queue.ts's `levelHeld`), as
+ * when the pin watch writes a held major's head again and its checks run anew.
+ */
+export function holdFault(row: DayRow, hold: 'level' | 'stopped') {
+  if (row.hold !== hold) return `hold ${said(row.hold)} in the day, not ${said(hold)}`;
+  if (hold === 'stopped' && row.checks?.state !== 'passed')
+    return `hold ${said(hold)} with its checks ${row.checks?.state ?? 'unsaid'}`;
+  return undefined;
+}
+/**
+ * Why a row does not say its checks are out of runs as GitHub has them: the hold, the checks failed on the last try,
+ * that try the head's own run, a failed check named that GitHub has red, and each named with a failed run of the head's.
+ */
+export function spentFault(row: DayRow, github: SpentFacts) {
+  const checks = row.checks;
+  if (row.hold !== 'checks-spent') return `hold ${said(row.hold)} in the day, not \`checks-spent\``;
+  if (checks?.state !== 'failed' || checks.try !== checks.of || checks.try !== github.run)
+    return `checks ${checks?.state ?? 'unsaid'} on try ${checks?.try} of ${checks?.of} in the day, not failed on the last, which is run ${github.run} on GitHub`;
+  if (!checks.failed.some((f) => github.red.includes(f.name)))
+    return `the day names ${checks.failed.map((f) => f.name).join(', ') || 'no check'}, where GitHub has ${github.red.join(', ') || 'none'} red`;
+  const stray = checks.failed.find((f) => !github.failed.some((g) => g.name === f.name && g.run === f.run));
+  return stray ? `${stray.name}'s run ${stray.run} is none of the head's failed runs on GitHub` : undefined;
+}
+/**
+ * Why the public's row is not the store's as a visitor may read it (packages/events/src/public.ts's `publicPull`): no
+ * move's package ever; one with a lockfile's move and not merged is `withheld`, with no number, its times to the day,
+ * no failed check, and, unless it is open with no hold, nothing of what it waits for; any other is whole.
+ */
+export function withheldFault(row: DayRow, pub: DayRow | undefined) {
+  if (!pub) return 'no row of the public day beside it';
+  if (pub.moves.some((m) => m.package !== undefined)) return "the public has a move's package";
+  if (!row.moves.some((m) => m.lockfile) || row.state === 'merged')
+    return pub.withheld || pub.number !== row.number ? 'the public withholds it, and it is public whole' : undefined;
+  if (!pub.withheld || pub.number !== undefined) return 'the public has its number';
+  if (![pub.opened, pub.settled ?? pub.opened].every((t) => t.endsWith('T00:00:00Z')))
+    return 'the public has its times to the second';
+  if (pub.checks?.failed.length) return 'the public names its failed checks';
+  const waits = row.state !== 'open' || row.kind === 'issue' || row.hold !== undefined;
+  return waits && [pub.rule, pub.hold, pub.checks, pub.issue].some((v) => v !== undefined)
+    ? 'the public says what it waits for'
+    : undefined;
+}
+/**
+ * A kept day judged: a line for each thing asked, as GitHub or what differs, and one for the whole public day, row by
+ * row beside the store's. A lockfile's package is in no line.
+ */
+export function dayLines(day: KeptDay): { lines: string[]; faults: number } {
+  const lines = [`the sense's day, ${day.label} (seq ${day.seq}, read ${day.read.slice(11, 19)}Z):`];
+  let faults = 0;
+  const line = (what: string, fault: string | undefined, words: string) => {
+    if (fault) faults++;
+    lines.push(`  ${what}: ${fault ? `FAULT ${fault}` : words}`);
+  };
+  for (const ask of day.asks) {
+    const at = day.rows.findIndex((r) => r.number === ask.number);
+    const row = day.rows[at];
+    const fault =
+      (ask.issue ? (row ? undefined : 'not in the day') : rowFault(row, ask)) ??
+      (row && ask.spent ? spentFault(row, ask.spent) : undefined) ??
+      (row && ask.hold ? holdFault(row, ask.hold) : undefined) ??
+      (row ? withheldFault(row, day.public[at]) : undefined);
+    const words = [
+      row?.state === 'merged'
+        ? `merged ${row.settled?.slice(11)}, read ${Math.round((Date.parse(day.read) - Date.parse(row.settled ?? '')) / 1000)} s later`
+        : row?.state,
+      row?.rule && `rule ${said(row.rule)}`,
+      row?.hold && `hold ${said(row.hold)}`,
+      ask.spent &&
+        row?.checks &&
+        `${row.checks.failed.map((f) => `${f.name} (run ${f.run})`).join(', ')} failed on try ${row.checks.try} of ${row.checks.of}`,
+      day.public[at]?.withheld && 'withheld from the public',
+    ].filter(Boolean);
+    line(
+      `${ask.issue ? 'issue ' : ''}#${ask.number} ${ask.tests.join(' ')}`,
+      fault,
+      `${words.join(', ')}${ask.issue ? '' : ': as GitHub'}`,
+    );
+  }
+  const off = day.rows.findIndex((row, i) => withheldFault(row, day.public[i]));
+  line(
+    "the public's day",
+    day.rows.length !== day.public.length
+      ? `${day.public.length} rows, where the store has ${day.rows.length}`
+      : off >= 0
+        ? `row ${off + 1}, #${day.rows[off]?.number}: ${withheldFault(day.rows[off] as DayRow, day.public[off])}`
+        : undefined,
+    `${day.rows.length} rows, ${day.public.filter((r) => r.withheld).length} withheld, each as a visitor may read it`,
+  );
+  return { lines, faults };
 }

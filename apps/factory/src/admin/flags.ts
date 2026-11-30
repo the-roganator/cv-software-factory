@@ -93,12 +93,10 @@ export const featureFlagPath = (flags: RolloutRef): string =>
 
 /**
  * The next revision of the flag set: `r1`, `r2`, …, counting on from the one `flags` holds. With none it can read
- * (written by hand in another shape, or taken away), the count starts again from the time, in milliseconds, so no pod
- * still holding an old revision counts as holding the new set; `r1` only for a `flags` that holds no flag at all,
- * which no pod can hold an older set of than the empty one.
+ * (a new `flags`, one `make real-store` emptied, or one written by hand in another shape), the count starts from the
+ * time, in milliseconds, so no pod still holding an old revision counts as holding the new set.
  */
-export function nextRevision(held: string | undefined, now = Date.now(), empty = false): string {
-  if (held === undefined && empty) return 'r1';
+export function nextRevision(held: string | undefined, now = Date.now()): string {
   if (held === undefined) return `r${now}`;
   const n = /^r(\d{1,15})$/.exec(held)?.[1];
   return n === undefined ? `r${now}` : `r${Number(n) + 1}`;
@@ -188,8 +186,7 @@ export class FlagStages {
     if (move.refused) throw new Refused('stage', 409, move.refused);
     if (ACCESS[action].stepUp && !steppedUp) throw new Refused('step-up', 403, 'This needs your passkey again.');
 
-    const empty = Object.keys(held.stages).length === 0 && held.outside.length === 0;
-    const revision = nextRevision(held.revision, Date.now(), empty);
+    const revision = nextRevision(held.revision);
     const rendered = flagsSpec({ ...held.stages, [flag]: to }, revision).flagSpec.flags;
     // Every name `flags` held in no stage's shape, the revision's aside: each is dropped, and so off.
     const dropped = held.outside.filter((name) => name !== flag && name !== REVISION_FLAG);

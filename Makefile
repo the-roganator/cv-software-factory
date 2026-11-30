@@ -456,7 +456,7 @@ bench-down: ## Take the bench down: stop its host gateway (:8180) and remove its
 
 real-store: node_modules ## Replace the cluster's store with an empty one for real events, every flag off and its line to start paused (FORCE=1 if it holds some, or another session holds the cluster)
 	$(cluster-held)
-	@# Nothing is dropped unless the flags can be emptied after it.
+	@# Nothing is dropped if the cluster would refuse to empty the flags after it. It may still fail then, and says so.
 	@$(call empty-flags,--dry-run=server)
 	@# As the database's owner, through a port-forward: only the owner may drop the schema.
 	@$(KUBECTL) -n factory port-forward svc/postgres 15432:5432 >/dev/null 2>&1 & forward=$$!; \
@@ -466,7 +466,7 @@ real-store: node_modules ## Replace the cluster's store with an empty one for re
 		node packages/store/src/real-store.ts $(if $(FORCE),--force)
 	@# The flags go with the moves that staged them: the line pages Martin of a flag no move in its store names. First of
 	@# what follows the store, so a later step that fails leaves none behind.
-	@$(call empty-flags)
+	@$(call empty-flags) || { echo "The store is empty, but the flags are not: run this again (FORCE=1 if it refuses)." >&2; exit 1; }
 	@# The old store's work items go with their runners: a volume, and the step's Jobs, of a work item the new line never
 	@# heard of would stay for ever, each holding a share of the runners' quota. The job-token Secrets go with their volume.
 	@# Waited for, pods first, as the quota counts each until it is gone. The new store's line is not started, so it

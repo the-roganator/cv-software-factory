@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * `make real-store` empties `flags` with the store, as the line pages Martin of a flag no move in its store names. It
- * asks the cluster first, so it drops no store whose flags it could not empty after it.
+ * asks the cluster first, so it drops no store whose flags the cluster would not let it empty.
  */
 
 // Not the outer make's flags (`make check` runs the tests), which would have this one talk about directories and jobs.
@@ -88,6 +88,7 @@ it('asks before the store goes, and empties them before anything else that could
     '--dry-run=server',
     'packages/store/src/real-store.ts',
     '"value":{}}]\'  >/dev/null',
+    'the flags are not: run this again',
     '-n runners delete',
   ].map((step) => stdout.indexOf(step));
   expect(at).not.toContain(-1);

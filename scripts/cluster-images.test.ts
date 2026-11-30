@@ -100,13 +100,22 @@ describe(REGISTRIES, () => {
 });
 
 describe('ci-images.sh cluster', () => {
-  /** The check, with the list and crane stood in for: `copied` holds the copies GHCR has, by tag or digest. */
-  function check(images: string[], copied: Record<string, string>, upstream: Record<string, string> = {}) {
+  /**
+   * The check, with the list and crane stood in for: `copied` holds the copies GHCR has, by tag or digest, and each of
+   * `refusing` is refused by its registry, as ECR Public refuses a hosted runner, on every try.
+   */
+  function check(
+    images: string[],
+    copied: Record<string, string>,
+    upstream: Record<string, string> = {},
+    refusing: string[] = [],
+  ) {
     const bin = mkdtempSync(join(tmpdir(), 'ci-images-'));
     dirs.push(bin);
     mkdirSync(join(bin, 'data'));
     writeFileSync(join(bin, 'data', 'images'), `${images.join('\n')}\n`);
     writeFileSync(join(bin, 'data', 'manifests'), JSON.stringify({ ...upstream, ...copied }));
+    writeFileSync(join(bin, 'data', 'refusing'), `${refusing.join('\n')}\n`);
     const node = process.execPath;
     // The list, as cluster-images.ts prints it; any other script runs.
     writeFileSync(
@@ -120,11 +129,14 @@ describe('ci-images.sh cluster', () => {
       [
         '#!/usr/bin/env bash',
         '[ "$1" = manifest ] && [ "$(cat "$DOCKER_CONFIG/config.json")" = "{}" ] || exit 2',
+        `if grep -qxF -- "$2" "${bin}/data/refusing"; then echo "Error: fetching manifest $2: GET https://$2: TOOMANYREQUESTS: Data limit exceeded" >&2; exit 1; fi`,
         `jq -er --arg ref "$2" '.[$ref] // empty' "${bin}/data/manifests" || { echo "Error: MANIFEST_UNKNOWN" >&2; exit 1; }`,
         '',
       ].join('\n'),
     );
-    for (const tool of ['node', 'crane']) chmodSync(join(bin, tool), 0o755);
+    // The waits between tries, taken at once.
+    writeFileSync(join(bin, 'sleep'), '#!/usr/bin/env bash\n');
+    for (const tool of ['node', 'crane', 'sleep']) chmodSync(join(bin, tool), 0o755);
     return spawnSync(resolve('scripts/ci-images.sh'), ['cluster'], {
       encoding: 'utf-8',
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
@@ -184,6 +196,30 @@ describe('ci-images.sh cluster', () => {
     expect(lines).toContain(
       `${copy('docker/library/busybox:latest')}: not copied, from docker.io/library/busybox:latest`,
     );
+  });
+
+  it('keeps a tag’s copy as it is when the registry refuses the read, and fails with no copy to keep', () => {
+    const redis = 'ecr-public.aws.com/docker/library/redis:8.6.4-alpine';
+    const valkey = 'ecr-public.aws.com/docker/library/valkey:9.0.1-alpine';
+    const run = check([redis, valkey], { [copy('ecr-public/docker/library/redis:8.6.4-alpine')]: 'redis' }, {}, [
+      redis,
+      valkey,
+    ]);
+    expect(run.status, run.stdout).toBe(1);
+    const lines = run.stdout.trim().split('\n');
+    const kept = `::warning::${redis}: its registry refused the read, so ${copy('ecr-public/docker/library/redis:8.6.4-alpine')} is kept as it is, at `;
+    expect(lines[0]?.startsWith(kept), lines[0]).toBe(true);
+    expect(lines[0]?.slice(kept.length)).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(lines).toContain(`::error::${valkey}: could not read its digest, and it has no copy yet`);
+    expect(lines).not.toContain(`::error::${redis}: could not read its digest`);
+  });
+
+  it('does not keep a copy when the registry answers that there is no such tag', () => {
+    const redis = 'ecr-public.aws.com/docker/library/redis:8.6.4-alpine';
+    const run = check([redis], { [copy('ecr-public/docker/library/redis:8.6.4-alpine')]: 'redis' });
+    expect(run.status).toBe(1);
+    expect(run.stdout).toContain(`::error::${redis}: could not read its digest`);
+    expect(run.stdout).not.toContain('::warning::');
   });
 
   it('fails on an image from a registry the file has no copy for, which the cluster would pull from there', () => {

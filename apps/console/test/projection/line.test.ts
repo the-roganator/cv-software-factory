@@ -468,13 +468,27 @@ describe('a stage panel', () => {
     expect(project(item.events, item.at(2)).panels[stage].rows[0]?.note).toBe(note);
   });
 
-  it('lists a work item closed at Verify with no change as passed, not verified', () => {
+  it.each([
+    ['no-change', 'closed, no change'],
+    ['discarded', 'closed, no ticket'],
+    ['quarantined', 'quarantined'],
+    ['turned-off', 'turned off'],
+  ] as const)('lists a work item closed in its stage with %s as closed, not passed on', (outcome, note) => {
+    const item = planned('1', 1).add(2, 'work-item.closed', 'factory', { outcome, reason: 'Martin closed it' });
+    const { panels } = project(item.events, item.at(3));
+    const row = Object.values(panels)
+      .flatMap((panel) => panel.rows)
+      .find((r) => r.state === 'closed');
+    expect(row).toMatchObject({ item: '1', note, tone: 'faint', state: 'closed', left: true });
+  });
+
+  it('lists a work item closed at Verify with no change as closed, not verified', () => {
     const item = work('1')
       .open()
       .add(1, 'hold.started', 'factory', { stage: 'verify', kind: 'approval', cause: 'verify', reason: 'V' })
       .add(2, 'work-item.closed', 'factory', { outcome: 'no-change', reason: 'Martin closed it' });
     expect(project(item.events, item.at(3)).panels.verify.rows).toMatchObject([
-      { item: '1', note: 'closed, no change', tone: 'faint', state: 'passed', left: true },
+      { item: '1', note: 'closed, no change', tone: 'faint', state: 'closed', left: true },
     ]);
   });
 

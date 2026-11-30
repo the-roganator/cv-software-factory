@@ -24,7 +24,8 @@
  * Ink at all three widths, for Martin and for a visitor, a row opened, and All open under the rows; its summary in the
  * left column under Needs you, where the two columns are narrowest; and its cards in Needs you, a held pin's for Martin and a
  * running pod's for a visitor, the same. The summaries themselves are in the bottom row's. Part D's move of the app's
- * lockfile, its card and sheet before its issue opened and after, in Paper and Ink.
+ * lockfile, its card and sheet before its issue opened and after, in Paper and Ink. And a stage panel's row for a work
+ * item closed in its stage, in Paper and Ink.
  */
 import type { Page } from '@playwright/test';
 import { STAGES as KINDS } from '@software-factory/events';
@@ -58,6 +59,9 @@ import {
 
 /** A time in the samples when nothing waits on Martin: the first work item is open, and its hold has not started. */
 const NOTHING_WAITS = Date.parse('2026-09-29T08:32:00Z');
+
+/** A time in the samples just after triage closed a report (#1268) with no ticket. */
+const CLOSED_AT_TRIAGE = Date.parse('2026-09-30T10:20:02Z');
 /** A moment the samples have the line stopped, with Martin's reason: after his stop, before he starts it again. */
 const STOPPED = Date.parse('2026-10-06T06:40:00Z');
 
@@ -1607,5 +1611,20 @@ test.describe('desktop, a move’s disclosure', () => {
         await expect(page).toHaveScreenshot(`part-d-move-sheet-${moment}-${theme}.png`);
       });
     }
+  }
+});
+
+test.describe('desktop, a work item closed in its stage', () => {
+  test.use({ viewport: WIDTHS.desktop });
+
+  for (const theme of THEMES) {
+    test(`Triage’s row for it, in ${theme}`, async ({ page }) => {
+      await page.goto(consoleUrl({ theme, at: CLOSED_AT_TRIAGE }));
+      await ready(page);
+      await page.getByRole('button', { name: /^Triage:/ }).click();
+      const panel = page.getByRole('dialog', { name: 'Triage' });
+      await expect(panel.getByRole('button', { name: /#1268/ })).toContainText('closed, no ticket');
+      await expect(panel).toHaveScreenshot(`closed-row-${theme}.png`);
+    });
   }
 });

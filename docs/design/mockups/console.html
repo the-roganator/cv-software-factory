@@ -2370,16 +2370,17 @@ function renderLine() {
   ].join('');
 }
 
-// The stage panel's status icons, on a 12px grid: play, stop, pause, next, previous, and a stroked tick.
+// The stage panel's status icons, on a 12px grid: play, stop, pause, next, previous, eject, and a stroked tick.
 const ROW_ICON = {
   hand: '<path class="solid" d="M3.75 2.5 9.5 6 3.75 9.5Z"/>',
   held: '<rect class="solid" x="3" y="3" width="6" height="6" rx="0.5"/>',
   wait: '<rect class="solid" x="3.5" y="2.75" width="1" height="6.5"/><rect class="solid" x="7.5" y="2.75" width="1" height="6.5"/>',
   passed: '<path class="solid" d="M2.75 2.75 7.25 6 2.75 9.25Z"/><rect class="solid" x="9" y="2.75" width="0.75" height="6.5"/>',
   back: '<path class="solid" d="M9.25 2.75 4.75 6 9.25 9.25Z"/><rect class="solid" x="2.25" y="2.75" width="0.75" height="6.5"/>',
+  closed: '<path class="solid" d="M6 2.25 9.25 6.25 2.75 6.25Z"/><path d="M2.75 9.25H9.25"/>',
   verified: '<path d="M2.75 6.25 5 8.5 9.25 3.5"/>',
 };
-const LEFT = ['passed', 'back', 'verified'];
+const LEFT = ['passed', 'back', 'closed', 'verified'];
 
 function renderStagePanel() {
   const panel = $('stage-panel');

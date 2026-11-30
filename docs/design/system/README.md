@@ -156,6 +156,7 @@ The figure in each caption counts the items in the stage (`2 PRs`), gives a cana
   | Waiting | Pause, `text-faint` | Plain |
   | Passed on today | Next, `text-faint` | Title and note in `text-muted` |
   | Sent back upstream today | Previous, `text-faint` | Title and note in `text-muted` |
+  | Closed in the stage today, not verified | Eject, `text-faint`, its bar a stroke 1.5px clear of the arrowhead | Title and note in `text-muted` |
   | Verified at Verify | Tick, `ok` | The `ok` rule; note in `ok`, title in `text` |
 
   A work item still in the stage that was sent back earlier takes its state now's icon; its struck-through earlier state says the rest.

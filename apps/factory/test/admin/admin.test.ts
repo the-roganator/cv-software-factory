@@ -2541,11 +2541,15 @@ describe('Needs you', () => {
         200,
       );
     }
+    // And on the coder that kept failing, held at Build, whose spec may be what it cannot build: by the stored stage.
+    const coder = await held('failures', { stage: 'build' });
+    expect((await browser.post(`/admin/holds/${coder.workItem}/replan`, { hold: coder.hold, words })).status).toBe(200);
     for (const [cause, stage] of [
       ['spec', 'plan'],
       ['question', 'plan'],
       ['scope', 'build'],
-      ['failures', 'build'],
+      ['failures', 'plan'],
+      ['failures', 'review'],
       ['deploy', 'release'],
       ['spend', 'build'],
       ['suggestion', 'triage'],

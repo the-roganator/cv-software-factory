@@ -565,7 +565,7 @@ function wayOf(item: ItemState, cause: HoldCause): Need['way'] {
  * approved on GitHub, so it takes words, which send it back to the coder, and Reject.
  */
 const answersOf = (hold: Hold): HoldAnswer[] => {
-  const offered = answersTo(hold.cause);
+  const offered = answersTo(hold.cause, hold.stage);
   return hold.merge?.why === 'held' ? offered.filter((answer) => answer !== 'replanned') : offered;
 };
 

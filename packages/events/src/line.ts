@@ -71,11 +71,13 @@ export type Resolution =
  * Sending the work back to the planner (`replanned`, always with his words) is for the holds before a merge where the
  * change's own words go to the coder, but the spec may be what is wrong: a gate the change cannot pass under its spec,
  * as when the spec contradicts a test the app has and names none, a review it cannot satisfy, a change he will not
- * merge as it stands, or tests that cannot fail. The planner writes the spec again from his words, and the coder
- * rebuilds the pull request on it. It means nothing elsewhere: where his words already go to the planner (`spec`,
- * `scope`, `nothing-to-fix`, `beyond-ticket`, `verify`), on a question, a ticket the planner rejected or a step that
- * kept failing, where his words already rerun the step that was held, and on triage's holds, a report's ticket waiting
- * for his description, a deploy, a canary and the spend cap, where there is no spec yet or none left to change.
+ * merge as it stands, or tests that cannot fail; and for the coder that kept failing (`failures`, held at Build), whose
+ * spec may ask for what it cannot build. The planner writes the spec again from his words, and the coder rebuilds the
+ * pull request on it, or builds its first. It means nothing elsewhere: where his words already go to the planner
+ * (`spec`, `scope`, `nothing-to-fix`, `beyond-ticket`, `verify`), on a question, a ticket the planner rejected or
+ * another step that kept failing, where his words already rerun the step that was held (`answersTo` leaves it off),
+ * and on triage's holds, a report's ticket waiting for his description, a deploy, a canary and the spend cap, where
+ * there is no spec yet or none left to change.
  */
 export const ANSWERS: Record<HoldCause, Record<HoldAnswer, Resolution>> = {
   // Triage's: a suggestion never comes onto the line, nor does a defect only the planner has seen until Martin approves
@@ -96,7 +98,9 @@ export const ANSWERS: Record<HoldCause, Record<HoldAnswer, Resolution>> = {
   'ticket-rejected': { approved: 'close', rejected: 'close', answered: 'carry-on', replanned: 'wait' },
   scope: { approved: 'replan', rejected: 'close', answered: 'replan', replanned: 'wait' },
   'nothing-to-fix': { approved: 'close', rejected: 'close', answered: 'replan', replanned: 'wait' },
-  failures: { approved: 'carry-on', rejected: 'close', answered: 'carry-on', replanned: 'wait' },
+  // A step that kept failing runs again, with his words if he gives any. Where it is the coder, the spec may be what
+  // it cannot build: sent back to the planner, the spec is written again (`answersTo` offers that at Build alone).
+  failures: { approved: 'carry-on', rejected: 'close', answered: 'carry-on', replanned: 'replan' },
   gates: { approved: 'return', rejected: 'close', answered: 'return', replanned: 'replan' },
   review: { approved: 'approve', rejected: 'close', answered: 'return', replanned: 'replan' },
   'beyond-ticket': { approved: 'approve', rejected: 'close', answered: 'replan', replanned: 'wait' },
@@ -143,11 +147,15 @@ export const sharesWords = (cause: HoldCause, aboutReport: boolean): boolean =>
  * words and do the same are one answer, the later: approving the planner's rejection, or the coder's finding nothing
  * to fix, closes the work item as rejecting does, so the hold takes one Close, which records his rejection (`sameAs`).
  * Words are never merged with an answer that takes none: what they tell an agent is what makes the two differ. The
- * same on every work item: on one a visitor's report opened, words are shared (`sharesWords`).
+ * same on every work item: on one a visitor's report opened, words are shared (`sharesWords`). The stage the
+ * hold is at matters to one cause: a step that kept failing goes back to the planner only from Build, where the step is
+ * the coder and its spec may be the fault. At any other stage, or with none given, his words rerun the step.
  */
-export const answersTo = (cause: HoldCause): HoldAnswer[] => {
+export const answersTo = (cause: HoldCause, stage?: Stage): HoldAnswer[] => {
   const offered = (['approved', 'answered', 'replanned', 'rejected'] as const).filter(
-    (answer) => ANSWERS[cause][answer] !== 'wait' || (answer === 'answered' && WORDS_LEAVE_HELD.includes(cause)),
+    (answer) =>
+      !(cause === 'failures' && answer === 'replanned' && stage !== 'build') &&
+      (ANSWERS[cause][answer] !== 'wait' || (answer === 'answered' && WORDS_LEAVE_HELD.includes(cause))),
   );
   return offered.filter((answer, i) => sameAs(cause, answer, offered.slice(i + 1)) === undefined);
 };

@@ -32,6 +32,7 @@ import {
   MARTIN_REASON_CHARS,
   moveFingerprint,
   REFUSAL_MECHANISMS,
+  STAGES,
   WORDED_ANSWERS,
 } from '../src/vocabulary.ts';
 import {
@@ -2149,8 +2150,20 @@ describe('the answers a hold takes', () => {
       expect(ANSWERS[cause].answered, cause).toBe('return');
       expect(ANSWERS[cause].replanned, cause).toBe('replan');
     }
+    // And from the coder that kept failing, held at Build, whose spec may ask for what it cannot build: his words to
+    // the step run it again, and his words to the planner have the spec written again. Any other step that kept
+    // failing takes only the first.
+    expect(ANSWERS.failures).toMatchObject({ answered: 'carry-on', replanned: 'replan' });
+    expect(answersTo('failures', 'build')).toEqual(['approved', 'answered', 'replanned', 'rejected']);
+    for (const stage of STAGES.filter((s) => s !== 'build')) {
+      expect(answersTo('failures', stage), stage).toEqual(['approved', 'answered', 'rejected']);
+    }
+    // The stage a hold is at changes what no other cause takes.
+    for (const cause of HOLD_CAUSES.filter((c) => c !== 'failures')) {
+      for (const stage of STAGES) expect(answersTo(cause, stage), `${cause}: ${stage}`).toEqual(answersTo(cause));
+    }
     // Where words already reach the planner, or rerun the step held, or there is no spec to change, it means nothing.
-    for (const cause of HOLD_CAUSES.filter((c) => !replans.includes(c))) {
+    for (const cause of HOLD_CAUSES.filter((c) => !replans.includes(c) && c !== 'failures')) {
       expect(ANSWERS[cause].replanned, cause).toBe('wait');
     }
   });

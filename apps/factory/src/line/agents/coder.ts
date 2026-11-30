@@ -743,7 +743,8 @@ export const coder = defineAgent<CoderInput, CoderResult>({
     suggestions: suggestionsFor(state),
     fenced: state.fenced,
     answer: answerOf(state),
-    dropped: droppedCriteria(state.builtTo, state.spec),
+    // Built afresh for a move's new target, the branch holds nothing of the spec before: there is nothing to take out.
+    dropped: state.behind ? undefined : droppedCriteria(state.builtTo, state.spec),
     failure,
     move,
   }),

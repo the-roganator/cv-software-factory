@@ -94,6 +94,22 @@ describe('Needs you', () => {
     ]);
   });
 
+  it('offers the planner a step that kept failing only where the step is the coder', () => {
+    const failing = (stage: PayloadOf<'hold.started'>['stage']) => {
+      const item = work('2011', START).open().add(1, 'hold.started', 'factory', hold('failures', { stage }));
+      return needsView(foldItems(item.events), START + 3_600_000).holds[0];
+    };
+    const build = failing('build');
+    expect(build?.answers.map((a) => a.answer)).toEqual(['approved', 'answered', 'replanned', 'rejected']);
+    expect(build?.answers[2]).toMatchObject({
+      label: 'Back to the planner',
+      words: true,
+      does: 'The planner writes the spec again from your words, and the coder rebuilds the change on it.',
+    });
+    expect(failing('review')?.answers.map((a) => a.answer)).toEqual(['approved', 'answered', 'rejected']);
+    expect(failing('plan')?.answers.map((a) => a.answer)).toEqual(['approved', 'answered', 'rejected']);
+  });
+
   it('offers only the answers that do something, and says what each does for every cause', () => {
     // A canary's hold is the release's card, drawn from its events (below), not one of the holds'.
     for (const cause of HOLD_CAUSES.filter((c) => c !== 'canary')) {
@@ -102,7 +118,7 @@ describe('Needs you', () => {
       expect(
         need?.answers.map((a) => a.answer),
         cause,
-      ).toEqual(answersTo(cause));
+      ).toEqual(answersTo(cause, 'build'));
       for (const row of need?.answers ?? []) expect(row.does, `${cause}: ${row.answer}`).toMatch(/\.$/);
       expect(need?.kicker, cause).toBeTruthy();
     }
@@ -628,7 +644,7 @@ describe('Needs you', () => {
       expect(
         need?.answers.map((a) => a.answer),
         cause,
-      ).toEqual(answersTo(cause));
+      ).toEqual(answersTo(cause, 'build'));
       for (const row of need?.answers ?? []) {
         expect(row.share, `${cause}: ${row.answer}`).toBe(row.words && !kept);
         if (row.share) expect(row.stepUp, `${cause}: ${row.answer}`).toBe(true);

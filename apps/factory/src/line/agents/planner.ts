@@ -740,6 +740,15 @@ function heDid(replan: Extract<Replan, { approved: boolean }>, then?: string): s
   return [did, then, replan.answered ? CARRIED : undefined].filter(Boolean).join(' ');
 }
 
+/** Why a move's spec is written again for another target, and what to change for it. */
+const RETARGETED =
+  'Why it came back: the scan names another target for the move than the one your last spec was written for. The newest of what the dependency sense saw, above, is the move as it is now, and the line writes its pins. Build starts afresh on main for it: nothing built for the older target is kept.';
+const RETARGETED_SO =
+  'So write each criterion for that target, quoting the newest signal’s lines: a quote of the older target’s line no longer holds. Keep the scope and the rest of the spec unless the new target changes what the app needs.';
+
+const ALSO_RETARGETED =
+  'And since your last spec the scan names another target for the move: the newest of what the dependency sense saw, above, is the move as it is now. Write each criterion for that target, quoting the newest signal’s lines, and Build starts afresh on main for it.';
+
 /** Where a change was held that Martin sent back to the planner rather than the coder. */
 const HELD_AT = {
   gates: 'at the gates',
@@ -761,6 +770,14 @@ function whyBack(replan: Replan, asked: Asked['kind'], hisWords: boolean, shippe
       return [`Why it came back: the work returned from ${replan.from}: ${replan.reason.replace(/[.\s]+$/, '')}.`];
     case 'reopened':
       return ['Why it came back: the ticket reopened, as said above.'];
+    case 'retargeted':
+      return [RETARGETED, RETARGETED_SO];
+    case 'failures':
+      return [
+        `Why it came back: a step kept failing on the work your spec asks for, and was held for Martin: ${replan.reason.replace(/[.\s]+$/, '')}.`,
+        heDid(replan, 'He sent it to you rather than running the step again: the spec is what he judges must change.'),
+        `So change the spec ${replan.answered ? 'as his answer asks' : 'for why it was held'}, and keep the rest of it as it is.`,
+      ];
     case 'scope':
       if (replan.needs) {
         return [
@@ -850,6 +867,8 @@ function replanLines({ asked, lastSpec, shipped, replan, change, answers }: Plan
           shipped === true,
         )
       : []),
+    // Sent back by Martin while the move's issue had come to name another target: both are why.
+    ...(replan && 'retargeted' in replan && replan.retargeted ? [ALSO_RETARGETED] : []),
     ...(change
       ? [
           `Pull request #${change.pullRequest} holds the work so far, which is this ${kind}’s own: no other change’s. It changes ${change.files.length ? change.files.join(', ') : 'no file yet'}. Your checkout is not that work: it is ${change.commit}, where the pull request’s branch left main, which the coder’s tests are judged against, as your first plan was. Plan against this commit: what the pull request adds is not in it.`,

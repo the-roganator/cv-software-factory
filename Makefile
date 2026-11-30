@@ -132,7 +132,9 @@ up: cluster-node ## Create the local cluster; Argo CD then deploys everything fr
 	@# makes a cluster, so one made before gets it here, in the same place, where k3s applies it and starts Traefik again.
 	@docker exec k3d-$(CLUSTER)-server-0 test -e $(TRAEFIK_CONFIG) || { \
 		echo "  This cluster's Traefik checks for new releases: writing its HelmChartConfig, which restarts Traefik and nothing else."; \
-		yq -e '.files[] | select(.destination == "k3s-manifests-custom/traefik-config.yaml") | .source' deploy/k3d/cluster.yaml | \
+		config="$$(yq -e '.files[] | select(.destination == "k3s-manifests-custom/traefik-config.yaml") | .source' deploy/k3d/cluster.yaml)" || { \
+			echo "  deploy/k3d/cluster.yaml has no file for k3s-manifests-custom/traefik-config.yaml: nothing written." >&2; exit 1; }; \
+		printf '%s\n' "$$config" | \
 			docker exec -i k3d-$(CLUSTER)-server-0 sh -c 'mkdir -p $(dir $(TRAEFIK_CONFIG)) && cat >$(TRAEFIK_CONFIG).part && mv $(TRAEFIK_CONFIG).part $(TRAEFIK_CONFIG)'; }
 	helm upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version $(ARGOCD_CHART) \
 		--kube-context $(CONTEXT) --namespace argocd --create-namespace \

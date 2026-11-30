@@ -7,12 +7,19 @@ pre-commit:
   parallel: true
   jobs:
     - name: format and lint
-      glob: "*.{ts,js,json,jsonc,css,yaml,yml}"
+      glob: "*.{ts,tsx,js,json,jsonc,css,yaml,yml}"
       run: pnpm exec biome check --write --error-on-warnings --no-errors-on-unmatched {staged_files}
       stage_fixed: true
     - name: type-check
       glob: "*.ts"
       run: pnpm exec tsc
+    # The console's browser code and its browser tests, each a project of its own, as make check types them.
+    - name: type-check the console
+      glob: "apps/console/web/**/*.{ts,tsx}"
+      run: pnpm exec tsc -p apps/console/web
+    - name: type-check the console's browser tests
+      glob: "apps/console/e2e/*.ts"
+      run: pnpm exec tsc -p apps/console/e2e
 
 commit-msg:
   jobs:

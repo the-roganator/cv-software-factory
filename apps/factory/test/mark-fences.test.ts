@@ -145,13 +145,13 @@ describe('Traefik', () => {
   // `namespace-name@kubernetescrd` reference. An ExternalName Service, which could name another namespace's Service by
   // its DNS name, is refused while `allowExternalNameServices` is off, in both Kubernetes providers. Both are off by
   // default at Traefik 3.7, and k3s's bundled chart (traefik 41.6.101 in k3s v1.37.2) sets neither, so what holds them
-  // is that nothing changes the chart's values and that the providers' arguments are these. These are references to
-  // objects; an address is not one (a forwardAuth's URL could name the app's Service), and only this repository makes
-  // Middlewares outside `website`.
+  // is that the one change to the chart's values is the version check, turned off, and that the providers' arguments
+  // are these. These are references to objects; an address is not one (a forwardAuth's URL could name the app's
+  // Service), and only this repository makes Middlewares outside `website`.
   it('reads no reference across namespaces: its providers are the bundled chart’s, as the cluster has them', async () => {
     const { k3s, helmChartConfigs, traefik } = await record();
     const cluster = parse(await readFile(join(DEPLOY, 'k3d', 'cluster.yaml'), 'utf-8')) as {
-      files?: unknown;
+      files?: { source: string; destination: string; nodeFilters: string[] }[];
       options?: { k3s?: unknown };
     };
     // The record says which k3s it was read on, and the pin may be ahead of it: a k3s move merges as any other, before
@@ -171,11 +171,23 @@ describe('Traefik', () => {
     expect(traefik.args.filter((arg) => /^--configfile/i.test(arg))).toEqual([]);
     expect(traefik.env.filter((name) => name.startsWith('TRAEFIK_'))).toEqual([]);
     expect(traefik.envFrom).toEqual([]);
-    // Nothing on the cluster, and nothing in this repository, changes the chart's values: no HelmChartConfig, no
-    // manifest k3d copies onto the node, and no argument to k3s.
-    expect(helmChartConfigs).toEqual([]);
+    // One thing changes the chart's values, on the cluster and in this repository: the HelmChartConfig k3d copies onto
+    // the node, which turns off Traefik's version check and its usage report and sets nothing else. On the cluster it
+    // adds one argument, and none to a provider. Argo CD deploys no HelmChartConfig, k3d copies no other manifest, and
+    // k3s gets no argument.
+    expect(helmChartConfigs).toEqual(['kube-system/traefik']);
+    expect(traefik.args.filter((arg) => /^--global\./i.test(arg))).toEqual(['--global.checkNewVersion=false']);
     expect((await manifests()).filter(({ manifest }) => manifest.kind === 'HelmChartConfig')).toEqual([]);
-    expect(cluster.files).toBeUndefined();
+    expect(cluster.files?.map(({ destination, nodeFilters }) => ({ destination, nodeFilters }))).toEqual([
+      { destination: 'k3s-manifests-custom/traefik-config.yaml', nodeFilters: ['server:0'] },
+    ]);
+    const config = parse(cluster.files?.[0]?.source ?? '') as { spec: { valuesContent: string } };
+    expect({ ...config, spec: { ...config.spec, valuesContent: parse(config.spec.valuesContent) } }).toEqual({
+      apiVersion: 'helm.cattle.io/v1',
+      kind: 'HelmChartConfig',
+      metadata: { name: 'traefik', namespace: 'kube-system' },
+      spec: { valuesContent: { global: { checkNewVersion: false, sendAnonymousUsage: false } } },
+    });
     expect(cluster.options?.k3s).toBeUndefined();
   });
 });

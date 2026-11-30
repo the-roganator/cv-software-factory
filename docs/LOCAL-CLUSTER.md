@@ -8,6 +8,8 @@ The cluster's console is at `https://console.localhost:8443`, and plain HTTP on 
 
 Every port the cluster publishes (`deploy/k3d/cluster.yaml`) is on `127.0.0.1` alone, its Kubernetes API too, at `127.0.0.1:6550`, which the kubeconfig k3d writes names. A new cluster needs :6550 free on the Mac (`lsof -nP -iTCP:6550 -sTCP:LISTEN` shows what holds it), as it needs :8080 and :8443.
 
+k3s's Traefik asks nowhere whether a newer release is out. `deploy/k3d/cluster.yaml` has k3d write a `HelmChartConfig` onto the node before k3s first starts, which turns off the version check and the usage report in k3s's chart and sets nothing else ([admission control](COMPONENTS/ADMISSION-CONTROL.md) holds it to that); `make up` writes it to a cluster made before it, which restarts Traefik once.
+
 ## Its state, and a new k3s
 
 The cluster's state lives off its node, as on a managed cluster: k3s's data directory (its datastore, with every Secret and the feature flags, its certificates, and the local-path volumes, with the event store, the artifacts and the telemetry's history) is the Docker volume `k3d-software-factory-state`, which `make up` makes before the cluster and k3d does not delete with it; `make down` deletes it.

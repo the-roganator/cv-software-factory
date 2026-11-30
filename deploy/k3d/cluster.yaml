@@ -26,6 +26,26 @@ ports:
 volumes:
   - volume: k3d-software-factory-state:/var/lib/rancher/k3s
     nodeFilters: [server:0]
+# Traefik calls nowhere: by default it asks traefik.io at every start, and daily, whether a newer release is out. k3s
+# installs its packaged Traefik from a chart, and a HelmChartConfig is how that chart's values are set; k3s applies
+# every manifest in this directory, and k3d writes this one before k3s first starts, so Traefik never runs without it.
+# `make up` writes it to a cluster made before it. It is the one change to the chart's values, and it must leave the
+# providers' settings alone: apps/factory/test/mark-fences.test.ts holds it to these two values.
+files:
+  - description: Traefik's version check and usage report, off
+    source: |
+      apiVersion: helm.cattle.io/v1
+      kind: HelmChartConfig
+      metadata:
+        name: traefik
+        namespace: kube-system
+      spec:
+        valuesContent: |-
+          global:
+            checkNewVersion: false
+            sendAnonymousUsage: false
+    destination: k3s-manifests-custom/traefik-config.yaml
+    nodeFilters: [server:0]
 options:
   kubeconfig:
     updateDefaultKubeconfig: true

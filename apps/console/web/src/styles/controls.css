@@ -411,24 +411,83 @@ button.pill.fresh:hover:not(:disabled) {
   opacity: 0.6;
 }
 
-/* The next few's number, or Just one's work item, with Set. */
-.take-field {
+/*
+ * The next few: how many are left, a segment for each, in ink once taken, and under them the ask, a number between its
+ * two steps beside the button that takes that many, which has the rest of the row.
+ */
+.take-count {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
-}
-.take-input {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-top: 4px;
   font-size: 13px;
+}
+.take-count .mono {
+  font-size: 12px;
   color: var(--text-2);
 }
-.take-field input.field {
-  width: 88px;
-  min-height: 36px;
-  padding: 6px 10px;
+.take-pips {
+  display: flex;
+  gap: 3px;
+}
+.take-pips i {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line-strong);
+}
+.take-pips i.on {
+  background: var(--signal);
+}
+.take-ask {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+.take-ask .btn {
+  flex: 1;
+  min-height: 42px;
+}
+.take-step {
+  flex: none;
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-card);
+  background: var(--raised);
+}
+.take-by {
+  width: 40px;
+  min-height: 40px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: none;
+  color: var(--text);
+  font: 17px var(--font-sans);
+  cursor: pointer;
+}
+.take-by:hover {
+  background: var(--line);
+}
+.take-by[aria-disabled="true"] {
+  background: none;
+  color: var(--text-faint);
+  cursor: default;
+}
+.take-step input {
+  width: 44px;
+  padding: 0;
+  border: 0;
+  border-inline: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  font: 14px var(--font-mono);
+  text-align: center;
+  appearance: textfield;
+}
+.take-step input::-webkit-inner-spin-button {
+  appearance: none;
 }
 /*
  * Just one: the work items chosen, each with where it stands, and the picker that adds one more. A row's glyph is its

@@ -183,16 +183,11 @@ const TAKE_LABEL: Record<TakeKind, string> = {
  */
 const TAKES: readonly TakeKind[] = [...LOOSEST_FIRST].reverse();
 
-/** What the line will do with a take, in a sentence: with none set, it takes every ticket. */
-function takeWords(take: Take, nextFew: ControlsView['nextFew']): string {
-  switch (take.kind) {
+/** What the line will do with a choice but the next few, which `Count` says: with none set, it takes every ticket. */
+function takeWords(kind: Exclude<TakeKind, 'next-few'>): string {
+  switch (kind) {
     case 'every':
       return 'The oldest open ticket of the highest severity, one after another, then each improvement Martin asked for, oldest first, for as long as the line runs.';
-    case 'next-few': {
-      const many = take.count === 1 ? 'The next work item' : `The next ${take.count} work items`;
-      const since = nextFew?.since ?? Date.parse(take.since);
-      return `${many} from ${shortWhen(since)}, then nothing new: ${nextFew?.taken ?? 0} taken so far, each carried to its end.`;
-    }
     case 'just-one':
       return 'Only the work items chosen, one added at a time, each carried to its end however many are chosen after it. Each leaves the list as it closes, and every other work item stays where it is.';
   }
@@ -504,6 +499,134 @@ function nextFewOf(count: string, now: number): Take | undefined {
   return { kind: 'next-few', count: n, since: new Date(now).toISOString() };
 }
 
+/** The next few in force, as they are counted: how many have been taken, never more than were asked for, and are left. */
+function counted(take: Take, nextFew: ControlsView['nextFew']) {
+  if (take.kind !== 'next-few') return undefined;
+  const taken = Math.min(nextFew?.taken ?? 0, take.count);
+  return { of: take.count, taken, left: take.count - taken, since: nextFew?.since ?? Date.parse(take.since) };
+}
+
+type Counted = NonNullable<ReturnType<typeof counted>>;
+
+/** The next few in force: how many are left to take, a segment for each, filled once taken, and what happens then. */
+function Count({ count, viewer }: { count: Counted; viewer: Viewer }) {
+  const { of, taken, left, since } = count;
+  return (
+    <>
+      <div className="take-count">
+        <span>{left ? `${left} left to take` : of === 1 ? 'All taken' : `All ${of} taken`}</span>
+        <span className="mono">
+          {taken} of {of}
+          <span className="sr"> taken</span>
+        </span>
+      </div>
+      {/* The figures say it in words; the segments draw them. */}
+      <span className="take-pips" aria-hidden="true">
+        {Array.from({ length: of }, (_, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: a segment is its place in the count
+          <i key={i} className={i < taken ? 'on' : undefined} />
+        ))}
+      </span>
+      <p className="help">
+        Since {shortWhen(since)}.{' '}
+        {left
+          ? 'Then nothing new; each is carried to its end.'
+          : `Nothing new until ${viewer === 'martin' ? 'you ask' : 'Martin asks'} for more; those taken are carried to their end.`}
+      </p>
+    </>
+  );
+}
+
+/** What asking again part-way does to the count in force: it starts again, and what was left is not added. */
+const replaces = (count: Counted | undefined) =>
+  count?.left ? `Replaces the ${count.left} left: the count starts again.` : undefined;
+
+/**
+ * Asking for the next few: a number, and one button that says what it will do. It is there whatever the count in force,
+ * so the same number can be asked for again, and it fills once the count is spent. It says "more" only then, when
+ * nothing is left for the number to replace.
+ */
+function Ask({
+  typed,
+  after,
+  count,
+  keyed,
+  busy,
+  onType,
+  onAsk,
+}: {
+  typed: string;
+  /** The take the number would set, or none while it is not one policy allows. */
+  after: Take | undefined;
+  /** The next few in force, if they are. */
+  count: Counted | undefined;
+  keyed: boolean;
+  busy: boolean;
+  onType: (typed: string) => void;
+  onAsk: () => void;
+}) {
+  const n = Number(typed);
+  const spent = count?.left === 0;
+  const note = replaces(count);
+  const step = (by: 1 | -1) => {
+    const to = Math.max(1, Math.min(TAKE.most, Math.trunc(n || 0) + by));
+    // At an end the button stays focusable, and does nothing.
+    const end = after !== undefined && to === n;
+    return (
+      <button
+        type="button"
+        className="take-by"
+        aria-label={by > 0 ? 'One more' : 'One fewer'}
+        aria-disabled={end || undefined}
+        onClick={() => !end && onType(String(to))}
+      >
+        {by > 0 ? '+' : '−'}
+      </button>
+    );
+  };
+  return (
+    <>
+      <form
+        className="take-ask"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (after && !busy) onAsk();
+        }}
+      >
+        <span className="take-step">
+          {step(-1)}
+          <input
+            type="number"
+            aria-label="How many"
+            min={1}
+            max={TAKE.most}
+            step={1}
+            value={typed}
+            onChange={(event) => onType(event.currentTarget.value)}
+          />
+          {step(1)}
+        </span>
+        <button
+          type="submit"
+          className={`btn small${spent ? ' primary' : ''}`}
+          disabled={!after}
+          aria-disabled={busy || undefined}
+        >
+          {!after
+            ? `From 1 to ${TAKE.most}`
+            : !count
+              ? `Take the next ${n}`
+              : spent
+                ? `Take ${n} more`
+                : `Take ${n} from now`}
+          {after && keyed && <Key />}
+        </button>
+      </form>
+      {note && <p className="help">{note}</p>}
+    </>
+  );
+}
+
 /** The take a button offers, as it would first set it: the next few at the field's first number, Just one with one. */
 const offered = (kind: TakeKind): Take =>
   kind === 'every'
@@ -703,9 +826,10 @@ function TakeGroup({
     }
   });
   const pressed = draft?.kind ?? take.kind;
-  // The field shows what is in force until Martin types.
-  const count = draft?.kind === 'next-few' ? draft.count : take.kind === 'next-few' ? String(take.count) : undefined;
-  const after = count === undefined ? undefined : nextFewOf(count, Date.now());
+  const count = counted(take, nextFew);
+  // The number offers what was last asked for until Martin changes it.
+  const typed = draft?.kind === 'next-few' ? draft.count : count ? String(count.of) : undefined;
+  const after = typed === undefined ? undefined : nextFewOf(typed, Date.now());
   const chosen = take.kind === 'just-one' ? choices.chosen : [];
   const offers = choices.open.filter((choice) => !chosen.some((c) => c.workItem === choice.workItem));
   // Adding one, from whatever is in force: the key shows where the access table asks for the passkey again.
@@ -723,7 +847,12 @@ function TakeGroup({
       {
         // The next few count again from now, fewer too: with some taken already, that may be more work.
         title: next.kind === 'next-few' ? 'Count the next few from now' : 'Take more work',
-        what: <b>{takeAsked(next)}</b>,
+        what: (
+          <>
+            <b>{takeAsked(next)}</b>
+            {next.kind === 'next-few' && count?.left ? ` ${replaces(count)}` : ''}
+          </>
+        ),
         why:
           next.kind === 'next-few'
             ? 'Counting again may take more work, and raise spend'
@@ -809,7 +938,16 @@ function TakeGroup({
           </button>
         ))}
       </div>
-      <p className="help">{takeWords(pressed === 'just-one' ? offered(pressed) : take, nextFew)}</p>
+      {pressed !== 'next-few' ? (
+        <p className="help">{takeWords(pressed)}</p>
+      ) : count ? (
+        <Count count={count} viewer={viewer} />
+      ) : (
+        <p className="help">
+          Until you choose, the line still takes {take.kind === 'every' ? 'every ticket' : 'only the work items chosen'}
+          .
+        </p>
+      )}
       {pressed === 'just-one' && take.kind === 'just-one' && (
         <Chosen chosen={chosen} martin={martin} busy={changer.busy} onRemove={remove} />
       )}
@@ -833,41 +971,16 @@ function TakeGroup({
           {!changer.fresh && asks(adding) && <Key />}
         </button>
       )}
-      {martin && count !== undefined && pressed === 'next-few' && (
-        <form
-          className="take-field"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (after) void set(after);
-          }}
-        >
-          <span className="take-input">
-            <label htmlFor={`${id}-take`}>How many</label>
-            <input
-              id={`${id}-take`}
-              className="field mono"
-              type="number"
-              min={1}
-              max={TAKE.most}
-              step={1}
-              value={count}
-              onChange={(event) => setDraft({ kind: 'next-few', count: event.currentTarget.value })}
-            />
-          </span>
-          {/* Set once he has typed: the number in force is what the line takes already. */}
-          {draft && (
-            <>
-              <button type="submit" className="btn small" disabled={!after} aria-disabled={changer.busy || undefined}>
-                Set
-                {after && !changer.fresh && asks({ control: 'take', before: take, after }) && <Key />}
-              </button>
-              <button type="button" className="btn small" onClick={() => setDraft(undefined)}>
-                Cancel
-              </button>
-              {!after && <span className="help">From 1 to {TAKE.most}.</span>}
-            </>
-          )}
-        </form>
+      {martin && typed !== undefined && pressed === 'next-few' && (
+        <Ask
+          typed={typed}
+          after={after}
+          count={count}
+          keyed={after !== undefined && !changer.fresh && asks({ control: 'take', before: take, after })}
+          busy={changer.busy}
+          onType={(value) => setDraft({ kind: 'next-few', count: value })}
+          onAsk={() => after && void set(after)}
+        />
       )}
       <Refusal text={changer.said('take')} />
     </div>

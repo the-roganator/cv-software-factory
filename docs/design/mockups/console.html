@@ -26,6 +26,7 @@
   The states shipping brings (README, "Shipping"):
     ?canary=flight (default) | line (no work item) | promoted | rolledback | early (rolled back before a step) | stopped | dry | none
             | paused (by Martin) | aborted (by Martin) | held (auto-rollback off: judged bad, paused for Martin)
+    ?take=next (default, 2 of 5 taken) | spent (all 5 taken) | only (Just one)   what the line takes, in Controls
     ?score=on (default) | first (nothing verified yet) | off (no answer key) | sample | none (no score.updated at all)
   Patching (README, "Patching"), a summary under Needs you in the bottom row and the panel whole in its sheet, for everyone;
   what waits on Martin is grouped in the sheet by what he does, and Needs you has one card for all of it, which opens it:
@@ -824,6 +825,20 @@ select.field:disabled, input.field:disabled { color: var(--text-muted); backgrou
 .pick [role="option"][aria-selected="true"], .pick [role="option"]:hover { background: var(--line); }
 .pick .none { padding: 10px 8px; font-size: 13px; color: var(--text-2); }
 .take-add { align-self: flex-start; }
+/* The next few: the count in force, a segment for each, and under it the ask. */
+.take-count { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 4px; font-size: 13px; }
+.take-count .mono { font-size: 12px; color: var(--text-2); }
+.take-pips { display: flex; gap: 3px; }
+.take-pips i { flex: 1; height: 6px; border-radius: 3px; background: var(--line-strong); }
+.take-pips i.on { background: var(--signal); }
+.take-ask { display: flex; gap: 8px; margin-top: 6px; }
+.take-ask .btn { flex: 1; min-height: 42px; }
+.take-step { flex: none; display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius-card); background: var(--raised); }
+.take-step button { width: 40px; min-height: 40px; border: 0; border-radius: var(--radius-card); background: none; color: var(--text); font: 17px var(--font-sans); cursor: pointer; }
+.take-step button:hover { background: var(--line); }
+.take-step button[aria-disabled="true"] { background: none; color: var(--text-faint); cursor: default; }
+.take-step input { width: 44px; padding: 0; border: 0; border-inline: 1px solid var(--line); background: none; color: var(--text); font: 14px var(--font-mono); text-align: center; appearance: textfield; }
+.take-step input::-webkit-inner-spin-button { appearance: none; }
 #autonomy { width: 100%; }
 .ctl-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-2); }
 .ctl-note code { font: 11.5px var(--font-mono); color: var(--text); }
@@ -2142,7 +2157,7 @@ const S = {
   openGuard: q.get('open'), openMove: q.get('move'), launched: null,
   // Admin: the canary's state (?canary=), the line's take, whether the passkey was given in the last five minutes,
   // the holds answered here, which hold's words are open, the dialog and the account menu.
-  canary: q.get('canary') || 'flight', take: { mode: q.get('take') === 'only' ? 'only' : 'next', next: 5, chosen: ['1312', '1310', '1308'], waiting: [], picking: false, q: '', active: 0 }, fresh: q.has('fresh'), freshUntil: q.has('fresh') ? Date.now() + 300000 : 0,
+  canary: q.get('canary') || 'flight', take: { mode: q.get('take') === 'only' ? 'only' : 'next', next: 5, taken: q.get('take') === 'spent' ? 5 : 2, ask: 5, since: 'Sun 18:19', chosen: ['1312', '1310', '1308'], waiting: [], picking: false, q: '', active: 0 }, fresh: q.has('fresh'), freshUntil: q.has('fresh') ? Date.now() + 300000 : 0,
   answered: {}, said: {}, kept: [], words: null, dialog: null, menu: q.has('menu'), view: q.get('view') || 'console',
   audit: { actor: '', item: '', kinds: { admin: true, agent: true, model: true } },
   P: asked >= 0 ? asked : n - 1, sheet: null, at: null, sheetPlay: false,
@@ -3267,6 +3282,24 @@ const SWITCHES = [
     : 'Off: a canary whose errors or latency the analysis judges bad pauses for you, in Needs you, instead of rolling back. A failed journeys check still rolls it back, and Stop the line still aborts one.', (on) => on],
 ];
 
+// The next few: what is in force, then asking again. The button says "more" only once nothing is left to replace.
+const takeLeft = () => S.take.next - S.take.taken;
+const takeReplaces = () => takeLeft() ? `Replaces the ${takeLeft()} left: the count starts again.` : '';
+// The number as typed (NaN for none): one from 1 to 20 can be asked for, and any other says so on a disabled button.
+const takeValid = () => Number.isInteger(S.take.ask) && S.take.ask >= 1 && S.take.ask <= 20;
+const takeStepped = (by) => Math.min(20, Math.max(1, Math.trunc(S.take.ask || 0) + by));
+const takeEnd = (by) => takeValid() && takeStepped(by) === S.take.ask ? 'aria-disabled="true"' : '';
+const takeAskLabel = () => takeValid() ? `Take ${S.take.ask} ${takeLeft() ? 'from now' : 'more'}${keyIf(!S.fresh)}` : 'From 1 to 20';
+function takeNext(v) {
+  const t = S.take, left = takeLeft();
+  return `<div class="take-count"><span>${left ? `${left} left to take` : t.next === 1 ? 'All taken' : `All ${t.next} taken`}</span><span class="mono">${t.taken} of ${t.next}<span class="sr"> taken</span></span></div>
+    <span class="take-pips" aria-hidden="true">${Array.from({ length: t.next }, (_, i) => `<i class="${i < t.taken ? 'on' : ''}"></i>`).join('')}</span>
+    <p class="help">Since ${t.since}. ${left ? 'Then nothing new; each is carried to its end.' : `Nothing new until ${v ? 'Martin asks' : 'you ask'} for more; those taken are carried to their end.`}</p>${v ? '' : `
+    <div class="take-ask"><span class="take-step"><button type="button" data-take-step="-1" aria-label="One fewer" ${takeEnd(-1)}>−</button><input type="number" min="1" max="20" aria-label="How many" value="${Number.isNaN(t.ask) ? '' : t.ask}" data-take-n><button type="button" data-take-step="1" aria-label="One more" ${takeEnd(1)}>+</button></span>
+      <button type="button" class="btn small ${left ? '' : 'primary'}" data-take-ask ${takeValid() ? '' : 'disabled'}>${takeAskLabel()}</button></div>
+    ${left ? `<p class="help">${takeReplaces()}</p>` : ''}`}`;
+}
+
 function renderControls() {
   const v = S.visitor;
   $('autonomy').className = 'seg' + (v ? ' ro-seg' : '');
@@ -3282,14 +3315,13 @@ function renderControls() {
       <span><span class="what">${label}${keyIf(!v && !S.fresh && keyed(S.switches[k]))}</span><small class="${k === 'rollback' && !S.switches[k] ? 'off' : ''}">${third(note(S.switches[k]), v)}</small></span><span class="track" aria-hidden="true"></span></button>`).join('');
   const t = S.take;
   const takeHelp = { all: 'The oldest open ticket of the highest severity, one after another, for as long as the line runs.',
-    next: `${t.next} work items in all, then it takes nothing new: 2 taken so far, each carried to its end.`,
+    next: '',
     only: `Only the work items ${v ? 'Martin chooses' : 'you choose'}, each carried to its end, even once ${v ? 'he chooses' : 'you choose'} another. Each leaves the list when it ships or closes. Nothing else is taken.` }[t.mode];
-  const field = v ? '' : t.mode === 'next' ? `<label class="legend" style="font-size: 13px">How many <input class="field" style="width: 72px; min-height: 36px; font-family: var(--font-mono)" type="number" min="1" max="20" value="${t.next}" data-take-n></label>`
-    : t.mode === 'only' ? takeOnly(v) : '';
+  const field = t.mode === 'next' ? takeNext(v) : t.mode === 'only' ? takeOnly(v) : '';
   $('take').innerHTML = `<span class="label"><span>What the line takes</span></span>
     <div class="seg ${v ? 'ro-seg' : ''}" role="group" aria-label="What the line takes">${TAKES.map(([k, label]) =>
       `<button type="button" data-take="${k}" aria-pressed="${t.mode === k}" ${v ? 'disabled' : ''}>${label}${keyIf(!v && !S.fresh && takeSize(k) > takeSize(t.mode))}</button>`).join('')}</div>
-    <p class="help">${takeHelp}</p>${field}`;
+    ${takeHelp ? `<p class="help">${takeHelp}</p>` : ''}${field}`;
   S.take.arrived = null; endSoon();
   renderFlags();
   $('spend').innerHTML = `<div class="meter"><div><span>Models today</span><span class="mono">$3.40 <span class="muted">of $10</span></span></div><div class="bar ink"><i style="width: 34%"></i></div></div>
@@ -4134,6 +4166,16 @@ document.addEventListener('click', (e) => {
     return keyed(needs(S.switches[d.switch]), d.switch === 'rollback' ? 'rollback' : 'switch', d.switch === 'rollback' ? {} : { what: `<b>${label}: ${S.switches[d.switch] ? 'off' : 'on'}.</b>` },
       () => { S.switches[d.switch] = !S.switches[d.switch]; renderAll(); });
   }
+  if (d.takeStep) {
+    S.take.ask = takeStepped(+d.takeStep); renderControls();
+    return document.querySelector(`[data-take-step="${d.takeStep}"]`).focus();
+  }
+  // Any number starts the count again from now, which may take more: it asks for the passkey.
+  if ('takeAsk' in d) {
+    const n = S.take.ask;
+    return keyed(true, 'take', { what: `<b>The line takes the next ${n === 1 ? 'work item' : `${n} work items`}, counted from now.</b> ${takeReplaces()}` },
+      () => { Object.assign(S.take, { next: n, taken: 0, since: 'just now' }); renderAll(); });
+  }
   if (d.take) {
     return keyed(takeSize(d.take) > takeSize(S.take.mode), 'take', { what: `<b>The line takes: ${TAKES.find(([k]) => k === d.take)[1].toLowerCase()}.</b>` },
       () => { S.take.mode = d.take; renderAll(); });
@@ -4194,15 +4236,21 @@ $('dialog-scrim').addEventListener('click', closeDialog);
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.matches('textarea')) { const c = t.parentElement.querySelector('.chars'); if (c) c.textContent = `${t.value.length} / ${t.maxLength}`; }
+  if (t.matches('[data-take-n]')) {   // typed: the button's words follow, and the field keeps its focus
+    S.take.ask = t.valueAsNumber;
+    const ask = document.querySelector('[data-take-ask]');
+    ask.disabled = !takeValid(); ask.innerHTML = takeAskLabel();
+    for (const b of document.querySelectorAll('[data-take-step]')) {
+      if (takeEnd(+b.dataset.takeStep)) b.setAttribute('aria-disabled', 'true');
+      else b.removeAttribute('aria-disabled');
+    }
+    return;
+  }
   if (t.matches('[data-pick-q]')) { S.take.q = t.value; S.take.active = 0; return renderPick(); }
   if (t.matches('[data-audit-item]')) { S.audit.item = t.value.trim(); $('audit-rows').innerHTML = auditRows(); $('audit-caption').textContent = auditCaption(); }
 });
 document.addEventListener('change', (e) => {
   const t = e.target;
-  if (t.matches('[data-take-n]')) {   // a larger take asks for the passkey; a smaller one doesn't
-    const n = Math.min(20, Math.max(1, Math.round(+t.value) || 1));
-    return keyed(n > S.take.next, 'take', { what: `<b>The line takes ${n} work items in all.</b>` }, () => { S.take.next = n; renderAll(); });
-  }
   if (e.target.matches('[data-audit-actor]')) { S.audit.actor = e.target.value; $('audit-rows').innerHTML = auditRows(); $('audit-caption').textContent = auditCaption(); }
 });
 document.addEventListener('keydown', (e) => {

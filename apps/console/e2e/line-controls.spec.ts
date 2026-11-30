@@ -7,10 +7,11 @@
  * A visitor sees every control read-only, and no Stop or Start. Martin stops the line with a reason, which aborts the
  * canary in flight, and the header says why for everyone; starting it asks for his passkey in its own dialog. Then he
  * tightens autonomy at once, loosens it with the passkey again, turns agents' new work off and on, widens and narrows
- * what the line takes, and a take the service refuses says why under it. Nothing under Autonomy moves as the level
- * changes, on a phone or a desktop, in Controls or in the settings, which draw the same controls: a change made in
- * one shows in the other. He sends alerts to his phone, and stops them with his passkey again, and turns auto-rollback
- * off with his passkey again, which the Canary panel's last line then says, and on at once. Snapshots are `visual.spec.ts`'s, and axe's look is `quality.spec.ts`'s. Needs Postgres:
+ * what the line takes, asks for the next few again once they are all taken, and a take the service refuses says why
+ * under it. Nothing under Autonomy moves as the level changes, on a phone or a desktop, in Controls or in the settings,
+ * which draw the same controls: a change made in one shows in the other. He sends alerts to his phone, and stops them
+ * with his passkey again, and turns auto-rollback off with his passkey again, which the Canary panel's last line then
+ * says, and on at once. Snapshots are `visual.spec.ts`'s, and axe's look is `quality.spec.ts`'s. Needs Postgres:
  * TEST_DATABASE_URL, or Docker.
  */
 import { randomUUID } from 'node:crypto';
@@ -92,6 +93,34 @@ const status = (page: Page) => page.locator('header.top .status');
 const stored = <T>(type: string) =>
   harness.database.owner<{ payload: T; actor: string }[]>`
     select payload, actor from events where type = ${type} and seq > ${before} order by seq`;
+/** The planner's first step on a work item the line has just taken, as the line records it. */
+const plans = (workItem: string) => {
+  const line = harness.database.as.line;
+  return line.begin((tx) =>
+    appendMartins(line, tx, [
+      {
+        id: randomUUID(),
+        ts: new Date().toISOString(),
+        work_item: workItem,
+        type: 'model.called',
+        version: VERSIONS['model.called'],
+        actor: 'planner',
+        summary: 'Planner called claude-opus-5-5 once',
+        payload: {
+          agent: 'planner',
+          provider: 'anthropic',
+          model: 'claude-opus-5-5',
+          settings: { effort: 'high' },
+          tokens: { input: 1000, output: 100, cacheRead: 0, cacheWrite: 0 },
+          costUsd: 0.01,
+          durationMs: 1000,
+          calls: 1,
+        },
+        artifacts: [],
+      },
+    ] as never),
+  );
+};
 const changes = async () =>
   (await stored<{ change: { control: string; after: unknown } }>('controls.changed')).map((e) => e.payload.change);
 
@@ -124,7 +153,9 @@ test('a visitor sees every control read-only, and no Stop or Start', async ({ pa
   await expect(panel.getByRole('switch', { name: /Alerts to your phone \(Pushover\)/ })).not.toBeChecked();
   const take = panel.getByRole('group', { name: 'What the line takes' });
   await expect(take.getByRole('button', { name: 'The next few' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(panel).toContainText('The next 5 work items from');
+  await expect(panel).toContainText('left to take');
+  await expect(panel.locator('.take-count .mono')).toHaveText(/of 5 taken$/);
+  await expect(panel.locator('.take-pips i')).toHaveCount(5);
   // Every level's words are in the panel, the others invisible: the chosen one's are what show.
   await expect(panel.locator('.means .chosen')).toHaveText(
     'Low-risk changes and the scan’s moves merge on their own. A major, and anything risky, waits for Martin.',
@@ -233,10 +264,15 @@ test('Martin tightens and loosens autonomy, turns a switch, and widens and narro
     await expect(autonomy.getByRole('button', { name: 'Supervised', exact: true })).toBeVisible();
     await expect(take.getByRole('button', { name: 'Every ticket (asks for your passkey)' })).toBeVisible();
     await expect(take.getByRole('button', { name: 'Just one', exact: true })).toBeVisible();
-    // Fewer of the next few count again from now, which may take more: Set asks too.
+    // Fewer of the next few count again from now, which may take more: that asks too.
     await panel.getByLabel('How many').fill('2');
-    await expect(panel.getByRole('button', { name: 'Set (asks for your passkey)' })).toBeVisible();
-    await panel.getByRole('button', { name: 'Cancel' }).click();
+    await expect(panel.getByRole('button', { name: 'Take 2 from now (asks for your passkey)' })).toBeVisible();
+    await expect(panel).toContainText(/Replaces the \d left: the count starts again\./);
+    // A number policy does not allow has nothing to press, and The next few puts back the one in force.
+    await panel.getByLabel('How many').fill('21');
+    await expect(panel.getByRole('button', { name: 'From 1 to 20' })).toBeDisabled();
+    await take.getByRole('button', { name: 'The next few' }).click();
+    await expect(panel.getByLabel('How many')).toHaveValue('5');
     // Auto-rollback is on: turning it off overrides a guardrail.
     await expect(panel.getByRole('switch', { name: /Auto-rollback \(asks for your passkey\)/ })).toBeChecked();
   });
@@ -286,12 +322,32 @@ test('Martin tightens and loosens autonomy, turns a switch, and widens and narro
     expect((await changes()).at(-1)).toMatchObject({ control: 'take', after: { kind: 'every' } });
 
     await take.getByRole('button', { name: 'The next few' }).click();
-    await panel.getByLabel('How many').fill('2');
-    await panel.getByRole('button', { name: 'Set' }).click();
-    await expect(panel).toContainText('The next 2 work items from');
-    await expect(panel).toContainText('0 taken so far');
+    await expect(panel).toContainText('Until you choose, the line still takes every ticket.');
+    await panel.getByRole('button', { name: 'One fewer' }).click();
+    await panel.getByRole('button', { name: 'Take the next 2' }).click();
+    await expect(panel).toContainText('2 left to take');
+    await expect(panel.locator('.take-count .mono')).toHaveText('0 of 2 taken');
     expect((await changes()).at(-1)).toMatchObject({ control: 'take', after: { kind: 'next-few', count: 2 } });
-    await expect(panel.getByRole('button', { name: 'Set' })).toHaveCount(0);
+    // Part-way, the count starts again, and what is left is not added to.
+    await expect(panel.getByRole('button', { name: 'Take 2 from now' })).toBeVisible();
+    await expect(panel).toContainText('Replaces the 2 left: the count starts again.');
+  });
+
+  await test.step('once the next few are all taken, the same number again is one press', async () => {
+    await panel.getByRole('button', { name: 'One fewer' }).click();
+    await panel.getByRole('button', { name: 'Take 1 from now' }).click();
+    await expect(panel.locator('.take-count .mono')).toHaveText('0 of 1 taken');
+    await plans('1308');
+    await expect(panel).toContainText('All taken');
+    await expect(panel).toContainText('Nothing new until you ask for more; those taken are carried to their end.');
+    await expect(panel).not.toContainText('Replaces');
+    await expect(panel.getByLabel('How many')).toHaveValue('1');
+    const before = (await changes()).length;
+    await panel.getByRole('button', { name: 'Take 1 more' }).click();
+    await expect(panel.locator('.take-count .mono')).toHaveText('0 of 1 taken');
+    const made = (await changes()).slice(before);
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({ control: 'take', after: { kind: 'next-few', count: 1 } });
   });
 
   await test.step('a take the service refuses says why under it', async () => {

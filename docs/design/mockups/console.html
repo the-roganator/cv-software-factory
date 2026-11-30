@@ -3285,17 +3285,17 @@ const SWITCHES = [
 // The next few: what is in force, then asking again. The button says "more" only once nothing is left to replace.
 const takeLeft = () => S.take.next - S.take.taken;
 const takeReplaces = () => takeLeft() ? `Replaces the ${takeLeft()} left: the count starts again.` : '';
-// The number as typed: one from 1 to 20 can be asked for, and any other says so on a button that is disabled.
-const takeValid = () => Number.isInteger(+S.take.ask) && +S.take.ask >= 1 && +S.take.ask <= 20;
-const takeStepped = (by) => Math.min(20, Math.max(1, Math.trunc(+S.take.ask || 0) + by));
-const takeEnd = (by) => takeValid() && takeStepped(by) === +S.take.ask ? 'aria-disabled="true"' : '';
-const takeAskLabel = () => takeValid() ? `Take ${+S.take.ask} ${takeLeft() ? 'from now' : 'more'}${keyIf(!S.fresh)}` : 'From 1 to 20';
+// The number as typed (NaN for none): one from 1 to 20 can be asked for, and any other says so on a disabled button.
+const takeValid = () => Number.isInteger(S.take.ask) && S.take.ask >= 1 && S.take.ask <= 20;
+const takeStepped = (by) => Math.min(20, Math.max(1, Math.trunc(S.take.ask || 0) + by));
+const takeEnd = (by) => takeValid() && takeStepped(by) === S.take.ask ? 'aria-disabled="true"' : '';
+const takeAskLabel = () => takeValid() ? `Take ${S.take.ask} ${takeLeft() ? 'from now' : 'more'}${keyIf(!S.fresh)}` : 'From 1 to 20';
 function takeNext(v) {
   const t = S.take, left = takeLeft();
   return `<div class="take-count"><span>${left ? `${left} left to take` : t.next === 1 ? 'All taken' : `All ${t.next} taken`}</span><span class="mono">${t.taken} of ${t.next}<span class="sr"> taken</span></span></div>
     <span class="take-pips" aria-hidden="true">${Array.from({ length: t.next }, (_, i) => `<i class="${i < t.taken ? 'on' : ''}"></i>`).join('')}</span>
     <p class="help">Since ${t.since}. ${left ? 'Then nothing new; each is carried to its end.' : `Nothing new until ${v ? 'Martin asks' : 'you ask'} for more; those taken are carried to their end.`}</p>${v ? '' : `
-    <div class="take-ask"><span class="take-step"><button type="button" data-take-step="-1" aria-label="One fewer" ${takeEnd(-1)}>−</button><input type="number" min="1" max="20" aria-label="How many" value="${t.ask}" data-take-n><button type="button" data-take-step="1" aria-label="One more" ${takeEnd(1)}>+</button></span>
+    <div class="take-ask"><span class="take-step"><button type="button" data-take-step="-1" aria-label="One fewer" ${takeEnd(-1)}>−</button><input type="number" min="1" max="20" aria-label="How many" value="${Number.isNaN(t.ask) ? '' : t.ask}" data-take-n><button type="button" data-take-step="1" aria-label="One more" ${takeEnd(1)}>+</button></span>
       <button type="button" class="btn small ${left ? '' : 'primary'}" data-take-ask ${takeValid() ? '' : 'disabled'}>${takeAskLabel()}</button></div>
     ${left ? `<p class="help">${takeReplaces()}</p>` : ''}`}`;
 }
@@ -4172,7 +4172,7 @@ document.addEventListener('click', (e) => {
   }
   // Any number starts the count again from now, which may take more: it asks for the passkey.
   if ('takeAsk' in d) {
-    const n = +S.take.ask;
+    const n = S.take.ask;
     return keyed(true, 'take', { what: `<b>The line takes the next ${n === 1 ? 'work item' : `${n} work items`}, counted from now.</b> ${takeReplaces()}` },
       () => { Object.assign(S.take, { next: n, taken: 0, since: 'just now' }); renderAll(); });
   }
@@ -4237,7 +4237,7 @@ document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.matches('textarea')) { const c = t.parentElement.querySelector('.chars'); if (c) c.textContent = `${t.value.length} / ${t.maxLength}`; }
   if (t.matches('[data-take-n]')) {   // typed: the button's words follow, and the field keeps its focus
-    S.take.ask = t.value;
+    S.take.ask = t.valueAsNumber;
     const ask = document.querySelector('[data-take-ask]');
     ask.disabled = !takeValid(); ask.innerHTML = takeAskLabel();
     for (const b of document.querySelectorAll('[data-take-step]')) {

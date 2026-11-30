@@ -66,6 +66,16 @@ password = $(call namespace,$(1)) && \
 		$(KUBECTL) -n $(1) create secret generic $(2) --from-file=$(or $(3),password)=/dev/stdin $(4) --dry-run=client -o yaml | \
 		$(apply-secret) >/dev/null; }; }; }
 
+# $(call empty-flags[,--dry-run=server]): leave `flags` in `flagd` with no flag and no revision, as Argo CD makes it, or
+# ask the cluster whether it may. A change, never a deletion, which admission refuses and flagd would not follow; and a
+# JSON patch, as a merge patch to `{}` takes nothing away. A cluster with no `flags`, or not its kind yet, has nothing to
+# empty; any other failure to read it stops here.
+empty-flags = { held= && \
+	kind="$$($(KUBECTL) get crd featureflags.core.openfeature.dev -o name --ignore-not-found)" && \
+	{ [ -z "$$kind" ] || held="$$($(KUBECTL) -n flagd get featureflags.core.openfeature.dev flags -o name --ignore-not-found)"; } && \
+	{ [ -z "$$held" ] || $(KUBECTL) -n flagd patch featureflags.core.openfeature.dev flags --type json \
+		-p '[{"op":"replace","path":"/spec/flagSpec/flags","value":{}}]' $(1) >/dev/null; }; }
+
 # How long `make up` waits for root, and then every Application, to sync: a cluster that pulls every image afresh, as
 # platform.yml's does, takes longer than one that has them.
 SYNC_TIMEOUT ?= 5m
@@ -444,14 +454,19 @@ samples: node_modules ## Load the sample work items into the cluster's store, wi
 bench-down: ## Take the bench down: stop its host gateway (:8180) and remove its throwaway Postgres containers (sf-bench-*), saying what each cost
 	@.claude/skills/try-the-line/bin/bench-down.sh
 
-real-store: node_modules ## Replace the cluster's store with an empty one for real events, its line to start paused (FORCE=1 if it holds some, or another session holds the cluster)
+real-store: node_modules ## Replace the cluster's store with an empty one for real events, every flag off and its line to start paused (FORCE=1 if it holds some, or another session holds the cluster)
 	$(cluster-held)
+	@# Nothing is dropped unless the flags can be emptied after it.
+	@$(call empty-flags,--dry-run=server)
 	@# As the database's owner, through a port-forward: only the owner may drop the schema.
 	@$(KUBECTL) -n factory port-forward svc/postgres 15432:5432 >/dev/null 2>&1 & forward=$$!; \
 		trap 'kill $$forward' EXIT; sleep 2; \
 		PGHOST=127.0.0.1 PGPORT=15432 PGDATABASE=factory PGUSER=factory \
 		PGPASSWORD="$$($(KUBECTL) -n factory get secret postgres -o jsonpath='{.data.password}' | base64 -d)" \
 		node packages/store/src/real-store.ts $(if $(FORCE),--force)
+	@# The flags go with the moves that staged them: the line pages Martin of a flag no move in its store names. First of
+	@# what follows the store, so a later step that fails leaves none behind.
+	@$(call empty-flags)
 	@# The old store's work items go with their runners: a volume, and the step's Jobs, of a work item the new line never
 	@# heard of would stay for ever, each holding a share of the runners' quota. The job-token Secrets go with their volume.
 	@# Waited for, pods first, as the quota counts each until it is gone. The new store's line is not started, so it

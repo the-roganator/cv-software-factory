@@ -3620,10 +3620,13 @@ describe('the flags’ stages', () => {
     const res = await move(browser, off, checks);
     expect(res, JSON.stringify(res.body)).toMatchObject({
       status: 200,
-      body: { staged: { flag: FLAG, from: off, to: checks, action: 'flag.to-checks', revision: 'r1' } },
+      body: { staged: { flag: FLAG, from: off, to: checks, action: 'flag.to-checks' } },
     });
     expect(held()).toEqual(checks);
-    expect(readFlags(kube.object.spec).revision).toBe('r1');
+    // From the time, `flags` being new: a pod may hold an older set from before it was emptied.
+    const { revision } = readFlags(kube.object.spec);
+    expect(revision).toMatch(/^r\d{13}$/);
+    expect(res.body).toMatchObject({ staged: { revision } });
     // A name longer than the events take is no flag of the app's.
     expect(await move(browser, off, checks, {}, 'a'.repeat(101))).toMatchObject({ status: 404 });
     // The rest of `flags` is as it was read.
@@ -3634,7 +3637,7 @@ describe('the flags’ stages', () => {
       actor: 'martin',
       appended_by: 'factory_admin',
       summary: `Martin widened ${FLAG} from Off to Checks`,
-      payload: { flag: FLAG, from: off, to: checks, revision: 'r1', steppedUp: false },
+      payload: { flag: FLAG, from: off, to: checks, revision, steppedUp: false },
     });
     expect(recorded?.public).toMatchObject({ payload: recorded?.payload });
     // To where it is already: nothing written, nothing recorded.
@@ -3651,6 +3654,7 @@ describe('the flags’ stages', () => {
     const workItem = await improvement(FLAG);
     const { browser, passkey } = await signedIn();
     expect((await move(browser, off, checks)).status).toBe(200);
+    const first = Number(readFlags(kube.object.spec).revision?.slice(1));
     await checked(workItem, 'checks', 'passed');
     expect(await move(browser, checks, share(50))).toMatchObject({ status: 403, body: { refused: 'step-up' } });
     expect(held()).toEqual(checks);
@@ -3667,7 +3671,7 @@ describe('the flags’ stages', () => {
     expect((await stepUp(browser, passkey)).status).toBe(200);
     expect(await move(browser, off, everyone)).toMatchObject({
       status: 200,
-      body: { staged: { action: 'flag.back-on', revision: 'r5' } },
+      body: { staged: { action: 'flag.back-on', revision: `r${first + 4}` } },
     });
     await db.owner`update sessions set stepped_up_at = now() - interval '6 minutes' where id_sha256 = ${sessionOf(browser)}`;
     expect((await move(browser, everyone, preview)).status).toBe(200);
@@ -4062,8 +4066,7 @@ describe('the flags’ stages', () => {
     expect(await staged()).toEqual([]);
   });
 
-  it('starts the revision from the time when `flags` holds flags but no revision it can read', () => {
-    expect(nextRevision(undefined, 1_761_500_000_000, true)).toBe('r1');
+  it('starts the revision from the time when `flags` holds none it can read', () => {
     expect(nextRevision(undefined, 1_761_500_000_000)).toBe('r1761500000000');
     expect(nextRevision('2026-10-26', 1_761_500_000_000)).toBe('r1761500000000');
     expect(nextRevision('r41')).toBe('r42');

@@ -150,7 +150,7 @@ A new store's line has not started, and nothing moves (no ticket taken, no model
 Agents take new work while the console's switch for it is on, or `make new-work ON=1` (`OFF=1` turns it off, from the same role): off, the line takes no ticket onto it and starts no step, and the senses and triage go on opening tickets, which wait in Plan. `make real-store` turns it off on the store it empties, so the first Start starts the line paused, its queue filling for Martin to choose from:
 
 ```sh
-make real-store FORCE=1        # the empty store: no passkey, the line not started, new work off
+make real-store FORCE=1        # the empty store: no passkey, every flag off, the line not started, new work off
 make enrol                     # a passkey again, for the console
 make start-the-line            # the senses and triage queue tickets; the line takes none
 make take-the-line ONLY=1004   # or NEXT=<how many>

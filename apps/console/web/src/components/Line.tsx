@@ -464,7 +464,8 @@ interface PanelProps {
 /**
  * Each row's status icon, on a 12px grid in the console's glyph strokes: solid shapes, as outlines read weakly this
  * small, and a stroked tick. Media-player signs, so they read without a key: play for the work in hand, stop for
- * held or failed, pause for waiting, next for passed on, previous for sent back upstream, and a tick for verified.
+ * held or failed, pause for waiting, next for passed on, previous for sent back upstream, eject for closed in the
+ * stage, and a tick for verified.
  */
 const SHAPES: Record<RowState, ReactElement> = {
   'in-hand': <path className="solid" d="M3.75 2.5 9.5 6 3.75 9.5Z" />,
@@ -485,6 +486,12 @@ const SHAPES: Record<RowState, ReactElement> = {
     <>
       <path className="solid" d="M9.25 2.75 4.75 6 9.25 9.25Z" />
       <rect className="solid" x="2.25" y="2.75" width="0.75" height="6.5" />
+    </>
+  ),
+  closed: (
+    <>
+      <path className="solid" d="M6 2.25 9.25 6.25 2.75 6.25Z" />
+      <path d="M2.75 9.25H9.25" />
     </>
   ),
   verified: <path d="M2.75 6.25 5 8.5 9.25 3.5" />,

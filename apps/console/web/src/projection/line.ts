@@ -87,7 +87,7 @@ export interface Return {
   at: number;
 }
 
-export type RowState = 'in-hand' | 'held' | 'waiting' | 'passed' | 'sent-back' | 'verified';
+export type RowState = 'in-hand' | 'held' | 'waiting' | 'passed' | 'sent-back' | 'closed' | 'verified';
 
 export interface PanelRow {
   /** The work item's number, or for a release with no work item, its version. */
@@ -102,7 +102,7 @@ export interface PanelRow {
   tone: 'signal' | 'ok' | 'attn' | 'faint';
   /**
    * Where it stands, for the row's status icon: in hand, held or failed, waiting for the stage to take it, passed on
-   * (or closed) today, sent back upstream today, or verified.
+   * today, sent back upstream today, closed in the stage today, or verified.
    */
   state: RowState;
   /** It left the stage today: listed after what is in it, under a stronger hairline. */
@@ -224,6 +224,12 @@ function leavers(items: readonly ItemState[], stage: Stage): { item: ItemState; 
     if (!closedHere && item.stage && STAGES.indexOf(item.stage) < STAGES.indexOf(stage)) return [];
     return [{ item, at: left }];
   });
+}
+
+/** How an item that left a stage stands in it: verified at Verify, closed where it stood, or passed on. */
+function leftState(item: ItemState, stage: Stage): RowState {
+  if (stage === 'verify' && item.outcome === 'verified') return 'verified';
+  return item.closedAt !== undefined && item.stage === stage && item.outcome !== 'verified' ? 'closed' : 'passed';
 }
 
 const NOUNS: Record<Stage, string> = {
@@ -432,6 +438,7 @@ const IN_STAGE: Record<RowState, number> = {
   waiting: 2,
   passed: 3,
   'sent-back': 3,
+  closed: 3,
   verified: 3,
 };
 
@@ -480,9 +487,9 @@ export function panel(
         title: item.title,
         note: stage === item.stage ? (CLOSED_NOTE[item.outcome] ?? 'passed') : `passed on to ${item.stage ?? ''}`,
         earlier: [],
-        // Only a verified result is `ok`: one closed at Verify for another reason passed through it.
+        // Only a verified result is `ok`: one closed at Verify for another reason is closed there, as at any stage.
         tone: stage === 'verify' && item.outcome === 'verified' ? 'ok' : 'faint',
-        state: stage === 'verify' && item.outcome === 'verified' ? 'verified' : 'passed',
+        state: leftState(item, stage),
         left: true,
         at,
       }),

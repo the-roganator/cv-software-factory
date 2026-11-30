@@ -445,6 +445,15 @@ describe('the line’s watch of the app’s release', () => {
     // Read again, nothing more.
     await it.tick();
     expect(await looks(carried)).toHaveLength(1);
+
+    // Once every work item it carries has closed, nothing would take a look: none is read.
+    await events.append([
+      event(carried, 'work-item.closed', { outcome: 'no-change', reason: 'Martin closed it' }, 'martin'),
+    ]);
+    reads.length = 0;
+    now += 60_000;
+    await it.tick();
+    expect(reads).toEqual([]);
   });
 
   it('carries a work item by its latest merge, and leaves one closed while its release runs', async () => {

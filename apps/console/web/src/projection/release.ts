@@ -100,7 +100,7 @@ export interface Release {
   after: Look[];
   /**
    * When errors and latency are next due to be looked at: an interval after the last look that took them, while the
-   * release is in flight, or after the promotion and each look since, until its steps would have ended. Undefined
+   * release is in flight, or after an early promotion and each look since, for as long as its steps take. Undefined
    * before the first, for a dry run, which measures nothing, and otherwise once it has ended.
    */
   nextLook: number | undefined;
@@ -185,9 +185,9 @@ export const measureLabel = (name: string): string => MEASURES.find(([n]) => n =
 /**
  * The background analysis, in `policy/release.ts`'s figures (`minRequests` and `background`), which a test holds
  * these to: the requests the canary needs in the window before errors and latency are judged, how often they are
- * looked at, and how many failed looks of a measure fail the release.
+ * looked at, how many failed looks of a measure fail the release, and the window of telemetry each look reads.
  */
-export const BACKGROUND = { minRequests: 100, intervalMs: 60_000, failures: 2 } as const;
+export const BACKGROUND = { minRequests: 100, intervalMs: 60_000, failures: 2, windowMs: 180_000 } as const;
 
 /**
  * What the analysis saw of a measure that failed a release, against its limit, in the analysis's own terms
@@ -267,9 +267,13 @@ export const measuring = (r: Release) => !r.end && !r.dryRun && r.looks.length >
 /** The measures errors' and latency's looks take together: the requests are counted in the same window. */
 export const JUDGED = new Set(['errors', 'latency']);
 
-/** When the release's steps would have ended by themselves. */
-const plannedEnd = (r: Release) =>
-  r.startedAt + r.steps.reduce((sum, s) => sum + (s.weight < 100 ? (s.pauseSeconds ?? 0) * 1000 : 0), 0);
+/** Until when a release promoted at a time is looked at, as the line looks: as long as its steps take. */
+const lookedUntil = (r: Release, promoted: number) =>
+  promoted +
+  Math.max(
+    r.steps.reduce((sum, s) => sum + (s.weight < 100 ? (s.pauseSeconds ?? 0) * 1000 : 0), 0),
+    BACKGROUND.windowMs,
+  );
 
 /** Whether a release was promoted before the last step its analysis judges was measured. */
 export function promotedEarly(r: Release): boolean {
@@ -288,7 +292,10 @@ export function skippedFrom(r: Release): { at: number; weight: number; byMartin:
   if (!r.end || !promotedEarly(r)) return undefined;
   const control = r.promotions.findLast((p) => p.to === 100);
   if (control) return { at: control.at, weight: control.from, byMartin: true };
-  return { at: r.end.at, weight: r.steps[r.step]?.weight ?? 0, byMartin: false };
+  // By hand, the line recorded it a pass later, or more: it was no later than an interval before the first look since.
+  const first = r.after[0];
+  const at = first ? Math.min(r.end.at, first.at - BACKGROUND.intervalMs) : r.end.at;
+  return { at, weight: r.steps[r.step]?.weight ?? 0, byMartin: false };
 }
 
 /**
@@ -324,10 +331,20 @@ export function afterFigures(
     const { canary, baseline } = liveFigures(r, name);
     const look = lookOf(r, name);
     const { words, kind } = look ? lookVerdict(r, name) : { words: 'not run', kind: 'none' as const };
-    // A step's verdict on it ("passed at 25%") is not the last run's words: say what the run found.
-    const said = kind === 'successful' ? 'none worse here' : words;
+    const taken = look?.measures.find((x) => x.name === name)?.phase;
+    // The last run's own words: a step's verdict on it ("passed at 25%") has none of them.
+    const ran =
+      taken === 'error'
+        ? 'could not measure'
+        : taken && bad(taken)
+          ? 'worse here'
+          : look
+            ? 'none worse here'
+            : 'not run';
+    const said = kind === 'running' || kind === 'warm' ? words || ran : ran;
     const warm = look !== undefined && against(r, name) !== '';
-    return { now: canary, before: baseline, words: said || 'not run', kind: warm ? 'warm' : look ? 'running' : 'none' };
+    const measured = look !== undefined && taken !== 'error';
+    return { now: canary, before: baseline, words: said, kind: warm ? 'warm' : measured ? 'running' : 'none' };
   }
   if (name === 'enough-requests') {
     const [now, before] = [figures.canary.requests, figures.baseline.requests];
@@ -344,7 +361,7 @@ export function afterFigures(
   const shown = { now: fig(unit, now), before: fig(unit, before) };
   if (now === null || before === null) return { ...shown, words: 'not measured', kind: 'none' };
   // Compared as they are written, so the words never contradict the figures beside them.
-  const by = name === 'latency' ? now - before : Math.round((now - before) * 10_000) / 100;
+  const by = name === 'latency' ? now - before : (Math.round(now * 10_000) - Math.round(before * 10_000)) / 100;
   const [up, down] = name === 'latency' ? ['slower', 'faster'] : ['more', 'fewer'];
   const size = name === 'latency' ? `${Math.abs(by)} ms` : `${Math.abs(by).toFixed(2)} pt`;
   const words = by === 0 ? 'level' : `${size} ${by > 0 ? up : down}`;
@@ -356,10 +373,12 @@ export function afterFigures(
 function lastWords(r: Release, name: string): string {
   const { words, kind } = lookVerdict(r, name);
   if (name === 'enough-requests') {
-    const n = lookOf(r, name)?.figures?.canary.requests ?? 0;
+    const n = lookOf(r, name)?.figures?.canary.requests;
+    if (n == null) return 'not measured';
     return n >= BACKGROUND.minRequests ? 'enough' : `${BACKGROUND.minRequests - n} short`;
   }
-  if (kind !== 'pending') return words;
+  // One whose earlier look failed waits for requests in warm: it waits no longer.
+  if (kind !== 'pending') return words.replace(/^waits for \d+ requests/, 'not judged');
   return name === 'journeys' ? 'not run' : 'not judged';
 }
 
@@ -815,8 +834,10 @@ export function foldReleases(events: readonly PublicEvent[], items: readonly Ite
       if (!event.payload.measures.length) {
         const taken = Date.parse(event.payload.at);
         r.shift ??= lookedShift(taken, at);
-        const look = { at: Math.min(taken + r.shift, at), weight, measures: [], figures };
-        if (r.end?.kind === 'promoted' && !r.after.some((l) => l.at === look.at)) r.after.push(look);
+        const key = `after@${taken}`;
+        if (r.end?.kind !== 'promoted' || r.seen.has(key)) continue;
+        r.seen.add(key);
+        r.after.push({ at: Math.min(taken + r.shift, at), weight, measures: [], figures });
         continue;
       }
       if (r.end) continue;
@@ -875,7 +896,8 @@ export function foldReleases(events: readonly PublicEvent[], items: readonly Ite
     release.after = [...r.after].sort((a, b) => a.at - b.at);
     if (end && promotedEarly({ ...release, end })) {
       const next = (release.after.at(-1)?.at ?? end.at) + BACKGROUND.intervalMs;
-      if (next <= plannedEnd(release)) release.nextLook = next;
+      const went = skippedFrom({ ...release, end })?.at ?? end.at;
+      if (next <= lookedUntil(release, went)) release.nextLook = next;
     }
     // An end the history inferred from a stop answers an abort as its own event does; only a retry outlives an end.
     const acting = end && r.acting?.action !== 'retry' ? undefined : r.acting;
@@ -1224,7 +1246,10 @@ export function horizon(r: Release): [from: number, to: number] {
   const planned = r.planned
     ? r.steps.reduce((sum, s) => sum + (s.weight < 100 ? (s.pauseSeconds ?? 0) * 1000 : 0), 0)
     : 0;
+  const skipped = skippedFrom(r);
   const taken = [...r.looks, ...r.after, ...r.measured].map((x) => x.at);
+  // Promoted early, as far as the looks since will go, so the lines' scale holds still as they land.
+  if (skipped) taken.push(lookedUntil(r, skipped.at));
   const latest = [r.until ?? 0, r.end?.at ?? 0, ...taken];
   return [r.startedAt, Math.max(r.startedAt + planned, ...latest)];
 }

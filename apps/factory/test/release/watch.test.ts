@@ -1444,7 +1444,7 @@ describe('the looks after a promotion made before the last step was measured', (
   const looks = (s: ReturnType<typeof store>, target: Target = '1001') =>
     (s.of(target, 'canary.measuring') as PayloadOf<'canary.measuring'>[]).filter((look) => !look.measures.length);
 
-  it('are each minute until its steps would have ended, on each work item, once, with nothing judged', () => {
+  it('are each minute for as long as its steps take, on each work item, once, with nothing judged', () => {
     const s = early();
     // The minute’s figures are read once they have had time to reach Prometheus.
     expect(s.pass(promoted, [ended], { now: new Date(t(3.2)) }).needs.after).toEqual([]);
@@ -1466,10 +1466,10 @@ describe('the looks after a promotion made before the last step was measured', (
     const missed = s.pass(promoted, [ended], { now: new Date(t(5.5)), figures: figures(3, 4, 5) });
     expect(missed.needs.after.map((look) => look.at)).toEqual([t(4), t(5)]);
     expect(looks(s, '1006').map((look) => look.at)).toEqual([t(3), t(4), t(5)]);
-    // Its two steps of three minutes are over: the last look is the last there is.
-    s.pass(promoted, [ended], { now: new Date(t(6.5)), figures: figures(6, 7) });
-    expect(looks(s).map((look) => look.at)).toEqual([t(3), t(4), t(5), t(6)]);
-    expect(s.pass(promoted, [ended], { now: new Date(t(9)), figures: figures(7, 8) }).said).toEqual({});
+    // As long as its two steps of three minutes take: the last look is the last there is.
+    s.pass(promoted, [ended], { now: new Date(t(8.5)), figures: figures(6, 7, 8, 9) });
+    expect(looks(s).map((look) => look.at)).toEqual([t(3), t(4), t(5), t(6), t(7), t(8)]);
+    expect(s.pass(promoted, [ended], { now: new Date(t(9.5)), figures: figures(9) }).said).toEqual({});
   });
 
   it('are tried again while their figures cannot be read, and then left out', () => {
@@ -1492,6 +1492,24 @@ describe('the looks after a promotion made before the last step was measured', (
     const done = background({ phase: 'Successful', terminate: true, completed: t(7) });
     const whole = early([done, step(2), step(5)]);
     expect(whole.pass(promoted, [done, step(2), step(5)], { now: new Date(t(8.5)) }).needs.after).toEqual([]);
+  });
+
+  it('count from the promotion of a canary Martin held, however long, and not from the pause', () => {
+    // Auto-rollback off: the background run stopped inconclusive at two minutes, and he promoted it ten minutes later.
+    const stopped = background({ phase: 'Inconclusive', completed: t(2) });
+    const s = store(STABLE_RECORDED);
+    s.pass(at25, [background()], { start: START });
+    // A run of the version before, made when he promoted it: what the store's clock reads.
+    const clock = run({ hash: STABLE, revision: 2, created: t(12), phase: 'Running' });
+    s.pass(promoted, [stopped, clock]);
+    const at = s.log.find((e) => e.type === 'release.promoted' && e.work_item === '1001')?.ts as string;
+    const after = (minutes: number) => new Date(Date.parse(at) + minutes * 60_000).toISOString();
+    expect(Date.parse(at)).toBeGreaterThan(Date.parse(t(12)));
+    const needs = s.pass(promoted, [stopped, clock], { now: new Date(after(2.5)) }).needs.after;
+    expect(needs).toEqual([
+      { run: stopped, at: after(1), promotedAt: at },
+      { run: stopped, at: after(2), promotedAt: at },
+    ]);
   });
 
   it('end when another release starts, and are none for one whose background run is gone', () => {

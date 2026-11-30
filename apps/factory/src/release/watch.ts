@@ -22,7 +22,7 @@
  *   more records those it still has.
  *   Only a release in flight has looks, so a release found live has none.
  * - **Promoted before its last step was measured** (Martin promoted it fully), it has looks on after the promotion, for as
- *   long as its steps would have taken (`afterLooksOf`): a `canary.measuring` with no measures, since nothing is judged,
+ *   long as its steps take (`afterLooksOf`): a `canary.measuring` with no measures, since nothing is judged,
  *   and the figures of the version that has all of the traffic, beside those of the version it replaced.
  * - **It is promoted** when it is the stable version.
  * - **It rolls back** when the Rollout is aborted and an AnalysisRun of the release has failed. Only a run whose phase
@@ -396,28 +396,42 @@ const SETTLES_MS = 20_000;
 const TRIED_FOR_MS = 5 * 60_000;
 
 /**
- * The looks after a release's promotion that are due and that this target has not recorded, oldest first. Only a release
- * promoted before its last judged step was measured has them, one each interval of the background analysis from its
- * promotion until its steps would have ended by themselves. Argo Rollouts ends the background run as it promotes, so the
- * run says when that was, the same for every target, and which version it replaced; a release with no such run left has
- * none, nor has one another release has followed.
+ * The looks after a release's promotion that are due and that no target of it has recorded, oldest first: the line
+ * records a look on every target at once. Only a release promoted before its last judged step was measured has them, one
+ * each interval of the background analysis from its promotion, for as long as its steps take by themselves (at the
+ * least, a window of the telemetry): a canary Martin held a while is looked at as long as one he did not.
+ *
+ * Argo Rollouts ends the background run as it promotes, so a run it terminated says when that was. One that had stopped
+ * already (inconclusive, which paused the canary for Martin) does not: there it is when the line recorded the promotion.
+ * Either way the run says which version it replaced; a release with no such run left has none, nor has one another
+ * release has followed.
  */
-export function afterLooksOf(o: Observed, names: Named, name: string, record: TargetRecord, now: Date): AfterLook[] {
-  const { started, ended } = record;
-  if (ended !== 'promoted' || o.current !== o.stable || names.stable !== name) return [];
-  if (!started.watched || started.dryRun || !started.steps?.length) return [];
-  const judged = started.steps.filter((step) => step.analysis).at(-1);
-  if (!judged || record.lastStep === judged.weight) return [];
+export function afterLooksOf(
+  o: Observed,
+  names: Named,
+  name: string,
+  targets: ReadonlyMap<Target, TargetRecord>,
+  now: Date,
+): AfterLook[] {
+  if (o.current !== o.stable || names.stable !== name) return [];
+  const records = [...targets.values()].filter((record) => record.ended === 'promoted');
+  const [first] = records;
+  if (!first?.started.watched || first.started.dryRun || !first.started.steps?.length) return [];
+  const { steps } = first.started;
+  const judged = steps.filter((step) => step.analysis).at(-1);
+  if (!judged || records.some((record) => record.lastStep === judged.weight)) return [];
   const run = o.runs.filter((r) => isOf(r, name) && !isStep(r)).at(-1);
-  const promoted = Date.parse(run?.status.completedAt ?? '');
-  if (!run || !Number.isFinite(promoted)) return [];
-  const paused = started.steps.reduce((sum, step) => sum + (step.pauseSeconds ?? 0), 0);
-  const until = Date.parse(record.startedAt) + paused * 1000;
+  if (!run) return [];
+  const recordedAt = Math.min(...records.map((record) => Date.parse(record.ends?.at(-1)?.at ?? '')));
+  const promoted = run.spec.terminate ? Date.parse(run.status.completedAt ?? '') : recordedAt;
+  if (!Number.isFinite(promoted)) return [];
+  const paused = steps.reduce((sum, step) => sum + (step.pauseSeconds ?? 0), 0) * 1000;
+  const until = promoted + Math.max(paused, policy.windowMinutes * 60_000);
   if (now.getTime() > until + TRIED_FOR_MS) return [];
   const looks: AfterLook[] = [];
   const every = policy.background.intervalMinutes * 60_000;
   for (let at = promoted + every; at <= until && at + SETTLES_MS <= now.getTime(); at += every) {
-    if (record.after?.has(at)) continue;
+    if (records.some((record) => record.after?.has(at))) continue;
     looks.push({ run, at: new Date(at).toISOString(), promotedAt: new Date(promoted).toISOString() });
   }
   return looks;
@@ -843,10 +857,9 @@ export function releaseNeeds(o: Observed, recorded: Recorded, lastRelease?: stri
     add(forTarget(o, names, start.release, null, record, empty));
   }
   for (const name of releasesIn(names)) {
-    for (const record of recorded.get(name)?.values() ?? []) {
-      add(forTarget(o, names, name, null, record, empty));
-      for (const look of now ? afterLooksOf(o, names, name, record, now) : []) after.set(afterKey(look), look);
-    }
+    const targets = recorded.get(name) ?? new Map<Target, TargetRecord>();
+    for (const record of targets.values()) add(forTarget(o, names, name, null, record, empty));
+    for (const look of now ? afterLooksOf(o, names, name, targets, now) : []) after.set(afterKey(look), look);
   }
   return {
     ...(start ? { start } : {}),
@@ -942,10 +955,11 @@ export function releaseEvents(o: Observed, recorded: Recorded, facts: Facts): Ma
     }
   }
   for (const name of releasesIn(names)) {
-    for (const [target, record] of recorded.get(name) ?? []) {
+    const targets = recorded.get(name) ?? new Map<Target, TargetRecord>();
+    const looks = facts.now ? afterLooksOf(o, names, name, targets, facts.now) : [];
+    for (const [target, record] of targets) {
       add(target, forTarget(o, names, name, target, record, facts).drafts);
-      const looks = facts.now ? afterLooksOf(o, names, name, record, facts.now) : [];
-      add(target, afterDrafts(looks, name, record.started, facts));
+      if (record.ended === 'promoted') add(target, afterDrafts(looks, name, record.started, facts));
     }
   }
   return out;

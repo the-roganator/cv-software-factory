@@ -176,6 +176,12 @@ export class Releases {
     const lastRelease = last?.release;
     const now = this.#o.now();
     const needs = releaseNeeds(o, recorded, lastRelease, now);
+    // Once every work item the release carries has closed, nothing takes its looks: they are not read.
+    const targets = [...(recorded.get(namedReleases(o, recorded, lastRelease).stable ?? '')?.keys() ?? [])];
+    if (needs.after.length && !targets.includes(null)) {
+      const closed = await this.#closed(targets.filter((target) => target !== null));
+      if (targets.every((target) => target !== null && closed.has(target))) needs.after = [];
+    }
     // A pass with something to read for a release, or a failed measure to send triage, is the release's span; one with
     // only something to record has a span for the recording (`#append`), and an idle pass none.
     const unsent = failedMeasures(o, recorded).some((failed) => !this.#signalled.has(keyOf(failed)));
@@ -483,15 +489,19 @@ export class Releases {
     // A work item closed while its release ran (Martin closed it at Release) takes no more events: the store refuses
     // them, and would refuse the rest of the release's with them.
     const items = [...drafts.keys()].filter((target) => target !== null);
-    const closed = items.length
-      ? await this.#o.sql<{ work_item: string }[]>`
-          select distinct c.work_item from events c
-          where c.work_item in ${this.#o.sql(items)} and ${lastEnd(this.#o.sql, 'c.work_item')} = 'work-item.closed'`
-      : [];
-    for (const { work_item } of closed) drafts.delete(work_item);
+    for (const workItem of await this.#closed(items)) drafts.delete(workItem);
     if (!drafts.size) return;
     if (span) return inSpan('release', span, () => this.#write(drafts, items, release));
     return this.#write(drafts, items, release);
+  }
+
+  /** Which of these work items are closed. */
+  async #closed(items: string[]): Promise<Set<string>> {
+    if (!items.length) return new Set();
+    const rows = await this.#o.sql<{ work_item: string }[]>`
+      select distinct c.work_item from events c
+      where c.work_item in ${this.#o.sql(items)} and ${lastEnd(this.#o.sql, 'c.work_item')} = 'work-item.closed'`;
+    return new Set(rows.map((row) => row.work_item));
   }
 
   /**

@@ -19,6 +19,8 @@ flowchart LR
   query --> prometheus & loki & tempo
 ```
 
+The collector's OTLP receivers listen on every address of its pod, its loopback too, which is where a `kubectl port-forward` connects: a worker run [on the host](../ON-THE-HOST.md#the-store-and-the-collector) sends its telemetry through one. Grafana fetches nothing as it starts: its update checks, its news and the apps it would install from grafana.com are off ([`values/grafana.yaml`](../../deploy/base/telemetry/values/grafana.yaml)), and the data sources it reads are in its image.
+
 ## Reading it
 
 The workers that read telemetry (triage, the intake, the log watcher and the line) reach Prometheus, Loki and Tempo only through a read-only proxy in `telemetry`, `query`, and never the backends themselves ([network policies](NETWORK-POLICIES.md)). A NetworkPolicy allows a port, not a path, and on the ports they query the backends also take writes: Loki takes pushed logs, Prometheus metrics over OTLP, Tempo a flush. A worker that untrusted input had turned could plant the evidence the senses and the canary judge by.

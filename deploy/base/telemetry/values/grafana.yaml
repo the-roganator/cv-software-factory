@@ -14,6 +14,11 @@ grafana.ini:
     check_for_plugin_updates: false
   news:
     news_feed_enabled: false
+  # Grafana downloads nothing: at every start it would fetch a list of its own apps (Drilldown for metrics, logs,
+  # traces and profiles, and the advisor) from grafana.com, which `check_for_plugin_updates` does not stop. Nothing
+  # here uses one, and the data sources the dashboards read are in the image.
+  plugins:
+    preinstall_disabled: true
   # The overview is the home page: whether the factory is healthy, and each tile a way into the dashboard behind it.
   dashboards:
     default_home_dashboard_path: /tmp/dashboards/overview.json

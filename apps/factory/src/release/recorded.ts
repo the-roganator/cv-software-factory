@@ -33,6 +33,10 @@ export interface TargetRecord {
    * `measurementOf`.
    */
   looked?: Set<string>;
+  /** The weight of the last step its latest attempt recorded, if it recorded one. */
+  lastStep?: number;
+  /** When each look after its promotion was taken (`afterLooksOf`), in milliseconds. */
+  after?: Set<number>;
   /** Whether the line held this work item for Martin in its latest attempt, as a canary paused for him. */
   canaryHeld?: boolean;
   /** How each attempt ended, in order, over every attempt. */
@@ -56,6 +60,11 @@ export interface AttemptEnd {
 const looked = (record: TargetRecord, look: PayloadOf<'canary.measuring'>) => {
   record.looked ??= new Set();
   for (const measure of look.measures) record.looked.add(measurementOf(measure));
+  // With no measures, it is a look after the promotion, known by its time.
+  if (!look.measures.length) {
+    record.after ??= new Set();
+    record.after.add(Date.parse(look.at));
+  }
 };
 
 /** What is recorded of each release, by its name, and on each target. */
@@ -88,7 +97,10 @@ export function recordedFrom(
       continue;
     }
     if (!record) continue;
-    if (type === 'canary.stepped') record.steps += 1;
+    if (type === 'canary.stepped') {
+      record.steps += 1;
+      record.lastStep = (payload as PayloadOf<'canary.stepped'>).weight;
+    }
     if (type === 'canary.measuring') looked(record, payload as PayloadOf<'canary.measuring'>);
     if (type === 'hold.started') record.canaryHeld = true;
     const endWith = (end: AttemptEnd) => {

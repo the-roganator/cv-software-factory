@@ -41,7 +41,7 @@ export const VERSIONS = {
   'deploy.changed': 4,
   'release.started': 3,
   'canary.stepped': 2,
-  'canary.measuring': 1,
+  'canary.measuring': 2,
   'release.promoted': 2,
   'release.rolled-back': 4,
   'release.aborted': 1,

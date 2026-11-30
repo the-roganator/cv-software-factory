@@ -128,7 +128,7 @@ describe('validation', () => {
     const look = {
       ...started,
       type: 'canary.measuring',
-      version: 1,
+      version: 2,
       payload: {
         release: '6d8f9c7b54',
         version: 'v0.9.4',
@@ -149,6 +149,16 @@ describe('validation', () => {
     expect(validate({ ...look, work_item: null })).toEqual({ ok: true });
     // A look took at least one measure, at a time.
     expect(validate({ ...look, payload: { ...look.payload, measures: [] } }).ok).toBe(false);
+    // Unless it was taken after a promotion, which judges nothing: then it has the figures at all of the traffic.
+    const after = { ...look.payload, weight: 100, measures: [] };
+    expect(validate({ ...look, payload: after })).toEqual({ ok: true });
+    const { figures: _figures, ...unread } = after;
+    expect(validate({ ...look, payload: unread }).ok).toBe(false);
+    // A version 1 look reads as it was.
+    expect(upcast({ type: 'canary.measuring', version: 1, payload: look.payload })).toMatchObject({
+      ok: true,
+      event: { version: 2, payload: look.payload },
+    });
     expect(validate({ ...look, payload: { ...look.payload, at: 'a minute ago' } }).ok).toBe(false);
     // Each measure says when it ended: the measure and its end name the measurement, so it is recorded once.
     const [errors, latency] = look.payload.measures;

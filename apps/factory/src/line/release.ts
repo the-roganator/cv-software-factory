@@ -10,6 +10,8 @@
  * - for each step, and each look of the background analysis, each version's figures from Prometheus at its time, and
  *   how many of the journeys' checks passed of how many ran, from the Job's termination message, where it ran them;
  *   for a rollback, the series of each failed measure, or of each the analysis judged bad in a canary Martin aborted.
+ * - for each look after a promotion made before the last step was measured, the new version's figures at its time, and
+ *   the replaced version's when it was promoted.
  * - for an abort, who made it, from the control the admin service records once its patch is made
  *   (`release.controlled`, appended by one of Martin's roles), within the minute before the abort: Stop the line, when
  *   the control says it came with the console's stop; Martin, when he aborted this release from the Canary panel.
@@ -74,6 +76,7 @@ import {
 import type { RolloutRef } from '../release/rollout-ref.ts';
 import { canarySignal, type FailedMeasure, failedMeasures, keyOf, type Read } from '../release/signals.ts';
 import {
+  afterKey,
   dryRunEvents,
   dryRunRelease,
   type Facts,
@@ -171,7 +174,14 @@ export class Releases {
     // The record holds only the releases of the hashes the Rollout names; which shipped last is asked of the store.
     const last = await lastPromoted(this.#o.sql);
     const lastRelease = last?.release;
-    const needs = releaseNeeds(o, recorded, lastRelease);
+    const now = this.#o.now();
+    const needs = releaseNeeds(o, recorded, lastRelease, now);
+    // Once every work item the release carries has closed, nothing takes its looks: they are not read.
+    const targets = [...(recorded.get(namedReleases(o, recorded, lastRelease).stable ?? '')?.keys() ?? [])];
+    if (needs.after.length && !targets.includes(null)) {
+      const closed = await this.#closed(targets.filter((target) => target !== null));
+      if (targets.every((target) => target !== null && closed.has(target))) needs.after = [];
+    }
     // A pass with something to read for a release, or a failed measure to send triage, is the release's span; one with
     // only something to record has a span for the recording (`#append`), and an idle pass none.
     const unsent = failedMeasures(o, recorded).some((failed) => !this.#signalled.has(keyOf(failed)));
@@ -179,12 +189,13 @@ export class Releases {
       Boolean(needs.start) ||
       needs.steps.length > 0 ||
       needs.looks.length > 0 ||
+      needs.after.length > 0 ||
       needs.failures.length > 0 ||
       needs.aborted ||
       unsent;
-    if (!reads) return this.#record(o, recorded, last, needs, watch, false);
+    if (!reads) return this.#record(o, recorded, last, needs, watch, now, false);
     const release = namedReleases(o, recorded, lastRelease).current;
-    await inSpan('release', releaseAttributes(release), () => this.#record(o, recorded, last, needs, watch, true));
+    await inSpan('release', releaseAttributes(release), () => this.#record(o, recorded, last, needs, watch, now, true));
   }
 
   /** Reads what a pass needs, and records what it found: inside the release's span when `traced`. */
@@ -194,6 +205,7 @@ export class Releases {
     last: { release: string | undefined; version: string } | undefined,
     needs: Needs,
     { kube, rollout, prometheus }: ReleaseWatchOptions,
+    now: Date,
     traced: boolean,
   ): Promise<void> {
     const { log, only } = this.#o;
@@ -205,12 +217,18 @@ export class Releases {
     const figures = new Map<string, Figures>();
     // Each version's figures at a step's end or a look, and the journeys' counts where it ran them. The counts are
     // Kubernetes's, not Prometheus's: one that cannot be read leaves the other its figures.
-    const readFigures = async (key: string, run: AnalysisRun, at: string | undefined, journeys?: Measurement) => {
+    const readFigures = async (
+      key: string,
+      run: AnalysisRun,
+      at: string | undefined,
+      journeys?: Measurement,
+      stableAt = at,
+    ) => {
       const hashes = hashesOf(run);
-      if (!hashes || !at) return;
+      if (!hashes || !at || !stableAt) return;
       const about = { run: run.metadata.name, at };
       const [read, counted] = await Promise.all([
-        figuresAt(prometheus, hashes, new Date(at)).catch((error: unknown) => {
+        figuresAt(prometheus, hashes, new Date(at), new Date(stableAt)).catch((error: unknown) => {
           log.warn({ ...about, err: error }, 'could not read the canary’s figures');
           return undefined;
         }),
@@ -239,6 +257,8 @@ export class Releases {
         const journeys = look.taken.find((t) => t.name === 'journeys')?.measurement;
         return readFigures(lookKey(look), look.run, look.at, journeys);
       }),
+      // After a promotion the version before has no more traffic: its figures are those when it was replaced.
+      ...needs.after.map((look) => readFigures(afterKey(look), look.run, look.at, undefined, look.promotedAt)),
     ]);
     const series = new Map<string, Series>();
     for (const run of needs.failures) {
@@ -263,6 +283,7 @@ export class Releases {
       ...(abortedBy ? { abortedBy } : {}),
       figures,
       series,
+      now,
     };
     const drafts = releaseEvents(o, recorded, facts);
     // With `only`, a release that carries another work item is left unrecorded, as that work item is left as it is:
@@ -468,15 +489,19 @@ export class Releases {
     // A work item closed while its release ran (Martin closed it at Release) takes no more events: the store refuses
     // them, and would refuse the rest of the release's with them.
     const items = [...drafts.keys()].filter((target) => target !== null);
-    const closed = items.length
-      ? await this.#o.sql<{ work_item: string }[]>`
-          select distinct c.work_item from events c
-          where c.work_item in ${this.#o.sql(items)} and ${lastEnd(this.#o.sql, 'c.work_item')} = 'work-item.closed'`
-      : [];
-    for (const { work_item } of closed) drafts.delete(work_item);
+    for (const workItem of await this.#closed(items)) drafts.delete(workItem);
     if (!drafts.size) return;
     if (span) return inSpan('release', span, () => this.#write(drafts, items, release));
     return this.#write(drafts, items, release);
+  }
+
+  /** Which of these work items are closed. */
+  async #closed(items: string[]): Promise<Set<string>> {
+    if (!items.length) return new Set();
+    const rows = await this.#o.sql<{ work_item: string }[]>`
+      select distinct c.work_item from events c
+      where c.work_item in ${this.#o.sql(items)} and ${lastEnd(this.#o.sql, 'c.work_item')} = 'work-item.closed'`;
+    return new Set(rows.map((row) => row.work_item));
   }
 
   /**

@@ -177,6 +177,9 @@ export const UPCASTERS: Partial<Record<EventType, Record<number, Upcaster>>> = {
     // Version 3 records the canary's steps, as the line read them from the Rollout. A version 2 release never said.
     2: (payload) => ({ ...payload, steps: null }),
   },
+  // Version 2 adds the looks after a promotion past the last step's analysis, which judge nothing and so take no measures; a
+  // version 1 look always took one.
+  'canary.measuring': { 1: (payload) => payload },
   // A version 1 step recorded each version's figures and no measures: the steps it recorded had passed.
   'canary.stepped': {
     1: ({ analysis, ...payload }) => {

@@ -57,16 +57,18 @@ export function hashesOf(run: AnalysisRun): { stable: string; canary: string } |
 
 /**
  * Each version's own figures over the window that ended at `at`, from the app's telemetry by its pod-template hash.
- * A figure with nothing to measure is null. The journeys' counts are not Prometheus's (`journeysCounted`), so they are
+ * A figure with nothing to measure is null. The stable version's window may end at another time (`stableAt`): after a
+ * promotion, when it was replaced. The journeys' counts are not Prometheus's (`journeysCounted`), so they are
  * null here.
  */
 export async function figuresAt(
   prometheus: Prometheus,
   hashes: { stable: string; canary: string },
   at: Date,
+  stableAt: Date = at,
   r: Release = policy,
 ): Promise<NonNullable<Figures>> {
-  const one = async (hash: string) => {
+  const one = async (hash: string, at: Date) => {
     const q = versionQueries(r, hash);
     const [requests, errorShare, latency] = await Promise.all(
       [q.requests, q.errorShare, q.latency].map(async (query) => (await prometheus.instant(query, at))[0]?.value),
@@ -78,7 +80,7 @@ export async function figuresAt(
       journeys: null,
     };
   };
-  const [canary, baseline] = await Promise.all([one(hashes.canary), one(hashes.stable)]);
+  const [canary, baseline] = await Promise.all([one(hashes.canary, at), one(hashes.stable, stableAt)]);
   return { canary, baseline };
 }
 

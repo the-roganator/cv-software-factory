@@ -8,6 +8,7 @@ import { recordedFrom, type Target } from '../../src/release/recorded.ts';
 import { type AnalysisRun, observe, planOf, podHashes, type Rollout, secondsOf } from '../../src/release/rollout.ts';
 import { failedMeasures } from '../../src/release/signals.ts';
 import {
+  afterKey,
   dryRunEvents,
   dryRunRelease,
   type Facts,
@@ -38,7 +39,7 @@ function store(seed: { target: Target; type: string; payload: unknown }[] = []) 
         (e) => e.type === 'release.promoted' && !(e.payload as { dryRun?: boolean }).dryRun,
       );
       const lastRelease = promotions.at(-1) && release(promotions.at(-1) as (typeof log)[number]);
-      const needs = releaseNeeds(o, recorded, lastRelease);
+      const needs = releaseNeeds(o, recorded, lastRelease, read.now);
       const facts: Facts = { figures: new Map(), series: new Map(), ...(lastRelease ? { lastRelease } : {}), ...read };
       const drafts = releaseEvents(o, recorded, facts);
       const times = runs.flatMap((r) => [r.metadata.creationTimestamp, r.status.completedAt ?? '']).map(Date.parse);
@@ -1420,6 +1421,116 @@ describe('the background analysis’s looks', () => {
       1001: ['release.started', 'release.promoted'],
       1006: ['release.started', 'release.promoted'],
     });
+  });
+});
+
+describe('the looks after a promotion made before the last step was measured', () => {
+  const at25 = rollout({ current: CANARY, stable: STABLE, stepIndex: 1, weight: 25 });
+  const promoted = rollout({ current: CANARY, stable: CANARY });
+  const FULL = {
+    canary: { requests: 640, errorRate: 0.001, p99Ms: 120, journeys: null },
+    baseline: { requests: 750, errorRate: 0.002, p99Ms: 118, journeys: null },
+  };
+  /** Argo Rollouts ends the background run as it promotes: here, two minutes in. */
+  const ended = background({ phase: 'Successful', terminate: true, completed: t(2) });
+  const figures = (...minutes: number[]) =>
+    new Map(minutes.map((m) => [afterKey({ run: ended, at: t(m), promotedAt: t(2) }), FULL]));
+  const early = (runs: AnalysisRun[] = [ended]) => {
+    const s = store(STABLE_RECORDED);
+    s.pass(at25, [background()], { start: START });
+    expect(s.pass(promoted, runs).said[1001]).toContain('release.promoted');
+    return s;
+  };
+  const looks = (s: ReturnType<typeof store>, target: Target = '1001') =>
+    (s.of(target, 'canary.measuring') as PayloadOf<'canary.measuring'>[]).filter((look) => !look.measures.length);
+
+  it('are each minute for as long as its steps take, on each work item, once, with nothing judged', () => {
+    const s = early();
+    // The minute’s figures are read once they have had time to reach Prometheus.
+    expect(s.pass(promoted, [ended], { now: new Date(t(3.2)) }).needs.after).toEqual([]);
+    const first = s.pass(promoted, [ended], { now: new Date(t(3.5)), figures: figures(3) });
+    expect(first.needs.after).toEqual([{ run: ended, at: t(3), promotedAt: t(2) }]);
+    expect(first.said).toEqual({ 1001: ['canary.measuring'], 1006: ['canary.measuring'] });
+    expect(looks(s)).toEqual([
+      {
+        release: releaseOf(CANARY),
+        version: commitOf(CANARY),
+        weight: 100,
+        at: t(3),
+        measures: [],
+        figures: FULL,
+        dryRun: false,
+      },
+    ]);
+    // The line starts again, having missed two: it records both, and nothing it has.
+    const missed = s.pass(promoted, [ended], { now: new Date(t(5.5)), figures: figures(3, 4, 5) });
+    expect(missed.needs.after.map((look) => look.at)).toEqual([t(4), t(5)]);
+    expect(looks(s, '1006').map((look) => look.at)).toEqual([t(3), t(4), t(5)]);
+    // As long as its two steps of three minutes take: the last look is the last there is.
+    s.pass(promoted, [ended], { now: new Date(t(8.5)), figures: figures(6, 7, 8, 9) });
+    expect(looks(s).map((look) => look.at)).toEqual([t(3), t(4), t(5), t(6), t(7), t(8)]);
+    expect(s.pass(promoted, [ended], { now: new Date(t(9.5)), figures: figures(9) }).said).toEqual({});
+  });
+
+  it('are tried again while their figures cannot be read, and then left out', () => {
+    const s = early();
+    expect(s.pass(promoted, [ended], { now: new Date(t(3.5)) }).said).toEqual({});
+    const none = { requests: null, errorRate: null, p99Ms: null, journeys: null };
+    const gap = new Map([...figures(3)].map(([key]) => [key, { canary: none, baseline: FULL.baseline }]));
+    expect(s.pass(promoted, [ended], { now: new Date(t(3.6)), figures: gap }).said).toEqual({});
+    s.pass(promoted, [ended], { now: new Date(t(4.5)), figures: figures(3, 4) });
+    expect(looks(s).map((look) => look.at)).toEqual([t(3), t(4)]);
+    expect(s.pass(promoted, [ended], { now: new Date(t(20)) }).needs.after).toEqual([]);
+  });
+
+  it('follow a promotion past the second step, and none follows one whose last step was measured', () => {
+    const late = background({ phase: 'Successful', terminate: true, completed: t(4) });
+    const past = early([late, step(2)]);
+    expect(past.pass(promoted, [late, step(2)], { now: new Date(t(5.5)) }).needs.after.map((l) => l.at)).toEqual([
+      t(5),
+    ]);
+    const done = background({ phase: 'Successful', terminate: true, completed: t(7) });
+    const whole = early([done, step(2), step(5)]);
+    expect(whole.pass(promoted, [done, step(2), step(5)], { now: new Date(t(8.5)) }).needs.after).toEqual([]);
+  });
+
+  it('count from the promotion of a canary Martin held, however long, and not from the pause', () => {
+    // Auto-rollback off: the background run stopped inconclusive at two minutes, and he promoted it ten minutes later.
+    const stopped = background({ phase: 'Inconclusive', completed: t(2) });
+    const s = store(STABLE_RECORDED);
+    s.pass(at25, [background()], { start: START });
+    // A run of the version before, made when he promoted it: what the store's clock reads.
+    const clock = run({ hash: STABLE, revision: 2, created: t(12), phase: 'Running' });
+    s.pass(promoted, [stopped, clock]);
+    const at = s.log.find((e) => e.type === 'release.promoted' && e.work_item === '1001')?.ts as string;
+    const after = (minutes: number) => new Date(Date.parse(at) + minutes * 60_000).toISOString();
+    expect(Date.parse(at)).toBeGreaterThan(Date.parse(t(12)));
+    const needs = s.pass(promoted, [stopped, clock], { now: new Date(after(2.5)) }).needs.after;
+    expect(needs).toEqual([
+      { run: stopped, at: after(1), promotedAt: at },
+      { run: stopped, at: after(2), promotedAt: at },
+    ]);
+  });
+
+  it('end when another release starts, and are none for one whose background run is gone', () => {
+    const s = early();
+    const next = rollout({ current: 'abcdef1234', stable: CANARY, revision: 5, stepIndex: 1, weight: 25 });
+    expect(s.pass(next, [ended], { now: new Date(t(4.5)) }).needs.after).toEqual([]);
+    expect(s.pass(promoted, [], { now: new Date(t(4.5)) }).needs.after).toEqual([]);
+  });
+
+  it('count from a retry’s own start and steps, not an earlier attempt’s', () => {
+    const s = store(STABLE_RECORDED);
+    s.pass(at25, [background(), step(2)], { start: START });
+    const aborted = rollout({ current: CANARY, stable: STABLE, abort: true, abortedAt: t(5) });
+    const first = background({ phase: 'Successful', terminate: true, completed: t(5) });
+    s.pass(aborted, [first, step(2)], { abortedBy: 'martin' });
+    const retry = background({ name: 'retry', created: t(10) });
+    s.pass(at25, [first, step(2), retry]);
+    const over = background({ name: 'retry', created: t(10), phase: 'Successful', terminate: true, completed: t(12) });
+    s.pass(promoted, [first, step(2), over]);
+    const needs = s.pass(promoted, [first, step(2), over], { now: new Date(t(13.5)) }).needs.after;
+    expect(needs.map((look) => [look.run.metadata.name, look.at])).toEqual([['retry', t(13)]]);
   });
 });
 

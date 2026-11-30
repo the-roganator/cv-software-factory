@@ -1341,6 +1341,30 @@ test.describe('the "+" in Ink', () => {
   });
 });
 
+/** The samples' next few, cut to one and counted from the same start: the line has taken it, so the count is spent. */
+const SPENT = {
+  id: '00000000-0000-4000-8000-000000000915',
+  seq: 915,
+  ts: new Date(END - 10_000).toISOString(),
+  work_item: null,
+  type: 'controls.changed',
+  version: 4,
+  actor: 'martin',
+  summary: 'Martin set what the line takes: the next 1',
+  payload: {
+    autonomy: 'guarded',
+    newWork: true,
+    take: { kind: 'next-few', count: 1, since: '2026-10-06T12:00:00.000Z' },
+    autoRollback: true,
+    change: {
+      control: 'take',
+      before: { kind: 'next-few', count: 5, since: '2026-10-06T12:00:00.000Z' },
+      after: { kind: 'next-few', count: 1, since: '2026-10-06T12:00:00.000Z' },
+    },
+  },
+  artifacts: [],
+};
+
 /** Milestone 7: Stop the line and Start the line in the header, and choosing what the line takes in Controls. */
 for (const [width, viewport] of Object.entries(WIDTHS)) {
   test.describe(`${width}, the line's controls`, () => {
@@ -1375,6 +1399,15 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
       await dialog.getByLabel('Reason').fill('The deploy is fine');
       await dialog.getByLabel('Reason').blur();
       await expect(page).toHaveScreenshot(`m07-start-${width}.png`);
+    });
+
+    test('Controls, the next few all taken', async ({ page }) => {
+      await adminService(page, 'martin', [SPENT]);
+      await page.goto(consoleUrl());
+      await ready(page);
+      const controls = page.locator('article.controls');
+      await expect(controls).toContainText('All taken');
+      await expect(controls).toHaveScreenshot(`m07-controls-next-few-spent-${width}.png`);
     });
 
     test('Controls, choosing Just one', async ({ page }) => {

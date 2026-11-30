@@ -381,6 +381,72 @@ describe('the line’s watch of the app’s release', () => {
     ]);
   });
 
+  it('looks on after a promotion made before a step was measured: the new version now, the replaced one as it was', async () => {
+    const { github, kube } = line();
+    const reads: { canary: boolean; at: number }[] = [];
+    const recording = new Prometheus('http://prometheus.test', async (input) => {
+      const url = new URL(String(input));
+      const query = url.searchParams.get('query') ?? '';
+      reads.push({ canary: query.includes(CANARY), at: Number(url.searchParams.get('time')) * 1000 });
+      return Response.json({ data: { result: [{ metric: {}, value: [0, query.includes(CANARY) ? '0.1' : '0.2'] }] } });
+    });
+    const { line: it } = line({
+      github,
+      release: { kube, rollout: { namespace: 'website', name: 'website' }, prometheus: recording },
+    });
+    github.history = HISTORY;
+    github.revisions.set(digestOf(STABLE), commitOf(STABLE));
+    github.revisions.set(digestOf(CANARY), commitOf(CANARY));
+    kube.rollout = rollout({ current: STABLE, stable: STABLE });
+    await it.tick();
+    const [carried, closing] = [await merged(30, FIX_3), await merged(31, FIX_4)];
+    const t0 = now;
+    kube.rollout = rollout({ current: CANARY, stable: STABLE, stepIndex: 1, weight: 25 });
+    kube.runs = [run({ created: new Date(t0).toISOString(), phase: 'Running' })];
+    await it.tick();
+    const promoted = t0 + 40_000;
+    now = t0 + 60_000;
+    kube.rollout = rollout({ current: CANARY, stable: CANARY });
+    kube.runs = [
+      run({
+        created: new Date(t0).toISOString(),
+        completed: new Date(promoted).toISOString(),
+        phase: 'Successful',
+        terminate: true,
+        metrics: {
+          errors: { phase: 'Successful' },
+          latency: { phase: 'Successful' },
+          journeys: { phase: 'Successful' },
+        },
+      }),
+    ];
+    await it.tick();
+    const looks = async (workItem: string) =>
+      (await payloads(workItem, 'canary.measuring')).filter((look) => !look.measures.length);
+    expect(await looks(carried)).toEqual([]);
+
+    // Closed meanwhile: it takes no more events, and the other goes on.
+    await events.append([
+      event(closing, 'work-item.closed', { outcome: 'no-change', reason: 'Martin closed it' }, 'martin'),
+    ]);
+    reads.length = 0;
+    now = promoted + 60_000 + 20_000;
+    await it.tick();
+    expect(await looks(carried)).toMatchObject([
+      {
+        weight: 100,
+        at: new Date(promoted + 60_000).toISOString(),
+        figures: { canary: { p99Ms: 100, journeys: null }, baseline: { p99Ms: 200, journeys: null } },
+      },
+    ]);
+    expect(await looks(closing)).toEqual([]);
+    expect(reads).toHaveLength(6);
+    for (const read of reads) expect(read.at).toBe(read.canary ? promoted + 60_000 : promoted);
+    // Read again, nothing more.
+    await it.tick();
+    expect(await looks(carried)).toHaveLength(1);
+  });
+
   it('carries a work item by its latest merge, and leaves one closed while its release runs', async () => {
     const { line: it, github, kube } = line();
     github.history = HISTORY;

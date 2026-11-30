@@ -147,6 +147,14 @@ p.words {
 .steps-track .fill.tone-faint {
   background: var(--text-muted);
 }
+/* Promoted early: what the canary skipped, dashed from the step Martin promoted it from. */
+.steps-track .skip {
+  position: absolute;
+  right: 0;
+  top: 10px;
+  height: 4px;
+  background: repeating-linear-gradient(90deg, var(--ok) 0 7px, transparent 7px 13px);
+}
 .steps-track .origin {
   position: absolute;
   top: 30px;
@@ -204,6 +212,23 @@ p.words {
   height: 8px;
   border-radius: 4px;
   background: var(--signal);
+}
+.stop.by i {
+  border-color: var(--text);
+  color: var(--text);
+}
+.stop.by.here i::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--text);
+}
+.stop.over i {
+  width: 14px;
+  height: 14px;
+  margin: 5px;
+  border: 1.5px dashed var(--text-muted);
 }
 .stop.cut i {
   border-style: dashed;
@@ -358,6 +383,21 @@ p.words {
   stroke-width: 1.75;
   stroke-linejoin: round;
   stroke-linecap: round;
+}
+/* A promotion before the last step was measured: when, and the version's figures since, over a wash. */
+.trend .go {
+  stroke: var(--ok);
+  stroke-width: 1.5;
+}
+.trend .go-dot {
+  fill: var(--ok);
+}
+.trend .wash {
+  fill: var(--signal-wash);
+  opacity: 0.5;
+}
+.trend .bl.held {
+  stroke-dasharray: 1 3;
 }
 .trend .pt,
 .trend .pip {

@@ -27,7 +27,7 @@
  * lockfile, its card and sheet before its issue opened and after, in Paper and Ink.
  */
 import type { Page } from '@playwright/test';
-import { STAGES as KINDS } from '@software-factory/events';
+import { STAGES as KINDS, type RawEvent } from '@software-factory/events';
 import { AT_CHECKS, heldAs, RELEASED_OFF, TURNED_OFF } from './flags.ts';
 import {
   ATTACKS_END,
@@ -806,6 +806,118 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
         `m07-switches-rollback-off-${width}.png`,
       );
     });
+  });
+}
+
+/**
+ * A canary promoted before any of its steps was measured, two minutes in (`at` is 25%'s look), or forty seconds in, with
+ * the looks after its promotion, by Martin's control or with none (by hand). The panel goes on with its figures.
+ */
+const EARLY_ID = 'b6c9d8f7a5-914';
+function early(promotedAfter: number, byMartin: boolean, looks: number): RawEvent[] {
+  const start = END - 6 * 60_000;
+  const at = (seconds: number) => new Date(start + seconds * 1000).toISOString();
+  let seq = 930;
+  const event = (seconds: number, type: string, version: number, actor: string, payload: object) => {
+    seq += 1;
+    return {
+      id: `00000000-0000-4000-8000-000000000${seq}`,
+      seq,
+      ts: at(seconds),
+      work_item: null,
+      type,
+      version,
+      actor,
+      summary: type,
+      payload: { release: EARLY_ID, version: 'v0.9.14', ...payload },
+      artifacts: [],
+    };
+  };
+  const version = (requests: number | null, p99Ms: number | null, journeys: [number, number] | null = null) => ({
+    requests,
+    errorRate: p99Ms === null ? null : 0.002,
+    p99Ms,
+    journeys,
+  });
+  const measured = (seconds: number, errors: number | null, latency: number | null) => [
+    { name: 'errors', phase: 'successful', value: errors, limit: 0.01, at: at(seconds) },
+    { name: 'latency', phase: 'successful', value: latency, limit: 0, at: at(seconds) },
+  ];
+  const inFlight = [
+    { s: 0, measures: measured(0, null, null), canary: version(null, null), baseline: version(937, 42) },
+    { s: 60, measures: measured(60, null, null), canary: version(29, 24), baseline: version(831, 43) },
+    {
+      s: 110,
+      measures: [
+        ...measured(110, 0, -0.11),
+        { name: 'journeys', phase: 'successful', value: null, limit: null, at: at(110) },
+      ],
+      canary: version(91, 30, [24, 24]),
+      baseline: version(750, 40, [24, 24]),
+    },
+  ].filter((l) => l.s < promotedAfter);
+  return [
+    event(0, 'release.started', 3, 'rollouts', {
+      previous: 'v0.9.13',
+      image: { digest: `sha256:${'7'.repeat(64)}`, signed: true, admitted: true },
+      watched: true,
+      steps: [
+        { weight: 25, pauseSeconds: 180, analysis: true },
+        { weight: 50, pauseSeconds: 180, analysis: true },
+      ],
+      dryRun: false,
+    }),
+    ...inFlight.map(({ s, measures, canary, baseline }) =>
+      event(s + 8, 'canary.measuring', 1, 'rollouts', {
+        weight: 25,
+        at: at(s),
+        measures,
+        figures: { canary, baseline },
+        dryRun: false,
+      }),
+    ),
+    ...(byMartin
+      ? [event(promotedAfter, 'release.controlled', 2, 'martin', { action: 'promote-fully', weight: 25, to: 100 })]
+      : []),
+    event(promotedAfter + 10, 'release.promoted', 2, 'rollouts', {
+      previous: 'v0.9.13',
+      watched: true,
+      dryRun: false,
+    }),
+    ...[40, 46, 42, 39].slice(0, looks).map((p99, i) =>
+      event(promotedAfter + (i + 1) * 60 + 25, 'canary.measuring', 2, 'rollouts', {
+        weight: 100,
+        at: at(promotedAfter + (i + 1) * 60),
+        measures: [],
+        figures: { canary: version(780 + 30 * i, p99), baseline: version(750, 40) },
+        dryRun: false,
+      }),
+    ),
+  ];
+}
+
+const EARLY_STATES = {
+  'two-minutes': early(120, true, 3),
+  'forty-seconds': early(40, false, 4),
+  'no-look-after': early(120, true, 0),
+};
+
+for (const [width, viewport] of Object.entries(WIDTHS)) {
+  test.describe(`${width}, a canary promoted early`, () => {
+    test.use({ viewport });
+    for (const [state, events] of Object.entries(EARLY_STATES)) {
+      for (const theme of THEMES) {
+        test(`${state}, ${theme}`, async ({ page }) => {
+          await adminService(page, 'martin', events);
+          await page.goto(consoleUrl({ theme }));
+          await ready(page);
+          const panel = page.locator('section.canary');
+          await panel.getByText('v0.9.13 → v0.9.14').waitFor();
+          await page.evaluate(() => document.fonts.ready);
+          await expect(panel).toHaveScreenshot(`canary-early-${state}-${theme}-${width}.png`);
+        });
+      }
+    }
   });
 }
 

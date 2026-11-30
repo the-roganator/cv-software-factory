@@ -56,7 +56,7 @@ Throughout:
 - errors and latency every minute, once the split has sent the canary enough requests;
 - the journeys every three minutes.
 
-Each fails the release at its second failed look, or with auto-rollback off, for errors and latency, pauses it there ([below](#auto-rollback)). The line records each look as it lands ([`canary.measuring`](RELEASE-AND-VERIFY.md#its-events)), for the console to show while the canary holds its step.
+Each fails the release at its second failed look, or with auto-rollback off, for errors and latency, pauses it there ([below](#auto-rollback)). The line records each look as it lands ([`canary.measuring`](RELEASE-AND-VERIFY.md#its-events)), for the console to show while the canary holds its step. Argo Rollouts ends the analysis as it promotes; of a release promoted before its last step was measured, the line goes on recording the new version's figures, which nothing judges, for as long as the steps would have taken.
 
 ### The journeys
 

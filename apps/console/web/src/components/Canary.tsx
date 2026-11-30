@@ -9,8 +9,10 @@ import type { Admin } from '../admin.ts';
 import { clockSeconds, duration, isCommit, shortVersion, times } from '../format.ts';
 import type { CanaryView, Carried, Measured, Release } from '../projection/index.ts';
 import {
+  ALLOWED,
   abortWords,
   actingWords,
+  afterFigures,
   BACKGROUND,
   type Control,
   CUT,
@@ -22,16 +24,20 @@ import {
   horizon,
   JUDGED,
   judgedSaid,
+  keepsLastLook,
+  keptVerdict,
   liveFigures,
   lookOf,
   lookVerdict,
   MEASURES,
   measureLabel,
   measuring,
+  nextLookDue,
   nextWords,
   note,
   ownWords,
   phaseOf,
+  pointsAfter,
   pointsOf,
   rollouts,
   room,
@@ -39,6 +45,7 @@ import {
   type Switched,
   sawOf,
   showsMeasures,
+  skippedFrom,
   standing,
   stepLeft,
   stepPhase,
@@ -102,10 +109,14 @@ export function Verdict({
 /** The steps: a bar that is the canary's share of the traffic, with a stop at each step's weight. */
 function Steps({ r, tone }: { r: Release; tone: Tone }) {
   const { end } = r;
+  const skipped = skippedFrom(r);
+  // The step Martin promoted it from, unless its analysis had judged it: he is on the stop, and what it skipped is dashed.
+  const from = skipped && Math.max(skipped.weight, 0);
   return (
     <div className={`steps-track ${r.dryRun ? 'dry' : ''}`}>
       <span className="rl" />
-      <span className={`fill tone-${r.dryRun ? 'faint' : tone}`} style={{ width: `${r.weight}%` }} />
+      <span className={`fill tone-${r.dryRun ? 'faint' : tone}`} style={{ width: `${from ?? r.weight}%` }} />
+      {from !== undefined && <span className="skip" style={{ left: `${from}%` }} />}
       {r.steps[0] && r.steps[0].weight >= 10 && (
         <span className="origin" aria-hidden="true">
           0%
@@ -126,7 +137,12 @@ function Steps({ r, tone }: { r: Release; tone: Tone }) {
           else if (m || (end?.kind === 'promoted' && weight === 100)) {
             const [word, tone, mark] = VERDICT[r.dryRun ? 'dry' : m ? stepPhase(m) : 'successful'];
             [cls, t, glyph, how] = ['done', tone, mark, word];
-          } else if (!end && index === r.step && r.judgedBad)
+          } else if (skipped && weight === from)
+            [cls, glyph, how] = skipped.byMartin
+              ? ['by', 'person', 'Martin promoted it here']
+              : ['by here', '', 'promoted here'];
+          else if (from !== undefined && (weight > from || analysis) && weight < 100) [cls, how] = ['over', 'skipped'];
+          else if (!end && index === r.step && r.judgedBad)
             [cls, t, glyph, how] = ['done', 'attn', 'ring', 'judged bad here, waiting for Martin'];
           else if (!end && index === r.step) [cls, how] = ['now', analysis ? 'measuring now' : 'here now'];
           else if (index < r.step) [cls, how] = ['done', analysis ? 'passed' : 'not judged'];
@@ -216,17 +232,30 @@ function Fresh({
 
 const [W, H] = [150, 30];
 
+/** Martin's promotion, in a measure's line: a mark in the tone of a release that reached all of the traffic. */
+function Promoted({ x }: { x: number }) {
+  return (
+    <>
+      <line className="go" x1={x} x2={x} y1={0} y2={H} />
+      <circle className="go-dot" cx={x} cy={0} r={2.5} />
+    </>
+  );
+}
+
 /**
  * A measure over the release, under the trend column: errors and latency as a line each for the canary (ink) and the
  * baseline (faint), with the limit dashed and warm, and a dotted tick at each step; the requests as a bar with a mark
- * at the least the window needs; the journeys as a dot for each run, hollow and warm for one that failed. It is drawn
+ * at the least the window needs; the journeys as a dot for each run, hollow and warm for one that failed. Promoted early, a
+ * mark says when, and the canary's line goes on over a wash, beside the dotted level of the version before. It is drawn
  * for the eye: the figures and the verdict beside it say the same in words.
  */
 function Trend({ r, name }: { r: Release; name: string }) {
   const [from, to] = horizon(r);
   const x = (at: number) => 3 + ((at - from) / Math.max(1, to - from)) * (W - 6);
+  const skipped = skippedFrom(r);
+  const go = skipped && x(skipped.at);
   if (name === 'enough-requests') {
-    const n = lookOf(r, name)?.figures?.canary.requests;
+    const n = (r.after.at(-1) ?? lookOf(r, name))?.figures?.canary.requests;
     const min = BACKGROUND.minRequests;
     const top = Math.max(3 * min, n ?? 0);
     return (
@@ -244,7 +273,7 @@ function Trend({ r, name }: { r: Release; name: string }) {
     const runs = r.looks.filter((l) => l.measures.some((m) => m.name === name));
     return (
       <td className="trend" aria-hidden="true">
-        {runs.length > 0 && (
+        {(runs.length > 0 || go !== undefined) && (
           <svg viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
             {runs.map((l) => (
               <circle
@@ -255,20 +284,31 @@ function Trend({ r, name }: { r: Release; name: string }) {
                 r={3.5}
               />
             ))}
+            {go !== undefined && <Promoted x={go} />}
           </svg>
         )}
       </td>
     );
   }
   const points = name === 'errors' || name === 'latency' ? pointsOf(r, name) : [];
-  const last = points.at(-1);
-  if (!last) return <td className="trend" aria-hidden="true" />;
-  const all = points.flatMap((p) => [p.canary, p.baseline, p.limit]);
+  const after = name === 'errors' || name === 'latency' ? pointsAfter(r, name) : [];
+  const last = after.at(-1) ?? points.at(-1);
+  if (!last && go === undefined) return <td className="trend" aria-hidden="true" />;
+  const before = after.at(-1)?.before ?? null;
+  const all = [
+    ...points.flatMap((p) => [p.canary, p.baseline, p.limit]),
+    ...after.map((p) => p.canary),
+    ...(before === null ? [] : [before, before + ALLOWED[name === 'latency' ? 'latency' : 'errors']]),
+  ];
+  if (!all.length) all.push(0);
   const pad = (Math.max(...all) - Math.min(...all)) * 0.12 || 1;
   const [lo, hi] = [Math.min(...all) - pad, Math.max(...all) + pad];
   const y = (v: number) => H - 2 - ((v - lo) / (hi - lo)) * (H - 4);
   const line = (k: 'canary' | 'baseline' | 'limit') =>
     points.map((p, i) => `${i ? 'L' : 'M'}${x(p.at).toFixed(1)} ${y(p[k]).toFixed(1)}`).join(' ');
+  const canary = [...points, ...after]
+    .map((p, i) => `${i ? 'L' : 'M'}${x(p.at).toFixed(1)} ${y(p.canary).toFixed(1)}`)
+    .join(' ');
   const ticks = [...r.measured.map((m) => m.at), ...(r.end ? [] : [r.until ?? 0])].filter(
     (at) => at > from && at <= to,
   );
@@ -280,7 +320,15 @@ function Trend({ r, name }: { r: Release; name: string }) {
         ))}
         <path className="lim" d={line('limit')} />
         <path className="bl" d={line('baseline')} />
-        <path className="cn" d={line('canary')} />
+        {go !== undefined && last && after.length > 0 && (
+          <rect className="wash" x={go} y={0} width={Math.max(0, x(last.at) - go)} height={H} />
+        )}
+        {go !== undefined && last && after.length > 0 && before !== null && (
+          <path className="bl held" d={`M${go.toFixed(1)} ${y(before).toFixed(1)} H${x(last.at).toFixed(1)}`} />
+        )}
+        <path className="cn" d={canary} />
+        {go !== undefined && <Promoted x={go} />}
+        {last && after.length > 0 && <circle className="pt" cx={x(last.at)} cy={y(last.canary)} r={2.6} />}
         {points.map((p) =>
           p.failed || p === last ? (
             <circle
@@ -335,7 +383,9 @@ const STILL: Clock = { t: 0, ticking: false, motion: false };
 /**
  * The measures: as each look of the background analysis lands while the release is in flight, or at the latest step
  * measured. Before the first step is measured and before any look, the same rows wait for it, with no figures, each
- * measuring. With looks, a column draws each measure over the release.
+ * measuring. With looks, a column draws each measure over the release. Promoted early, it goes on with the looks after
+ * the promotion, the version's figures now beside the version before's; until the first, and for an abort before a step
+ * was measured, it keeps the last look.
  */
 function Measures({
   r,
@@ -350,10 +400,14 @@ function Measures({
 }) {
   // A step that judged the canary bad is the story: its own figures, not the latest look's.
   const live = measuring(r) && !(r.judgedBad && m && m.at === r.judgedBad.at);
-  const trend = r.looks.length > 0;
+  const after = r.after.at(-1);
+  const kept = !after && keepsLastLook(r);
+  const trend = r.looks.length > 0 || after !== undefined;
+  // A look the line did not take (the work item closed) is not waited for: past due a while, it is no longer said.
+  const due = nextLookDue(r, t);
   const next = useRef<HTMLSpanElement>(null);
-  const { nextLook } = r;
-  useEachSecond(t, ticking && live && nextLook !== undefined, (now) => {
+  const nextLook = due ? r.nextLook : undefined;
+  useEachSecond(t, ticking && (live || r.end?.kind === 'promoted') && nextLook !== undefined, (now) => {
     if (nextLook !== undefined) rewrite(next.current, nextWords(nextLook - now));
   });
   const failedOf = (name: string) => (r.end?.kind === 'rolled-back' ? r.end.failed.filter((f) => f.name === name) : []);
@@ -363,6 +417,18 @@ function Measures({
       <caption className="label">
         {judgedBad ? (
           `At the ${judgedBad.weight}% step · judged bad ${clockSeconds(judgedBad.at)}`
+        ) : after || kept ? (
+          <>
+            {after
+              ? `At all the traffic · last look ${clockSeconds(after.at)}`
+              : `At the ${r.looks.at(-1)?.weight}% step · last look ${clockSeconds(r.looks.at(-1)?.at ?? 0)}`}
+            {nextLook !== undefined && (
+              <>
+                {' · '}
+                <span ref={next}>{nextWords(nextLook - t)}</span>
+              </>
+            )}
+          </>
         ) : live ? (
           <>
             At the {r.weight}% step · {r.until === undefined ? 'measuring' : `measuring until ${clockSeconds(r.until)}`}
@@ -392,16 +458,37 @@ function Measures({
       <thead>
         <tr>
           <th className="label">Measure</th>
-          <th className="label">Canary</th>
-          <th className="label base">Baseline</th>
+          <th className="label">{after ? 'Now' : 'Canary'}</th>
+          <th className="label base">{after ? 'Before' : 'Baseline'}</th>
           {trend && <th className="label tr">Over the release</th>}
           <th className="label">Verdict</th>
         </tr>
       </thead>
       <tbody>
         {MEASURES.map(([name, label, rule]) => {
-          if (live) {
-            const { words, kind, ruled } = lookVerdict(r, name);
+          const since = after && afterFigures(r, name);
+          if (since) {
+            const warm = since.kind === 'warm';
+            const [, tone, glyph] = since.kind === 'warm' ? (['', 'attn', 'ring'] as const) : VERDICT[since.kind];
+            return (
+              <tr key={name} className={warm ? 'failed' : ''}>
+                <td>
+                  {label}
+                  <small className="measure-rule">{rule}</small>
+                </td>
+                <Fresh className="mono" fig={since.now} look={after.at} motion={motion}>
+                  <span className="base-inline">before {since.before.text}</span>
+                </Fresh>
+                <td className="mono base">{since.before.text}</td>
+                <Trend r={r} name={name} />
+                <td>
+                  <Words said={[since.words, tone, glyph]} />
+                </td>
+              </tr>
+            );
+          }
+          if (live || kept) {
+            const { words, kind, ruled } = kept ? keptVerdict(r, name) : lookVerdict(r, name);
             const [word, tone, glyph] = kind === 'warm' ? (['', 'attn', 'ring'] as const) : VERDICT[kind];
             const { canary, baseline } = liveFigures(r, name);
             const latest = lookOf(r, name);
@@ -851,14 +938,16 @@ export function Canary({ view, t, onOpen, admin, lineStopped, ticking, motion, a
         {judgedSaid(r.judgedBad).length > 0 && <p className="words">{judgedSaid(r.judgedBad).join('\n')}</p>}
       </>
     ) : (
-      (measuring(r) || m || first !== undefined) && <Measures r={r} m={m} until={first} clock={clock} />
+      (measuring(r) || m || first !== undefined || r.after.length > 0 || keepsLastLook(r)) && (
+        <Measures r={r} m={m} until={first} clock={clock} />
+      )
     );
   const switched: Switched = { viewer: admin.kind === 'martin' ? 'martin' : 'visitor', autoRollback };
   // With auto-rollback off, or a canary paused for Martin, a failing measure needs him: the last line says so.
   const pauses = !autoRollback || r.judgedBad !== undefined;
   // The measures' table with its trend column, which takes the width it needs, after a rollback or an error too; not
   // the table of their own a rollback or an error has otherwise.
-  const trended = r.looks.length > 0 && showsMeasures(r);
+  const trended = (r.looks.length > 0 || r.after.length > 0) && showsMeasures(r);
   return (
     <section className="panel canary" aria-labelledby="canary-title">
       <div className="canary-head">

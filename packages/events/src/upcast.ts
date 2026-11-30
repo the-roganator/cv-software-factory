@@ -178,6 +178,9 @@ export const UPCASTERS: Partial<Record<EventType, Record<number, Upcaster>>> = {
     2: (payload) => ({ ...payload, steps: null }),
   },
   // A version 1 step recorded each version's figures and no measures: the steps it recorded had passed.
+  // Version 2 adds the looks after a promotion past the last step's analysis, which judge nothing and so take no measures; a
+  // version 1 look always took one.
+  'canary.measuring': { 1: (payload) => payload },
   'canary.stepped': {
     1: ({ analysis, ...payload }) => {
       const { errorRate, p99Ms, journeys } = analysis as Record<string, Record<'canary' | 'baseline', unknown>>;

@@ -21,6 +21,9 @@
  *   latest measurements, so a line that missed a few minutes records the looks it missed, and one that is behind by
  *   more records those it still has.
  *   Only a release in flight has looks, so a release found live has none.
+ * - **Promoted before its last step was measured** (Martin promoted it fully), it has looks on after the promotion, for as
+ *   long as its steps would have taken (`afterLooksOf`): a `canary.measuring` with no measures, since nothing is judged,
+ *   and the figures of the version that has all of the traffic, beside those of the version it replaced.
  * - **It is promoted** when it is the stable version.
  * - **It rolls back** when the Rollout is aborted and an AnalysisRun of the release has failed. Only a run whose phase
  *   is Failed fails a release.
@@ -61,7 +64,9 @@
  * A dry run's merge never shipped, so no Rollout will carry it: in a dry run, `dryRunEvents` releases it by the dry
  * run's word, marked `dryRun`, so a soak goes round.
  */
+
 import { cutTo, measurementOf, type PayloadOf } from '@software-factory/events';
+import { release as policy } from '../../../../policy/release.ts';
 import type { Draft } from '../line/gates.ts';
 import { type Recorded, releaseName, short, type Target, type TargetRecord } from './recorded.ts';
 import {
@@ -374,6 +379,75 @@ export function looksOf(
   return looks;
 }
 
+/** A look at a release after its promotion: when, and when the version before it was replaced. */
+export interface AfterLook {
+  run: AnalysisRun;
+  at: string;
+  promotedAt: string;
+}
+
+/** The key a look after a promotion has its figures read under, in `Facts.figures`. */
+export const afterKey = (look: AfterLook) => `${look.run.metadata.name}@after@${look.at}`;
+
+/** How long after a look's time its figures are read, so the telemetry of that moment has reached Prometheus. */
+const SETTLES_MS = 20_000;
+
+/** How long after the last look's time one that could not be read is still tried. */
+const TRIED_FOR_MS = 5 * 60_000;
+
+/**
+ * The looks after a release's promotion that are due and that this target has not recorded, oldest first. Only a release
+ * promoted before its last judged step was measured has them, one each interval of the background analysis from its
+ * promotion until its steps would have ended by themselves. Argo Rollouts ends the background run as it promotes, so the
+ * run says when that was, the same for every target, and which version it replaced; a release with no such run left has
+ * none, nor has one another release has followed.
+ */
+export function afterLooksOf(o: Observed, names: Named, name: string, record: TargetRecord, now: Date): AfterLook[] {
+  const { started, ended } = record;
+  if (ended !== 'promoted' || o.current !== o.stable || names.stable !== name) return [];
+  if (!started.watched || started.dryRun || !started.steps?.length) return [];
+  const judged = started.steps.filter((step) => step.analysis).at(-1);
+  if (!judged || record.lastStep === judged.weight) return [];
+  const run = o.runs.filter((r) => isOf(r, name) && !isStep(r)).at(-1);
+  const promoted = Date.parse(run?.status.completedAt ?? '');
+  if (!run || !Number.isFinite(promoted)) return [];
+  const paused = started.steps.reduce((sum, step) => sum + (step.pauseSeconds ?? 0), 0);
+  const until = Date.parse(record.startedAt) + paused * 1000;
+  if (now.getTime() > until + TRIED_FOR_MS) return [];
+  const looks: AfterLook[] = [];
+  const every = policy.background.intervalMinutes * 60_000;
+  for (let at = promoted + every; at <= until && at + SETTLES_MS <= now.getTime(); at += every) {
+    if (record.after?.has(at)) continue;
+    looks.push({ run, at: new Date(at).toISOString(), promotedAt: new Date(promoted).toISOString() });
+  }
+  return looks;
+}
+
+/** The drafts of a target's looks after a promotion: each whose new version's figures were read. */
+function afterDrafts(looks: readonly AfterLook[], name: string, started: Started, facts: Facts): Draft[] {
+  return looks.flatMap((look) => {
+    const figures = facts.figures.get(afterKey(look));
+    const { requests, errorRate, p99Ms } = figures?.canary ?? {};
+    if (!figures || (requests == null && errorRate == null && p99Ms == null)) return [];
+    return [
+      {
+        type: 'canary.measuring',
+        actor: 'rollouts',
+        summary: `${short(started.version)} at 100%, a look after its promotion`,
+        payload: {
+          release: name,
+          version: started.version,
+          weight: 100,
+          at: look.at,
+          measures: [],
+          figures,
+          dryRun: false,
+        },
+      },
+    ];
+  });
+}
+
 /**
  * Whether a background run ended its attempt: Argo Rollouts terminates it when it aborts the release (or promotes it),
  * and one that failed or erred aborts the release itself. An attempt's background run runs until then, or stops
@@ -455,6 +529,8 @@ export interface Facts {
   lastPromoted?: string;
   /** The release the line recorded promoted last, dry runs aside, by its name (`namedReleases`). */
   lastRelease?: string;
+  /** The time now, for the looks after a promotion: none without it. */
+  now?: Date;
   /**
    * Who aborted the Rollout, when it is aborted: Martin, from the console, as his control recorded; Stop the line, if
    * the line was stopped then; or Martin, by hand.
@@ -469,6 +545,8 @@ export interface Needs {
   steps: AnalysisRun[];
   /** The background analysis's looks to record, each with the figures to read at its time. */
   looks: Look[];
+  /** The looks after a promotion to record, each with the figures to read at its time. */
+  after: AfterLook[];
   failures: AnalysisRun[];
   /** Whether a release was aborted, so the line must say by whom. */
   aborted: boolean;
@@ -737,11 +815,12 @@ function startOfRelease(o: Observed, names: Named, recorded: Recorded): Needs['s
 }
 
 /** What the line must read before `releaseEvents` can say all it has to. */
-export function releaseNeeds(o: Observed, recorded: Recorded, lastRelease?: string): Needs {
+export function releaseNeeds(o: Observed, recorded: Recorded, lastRelease?: string, now?: Date): Needs {
   const names = namedReleases(o, recorded, lastRelease);
   const start = startOfRelease(o, names, recorded);
   const steps: AnalysisRun[] = [];
   const looks = new Map<string, Look>();
+  const after = new Map<string, AfterLook>();
   const failures: AnalysisRun[] = [];
   let aborted = false;
   const add = (each: ReturnType<typeof forTarget>) => {
@@ -764,9 +843,19 @@ export function releaseNeeds(o: Observed, recorded: Recorded, lastRelease?: stri
     add(forTarget(o, names, start.release, null, record, empty));
   }
   for (const name of releasesIn(names)) {
-    for (const record of recorded.get(name)?.values() ?? []) add(forTarget(o, names, name, null, record, empty));
+    for (const record of recorded.get(name)?.values() ?? []) {
+      add(forTarget(o, names, name, null, record, empty));
+      for (const look of now ? afterLooksOf(o, names, name, record, now) : []) after.set(afterKey(look), look);
+    }
   }
-  return { ...(start ? { start } : {}), steps, looks: [...looks.values()], failures, aborted };
+  return {
+    ...(start ? { start } : {}),
+    steps,
+    looks: [...looks.values()],
+    after: [...after.values()],
+    failures,
+    aborted,
+  };
 }
 
 /** The releases the Rollout names, by name: a release in flight, and the stable version it would replace. */
@@ -855,6 +944,8 @@ export function releaseEvents(o: Observed, recorded: Recorded, facts: Facts): Ma
   for (const name of releasesIn(names)) {
     for (const [target, record] of recorded.get(name) ?? []) {
       add(target, forTarget(o, names, name, target, record, facts).drafts);
+      const looks = facts.now ? afterLooksOf(o, names, name, record, facts.now) : [];
+      add(target, afterDrafts(looks, name, record.started, facts));
     }
   }
   return out;

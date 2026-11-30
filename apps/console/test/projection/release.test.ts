@@ -13,23 +13,31 @@ import { project, upTo } from '../../web/src/projection/index.ts';
 import { endsRelease, foldItems, stopsRelease } from '../../web/src/projection/items.ts';
 import { type Card, timeline } from '../../web/src/projection/reel.ts';
 import {
+  ALLOWED,
+  afterFigures,
   BACKGROUND,
   canaryView,
   controlsOf,
   type End,
   type Failed,
   failedLooks,
+  keepsLastLook,
+  keptVerdict,
   type LookVerdict,
   lookVerdict,
   MEASURES,
   measuring,
+  nextLookDue,
   ownWords,
+  pointsAfter,
   pointsOf,
+  promotedEarly,
   type Release,
   releases,
   room,
   SERIES_UNITS,
   sawOf,
+  skippedFrom,
   versionsAt,
   written,
 } from '../../web/src/projection/release.ts';
@@ -647,6 +655,122 @@ describe('the background analysis’s looks', () => {
     };
     const flying = () => work('1').open().add(1, 'release.started', 'rollouts', started);
 
+    const promotion: PayloadOf<'release.promoted'> = {
+      release: 'r1',
+      version: 'v1.0.1',
+      previous: 'v1.0.0',
+      watched: true,
+      dryRun: false,
+    };
+    const control = (weight: number): PayloadOf<'release.controlled'> => ({
+      release: 'r1',
+      version: 'v1.0.1',
+      action: 'promote-fully',
+      weight,
+      to: 100,
+    });
+    /** A look after the promotion: the new version's p99 now, against 130 ms when it was promoted. */
+    const since = (minute: number, p99: number): PayloadOf<'canary.measuring'> => ({
+      ...look(minute, p99),
+      weight: 100,
+      measures: [],
+      figures: { canary: { ...figures(p99, 130).canary, requests: 910 }, baseline: figures(p99, 130).baseline },
+    });
+    const stepAt = (weight: number, phase: 'successful' | 'inconclusive' = 'successful') =>
+      ({
+        release: 'r1',
+        version: 'v1.0.1',
+        weight,
+        analysis: {
+          phase,
+          requests: 225,
+          measures: [{ name: 'latency', phase, value: -0.1, limit: 0 }],
+        },
+        dryRun: false,
+      }) satisfies PayloadOf<'canary.stepped'>;
+    const only = (w: ReturnType<typeof work>, minute: number) => releases(w.events, [], w.at(minute))[0] as Release;
+
+    it('goes on with the looks after a promotion Martin made early, each once, against the version before', () => {
+      const w = flying()
+        .add(2.2, 'canary.measuring', 'rollouts', look(2, 200))
+        .add(2.5, 'release.controlled', 'martin', control(25))
+        .add(3, 'release.promoted', 'rollouts', promotion)
+        .add(4.3, 'canary.measuring', 'rollouts', since(4, 127))
+        .add(4.3, 'canary.measuring', 'rollouts', since(4, 127));
+      const r = only(w, 4.5);
+      expect(promotedEarly(r)).toBe(true);
+      expect(skippedFrom(r)).toEqual({ at: w.at(2.5), weight: 25, byMartin: true });
+      expect(r.after.map((l) => l.at)).toEqual([w.at(4)]);
+      expect(r.looks).toHaveLength(1);
+      expect(pointsAfter(r, 'latency')).toEqual([{ at: w.at(4), canary: 127, before: 130 }]);
+      expect(afterFigures(r, 'latency')).toMatchObject({
+        now: { text: '127 ms' },
+        before: { text: '130 ms' },
+        words: '3 ms faster',
+        kind: 'running',
+      });
+      expect(afterFigures(r, 'errors')).toMatchObject({ words: 'level', kind: 'running' });
+      expect(afterFigures(r, 'enough-requests')).toMatchObject({ now: { text: '910' }, words: 'all the traffic' });
+      expect(afterFigures(r, 'journeys')).toMatchObject({ now: { text: '—' }, words: 'not run', kind: 'none' });
+      // The next is a minute on, until its six minutes of steps are over, or it is past due and not coming.
+      expect(r.nextLook).toBe(w.at(5));
+      expect(nextLookDue(r, w.at(5.9))).toBe(true);
+      expect(nextLookDue(r, w.at(6))).toBe(false);
+    });
+
+    it('says who promoted it only when Martin’s control does, and keeps the last look until the first after', () => {
+      const w = flying()
+        .add(2.2, 'canary.measuring', 'rollouts', look(2, 200))
+        .add(3, 'release.promoted', 'rollouts', promotion);
+      const r = only(w, 3.5);
+      expect(skippedFrom(r)).toEqual({ at: w.at(3), weight: 25, byMartin: false });
+      expect(keepsLastLook(r)).toBe(true);
+      expect(afterFigures(r, 'latency')).toBeUndefined();
+      expect(keptVerdict(r, 'latency')).toMatchObject({ words: '30 ms to spare', kind: 'running' });
+      // Nothing is waited for any more.
+      expect(keptVerdict(r, 'journeys')).toMatchObject({ words: 'not run', kind: 'none' });
+      expect(keptVerdict(r, 'errors')).toMatchObject({ words: 'not judged', kind: 'none' });
+    });
+
+    it('keeps in warm what the analysis had against a measure Martin promoted past', () => {
+      const looked = flying()
+        .add(2.2, 'canary.measuring', 'rollouts', look(2, 255, 'failed'))
+        .add(3, 'release.promoted', 'rollouts', promotion)
+        .add(4.3, 'canary.measuring', 'rollouts', since(4, 140));
+      expect(afterFigures(only(looked, 4.5), 'latency')).toMatchObject({
+        words: '10 ms slower · 1 of 2',
+        kind: 'warm',
+      });
+      const stepped = flying()
+        .add(3.2, 'canary.stepped', 'rollouts', stepAt(25, 'inconclusive'))
+        .add(4, 'release.promoted', 'rollouts', promotion)
+        .add(5.3, 'canary.measuring', 'rollouts', since(5, 140));
+      expect(afterFigures(only(stepped, 5.5), 'latency')).toMatchObject({
+        words: '10 ms slower · judged bad at 25%',
+        kind: 'warm',
+      });
+    });
+
+    it('is no early promotion once the last step was measured, and an abort before any keeps its last look', () => {
+      const whole = flying()
+        .add(3, 'canary.stepped', 'rollouts', stepAt(25))
+        .add(6, 'canary.stepped', 'rollouts', stepAt(50))
+        .add(6.1, 'release.promoted', 'rollouts', promotion);
+      expect(promotedEarly(only(whole, 7))).toBe(false);
+      expect(only(whole, 7).nextLook).toBeUndefined();
+      const aborted = flying()
+        .add(2.2, 'canary.measuring', 'rollouts', look(2, 200))
+        .add(3, 'release.aborted', 'martin', {
+          release: 'r1',
+          version: 'v1.0.1',
+          restored: 'v1.0.0',
+          by: 'martin',
+          abortedAt: new Date(Date.parse('2026-10-03T09:00:00Z') + 2.8 * 60_000).toISOString(),
+        });
+      expect(keepsLastLook(only(aborted, 4))).toBe(true);
+      expect(only(aborted, 4).nextLook).toBeUndefined();
+    });
+
     it('keeps a look recorded on each work item the release carries once', () => {
       const one = flying().add(2.2, 'canary.measuring', 'rollouts', look(2, 200));
       const two = work('2')
@@ -807,6 +931,7 @@ it('keeps the measures’ rules, and the background analysis’s figures, in the
   expect(words.latency).toBe('p99 · fails 25% and 100 ms above');
   expect(policy.background.failures).toBe(2);
   expect(words.journeys).toBe('fails on a check failing here alone, twice');
+  expect(ALLOWED).toEqual({ errors: policy.errors.maxAbove * 100, latency: policy.latency.minSecondsAbove * 1000 });
   expect(BACKGROUND).toEqual({
     minRequests: policy.minRequests,
     intervalMs: policy.background.intervalMinutes * 60_000,

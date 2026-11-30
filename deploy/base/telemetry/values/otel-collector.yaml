@@ -29,6 +29,15 @@ ports:
 
 config:
   receivers:
+    # On every address, the pod's loopback included: the chart binds them to the pod's address alone, which a
+    # `kubectl port-forward` cannot reach, as it connects to the pod's loopback, and a worker run on the host sends its
+    # telemetry through one (docs/ON-THE-HOST.md). Nothing more can reach them for it: only the pod is on its loopback.
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+        http:
+          endpoint: 0.0.0.0:4318
     jaeger: null
     zipkin: null
     prometheus: null

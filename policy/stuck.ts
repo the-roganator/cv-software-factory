@@ -51,6 +51,6 @@ export const STUCK: Record<StuckStage, { minutes: number | null }> = {
  * deploy stands at `held`, which has no limit, as most holds wait for Martin; this wait is the factory's and GitHub's
  * to end, each part within minutes (a job of the app's build or its checks times out within half an hour, and Argo CD
  * out of sync for as long notifies), so an hour in one of them is a build that failed, a review gate that never
- * judged, or a queue that did not move, which nothing else says. A start, as the stages' are, and Martin's to change.
+ * judged, or a queue that did not move, which nothing else says. This figure is a start, as the stages' limits above are, and Martin's to change.
  */
 export const DEPLOY_STALLED = { minutes: 60 };

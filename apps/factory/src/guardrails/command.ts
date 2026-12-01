@@ -148,7 +148,9 @@ export async function run(args: string[]): Promise<number> {
         headers: {
           accept: 'application/vnd.github+json',
           authorization: `Bearer ${token}`,
+          'user-agent': 'software-factory-guardrails',
           'x-github-api-version': '2022-11-28',
+          ...(body !== undefined && { 'content-type': 'application/json' }),
         },
         signal: AbortSignal.timeout(30_000),
         ...(body !== undefined && { body: JSON.stringify(body) }),

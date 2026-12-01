@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { GUARDRAIL_HOLDS as TABLE } from '../../../../policy/access.ts';
 import { GUARDRAIL_HOLDS } from '../../web/src/access.ts';
 import { clock } from '../../web/src/format.ts';
+import { type Said, saidTo } from '../../web/src/projection/fixing.ts';
 import { project } from '../../web/src/projection/index.ts';
 import { foldItems } from '../../web/src/projection/items.ts';
 import { needsView } from '../../web/src/projection/needs.ts';
@@ -23,6 +24,9 @@ const hold = (cause: HoldCause, extra: Partial<PayloadOf<'hold.started'>> = {}):
   reason: `Held: ${cause}`,
   ...extra,
 });
+
+/** A card's words as Martin's own card says them. */
+const toMartin = (said: Said | undefined) => said && saidTo(said, true);
 
 describe('Needs you', () => {
   it('keeps the console’s list of the guardrails’ holds to the access table', () => {
@@ -69,10 +73,16 @@ describe('Needs you', () => {
       ['rejected', false],
     ]);
     expect(gate?.answers[0]?.does).toBe('Sends it back to the coder for one more round, past the gates’ limit.');
-    expect(gate?.answers[1]?.does).toBe('Sends it back to the coder, with your words as the reason.');
+    expect(gate?.answers[1]?.does).toEqual({
+      martin: 'Sends it back to the coder, with your words as the reason.',
+      visitor: 'Sends it back to the coder, with Martin’s words as the reason.',
+    });
     expect(gate?.answers[2]).toMatchObject({
       label: 'Back to the planner',
-      does: 'The planner writes the spec again from your words, and the coder rebuilds the change on it.',
+      does: {
+        martin: 'The planner writes the spec again from your words, and the coder rebuilds the change on it.',
+        visitor: 'The planner writes the spec again from Martin’s words, and the coder rebuilds the change on it.',
+      },
     });
   });
 
@@ -104,11 +114,33 @@ describe('Needs you', () => {
     expect(build?.answers[2]).toMatchObject({
       label: 'Back to the planner',
       words: true,
-      does: 'The planner writes the spec again from your words, and the coder rebuilds the change on it.',
+      does: {
+        martin: 'The planner writes the spec again from your words, and the coder rebuilds the change on it.',
+        visitor: 'The planner writes the spec again from Martin’s words, and the coder rebuilds the change on it.',
+      },
     });
     expect(failing('review')?.answers.map((a) => a.answer)).toEqual(['approved', 'answered', 'rejected']);
     expect(failing('plan')?.answers.map((a) => a.answer)).toEqual(['approved', 'answered', 'rejected']);
   });
+
+  it.each(HOLD_CAUSES.filter((c) => c !== 'canary'))(
+    'speaks of Martin to a visitor, never to him, on a %s hold',
+    (cause) => {
+      const asked = (improvement: boolean, stage: 'plan' | 'build' | 'release') =>
+        work('2012', START)
+          .open(improvement ? 'improvement' : 'defect-fix')
+          .add(1, 'hold.started', 'factory', hold(cause, { stage }));
+      for (const improvement of [false, true]) {
+        for (const stage of ['plan', 'build', 'release'] as const) {
+          const items = foldItems(asked(improvement, stage).events);
+          for (const need of needsView(items, START + 3_600_000).holds) {
+            const words = [need.kicker, ...need.answers.map((row) => row.does)].map((said) => saidTo(said, false));
+            for (const said of words) expect(said).not.toMatch(/\b(you|yours?)\b/i);
+          }
+        }
+      }
+    },
+  );
 
   it('offers only the answers that do something, and says what each does for every cause', () => {
     // A canary's hold is the release's card, drawn from its events (below), not one of the holds'.
@@ -119,7 +151,8 @@ describe('Needs you', () => {
         need?.answers.map((a) => a.answer),
         cause,
       ).toEqual(answersTo(cause, 'build'));
-      for (const row of need?.answers ?? []) expect(row.does, `${cause}: ${row.answer}`).toMatch(/\.$/);
+      for (const row of need?.answers ?? [])
+        for (const martin of [true, false]) expect(saidTo(row.does, martin), `${cause}: ${row.answer}`).toMatch(/\.$/);
       expect(need?.kicker, cause).toBeTruthy();
     }
     const deploy = work('2011', START)
@@ -205,7 +238,10 @@ describe('Needs you', () => {
       .add(60, 'hold.answered', 'martin', { decision: 'answered', answer: 'Leave it for a sense' });
     const { holds, answered } = needsView(foldItems(finding.events), t);
     expect(holds.map((need) => need.workItem)).toEqual(['2020']);
-    expect(holds[0]?.answers[1]?.does).toBe('Kept with the hold. It stays held until you approve or reject it.');
+    expect(holds[0]?.answers[1]?.does).toEqual({
+      martin: 'Kept with the hold. It stays held until you approve or reject it.',
+      visitor: 'Kept with the hold. It stays held until Martin approves or rejects it.',
+    });
     expect(answered).toEqual([
       {
         at: finding.at(60),
@@ -507,7 +543,8 @@ describe('Needs you', () => {
     steps.forEach(([change, kicker, text], i) => {
       merged.add(10 + i, 'deploy.changed', 'factory', change);
       const { need, outcome } = at(10 + i);
-      expect(need?.kicker).toBe(kicker);
+      expect(toMartin(need?.kicker)).toBe(kicker);
+      expect(need && saidTo(need.kicker, false)).toBe(kicker.replace('your', 'Martin’s'));
       expect(
         String((need?.evidence as { text?: string } | undefined)?.text).replace(/^Merged at \d\d:\d\d\. /, ''),
       ).toBe(text);
@@ -668,7 +705,7 @@ describe('Needs you', () => {
     // A ticket the planner rejected: words, shared, and one Close.
     const rejected = report('2056', hold('ticket-rejected', { stage: 'plan', reason: 'Only Martin can say which' }));
     const [two] = needsView(foldItems(rejected.events), START + 3_600_000).holds;
-    expect(two?.answers.map((a) => [a.label, a.share, a.does])).toEqual([
+    expect(two?.answers.map((a) => [a.label, a.share, toMartin(a.does)])).toEqual([
       ['Answer in words', true, 'The line carries on from where it was held, with your words.'],
       ['Close #2056', false, 'Agrees with the planner, and closes #2056. Nothing is built.'],
     ]);
@@ -690,7 +727,7 @@ describe('Needs you', () => {
       kicker: 'Describe a report',
       evidence: { kind: 'question', question: 'What is wrong on the page?' },
     });
-    expect(three?.answers.map((a) => [a.label, a.share, a.stepUp, a.does])).toEqual([
+    expect(three?.answers.map((a) => [a.label, a.share, a.stepUp, toMartin(a.does)])).toEqual([
       ['Answer in words', true, true, 'The planner plans the fix from your words, and its criteria may quote them.'],
       ['Reject', false, false, 'Closes #2058. Nothing is built.'],
     ]);
@@ -757,7 +794,7 @@ describe('Needs you', () => {
         way: { verb: 'Review', pullRequest: 1327, href: undefined, there: 'approve' },
         note: undefined,
       });
-      expect(need?.answers.map((a) => [a.label, a.does])).toEqual([
+      expect(need?.answers.map((a) => [a.label, toMartin(a.does)])).toEqual([
         ['Answer in words', 'Sends it back to the coder, with your words as the reason.'],
         // A sample's pull request never existed, so nothing is left open.
         ['Reject', 'Closes #2070, unmerged.'],
@@ -799,7 +836,7 @@ describe('Needs you', () => {
 
     it('says what would let the line merge one the level holds', () => {
       expect(needOf(merge('level', { rule: 'low-risk' }))).toMatchObject({
-        kicker: 'Waiting for your merge',
+        kicker: { martin: 'Waiting for your merge', visitor: 'Waiting for Martin’s merge' },
         evidence: { kind: 'words', text: 'Held: level' },
         note: 'At Guarded or Lights-out, the line would add it to the merge queue itself.',
         way: { verb: 'Merge', pullRequest: 1327, there: 'merge' },

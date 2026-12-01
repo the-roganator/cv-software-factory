@@ -42,7 +42,7 @@ import {
 import { ENQUEUES } from '@software-factory/policy/line';
 import { GUARDRAIL_HOLDS, IMPROVEMENT_STEP_UP, SHARE_STEP_UP } from '../access.ts';
 import { APP_REPO, AUTONOMY, clock, duration, jobUrl, money, shortVersion, startOfDay } from '../format.ts';
-import { deployWords, type Whose } from './fixing.ts';
+import { deployWords, HIS_DEPLOY, type Said, saidOf, saidTo, type Whose } from './fixing.ts';
 import { deployNeedsMartin, deployRecord, deployWaitsForMartin, type Hold, type ItemState } from './items.ts';
 import { type PatchingDay, type PatchingNeed, patchingNeed } from './patch-needs.ts';
 import { judgedSaid, judgedWords, type Release } from './release.ts';
@@ -74,8 +74,8 @@ export type Evidence =
 interface AnswerRow {
   answer: HoldAnswer;
   label: string;
-  /** What it does, in a sentence. */
-  does: string;
+  /** What it does, in a sentence, or, where it speaks to Martin, in his words and a visitor's. */
+  does: Said;
   /** Whether it goes with his words, in a field the card opens. */
   words: boolean;
   /**
@@ -92,8 +92,8 @@ export interface Need {
   /** The hold's own id, which an answer names, so the admin service answers this hold or none. */
   hold: string;
   cause: HoldCause;
-  /** What the hold is, in Martin's words: "Held by a gate". */
-  kicker: string;
+  /** What the hold is: "Held by a gate", or, where it speaks to Martin, his words and a visitor's. */
+  kicker: Said;
   stage: Stage;
   /** How long it has waited: "1d", "50min". */
   waited: string;
@@ -171,7 +171,7 @@ export interface Answered {
  */
 export interface CanaryNeed {
   release: Release;
-  kicker: string;
+  kicker: Said;
   /** What the card names on the right: the first work item it carries, or its version when it carries none. */
   label: string;
   /** The work item it opens, if it carries one. */
@@ -206,12 +206,15 @@ const openerOf = (item: ItemState) =>
   item.events.find((event) => event.type === 'signal.received')?.payload as PayloadOf<'signal.received'> | undefined;
 
 /**
- * What a work item's hold is, in Martin's words: its card's kicker, and the note on its row at a station, so the two
- * say the same thing. Closed over every cause, so a new one does not type-check until it has its words.
+ * What a work item's hold is: its card's kicker, and the note on its row at a station (`holdNoteWords`), so the two say
+ * the same thing. Closed over every cause, so a new one does not type-check until it has its words.
  */
-export const holdKicker = (item: ItemState, hold: Hold) =>
+const holdKicker = (item: ItemState, hold: Hold): Said =>
   (hold.merge && mergeKicker(hold.merge)) ??
   kickerOf(hold.cause, hold.stage, openerOf(item)?.sense, item.kind === 'improvement');
+
+/** A hold's kicker as its row at a station says it, which reads the same for everyone: of Martin, never to him. */
+export const holdNoteWords = (item: ItemState, hold: Hold) => saidTo(holdKicker(item, hold), false);
 
 /**
  * A merge's kicker. The gate also holds, with no tags, for what it could not read or trust (test integrity's run, a
@@ -231,7 +234,9 @@ const MERGE_KICKER: Partial<Record<MergeWhy, string>> = {
 type Merge = NonNullable<Hold['merge']>;
 type MergeWhy = Merge['why'];
 
-function kickerOf(cause: HoldCause, stage: Stage, opener: string | undefined, improvement: boolean): string {
+const HIS_CANARY: Said = { martin: 'A canary paused for you', visitor: 'A canary paused for Martin' };
+
+function kickerOf(cause: HoldCause, stage: Stage, opener: string | undefined, improvement: boolean): Said {
   switch (cause) {
     case 'suggestion':
       return opener === 'planner' ? 'The planner suggests' : 'A visitor suggests';
@@ -262,13 +267,13 @@ function kickerOf(cause: HoldCause, stage: Stage, opener: string | undefined, im
     case 'beyond-ticket':
       return 'Beyond or short of ticket';
     case 'merge':
-      return 'Waiting for your merge';
+      return saidOf((your) => `Waiting for ${your} merge`);
     case 'deploy':
-      return 'Waiting for your deploy';
+      return HIS_DEPLOY;
     case 'canary':
-      return 'A canary paused for you';
+      return HIS_CANARY;
     case 'verify':
-      return 'Verify asks you';
+      return { martin: 'Verify asks you', visitor: 'Verify asks Martin' };
     case 'spend':
       return 'At its spend cap';
     case 'tests-first':
@@ -305,12 +310,18 @@ function doesOf(
   workItem: string,
   improvement: boolean,
   pullRequest: number | undefined,
-): string {
+): Said {
   const resolution: Resolution = ANSWERS[cause][answer];
   if (answer === 'answered' && WORDS_LEAVE_HELD.includes(cause)) {
     return cause === 'suggestion'
-      ? 'Kept with the hold. It stays held until you reject it.'
-      : 'Kept with the hold. It stays held until you approve or reject it.';
+      ? {
+          martin: 'Kept with the hold. It stays held until you reject it.',
+          visitor: 'Kept with the hold. It stays held until Martin rejects it.',
+        }
+      : {
+          martin: 'Kept with the hold. It stays held until you approve or reject it.',
+          visitor: 'Kept with the hold. It stays held until Martin approves or rejects it.',
+        };
   }
   // One Close, where approving would close it as well: it agrees with the agent that closed it.
   if (answer === 'rejected' && CLOSE_AGREES.includes(cause)) {
@@ -342,35 +353,46 @@ function doesOf(
     if (cause === 'scope') return 'The planner writes the spec again, told the coder needed those files.';
     if (cause === 'spend') return 'The line carries on, and holds again until the cap is raised.';
     if (cause === 'spec' && improvement) {
-      return 'The coder starts: tests first, with the flag on and off. Its pull request waits for you too.';
+      const starts = 'The coder starts: tests first, with the flag on and off.';
+      return {
+        martin: `${starts} Its pull request waits for you too.`,
+        visitor: `${starts} Its pull request waits for Martin too.`,
+      };
     }
     if (cause === 'spec') return 'The spec goes on to Build as it stands.';
     // Only the planner asks: approving has it plan again with no answer, which, about a report, it cannot ask for.
     if (cause === 'question') return 'The planner plans again, with no answer.';
   }
-  if (answer === 'answered' && cause === 'question') return 'The planner reads your answer, and carries on with it.';
+  if (answer === 'answered' && cause === 'question') {
+    return saidOf((your) => `The planner reads ${your} answer, and carries on with it.`);
+  }
   if (answer === 'answered' && cause === 'report-undescribed') {
-    return 'The planner plans the fix from your words, and its criteria may quote them.';
+    return saidOf((your) => `The planner plans the fix from ${your} words, and its criteria may quote them.`);
   }
   // Words that would go to the coder go to the planner instead: the spec, not the change, is what is wrong.
   if (answer === 'replanned') {
-    return 'The planner writes the spec again from your words, and the coder rebuilds the change on it.';
+    return saidOf(
+      (your) => `The planner writes the spec again from ${your} words, and the coder rebuilds the change on it.`,
+    );
   }
   switch (resolution) {
     case 'carry-on':
       return answer === 'answered'
-        ? 'The line carries on from where it was held, with your words.'
+        ? saidOf((your) => `The line carries on from where it was held, with ${your} words.`)
         : 'The line carries on from where it was held.';
     case 'replan':
       return answer === 'answered'
-        ? 'The planner reads your words and writes the spec again.'
+        ? saidOf((your) => `The planner reads ${your} words and writes the spec again.`)
         : 'The planner writes the spec again.';
     case 'approve':
-      return 'Stands in for the reviewer’s approval: it goes on to its write-up and your merge.';
+      return saidOf((your) => `Stands in for the reviewer’s approval: it goes on to its write-up and ${your} merge.`);
     case 'return':
-      return 'Sends it back to the coder, with your words as the reason.';
+      return saidOf((your) => `Sends it back to the coder, with ${your} words as the reason.`);
     case 'verified':
-      return `Closes #${workItem} as verified: you judge the fix works in production.`;
+      return {
+        martin: `Closes #${workItem} as verified: you judge the fix works in production.`,
+        visitor: `Closes #${workItem} as verified: Martin judges the fix works in production.`,
+      };
     case 'close':
       return `Agrees with the ${cause === 'nothing-to-fix' ? 'coder' : 'planner'}, and closes #${workItem}.`;
     case 'wait':
@@ -608,7 +630,7 @@ function canaryNeed(flight: Release | undefined, t: number): CanaryNeed | undefi
   const more = flight.items.length > 1 ? ` and ${flight.items.length - 1} more` : '';
   return {
     release: flight,
-    kicker: 'A canary paused for you',
+    kicker: HIS_CANARY,
     label: first ? `#${first.number}` : shortVersion(flight.version),
     workItem: first?.number,
     title: first ? `${first.title}${more}` : `${shortVersion(flight.version)}, which carries no work item`,

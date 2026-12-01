@@ -97,9 +97,10 @@ describe('An improvement Martin asked for', () => {
       ['answered', false],
       ['rejected', false],
     ]);
-    expect(need?.answers[0]?.does).toBe(
-      'The coder starts: tests first, with the flag on and off. Its pull request waits for you too.',
-    );
+    expect(need?.answers[0]?.does).toEqual({
+      martin: 'The coder starts: tests first, with the flag on and off. Its pull request waits for you too.',
+      visitor: 'The coder starts: tests first, with the flag on and off. Its pull request waits for Martin too.',
+    });
   });
 
   it('approves another work item’s spec with no passkey, as a spec to approve', () => {

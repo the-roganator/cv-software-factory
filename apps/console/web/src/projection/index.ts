@@ -46,7 +46,7 @@ export type { Verdict } from './attacks.ts';
 export type { Choice, Choices } from './choices.ts';
 export type { ControlsView } from './controls.ts';
 export type { Attempt, RoundsNow, ThreadReview } from './fixing.ts';
-export { deployCaption, deployWords } from './fixing.ts';
+export { deployCaption, deployWords, saidTo } from './fixing.ts';
 export type {
   Checked,
   FlagBlock,

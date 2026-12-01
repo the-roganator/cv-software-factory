@@ -9,7 +9,8 @@
  * For Martin, each answer is a write to the admin service, naming the hold the card showed, so the service answers
  * that hold or none. Approving a guardrail's hold asks for his passkey again (the key shows while it is not fresh);
  * the service decides, from the stored hold. An answered card moves to Answered today as its event arrives: there is
- * no toast. A visitor sees the same cards, titled Waiting on Martin, each answer a label beside what it does.
+ * no toast. A visitor sees the same cards, titled Waiting on Martin and speaking of him rather than to him, each answer a
+ * label beside what it does.
  *
  * A canary paused for Martin (auto-rollback off, judged bad) has a card among them (`CanaryCard`), one for the release,
  * whatever work items it carries: the analysis's words, what it judged bad, and the Canary panel's own controls,
@@ -46,6 +47,7 @@ import {
   type PatchingNeed,
   SAMPLE_PULL,
   STAGE_NAME,
+  saidTo,
   type WayThere,
 } from '../projection/index.ts';
 import { REPOSITORIES } from '../repositories.ts';
@@ -349,8 +351,8 @@ const CARD = (need: Need) => (need.forMartin ? 'need raised ruled' : 'need raise
 function ReadOnlyCard({ need, onOpen }: { need: Need } & Placed) {
   const id = useId();
   return (
-    <article className={CARD(need)} {...named(id, need.kicker, onOpen)}>
-      <Kick need={need} />
+    <article className={CARD(need)} {...named(id, saidTo(need.kicker, false), onOpen)}>
+      <Kick need={need} martin={false} />
       {onOpen && <h3 id={id}>{need.title}</h3>}
       <Evidence need={need} martin={false} />
       <div className="answers">
@@ -358,7 +360,7 @@ function ReadOnlyCard({ need, onOpen }: { need: Need } & Placed) {
         {need.answers.map((row) => (
           <div className="answer" key={row.answer}>
             <span className="ro">{row.label}</span>
-            <p>{row.does}</p>
+            <p>{saidTo(row.does, false)}</p>
           </div>
         ))}
       </div>
@@ -371,10 +373,10 @@ function ReadOnlyCard({ need, onOpen }: { need: Need } & Placed) {
 const named = (id: string, kicker: string, onOpen: Placed['onOpen']) =>
   onOpen ? { 'aria-labelledby': id } : { 'aria-label': kicker };
 
-function Kick({ need }: { need: Need }) {
+function Kick({ need, martin }: { need: Need; martin: boolean }) {
   return (
     <div className="kick">
-      <b>{need.kicker}</b>
+      <b>{saidTo(need.kicker, martin)}</b>
       <span>
         #{need.workItem} · {STATION_NAME[need.stage]} · {need.waited}
       </span>
@@ -406,7 +408,7 @@ function MartinsCard({ need, token, onOpen }: { need: Need; token: string } & Pl
       passkey: answer.stepUp
         ? {
             title: `${shares ? 'Share your words on' : 'Approve'} #${need.workItem}`,
-            what: answer.does,
+            what: saidTo(answer.does, true),
             why: shares
               ? 'Sharing your words lets the agents read them, and makes them public'
               : need.cause === 'spec'
@@ -424,8 +426,8 @@ function MartinsCard({ need, token, onOpen }: { need: Need; token: string } & Pl
   };
 
   return (
-    <article className={CARD(need)} {...named(id, need.kicker, onOpen)} aria-busy={busy || undefined}>
-      <Kick need={need} />
+    <article className={CARD(need)} {...named(id, saidTo(need.kicker, true), onOpen)} aria-busy={busy || undefined}>
+      <Kick need={need} martin />
       {onOpen && <h3 id={id}>{need.title}</h3>}
       <Evidence need={need} martin />
       <div className="answers">
@@ -455,7 +457,7 @@ function MartinsCard({ need, token, onOpen }: { need: Need; token: string } & Pl
                 {row.stepUp && !writes.fresh && <Key />}
               </button>
             )}
-            <p>{row.does}</p>
+            <p>{saidTo(row.does, true)}</p>
             {writing === row.answer && (
               <form
                 className="words-form"
@@ -516,10 +518,11 @@ function CanaryCard({ need, admin, onOpen }: { need: CanaryNeed; admin: Admin } 
   const id = useId();
   const martin = admin.kind === 'martin';
   const { release } = need;
+  const kicker = saidTo(need.kicker, martin);
   return (
-    <article className="need raised ruled" {...named(id, need.kicker, onOpen)}>
+    <article className="need raised ruled" {...named(id, kicker, onOpen)}>
       <div className="kick">
-        <b>{need.kicker}</b>
+        <b>{kicker}</b>
         <span>
           {need.label} · Release · {release.weight}% · {need.waited}
         </span>

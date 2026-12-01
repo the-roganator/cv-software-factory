@@ -461,7 +461,7 @@ describe('a stage panel', () => {
   it.each([
     ['ticket-rejected', 'plan', 'Needs you · the planner turned it down'],
     ['gates', 'gates', 'Needs you · held by a gate'],
-    ['verify', 'verify', 'Needs you · Verify asks you'],
+    ['verify', 'verify', 'Needs you · Verify asks Martin'],
     ['question', 'build', 'Needs you · the coder asks'],
   ] as const)('notes a %s hold as “%s”', (cause, stage, note) => {
     const item = ticket('1', 0).add(1, 'hold.started', 'factory', { stage, kind: 'held', cause, reason });

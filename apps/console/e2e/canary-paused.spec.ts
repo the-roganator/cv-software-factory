@@ -80,8 +80,8 @@ test.afterAll(async () => {
 });
 
 const panel = (page: Page) => page.locator('section.canary');
-const paused = (page: Page) =>
-  page.locator('article.needs .need').filter({ has: page.getByText('A canary paused for you') });
+const paused = (page: Page, whom: 'you' | 'Martin') =>
+  page.locator('article.needs .need').filter({ has: page.getByText(`A canary paused for ${whom}`, { exact: true }) });
 const controlled = () =>
   harness.database.owner<{ payload: { action: string } }[]>`
     select payload from events where type = 'release.controlled' order by seq`;
@@ -95,7 +95,7 @@ test('a visitor reads the canary paused for Martin, and its card, read only', as
   await expect(panel(page).getByRole('row', { name: /^Errors / })).toContainText('inconclusive · waits for Martin');
   await expect(panel(page).locator('.words')).toHaveText(SAID);
   await expect(panel(page).locator('.canary-controls dt')).toHaveText(['Promote fully', 'Abort']);
-  const card = paused(page);
+  const card = paused(page, 'Martin');
   await expect(card).toHaveCount(1);
   await expect(card.locator('.kick span')).toHaveText(/^#1314 · Release · 50% · /);
   await expect(card.getByRole('button')).toHaveCount(1);
@@ -112,7 +112,7 @@ test('Martin sees only Promote fully, with the key, and Abort, which counts as a
   await page.goto('/?motion=off');
   const controls = panel(page).locator('.canary-controls');
   await expect(controls.getByRole('button')).toHaveText(['Promote fully (asks for your passkey)', 'Abort']);
-  const card = paused(page);
+  const card = paused(page, 'you');
   await expect(card.getByRole('button', { name: 'Promote fully (asks for your passkey)' })).toBeVisible();
   await expect(card).toContainText(
     'Sends all the traffic back to v0.9.12. It counts as a rollback: #1314 fails Release, and triage gets the analysis’s verdict.',

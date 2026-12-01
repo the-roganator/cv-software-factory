@@ -23,13 +23,13 @@
  *   (`observeLeases`), are read from the store too: the alerts that the line is stuck read them
  *   (`alerts/rules.ts`, `factoryRules`).
  */
-import { type Attributes, type BatchObservableResult, metrics } from '@opentelemetry/api';
+import { type Attributes, type BatchObservableResult, metrics, type ObservableGauge } from '@opentelemetry/api';
 import { HOLD_CAUSES, type HoldCause, type PayloadOf, SENSES, STAGES } from '@software-factory/events';
 import { fromMartin, lineStopped } from '@software-factory/store';
 import type { Sql } from 'postgres';
 import { STUCK } from '../../../../policy/stuck.ts';
 import { capsInForce } from './caps.ts';
-import { openHolds } from './holds.ts';
+import { movingDeploys, openHolds } from './holds.ts';
 import { type LineAgent, type QueueStage, STAGE_OF } from './machine.ts';
 
 const meter = metrics.getMeter('factory-line');
@@ -280,37 +280,84 @@ const holdAge = meter.createObservableGauge('line.hold.age', {
  * reports only what waits then. A read that fails observes nothing that time: the SDK sends the last values again.
  */
 export function observeHolds(sql: Sql): () => void {
+  return observeAges(holdAge, async () =>
+    (await openHolds(sql)).map((hold) => ({
+      since: hold.since,
+      numbers: [hold.workItem, hold.pullRequest],
+      attributes: {
+        work_item: hold.workItem,
+        cause: hold.cause,
+        ...(hold.pullRequest !== undefined && { pull_request: String(hold.pullRequest) }),
+      },
+    })),
+  );
+}
+
+const deployMovingAge = meter.createObservableGauge('line.deploy.moving.age', {
+  description:
+    'How long each deploy that should be moving by itself has waited on what it waits on now (its build, its checks, the merge queue, Argo CD), by work item and its pull request, if any; 0 once it no longer does',
+  unit: 's',
+});
+
+/**
+ * Reports each deploy that should be moving by itself (`movingDeploys`, `holds.ts`), as the store has it, each time
+ * the SDK collects, until the function it gives back is called: one series per work item and what it waits on
+ * (`waits`), with its deploy pull request once there is one, whose value is how long it has waited on that. One that
+ * moves on, becomes Martin's or ends reads 0 from then, as a hold's series does (`observeHolds`), and none is
+ * reported while the line is stopped, when it queues no deploy: the alert that a deploy has stalled
+ * (`DeployStalled`) reads these against `DEPLOY_STALLED` (`policy/stuck.ts`).
+ */
+export function observeMovingDeploys(sql: Sql): () => void {
+  return observeAges(deployMovingAge, async () => {
+    const [stopped, moving] = await Promise.all([lineStopped(sql), movingDeploys(sql)]);
+    return (stopped ? [] : moving).map((deploy) => ({
+      since: deploy.since,
+      numbers: [deploy.workItem, deploy.pullRequest],
+      attributes: {
+        work_item: deploy.workItem,
+        waits: deploy.waits,
+        ...(deploy.pullRequest !== undefined && { pull_request: String(deploy.pullRequest) }),
+      },
+    }));
+  });
+}
+
+/** One series of a gauge of ages: its labels, since when, and the numbers among them, which must be numbers. */
+interface Aged {
+  since: Date;
+  numbers: (string | number | undefined)[];
+  attributes: Attributes;
+}
+
+/**
+ * Reports a gauge of ages from what `read` finds each time the SDK collects: each series at how long since its
+ * `since`, at least a second, and a series it reported that `read` no longer finds at 0, once, as `observeHolds` says.
+ */
+function observeAges(gauge: ObservableGauge, read: () => Promise<Aged[]>): () => void {
   const reported = new Map<string, Attributes>();
   const callback = async (result: BatchObservableResult) => {
     const now = Date.now();
     const open = new Map<string, Attributes>();
     const ages = new Map<string, number>();
-    for (const hold of await openHolds(sql)) {
+    for (const { since, numbers, attributes } of await read()) {
       // Only numbers become labels, which an alert makes links of: the store's checks say so, and this again.
-      if (!NUMBER.test(hold.workItem) || (hold.pullRequest !== undefined && !NUMBER.test(String(hold.pullRequest)))) {
-        continue;
-      }
-      const attributes = {
-        work_item: hold.workItem,
-        cause: hold.cause,
-        ...(hold.pullRequest !== undefined && { pull_request: String(hold.pullRequest) }),
-      };
+      if (numbers.some((n) => n !== undefined && !NUMBER.test(String(n)))) continue;
       const key = JSON.stringify(attributes);
       open.set(key, attributes);
-      ages.set(key, Math.max(1, (now - hold.since.getTime()) / 1000));
+      ages.set(key, Math.max(1, (now - since.getTime()) / 1000));
     }
     for (const [key, attributes] of reported) {
       if (open.has(key)) continue;
-      result.observe(holdAge, 0, attributes);
+      result.observe(gauge, 0, attributes);
       reported.delete(key);
     }
     for (const [key, attributes] of open) {
-      result.observe(holdAge, ages.get(key) ?? 1, attributes);
+      result.observe(gauge, ages.get(key) ?? 1, attributes);
       reported.set(key, attributes);
     }
   };
-  meter.addBatchObservableCallback(callback, [holdAge]);
-  return () => meter.removeBatchObservableCallback(callback, [holdAge]);
+  meter.addBatchObservableCallback(callback, [gauge]);
+  return () => meter.removeBatchObservableCallback(callback, [gauge]);
 }
 
 const takenItems = meter.createObservableGauge('line.taken.work_items', {

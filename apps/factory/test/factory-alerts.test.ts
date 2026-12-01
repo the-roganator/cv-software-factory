@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse, stringify } from 'yaml';
+import { DEPLOY_STALLED } from '../../../policy/stuck.ts';
 import { SCAN_MAX_AGE_HOURS } from '../../../policy/vulnerabilities.ts';
 import {
   ADMIN_UNCOUNTED,
@@ -12,6 +13,7 @@ import {
   ARGO_CD_MINUTES,
   CRASH_RESTARTS,
   CRASH_WINDOW,
+  deployStalledRule,
   factoryRules,
   flagRules,
   KEEP_FIRING,
@@ -24,10 +26,12 @@ import {
   SCAN_STALE_FOR,
   SENSE_STALE,
   STALE_TOLD_FOR,
+  STALLED_WORDS,
   WORKERS,
 } from '../src/alerts/rules.ts';
 import { NO_CAP } from '../src/gateway/metrics.ts';
 import { ADMIN_ACTIONS } from '../src/line/admin-actions.ts';
+import type { DeployMoves } from '../src/line/holds.ts';
 import { SENSE_MAX_AGE_HOURS } from '../src/line/patching-alerts.ts';
 import { TARGETS } from '../src/probes/health.ts';
 import {
@@ -362,6 +366,59 @@ describe('the alerts on the factory’s health, releases and spend', PROMTOOL, (
           ],
         },
       ]),
+    );
+  });
+
+  it('page when a deploy that should be moving by itself has waited an hour on one thing, saying on what', () => {
+    const moving = (labels: string) => line('line_deploy_moving_age_seconds', labels);
+    const stalled = (waits: DeployMoves, labels: Record<string, string>) => {
+      const rule = deployStalledRule(waits);
+      return {
+        exp_labels: { ...labels, ...rule.labels },
+        exp_annotations: {
+          summary: `#${labels.work_item}’s deploy has stalled`,
+          description: `Its fix is merged, and its deploy has waited more than ${DEPLOY_STALLED.minutes} minutes on ${STALLED_WORDS[waits]}. Nothing moves it on by itself now.`,
+        },
+      };
+    };
+    expect(DEPLOY_STALLED.minutes).toBe(60);
+    expectPasses(
+      promtool(
+        [
+          {
+            interval: '1m',
+            input_series: [
+              { series: moving('work_item="1024", waits="build"'), values: each(3540, 3600, 3660, 3720) },
+              // In the queue a few minutes, and one that moved on, which reads 0: neither has stalled.
+              {
+                series: moving('work_item="1025", waits="queue", pull_request="117"'),
+                values: each(120, 180, 240, 300),
+              },
+              { series: moving('work_item="1026", waits="checks", pull_request="118"'), values: each(9e3, 0, 0, 0) },
+              // Only a number is a work item, and only the line's series count.
+              { series: moving('work_item="x", waits="build"'), values: each(9e9, 9e9, 9e9, 9e9) },
+              {
+                series: other('line_deploy_moving_age_seconds', 'work_item="1027", waits="build"'),
+                values: each(9e9, 9e9, 9e9, 9e9),
+              },
+            ],
+            alert_rule_test: [
+              {
+                eval_time: '0m',
+                alertname: 'DeployStalled',
+                exp_alerts: [stalled('checks', { work_item: '1026', pull_request: '118' })],
+              },
+              {
+                eval_time: '2m',
+                alertname: 'DeployStalled',
+                // The one that moved on has ended.
+                exp_alerts: [stalled('build', { work_item: '1024' })],
+              },
+            ],
+          },
+        ],
+        'martin',
+      ),
     );
   });
 

@@ -16,11 +16,12 @@ import { join, relative } from 'node:path';
 import { HOLD_CAUSES, type HoldCause } from '@software-factory/events';
 import { FLAGS_HELD } from '../../../../policy/flags.ts';
 import { type Objectives, objectives } from '../../../../policy/objectives.ts';
-import { STUCK, type StuckStage } from '../../../../policy/stuck.ts';
+import { DEPLOY_STALLED, STUCK, type StuckStage } from '../../../../policy/stuck.ts';
 import { REPORT_TEXT } from '../../../../policy/triage.ts';
 import { SCAN_MAX_AGE_HOURS } from '../../../../policy/vulnerabilities.ts';
 import { DRY_RUN_NUMBERS_FROM } from '../github/actions.ts';
 import { ADMIN_ACTIONS, type AdminAction } from '../line/admin-actions.ts';
+import { DEPLOY_MOVES, type DeployMoves } from '../line/holds.ts';
 import { NUMBER_PATTERN, RELEASE_ENDINGS } from '../line/metrics.ts';
 import { PATCHING_KINDS, type PatchingKind, SENSE_MAX_AGE_HOURS } from '../line/patching-alerts.ts';
 import { SECURITY_KINDS, type SecurityKind } from '../line/security.ts';
@@ -460,6 +461,9 @@ export const HOLD_WORDS: Record<HoldCause, { summary: string; description: strin
   unknown: { summary: 'waits for you', description: 'It is held for your answer.' },
 };
 
+/** How long each deploy that should be moving by itself has waited on what it waits on, in seconds (`line/metrics.ts`). */
+export const DEPLOY_MOVING_AGE = 'line_deploy_moving_age_seconds';
+
 /** How long each hold that waits for Martin has waited, in seconds, one series each (`line/metrics.ts`). */
 export const HOLD_AGE = 'line_hold_age_seconds';
 /**
@@ -509,6 +513,38 @@ export function holdRule(cause: HoldCause): Rule {
     for: '0s',
     labels: { level: LEVELS.notify },
     annotations: { summary: `#{{ $labels.work_item }} ${words.summary}`, description: words.description },
+  };
+}
+
+/** What a deploy that has stalled waited on, as its alert says it, by `waits` (`DEPLOY_MOVES`). */
+export const STALLED_WORDS: Record<DeployMoves, string> = {
+  build: 'its image being built and signed: the app’s build may have failed',
+  checks: 'its pull request’s checks and the review gate',
+  queue: 'the merge queue',
+  'argo-cd': 'Argo CD, after its pull request merged',
+};
+
+/**
+ * The page for a deploy that should be moving by itself and has waited on one thing longer than `DEPLOY_STALLED`
+ * (`policy/stuck.ts`): a work item held for its deploy stands at `held`, which has no limit, so `LineStuck` never says
+ * it. One series each, by work item and pull request, the highest of the line's replicas', which report the same; its
+ * `cause` is the hold's, so Alertmanager links its sheet and its deploy pull request as a hold's. A series at 0 (one
+ * that moved on, or a stopped line's) never fires, and a wait only grows, so it fires once and ends when it moves.
+ */
+export function deployStalledRule(waits: DeployMoves): Rule {
+  const selector = fromTheLine(
+    DEPLOY_MOVING_AGE,
+    `waits="${waits}", work_item=~"${NUMBER}", pull_request=~"|${NUMBER}"`,
+  );
+  return {
+    alert: 'DeployStalled',
+    expr: `max by (work_item, pull_request) (${selector}) > ${DEPLOY_STALLED.minutes * 60}`,
+    for: '0s',
+    labels: { level: LEVELS.page, worker: WORKERS.line, cause: 'deploy', waits },
+    annotations: {
+      summary: '#{{ $labels.work_item }}’s deploy has stalled',
+      description: `Its fix is merged, and its deploy has waited more than ${DEPLOY_STALLED.minutes} minutes on ${STALLED_WORDS[waits]}. Nothing moves it on by itself now.`,
+    },
   };
 }
 
@@ -775,6 +811,7 @@ export function martinRules(): Rule[] {
       },
     },
     ...HOLD_CAUSES.map(holdRule),
+    ...DEPLOY_MOVES.map(deployStalledRule),
     {
       alert: 'HoldStarted',
       expr: `max by (cause) (increase(${HOLDS_STORED}[${RECENT}])) > 0 unless on () ${TAKES_WORK}`,

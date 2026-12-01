@@ -377,43 +377,36 @@ describe('the alerts on the factory’s health, releases and spend', PROMTOOL, (
         exp_labels: { ...labels, ...rule.labels },
         exp_annotations: {
           summary: `#${labels.work_item}’s deploy has stalled`,
-          description: `Its fix is merged, and its deploy has waited more than ${DEPLOY_STALLED.minutes} minutes on ${STALLED_WORDS[waits]}. Nothing moves it on by itself now.`,
+          description: `Its change is merged, and its deploy has waited more than ${DEPLOY_STALLED.minutes} minutes on ${STALLED_WORDS[waits]}. Nothing moves it on by itself now.`,
         },
       };
     };
     expect(DEPLOY_STALLED.minutes).toBe(60);
+    expect(deployStalledRule('build').for).toBe('5m');
     expectPasses(
       promtool(
         [
           {
             interval: '1m',
             input_series: [
-              { series: moving('work_item="1024", waits="build"'), values: each(3540, 3600, 3660, 3720) },
-              // In the queue a few minutes, and one that moved on, which reads 0: neither has stalled.
-              {
-                series: moving('work_item="1025", waits="queue", pull_request="117"'),
-                values: each(120, 180, 240, 300),
-              },
-              { series: moving('work_item="1026", waits="checks", pull_request="118"'), values: each(9e3, 0, 0, 0) },
+              // Past the hour at 2m, and still so five minutes on.
+              { series: moving('work_item="1024", waits="build"'), values: '3540+60x12' },
+              // In the queue a few minutes: it has not stalled.
+              { series: moving('work_item="1025", waits="queue", pull_request="117"'), values: '120+60x12' },
+              // A line that has just started reads a wait as the store left it, and its first pass finds it moved on:
+              // read as stalled for less than five minutes, it never pages.
+              { series: moving('work_item="1026", waits="checks", pull_request="118"'), values: '9000 9060 9120 0x10' },
               // Only a number is a work item, and only the line's series count.
-              { series: moving('work_item="x", waits="build"'), values: each(9e9, 9e9, 9e9, 9e9) },
+              { series: moving('work_item="x", waits="build"'), values: '9000000000x12' },
               {
                 series: other('line_deploy_moving_age_seconds', 'work_item="1027", waits="build"'),
-                values: each(9e9, 9e9, 9e9, 9e9),
+                values: '9000000000x12',
               },
             ],
             alert_rule_test: [
-              {
-                eval_time: '0m',
-                alertname: 'DeployStalled',
-                exp_alerts: [stalled('checks', { work_item: '1026', pull_request: '118' })],
-              },
-              {
-                eval_time: '2m',
-                alertname: 'DeployStalled',
-                // The one that moved on has ended.
-                exp_alerts: [stalled('build', { work_item: '1024' })],
-              },
+              { eval_time: '4m', alertname: 'DeployStalled', exp_alerts: [] },
+              { eval_time: '6m', alertname: 'DeployStalled', exp_alerts: [] },
+              { eval_time: '7m', alertname: 'DeployStalled', exp_alerts: [stalled('build', { work_item: '1024' })] },
             ],
           },
         ],

@@ -217,7 +217,6 @@ import {
   countStep,
   limitsFor,
   observeHolds,
-  observeMovingDeploys,
   observeStages,
   observeTaken,
   type StepEnding,
@@ -810,12 +809,7 @@ export class Line {
     // The stages as the store has them, while the line runs: with LINE_MODE off, nothing moves them. And each hold
     // that waits for Martin, and what the line is carrying against its limits, from the store too.
     const unobserved = this.#o.takesWork
-      ? [
-          observeStages(this.#o.sql),
-          observeHolds(this.#o.sql),
-          observeMovingDeploys(this.#o.sql),
-          observeTaken(this.#o.sql, () => this.#carrying()),
-        ]
+      ? [observeStages(this.#o.sql), observeHolds(this.#o.sql), observeTaken(this.#o.sql, () => this.#carrying())]
       : [];
     const unobserve = () => {
       for (const stop of unobserved) stop();

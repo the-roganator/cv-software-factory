@@ -606,7 +606,7 @@ serverFiles:
               description: "It is held for your answer."
           - alert: DeployStalled
             expr: 'max by (work_item, pull_request) (line_deploy_moving_age_seconds{waits="build", work_item=~"[1-9][0-9]*", pull_request=~"|[1-9][0-9]*", k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="line"}) > 3600'
-            for: 0s
+            for: 5m
             labels:
               level: "page"
               worker: "line"
@@ -614,10 +614,10 @@ serverFiles:
               waits: "build"
             annotations:
               summary: "#{{ $labels.work_item }}’s deploy has stalled"
-              description: "Its fix is merged, and its deploy has waited more than 60 minutes on its image being built and signed: the app’s build may have failed. Nothing moves it on by itself now."
+              description: "Its change is merged, and its deploy has waited more than 60 minutes on its image being built and signed: the app’s build may have failed. Nothing moves it on by itself now."
           - alert: DeployStalled
             expr: 'max by (work_item, pull_request) (line_deploy_moving_age_seconds{waits="checks", work_item=~"[1-9][0-9]*", pull_request=~"|[1-9][0-9]*", k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="line"}) > 3600'
-            for: 0s
+            for: 5m
             labels:
               level: "page"
               worker: "line"
@@ -625,10 +625,10 @@ serverFiles:
               waits: "checks"
             annotations:
               summary: "#{{ $labels.work_item }}’s deploy has stalled"
-              description: "Its fix is merged, and its deploy has waited more than 60 minutes on its pull request’s checks and the review gate. Nothing moves it on by itself now."
+              description: "Its change is merged, and its deploy has waited more than 60 minutes on its pull request’s checks and the review gate. Nothing moves it on by itself now."
           - alert: DeployStalled
             expr: 'max by (work_item, pull_request) (line_deploy_moving_age_seconds{waits="queue", work_item=~"[1-9][0-9]*", pull_request=~"|[1-9][0-9]*", k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="line"}) > 3600'
-            for: 0s
+            for: 5m
             labels:
               level: "page"
               worker: "line"
@@ -636,10 +636,10 @@ serverFiles:
               waits: "queue"
             annotations:
               summary: "#{{ $labels.work_item }}’s deploy has stalled"
-              description: "Its fix is merged, and its deploy has waited more than 60 minutes on the merge queue. Nothing moves it on by itself now."
+              description: "Its change is merged, and its deploy has waited more than 60 minutes on the merge queue. Nothing moves it on by itself now."
           - alert: DeployStalled
             expr: 'max by (work_item, pull_request) (line_deploy_moving_age_seconds{waits="argo-cd", work_item=~"[1-9][0-9]*", pull_request=~"|[1-9][0-9]*", k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="line"}) > 3600'
-            for: 0s
+            for: 5m
             labels:
               level: "page"
               worker: "line"
@@ -647,7 +647,7 @@ serverFiles:
               waits: "argo-cd"
             annotations:
               summary: "#{{ $labels.work_item }}’s deploy has stalled"
-              description: "Its fix is merged, and its deploy has waited more than 60 minutes on Argo CD, after its pull request merged. Nothing moves it on by itself now."
+              description: "Its change is merged, and its deploy has waited more than 60 minutes on Argo CD, after its pull request merged. Nothing moves it on by itself now."
           - alert: HoldStarted
             expr: 'max by (cause) (increase(line_holds_stored_total{k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="line"}[5m])) > 0 unless on () max(line_work_items{k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="line"})'
             for: 0s

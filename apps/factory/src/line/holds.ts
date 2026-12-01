@@ -83,47 +83,62 @@ const MOVES: Partial<Record<DeployChange['state'], DeployMoves>> = {
   merged: 'argo-cd',
 };
 
+/** The events that end a release: after one, a work item held again waits for Martin's retry or a newer build. */
+const RELEASE_ENDS = new Set(['release.rolled-back', 'release.aborted', 'release.errored']);
+
 /**
  * The deploy of a work item that should be moving by itself, from its events in order, if it has one. Not one that
- * waits for Martin (`waitingHold`), nor one nothing of the factory's moves on: after a release that carried it ended
- * (rolled back, aborted or erred), it waits for his retry or a build that another merge makes; a pull request whose
- * checks failed or that was closed waits for a newer build or his re-run; and a build its pipeline did not sign waits
- * for him to sign it again. Each of those says so on the console.
+ * waits for Martin (`waitingHold`), nor one nothing of the factory's moves on: a pull request whose checks failed or
+ * that was closed waits for a newer build or his re-run; a build its pipeline did not sign waits for him to sign it
+ * again; and after a release that carried it ended (rolled back, aborted or erred), it waits for his retry or a build
+ * that another merge makes, until a deploy pull request carries it again. Each of those says so on the console.
+ *
+ * The deploy pull request's record is read first, and the build's only while no open pull request carries the work
+ * item: the line records a build (`build.unsigned`, `build.signed`) beside a deploy's record, of a newer build or in
+ * the same pass, and that says nothing of a pull request that is checking, queued or merged.
  */
 export function movingDeploy(workItem: string, events: readonly Dated[]): MovingDeploy | undefined {
   const s = fold(events as unknown as LineEvent[]);
   const { hold } = s;
-  if (!hold || s.closed || hold.cause !== 'deploy' || s.release?.ended) return undefined;
+  if (!hold || s.closed || hold.cause !== 'deploy') return undefined;
   const started = events.findLast((event) => event.payload === hold);
   if (!started) return undefined;
-  // The latest word since the hold started on what carries it: a deploy pull request's record, or its build's.
-  const latest = events
-    .slice(events.indexOf(started) + 1)
-    .findLast((e) => e.type === 'deploy.changed' || e.type === 'build.unsigned' || e.type === 'build.signed');
-  if (latest?.type === 'build.unsigned') return undefined;
-  if (latest?.type !== 'deploy.changed') {
-    return { workItem, waits: 'build', pullRequest: undefined, since: latest?.ts ?? started.ts };
+  // What has been recorded of it under this hold, and since the release that last carried it ended, if one did.
+  const from = Math.max(
+    events.indexOf(started),
+    events.findLastIndex((event) => RELEASE_ENDS.has(event.type)),
+  );
+  const since = events.slice(from + 1);
+  const deploy = since.findLast((event) => event.type === 'deploy.changed');
+  if (deploy) {
+    const change = deploy.payload as DeployChange;
+    const waits = MOVES[change.state];
+    return waits && { workItem, waits, pullRequest: change.pullRequest, since: stateSince(since, change) };
   }
-  const change = latest.payload as DeployChange;
-  const waits = MOVES[change.state];
-  if (!waits) return undefined;
-  return { workItem, waits, pullRequest: change.pullRequest, since: stateSince(events, started, change) };
+  // No deploy pull request carries it yet. After a release ended, none may come until another merge makes a build.
+  if (s.release?.ended) return undefined;
+  const build = since.findLast((event) => event.type === 'build.unsigned' || event.type === 'build.signed');
+  if (build?.type === 'build.unsigned') return undefined;
+  return { workItem, waits: 'build', pullRequest: undefined, since: build?.ts ?? started.ts };
 }
 
 /**
- * Since when a deploy pull request has stood in its latest state under the hold that started at `started`: the first
- * of the records in a row, up to the latest, of that pull request in that state. A newer build moves it to a new head
- * whose checks run again, which is a new record of the same state, and it has not moved on.
+ * Since when a deploy pull request has stood as its latest record has it: the first of the records in a row, up to
+ * the latest, of that pull request in that state at that head. A newer build moves it to a new head, whose checks run
+ * again: that is a wait of its own, as the pull request is moving.
  */
-function stateSince(events: readonly Dated[], started: Dated, latest: DeployChange): Date {
+function stateSince(events: readonly Dated[], latest: DeployChange): Date {
   let since: Date | undefined;
-  for (const event of events.slice(events.indexOf(started) + 1)) {
+  for (const event of events) {
     if (event.type !== 'deploy.changed') continue;
     const change = event.payload as DeployChange;
-    if (change.pullRequest !== latest.pullRequest || change.state !== latest.state) since = undefined;
+    const same =
+      change.pullRequest === latest.pullRequest && change.state === latest.state && change.commit === latest.commit;
+    if (!same) since = undefined;
     else since ??= event.ts;
   }
-  return since ?? started.ts;
+  // The latest record is among them, so there is always one.
+  return since ?? new Date(0);
 }
 
 /**
@@ -174,8 +189,11 @@ function mergeHeldSince(events: readonly Dated[], latest: Dated): Date {
   return since;
 }
 
-/** Each held, open work item's events in order, not a sample's, Martin's commands only from his roles. */
-async function heldEvents(sql: Sql): Promise<Map<string, Dated[]>> {
+/**
+ * Each work item's events in order that has a hold, has not closed since, and is not a sample's, Martin's commands
+ * only from his roles, as the line reads them.
+ */
+export async function heldEvents(sql: Sql): Promise<Map<string, Dated[]>> {
   const rows = await sql<(RawEvent & { ts: Date; work_item: string })[]>`
     with ever as (
       select distinct h.work_item from events h where h.type = 'hold.started' and not h.sample
@@ -198,19 +216,19 @@ async function heldEvents(sql: Sql): Promise<Map<string, Dated[]>> {
   return by;
 }
 
-/**
- * Every hold that waits for Martin now, oldest first: each work item's that has a hold, has not closed since, and is
- * not a sample's, folded from its events, Martin's commands only from his roles, as the line reads them.
- */
+/** Every hold that waits for Martin now, oldest first, folded from each held work item's events (`heldEvents`). */
 export async function openHolds(sql: Sql): Promise<OpenHold[]> {
-  return [...(await heldEvents(sql))]
-    .flatMap(([workItem, events]) => waitingHold(workItem, events) ?? [])
-    .sort((a, b) => a.since.getTime() - b.since.getTime());
+  return holdsOf(await heldEvents(sql));
 }
 
-/** Every deploy that should be moving by itself now (`movingDeploy`), oldest first, read as the holds are. */
-export async function movingDeploys(sql: Sql): Promise<MovingDeploy[]> {
-  return [...(await heldEvents(sql))]
+/** The holds that wait for Martin among these work items' events, oldest first. */
+export const holdsOf = (held: ReadonlyMap<string, Dated[]>): OpenHold[] =>
+  [...held]
+    .flatMap(([workItem, events]) => waitingHold(workItem, events) ?? [])
+    .sort((a, b) => a.since.getTime() - b.since.getTime());
+
+/** The deploys that should be moving by themselves among these work items' events (`movingDeploy`), oldest first. */
+export const movingOf = (held: ReadonlyMap<string, Dated[]>): MovingDeploy[] =>
+  [...held]
     .flatMap(([workItem, events]) => movingDeploy(workItem, events) ?? [])
     .sort((a, b) => a.since.getTime() - b.since.getTime());
-}

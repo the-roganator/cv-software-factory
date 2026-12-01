@@ -516,6 +516,12 @@ export function holdRule(cause: HoldCause): Rule {
   };
 }
 
+/**
+ * How long a deploy must read as stalled before it pages, in minutes: a line that starts again reads each wait from
+ * the store as it left it, and its first pass over the deploys, a minute or so on, records what moved meanwhile.
+ */
+export const DEPLOY_STALLED_FOR_MINUTES = 5;
+
 /** What a deploy that has stalled waited on, as its alert says it, by `waits` (`DEPLOY_MOVES`). */
 export const STALLED_WORDS: Record<DeployMoves, string> = {
   build: 'its image being built and signed: the app’s build may have failed',
@@ -529,7 +535,8 @@ export const STALLED_WORDS: Record<DeployMoves, string> = {
  * (`policy/stuck.ts`): a work item held for its deploy stands at `held`, which has no limit, so `LineStuck` never says
  * it. One series each, by work item and pull request, the highest of the line's replicas', which report the same; its
  * `cause` is the hold's, so Alertmanager links its sheet and its deploy pull request as a hold's. A series at 0 (one
- * that moved on, or a stopped line's) never fires, and a wait only grows, so it fires once and ends when it moves.
+ * that moved on, or a stopped line's) never fires, and a wait only grows, so it fires once and ends when it moves. It
+ * holds for `DEPLOY_STALLED_FOR_MINUTES` first, so a line that has just started pages for nothing it has yet to read.
  */
 export function deployStalledRule(waits: DeployMoves): Rule {
   const selector = fromTheLine(
@@ -539,11 +546,11 @@ export function deployStalledRule(waits: DeployMoves): Rule {
   return {
     alert: 'DeployStalled',
     expr: `max by (work_item, pull_request) (${selector}) > ${DEPLOY_STALLED.minutes * 60}`,
-    for: '0s',
+    for: `${DEPLOY_STALLED_FOR_MINUTES}m`,
     labels: { level: LEVELS.page, worker: WORKERS.line, cause: 'deploy', waits },
     annotations: {
       summary: '#{{ $labels.work_item }}’s deploy has stalled',
-      description: `Its fix is merged, and its deploy has waited more than ${DEPLOY_STALLED.minutes} minutes on ${STALLED_WORDS[waits]}. Nothing moves it on by itself now.`,
+      description: `Its change is merged, and its deploy has waited more than ${DEPLOY_STALLED.minutes} minutes on ${STALLED_WORDS[waits]}. Nothing moves it on by itself now.`,
     },
   };
 }

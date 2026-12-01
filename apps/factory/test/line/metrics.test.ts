@@ -28,16 +28,9 @@ const meterProvider = new metrics.MeterProvider({ readers: [reader] });
 api.setGlobalMeterProvider(meterProvider);
 // Only now: each module takes its meter as it loads.
 const { Line } = await import('../../src/line/worker.ts');
-const {
-  endingsIn,
-  limitsFor,
-  observeHolds,
-  observeLeases,
-  observeMovingDeploys,
-  observeStages,
-  observeTaken,
-  OPEN_STAGES,
-} = await import('../../src/line/metrics.ts');
+const { endingsIn, limitsFor, observeHolds, observeLeases, observeStages, observeTaken, OPEN_STAGES } = await import(
+  '../../src/line/metrics.ts'
+);
 const { openHolds } = await import('../../src/line/holds.ts');
 const { fold } = await import('../../src/line/machine.ts');
 
@@ -730,8 +723,17 @@ describe('the line’s metrics', () => {
     ]);
 
     const series = async () =>
-      (await points('line.deploy.moving.age')).map((p) => ({ ...p.attributes, minutes: Math.round(p.value / 60) }));
-    const stop = observeMovingDeploys(database.as.line);
+      (await points('line.deploy.moving.age'))
+        .map(
+          (p) =>
+            ({ ...p.attributes, minutes: Math.round(p.value / 60) }) as {
+              work_item: string;
+              waits: string;
+              minutes: number;
+            },
+        )
+        .sort((a, b) => `${a.work_item} ${a.waits}`.localeCompare(`${b.work_item} ${b.waits}`));
+    const stop = observeHolds(database.as.line);
     try {
       // Not the one whose checks passed: that waits for Martin, and his own alert says so.
       expect(await series()).toEqual([
@@ -753,6 +755,12 @@ describe('the line’s metrics', () => {
       });
       await martin.append([event(null, 'line.stopped', { reason: 'Martin stopped the line' }, 'martin')]);
       expect((await series()).map((s) => s.minutes)).toEqual([0, 0, 0]);
+      // Started again, each waits from then: the time the line was told to stand does not count.
+      now = Date.now();
+      await martin.append([event(null, 'line.started', { reason: 'Martin started the line' }, 'martin')]);
+      const again = (await points('line.deploy.moving.age')).filter((p) => p.value > 0);
+      expect(again.map((p) => p.attributes.waits).sort()).toEqual(['build', 'queue']);
+      for (const point of again) expect(point.value).toBeLessThan(60);
     } finally {
       stop();
     }

@@ -92,9 +92,9 @@ describe('a deploy that should be moving by itself', () => {
     expect(moving(...events)).toMatchObject({ waits: 'argo-cd', since: at(14) });
   });
 
-  it('has waited on its checks since the first record of them: a newer build’s head has not moved it on', () => {
+  it('waits on its checks at one head: a newer build’s head is a wait of its own, as the pull request is moving', () => {
     const events = [merged(0), held(1), deploy(5, 'checking'), deploy(40, 'checking', { commit: 'e'.repeat(40) })];
-    expect(moving(...events)).toMatchObject({ waits: 'checks', since: at(5) });
+    expect(moving(...events)).toMatchObject({ waits: 'checks', since: at(40) });
     // Checks that failed and run again on a newer build are a wait that began again.
     events.push(deploy(45, 'failed', { failed: ['e2e'] }), deploy(50, 'checking', { commit: 'f'.repeat(40) }));
     expect(moving(...events)).toMatchObject({ waits: 'checks', since: at(50) });
@@ -116,9 +116,27 @@ describe('a deploy that should be moving by itself', () => {
     expect(moving(merged(0), held(1), unsigned(20), signed(30))).toMatchObject({ waits: 'build', since: at(30) });
   });
 
-  it('is none after the release that carried it ended, when it waits for Martin’s retry or another merge’s build', () => {
+  it('reads the pull request’s record before its build’s, which the line records beside it', () => {
+    // Merged and waiting on Argo CD, while a newer build of main is not signed: it still waits on Argo CD.
+    expect(moving(merged(0), held(1), deploy(5, 'merged'), unsigned(9))).toMatchObject({
+      waits: 'argo-cd',
+      since: at(5),
+    });
+    // Not signed, then signed and proposed in one pass, the build's record after the deploy's: it waits on its checks.
+    expect(moving(merged(0), held(1), unsigned(3), deploy(9, 'checking'), signed(9))).toMatchObject({
+      waits: 'checks',
+      pullRequest: 30,
+    });
+    // And one that is Martin's stays his, whatever is recorded of a build after.
+    expect(moving(merged(0), held(1), deploy(5, 'passed'), signed(6))).toBeUndefined();
+  });
+
+  it('is none after the release that carried it ended, until a deploy pull request carries it again', () => {
     const events = [merged(0), held(1), deploy(5, 'merged'), released(8), rolledBack(12), held(12)];
+    // It waits for Martin's retry or another merge's build: the pull request that merged before says nothing now.
     expect(moving(...events)).toBeUndefined();
+    events.push(deploy(60, 'queued', { pullRequest: 31, rule: 'exact-pin' }));
+    expect(moving(...events)).toEqual({ workItem: '7', waits: 'queue', pullRequest: 31, since: at(60) });
   });
 
   it('is none once a release carries it, or it is closed', () => {

@@ -96,7 +96,7 @@ function Evidence({ need, martin }: { need: Need; martin: boolean }) {
       {note && <p className="ev">{note}</p>}
       {link && (
         <p className="ev">
-          <a href={link.href}>{link.label}</a>
+          <a href={link.href}>{saidTo(link.label, martin)}</a>
         </p>
       )}
     </>
@@ -209,11 +209,13 @@ const WAY_DOES: Record<WayThere, (n: number) => { martin: string; visitor: strin
   }),
   approve: () => ({
     martin: 'Approve its head commit there: the review check then passes it, and the line adds it to the merge queue.',
-    visitor: 'Martin approves its head commit there, with his own review, and the line adds it to the merge queue.',
+    visitor:
+      'Martin approves its head commit there, with his own review: the review check then passes it, and the line adds it to the merge queue.',
   }),
   'approve-merge': () => ({
     martin: 'Approve its head commit there, then merge it there: the line does not add this one to the merge queue.',
-    visitor: 'Martin approves its head commit there, with his own review, and merges it there.',
+    visitor:
+      'Martin approves its head commit there, with his own review, and merges it there: the line does not add this one to the merge queue.',
   }),
 };
 
@@ -547,7 +549,7 @@ function CanaryCard({ need, admin, onOpen }: { need: CanaryNeed; admin: Admin } 
 const PATCH_WORDS: Record<PatchGroup, [one: string, many: string, visitor?: string]> = {
   approve: ['to approve', 'to approve'],
   bench: ['bench run', 'bench runs'],
-  held: ['held by you', 'held by you', 'held by a person'],
+  held: ['held by you', 'held by you', 'held by Martin'],
   stuck: ['tried and stopped', 'tried and stopped'],
   hand: ['to do by hand', 'to do by hand'],
   martin: ['waiting on Martin', 'waiting on Martin'],
@@ -690,17 +692,18 @@ function FlagCard({
   const id = useId();
   const martin = admin.kind === 'martin';
   const [choosing, setChoosing] = useState<FlagStage | undefined>(undefined);
+  const said = saidTo(need.evidence, martin);
   const evidence: ReactNode =
     need.stage.stage === 'preview' && app ? (
       <>
-        {need.evidence}{' '}
+        {said}{' '}
         <a className="inline" href={previewHref(app, need.flag, row?.page)} target="_blank" rel="noopener">
           Preview it<span aria-hidden="true"> ↗</span>
           <span className="sr"> (opens the app in a new tab)</span>
         </a>
       </>
     ) : (
-      need.evidence
+      said
     );
   return (
     <article className="need raised ruled flag-need" {...named(id, need.kicker, onOpen)}>

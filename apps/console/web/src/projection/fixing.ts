@@ -423,7 +423,7 @@ interface DeployWording {
   /** The line the waiting picture draws for it, and whether that line is done (a tick), to come (a ring) or not (a cross). */
   tick: (n: number, failed: string, deploy: DeployRecord | undefined) => string;
   ok: boolean | undefined;
-  /** Its card’s kicker in Needs you. */
+  /** Its card's kicker in Needs you. */
   kicker: Said;
   /** The sheet's facts, after its link: "checks running". */
   fact: string;

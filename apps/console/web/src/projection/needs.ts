@@ -104,7 +104,7 @@ export interface Need {
    * A link the card offers beside its evidence: the settings, to raise a spend cap; the build's job that did not
    * succeed, for a deploy its pipeline did not sign.
    */
-  link: { href: string; label: string } | undefined;
+  link: { href: string; label: Said } | undefined;
   /**
    * A sentence after the evidence: what would let the line merge a change it holds for Martin's merge itself, or why a
    * hold on a work item a visitor's report opened takes no words.
@@ -206,8 +206,8 @@ const openerOf = (item: ItemState) =>
   item.events.find((event) => event.type === 'signal.received')?.payload as PayloadOf<'signal.received'> | undefined;
 
 /**
- * What a work item's hold is: its card's kicker, and the note on its row at a station (`holdNoteWords`), so the two say
- * the same thing. Closed over every cause, so a new one does not type-check until it has its words.
+ * What a work item's hold is: its card's kicker, and the note on its row at a station, which takes the visitor's version
+ * for everyone (`holdNoteWords`). Closed over every cause, so a new one does not type-check until it has its words.
  */
 const holdKicker = (item: ItemState, hold: Hold): Said =>
   (hold.merge && mergeKicker(hold.merge)) ??
@@ -247,7 +247,7 @@ function kickerOf(cause: HoldCause, stage: Stage, opener: string | undefined, im
     case 'environment':
       return 'Held for its backends';
     case 'report-undescribed':
-      return 'Describe a report';
+      return { martin: 'Describe a report', visitor: 'A report to describe' };
     case 'spec':
       return improvement ? 'An improvement’s spec' : 'A spec to approve';
     case 'question':
@@ -606,12 +606,15 @@ const answersOf = (hold: Hold): HoldAnswer[] => {
 /** The one sentence after a hold's evidence, if it has one: the first that says what its rows do not. */
 const noteOf = (hold: Hold) => (hold.cause === 'merge' && mergeNote(hold.merge)) || undefined;
 
+/** A spend cap's link: a visitor may read the settings, and only Martin raises the cap there. */
+const RAISE_THE_CAP: Said = { martin: 'Raise the cap in the settings', visitor: 'See the cap in the settings' };
+
 /**
  * The settings, for a spend cap; and the build's job that did not succeed, on GitHub, for a deploy whose build its
  * pipeline did not sign, where Martin runs it again. A sample's job never ran, so it links nowhere.
  */
 const linkOf = (item: ItemState, cause: HoldCause): Need['link'] => {
-  if (cause === 'spend') return { href: '?view=settings', label: 'Raise the cap in the settings' };
+  if (cause === 'spend') return { href: '?view=settings', label: RAISE_THE_CAP };
   // Once the deploy waits for Martin (his retry, after a stop), the card is that wait's, and links nothing of the build.
   const job = cause === 'deploy' && !deployWaitsForMartin(item) ? item.unsigned?.job : undefined;
   if (!job || item.sample) return undefined;

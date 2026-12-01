@@ -30,6 +30,7 @@ import {
 import { type Share, STAGES, type Stage, type StageName } from '@software-factory/policy/flags';
 import { controlsInForce } from '@software-factory/policy/line';
 import { clock, percent, shortVersion } from '../format.ts';
+import type { Said } from './fixing.ts';
 import type { ItemState } from './items.ts';
 import { waited } from './needs.ts';
 import { inFlight, type Release, type Tone } from './release.ts';
@@ -151,7 +152,7 @@ export interface FlagNeed {
   waited: string;
   since: number;
   /** The one thing to know before widening, in a sentence. */
-  evidence: string;
+  evidence: Said;
   /** At Checks, the first page the probes pictured, with the flag off (none without a run to compare with) and on. */
   pictures: { page: string; off: Screenshot | undefined; on: Screenshot } | undefined;
   /** The next stage, judged: Widen to it, or why it can't be taken now. */
@@ -440,17 +441,23 @@ export function comparedWords({ sides: { on, off } }: Compared): string {
   return `errors ${percentOf(on.errorRate)} and ${percentOf(off.errorRate)}, p99 ${p99(on.p99Ms)} and ${p99(off.p99Ms)}, over ${on.requests} and ${off.requests} requests`;
 }
 
+/** What a flag at Checks waits for, after what its check found: a person's eye, Martin's. */
+const judgeIt = (found: string): Said => ({
+  martin: `${found}No probe knows a new feature: judge the pages off and on before you widen.`,
+  visitor: `${found}No probe knows a new feature: Martin judges the pages off and on before he widens.`,
+});
+
 function needOf(row: FlagRow, t: number): FlagNeed {
   const next = nextOf(row);
   const widen = moveTo(row.moves, next) ?? { to: next, action: undefined };
   const { stage } = row;
-  const evidence =
+  const evidence: Said =
     stage.stage === 'off'
       ? row.turnedOff
         ? `Turned off. ${row.backOn ? 'It was on for everyone, so it may go straight back.' : 'Widening it again starts at Checks.'}`
         : `Released in ${row.released ? shortVersion(row.released.version) : 'its release'} with ${row.name} off. At Checks, only the factory’s own checks see it on.`
       : stage.stage === 'checks'
-        ? `${row.checked ? `${checkedWords(row.checked)} ` : ''}No probe knows a new feature: judge the pages off and on before you widen.`
+        ? judgeIt(row.checked ? `${checkedWords(row.checked)} ` : '')
         : stage.stage === 'preview'
           ? row.checked
             ? checkedWords(row.checked)

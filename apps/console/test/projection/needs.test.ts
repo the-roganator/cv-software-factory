@@ -134,7 +134,11 @@ describe('Needs you', () => {
         for (const stage of ['plan', 'build', 'release'] as const) {
           const items = foldItems(asked(improvement, stage).events);
           for (const need of needsView(items, START + 3_600_000).holds) {
-            const words = [need.kicker, ...need.answers.map((row) => row.does)].map((said) => saidTo(said, false));
+            const words = [
+              need.kicker,
+              ...(need.link ? [need.link.label] : []),
+              ...need.answers.map((row) => row.does),
+            ].map((said) => saidTo(said, false));
             for (const said of words) expect(said).not.toMatch(/\b(you|yours?)\b/i);
           }
         }
@@ -724,7 +728,7 @@ describe('Needs you', () => {
     );
     const [three] = needsView(foldItems(undescribed.events), START + 3_600_000).holds;
     expect(three).toMatchObject({
-      kicker: 'Describe a report',
+      kicker: { martin: 'Describe a report', visitor: 'A report to describe' },
       evidence: { kind: 'question', question: 'What is wrong on the page?' },
     });
     expect(three?.answers.map((a) => [a.label, a.share, a.stepUp, toMartin(a.does)])).toEqual([
@@ -983,7 +987,10 @@ describe('Needs you', () => {
     });
     // A spend cap's settings are a link beside its evidence, not a way: the card's way is GitHub's only.
     const spend = needs.holds.find((need) => need.cause === 'spend');
-    expect(spend?.link).toEqual({ href: '?view=settings', label: 'Raise the cap in the settings' });
+    expect(spend?.link).toEqual({
+      href: '?view=settings',
+      label: { martin: 'Raise the cap in the settings', visitor: 'See the cap in the settings' },
+    });
     expect(spend?.way).toBeUndefined();
     expect(needs.answered).toEqual([
       expect.objectContaining({ workItem: '1329', how: 'Answered in words, still held', words: 'kept' }),

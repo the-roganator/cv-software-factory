@@ -451,7 +451,7 @@ function SwitchesGroup({ controls, viewer, changer }: { controls: ControlsView; 
 
 /**
  * Alerts: whether they reach the phone, every one at its level, or none. They reach it through Pushover, with the keys
- * `make up` gives Alertmanager from the Keychain, so whoever runs the factory gets them on their own phone. Only off
+ * `make up` gives Alertmanager from the Keychain, so they reach the phone of whoever runs the factory, Martin's. Only off
  * asks for the passkey.
  */
 function AlertsGroup({ on, viewer, changer }: { on: boolean; viewer: Viewer; changer: Changer }) {
@@ -463,7 +463,7 @@ function AlertsGroup({ on, viewer, changer }: { on: boolean; viewer: Viewer; cha
       </span>
       <div className="switches">
         <Switch
-          label="Alerts to your phone (Pushover)"
+          label={martin ? 'Alerts to your phone (Pushover)' : 'Alerts to Martin’s phone'}
           note={DASHBOARD}
           on={on}
           live={martin}

@@ -377,7 +377,7 @@ function noteOf(item: ItemState, stage: Stage, behind = false): string {
 }
 
 /**
- * A kicker after "Needs you · ", in lower case but for the one that opens with a station's name: "held by a gate",
+ * A hold's kicker, as a visitor reads it, after "Needs you · ", in lower case but for the one that opens with a station's name: "held by a gate",
  * "Verify asks Martin". The line's tests hold that one to its capital.
  */
 const midSentence = (words: string) => (words.startsWith('Verify') ? words : lower(words));

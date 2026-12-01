@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse, stringify } from 'yaml';
+import { DEPLOY_STALLED } from '../../../policy/stuck.ts';
 import { SCAN_MAX_AGE_HOURS } from '../../../policy/vulnerabilities.ts';
 import {
   ADMIN_UNCOUNTED,
@@ -12,6 +13,7 @@ import {
   ARGO_CD_MINUTES,
   CRASH_RESTARTS,
   CRASH_WINDOW,
+  deployStalledRule,
   factoryRules,
   flagRules,
   KEEP_FIRING,
@@ -24,10 +26,12 @@ import {
   SCAN_STALE_FOR,
   SENSE_STALE,
   STALE_TOLD_FOR,
+  STALLED_WORDS,
   WORKERS,
 } from '../src/alerts/rules.ts';
 import { NO_CAP } from '../src/gateway/metrics.ts';
 import { ADMIN_ACTIONS } from '../src/line/admin-actions.ts';
+import type { DeployMoves } from '../src/line/holds.ts';
 import { SENSE_MAX_AGE_HOURS } from '../src/line/patching-alerts.ts';
 import { TARGETS } from '../src/probes/health.ts';
 import {
@@ -362,6 +366,52 @@ describe('the alerts on the factory’s health, releases and spend', PROMTOOL, (
           ],
         },
       ]),
+    );
+  });
+
+  it('page when a deploy that should be moving by itself has waited an hour on one thing, saying on what', () => {
+    const moving = (labels: string) => line('line_deploy_moving_age_seconds', labels);
+    const stalled = (waits: DeployMoves, labels: Record<string, string>) => {
+      const rule = deployStalledRule(waits);
+      return {
+        exp_labels: { ...labels, ...rule.labels },
+        exp_annotations: {
+          summary: `#${labels.work_item}’s deploy has stalled`,
+          description: `Its change is merged, and its deploy has waited more than ${DEPLOY_STALLED.minutes} minutes on ${STALLED_WORDS[waits]}. Nothing moves it on by itself now.`,
+        },
+      };
+    };
+    expect(DEPLOY_STALLED.minutes).toBe(60);
+    expect(deployStalledRule('build').for).toBe('5m');
+    expectPasses(
+      promtool(
+        [
+          {
+            interval: '1m',
+            input_series: [
+              // Past the hour at 2m, and still so five minutes on.
+              { series: moving('work_item="1024", waits="build"'), values: '3540+60x12' },
+              // In the queue a few minutes: it has not stalled.
+              { series: moving('work_item="1025", waits="queue", pull_request="117"'), values: '120+60x12' },
+              // A line that has just started reads a wait as the store left it, and its first pass finds it moved on:
+              // read as stalled for less than five minutes, it never pages.
+              { series: moving('work_item="1026", waits="checks", pull_request="118"'), values: '9000 9060 9120 0x10' },
+              // Only a number is a work item, and only the line's series count.
+              { series: moving('work_item="x", waits="build"'), values: '9000000000x12' },
+              {
+                series: other('line_deploy_moving_age_seconds', 'work_item="1027", waits="build"'),
+                values: '9000000000x12',
+              },
+            ],
+            alert_rule_test: [
+              { eval_time: '4m', alertname: 'DeployStalled', exp_alerts: [] },
+              { eval_time: '6m', alertname: 'DeployStalled', exp_alerts: [] },
+              { eval_time: '7m', alertname: 'DeployStalled', exp_alerts: [stalled('build', { work_item: '1024' })] },
+            ],
+          },
+        ],
+        'martin',
+      ),
     );
   });
 

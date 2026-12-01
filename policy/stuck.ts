@@ -44,3 +44,13 @@ export const STUCK: Record<StuckStage, { minutes: number | null }> = {
   // Waits for Martin, whose time is his own.
   held: { minutes: null },
 };
+
+/**
+ * How long a deploy that should be moving by itself may wait on one thing (its image built and signed, its checks and
+ * the review gate, the merge queue, Argo CD after the merge) before it counts as stalled. A work item held for its
+ * deploy stands at `held`, which has no limit, as most holds wait for Martin; this wait is the factory's and GitHub's
+ * to end, each part within minutes (a job of the app's build or its checks times out within half an hour, and Argo CD
+ * out of sync for as long notifies), so an hour in one of them is a build that failed, a review gate that never
+ * judged, or a queue that did not move, which nothing else says. This figure is a start, as the stages' limits above are, and Martin's to change.
+ */
+export const DEPLOY_STALLED = { minutes: 60 };

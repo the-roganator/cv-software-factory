@@ -220,8 +220,10 @@ const age = (seconds: number) =>
 async function labels(): Promise<string[]> {
   const { resourceMetrics } = await reader.collect();
   const line = resourceMetrics.scopeMetrics.filter((scope) => scope.scope.name === 'factory-line');
-  // But the holds that wait for Martin, a series each: the one stated exception, tested on its own.
-  const metrics = line.flatMap((s) => s.metrics).filter((m) => m.descriptor.name !== 'line.hold.age');
+  // But the holds that wait for Martin and the deploys moving by themselves, a series each: the stated exceptions,
+  // each tested on its own.
+  const each = ['line.hold.age', 'line.deploy.moving.age'];
+  const metrics = line.flatMap((s) => s.metrics).filter((m) => !each.includes(m.descriptor.name));
   return [...new Set(metrics.flatMap((m) => m.dataPoints.flatMap((p) => Object.keys(p.attributes))))].sort();
 }
 
@@ -696,6 +698,69 @@ describe('the line’s metrics', () => {
       // line no longer observes it: an upgrade that drops it instead would show here, and the 0 could then go.
       const again = (await points('line.hold.age')).map((p) => [p.attributes.work_item, p.value > 0]);
       expect(again).toEqual(after);
+    } finally {
+      stop();
+    }
+  });
+
+  it('report each deploy that should be moving by itself, by work item, what it waits on and its pull request, and none while the line is stopped', async () => {
+    const minute = 60_000;
+    const started = Date.now() - 90 * minute;
+    const hold = { stage: 'release', kind: 'approval', cause: 'deploy', reason: 'Waits' } as const;
+    const deploy = (state: 'checking' | 'queued' | 'passed') => ({ pullRequest: 30, commit: 'd'.repeat(40), state });
+    const [building, checking, his] = [await ticket(), await ticket(), await ticket()];
+    now = started;
+    for (const item of [building, checking, his]) {
+      await events.append([
+        event(item, 'pull-request.merged', { number: 14, commit: 'c'.repeat(40), by: 'martin' }, 'martin'),
+        event(item, 'hold.started', hold),
+      ]);
+    }
+    now = started + 30 * minute;
+    await events.append([
+      event(checking, 'deploy.changed', deploy('checking')),
+      event(his, 'deploy.changed', deploy('passed')),
+    ]);
+
+    const series = async () =>
+      (await points('line.deploy.moving.age'))
+        .map(
+          (p) =>
+            ({ ...p.attributes, minutes: Math.round(p.value / 60) }) as {
+              work_item: string;
+              waits: string;
+              minutes: number;
+            },
+        )
+        .sort((a, b) => `${a.work_item} ${a.waits}`.localeCompare(`${b.work_item} ${b.waits}`));
+    const stop = observeHolds(database.as.line);
+    try {
+      // Not the one whose checks passed: that waits for Martin, and his own alert says so.
+      expect(await series()).toEqual([
+        { work_item: building, waits: 'build', minutes: 90 },
+        { work_item: checking, waits: 'checks', pull_request: '30', minutes: 60 },
+      ]);
+      // In the queue, it waits on that from then, and its wait on its checks is over.
+      now = Date.now();
+      await events.append([event(checking, 'deploy.changed', { ...deploy('queued'), rule: 'exact-pin' })]);
+      expect(await series()).toEqual([
+        { work_item: building, waits: 'build', minutes: 90 },
+        { work_item: checking, waits: 'checks', pull_request: '30', minutes: 0 },
+        { work_item: checking, waits: 'queue', pull_request: '30', minutes: 0 },
+      ]);
+      // A stopped line queues no deploy, so none of them is its to move: every series ends.
+      const martin = new EventWriter(database.admin, {
+        kind: 'real',
+        artifacts: new DiskArtifacts(mkdtempSync(join(tmpdir(), 'artifacts-'))),
+      });
+      await martin.append([event(null, 'line.stopped', { reason: 'Martin stopped the line' }, 'martin')]);
+      expect((await series()).map((s) => s.minutes)).toEqual([0, 0, 0]);
+      // Started again, each waits from then: the time the line was told to stand does not count.
+      now = Date.now();
+      await martin.append([event(null, 'line.started', { reason: 'Martin started the line' }, 'martin')]);
+      const again = (await points('line.deploy.moving.age')).filter((p) => p.value > 0);
+      expect(again.map((p) => p.attributes.waits).sort()).toEqual(['build', 'queue']);
+      for (const point of again) expect(point.value).toBeLessThan(60);
     } finally {
       stop();
     }

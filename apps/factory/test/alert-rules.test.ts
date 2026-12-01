@@ -5,7 +5,7 @@ import { HOLD_CAUSES } from '@software-factory/events';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { objectives } from '../../../policy/objectives.ts';
-import { STUCK } from '../../../policy/stuck.ts';
+import { DEPLOY_STALLED, STUCK } from '../../../policy/stuck.ts';
 import { REPORT_TEXT } from '../../../policy/triage.ts';
 import * as query from '../src/alerts/queries.ts';
 import {
@@ -39,6 +39,7 @@ import { coder } from '../src/line/agents/coder.ts';
 import { describer } from '../src/line/agents/describer.ts';
 import { planner } from '../src/line/agents/planner.ts';
 import { reviewer } from '../src/line/agents/reviewer.ts';
+import { DEPLOY_MOVES } from '../src/line/holds.ts';
 import { NUMBER_PATTERN, OPEN_STAGES } from '../src/line/metrics.ts';
 import { PATCHING_KINDS } from '../src/line/patching-alerts.ts';
 import { SECURITY_KINDS } from '../src/line/security.ts';
@@ -350,9 +351,11 @@ describe('the alerts to Martin', () => {
       const allowed =
         rule.alert === 'HoldWaits'
           ? ['{{ $labels.work_item }}', '{{ if $labels.pull_request }}']
-          : rule.alert === 'HoldStarted'
-            ? ['{{ $labels.cause }}']
-            : [];
+          : rule.alert === 'DeployStalled'
+            ? ['{{ $labels.work_item }}']
+            : rule.alert === 'HoldStarted'
+              ? ['{{ $labels.cause }}']
+              : [];
       const rest = allowed.reduce((text, template) => text.replaceAll(template, ''), words);
       expect(rest.replaceAll('{{ else }}', '').replaceAll('{{ end }}', ''), rule.alert).not.toContain('{{');
     }
@@ -379,6 +382,20 @@ describe('the alerts to Martin', () => {
     expect(by('AlertmanagerSilenced').map((rule) => [rule.labels.level, rule.expr])).toEqual([
       [LEVELS.page, 'max(alertmanager_silences{state=~"active|pending"}) > 0'],
     ]);
+  });
+
+  it('page for a deploy that has stalled, in a rule for each thing it waits on, only for numbers and only from the line', () => {
+    const stalled = rules.filter((rule) => rule.alert === 'DeployStalled');
+    expect(stalled.map((rule) => rule.labels.waits)).toEqual([...DEPLOY_MOVES]);
+    for (const rule of stalled) {
+      const { waits } = rule.labels;
+      // Its cause is the hold's, so Alertmanager links its sheet and its deploy pull request as a hold's.
+      expect(rule.labels).toEqual({ level: LEVELS.page, worker: 'line', cause: 'deploy', waits });
+      expect(rule.expr).toBe(
+        `max by (work_item, pull_request) (line_deploy_moving_age_seconds{waits="${waits}", work_item=~"${NUMBER}", pull_request=~"|${NUMBER}", ${METRICS_FROM_THE_LINE}}) > ${DEPLOY_STALLED.minutes * 60}`,
+      );
+      expect(rule.annotations.summary).toBe('#{{ $labels.work_item }}’s deploy has stalled');
+    }
   });
 
   describe('for each hold that waits for Martin', () => {

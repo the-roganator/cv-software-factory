@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.16.0](https://github.com/the-roganator/cv-software-factory/compare/v0.15.0...v0.16.0) (2026-12-01)
+
+
+### Features
+
+* **console:** ask for the next few again in one press ([#1291](https://github.com/the-roganator/cv-software-factory/issues/1291)) ([f7a4084](https://github.com/the-roganator/cv-software-factory/commit/f7a408494c24528c5c38f9010e73606af0cef879))
+* **console:** keep measuring a canary promoted early ([#1287](https://github.com/the-roganator/cv-software-factory/issues/1287)) ([8cab543](https://github.com/the-roganator/cv-software-factory/commit/8cab5433f3c782aec19084e2118c30e698d670f2))
+* **guardrails:** declare the patching harness's App, on its two copies alone ([#1295](https://github.com/the-roganator/cv-software-factory/issues/1295)) ([347bb26](https://github.com/the-roganator/cv-software-factory/commit/347bb269bfebc2b4c21453f7f803042771637b18))
+
+
+### Bug Fixes
+
+* **ci:** keep a tag's copy in caches.yml when its registry refuses ([#1283](https://github.com/the-roganator/cv-software-factory/issues/1283)) ([fa8a3d9](https://github.com/the-roganator/cv-software-factory/commit/fa8a3d9ceccd6102d038668252fd3eb773c02e06))
+* **console:** draw a work item closed in its stage as closed, not passed on ([#1285](https://github.com/the-roganator/cv-software-factory/issues/1285)) ([5dcccf9](https://github.com/the-roganator/cv-software-factory/commit/5dcccf93e157e7f68040dd886b8cbace01e3c058))
+* **deploy:** stop Traefik and Grafana calling home, and let a port-forward reach the collector ([#1290](https://github.com/the-roganator/cv-software-factory/issues/1290)) ([7d6bd3d](https://github.com/the-roganator/cv-software-factory/commit/7d6bd3dd75c60152bc06eddbfa6c79a08b541c68))
+* **line:** plan a retargeted move again, and let a failing Build go back to the planner ([#1281](https://github.com/the-roganator/cv-software-factory/issues/1281)) ([6220ecc](https://github.com/the-roganator/cv-software-factory/commit/6220eccc6e05a63d5da0367b69f1089d7a0f5a4e))
+* **patching:** read the pods in `runners`, whose specs no longer hold a token ([#1275](https://github.com/the-roganator/cv-software-factory/issues/1275)) ([1a08c7f](https://github.com/the-roganator/cv-software-factory/commit/1a08c7ff893bfe32fb6f83151850f3586c186fde))
+* **runners:** keep an agent step's job token in a Secret of its own ([#1272](https://github.com/the-roganator/cv-software-factory/issues/1272)) ([b69d1bf](https://github.com/the-roganator/cv-software-factory/commit/b69d1bfc0725bda3dc06171042213fc039b3024a))
+* say what the drill and tests first do now, and check the console's TSX before a commit ([#1282](https://github.com/the-roganator/cv-software-factory/issues/1282)) ([bf1c31b](https://github.com/the-roganator/cv-software-factory/commit/bf1c31b3c569fe592d1cd2519a25cbc417993447))
+* **store:** delete the old store's runners with `make real-store` ([#1279](https://github.com/the-roganator/cv-software-factory/issues/1279)) ([33f44fa](https://github.com/the-roganator/cv-software-factory/commit/33f44faef729384807ed015b95ee3c465417cc91))
+* **store:** empty the feature flags with `make real-store` ([#1289](https://github.com/the-roganator/cv-software-factory/issues/1289)) ([1932955](https://github.com/the-roganator/cv-software-factory/commit/1932955f190db980d862a1513eb24a68dc5c1c39))
+* **try-the-line:** let `try end` pass a template's restartedAt, and say when main's images stay ([#1278](https://github.com/the-roganator/cv-software-factory/issues/1278)) ([b7b1d5e](https://github.com/the-roganator/cv-software-factory/commit/b7b1d5e8f30cf9829940adc62846581c27f1b416))
+
 ## [0.15.0](https://github.com/the-roganator/cv-software-factory/compare/v0.14.0...v0.15.0) (2026-11-29)
 
 

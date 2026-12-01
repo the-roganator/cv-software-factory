@@ -240,3 +240,7 @@
 .need .ev.tone-attn {
   color: var(--attn);
 }
+/* A deploy moving by itself, on its work item's sheet: nothing waits on Martin, so its kicker is quiet. */
+.need:not(.ruled) .kick b {
+  color: var(--text-2);
+}

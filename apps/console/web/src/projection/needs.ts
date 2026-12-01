@@ -1,7 +1,11 @@
 /**
- * Needs you: one card per hold, the line's and triage's, oldest first, with what the hold is, the one piece of
- * evidence that explains it, and each answer it takes beside what that answer does; and under them, Martin's answers
- * today. A visitor reads the same, as Waiting on Martin.
+ * Needs you: one card per hold that has something for Martin to do, the line's and triage's, oldest first, with what
+ * the hold is, the one piece of evidence that explains it, and each answer it takes beside what that answer does; and
+ * under them, Martin's answers today. A visitor reads the same, as Waiting on Martin.
+ *
+ * The line holds every merged fix for its deploy, and most of that wait moves by itself: `needsView` gives each hold a
+ * card and marks which have something for him (`forMartin`), the panel lists and counts only those, and a work item's
+ * sheet draws the other as where its deploy stands.
  *
  * What each answer does is the line's own table, `ANSWERS` in the events package, so the two cannot drift; only the
  * words are the console's. An answer that would do nothing is left off (`answersTo`): a fix waiting for Martin's
@@ -38,8 +42,8 @@ import {
 import { ENQUEUES } from '@software-factory/policy/line';
 import { GUARDRAIL_HOLDS, IMPROVEMENT_STEP_UP, SHARE_STEP_UP } from '../access.ts';
 import { APP_REPO, AUTONOMY, clock, duration, jobUrl, money, shortVersion, startOfDay } from '../format.ts';
-import { deployWords } from './fixing.ts';
-import { deployRecord, deployWaitsForMartin, type Hold, type ItemState } from './items.ts';
+import { deployWords, type Whose } from './fixing.ts';
+import { deployNeedsMartin, deployRecord, deployWaitsForMartin, type Hold, type ItemState } from './items.ts';
 import { type PatchingDay, type PatchingNeed, patchingNeed } from './patch-needs.ts';
 import { judgedSaid, judgedWords, type Release } from './release.ts';
 
@@ -49,7 +53,8 @@ export type Evidence =
   /** The files a coder needs outside its scope, with why, each marked when no scope may name it. */
   | { kind: 'needs'; heading: string; needs: { path: string; reason: string; barred: boolean }[] }
   | { kind: 'question'; before: string; question: string }
-  | { kind: 'words'; text: string }
+  /** Words, and how a visitor reads them where they speak to Martin ("yours"): his in the third person. */
+  | { kind: 'words'; text: string; visitor?: string }
   /** An improvement's spec: the flag it names, the pages it changes, and how many acceptance criteria it has. */
   | { kind: 'spec'; flag: string | undefined; pages: string[]; criteria: number }
   /**
@@ -123,15 +128,18 @@ export interface Need {
   reported: string | undefined;
   /** A visitor's report opened the work item, so Martin's words on it stay his: no visitor and no agent reads them. */
   aboutReport: boolean;
-  /** Whether it waits for Martin now: every hold but a deploy that is not his to merge yet, which the count leaves out. */
+  /**
+   * Whether there is anything for Martin to do: every hold but a deploy that is moving by itself (`deployNeedsMartin`).
+   * Needs you lists and counts only these; a work item's sheet draws the other too, as where its deploy stands.
+   */
   forMartin: boolean;
 }
 
 /**
  * What Martin does on GitHub, by the way forward, and what follows: merge it (`merge`), once its conflict with main is
- * put right (`conflict`), once he has seen why the queue took it out or refused it (`queue`); merge a deploy pull
- * request once its checks pass (`checks`), now (`deploy`), or once he has seen why the queue took it out
- * (`deploy-dequeued`), or nothing, while the merge queue merges the one the line added to it (`deploy-queued`); or approve a held merge's head, after which the line adds
+ * put right (`conflict`), once he has seen why the queue took it out or refused it (`queue`); see a deploy pull
+ * request's checks running, which the line queues or he merges once they pass (`checks`), merge one now (`deploy`), once he has seen why the queue took it out
+ * (`deploy-dequeued`), or run its failed checks again (`deploy-failed`), or nothing, while the merge queue merges the one the line added to it (`deploy-queued`); or approve a held merge's head, after which the line adds
  * it to the merge queue (`approve`) or he merges it there too (`approve-merge`).
  */
 export type WayThere =
@@ -141,6 +149,7 @@ export type WayThere =
   | 'checks'
   | 'deploy'
   | 'deploy-queued'
+  | 'deploy-failed'
   | 'deploy-dequeued'
   | 'approve'
   | 'approve-merge';
@@ -458,7 +467,9 @@ function evidenceOf(item: ItemState, cause: HoldCause): Evidence {
       text: `${spent}${spent ? 'of' : 'It reached'} its ${money(hold.limitUsd)} cap on models. Raising a work item’s cap past what it has spent carries it on.`,
     };
   }
-  if (cause === 'deploy') return { kind: 'words', text: deployEvidence(item) };
+  if (cause === 'deploy') {
+    return { kind: 'words', text: deployEvidence(item, 'yours'), visitor: deployEvidence(item, 'Martin’s') };
+  }
   if (cause === 'merge' && hold?.merge?.why === 'held') return gateEvidence(hold.merge);
   if (cause === 'merge' && hold?.merge?.queue) {
     const { reason, failed } = hold.merge.queue;
@@ -514,11 +525,11 @@ function mergeNote(merge: Merge | undefined): string | undefined {
  * merged, until Argo CD syncs; or closed unmerged, for the next build's. After a release that carried it was stopped,
  * the hold's own reason, which names his retry.
  */
-function deployEvidence(item: ItemState): string {
+function deployEvidence(item: ItemState, whose: Whose): string {
   const merged = latest(item, 'pull-request.merged');
   const at = `Merged${merged ? ` at ${clock(Date.parse(merged.ts))}` : ''}.`;
   if (!item.deploy && item.releaseStopped) return item.hold?.reason ?? at;
-  return `${at} ${deployWords(deployRecord(item)).evidence}`;
+  return `${at} ${deployWords(deployRecord(item), whose).evidence}`;
 }
 
 /** Why a sample's way forward links nowhere, said beside it. */
@@ -529,6 +540,7 @@ const DEPLOY_THERE = {
   checking: 'checks',
   passed: 'deploy',
   queued: 'deploy-queued',
+  failed: 'deploy-failed',
   dequeued: 'deploy-dequeued',
 } as const satisfies Record<string, WayThere>;
 
@@ -550,9 +562,9 @@ function wayOf(item: ItemState, cause: HoldCause): Need['way'] {
     const there = why === 'conflict' ? 'conflict' : why === 'queue' || why === 'refused' ? 'queue' : 'merge';
     return pull('Merge', item.pullRequest, there);
   }
-  // Only while it is open and its checks have not failed (running, passed, in the merge queue or taken out of it) is
-  // the deploy pull request the way on: once they failed, it closed or it merged, what moves the fix on is a newer build
-  // or Argo CD, and the evidence says which.
+  // While it is open, the deploy pull request is the way on (its checks running, passed or failed, in the merge queue
+  // or taken out of it): once it closed or merged, what moves the fix on is a newer build or Argo CD, and the evidence
+  // says which.
   const deploy = item.deploy;
   if (cause === 'deploy' && deploy && deploy.state in DEPLOY_THERE) {
     return pull('Deploy', deploy.pullRequest, DEPLOY_THERE[deploy.state as keyof typeof DEPLOY_THERE]);
@@ -608,8 +620,8 @@ function canaryNeed(flight: Release | undefined, t: number): CanaryNeed | undefi
 }
 
 /**
- * Needs you at t: every open hold, oldest first, the canary paused for Martin among them, and his answers since the
- * viewer's day began. `flight` is the release in flight, if one is; `patching`, the sense's last day.
+ * Needs you at t: every open hold, oldest first, each marked with whether it has anything for Martin to do
+ * (`forMartin`), the canary paused for Martin among them, and his answers since the viewer's day began. `flight` is the release in flight, if one is; `patching`, the sense's last day.
  */
 export function needsView(items: readonly ItemState[], t: number, flight?: Release, patching?: PatchingDay): NeedsView {
   const holds = items
@@ -674,7 +686,7 @@ export function needsView(items: readonly ItemState[], t: number, flight?: Relea
           answers: rows,
           reported: reportedOf(item),
           aboutReport,
-          forMartin: hold.cause !== 'deploy' || deployWaitsForMartin(item),
+          forMartin: hold.cause !== 'deploy' || deployNeedsMartin(item),
         },
       ];
     })

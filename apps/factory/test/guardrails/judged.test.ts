@@ -3,10 +3,12 @@
  * egress.sh's record, and the Apps' installations against what github-settings.ts declares (guardrails/records.ts,
  * guardrails/github.ts).
  */
+import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { APPS } from '../../../../scripts/github-settings.ts';
-import { judgeInstallations } from '../../src/guardrails/github.ts';
+import { judgeInstallations, judgeRepositories, repositoriesOf } from '../../src/guardrails/github.ts';
+import { type Context, TAKERS } from '../../src/guardrails/proofs.ts';
 import {
   type EgressRecord,
   judgeEgress,
@@ -136,6 +138,7 @@ describe('egress.sh’s record', () => {
 
 describe('the Apps’ installations', () => {
   const live = Object.values(APPS).map((app, i) => ({
+    id: i,
     app_slug: app.slug,
     app_id: i,
     permissions: { ...(app.permissions as Record<string, string>) },
@@ -159,10 +162,91 @@ describe('the Apps’ installations', () => {
     const less = structuredClone(live);
     delete (less[0] as (typeof less)[number]).permissions.issues;
     expect(judgeInstallations(less).lines[0]).toMatch(/issues not held/);
-    const stranger = [...live, { app_slug: 'stranger', app_id: 9, permissions: { workflows: 'write' } }];
+    const stranger = [...live, { id: 9, app_slug: 'stranger', app_id: 9, permissions: { workflows: 'write' } }];
     expect(judgeInstallations(stranger).lines.at(-1)).toBe(
       '✗ stranger (9): workflows write: not an App scripts/github-settings.ts declares; writes workflows',
     );
     expect(judgeInstallations([]).held).toBe(false);
+  });
+});
+
+describe('where the scratch App is installed', () => {
+  const { slug, clientId, repositories: copies, permissions } = APPS.scratch;
+  const privateKey = generateKeyPairSync('rsa', { modulusLength: 2048 })
+    .privateKey.export({ type: 'pkcs8', format: 'pem' })
+    .toString();
+  const elsewhere = 'the-roganator/elsewhere';
+
+  /** GitHub, answering as the App on these repositories, and what it was asked. */
+  const github = (on: string[], total = on.length) => {
+    const asked: { method: string; path: string; token: string; body?: unknown }[] = [];
+    const request = async (method: 'GET' | 'POST', path: string, token: string, body?: unknown) => {
+      asked.push({ method, path, token, ...(body !== undefined && { body }) });
+      return method === 'POST'
+        ? { token: 'minted' }
+        : { total_count: total, repositories: on.map((full_name) => ({ full_name })) };
+    };
+    return { asked, request };
+  };
+
+  it('is read as the App, with a token that reads metadata alone and is narrowed to no repository', async () => {
+    const { asked, request } = github([...copies]);
+    expect(await repositoriesOf(7, { clientId, privateKey }, request)).toEqual([...copies].sort());
+    expect(asked[0]).toMatchObject({
+      method: 'POST',
+      path: '/app/installations/7/access_tokens',
+      body: { permissions: { metadata: 'read' } },
+    });
+    expect(asked[1]).toMatchObject({ method: 'GET', token: 'minted' });
+  });
+
+  it('is not read from a list cut short, or an answer that is something else', async () => {
+    await expect(repositoriesOf(7, { clientId, privateKey }, github([...copies], 3).request)).rejects.toThrow(
+      /listed 2 of the installation's 3/,
+    );
+    await expect(repositoriesOf(7, { clientId, privateKey }, async () => ({}))).rejects.toThrow(/something else/);
+  });
+
+  it('holds on the copies alone, and not on one more, one fewer, or none', () => {
+    expect(judgeRepositories(slug, copies, copies).held).toBe(true);
+    const more = judgeRepositories(slug, copies, [...copies, elsewhere]);
+    expect(more.held).toBe(false);
+    expect(more.line).toContain(`on ${elsewhere}, which is not declared`);
+    expect(judgeRepositories(slug, copies, copies.slice(1)).held).toBe(false);
+    expect(judgeRepositories(slug, copies, []).line).toContain('is installed on no repository');
+  });
+
+  const take = (on: string[], key: () => Promise<string>, installed = true) => {
+    const entries: (string | undefined)[] = [];
+    const context = {
+      gh: async () => ({
+        installations: installed
+          ? [{ id: 7, app_slug: slug, app_id: 1, permissions }]
+          : [{ id: 1, app_slug: APPS.review.slug, app_id: 2, permissions: APPS.review.permissions }],
+      }),
+      appKey: (entry?: string) => {
+        entries.push(entry);
+        return key();
+      },
+      asApp: github(on).request,
+    } as unknown as Context;
+    return { entries, taken: TAKERS['app-permissions'](context) };
+  };
+
+  it('decides the proof: held on the copies, not on another repository, and not when it cannot be read', async () => {
+    const held = take([...copies], async () => privateKey);
+    expect(await held.taken).toMatchObject({ held: true });
+    expect(held.entries).toEqual([APPS.scratch.key]);
+    expect(await take([...copies, elsewhere], async () => privateKey).taken).toMatchObject({ held: false });
+    const unread = await take([...copies], async () => {
+      throw new Error('no such entry');
+    }).taken;
+    expect(unread).toMatchObject({ held: false, output: expect.stringMatching(/could not be read: no such entry/) });
+  });
+
+  it('asks nothing while it is not installed', async () => {
+    const { entries, taken } = take([], async () => privateKey, false);
+    expect(await taken).toMatchObject({ held: true });
+    expect(entries).toEqual([]);
   });
 });

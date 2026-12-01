@@ -10,11 +10,12 @@ import type { Sql } from 'postgres';
 import { CI_PROOFS, type CiProofId, type ProofId } from '../../../../policy/guardrails.ts';
 import { APPS, REPOSITORIES as SETTINGS } from '../../../../scripts/github-settings.ts';
 import { named, nameOf, policyHash, type RecordName, type Resource } from '../../../../scripts/policy-hash.ts';
+import type { AppRequest } from '../github/app.ts';
 import { REPOSITORIES } from '../github/config.ts';
 import type { Refusal } from '../github/refusal.ts';
 import { FACTORY_REPOSITORY } from '../repositories.ts';
 import { readCiProof } from './ci.ts';
-import { type Installation, judgeInstallations } from './github.ts';
+import { type Installation, judgeInstallations, judgeRepositories, repositoriesOf } from './github.ts';
 import { type DrillTaken, type RunnerPod, rollback, stopTheLine } from './line.ts';
 import { type EgressRecord, judgeEgress, judgeRecord, otherIdentityProblems, type RefusalRecord } from './records.ts';
 
@@ -37,8 +38,10 @@ export interface Context {
   gh<T>(path: string): Promise<T>;
   /** `main`'s first-parent history from this checkout's head, the head first. */
   firstParent(): Promise<string[]>;
-  /** The factory's App key, from the Keychain. */
-  appKey(): Promise<string>;
+  /** An App's key, from the Keychain: the factory's, or the one the entry named holds. */
+  appKey(entry?: string): Promise<string>;
+  /** A request to GitHub's API with an App's own JWT or token. */
+  asApp: AppRequest;
   /** Every manifest the cluster's profile renders from this checkout. */
   rendered(): Resource[];
   /** The store, as the proofs' role. */
@@ -194,7 +197,29 @@ export const TAKERS = {
     const { installations } = await context.gh<{ installations: Installation[] }>(
       `/orgs/${ORGANISATION}/installations?per_page=100`,
     );
-    const { held, lines } = judgeInstallations(installations);
+    const judged = judgeInstallations(installations);
+    let { held } = judged;
+    const lines = [...judged.lines];
+    const { slug, clientId, key, repositories } = APPS.scratch;
+    // Not installed, as between the harness's runs it may be, it reaches nothing.
+    for (const installation of installations.filter((i) => i.app_slug === slug)) {
+      try {
+        const live = await repositoriesOf(
+          installation.id,
+          { clientId, privateKey: await context.appKey(key) },
+          context.asApp,
+        );
+        const on = judgeRepositories(slug, repositories, live);
+        held &&= on.held;
+        lines.push(on.line);
+      } catch (error) {
+        // Unread is never as declared.
+        held = false;
+        lines.push(
+          `✗ ${slug}: where it is installed could not be read: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
     return { held, output: text(...lines) };
   },
   bypass: async (context) => {

@@ -206,9 +206,12 @@ describe('a flag', () => {
       widen: { to: { stage: 'preview' } },
       pictures: { page: '/', off: { hash: 'a'.repeat(64) }, on: { hash: 'b'.repeat(64) } },
     });
-    expect(passed.needs[0]?.evidence).toBe(
-      '23 of 24 checks passed with it on, against 23 of 24 with it off: none that passed with it off failed. No probe knows a new feature: judge the pages off and on before you widen.',
-    );
+    const found =
+      '23 of 24 checks passed with it on, against 23 of 24 with it off: none that passed with it off failed. No probe knows a new feature:';
+    expect(passed.needs[0]?.evidence).toEqual({
+      martin: `${found} judge the pages off and on before you widen.`,
+      visitor: `${found} Martin judges the pages off and on before he widens.`,
+    });
     expect(foldItems(item.events)[0]?.outcome).toBe('needs-you');
     expect(block()).toMatchObject({ checked: { stage: 'checks', outcome: 'passed', at: START + 80 * 60_000 } });
 

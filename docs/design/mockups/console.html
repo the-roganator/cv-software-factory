@@ -3522,7 +3522,7 @@ const MOVES = [
     bench: true,
     left: 'Left as it is, the scan fails from 16 Nov 04:17 UTC.',
     pins: [['pnpm-lock.yaml', '@anthropic-ai/claude-agent-sdk 0.4.2 → 0.4.3'], ['apps/factory/package.json:14', '^0.4.2 → ^0.4.3']] },
-  // Held by a person: a revert on main, changes asked for, a head taken out of the merge queue.
+  // Held by Martin: a revert on main, changes asked for, a head taken out of the merge queue.
   { key: 'undici', st: 'wait', g: 'held', withheld: true, lockfile: false, name: 'undici', pin: 'pnpm-lock.yaml', from: '7.16.0', to: '7.18.2', c: [0, 2, 1, 0], due: 'in 3 days', h: 72, route: 'issue', pr: 1357,
     why: '{You} reverted its move on main (#1354), so the factory leaves it unmade until its target changes. Issue #1357 says so. The day’s lockfile moves are one pull request, so it holds the other two with it.',
     alsoHeld: [['ws', '8.18.2 → 8.18.3', 'clears 1 High'], ['tar', '7.4.3 → 7.5.1', 'clears 1 High']],
@@ -3631,7 +3631,7 @@ const DONE = [
 const PATCH_GROUPS = [
   ['approve', 'Yours to approve', 'Martin’s to approve', 'Ready on GitHub, and waiting for a yes.', 'Approve'],
   ['bench', 'Waits for your bench run', 'Waits for Martin’s bench run', 'A move of the agent loop itself: it goes once a bench run on Claude passes on its branch.', 'Run the bench'],
-  ['held', 'Held by you', 'Held by a person', 'Someone stopped it on GitHub, and it waits until that is undone.', 'Held'],
+  ['held', 'Held by you', 'Held by Martin', 'Someone stopped it on GitHub, and it waits until that is undone.', 'Held'],
   ['stuck', 'Tried and stopped', 'Tried and stopped', 'The factory made the move, and something stopped it.', 'Stopped'],
   ['hand', 'Yours to do by hand', 'Martin’s to do by hand', 'Nothing the factory may write: a workflow, the cluster, a line no longer built.', 'By hand'],
   ['martin', null, 'Waits on Martin', 'A package in a lockfile, withheld while it has an open finding.', 'Waits on Martin'],

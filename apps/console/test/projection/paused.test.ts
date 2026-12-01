@@ -245,7 +245,7 @@ describe('a canary paused for Martin, in Needs you', () => {
     const { needs } = project(events, paused().at(7));
     expect(needs.holds).toEqual([]);
     expect(needs.canary).toMatchObject({
-      kicker: 'A canary paused for you',
+      kicker: { martin: 'A canary paused for you', visitor: 'A canary paused for Martin' },
       label: 'v1.0.1',
       workItem: undefined,
       title: 'v1.0.1, which carries no work item',

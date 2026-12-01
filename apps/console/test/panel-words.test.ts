@@ -145,6 +145,7 @@ describe('what Patching’s rows say', () => {
     expect(pill('example/ingress')).toEqual(['An issue', 1361]);
     expect(pill('k3s')).toEqual(['Your cluster', 1345]);
     expect(pill('@example/agent-sdk')).toEqual(['Your bench run', 1352]);
+    expect(pill('@example/agent-sdk', VISITOR)).toEqual(['Martin’s bench run', 1352]);
     expect(pill('@example/parser')).toEqual(['The line', '1335']);
   });
 

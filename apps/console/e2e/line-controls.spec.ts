@@ -150,7 +150,7 @@ test('a visitor sees every control read-only, and no Stop or Start', async ({ pa
     'Every ticket',
   ]);
   // Off by default on the laptop's profile, the harness's.
-  await expect(panel.getByRole('switch', { name: /Alerts to your phone \(Pushover\)/ })).not.toBeChecked();
+  await expect(panel.getByRole('switch', { name: /Alerts to Martin’s phone/ })).not.toBeChecked();
   const take = panel.getByRole('group', { name: 'What the line takes' });
   await expect(take.getByRole('button', { name: 'The next few' })).toHaveAttribute('aria-pressed', 'true');
   await expect(panel).toContainText('left to take');

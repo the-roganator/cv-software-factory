@@ -147,6 +147,9 @@ test('a visitor sees what waits on Martin, read only, and not his words on a vis
   await expect(review.locator('.kick b')).toHaveText('Held by review');
   await expect(review.locator('.ro')).toHaveText(['Approve', 'Answer in words', 'Back to the planner', 'Reject']);
   await expect(review).toContainText('Martin answers, signed in');
+  // It speaks of Martin, where his own card speaks to him.
+  await expect(review).toContainText('Sends it back to the coder, with Martin’s words as the reason.');
+  await expect(card(page, '1335').locator('.kick b')).toHaveText('Waiting for Martin’s merge');
   await expect(panel(page).getByRole('button', { name: 'Approve' })).toHaveCount(0);
   // A deploy moving by itself waits on nobody: no card here, and its sheet has it, headed for what it is.
   await expect(card(page, '1321')).toHaveCount(0);

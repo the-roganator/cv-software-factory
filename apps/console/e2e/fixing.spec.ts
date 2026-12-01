@@ -286,7 +286,7 @@ test.describe('tool marks', () => {
     // A spend cap's settings are a plain link beside its evidence, not a way.
     const spend = card('1319');
     await expect(spend.locator('.way')).toHaveCount(0);
-    await expect(spend.locator('p.ev').getByRole('link', { name: 'Raise the cap in the settings' })).toHaveAttribute(
+    await expect(spend.locator('p.ev').getByRole('link', { name: 'See the cap in the settings' })).toHaveAttribute(
       'href',
       '?view=settings',
     );

@@ -9,7 +9,7 @@ import { capital, lower, plural, shortVersion, startOfDay } from '../format.ts';
 import { deployCaption, endedSinceMerge } from './fixing.ts';
 import { itemFlag, STAGE_NAME } from './flags.ts';
 import { deployRecord, type ItemState } from './items.ts';
-import { holdKicker } from './needs.ts';
+import { holdNoteWords } from './needs.ts';
 import { endedAt, inFlight, type Release, SIGNALLED } from './release.ts';
 
 export type Status = 'idle' | 'working' | 'returning' | 'passing' | 'blocked' | 'failed';
@@ -377,8 +377,8 @@ function noteOf(item: ItemState, stage: Stage, behind = false): string {
 }
 
 /**
- * A kicker after "Needs you · ", in lower case but for the one that opens with a station's name: "held by a gate",
- * "Verify asks you". The line's tests hold that one to its capital.
+ * A hold's kicker, as a visitor reads it, after "Needs you · ", in lower case but for the one that opens with a station's name: "held by a gate",
+ * "Verify asks Martin". The line's tests hold that one to its capital.
  */
 const midSentence = (words: string) => (words.startsWith('Verify') ? words : lower(words));
 
@@ -405,8 +405,8 @@ function holdNote(item: ItemState, stage: Stage, behind: boolean): string {
     const [done, waiting] = deployCaption(ended, deployRecord(item), true);
     return `Needs you · ${ended ? `${done}, ` : ''}${waiting}`;
   }
-  // Every other hold in its card's words, never the agent's own: those are on its sheet and its card.
-  if (item.hold) return `Needs you · ${midSentence(holdKicker(item, item.hold))}`;
+  // Every other hold in its card's words, as a visitor reads them, never the agent's own: those are on its sheet and its card.
+  if (item.hold) return `Needs you · ${midSentence(holdNoteWords(item, item.hold))}`;
   // An improvement out behind its flag, waiting for Martin to widen it.
   const flag = item.outcome === 'needs-you' ? itemFlag(item) : undefined;
   if (flag?.now.stage) return `Needs you · flag at ${STAGE_NAME[flag.now.stage.stage]} · waiting for Martin to widen`;

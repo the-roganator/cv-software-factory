@@ -21,7 +21,7 @@ export interface Who {
 }
 const you = ({ martin }: Who) => (martin ? 'you' : 'Martin');
 const You = ({ martin }: Who) => (martin ? 'You' : 'Martin');
-const your = ({ martin }: Who) => (martin ? 'your' : 'his');
+const your = ({ martin }: Who) => (martin ? 'your' : 'Martin’s');
 const Your = ({ martin }: Who) => (martin ? 'Your' : 'Martin’s');
 const yours = ({ martin }: Who) => (martin ? 'yours' : 'Martin’s');
 
@@ -49,7 +49,7 @@ export const GROUP_WORDS: Record<PatchGroup, { mine: string; his: string; line: 
   },
   held: {
     mine: 'Held by you',
-    his: 'Held by a person',
+    his: 'Held by Martin',
     line: 'Someone stopped it on GitHub, and it waits until that is undone.',
     word: 'Held',
   },
@@ -103,7 +103,7 @@ export function routeWords(row: PatchingRow, who: Who): string {
   if (pull) {
     if (pull.kind === 'dependabot') return 'Dependabot';
     if (pull.kind === 'issue') {
-      if (pull.issue === 'bench') return who.martin ? 'Your bench run' : 'Martin’s approval';
+      if (pull.issue === 'bench') return `${Your(who)} bench run`;
       return pull.issue === 'cluster' || cluster ? `${Your(who)} cluster` : 'An issue';
     }
     if (cluster) return `${Your(who)} cluster`;
@@ -292,7 +292,7 @@ export function whyWords(row: PatchingRow, who: Who): string {
       case 'with-reverted':
         return `It is made together with a move whose merge was undone on main, in the same files, so it waits until that move’s target changes. Issue ${named(pull)} says so.`;
       case 'changes-requested':
-        return `${You(who)} asked for changes on ${named(pull)}, so the review gate holds it at this head and every later one until ${you(who)} approve${who.martin ? '' : 's'} it or dismiss${who.martin ? '' : 'es'} ${your(who)} review.`;
+        return `${You(who)} asked for changes on ${named(pull)}, so the review gate holds it at this head and every later one until ${you(who)} approve${who.martin ? '' : 's'} it or dismiss${who.martin ? '' : 'es'} ${who.martin ? 'your' : 'his'} review.`;
       case 'dequeued':
         return `A person took ${named(pull)} out of the merge queue at its head, and the worker never queues that head again. A new head, or adding it to the queue by hand, ends the hold.`;
       case 'label':

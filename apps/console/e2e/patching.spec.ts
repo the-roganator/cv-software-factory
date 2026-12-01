@@ -100,7 +100,7 @@ test('a visitor reads what waits on Martin by what he does, what moves by itself
   );
   await expect(panel(page).locator('.pm-group h3')).toHaveText([
     'Martin’s to approve · 2',
-    'Held by a person · 2',
+    'Held by Martin · 2',
     'Tried and stopped · 3',
     'Martin’s to do by hand · 5',
     'Waits on Martin · 4',
@@ -371,7 +371,7 @@ test('a visitor’s card says what waits on Martin, the withheld apart', async (
   await expect(card(page).locator('h3')).toHaveText('16 patches wait on Martin');
   await expect(card(page).locator('.need-counts li')).toHaveText([
     '2 to approve',
-    '2 held by a person',
+    '2 held by Martin',
     '3 tried and stopped',
     '5 to do by hand',
     '4 waiting on Martin',

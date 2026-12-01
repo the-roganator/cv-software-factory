@@ -424,7 +424,7 @@ interface DeployWording {
   tick: (n: number, failed: string, deploy: DeployRecord | undefined) => string;
   ok: boolean | undefined;
   /** Its card's kicker in Needs you. */
-  kicker: string;
+  kicker: Said;
   /** The sheet's facts, after its link: "checks running". */
   fact: string;
   /** Its card's evidence in Needs you, after "Merged at 15:58.". */
@@ -452,6 +452,19 @@ function passedWhy({ waits, rule, said }: Pick<DeployRecord, 'waits' | 'rule' | 
 
 /** Whose a deploy is to merge, as its card says it: Martin's own card speaks to him, and a visitor reads of him. */
 export type Whose = 'yours' | 'Martin’s';
+
+/** Words everyone reads the same, or, where Martin's card speaks to him, his and a visitor's, which read of him. */
+export type Said = string | { martin: string; visitor: string };
+
+/** Words in the voice of who reads them. */
+export const saidTo = (said: Said, martin: boolean): string =>
+  typeof said === 'string' ? said : martin ? said.martin : said.visitor;
+
+/** Words about what is Martin's, "your" to him and "Martin’s" to a visitor. */
+export const saidOf = (say: (your: string) => string): Said => ({ martin: say('your'), visitor: say('Martin’s') });
+
+/** The kicker of a deploy that is Martin's: its card's, and its states' in `DEPLOY_WORDS`. */
+export const HIS_DEPLOY = saidOf((your) => `Waiting for ${your} deploy`);
 
 /** What follows a deploy pull request's checks passing, said before they have: the line's part, or Martin's. */
 const queuedOrHis = (whose: Whose) =>
@@ -485,7 +498,7 @@ const DEPLOY_WORDS: Record<DeployRecord['state'] | 'none', DeployWording> = {
     short: (n) => `deploy #${n} ready to merge`,
     tick: (n) => `Deploy #${n} carries it, and its checks passed`,
     ok: true,
-    kicker: 'Waiting for your deploy',
+    kicker: HIS_DEPLOY,
     fact: 'checks passed',
     evidence: (n, _, deploy, whose) =>
       deploy?.waits
@@ -506,7 +519,7 @@ const DEPLOY_WORDS: Record<DeployRecord['state'] | 'none', DeployWording> = {
     tick: (n, failed, deploy) =>
       `Deploy #${n} carries it; the merge queue took it out${deploy?.failed ? `, as ${failed} failed there` : ''}`,
     ok: false,
-    kicker: 'Waiting for your deploy',
+    kicker: HIS_DEPLOY,
     fact: 'out of the merge queue',
     evidence: (n, failed, deploy, whose) =>
       `Deploy #${n} carries it, and the merge queue took it out (${deploy?.reason ?? 'unknown'})${deploy?.failed ? `: ${failed} failed on its commit` : ''}. Merging it is ${whose}, on GitHub; a newer build moves it on, and the line tries again.`,
@@ -567,7 +580,7 @@ export function deployWords(
   short: string;
   tick: string;
   ok: boolean | undefined;
-  kicker: string;
+  kicker: Said;
   fact: string;
   evidence: string;
 } {

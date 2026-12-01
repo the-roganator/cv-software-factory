@@ -36,7 +36,7 @@ export const PROOFS = {
     for:
       'Each App installed in the organisation, read live, against the Apps declared in `scripts/github-settings.ts`: ' +
       'only those, each with exactly its declared permissions, and none writing Variables, Administration, Workflows, ' +
-      'secrets or environments.',
+      "secrets or environments; and the patching harness's on its two scratch copies alone, as GitHub tells that App.",
     mechanism: 'token-permission',
   },
   bypass: {

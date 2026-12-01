@@ -26,7 +26,7 @@ The skill's files are tracked; what a run makes and keeps is in the **state fold
 |---|---|
 | `TESTS.md` | The tests, Martin's. |
 | `baseline.env` | The baseline: the real commits, the merges reverted, the Dependabot pull requests kept. |
-| `app.env` | The scratch cluster's GitHub App's public ids. Its key is in the Keychain, `scratch-factory-github-app-key`. |
+| `app.env` | The scratch cluster's GitHub App's public ids, which `APPS.scratch` in `scripts/github-settings.ts` declares too. Its key is in the Keychain, `scratch-factory-github-app-key`. `make guardrails` reads with it that the App is on the two copies alone. |
 | `staged/` | The tests' set-ups no real merge can put back, as patches: `factory/` and `app/` on every baseline, `factory-x2/` on X2's alone. |
 | `bin/copies.sh` | The copies and the scratch cluster: build, check, reset, pin-images, the store. Its header lists every command. |
 | `bin/rulesets.sh` | The copy's branch rulesets (`main`, `branches`) off for one push of Martin's to `main` and on again, and on again on any exit that left them off (`rulesets.test.ts`); `tag main` is never turned off. `copies.sh` sources it. |

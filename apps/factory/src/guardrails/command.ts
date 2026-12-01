@@ -138,9 +138,26 @@ export async function run(args: string[]): Promise<number> {
       ) as T,
     firstParent: async () =>
       (await exec('git', ['-C', ROOT, 'rev-list', '--first-parent', '-n', '300', 'HEAD'])).stdout.trim().split('\n'),
-    appKey: async () => {
-      const { stdout } = await exec('security', ['find-generic-password', '-s', 'factory-github-app-key', '-w']);
+    appKey: async (entry = 'factory-github-app-key') => {
+      const { stdout } = await exec('security', ['find-generic-password', '-s', entry, '-w']);
       return Buffer.from(stdout.trim(), 'base64').toString('utf-8');
+    },
+    asApp: async (method, path, token, body) => {
+      const response = await fetch(`https://api.github.com${path}`, {
+        method,
+        headers: {
+          accept: 'application/vnd.github+json',
+          authorization: `Bearer ${token}`,
+          'user-agent': 'software-factory-guardrails',
+          'x-github-api-version': '2022-11-28',
+          ...(body !== undefined && { 'content-type': 'application/json' }),
+        },
+        signal: AbortSignal.timeout(30_000),
+        ...(body !== undefined && { body: JSON.stringify(body) }),
+      });
+      // Its status alone: no answer's words, which could hold a token.
+      if (!response.ok) throw new Error(`GitHub answered ${method} ${path} with ${response.status}`);
+      return response.json();
     },
     rendered: () => {
       manifests ??= render();

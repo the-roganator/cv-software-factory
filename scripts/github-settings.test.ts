@@ -352,6 +352,19 @@ describe('the GitHub Apps', () => {
     expect(Object.values(APPS.driftCheck.permissions)).toEqual(['read', 'read', 'read', 'read']);
   });
 
+  it('declare the patching harness’s as the harness names it, with the factory’s permissions, on its copies alone', () => {
+    const env = readFileSync('.claude/skills/patching-harness/app.env', 'utf-8');
+    expect(env).toContain(`SCRATCH_APP_SLUG=${APPS.scratch.slug}\n`);
+    expect(env).toContain(`SCRATCH_APP_ID=${APPS.scratch.id}\n`);
+    expect(env).toContain(`SCRATCH_APP_CLIENT_ID=${APPS.scratch.clientId}\n`);
+    const app = readFileSync('.claude/skills/patching-harness/bin/app.ts', 'utf-8');
+    expect(app).toContain(`const KEYCHAIN = '${APPS.scratch.key}';`);
+    expect(APPS.scratch.permissions).toEqual(APPS.factory.permissions);
+    const baseline = readFileSync('.claude/skills/patching-harness/baseline.env', 'utf-8');
+    const copies = ['FACTORY_COPY', 'APP_COPY'].map((n) => new RegExp(`^${n}=(.+)$`, 'm').exec(baseline)?.[1]);
+    expect(APPS.scratch.repositories).toEqual(copies);
+  });
+
   it('let the factory’s read the scan’s runs, and change none: no run started or cancelled, and no alert read', () => {
     expect(APPS.factory.permissions).not.toHaveProperty('security_events');
     expect(APPS.factory.permissions.actions).toBe('read');

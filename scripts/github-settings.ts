@@ -117,7 +117,7 @@ export type Permissions = Record<string, 'read' | 'write'>;
 /**
  * The organisation's GitHub Apps, what each may do, and what holds its key. None may write variables or administer
  * a repository: either would let it change what the gates read (the app's `AUTONOMY` variable) or the ruleset itself.
- * These say what each may hold; nothing here reads the installations.
+ * These say what each may hold, and, of the scratch App, where; nothing here reads the installations.
  */
 export const APPS = {
   /**
@@ -157,7 +157,41 @@ export const APPS = {
     holder: `drift-check.yml, from the "${DRIFT_CHECK_ENVIRONMENT.name}" environment`,
     permissions: { actions: 'read', administration: 'read', environments: 'read', metadata: 'read' },
   },
-} satisfies Record<string, { slug: string; id?: number; clientId?: string; holder: string; permissions: Permissions }>;
+  /**
+   * The patching harness's, for the scratch cluster (.claude/skills/patching-harness): the factory's permissions, on
+   * the two scratch copies alone. It writes contents, so what keeps it from the real two is where it is installed:
+   * `make guardrails` reads that live, with its key, and no other repository may be among them.
+   */
+  scratch: {
+    slug: 'the-roganator-scratch-factory',
+    id: 5774780,
+    clientId: 'Iv23liy57XMhlWYlOe5i',
+    holder: "Martin's Keychain, as `scratch-factory-github-app-key`, and the scratch cluster's GitHub worker",
+    key: 'scratch-factory-github-app-key',
+    permissions: {
+      actions: 'read',
+      checks: 'write',
+      contents: 'write',
+      issues: 'write',
+      metadata: 'read',
+      pull_requests: 'write',
+    },
+    repositories: ['the-roganator/cv-software-factory-scratch', 'the-roganator/cv-worlds-worst-website-scratch'],
+  },
+} satisfies Record<
+  string,
+  {
+    slug: string;
+    id?: number;
+    clientId?: string;
+    holder: string;
+    /** The Keychain entry that holds its key, where the proof of its repositories needs it. */
+    key?: string;
+    permissions: Permissions;
+    /** Every repository it may be installed on, where the proof reads that. */
+    repositories?: string[];
+  }
+>;
 
 /**
  * The ruleset on main (ADR 0014), which nobody bypasses: every change is a pull request, squash-merged, signed

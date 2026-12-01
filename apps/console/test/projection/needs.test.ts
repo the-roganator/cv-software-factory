@@ -443,12 +443,12 @@ describe('Needs you', () => {
       [
         { pullRequest: 41, commit: head(1), state: 'checking' },
         'Its deploy’s checks are running',
-        'Deploy #41 carries it, and its checks are running; once they pass, merging it is yours, on GitHub.',
+        'Deploy #41 carries it, and its checks are running. Once they pass, the line adds it to the merge queue where the review gate passes it as an exact pin and the autonomy level allows; otherwise merging it is yours, on GitHub.',
       ],
       [
         { pullRequest: 41, commit: head(1), state: 'failed', failed: ['Integration tests', 'Secret scan'] },
         'Its deploy’s checks failed',
-        'Deploy #41 carries it, and Integration tests and Secret scan failed on it. A newer build moves it on, and its checks run again.',
+        'Deploy #41 carries it, and Integration tests and Secret scan failed on it. Running it again is yours, on GitHub; a newer build moves it on too, and its checks run again.',
       ],
       [
         { pullRequest: 41, commit: head(2), state: 'passed' },
@@ -494,13 +494,14 @@ describe('Needs you', () => {
     // None yet: its image is being built and signed, and there is nothing to link.
     expect(at(2).need).toMatchObject({ kicker: 'Its deploy is being built', link: undefined });
     expect(String((at(2).need?.evidence as { text?: string } | undefined)?.text)).toMatch(
-      /^Merged at \d\d:\d\d\. The App opens the deploy pull request that carries it once its image is built and signed; merging that will be yours, on GitHub\.$/,
+      /^Merged at \d\d:\d\d\. The App opens the deploy pull request that carries it once its image is built and signed\. Once its checks pass, the line adds it to the merge queue where the review gate passes it as an exact pin and the autonomy level allows; otherwise merging it is yours, on GitHub\.$/,
     );
     expect(at(2).outcome).toBe('deploying');
     const THERE: Record<string, string | undefined> = {
       checking: 'checks',
       passed: 'deploy',
       queued: 'deploy-queued',
+      failed: 'deploy-failed',
       dequeued: 'deploy-dequeued',
     };
     steps.forEach(([change, kicker, text], i) => {
@@ -510,7 +511,11 @@ describe('Needs you', () => {
       expect(
         String((need?.evidence as { text?: string } | undefined)?.text).replace(/^Merged at \d\d:\d\d\. /, ''),
       ).toBe(text);
-      // The deploy pull request is the way on only while it is open and its checks have not failed: failed, closed or
+      // A visitor reads the same of Martin, never "yours".
+      expect(
+        String((need?.evidence as { visitor?: string } | undefined)?.visitor).replace(/^Merged at \d\d:\d\d\. /, ''),
+      ).toBe(text.replaceAll('yours', 'Martin’s'));
+      // The deploy pull request is the way on while it is open, its failed checks his to run again there: closed or
       // merged, a newer build or Argo CD moves the fix on, and the card offers no way there.
       expect(need?.way).toEqual(
         THERE[change.state]
@@ -525,11 +530,13 @@ describe('Needs you', () => {
           : undefined,
       );
       expect(need?.link).toBeUndefined();
-      // Only once its checks pass and the line has not queued it, or the queue took it out, is it Martin's: then its
-      // card says Needs you, flashing, and Needs you counts it.
+      // Only once its checks pass and the line has not queued it, or the queue took it out, is it Martin's to merge:
+      // then its card on the line says Needs you, flashing.
       const his = change.state === 'passed' || change.state === 'dequeued';
       expect(outcome).toBe(his ? 'needs-you' : 'deploying');
-      expect(need?.forMartin).toBe(his);
+      // Needs you lists and counts it then, and when a check failed on it, which nothing runs again for him: every
+      // other state moves by itself, and has no card there.
+      expect(need?.forMartin).toBe(his || change.state === 'failed');
     });
   });
 
@@ -561,8 +568,8 @@ describe('Needs you', () => {
         label: 'See sign and attest on GitHub',
       },
       way: undefined,
-      // Not his to merge: the count leaves it out, as for any deploy that is not his yet.
-      forMartin: false,
+      // Not his to merge, but his to run again: Needs you lists and counts it.
+      forMartin: true,
     });
     expect(text(5)).toBe(
       'The build of ccccccc that carries it was never signed: sign and attest did not succeed, so no deploy pull request carries it. Signing it again on GitHub, or a newer build its pipeline signs, carries it on.',
@@ -570,7 +577,7 @@ describe('Needs you', () => {
     expect(at(5).item?.outcome).toBe('deploying');
     // Its job run again, the build is signed: it waits for its deploy pull request, as before.
     merged.add(6, 'build.signed', 'factory', { commit: unsigned.commit, digest: unsigned.digest });
-    expect(at(6).need).toMatchObject({ kicker: 'Its deploy is being built', link: undefined });
+    expect(at(6).need).toMatchObject({ kicker: 'Its deploy is being built', link: undefined, forMartin: false });
     // A newer build whose signatures its check refuses, with no job that failed, links none.
     merged.add(7, 'build.unsigned', 'factory', {
       ...unsigned,

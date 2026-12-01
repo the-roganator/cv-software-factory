@@ -428,27 +428,34 @@ interface DeployWording {
   /** The sheet's facts, after its link: "checks running". */
   fact: string;
   /** Its card's evidence in Needs you, after "Merged at 15:58.". */
-  evidence: (n: number, failed: string, deploy: DeployRecord | undefined) => string;
+  evidence: (n: number, failed: string, deploy: DeployRecord | undefined, whose: Whose) => string;
 }
 
 /**
  * Why a deploy pull request whose checks passed is Martin's to merge, as its card's evidence goes on: what would let the
  * line add it to the merge queue itself, by why the line did not (`waits`).
  */
-function passedWhy({ waits, rule, said }: Pick<DeployRecord, 'waits' | 'rule' | 'said'>): string {
+function passedWhy({ waits, rule, said }: Pick<DeployRecord, 'waits' | 'rule' | 'said'>, whose: Whose): string {
   switch (waits) {
     case undefined:
-      return 'merging it is yours, on GitHub';
+      return `merging it is ${whose}, on GitHub`;
     case 'verdict':
-      return `the review gate did not pass it as an exact pin${rule ? ` (${rule})` : ''}, and the line adds only an exact pin to the merge queue: merging it is yours, on GitHub`;
+      return `the review gate did not pass it as an exact pin${rule ? ` (${rule})` : ''}, and the line adds only an exact pin to the merge queue: merging it is ${whose}, on GitHub`;
     case 'level':
-      return 'at Supervised the line adds nothing to the merge queue: merging it is yours, on GitHub, and at Guarded the line would add it';
+      return `at Supervised the line adds nothing to the merge queue: merging it is ${whose}, on GitHub, and at Guarded the line would add it`;
     case 'conflict':
-      return 'it conflicts with main, so the line cannot add it to the merge queue: putting that right or merging it is yours, on GitHub';
+      return `it conflicts with main, so the line cannot add it to the merge queue: putting that right or merging it is ${whose}, on GitHub`;
     case 'refused':
-      return `the line was refused when it added it to the merge queue${said ? ` (${said})` : ''}: merging it is yours, on GitHub`;
+      return `the line was refused when it added it to the merge queue${said ? ` (${said})` : ''}: merging it is ${whose}, on GitHub`;
   }
 }
+
+/** Whose a deploy is to merge, as its card says it: Martin's own card speaks to him, and a visitor reads of him. */
+export type Whose = 'yours' | 'Martin’s';
+
+/** What follows a deploy pull request's checks passing, said before they have: the line's part, or Martin's. */
+const queuedOrHis = (whose: Whose) =>
+  `the line adds it to the merge queue where the review gate passes it as an exact pin and the autonomy level allows; otherwise merging it is ${whose}, on GitHub.`;
 
 /**
  * The deploy pull request that carries a held fix, in the console's words, by its state; `none` is the pull request
@@ -462,8 +469,8 @@ const DEPLOY_WORDS: Record<DeployRecord['state'] | 'none', DeployWording> = {
     ok: undefined,
     kicker: 'Its deploy is being built',
     fact: 'not open yet',
-    evidence: () =>
-      'The App opens the deploy pull request that carries it once its image is built and signed; merging that will be yours, on GitHub.',
+    evidence: (_n, _failed, _deploy, whose) =>
+      `The App opens the deploy pull request that carries it once its image is built and signed. Once its checks pass, ${queuedOrHis(whose)}`,
   },
   checking: {
     short: (n) => `deploy #${n}’s checks running`,
@@ -471,8 +478,8 @@ const DEPLOY_WORDS: Record<DeployRecord['state'] | 'none', DeployWording> = {
     ok: undefined,
     kicker: 'Its deploy’s checks are running',
     fact: 'checks running',
-    evidence: (n) =>
-      `Deploy #${n} carries it, and its checks are running; once they pass, merging it is yours, on GitHub.`,
+    evidence: (n, _failed, _deploy, whose) =>
+      `Deploy #${n} carries it, and its checks are running. Once they pass, ${queuedOrHis(whose)}`,
   },
   passed: {
     short: (n) => `deploy #${n} ready to merge`,
@@ -480,10 +487,10 @@ const DEPLOY_WORDS: Record<DeployRecord['state'] | 'none', DeployWording> = {
     ok: true,
     kicker: 'Waiting for your deploy',
     fact: 'checks passed',
-    evidence: (n, _, deploy) =>
+    evidence: (n, _, deploy, whose) =>
       deploy?.waits
-        ? `Deploy #${n} carries it, and its checks passed; ${passedWhy(deploy)}. A release that carries it ends this wait by itself.`
-        : `Deploy #${n} carries it, and its checks passed: merging it is yours, on GitHub, and a release that carries it ends this wait by itself.`,
+        ? `Deploy #${n} carries it, and its checks passed; ${passedWhy(deploy, whose)}. A release that carries it ends this wait by itself.`
+        : `Deploy #${n} carries it, and its checks passed: merging it is ${whose}, on GitHub, and a release that carries it ends this wait by itself.`,
   },
   queued: {
     short: (n) => `deploy #${n} in the merge queue`,
@@ -501,8 +508,8 @@ const DEPLOY_WORDS: Record<DeployRecord['state'] | 'none', DeployWording> = {
     ok: false,
     kicker: 'Waiting for your deploy',
     fact: 'out of the merge queue',
-    evidence: (n, failed, deploy) =>
-      `Deploy #${n} carries it, and the merge queue took it out (${deploy?.reason ?? 'unknown'})${deploy?.failed ? `: ${failed} failed on its commit` : ''}. Merging it is yours, on GitHub; a newer build moves it on, and the line tries again.`,
+    evidence: (n, failed, deploy, whose) =>
+      `Deploy #${n} carries it, and the merge queue took it out (${deploy?.reason ?? 'unknown'})${deploy?.failed ? `: ${failed} failed on its commit` : ''}. Merging it is ${whose}, on GitHub; a newer build moves it on, and the line tries again.`,
   },
   failed: {
     short: (n) => `deploy #${n}’s checks failed`,
@@ -510,8 +517,8 @@ const DEPLOY_WORDS: Record<DeployRecord['state'] | 'none', DeployWording> = {
     ok: false,
     kicker: 'Its deploy’s checks failed',
     fact: 'checks failed',
-    evidence: (n, failed) =>
-      `Deploy #${n} carries it, and ${failed} failed on it. A newer build moves it on, and its checks run again.`,
+    evidence: (n, failed, _deploy, whose) =>
+      `Deploy #${n} carries it, and ${failed} failed on it. Running it again is ${whose}, on GitHub; a newer build moves it on too, and its checks run again.`,
   },
   merged: {
     short: (n) => `deploy #${n} merged, waiting for Argo CD`,
@@ -553,7 +560,10 @@ function unsignedWords(build: UnsignedBuild): ReturnType<typeof deployWords> {
  * Where the deploy pull request that carries a held fix stands, in each place's words (`DEPLOY_WORDS`); or, while the
  * build that carries it is not signed, that build's (`unsignedWords`).
  */
-export function deployWords(deploy: DeployRecord | UnsignedBuild | undefined): {
+export function deployWords(
+  deploy: DeployRecord | UnsignedBuild | undefined,
+  whose: Whose = 'yours',
+): {
   short: string;
   tick: string;
   ok: boolean | undefined;
@@ -571,7 +581,7 @@ export function deployWords(deploy: DeployRecord | UnsignedBuild | undefined): {
     ok: words.ok,
     kicker: words.kicker,
     fact: words.fact,
-    evidence: words.evidence(n, failed, deploy),
+    evidence: words.evidence(n, failed, deploy, whose),
   };
 }
 

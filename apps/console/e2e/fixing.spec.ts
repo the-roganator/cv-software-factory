@@ -259,12 +259,18 @@ test.describe('tool marks', () => {
     const card = (workItem: string) =>
       page.locator('article.needs .need').filter({ has: page.getByText(`#${workItem} ·`, { exact: false }) });
     // A sample's merge and deploy: the way comes first, "Merge" and GitHub's mark as on any card, but their pull
-    // requests never existed, so it links nowhere, as the sheet's facts do not, and says why.
+    // requests never existed, so it links nowhere, as the sheet's facts do not, and says why. The deploy moves by
+    // itself, its checks running, so its card is on its work item's sheet, not in Needs you.
     for (const [workItem, verb, pullRequest] of [
       ['1311', 'Merge', 1312],
       ['1321', 'Deploy', 1331],
     ] as const) {
-      const answers = card(workItem).locator('.answers');
+      if (verb === 'Deploy') {
+        await expect(card(workItem)).toHaveCount(0);
+        await page.goto(consoleUrl({ item: workItem, sheet: true }));
+      }
+      const held = verb === 'Deploy' ? page.getByRole('dialog').locator('.sheet-moving .need') : card(workItem);
+      const answers = held.locator('.answers');
       const way = answers.locator('.answer').first().locator('.way');
       // A screen reader hears the pull request's number too, as it does not see the card's kicker beside it.
       await expect(way.locator('.way-words')).toHaveText(verb);
@@ -275,6 +281,8 @@ test.describe('tool marks', () => {
       await expect(answers).toContainText('A sample’s pull request: it never existed, so it links nowhere.');
       await expect(answers.getByRole('link')).toHaveCount(0);
     }
+    await page.goto(consoleUrl({}));
+    await ready(page);
     // A spend cap's settings are a plain link beside its evidence, not a way.
     const spend = card('1319');
     await expect(spend.locator('.way')).toHaveCount(0);

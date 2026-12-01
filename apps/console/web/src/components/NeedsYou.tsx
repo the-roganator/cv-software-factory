@@ -87,7 +87,9 @@ function Evidence({ need, martin }: { need: Need; martin: boolean }) {
       ) : evidence.kind === 'needs' ? (
         <NeedsEvidence evidence={evidence} />
       ) : (
-        <p className="ev">{evidence.text}</p>
+        <p className="ev">
+          {evidence.kind === 'words' && !martin ? (evidence.visitor ?? evidence.text) : evidence.text}
+        </p>
       )}
       {note && <p className="ev">{note}</p>}
       {link && (
@@ -184,8 +186,8 @@ const WAY_DOES: Record<WayThere, (n: number) => { martin: string; visitor: strin
     visitor: `Martin sees why there, and merges #${n} once it can. ${MERGED}`,
   }),
   checks: (n) => ({
-    martin: `Opens #${n} on GitHub, to merge it once its checks pass. ${RELEASED}`,
-    visitor: `Martin merges #${n} there once its checks pass. ${RELEASED}`,
+    martin: `Opens #${n} on GitHub, where its checks are running: once they pass, the line adds it to the merge queue, or it is yours to merge. ${RELEASED}`,
+    visitor: `#${n}’s checks are running there: once they pass, the line adds it to the merge queue, or Martin merges it. ${RELEASED}`,
   }),
   deploy: (n) => ({
     martin: `Opens #${n} on GitHub to merge it. ${RELEASED}`,
@@ -194,6 +196,10 @@ const WAY_DOES: Record<WayThere, (n: number) => { martin: string; visitor: strin
   'deploy-queued': (n) => ({
     martin: `Opens #${n} on GitHub, in the merge queue, which merges it once its checks pass there. ${RELEASED}`,
     visitor: `The line added #${n} to the merge queue there, which merges it once its checks pass. ${RELEASED}`,
+  }),
+  'deploy-failed': (n) => ({
+    martin: `Opens #${n} on GitHub, to see what failed and run it again. Once its checks pass, the line adds it to the merge queue, or it is yours to merge.`,
+    visitor: `Martin sees what failed on #${n} there, and runs it again. Once its checks pass, the line adds it to the merge queue, or he merges it.`,
   }),
   'deploy-dequeued': (n) => ({
     martin: `Opens #${n} on GitHub, to see why the merge queue took it out and merge it once it can. ${RELEASED}`,
@@ -336,11 +342,14 @@ function Foot({ workItem, onOpen, martin }: { workItem: string | undefined; mart
   );
 }
 
+/** A hold's card: ruled in `attn` only where it has something for Martin, so a deploy moving by itself, on its sheet, is not. */
+const CARD = (need: Need) => (need.forMartin ? 'need raised ruled' : 'need raised');
+
 /** A card, read only: each answer a label beside what it does, and who answers. */
 function ReadOnlyCard({ need, onOpen }: { need: Need } & Placed) {
   const id = useId();
   return (
-    <article className="need raised ruled" {...named(id, need.kicker, onOpen)}>
+    <article className={CARD(need)} {...named(id, need.kicker, onOpen)}>
       <Kick need={need} />
       {onOpen && <h3 id={id}>{need.title}</h3>}
       <Evidence need={need} martin={false} />
@@ -415,7 +424,7 @@ function MartinsCard({ need, token, onOpen }: { need: Need; token: string } & Pl
   };
 
   return (
-    <article className="need raised ruled" {...named(id, need.kicker, onOpen)} aria-busy={busy || undefined}>
+    <article className={CARD(need)} {...named(id, need.kicker, onOpen)} aria-busy={busy || undefined}>
       <Kick need={need} />
       {onOpen && <h3 id={id}>{need.title}</h3>}
       <Evidence need={need} martin />
@@ -768,14 +777,14 @@ interface NeedsYouProps {
 export function NeedsYou({ needs, flags, admin, app, now, onOpen, onPatching, onMoved }: NeedsYouProps) {
   const martin = admin.kind === 'martin';
   const { holds, canary, patching, answered } = needs;
-  // A deploy that is not his to merge yet keeps its card, but does not wait on him.
-  const waiting =
-    holds.filter((need) => need.forMartin).length + flags.needs.length + (canary ? 1 : 0) + (patching ? 1 : 0);
+  // A deploy moving by itself has nothing for him: its work item's row and sheet say where it stands.
+  const his = holds.filter((need) => need.forMartin);
+  const waiting = his.length + flags.needs.length + (canary ? 1 : 0) + (patching ? 1 : 0);
   // Patching's card, holds, the canary and flags together, oldest first.
   const none = { hold: undefined, flag: undefined, canary: undefined, patch: undefined };
   const cards = [
     ...(patching ? [{ ...none, since: patching.since, key: 'patching', patch: patching }] : []),
-    ...holds.map((need) => ({ ...none, since: need.since, key: need.hold, hold: need })),
+    ...his.map((need) => ({ ...none, since: need.since, key: need.hold, hold: need })),
     ...(canary ? [{ ...none, since: canary.since, key: `canary-${canary.release.id}`, canary }] : []),
     ...flags.needs.map((need) => ({ ...none, since: need.since, key: `flag-${need.flag}`, flag: need })),
   ].sort((a, b) => a.since - b.since);
@@ -812,8 +821,8 @@ export function NeedsYou({ needs, flags, admin, app, now, onOpen, onPatching, on
       ) : (
         <p className="help">
           {martin ? 'Nothing waits on you.' : 'Nothing waits on Martin.'} A hold lands here when the line or triage
-          needs a person: a spec to approve, a pull request a gate held, a fix waiting for {martin ? 'your' : 'his'}{' '}
-          deploy, a flag waiting to be widened.
+          needs a person: a spec to approve, a pull request a gate held, a deploy that is {martin ? 'yours' : 'his'} to
+          merge, a flag waiting to be widened.
         </p>
       )}
       {answered.length > 0 && (
@@ -848,7 +857,9 @@ export function NeedsYou({ needs, flags, admin, app, now, onOpen, onPatching, on
 
 /**
  * What waits on Martin for one work item, at the head of its sheet: its hold's card and its flag's, the same cards as
- * in Needs you, untitled, since the sheet's title is the work item's. A visitor reads them as Waiting on Martin.
+ * in Needs you, untitled, since the sheet's title is the work item's. A visitor reads them as Waiting on Martin. A
+ * deploy moving by itself, which Needs you leaves out, has its card here alone, headed for what it is: nothing waits on
+ * him, and Reject is still his.
  */
 export function WaitsOnMartin({
   hold,
@@ -868,19 +879,33 @@ export function WaitsOnMartin({
   onMoved: () => void;
 }) {
   if (!hold && !canary && !flag) return null;
+  // A deploy moving by itself waits on nobody: its card has a section of its own, never under what waits on him.
+  const his = hold?.forMartin ? hold : undefined;
+  const moving = hold && !hold.forMartin ? hold : undefined;
+  const card = (need: Need) =>
+    admin.kind === 'martin' ? (
+      <MartinsCard key={need.hold} need={need} token={admin.session.token} />
+    ) : (
+      <ReadOnlyCard need={need} />
+    );
   return (
-    <section className="sec sheet-needs" aria-labelledby="sheet-needs-title">
-      <h3 id="sheet-needs-title">{admin.kind === 'martin' ? 'Needs you' : 'Waiting on Martin'}</h3>
-      <div className="needs-list">
-        {hold &&
-          (admin.kind === 'martin' ? (
-            <MartinsCard key={hold.hold} need={hold} token={admin.session.token} />
-          ) : (
-            <ReadOnlyCard need={hold} />
-          ))}
-        {canary && <CanaryCard key={canary.release.id} need={canary} admin={admin} />}
-        {flag && <FlagCard need={flag} row={row} admin={admin} app={app} onMoved={onMoved} />}
-      </div>
-    </section>
+    <>
+      {(his || canary || flag) && (
+        <section className="sec sheet-needs" aria-labelledby="sheet-needs-title">
+          <h3 id="sheet-needs-title">{admin.kind === 'martin' ? 'Needs you' : 'Waiting on Martin'}</h3>
+          <div className="needs-list">
+            {his && card(his)}
+            {canary && <CanaryCard key={canary.release.id} need={canary} admin={admin} />}
+            {flag && <FlagCard need={flag} row={row} admin={admin} app={app} onMoved={onMoved} />}
+          </div>
+        </section>
+      )}
+      {moving && (
+        <section className="sec sheet-needs sheet-moving" aria-labelledby="sheet-moving-title">
+          <h3 id="sheet-moving-title">Waiting for its deploy</h3>
+          <div className="needs-list">{card(moving)}</div>
+        </section>
+      )}
+    </>
   );
 }

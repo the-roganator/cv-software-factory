@@ -924,6 +924,18 @@ export function deployWaitsForMartin(item: Pick<ItemState, 'hold' | 'deploy' | '
 }
 
 /**
+ * Whether a work item held for a deploy has anything for Martin to do, which is what Needs you lists and counts: the
+ * deploy is his to merge or retry (`deployWaitsForMartin`), a required check failed on the deploy pull request, or the
+ * build that carries it was not signed, whose job only he can run again. Every other wait moves by itself (the build,
+ * the checks, the merge queue, Argo CD, the next build's after a close), and the work item's row and sheet say where
+ * it stands.
+ */
+export function deployNeedsMartin(item: Pick<ItemState, 'hold' | 'deploy' | 'unsigned' | 'releaseStopped'>): boolean {
+  if (item.hold?.cause !== 'deploy') return false;
+  return deployWaitsForMartin(item) || item.unsigned !== undefined || item.deploy?.state === 'failed';
+}
+
+/**
  * What a work item held for a deploy waits on, as the console says it (`deployWords`): its build, while the line's
  * latest word is that its pipeline did not sign it; else the deploy pull request that carries it, as last recorded.
  */

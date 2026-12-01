@@ -45,9 +45,11 @@ test('Martin answers a card, which moves to Answered today, and gives his passke
   await enrolThroughTheDoor(page, await harness.code());
   await page.goto('/?motion=off');
   await expect(panel(page).getByRole('heading', { level: 2 })).toHaveText('Needs you');
-  // Ten holds, #1294's flag and Patching's card, but #1321's deploy is not his yet, its checks running: its card stays,
-  // out of the count.
+  // Nine holds, #1294's flag and Patching's card. #1321's deploy moves by itself, its checks running: nothing of it is
+  // his, so it has no card here, and its row on the line and its sheet say where it stands.
   await expect(panel(page).locator('.count-attn')).toHaveText('11 waiting');
+  await expect(panel(page).locator('.need')).toHaveCount(11);
+  await expect(card(page, '1321')).toHaveCount(0);
 
   await test.step('Approving the planner’s question asks for nothing', async () => {
     const question = card(page, '1300');
@@ -146,13 +148,20 @@ test('a visitor sees what waits on Martin, read only, and not his words on a vis
   await expect(review.locator('.ro')).toHaveText(['Approve', 'Answer in words', 'Back to the planner', 'Reject']);
   await expect(review).toContainText('Martin answers, signed in');
   await expect(panel(page).getByRole('button', { name: 'Approve' })).toHaveCount(0);
-  // A deploy takes only his rejection: approving or words would leave it waiting just the same.
-  await expect(card(page, '1321').locator('.ro')).toHaveText(['Reject']);
-  await expect(card(page, '1321').locator('.kick b')).toHaveText('Its deploy’s checks are running');
+  // A deploy moving by itself waits on nobody: no card here, and its sheet has it, headed for what it is.
+  await expect(card(page, '1321')).toHaveCount(0);
+  await page.goto('/?motion=off&item=1321&sheet');
+  const deploy = page.getByRole('dialog').locator('.sheet-moving');
+  await expect(deploy.getByRole('heading', { level: 3 })).toHaveText('Waiting for its deploy');
+  await expect(deploy.locator('.need')).not.toHaveClass(/ruled/);
+  await expect(deploy.locator('.kick b')).toHaveText('Its deploy’s checks are running');
+  // It takes only his rejection: approving or words would leave it waiting just the same.
+  await expect(deploy.locator('.ro')).toHaveText(['Reject']);
   // A sample's deploy pull request never existed: the card names it, and links nowhere.
-  await expect(card(page, '1321').locator('.way .way-words')).toHaveText('Deploy');
-  await expect(card(page, '1321').locator('.way .toolmark-github')).toBeVisible();
-  await expect(card(page, '1321').getByRole('link')).toHaveCount(0);
+  await expect(deploy.locator('.way .way-words')).toHaveText('Deploy');
+  await expect(deploy.locator('.way .toolmark-github')).toBeVisible();
+  await expect(deploy.getByRole('link')).toHaveCount(0);
+  await page.goto('/?motion=off');
   // His words on the visitor's suggestion stay his; his approval of the planner's question is public.
   const today = panel(page).locator('.answered');
   await expect(today).toContainText(

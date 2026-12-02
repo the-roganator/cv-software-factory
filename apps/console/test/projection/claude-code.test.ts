@@ -42,6 +42,8 @@ describe('Martin’s link to a Claude Code session', () => {
     // A ticket the line has not taken has no issue yet, and still has its link.
     const untaken = sheetOf(real('2200').events, '2200')?.claude?.href;
     expect(promptOf(untaken)).toContain('It has no issue here yet.');
+    // It names its work item by number all the same, which every work item has.
+    expect(promptOf(untaken)).toContain("each alone on its line: “Work item 2200”, and this session's link.");
     expect(promptOf(untaken)).not.toContain('Refs #');
     const href = sheetOf(real('2201').add(2, 'issue.opened', 'factory', issue).events, '2201')?.claude?.href;
     for (const link of [untaken, href]) {
@@ -69,7 +71,8 @@ describe('Martin’s link to a Claude Code session', () => {
     expect(prompt).toContain('Its issue here is #57. Its pull request is #88.');
     // What holds it, as its hold's card says it to Martin.
     expect(prompt).toContain('holding it (“The planner asks”). Read the issue and the pull request,');
-    expect(prompt).toContain('put “Refs #57” in its description, with no closing keyword');
+    expect(prompt).toContain("each alone on its line: “Work item 2202”, and this session's link.");
+    expect(prompt).toContain('Put “Refs #57” in it too, with no closing keyword such as Fixes or Closes.');
     for (const untrusted of [held.reason, pushed.title, payloads.signal.check]) expect(prompt).not.toContain(untrusted);
   });
 

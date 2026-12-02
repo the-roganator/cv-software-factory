@@ -9,9 +9,12 @@
  * anything else a signal or an agent wrote at length: that text is untrusted, and the session reads the issue itself,
  * where GitHub has it as the line wrote it. A title is the factory's own words (triage makes a ticket's from its table
  * of symptoms and the route, and an improvement's is from Martin's request or its spec), and it is made plain and cut
- * short as a visitor's report is before it is shown. Where the work item has its issue, the prompt asks for a
- * reference that does not close it (the line closes its own issues), and for the session's link. A ticket the line has
- * not taken has no issue yet, and needs no reference: its sense looks again as the line takes it.
+ * short as a visitor's report is before it is shown.
+ *
+ * It asks that a pull request's description end with a line naming the work item by its number, and with the
+ * session's link: the two things the factory may read back from a pull request of Martin's. Every work item has a
+ * number, where a ticket the line has not taken has no issue yet. Where there is an issue it asks for a reference to
+ * it too, for GitHub's own cross-reference, and one that does not close it: the line closes its own issues.
  */
 import { REPOSITORIES } from '../repositories.ts';
 import type { ItemState } from './items.ts';
@@ -49,10 +52,9 @@ export function claudeCodePrompt({ workItem, title, issue, pullRequest, held }: 
   const ask = held
     ? `The factory's line is holding it (“${held}”). ${reads ? `Read ${reads}, tell me what you find, and help` : 'Help'} me get it moving. Change nothing until I say so.`
     : `${reads ? `Read ${reads} first. ` : ''}I want to think it through with you before anything is built: ask me what I have in mind, then explore, design and plan with me. Change nothing until I say so.`;
-  const after =
-    issue === undefined
-      ? "If I ask for a pull request, put this session's link on a line of its own at the end of its description."
-      : `If I ask for a pull request, put “Refs #${issue}” in its description, with no closing keyword such as Fixes or Closes, and this session's link on a line of its own at the end.`;
+  const refs =
+    issue === undefined ? '' : ` Put “Refs #${issue}” in it too, with no closing keyword such as Fixes or Closes.`;
+  const after = `If I ask for a pull request, end its description with two lines, each alone on its line: “Work item ${workItem}”, and this session's link.${refs}`;
   return [first, ask, after].join('\n\n');
 }
 

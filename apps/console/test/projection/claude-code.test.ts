@@ -109,3 +109,32 @@ describe('Martin’s link to a Claude Code session', () => {
     expect(sheetOf(closed.events, '2205')?.claude).toBeUndefined();
   });
 });
+
+describe('a session’s pull request on the sheet', () => {
+  const SESSION = 'https://claude.ai/code/session_01Q76SzxfESmPvXpZi9mfXQZ';
+
+  it('is listed apart from the work item’s own pull request, as it last stood, with the way back', () => {
+    const { events } = real('2210')
+      .add(2, 'pull-request.pushed', 'coder', pushed)
+      .add(3, 'session.changed', 'factory', { pullRequest: 130, state: 'open' })
+      .add(4, 'session.changed', 'factory', { pullRequest: 131, state: 'open', session: SESSION })
+      .add(5, 'session.changed', 'factory', { pullRequest: 130, state: 'closed' });
+    const sheet = sheetOf(events, '2210');
+    expect(sheet?.sessions).toEqual([
+      { pullRequest: 130, stands: 'closed unmerged', resume: undefined },
+      { pullRequest: 131, stands: 'open', resume: SESSION },
+    ]);
+    // The line's own pull request is still the work item's.
+    expect(sheet?.card.pullRequest).toBe(88);
+  });
+
+  it('says merged, and has none where the line recorded none', () => {
+    const { events } = real('2211').add(2, 'session.changed', 'factory', {
+      pullRequest: 130,
+      state: 'merged',
+      session: SESSION,
+    });
+    expect(sheetOf(events, '2211')?.sessions).toEqual([{ pullRequest: 130, stands: 'merged', resume: SESSION }]);
+    expect(sheetOf(real('2212').events, '2212')?.sessions).toEqual([]);
+  });
+});

@@ -675,6 +675,10 @@ footer.foot a.foot-key:hover {
 .claude-code .toolmark {
   background: currentColor;
 }
+/* Which pull request a session opened, beside the link into it. */
+.claude-code .opened {
+  color: var(--text-muted);
+}
 a.claude-code {
   text-decoration: underline 1px var(--line-strong);
   text-underline-offset: 4px;

@@ -274,7 +274,17 @@ Every worker checks that the line is running before it takes work, and heeds a s
 - Martin is told of the stop, however it was made, at Inform ([alerting](ALERTING.md#security-events));
 - a release of the app in flight is aborted ([progressive delivery](PROGRESSIVE-DELIVERY.md)), unless its stable version has no pod ready to serve, which would leave nothing to serve the app (the stop says so, and whether it goes out is Martin's); which the release watch records as `release.aborted` by `stop` ([release and verify](RELEASE-AND-VERIFY.md#its-events)): from the console, by the admin service, after the stop is recorded, with a control that says it came with the stop; from the command line, by `scripts/abort-canaries.sh`, which records nothing, so the line tells its abort by time.
 
-A stopped line still watches the app's releases: it records whatever they do (a start, a step, a promotion, a rollback, an analysis error, an abort) and sends a rollback's signals to the inbox, where they wait. It moves no work item, and a dry run's releases wait for it to start.
+A stopped line still watches the app's releases: it records whatever they do (a start, a step, a promotion, a rollback, an analysis error, an abort) and sends a rollback's signals to the inbox, where they wait. It records the pull requests of Martin's Claude Code sessions too ([a session's pull request](#a-sessions-pull-request)). It moves no work item, and a dry run's releases wait for it to start.
+
+## A session's pull request
+
+Martin works on a work item in Claude Code cloud sessions he starts from its sheet ([console](CONSOLE.md)). When a session opens a pull request, the line records it on the work item, so the sheet links it and leads him back into the session (`line/sessions.ts`).
+
+- **The pass.** Once a minute, beside the release watch, and so while the line is stopped too, which is when he works in one. It reads the GitHub worker's `sessionPulls` ([Martin's sessions](GITHUB-WORKER.md#martins-sessions)): his open pull requests from `claude/` branches of the app's repository, each with the work item its description names and the session's address.
+- **Which work item.** The one the description names by its number, whether the line has taken it or not: only one the store has and that is open, never a sample's or an attack's. A number that is no such work item ties nothing.
+- **The record.** `session.changed`, on the work item: the pull request's number, where it stands (`open`, `merged`, `closed`) and the session's address when the description gave it. The line appends one when a pull request is first seen, and again only when this changes (a link added, a close, a merge, a reopening), comparing with its latest record of that pull request, so a line that starts again appends nothing twice. Only the line's role may append it ([event store](EVENT-STORE.md#martins-commands)), and its public view leaves out the session's address, which opens for Martin alone.
+- **As GitHub says.** A pull request recorded open that the worker no longer lists is read by its number, and recorded as merged or closed only when GitHub says so. One still open stays as recorded, whatever its description says now.
+- **Nothing else.** The pull request is Martin's: the gates judge it as any of his, and he merges it. It is never the work item's own (`pull-request.pushed`), so the line builds, reviews and merges nothing for it, and no release carries the work item because of it. Once its change is released, a held work item's sense looks again as after any release ([held and waiting work items](RELEASE-AND-VERIFY.md#held-and-waiting-work-items)), and a ticket not yet taken is looked at as the line takes it.
 
 ## The soak check
 

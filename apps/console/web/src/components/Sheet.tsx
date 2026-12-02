@@ -49,7 +49,7 @@ import { backWords } from '../projection/release.ts';
 import { REPORT_KEPT_DAYS } from '../projection/report.ts';
 import { projectSheet, scrubbed, TARGET } from '../projection/sheet.ts';
 import { kindName, ONGOING, OutcomeWord, spendWords } from './Card.tsx';
-import { ClaudeCodeLink } from './ClaudeCode.tsx';
+import { ClaudeCodeLink, ResumeSessions } from './ClaudeCode.tsx';
 import { FlagSection } from './FlagSheet.tsx';
 import { CATEGORY_NAME, Glyph } from './Glyph.tsx';
 import { LogoMark, ToolMark, type ToolName } from './Logos.tsx';
@@ -474,6 +474,22 @@ function Raised({ sheet, index, count, motion, rise, onStep, onClose, app, admin
                 )}
               </Fact>
             )}
+            {/* Martin's own pull requests for it, each from a Claude Code session: never the line's, above. */}
+            {sheet.sessions.length > 0 && (
+              <Fact name="From a session">
+                {sheet.sessions.map(({ pullRequest, stands }) => (
+                  <span key={pullRequest} className="session-pull">
+                    {/* As the pull request's: a sample's never existed, so it links nowhere. */}
+                    {card.sample ? (
+                      `#${pullRequest}`
+                    ) : (
+                      <OnGitHub href={`${APP_REPO}/pull/${pullRequest}`}>#{pullRequest}</OnGitHub>
+                    )}
+                    <small>Martin’s own · {stands}</small>
+                  </span>
+                ))}
+              </Fact>
+            )}
             {sheet.deploy?.deploy && sheet.deploy.deploy.state !== 'unsigned' && (
               <Fact name="Deploy">
                 {/* As the pull request's: a sample's deploy pull request never existed either. */}
@@ -517,6 +533,12 @@ function Raised({ sheet, index, count, motion, rise, onStep, onClose, app, admin
             {sheet.claude && admin.kind === 'martin' && (
               <Fact name="New session">
                 <ClaudeCodeLink claude={sheet.claude} />
+              </Fact>
+            )}
+            {/* His way back into each session that opened a pull request for it. */}
+            {sheet.sessions.some((s) => s.resume) && admin.kind === 'martin' && (
+              <Fact name="Resume session">
+                <ResumeSessions sessions={sheet.sessions} sample={card.sample} />
               </Fact>
             )}
           </dl>

@@ -15,7 +15,11 @@
  * session's link: the two things the factory may read back from a pull request of Martin's. Every work item has a
  * number, where a ticket the line has not taken has no issue yet. Where there is an issue it asks for a reference to
  * it too, for GitHub's own cross-reference, and one that does not close it: the line closes its own issues.
+ *
+ * What comes back is the line's doing, not the console's: it records a session's pull request on the work item the
+ * description names (`session.changed`), and the sheet shows it, with the session's address as his way back in.
  */
+import { type PayloadOf, SESSION_LINK } from '@software-factory/events';
 import { REPOSITORIES } from '../repositories.ts';
 import type { ItemState } from './items.ts';
 import { reportText } from './report.ts';
@@ -83,3 +87,30 @@ export function claudeCode(item: ItemState, held: string | undefined): ClaudeCod
   ].join('&');
   return { href: `${START}?${query}` };
 }
+
+/** A pull request one of Martin's sessions opened for a work item, as the sheet shows it. */
+export interface SessionPull {
+  pullRequest: number;
+  /** Where it stands, in the sheet's words. */
+  stands: string;
+  /** The way back into the session, for Martin: none in a visitor's events, which never carry it. */
+  resume: string | undefined;
+}
+
+const STANDS: Record<PayloadOf<'session.changed'>['state'], string> = {
+  open: 'open',
+  merged: 'merged',
+  closed: 'closed unmerged',
+};
+
+/**
+ * The sessions' pull requests of a work item, as the line recorded them from GitHub. The way back is drawn as a link
+ * only when it is a Claude Code session's address and nothing else, checked here again: a session wrote the
+ * description it came from.
+ */
+export const sessionPulls = (item: Pick<ItemState, 'sessions'>): SessionPull[] =>
+  item.sessions.map(({ pullRequest, state, session }) => ({
+    pullRequest,
+    stands: STANDS[state],
+    resume: session !== undefined && SESSION_LINK.test(session) ? session : undefined,
+  }));

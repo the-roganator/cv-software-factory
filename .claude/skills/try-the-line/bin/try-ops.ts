@@ -22,6 +22,8 @@ interface PodSpec {
 interface Item {
   kind: string;
   metadata: { name: string; generation: number; ownerReferences?: { kind: string }[] };
+  /** An Argo CD Application's sync asked for and not yet finished. */
+  operation?: unknown;
   spec: PodSpec & {
     replicas?: number;
     template: { spec: PodSpec };
@@ -34,6 +36,7 @@ interface Item {
     updatedReplicas?: number;
     availableReplicas?: number;
     sync?: { status?: string };
+    operationState?: { phase?: string };
     health?: { status?: string };
     initContainerStatuses?: { image?: string; imageID?: string }[];
     containerStatuses?: { image?: string; imageID?: string }[];
@@ -135,6 +138,8 @@ export const ops: Ops = {
       syncPolicy: app.spec.syncPolicy,
       sync: app.status?.sync?.status ?? 'Unknown',
       health: app.status?.health?.status ?? 'Unknown',
+      // Asked for (`operation` set) and not yet taken up, or taken up and not finished.
+      syncing: app.operation != null || ['Running', 'Terminating'].includes(app.status?.operationState?.phase ?? ''),
     };
   },
   pauseRoot() {

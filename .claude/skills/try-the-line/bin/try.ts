@@ -88,6 +88,8 @@ export interface Root {
   syncPolicy: Record<string, unknown> | undefined;
   sync: string;
   health: string;
+  /** Whether a sync operation is asked for or running: pausing root stops the next one, never this one. */
+  syncing: boolean;
 }
 export interface Line {
   state: 'started' | 'stopped' | 'never';
@@ -851,6 +853,9 @@ function opened(ops: Ops, path: string, options: BeginOptions): void {
 
   ops.pauseRoot();
   ops.say('Argo CD root paused.');
+  // A sync already running (the one `try end` starts by giving root its policy back) goes on writing main's copies:
+  // wait it out before anything is pointed, or it puts what the try points back under it.
+  waitForSync(ops);
   ops.setFactoryImages(['Audit']);
   ops.say(`${POLICY} on Audit; the other policies untouched.`);
   // After root is paused, whose prune would take an added object straight away; before the deployments are pointed,
@@ -881,11 +886,73 @@ function opened(ops: Ops, path: string, options: BeginOptions): void {
     const on = Object.keys(d.images).length ? state.tag : "main's images";
     ops.say(`${d.name} on ${on}${d.env.length ? `, with ${d.env.map((v) => v.name).join(', ')}` : ''}.`);
   }
+  // A sync that started as root was paused (Argo CD read the policy before the pause) writes past the wait above.
+  const back = movedBack(ops, state);
+  if (back.length) {
+    throw new Refused(
+      `put back since this begin pointed it, by Argo CD or by hand:\n  ${back.join('\n  ')}\n\`try end\`, then begin again`,
+    );
+  }
   state.phase = 'open';
   writeState(path, state);
   ops.say(
     `The try of ${options.branch} (${commit.slice(0, 8)}) is open. \`try status\` says what it changed; \`try end\` puts it all back.`,
   );
+}
+
+/** How long a begin waits for a sync of root's that was running when it paused root. */
+const SYNC_WAIT_MS = 300_000;
+
+/** How long root must show no sync, read at either end, to count as quiet: Argo CD publishes a sync it has taken up a
+ * moment after it takes it up, so one read alone can miss one. */
+const QUIET_MS = 10_000;
+
+/** Whether root shows no sync now and still none once QUIET_MS has passed. */
+function quiet(ops: Ops): boolean {
+  if (ops.root().syncing) return false;
+  ops.sleep(QUIET_MS);
+  return !ops.root().syncing;
+}
+
+function waitForSync(ops: Ops): void {
+  const deadline = ops.now().getTime() + SYNC_WAIT_MS;
+  let waited = false;
+  while (!quiet(ops)) {
+    if (!waited) {
+      ops.say("Waiting for Argo CD root's sync to finish: pausing root stops the next, not one already running.");
+      waited = true;
+    }
+    if (ops.now().getTime() >= deadline) {
+      throw new Refused(
+        "Argo CD root is still syncing five minutes after it was paused: nothing is pointed at the try's images. `try end` puts back what was changed",
+      );
+    }
+    ops.sleep(5_000);
+  }
+  if (waited) ops.say("Argo CD root's sync is over.");
+}
+
+/** Whether an image is one this try pointed a deployment at: its own digest references, never another try's. */
+const pointed = (image: string | undefined, state: State): boolean =>
+  image !== undefined && state.nodeRefs.includes(image);
+
+/** Each change the try made to a deployment that is not there now: put back by Argo CD or by hand, not by `try end`. */
+export function movedBack(ops: Ops, state: State): string[] {
+  const live = new Map(ops.deployments().map((d) => [d.name, d]));
+  return state.deployments.flatMap((moved) => {
+    const d = live.get(moved.name);
+    if (!d) return [`${moved.name} is gone`];
+    const images = Object.keys(moved.images).flatMap((name) => {
+      const image = d.containers.find((c) => c.name === name)?.image;
+      return pointed(image, state) ? [] : [`${d.name}'s ${name} is on ${image ?? 'nothing'}, not the try's`];
+    });
+    const vars = moved.env.flatMap((v) => {
+      const value = d.env.find((e) => e.container === v.container && e.name === v.name)?.value;
+      const kept = v.image ? pointed(value, state) : value === v.to;
+      return kept ? [] : [`${d.name}'s ${v.container} has ${v.name}=${value ?? '(unset)'}, not the try's`];
+    });
+    return [...images, ...vars];
+  });
 }
 
 /** Seconds to a deadline, at least one, so a rollout past it is asked once and not waited for. */
@@ -908,6 +975,8 @@ export function notBack(ops: Ops, state: State): string[] {
     wrong.push(`Argo CD root's sync policy is ${JSON.stringify(root.syncPolicy ?? null)}`);
   if (root.sync !== 'Synced' || root.health !== 'Healthy')
     wrong.push(`Argo CD root is ${root.sync} and ${root.health}`);
+  // A sync the policy just started still writes main's copies: the cluster is not settled until it ends.
+  if (root.syncing) wrong.push('Argo CD root is still syncing');
   const policies = ops.policies();
   for (const [name, actions] of Object.entries(state.policies)) {
     if (!sameJSON(policies[name], actions))
@@ -1114,12 +1183,19 @@ export function end(ops: Ops, path: string, options: EndOptions, lockPath: strin
   }
   for (const i of state.images) if (!i.existed && ops.hasLocal(i.ref)) ops.removeLocal(i.ref);
 
-  let wrong = notBack(ops, state);
+  // Back only once it is back still a moment later: the sync root's policy starts may not show yet at the first read.
+  const settled = (): string[] => {
+    const first = notBack(ops, state);
+    if (first.length) return first;
+    ops.sleep(QUIET_MS);
+    return notBack(ops, state);
+  };
+  let wrong = settled();
   // What is wrong by hand only a person puts right: no use waiting on it.
   const waiting = (w: string[]): boolean => w.some((x) => !/, (applied|changed) by hand, /.test(x));
   while (wrong.length && waiting(wrong) && ops.now().getTime() < deadline) {
     ops.sleep(10_000);
-    wrong = notBack(ops, state);
+    wrong = settled();
   }
   if (wrong.length) {
     ops.say(
@@ -1189,6 +1265,12 @@ export function status(ops: Ops, path: string, lockPath: string): void {
     );
   }
   if (state.byHand.length) ops.say(byHandLines(state, ops).join('\n'));
+  const back = state.phase === 'open' ? movedBack(ops, state) : [];
+  if (back.length) {
+    ops.say(
+      `Put back since the begin, by Argo CD or by hand, so the try is not running as begun:\n  ${back.join('\n  ')}\n\`try end\`, then begin again.`,
+    );
+  }
   try {
     const added = ops.added(state.commit);
     if (added.some((p) => p.startsWith(MIGRATIONS))) {

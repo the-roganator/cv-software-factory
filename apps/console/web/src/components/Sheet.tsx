@@ -515,7 +515,7 @@ function Raised({ sheet, index, count, motion, rise, onStep, onClose, app, admin
             <Fact name="Code written by humans">{plural(sheet.facts.humanLines, 'line')}</Fact>
             {/* Martin's own way out to a session on it: no visitor has one to start. */}
             {sheet.claude && admin.kind === 'martin' && (
-              <Fact name="Session">
+              <Fact name="New session">
                 <ClaudeCodeLink claude={sheet.claude} />
               </Fact>
             )}

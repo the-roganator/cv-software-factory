@@ -1,6 +1,6 @@
 /**
  * Martin's link to a Claude Code session on a work item (`projection/claude-code.ts`): Claude's mark and the two
- * words, opening claude.ai in a new tab with the repository, the environment and the prompt filled in. It tells
+ * words, on the sheet alone, opening claude.ai in a new tab with the repository, the environment and the prompt filled in. It tells
  * claude.ai nothing of where he came from. A sample's is the same two words and no link, as its pull request's number
  * is: it is not work on the app, so a session would have nothing to do.
  */

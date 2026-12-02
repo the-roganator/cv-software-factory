@@ -161,24 +161,21 @@ test('approving an improvement’s spec carries the key, and asks for the passke
   await expect(form).toHaveCount(0);
 });
 
-test('Martin has his way out to Claude Code on a hold’s card and on its sheet, and a visitor has none', async ({
-  page,
-}) => {
-  // A visitor first: the card and the sheet say nothing of it.
+test('Martin has his way out to Claude Code on a work item’s sheet, and a visitor has none', async ({ page }) => {
+  // A visitor first: the sheet says nothing of it.
   await page.goto('/?motion=off&item=1335&sheet');
   const sheet = page.getByRole('dialog', { name: /parser moves past a critical finding/ });
   await expect(sheet.getByText('Model spend')).toBeVisible();
   await expect(page.locator('.claude-code')).toHaveCount(0);
   await signIn(page);
-  // The samples' #1335 is held: its card in Needs you has the way out, at its foot.
-  const foot = page.locator('.need', { hasText: 'parser moves past a critical finding' }).locator('.need-foot');
-  await expect(foot.locator('.claude-code')).toHaveText('Claude Code');
+  await page.goto('/?motion=off&item=1335&sheet');
+  // One of the sheet's facts, and nowhere else on the page: a hold's card has none.
+  await expect(page.locator('.claude-code')).toHaveCount(1);
+  await expect(sheet.locator('dt', { hasText: 'New session' })).toHaveCount(1);
+  const fact = sheet.locator('dd', { has: page.locator('.claude-code') });
+  await expect(fact).toHaveText('Claude Code');
   // A sample is not work on the app, so its way out is named and links nowhere, as its pull request's number does.
-  await expect(foot.getByRole('link')).toHaveCount(0);
-  await foot.getByRole('button', { name: 'Open the work item' }).click();
-  // On the sheet it is one of the facts, once: the hold's card at the sheet's head has no foot.
-  await expect(sheet.locator('.claude-code')).toHaveCount(1);
-  await expect(sheet.locator('dl .claude-code')).toHaveText('Claude Code');
+  await expect(fact.getByRole('link')).toHaveCount(0);
 });
 
 test('a visitor opens the same “+”, read-only, with Martin’s latest request', async ({ page }) => {

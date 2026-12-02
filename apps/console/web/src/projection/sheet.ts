@@ -30,6 +30,7 @@ import {
   type RoundsNow,
   reviewThread,
   roundsNow,
+  saidTo,
   startsPass,
   type ThreadReview,
 } from './fixing.ts';
@@ -1293,6 +1294,6 @@ export function projectSheet(view: View, item: string): Sheet | undefined {
   return {
     ...sheet(state, folded.versions, view.releases, t, flag),
     needs,
-    claude: needs.hold ? needs.hold.claude : claudeCode(state, undefined),
+    claude: claudeCode(state, needs.hold && saidTo(needs.hold.kicker, true)),
   };
 }

@@ -1,5 +1,5 @@
 /**
- * Martin's link to a Claude Code session on a work item: when the sheet and a hold's card have one, where it goes,
+ * Martin's link to a Claude Code session on a work item: when its sheet has one, where it goes,
  * and that its prompt is the console's own words and the work item's numbers, never anything a signal carried.
  */
 import { describe, expect, it } from 'vitest';
@@ -62,19 +62,15 @@ describe('Martin’s link to a Claude Code session', () => {
       .add(2, 'issue.opened', 'factory', issue)
       .add(3, 'pull-request.pushed', 'factory', pushed)
       .add(4, 'hold.started', 'planner', held).events;
-    const view = project(events, T);
-    const [need] = view.needs.holds;
-    const prompt = promptOf(need?.claude?.href);
+    const prompt = promptOf(sheetOf(events, '2202')?.claude?.href);
     expect(prompt).toContain(
       `work item 2202 of the software factory that looks after this repository, titled “${TITLE}”.`,
     );
     expect(prompt).toContain('Its issue here is #57. Its pull request is #88.');
-    // What holds it, as its card's kicker says it to Martin.
+    // What holds it, as its hold's card says it to Martin.
     expect(prompt).toContain('holding it (“The planner asks”). Read the issue and the pull request,');
     expect(prompt).toContain('put “Refs #57” in its description, with no closing keyword');
     for (const untrusted of [held.reason, pushed.title, payloads.signal.check]) expect(prompt).not.toContain(untrusted);
-    // The sheet's is the same link: the card at its head has none of its own.
-    expect(projectSheet(view, '2202')?.claude).toEqual(need?.claude);
   });
 
   it('makes the title plain and cuts it short, as a visitor’s report is before it is shown', () => {

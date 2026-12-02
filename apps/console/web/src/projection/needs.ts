@@ -42,7 +42,6 @@ import {
 import { ENQUEUES } from '@software-factory/policy/line';
 import { GUARDRAIL_HOLDS, IMPROVEMENT_STEP_UP, SHARE_STEP_UP } from '../access.ts';
 import { APP_REPO, AUTONOMY, clock, duration, jobUrl, money, shortVersion, startOfDay } from '../format.ts';
-import { type ClaudeCode, claudeCode } from './claude-code.ts';
 import { deployWords, HIS_DEPLOY, type Said, saidOf, saidTo, type Whose } from './fixing.ts';
 import { deployNeedsMartin, deployRecord, deployWaitsForMartin, type Hold, type ItemState } from './items.ts';
 import { type PatchingDay, type PatchingNeed, patchingNeed } from './patch-needs.ts';
@@ -121,8 +120,6 @@ export interface Need {
   way:
     | { verb: 'Merge' | 'Deploy' | 'Review'; pullRequest: number; href: string | undefined; there: WayThere }
     | undefined;
-  /** Martin's link to a Claude Code session on the work item, told what holds it: his alone, on his card. */
-  claude: ClaudeCode | undefined;
   answers: AnswerRow[];
   /**
    * On a work item a visitor's report opened, what its ticket points at, from the page as the factory read it: what
@@ -712,7 +709,6 @@ export function needsView(items: readonly ItemState[], t: number, flight?: Relea
           link: linkOf(item, hold.cause),
           note: noteOf(hold),
           way: wayOf(item, hold.cause),
-          claude: claudeCode(item, saidTo(kicker, true)),
           answers: rows,
           reported: reportedOf(item),
           aboutReport,

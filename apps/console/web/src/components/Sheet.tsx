@@ -49,6 +49,7 @@ import { backWords } from '../projection/release.ts';
 import { REPORT_KEPT_DAYS } from '../projection/report.ts';
 import { projectSheet, scrubbed, TARGET } from '../projection/sheet.ts';
 import { kindName, ONGOING, OutcomeWord, spendWords } from './Card.tsx';
+import { ClaudeCodeLink } from './ClaudeCode.tsx';
 import { FlagSection } from './FlagSheet.tsx';
 import { CATEGORY_NAME, Glyph } from './Glyph.tsx';
 import { LogoMark, ToolMark, type ToolName } from './Logos.tsx';
@@ -512,6 +513,12 @@ function Raised({ sheet, index, count, motion, rise, onStep, onClose, app, admin
             <Fact name={ongoing ? 'So far' : 'Start to finish'}>{duration(card.durationMs)}</Fact>
             <Fact name="Model spend">{card.calls ? spendWords(card) : 'none'}</Fact>
             <Fact name="Code written by humans">{plural(sheet.facts.humanLines, 'line')}</Fact>
+            {/* Martin's own way out to a session on it: no visitor has one to start. */}
+            {sheet.claude && admin.kind === 'martin' && (
+              <Fact name="Session">
+                <ClaudeCodeLink claude={sheet.claude} />
+              </Fact>
+            )}
           </dl>
           {sheet.close && admin.kind === 'martin' && (
             <CloseCard

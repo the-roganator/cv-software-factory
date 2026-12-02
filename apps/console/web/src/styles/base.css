@@ -657,6 +657,35 @@ footer.foot a.foot-key:hover {
 .toolmark-github {
   mask-image: url("../marks/github.svg");
 }
+.toolmark-claude {
+  mask-image: url("../marks/claude.svg");
+}
+/*
+ * Martin's link to a Claude Code session: the mark and the two words, never apart across lines. The mark takes the
+ * text's colour, as the words do, and only the words are underlined. A sample's is the same with no link.
+ */
+.claude-code {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  white-space: nowrap;
+  text-decoration: none;
+}
+.claude-code .toolmark {
+  background: currentColor;
+}
+a.claude-code {
+  text-decoration: underline 1px var(--line-strong);
+  text-underline-offset: 4px;
+}
+a.claude-code:hover {
+  text-decoration-color: var(--text);
+}
+span.claude-code {
+  color: var(--text-muted);
+  cursor: default;
+}
 /* A line that begins with a tool's mark: the mark beside its first line of text, however many lines follow. */
 .tooled {
   display: flex;

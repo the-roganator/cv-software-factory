@@ -33,6 +33,7 @@ import { FLAG_STEP_UP } from '../access.ts';
 import type { Admin } from '../admin.ts';
 import { clock, count, inWords, shortVersion, when } from '../format.ts';
 import { previewHref } from '../profile.ts';
+import type { ClaudeCode } from '../projection/claude-code.ts';
 import {
   type CanaryNeed,
   dueWords,
@@ -52,6 +53,7 @@ import {
 } from '../projection/index.ts';
 import { REPOSITORIES } from '../repositories.ts';
 import { CanaryAnswers } from './Canary.tsx';
+import { ClaudeCodeLink } from './ClaudeCode.tsx';
 import { FlagDialog, stageWords } from './Flags.tsx';
 import { ToolMark } from './Logos.tsx';
 import { Shot } from './Pictures.tsx';
@@ -329,10 +331,15 @@ interface Placed {
 }
 
 /**
- * A card's foot: "Open the work item", in Needs you only, since the sheet is the work item; and, for a visitor, who
- * answers. Nothing, when it has neither.
+ * A card's foot: "Open the work item", in Needs you only, since the sheet is the work item; for Martin, on a hold's
+ * card there, his link to a Claude Code session on it; and, for a visitor, who answers. Nothing, when it has none.
  */
-function Foot({ workItem, onOpen, martin }: { workItem: string | undefined; martin: boolean } & Placed) {
+function Foot({
+  workItem,
+  onOpen,
+  martin,
+  claude,
+}: { workItem: string | undefined; martin: boolean; claude?: ClaudeCode | undefined } & Placed) {
   if ((!onOpen || !workItem) && martin) return null;
   return (
     <div className="need-foot">
@@ -341,6 +348,8 @@ function Foot({ workItem, onOpen, martin }: { workItem: string | undefined; mart
           Open the work item
         </button>
       )}
+      {/* Martin's own, and in Needs you only: the sheet has it once, among its facts. */}
+      {onOpen && martin && claude && <ClaudeCodeLink claude={claude} />}
       {!martin && <span>Martin answers, signed in</span>}
     </div>
   );
@@ -506,7 +515,7 @@ function MartinsCard({ need, token, onOpen }: { need: Need; token: string } & Pl
         ))}
       </div>
       <Refusal text={writes.refusal} />
-      <Foot workItem={need.workItem} onOpen={onOpen} martin />
+      <Foot workItem={need.workItem} onOpen={onOpen} martin claude={need.claude} />
     </article>
   );
 }

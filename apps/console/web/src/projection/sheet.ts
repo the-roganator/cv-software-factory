@@ -20,6 +20,7 @@ import { attackLimitMs } from '@software-factory/policy/attacks';
 import { FLAG_STEP_UP } from '../access.ts';
 import { clock, listed, plural, shortVersion } from '../format.ts';
 import { attackStory, isFinish, isLaunch, limitOf, verdictAt } from './attacks.ts';
+import { type ClaudeCode, claudeCode } from './claude-code.ts';
 import {
   type Attempt,
   attempts,
@@ -201,6 +202,8 @@ export interface Sheet {
   shipped: Shipped[];
   /** Its issue in the app's repository, linked as its pull request is. */
   issue: ItemState['issue'];
+  /** Martin's link to a Claude Code session on it, told what holds it if anything does: none once it has closed. */
+  claude: ClaudeCode | undefined;
   /** For an improvement out behind its flag: the flag, in place of Release and Verify. */
   flag: FlagSheet | undefined;
   /**
@@ -1001,7 +1004,7 @@ export function sheet(
   shipped: readonly Release[],
   t: number,
   flag?: FlagRow,
-): Omit<Sheet, 'needs'> {
+): Omit<Sheet, 'needs' | 'claude'> {
   const end = item.closedAt ?? t;
   const own = shipped.filter((r) => r.items.some((i) => i.number === item.number));
   const byId = new Map(own.map((r) => [r.id, r]));
@@ -1287,5 +1290,9 @@ export function projectSheet(view: View, item: string): Sheet | undefined {
     canary: waits.canary,
     flag: state.kind === 'improvement' ? view.flags.needs.find((need) => need.workItem === item) : undefined,
   };
-  return { ...sheet(state, folded.versions, view.releases, t, flag), needs };
+  return {
+    ...sheet(state, folded.versions, view.releases, t, flag),
+    needs,
+    claude: needs.hold ? needs.hold.claude : claudeCode(state, undefined),
+  };
 }

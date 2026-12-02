@@ -161,6 +161,26 @@ test('approving an improvement’s spec carries the key, and asks for the passke
   await expect(form).toHaveCount(0);
 });
 
+test('Martin has his way out to Claude Code on a hold’s card and on its sheet, and a visitor has none', async ({
+  page,
+}) => {
+  // A visitor first: the card and the sheet say nothing of it.
+  await page.goto('/?motion=off&item=1335&sheet');
+  const sheet = page.getByRole('dialog', { name: /parser moves past a critical finding/ });
+  await expect(sheet.getByText('Model spend')).toBeVisible();
+  await expect(page.locator('.claude-code')).toHaveCount(0);
+  await signIn(page);
+  // The samples' #1335 is held, with its issue: its card in Needs you has the way out, at its foot.
+  const foot = page.locator('.need', { hasText: 'parser moves past a critical finding' }).locator('.need-foot');
+  await expect(foot.locator('.claude-code')).toHaveText('Claude Code');
+  // A sample's issue never existed, so its way out is named and links nowhere, as its pull request's number does.
+  await expect(foot.getByRole('link')).toHaveCount(0);
+  await foot.getByRole('button', { name: 'Open the work item' }).click();
+  // On the sheet it is one of the facts, once: the hold's card at the sheet's head has no foot.
+  await expect(sheet.locator('.claude-code')).toHaveCount(1);
+  await expect(sheet.locator('dl .claude-code')).toHaveText('Claude Code');
+});
+
 test('a visitor opens the same “+”, read-only, with Martin’s latest request', async ({ page }) => {
   await page.goto('/?motion=off');
   await page.getByRole('button', { name: 'How Martin asks for an improvement' }).click();

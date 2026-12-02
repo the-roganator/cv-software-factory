@@ -129,12 +129,16 @@ test('Martin reads the full events, previews as a visitor, and comes back', asyn
 test('Martin has his way out to Claude Code on a work item’s sheet, and a visitor is told it is his', async ({
   page,
 }) => {
-  // A visitor first: the sheet names it, links nowhere, and says whose it is.
+  // A visitor first: the sheet names it, links nowhere, and its tooltip says what it does when signed in.
   await page.goto('/?motion=off&item=1335&sheet');
   const sheet = page.getByRole('dialog', { name: /parser moves past a critical finding/ });
   await expect(sheet.locator('dt', { hasText: 'New session' })).toHaveCount(1);
   const fact = sheet.locator('dd', { has: page.locator('.claude-code') });
-  await expect(fact).toHaveText('Claude CodeOn a real work item, Martin starts a session from here, signed in.');
+  await expect(fact).toHaveText('Claude Code');
+  await expect(fact.locator('.claude-code')).toHaveAttribute(
+    'title',
+    'Start a Claude Code session on a real work item when signed in.',
+  );
   await expect(fact.getByRole('link')).toHaveCount(0);
   // A second passkey, on a second device: the admin service holds two at most.
   await virtualPasskey(page);

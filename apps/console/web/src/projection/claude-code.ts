@@ -118,17 +118,17 @@ export const sessionPulls = (item: Pick<ItemState, 'sessions'>): SessionPull[] =
 export interface ClaudeWay {
   /** The fact's name on the sheet. */
   name: 'Resume session' | 'New session';
-  /** The pull request the session to resume opened. */
-  opened: number | undefined;
   /** Where it leads, for Martin: none for a visitor, or on a sample. */
   href: string | undefined;
-  /** What a visitor is told, under the words: none for Martin. */
-  whose: string | undefined;
+  /** Where it leads nowhere, why, as its tooltip. */
+  title: string | undefined;
 }
+
+const NO_SAMPLE = 'A sample is not work on the app, so there is no session on it.';
 
 /**
  * The way into Claude Code a sheet offers, or none. The latest session's pull request decides: Martin resumes it when
- * the line recorded its address, and a visitor, whose events never carry one, is told he can.
+ * the line recorded its address, and a visitor, whose events never carry one, is told what it does when signed in.
  */
 export function claudeWay(
   claude: ClaudeCode | undefined,
@@ -138,23 +138,22 @@ export function claudeWay(
 ): ClaudeWay | undefined {
   const latest = sessions.at(-1);
   if (latest && (viewer === 'visitor' || latest.resume)) {
+    const href = viewer === 'martin' && !sample ? latest.resume : undefined;
     return {
       name: 'Resume session',
-      opened: latest.pullRequest,
-      href: viewer === 'martin' && !sample ? latest.resume : undefined,
-      whose: viewer === 'visitor' ? 'Martin picks the session up again from here, signed in.' : undefined,
+      href,
+      title: href ? undefined : viewer === 'visitor' ? 'Resume this Claude Code session when signed in.' : NO_SAMPLE,
     };
   }
   if (!claude) return undefined;
+  const href = viewer === 'martin' ? claude.href : undefined;
   return {
     name: 'New session',
-    opened: undefined,
-    href: viewer === 'martin' ? claude.href : undefined,
-    whose:
-      viewer !== 'visitor'
-        ? undefined
-        : sample
-          ? 'On a real work item, Martin starts a session from here, signed in.'
-          : 'Martin starts a session on this work item from here, signed in.',
+    href,
+    title: href
+      ? undefined
+      : viewer === 'martin'
+        ? NO_SAMPLE
+        : `Start a Claude Code session on ${sample ? 'a real' : 'this'} work item when signed in.`,
   };
 }

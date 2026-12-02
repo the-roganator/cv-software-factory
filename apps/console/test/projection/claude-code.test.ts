@@ -148,15 +148,13 @@ describe('the sheet’s one way into Claude Code', () => {
   it('is a new session until a session has opened a pull request, and then that session, the latest alone', () => {
     expect(claudeWay(claude, [], 'martin', false)).toEqual({
       name: 'New session',
-      opened: undefined,
       href: claude.href,
-      whose: undefined,
+      title: undefined,
     });
     expect(claudeWay(claude, [older, latest], 'martin', false)).toEqual({
       name: 'Resume session',
-      opened: 131,
       href: SESSION,
-      whose: undefined,
+      title: undefined,
     });
     // A work item that has closed has no new session to start, and still has its session to go back to.
     expect(claudeWay(undefined, [latest], 'martin', false)?.name).toBe('Resume session');
@@ -168,27 +166,34 @@ describe('the sheet’s one way into Claude Code', () => {
     expect(way).toMatchObject({ name: 'New session', href: claude.href });
   });
 
-  it('is named for a visitor, with whose it is, and leads nowhere', () => {
+  it('is named for a visitor, leads nowhere, and says in its tooltip what it does when signed in', () => {
     expect(claudeWay(claude, [], 'visitor', false)).toEqual({
       name: 'New session',
-      opened: undefined,
       href: undefined,
-      whose: 'Martin starts a session on this work item from here, signed in.',
+      title: 'Start a Claude Code session on this work item when signed in.',
     });
     // A visitor's events carry no session's address: the pull request alone says there is one to resume.
     expect(claudeWay(claude, [{ ...latest, resume: undefined }], 'visitor', false)).toEqual({
       name: 'Resume session',
-      opened: 131,
       href: undefined,
-      whose: 'Martin picks the session up again from here, signed in.',
+      title: 'Resume this Claude Code session when signed in.',
     });
-    expect(claudeWay({ href: undefined }, [], 'visitor', true)?.whose).toBe(
-      'On a real work item, Martin starts a session from here, signed in.',
+    expect(claudeWay({ href: undefined }, [], 'visitor', true)?.title).toBe(
+      'Start a Claude Code session on a real work item when signed in.',
     );
   });
 
-  it('leads nowhere on a sample, for Martin too', () => {
-    expect(claudeWay({ href: undefined }, [], 'martin', true)).toMatchObject({ name: 'New session', href: undefined });
-    expect(claudeWay(undefined, [latest], 'martin', true)).toMatchObject({ name: 'Resume session', href: undefined });
+  it('leads nowhere on a sample, for Martin too, and says why', () => {
+    const why = 'A sample is not work on the app, so there is no session on it.';
+    expect(claudeWay({ href: undefined }, [], 'martin', true)).toEqual({
+      name: 'New session',
+      href: undefined,
+      title: why,
+    });
+    expect(claudeWay(undefined, [latest], 'martin', true)).toEqual({
+      name: 'Resume session',
+      href: undefined,
+      title: why,
+    });
   });
 });

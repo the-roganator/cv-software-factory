@@ -691,16 +691,15 @@ export function needsView(items: readonly ItemState[], t: number, flight?: Relea
           stepUp: (answer === 'approved' && keyed) || (share && SHARE_STEP_UP['hold.share-words']),
         };
       });
-      const kicker =
-        hold.cause === 'deploy' && !deployWaitsForMartin(item)
-          ? deployWords(deployRecord(item)).kicker
-          : holdKicker(item, hold);
       return [
         {
           workItem: item.number,
           hold: hold.id,
           cause: hold.cause,
-          kicker,
+          kicker:
+            hold.cause === 'deploy' && !deployWaitsForMartin(item)
+              ? deployWords(deployRecord(item)).kicker
+              : holdKicker(item, hold),
           stage: hold.stage,
           waited: waited(t - since),
           since,

@@ -3,10 +3,12 @@
  * and again only as it changes; while the line is stopped too; and never as the work item's own pull request.
  */
 import { describe, expect, it } from 'vitest';
+import { startLine } from '../../../../packages/store/test/line.ts';
 import type { SessionPull } from '../../src/github/sessions.ts';
 import { type RecordedSession, sessionsNext, settled } from '../../src/line/sessions.ts';
 import {
   AGENTS,
+  clock,
   database,
   event,
   events,
@@ -164,6 +166,22 @@ describe('the line and a session’s pull request', () => {
     await pass();
     expect(await sessions(opened)).toEqual([{ pullRequest: 131, state: 'open' }]);
     expect(await sessions(gone)).toEqual([{ pullRequest: 130, state: 'open' }]);
+  });
+
+  it('leaves a step’s kept handback as it was: a session’s record is no news of the work item', async () => {
+    await startLine(database.admin);
+    const workItem = await ticket();
+    const { pass, steps, github } = line(AGENTS, events, { sessionsEveryMs: 0 });
+    await pass(); // the planner
+    github.failing.set('applyPatch', 1);
+    await pass(); // the coder hands back, and GitHub fails
+    expect(steps.requests.map((r) => r.agent)).toEqual(['planner', 'coder']);
+    github.sessionPulls = [pull(130, { workItem, session: SESSION })];
+    clock.now += 60_000;
+    await pass(); // the session's pull request recorded, and the effects again, not the coder
+    expect(await sessions(workItem)).toEqual([{ pullRequest: 130, state: 'open', session: SESSION }]);
+    expect(steps.requests.map((r) => r.agent)).toEqual(['planner', 'coder']);
+    expect(await types(workItem)).toContain('pull-request.pushed');
   });
 
   it('leaves a read that fails to the next pass', async () => {

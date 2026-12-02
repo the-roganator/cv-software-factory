@@ -2887,7 +2887,9 @@ export class Line {
   /**
    * A work item's events, upcast, and the last of them by its place in the store: Martin's answers only from his roles,
    * and the planner's specs only as the line recorded them (or from before the store recorded who appended each), so
-   * no other worker can put a spec in front of Martin's approval, or the coder.
+   * no other worker can put a spec in front of Martin's approval, or the coder. Never the record of a session's pull
+   * request (`sessions.ts`), which is no news of the work item: one appended while a step's handback is kept must not
+   * make that handback out of date, or the step would run again.
    */
   async #raw(workItem: string): Promise<{ raw: { type: string; payload: unknown }[]; last: number }> {
     const { sql } = this.#o;
@@ -2895,6 +2897,7 @@ export class Line {
       select e.seq, e.type, e.version, e.payload from events e
       where e.work_item = ${workItem} and ${fromMartin(sql, 'e')}
         and (e.type <> 'spec.written' or e.appended_by is null or e.appended_by = ${LINE_ROLE})
+        and e.type <> 'session.changed'
       order by e.seq`;
     const raw = rows.flatMap((row) => {
       const read = upcast({ ...row, seq: Number(row.seq) });

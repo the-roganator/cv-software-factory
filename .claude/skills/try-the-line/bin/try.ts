@@ -903,11 +903,25 @@ function opened(ops: Ops, path: string, options: BeginOptions): void {
 /** How long a begin waits for a sync of root's that was running when it paused root. */
 const SYNC_WAIT_MS = 300_000;
 
+/** How long root must show no sync, read at either end, to count as quiet: Argo CD publishes a sync it has taken up a
+ * moment after it takes it up, so one read alone can miss one. */
+const QUIET_MS = 10_000;
+
+/** Whether root shows no sync now and still none once QUIET_MS has passed. */
+function quiet(ops: Ops): boolean {
+  if (ops.root().syncing) return false;
+  ops.sleep(QUIET_MS);
+  return !ops.root().syncing;
+}
+
 function waitForSync(ops: Ops): void {
-  if (!ops.root().syncing) return;
-  ops.say("Waiting for Argo CD root's sync to finish: pausing root stops the next, not one already running.");
   const deadline = ops.now().getTime() + SYNC_WAIT_MS;
-  while (ops.root().syncing) {
+  let waited = false;
+  while (!quiet(ops)) {
+    if (!waited) {
+      ops.say("Waiting for Argo CD root's sync to finish: pausing root stops the next, not one already running.");
+      waited = true;
+    }
     if (ops.now().getTime() >= deadline) {
       throw new Refused(
         "Argo CD root is still syncing five minutes after it was paused: nothing is pointed at the try's images. `try end` puts back what was changed",
@@ -915,8 +929,12 @@ function waitForSync(ops: Ops): void {
     }
     ops.sleep(5_000);
   }
-  ops.say("Argo CD root's sync is over.");
+  if (waited) ops.say("Argo CD root's sync is over.");
 }
+
+/** Whether an image is one this try pointed a deployment at: its own digest references, never another try's. */
+const pointed = (image: string | undefined, state: State): boolean =>
+  image !== undefined && state.nodeRefs.includes(image);
 
 /** Each change the try made to a deployment that is not there now: put back by Argo CD or by hand, not by `try end`. */
 export function movedBack(ops: Ops, state: State): string[] {
@@ -926,11 +944,11 @@ export function movedBack(ops: Ops, state: State): string[] {
     if (!d) return [`${moved.name} is gone`];
     const images = Object.keys(moved.images).flatMap((name) => {
       const image = d.containers.find((c) => c.name === name)?.image;
-      return image && tryImage(image, state) ? [] : [`${d.name}'s ${name} is on ${image ?? 'nothing'}, not the try's`];
+      return pointed(image, state) ? [] : [`${d.name}'s ${name} is on ${image ?? 'nothing'}, not the try's`];
     });
     const vars = moved.env.flatMap((v) => {
       const value = d.env.find((e) => e.container === v.container && e.name === v.name)?.value;
-      const kept = v.image ? value !== undefined && tryImage(value, state) : value === v.to;
+      const kept = v.image ? pointed(value, state) : value === v.to;
       return kept ? [] : [`${d.name}'s ${v.container} has ${v.name}=${value ?? '(unset)'}, not the try's`];
     });
     return [...images, ...vars];
@@ -1165,12 +1183,19 @@ export function end(ops: Ops, path: string, options: EndOptions, lockPath: strin
   }
   for (const i of state.images) if (!i.existed && ops.hasLocal(i.ref)) ops.removeLocal(i.ref);
 
-  let wrong = notBack(ops, state);
+  // Back only once it is back still a moment later: the sync root's policy starts may not show yet at the first read.
+  const settled = (): string[] => {
+    const first = notBack(ops, state);
+    if (first.length) return first;
+    ops.sleep(QUIET_MS);
+    return notBack(ops, state);
+  };
+  let wrong = settled();
   // What is wrong by hand only a person puts right: no use waiting on it.
   const waiting = (w: string[]): boolean => w.some((x) => !/, (applied|changed) by hand, /.test(x));
   while (wrong.length && waiting(wrong) && ops.now().getTime() < deadline) {
     ops.sleep(10_000);
-    wrong = notBack(ops, state);
+    wrong = settled();
   }
   if (wrong.length) {
     ops.say(

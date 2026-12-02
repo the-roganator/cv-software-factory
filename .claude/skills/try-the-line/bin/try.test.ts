@@ -722,6 +722,33 @@ describe('try begin', () => {
   });
 
   describe("root's sync of main, running when begin pauses root", () => {
+    it('is waited out when it shows only after the first read, as Argo CD publishes one it took up', async () => {
+      const c = new Cluster();
+      const root = c.root;
+      let reads = 0;
+      c.root = () => {
+        const r = root();
+        // Taken up as root was paused: not there at the first read after, there at the next, over by 40s.
+        if (!r.syncPolicy?.automated && reads++ > 0) r.syncing = c.clock < 40_000;
+        return r;
+      };
+      expect(await begin(c, '--only', 'github')).toBe(0);
+      expect(said(c)).toMatch(/Waiting for Argo CD root's sync/);
+      expect(c.clock).toBeGreaterThanOrEqual(40_000);
+    });
+
+    it("stops the begin when it points a deployment at another try's image", async () => {
+      const c = new Cluster();
+      c.rollout = (name: string) => {
+        c.calls.push(`rollout ${name}`);
+        const github = c.deps.find((d) => d.name === 'github') as Deployment;
+        (github.containers[0] as { image: string }).image = `${REGISTRY}/factory:local-deadbeef`;
+        return true;
+      };
+      expect(await begin(c, '--only', 'github')).toBe(2);
+      expect(said(c)).toMatch(/github's github is on .*local-deadbeef, not the try's/);
+    });
+
     it('is waited out before anything is pointed at the try', async () => {
       const c = new Cluster();
       c.syncing = true;
@@ -983,6 +1010,28 @@ describe('try end', () => {
     expect(await end(after)).toBe(0);
     expect(after.clock).toBeGreaterThanOrEqual(30_000);
     expect(after.syncing).toBe(false);
+  });
+
+  it('keeps the state while a sync it started shows only after the first read that looked back', async () => {
+    const c = new Cluster();
+    expect(await begin(c, '--only', 'github')).toBe(0);
+    const after = fresh(c);
+    const restore = after.setRootPolicy.bind(after);
+    let restoredAt: number | undefined;
+    after.setRootPolicy = (policy) => {
+      restore(policy);
+      restoredAt = after.clock;
+    };
+    const root = after.root;
+    let reads = 0;
+    after.root = () => {
+      const r = root();
+      // Not yet published at the first read after the restore; then running until 50s after it.
+      if (restoredAt !== undefined && reads++ > 0) r.syncing = after.clock < restoredAt + 50_000;
+      return r;
+    };
+    expect(await end(after)).toBe(0);
+    expect(after.clock - (restoredAt ?? 0)).toBeGreaterThanOrEqual(50_000);
   });
 
   it('keeps the state while root is still syncing at the deadline', async () => {

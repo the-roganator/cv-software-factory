@@ -151,7 +151,7 @@ test('Martin has his way out to Claude Code on a work item’s sheet, and a visi
   await expect(held.locator('.claude-code')).toHaveText('Claude Code');
   await expect(held.locator('.claude-code')).toHaveAttribute(
     'title',
-    'Resume this Claude Code session when signed in.',
+    'Resume a Claude Code session on a real work item when signed in.',
   );
   await expect(held.locator('dd', { has: page.locator('.claude-code') }).getByRole('link')).toHaveCount(0);
   // A second passkey, on a second device: the admin service holds two at most.

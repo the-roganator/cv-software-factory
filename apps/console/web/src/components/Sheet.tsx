@@ -487,7 +487,9 @@ function Raised({ sheet, index, count, motion, rise, onStep, onClose, app, admin
                     ) : (
                       <OnGitHub href={`${APP_REPO}/pull/${pullRequest}`}>#{pullRequest}</OnGitHub>
                     )}
-                    <small>Martin’s own · {stands}</small>
+                    <small>
+                      {admin.kind === 'martin' ? 'Your own' : 'Martin’s own'} · {stands}
+                    </small>
                   </span>
                 ))}
               </Fact>

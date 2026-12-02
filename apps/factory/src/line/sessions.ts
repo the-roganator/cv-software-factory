@@ -14,7 +14,9 @@
  *   again appends nothing twice.
  * - **As GitHub says.** A pull request recorded open that the worker no longer lists is read by its number, and
  *   recorded as merged or closed only when GitHub says so. One still open is left as it is, whatever its description
- *   says now.
+ *   says now, and a description that loses the session's address takes none away from the record.
+ * - **Until the work item closes.** The store takes no event on a closed work item, so a pull request still open
+ *   then stays recorded open, and the console says it was open as the work item closed.
  * - **Nothing else.** The tie credits and links. The pull request is Martin's: the line builds, gates and merges
  *   nothing of it, and it is never the work item's own (`pull-request.pushed`), so no release carries the work item
  *   for it. Once its change is released, the work item's own sense looks again, as after any release (`verify.ts`).
@@ -53,8 +55,14 @@ export function sessionsNext(
   const changes: RecordedSession[] = [];
   for (const { number, workItem, session } of pulls) {
     if (workItem === undefined || !open.has(workItem)) continue;
-    const now: SessionChange = { pullRequest: number, state: 'open', ...(session === undefined ? {} : { session }) };
     const before = last.get(`${workItem}#${number}`);
+    // A description that has lost the session's address since takes none away: the way back stays as recorded.
+    const address = session ?? before?.session;
+    const now: SessionChange = {
+      pullRequest: number,
+      state: 'open',
+      ...(address === undefined ? {} : { session: address }),
+    };
     if (!before || !same(before, now)) changes.push({ workItem, ...now });
   }
   const listed = new Set(pulls.map((pull) => pull.number));
@@ -119,7 +127,15 @@ export async function recordSessions({ sql, github, repo, log, append }: Session
   if (!pulls.length && !recorded.some((record) => record.state === 'open')) return;
   const { changes, gone } = sessionsNext(pulls, await openAmong(sql, pulls), recorded);
   for (const record of gone) {
-    const end = settled(await github.read('pullRequest', repo, { number: record.pullRequest }));
+    // One that cannot be read now is left to the next pass, and holds back nothing else.
+    const pull = await github.read('pullRequest', repo, { number: record.pullRequest }).catch((error: unknown) => {
+      log.warn(
+        { pullRequest: record.pullRequest, err: error },
+        'could not read a pull request of a Claude Code session',
+      );
+      return undefined;
+    });
+    const end = pull && settled(pull);
     if (end) changes.push({ ...record, state: end });
   }
   for (const change of changes) {

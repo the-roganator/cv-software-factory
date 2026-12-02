@@ -43,6 +43,11 @@ describe('what to record of the sessions’ pull requests', () => {
     ]);
   });
 
+  it('keeps the way back when a description loses the session’s link', () => {
+    const recorded: RecordedSession[] = [{ workItem: '1042', pullRequest: 130, state: 'open', session: SESSION }];
+    expect(sessionsNext([pull(130, { workItem: '1042' })], new Set(['1042']), recorded).changes).toEqual([]);
+  });
+
   it('asks after one recorded open that is no longer listed, and leaves one that names another work item now', () => {
     const recorded: RecordedSession[] = [
       { workItem: '1042', pullRequest: 130, state: 'open', session: SESSION },
@@ -147,6 +152,18 @@ describe('the line and a session’s pull request', () => {
     await pass();
     expect(await sessions(workItem)).toEqual([]);
     expect(await sessions(other)).toEqual([]);
+  });
+
+  it('records a new pull request though one that has gone cannot be read', async () => {
+    const [gone, opened] = [await ticket(), await ticket('broken', '/cart')];
+    const { pass, github } = line(AGENTS, events, { sessionsEveryMs: 0 });
+    github.sessionPulls = [pull(130, { workItem: gone })];
+    await pass();
+    // #130 is no longer listed, and the fake has no such pull request to read by its number.
+    github.sessionPulls = [pull(131, { workItem: opened })];
+    await pass();
+    expect(await sessions(opened)).toEqual([{ pullRequest: 131, state: 'open' }]);
+    expect(await sessions(gone)).toEqual([{ pullRequest: 130, state: 'open' }]);
   });
 
   it('leaves a read that fails to the next pass', async () => {

@@ -579,7 +579,8 @@ export function card(item: ItemState, versions: AppVersions, t: number): Card {
   const attackEnd =
     item.attack && (item.attack.finished?.at ?? (verdict === 'unfinished' ? limitOf(item.attack) : undefined));
   const end = item.closedAt ?? attackEnd ?? t;
-  const latest = last(item.events, (e) => e.type !== 'model.called');
+  // Not a session's pull request, which is Martin's own: the line did nothing to the work item for it.
+  const latest = last(item.events, (e) => e.type !== 'model.called' && e.type !== 'session.changed');
   return {
     number: item.number,
     kind: item.kind,

@@ -104,14 +104,15 @@ const STANDS: Record<PayloadOf<'session.changed'>['state'], string> = {
 };
 
 /**
- * The sessions' pull requests of a work item, as the line recorded them from GitHub. The way back is drawn as a link
- * only when it is a Claude Code session's address and nothing else, checked here again: a session wrote the
- * description it came from.
+ * The sessions' pull requests of a work item, as the line recorded them from GitHub. A closed work item takes no more
+ * events, so one recorded open there says when that was: what became of it since is GitHub's to say. The way back is
+ * drawn as a link only when it is a Claude Code session's address and nothing else, checked here again: a session
+ * wrote the description it came from.
  */
-export const sessionPulls = (item: Pick<ItemState, 'sessions'>): SessionPull[] =>
+export const sessionPulls = (item: Pick<ItemState, 'sessions' | 'closedAt'>): SessionPull[] =>
   item.sessions.map(({ pullRequest, state, session }) => ({
     pullRequest,
-    stands: STANDS[state],
+    stands: state === 'open' && item.closedAt !== undefined ? 'open when the work item closed' : STANDS[state],
     resume: session !== undefined && SESSION_LINK.test(session) ? session : undefined,
   }));
 
@@ -142,7 +143,13 @@ export function claudeWay(
     return {
       name: 'Resume session',
       href,
-      title: href ? undefined : viewer === 'visitor' ? 'Resume this Claude Code session when signed in.' : NO_SAMPLE,
+      title: href
+        ? undefined
+        : viewer === 'martin'
+          ? NO_SAMPLE
+          : sample
+            ? 'Resume a Claude Code session on a real work item when signed in.'
+            : 'Resume this Claude Code session when signed in.',
     };
   }
   if (!claude) return undefined;

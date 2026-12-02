@@ -128,6 +128,24 @@ describe('a session’s pull request on the sheet', () => {
     expect(sheet?.card.pullRequest).toBe(88);
   });
 
+  it('says one still open as its work item closed was open then', () => {
+    const closed = real('2213')
+      .add(2, 'session.changed', 'factory', { pullRequest: 130, state: 'open' })
+      .add(3, 'work-item.closed', 'martin', { outcome: 'discarded', reason: 'Not wanted' });
+    expect(sheetOf(closed.events, '2213')?.sessions).toEqual([
+      { pullRequest: 130, stands: 'open when the work item closed', resume: undefined },
+    ]);
+  });
+
+  it('leaves the work item’s card as it was: the line did nothing to it', () => {
+    const before = sheetOf(real('2214').events, '2214')?.card;
+    const after = sheetOf(
+      real('2214').add(30, 'session.changed', 'factory', { pullRequest: 130, state: 'open' }).events,
+      '2214',
+    )?.card;
+    expect(after).toEqual(before);
+  });
+
   it('says merged, and has none where the line recorded none', () => {
     const { events } = real('2211').add(2, 'session.changed', 'factory', {
       pullRequest: 130,
@@ -180,6 +198,9 @@ describe('the sheet’s one way into Claude Code', () => {
     });
     expect(claudeWay({ href: undefined }, [], 'visitor', true)?.title).toBe(
       'Start a Claude Code session on a real work item when signed in.',
+    );
+    expect(claudeWay(undefined, [{ ...latest, resume: undefined }], 'visitor', true)?.title).toBe(
+      'Resume a Claude Code session on a real work item when signed in.',
     );
   });
 

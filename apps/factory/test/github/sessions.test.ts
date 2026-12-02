@@ -1,5 +1,5 @@
 /**
- * The pull requests of Martin's Claude Code sessions, as the GitHub worker reads them: whose are read, and the three
+ * The pull requests of Martin's Claude Code sessions, as the GitHub worker reads them: whose are read, and the two
  * things taken from a description, which a session wrote.
  */
 import { readFileSync } from 'node:fs';

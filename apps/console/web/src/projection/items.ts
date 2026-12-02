@@ -459,6 +459,14 @@ export function foldItem(events: readonly PublicEvent[]): ItemState | undefined 
     // A look of a canary's background analysis lands every minute and changes nothing of the work item's: its time is
     // not the work item's latest.
     if (event.type === 'canary.measuring') continue;
+    // A pull request of Martin's own, from a session: the line does nothing to the work item for it, so its time is
+    // not the work item's latest either.
+    if (event.type === 'session.changed') {
+      const at = state.sessions.findIndex((s) => s.pullRequest === event.payload.pullRequest);
+      if (at === -1) state.sessions.push(event.payload);
+      else state.sessions[at] = event.payload;
+      continue;
+    }
     const time = at(event);
     state.lastAt = time;
     // An improvement has no signal to look at again, so no look ends its wait on overlapping work: whatever the line
@@ -731,13 +739,6 @@ export function foldItem(events: readonly PublicEvent[]): ItemState | undefined 
           since: time,
         };
         break;
-      // A session's pull request, as it stands now: the latest word on each, in the order they opened.
-      case 'session.changed': {
-        const at = state.sessions.findIndex((s) => s.pullRequest === event.payload.pullRequest);
-        if (at === -1) state.sessions.push(event.payload);
-        else state.sessions[at] = event.payload;
-        break;
-      }
       case 'deploy.changed': {
         const before = state.deploy;
         const his = (d: PayloadOf<'deploy.changed'>) => d.state === 'passed' || d.state === 'dequeued';

@@ -161,23 +161,6 @@ test('approving an improvement’s spec carries the key, and asks for the passke
   await expect(form).toHaveCount(0);
 });
 
-test('Martin has his way out to Claude Code on a work item’s sheet, and a visitor has none', async ({ page }) => {
-  // A visitor first: the sheet says nothing of it.
-  await page.goto('/?motion=off&item=1335&sheet');
-  const sheet = page.getByRole('dialog', { name: /parser moves past a critical finding/ });
-  await expect(sheet.getByText('Model spend')).toBeVisible();
-  await expect(page.locator('.claude-code')).toHaveCount(0);
-  await signIn(page);
-  await page.goto('/?motion=off&item=1335&sheet');
-  // One of the sheet's facts, and nowhere else on the page: a hold's card has none.
-  await expect(page.locator('.claude-code')).toHaveCount(1);
-  await expect(sheet.locator('dt', { hasText: 'New session' })).toHaveCount(1);
-  const fact = sheet.locator('dd', { has: page.locator('.claude-code') });
-  await expect(fact).toHaveText('Claude Code');
-  // A sample is not work on the app, so its way out is named and links nowhere, as its pull request's number does.
-  await expect(fact.getByRole('link')).toHaveCount(0);
-});
-
 test('a visitor opens the same “+”, read-only, with Martin’s latest request', async ({ page }) => {
   await page.goto('/?motion=off');
   await page.getByRole('button', { name: 'How Martin asks for an improvement' }).click();

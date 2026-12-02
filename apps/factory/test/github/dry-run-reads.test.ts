@@ -56,7 +56,7 @@ function live(asked: string[] = [], required: string[] = REQUIRED): Reads {
     checkout: async (_repo, sha) => ({ commit: sha, commits: [] }),
     commits: async (_repo, base, head) => {
       asked.push(`commits ${base}...${head}`);
-      return { status: 'ahead', total: 1, commits: [head] };
+      return { status: 'ahead', total: 1, commits: [head], subjects: ['fix: count the cart (#7)'] };
     },
     imageRevision: async () => SHA,
     imageSigned: async () => ({ signed: true, reason: null }),
@@ -288,7 +288,12 @@ describe('a dry run’s reads', () => {
   it('read what a release is made of as it really is: no image was built from a commit the dry run made', async () => {
     const asked: string[] = [];
     const { reads, commit } = await dryRun(asked);
-    expect(await reads.commits(REPO, SHA, commit)).toEqual({ status: 'ahead', total: 1, commits: [commit] });
+    expect(await reads.commits(REPO, SHA, commit)).toEqual({
+      status: 'ahead',
+      total: 1,
+      commits: [commit],
+      subjects: ['fix: count the cart (#7)'],
+    });
     expect(asked).toContain(`commits ${SHA}...${commit}`);
     const image = 'the-roganator/cv-worlds-worst-website';
     expect(await reads.imageRevision(REPO, image, `sha256:${'1'.repeat(64)}`)).toBe(SHA);

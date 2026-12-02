@@ -514,7 +514,7 @@ function MartinsCard({ need, token, onOpen }: { need: Need; token: string } & Pl
 /**
  * A canary paused for Martin: what the analysis judged bad and by how much, in its own words on the station face, and
  * the Canary panel's own controls, Promote fully past its verdict and Abort, which counts as a rollback. One card for
- * the release, named by the first work item it carries, or by its version when it carries none.
+ * the release, named by the first work item it carries, or by what it brings when it carries none.
  */
 function CanaryCard({ need, admin, onOpen }: { need: CanaryNeed; admin: Admin } & Placed) {
   const id = useId();

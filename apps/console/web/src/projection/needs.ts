@@ -45,7 +45,7 @@ import { APP_REPO, AUTONOMY, clock, duration, jobUrl, money, shortVersion, start
 import { deployWords, HIS_DEPLOY, type Said, saidOf, saidTo, type Whose } from './fixing.ts';
 import { deployNeedsMartin, deployRecord, deployWaitsForMartin, type Hold, type ItemState } from './items.ts';
 import { type PatchingDay, type PatchingNeed, patchingNeed } from './patch-needs.ts';
-import { judgedSaid, judgedWords, type Release } from './release.ts';
+import { judgedSaid, judgedWords, ownTitle, type Release } from './release.ts';
 
 /** The one piece of evidence that explains a hold: a check's or the fence's own output, a question, or words. */
 export type Evidence =
@@ -636,7 +636,7 @@ function canaryNeed(flight: Release | undefined, t: number): CanaryNeed | undefi
     kicker: HIS_CANARY,
     label: first ? `#${first.number}` : shortVersion(flight.version),
     workItem: first?.number,
-    title: first ? `${first.title}${more}` : `${shortVersion(flight.version)}, which carries no work item`,
+    title: first ? `${first.title}${more}` : ownTitle(flight),
     waited: waited(t - judged.at),
     since: judged.at,
     said: judgedSaid(judged),

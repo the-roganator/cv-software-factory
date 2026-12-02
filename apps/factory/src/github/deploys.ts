@@ -348,7 +348,7 @@ export function carriesSection(carries: readonly Carry[], more = 0): string {
 | Ticket | Title | Issue | Pull request |
 |---|---|---|---|
 ${rows.join('\n')}`
-    : 'It carries none of the line’s work items: no fix of the line’s merged since the pinned commit.';
+    : 'None of what it brings is the line’s: no fix of the line’s merged since the pinned commit.';
   return `${CARRIES_START}
 ### Carries
 
@@ -412,7 +412,7 @@ export const bringsIn = (body: string | null | undefined): boolean =>
   !!body && body.includes(BRINGS_START) && body.includes(BRINGS_END);
 
 /** A squash commit's first line, without the pull request's number it ends with, and that number. */
-function squashed(message: string): { number: number | null; rest: string } {
+export function squashed(message: string): { number: number | null; rest: string } {
   const line = message.split('\n', 1)[0]?.trim() ?? '';
   const numbered = /^(.*?)\s*\(#(\d+)\)$/.exec(line);
   return { number: numbered ? Number(numbered[2]) : null, rest: numbered?.[1] ?? line };

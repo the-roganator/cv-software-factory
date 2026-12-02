@@ -176,6 +176,8 @@ export const UPCASTERS: Partial<Record<EventType, Record<number, Upcaster>>> = {
     }),
     // Version 3 records the canary's steps, as the line read them from the Rollout. A version 2 release never said.
     2: (payload) => ({ ...payload, steps: null }),
+    // Version 4 may name the pull requests it brings. A version 3 release never said, which is what leaving it out says.
+    3: (payload) => payload,
   },
   // Version 2 adds the looks after a promotion past the last step's analysis, which judge nothing and so take no measures; a
   // version 1 look always took one.

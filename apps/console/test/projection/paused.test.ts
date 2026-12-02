@@ -240,7 +240,7 @@ describe('a canary paused for Martin, in Needs you', () => {
       .add(1, 'release.started', 'rollouts', started)
       .add(4, 'canary.stepped', 'rollouts', stepped(25, [judged]));
 
-  it('has one card for a release that carries no work item, named by its version', () => {
+  it('has one card for a release that carries no work item, labelled by its version', () => {
     const events = onTheLine(paused().events.filter((e) => e.type !== 'work-item.opened'));
     const { needs } = project(events, paused().at(7));
     expect(needs.holds).toEqual([]);
@@ -248,11 +248,33 @@ describe('a canary paused for Martin, in Needs you', () => {
       kicker: { martin: 'A canary paused for you', visitor: 'A canary paused for Martin' },
       label: 'v1.0.1',
       workItem: undefined,
-      title: 'v1.0.1, which carries no work item',
+      // Its start never said what it brings: it is only known not to be the line's.
+      title: 'Not the line’s work',
       waited: '3min',
       said: [SAID],
       bad: '5xx share 3.92% against 1.39%: 2.53 points above, at most 1.00 points allowed',
     });
+  });
+
+  it('names a release that carries no work item by the pull requests it brings', () => {
+    const change = (pullRequest: number | null, title: string) => ({ commit: 'a'.repeat(40), pullRequest, title });
+    const brought = (changes: ReturnType<typeof change>[], more = 0) =>
+      project(
+        onTheLine(
+          work('1')
+            .add(1, 'release.started', 'rollouts', { ...started, brings: { changes, more } })
+            .add(4, 'canary.stepped', 'rollouts', stepped(25, [judged])).events,
+        ),
+        paused().at(7),
+      ).needs.canary?.title;
+    expect(brought([change(127, 'feat(contact): ask a visitor to prove it')])).toBe(
+      'feat(contact): ask a visitor to prove it',
+    );
+    expect(brought([change(128, 'fix(cart): count each line once'), change(127, 'docs: say more')], 3)).toBe(
+      'fix(cart): count each line once and 4 more',
+    );
+    // An image of a commit the app ran already.
+    expect(brought([])).toBe('Nothing new');
   });
 
   it('has the same one card for a release that carries work items, whose holds it stands for, and on their sheets', () => {

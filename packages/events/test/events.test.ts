@@ -30,6 +30,7 @@ import {
   HOLD_CAUSES,
   MARTIN_ANSWER_CHARS,
   MARTIN_REASON_CHARS,
+  MAX_BROUGHT,
   moveFingerprint,
   REFUSAL_MECHANISMS,
   STAGES,
@@ -89,7 +90,7 @@ describe('validation', () => {
     const started = {
       ...opened,
       type: 'release.started',
-      version: 3,
+      version: 4,
       actor: 'rollouts',
       payload: {
         release: '6d8f9c7b54',
@@ -277,7 +278,7 @@ describe('validation', () => {
       steps: [{ weight: 25, pauseSeconds: 60, analysis: true }],
       dryRun: true,
     };
-    const event = { ...opened, type: 'release.started', version: 3, actor: 'factory', payload: dry };
+    const event = { ...opened, type: 'release.started', version: 4, actor: 'factory', payload: dry };
     expect(validate(event)).toEqual({ ok: true });
     expect(validate({ ...event, payload: { ...dry, dryRun: false } })).toEqual({
       ok: false,
@@ -301,7 +302,7 @@ describe('validation', () => {
       steps: null,
       dryRun: false,
     };
-    const event = { ...opened, type: 'release.started', version: 3, actor: 'rollouts', payload };
+    const event = { ...opened, type: 'release.started', version: 4, actor: 'rollouts', payload };
     expect(validate(event)).toEqual({ ok: true });
     const withSteps = (steps: unknown) => validate({ ...event, payload: { ...payload, steps } }).ok;
     // A pause with no duration waits for someone to promote the canary. A step is at 1% at the least, as its verdict is.
@@ -313,6 +314,35 @@ describe('validation', () => {
     expect(withSteps(Array.from({ length: 21 }, () => ({ weight: 25, pauseSeconds: 0, analysis: false })))).toBe(false);
     const { steps: _, ...v2 } = payload;
     expect(validate({ ...event, payload: v2 }).ok).toBe(false);
+  });
+
+  it('names the pull requests a release brings, the line’s with their work items, or says nothing of them', () => {
+    const payload = {
+      release: '6d8f9c7b54',
+      version: 'v0.9.4',
+      previous: 'v0.9.3',
+      image: { digest: `sha256:${'c'.repeat(64)}`, signed: true, admitted: true },
+      watched: true,
+      steps: null,
+      dryRun: false,
+    };
+    const change = { commit: 'a'.repeat(40), pullRequest: 127, title: 'feat(contact): ask a visitor to prove it' };
+    const event = { ...opened, type: 'release.started', version: 4, actor: 'rollouts', payload };
+    const brings = (changes: unknown, more: unknown = 0) =>
+      validate({ ...event, payload: { ...payload, brings: { changes, more } } }).ok;
+    expect(brings([change, { ...change, pullRequest: 31, workItem: '1288' }])).toBe(true);
+    // A commit pushed with no pull request, and an image of a commit the app ran already.
+    expect(brings([{ ...change, pullRequest: null }])).toBe(true);
+    expect(brings([])).toBe(true);
+    expect(brings([{ ...change, title: ' ' }])).toBe(false);
+    expect(brings([{ ...change, commit: 'a1b2c3d' }])).toBe(false);
+    expect(brings(Array.from({ length: MAX_BROUGHT + 1 }, () => change))).toBe(false);
+    expect(
+      brings(
+        Array.from({ length: MAX_BROUGHT }, () => change),
+        12,
+      ),
+    ).toBe(true);
   });
 
   it('keeps spend caps on the line', () => {
@@ -1611,7 +1641,7 @@ describe('upcasting the real catalogue', () => {
     const read = upcast({ type: 'release.started', version: 2, payload });
     expect(read).toEqual({
       ok: true,
-      event: { type: 'release.started', version: 3, payload: { ...payload, steps: null } },
+      event: { type: 'release.started', version: 4, payload: { ...payload, steps: null } },
     });
     expect(read.ok && validate(asNew(read.event))).toEqual({ ok: true });
   });
@@ -1624,7 +1654,7 @@ describe('upcasting the real catalogue', () => {
       ok: true,
       event: {
         type: 'release.started',
-        version: 3,
+        version: 4,
         payload: {
           release: 'v0.9.1',
           version: 'v0.9.1',

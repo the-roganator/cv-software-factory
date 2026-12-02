@@ -530,6 +530,8 @@ export interface Start {
   signed: boolean;
   /** The work items it carries; none puts its events on the line. */
   carries: string[];
+  /** The pull requests it brings, where the line read them: never for a release found live. */
+  brings?: NonNullable<Started['brings']>;
 }
 
 /** What the line read for the drafts: a release's start, and the figures and series of its runs, where it read them. */
@@ -893,6 +895,7 @@ function startedPayload(
     watched: !start.found,
     // A release found live went through its steps before the line saw it, under whatever the Rollout said then.
     steps: start.found ? null : steps,
+    ...(read.brings && !start.found ? { brings: read.brings } : {}),
     dryRun: false,
   };
 }

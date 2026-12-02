@@ -5,7 +5,7 @@
  * reach; one stopped with the line, retried, and aborted by Martin; and the next, promoted, which brought #1306's
  * error back.
  */
-import { commitFor, Item, releaseFor, started, stepped } from '../build.ts';
+import { type Brought, commitFor, Item, releaseFor, STEPS, started, stepped } from '../build.ts';
 
 /** How the analysis says a measure failed its release, in Argo Rollouts' words. */
 const FAILED = 'Metric "latency" assessed Failed due to failed (2) > failureLimit (1)';
@@ -22,6 +22,13 @@ export const V099_LATENCY = {
   limit: 0,
   message: FAILED,
 } as const;
+
+/** Martin's own pull requests, which these releases bring: none is a work item's. */
+const CATALOGUE: Brought = [1264, 'perf(products): read the catalogue once a request'];
+const TOTALS: Brought = [1267, 'refactor(basket): keep the totals in one place'];
+const README: Brought = [1269, 'docs: say how the shop is run'];
+const CHECKOUT: Brought = [1270, 'chore(checkout): tidy the copy'];
+const THANKS: Brought = [1272, 'feat(contact): thank a visitor by name'];
 
 /** The build of one of Martin's commits that rolled back on Monday evening, as v0.9.9 had. */
 export const EVENING = commitFor('martin:monday-evening');
@@ -51,7 +58,7 @@ export default new Item(null, '2026-10-05T00:00:00+01:00', 'line/releases')
     'release.started',
     'rollouts',
     'v0.9.9 signed and admitted; canary started',
-    started('v0.9.9', 'v0.9.8'),
+    started('v0.9.9', 'v0.9.8', STEPS, [CATALOGUE]),
   )
   .at('11:23:10', 'release.rolled-back', 'rollouts', `Rolled back at 25%: ${FAILED}`, {
     release: releaseFor('v0.9.9'),
@@ -70,7 +77,7 @@ export default new Item(null, '2026-10-05T00:00:00+01:00', 'line/releases')
     'release.started',
     'rollouts',
     `${EVENING.slice(0, 7)} signed and admitted; canary started`,
-    started(EVENING, 'v0.9.10'),
+    started(EVENING, 'v0.9.10', STEPS, [TOTALS]),
   )
   .at('18:43:10', 'release.rolled-back', 'rollouts', `Rolled back at 25%: ${FAILED}`, {
     release: releaseFor(EVENING),
@@ -90,7 +97,7 @@ export default new Item(null, '2026-10-05T00:00:00+01:00', 'line/releases')
     'release.started',
     'rollouts',
     `${NIGHT.slice(0, 7)} signed and admitted; canary started`,
-    started(NIGHT, 'v0.9.10'),
+    started(NIGHT, 'v0.9.10', STEPS, [README]),
   )
   .at('21:13:10', 'canary.stepped', 'rollouts', 'Canary at 25%: the analysis could not judge it', {
     release: releaseFor(NIGHT),
@@ -119,7 +126,7 @@ export default new Item(null, '2026-10-05T00:00:00+01:00', 'line/releases')
     'release.started',
     'rollouts',
     'v0.9.11 signed and admitted; canary started',
-    started('v0.9.11', 'v0.9.10'),
+    started('v0.9.11', 'v0.9.10', STEPS, [CHECKOUT]),
   )
   .at(
     '31:33:00',
@@ -138,18 +145,30 @@ export default new Item(null, '2026-10-05T00:00:00+01:00', 'line/releases')
   .aborted('31:35:40', '31:35:11', 'v0.9.11', 'v0.9.10', 'stop')
   .at('31:50:00', 'line.started', 'martin', 'Martin started the line', { reason: 'The deploy is fine' })
   // He starts the line again and retries the canary, then aborts it himself, at 25%, for the next deploy.
-  .at('31:51:00', 'release.started', 'rollouts', 'v0.9.11 started again after its abort', started('v0.9.11', 'v0.9.10'))
+  .at(
+    '31:51:00',
+    'release.started',
+    'rollouts',
+    'v0.9.11 started again after its abort',
+    started('v0.9.11', 'v0.9.10', STEPS, [CHECKOUT]),
+  )
   .aborted('31:53:30', '31:53:02', 'v0.9.11', 'v0.9.10', 'martin')
   // A new deploy starts another release, which goes all the way.
-  .released('32:00:00', 'v0.9.12', 'v0.9.10', [
-    {
-      errorRate: { canary: 0.0021, baseline: 0.0021 },
-      p99Ms: { canary: 130, baseline: 131 },
-      journeys: { canary: [24, 24], baseline: [24, 24] },
-    },
-    {
-      errorRate: { canary: 0.002, baseline: 0.0022 },
-      p99Ms: { canary: 129, baseline: 130 },
-      journeys: { canary: [24, 24], baseline: [24, 24] },
-    },
-  ]);
+  .released(
+    '32:00:00',
+    'v0.9.12',
+    'v0.9.10',
+    [
+      {
+        errorRate: { canary: 0.0021, baseline: 0.0021 },
+        p99Ms: { canary: 130, baseline: 131 },
+        journeys: { canary: [24, 24], baseline: [24, 24] },
+      },
+      {
+        errorRate: { canary: 0.002, baseline: 0.0022 },
+        p99Ms: { canary: 129, baseline: 130 },
+        journeys: { canary: [24, 24], baseline: [24, 24] },
+      },
+    ],
+    { brings: [THANKS, CHECKOUT] },
+  );

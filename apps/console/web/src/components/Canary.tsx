@@ -14,6 +14,7 @@ import {
   actingWords,
   afterFigures,
   BACKGROUND,
+  broughtLabel,
   type Control,
   CUT,
   controlsOf,
@@ -35,6 +36,7 @@ import {
   nextLookDue,
   nextWords,
   note,
+  ownTitle,
   ownWords,
   phaseOf,
   pointsAfter,
@@ -717,6 +719,39 @@ function Item({ item, titled, onOpen }: { item: Carried; titled: boolean; onOpen
   );
 }
 
+/**
+ * What a release with none of the line's work brings, under its title: each pull request by its number, with its
+ * title when there are several, since the panel's title has the first alone. The last words say none is the line's,
+ * unless one is: a fix whose work item closed after it merged, which no release carries.
+ */
+function Brings({ r }: { r: Release }) {
+  const { brings } = r;
+  if (!brings) return <>Martin’s own change or a dependency update, not the line’s work.</>;
+  if (!brings.changes.length) return <>Nothing merged since the version before: the same code, going out again.</>;
+  const several = brings.changes.length > 1;
+  return (
+    <>
+      Brings
+      {brings.changes.slice(0, SHOWN_BROUGHT).map((b) => (
+        <span key={b.commit}>
+          <span className="mono">{broughtLabel(b)}</span>
+          {several && ` ${b.title}`}
+        </span>
+      ))}
+      {brings.changes.length + brings.more > SHOWN_BROUGHT && (
+        <span>and {brings.changes.length + brings.more - SHOWN_BROUGHT} more</span>
+      )}
+      {/* A fix of the line's whose work item closed after its merge is carried by no release, and is still the line's. */}
+      {!brings.changes.some((b) => b.workItem) && (
+        <span>{several || brings.more ? 'None of it is the line’s work.' : 'Not the line’s work.'}</span>
+      )}
+    </>
+  );
+}
+
+/** The most pull requests the panel names of those a release brings: the rest are counted. */
+const SHOWN_BROUGHT = 4;
+
 /** What the step-up dialog says of each control that asks for the passkey. */
 const ASKED: Partial<Record<ReleaseControl, (r: Release, c: Control) => Asked>> = {
   promote: (r, c) => ({
@@ -921,9 +956,7 @@ export function Canary({ view, t, onOpen, admin, lineStopped, ticking, motion, a
   const r = view.release;
   const [word, tone, dot] = standing(r);
   const { items, image } = r;
-  const title = items[0]
-    ? items[0].title + (items.length > 1 ? ` and ${items.length - 1} more` : '')
-    : 'Carries no work item';
+  const title = items[0] ? items[0].title + (items.length > 1 ? ` and ${items.length - 1} more` : '') : ownTitle(r);
   const m = r.measured.at(-1);
   const first = firstMeasured(r);
   const clock = { t, ticking, motion };
@@ -969,7 +1002,7 @@ export function Canary({ view, t, onOpen, admin, lineStopped, ticking, motion, a
                 ))}
               </>
             ) : (
-              'Martin’s own commits or a dependency update: a release with no work item is on the line, not the reel, unless it rolls back.'
+              <Brings r={r} />
             )}
           </p>
         </div>

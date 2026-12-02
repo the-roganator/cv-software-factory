@@ -548,6 +548,9 @@ export type ArtifactType = (typeof ARTIFACT_TYPES)[number];
 /** The most steps of a canary a release's start records. */
 export const MAX_CANARY_STEPS = 20;
 
+/** The most pull requests a release's start names of those it brings: the rest are counted. */
+export const MAX_BROUGHT = 20;
+
 /** The most findings one review carries, so each reaches the events whole. */
 export const MAX_FINDINGS = 20;
 

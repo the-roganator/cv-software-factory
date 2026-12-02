@@ -140,6 +140,20 @@ test('Martin has his way out to Claude Code on a work item’s sheet, and a visi
     'Start a Claude Code session on a real work item when signed in.',
   );
   await expect(fact.getByRole('link')).toHaveCount(0);
+  // Once a session has opened a pull request for a work item, the sheet credits it apart from the line's own, and
+  // the session to resume takes the new one's place: named for a visitor, never linked.
+  await page.goto('/?motion=off&item=1315&sheet');
+  const held = page.getByRole('dialog', { name: /The product page shows the wrong stock/ });
+  await expect(held.locator('dt', { hasText: 'From a session' })).toHaveCount(1);
+  await expect(held.locator('dd', { hasText: 'Martin’s own' })).toHaveText('#1338Martin’s own · open');
+  await expect(held.locator('dt', { hasText: 'New session' })).toHaveCount(0);
+  await expect(held.locator('dt', { hasText: 'Resume session' })).toHaveCount(1);
+  await expect(held.locator('.claude-code')).toHaveText('Claude Code');
+  await expect(held.locator('.claude-code')).toHaveAttribute(
+    'title',
+    'Resume this Claude Code session when signed in.',
+  );
+  await expect(held.locator('dd', { has: page.locator('.claude-code') }).getByRole('link')).toHaveCount(0);
   // A second passkey, on a second device: the admin service holds two at most.
   await virtualPasskey(page);
   await enrolThroughTheDoor(page, await harness.code(), 'Phone');

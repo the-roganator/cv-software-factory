@@ -170,10 +170,10 @@ test('Martin has his way out to Claude Code on a hold’s card and on its sheet,
   await expect(sheet.getByText('Model spend')).toBeVisible();
   await expect(page.locator('.claude-code')).toHaveCount(0);
   await signIn(page);
-  // The samples' #1335 is held, with its issue: its card in Needs you has the way out, at its foot.
+  // The samples' #1335 is held: its card in Needs you has the way out, at its foot.
   const foot = page.locator('.need', { hasText: 'parser moves past a critical finding' }).locator('.need-foot');
   await expect(foot.locator('.claude-code')).toHaveText('Claude Code');
-  // A sample's issue never existed, so its way out is named and links nowhere, as its pull request's number does.
+  // A sample is not work on the app, so its way out is named and links nowhere, as its pull request's number does.
   await expect(foot.getByRole('link')).toHaveCount(0);
   await foot.getByRole('button', { name: 'Open the work item' }).click();
   // On the sheet it is one of the facts, once: the hold's card at the sheet's head has no foot.

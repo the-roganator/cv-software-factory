@@ -5,49 +5,74 @@
  * presses Enter there. The console holds no credential for it and learns nothing back from it: what the session
  * makes is a pull request of Martin's own, which the gates judge as any of his.
  *
- * The prompt is the console's own sentences and numbers, never a title, a report or anything else a signal carried:
- * that text is untrusted, and the session reads the issue itself, where GitHub has it as the line wrote it. It asks
- * for a reference to the issue that does not close it (the line closes its own issues), and for the session's link.
+ * The prompt is the console's own sentences, the work item's numbers and its title, never a report, a reason or
+ * anything else a signal or an agent wrote at length: that text is untrusted, and the session reads the issue itself,
+ * where GitHub has it as the line wrote it. A title is the factory's own words (triage makes a ticket's from its table
+ * of symptoms and the route, and an improvement's is from Martin's request or its spec), and it is made plain and cut
+ * short as a visitor's report is before it is shown. Where the work item has its issue, the prompt asks for a
+ * reference that does not close it (the line closes its own issues), and for the session's link. A ticket the line has
+ * not taken has no issue yet, and needs no reference: its sense looks again as the line takes it.
  */
+import { REPOSITORIES } from '../repositories.ts';
 import type { ItemState } from './items.ts';
+import { reportText } from './report.ts';
 
 /** Where Claude Code's cloud sessions start, with the repository, the environment and the prompt filled in. */
 const START = 'https://claude.ai/code';
 
 export interface ClaudeCode {
-  /** The session's address. None for a sample: its issue never existed, so there is nothing for a session to read. */
+  /** The session's address. None for a sample: it is not work on the app, so there is nothing for a session to do. */
   href: string | undefined;
 }
 
-/** What the session is told: one work item, by its numbers, and what holds it in the console's words, if it is held. */
+/** What the session is told: one work item, by its numbers and title, and what holds it, in the console's words. */
 export interface About {
   workItem: string;
-  issue: number;
+  /** Its title, made plain: none when nothing of it is left. */
+  title: string | undefined;
+  /** Its issue in the app's repository, once the line has taken it. */
+  issue: number | undefined;
   pullRequest: number | undefined;
   held: string | undefined;
 }
 
-export function claudeCodePrompt({ workItem, issue, pullRequest, held }: About): string {
-  const pull = pullRequest === undefined ? '' : ` Its pull request is #${pullRequest}.`;
-  const first = `This is work item ${workItem} of the software factory that looks after this repository. Its issue here is #${issue}.${pull}`;
+export function claudeCodePrompt({ workItem, title, issue, pullRequest, held }: About): string {
+  const first = [
+    `This is work item ${workItem} of the software factory that looks after this repository${title ? `, titled “${title}”` : ''}.`,
+    issue === undefined ? 'It has no issue here yet.' : `Its issue here is #${issue}.`,
+    ...(pullRequest === undefined ? [] : [`Its pull request is #${pullRequest}.`]),
+  ].join(' ');
+  const reads = [
+    ...(issue === undefined ? [] : ['the issue']),
+    ...(pullRequest === undefined ? [] : ['the pull request']),
+  ].join(' and ');
   const ask = held
-    ? `The factory's line is holding it (“${held}”). Read the issue${pullRequest === undefined ? '' : ' and the pull request'}, tell me what you find, and help me get it moving. Change nothing until I say so.`
-    : 'Read the issue first. I want to think it through with you before anything is built: ask me what I have in mind, then explore, design and plan with me. Change nothing until I say so.';
-  const after = `If I ask for a pull request, put “Refs #${issue}” in its description, with no closing keyword such as Fixes or Closes, and this session's link on a line of its own at the end.`;
+    ? `The factory's line is holding it (“${held}”). ${reads ? `Read ${reads}, tell me what you find, and help` : 'Help'} me get it moving. Change nothing until I say so.`
+    : `${reads ? `Read ${reads} first. ` : ''}I want to think it through with you before anything is built: ask me what I have in mind, then explore, design and plan with me. Change nothing until I say so.`;
+  const after =
+    issue === undefined
+      ? "If I ask for a pull request, put this session's link on a line of its own at the end of its description."
+      : `If I ask for a pull request, put “Refs #${issue}” in its description, with no closing keyword such as Fixes or Closes, and this session's link on a line of its own at the end.`;
   return [first, ask, after].join('\n\n');
 }
 
 /**
- * The link for a work item, or none: only one still open that has its issue, which is what a session reads, and never
- * an attack, which is not work on the app. `held` is its hold's kicker, in Martin's words.
+ * The link for a work item, or none: only one still open, and never an attack, which is not work on the app. `held`
+ * is its hold's kicker, in Martin's words.
  */
 export function claudeCode(item: ItemState, held: string | undefined): ClaudeCode | undefined {
-  if (item.closedAt !== undefined || !item.issue || item.kind === 'red-team') return undefined;
+  if (item.closedAt !== undefined || item.kind === 'red-team') return undefined;
   if (item.sample) return { href: undefined };
-  const { repository, number: issue } = item.issue;
+  const repository = item.issue?.repository ?? REPOSITORIES.app;
   // The cloud environment is named as the repository is, which claude.ai takes in place of its id.
   const environment = repository.split('/').at(-1) ?? repository;
-  const prompt = claudeCodePrompt({ workItem: item.number, issue, pullRequest: item.pullRequest, held });
+  const prompt = claudeCodePrompt({
+    workItem: item.number,
+    title: reportText(item.title),
+    issue: item.issue?.number,
+    pullRequest: item.pullRequest,
+    held,
+  });
   // Encoded by hand: a space as `%20`, which every reader of a query takes, where `URLSearchParams` writes `+`.
   const query = [
     `repositories=${encodeURIComponent(repository)}`,

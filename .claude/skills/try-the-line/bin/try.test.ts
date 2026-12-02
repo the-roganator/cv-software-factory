@@ -70,6 +70,8 @@ class Cluster implements Ops {
   syncPolicy: Record<string, unknown> | undefined = structuredClone(AUTOMATED);
   sync = 'Synced';
   health = 'Healthy';
+  /** Whether root has a sync running, which pausing it does not stop. */
+  syncing = false;
   actions: Record<string, string[]> = Object.fromEntries(POLICY_NAMES.map((n) => [n, ['Deny']]));
   deps: Deployment[] = [
     deployment(
@@ -124,7 +126,12 @@ class Cluster implements Ops {
 
   holderProcess = () => this.me;
   processAlive = (p: { pid: number }) => this.running.has(p.pid);
-  root = () => ({ syncPolicy: structuredClone(this.syncPolicy), sync: this.sync, health: this.health });
+  root = () => ({
+    syncPolicy: structuredClone(this.syncPolicy),
+    sync: this.sync,
+    health: this.health,
+    syncing: this.syncing,
+  });
   pauseRoot() {
     this.call('pauseRoot');
     const { automated: _, ...rest } = this.syncPolicy ?? {};
@@ -279,6 +286,7 @@ function fresh(c: Cluster): Cluster {
     'syncPolicy',
     'sync',
     'health',
+    'syncing',
     'actions',
     'deps',
     'extra',
@@ -713,6 +721,52 @@ describe('try begin', () => {
     expect(said(c)).not.toMatch(/stopped part way/);
   });
 
+  describe("root's sync of main, running when begin pauses root", () => {
+    it('is waited out before anything is pointed at the try', async () => {
+      const c = new Cluster();
+      c.syncing = true;
+      c.sleep = (ms: number) => {
+        c.calls.push('sleep');
+        c.clock += ms;
+        if (c.clock >= 60_000) c.syncing = false;
+      };
+      expect(await begin(c, '--only', 'github')).toBe(0);
+      const at = (p: string) => c.calls.findIndex((x) => x.startsWith(p));
+      expect(at('pauseRoot')).toBeLessThan(at('sleep'));
+      expect(c.calls.lastIndexOf('sleep')).toBeLessThan(at('setFactoryImages'));
+      expect(said(c)).toMatch(/Waiting for Argo CD root's sync/);
+      expect(readState(path)?.phase).toBe('open');
+    });
+
+    it('stops the begin, pointing nothing, when it runs five minutes on; try end puts back the pause', async () => {
+      const c = new Cluster();
+      c.syncing = true;
+      expect(await begin(c, '--only', 'github')).toBe(2);
+      expect(said(c)).toMatch(/still syncing five minutes after it was paused/);
+      expect(c.calls.some((x) => /setFactoryImages|setImages|applyObject/.test(x))).toBe(false);
+      expect(readState(path)?.phase).toBe('beginning');
+      const after = fresh(c);
+      after.syncing = false;
+      expect(await end(after)).toBe(0);
+      expect(after.syncPolicy).toEqual(AUTOMATED);
+    });
+
+    it('that puts a deployment back after it was pointed stops the begin, for try end', async () => {
+      const c = new Cluster();
+      // A sync begun as root was paused: it writes main's copy after the wait, during the rollout.
+      c.rollout = (name: string) => {
+        c.calls.push(`rollout ${name}`);
+        const github = c.deps.find((d) => d.name === 'github') as Deployment;
+        (github.containers[0] as { image: string }).image = MAIN;
+        return true;
+      };
+      expect(await begin(c, '--only', 'github')).toBe(2);
+      expect(said(c)).toMatch(/put back since this begin pointed it[\s\S]*github's github is on .*, not the try's/);
+      expect(readState(path)?.phase).toBe('beginning');
+      expect(await end(fresh(c))).toBe(0);
+    });
+  });
+
   it('reuses an image the Mac already had, and leaves it there after', async () => {
     const c = new Cluster();
     c.mac.add(`${REGISTRY}/factory:local-12345678`);
@@ -913,6 +967,34 @@ describe('try end', () => {
     expect(existsSync(path)).toBe(false);
   });
 
+  it('waits for the sync giving root its policy back starts, so a begin straight after finds it over', async () => {
+    const c = new Cluster();
+    expect(await begin(c, '--only', 'github')).toBe(0);
+    const after = fresh(c);
+    const restore = after.setRootPolicy.bind(after);
+    after.setRootPolicy = (policy) => {
+      restore(policy);
+      after.syncing = true;
+    };
+    after.sleep = (ms: number) => {
+      after.clock += ms;
+      if (after.clock >= 30_000) after.syncing = false;
+    };
+    expect(await end(after)).toBe(0);
+    expect(after.clock).toBeGreaterThanOrEqual(30_000);
+    expect(after.syncing).toBe(false);
+  });
+
+  it('keeps the state while root is still syncing at the deadline', async () => {
+    const c = new Cluster();
+    expect(await begin(c, '--only', 'github')).toBe(0);
+    const after = fresh(c);
+    after.syncing = true;
+    expect(await end(after)).toBe(1);
+    expect(said(after)).toMatch(/root is still syncing/);
+    expect(existsSync(path)).toBe(true);
+  });
+
   it('with no try open, says so and succeeds', async () => {
     const c = new Cluster();
     expect(await end(c)).toBe(0);
@@ -933,6 +1015,21 @@ describe('try status', () => {
     expect(out).toMatch(/root's sync policy is/);
     expect(out).toMatch(/factory-images is on \["Audit"\]/);
     expect(other.calls).toEqual([]);
+  });
+
+  it('names what was put back since the begin, which the try is no longer running', async () => {
+    const c = new Cluster();
+    expect(await begin(c, '--env', 'github:GITHUB_DRY_RUN=true')).toBe(0);
+    const other = fresh(c);
+    const github = other.deps.find((d) => d.name === 'github') as Deployment;
+    github.containers = [{ name: 'github', image: MAIN, init: false }];
+    github.env = [{ container: 'github', name: 'GITHUB_DRY_RUN', value: 'false', fromRef: false }];
+    expect(await main(['status'], other, path, lockFile)).toBe(0);
+    const out = said(other);
+    expect(out).toMatch(/Put back since the begin/);
+    expect(out).toMatch(/github's github is on .*factory@sha256:a+, not the try's/);
+    expect(out).toMatch(/github's github has GITHUB_DRY_RUN=false, not the try's/);
+    expect(out).not.toMatch(/line's [^\n]*not the try's/);
   });
 
   it('names a try by hand when none is open by the script', async () => {

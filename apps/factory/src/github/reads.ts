@@ -51,6 +51,7 @@ import { type PullStates, PullsUnread, type RepositoryPulls } from './pull-state
 import type { RefusalRecorder } from './refusals.ts';
 import type { Registry } from './registry.ts';
 import { defaultBranch, type Moves, ScanReads, type StateKeys } from './scanning.ts';
+import { type SessionPull, sessionPulls } from './sessions.ts';
 import { pipeline, type Signatures, UnsignedError } from './signatures.ts';
 
 export interface PullRequestState {
@@ -197,6 +198,11 @@ export interface Reads {
   moves(repo: string): Promise<Moves>;
   /** The open pull requests Dependabot made, each with the pin and version its branch names. */
   dependencyPulls(repo: string): Promise<DependencyPull[]>;
+  /**
+   * The open pull requests Martin's Claude Code sessions opened, each with the work items its description names and
+   * the session's address (`sessions.ts`). Read only: nothing is ever done to one.
+   */
+  sessionPulls(repo: string): Promise<SessionPull[]>;
   /**
    * Every pull request and issue that carries one of the scan's moves, as the worker's watches last saw them: open, or
    * settled in the last 28 days (`pull-states.ts`). Fails until the watches have read the repository once since the
@@ -444,6 +450,10 @@ export class LiveReads implements Reads {
     return dependencyPulls(this.#github, repo, async () => {
       return this.#text(repo, '.github/dependabot.yml', await defaultBranch(this.#github, repo));
     });
+  }
+
+  async sessionPulls(repo: string): Promise<SessionPull[]> {
+    return sessionPulls(this.#github, repo);
   }
 
   async pullRequest(repo: string, number: number): Promise<PullRequestState> {

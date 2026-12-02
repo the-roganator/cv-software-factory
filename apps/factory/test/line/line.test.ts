@@ -1855,6 +1855,7 @@ describe('the line', () => {
       mergeability: no('such pull request'),
       moves: no('scan'),
       dependencyPulls: async () => [],
+      sessionPulls: async () => [],
     };
     const files: Record<string, string> = { 'src/search.ts': 'old\n' };
     const recorded = mkdtempSync(join(tmpdir(), 'dry-run-'));
@@ -2515,6 +2516,7 @@ describe('the line', () => {
         mergeability: no('such pull request'),
         moves: no('scan'),
         dependencyPulls: async () => [],
+        sessionPulls: async () => [],
       };
       const dir = mkdtempSync(join(tmpdir(), 'dry-run-'));
       // Its pull request, #12, is the App's, as the GitHub worker's guard would read it from GitHub.

@@ -22,6 +22,7 @@ import type {
   ReadName,
   ReadResult,
 } from '../../src/github/server.ts';
+import type { SessionPull } from '../../src/github/sessions.ts';
 import { GitHubWorkerError } from '../../src/github/worker-client.ts';
 import type { ProbesPort } from '../../src/line/verify.ts';
 import type { GitHubPort, Steps } from '../../src/line/worker.ts';
@@ -178,6 +179,8 @@ export class FakeGitHub implements GitHubPort {
     { rule: 'low-risk' };
   /** The app's open Dependabot pull requests, as the worker reads them from their branches and changed lines. */
   dependencyPulls: DependencyPull[] = [];
+  /** The open pull requests Martin's Claude Code sessions opened, as the worker reads them. */
+  sessionPulls: SessionPull[] = [];
   /** The scan's moves, as the worker reads the last finished run on main; none answers as a worker with no key would. */
   moves: Moves | undefined;
   /** Whether each pull request conflicts with main, as GitHub says. */
@@ -478,6 +481,8 @@ export class FakeGitHub implements GitHubPort {
       }
       case 'dependencyPulls':
         return answer(structuredClone(this.dependencyPulls));
+      case 'sessionPulls':
+        return answer(structuredClone(this.sessionPulls));
       case 'moves':
         if (!this.moves) throw new Error('The worker has no App key, so it cannot read the scan’s moves');
         return answer(structuredClone(this.moves));

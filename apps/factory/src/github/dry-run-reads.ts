@@ -36,6 +36,7 @@ import { type Mergeability, type MergeQueue, type ReviewCheck, type ReviewVerdic
 import { PullsUnread, type RepositoryPulls } from './pull-states.ts';
 import type { Checkout, CheckRun, Commits, Comparison, FileAt, PullRequestState, Reads, Signed } from './reads.ts';
 import type { Moves } from './scanning.ts';
+import type { SessionPull } from './sessions.ts';
 
 export interface DryRunTimes {
   /** How long after a commit the dry run's checks on it pass. */
@@ -315,6 +316,11 @@ export class DryRunReads implements Reads {
 
   async dependencyPulls(repo: string): Promise<DependencyPull[]> {
     return this.#live.dependencyPulls(repo);
+  }
+
+  /** Martin's sessions' pull requests, as GitHub has them: a dry run opens none of his. */
+  async sessionPulls(repo: string): Promise<SessionPull[]> {
+    return this.#live.sessionPulls(repo);
   }
 
   #state(pull: DryRunPull): PullRequestState {

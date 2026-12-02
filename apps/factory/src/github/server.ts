@@ -479,6 +479,7 @@ const READS = {
   mergeability: z.strictObject({ number }),
   moves: z.strictObject({}),
   dependencyPulls: z.strictObject({}),
+  sessionPulls: z.strictObject({}),
   pulls: z.strictObject({}),
 } satisfies Record<keyof Reads, z.ZodType>;
 
@@ -517,6 +518,7 @@ const READ_CALLS: {
   mergeability: (r, repo, { number }) => r.mergeability(repo, number),
   moves: (r, repo) => r.moves(repo),
   dependencyPulls: (r, repo) => r.dependencyPulls(repo),
+  sessionPulls: (r, repo) => r.sessionPulls(repo),
   pulls: async (r, repo) => {
     if (!r.pulls) throw new PullsUnread('This worker reads no pull requests that carry moves.');
     return r.pulls(repo);

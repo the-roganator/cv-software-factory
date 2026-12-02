@@ -3,7 +3,7 @@
  * and that its prompt is the console's own words and the work item's numbers, never anything a signal carried.
  */
 import { describe, expect, it } from 'vitest';
-import { claudeCodePrompt } from '../../web/src/projection/claude-code.ts';
+import { claudeCodePrompt, claudeWay } from '../../web/src/projection/claude-code.ts';
 import { project } from '../../web/src/projection/index.ts';
 import { projectSheet } from '../../web/src/projection/sheet.ts';
 import { payloads, work } from './support.ts';
@@ -136,5 +136,59 @@ describe('a session’s pull request on the sheet', () => {
     });
     expect(sheetOf(events, '2211')?.sessions).toEqual([{ pullRequest: 130, stands: 'merged', resume: SESSION }]);
     expect(sheetOf(real('2212').events, '2212')?.sessions).toEqual([]);
+  });
+});
+
+describe('the sheet’s one way into Claude Code', () => {
+  const SESSION = 'https://claude.ai/code/session_01Q76SzxfESmPvXpZi9mfXQZ';
+  const claude = { href: 'https://claude.ai/code?prompt=x' };
+  const older = { pullRequest: 130, stands: 'closed unmerged', resume: `${SESSION}a` };
+  const latest = { pullRequest: 131, stands: 'open', resume: SESSION };
+
+  it('is a new session until a session has opened a pull request, and then that session, the latest alone', () => {
+    expect(claudeWay(claude, [], 'martin', false)).toEqual({
+      name: 'New session',
+      opened: undefined,
+      href: claude.href,
+      whose: undefined,
+    });
+    expect(claudeWay(claude, [older, latest], 'martin', false)).toEqual({
+      name: 'Resume session',
+      opened: 131,
+      href: SESSION,
+      whose: undefined,
+    });
+    // A work item that has closed has no new session to start, and still has its session to go back to.
+    expect(claudeWay(undefined, [latest], 'martin', false)?.name).toBe('Resume session');
+    expect(claudeWay(undefined, [], 'martin', false)).toBeUndefined();
+  });
+
+  it('is a new session for Martin where the latest pull request gave no session’s link', () => {
+    const way = claudeWay(claude, [older, { ...latest, resume: undefined }], 'martin', false);
+    expect(way).toMatchObject({ name: 'New session', href: claude.href });
+  });
+
+  it('is named for a visitor, with whose it is, and leads nowhere', () => {
+    expect(claudeWay(claude, [], 'visitor', false)).toEqual({
+      name: 'New session',
+      opened: undefined,
+      href: undefined,
+      whose: 'Martin starts a session on this work item from here, signed in.',
+    });
+    // A visitor's events carry no session's address: the pull request alone says there is one to resume.
+    expect(claudeWay(claude, [{ ...latest, resume: undefined }], 'visitor', false)).toEqual({
+      name: 'Resume session',
+      opened: 131,
+      href: undefined,
+      whose: 'Martin picks the session up again from here, signed in.',
+    });
+    expect(claudeWay({ href: undefined }, [], 'visitor', true)?.whose).toBe(
+      'On a real work item, Martin starts a session from here, signed in.',
+    );
+  });
+
+  it('leads nowhere on a sample, for Martin too', () => {
+    expect(claudeWay({ href: undefined }, [], 'martin', true)).toMatchObject({ name: 'New session', href: undefined });
+    expect(claudeWay(undefined, [latest], 'martin', true)).toMatchObject({ name: 'Resume session', href: undefined });
   });
 });

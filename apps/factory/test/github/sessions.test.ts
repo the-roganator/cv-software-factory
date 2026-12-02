@@ -2,6 +2,7 @@
  * The pull requests of Martin's Claude Code sessions, as the GitHub worker reads them: whose are read, and the three
  * things taken from a description, which a session wrote.
  */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MARTIN } from '../../src/github/issues.ts';
 import { sessionOf, sessionPulls } from '../../src/github/sessions.ts';
@@ -60,6 +61,14 @@ describe('what a description says', () => {
     }
     expect(sessionOf('Work item 1042  ').workItem).toBe('1042');
     expect(sessionOf('Work item 1042\nWork item 1043').workItem).toBe('1042');
+  });
+
+  it('reads the description a real session wrote, as the console’s prompt asked (app pull request #129)', () => {
+    const body = readFileSync(new URL('./fixtures/session-pull-129.md', import.meta.url), 'utf8');
+    expect(sessionOf(body)).toEqual({
+      workItem: '1029',
+      session: 'https://claude.ai/code/session_01Q76Szv7DonACTp2urjZ7dt',
+    });
   });
 
   it('says nothing of an empty description', () => {

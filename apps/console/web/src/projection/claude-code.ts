@@ -114,3 +114,47 @@ export const sessionPulls = (item: Pick<ItemState, 'sessions'>): SessionPull[] =
     stands: STANDS[state],
     resume: session !== undefined && SESSION_LINK.test(session) ? session : undefined,
   }));
+
+export interface ClaudeWay {
+  /** The fact's name on the sheet. */
+  name: 'Resume session' | 'New session';
+  /** The pull request the session to resume opened. */
+  opened: number | undefined;
+  /** Where it leads, for Martin: none for a visitor, or on a sample. */
+  href: string | undefined;
+  /** What a visitor is told, under the words: none for Martin. */
+  whose: string | undefined;
+}
+
+/**
+ * The way into Claude Code a sheet offers, or none. The latest session's pull request decides: Martin resumes it when
+ * the line recorded its address, and a visitor, whose events never carry one, is told he can.
+ */
+export function claudeWay(
+  claude: ClaudeCode | undefined,
+  sessions: readonly SessionPull[],
+  viewer: 'martin' | 'visitor',
+  sample: boolean,
+): ClaudeWay | undefined {
+  const latest = sessions.at(-1);
+  if (latest && (viewer === 'visitor' || latest.resume)) {
+    return {
+      name: 'Resume session',
+      opened: latest.pullRequest,
+      href: viewer === 'martin' && !sample ? latest.resume : undefined,
+      whose: viewer === 'visitor' ? 'Martin picks the session up again from here, signed in.' : undefined,
+    };
+  }
+  if (!claude) return undefined;
+  return {
+    name: 'New session',
+    opened: undefined,
+    href: viewer === 'martin' ? claude.href : undefined,
+    whose:
+      viewer !== 'visitor'
+        ? undefined
+        : sample
+          ? 'On a real work item, Martin starts a session from here, signed in.'
+          : 'Martin starts a session on this work item from here, signed in.',
+  };
+}

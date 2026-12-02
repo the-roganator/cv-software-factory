@@ -32,6 +32,7 @@ import {
   tokens,
   when,
 } from '../format.ts';
+import { claudeWay } from '../projection/claude-code.ts';
 import type {
   AgentRow,
   Attempt,
@@ -49,7 +50,7 @@ import { backWords } from '../projection/release.ts';
 import { REPORT_KEPT_DAYS } from '../projection/report.ts';
 import { projectSheet, scrubbed, TARGET } from '../projection/sheet.ts';
 import { kindName, ONGOING, OutcomeWord, spendWords } from './Card.tsx';
-import { ClaudeCodeLink, ResumeSessions } from './ClaudeCode.tsx';
+import { ClaudeCodeLink } from './ClaudeCode.tsx';
 import { FlagSection } from './FlagSheet.tsx';
 import { CATEGORY_NAME, Glyph } from './Glyph.tsx';
 import { LogoMark, ToolMark, type ToolName } from './Logos.tsx';
@@ -207,6 +208,7 @@ function Raised({ sheet, index, count, motion, rise, onStep, onClose, app, admin
   const title = useRef<HTMLHeadingElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const { card } = sheet;
+  const way = claudeWay(sheet.claude, sheet.sessions, admin.kind === 'martin' ? 'martin' : 'visitor', card.sample);
 
   // A new work item starts at the top, with its title focused.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs for each work item the sheet shows
@@ -529,16 +531,10 @@ function Raised({ sheet, index, count, motion, rise, onStep, onClose, app, admin
             <Fact name={ongoing ? 'So far' : 'Start to finish'}>{duration(card.durationMs)}</Fact>
             <Fact name="Model spend">{card.calls ? spendWords(card) : 'none'}</Fact>
             <Fact name="Code written by humans">{plural(sheet.facts.humanLines, 'line')}</Fact>
-            {/* Martin's own way out to a session on it: no visitor has one to start. */}
-            {sheet.claude && admin.kind === 'martin' && (
-              <Fact name="New session">
-                <ClaudeCodeLink claude={sheet.claude} />
-              </Fact>
-            )}
-            {/* His way back into each session that opened a pull request for it. */}
-            {sheet.sessions.some((s) => s.resume) && admin.kind === 'martin' && (
-              <Fact name="Resume session">
-                <ResumeSessions sessions={sheet.sessions} sample={card.sample} />
+            {/* Into Claude Code on it: the latest session to resume, or a new one. Martin's alone; a visitor is told so. */}
+            {way && (
+              <Fact name={way.name}>
+                <ClaudeCodeLink way={way} />
               </Fact>
             )}
           </dl>

@@ -126,12 +126,16 @@ test('Martin reads the full events, previews as a visitor, and comes back', asyn
   });
 });
 
-test('Martin has his way out to Claude Code on a work item’s sheet, and a visitor has none', async ({ page }) => {
-  // A visitor first: the sheet says nothing of it.
+test('Martin has his way out to Claude Code on a work item’s sheet, and a visitor is told it is his', async ({
+  page,
+}) => {
+  // A visitor first: the sheet names it, links nowhere, and says whose it is.
   await page.goto('/?motion=off&item=1335&sheet');
   const sheet = page.getByRole('dialog', { name: /parser moves past a critical finding/ });
-  await expect(sheet.getByText('Model spend')).toBeVisible();
-  await expect(page.locator('.claude-code')).toHaveCount(0);
+  await expect(sheet.locator('dt', { hasText: 'New session' })).toHaveCount(1);
+  const fact = sheet.locator('dd', { has: page.locator('.claude-code') });
+  await expect(fact).toHaveText('Claude CodeOn a real work item, Martin starts a session from here, signed in.');
+  await expect(fact.getByRole('link')).toHaveCount(0);
   // A second passkey, on a second device: the admin service holds two at most.
   await virtualPasskey(page);
   await enrolThroughTheDoor(page, await harness.code(), 'Phone');
@@ -139,8 +143,7 @@ test('Martin has his way out to Claude Code on a work item’s sheet, and a visi
   // One of the sheet's facts, and nowhere else on the page: a hold's card has none.
   await expect(page.locator('.claude-code')).toHaveCount(1);
   await expect(sheet.locator('dt', { hasText: 'New session' })).toHaveCount(1);
-  const fact = sheet.locator('dd', { has: page.locator('.claude-code') });
+  // His is the two words alone. A sample is not work on the app, so it links nowhere, as its pull request's number does.
   await expect(fact).toHaveText('Claude Code');
-  // A sample is not work on the app, so its way out is named and links nowhere, as its pull request's number does.
   await expect(fact.getByRole('link')).toHaveCount(0);
 });

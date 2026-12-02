@@ -1,60 +1,48 @@
 /**
- * Martin's link to a Claude Code session on a work item (`projection/claude-code.ts`): Claude's mark and the two
- * words, on the sheet alone, opening claude.ai in a new tab with the repository, the environment and the prompt filled in. It tells
- * claude.ai nothing of where he came from. A sample's is the same two words and no link, as its pull request's number
- * is: it is not work on the app, so a session would have nothing to do.
+ * The sheet's one way into Claude Code on a work item (`projection/claude-code.ts`): Claude's mark and the two words,
+ * opening claude.ai in a new tab. It tells claude.ai nothing of where it came from.
+ *
+ * - **Resume session**, once a session has opened a pull request for the work item: back into the latest such
+ *   session, by the address the line recorded. It takes New session's place, since what a session holds is what the
+ *   next one would start from.
+ * - **New session**, until then, on a work item still open: a session on it, with the repository, the environment
+ *   and the prompt filled in.
+ *
+ * Only Martin has either: a visitor sees the same words with no link, and a line saying whose it is, as the console
+ * shows every control of his, on a sample too, where it says what he does on a real one. A sample's is the words and no link for him too, as its pull request's number is: it is
+ * not work on the app, so there is no session.
  */
-import type { ClaudeCode, SessionPull } from '../projection/claude-code.ts';
+import type { ClaudeWay } from '../projection/claude-code.ts';
 import { ToolMark } from './Logos.tsx';
 
-export function ClaudeCodeLink({ claude }: { claude: ClaudeCode }) {
+export function ClaudeCodeLink({ way }: { way: ClaudeWay }) {
   const words = (
     <>
       <ToolMark name="claude" /> Claude Code
+      {way.opened !== undefined && <span className="opened"> opened #{way.opened}</span>}
     </>
   );
-  return claude.href ? (
-    <a className="claude-code" href={claude.href} target="_blank" rel="noopener noreferrer">
-      {words}
-      <span className="sr"> (starts a session on this work item, in a new tab)</span>
-    </a>
-  ) : (
-    <span className="claude-code" title="A sample is not work on the app, so there is no session to start on it.">
-      {words}
-    </span>
-  );
-}
-
-/**
- * Martin's way back into the sessions that opened a pull request for the work item: Claude's mark and the pull
- * request each one opened, opening that session in a new tab. Only his events carry a session's address. A sample's
- * is named and links nowhere, as its pull request's number does: there is no such session.
- */
-export function ResumeSessions({ sessions, sample }: { sessions: readonly SessionPull[]; sample: boolean }) {
+  if (way.href) {
+    return (
+      <a className="claude-code" href={way.href} target="_blank" rel="noopener noreferrer">
+        {words}
+        <span className="sr">
+          {way.name === 'New session'
+            ? ' (starts a session on this work item, in a new tab)'
+            : ' (opens that session in a new tab)'}
+        </span>
+      </a>
+    );
+  }
   return (
     <>
-      {sessions.map(({ pullRequest, resume }) => {
-        if (!resume) return null;
-        const words = (
-          <>
-            <ToolMark name="claude" /> Claude Code <span className="opened">opened #{pullRequest}</span>
-          </>
-        );
-        return (
-          <span key={pullRequest} className="session-pull">
-            {sample ? (
-              <span className="claude-code" title="A sample’s session never ran, so there is none to go back to.">
-                {words}
-              </span>
-            ) : (
-              <a className="claude-code" href={resume} target="_blank" rel="noopener noreferrer">
-                {words}
-                <span className="sr"> (opens that session in a new tab)</span>
-              </a>
-            )}
-          </span>
-        );
-      })}
+      <span
+        className="claude-code"
+        title={way.whose ? undefined : 'A sample is not work on the app, so there is no session on it.'}
+      >
+        {words}
+      </span>
+      {way.whose && <small>{way.whose}</small>}
     </>
   );
 }

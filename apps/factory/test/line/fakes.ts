@@ -161,6 +161,13 @@ export class FakeGitHub implements GitHubPort {
    * not in it is one GitHub never had (404); when not, `commits` answers `deployCommits`.
    */
   history: string[] | undefined;
+  /** Heads GitHub compares as diverged from any base: commits of their own, and not all of the base's. */
+  apart = new Set<string>();
+  /** Each commit's first line, where a test gives one: its pull request's title and number on a squash-merged main. */
+  subjects = new Map<string, string>();
+  subjectOf(commit: string): string {
+    return this.subjects.get(commit) ?? `chore: change ${commit.slice(0, 7)}`;
+  }
   /**
    * The review gate's verdict on each pull request's head, as the review App's check posts it: by default `low-risk`,
    * concluded; `pending` while it runs, and `none` for no check at all. A held one carries `refusal`, as the GitHub
@@ -366,11 +373,22 @@ export class FakeGitHub implements GitHubPort {
           const [from, to] = [this.history.indexOf(String(args.base)), this.history.indexOf(String(args.head))];
           if (from < 0 || to < 0) throw new GitHubWorkerError(404, 'not-found', 'No commit found');
           const commits = this.history.slice(from + 1, to + 1);
-          const status = from === to ? 'identical' : from < to ? 'ahead' : 'behind';
-          return answer({ status, total: commits.length, commits });
+          const status = this.apart.has(String(args.head))
+            ? 'diverged'
+            : from === to
+              ? 'identical'
+              : from < to
+                ? 'ahead'
+                : 'behind';
+          return answer({ status, total: commits.length, commits, subjects: commits.map((c) => this.subjectOf(c)) });
         }
         const at = this.deployCommits;
-        return answer({ status: 'ahead', total: at.length, commits: [...at] });
+        return answer({
+          status: 'ahead',
+          total: at.length,
+          commits: [...at],
+          subjects: at.map((c) => this.subjectOf(c)),
+        });
       }
       case 'imageRevision':
         return answer(this.revisions.get(String(args.digest)) ?? null);

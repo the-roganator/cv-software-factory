@@ -10,7 +10,7 @@ import { deployCaption, endedSinceMerge } from './fixing.ts';
 import { itemFlag, STAGE_NAME } from './flags.ts';
 import { deployRecord, type ItemState } from './items.ts';
 import { holdNoteWords } from './needs.ts';
-import { endedAt, inFlight, type Release, SIGNALLED } from './release.ts';
+import { endedAt, inFlight, ownTitle, type Release, SIGNALLED } from './release.ts';
 
 export type Status = 'idle' | 'working' | 'returning' | 'passing' | 'blocked' | 'failed';
 /** A person should look at a station that is still at work: an item in it failed, or waits on them. */
@@ -545,7 +545,7 @@ export function panel(
   };
 }
 
-/** A release with no work item, as a row in Release's panel: "v0.9.10 · rolled back at 25% · opened #1308". */
+/** A release with no work item, as a row in Release's panel, titled by what it brings: "rolled back at 25% · opened #1308". */
 function ownRow(r: Release): PanelRow {
   const { end } = r;
   const note = !end
@@ -559,7 +559,7 @@ function ownRow(r: Release): PanelRow {
   return {
     item: r.version,
     release: true,
-    title: 'A release with no work item',
+    title: ownTitle(r),
     note,
     earlier: [],
     tone,

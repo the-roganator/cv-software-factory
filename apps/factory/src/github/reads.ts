@@ -132,6 +132,8 @@ export interface Commits {
   total: number;
   /** Those commits, oldest first: every one, up to `MAX_COMMITS`. */
   commits: string[];
+  /** Each one's first line, in the same order: on a squash-merged main, its pull request's title and number. */
+  subjects: string[];
 }
 
 /** Whether an image carries its pipeline's signature, and if not, why not. */
@@ -381,7 +383,7 @@ const COMPARE = z.object({
 const COMPARE_COMMITS = z.object({
   status: z.enum(['ahead', 'behind', 'identical', 'diverged']),
   total_commits: z.number().int().nonnegative(),
-  commits: z.array(z.object({ sha: SHA })),
+  commits: z.array(z.object({ sha: SHA, commit: z.object({ message: z.string() }) })),
 });
 
 /** What the release reads need beside GitHub, which only the GitHub worker has: GHCR, Sigstore, the deploy watch. */
@@ -744,6 +746,7 @@ export class LiveReads implements Reads {
 
   async commits(repo: string, base: string, head: string): Promise<Commits> {
     const commits: string[] = [];
+    const subjects: string[] = [];
     let status: Commits['status'] = 'identical';
     let total = 0;
     for (let page = 1; page <= MAX_COMMITS / 100; page++) {
@@ -754,9 +757,10 @@ export class LiveReads implements Reads {
       );
       ({ status, total_commits: total } = body);
       commits.push(...body.commits.map((c) => c.sha));
+      subjects.push(...body.commits.map((c) => c.commit.message.split('\n', 1)[0] ?? ''));
       if (!body.commits.length || commits.length >= total) break;
     }
-    return { status, total, commits };
+    return { status, total, commits, subjects };
   }
 
   async imageRevision(repo: string, image: string, digest: string): Promise<string | null> {

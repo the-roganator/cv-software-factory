@@ -73,6 +73,9 @@ export interface Carried {
   title: string;
 }
 
+/** A pull request a release brings, as its start names it: a fix of the line's has its work item. */
+export type Brought = NonNullable<Started['brings']>['changes'][number];
+
 export interface Release {
   id: string;
   version: string;
@@ -82,6 +85,11 @@ export interface Release {
   dryRun: boolean;
   /** The work items it carries. None: Martin's own commits, or a dependency update with no work item. */
   items: Carried[];
+  /**
+   * The pull requests it brings, newest first, and how many more it does not name. Undefined when its start never
+   * said: a release found live, a dry run's, and one recorded before a start named them.
+   */
+  brings: { changes: Brought[]; more: number } | undefined;
   startedAt: number;
   /**
    * The Rollout's steps as the release recorded them, then all of the traffic, which the Rollout does not list. A
@@ -687,6 +695,22 @@ function position(r: Building, now: number): Pick<Release, 'step' | 'weight' | '
 }
 
 /** Every release by t, oldest first, each as far as it had got. */
+/**
+ * What a release that carries no work item is called, by what it brings: its newest pull request's title, as GitHub
+ * has it, and how many more; or that it brings nothing new, when nothing merged since the version before. One whose
+ * start never said what it brings is only known not to be the line's.
+ */
+export function ownTitle(r: Pick<Release, 'brings'>): string {
+  if (!r.brings) return 'Not the line’s work';
+  const [first] = r.brings.changes;
+  if (!first) return 'Nothing new';
+  const more = r.brings.changes.length - 1 + r.brings.more;
+  return first.title + (more ? ` and ${more} more` : '');
+}
+
+/** A pull request a release brings, by its number, or by its commit when it was pushed with none. */
+export const broughtLabel = (b: Brought) => (b.pullRequest ? `#${b.pullRequest}` : b.commit.slice(0, 7));
+
 export const releases = (events: readonly PublicEvent[], items: readonly ItemState[], t: number): Release[] =>
   releasesAt(foldReleases(events, items), t);
 
@@ -770,6 +794,7 @@ export function foldReleases(events: readonly PublicEvent[], items: readonly Ite
         image: p.image,
         dryRun: p.dryRun,
         items,
+        brings: p.brings,
         startedAt: at,
         listed,
         steps: listed ? (listed.at(-1)?.weight === 100 ? listed : [...listed, ALL]) : [],

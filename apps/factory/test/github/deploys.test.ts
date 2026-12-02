@@ -1394,7 +1394,7 @@ describe('what a deploy carries', () => {
       '| 1006 | Prices \\| totals &lt;b&gt;&#64;mrogan&lt;/b&gt; \\[x\\](y) \\`z\\` &amp; co | – | #25 |',
       '<!-- factory: /carries -->',
     ]);
-    expect(carriesSection([])).toContain('It carries none of the line’s work items');
+    expect(carriesSection([])).toContain('None of what it brings is the line’s');
     const counted = carriesSection(carried.slice(0, 1), 3);
     expect(counted).toContain('It carries 4 work items');
     expect(counted).toContain('| | and 3 more | | |');

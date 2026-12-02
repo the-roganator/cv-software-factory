@@ -1444,6 +1444,31 @@ export const PAYLOADS = {
        * never said.
        */
       steps: z.array(canaryStep).max(V.MAX_CANARY_STEPS).nullable(),
+      /**
+       * What it brings: each commit the app's main has that the stable version does not run, newest first, by the pull
+       * request it merged as, with the work item whose fix it is when it is the line's. Main is squash-merged, so each
+       * is one pull request; the factory's own deploy pull requests, which move pins and bring nothing to the image,
+       * are left out, so none means nothing else merged. `more` counts those past the most it names. Not known, and so
+       * absent, for a release found live, a dry run's, a version 3 release, which never said, and one whose commits
+       * the line could not list from the stable version's.
+       */
+      brings: z
+        .strictObject({
+          changes: z
+            .array(
+              z.strictObject({
+                commit,
+                /** Null for a commit pushed with no pull request. */
+                pullRequest: z.number().int().positive().nullable(),
+                /** Its title, as the commit's first line has it, without the number. */
+                title: text(200),
+                workItem: workItem.optional(),
+              }),
+            )
+            .max(V.MAX_BROUGHT),
+          more: count,
+        })
+        .optional(),
       /** A release the dry run answers for: its work items' merges were never made, so nothing shipped. */
       dryRun: z.boolean(),
     })

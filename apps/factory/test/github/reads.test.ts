@@ -385,7 +385,10 @@ describe('reading what a release is made of', () => {
             body: {
               status: 'ahead',
               total_commits: all.length,
-              commits: all.slice((page - 1) * 100, page * 100).map((s) => ({ sha: s })),
+              commits: all.slice((page - 1) * 100, page * 100).map((s) => ({
+                sha: s,
+                commit: { message: `fix: mend ${s.slice(0, 7)} (#${all.indexOf(s) + 1})\n\nWhy.` },
+              })),
             },
           };
         },
@@ -395,6 +398,8 @@ describe('reading what a release is made of', () => {
       status: 'ahead',
       total: 230,
       commits: all,
+      // Each commit's first line alone: on a squash-merged main, its pull request's title and number.
+      subjects: all.map((s, i) => `fix: mend ${s.slice(0, 7)} (#${i + 1})`),
     });
   });
 
@@ -410,6 +415,7 @@ describe('reading what a release is made of', () => {
       status: 'behind',
       total: 0,
       commits: [],
+      subjects: [],
     });
   });
 

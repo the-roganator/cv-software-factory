@@ -39,7 +39,7 @@ export const VERSIONS = {
   'build.unsigned': 1,
   'build.signed': 1,
   'deploy.changed': 4,
-  'release.started': 3,
+  'release.started': 4,
   'canary.stepped': 2,
   'canary.measuring': 2,
   'release.promoted': 2,

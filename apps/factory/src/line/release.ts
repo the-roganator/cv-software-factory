@@ -47,13 +47,14 @@
  */
 
 import { type Attributes, trace } from '@opentelemetry/api';
-import { type RawEvent, upcast } from '@software-factory/events';
+import { cutTo, MAX_BROUGHT, type PayloadOf, type RawEvent, upcast } from '@software-factory/events';
 import { fromMartin, LINE_ROLE, lastEnd, openedAsImprovement, sendSignal } from '@software-factory/store';
 import type { Logger } from 'pino';
 import type { Sql } from 'postgres';
 import type { Prometheus } from '../clients/prometheus.ts';
 import { DRY_RUN_NUMBERS_FROM } from '../github/actions.ts';
-import { DEPLOYS } from '../github/deploys.ts';
+import { DEPLOYS, deployCommit, squashed } from '../github/deploys.ts';
+import type { Commits } from '../github/reads.ts';
 import { GitHubWorkerError } from '../github/worker-client.ts';
 import {
   figuresAt,
@@ -371,10 +372,14 @@ export class Releases {
       return undefined;
     }
     const { signed } = await github.read('imageSigned', repo, { image, digest: start.digest });
-    const carries = start.found
-      ? await this.#foundIn(commit)
-      : ((await carried(this.#o, commit, start.previous?.commit))?.map((c) => c.workItem) ?? []);
-    return { commit, signed, carries };
+    if (start.found) return { commit, signed, carries: await this.#foundIn(commit) };
+    const read = await released(this.#o, commit, start.previous?.commit);
+    return {
+      commit,
+      signed,
+      carries: read?.carried.map((c) => c.workItem) ?? [],
+      ...(read?.brings ? { brings: read.brings } : {}),
+    };
   }
 
   /** Every merged work item no release has carried, not a dry run's, whose fix is already in `commit`. */
@@ -578,6 +583,19 @@ export async function carried(
   head: string,
   fallback: string | undefined,
 ): Promise<Carried[] | undefined> {
+  return (await released(o, head, fallback))?.carried;
+}
+
+/**
+ * What a version of the app at `head` has over the one running now: the work items it carries, as `carried` has
+ * them, and the pull requests it brings, as a release's start records them: every commit in the range but the
+ * factory's own deploy pull requests, newest first, each with the work item whose latest merge it is.
+ */
+async function released(
+  o: Pick<ReleasesOptions, 'sql' | 'github' | 'repo' | 'log'>,
+  head: string,
+  fallback: string | undefined,
+): Promise<{ carried: Carried[]; brings: Brings | undefined } | undefined> {
   const { sql, log } = o;
   const [promoted] = await sql<{ commit: string | null }[]>`
     select payload->>'commit' as commit from events
@@ -587,7 +605,10 @@ export async function carried(
   if (!base) return undefined;
   const range = await commitsBetween(o, base, head);
   if (!range) return undefined;
-  if (!range.commits.length) return [];
+  // Only the same commit brings nothing: of a version behind the one running, or apart from it, the range says nothing.
+  if (!range.commits.length) {
+    return { carried: [], brings: range.status === 'identical' ? { changes: [], more: 0 } : undefined };
+  }
   if (range.total > range.commits.length) {
     log.warn(
       { base, head, total: range.total, read: range.commits.length },
@@ -619,8 +640,53 @@ export async function carried(
     left join line l on l.work_item = latest.work_item
     where latest.commit in ${sql(range.commits)}
     order by latest.seq`;
-  return rows.map((row) => ({ workItem: row.work_item, pullRequest: row.number, title: row.title, issue: row.issue }));
+  return {
+    carried: rows.map((row) => ({
+      workItem: row.work_item,
+      pullRequest: row.number,
+      title: row.title,
+      issue: row.issue,
+    })),
+    brings: await brought(o, range),
+  };
 }
+
+/**
+ * The pull requests a range of the app's commits brings, newest first, as a release's start records them: every
+ * commit but the factory's own deploy pull requests, each fix of the line's with its work item, whether or not the
+ * release carries it: one closed after its merge, or merged again since, is still the line's work.
+ *
+ * Undefined when the range is not what the version adds: its commit is apart from the stable version's, with commits
+ * of its own and without some of that one's. And when they cannot be named newest first: GitHub lists more commits
+ * than the line reads, and those it reads are the oldest; or the worker that answered is one from before it sent
+ * each commit's first line.
+ */
+async function brought(o: Pick<ReleasesOptions, 'sql'>, range: Commits): Promise<Brings | undefined> {
+  const subjects: readonly string[] | undefined = range.subjects;
+  if (range.status !== 'ahead' || !subjects || range.total > range.commits.length) return undefined;
+  const merges = await o.sql<{ work_item: string; commit: string }[]>`
+    select work_item, payload->>'commit' as commit from events
+    where type = 'pull-request.merged' and payload->>'commit' in ${o.sql(range.commits)}
+    order by seq`;
+  const fixes = new Map(merges.map((merge) => [merge.commit, merge.work_item]));
+  const changes = range.commits
+    .map((commit, i) => ({ commit, subject: subjects[i] ?? '' }))
+    .filter((c) => !deployCommit(c.subject))
+    .map(({ commit, subject }) => ({ commit, ...squashed(subject) }))
+    .reverse();
+  return {
+    changes: changes.slice(0, MAX_BROUGHT).map(({ commit, number, rest }) => {
+      const workItem = fixes.get(commit);
+      // A commit with no first line is named by itself, as GitHub lists it.
+      const title = cutTo(rest.trim(), 200) || commit.slice(0, 7);
+      return { commit, pullRequest: number || null, title, ...(workItem ? { workItem } : {}) };
+    }),
+    more: Math.max(0, changes.length - MAX_BROUGHT),
+  };
+}
+
+/** The pull requests a release brings, as its start records them. */
+type Brings = NonNullable<PayloadOf<'release.started'>['brings']>;
 
 /** The commits from `base` to `head`, or undefined when GitHub has never had one of them. */
 async function commitsBetween(o: Pick<ReleasesOptions, 'github' | 'repo'>, base: string, head: string) {

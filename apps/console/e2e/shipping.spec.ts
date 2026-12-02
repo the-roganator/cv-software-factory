@@ -137,7 +137,11 @@ test.describe('the Canary panel', () => {
     await shown(page);
     const canary = panel(page);
     await expect(canary.locator('.kick')).toHaveText('Rolled back at 25%');
-    await expect(canary.getByRole('heading', { level: 2 })).toHaveText('Carries no work item');
+    // None of the line's work: it is named by the pull request it brings, as its start recorded it.
+    await expect(canary.getByRole('heading', { level: 2 })).toHaveText(
+      'perf(products): read the catalogue once a request',
+    );
+    await expect(canary.locator('.carries')).toHaveText('Brings#1264Not the line’s work.');
     await expect(canary).toContainText('No step was measured: it rolled back 3min into the 25% step');
     await expect(canary.getByRole('row', { name: /^Latency / })).toContainText(
       'no figures to compare, which counts as infinitely worse',

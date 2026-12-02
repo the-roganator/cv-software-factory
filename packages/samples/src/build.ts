@@ -173,7 +173,12 @@ export const STEPS: NonNullable<PayloadOf<'release.started'>['steps']> = [
 ];
 
 /** A release Argo Rollouts started, of a signed image that admission control let in, with the Rollout's steps. */
-export const started = (version: string, previous: string, steps = STEPS): PayloadOf<'release.started'> => ({
+export const started = (
+  version: string,
+  previous: string,
+  steps = STEPS,
+  brings?: readonly Brought[],
+): PayloadOf<'release.started'> => ({
   release: releaseFor(version),
   version,
   previous,
@@ -181,8 +186,22 @@ export const started = (version: string, previous: string, steps = STEPS): Paylo
   image: { digest: digestFor(version), signed: true, admitted: true },
   watched: true,
   steps,
+  ...(brings && {
+    brings: {
+      // The newest is the commit the image runs.
+      changes: brings.map(([pullRequest, title], i) => ({
+        commit: commitFor(i ? `pull-request:${pullRequest}` : `release:${version}`),
+        pullRequest,
+        title,
+      })),
+      more: 0,
+    },
+  }),
   dryRun: false,
 });
+
+/** A pull request of Martin's own that a release brings, newest first: its number and its title. */
+export type Brought = readonly [pullRequest: number, title: string];
 
 /** The release's promotion. */
 export const promoted = (version: string, previous: string): PayloadOf<'release.promoted'> => ({
@@ -587,11 +606,15 @@ export class Item {
     version: string,
     previous: string,
     figures: Step[],
-    { steps = STEPS, promotion = `${version} promoted to 100%` }: { steps?: typeof STEPS; promotion?: string } = {},
+    {
+      steps = STEPS,
+      promotion = `${version} promoted to 100%`,
+      brings,
+    }: { steps?: typeof STEPS; promotion?: string; brings?: readonly Brought[] } = {},
   ): this {
     if (figures.length !== steps.length) throw new Error(`${version}: one set of figures for each step`);
     const summary = `${short(version)} signed and admitted; canary started`;
-    this.at(offset, 'release.started', 'rollouts', summary, started(version, previous, steps));
+    this.at(offset, 'release.started', 'rollouts', summary, started(version, previous, steps, brings));
     let at = offset;
     steps.forEach((step, i) => {
       const { summary = `Canary at ${step.weight}%: the analysis passed`, artifacts, ...measured } = figures[i] as Step;

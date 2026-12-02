@@ -505,6 +505,106 @@ describe('the line’s watch of the app’s release', () => {
     ]);
   });
 
+  it('records the pull requests a release brings, newest first, each fix of the line’s with its work item', async () => {
+    const { line: it, github, kube } = line();
+    github.history = HISTORY;
+    github.revisions.set(digestOf(STABLE), commitOf(STABLE));
+    github.revisions.set(digestOf(CANARY), commitOf(CANARY));
+    // Martin's own pull request, the worker's deploy of the app, which brings nothing to its image, a fix of the
+    // line's, and a commit pushed with no pull request.
+    github.subjects.set(FIX_3, 'feat(contact): ask a visitor to prove they are one (#127)');
+    github.subjects.set(FIX_4, 'chore(deploy): run the app 1f14f44 on the local cluster (#128)');
+    github.subjects.set(commitOf(CANARY), 'fix(cart): count each line once (#31)');
+    kube.rollout = rollout({ current: STABLE, stable: STABLE });
+    await it.tick();
+    const fix = await merged(31, commitOf(CANARY));
+    kube.rollout = rollout({ current: CANARY, stable: STABLE, stepIndex: 1, weight: 25 });
+    await it.tick();
+    // A release found live says nothing of what it brought: nobody read it.
+    expect((await payloads(null, 'release.started'))[0]).not.toHaveProperty('brings');
+    expect((await payloads(fix, 'release.started'))[0]?.brings).toEqual({
+      changes: [
+        { commit: commitOf(CANARY), pullRequest: 31, title: 'fix(cart): count each line once', workItem: fix },
+        { commit: FIX_3, pullRequest: 127, title: 'feat(contact): ask a visitor to prove they are one' },
+      ],
+      more: 0,
+    });
+  });
+
+  it('names a release that carries none of the line’s work by what it brings', async () => {
+    const { line: it, github, kube } = line();
+    github.history = HISTORY;
+    github.revisions.set(digestOf(STABLE), commitOf(STABLE));
+    github.revisions.set(digestOf(CANARY), commitOf(CANARY));
+    github.subjects.set(FIX_3, 'Tidy the footer');
+    kube.rollout = rollout({ current: STABLE, stable: STABLE });
+    await it.tick();
+    kube.rollout = rollout({ current: CANARY, stable: STABLE, stepIndex: 1, weight: 25 });
+    await it.tick();
+    expect((await payloads(null, 'release.started')).at(-1)?.brings).toEqual({
+      changes: [
+        { commit: commitOf(CANARY), pullRequest: null, title: `chore: change ${commitOf(CANARY).slice(0, 7)}` },
+        { commit: FIX_4, pullRequest: null, title: `chore: change ${FIX_4.slice(0, 7)}` },
+        // Not a squash's first line: its whole first line is its title.
+        { commit: FIX_3, pullRequest: null, title: 'Tidy the footer' },
+      ],
+      more: 0,
+    });
+  });
+
+  it('names a fix of the line’s as its work item’s though no release carries it, closed after its merge', async () => {
+    const { line: it, github, kube } = line();
+    github.history = HISTORY;
+    github.revisions.set(digestOf(STABLE), commitOf(STABLE));
+    github.revisions.set(digestOf(CANARY), commitOf(CANARY));
+    github.subjects.set(FIX_3, 'fix(cart): count each line once (#30)');
+    kube.rollout = rollout({ current: STABLE, stable: STABLE });
+    await it.tick();
+    const closed = await merged(30, FIX_3);
+    await events.append([
+      event(closed, 'work-item.closed', { outcome: 'no-change', reason: 'Martin closed it' }, 'martin'),
+    ]);
+    kube.rollout = rollout({ current: CANARY, stable: STABLE, stepIndex: 1, weight: 25 });
+    await it.tick();
+    // On the line: it carries no work item. What it brings still says whose the fix was.
+    expect((await payloads(null, 'release.started')).at(-1)?.brings?.changes.at(-1)).toEqual({
+      commit: FIX_3,
+      pullRequest: 30,
+      title: 'fix(cart): count each line once',
+      workItem: closed,
+    });
+  });
+
+  it('says nothing of what a release brings when its commits cannot be listed from the stable version’s', async () => {
+    const { line: it, github, kube } = line();
+    github.history = HISTORY;
+    github.revisions.set(digestOf(STABLE), commitOf(STABLE));
+    // An image of a commit before the stable version's: the range from one to the other is empty, and says nothing.
+    github.revisions.set(digestOf(CANARY), FIX_1);
+    kube.rollout = rollout({ current: STABLE, stable: STABLE });
+    await it.tick();
+    kube.rollout = rollout({ current: CANARY, stable: STABLE, stepIndex: 1, weight: 25 });
+    await it.tick();
+    const [, behind] = await payloads(null, 'release.started');
+    expect(behind).toMatchObject({ commit: FIX_1, watched: true });
+    expect(behind).not.toHaveProperty('brings');
+  });
+
+  it('says nothing of what a release brings when its commit is apart from the stable version’s', async () => {
+    const { line: it, github, kube } = line();
+    github.history = HISTORY;
+    github.revisions.set(digestOf(STABLE), commitOf(STABLE));
+    github.revisions.set(digestOf(CANARY), commitOf(CANARY));
+    // A commit with commits of its own and without some of the stable version's: GitHub lists the first, which are not
+    // what the release adds to what runs.
+    github.apart.add(commitOf(CANARY));
+    kube.rollout = rollout({ current: STABLE, stable: STABLE });
+    await it.tick();
+    kube.rollout = rollout({ current: CANARY, stable: STABLE, stepIndex: 1, weight: 25 });
+    await it.tick();
+    expect((await payloads(null, 'release.started')).at(-1)).not.toHaveProperty('brings');
+  });
+
   it('finds live an image promoted before and released again while it was down, by the release that shipped last', async () => {
     const { line: it, github, kube } = line();
     github.history = HISTORY;

@@ -590,6 +590,21 @@ describe('the line’s watch of the app’s release', () => {
     expect(behind).not.toHaveProperty('brings');
   });
 
+  it('says nothing of what a release brings when its commit is apart from the stable version’s', async () => {
+    const { line: it, github, kube } = line();
+    github.history = HISTORY;
+    github.revisions.set(digestOf(STABLE), commitOf(STABLE));
+    github.revisions.set(digestOf(CANARY), commitOf(CANARY));
+    // A commit with commits of its own and without some of the stable version's: GitHub lists the first, which are not
+    // what the release adds to what runs.
+    github.apart.add(commitOf(CANARY));
+    kube.rollout = rollout({ current: STABLE, stable: STABLE });
+    await it.tick();
+    kube.rollout = rollout({ current: CANARY, stable: STABLE, stepIndex: 1, weight: 25 });
+    await it.tick();
+    expect((await payloads(null, 'release.started')).at(-1)).not.toHaveProperty('brings');
+  });
+
   it('finds live an image promoted before and released again while it was down, by the release that shipped last', async () => {
     const { line: it, github, kube } = line();
     github.history = HISTORY;

@@ -722,7 +722,8 @@ function Item({ item, titled, onOpen }: { item: Carried; titled: boolean; onOpen
 /**
  * What a release with none of the line's work brings, under its title: each pull request by its number, with its
  * title when there are several, since the panel's title has the first alone. The last words say none is the line's,
- * unless one is: a fix whose work item closed after it merged, which no release carries.
+ * unless one is, a fix whose work item closed after it merged, which no release carries, or one may be, among those
+ * it only counts.
  */
 function Brings({ r }: { r: Release }) {
   const { brings } = r;
@@ -742,8 +743,8 @@ function Brings({ r }: { r: Release }) {
         <span>and {brings.changes.length + brings.more - SHOWN_BROUGHT} more</span>
       )}
       {/* A fix of the line's whose work item closed after its merge is carried by no release, and is still the line's. */}
-      {!brings.changes.some((b) => b.workItem) && (
-        <span>{several || brings.more ? 'None of it is the line’s work.' : 'Not the line’s work.'}</span>
+      {!brings.more && !brings.changes.some((b) => b.workItem) && (
+        <span>{several ? 'None of it is the line’s work.' : 'Not the line’s work.'}</span>
       )}
     </>
   );

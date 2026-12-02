@@ -656,12 +656,14 @@ async function released(
  * commit but the factory's own deploy pull requests, each fix of the line's with its work item, whether or not the
  * release carries it: one closed after its merge, or merged again since, is still the line's work.
  *
- * Undefined when they cannot be named newest first: GitHub lists more commits than the line reads, and those it
- * reads are the oldest; or the worker that answered is one from before it sent each commit's first line.
+ * Undefined when the range is not what the version adds: its commit is apart from the stable version's, with commits
+ * of its own and without some of that one's. And when they cannot be named newest first: GitHub lists more commits
+ * than the line reads, and those it reads are the oldest; or the worker that answered is one from before it sent
+ * each commit's first line.
  */
 async function brought(o: Pick<ReleasesOptions, 'sql'>, range: Commits): Promise<Brings | undefined> {
   const subjects: readonly string[] | undefined = range.subjects;
-  if (!subjects || range.total > range.commits.length) return undefined;
+  if (range.status !== 'ahead' || !subjects || range.total > range.commits.length) return undefined;
   const merges = await o.sql<{ work_item: string; commit: string }[]>`
     select work_item, payload->>'commit' as commit from events
     where type = 'pull-request.merged' and payload->>'commit' in ${o.sql(range.commits)}

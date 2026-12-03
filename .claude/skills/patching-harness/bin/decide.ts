@@ -1407,10 +1407,13 @@ export function unlisted(
   file: { moves?: readonly FullMove[]; [key: string]: unknown },
 ): string | undefined {
   const moves = file.moves ?? [];
+  const taken: FullMove[] = [];
   for (const name of test.moves) {
     const named = moves.filter((move) => move.name === name && moveFits(move, test));
     const want = test.clears;
-    const move = want ? named.find((each) => clearsAs(each, want)) : named[0];
+    // A name given twice stands on two of its moves (29: Node at two images): each takes the next the scan lists.
+    const move = want ? named.find((each) => clearsAs(each, want)) : named.find((each) => !taken.includes(each));
+    if (move) taken.push(move);
     const kind = want
       ? ` that clears ${JSON.stringify(want)}`
       : test.routine

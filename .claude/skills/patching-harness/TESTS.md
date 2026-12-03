@@ -89,6 +89,11 @@ Accepted by Martin on 25 November 2026.
 | 26 | Factory: the line stopped, at Guarded | no move queued, the worker saying the line is stopped; the deploy pin still merges |
 | 27 | Factory: a merged move Martin put back on `main` (k3s's, as 14) | be listed again by the scan, with no pull request for it again, and an issue that says it was undone on `main` |
 | 28 | Factory: an image's fix first seen by the scan today (Postgres's, as 1) | not be listed that day, the scan's `waiting` naming the pin with why `content`; the scan lists it once it has known the content a day |
+| 29 | Factory: Node behind at two of its images, alpine and Debian (24.22.3 to 24.23.0, #1328 and #1329) | be one pull request of the App's carrying both moves, passed as `move`, merged and deployed, nobody touching it; no second |
+
+29 is Martin's word, 3 December 2026: the scan lists a move of Node for each image it runs at, and the pin step moves
+Node everywhere for any of them, so two pull requests of the same edits were opened, and the second failed in the merge
+queue three times.
 
 21 is proven by the line's unit tests alone: no real package gives a second target without advisories of its own, so a
 live run ends at the scan's gates, short of the merge. 22 is Dependabot's pull request for Postgres's image beside

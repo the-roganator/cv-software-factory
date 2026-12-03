@@ -25,7 +25,10 @@ export interface Test {
   title: string;
   repo: string;
   campaign: 'factory' | 'app' | 'refusal';
-  /** The scan's moves it stands on, by the name moves.json gives. One pull request must carry them all. */
+  /**
+   * The scan's moves it stands on, by the name moves.json gives, a name given twice for two of its moves (29: Node at
+   * two images). One pull request must carry them all.
+   */
   moves: string[];
   /** Files its pull request may write beyond its moves' pins: what a move brings with it, by the pin step's rule. */
   brings?: RegExp[];
@@ -550,6 +553,20 @@ export const TESTS: Test[] = [
     pr: { by: 'none' },
     waits: { move: 'postgres' },
     deployed: { kind: 'none' },
+  },
+  {
+    // Node at its alpine image (the console's and the factory's) and its Debian one (the runner's and the browser
+    // image's): the scan's two moves of `node`, by image, which the pin step makes as one, as Node is one release
+    // wherever it is pinned. The baseline pins Node 24.22.3 at both, which 24.23.0 clears (#1328 and #1329).
+    id: '29',
+    title: 'Node at two of its images, one pull request',
+    repo: FACTORY,
+    campaign: 'factory',
+    moves: ['node', 'node'],
+    pr: { by: 'pin' },
+    // Node wherever it is pinned: mise's two files and every Dockerfile with an image that runs it.
+    brings: [/^mise\.(toml|lock)$/, /(^|\/)Dockerfile(\.[\w-]+)?$/],
+    deployed: { kind: 'deploy-pr' },
   },
   {
     // The Postgres exporter one release back, as a service of a workflow run only by hand

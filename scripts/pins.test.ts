@@ -65,7 +65,7 @@ describe('the scan’s making of the moves the pin step makes', () => {
       from: 'v1.65.0-noble',
       to: `image v1.65.1-noble@sha256:${'1'.repeat(64)}`,
     };
-    // Node's image brings the Node it runs: its Dockerfiles' group, made by the step.
+    // Node's image brings the Node it runs, which the step moves wherever it is pinned: Node's group, made by the step.
     const node: ReadMove = {
       ...image,
       index: 6,
@@ -74,6 +74,25 @@ describe('the scan’s making of the moves the pin step makes', () => {
       from: '24.22.2-alpine3.24',
       to: `image 24.22.3-alpine3.24@sha256:${'2'.repeat(64)}`,
     };
+    // Node's Debian image, and the runtime that runs Node, are moves of Node too: the same group, not one each.
+    const debian: ReadMove = {
+      ...node,
+      index: 7,
+      pins: [
+        { file: 'apps/factory/Dockerfile.browser', line: 24 },
+        { file: 'apps/runner/Dockerfile', line: 11 },
+      ],
+      from: '24.22.2-trixie-slim',
+      to: `image 24.22.3-trixie-slim@sha256:${'3'.repeat(64)}`,
+    };
+    const runtime: ReadMove = {
+      ...node,
+      index: 8,
+      name: 'gcr.io/distroless/nodejs24-debian13',
+      pins: [{ file: 'apps/console/Dockerfile', line: 54 }],
+      from: 'nonroot',
+      to: `image nonroot@sha256:${'4'.repeat(64)}`,
+    };
     const moves = [
       npm(1, 'example-a', '1.0.0', '1.0.1'),
       image,
@@ -81,14 +100,19 @@ describe('the scan’s making of the moves the pin step makes', () => {
       tools,
       playwright,
       node,
+      debian,
+      runtime,
     ];
     const groups = [...groupsOf(moves, FACTORY_REPOSITORY).values()];
-    expect(groups.map((group) => group.map((move) => move.index))).toEqual([[1, 2, 5], [4], [6]]);
-    // The app's are its line's, and only those its pin step makes: a lockfile's, or an image's that brings a pin.
+    expect(groups.map((group) => group.map((move) => move.index))).toEqual([[1, 2, 5], [4], [6, 7, 8]]);
+    // The app's are its line's, and only those its pin step makes: a lockfile's, or an image's that brings a pin,
+    // grouped by their pins, as its line makes each by its ticket.
     const app = moves.map((move) => ({ ...move, repository: APP_REPOSITORY, lane: 'line' as const }));
     expect([...groupsOf(app, APP_REPOSITORY).values()].map((group) => group.map((move) => move.index))).toEqual([
       [1, 2, 5],
       [6],
+      [7],
+      [8],
     ]);
     expect(groupsOf(moves, APP_REPOSITORY).size).toBe(0);
     // An issue's lane is not the watch's.

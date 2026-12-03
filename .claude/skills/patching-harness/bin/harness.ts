@@ -1425,7 +1425,8 @@ function observe(state: State, tests: Test[], final = false) {
       // A routine move and a finding's may share a name (a lockfile's names no package): a test stands on one kind.
       const named = all.filter((m) => m.name === name && moveFits(m, test));
       const want = test.clears;
-      const move = want ? named.find((m) => clearsAs(m, want)) : named[0];
+      // A name given twice stands on two of its moves: each takes the next the scan lists.
+      const move = named.find((m) => !seen.moves.includes(m) && (!want || clearsAs(m, want)));
       if (move) {
         seen.moves.push(move);
         nth = named.indexOf(move);
@@ -2113,6 +2114,17 @@ function verdict(state: State, test: Test): { pass: boolean; why: string; mark?:
     const left = [...pins].filter((f) => !pull.files.includes(f));
     if (extra.length) return fail(`${tag} changes more than its pins: ${extra.join(', ')}`);
     if (left.length) return fail(`${tag} leaves pins behind: ${left.join(', ')}`);
+    // It carries every one of its moves, a name as many times as the test stands on it.
+    const count = (names: readonly string[], name: string) => names.filter((each) => each === name).length;
+    const short = [...new Set(test.moves)].filter(
+      (name) =>
+        count(pull.carries ?? [], name) <
+        count(
+          seen.moves.map((m) => m.name),
+          name,
+        ),
+    );
+    if (short.length) return fail(`${tag} does not carry all its moves: ${short.join(', ')}`);
     // A routine update rides apart from the moves a finding asks for: on a pin branch, carrying routine moves alone.
     if (test.routine) {
       if (!routineBranch(pull.branch)) return fail(`${tag} is on ${pull.branch}, not a branch of routine updates`);

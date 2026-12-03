@@ -14,9 +14,19 @@ import type { Move as PinStepMove } from '../../../runner/src/pins.ts';
 import { LiveActions } from '../../src/github/actions.ts';
 import { WatchedHeads } from '../../src/github/branches.ts';
 import { IssueGuard, openedBy } from '../../src/github/issues.ts';
-import { groupKey, groupOf, type MadeGroup, madeByStep, stepOf, toolAt, writtenBy } from '../../src/github/made.ts';
+import {
+  groupKey,
+  groupOf,
+  type MadeGroup,
+  madeByStep,
+  NODE_FILES,
+  stepOf,
+  toolAt,
+  writtenBy,
+} from '../../src/github/made.ts';
 import { pinBranchFor } from '../../src/github/pin-guard.ts';
 import {
+  branchOf,
   carriedBy,
   issueOf,
   PASS_MS,
@@ -154,7 +164,7 @@ async function gate(
 ) {
   const head = repo.refs.get(branch) as string;
   const asked: PinStepMove[][] = [];
-  const change = ['pnpm-lock.yaml', 'mise.lock']
+  const change = [...new Set(['pnpm-lock.yaml', 'mise.lock', ...(repo.commits.get(head)?.keys() ?? [])])]
     .filter((path) => repo.file(head, path) !== repo.file(repo.main, path))
     .map(
       (path): Changed => ({
@@ -598,6 +608,88 @@ describe('the moves the scan made with the pin step', () => {
     );
     await moved.pass();
     expect(repo.refs.get(LOCK_BRANCH)).not.toBe(first);
+  });
+
+  describe('Node at two of its images, alpine and Debian, which the step moves as one', () => {
+    const ALPINE = 'apps/console/Dockerfile';
+    const DEBIAN = 'apps/runner/Dockerfile';
+    const from = (tag: string, at: string) => `FROM node:${tag}@${at} AS base\n`;
+    const mise = (version: string) => `[tools]\nnode = "${version}"\nk3d = "5"\n`;
+    const miseLock = (version: string) => `[[tools.node]]\nversion = "${version}"\n\n${MISE_LOCK}`;
+    const before = () => ({
+      ...files(),
+      'mise.toml': mise('24.22.3'),
+      'mise.lock': miseLock('24.22.3'),
+      [ALPINE]: from('24.22.3-alpine3.24', digest('node/alpine-old')),
+      [DEBIAN]: from('24.22.3-trixie-slim', digest('node/debian-old')),
+    });
+    const after = [
+      { path: ALPINE, text: from('24.23.0-alpine3.24', digest('node/alpine')) },
+      { path: DEBIAN, text: from('24.23.0-trixie-slim', digest('node/debian')) },
+      { path: 'mise.lock', text: miseLock('24.23.0') },
+      { path: 'mise.toml', text: mise('24.23.0') },
+    ];
+    const image = (index: number, pin: string, from: string, to: string): ReadMove =>
+      move({ index, name: 'node', pins: [{ file: pin, line: 1 }], from, to: `image ${to}`, lane: 'worker' });
+    // The scan's two moves of Node, by image, as it listed them on 3 December 2026 (#1328, #1329).
+    const moves = () => [
+      image(1, DEBIAN, '24.22.3-trixie-slim', `24.23.0-trixie-slim@${digest('node/debian')}`),
+      image(2, ALPINE, '24.22.3-alpine3.24', `24.23.0-alpine3.24@${digest('node/alpine')}`),
+    ];
+    const nodeGroup = (): MadeGroup => ({
+      files: [...NODE_FILES],
+      major: false,
+      moves: [1, 2],
+      refused: [],
+      changed: after,
+      // Each is Node's move, from the release to the release, as the step makes it (`stepOf`).
+      steps: moves().map((m) => ({
+        move: m.index,
+        ecosystem: 'node' as const,
+        name: 'node',
+        before: ['24.22.3'],
+        after: ['24.23.0'],
+      })),
+    });
+    const NODE_BRANCH = pinBranchFor(NODE_FILES);
+
+    it('is one group and one branch, whichever image a move is at, the runtime that runs Node too', () => {
+      const [debian, alpine] = moves() as [ReadMove, ReadMove];
+      const runtime = { ...alpine, name: 'gcr.io/distroless/nodejs24-debian13', from: 'nonroot' };
+      for (const m of [debian, alpine, runtime]) {
+        expect(madeByStep(m)).toBe(true);
+        expect(writtenBy(m)).toEqual(['mise.lock', 'mise.toml']);
+        expect(branchOf(m)).toBe(NODE_BRANCH);
+      }
+      expect(new Set([debian, alpine, runtime].map((m) => groupKey(groupOf(m)))).size).toBe(1);
+      // k3d's move, at mise.lock alone, is mise's group, apart from Node's.
+      expect(groupKey(groupOf(scan()[2] as ReadMove))).not.toBe(groupKey(groupOf(debian)));
+      expect(branchOf(scan()[2] as ReadMove)).not.toBe(NODE_BRANCH);
+      // A major of Node rides apart from Node's other moves, as any major does.
+      expect(branchOf({ ...debian, major: true })).not.toBe(NODE_BRANCH);
+      // The app's line makes its moves itself: there a move is grouped by its pins, as it was.
+      expect(writtenBy({ ...alpine, repository: 'the-roganator/cv-worlds-worst-website' })).toEqual([ALPINE]);
+    });
+
+    it('opens one pull request for both, as the scan made them, and the review gate passes it', async () => {
+      const repo = new FakeRepo(before());
+      const scanned = repo.main;
+      await harness(repo, () => made(scanned, moves(), [nodeGroup()])).pass();
+      const pulls = openPins(repo);
+      expect(pulls.map((p) => p.head)).toEqual([NODE_BRANCH]);
+      expect(pulls[0]?.title).toBe('chore(pin): move node to 24.23.0');
+      expect(carriedBy(pulls[0]?.body)).toEqual(['node', 'node']);
+      const head = repo.refs.get(NODE_BRANCH) as string;
+      for (const { path, text } of after) expect(repo.file(head, path)).toBe(text);
+      const gated = await gate(repo, NODE_BRANCH, moves(), () => new Map(after.map((f) => [f.path, f.text])));
+      expect(gated.asked).toHaveLength(1);
+      expect(gated.asked[0]?.map((step) => [step.ecosystem, step.from, step.to])).toEqual([
+        ['node', '24.22.3', '24.23.0'],
+        ['node', '24.22.3', '24.23.0'],
+      ]);
+      expect(gated.result).toMatchObject({ rule: 'move' });
+      expect(repo.issues).toEqual([]);
+    });
   });
 
   describe('Playwright’s image, which brings its library (test 6)', () => {

@@ -1526,6 +1526,15 @@ describe("what a baseline's scan lists, before a pass", () => {
     expect(unlisted({ moves: [] }, {})).toBeUndefined();
   });
 
+  it('stands a name given twice on two of its moves, and names the second where the scan lists one (29)', () => {
+    const node = (tag: string) => pin('node', `24.22.3-${tag}`, `image 24.23.0-${tag}@sha256:0116`);
+    const two = { ...file, moves: [...file.moves, node('trixie-slim'), node('alpine3.24')] };
+    const one = { ...file, moves: [...file.moves, node('trixie-slim')] };
+    expect(unlisted({ moves: ['node', 'node'] }, two)).toBeUndefined();
+    expect(unlisted({ moves: ['node', 'node'] }, one)).toBe('the scan lists no move of node');
+    expect(unlisted({ moves: ['node'] }, one)).toBeUndefined();
+  });
+
   it('names a move the scan does not list, by the kind the test stands on', () => {
     expect(unlisted({ moves: ['k3s'] }, file)).toBe('the scan lists no move of k3s');
     expect(unlisted({ moves: [LOCKFILE], clears: { MEDIUM: 4 } }, file)).toContain('that clears {"MEDIUM":4}');

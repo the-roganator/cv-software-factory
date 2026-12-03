@@ -25,8 +25,8 @@
 import type { Move as PinStepMove } from '../../../runner/src/pins.ts';
 import { moveOf } from '../patching/sends.ts';
 import { readTarget } from '../vulnerabilities/fixes.ts';
-import { isRoutine } from '../vulnerabilities/moves.ts';
-import { bringsPins, libraryOf } from '../vulnerabilities/registry.ts';
+import { APP, isRoutine } from '../vulnerabilities/moves.ts';
+import { bringsPins, libraryOf, runsNode } from '../vulnerabilities/registry.ts';
 import { openJson, StateError, sealJson } from '../vulnerabilities/state.ts';
 import type { MoveFinding, ReadMove } from './scanning.ts';
 
@@ -128,7 +128,7 @@ export type Apart = Pick<ReadMove, 'major' | 'findings' | 'clears' | 'lane'>;
  * The group a move the step makes is in: the files it writes, whether it is named `major`, and whether it is a routine
  * update.
  */
-export const groupOf = (move: Pick<ReadMove, 'lockfile' | 'pins' | 'name'> & Apart) => ({
+export const groupOf = (move: Pick<ReadMove, 'lockfile' | 'pins' | 'name' | 'repository'> & Apart) => ({
   files: writtenBy(move),
   major: namedMajor(move),
   routine: isRoutine(move),
@@ -158,14 +158,25 @@ export const madeByLine = (move: Pick<ReadMove, 'lockfile' | 'name'>): boolean =
   move.lockfile || bringsPins(move.name);
 
 /**
- * The files a move the step makes writes, by which it is grouped: a lockfile's, where the scan found its package (its
- * pin at an image of ours that carries the package is moved by a deploy, after the merge), mise's, or an image's
- * Dockerfiles, beside which it writes the Node it brings. An image with a library is grouped by the lockfile, as the
- * day's lockfile moves are: it writes the lockfile too, and one pull request for the lockfile's moves leaves none to
- * wait for another's merge.
+ * The files every move of Node writes in the factory, whatever its own pins: `mise.toml` pins one release of Node for
+ * every image that runs it, so the step moves Node there, in `mise.lock` and at each of those images' `FROM`s for any
+ * of them (apps/runner/src/pins.ts's `moveImage`). Node's moves are one group by them, the alpine and Debian images'
+ * alike, as two groups would each write the whole of Node's move: two pull requests of the same edits. The scan
+ * reads no other tool's pin at `mise.toml` (inventory.ts: k3d's is `mise.lock`'s), so no other move shares the group.
  */
-export function writtenBy(move: Pick<ReadMove, 'lockfile' | 'pins' | 'name'>): string[] {
+export const NODE_FILES: readonly string[] = ['mise.lock', 'mise.toml'];
+
+/**
+ * The files a move the step makes writes, by which it is grouped: a lockfile's, where the scan found its package (its
+ * pin at an image of ours that carries the package is moved by a deploy, after the merge), mise's, an image's
+ * Dockerfiles, beside which it writes the Node it brings, or in the factory, for an image that runs Node, Node's own
+ * (`NODE_FILES`). An image with a library is grouped by the lockfile, as the day's lockfile moves are: it writes the
+ * lockfile too, and one pull request for the lockfile's moves leaves none to wait for another's merge. The app's line
+ * makes its moves itself, by its ticket, and its groups are as their pins are.
+ */
+export function writtenBy(move: Pick<ReadMove, 'lockfile' | 'pins' | 'name' | 'repository'>): string[] {
   if (!move.lockfile && libraryOf(move.name)) return ['pnpm-lock.yaml'];
+  if (!move.lockfile && move.repository !== APP && runsNode(move.name)) return [...NODE_FILES];
   const files = move.pins.map((pin) => pin.file).filter((file) => (move.lockfile ? LOCKFILE.test(file) : true));
   return [...new Set(files)].sort();
 }

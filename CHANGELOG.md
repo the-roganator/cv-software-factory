@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.17.0](https://github.com/the-roganator/cv-software-factory/compare/v0.16.0...v0.17.0) (2026-12-03)
+
+
+### Features
+
+* **alerts:** page when a deploy that should be moving has stalled ([#1305](https://github.com/the-roganator/cv-software-factory/issues/1305)) ([37e7972](https://github.com/the-roganator/cv-software-factory/commit/37e797257c8fc748b44941b30ab26214034913e5))
+* **console:** give Martin a link to a Claude Code session on a work item ([#1319](https://github.com/the-roganator/cv-software-factory/issues/1319)) ([9151b1f](https://github.com/the-roganator/cv-software-factory/commit/9151b1f6fe15458df0c372a57e0941a395135822))
+* **line:** record a Claude Code session's pull request on its work item ([#1320](https://github.com/the-roganator/cv-software-factory/issues/1320)) ([3892098](https://github.com/the-roganator/cv-software-factory/commit/38920982c8a0427ab4b026840835f64a0ddec9a0))
+* **release:** name a release by the pull requests it brings ([#1314](https://github.com/the-roganator/cv-software-factory/issues/1314)) ([a528a3a](https://github.com/the-roganator/cv-software-factory/commit/a528a3a45ba3db78a45f3edfae900f814f7f766f))
+
+
+### Bug Fixes
+
+* **console:** list in Needs you only what waits on Martin ([#1300](https://github.com/the-roganator/cv-software-factory/issues/1300)) ([ce59194](https://github.com/the-roganator/cv-software-factory/commit/ce59194301988b3e4c9087cfb9a477878561ea48))
+* **console:** speak of Martin to a visitor, never to him ([#1307](https://github.com/the-roganator/cv-software-factory/issues/1307)) ([e738269](https://github.com/the-roganator/cv-software-factory/commit/e738269ab6303d7e08719fd919f9f8fa4db33efc))
+* **try:** wait out root's running sync before pointing anything ([#1318](https://github.com/the-roganator/cv-software-factory/issues/1318)) ([2d1734b](https://github.com/the-roganator/cv-software-factory/commit/2d1734b5df91eed5e09f8f1fb9584973d1187fff))
+
 ## [0.16.0](https://github.com/the-roganator/cv-software-factory/compare/v0.15.0...v0.16.0) (2026-12-01)
 
 

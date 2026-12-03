@@ -1412,7 +1412,7 @@ export function unlisted(
     const named = moves.filter((move) => move.name === name && moveFits(move, test));
     const want = test.clears;
     // A name given twice stands on two of its moves (29: Node at two images): each takes the next the scan lists.
-    const move = want ? named.find((each) => clearsAs(each, want)) : named.find((each) => !taken.includes(each));
+    const move = named.find((each) => !taken.includes(each) && (!want || clearsAs(each, want)));
     if (move) taken.push(move);
     const kind = want
       ? ` that clears ${JSON.stringify(want)}`

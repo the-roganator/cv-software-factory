@@ -161,8 +161,8 @@ export const madeByLine = (move: Pick<ReadMove, 'lockfile' | 'name'>): boolean =
  * The files every move of Node writes in the factory, whatever its own pins: `mise.toml` pins one release of Node for
  * every image that runs it, so the step moves Node there, in `mise.lock` and at each of those images' `FROM`s for any
  * of them (apps/runner/src/pins.ts's `moveImage`). Node's moves are one group by them, the alpine and Debian images'
- * alike, as two groups would each write the whole of Node's move: two pull requests of the same edits. No other tool
- * of mise's is pinned in `mise.toml`, so none shares the group.
+ * alike, as two groups would each write the whole of Node's move: two pull requests of the same edits. The scan
+ * reads no other tool's pin at `mise.toml` (inventory.ts: k3d's is `mise.lock`'s), so no other move shares the group.
  */
 export const NODE_FILES: readonly string[] = ['mise.lock', 'mise.toml'];
 

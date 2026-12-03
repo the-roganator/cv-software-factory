@@ -1426,7 +1426,7 @@ function observe(state: State, tests: Test[], final = false) {
       const named = all.filter((m) => m.name === name && moveFits(m, test));
       const want = test.clears;
       // A name given twice stands on two of its moves: each takes the next the scan lists.
-      const move = want ? named.find((m) => clearsAs(m, want)) : named.find((m) => !seen.moves.includes(m));
+      const move = named.find((m) => !seen.moves.includes(m) && (!want || clearsAs(m, want)));
       if (move) {
         seen.moves.push(move);
         nth = named.indexOf(move);

@@ -11,7 +11,7 @@
   "dependencies": {
     "@software-factory/events": "workspace:*",
     "@software-factory/store": "workspace:*",
-    "postgres": "^4.1.1"
+    "postgres": "^4.2.0"
   },
   "devDependencies": {
     "@software-factory/testing": "workspace:*"

@@ -83,6 +83,10 @@ function live(asked: string[] = [], required: string[] = REQUIRED): Reads {
       asked.push(`dependencyPulls ${repo}`);
       return [];
     },
+    sessionPulls: async (repo) => {
+      asked.push(`sessionPulls ${repo}`);
+      return [];
+    },
   };
 }
 
@@ -140,7 +144,8 @@ describe('a dry run’s reads', () => {
     const { reads } = await dryRun(asked);
     expect(await reads.moves(REPO)).toEqual({ repository: REPO, run: SCAN_RUN, file: null, moves: [] });
     expect(await reads.dependencyPulls(REPO)).toEqual([]);
-    expect(asked).toEqual([`moves ${REPO}`, `dependencyPulls ${REPO}`]);
+    expect(await reads.sessionPulls(REPO)).toEqual([]);
+    expect(asked).toEqual([`moves ${REPO}`, `dependencyPulls ${REPO}`, `sessionPulls ${REPO}`]);
   });
 
   it('answer for the pull request it opened: open, a draft, its head the commit it would have pushed', async () => {

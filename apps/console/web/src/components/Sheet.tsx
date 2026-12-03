@@ -32,6 +32,7 @@ import {
   tokens,
   when,
 } from '../format.ts';
+import { claudeWay } from '../projection/claude-code.ts';
 import type {
   AgentRow,
   Attempt,
@@ -207,6 +208,7 @@ function Raised({ sheet, index, count, motion, rise, onStep, onClose, app, admin
   const title = useRef<HTMLHeadingElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const { card } = sheet;
+  const way = claudeWay(sheet.claude, sheet.sessions, admin.kind === 'martin' ? 'martin' : 'visitor', card.sample);
 
   // A new work item starts at the top, with its title focused.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs for each work item the sheet shows
@@ -474,6 +476,24 @@ function Raised({ sheet, index, count, motion, rise, onStep, onClose, app, admin
                 )}
               </Fact>
             )}
+            {/* Martin's own pull requests for it, each from a Claude Code session: never the line's, above. */}
+            {sheet.sessions.length > 0 && (
+              <Fact name="From a session">
+                {sheet.sessions.map(({ pullRequest, stands }) => (
+                  <span key={pullRequest} className="session-pull">
+                    {/* As the pull request's: a sample's never existed, so it links nowhere. */}
+                    {card.sample ? (
+                      `#${pullRequest}`
+                    ) : (
+                      <OnGitHub href={`${APP_REPO}/pull/${pullRequest}`}>#{pullRequest}</OnGitHub>
+                    )}
+                    <small>
+                      {admin.kind === 'martin' ? 'Your own' : 'Martin’s own'} · {stands}
+                    </small>
+                  </span>
+                ))}
+              </Fact>
+            )}
             {sheet.deploy?.deploy && sheet.deploy.deploy.state !== 'unsigned' && (
               <Fact name="Deploy">
                 {/* As the pull request's: a sample's deploy pull request never existed either. */}
@@ -513,10 +533,10 @@ function Raised({ sheet, index, count, motion, rise, onStep, onClose, app, admin
             <Fact name={ongoing ? 'So far' : 'Start to finish'}>{duration(card.durationMs)}</Fact>
             <Fact name="Model spend">{card.calls ? spendWords(card) : 'none'}</Fact>
             <Fact name="Code written by humans">{plural(sheet.facts.humanLines, 'line')}</Fact>
-            {/* Martin's own way out to a session on it: no visitor has one to start. */}
-            {sheet.claude && admin.kind === 'martin' && (
-              <Fact name="New session">
-                <ClaudeCodeLink claude={sheet.claude} />
+            {/* Into Claude Code on it: the latest session to resume, or a new one. Martin's alone; a visitor is told so. */}
+            {way && (
+              <Fact name={way.name}>
+                <ClaudeCodeLink way={way} />
               </Fact>
             )}
           </dl>

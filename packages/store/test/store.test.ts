@@ -128,6 +128,7 @@ describe('migrations', () => {
       { version: 54, name: 'github-reads-the-level' },
       { version: 55, name: 'github-reads-the-stop' },
       { version: 56, name: 'admin-reads-what-the-line-took' },
+      { version: 57, name: 'session-changed-the-lines' },
     ]);
   });
 });

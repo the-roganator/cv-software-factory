@@ -372,6 +372,19 @@ export const HOLD_CAUSES = [
 export type HoldCause = (typeof HOLD_CAUSES)[number];
 
 /**
+ * Where a Claude Code session's pull request for a work item stands, as GitHub says: open, merged, or closed unmerged.
+ * It is Martin's own pull request, so nothing more is recorded of it: its checks and its merge are his.
+ */
+export const SESSION_STATES = ['open', 'merged', 'closed'] as const;
+export type SessionState = (typeof SESSION_STATES)[number];
+
+/**
+ * A Claude Code cloud session's address, whole: the one link taken from a pull request's description, which a session
+ * wrote. Nothing but this exact shape is kept, recorded or drawn as a link.
+ */
+export const SESSION_LINK = /^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]{1,64}$/;
+
+/**
  * Where the deploy pull request that carries a work item held for a deploy stands, as the line reads it from GitHub:
  * open with the required checks on its head running, all passed, or one failed; added to the merge queue by the line,
  * or taken out of it by the queue; merged; or closed unmerged. Once its checks have passed and the line has not added

@@ -203,6 +203,9 @@ export const PUBLIC_VIEWS = {
   'pull-request.enqueued': redacted,
   'pull-request.dequeued': redacted,
   'pull-request.merged': redacted,
+  // A session's pull request: its number and where it stands, which GitHub shows anyone. The session's address is
+  // Martin's way back into it, and opens for nobody else: withheld.
+  'session.changed': ({ payload: { session: _session, ...payload }, ...event }) => redacted({ ...event, payload }),
   'build.unsigned': redacted,
   'build.signed': redacted,
   'deploy.changed': redacted,

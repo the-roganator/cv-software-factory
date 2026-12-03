@@ -125,6 +125,11 @@ export interface ItemState {
    */
   dependency: PayloadOf<'work-item.opened'>['dependency'];
   pullRequest: number | undefined;
+  /**
+   * The pull requests Martin's Claude Code sessions opened for it, oldest first, each as the line last recorded it
+   * (`session.changed`): never its own pull request, which the line opened. A session's address is in his events alone.
+   */
+  sessions: PayloadOf<'session.changed'>[];
   /** Its issue in the app's repository, once GitHub has it: a ticket the line took, or Martin's improvement. */
   issue: { repository: string; number: number } | undefined;
   /**
@@ -394,6 +399,7 @@ export function foldItem(events: readonly PublicEvent[]): ItemState | undefined 
     latest: {},
     dependency: opened.payload.dependency,
     pullRequest: undefined,
+    sessions: [],
     issue: undefined,
     versions: { from: undefined, to: undefined, rolledBack: false, stopped: undefined, live: false },
     canary: undefined,
@@ -453,6 +459,14 @@ export function foldItem(events: readonly PublicEvent[]): ItemState | undefined 
     // A look of a canary's background analysis lands every minute and changes nothing of the work item's: its time is
     // not the work item's latest.
     if (event.type === 'canary.measuring') continue;
+    // A pull request of Martin's own, from a session: the line does nothing to the work item for it, so its time is
+    // not the work item's latest either.
+    if (event.type === 'session.changed') {
+      const at = state.sessions.findIndex((s) => s.pullRequest === event.payload.pullRequest);
+      if (at === -1) state.sessions.push(event.payload);
+      else state.sessions[at] = event.payload;
+      continue;
+    }
     const time = at(event);
     state.lastAt = time;
     // An improvement has no signal to look at again, so no look ends its wait on overlapping work: whatever the line

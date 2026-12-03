@@ -126,12 +126,34 @@ test('Martin reads the full events, previews as a visitor, and comes back', asyn
   });
 });
 
-test('Martin has his way out to Claude Code on a work item’s sheet, and a visitor has none', async ({ page }) => {
-  // A visitor first: the sheet says nothing of it.
+test('Martin has his way out to Claude Code on a work item’s sheet, and a visitor is told it is his', async ({
+  page,
+}) => {
+  // A visitor first: the sheet names it, links nowhere, and its tooltip says what it does when signed in.
   await page.goto('/?motion=off&item=1335&sheet');
   const sheet = page.getByRole('dialog', { name: /parser moves past a critical finding/ });
-  await expect(sheet.getByText('Model spend')).toBeVisible();
-  await expect(page.locator('.claude-code')).toHaveCount(0);
+  await expect(sheet.locator('dt', { hasText: 'New session' })).toHaveCount(1);
+  const fact = sheet.locator('dd', { has: page.locator('.claude-code') });
+  await expect(fact).toHaveText('Claude Code');
+  await expect(fact.locator('.claude-code')).toHaveAttribute(
+    'title',
+    'Start a Claude Code session on a real work item when signed in.',
+  );
+  await expect(fact.getByRole('link')).toHaveCount(0);
+  // Once a session has opened a pull request for a work item, the sheet credits it apart from the line's own, and
+  // the session to resume takes the new one's place: named for a visitor, never linked.
+  await page.goto('/?motion=off&item=1315&sheet');
+  const held = page.getByRole('dialog', { name: /The product page shows the wrong stock/ });
+  await expect(held.locator('dt', { hasText: 'From a session' })).toHaveCount(1);
+  await expect(held.locator('dd', { hasText: 'Martin’s own' })).toHaveText('#1338Martin’s own · open');
+  await expect(held.locator('dt', { hasText: 'New session' })).toHaveCount(0);
+  await expect(held.locator('dt', { hasText: 'Resume session' })).toHaveCount(1);
+  await expect(held.locator('.claude-code')).toHaveText('Claude Code');
+  await expect(held.locator('.claude-code')).toHaveAttribute(
+    'title',
+    'Resume a Claude Code session on a real work item when signed in.',
+  );
+  await expect(held.locator('dd', { has: page.locator('.claude-code') }).getByRole('link')).toHaveCount(0);
   // A second passkey, on a second device: the admin service holds two at most.
   await virtualPasskey(page);
   await enrolThroughTheDoor(page, await harness.code(), 'Phone');
@@ -139,8 +161,7 @@ test('Martin has his way out to Claude Code on a work item’s sheet, and a visi
   // One of the sheet's facts, and nowhere else on the page: a hold's card has none.
   await expect(page.locator('.claude-code')).toHaveCount(1);
   await expect(sheet.locator('dt', { hasText: 'New session' })).toHaveCount(1);
-  const fact = sheet.locator('dd', { has: page.locator('.claude-code') });
+  // His is the two words alone. A sample is not work on the app, so it links nowhere, as its pull request's number does.
   await expect(fact).toHaveText('Claude Code');
-  // A sample is not work on the app, so its way out is named and links nowhere, as its pull request's number does.
   await expect(fact.getByRole('link')).toHaveCount(0);
 });

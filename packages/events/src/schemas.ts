@@ -1356,6 +1356,23 @@ export const PAYLOADS = {
   'build.signed': z.strictObject({ commit, digest }),
 
   /**
+   * A pull request a Claude Code cloud session opened for the work item, as GitHub has it now: Martin's own, from a
+   * `claude/` branch, whose description names the work item. The line reads it through the GitHub worker and records
+   * it when it opens and each time this changes, so the sheet can link it and lead him back into the session. It is
+   * never the work item's own pull request (`pull-request.pushed`): the line builds, gates and merges nothing of it,
+   * and no release carries the work item for it. `session` is the session's address, when the description gave it on
+   * a line of its own: the description is a session's words, so nothing else of it is kept.
+   */
+  'session.changed': z.strictObject({
+    pullRequest,
+    state: z.enum(V.SESSION_STATES),
+    session: z
+      .string()
+      .regex(V.SESSION_LINK, 'a Claude Code session, such as https://claude.ai/code/session_…')
+      .optional(),
+  }),
+
+  /**
    * The app's deploy pull request that carries a merged work item held for a deploy changed for it: it opened or
    * moved to a new head, and its required checks run there; they all passed, or some failed; the line added it to the
    * merge queue, or the queue took it out; it merged; or it was closed unmerged. The line reads it from GitHub and

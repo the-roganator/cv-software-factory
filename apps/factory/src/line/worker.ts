@@ -228,6 +228,7 @@ import { type Own, pagesFor } from './pictures.ts';
 import { type Pending, Queue, type QueueItem, type Takes, takesOf } from './queue.ts';
 import { type Carried, carried, Releases, type ReleaseWatchOptions } from './release.ts';
 import { acceptedThreads, resolveThreads } from './review.ts';
+import { recordSessions } from './sessions.ts';
 import {
   closingComment,
   closingPullComment,
@@ -280,6 +281,8 @@ export interface LineOptions {
   releaseEveryMs?: number;
   /** How often the line judges each improvement's work item at its flag's stage (`flags.ts`). */
   flagsEveryMs?: number;
+  /** How often the line reads the pull requests Martin's Claude Code sessions opened (`sessions.ts`). */
+  sessionsEveryMs?: number;
   /**
    * Whether the line runs a dry run (LINE_MODE=dry-run): then it answers for the release of each merge the dry run
    * made, which never shipped, by its own word.
@@ -426,6 +429,7 @@ export class Line {
   #releaseReadAt = Number.NEGATIVE_INFINITY;
   readonly #flags: FlagPass;
   #flagsReadAt = Number.NEGATIVE_INFINITY;
+  #sessionsReadAt = Number.NEGATIVE_INFINITY;
   /** What the deploy pull request was last told it carries, with its number and commit; unknown after a start. */
   #described: string | undefined;
   /** Whether what dry runs left has been ended: by a live line, once; a dry run leaves it. */
@@ -457,6 +461,7 @@ export class Line {
       release: null,
       releaseEveryMs: 30_000,
       flagsEveryMs: 30_000,
+      sessionsEveryMs: 60_000,
       dryRun: false,
       dryRunReleaseMs: 60_000,
       verify: {},
@@ -525,7 +530,10 @@ export class Line {
         this.#halt.abort();
         await this.#o.steps.cancel();
       }
-      if (this.#o.takesWork) await this.#watchReleases(true);
+      if (this.#o.takesWork) {
+        await this.#watchReleases(true);
+        await this.#recordSessions();
+      }
       return;
     }
     if (this.#stopped) {
@@ -554,6 +562,7 @@ export class Line {
       );
     }
     await this.#watchReleases(false);
+    await this.#recordSessions();
     await this.#judgeFlags();
     await this.#reopen();
     // With agents taking no new work, no ticket comes onto the line.
@@ -633,6 +642,23 @@ export class Line {
     if (this.#o.now().getTime() - this.#releaseReadAt < this.#o.releaseEveryMs) return;
     this.#releaseReadAt = this.#o.now().getTime();
     await this.#releases.pass({ dryRun: !stopped });
+  }
+
+  /**
+   * Records the pull requests Martin's Claude Code sessions opened, each on the work item it names, when it is due
+   * (`sessions.ts`): while the line is stopped too, as that is when he works in one. It moves nothing on the line.
+   */
+  async #recordSessions(): Promise<void> {
+    if (this.#o.now().getTime() - this.#sessionsReadAt < this.#o.sessionsEveryMs) return;
+    this.#sessionsReadAt = this.#o.now().getTime();
+    const { sql, github, repo, log } = this.#o;
+    await recordSessions({
+      sql,
+      github,
+      repo,
+      log,
+      append: (workItem, drafts) => this.#append(workItem, drafts),
+    }).catch((error: unknown) => log.warn({ err: error }, 'could not read the pull requests of Claude Code sessions'));
   }
 
   /** Judges each improvement's work item at its flag's stage when it is due (`flags.ts`), with `only` as this pass read it. */
@@ -2861,7 +2887,9 @@ export class Line {
   /**
    * A work item's events, upcast, and the last of them by its place in the store: Martin's answers only from his roles,
    * and the planner's specs only as the line recorded them (or from before the store recorded who appended each), so
-   * no other worker can put a spec in front of Martin's approval, or the coder.
+   * no other worker can put a spec in front of Martin's approval, or the coder. Never the record of a session's pull
+   * request (`sessions.ts`), which is no news of the work item: one appended while a step's handback is kept must not
+   * make that handback out of date, or the step would run again.
    */
   async #raw(workItem: string): Promise<{ raw: { type: string; payload: unknown }[]; last: number }> {
     const { sql } = this.#o;
@@ -2869,6 +2897,7 @@ export class Line {
       select e.seq, e.type, e.version, e.payload from events e
       where e.work_item = ${workItem} and ${fromMartin(sql, 'e')}
         and (e.type <> 'spec.written' or e.appended_by is null or e.appended_by = ${LINE_ROLE})
+        and e.type <> 'session.changed'
       order by e.seq`;
     const raw = rows.flatMap((row) => {
       const read = upcast({ ...row, seq: Number(row.seq) });

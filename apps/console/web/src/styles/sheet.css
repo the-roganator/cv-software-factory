@@ -496,6 +496,13 @@ details[open] .more {
   font-size: 12px;
   color: var(--text-muted);
 }
+/* A session's pull request: each on a line of its own, where a work item has several. */
+.facts-dl .session-pull {
+  display: block;
+}
+.facts-dl .session-pull + .session-pull {
+  margin-top: 6px;
+}
 .side-card {
   padding: 18px;
   border-radius: var(--radius-panel);

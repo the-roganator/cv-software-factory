@@ -72,4 +72,11 @@ export default new Item('1315', '2026-10-06T09:12:00+01:00')
     kind: 'held',
     cause: 'scope',
     reason: 'The scope fence refused the coder’s patch twice: it changed files outside the spec’s scope',
+  })
+  // Martin took it into a Claude Code session from the sheet, where the fix may reach past the spec's scope, and the
+  // session opened a pull request of his own, which the line recorded on the work item.
+  .at('58:00', 'session.changed', 'factory', 'Martin’s pull request #1338, from a Claude Code session, is open', {
+    pullRequest: 1338,
+    state: 'open',
+    session: 'https://claude.ai/code/session_01SampleStockCount1315',
   });

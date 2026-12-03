@@ -3,7 +3,7 @@
  * and that its prompt is the console's own words and the work item's numbers, never anything a signal carried.
  */
 import { describe, expect, it } from 'vitest';
-import { claudeCodePrompt } from '../../web/src/projection/claude-code.ts';
+import { claudeCodePrompt, claudeWay } from '../../web/src/projection/claude-code.ts';
 import { project } from '../../web/src/projection/index.ts';
 import { projectSheet } from '../../web/src/projection/sheet.ts';
 import { payloads, work } from './support.ts';
@@ -107,5 +107,114 @@ describe('Martin’s link to a Claude Code session', () => {
     expect(sheetOf(sample.events, '2204')?.claude).toEqual({ href: undefined });
     const closed = real('2205').add(3, 'work-item.closed', 'martin', { outcome: 'discarded', reason: 'Not wanted' });
     expect(sheetOf(closed.events, '2205')?.claude).toBeUndefined();
+  });
+});
+
+describe('a session’s pull request on the sheet', () => {
+  const SESSION = 'https://claude.ai/code/session_01Q76SzxfESmPvXpZi9mfXQZ';
+
+  it('is listed apart from the work item’s own pull request, as it last stood, with the way back', () => {
+    const { events } = real('2210')
+      .add(2, 'pull-request.pushed', 'coder', pushed)
+      .add(3, 'session.changed', 'factory', { pullRequest: 130, state: 'open' })
+      .add(4, 'session.changed', 'factory', { pullRequest: 131, state: 'open', session: SESSION })
+      .add(5, 'session.changed', 'factory', { pullRequest: 130, state: 'closed' });
+    const sheet = sheetOf(events, '2210');
+    expect(sheet?.sessions).toEqual([
+      { pullRequest: 130, stands: 'closed unmerged', resume: undefined },
+      { pullRequest: 131, stands: 'open', resume: SESSION },
+    ]);
+    // The line's own pull request is still the work item's.
+    expect(sheet?.card.pullRequest).toBe(88);
+  });
+
+  it('says one still open as its work item closed was open then', () => {
+    const closed = real('2213')
+      .add(2, 'session.changed', 'factory', { pullRequest: 130, state: 'open' })
+      .add(3, 'work-item.closed', 'martin', { outcome: 'discarded', reason: 'Not wanted' });
+    expect(sheetOf(closed.events, '2213')?.sessions).toEqual([
+      { pullRequest: 130, stands: 'open when the work item closed', resume: undefined },
+    ]);
+  });
+
+  it('leaves the work item’s card as it was: the line did nothing to it', () => {
+    const before = sheetOf(real('2214').events, '2214')?.card;
+    const after = sheetOf(
+      real('2214').add(30, 'session.changed', 'factory', { pullRequest: 130, state: 'open' }).events,
+      '2214',
+    )?.card;
+    expect(after).toEqual(before);
+  });
+
+  it('says merged, and has none where the line recorded none', () => {
+    const { events } = real('2211').add(2, 'session.changed', 'factory', {
+      pullRequest: 130,
+      state: 'merged',
+      session: SESSION,
+    });
+    expect(sheetOf(events, '2211')?.sessions).toEqual([{ pullRequest: 130, stands: 'merged', resume: SESSION }]);
+    expect(sheetOf(real('2212').events, '2212')?.sessions).toEqual([]);
+  });
+});
+
+describe('the sheet’s one way into Claude Code', () => {
+  const SESSION = 'https://claude.ai/code/session_01Q76SzxfESmPvXpZi9mfXQZ';
+  const claude = { href: 'https://claude.ai/code?prompt=x' };
+  const older = { pullRequest: 130, stands: 'closed unmerged', resume: `${SESSION}a` };
+  const latest = { pullRequest: 131, stands: 'open', resume: SESSION };
+
+  it('is a new session until a session has opened a pull request, and then that session, the latest alone', () => {
+    expect(claudeWay(claude, [], 'martin', false)).toEqual({
+      name: 'New session',
+      href: claude.href,
+      title: undefined,
+    });
+    expect(claudeWay(claude, [older, latest], 'martin', false)).toEqual({
+      name: 'Resume session',
+      href: SESSION,
+      title: undefined,
+    });
+    // A work item that has closed has no new session to start, and still has its session to go back to.
+    expect(claudeWay(undefined, [latest], 'martin', false)?.name).toBe('Resume session');
+    expect(claudeWay(undefined, [], 'martin', false)).toBeUndefined();
+  });
+
+  it('is a new session for Martin where the latest pull request gave no session’s link', () => {
+    const way = claudeWay(claude, [older, { ...latest, resume: undefined }], 'martin', false);
+    expect(way).toMatchObject({ name: 'New session', href: claude.href });
+  });
+
+  it('is named for a visitor, leads nowhere, and says in its tooltip what it does when signed in', () => {
+    expect(claudeWay(claude, [], 'visitor', false)).toEqual({
+      name: 'New session',
+      href: undefined,
+      title: 'Start a Claude Code session on this work item when signed in.',
+    });
+    // A visitor's events carry no session's address: the pull request alone says there is one to resume.
+    expect(claudeWay(claude, [{ ...latest, resume: undefined }], 'visitor', false)).toEqual({
+      name: 'Resume session',
+      href: undefined,
+      title: 'Resume this Claude Code session when signed in.',
+    });
+    expect(claudeWay({ href: undefined }, [], 'visitor', true)?.title).toBe(
+      'Start a Claude Code session on a real work item when signed in.',
+    );
+    expect(claudeWay(undefined, [{ ...latest, resume: undefined }], 'visitor', true)?.title).toBe(
+      'Resume a Claude Code session on a real work item when signed in.',
+    );
+  });
+
+  it('leads nowhere on a sample, for Martin too, and says why', () => {
+    const why = 'A sample is not work on the app, so there is no session on it.';
+    expect(claudeWay({ href: undefined }, [], 'martin', true)).toEqual({
+      name: 'New session',
+      href: undefined,
+      title: why,
+    });
+    expect(claudeWay(undefined, [latest], 'martin', true)).toEqual({
+      name: 'Resume session',
+      href: undefined,
+      title: why,
+    });
   });
 });

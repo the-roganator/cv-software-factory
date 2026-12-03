@@ -35,6 +35,8 @@ export const VERSIONS = {
   'pull-request.enqueued': 2,
   'pull-request.dequeued': 1,
   'pull-request.merged': 1,
+  // A Claude Code session's pull request for the work item: Martin's own, never the line's
+  'session.changed': 1,
   // Release and verify
   'build.unsigned': 1,
   'build.signed': 1,
@@ -133,7 +135,8 @@ export const RELEASE_TYPES: readonly EventType[] = [
  * security count and the console's Canary panel trust them for that: row security is what holds them to the line. A
  * release's start is not among them: the line records it, and nothing trusts it but beside these. With them, the record
  * of a work item's issue (`0052_issue-opened-the-lines.sql`), whose public view is the event whole: for a move, the
- * moment its package and advisories become public.
+ * moment its package and advisories become public. And the record of a session's pull request
+ * (`0057_session-changed-the-lines.sql`), which carries a link Martin's sheet draws for him to follow.
  */
 export const LINE_ONLY_TYPES: readonly EventType[] = [
   'canary.stepped',
@@ -143,6 +146,7 @@ export const LINE_ONLY_TYPES: readonly EventType[] = [
   'release.aborted',
   'release.errored',
   'issue.opened',
+  'session.changed',
 ];
 
 /**

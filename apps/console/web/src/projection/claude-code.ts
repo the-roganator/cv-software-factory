@@ -15,7 +15,11 @@
  * session's link: the two things the factory may read back from a pull request of Martin's. Every work item has a
  * number, where a ticket the line has not taken has no issue yet. Where there is an issue it asks for a reference to
  * it too, for GitHub's own cross-reference, and one that does not close it: the line closes its own issues.
+ *
+ * What comes back is the line's doing, not the console's: it records a session's pull request on the work item the
+ * description names (`session.changed`), and the sheet shows it, with the session's address as his way back in.
  */
+import { type PayloadOf, SESSION_LINK } from '@software-factory/events';
 import { REPOSITORIES } from '../repositories.ts';
 import type { ItemState } from './items.ts';
 import { reportText } from './report.ts';
@@ -82,4 +86,81 @@ export function claudeCode(item: ItemState, held: string | undefined): ClaudeCod
     `prompt=${encodeURIComponent(prompt)}`,
   ].join('&');
   return { href: `${START}?${query}` };
+}
+
+/** A pull request one of Martin's sessions opened for a work item, as the sheet shows it. */
+export interface SessionPull {
+  pullRequest: number;
+  /** Where it stands, in the sheet's words. */
+  stands: string;
+  /** The way back into the session, for Martin: none in a visitor's events, which never carry it. */
+  resume: string | undefined;
+}
+
+const STANDS: Record<PayloadOf<'session.changed'>['state'], string> = {
+  open: 'open',
+  merged: 'merged',
+  closed: 'closed unmerged',
+};
+
+/**
+ * The sessions' pull requests of a work item, as the line recorded them from GitHub. A closed work item takes no more
+ * events, so one recorded open there says when that was: what became of it since is GitHub's to say. The way back is
+ * drawn as a link only when it is a Claude Code session's address and nothing else, checked here again: a session
+ * wrote the description it came from.
+ */
+export const sessionPulls = (item: Pick<ItemState, 'sessions' | 'closedAt'>): SessionPull[] =>
+  item.sessions.map(({ pullRequest, state, session }) => ({
+    pullRequest,
+    stands: state === 'open' && item.closedAt !== undefined ? 'open when the work item closed' : STANDS[state],
+    resume: session !== undefined && SESSION_LINK.test(session) ? session : undefined,
+  }));
+
+export interface ClaudeWay {
+  /** The fact's name on the sheet. */
+  name: 'Resume session' | 'New session';
+  /** Where it leads, for Martin: none for a visitor, or on a sample. */
+  href: string | undefined;
+  /** Where it leads nowhere, why, as its tooltip. */
+  title: string | undefined;
+}
+
+const NO_SAMPLE = 'A sample is not work on the app, so there is no session on it.';
+
+/**
+ * The way into Claude Code a sheet offers, or none. The latest session's pull request decides: Martin resumes it when
+ * the line recorded its address, and a visitor, whose events never carry one, is told what it does when signed in.
+ */
+export function claudeWay(
+  claude: ClaudeCode | undefined,
+  sessions: readonly SessionPull[],
+  viewer: 'martin' | 'visitor',
+  sample: boolean,
+): ClaudeWay | undefined {
+  const latest = sessions.at(-1);
+  if (latest && (viewer === 'visitor' || latest.resume)) {
+    const href = viewer === 'martin' && !sample ? latest.resume : undefined;
+    return {
+      name: 'Resume session',
+      href,
+      title: href
+        ? undefined
+        : viewer === 'martin'
+          ? NO_SAMPLE
+          : sample
+            ? 'Resume a Claude Code session on a real work item when signed in.'
+            : 'Resume this Claude Code session when signed in.',
+    };
+  }
+  if (!claude) return undefined;
+  const href = viewer === 'martin' ? claude.href : undefined;
+  return {
+    name: 'New session',
+    href,
+    title: href
+      ? undefined
+      : viewer === 'martin'
+        ? NO_SAMPLE
+        : `Start a Claude Code session on ${sample ? 'a real' : 'this'} work item when signed in.`,
+  };
 }

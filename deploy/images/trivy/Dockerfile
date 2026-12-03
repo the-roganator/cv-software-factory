@@ -6,4 +6,4 @@
 # A change to it passes check.yml only if the image is signed, with GitHub's OIDC issuer, by Aqua's release workflow
 # on the tag of the version pinned, named whole:
 #   https://github.com/aquasecurity/trivy/.github/workflows/reusable-release.yaml@refs/tags/v<version>
-FROM ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+FROM ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36

@@ -14,6 +14,7 @@ import {
   dockerfileOf,
   ending,
   fewer,
+  findingsTable,
   firstFixed,
   k3sLine,
   k3sReleaseOf,
@@ -2669,6 +2670,36 @@ describe('the day’s counts, in moves.json’s totals', () => {
     const file = movesFile(list, { repository: REPOSITORY, now: NOW }, undefined, [], counts, bySeverity);
     expect(file.totals.open).toEqual(bySeverity);
     expect(Object.values(bySeverity).reduce((a, b) => a + b, 0)).toBe(file.totals.fixed + counts.noFix);
+  });
+
+  it('counts what was found beside what of it is excepted, has no fix, and has one, by when it is due', async () => {
+    const tags = { node: ['24.22.1-trixie-slim', '24.23.0-trixie-slim'] };
+    const fresh = os({ advisory: 'CVE-2099-20021', severity: 'CRITICAL' });
+    const overdue = os({ advisory: 'CVE-2099-20022', severity: 'MEDIUM' });
+    const noFix = os({ advisory: 'CVE-2099-20023', fixed: undefined, severity: 'CRITICAL' });
+    const excepted = os({ advisory: 'CVE-2099-20024', severity: 'CRITICAL' });
+    const { rows } = await judge({
+      findings: [fresh, overdue, noFix, excepted],
+      excepted: [excepted],
+      alerts: [alertOf(overdue, '2026-08-01T00:00:00Z'), alertOf(excepted, '2026-10-01T00:00:00Z')],
+      tags,
+      images: { 'node:24.23.0-trixie-slim': imageReport('2026-07-01T00:00:00Z') },
+    });
+    const table = findingsTable(rows);
+    expect(table[0]).toBe(
+      '| Severity | Found | Excepted | No fix | Fix to install | Overdue | Due within a day | Within a week | Later |',
+    );
+    expect(table.slice(2)).toEqual([
+      '| critical | 3 | 1 | 1 | 1 | 0 | 0 | 1 | 0 |',
+      '| high | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |',
+      '| medium | 1 | 0 | 0 | 1 | 1 | 0 | 0 | 0 |',
+      '| low | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |',
+      '| unknown | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |',
+      '| all | 4 | 1 | 1 | 2 | 1 | 0 | 1 | 0 |',
+    ]);
+    // The same counts as the verdict's, which the log prints.
+    const { counts } = verdict(rows);
+    expect(counts).toMatchObject({ excepted: 1, noFix: 1, overdue: 1, dueWithinDay: 0 });
   });
 
   it('writes no open count by severity when it is not given one', () => {

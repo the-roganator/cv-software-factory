@@ -1053,7 +1053,7 @@ export async function main(args: string[]): Promise<number> {
   // Carried by the next step, or the run fails there: an error when this run fails on it, a warning until then.
   for (const target of unread)
     console.log(`::${passes ? 'warning' : 'error'}::Image not read: ${targetName(target)}: ${target.unread}`);
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary(outcome, lines)}\n`);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary(lines)}\n`);
   if (!passes) return 1;
   // What deadlines.ts reads, before the upload: every run that passes, a proving run's too.
   writeFileSync(
@@ -1123,14 +1123,10 @@ export function minimumReleaseAge(workspace: string) {
   return minutes === undefined ? undefined : Number(minutes);
 }
 
-function summary(outcome: Outcome, lines: string[]) {
-  const total = counts(outcome.findings);
+/** What was read, for the step summary; what was found is counted by deadlines.ts, beside what of it has a fix. */
+function summary(lines: string[]) {
   return [
     '### The daily scan',
-    '',
-    '| Severity | Findings |',
-    '| --- | --- |',
-    ...SEVERITIES.map((s) => `| ${s.toLowerCase()} | ${total[s]} |`),
     '',
     ...lines.slice(1).map((line) => (line.startsWith('  ') ? `- ${line.trim()}` : line)),
   ].join('\n');

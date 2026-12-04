@@ -107,8 +107,18 @@ export type Left = {
 export interface Routine {
   /** How long a release waits, in days, before a pin with no finding is moved to it. */
   days: number;
-  /** The same for a major: a chart's next major, or a release its manifest's range does not admit. */
+  /**
+   * How long the first release of a major waits before any release of that major is moved to: a chart's next major,
+   * or a package's release of a major no copy pinned has. The major then waits to settle: it is moved to once its
+   * newest release has waited `days`, at that release. A package's release outside its manifest's range, on the major
+   * pinned, waits these days itself.
+   */
   majorDays: number;
+  /**
+   * The most a major waits to settle, counted from its first release: past it the move takes the major's newest
+   * release that has waited `days`, so a project that releases faster than the wait still comes due.
+   */
+  settleDays: number;
   /**
    * How long the scan must have known an image's digest, or a chart's version, before any move lists at it, a fix as
    * much as a routine update: a tag pushed again is new content, whatever its release has waited.
@@ -126,16 +136,18 @@ export interface Routine {
 
 /**
  * The scan lists a pin that is behind, with no finding, as a routine move once the release it would move to has
- * waited: most malicious releases are pulled within hours, and the first release of a major is the one most often
- * followed by a fix (postgres.js 4.0.0 lost LISTEN after a failed reconnect, and 4.1.0 fixed it a week later). A fix
- * for a finding does not wait those days: it has its own waits (pnpm's `minimumReleaseAge`, mise's
- * `minimum_release_age`), and for an image or a chart, which have neither, `contentDays`: nothing lands whose content
- * the scan first saw less than a day ago, since an image's digest and a chart's version are whatever their publisher,
- * or whoever holds its account, pushed last.
+ * waited: most malicious releases are pulled within hours, and the first releases of a major are the ones most often
+ * followed by a fix (postgres.js 4.0.0 lost LISTEN after a failed reconnect, and 4.1.0 fixed it a week later), so a
+ * major is moved to only once its first release has waited a week and its newest release three days, at that newest
+ * release, or after two weeks at the newest that has waited. A fix for a finding does not wait those days: it has its
+ * own waits (pnpm's `minimumReleaseAge`, mise's `minimum_release_age`), and for an image or a chart, which have
+ * neither, `contentDays`: nothing lands whose content the scan first saw less than a day ago, since an image's digest
+ * and a chart's version are whatever their publisher, or whoever holds its account, pushed last.
  */
 export const ROUTINE: Routine = {
   days: 3,
   majorDays: 7,
+  settleDays: 14,
   contentDays: 1,
   slackHours: 2,
   leave: [

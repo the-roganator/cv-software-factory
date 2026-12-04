@@ -27,7 +27,7 @@ const NOW = Date.parse('2026-11-10T04:30:00Z');
 const REPOSITORY = 'the-roganator/cv-software-factory';
 const ago = (days: number, now = NOW) => new Date(now - days * DAY).toISOString();
 const digest = (letter: string) => `sha256:${letter.repeat(64)}`;
-const POLICY: Routine = { days: 3, majorDays: 7, contentDays: 1, slackHours: 0, leave: [] };
+const POLICY: Routine = { days: 3, majorDays: 7, settleDays: 14, contentDays: 1, slackHours: 0, leave: [] };
 /** The tag a record's target names. */
 const readTag = (to: string) => {
   const target = readTarget(to);
@@ -860,6 +860,60 @@ describe('a chart that is behind', () => {
     expect(waiting.listing.counts.waiting).toBe(1);
   });
 
+  it('moves across a major at its newest release once it settles, as #1338 should have, not at its first', async () => {
+    // The prometheus chart at 30.0.1, its next major's releases as the daily scan first saw them, at 22:00.
+    const pin = chartTarget({
+      key: 'chart prometheus quay.io/prometheus/prometheus',
+      name: 'prometheus',
+      chart: { ...CHART, chart: 'prometheus', version: '30.0.1', release: 'prometheus' },
+    });
+    const published: Record<string, string> = {
+      '31.0.0': '2026-11-26T09:27:10Z',
+      '31.0.1': '2026-12-01T19:36:44Z',
+      '31.0.2': '2026-12-02T14:41:23Z',
+    };
+    const renders = Object.fromEntries(Object.keys(published).map((version) => [`prometheus@${version}`, RENDERED]));
+    const listings: [string, string | undefined][] = [];
+    let last: StateRoutine[] | undefined;
+    for (let day = Date.parse('2026-11-26T22:00:00Z'); day <= Date.parse('2026-12-06T22:00:00Z'); day += DAY) {
+      const versions = [
+        '30.0.1',
+        ...Object.keys(published).filter((version) => Date.parse(published[version] ?? '') < day),
+      ];
+      const charts = { prometheus: versions.map((version) => ({ version, created: ago(400, day) })) };
+      const scan = await listed({ targets: [pin], charts, renders, ...(last ? { last } : {}) }, day);
+      const [move] = scan.routine;
+      listings.push([
+        new Date(day).toISOString().slice(0, 10),
+        move?.to?.kind === 'chart' ? move.to.version : undefined,
+      ]);
+      last = scan.records;
+    }
+    // On 3 December, when #1338 opened at 31.0.0, the major waits for 31.0.2's three days, and then moves to it.
+    expect(listings.filter(([, version]) => version)).toEqual([
+      ['2026-12-05', '31.0.2'],
+      ['2026-12-06', '31.0.2'],
+    ]);
+  });
+
+  it('takes a major that releases faster than the wait two weeks after its first release, at the newest that has waited', async () => {
+    const world = (waited: number[]): World => ({
+      targets: [chartTarget()],
+      charts: { grafana: ['13.2.7', '14.0.0', '14.0.1', '14.0.2'].map((version) => ({ version, created: ago(400) })) },
+      renders: { 'grafana@14.0.0': RENDERED, 'grafana@14.0.1': RENDERED, 'grafana@14.0.2': RENDERED },
+      // The days ago the scan first saw each of 14.0.0, 14.0.1 and 14.0.2.
+      last: waited.map((days, at) => ({
+        name: 'grafana',
+        from: '13.2.7',
+        to: `chart grafana 14.0.${at} (a major)`,
+        pins: [{ file: 'deploy/base/telemetry/grafana.yaml', line: 14 }],
+        seen: ago(days),
+      })),
+    });
+    expect((await listed(world([13, 5, 2]))).routine).toEqual([]);
+    expect((await listed(world([14, 5, 2]))).routine[0]?.to).toMatchObject({ version: '14.0.1', major: true });
+  });
+
   it('reads a pin written with a `v` as a fix for it does, and a major of any size', async () => {
     const pin = chartTarget({ chart: { ...CHART, version: 'v13.2.7' } });
     const { routine: found } = await listed({
@@ -1075,8 +1129,9 @@ describe('a lockfile’s package that is behind', () => {
       to: { kind: 'version', versions: ['2.1.0'] },
       major: true,
     });
-    expect((await listed(world(6.9))).routine[0]).toMatchObject({
-      to: { kind: 'version', versions: ['2.0.0'] },
+    // The major's first release has waited its week, and its newest its own three days: the newest is the move.
+    expect((await listed(world(3))).routine[0]).toMatchObject({
+      to: { kind: 'version', versions: ['2.1.0'] },
       major: true,
     });
     // Below 1.0 a new minor is outside a caret range, and so is anything past a tilde's minor or an exact version.
@@ -1091,6 +1146,31 @@ describe('a lockfile’s package that is behind', () => {
     expect((await listed(tilde)).routine[0]?.major).toBe(true);
     const exact = direct('1.2.0', '1.2.0', { 'example-a': releases({ '1.2.0': 90, '1.2.1': 8 }) });
     expect((await listed(exact)).routine[0]?.major).toBe(true);
+  });
+
+  it('moves across a major only once it settles: its first release a week old, then at its newest that has waited', async () => {
+    const world = (versions: Record<string, number>) =>
+      direct('^1.2.0', '1.2.0', { 'example-a': releases({ '1.2.0': 90, ...versions }) });
+    // The first release's week has not passed: nothing of the major, however old a later one.
+    expect((await listed(world({ '2.0.0': 6.9 }))).routine).toEqual([]);
+    // It has, and a fix followed it two days ago: the major waits for the fix's three days, not moving to what it fixed.
+    expect((await listed(world({ '2.0.0': 8, '2.0.1': 2 }))).routine).toEqual([]);
+    expect((await listed(world({ '2.0.0': 8, '2.0.1': 3 }))).routine[0]?.to).toEqual({
+      kind: 'version',
+      versions: ['2.0.1'],
+    });
+    // A major with one release, as @simplewebauthn/browser's 14.0.0, moves once it has waited its week.
+    expect((await listed(world({ '2.0.0': 7 }))).routine[0]?.to).toEqual({ kind: 'version', versions: ['2.0.0'] });
+    // A major that releases faster than the wait comes due two weeks after its first release, at the newest that has
+    // waited.
+    const busy = { '2.0.0': 14, '2.0.1': 11, '2.0.2': 8, '2.0.3': 5, '2.0.4': 2 };
+    expect((await listed(world({ ...busy, '2.0.0': 13.9 }))).routine).toEqual([]);
+    expect((await listed(world(busy))).routine[0]?.to).toEqual({ kind: 'version', versions: ['2.0.3'] });
+    // A newer major still settling leaves the move on the last major that has.
+    expect((await listed(world({ '2.0.0': 30, '2.1.0': 10, '3.0.0': 2 }))).routine[0]?.to).toEqual({
+      kind: 'version',
+      versions: ['2.1.0'],
+    });
   });
 
   it('never moves to a prerelease, or past the release the registry calls latest', async () => {
@@ -1352,7 +1432,7 @@ describe('the listing never fails the run', () => {
   it('says what it read in counts alone', async () => {
     const { listing } = await listed(world());
     expect(summary(listing, POLICY, { made: 7, kept: 3 })).toBe(
-      "Routine moves: 3 pins read, 3 behind and listed, 0 waiting for a release to be 3 days old (7 for a major), 0 left alone, 0 not read. Lookups: 7 made, 3 of them answered from the day's.",
+      "Routine moves: 3 pins read, 3 behind and listed, 0 waiting for a release to be 3 days old (a major's first 7), 0 left alone, 0 not read. Lookups: 7 made, 3 of them answered from the day's.",
     );
   });
 });
@@ -1362,6 +1442,9 @@ describe('the policy’s wait, and what it leaves alone', () => {
     const { days, majorDays, leave } = policy.ROUTINE;
     expect(Number.isInteger(days) && days >= 1).toBe(true);
     expect(Number.isInteger(majorDays) && majorDays >= days).toBe(true);
+    // A major settles no sooner than its first release has waited.
+    const { settleDays } = policy.ROUTINE;
+    expect(Number.isInteger(settleDays) && settleDays >= majorDays).toBe(true);
     // The slack is for a scan that starts a little early: hours, and far less than the shortest wait.
     const { contentDays, slackHours } = policy.ROUTINE;
     expect(slackHours).toBeGreaterThanOrEqual(0);
@@ -1383,8 +1466,8 @@ describe('the policy’s wait, and what it leaves alone', () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it('is three days and seven, and leaves Node’s types at a major and what Playwright’s image brings', () => {
-    expect(policy.ROUTINE).toMatchObject({ days: 3, majorDays: 7 });
+  it('is three days and seven, a major settled by fourteen, and leaves Node’s types at a major and what Playwright’s image brings', () => {
+    expect(policy.ROUTINE).toMatchObject({ days: 3, majorDays: 7, settleDays: 14 });
     for (const repository of REPOSITORIES) {
       expect(leftAlone(policy.ROUTINE, repository, { package: '@types/node' }, true)).toBeDefined();
       expect(leftAlone(policy.ROUTINE, repository, { package: '@types/node' }, false)).toBeUndefined();

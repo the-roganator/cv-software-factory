@@ -37,8 +37,13 @@
  * is `build.yml`'s, pinned by the deploy pull requests; a pin with no tag; and anything `policy/vulnerabilities.ts`
  * leaves alone (`ROUTINE.leave`).
  *
- * **The wait.** A release is listed once it has waited `ROUTINE.days`, `majorDays` for a major, on top of the waits a
- * fix has (pnpm's `minimumReleaseAge`, mise's for a Node an image brings). A package's day is npm's publish time and
+ * **The wait.** A release is listed once it has waited `ROUTINE.days`, on top of the waits a fix has (pnpm's
+ * `minimumReleaseAge`, mise's for a Node an image brings); a package's release outside its range, on the major pinned,
+ * waits `majorDays`. A major (a chart's next, a package's release of a major no copy pinned has) waits to settle as
+ * well (`due`): nothing of it is listed until its first release has waited `majorDays`, and then its newest release is
+ * listed once that has waited its own days, so a fix that follows the first release is the move, not the release it
+ * fixed; past `settleDays` from the first release, the newest that has waited is listed, so a major that releases
+ * faster than the wait still comes due. A package's day is npm's publish time and
  * a k3s release's its publication on GitHub, which the registry writes, not the publisher; neither is taken to be
  * later than the day the scan first saw the release. An image and a chart have no such day: the time an image's
  * configuration says it was made, and a chart index's `created`, are their publisher's to write, and a backdated one
@@ -230,6 +235,14 @@ interface Pinned extends Omit<Where, 'pin'> {
 
 type Outcome = 'listed' | 'waiting' | 'current' | 'left';
 
+/** A release a pin may move to: its target, its own day where its registry gives one, its days, and when else due. */
+interface Release {
+  target: Target;
+  own: number;
+  days: number;
+  also?: number | undefined;
+}
+
 const time = (text: string | undefined) => (text ? Date.parse(text) : Number.NaN);
 const newestFirst = (a: { version: string }, b: { version: string }) => compareVersions(b.version, a.version);
 const firstLine = (error: unknown) =>
@@ -382,6 +395,29 @@ export async function routine(asked: Asked): Promise<Listing> {
     const wait = day === seen ? waitMs(days, policy.slackHours) : days * DAY;
     return day + wait <= now && also <= now;
   };
+  /**
+   * The releases a pin may move to today, of those given newest first, newest first: each that has waited its own
+   * days. A major's (`settling`, its first release and the days that waits) waits as well for the major to settle:
+   * its first release has waited `majorDays`, and either the major's newest has waited its own days, or the first has
+   * waited `settleDays`, after which the newest that has waited is taken. Each release is recorded down to the first
+   * that has waited, so a newer one's wait runs while its major settles.
+   */
+  const { settleDays } = policy;
+  function* due<R extends Release>(group: Pinned, releases: R[], settling?: { first: Release; days: number }) {
+    let open = settling ? undefined : true;
+    for (const release of releases) {
+      if (!usable(release.target)) continue;
+      const ready = waited(group, release.target, release.own, release.days, release.also);
+      if (settling && open === undefined) {
+        const { first, days } = settling;
+        open =
+          waited(group, first.target, first.own, days) && (ready || waited(group, first.target, first.own, settleDays));
+      }
+      if (!ready) continue;
+      if (!open) return;
+      yield release;
+    }
+  }
   const pinsOf = (group: Pinned) =>
     [...group.pins.values()].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
   const list = (group: Pinned, to: Target, outside = false): Outcome => {
@@ -485,17 +521,21 @@ export async function routine(asked: Asked): Promise<Listing> {
     const [next] = newer.map((each) => majorOf(each.version) ?? '').sort(compareVersions);
     const major = !same.length;
     const candidates = (major ? newer.filter((each) => majorOf(each.version) === next) : same).sort(newestFirst);
+    // From the first day the scan saw the version: the index's `created` is its publisher's to write. That day is its
+    // content's too, so no wait is less than the content's.
+    const days = Math.max(policy.days, policy.contentDays);
+    const releases = candidates.map((each) => ({
+      target: { kind: 'chart', chart: pin.chart, version: each.version, major } as const,
+      own: Number.NaN,
+      days,
+    }));
+    const first = releases.at(-1);
+    const settling = major && first ? { first, days: Math.max(policy.majorDays, policy.contentDays) } : undefined;
     let tried = 0;
-    for (const candidate of candidates) {
-      const target: Target = { kind: 'chart', chart: pin.chart, version: candidate.version, major };
-      if (!usable(target)) continue;
-      // From the first day the scan saw the version: the index's `created` is its publisher's to write. That day is
-      // its content's too, so the wait is never less than the content's.
-      const days = Math.max(major ? policy.majorDays : policy.days, policy.contentDays);
-      if (!waited(group, target, Number.NaN, days)) continue;
-      // The newest that has waited and renders with our values, a few tried: one that does not is passed over.
+    for (const release of due(group, releases, settling)) {
+      // The newest that may be moved to and renders with our values, a few tried: one that does not is passed over.
       if (++tried > CANDIDATES) break;
-      if (await lookups.rendered({ ...pin, version: candidate.version })) return list(group, target);
+      if (await lookups.rendered({ ...pin, version: release.target.version })) return list(group, release.target);
     }
     return 'waiting';
   };
@@ -538,12 +578,27 @@ export async function routine(asked: Asked): Promise<Listing> {
     // What the range admits; only when it admits nothing newer, the newest outside it, a major.
     const outside = !admitted.length;
     if (outside && leftAlone(policy, repository, { package: group.name }, true)) return 'left';
+    const release = (each: { version: string; published?: string | undefined }, days: number) => {
+      const target: Target = { kind: 'version', versions: [each.version] };
+      const published = time(each.published);
+      return { target, own: published, days, also: published + asked.minimumReleaseAge * 60_000 };
+    };
+    // Newest first, in runs of one major: a release of the pinned major waits its days, or `majorDays` outside the
+    // range; one of another major waits its days, and its major waits to settle (`due`), from its first release.
+    const runs: { major: string | undefined; releases: ReturnType<typeof release>[] }[] = [];
     for (const candidate of outside ? newer : admitted) {
-      const target: Target = { kind: 'version', versions: [candidate.version] };
-      const days = outside || isMajor(target, group.from) ? policy.majorDays : policy.days;
-      const published = time(candidate.published);
-      if (usable(target) && waited(group, target, published, days, published + asked.minimumReleaseAge * 60_000))
-        return list(group, target, outside);
+      const crosses = isMajor({ kind: 'version', versions: [candidate.version] }, group.from);
+      const major = crosses ? majorOf(candidate.version) : undefined;
+      const days = crosses ? policy.days : outside ? policy.majorDays : policy.days;
+      const last = runs.at(-1);
+      if (last && last.major === major) last.releases.push(release(candidate, days));
+      else runs.push({ major, releases: [release(candidate, days)] });
+    }
+    for (const run of runs) {
+      const oldest =
+        run.major === undefined ? undefined : newer.findLast((each) => majorOf(each.version) === run.major);
+      const settling = oldest && { first: release(oldest, policy.days), days: policy.majorDays };
+      for (const found of due(group, run.releases, settling)) return list(group, found.target, outside);
     }
     return 'waiting';
   };
@@ -625,5 +680,5 @@ export function recorded(records: Seen[], list: Move[]): StateRoutine[] {
 export function summary(listing: Listing, policy: Routine | undefined, lookups: { made: number; kept: number }) {
   if (!policy) return "Routine moves: main's policy/vulnerabilities.ts sets no wait for them, so none is listed.";
   const { counts } = listing;
-  return `Routine moves: ${counts.pins} pins read, ${counts.listed} behind and listed, ${counts.waiting} waiting for a release to be ${policy.days} days old (${policy.majorDays} for a major), ${counts.left} left alone, ${counts.unread} not read. Lookups: ${lookups.made} made, ${lookups.kept} of them answered from the day's.`;
+  return `Routine moves: ${counts.pins} pins read, ${counts.listed} behind and listed, ${counts.waiting} waiting for a release to be ${policy.days} days old (a major's first ${policy.majorDays}), ${counts.left} left alone, ${counts.unread} not read. Lookups: ${lookups.made} made, ${lookups.kept} of them answered from the day's.`;
 }

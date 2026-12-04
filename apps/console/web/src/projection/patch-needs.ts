@@ -142,9 +142,9 @@ export function carriesMove(pull: Pull, name: string, lockfile: boolean, pkg: st
 }
 
 /**
- * Which of several open ones a row stands by: one withheld; then Dependabot's that is Martin's to merge, as a
- * third-party action's is, before the issue the pin watch opens for the same routine workflow pin; then an issue, then
- * the App's, then Dependabot's.
+ * Which of several open ones a row stands by: one withheld; then Dependabot's that is Martin's to merge, as one for a
+ * workflow's pin the scan lists is, before the issue the pin watch opens for the same pin; then an issue, then the
+ * App's, then Dependabot's.
  */
 const RANK = (pull: Pull) =>
   pull.withheld

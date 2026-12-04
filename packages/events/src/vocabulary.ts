@@ -636,8 +636,8 @@ export type PatchPullState = (typeof PATCH_PULL_STATES)[number];
  * not queue, as a major below Lights-out (`level`); the line is stopped (`stopped`); its checks are running (`checks`);
  * its required checks failed on every try the worker gives a head (`checks-spent`), or the queue took it out on every
  * try (`queue-spent`); a person took its head out of the queue (`dequeued`); it conflicts with `main` (`conflict`);
- * someone but the App took its label off (`label`); or it is Martin's to merge at every level, as a third-party
- * action's pull request of Dependabot's is (`martin`).
+ * someone but the App took its label off (`label`); or it is Martin's to merge at every level, as a pull request of
+ * Dependabot's for a workflow's pin the scan lists is (`martin`).
  */
 export const PATCH_HOLDS = [
   'verdict',

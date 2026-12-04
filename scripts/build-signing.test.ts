@@ -53,8 +53,7 @@ const calls = (script: string) =>
     .split('\n')
     .map((line) => line.trim())
     .filter(
-      (line) =>
-        !line.startsWith('#') && !line.startsWith('echo') && /(?:^|[\s"(])(?:cosign\b|\$SYFT\b|\$\{SYFT\})/.test(line),
+      (line) => !line.startsWith('#') && !line.startsWith('echo') && /(?:^|[\s"(])(?:cosign|syft|docker)\s/.test(line),
     );
 
 describe('trying Sigstore and GHCR again (build.yml, check.yml)', () => {
@@ -104,9 +103,11 @@ describe('trying Sigstore and GHCR again (build.yml, check.yml)', () => {
     expect(result.stderr).toContain('::error::false scan failed four times');
   });
 
-  it('signs through it: both scans, both attestations and the signature, last, each cosign try with a time limit', () => {
+  it("signs through it: Syft's pull, both scans, both attestations and the signature, last, each cosign try with a time limit", () => {
     expect(calls(sign).map((call) => call.split(' ').slice(0, 3).join(' '))).toEqual([
-      'retry "$SYFT" scan',
+      'retry docker pull',
+      'docker run --rm',
+      'retry syft scan',
       'retry cosign attest',
       'retry cosign sign',
     ]);

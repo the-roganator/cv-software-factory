@@ -18,8 +18,8 @@ import {
   groupKey,
   groupOf,
   type MadeGroup,
+  MISE_FILES,
   madeByStep,
-  NODE_FILES,
   stepOf,
   toolAt,
   writtenBy,
@@ -110,7 +110,7 @@ const lockGroup = (over: Partial<MadeGroup> = {}): MadeGroup => ({
   ...over,
 });
 const miseGroup = (): MadeGroup => ({
-  files: ['mise.lock'],
+  files: [...MISE_FILES],
   major: false,
   moves: [3, 4],
   refused: [],
@@ -153,7 +153,7 @@ function harness(repo: FakeRepo, today: () => Moves, only: PinScope = '*', heads
 
 const openPins = (repo: FakeRepo) => repo.pulls.filter((p) => p.head.startsWith('factory/pin/') && p.state === 'open');
 const LOCK_BRANCH = pinBranchFor(['pnpm-lock.yaml']);
-const MISE_BRANCH = pinBranchFor(['mise.lock']);
+const MISE_BRANCH = pinBranchFor(MISE_FILES);
 
 /** What the review gate makes of a branch: the scan's moves made on main by the step, compared with its head. */
 async function gate(
@@ -194,17 +194,21 @@ describe('the moves the scan made with the pin step', () => {
   it('groups a lockfile’s moves by the lockfile, and mise’s by mise’s files, and names their tool from its entry', () => {
     const [a, , tools] = scan() as [ReadMove, ReadMove, ReadMove];
     expect(writtenBy(a)).toEqual(['pnpm-lock.yaml']);
-    expect(groupOf(tools)).toEqual({ files: ['mise.lock'], major: false, routine: false });
+    expect(groupOf(tools)).toEqual({ files: ['mise.lock', 'mise.toml'], major: false, routine: false });
     // A routine update, which clears nothing, is in its files' other group, and a routine major in another again.
     const behind = { ...tools, clears: NONE, deadline: undefined };
-    expect(groupOf(behind)).toEqual({ files: ['mise.lock'], major: false, routine: true });
-    expect(groupOf({ ...behind, major: true })).toEqual({ files: ['mise.lock'], major: true, routine: true });
+    expect(groupOf(behind)).toEqual({ files: ['mise.lock', 'mise.toml'], major: false, routine: true });
+    expect(groupOf({ ...behind, major: true })).toEqual({
+      files: ['mise.lock', 'mise.toml'],
+      major: true,
+      routine: true,
+    });
     const keys = [tools, behind, { ...tools, major: true }, { ...behind, major: true }].map((m) =>
       groupKey(groupOf(m)),
     );
     expect(new Set(keys).size).toBe(4);
     // What a scan made before it grouped routine updates apart says nothing of them, and is its moves' group.
-    expect(groupKey({ files: ['mise.lock'], major: false })).toBe(groupKey(groupOf(tools)));
+    expect(groupKey({ files: ['mise.lock', 'mise.toml'], major: false })).toBe(groupKey(groupOf(tools)));
     expect(toolAt(MISE_LOCK, 2)).toBe('k3d');
     expect(toolAt('[settings]\nx = 1\n', 2)).toBeUndefined();
     expect(stepOf(a, undefined)).toEqual({ ecosystem: 'npm', name: 'example-a', from: '1.0.0', to: '1.0.1' });
@@ -637,7 +641,7 @@ describe('the moves the scan made with the pin step', () => {
       image(2, ALPINE, '24.22.3-alpine3.24', `24.23.0-alpine3.24@${digest('node/alpine')}`),
     ];
     const nodeGroup = (): MadeGroup => ({
-      files: [...NODE_FILES],
+      files: [...MISE_FILES],
       major: false,
       moves: [1, 2],
       refused: [],
@@ -651,7 +655,7 @@ describe('the moves the scan made with the pin step', () => {
         after: ['24.23.0'],
       })),
     });
-    const NODE_BRANCH = pinBranchFor(NODE_FILES);
+    const NODE_BRANCH = MISE_BRANCH;
 
     it('is one group and one branch, whichever image a move is at, the runtime that runs Node too', () => {
       const [debian, alpine] = moves() as [ReadMove, ReadMove];
@@ -662,9 +666,9 @@ describe('the moves the scan made with the pin step', () => {
         expect(branchOf(m)).toBe(NODE_BRANCH);
       }
       expect(new Set([debian, alpine, runtime].map((m) => groupKey(groupOf(m)))).size).toBe(1);
-      // k3d's move, at mise.lock alone, is mise's group, apart from Node's.
-      expect(groupKey(groupOf(scan()[2] as ReadMove))).not.toBe(groupKey(groupOf(debian)));
-      expect(branchOf(scan()[2] as ReadMove)).not.toBe(NODE_BRANCH);
+      // k3d's move writes mise.lock too: it is in the same group, as two groups would each write the file whole.
+      expect(groupKey(groupOf(scan()[2] as ReadMove))).toBe(groupKey(groupOf(debian)));
+      expect(branchOf(scan()[2] as ReadMove)).toBe(NODE_BRANCH);
       // A major of Node rides apart from Node's other moves, as any major does.
       expect(branchOf({ ...debian, major: true })).not.toBe(NODE_BRANCH);
       // The app's line makes its moves itself: there a move is grouped by its pins, as it was.
@@ -686,6 +690,82 @@ describe('the moves the scan made with the pin step', () => {
       expect(gated.asked[0]?.map((step) => [step.ecosystem, step.from, step.to])).toEqual([
         ['node', '24.22.3', '24.23.0'],
         ['node', '24.22.3', '24.23.0'],
+      ]);
+      expect(gated.result).toMatchObject({ rule: 'move' });
+      expect(repo.issues).toEqual([]);
+    });
+  });
+
+  describe('Node and k3d both behind, each a move that writes mise.lock', () => {
+    const ALPINE = 'apps/console/Dockerfile';
+    const from = (tag: string, at: string) => `FROM node:${tag}@${at} AS base\n`;
+    const mise = (version: string) => `[tools]\nnode = "${version}"\nk3d = "5"\n`;
+    const miseLock = (node: string, tool: string) =>
+      `[[tools.node]]\nversion = "${node}"\n\n[[tools.k3d]]\nversion = "${tool}"\n`;
+    const before = () => ({
+      ...files(),
+      'mise.toml': mise('24.22.3'),
+      'mise.lock': miseLock('24.22.3', '5.8.3'),
+      [ALPINE]: from('24.22.3-alpine3.24', digest('node/alpine-old')),
+    });
+    const after = [
+      { path: ALPINE, text: from('24.23.0-alpine3.24', digest('node/alpine')) },
+      { path: 'mise.lock', text: miseLock('24.23.0', '5.9.0') },
+      { path: 'mise.toml', text: mise('24.23.0') },
+    ];
+    const node = (): ReadMove =>
+      move({
+        index: 1,
+        name: 'node',
+        pins: [{ file: ALPINE, line: 1 }],
+        from: '24.22.3-alpine3.24',
+        to: `image 24.23.0-alpine3.24@${digest('node/alpine')}`,
+        lane: 'worker',
+      });
+    // k3d's two images, at the line of mise.lock its entry's version is on.
+    const tool = (index: number, image: string): ReadMove => ({
+      ...k3d(index, image),
+      pins: [{ file: 'mise.lock', line: 5 }],
+    });
+    const moves = () => [node(), tool(2, 'k3d-tools'), tool(3, 'k3d-proxy')];
+    const group = (): MadeGroup => ({
+      files: [...MISE_FILES],
+      major: false,
+      moves: [1, 2, 3],
+      refused: [],
+      changed: after,
+      steps: [
+        { move: 1, ecosystem: 'node', name: 'node', before: ['24.22.3'], after: ['24.23.0'] },
+        { move: 2, ecosystem: 'tool', name: 'k3d', before: ['5.8.3'], after: ['5.9.0'] },
+        { move: 3, ecosystem: 'tool', name: 'k3d', before: ['5.8.3'], after: ['5.9.0'] },
+      ],
+    });
+
+    it('is one group, so no move of the day writes mise.lock in a second pull request', () => {
+      expect(new Set(moves().map((m) => groupKey(groupOf(m)))).size).toBe(1);
+      expect(new Set(moves().map((m) => branchOf(m)))).toEqual(new Set([MISE_BRANCH]));
+      // A major and a routine update still ride apart, as a lockfile's do.
+      const [first] = moves() as [ReadMove];
+      expect(branchOf({ ...first, major: true })).not.toBe(MISE_BRANCH);
+      expect(branchOf({ ...(moves()[1] as ReadMove), clears: NONE })).not.toBe(MISE_BRANCH);
+    });
+
+    it('opens one pull request carrying them all, as the scan made them, and the review gate passes it', async () => {
+      const repo = new FakeRepo(before());
+      const scanned = repo.main;
+      await harness(repo, () => made(scanned, moves(), [group()])).pass();
+      const pulls = openPins(repo);
+      expect(pulls.map((p) => p.head)).toEqual([MISE_BRANCH]);
+      expect(pulls[0]?.title).toBe('chore(pin): move 2 pins in mise.lock and 1 more');
+      expect(carriedBy(pulls[0]?.body)).toEqual(['node', 'ghcr.io/k3d-io/k3d-tools', 'ghcr.io/k3d-io/k3d-proxy']);
+      const head = repo.refs.get(MISE_BRANCH) as string;
+      for (const { path, text } of after) expect(repo.file(head, path)).toBe(text);
+      const gated = await gate(repo, MISE_BRANCH, moves(), () => new Map(after.map((f) => [f.path, f.text])));
+      expect(gated.asked).toHaveLength(1);
+      expect(gated.asked[0]?.map((step) => [step.ecosystem, step.name, step.from, step.to])).toEqual([
+        ['node', 'node', '24.22.3', '24.23.0'],
+        ['tool', 'k3d', '5.8.3', '5.9.0'],
+        ['tool', 'k3d', '5.8.3', '5.9.0'],
       ]);
       expect(gated.result).toMatchObject({ rule: 'move' });
       expect(repo.issues).toEqual([]);

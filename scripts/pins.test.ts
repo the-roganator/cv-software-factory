@@ -65,7 +65,7 @@ describe('the scan’s making of the moves the pin step makes', () => {
       from: 'v1.65.0-noble',
       to: `image v1.65.1-noble@sha256:${'1'.repeat(64)}`,
     };
-    // Node's image brings the Node it runs, which the step moves wherever it is pinned: Node's group, made by the step.
+    // Node's image brings the Node it runs, which the step moves wherever it is pinned: mise's group, with k3d's.
     const node: ReadMove = {
       ...image,
       index: 6,
@@ -104,7 +104,10 @@ describe('the scan’s making of the moves the pin step makes', () => {
       runtime,
     ];
     const groups = [...groupsOf(moves, FACTORY_REPOSITORY).values()];
-    expect(groups.map((group) => group.map((move) => move.index))).toEqual([[1, 2, 5], [4], [6, 7, 8]]);
+    expect(groups.map((group) => group.map((move) => move.index))).toEqual([
+      [1, 2, 5],
+      [4, 6, 7, 8],
+    ]);
     // The app's are its line's, and only those its pin step makes: a lockfile's, or an image's that brings a pin,
     // grouped by their pins, as its line makes each by its ticket.
     const app = moves.map((move) => ({ ...move, repository: APP_REPOSITORY, lane: 'line' as const }));

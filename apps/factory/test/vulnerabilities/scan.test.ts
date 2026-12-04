@@ -47,6 +47,7 @@ import {
   report,
   sbomPaths,
   scan,
+  summary,
   type Tools,
   type TrivyReport,
   targetName,
@@ -675,6 +676,23 @@ function finding(item: string, advisory: string, pkg = 'pkg'): Finding {
     severity: 'HIGH',
   };
 }
+
+describe('the step summary', () => {
+  const lines = ['Read 2 targets. Findings by severity: high 2.', 'Every item was read.'];
+  const found = [finding('a', 'CVE-2026-1'), finding('a', 'CVE-2026-2')];
+
+  it('leaves the count of what was found to the deadlines, when the scan passes', () => {
+    const text = summary(found, lines, true);
+    expect(text).not.toContain('| Severity |');
+    expect(text).toContain('Every item was read.');
+  });
+
+  it('counts what was found itself when the scan fails, as no step after it writes a summary', () => {
+    const text = summary(found, lines, false);
+    expect(text).toContain('| Severity | Found |');
+    expect(text).toContain('| high | 2 |');
+  });
+});
 
 describe('the runs', () => {
   it('fail the file when two share a category', () => {

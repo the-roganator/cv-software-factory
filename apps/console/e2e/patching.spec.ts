@@ -298,6 +298,31 @@ const after = (n: number, like: (typeof SAMPLES)[number], payload = like.payload
     payload,
   }) as RawEvent;
 
+test('Martin’s linked counts still say the unrated, which have no column and so no link', async ({ page }) => {
+  const day = SAMPLES.findLast((e) => e.type === 'patching.read');
+  if (!day) throw new Error('the samples have no patching.read');
+  type Totals = Record<string, unknown> & { open?: Record<string, number> };
+  const sent = day.payload as { repositories: { repository: string; totals: Totals | null }[] };
+  // The same day, with three of the app's findings unrated.
+  const payload = {
+    ...sent,
+    repositories: sent.repositories.map((r) =>
+      r.repository.endsWith('/cv-worlds-worst-website') && r.totals?.open
+        ? { ...r, totals: { ...r.totals, open: { ...r.totals.open, unknown: 3 } } }
+        : r,
+    ),
+  };
+  await adminService(page, 'martin', [after(1, day, payload)]);
+  await page.goto(consoleUrl({ at: END + 60_000 }));
+  await ready(page);
+  await summary(page).getByRole('button', { name: 'All 22 moves' }).click();
+  await rows(page).first().waitFor();
+  await expect(panel(page).locator('.pm-total').nth(1).locator('.sr')).toHaveText(
+    'Open in the app: 0 Critical, 3 unrated',
+  );
+  await expect(panel(page).locator('.pm-total').nth(1).getByRole('link')).toHaveCount(3);
+});
+
 test('an event Patching does not read renders nothing in its summary or sheet, and a new day renders each once', async ({
   page,
 }) => {

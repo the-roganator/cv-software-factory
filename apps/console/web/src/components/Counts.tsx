@@ -35,8 +35,8 @@ export function CountsHead() {
 /**
  * Four counts in four fixed columns. `words` is what a screen reader hears before them ("clears"); `cleared` draws
  * them as what goes, a minus in `ok`. With no counts, the day did not count them: a dash in each column. With `link`,
- * each count above zero is a link to where its findings are, named in full for a screen reader, which then hears the
- * links instead of the counts' words.
+ * each count above zero is a link to where its findings are, named in full for a screen reader, which hears the
+ * links, and before them the zeros and the unrated, which have none.
  */
 export function SeverityCounts({
   counts,
@@ -67,9 +67,11 @@ export function SeverityCounts({
       <span className="clr">
         <span className="sr">
           {words}{' '}
-          {SEVERITY.filter((_, i) => columns(counts)[i] === 0)
-            .map((name) => `0 ${name}`)
-            .join(', ')}
+          {[
+            ...SEVERITY.filter((_, i) => columns(counts)[i] === 0).map((name) => `0 ${name}`),
+            // The unrated have no column, so no link: a screen reader hears them here, as it would without links.
+            ...(counts.unknown ? [`${count(counts.unknown)} unrated`] : []),
+          ].join(', ')}
         </span>
         {columns(counts).map((n, i) => {
           const severity = SEVERITY[i] ?? 'Low';

@@ -1843,6 +1843,10 @@ describe('the day a restarted sense is asked for', () => {
   const waits =
     '{"rows":["not-running o/r x"],"pass":1,"of":6,"msg":"patching: the cluster does not run a pin yet, so the day is read again in 5 minutes"}';
   const four = '{"msg":"patching: the cluster does not run 4 pins yet, so the day is read again in 5 minutes"}';
+  const image =
+    '{"msg":"patching: the cluster runs an image the scan\'s list does not have yet, so the day is read again in 5 minutes"}';
+  const both =
+    '{"msg":"patching: the cluster does not run a pin yet, and runs 2 images the scan\'s list does not have yet, so the day is read again in 5 minutes"}';
   const started = '{"msg":"patching: reading now, then each hour"}';
 
   it('is read once a pass appended or found nothing changed, and waiting while its passes only wait on a pin', () => {
@@ -1850,6 +1854,8 @@ describe('the day a restarted sense is asked for', () => {
     expect(sensePass(started)).toBe('none');
     expect(sensePass(`${started}\n${waits}`)).toBe('waiting');
     expect(sensePass(`${started}\n${four}\n${four}`)).toBe('waiting');
+    expect(sensePass(`${started}\n${image}`)).toBe('waiting');
+    expect(sensePass(`${started}\n${both}`)).toBe('waiting');
     expect(sensePass(`${started}\n${waits}\n{"msg":"patching: the day appended"}`)).toBe('read');
     expect(sensePass(`${started}\n{"msg":"patching: nothing changed, nothing appended"}`)).toBe('read');
   });
@@ -1865,6 +1871,8 @@ describe('the day a restarted sense is asked for', () => {
     expect(freshDayStep('waiting', 34 * min, true)).toBe('wait');
     expect(freshDayStep('waiting', 35 * min, true)).toBe('waiting');
     expect(SENSE_PASS_MS + SENSE_SETTLE_MS).toBe(35 * min);
-    expect(NO_DAY.waiting).toBe('the sense is waiting on a pin the cluster does not run yet: no day read');
+    expect(NO_DAY.waiting).toBe(
+      "the sense is waiting for what the cluster runs and the scan's list to agree: no day read",
+    );
   });
 });

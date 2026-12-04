@@ -1,7 +1,7 @@
 /**
  * When the dependency sense reads: as it starts, then an hour after each pass ends; and fifteen seconds after a pass the
  * worker's door or the store refused (it is starting, as when a deploy restarts it beside the sense, or its policy has
- * not admitted the sense); and five minutes after a pass that waits for a pin the cluster does not run yet to settle.
+ * not admitted the sense); and five minutes after a pass that waits for a rollout or a scan in flight to settle.
  * The scan runs once a day (`.github/workflows/vulnerabilities.yml`), and the pull requests
  * and issues that carry its moves change at any hour: an hourly read has each within the hour.
  */
@@ -15,8 +15,8 @@ const HOUR = 3_600_000;
 export const KEEP_DAY_HOURS = 12;
 
 /**
- * When the next read is: an hour on, shortly (the worker's door or the store refused the pass), or once a new
- * `not-running` row has had `SETTLING_MS` to go by itself.
+ * When the next read is: an hour on, shortly (the worker's door or the store refused the pass), or once a new row that
+ * may settle (`settles` in `sense.ts`) has had `SETTLING_MS` to go by itself.
  */
 export type Next = 'hour' | 'shortly' | 'settling';
 
@@ -24,13 +24,13 @@ export type Next = 'hour' | 'shortly' | 'settling';
 export const SHORTLY_MS = 15_000;
 
 /**
- * How soon a pass that found a new `not-running` row reads again: a rollout Argo CD began, or the scan of the commit
+ * How soon a pass that found a new row that may settle reads again: a rollout Argo CD began, or the scan of the commit
  * the cluster already runs, ends within a few of them.
  */
 export const SETTLING_MS = 300_000;
 
 /**
- * How long a new `not-running` row stands, as the running sense has seen it, before the day is appended with it: half
+ * How long a new row that may settle stands, as the running sense has seen it, before the day is appended with it: half
  * an hour, as long as Argo CD's own alerts give a sync (`ArgoCDOutOfSync`).
  */
 export const SETTLED_MS = 1_800_000;

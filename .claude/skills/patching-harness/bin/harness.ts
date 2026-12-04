@@ -2573,7 +2573,7 @@ function mergeDay(state: State) {
 let mergeWaitSaid = false;
 /**
  * The day at the end of a factory run's watch, every test decided: the sense restarted, five minutes for its pass,
- * and, while it waits on a pin the cluster does not run yet, its settle more for the day it then appends.
+ * and, while it waits on a rollout or a scan in flight, its settle more for the day it then appends.
  */
 function endDay(state: State) {
   const dir = dirOf(state.id);
@@ -2582,11 +2582,11 @@ function endDay(state: State) {
   const day = freshDay(dir, 'end', runAsks(state, false), state, true);
   say(state, day ? `the sense's day at the end of the watch kept: seq ${day.seq}` : NO_DAY[noDay]);
 }
-/** Why the last `freshDay` kept no day: the sense made no pass, or its passes waited on a pin (`freshDayStep`). */
+/** Why the last `freshDay` kept no day: the sense made no pass, or its passes waited on a row to settle (`freshDayStep`). */
 let noDay = 'none' as 'waiting' | 'none';
 /**
  * The sense restarted, its pass waited for (`freshDayStep`: five minutes, and with `settle` the sense's own wait for a
- * pin the cluster does not run yet), and its day kept; none, and `noDay` why, when no pass read one.
+ * rollout or a scan in flight), and its day kept; none, and `noDay` why, when no pass read one.
  */
 function freshDay(dir: string, label: string, asks: DayAsk[], state?: State, settle = false): KeptDay | undefined {
   const asked = askDay(state);

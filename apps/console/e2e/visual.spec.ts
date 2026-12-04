@@ -21,7 +21,7 @@
  * Martin, task 23's refusals in a row, the attack in flight in its row, and Launch's dialog for each, at all three
  * widths and in Ink; and an attack's card for each way one stands (refused twice, a refusal cut at five lines, not
  * refused, running), and a sheet's refusals whole. Task 32's Patching from the samples' day, in its sheet, in Paper and
- * Ink at all three widths, for Martin and for a visitor, a row opened, and All open under the rows; its summary in the
+ * Ink at all three widths, for Martin and for a visitor, a row opened, and each repository's open findings under the rows; its summary in the
  * left column under Needs you, where the two columns are narrowest; and its cards in Needs you, a held pin's for Martin and a
  * running pod's for a visitor, the same. The summaries themselves are in the bottom row's. Part D's move of the app's
  * lockfile, its card and sheet before its issue opened and after, in Paper and Ink. And a stage panel's row for a work
@@ -1674,14 +1674,17 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
       await expect(page).toHaveScreenshot(`m07-patching-open-${width}.png`);
     });
 
-    test('All open under the rows, as the Clears column’s total, for a visitor', async ({ page }) => {
+    test('Each repository’s open findings under the rows, in the Clears column, for a visitor', async ({ page }) => {
       const panel = await patchingAt(page, 'visitor', 'paper');
-      // The last rows, and the total under them, at the top of the sheet's view.
-      await panel.locator('.pm-total').evaluate((total) => {
-        const scroller = total.closest('.sheet-scroll');
-        if (scroller)
-          scroller.scrollTop += total.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 240;
-      });
+      // The last rows, and the open rows under them, at the top of the sheet's view.
+      await panel
+        .locator('.pm-total')
+        .first()
+        .evaluate((total) => {
+          const scroller = total.closest('.sheet-scroll');
+          if (scroller)
+            scroller.scrollTop += total.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 240;
+        });
       await expect(page).toHaveScreenshot(`m07-patching-total-${width}.png`);
     });
   });

@@ -179,7 +179,8 @@
   grid-template-columns: repeat(4, 7ch);
   gap: 4px;
 }
-.patching .clr span {
+.patching .clr span,
+.patching .clr a {
   text-align: right;
   white-space: nowrap;
 }
@@ -255,6 +256,16 @@
 }
 .pm .more a {
   color: var(--text);
+}
+/* A count that links to its findings reads as a count: underlined only under the pointer or the keyboard. */
+.patching .clr a {
+  color: inherit;
+  text-decoration: none;
+}
+.patching .clr a:hover,
+.patching .clr a:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 /* What waits on Martin, grouped by what he does, each under its heading in `attn` and the line under it; then what
    moves by itself; then Done in the last 28 days, closed until its heading opens it. */
@@ -410,6 +421,10 @@
     flex-wrap: wrap;
     gap: 4px 12px;
     padding-left: 162px;
+  }
+  /* The factory's and the app's counts start in one place, whichever label is longer. */
+  .pm-total .label {
+    min-width: 10ch;
   }
 }
 

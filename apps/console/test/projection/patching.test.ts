@@ -154,6 +154,13 @@ describe('Patching, as a visitor reads the samples', () => {
 
   it('counts every open finding by severity, both repositories’ together, and what the rows still to move clear', () => {
     expect(view.open).toEqual({ critical: 12, high: 1392, medium: 11141, low: 4178, unknown: 0 });
+    // Each repository's, the factory's first, adding up to the whole.
+    expect(view.openBy.map((each) => each.repository)).toEqual([
+      'the-roganator/cv-software-factory',
+      'the-roganator/cv-worlds-worst-website',
+    ]);
+    for (const severity of ['critical', 'high', 'medium', 'low', 'unknown'] as const)
+      expect(view.openBy.reduce((n, each) => n + (each.counts?.[severity] ?? 0), 0)).toBe(view.open?.[severity]);
     const { critical, high, medium, low, unknown } = view.clears;
     expect(critical + high + medium + low + unknown).toBe(view.figures.cleared);
   });

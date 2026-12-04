@@ -10,7 +10,8 @@
  * and what it does, what happens if it is left, what it clears and every pin. Above the rows, the day's scan in a line,
  * when each repository's scan judged and the pull requests were read in another, and a banner when the sense has not
  * read for a while or a scan is too old for its moves to pass; the Clears column under the headers C, H, M and L, and
- * All open under the rows as its total; under them, four figures for the findings no row can clear.
+ * under the rows what is open in each repository, the factory's and the app's, each of Martin's counts a link to that
+ * repository's code scanning at its severity; under them, four figures for the findings no row can clear.
  *
  * It is a chunk of its own, with its stylesheet, which the console loads when the sheet first opens: neither the first
  * view nor the summary carries it. The view is the summary's, worked out once for both (`patching-view.ts`), kept while
@@ -65,6 +66,10 @@ import { bringIntoSheet, SheetFrame } from './SheetFrame.tsx';
 import '../styles/patching.css';
 
 const FACTORY = repoUrl(undefined);
+
+/** A repository's open alerts of one severity in code scanning. */
+const findingsUrl = (repository: string, severity: string) =>
+  `${repoUrl(repository)}/security/code-scanning?query=${encodeURIComponent(`is:open severity:${severity.toLowerCase()}`)}`;
 
 /** Words with `code` in backticks, drawn as code. */
 function Words({ text }: { text: string }) {
@@ -698,11 +703,29 @@ const Body = memo(function Body({
       </div>
       {!empty && (
         <>
-          {/* Every open finding, under the rows, in the Clears column: the column's total. */}
-          <p className="pm-total">
-            <span className="label">All open</span>
-            <SeverityCounts counts={view.open} words="All open:" />
-          </p>
+          {/* Every open finding, under the rows, in the Clears column: a row for each repository. Martin's counts link to
+              that repository's code scanning, at that severity. */}
+          {view.openBy.map(({ repository, counts }) => {
+            const name = repository === APP_REPOSITORY ? 'App' : 'Factory';
+            const words = `Open in the ${name.toLowerCase()}:`;
+            return (
+              <p className="pm-total" key={repository}>
+                <span className="label">{name}</span>
+                <SeverityCounts
+                  counts={counts}
+                  words={words}
+                  link={
+                    martin
+                      ? (severity) => ({
+                          href: findingsUrl(repository, severity),
+                          label: `in the ${name.toLowerCase()}’s code scanning (opens GitHub in a new tab)`,
+                        })
+                      : undefined
+                  }
+                />
+              </p>
+            );
+          })}
           <div className="patch-counts">
             <div>
               <b className={view.figures.noFix === 0 ? 'zero' : undefined}>{count(view.figures.noFix)}</b>

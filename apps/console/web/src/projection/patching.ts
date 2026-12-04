@@ -249,6 +249,11 @@ export type PatchingView =
        * it counted them: nothing here works it out from anything else.
        */
       open: Counts | undefined;
+      /**
+       * Each repository's open findings by severity, the factory's first: the sheet draws them as two rows, which add up
+       * to `open`. A repository's counts are undefined when its day lacks them.
+       */
+      openBy: { repository: string; counts: Counts | undefined }[];
       /** What the rows still to move clear, by severity: the sum of their counts, but a withheld lockfile move's. */
       clears: Counts;
       /** Whether the cluster was compared with the lists, and how many containers. */
@@ -521,6 +526,12 @@ function openOf(repositories: readonly Repository[]): Counts | undefined {
   }
   return open;
 }
+
+/** Each repository's open findings, the factory's first, as its day counts them. */
+const openByOf = (repositories: readonly Repository[]) =>
+  [...repositories]
+    .sort((a, b) => Number(a.repository === APP_REPOSITORY) - Number(b.repository === APP_REPOSITORY))
+    .map((r) => ({ repository: r.repository, counts: r.totals?.open }));
 
 /** The row whose deadline comes first, met or past: what the summary names as next due. */
 export function nextDue(rows: readonly PatchingRow[]): PatchingRow | undefined {
@@ -800,6 +811,7 @@ export function dayView(
       clearingMoves: clearing.length,
     },
     open: openOf(day.repositories),
+    openBy: openByOf(day.repositories),
     clears: summed.reduce((n, row) => (row.clears ? plus(n, row.clears) : n), NONE),
     compared: day.compared,
     containers: day.containers,

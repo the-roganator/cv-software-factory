@@ -207,8 +207,8 @@ fi
 if want B && [ -n "$based" ]; then
 # The lockfile's routine updates are here beside its findings' moves: 15 merges and deploys with the day's others, and
 # 18, the one across a major, is held beside 4's two charts.
-echo "##### B: 4,6,7a,9,14b,15,18,19,29, Guarded $(date -u +%H:%MZ)"
-batch 4,6,7a,9,14b,15,18,29 && campaign --only 4,6,7a,9,14b,15,18,19,29 --no-forge
+echo "##### B: 4,6,7a,9,14b,15,18,19,29,30, Guarded $(date -u +%H:%MZ)"
+batch 4,6,7a,9,14b,15,18,29,30 && campaign --only 4,6,7a,9,14b,15,18,19,29,30 --no-forge
 watches
 why
 fi

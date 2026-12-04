@@ -330,7 +330,8 @@ const filesOf = (move: Pick<ReadMove, 'pins'>) => [...new Set(move.pins.map((pin
  * `major` is on its files' other branch: the level may hold it, and the rest of its file's moves do not wait for it. A
  * routine update is on a branch of its files' routine updates, so no fix waits for one. A
  * move the pin step makes is grouped by what it writes whole (`writtenBy`): the lockfile, with an image that brings
- * its library there; mise's files; an image's Dockerfiles; every image that runs Node, Node's (`NODE_FILES`).
+ * its library there; an image's Dockerfiles; in the factory, every image that runs Node and anything mise pins,
+ * mise's files (`MISE_FILES`).
  */
 export const branchOf = (move: Pick<ReadMove, 'pins' | 'lockfile' | 'name' | 'to' | 'repository'> & Apart): string =>
   pinBranchFor(madeByStep(move) ? writtenBy(move) : filesOf(move), namedMajor(move), isRoutine(move));

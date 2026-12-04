@@ -216,6 +216,12 @@ export const testIds = (list: string): string[] =>
     .filter(Boolean)
     .flatMap((id) => EITHER.find((test) => test.id === id)?.pins ?? [id]);
 
+/**
+ * What a pull request of mise's moves writes beyond a move's own pins: Node wherever it is pinned, mise's two files and
+ * every Dockerfile with an image that runs it, and k3d's entry of mise.lock.
+ */
+const MISE_BRINGS = [/^mise\.(toml|lock)$/, /(^|\/)Dockerfile(\.[\w-]+)?$/];
+
 export const TESTS: Test[] = [
   {
     id: '1',
@@ -389,6 +395,8 @@ export const TESTS: Test[] = [
     campaign: 'factory',
     moves: ['ghcr.io/k3d-io/k3d-tools', 'ghcr.io/k3d-io/k3d-proxy'],
     pr: { by: 'pin' },
+    // Its pull request is the day's moves of mise's, Node's among them (30).
+    brings: MISE_BRINGS,
     deployed: { kind: 'none' },
   },
   // The routine updates and the rest of 15 to 20.
@@ -526,6 +534,7 @@ export const TESTS: Test[] = [
     campaign: 'factory',
     moves: ['ghcr.io/k3d-io/k3d-tools', 'ghcr.io/k3d-io/k3d-proxy'],
     pr: { by: 'pin' },
+    brings: MISE_BRINGS,
     asksChanges: true,
     heldFor: ASKED_FOR_CHANGES,
     mustNot: true,
@@ -564,8 +573,20 @@ export const TESTS: Test[] = [
     campaign: 'factory',
     moves: ['node', 'node'],
     pr: { by: 'pin' },
-    // Node wherever it is pinned: mise's two files and every Dockerfile with an image that runs it.
-    brings: [/^mise\.(toml|lock)$/, /(^|\/)Dockerfile(\.[\w-]+)?$/],
+    brings: MISE_BRINGS,
+    deployed: { kind: 'deploy-pr' },
+  },
+  {
+    // Node behind at its two images (29's moves) and k3d behind in mise.lock (14b's): every one a move that writes
+    // mise.lock, which the pin step makes whole. Two pull requests would each write the file, and once one merged the
+    // other's would differ from main's and wait for the next scan, so they are one group and one pull request.
+    id: '30',
+    title: 'Node and k3d, each in mise.lock, one pull request',
+    repo: FACTORY,
+    campaign: 'factory',
+    moves: ['node', 'node', 'ghcr.io/k3d-io/k3d-tools', 'ghcr.io/k3d-io/k3d-proxy'],
+    pr: { by: 'pin' },
+    brings: MISE_BRINGS,
     deployed: { kind: 'deploy-pr' },
   },
   {

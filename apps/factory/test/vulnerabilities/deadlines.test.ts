@@ -2672,7 +2672,7 @@ describe('the day’s counts, in moves.json’s totals', () => {
     expect(Object.values(bySeverity).reduce((a, b) => a + b, 0)).toBe(file.totals.fixed + counts.noFix);
   });
 
-  it('counts what was found beside what of it is excepted, has no fix, and has one, by when it is due', async () => {
+  it('counts what was found beside what of it is excepted, has no fix, has one, and is due now', async () => {
     const tags = { node: ['24.22.1-trixie-slim', '24.23.0-trixie-slim'] };
     const fresh = os({ advisory: 'CVE-2099-20021', severity: 'CRITICAL' });
     const overdue = os({ advisory: 'CVE-2099-20022', severity: 'MEDIUM' });
@@ -2686,16 +2686,15 @@ describe('the day’s counts, in moves.json’s totals', () => {
       images: { 'node:24.23.0-trixie-slim': imageReport('2026-07-01T00:00:00Z') },
     });
     const table = findingsTable(rows);
-    expect(table[0]).toBe(
-      '| Severity | Found | Excepted | No fix | Fix to install | Overdue | Due within a day | Within a week | Later |',
-    );
+    expect(table[0]).toBe('| Severity | Found | Excepted | No fix | Fix to install | Due now |');
+    // The new critical has two days, so has a fix and is not due now; the medium is past its deadline.
     expect(table.slice(2)).toEqual([
-      '| critical | 3 | 1 | 1 | 1 | 0 | 0 | 1 | 0 |',
-      '| high | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |',
-      '| medium | 1 | 0 | 0 | 1 | 1 | 0 | 0 | 0 |',
-      '| low | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |',
-      '| unknown | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |',
-      '| all | 4 | 1 | 1 | 2 | 1 | 0 | 1 | 0 |',
+      '| critical | 3 | 1 | 1 | 1 | 0 |',
+      '| high | 0 | 0 | 0 | 0 | 0 |',
+      '| medium | 1 | 0 | 0 | 1 | 1 |',
+      '| low | 0 | 0 | 0 | 0 | 0 |',
+      '| unknown | 0 | 0 | 0 | 0 | 0 |',
+      '| all | 4 | 1 | 1 | 2 | 1 |',
     ]);
     // The same counts as the verdict's, which the log prints.
     const { counts } = verdict(rows);

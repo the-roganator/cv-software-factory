@@ -1733,6 +1733,32 @@ const BUCKETS: [Bucket, string][] = [
   ['none', 'no fix'],
 ];
 
+/**
+ * The step summary's one table of the day's results, in counts alone: what was found by severity, what of it is
+ * excepted, what has no fix to install, what has one, and what of that is due now: past its deadline or due within a
+ * day, which fail the run. A result with no fix is not on a clock, so a count found is read beside what of it anyone can
+ * yet act on; the line under the table and the log give the rest of the deadlines.
+ */
+export function findingsTable(rows: Row[]) {
+  const line = (label: string, of: Row[]) => {
+    const open = of.filter((row) => !row.excepted);
+    const fixed = open.filter((row) => row.bucket !== 'none');
+    const due = fixed.filter((row) => row.bucket === 'overdue' || row.bucket === 'day').length;
+    return `| ${label} | ${of.length} | ${of.length - open.length} | ${open.length - fixed.length} | ${fixed.length} | ${due} |`;
+  };
+  return [
+    '| Severity | Found | Excepted | No fix | Fix to install | Due now |',
+    '| --- | --- | --- | --- | --- | --- |',
+    ...SEVERITIES.map((s) =>
+      line(
+        s.toLowerCase(),
+        rows.filter((row) => row.severity === s),
+      ),
+    ),
+    line('all', rows),
+  ];
+}
+
 /** The run's verdict, in counts alone: what fails it, and whether it passes; with the moves, which hold each reason. */
 export function verdict(all: Row[], prove = false, moves: Move[] = []) {
   const open = all.filter((row) => !row.excepted);
@@ -2636,7 +2662,7 @@ export async function main(args: string[]): Promise<number> {
     );
     return 1;
   }
-  const { lines, bySeverity, byBucket, passes, counts } = verdict(judged.rows, prove, list);
+  const { lines, bySeverity, passes, counts } = verdict(judged.rows, prove, list);
   // Each pin with a fix, or a routine update, that is no move today, and why: none is an empty list.
   const waits = waiting(judged.judged, judged.held, listing.waits);
   const file = movesFile(
@@ -2711,15 +2737,9 @@ export async function main(args: string[]): Promise<number> {
     appendFileSync(
       process.env.GITHUB_STEP_SUMMARY,
       [
-        '### Deadlines',
+        '### Findings and deadlines',
         '',
-        '| Severity | Open | Overdue | Due within a day | Within a week | Later | No fix |',
-        '| --- | --- | --- | --- | --- | --- | --- |',
-        ...SEVERITIES.map((s) => {
-          const of = judged.rows.filter((row) => !row.excepted && row.severity === s);
-          return `| ${s.toLowerCase()} | ${bySeverity[s]} | ${BUCKETS.map(([b]) => of.filter((row) => row.bucket === b).length).join(' | ')} |`;
-        }),
-        `| all | ${Object.values(bySeverity).reduce((a, b) => a + b, 0)} | ${BUCKETS.map(([b]) => byBucket[b]).join(' | ')} |`,
+        ...findingsTable(judged.rows),
         '',
         ...lines.slice(2),
         ...judged.unread.map((each) => `- ${unreadLine(each)}`),

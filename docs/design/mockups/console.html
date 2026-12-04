@@ -676,6 +676,11 @@ table.steps { width: 100%; border-collapse: collapse; font: 12px/1.35 var(--font
 .pm-total { display: grid; grid-template-columns: 150px minmax(0, 1fr) 190px 216px 104px 172px 16px; gap: 12px; align-items: baseline; padding: 10px 0 18px; }
 .pm-total .label { grid-column: 3; justify-self: end; }
 .pm-total .clr-wrap { grid-column: 4; }
+.pm-total + .pm-total { padding-top: 0; }
+/* Martin's open counts link to code scanning, and read as counts: underlined only under the pointer or the keyboard. */
+.pm-total .clr a { color: inherit; text-decoration: none; text-align: right; white-space: nowrap; }
+.pm-total .clr a.crit { color: var(--attn); }
+.pm-total .clr a:hover, .pm-total .clr a:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
 .pm-total .pm, .sum-clr .pm, .pm-head .pm { border: 0; }
 .sum-clr > div { font-size: 13px; }
 .sum-clr .pm .clr { display: grid; font-size: 17px; color: var(--text); grid-template-columns: repeat(4, 6ch); gap: 10px; }
@@ -3651,6 +3656,13 @@ function moveClears(c, note, cleared = false) {
   if (!c) return `<span class="clr none">${note || 'not scanned'}</span>`;
   return `<span class="clr" aria-label="clears ${sevWords(c)}">${c.map((x, i) => `<span${x === 0 ? ' class="zero"' : cleared ? ' class="cleared"' : i === 0 ? ' class="crit"' : ''} title="${x.toLocaleString('en-GB')}"><i>${'CHML'[i]}</i>${x && cleared ? '−' : ''}${human(x)}</span>`).join('')}</span>`;
 }
+// A repository's open counts for Martin: each above zero a link to its code scanning at that severity, read as a count.
+function openLinks(c, repo, name) {
+  const sev = ['Critical', 'High', 'Medium', 'Low'];
+  return `<span class="clr"><span class="sr">Open in the ${name.toLowerCase()}: ${sev.filter((_, i) => c[i] === 0).map((n) => `0 ${n}`).join(', ')}</span>${c.map((x, i) => x === 0
+    ? `<span class="zero" title="0" aria-hidden="true"><i>${'CHML'[i]}</i>0</span>`
+    : `<a${i === 0 ? ' class="crit"' : ''} href="${repo}/security/code-scanning?query=${encodeURIComponent(`is:open severity:${sev[i].toLowerCase()}`)}" target="_blank" rel="noopener" title="${x.toLocaleString('en-GB')}" aria-label="${x.toLocaleString('en-GB')} ${sev[i]}: in the ${name.toLowerCase()}’s code scanning (opens GitHub in a new tab)"><i>${'CHML'[i]}</i>${human(x)}</a>`).join('')}</span>`;
+}
 const clrHead = () => `<span class="clr clr-head" aria-hidden="true">${['Critical', 'High', 'Medium', 'Low'].map((n) => `<span title="${n}">${n[0]}</span>`).join('')}</span>`;
 // The way to a move's pull request or issue, drawn as Needs you draws a merge's: the verb and GitHub's mark.
 const moveWay = (m) => `<a class="btn way" href="${m.act[1]}" target="_blank" rel="noopener"><span class="way-words" aria-hidden="true">${m.act[0]}<svg viewBox="0 0 16 16"><use href="#logo-github"/></svg></span><span class="sr">${m.act[0]} #${m.pr} on GitHub (opens GitHub in a new tab)</span></a>`;
@@ -3661,6 +3673,8 @@ const moveName = (m) => m.withheld && S.visitor ? [`A package in the ${m.lockfil
 // What the panel's head, the sheet's, and the summary count.
 // The findings with no fix yet, by severity: 14,844 in all. Nothing can move them; each day's scan looks again.
 const NO_FIX = [6, 1212, 7930, 5696];
+// The same, by repository: the factory's and the app's, which add up to NO_FIX.
+const NO_FIX_BY = { factory: [6, 1150, 7600, 5500], app: [0, 62, 330, 196] };
 function patchCounts() {
   const none = q.get('patching') === 'none', rows = none ? [] : MOVES;
   const moves = rows.filter((m) => m.from !== 'pinned nowhere').length, unscanned = rows.length - moves;
@@ -3672,8 +3686,12 @@ function patchCounts() {
   const next = rows.filter((m) => m.h !== undefined && m.st !== 'merged').sort((a, b) => a.h - b.h)[0];
   // Every open finding, by severity: those the moves clear and those with no fix yet. Excepted ones are not open.
   const open = sev.map((n, i) => n + NO_FIX[i]);
+  // Each repository's, the factory's first: the sheet's two rows under the moves, which add up to All open.
+  const sevOf = (app) => [0, 1, 2, 3].map((i) => rows.reduce((a, m) => a + (m.c && m.st !== 'merged' && !!m.app === app ? m.c[i] : 0), 0));
+  const openBy = [['Factory', GH, sevOf(false), NO_FIX_BY.factory], ['App', 'https://github.com/the-roganator/cv-worlds-worst-website', sevOf(true), NO_FIX_BY.app]]
+    .map(([name, repo, s, nf]) => [name, repo, s.map((n, i) => n + nf[i])]);
   const groups = PATCH_GROUPS.map(([g]) => [g, rows.filter((m) => m.st === 'wait' && groupOf(m) === g).length]).filter(([, n]) => n);
-  return { none, moves, unscanned, waiting, groups, sev, open, next, failed: !none, stale: q.get('patching') === 'stale', scanStale: q.get('patching') === 'scanstale' };
+  return { none, moves, unscanned, waiting, groups, sev, open, openBy, next, failed: !none, stale: q.get('patching') === 'stale', scanStale: q.get('patching') === 'scanstale' };
 }
 // How many moves and how many wait on Martin, as the sheet's head says it; the summary's leaves out the unscanned
 // images, which it says on a line of their own.
@@ -3726,7 +3744,7 @@ function patchingBody() {
     <div class="pm-list">${moving.map(row).join('')}</div>
     <div class="pm-group done"><button type="button" class="linkish" data-done aria-expanded="${!!S.doneOpen}">${glyph('chev', 'glyph chev')}<span class="label">Done in the last 28 days · ${DONE.length}</span></button><p class="help">${DONE.filter((m) => m.st === 'done').length} merged, ${DONE.filter((m) => m.st === 'gone').length} no longer listed · cleared ${(() => { const t = [0, 1, 2, 3].map((i) => DONE.reduce((a, m) => a + (m.st === 'done' ? m.c[i] : 0), 0)); return sevWords(t); })()}</p></div>
     ${S.doneOpen ? `<div class="pm-list">${DONE.map(row).join('')}</div>` : ''}
-    <div class="pm-total"><span class="label">All open</span><span class="pm clr-wrap">${moveClears(c.open)}</span></div>
+    ${c.openBy.map(([name, repo, counts]) => `<div class="pm-total"><span class="label">${name}</span><span class="pm clr-wrap">${v ? moveClears(counts) : openLinks(counts, repo, name)}</span></div>`).join('')}
     <div class="patch-counts">
       <div><b>14,844</b><span class="label">No fix yet</span><p class="help">looked at again each day; a fix starts its deadline</p></div>
       <div><b>${cleared}</b><span class="label">Cleared by the moves above</span><p class="help">${MOVES.filter((m) => m.c).length} moves, not ${cleared} rows</p></div>

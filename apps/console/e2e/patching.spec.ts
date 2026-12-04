@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { AxeBuilder } from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import type { RawEvent } from '@software-factory/events';
-import { adminService, consoleUrl, END, expect, ready, test, WIDTHS } from './support.ts';
+import { adminService, consoleUrl, END, endAdminService, expect, ready, test, WIDTHS } from './support.ts';
 
 const summary = (page: Page) => page.locator('#patching-summary');
 const sheet = (page: Page) => page.getByRole('dialog', { name: 'Patching' });
@@ -139,7 +139,18 @@ test('a visitor reads what waits on Martin by what he does, what moves by itself
   await expect(panel(page).locator('.patch-stale')).toHaveCount(0);
   await expect(panel(page).locator('.patch-counts b')).toHaveText(['15,056', '1,763', '0', '0']);
   await expect(panel(page).locator('.pm-head .clr-head span')).toHaveText(['C', 'H', 'M', 'L']);
-  await expect(panel(page).locator('.pm-total .clr > span[aria-hidden]')).toHaveText(['C12', 'H1.4K', 'M11K', 'L4.2K']);
+  await expect(panel(page).locator('.pm-total').nth(0).locator('.clr > span[aria-hidden]')).toHaveText([
+    'C12',
+    'H1.4K',
+    'M11K',
+    'L4.1K',
+  ]);
+  await expect(panel(page).locator('.pm-total').nth(1).locator('.clr > span[aria-hidden]')).toHaveText([
+    'C0',
+    'H4',
+    'M120',
+    'L91',
+  ]);
   await expect(panel(page).getByRole('link', { name: /Code scanning/ })).toHaveCount(0);
 
   const scan = await new AxeBuilder({ page })
@@ -208,6 +219,37 @@ test('a row opens in place, one at a time: why it waits, what failed and its run
   );
 });
 
+test('under the rows, each repository’s open findings; Martin’s counts link to its code scanning, a visitor’s do not', async ({
+  page,
+}) => {
+  await patching(page, 'martin');
+  const [factory, app] = [panel(page).locator('.pm-total').nth(0), panel(page).locator('.pm-total').nth(1)];
+  await expect(panel(page).locator('.pm-total')).toHaveCount(2);
+  await expect(factory.locator('.label')).toHaveText('Factory');
+  await expect(app.locator('.label')).toHaveText('App');
+  const scanning = (repository: string, severity: string) =>
+    `https://github.com/the-roganator/${repository}/security/code-scanning?query=is%3Aopen%20severity%3A${severity}`;
+  await expect(factory.getByRole('link')).toHaveCount(4);
+  await expect(
+    factory.getByRole('link', { name: '12 Critical: in the factory’s code scanning (opens GitHub in a new tab)' }),
+  ).toHaveAttribute('href', scanning('cv-software-factory', 'critical'));
+  await expect(factory.locator('a.crit')).toHaveText('C12');
+  // A zero is no link: there is nothing to see. A screen reader hears it once, after the row's words.
+  await expect(app.getByRole('link')).toHaveCount(3);
+  await expect(app.locator('.sr')).toHaveText('Open in the app: 0 Critical');
+  await expect(
+    app.getByRole('link', { name: '4 High: in the app’s code scanning (opens GitHub in a new tab)' }),
+  ).toHaveAttribute('href', scanning('cv-worlds-worst-website', 'high'));
+
+  await endAdminService(page);
+  await patching(page, 'visitor');
+  await expect(panel(page).locator('.pm-total')).toHaveCount(2);
+  await expect(panel(page).locator('.pm-total a')).toHaveCount(0);
+  await expect(panel(page).locator('.pm-total').nth(1).locator('.sr')).toHaveText(
+    'Open in the app: 0 Critical, 4 High, 120 Medium, 91 Low',
+  );
+});
+
 test('Martin reads every lockfile move named, grouped by what it asks of him, and a line move’s findings', async ({
   page,
 }) => {
@@ -255,6 +297,31 @@ const after = (n: number, like: (typeof SAMPLES)[number], payload = like.payload
     ts: new Date(END + n * 1000).toISOString(),
     payload,
   }) as RawEvent;
+
+test('Martin’s linked counts still say the unrated, which have no column and so no link', async ({ page }) => {
+  const day = SAMPLES.findLast((e) => e.type === 'patching.read');
+  if (!day) throw new Error('the samples have no patching.read');
+  type Totals = Record<string, unknown> & { open?: Record<string, number> };
+  const sent = day.payload as { repositories: { repository: string; totals: Totals | null }[] };
+  // The same day, with three of the app's findings unrated.
+  const payload = {
+    ...sent,
+    repositories: sent.repositories.map((r) =>
+      r.repository.endsWith('/cv-worlds-worst-website') && r.totals?.open
+        ? { ...r, totals: { ...r.totals, open: { ...r.totals.open, unknown: 3 } } }
+        : r,
+    ),
+  };
+  await adminService(page, 'martin', [after(1, day, payload)]);
+  await page.goto(consoleUrl({ at: END + 60_000 }));
+  await ready(page);
+  await summary(page).getByRole('button', { name: 'All 22 moves' }).click();
+  await rows(page).first().waitFor();
+  await expect(panel(page).locator('.pm-total').nth(1).locator('.sr')).toHaveText(
+    'Open in the app: 0 Critical, 3 unrated',
+  );
+  await expect(panel(page).locator('.pm-total').nth(1).getByRole('link')).toHaveCount(3);
+});
 
 test('an event Patching does not read renders nothing in its summary or sheet, and a new day renders each once', async ({
   page,
@@ -327,10 +394,23 @@ test('an event Patching does not read renders nothing in its summary or sheet, a
   await expect(sheet(page).locator('.sheet-head .panel-count')).toHaveText('22 moves · 15 wait on Martin · Read only');
   await expect(summary(page).locator('.panel-head .label')).toHaveText('22 moves · 15 wait on Martin');
   expect(await renders()).toEqual(before.map((n) => n + 1));
-  for (const counts of [summary(page).locator('.sum-clr > div').nth(1), panel(page).locator('.pm-total')]) {
+  await expect(summary(page).locator('.sum-clr > div').nth(1).locator('.clr > span[aria-hidden]')).toHaveText([
+    'C—',
+    'H—',
+    'M—',
+    'L—',
+  ]);
+  await expect(summary(page).locator('.sum-clr > div').nth(1).locator('.sr')).toHaveText(
+    'All open: not counted: the day’s scan is from before every open finding was counted',
+  );
+  for (const [at, name] of [
+    [0, 'factory'],
+    [1, 'app'],
+  ] as const) {
+    const counts = panel(page).locator('.pm-total').nth(at);
     await expect(counts.locator('.clr > span[aria-hidden]')).toHaveText(['C—', 'H—', 'M—', 'L—']);
     await expect(counts.locator('.sr')).toHaveText(
-      'All open: not counted: the day’s scan is from before every open finding was counted',
+      `Open in the ${name}: not counted: the day’s scan is from before every open finding was counted`,
     );
   }
   await expect(summary(page).locator('.sum-clr > div').nth(2).locator('.cleared')).toHaveCount(4);

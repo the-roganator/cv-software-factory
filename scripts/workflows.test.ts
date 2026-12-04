@@ -762,15 +762,15 @@ describe('the dependency graph, in vulnerabilities.yml', () => {
     expect(jobs['graph-proof']?.steps?.some((step) => (step.run ?? '').includes('--prove'))).toBe(true);
   });
 
-  it('runs Syft by digest from its one pin, at the version build.yml attests with, and reads it from its own commit', () => {
+  it('runs Syft by digest from its one pin, as build.yml attests with it, and reads it from its own commit', () => {
     expect(syftPin(readFileSync(SYFT_PIN, 'utf-8'))).toBeTruthy();
-    // build.yml attests with the version the pin names, read from its own commit by a job that holds no OIDC token,
-    // and writes none of its own: no workflow names a Syft version, so Dependabot's bump of the pin is the whole change.
+    // build.yml attests with the image the pin names, read from its own commit by a job that holds no OIDC token, and
+    // writes none of its own: no workflow names a Syft version, so Dependabot's bump of the pin is the whole change.
     const build = read('build.yml').jobs;
-    const reader = build['syft-version'];
+    const reader = build['syft-image'];
     const sign = build.sign;
     expect(reader?.permissions).toEqual({ contents: 'read' });
-    expect(reader?.outputs?.version).toBe(expression('steps.pin.outputs.version'));
+    expect(reader?.outputs?.image).toBe(expression('steps.pin.outputs.image'));
     const [own, reads, ...rest] = reader?.steps ?? [];
     expect(rest).toEqual([]);
     expect(own?.uses).toMatch(/^actions\/checkout@/);
@@ -784,17 +784,24 @@ describe('the dependency graph, in vulnerabilities.yml', () => {
     });
     expect(reads?.id).toBe('pin');
     expect(reads?.env?.PIN).toBe(`factory/${SYFT_PIN}`);
-    // The sign job checks nothing out, and never runs without the version: download-syft given none installs the newest.
-    expect(sign?.needs).toContain('syft-version');
-    expect(sign?.if).toContain("needs.syft-version.result == 'success'");
+    // The sign job checks nothing out, never runs without the image, and runs Syft from it alone: by the pin's digest,
+    // with none of the job's environment, nothing fetched by a tag or a release's file.
+    expect(sign?.needs).toContain('syft-image');
+    expect(sign?.if).toContain("needs.syft-image.result == 'success'");
     expect((sign?.steps ?? []).filter((step) => step.uses?.startsWith('actions/checkout@'))).toEqual([]);
-    const downloads = Object.values(build)
-      .flatMap((job) => job.steps ?? [])
-      .filter((step) => step.uses?.startsWith('anchore/sbom-action/download-syft@'));
-    expect(downloads).toEqual([
-      expect.objectContaining({ with: { 'syft-version': expression('needs.syft-version.outputs.version') } }),
-    ]);
-    expect(sign?.steps).toContain(downloads[0]);
+    const scans = (sign?.steps ?? []).filter((step) => step.run?.includes(' scan '));
+    expect(scans).toHaveLength(1);
+    expect(scans[0]?.env?.SYFT_IMAGE).toBe(expression('needs.syft-image.outputs.image'));
+    const script = scans[0]?.run ?? '';
+    const runs = script.split('\n').filter((line) => /\bdocker run\b/.test(line));
+    expect(runs).toHaveLength(1);
+    const command = /docker run [\s\S]*?"\$SYFT_IMAGE" "\$@"/.exec(script)?.[0] ?? '';
+    for (const flag of ['--pull never', '--read-only', '--cap-drop ALL', '--security-opt no-new-privileges', '--user '])
+      expect(command, flag).toContain(flag);
+    expect(command).not.toMatch(/--env-file|--privileged|-e [A-Z_]*TOKEN|ACTIONS_|docker\.sock/);
+    expect(script).toMatch(/retry docker pull --quiet "\$SYFT_IMAGE"/);
+    for (const { file } of workflows)
+      expect(readFileSync(`${DIR}/${file}`, 'utf-8'), file).not.toMatch(/download-syft|anchore\/sbom-action/);
     for (const { file } of workflows) {
       const lines = readFileSync(`${DIR}/${file}`, 'utf-8').split('\n');
       expect(
@@ -817,10 +824,10 @@ describe('the dependency graph, in vulnerabilities.yml', () => {
     }
   });
 
-  it("gives build.yml's Syft the version its pin names, and fails on any pin but one of Syft's image by version and digest", () => {
-    const step = read('build.yml').jobs['syft-version']?.steps?.find((s) => s.id === 'pin');
+  it("gives build.yml's Syft the image its pin names, and fails on any pin but one of Syft's image by version and digest", () => {
+    const step = read('build.yml').jobs['syft-image']?.steps?.find((s) => s.id === 'pin');
     const dir = mkdtempSync(join(tmpdir(), 'syft-pin-'));
-    const version = (dockerfile: string) => {
+    const image = (dockerfile: string) => {
       const pin = join(dir, 'Dockerfile');
       const output = join(dir, 'output');
       writeFileSync(pin, dockerfile);
@@ -833,16 +840,18 @@ describe('the dependency graph, in vulnerabilities.yml', () => {
       } catch {
         return undefined;
       }
-      const read = /^version=(.*)$/m.exec(readFileSync(output, 'utf-8'))?.[1];
-      // The dependency graph's reader (graph.ts) takes the same version from any pin this one takes.
-      if (read) expect(`v${syftPin(dockerfile)?.[2]}`, dockerfile).toBe(read);
+      const read = /^image=(.*)$/m.exec(readFileSync(output, 'utf-8'))?.[1];
+      // The dependency graph's reader (graph.ts) takes the same image from any pin this one takes.
+      if (read) expect(syftPin(dockerfile)?.[1], dockerfile).toBe(read);
       return read;
     };
     try {
-      const pinned = `v${syftPin(readFileSync(SYFT_PIN, 'utf-8'))?.[2]}`;
-      expect(version(readFileSync(SYFT_PIN, 'utf-8'))).toBe(pinned);
+      const pinned = syftPin(readFileSync(SYFT_PIN, 'utf-8'))?.[1];
+      expect(image(readFileSync(SYFT_PIN, 'utf-8'))).toBe(pinned);
       const digest = `sha256:${'a'.repeat(64)}`;
-      expect(version(`# a comment\nFROM ghcr.io/anchore/syft:v1.57.1@${digest}\n`)).toBe('v1.57.1');
+      expect(image(`# a comment\nFROM ghcr.io/anchore/syft:v1.57.1@${digest}\n`)).toBe(
+        `ghcr.io/anchore/syft:v1.57.1@${digest}`,
+      );
       for (const bad of [
         `FROM ghcr.io/anchore/syft:v1.57.1\n`,
         `FROM ghcr.io/anchore/syft@${digest}\n`,
@@ -852,9 +861,10 @@ describe('the dependency graph, in vulnerabilities.yml', () => {
         `FROM ghcr.io/anchore/syft:v1.57.1@${digest} AS x\n`,
         `FROM ghcr.io/anchore/syft:v1.57.1@${digest}\nFROM ghcr.io/anchore/syft:v1.54.0@${digest}\n`,
         `FROM ghcr.io/anchore/syft:v1.57.1-rc1@${digest}\n`,
+        `FROM ghcr.io/anchore/syft:v1.57.1@sha256:${'a'.repeat(63)}\n`,
         '',
       ])
-        expect(version(bad), bad).toBeUndefined();
+        expect(image(bad), bad).toBeUndefined();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

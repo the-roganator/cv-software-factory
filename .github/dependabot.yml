@@ -111,7 +111,7 @@ updates:
   # so that it holds if GHCR gives a date, and a bump of Dependabot's waits for Martin, as deploy/ is his.
   # Syft, which the dependency graph runs and build.yml attests SBOMs with, is pinned once, in
   # deploy/images/syft/Dockerfile, which nothing builds: outside .github/, where Dependabot's docker updates may not
-  # write. Both read its version from there, so its bump is the whole change (scripts/workflows.test.ts).
+  # write. Both run its image by the digest there, so its bump is the whole change (scripts/workflows.test.ts).
   - package-ecosystem: docker
     directory: /apps/factory
     schedule:

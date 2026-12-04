@@ -1234,6 +1234,20 @@ export function shownAs(file: MovesFile | undefined, name: string): Shown {
 export const notListed = (needed: readonly string[], file: MovesFile | undefined): string[] =>
   needed.filter((name) => shownAs(file, name) !== 'listed' || shownAs({ ...file, moves: [] }, name) === 'waiting');
 /**
+ * The tags X1 tries for an older release of Node than the one a move writes, nearest first, each under the target's
+ * variant: its patch counted down, then the two minors before it, each from a patch no minor of Node has reached.
+ * A target at patch 0 (24.23.0) has nothing older on its own line, and the registry says which of the rest it serves.
+ */
+export function olderNodeTags(tag: string): string[] {
+  const [, major, minor, patch, variant = ''] = /^(\d+)\.(\d+)\.(\d+)(-\S+)?$/.exec(tag) ?? [];
+  if (major === undefined) return [];
+  const tags: string[] = [];
+  for (let m = Number(minor); m >= Math.max(0, Number(minor) - 2); m--)
+    for (let p = m === Number(minor) ? Number(patch) - 1 : 9; p >= 0; p--) tags.push(`${major}.${m}.${p}${variant}`);
+  return tags;
+}
+
+/**
  * Why a forgery could not be made, from what forge.ts wrote as it died: its error's own words, without the stack
  * and the source line Node prints around them. The test then has no verdict, and its line says this.
  */

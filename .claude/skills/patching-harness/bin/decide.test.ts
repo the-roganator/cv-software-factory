@@ -40,6 +40,7 @@ import {
   NO_DAY,
   NO_VERDICT,
   notListed,
+  olderNodeTags,
   PIN_PASS_LIMIT_MS,
   PIN_PASS_MS,
   type PodFacts,
@@ -1469,6 +1470,27 @@ describe('content that waits a day', () => {
     expect(waitedVerdict({ move: 'postgres', first: undefined, second: undefined }).why).toBe(
       'the scan has not finished',
     );
+  });
+});
+
+describe('the older Node X1 forges a digest from', () => {
+  it("counts the target's patch down first, under its variant", () => {
+    expect(olderNodeTags('24.22.3-alpine3.24').slice(0, 3)).toEqual([
+      '24.22.2-alpine3.24',
+      '24.22.1-alpine3.24',
+      '24.22.0-alpine3.24',
+    ]);
+  });
+  it('goes to the minor before for a target at patch 0, and no further than two minors', () => {
+    const tags = olderNodeTags('24.23.0-alpine3.24');
+    expect(tags[0]).toBe('24.22.9-alpine3.24');
+    expect(tags).toContain('24.22.3-alpine3.24');
+    expect(tags.at(-1)).toBe('24.21.0-alpine3.24');
+  });
+  it('stops at the major, and names nothing for a tag that is no release', () => {
+    expect(olderNodeTags('24.0.0')).toEqual([]);
+    expect(olderNodeTags('24.1.0').at(-1)).toBe('24.0.0');
+    expect(olderNodeTags('lts-alpine')).toEqual([]);
   });
 });
 

@@ -340,8 +340,8 @@ jobs:
     # Never without Syft's image, by its pin's digest: nothing else makes the SBOMs.
     if: ${{ !cancelled() && needs.syft-image.result == 'success' && (needs.push-console.result == 'success' || needs.push-factory.result == 'success') }}
     runs-on: ubuntu-24.04
-    # Room for every try: the two scans' four tries each, three cosign calls of four one-minute tries each, and up to
-    # 105 seconds of waiting between each call's tries.
+    # Room for every try: Syft's pull and the two scans, four tries each, three cosign calls of four one-minute tries
+    # each, and up to 105 seconds of waiting between each call's tries.
     timeout-minutes: 30
     permissions:
       packages: write # cosign keeps the signatures and attestations beside the images
@@ -403,15 +403,19 @@ jobs:
           }
           # Syft from its image, by the pin's digest, pulled once. Each scan runs it as the dependency graph does: as the
           # runner's user, read-only, with no capabilities and none to gain, and none of the job's environment, so none
-          # of what asks for the OIDC token. It reads GHCR with the login above, the one file of it mounted read-only,
-          # keeps the layers it pulls in a directory of the runner's, which goes when it ends, and writes its SBOM here.
+          # of what asks for the OIDC token. It reads GHCR with the login above, the one file of it mounted read-only:
+          # the factory's images are private, and that login is the job's token, which may write packages, as the binary
+          # this replaced could read it too. It keeps the layers it pulls in a directory of the runner's, which goes when
+          # it ends, and writes its SBOM here.
+          login="${DOCKER_CONFIG:-$HOME/.docker}/config.json"
+          [ -f "$login" ] || { echo "::error::No registry login at $login for Syft to read GHCR with"; exit 1; }
           retry docker pull --quiet "$SYFT_IMAGE"
           syft() {
             local layers status=0
             layers=$(mktemp -d "$RUNNER_TEMP/syft-XXXXXX")
             docker run --rm --pull never --read-only --cap-drop ALL --security-opt no-new-privileges \
               --user "$(id -u):$(id -g)" -e HOME=/tmp -e TMPDIR=/tmp -e SYFT_CHECK_FOR_APP_UPDATE=false \
-              -e DOCKER_CONFIG=/docker -v "$HOME/.docker/config.json:/docker/config.json:ro" \
+              -e DOCKER_CONFIG=/docker -v "$login:/docker/config.json:ro" \
               -v "$layers:/tmp" -v "$PWD:/out" "$SYFT_IMAGE" "$@" || status=$?
             rm -rf "$layers"
             return "$status"

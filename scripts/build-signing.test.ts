@@ -47,7 +47,7 @@ echo ok`;
   };
 }
 
-/** Every line of a script that runs cosign or Syft, whatever its subcommand. */
+/** Every line of a script that runs cosign, Syft or docker, whatever its subcommand. */
 const calls = (script: string) =>
   script
     .split('\n')

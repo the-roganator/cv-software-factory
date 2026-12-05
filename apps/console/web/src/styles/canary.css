@@ -242,6 +242,104 @@ p.words {
 }
 
 /*
+ * A step up (Canary.tsx's useSurge): the bar runs to the new weight with a lit head and a bright tail, which fade as
+ * it settles; the stop it reaches comes up, a ring going out from it, as the bar gets there; the stop it leaves takes
+ * its mark. --surge is how long the bar runs; the list is marked while it runs, so these outrank the stops' own.
+ */
+.steps-track .fill[data-surge]::before,
+.steps-track .fill[data-surge]::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  animation: surge-lit var(--surge) ease-in-out both;
+}
+.steps-track .fill[data-surge]::before {
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: min(100%, 72px);
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--tone), white 60%));
+}
+.steps-track .fill[data-surge]::after {
+  right: -5px;
+  top: -3px;
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+  background: color-mix(in oklab, var(--tone), white 45%);
+  box-shadow:
+    0 0 0 3px var(--signal-wash),
+    0 0 14px 3px color-mix(in oklab, var(--tone) 70%, transparent);
+}
+@keyframes surge-lit {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  12%,
+  80% {
+    opacity: 1;
+  }
+}
+.steps-track ol[data-surging] .stop[data-surge="reached"] i {
+  position: relative;
+  --ring: var(--tone);
+  animation: surge-reach 0.7s cubic-bezier(0.3, 1.6, 0.5, 1) calc(var(--surge) * 0.85) backwards;
+}
+.steps-track ol[data-surging] .stop.now[data-surge="reached"] i {
+  --ring: var(--signal);
+}
+.steps-track ol[data-surging] .stop[data-surge="reached"] i::before {
+  content: "";
+  position: absolute;
+  inset: -1.5px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ring);
+  opacity: 0;
+  animation: surge-ring 0.9s ease-out calc(var(--surge) * 0.9);
+}
+.steps-track ol[data-surging] .stop[data-surge="reached"] i::after,
+.steps-track ol[data-surging] .stop[data-surge="reached"] i .glyph {
+  animation: surge-mark 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) calc(var(--surge) * 0.85) backwards;
+}
+.steps-track ol[data-surging] .stop[data-surge="reached"] b {
+  animation: surge-word 1.2s ease-out calc(var(--surge) * 0.85);
+}
+.steps-track ol[data-surging] .stop[data-surge="left"] i .glyph {
+  animation: surge-mark 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) backwards;
+}
+/* Until the bar gets there, the stop it reaches is drawn as one to come. */
+@keyframes surge-reach {
+  from {
+    transform: scale(0.6);
+    border-color: var(--line-strong);
+    box-shadow: none;
+  }
+}
+@keyframes surge-ring {
+  from {
+    opacity: 0.8;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+}
+@keyframes surge-word {
+  30% {
+    color: var(--signal);
+  }
+}
+@keyframes surge-mark {
+  from {
+    opacity: 0;
+    transform: scale(0);
+  }
+}
+
+/*
  * How far through its step the canary is: the step in words, the time left, and a bar the browser runs as one
  * animation. Under the steps, over the note.
  */

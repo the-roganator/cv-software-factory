@@ -8,9 +8,9 @@
  *
  * 1. mise: the newest release as old as `minimum_release_age`. Its Linux downloads' checksums are read from the
  *    release's `SHASUMS256.txt` and each is checked, with cosign, against the release's packslip: a statement of every
- *    download's digest, signed by jdx/mise's release workflow on that release's tag. Then every workflow's
- *    `jdx/mise-action` `version`, the dev container's version and checksums, and `mise.toml`'s `min_version` move to
- *    it, and `mise self-update` moves the laptop's mise, so mise.lock is written by the mise CI runs.
+ *    download's digest, signed by jdx/mise's release workflow on that release's tag. `mise self-update` moves this
+ *    machine's mise to it first, so mise.lock is written by the mise CI runs; then every workflow's `jdx/mise-action`
+ *    `version`, the dev container's version and checksums, and `mise.toml`'s `min_version`.
  * 2. A tool held to a server (`HELD`) moves to the server's minor release: its request in `mise.toml` and its lock.
  * 3. `mise upgrade`: every tool within its range, once its release is as old as `minimum_release_age`.
  * 4. What mise leaves: a `sha512:` checksum in `mise.lock` becomes the download's SHA-256, once its SHA-512 is the one
@@ -198,9 +198,9 @@ const sh = (command: string, args: string[], options: { cwd?: string; quiet?: bo
   }).trim();
 
 /** Runs a command where its output is seen, and stops on its failure. */
-function run(command: string, args: string[]) {
+function run(command: string, args: string[], cwd?: string) {
   console.log(`\n$ ${[command, ...args].join(' ')}`);
-  const result = spawnSync(command, args, { stdio: 'inherit' });
+  const result = spawnSync(command, args, { stdio: 'inherit', cwd });
   if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed`);
 }
 
@@ -280,21 +280,24 @@ async function main() {
     const list = sh('gh', ['api', 'repos/jdx/mise/releases?per_page=60', '--jq', fields], { quiet: true });
     const releases = JSON.parse(list) as Release[];
     const target = newestAged(releases, Date.now(), age);
-    if (target && compareVersions(target, pinned) > 0) {
-      const sums = miseRelease(target, temp);
-      moves.push(['mise', pinned, target]);
+    const moving = target && compareVersions(target, pinned) > 0 ? target : undefined;
+    const sums = moving ? miseRelease(moving, temp) : undefined;
+    // This machine's mise first, from outside the checkout: once mise.toml's min_version names the new release, the
+    // older mise would read it as a release it may not run under.
+    const running = sh('mise', ['--version'], { quiet: true }).split(' ')[0];
+    const wanted = moving ?? pinned;
+    if (!dry && running !== wanted) run('mise', ['self-update', '--yes', wanted], temp);
+    if (moving && sums) {
+      moves.push(['mise', pinned, moving]);
       if (!dry) {
         for (const file of readdirSync('.github/workflows').filter((name) => name.endsWith('.yml'))) {
           const path = `.github/workflows/${file}`;
-          writeFileSync(path, workflowMoved(read(path), pinned, target));
+          writeFileSync(path, workflowMoved(read(path), pinned, moving));
         }
-        writeFileSync('.devcontainer/Dockerfile', devcontainerMoved(read('.devcontainer/Dockerfile'), target, sums));
-        writeFileSync('mise.toml', minVersionMoved(read('mise.toml'), target));
+        writeFileSync('.devcontainer/Dockerfile', devcontainerMoved(read('.devcontainer/Dockerfile'), moving, sums));
+        writeFileSync('mise.toml', minVersionMoved(read('mise.toml'), moving));
       }
     }
-    const running = sh('mise', ['--version'], { quiet: true }).split(' ')[0];
-    const wanted = moves.find(([tool]) => tool === 'mise')?.[2] ?? pinned;
-    if (!dry && running !== wanted) run('mise', ['self-update', '--yes', wanted]);
 
     // 2. Each tool held to a server, to the server's minor release.
     for (const tool of Object.keys(HELD) as (keyof typeof HELD)[]) {

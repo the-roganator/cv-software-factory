@@ -10,6 +10,45 @@ import { CANARY, consoleUrl, expect, RETURNED, SCORE, scored, shown, THEMES, tes
 
 const panel = (page: Page) => page.getByRole('region', { name: /./ }).and(page.locator('section.canary'));
 
+/** The public stream held, so a test sends each event on it when it chooses, as the server would. */
+async function holdStream(page: Page) {
+  await page.addInitScript(() => {
+    const Real = globalThis.EventSource;
+    class Held extends EventTarget {
+      readyState = 1;
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      constructor() {
+        super();
+        (globalThis as { held?: Held }).held = this;
+        setTimeout(() => this.onopen?.(new Event('open')), 0);
+      }
+      close() {
+        this.readyState = 2;
+      }
+    }
+    class Either {
+      constructor(url: string, init?: EventSourceInit) {
+        // biome-ignore lint/correctness/noConstructorReturn: the public stream held here, any other the browser's
+        return url.startsWith('/api/events/stream') ? new Held() : new Real(url, init);
+      }
+    }
+    (globalThis as { EventSource: unknown }).EventSource = Either;
+  });
+}
+
+/** Sends events on the held stream, one message each, in one go. */
+async function sendOnStream(page: Page, events: unknown[]) {
+  await page.evaluate(
+    (all) => {
+      const held = (globalThis as { held?: { onmessage: ((event: MessageEvent) => void) | null } }).held;
+      for (const data of all) held?.onmessage?.(new MessageEvent('message', { data }));
+    },
+    events.map((e) => JSON.stringify(e)),
+  );
+}
+
 test.describe('the Canary panel', () => {
   test.use({ viewport: WIDTHS.desktop });
 
@@ -79,30 +118,7 @@ test.describe('the Canary panel', () => {
     await page.route('**/api/events?after=0', (route) =>
       route.fulfill({ json: events.filter((e) => e.seq < latest.seq) }),
     );
-    await page.addInitScript(() => {
-      const Real = globalThis.EventSource;
-      class Held extends EventTarget {
-        readyState = 1;
-        onopen: ((event: Event) => void) | null = null;
-        onerror: ((event: Event) => void) | null = null;
-        onmessage: ((event: MessageEvent) => void) | null = null;
-        constructor() {
-          super();
-          (globalThis as { held?: Held }).held = this;
-          setTimeout(() => this.onopen?.(new Event('open')), 0);
-        }
-        close() {
-          this.readyState = 2;
-        }
-      }
-      class Either {
-        constructor(url: string, init?: EventSourceInit) {
-          // biome-ignore lint/correctness/noConstructorReturn: the public stream held here, any other the browser's
-          return url.startsWith('/api/events/stream') ? new Held() : new Real(url, init);
-        }
-      }
-      (globalThis as { EventSource: unknown }).EventSource = Either;
-    });
+    await holdStream(page);
     // The page's clock, so its frames come only as the test moves time on: a slow machine's long frame cannot carry
     // the count past its middle, or a fixed window end before it starts.
     await page.clock.install();
@@ -116,10 +132,7 @@ test.describe('the Canary panel', () => {
     // Paused a minute on, whatever the time it takes to ask: the clock never goes back.
     const now = await page.evaluate(() => Date.now());
     await page.clock.pauseAt(now + 60_000);
-    await cell.evaluate((_, data) => {
-      const held = (globalThis as { held?: { onmessage: ((event: MessageEvent) => void) | null } }).held;
-      held?.onmessage?.(new MessageEvent('message', { data }));
-    }, JSON.stringify(latest));
+    await sendOnStream(page, [latest]);
     // The console takes what the stream sent on its next frame, and the cell lands as the count begins.
     await page.clock.runFor(16);
     await expect(cell).toHaveClass(/landed/);
@@ -130,6 +143,55 @@ test.describe('the Canary panel', () => {
     expect(between).toBeLessThan(376);
     await page.clock.runFor(1000);
     await expect(cell).toHaveText('376baseline 524');
+  });
+
+  test('runs the bar up to a step the stream brings, and says the step as it lands', async ({ page, request }) => {
+    type Raw = { seq: number; type: string; ts: string };
+    const events = (await (await request.get('/api/events')).json()) as Raw[];
+    // The samples' release promoted when its 50% step passed: the step and the promotion arrive together.
+    const stepped = events.find((e) => e.type === 'canary.stepped' && e.ts.endsWith('T07:06:00.000Z'));
+    const promoted = events.find((e) => e.type === 'release.promoted' && e.seq === (stepped?.seq ?? 0) + 1);
+    if (!stepped || !promoted) throw new Error('No promotion as a step passed in the samples');
+    await page.route('**/api/events?after=0', (route) =>
+      route.fulfill({ json: events.filter((e) => e.seq < stepped.seq) }),
+    );
+    await holdStream(page);
+    await page.clock.install();
+    await page.goto(consoleUrl({ motion: true }));
+    await shown(page);
+    const canary = panel(page);
+    const fill = canary.locator('.steps-track .fill');
+    await expect(canary.locator('.kick')).toHaveText('Canary · 50% of traffic');
+    const now = await page.evaluate(() => Date.now());
+    await page.clock.pauseAt(now + 60_000);
+    await sendOnStream(page, [stepped, promoted]);
+    await page.clock.runFor(16);
+    // The bar is one Web Animation, which runs on the document's timeline, not the page's clock: it is moved by hand,
+    // to 600ms of its 1300ms (Canary.tsx's SURGE_MS), between the two steps.
+    const width = (at: 'fill' | 'rl') =>
+      canary.locator(`.steps-track .${at}`).evaluate((el) => el.getBoundingClientRect().width);
+    await fill.evaluate((el) => {
+      const [run] = el.getAnimations();
+      run?.pause();
+      if (run) run.currentTime = 600;
+    });
+    await expect(fill).toHaveAttribute('data-surge', '');
+    const between = await width('fill');
+    expect(between).toBeGreaterThan((await width('rl')) * 0.5);
+    expect(between).toBeLessThan(await width('rl'));
+    // The panel still says the 50% step, on the page's clock, until the bar lands.
+    await page.clock.runFor(600);
+    await expect(canary.locator('.kick')).toHaveText('Canary · 50% of traffic');
+    await expect(canary.locator('.canary-note')).not.toContainText('Promoted');
+    // Landed: the promotion said, and the bar at all of the traffic.
+    await fill.evaluate((el) => el.getAnimations()[0]?.finish());
+    await page.clock.runFor(800);
+    await expect(canary.locator('.kick')).toHaveText('Promoted · all traffic');
+    await expect(canary.locator('.canary-note')).toContainText('Promoted at');
+    await page.clock.runFor(1200);
+    await expect(fill).not.toHaveAttribute('data-surge');
+    // The panel's columns change with the promotion, so the track is measured now.
+    expect(await width('fill')).toBeCloseTo(await width('rl'), 0);
   });
 
   test('says a rollback’s story in words, and links the ticket its signal opened', async ({ page }) => {

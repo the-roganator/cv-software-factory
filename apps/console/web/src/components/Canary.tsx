@@ -4,7 +4,7 @@
  * him, and for a visitor the same controls as labels beside what each does.
  */
 import type { ReleaseControl } from '@software-factory/events';
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Admin } from '../admin.ts';
 import { clockSeconds, duration, isCommit, shortVersion, times } from '../format.ts';
 import type { CanaryView, Carried, Measured, Release } from '../projection/index.ts';
@@ -108,23 +108,111 @@ export function Verdict({
   return <Words said={[over ? `${counted} · ${over}` : counted, tone, glyph]} />;
 }
 
+/** How long the bar takes to run from one step's weight to the next. */
+const SURGE_MS = 1300;
+
+/**
+ * A step up, while the page watches: the bar runs from the weight before to the new one, eased, with a lit head, and
+ * the stop it reaches comes up with a ring going out from it as the bar gets there, while the stop it leaves takes its
+ * mark; a release that starts while the page is open runs up from nothing. The Rollout moves the traffic at once; the
+ * run is the page's, to say that it moved. It is all the browser's: one Web Animation for the bar, and CSS for the
+ * rest, started by data attributes React does not draw, so nothing renders while it runs. A load, or motion off,
+ * draws the bar where it is.
+ */
+function useSurge(id: string, weight: number, motion: boolean) {
+  const fill = useRef<HTMLSpanElement>(null);
+  const stops = useRef<HTMLOListElement>(null);
+  const was = useRef({ id, weight });
+  useLayoutEffect(() => {
+    const before = was.current;
+    was.current = { id, weight };
+    const bar = fill.current;
+    const list = stops.current;
+    // A release that starts while the page watches runs up from nothing to its first step.
+    const start = before.id === id ? before.weight : 0;
+    if (!motion || !bar || !list || weight <= start) return;
+    const marked = [...list.querySelectorAll<HTMLElement>('li[data-weight]')].flatMap((li) => {
+      const at = Number(li.dataset.weight);
+      const surge = at === weight ? 'reached' : at === start ? 'left' : undefined;
+      if (surge) li.dataset.surge = surge;
+      return surge ? [li] : [];
+    });
+    const run = bar.animate([{ width: `${start}%` }, { width: `${weight}%` }], {
+      duration: SURGE_MS,
+      easing: 'cubic-bezier(0.65, 0, 0.35, 1)',
+    });
+    bar.dataset.surge = '';
+    list.dataset.surging = '';
+    const done = () => {
+      delete bar.dataset.surge;
+      delete list.dataset.surging;
+      for (const li of marked) delete li.dataset.surge;
+    };
+    // The stop's own animations end a little after the bar's.
+    const timer = setTimeout(done, SURGE_MS + 1000);
+    return () => {
+      clearTimeout(timer);
+      run.cancel();
+      done();
+    };
+  }, [id, weight, motion]);
+  return { fill, stops };
+}
+
+/**
+ * How far the bar reaches: the canary's weight, or, promoted early, the step Martin promoted it from, unless its
+ * analysis had judged it: he is on the stop, and what it skipped is dashed.
+ */
+function barFrom(r: Release): number | undefined {
+  const skipped = skippedFrom(r);
+  return skipped && Math.max(skipped.weight, 0);
+}
+
+/**
+ * What the panel says, but for the bar: through a step up the page watches, what it said before, until the bar lands,
+ * so a promotion is said as the bar reaches all of the traffic, not as it sets out. Worked out as it draws, so no part
+ * of the panel draws the new step first; the one render of its own is the landing. A new release, a load, or motion
+ * off says it at once.
+ */
+function useLanded<T>(id: string | undefined, weight: number, motion: boolean, value: T): T {
+  // What the panel last said in full, and of which step: it stays so through a step up.
+  const said = useRef({ id, weight, value });
+  const latest = useRef(value);
+  const [, land] = useState(0);
+  const rising = motion && id !== undefined && said.current.id === id && weight > said.current.weight;
+  useLayoutEffect(() => {
+    latest.current = value;
+    if (!rising) said.current = { id, weight, value };
+  });
+  useLayoutEffect(() => {
+    if (!rising) return;
+    const timer = setTimeout(() => {
+      said.current = { id, weight, value: latest.current };
+      land((n) => n + 1);
+    }, SURGE_MS);
+    return () => clearTimeout(timer);
+  }, [rising, id, weight]);
+  return rising ? said.current.value : value;
+}
+
 /** The steps: a bar that is the canary's share of the traffic, with a stop at each step's weight. */
-function Steps({ r, tone }: { r: Release; tone: Tone }) {
+function Steps({ r, tone, motion }: { r: Release; tone: Tone; motion: boolean }) {
   const { end } = r;
   const skipped = skippedFrom(r);
-  // The step Martin promoted it from, unless its analysis had judged it: he is on the stop, and what it skipped is dashed.
-  const from = skipped && Math.max(skipped.weight, 0);
+  const from = barFrom(r);
+  const weight = from ?? r.weight;
+  const { fill, stops } = useSurge(r.id, weight, motion);
   return (
-    <div className={`steps-track ${r.dryRun ? 'dry' : ''}`}>
+    <div className={`steps-track ${r.dryRun ? 'dry' : ''}`} style={{ '--surge': `${SURGE_MS}ms` } as CSSProperties}>
       <span className="rl" />
-      <span className={`fill tone-${r.dryRun ? 'faint' : tone}`} style={{ width: `${from ?? r.weight}%` }} />
+      <span ref={fill} className={`fill tone-${r.dryRun ? 'faint' : tone}`} style={{ width: `${weight}%` }} />
       {from !== undefined && <span className="skip" style={{ left: `${from}%` }} />}
       {r.steps[0] && r.steps[0].weight >= 10 && (
         <span className="origin" aria-hidden="true">
           0%
         </span>
       )}
-      <ol aria-label="The canary’s steps">
+      <ol ref={stops} aria-label="The canary’s steps">
         {r.steps.map(({ weight, pauseSeconds: pause, analysis }, index) => {
           // Only a step the analysis judges is measured: a plan may hold its weight twice, a pause and then a judgement.
           const m = analysis ? r.measured.find((x) => x.weight === weight) : undefined;
@@ -160,6 +248,7 @@ function Steps({ r, tone }: { r: Release; tone: Tone }) {
               key={`${weight}-${pause}-${analysis}`}
               className={`stop ${cls} tone-${t}`}
               style={{ left: `${weight}%` }}
+              data-weight={weight}
             >
               <i>{glyph && <Glyph name={glyph} />}</i>
               <b>{weight}%</b>
@@ -946,7 +1035,10 @@ interface CanaryProps {
   autoRollback: boolean;
 }
 
-export function Canary({ view, t, onOpen, admin, lineStopped, ticking, motion, autoRollback }: CanaryProps) {
+export function Canary({ view: now, t, onOpen, admin, lineStopped, ticking, motion, autoRollback }: CanaryProps) {
+  const live = now.state === 'shown' ? now.release : undefined;
+  // The bar goes to the new step at once; the rest of the panel says it as the bar lands.
+  const view = useLanded(live?.id, live ? (barFrom(live) ?? live.weight) : 0, motion, now);
   if (view.state !== 'shown')
     return (
       <section className="panel canary idle" aria-labelledby="canary-title">
@@ -1022,13 +1114,14 @@ export function Canary({ view, t, onOpen, admin, lineStopped, ticking, motion, a
       </div>
       <div className={`canary-body ${trended ? 'trended' : ''}`}>
         <div className="canary-steps">
-          <Steps r={r} tone={tone} />
+          <Steps r={live ?? r} tone={tone} motion={motion} />
           <StepTime r={r} clock={clock} />
           <p className="canary-note">{note(r, switched, t)}</p>
         </div>
         {right && <div className="canary-measures">{right}</div>}
         {/* A release of its own: what was pressed for another, and refused, is not said under this one. */}
-        <CanaryControls key={r.id} r={r} admin={admin} lineStopped={lineStopped} />
+        {/* What Martin can press is the release as it is now, not as the panel says it while the bar runs. */}
+        <CanaryControls key={(live ?? r).id} r={live ?? r} admin={admin} lineStopped={lineStopped} />
       </div>
       <p className="help tooled">
         {rollouts(r) && <ToolMark name="argo" />}

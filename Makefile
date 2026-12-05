@@ -106,7 +106,7 @@ define cluster-held
 endef
 
 .DEFAULT_GOAL := help
-.PHONY: help cluster-node up down upgrade-cluster gateway-key github-key pushover-key scoreboard-secrets worker-secrets share-key refusal-key scan-state-key judgements-token check check-static check-tests status e2e zap egress admission-ready eval samples real-store bench-down stop-the-line start-the-line take-the-line new-work close-work-item enrol guardrails drill-vulnerability
+.PHONY: help cluster-node up down upgrade-cluster upgrade-toolchain gateway-key github-key pushover-key scoreboard-secrets worker-secrets share-key refusal-key scan-state-key judgements-token check check-static check-tests status e2e zap egress admission-ready eval samples real-store bench-down stop-the-line start-the-line take-the-line new-work close-work-item enrol guardrails drill-vulnerability
 
 help: ## List the targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-z0-9-]+:.*## / { printf "  \033[1m%-16s\033[0m %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -195,6 +195,9 @@ upgrade-cluster: ## Move the local cluster to the k3s deploy/k3d/cluster.yaml pi
 	@# Everything `make up` makes once (the keys, the passwords, the console's certificate, Argo CD and root) is in
 	@# the state the move kept, so it waits for Argo CD alone.
 	$(deployed)
+
+upgrade-toolchain: ## Move mise and every tool in mise.toml to its newest release as old as minimum_release_age, here and on this machine, then check them (DRY=1 says what would move); from a clean worktree of main
+	@mise exec -- node scripts/upgrade-toolchain.ts $(if $(DRY),--dry-run)
 
 .PHONY: local-tls untrust-ca
 

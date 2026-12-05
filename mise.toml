@@ -6,7 +6,7 @@
 #
 # The mise every workflow and the dev container install (scripts/toolchain.test.ts holds them together): an older one
 # refuses to run here, rather than write mise.lock as CI's would not.
-min_version = "2026.10.17"
+min_version = "2026.12.0"
 
 [settings]
 lockfile = true
@@ -38,7 +38,7 @@ argocd = "3.6"
 step = "0"
 # Prometheus's rule tester, at the version of the server the Prometheus chart runs, for the tests that run the alerts to
 # Martin as Prometheus would (apps/factory/test/flag-alerts.test.ts): patch releases only.
-promtool = "3.15"
+promtool = "3.16"
 # GitHub's CLI, for the skills' scripts (.claude/skills/*/bin) and some workflows' steps.
 gh = "2"
 # What reads images' tags and manifests, for scripts/ci-images.sh and the vulnerability scan's deadlines, and what

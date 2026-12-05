@@ -110,6 +110,9 @@ describe('the files a release changes', () => {
       'scripts/review-routing.test.ts',
       // package.json's packageManager, beside mise.lock's pnpm, and not its version line.
       'scripts/toolchain.test.ts',
+      // The toolchain's upgrade, which moves package.json's packageManager with mise.lock's pnpm, and not its version
+      // line.
+      'scripts/upgrade-toolchain.ts',
     ]);
   });
 });

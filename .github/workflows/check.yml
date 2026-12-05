@@ -68,7 +68,7 @@ jobs:
       # crane, which reads whether CI's copies can be pulled (scripts/ci-images.sh).
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.10.17
+          version: 2026.12.0
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           install_args: crane
       # The Postgres the console's browser tests run beside, the cluster's, from CI's copy of it (scripts/ci-images.sh).
@@ -108,7 +108,7 @@ jobs:
       # afresh on each run for that.
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.10.17
+          version: 2026.12.0
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           install_args: node pnpm kustomize
       - run: pnpm install --frozen-lockfile
@@ -131,7 +131,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.10.17
+          version: 2026.12.0
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           # kustomize, step, promtool and yq for the tests that render the manifests, make a local certificate
           # authority, run the alerts on the flags and work out the vulnerability scan's list (scripts/image-pins.test.ts,
@@ -275,7 +275,7 @@ jobs:
           fi
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.10.17
+          version: 2026.12.0
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           working_directory: base
           install_args: node
@@ -358,7 +358,7 @@ jobs:
       # Node and pnpm as mise.lock holds them, in place of the Node Playwright's image carries, as everywhere else.
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.10.17
+          version: 2026.12.0
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           install_args: node pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
@@ -402,7 +402,7 @@ jobs:
       # Node and pnpm as mise.lock holds them, in place of the Node Playwright's image carries, as everywhere else.
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.10.17
+          version: 2026.12.0
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           install_args: node pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
@@ -435,7 +435,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.10.17
+          version: 2026.12.0
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           install_args: node pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
@@ -668,7 +668,7 @@ jobs:
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         if: env.BUILD == 'true'
         with:
-          version: 2026.10.17
+          version: 2026.12.0
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           install_args: crane
       - if: env.BUILD == 'true'

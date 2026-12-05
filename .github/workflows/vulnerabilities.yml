@@ -153,7 +153,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.10.17
+          version: 2026.12.0
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           working_directory: factory
           install_args: node
@@ -252,7 +252,7 @@ jobs:
       # registries' tags and manifests: each at the version this repository's mise.lock holds.
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.10.17
+          version: 2026.12.0
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           working_directory: factory
           install_args: node kustomize helm yq cosign crane
@@ -452,7 +452,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.10.17
+          version: 2026.12.0
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           working_directory: factory
           install_args: node pnpm
@@ -555,7 +555,7 @@ jobs:
           fi
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.10.17
+          version: 2026.12.0
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           working_directory: factory
           install_args: node kustomize helm yq cosign crane
@@ -651,7 +651,7 @@ jobs:
       # Node to run the script, and yq for the list and the lockfile: each at the version this repository's mise.lock holds.
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.10.17
+          version: 2026.12.0
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           working_directory: factory
           install_args: node yq
@@ -707,7 +707,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.10.17
+          version: 2026.12.0
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           working_directory: factory
           install_args: node yq

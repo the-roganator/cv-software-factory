@@ -795,15 +795,12 @@ function newestMoves(repo: string): Move[] | undefined {
   repoOk(repo);
   // The newest page alone, as `latestScan` reads it.
   const runs: any[] =
-    JSON.parse(
-      sh('gh', [
-        'api',
-        `repos/${repo}/actions/workflows/vulnerabilities.yml/runs?branch=main&status=completed&per_page=10`,
-      ]),
-    ).workflow_runs ?? [];
+    JSON.parse(sh('gh', ['api', `repos/${repo}/actions/workflows/vulnerabilities.yml/runs?branch=main&per_page=20`]))
+      .workflow_runs ?? [];
   const into = mkdtempSync(join(tmpdir(), 'harness-moves-'));
   try {
-    for (const run of runs.filter((r) => r.event !== 'pull_request').slice(0, 3)) {
+    // The finished ones are picked here: GitHub's `status=completed` filter has left a finished scan out for an hour.
+    for (const run of runs.filter((r) => r.status === 'completed' && r.event !== 'pull_request').slice(0, 3)) {
       try {
         sh('gh', ['run', 'download', String(run.id), '-R', repo, '-n', 'moves', '-D', join(into, String(run.id))]);
         return JSON.parse(readFileSync(join(into, String(run.id), 'moves.json'), 'utf8')).moves as Move[];

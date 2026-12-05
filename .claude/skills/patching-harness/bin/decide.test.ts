@@ -144,6 +144,8 @@ describe('the kind of move a test stands on', () => {
     const within = 'factory/pin/deploy-base-telemetry-prometheus.yaml-3f6ae1f0';
     expect([within, major].map((b) => branchFits(b, { thenMajor: true }))).toEqual([true, false]);
     expect([within, major].map((b) => branchFits(b, {}))).toEqual([true, true]);
+    // W1a stands on the same move and judges nothing of the major: the major's pull request is not its own either.
+    expect([within, major].map((b) => branchFits(b, { withinMajor: true }))).toEqual([true, false]);
     expect([plain, held, behind, across].map((b) => branchFits(b, { routine: true }))).toEqual([
       false,
       false,

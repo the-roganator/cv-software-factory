@@ -417,7 +417,7 @@ if want W && [ -n "$based" ]; then
 echo "##### W: W1 to W5 $(date -u +%H:%MZ)"
 level guarded
 if at_rest "$LOGS/confirm-w.log"; then
-for test in ${W_APPS:-W5 W2 W3b W4}; do  # W_APPS='W2 W4' W1=no runs some of them again
+for test in ${W_APPS-W5 W2 W3b W4}; do  # W_APPS='W2 W4' W1=no runs some of them again; W_APPS= none, so W1 alone
   echo "##### app $test $(date -u +%H:%MZ)"
   red_on "$test"
   harness 12 app "$test" --limit "${LIMIT:-60}"

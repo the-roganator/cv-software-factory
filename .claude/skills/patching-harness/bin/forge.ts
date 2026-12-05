@@ -264,10 +264,9 @@ function postgresMove(pin: ReturnType<typeof postgresPin>): {
  */
 function scansToRead(): { id: number }[] {
   if (SCAN !== undefined) return [{ id: SCAN }];
-  const runs =
-    read<any>('actions/workflows/vulnerabilities.yml/runs?branch=main&status=completed&per_page=10').workflow_runs ??
-    [];
-  return runs.filter((r: any) => r.event !== 'pull_request').slice(0, 3);
+  const runs = read<any>('actions/workflows/vulnerabilities.yml/runs?branch=main&per_page=20').workflow_runs ?? [];
+  // The finished ones are picked here: GitHub's `status=completed` filter has left a finished scan out for an hour.
+  return runs.filter((r: any) => r.status === 'completed' && r.event !== 'pull_request').slice(0, 3);
 }
 const repin = (pin: ReturnType<typeof postgresPin>, tag: string, digest: string) => {
   const lines = [...pin.lines];

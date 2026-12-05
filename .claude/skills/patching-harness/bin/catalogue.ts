@@ -166,6 +166,11 @@ export interface Test {
    * this one moved to.
    */
   thenMajor?: boolean;
+  /**
+   * Its move is test 2's, and nothing of the major is judged: the pull request the pin watch opens for the major, an
+   * hour after the merge, is not this test's.
+   */
+  withinMajor?: boolean;
 }
 
 /** What the gate's hold says when Martin's latest review asks for changes (scripts/review-routing.ts's `verdict`). */
@@ -666,6 +671,7 @@ export const TESTS: Test[] = [
     moves: ['prometheus'],
     pr: { by: 'pin' },
     deployed: { kind: 'chart', apps: ['prometheus'] },
+    withinMajor: true,
     variables: { SCRATCH_RED_UNTIL_CHECKS_RUN: '^chore\\(pin\\): move prometheus to' },
     checksRun: { runs: 2 },
   },

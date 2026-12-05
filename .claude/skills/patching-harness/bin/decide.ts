@@ -42,14 +42,15 @@ export const routineMajorBranch = (branch: string | undefined) =>
  */
 export const branchFits = (
   branch: string | undefined,
-  test: { routine?: boolean; major?: boolean; thenMajor?: boolean },
+  test: { routine?: boolean; major?: boolean; thenMajor?: boolean; withinMajor?: boolean },
 ) =>
   test.routine
     ? routineBranch(branch) && routineMajorBranch(branch) === Boolean(test.major)
-    : !routineBranch(branch) && !(test.thenMajor && majorBranch(branch));
+    : !routineBranch(branch) && !((test.thenMajor || test.withinMajor) && majorBranch(branch));
 /**
  * Whether a pin branch is of a finding's moves across a major. A test whose move stays within its major (test 2) has
- * its major listed after as a move of its own, on such a branch, which is that later move's and not the test's.
+ * its major listed after as a move of its own, on such a branch, which is that later move's and not the test's; so has
+ * a test that only stands on the same move (W1a), whose long watch outlasts the pin watch's hour.
  */
 export const majorBranch = (branch: string | undefined) =>
   /^factory\/pin\/.*-major-[0-9a-f]{8}$/.test(branch ?? '') && !routineBranch(branch);

@@ -95,6 +95,15 @@ describe('the toolchain', () => {
     expect(wanted.get('node')).toMatch(/^\d+\.\d+\.\d+$/);
   });
 
+  it("holds kubectl to the minor release of the local cluster's Kubernetes", () => {
+    // The scan moves k3s within its minor alone; a new minor is `make upgrade-cluster`'s, with kubectl beside it. The
+    // other tools held to a server (scripts/upgrade-toolchain.ts's HELD) follow charts and images the scan moves on
+    // its own, so `make upgrade-toolchain` moves them, and no check here holds up the scan's pull request.
+    const k3s = /^image: rancher\/k3s:v(\d+\.\d+)\.\d+-k3s\d+$/m.exec(read('deploy/k3d/cluster.yaml'))?.[1];
+    expect(k3s).toMatch(/^\d+\.\d+$/);
+    expect(wanted.get('kubectl')).toBe(k3s);
+  });
+
   it('is stale when a request moves and the lock does not', () => {
     const moved = requests(read('mise.toml').replace(/^helm = "\d+"$/m, 'helm = "99"'));
     expect(stale(moved, lock)).toEqual(['helm']);
@@ -136,6 +145,8 @@ describe('every use of mise in CI', () => {
     const [version] = new Set(uses.map(({ version }) => version));
     expect(version).toMatch(/^\d{4}\.\d+\.\d+$/);
     expect(arg('MISE_VERSION')).toBe(version);
+    // And the oldest mise.toml lets run, so a laptop's mise is never older than CI's.
+    expect(/^min_version = "([^"]+)"$/m.exec(read('mise.toml'))?.[1]).toBe(version);
     expect(arg('MISE_SHA256_AMD64')).toMatch(/^[0-9a-f]{64}$/);
     expect(arg('MISE_SHA256_ARM64')).toMatch(/^[0-9a-f]{64}$/);
     expect(arg('MISE_SHA256_AMD64')).not.toBe(arg('MISE_SHA256_ARM64'));

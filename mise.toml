@@ -1,8 +1,13 @@
 # The whole toolchain: `mise install` sets up a laptop, and CI and the dev container use the same file. Each tool names
 # the releases it may move within, and mise.lock holds the exact version of each, with the checksum of its download for
-# each platform below, so every install is the same until someone upgrades. To upgrade, `mise upgrade` (within these
-# ranges; `--bump` past them) and the rest of CONTRIBUTING.md's steps (#upgrading-the-toolchain), in a
+# each platform below, so every install is the same until someone upgrades. To upgrade, `make upgrade-toolchain`
+# (within these ranges; `mise upgrade --bump` past them) and CONTRIBUTING.md's steps (#upgrading-the-toolchain), in a
 # `chore(toolchain)` pull request; Dependabot does not read mise.
+#
+# The mise every workflow and the dev container install (scripts/toolchain.test.ts holds them together): an older one
+# refuses to run here, rather than write mise.lock as CI's would not.
+min_version = "2026.12.0"
+
 [settings]
 lockfile = true
 # A Mac (Apple Silicon or Intel), CI's runners, and the dev container on either kind of host.
@@ -33,7 +38,7 @@ argocd = "3.6"
 step = "0"
 # Prometheus's rule tester, at the version of the server the Prometheus chart runs, for the tests that run the alerts to
 # Martin as Prometheus would (apps/factory/test/flag-alerts.test.ts): patch releases only.
-promtool = "3.15"
+promtool = "3.16"
 # GitHub's CLI, for the skills' scripts (.claude/skills/*/bin) and some workflows' steps.
 gh = "2"
 # What reads images' tags and manifests, for scripts/ci-images.sh and the vulnerability scan's deadlines, and what

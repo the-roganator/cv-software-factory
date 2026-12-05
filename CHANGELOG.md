@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.18.0](https://github.com/the-roganator/cv-software-factory/compare/v0.17.0...v0.18.0) (2026-12-05)
+
+
+### Features
+
+* **console:** split Patching's open counts by repository, each linking to code scanning ([#1346](https://github.com/the-roganator/cv-software-factory/issues/1346)) ([6b0d427](https://github.com/the-roganator/cv-software-factory/commit/6b0d4273e58b0fc46bcd9ffbb6ed4f54c5a0af63))
+
+
+### Bug Fixes
+
+* **build:** run Syft from its pinned image by digest in the signing job ([#1349](https://github.com/the-roganator/cv-software-factory/issues/1349)) ([32edbb8](https://github.com/the-roganator/cv-software-factory/commit/32edbb8509c102019bfb8c9752195e1e4e2491a2))
+* **patching:** hold a rollout's unlisted images, and pick finished scans without GitHub's filter ([#1354](https://github.com/the-roganator/cv-software-factory/issues/1354)) ([7169d20](https://github.com/the-roganator/cv-software-factory/commit/7169d2013071377995e2d44ff3af3b0458cfbd59))
+* **pins:** make every move of mise's in the factory one pull request ([#1339](https://github.com/the-roganator/cv-software-factory/issues/1339)) ([fa37c41](https://github.com/the-roganator/cv-software-factory/commit/fa37c41219a4a2a8b15f2871050b2480c023e270))
+* **pins:** make every move of Node in the factory one pull request ([#1335](https://github.com/the-roganator/cv-software-factory/issues/1335)) ([1295a46](https://github.com/the-roganator/cv-software-factory/commit/1295a46aa85f3a43249cbdca5cc4de101b728691))
+* **vulnerabilities:** count each severity found beside what has a fix in the scan's summary ([#1345](https://github.com/the-roganator/cv-software-factory/issues/1345)) ([127dfe3](https://github.com/the-roganator/cv-software-factory/commit/127dfe35889193980651f1d047382bcc3e271590))
+* **vulnerabilities:** move across a major at its newest release once it settles ([#1353](https://github.com/the-roganator/cv-software-factory/issues/1353)) ([73d540d](https://github.com/the-roganator/cv-software-factory/commit/73d540da849d5e39bcd44b257a0597339da3a169))
+
 ## [0.17.0](https://github.com/the-roganator/cv-software-factory/compare/v0.16.0...v0.17.0) (2026-12-03)
 
 

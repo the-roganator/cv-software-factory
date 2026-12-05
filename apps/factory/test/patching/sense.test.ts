@@ -21,6 +21,7 @@ import {
   PatchingSense,
   refused,
   type Senses,
+  settlingWords,
 } from '../../src/patching/sense.ts';
 import type { Kube } from '../../src/runners/kube.ts';
 import { LANES } from '../../src/vulnerabilities/moves.ts';
@@ -33,6 +34,7 @@ import {
   digest,
   FACTORY,
   FACTORY_COUNTS,
+  FACTORY_SCANNED,
   factoryMoves,
   factoryPulls,
   pod,
@@ -454,6 +456,88 @@ describe('the dependency sense', () => {
     expect((await sense(senses({}, [...away(), stray])).pass()).pass).toBe('settling');
     expect((await sense(senses({}, [...agreeing(), stray])).pass()).pass).toBe('appended');
     expect(await storedRows()).toEqual([[], ['unlisted-image']]);
+  });
+
+  /** A pod of the factory's image at `d`, as one Argo CD's rollout has or has not yet moved. */
+  const factoryPod = (name: string, d: number) =>
+    pod('factory', name, [
+      {
+        name: name.split('-')[0] ?? name,
+        image: `ghcr.io/the-roganator/cv-software-factory/factory@${digest(d)}`,
+        imageID: `ghcr.io/the-roganator/cv-software-factory/factory@${digest(d)}`,
+      },
+    ]);
+  /** The factory's list with its image at `d`, as the scan of the commit that pins it gives it. */
+  const listedAt = (d: number) =>
+    FACTORY_SCANNED.map((image, i) =>
+      i === 0
+        ? {
+            ...image,
+            item: `ghcr.io/the-roganator/cv-software-factory/factory@${digest(d)}`,
+            image: `ghcr.io/the-roganator/cv-software-factory/factory@${digest(d)}`,
+            digests: [digest(d)],
+          }
+        : image,
+    );
+
+  it('waits through a deploy that restarts it mid-rollout while the scan is a commit behind, and appends no row', async () => {
+    // As on 4 December: a deploy pin moved the factory's image from digest 1 to digest 12. Argo CD rolled the pods,
+    // the sense's among them, and the new sense's first pass read them half moved, while the scan of the commit that
+    // pins digest 12 had not ended, so its list still had digest 1.
+    const others = agreeing().filter((p) => p.metadata.name !== 'line-7d9f-abcde');
+    const at = { minute: 0, pods: agreeing(), scanned: FACTORY_SCANNED };
+    const make = () =>
+      new PatchingSense({
+        sql: database.patching,
+        events: new EventWriter(database.patching, { kind: 'real', artifacts: new DiskArtifacts('/nonexistent') }),
+        senses: senses({
+          moves: async (repo) => (repo === FACTORY ? factoryMoves(at.scanned) : appMoves()),
+          running: () => runningContainers(kube(at.pods)),
+        }),
+        repositories: [FACTORY, APP],
+        log,
+        now: () => new Date(minutes(at.minute)),
+      });
+    expect((await make().pass()).pass).toBe('appended');
+
+    const restarted = make();
+    const pass = async (minute: number, pods: unknown[], scanned = at.scanned) => {
+      Object.assign(at, { minute, pods, scanned });
+      return restarted.pass();
+    };
+    // Mid-rollout: one pod moved, one not. The list names the image's repository at digest 1 only, so the moved pod is
+    // an image the list does not have: it waits.
+    const half = await pass(60, [...others, factoryPod('line-7d9f-abcde', 1), factoryPod('triage-6c-xyz', 12)]);
+    expect(half).toMatchObject({ pass: 'settling', rows: [expect.stringMatching(/^unlisted-image factory .*@/)] });
+    expect(logged.at(-1)?.msg).toBe(
+      "patching: the cluster runs an image the scan's list does not have yet, so the day is read again in 5 minutes",
+    );
+    // Moved whole, the list still behind: the pin is the one the cluster does not run, a new row of its own.
+    const moved = [...others, factoryPod('line-8a1b-abcde', 12), factoryPod('triage-7d-xyz', 12)];
+    expect(await pass(65, moved)).toEqual({ pass: 'settling', rows: [KEY] });
+    // The scan of the new commit ends: the cluster runs what the list says, and no day ever held a row.
+    expect((await pass(70, moved, listedAt(12))).pass).not.toBe('settling');
+    expect((await storedRows()).flat()).toEqual([]);
+  });
+
+  it('appends an image the list names at other references once it has stood half an hour', async () => {
+    // The scan of the new commit could not read the new image, so its list never has it: a row, after the wait.
+    const { pass } = running();
+    await pass(0, agreeing());
+    const both = [...agreeing(), factoryPod('triage-6c-xyz', 12)];
+    for (const minute of [5, 10, 20, 34]) expect(await pass(minute, both)).toBe('settling');
+    expect(await pass(35, both)).toBe('appended');
+    expect(await storedRows()).toEqual([[], ['unlisted-image']]);
+  });
+
+  it('says what it waits on in its log, a pin and an image apart', () => {
+    const pin = { row: 'not-running', repository: FACTORY, item: 'i', image: 'i', pin: { file: 'f', line: 1 } };
+    const image = { row: 'unlisted-image', namespace: 'factory', pod: 'p', container: 'c', image: 'i', digest: 'd' };
+    const words = (rows: unknown[]) => settlingWords(rows as Parameters<typeof settlingWords>[0]);
+    expect(words([pin])).toBe('does not run a pin yet');
+    expect(words([pin, pin])).toBe('does not run 2 pins yet');
+    expect(words([image, image])).toBe("runs 2 images the scan's list does not have yet");
+    expect(words([pin, image])).toBe("does not run a pin yet, and runs an image the scan's list does not have yet");
   });
 
   it('says when to read next and what --once exits with, for each pass', () => {

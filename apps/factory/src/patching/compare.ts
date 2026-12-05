@@ -5,11 +5,13 @@
  * - `unscanned-digest`: a container runs a reference the list has, at a digest the scan never read. A tag rebuilt
  *   upstream since the scan, or since the pod pulled it, is one.
  * - `unlisted-image`: a container runs an image the list does not have: no item of either repository names its
- *   repository, or one does at another reference while every reference the list has of it is running.
+ *   repository, or one does at another reference while every reference the list has of it is running, as a pod a
+ *   rollout has moved does until the scan of its commit ends.
  * - `not-running`: a pin `main` holds that the cluster does not run yet, while it runs another reference of the same
  *   image instead: Argo CD after a merge, a k3s move not yet applied, or the scan's list a commit behind the cluster.
  *   A pin of an image no pod runs at all is no row, since an image may run only now and then (a runner's, a Job's).
- *   The sense appends a new one only once it has stood half an hour (`sense.ts`).
+ *   The sense appends a new one, and a new `unlisted-image` of a listed repository, only once it has stood half an hour
+ *   (`settles` in `sense.ts`).
  *
  * A reference is compared by its repository, normalised as Docker does (`postgres` is `docker.io/library/postgres`),
  * and

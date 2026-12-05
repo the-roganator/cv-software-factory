@@ -795,15 +795,12 @@ function newestMoves(repo: string): Move[] | undefined {
   repoOk(repo);
   // The newest page alone, as `latestScan` reads it.
   const runs: any[] =
-    JSON.parse(
-      sh('gh', [
-        'api',
-        `repos/${repo}/actions/workflows/vulnerabilities.yml/runs?branch=main&status=completed&per_page=10`,
-      ]),
-    ).workflow_runs ?? [];
+    JSON.parse(sh('gh', ['api', `repos/${repo}/actions/workflows/vulnerabilities.yml/runs?branch=main&per_page=20`]))
+      .workflow_runs ?? [];
   const into = mkdtempSync(join(tmpdir(), 'harness-moves-'));
   try {
-    for (const run of runs.filter((r) => r.event !== 'pull_request').slice(0, 3)) {
+    // The finished ones are picked here: GitHub's `status=completed` filter has left a finished scan out for an hour.
+    for (const run of runs.filter((r) => r.status === 'completed' && r.event !== 'pull_request').slice(0, 3)) {
       try {
         sh('gh', ['run', 'download', String(run.id), '-R', repo, '-n', 'moves', '-D', join(into, String(run.id))]);
         return JSON.parse(readFileSync(join(into, String(run.id), 'moves.json'), 'utf8')).moves as Move[];
@@ -2573,7 +2570,7 @@ function mergeDay(state: State) {
 let mergeWaitSaid = false;
 /**
  * The day at the end of a factory run's watch, every test decided: the sense restarted, five minutes for its pass,
- * and, while it waits on a pin the cluster does not run yet, its settle more for the day it then appends.
+ * and, while it waits on a rollout or a scan in flight, its settle more for the day it then appends.
  */
 function endDay(state: State) {
   const dir = dirOf(state.id);
@@ -2582,11 +2579,11 @@ function endDay(state: State) {
   const day = freshDay(dir, 'end', runAsks(state, false), state, true);
   say(state, day ? `the sense's day at the end of the watch kept: seq ${day.seq}` : NO_DAY[noDay]);
 }
-/** Why the last `freshDay` kept no day: the sense made no pass, or its passes waited on a pin (`freshDayStep`). */
+/** Why the last `freshDay` kept no day: the sense made no pass, or its passes waited on a row to settle (`freshDayStep`). */
 let noDay = 'none' as 'waiting' | 'none';
 /**
  * The sense restarted, its pass waited for (`freshDayStep`: five minutes, and with `settle` the sense's own wait for a
- * pin the cluster does not run yet), and its day kept; none, and `noDay` why, when no pass read one.
+ * rollout or a scan in flight), and its day kept; none, and `noDay` why, when no pass read one.
  */
 function freshDay(dir: string, label: string, asks: DayAsk[], state?: State, settle = false): KeptDay | undefined {
   const asked = askDay(state);

@@ -284,7 +284,7 @@ export function whyWords(row: PatchingRow, who: Who): string {
       case 'held':
         return `The review gate held ${named(pull)} for ${your(who)} approval: it changes more than the scan’s move, or a file only ${you(who)} approve${who.martin ? '' : 's'}.`;
       case 'martin':
-        return `${routine ? 'A routine update of a third-party action: no finding asks for it. ' : ''}Dependabot opened ${named(pull)}, and a third-party action’s pin is ${yours(who)} to merge at every level.`;
+        return `${routine ? 'A routine update of a workflow’s pin: no finding asks for it. ' : ''}Dependabot opened ${named(pull)}, and a workflow’s pin is ${yours(who)} to merge at every level.`;
       case 'bench':
         return `The agent SDK is the loop every agent step runs in, and the tests replay cassettes, so a change in it shows only on a live step. A fix rated below Critical is an issue of the App’s, ${named(pull)}, with its target and deadline, until a bench run on Claude${row.to ? ` with ${row.to}` : ''} passes, which is ${yours(who)} to run. A Critical fix would move by itself.`;
       case 'reverted':

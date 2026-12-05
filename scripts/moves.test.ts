@@ -472,7 +472,15 @@ describe('the scan’s moves as the gate reads them, with what waits', () => {
       if (path.includes('/actions/workflows/'))
         return {
           workflow_runs: path.includes('event=schedule')
-            ? [{ id: Number(RUN), event: 'schedule', head_branch: 'main', head_repository: { full_name: APP } }]
+            ? [
+                {
+                  id: Number(RUN),
+                  status: 'completed',
+                  event: 'schedule',
+                  head_branch: 'main',
+                  head_repository: { full_name: APP },
+                },
+              ]
             : [],
         };
       const name = /artifacts\?name=(\w+)/.exec(path)?.[1] ?? '';

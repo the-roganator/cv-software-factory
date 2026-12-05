@@ -461,6 +461,7 @@ const RUNS_PER_EVENT = 100;
 interface Runs {
   workflow_runs?: {
     id?: number;
+    status?: string | null;
     event?: string;
     head_branch?: string | null;
     head_repository?: { full_name?: string } | null;
@@ -480,7 +481,8 @@ export interface Kept {
  * The newest state a run of the scan kept, sealed still: from the scan's own workflow's runs on the default branch,
  * by schedule, push or hand and from the repository itself, finished, before the run given (its own), newest first. Each event's
  * runs are asked for by that event, so no pull request's run, a fork's from a branch of the same name among them,
- * takes a place among those looked through. Undefined when none of them kept one that is still there. Another of the
+ * takes a place among those looked through. Every run of an event is asked for and the finished ones picked here:
+ * GitHub's own `status=completed` filter has left a finished run out for the better part of an hour. Undefined when none of them kept one that is still there. Another of the
  * scan's artifacts is found the same way, by its name: the review gate reads `moves` so (scripts/moves.ts).
  */
 export async function latest(
@@ -492,7 +494,7 @@ export async function latest(
 ): Promise<Kept | undefined> {
   const lists = await Promise.all(
     SCAN_EVENTS.map(async (event) => {
-      const path = `/repos/${repository}/actions/workflows/${SCAN_WORKFLOW}/runs?branch=${encodeURIComponent(branch)}&event=${event}&status=completed&per_page=${RUNS_PER_EVENT}`;
+      const path = `/repos/${repository}/actions/workflows/${SCAN_WORKFLOW}/runs?branch=${encodeURIComponent(branch)}&event=${event}&per_page=${RUNS_PER_EVENT}`;
       return listOf(((await api.json(path)) as Runs | null)?.workflow_runs, 'runs');
     }),
   );
@@ -504,6 +506,7 @@ export async function latest(
         run !== null &&
         typeof run.id === 'number' &&
         Number.isSafeInteger(run.id) &&
+        run.status === 'completed' &&
         SCAN_EVENTS.includes(run.event ?? '') &&
         run.head_branch === branch &&
         run.head_repository?.full_name === repository &&

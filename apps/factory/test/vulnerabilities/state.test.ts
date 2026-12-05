@@ -517,10 +517,11 @@ describe('the day the scan first saw content, in a state', () => {
 
 describe('the last state kept', () => {
   const runsOf = (event: string) =>
-    `/repos/${REPOSITORY}/actions/workflows/vulnerabilities.yml/runs?branch=main&event=${event}&status=completed&per_page=100`;
+    `/repos/${REPOSITORY}/actions/workflows/vulnerabilities.yml/runs?branch=main&event=${event}&per_page=100`;
   const EVENTS = ['schedule', 'push', 'workflow_dispatch'];
   const run = (id: number, over: Record<string, unknown> = {}) => ({
     id,
+    status: 'completed',
     event: 'schedule',
     head_branch: 'main',
     head_repository: { full_name: REPOSITORY },
@@ -564,16 +565,19 @@ describe('the last state kept', () => {
     ]);
   });
 
-  it('passes over a fork’s run, another branch’s, a run that kept none, and a state that has expired', async () => {
+  it('passes over a fork’s run, another branch’s, a run still going, a run that kept none, and a state that has expired', async () => {
     const { api } = github(
       [
         run(90, { head_repository: { full_name: 'someone/cv-software-factory' } }),
         run(80, { head_branch: 'feat/other' }),
+        // Asked for with the finished ones, as GitHub's own filter on a run's status is not relied on.
+        run(75, { status: 'in_progress' }),
         run(70),
         run(60),
         run(50),
       ],
       {
+        75: [{ id: 2, name: 'state', expired: false }],
         70: [{ id: 3, name: 'moves' }],
         60: [{ id: 4, name: 'state', expired: true }],
         50: [{ id: 5, name: 'state', expired: false }],

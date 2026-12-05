@@ -492,10 +492,14 @@ export class ScanReads {
     return { until, moves: { repository: repo, run, ...read, ...(opened ? { made: opened } : {}) } };
   }
 
-  /** The last finished run of the scan on the default branch, by schedule, push or hand. */
+  /**
+   * The last finished run of the scan on the default branch, by schedule, push or hand. Every run is asked for, and
+   * the finished ones picked here: GitHub's own `status=completed` filter has left a run out for the better part of
+   * an hour after it finished, while the unfiltered list had it, and the worker then read the scan before it.
+   */
   async #run(repo: string, branch: string): Promise<ScanRun> {
     for (let page = 1; page <= RUN_PAGES; page++) {
-      const path = `/repos/${repo}/actions/workflows/${SCAN_WORKFLOW}/runs?branch=${encodeURIComponent(branch)}&status=completed&exclude_pull_requests=true&per_page=${RUNS_PER_PAGE}&page=${page}`;
+      const path = `/repos/${repo}/actions/workflows/${SCAN_WORKFLOW}/runs?branch=${encodeURIComponent(branch)}&exclude_pull_requests=true&per_page=${RUNS_PER_PAGE}&page=${page}`;
       const { body } = await this.#github.poll(repo, path, RUNS);
       const found = body.workflow_runs.find(
         (run) =>

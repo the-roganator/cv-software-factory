@@ -57,7 +57,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { APP, FACTORY } from './catalogue.ts';
-import { rulesetsRefusal } from './decide.ts';
+import { olderNodeTags, rulesetsRefusal } from './decide.ts';
 import { WORK as CLONES, SKILL } from './paths.ts';
 
 const WORK = join(CLONES, 'factory');
@@ -264,10 +264,9 @@ function postgresMove(pin: ReturnType<typeof postgresPin>): {
  */
 function scansToRead(): { id: number }[] {
   if (SCAN !== undefined) return [{ id: SCAN }];
-  const runs =
-    read<any>('actions/workflows/vulnerabilities.yml/runs?branch=main&status=completed&per_page=10').workflow_runs ??
-    [];
-  return runs.filter((r: any) => r.event !== 'pull_request').slice(0, 3);
+  const runs = read<any>('actions/workflows/vulnerabilities.yml/runs?branch=main&per_page=20').workflow_runs ?? [];
+  // The finished ones are picked here: GitHub's `status=completed` filter has left a finished scan out for an hour.
+  return runs.filter((r: any) => r.status === 'completed' && r.event !== 'pull_request').slice(0, 3);
 }
 const repin = (pin: ReturnType<typeof postgresPin>, tag: string, digest: string) => {
   const lines = [...pin.lines];
@@ -703,16 +702,15 @@ async function forgeRuntime(test: 'X1a' | 'X1b', head: string, branch: string): 
     if (!dockerfile || !made || !was)
       throw new Error(`the pin step's move of ${RUNTIME} writes no Node build stage in the Dockerfile`);
     const [, nodeTag = '', realDigest = '', rest = ''] = made;
-    // An older release on the target's line (its patch counted down), under the same variant, served and not the
-    // digest main pins or the move makes: a real image of node's, which the scan never named for this tag.
-    const [, major, minor, patch, variant = ''] = /^(\d+)\.(\d+)\.(\d+)(-\S+)?$/.exec(nodeTag) ?? [];
+    // An older release of the target's major, under the same variant, served and not the digest main pins or the
+    // move makes: a real image of node's, which the scan never named for this tag (decide.ts's olderNodeTags).
     let older: { tag: string; digest: string } | undefined;
-    for (let p = Number(patch) - 1; p >= 0 && !older; p--) {
-      const candidate = `${major}.${minor}.${p}${variant}`;
+    for (const candidate of olderNodeTags(nodeTag)) {
       const found = digestOf(`docker.io/library/node:${candidate}`);
       if (found && found !== realDigest && found !== was[2]) older = { tag: candidate, digest: found };
+      if (older) break;
     }
-    if (!older) throw new Error(`node ${nodeTag} has no older release on its line to forge a digest from`);
+    if (!older) throw new Error(`node ${nodeTag} has no older release of its major to forge a digest from`);
     dockerfile.after = dockerfile.after.replace(NODE_FROM, `FROM node:${nodeTag}@${older.digest}${rest}`);
     const at = test === 'X1b' ? '2020-01-01T00:00:00.000Z' : new Date(Date.parse(judged)).toISOString();
     return {

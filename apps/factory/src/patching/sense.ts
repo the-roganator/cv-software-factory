@@ -5,12 +5,14 @@
  * from a sense that stopped. It keeps nothing between passes: the last day is the store's, so a restart appends nothing
  * new unless something changed.
  *
- * A pass that finds a pin the cluster does not run yet (`not-running`) that the store's last day does not have appends
- * nothing and reads again in five minutes, until the row has stood half an hour (`SETTLED_MS`), and then appends the
- * day as it is: the row is Argo
- * CD's rollout in flight, or the scan's list a commit behind the cluster, far more often than anything Martin must do,
- * and either is gone within the half hour. The row is known by the key the line counts it by (`rowKey`), so what the sense
- * holds back is what the line would count. The moves still go to triage from a pass that waits.
+ * A pass that finds a row of a rollout or a scan in flight that the store's last day does not have appends nothing and
+ * reads again in five minutes, until the row has stood half an hour (`SETTLED_MS`), and then appends the day as it is.
+ * Such a row is a pin the cluster does not run yet (`not-running`), or a pod that runs an image the list names at other
+ * references only (`unlisted-image` of a listed repository), as the pods a rollout has already moved do while the scan
+ * of the commit they came from has not ended: far more often than anything Martin must do, and gone within the half
+ * hour. An image of a repository the list does not name at all waits for nothing. The row is known by the key the line
+ * counts it by (`rowKey`), so what the sense holds back is what the line would count. The moves still go to triage from
+ * a pass that waits.
  *
  * A read that fails, of either repository's moves or pull requests or of the cluster, appends nothing and says so: a
  * day is never made from part of what it says. A pass the worker's door refused outright, as when a deploy restarts the sense and the worker
@@ -24,7 +26,8 @@ import type { Logger } from 'pino';
 import type { Sql } from 'postgres';
 import type { Moves } from '../github/scanning.ts';
 import type { Outbox } from '../outbox.ts';
-import { compare } from './compare.ts';
+import { parseReference } from '../vulnerabilities/reference.ts';
+import { compare, type Row } from './compare.ts';
 import { type Day, dayOf, type PatchPull, type RepositoryRead, rowKey, sameDay, scannedOf } from './day.ts';
 import type { RunningContainer } from './running.ts';
 import { KEEP_DAY_HOURS, type Next, SETTLED_MS, SETTLING_MS } from './schedule.ts';
@@ -50,8 +53,8 @@ export type Pass =
    */
   | { pass: 'refused'; why: string[] }
   /**
-   * The cluster does not run a pin yet that the last day did not say so of: nothing is appended while it may settle.
-   * `rows` are the new rows' keys.
+   * A row of a rollout or a scan in flight that the last day did not have (`settles`): nothing is appended while it
+   * may settle. `rows` are the new rows' keys.
    */
   | { pass: 'settling'; rows: string[] }
   | { pass: 'not-real' };
@@ -115,6 +118,30 @@ export function exitCode(result: Pass): number {
   return result.pass === 'failed' ? 1 : result.pass === 'refused' || result.pass === 'settling' ? 75 : 0;
 }
 
+/**
+ * Whether a row may be a rollout or a scan in flight, which the day waits on while it is new: a pin the cluster does not
+ * run yet, or a pod that runs an image whose repository the list names (`listed`) at other references only, as the pods
+ * a rollout has moved do until the scan of their commit ends. A pod running an image of a repository no item names, or
+ * a digest the scan never read of a listed reference (a tag rebuilt upstream), is no deploy's, and waits for nothing.
+ */
+export function settles(row: Row, listed: ReadonlySet<string>): boolean {
+  return (
+    row.row === 'not-running' || (row.row === 'unlisted-image' && listed.has(parseReference(row.image).repository))
+  );
+}
+
+/** What the rows a pass waits on are, in the words of its log: `the cluster ${words}, so the day is read again …`. */
+export function settlingWords(rows: Row[]): string {
+  const pins = rows.filter((row) => row.row === 'not-running').length;
+  const images = rows.length - pins;
+  return [
+    pins && `does not run ${pins === 1 ? 'a pin' : `${pins} pins`} yet`,
+    images && `runs ${images === 1 ? 'an image' : `${images} images`} the scan's list does not have yet`,
+  ]
+    .filter(Boolean)
+    .join(', and ');
+}
+
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export class PatchingSense {
@@ -128,7 +155,7 @@ export class PatchingSense {
   /** How many passes in a row the worker's door has refused. */
   #refused = 0;
   /**
-   * Each `not-running` row the last day does not have, by its key, and when this sense first read it: the day waits
+   * Each row that may settle (`settles`) the last day does not have, by its key, and when this sense first read it: the day waits
    * while any has stood less than `SETTLED_MS`. A row that goes is forgotten, and one that comes back stands anew; a
    * pass that fails or is refused before it compares changes nothing here, so its row has stood since it was first
    * read, neither anew nor sooner. A sense restarted holds each from its own first read, so a pass waits only while
@@ -239,10 +266,14 @@ export class PatchingSense {
     // sense that stopped.
     const kept = now.getTime() - (last?.at ?? 0) < KEEP_DAY_HOURS * 3_600_000;
     const unchanged = sameDay(day, last?.day ?? null) && kept;
-    // A pin the cluster does not run yet, new since the last day, is most often a rollout or a scan in flight: the day
-    // waits until each has stood half an hour, and never past the age at which a day is appended whatever it says.
+    // A row of a rollout or a scan in flight, new since the last day: the day waits until each has stood half an hour,
+    // and never past the age at which a day is appended whatever it says.
     const had = new Set((last?.day.rows ?? []).map(rowKey));
-    const fresh = day.rows.filter((row) => row.row === 'not-running' && !had.has(rowKey(row))).map(rowKey);
+    const listed = new Set(
+      lists.flatMap(({ scanned }) => scanned.map((image) => parseReference(image.image).repository)),
+    );
+    const freshRows = day.rows.filter((row) => settles(row, listed) && !had.has(rowKey(row)));
+    const fresh = freshRows.map(rowKey);
     for (const key of [...this.#held.keys()]) if (!fresh.includes(key)) this.#held.delete(key);
     for (const key of fresh) if (!this.#held.has(key)) this.#held.set(key, now.getTime());
     const newest = Math.max(...this.#held.values());
@@ -250,7 +281,7 @@ export class PatchingSense {
     if (settling)
       this.#log.info(
         { rows: fresh, stood: Math.floor((now.getTime() - newest) / 60_000), of: SETTLED_MS / 60_000 },
-        `patching: the cluster does not run ${fresh.length === 1 ? 'a pin' : `${fresh.length} pins`} yet, so the day is read again in ${SETTLING_MS / 60_000} minutes`,
+        `patching: the cluster ${settlingWords(freshRows)}, so the day is read again in ${SETTLING_MS / 60_000} minutes`,
       );
     else if (!unchanged) await this.#events.append(dayEvent(day, now));
     // Every pass that reads sends, the day changed or not: the same send has the same id, and the inbox keeps the first,

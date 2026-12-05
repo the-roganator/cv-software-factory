@@ -6,7 +6,7 @@
  * when the factory's scan failed with a move due within a day and the app's passed.
  *
  * The last morning holds a move in each state Patching's sheet draws: one for each group of what waits on Martin (a
- * major the level holds, a third-party action's pull request of Dependabot's, the agent loop's bench run, a move undone
+ * major the level holds, a pull request of Dependabot's for a workflow's pin, the agent loop's bench run, a move undone
  * on main holding another with it, changes asked for, a head taken out of the queue, checks failed on every try, a
  * branch someone else holds, a refusal of the pin step, a workflow's pin, the cluster, a line no longer built, an image
  * no pin names), and of what moves by itself (checks running, in the merge queue, not judged yet, waiting its day, a

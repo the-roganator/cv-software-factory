@@ -24,7 +24,7 @@ const fixture = (name: string) => JSON.parse(readFileSync(join(FIXTURES, name), 
 const CONFIG = readFileSync(join(FIXTURES, 'dependabot.yml'), 'utf8');
 
 const RUN = 42000000001;
-const RUNS_PATH = `/repos/${REPO}/actions/workflows/vulnerabilities.yml/runs?branch=main&status=completed&exclude_pull_requests=true&per_page=20&page=1`;
+const RUNS_PATH = `/repos/${REPO}/actions/workflows/vulnerabilities.yml/runs?branch=main&exclude_pull_requests=true&per_page=20&page=1`;
 const artifactsPath = (run: number, name: string) =>
   `/repos/${REPO}/actions/runs/${run}/artifacts?name=${name}&per_page=10`;
 

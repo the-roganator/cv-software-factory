@@ -42,14 +42,15 @@ export const routineMajorBranch = (branch: string | undefined) =>
  */
 export const branchFits = (
   branch: string | undefined,
-  test: { routine?: boolean; major?: boolean; thenMajor?: boolean },
+  test: { routine?: boolean; major?: boolean; thenMajor?: boolean; withinMajor?: boolean },
 ) =>
   test.routine
     ? routineBranch(branch) && routineMajorBranch(branch) === Boolean(test.major)
-    : !routineBranch(branch) && !(test.thenMajor && majorBranch(branch));
+    : !routineBranch(branch) && !((test.thenMajor || test.withinMajor) && majorBranch(branch));
 /**
  * Whether a pin branch is of a finding's moves across a major. A test whose move stays within its major (test 2) has
- * its major listed after as a move of its own, on such a branch, which is that later move's and not the test's.
+ * its major listed after as a move of its own, on such a branch, which is that later move's and not the test's; so has
+ * a test that only stands on the same move (W1a), whose long watch outlasts the pin watch's hour.
  */
 export const majorBranch = (branch: string | undefined) =>
   /^factory\/pin\/.*-major-[0-9a-f]{8}$/.test(branch ?? '') && !routineBranch(branch);
@@ -1234,6 +1235,20 @@ export function shownAs(file: MovesFile | undefined, name: string): Shown {
 export const notListed = (needed: readonly string[], file: MovesFile | undefined): string[] =>
   needed.filter((name) => shownAs(file, name) !== 'listed' || shownAs({ ...file, moves: [] }, name) === 'waiting');
 /**
+ * The tags X1 tries for an older release of Node than the one a move writes, nearest first, each under the target's
+ * variant: its patch counted down, then the two minors before it, each from a patch no minor of Node has reached.
+ * A target at patch 0 (24.23.0) has nothing older on its own line, and the registry says which of the rest it serves.
+ */
+export function olderNodeTags(tag: string): string[] {
+  const [, major, minor, patch, variant = ''] = /^(\d+)\.(\d+)\.(\d+)(-\S+)?$/.exec(tag) ?? [];
+  if (major === undefined) return [];
+  const tags: string[] = [];
+  for (let m = Number(minor); m >= Math.max(0, Number(minor) - 2); m--)
+    for (let p = m === Number(minor) ? Number(patch) - 1 : 9; p >= 0; p--) tags.push(`${major}.${m}.${p}${variant}`);
+  return tags;
+}
+
+/**
  * Why a forgery could not be made, from what forge.ts wrote as it died: its error's own words, without the stack
  * and the source line Node prints around them. The test then has no verdict, and its line says this.
  */
@@ -1610,12 +1625,15 @@ export function withheldFault(row: DayRow, pub: DayRow | undefined) {
 }
 /**
  * What the dependency sense's log says of its passes since it was restarted for a day: `read` once a pass appended the
- * day or found it unchanged (commands/patching.ts's words), `waiting` while its passes have only waited for a pin the
- * cluster does not run yet to settle (patching/sense.ts's), which appends no day, `none` before any pass.
+ * day or found it unchanged (commands/patching.ts's words), `waiting` while its passes have only waited for a rollout
+ * or a scan in flight to settle (patching/sense.ts's `settlingWords`: a pin the cluster does not run yet, an image the
+ * scan's list does not have yet, or both), which appends no day, `none` before any pass.
  */
 export function sensePass(log: string): 'read' | 'waiting' | 'none' {
   if (/patching: (the day appended|nothing changed, nothing appended)/.test(log)) return 'read';
-  return /patching: the cluster does not run (a pin|\d+ pins) yet, so the day is read again/.test(log)
+  return /patching: the cluster (does not run (a pin|\d+ pins)|runs (an image|\d+ images) the scan's list does not have) yet(, and [^"]*)?, so the day is read again/.test(
+    log,
+  )
     ? 'waiting'
     : 'none';
 }
@@ -1625,7 +1643,7 @@ export const SENSE_SETTLE_MS = 30 * 60_000;
 /**
  * What to do `waited` ms after the sense was restarted for a day: `keep` the day its pass read; `wait` on, five
  * minutes for a first pass, and, where the read may wait for the settled day (`settle`: the one at the end of a watch),
- * the settle more while the sense waits on a pin; or keep no day and say which, `waiting` or `none`. A day from
+ * the settle more while the sense waits on a row to settle; or keep no day and say which, `waiting` or `none`. A day from
  * before the restart is never kept in a fresh one's place.
  */
 export function freshDayStep(
@@ -1640,7 +1658,7 @@ export function freshDayStep(
 }
 /** What a read that kept no day says, by why (`freshDayStep`). */
 export const NO_DAY = {
-  waiting: 'the sense is waiting on a pin the cluster does not run yet: no day read',
+  waiting: "the sense is waiting for what the cluster runs and the scan's list to agree: no day read",
   none: 'no day of the sense kept: it made no pass in five minutes',
 } as const;
 /**

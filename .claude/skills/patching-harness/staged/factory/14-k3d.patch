@@ -1,10 +1,10 @@
 # Test 14, a mise pin: k3d back to 5.8.3 in mise.lock, whose k3d-proxy and k3d-tools images 5.9.0 fixes.
 diff --git a/mise.lock b/mise.lock
-index d3220d41..0406ce49 100644
+index ad6e0841..49380e4a 100644
 --- a/mise.lock
 +++ b/mise.lock
-@@ -168,29 +168,29 @@ checksum = "sha256:34bec4eba761ba5c16d1965ee6b8f5b0abe5993974a802274e2a4f0418893
- url = "https://get.helm.sh/helm-v4.3.1-darwin-amd64.tar.gz"
+@@ -167,29 +167,29 @@ checksum = "sha256:9e0068e9ae18c441d27388190ee7f53ae65eba44bfe910b40bdac44c4b51f
+ url = "https://get.helm.sh/helm-v4.3.2-darwin-amd64.tar.gz"
  
  [[tools.k3d]]
 -version = "5.9.0"
@@ -45,4 +45,4 @@ index d3220d41..0406ce49 100644
 +url_api = "https://api.github.com/repos/k3d-io/k3d/releases/assets/229450076"
  
  [[tools.kubectl]]
- version = "1.37.2"
+ version = "1.37.3"

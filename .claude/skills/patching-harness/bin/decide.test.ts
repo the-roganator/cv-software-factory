@@ -40,6 +40,7 @@ import {
   NO_DAY,
   NO_VERDICT,
   notListed,
+  olderNodeTags,
   PIN_PASS_LIMIT_MS,
   PIN_PASS_MS,
   type PodFacts,
@@ -143,6 +144,8 @@ describe('the kind of move a test stands on', () => {
     const within = 'factory/pin/deploy-base-telemetry-prometheus.yaml-3f6ae1f0';
     expect([within, major].map((b) => branchFits(b, { thenMajor: true }))).toEqual([true, false]);
     expect([within, major].map((b) => branchFits(b, {}))).toEqual([true, true]);
+    // W1a stands on the same move and judges nothing of the major: the major's pull request is not its own either.
+    expect([within, major].map((b) => branchFits(b, { withinMajor: true }))).toEqual([true, false]);
     expect([plain, held, behind, across].map((b) => branchFits(b, { routine: true }))).toEqual([
       false,
       false,
@@ -1472,6 +1475,27 @@ describe('content that waits a day', () => {
   });
 });
 
+describe('the older Node X1 forges a digest from', () => {
+  it("counts the target's patch down first, under its variant", () => {
+    expect(olderNodeTags('24.22.3-alpine3.24').slice(0, 3)).toEqual([
+      '24.22.2-alpine3.24',
+      '24.22.1-alpine3.24',
+      '24.22.0-alpine3.24',
+    ]);
+  });
+  it('goes to the minor before for a target at patch 0, and no further than two minors', () => {
+    const tags = olderNodeTags('24.23.0-alpine3.24');
+    expect(tags[0]).toBe('24.22.9-alpine3.24');
+    expect(tags).toContain('24.22.3-alpine3.24');
+    expect(tags.at(-1)).toBe('24.21.0-alpine3.24');
+  });
+  it('stops at the major, and names nothing for a tag that is no release', () => {
+    expect(olderNodeTags('24.0.0')).toEqual([]);
+    expect(olderNodeTags('24.1.0').at(-1)).toBe('24.0.0');
+    expect(olderNodeTags('lts-alpine')).toEqual([]);
+  });
+});
+
 describe("what a baseline's scan lists, before a pass", () => {
   const clears = (c: Partial<Record<'CRITICAL' | 'HIGH' | 'MEDIUM', number>>) => ({
     CRITICAL: 0,
@@ -1843,6 +1867,10 @@ describe('the day a restarted sense is asked for', () => {
   const waits =
     '{"rows":["not-running o/r x"],"pass":1,"of":6,"msg":"patching: the cluster does not run a pin yet, so the day is read again in 5 minutes"}';
   const four = '{"msg":"patching: the cluster does not run 4 pins yet, so the day is read again in 5 minutes"}';
+  const image =
+    '{"msg":"patching: the cluster runs an image the scan\'s list does not have yet, so the day is read again in 5 minutes"}';
+  const both =
+    '{"msg":"patching: the cluster does not run a pin yet, and runs 2 images the scan\'s list does not have yet, so the day is read again in 5 minutes"}';
   const started = '{"msg":"patching: reading now, then each hour"}';
 
   it('is read once a pass appended or found nothing changed, and waiting while its passes only wait on a pin', () => {
@@ -1850,6 +1878,8 @@ describe('the day a restarted sense is asked for', () => {
     expect(sensePass(started)).toBe('none');
     expect(sensePass(`${started}\n${waits}`)).toBe('waiting');
     expect(sensePass(`${started}\n${four}\n${four}`)).toBe('waiting');
+    expect(sensePass(`${started}\n${image}`)).toBe('waiting');
+    expect(sensePass(`${started}\n${both}`)).toBe('waiting');
     expect(sensePass(`${started}\n${waits}\n{"msg":"patching: the day appended"}`)).toBe('read');
     expect(sensePass(`${started}\n{"msg":"patching: nothing changed, nothing appended"}`)).toBe('read');
   });
@@ -1865,6 +1895,8 @@ describe('the day a restarted sense is asked for', () => {
     expect(freshDayStep('waiting', 34 * min, true)).toBe('wait');
     expect(freshDayStep('waiting', 35 * min, true)).toBe('waiting');
     expect(SENSE_PASS_MS + SENSE_SETTLE_MS).toBe(35 * min);
-    expect(NO_DAY.waiting).toBe('the sense is waiting on a pin the cluster does not run yet: no day read');
+    expect(NO_DAY.waiting).toBe(
+      "the sense is waiting for what the cluster runs and the scan's list to agree: no day read",
+    );
   });
 });

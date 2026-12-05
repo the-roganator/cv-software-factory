@@ -199,6 +199,10 @@ describe('what Patching’s rows say', () => {
     expect(leftWords(row(mine, 'example/setup-tool'))).toBe(
       'Left as it is, nothing comes due. Dependabot keeps it up to date.',
     );
+    // A row stands by Dependabot's pull request only for a pin in a workflow that the scan lists.
+    expect(whyWords(row(mine, 'example/setup-tool'), MARTIN)).toBe(
+      'A routine update of a workflow’s pin: no finding asks for it. Dependabot opened #1350, and a workflow’s pin is yours to merge at every level.',
+    );
     expect(leftWords(row(mine, '@example/tokens'))).toMatch(/, for it and the one it holds\.$/);
     expect(whyWords(row(mine, 'example-metrics'), VISITOR)).toMatch(/^Martin asked for changes on #1355/);
   });

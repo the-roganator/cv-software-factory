@@ -20,16 +20,20 @@ afterEach(async () => {
 });
 
 /**
- * A port the OS gives, held by this test, or given back for the worker to listen on. One given back may be taken by
- * another program before the worker has it, so what the tests check is not the port but the process: every server the
- * worker opened is closed, whichever port it could not have.
+ * Ports the OS gives, one for each flag: held by this test where it is true, or given back for the worker to listen on.
+ * All are had before any is given back, so the OS cannot give one twice. One given back may be taken by another program
+ * before the worker has it, so what the tests check is not the port but the process: every server the worker opened is
+ * closed, whichever port it could not have.
  */
-async function port(hold = false): Promise<number> {
-  const s = createServer();
-  const { port } = await listenLocal(s);
-  if (hold) held.push(s);
-  else await new Promise((resolve) => s.close(resolve));
-  return port;
+async function ports(...hold: boolean[]): Promise<number[]> {
+  const opened = await Promise.all(
+    hold.map(async () => {
+      const s = createServer();
+      return { s, port: (await listenLocal(s)).port };
+    }),
+  );
+  await Promise.all(opened.map(({ s }, i) => (hold[i] ? held.push(s) : new Promise((resolve) => s.close(resolve)))));
+  return opened.map(({ port }) => port);
 }
 
 /** A server the worker asked to listen: whether it did, and whether it has closed since, its port given back. */
@@ -56,7 +60,7 @@ const allClosed = (opened: Opened[]) => opened.filter((o) => o.listened && !o.cl
 
 describe('the GitHub worker, when a port it is given is taken', () => {
   it('closes every server it opened when the last door cannot listen', { timeout: 60_000 }, async () => {
-    const [main, door, attack] = [await port(), await port(), await port(true)];
+    const [main, door, attack] = await ports(false, false, true);
     const opened = servers();
     const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
     const config = configFromEnv({
@@ -77,7 +81,7 @@ describe('the GitHub worker, when a port it is given is taken', () => {
   });
 
   it('closes the sense’s door when the main port cannot listen', async () => {
-    const [main, door] = [await port(true), await port()];
+    const [main, door] = await ports(true, false);
     const opened = servers();
     const config = configFromEnv({ PORT: String(main), PATCHING_PORT: String(door) });
     await expect(startGitHubWorker(config, pino({ level: 'silent' }))).rejects.toThrow();

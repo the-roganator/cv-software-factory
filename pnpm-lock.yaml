@@ -374,8 +374,8 @@ importers:
         specifier: ^4.2.0
         version: 4.2.0
       release-please:
-        specifier: ^17.11.2
-        version: 17.11.2(supports-color@7.2.0)
+        specifier: ^17.12.0
+        version: 17.12.0(supports-color@7.2.0)
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
@@ -2479,8 +2479,8 @@ packages:
   reflect-metadata@0.2.2:
     resolution: {integrity: sha512-urBwgfrvVP/eAyXx4hluJivBKzuEbSQs9rKWCrCkbSxNv8mxPcUZKeuoF3Uy4mJl3Lwprp6yy5/39VWigZ4K6Q==}
 
-  release-please@17.11.2:
-    resolution: {integrity: sha512-we0+NgyHjvczxrilD6aujnRNuASd65Jem0dY5evevxSZvz8BnKnB/QRN3UzGA229fcV09lKCYbqeE9HgkXzGmA==}
+  release-please@17.12.0:
+    resolution: {integrity: sha512-bvBgcueTiWuReTp/NInVJtL+g0Yi89Mwfm9rZFBjJp1ZcDbS7EFt8fY2NEViVKFhNxEEtMs+fuVY96dEnKrumw==}
     engines: {node: '>=22.0.0'}
     hasBin: true
 
@@ -4690,7 +4690,7 @@ snapshots:
 
   reflect-metadata@0.2.2: {}
 
-  release-please@17.11.2(supports-color@7.2.0):
+  release-please@17.12.0(supports-color@7.2.0):
     dependencies:
       '@conventional-commits/parser': 0.4.1
       '@google-automations/git-file-utils': 3.2.1

@@ -335,7 +335,7 @@ svg { display: block; width: 100%; height: 100%; overflow: visible; }
   :host(:not([motion="off"])) .s-working .build-arm,
   :host(:not([motion="off"])) .s-returning .build-arm { animation: hammer .7s ease-in-out infinite; }
   :host(:not([motion="off"])) .s-working .gate-boom,
-  :host(:not([motion="off"])) .s-returning .gate-boom { animation: wobble 1.2s ease-in-out infinite; }
+  :host(:not([motion="off"])) .s-returning .gate-boom { animation: boom 1.5s ease-in-out infinite; }
   :host(:not([motion="off"])) .s-working .lens,
   :host(:not([motion="off"])) .s-returning .lens { animation: read 4.8s ease-in-out .9s infinite; }
   :host(:not([motion="off"])) .s-working .paper,
@@ -394,7 +394,9 @@ ${COMPASS_KEYFRAMES}
 @keyframes tick-2    { 0%, 53% { opacity: 0; } 55%, 94% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes tick-3    { 0%, 85% { opacity: 0; } 87%, 94% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes hammer    { 0%, 100% { transform: rotate(-32deg); } 55% { transform: rotate(14deg); } }
-@keyframes wobble    { 0%, 100% { transform: rotate(-12deg); } 50% { transform: rotate(-3deg); } }
+/* The barrier lifts for a check and drops behind it, past level and back: a pass opens it further and holds it. */
+@keyframes boom      { 0%, 8% { transform: rotate(0deg); } 36%, 50% { transform: rotate(-36deg); } 74% { transform: rotate(6deg); }
+                       84% { transform: rotate(-3deg); } 92% { transform: rotate(1deg); } 100% { transform: rotate(0deg); } }
 @keyframes bob       { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 @keyframes sparks    { 0% { opacity: 1; transform: scale(1); } 6% { opacity: .2; transform: scale(1.25); } 10% { opacity: 1; transform: scale(.9); } 16%, 100% { opacity: 0; } }
 @keyframes rattle    { 0%, 64%, 100% { transform: translate(0, 0) rotate(0); }

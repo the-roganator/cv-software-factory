@@ -46,7 +46,7 @@ After each pause:
 |---|---|
 | Enough requests to judge | At least 100 are sent to the canary by the traffic split over the step's three minutes, counted at Traefik, whose metrics Prometheus scrapes, so the journeys' own requests to the canary do not count. Otherwise the step fails, saying so |
 | Errors | The canary's share of 5xx answers is no more than a point above the baseline's |
-| Latency | Its p99 is no more than a quarter, or 100 ms if that is more, above the baseline's |
+| Latency | Its p99 is no more than a quarter, or 25 ms if that is more, above the baseline's |
 | Journeys | No check regresses (below) |
 
 ### `website-background`

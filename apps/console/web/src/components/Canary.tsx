@@ -19,6 +19,8 @@ import {
   CUT,
   controlsOf,
   type Fig,
+  failedAfter,
+  failedFigures,
   failedLooks,
   figureOf,
   firstMeasured,
@@ -304,10 +306,14 @@ function Fresh({
     const node = td.firstChild;
     const from = before.value;
     if (value === null || from === null || from === value || !(node instanceof Text)) return;
-    const start = performance.now();
     node.nodeValue = written(unit, from);
+    // Timed by the frames' own clock, from the first, and never back: a clock that jumps, either way, ends the count
+    // or holds it, and cannot carry the figure outside the two it counts between.
+    let start: number | undefined;
+    let k = 0;
     let frame = requestAnimationFrame(function step(now) {
-      const k = Math.min(1, (now - start) / COUNT_MS);
+      start ??= now;
+      k = Math.max(k, Math.min(1, (now - start) / COUNT_MS));
       node.nodeValue = written(unit, from + (value - from) * (1 - (1 - k) ** 3));
       if (k < 1) frame = requestAnimationFrame(step);
     });
@@ -538,6 +544,7 @@ function Measures({
           <>
             At the {m.weight}% step ·{' '}
             {r.dryRun ? `recorded ${clockSeconds(m.at)} by the dry run` : `measured ${clockSeconds(m.at)}`}
+            {r.end && failedAfter(r.end, m) && ` · failed ${clockSeconds(r.end.at)}`}
           </>
         ) : (
           `At the ${r.weight}% step · measuring until ${until === undefined ? '' : clockSeconds(until)}`
@@ -609,11 +616,15 @@ function Measures({
           }
           const measure = m?.stepped.analysis.measures.find((x) => x.name === name);
           const phase = m ? phaseOf(r, m, name) : 'running';
-          const [canary, baseline] = m
-            ? [figureOf(r, m, name, 'canary'), figureOf(r, m, name, 'baseline')]
-            : ['—', '—'];
           // How far over its limit the rollback's look of it went, where one run failed it and said by how much.
           const condemned = phase === 'failed' || phase === 'judged';
+          // And the figures that look compared, not the step's, which passed before it.
+          const atFailure = condemned ? failedFigures(r.end, name) : undefined;
+          const [canary, baseline] = atFailure
+            ? [atFailure.canary, atFailure.baseline]
+            : m
+              ? [figureOf(r, m, name, 'canary'), figureOf(r, m, name, 'baseline')]
+              : ['—', '—'];
           const [f, ...more] = condemned ? failedOf(name) : [];
           const over =
             f && !more.length && JUDGED.has(name) && f.value !== null && f.limit !== null

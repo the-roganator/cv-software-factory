@@ -156,7 +156,7 @@ export function queries(r: Release) {
     /** The canary's share of 5xx answers, less the baseline's. */
     errors: judged(`  (\n    ${errorShare('canary')}\n  )\n-\n  (\n    ${errorShare('stable')}\n  )`),
     /**
-     * How far the canary's latency is past the most it may be: the baseline's, and a quarter more or 100 ms more,
+     * How far the canary's latency is past the most it may be: the baseline's, and a quarter more or 25 ms more,
      * whichever is more. Above nought fails.
      */
     latency: judged(

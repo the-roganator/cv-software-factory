@@ -278,7 +278,7 @@ describe('the judgement, flag on as the canary and flag off as its baseline', ()
   });
 
   it('passes a fast route a little slower, by the canary’s minimum seconds', () => {
-    // Off's tail is 100 ms; on's 180 ms is 80% slower, but under 100 ms more.
+    // Off's tail is 20 ms; on's 40 ms is twice as slow, but under 25 ms more.
     const fast = (ids: readonly string[], at: string) =>
       ids.flatMap((id) =>
         series(id, '2xx', [
@@ -286,7 +286,7 @@ describe('the judgement, flag on as the canary and flag off as its baseline', ()
           ['+Inf', 40],
         ]),
       );
-    const figures = figuresOf([...fast(sides.on, '0.18'), ...fast(sides.off, '0.1')], sides);
+    const figures = figuresOf([...fast(sides.on, '0.04'), ...fast(sides.off, '0.02')], sides);
     expect(figures.on.p99Seconds).toBeGreaterThan((figures.off.p99Seconds as number) * 1.25);
     expect(judge(figures.on, figures.off, window)).toEqual({ kind: 'judged', outcome: 'passed' });
   });

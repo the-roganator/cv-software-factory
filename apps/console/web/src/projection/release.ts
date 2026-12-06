@@ -184,7 +184,7 @@ export type CanaryView = { state: 'none' } | { state: 'shown'; release: Release 
 export const MEASURES = [
   ['enough-requests', 'Requests', 'at least 100 in the window'],
   ['errors', 'Errors', '5xx share · fails a point above'],
-  ['latency', 'Latency', 'p99 · fails 25% and 100 ms above'],
+  ['latency', 'Latency', 'p99 · fails 25% and 25 ms above'],
   ['journeys', 'Journeys', 'fails on a check failing here alone, twice'],
 ] as const;
 
@@ -192,7 +192,7 @@ export const MEASURES = [
  * How far above the baseline each may be before it fails, in its own unit: points of 5xx share, and ms of p99 at the
  * least. After a promotion no limit is drawn, and these keep a line's scale as it was while one was.
  */
-export const ALLOWED = { errors: 1, latency: 100 } as const;
+export const ALLOWED = { errors: 1, latency: 25 } as const;
 
 /** A measure by the name the panel gives it: "Errors". */
 export const measureLabel = (name: string): string => MEASURES.find(([n]) => n === name)?.[1] ?? name;
@@ -1232,6 +1232,29 @@ export function figureOf(r: Release, m: Measured, name: string, side: 'canary' |
   if (name === 'journeys') return out(f.journeys);
   return countCell(f.requests ?? (side === 'canary' ? analysis.requests : null));
 }
+
+/**
+ * Each version's figure of a measure the analysis's rollback failed, written as a step's: where the one run that
+ * failed it compared them (`versionsAt`), which a look after the step can be, and then the step's own figures passed
+ * and would contradict the verdict beside them. Undefined for any other end, for Martin's abort of a canary judged
+ * bad, whose figures are the step's or look's that judged it, for a measure the rollback did not fail or more than
+ * one run failed, and where the rollback has no figure for both versions: then the table keeps the step's.
+ */
+export function failedFigures(end: End | undefined, name: string): { canary: string; baseline: string } | undefined {
+  if (end?.kind !== 'rolled-back' || end.by !== 'analysis') return undefined;
+  const [f, ...more] = end.failed.filter((x) => x.name === name);
+  const both = f && !more.length ? versionsAt(f) : undefined;
+  if (!both) return undefined;
+  const cell = (x: number) => (name === 'latency' ? msCell(Math.round(x)) : `${x.toFixed(2)}%`);
+  return { canary: cell(both.canary), baseline: cell(both.baseline) };
+}
+
+/**
+ * Whether the table of a step writes a measure's figures from the rollback's failure, after the step was measured:
+ * its caption then says when that was, beside when the step was measured.
+ */
+export const failedAfter = (end: End, m: Measured): boolean =>
+  end.weight === m.weight && end.at > m.at && MEASURES.some(([name]) => failedFigures(end, name) !== undefined);
 
 /**
  * A measure's verdict at a step. A measure the rollback failed is failed, whatever the step's own analysis said of

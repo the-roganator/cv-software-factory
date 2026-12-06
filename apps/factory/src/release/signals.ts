@@ -25,7 +25,7 @@
  * older run still in the cluster, or a run of a release found live, was before the line watched. A retried release's
  * earlier attempts' failed runs are its own, each sent once: each failed the version the line watched.
  */
-import { cutTo, type DefectSymptom, type InboxSignal, type PayloadOf } from '@software-factory/events';
+import { cutShort, cutTo, type DefectSymptom, type InboxSignal, type PayloadOf } from '@software-factory/events';
 import { uuidFrom } from '@software-factory/triage/events';
 import type { Regression } from '../gates/journeys.ts';
 import type { RoutesWorse } from './read.ts';
@@ -71,7 +71,7 @@ export function failedMeasures(o: Observed, recorded: Recorded): FailedMeasure[]
     if (!started?.watched) return [];
     if (phase === 'inconclusive' && !rolledBackByMartin(run, record?.ends ?? [])) return [];
     return measuresOf(run)
-      .filter((measure) => measure.phase === phase && SYMPTOMS[measure.name] !== undefined)
+      .filter((measure) => measure.phase === phase && !cutShort(measure) && SYMPTOMS[measure.name] !== undefined)
       .map((measure) => ({ run, measure, started }));
   });
 }

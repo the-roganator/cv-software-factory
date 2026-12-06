@@ -71,7 +71,10 @@ export const VERDICT: Record<VerdictPhase, [word: string, tone: Tone, glyph: Gly
   running: ['measuring', 'signal', 'ring'],
   pending: ['waiting', 'faint', 'dash'],
   error: ['could not measure', 'faint', 'dash'],
-  inconclusive: ['inconclusive · waits for Martin', 'attn', 'ring'],
+  // Judged bad with auto-rollback off, which Argo Rollouts calls inconclusive: the line holds the canary for Martin.
+  inconclusive: ['held · waits for Martin', 'attn', 'ring'],
+  // Stopped before it judged anything, when another measure or the release ended its run.
+  stopped: ['not finished', 'faint', 'dash'],
   // A measure the analysis judged bad in a canary Martin then aborted: a rollback all the same.
   judged: ['judged bad', 'attn', 'cross'],
   dry: ['recorded', 'faint', 'dash'],

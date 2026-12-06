@@ -3,7 +3,14 @@
  * release that carries two work items has its events on each, and is one release here. The Canary panel draws the
  * newest; the Release station takes its figure from the one in flight.
  */
-import { measurementOf, type PayloadOf, type PublicEvent, type ReleaseControl } from '@software-factory/events';
+import {
+  condemns,
+  cutShort,
+  measurementOf,
+  type PayloadOf,
+  type PublicEvent,
+  type ReleaseControl,
+} from '@software-factory/events';
 import { STEP_UP } from '../access.ts';
 import { capital, clockSeconds, count, countdown, duration, percent, shortVersion } from '../format.ts';
 import { endsRelease, type ItemState } from './items.ts';
@@ -319,9 +326,9 @@ export const keepsLastLook = (r: Release): boolean => {
 
 /** What the analysis had against a measure before a promotion past it: a step that judged it bad, or its failed looks. */
 function against(r: Release, name: string): string {
-  const step = r.measured.findLast((m) => m.stepped.analysis.measures.some((x) => x.name === name && bad(x.phase)));
+  const step = r.measured.findLast((m) => m.stepped.analysis.measures.some((x) => x.name === name && condemns(x)));
   if (step) return `judged bad at ${step.weight}%`;
-  const fails = r.looks.filter((l) => l.measures.some((x) => x.name === name && bad(x.phase))).length;
+  const fails = r.looks.filter((l) => l.measures.some((x) => x.name === name && condemns(x))).length;
   return fails ? `${fails} of ${BACKGROUND.failures}` : '';
 }
 
@@ -339,12 +346,13 @@ export function afterFigures(
     const { canary, baseline } = liveFigures(r, name);
     const look = lookOf(r, name);
     const { words, kind } = look ? lookVerdict(r, name) : { words: 'not run', kind: 'none' as const };
-    const taken = look?.measures.find((x) => x.name === name)?.phase;
+    const measure = look?.measures.find((x) => x.name === name);
+    const taken = measure?.phase;
     // The last run's own words: a step's verdict on it ("passed at 25%") has none of them.
     const ran =
       taken === 'error'
         ? 'could not measure'
-        : taken && bad(taken)
+        : measure && condemns(measure)
           ? 'worse here'
           : look
             ? 'none worse here'
@@ -423,7 +431,7 @@ export function room(name: string, value: number, limit: number): string {
  */
 export interface LookVerdict {
   words: string;
-  kind: Stepped['analysis']['phase'] | 'none' | 'warm';
+  kind: Stepped['analysis']['phase'] | 'stopped' | 'none' | 'warm';
   ruled: boolean;
 }
 
@@ -441,8 +449,9 @@ export function lookVerdict(r: Release, name: string): LookVerdict {
   const newest = r.looks.at(-1);
   if (m && newest && m.at > newest.at) {
     const { analysis } = m.stepped;
-    const phase =
-      analysis.measures.find((x) => x.name === name)?.phase ?? (analysis.measures.length ? 'none' : analysis.phase);
+    const measure = analysis.measures.find((x) => x.name === name);
+    if (measure && cutShort(measure)) return { words: '', kind: 'stopped', ruled: false };
+    const phase = measure?.phase ?? (analysis.measures.length ? 'none' : analysis.phase);
     return { words: phase === 'successful' ? `passed at ${m.weight}%` : '', kind: phase, ruled: bad(phase) };
   }
   const look = lookOf(r, name);
@@ -455,10 +464,11 @@ export function lookVerdict(r: Release, name: string): LookVerdict {
   const taken = look?.measures.find((x) => x.name === name);
   if (!taken) return waits(name === 'journeys' ? 'waits for its first run' : `waits for ${min} requests`);
   if (taken.phase === 'error') return { words: '', kind: taken.phase, ruled: false };
+  if (cutShort(taken)) return { words: '', kind: 'stopped', ruled: false };
   // With auto-rollback off, a bad look is inconclusive rather than failed, and counts towards the pause as a failed
   // look counts towards the rollback.
-  const fails = r.looks.filter((l) => l.measures.some((x) => x.name === name && bad(x.phase))).length;
-  const failed = bad(taken.phase);
+  const fails = r.looks.filter((l) => l.measures.some((x) => x.name === name && condemns(x))).length;
+  const failed = condemns(taken);
   let words: string;
   if (name === 'journeys') words = failed ? 'worse here' : 'none worse here';
   else if (taken.value === null || taken.limit === null) {
@@ -516,7 +526,7 @@ export function pointsOf(r: Release, name: 'errors' | 'latency'): Point[] {
     if (canary === null || baseline === null) return [];
     const [c, b] = name === 'latency' ? [canary, baseline] : [canary * 100, baseline * 100];
     const limit = c - (taken.value - taken.limit) * scale;
-    return [{ at: l.at, canary: c, baseline: b, limit, failed: bad(taken.phase) }];
+    return [{ at: l.at, canary: c, baseline: b, limit, failed: condemns(taken) }];
   });
 }
 
@@ -971,20 +981,19 @@ const lookedShift = (taken: number, recorded: number) =>
  * Whichever came first is when it was judged.
  */
 function judgedBadOf(r: Building): JudgedBad | undefined {
-  const step = r.measured.findLast((m) => m.stepped.analysis.measures.some((x) => x.phase === 'inconclusive'));
+  const held = (x: Measure) => x.phase === 'inconclusive' && !cutShort(x);
+  const step = r.measured.findLast((m) => m.stepped.analysis.measures.some(held));
   const stepped: JudgedBad | undefined = step && {
     at: step.at,
     weight: step.weight,
-    measures: step.stepped.analysis.measures.filter((x) => x.phase === 'inconclusive'),
+    measures: step.stepped.analysis.measures.filter(held),
     figures: step.stepped.figures,
   };
   let looked: JudgedBad | undefined;
   const counts = new Map<string, number>();
   for (const look of [...r.looks].sort((a, b) => a.at - b.at)) {
-    for (const m of look.measures) if (m.phase === 'inconclusive') counts.set(m.name, (counts.get(m.name) ?? 0) + 1);
-    const judged = look.measures.filter(
-      (m) => m.phase === 'inconclusive' && (counts.get(m.name) ?? 0) >= BACKGROUND.failures,
-    );
+    for (const m of look.measures) if (held(m)) counts.set(m.name, (counts.get(m.name) ?? 0) + 1);
+    const judged = look.measures.filter((m) => held(m) && (counts.get(m.name) ?? 0) >= BACKGROUND.failures);
     if (judged.length) {
       looked = { at: look.at, weight: look.weight, measures: judged, figures: look.figures };
       break;
@@ -1155,8 +1164,11 @@ export const inFlight = (all: readonly Release[]) => {
 export type Tone = 'signal' | 'ok' | 'attn' | 'faint';
 /** An analysis's own phase, of a step or a measure. */
 export type Phase = Measured['stepped']['analysis']['phase'];
-/** A measure's verdict: its analysis's phase, judged bad in a canary Martin aborted, recorded by a dry run, or not measured. */
-export type VerdictPhase = Phase | 'judged' | 'dry' | 'none';
+/**
+ * A measure's verdict: its analysis's phase, stopped before it finished, judged bad in a canary Martin aborted,
+ * recorded by a dry run, or not measured.
+ */
+export type VerdictPhase = Phase | 'stopped' | 'judged' | 'dry' | 'none';
 
 /** How the release stands, as the kicker says it, in its tone. */
 export function standing(r: Release): [word: string, tone: Tone, dot: string] {
@@ -1216,7 +1228,9 @@ export function phaseOf(r: Release, m: Measured, name: string): VerdictPhase {
   if (r.dryRun) return 'dry';
   if (r.end?.kind === 'rolled-back' && r.end.weight === m.weight && r.end.failed.some((f) => f.name === name))
     return r.end.by === 'martin' ? 'judged' : 'failed';
-  return analysis.measures.find((x) => x.name === name)?.phase ?? (analysis.measures.length ? 'none' : analysis.phase);
+  const measure = analysis.measures.find((x) => x.name === name);
+  if (measure && cutShort(measure)) return 'stopped';
+  return measure?.phase ?? (analysis.measures.length ? 'none' : analysis.phase);
 }
 
 /**

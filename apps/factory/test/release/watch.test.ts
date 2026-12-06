@@ -763,7 +763,8 @@ describe('a canary the analysis judged bad, with auto-rollback off', () => {
       message: STEP_MESSAGE,
       metrics: {
         errors: { phase: 'Inconclusive', value: '[0.0213,0.0213]', inconclusive: 1 },
-        journeys: { phase: 'Successful', message: 'Metric Terminated' },
+        // Stopped in flight, which Argo Rollouts calls inconclusive too: it judged nothing.
+        journeys: { phase: 'Inconclusive', message: 'Metric Terminated' },
       },
       ...state,
     });

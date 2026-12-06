@@ -65,7 +65,7 @@
  * run's word, marked `dryRun`, so a soak goes round.
  */
 
-import { cutTo, measurementOf, type PayloadOf } from '@software-factory/events';
+import { cutShort, cutTo, measurementOf, type PayloadOf } from '@software-factory/events';
 import { release as policy } from '../../../../policy/release.ts';
 import type { Draft } from '../line/gates.ts';
 import { type Recorded, releaseName, short, type Target, type TargetRecord } from './recorded.ts';
@@ -160,7 +160,7 @@ export function judgedBadOf(
 
 /** Whether a run ended Inconclusive on one of its measures. */
 const inconclusiveOn = (run: AnalysisRun) =>
-  run.status.phase === 'Inconclusive' && measuresOf(run).some((m) => m.phase === 'inconclusive');
+  run.status.phase === 'Inconclusive' && measuresOf(run).some((m) => m.phase === 'inconclusive' && !cutShort(m));
 
 /** Who aborted, in the line's words: "Stop the line aborted", or "Martin aborted". */
 export const whoAborted = (by: PayloadOf<'release.aborted'>['by']) =>
@@ -263,7 +263,7 @@ const ENDINGS: Record<Measure['phase'], string> = {
  */
 function condemned(run: AnalysisRun, phase: 'failed' | 'inconclusive', facts: Facts): Failed[] {
   return measuresOf(run)
-    .filter((m) => m.phase === phase)
+    .filter((m) => m.phase === phase && !cutShort(m))
     .map((m) => {
       const series = facts.series.get(`${run.metadata.name}/${m.name}`);
       const result = run.status.metricResults.find((r) => r.name === m.name);
@@ -793,7 +793,7 @@ function canaryHold(
 ): Draft {
   const weight = endedAt(o, name, judged.last, attempt);
   const bad = measuresOf(judged.last)
-    .filter((m) => m.phase === 'inconclusive')
+    .filter((m) => m.phase === 'inconclusive' && !cutShort(m))
     .map((m) => (m.value !== null && m.limit !== null ? `${m.name} ${m.value} against at most ${m.limit}` : m.name));
   // The measures, and then the analysis's words, take the room left, so the reason always ends saying the canary is
   // Martin's to settle, and that auto-rollback, switched on again, does not take it from him: the run that judged it

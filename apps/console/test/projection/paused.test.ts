@@ -15,6 +15,7 @@ import {
   judgedWords,
   lookVerdict,
   measuring,
+  phaseOf,
   releases,
 } from '../../web/src/projection/release.ts';
 import { projectSheet } from '../../web/src/projection/sheet.ts';
@@ -39,6 +40,14 @@ const FIGURES = {
 const SAID = 'Metric "errors" assessed Inconclusive due to inconclusive (1) > inconclusiveLimit (0)';
 /** Errors judged bad, with auto-rollback off: 2.53 points above the baseline, where a point is the most. */
 const judged = { name: 'errors', phase: 'inconclusive', value: 0.0253, limit: 0.01, message: SAID } as const;
+/** The journeys Argo Rollouts stopped in flight when another measure ended the run: it judged nothing. */
+const stopped = {
+  name: 'journeys',
+  phase: 'inconclusive',
+  value: null,
+  limit: null,
+  message: 'Metric Terminated',
+} as const;
 const passed = (name: string) => ({ name, phase: 'successful', value: 0, limit: 0 }) as const;
 const stepped = (weight: number, measures: PayloadOf<'canary.stepped'>['analysis']['measures']) =>
   ({
@@ -90,6 +99,44 @@ describe('a canary paused for Martin', () => {
       '5xx share 3.92% against 1.39%: 2.53 points above, at most 1.00 points allowed',
     );
     expect(lookVerdict(r, 'errors')).toEqual({ words: '', kind: 'inconclusive', ruled: true });
+  });
+
+  it('holds only on what was judged: the journeys Argo Rollouts stopped when errors ended the run did not finish', () => {
+    const one = work('1')
+      .open()
+      .add(1, 'release.started', 'rollouts', started)
+      .add(4, 'canary.stepped', 'rollouts', stepped(25, [judged, stopped]));
+    const [r] = releases(one.events, [], one.at(5));
+    expect(r?.judgedBad?.measures).toEqual([judged]);
+    const m = r?.measured[0];
+    if (!r || !m) throw new Error('not measured');
+    // The panel draws the step that judged it: errors held, the journeys not finished.
+    expect([phaseOf(r, m, 'errors'), phaseOf(r, m, 'journeys')]).toEqual(['inconclusive', 'stopped']);
+  });
+
+  it('says the journeys did not finish when latency failed the step and rolled it back before they had run', () => {
+    const failed = { name: 'latency', phase: 'failed', value: 0.14, limit: 0.1 } as const;
+    const one = work('1')
+      .open()
+      .add(1, 'release.started', 'rollouts', started)
+      .add(4, 'canary.stepped', 'rollouts', {
+        ...stepped(25, [failed, stopped]),
+        analysis: { phase: 'failed', requests: 846, measures: [failed, stopped] },
+      })
+      .add(4, 'release.rolled-back', 'rollouts', {
+        release: 'r1',
+        version: 'v1.0.1',
+        restored: 'v1.0.0',
+        weight: 25,
+        reason: 'Metric "latency" assessed Failed',
+        failed: [failed],
+        dryRun: false,
+        by: 'analysis',
+      });
+    const [r] = releases(one.events, [], one.at(5));
+    const m = r?.measured[0];
+    if (!r || !m) throw new Error('not measured');
+    expect([phaseOf(r, m, 'latency'), phaseOf(r, m, 'journeys')]).toEqual(['failed', 'stopped']);
   });
 
   it('offers only Promote fully, past the verdict, and Abort, which counts as a rollback', () => {

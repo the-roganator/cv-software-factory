@@ -2180,7 +2180,7 @@ const count = (x) => x.toLocaleString('en-GB');
 // The analysis's phases: successful, failed, running and pending, then error (it could not measure, and tries again)
 // and inconclusive (Argo Rollouts pauses the release until someone decides).
 const VERDICT = { passed: ['passed', 'ok', 'check'], failed: ['failed', 'attn', 'cross'], measuring: ['measuring', 'signal', 'ring'], waiting: ['waiting', 'faint', 'dash'],
-  error: ['could not measure', 'faint', 'dash'], inconclusive: ['inconclusive · waits for Martin', 'attn', 'ring'], dry: ['recorded', 'faint', 'dash'] };
+  error: ['could not measure', 'faint', 'dash'], inconclusive: ['held · waits for Martin', 'attn', 'ring'], dry: ['recorded', 'faint', 'dash'] };
 const verdict = (k, bare = false) => { const [w, t, g] = VERDICT[k]; return `<span class="v tone-${t}">${glyph(g)}${bare ? `<span class="sr">${w}</span>` : w}</span>`; };
 // The four measures, with how each is judged, in the words of policy/release.ts.
 const MEASURES = [

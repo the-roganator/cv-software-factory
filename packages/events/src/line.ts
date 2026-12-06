@@ -497,6 +497,20 @@ export const sameVersion = (a: string, b: string) =>
  */
 export const measurementOf = (m: { name: string; at: string }) => `${m.name}@${Date.parse(m.at)}`;
 
+/**
+ * Whether Argo Rollouts stopped a measure before it finished: when another measure ends its run, or the release ends,
+ * it terminates a measurement still in flight, such as the journeys' Job, and calls it inconclusive (or successful),
+ * with these words. It judged nothing then.
+ */
+export const cutShort = (m: { message?: string | undefined }) => m.message === 'Metric Terminated';
+
+/**
+ * Whether a measure judged the canary bad: failed, or inconclusive, which is how Argo Rollouts calls a bad figure with
+ * auto-rollback off (`apps/factory/src/release/analysis.ts`), unless it was only cut short.
+ */
+export const condemns = (m: { phase: string; message?: string | undefined }) =>
+  m.phase === 'failed' || (m.phase === 'inconclusive' && !cutShort(m));
+
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /**

@@ -92,7 +92,7 @@ test('a visitor reads the canary paused for Martin, and its card, read only', as
   await expect(panel(page).locator('.canary-note')).toContainText(
     '5xx share 3.92% against 1.39%: 2.53 points above, at most 1.00 points allowed. Auto-rollback was off, so that is inconclusive rather than failed, and Argo Rollouts has paused it for Martin.',
   );
-  await expect(panel(page).getByRole('row', { name: /^Errors / })).toContainText('inconclusive · waits for Martin');
+  await expect(panel(page).getByRole('row', { name: /^Errors / })).toContainText('held · waits for Martin');
   await expect(panel(page).locator('.words')).toHaveText(SAID);
   await expect(panel(page).locator('.canary-controls dt')).toHaveText(['Promote fully', 'Abort']);
   const card = paused(page, 'Martin');

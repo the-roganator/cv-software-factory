@@ -7,7 +7,7 @@
  * split across two events, when the line read the analysis between two of its writes: each part is a look of its own,
  * and the bird hops for each, but a measure is never sour twice for the same measurement.
  */
-import { measurementOf, type PublicEvent } from '@software-factory/events';
+import { condemns, measurementOf, type PublicEvent } from '@software-factory/events';
 import { endsRelease } from './items.ts';
 
 export type Reaction =
@@ -56,7 +56,7 @@ export function hear(watch: Watch, event: PublicEvent): Reaction | undefined {
     if (!heard.length) return undefined;
     for (const m of heard) watch.measured.add(measurementOf(m));
     // A look over its limit is sour, whether it failed or, with auto-rollback off, was inconclusive.
-    return heard.some((m) => m.phase === 'failed' || m.phase === 'inconclusive') ? { kind: 'sour' } : { kind: 'hop' };
+    return heard.some(condemns) ? { kind: 'sour' } : { kind: 'hop' };
   }
   if (event.type === 'canary.stepped') {
     const { weight, analysis } = event.payload;

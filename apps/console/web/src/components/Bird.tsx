@@ -605,9 +605,10 @@ class Flyer {
     const width = `${VB.w * this.#scale()}px`;
     const x = clamp(this.#x, perch.lo, perch.hi);
     if (width === this.#el.style.width && Math.abs(perch.y - this.#y) < 0.5 && x === this.#x) return;
+    // Stopped first: a walk cut short leaves it where it had got to, and that is the place to keep.
     this.#halt();
     this.#size();
-    this.#place({ x, y: perch.y });
+    this.#place({ x: clamp(this.#x, perch.lo, perch.hi), y: perch.y });
     if (this.#mode === 'card') void this.#pace();
   }
 

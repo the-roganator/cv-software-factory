@@ -222,4 +222,28 @@ test.describe('the canary bird', () => {
     await expect(bird(page)).toBeVisible();
     expect(await bird(page).boundingBox()).toEqual(before);
   });
+
+  test('keeps the place it has walked to when the page moves under it mid-stride', async ({ page }) => {
+    // Every roll the same, so it sets off on one long stride and no head turn follows it.
+    await page.addInitScript(() => {
+      Math.random = () => 0.9;
+    });
+    await open(page);
+    await expect(bird(page)).toHaveClass(/walking/, { timeout: 10_000 });
+    const from = (await bird(page).boundingBox())?.x ?? 0;
+    // Well into the stride: further than the walk after a restart could cover in the frames below.
+    await expect(async () => {
+      expect(Math.abs(((await bird(page).boundingBox())?.x ?? from) - from)).toBeGreaterThan(40);
+    }).toPass({ timeout: 10_000 });
+    const reached = (await bird(page).boundingBox())?.x ?? from;
+    // The panel moves down a little, as it does when something above it grows: the bird is stood on it again.
+    await page.evaluate(async () => {
+      (document.querySelector('section.canary') as HTMLElement).style.marginTop = '12px';
+      await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    });
+    await onThePanel(page, bird(page));
+    const now = (await bird(page).boundingBox())?.x ?? from;
+    expect(Math.abs(now - reached)).toBeLessThan(20);
+    expect(Math.abs(now - from)).toBeGreaterThan(20);
+  });
 });

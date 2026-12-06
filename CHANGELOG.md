@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.0](https://github.com/the-roganator/cv-software-factory/compare/v0.18.0...v0.19.0) (2026-12-06)
+
+
+### Features
+
+* **console:** run the canary's bar up to each step, and say the step as it lands ([#1364](https://github.com/the-roganator/cv-software-factory/issues/1364)) ([6908918](https://github.com/the-roganator/cv-software-factory/commit/690891805ad3de5e1317b514d35cc140189077d9))
+
 ## [0.18.0](https://github.com/the-roganator/cv-software-factory/compare/v0.17.0...v0.18.0) (2026-12-05)
 
 

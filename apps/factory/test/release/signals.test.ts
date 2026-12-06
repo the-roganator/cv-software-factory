@@ -159,7 +159,11 @@ describe('a rollback’s signals', () => {
       completed: FAILED_AT,
       phase: 'Inconclusive',
       message: verdict,
-      metrics: { errors: { phase: 'Inconclusive', value: '[0.0213,0.0213]', inconclusive: 1 } },
+      metrics: {
+        errors: { phase: 'Inconclusive', value: '[0.0213,0.0213]', inconclusive: 1 },
+        // Stopped in flight when errors ended the run, which Argo Rollouts calls inconclusive too: it judged nothing.
+        journeys: { phase: 'Inconclusive', message: 'Metric Terminated' },
+      },
     });
     const ending = (type: string, payload: object) => ({
       work_item: '1290',

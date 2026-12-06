@@ -608,7 +608,7 @@ p.words {
   .measures .base-inline {
     display: block;
   }
-  /* A long verdict ("inconclusive · waits for Martin") wraps under its glyph rather than past the panel's edge. */
+  /* A long verdict ("held · waits for Martin") wraps under its glyph rather than past the panel's edge. */
   .measures .v {
     white-space: normal;
     align-items: flex-start;

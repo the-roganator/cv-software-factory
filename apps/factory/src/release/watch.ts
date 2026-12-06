@@ -65,7 +65,7 @@
  * run's word, marked `dryRun`, so a soak goes round.
  */
 
-import { cutTo, measurementOf, type PayloadOf } from '@software-factory/events';
+import { cutShort, cutTo, measurementOf, type PayloadOf } from '@software-factory/events';
 import { release as policy } from '../../../../policy/release.ts';
 import type { Draft } from '../line/gates.ts';
 import { type Recorded, releaseName, short, type Target, type TargetRecord } from './recorded.ts';
@@ -160,7 +160,7 @@ export function judgedBadOf(
 
 /** Whether a run ended Inconclusive on one of its measures. */
 const inconclusiveOn = (run: AnalysisRun) =>
-  run.status.phase === 'Inconclusive' && measuresOf(run).some((m) => m.phase === 'inconclusive');
+  run.status.phase === 'Inconclusive' && measuresOf(run).some((m) => m.phase === 'inconclusive' && !cutShort(m));
 
 /** Who aborted, in the line's words: "Stop the line aborted", or "Martin aborted". */
 export const whoAborted = (by: PayloadOf<'release.aborted'>['by']) =>
@@ -263,7 +263,7 @@ const ENDINGS: Record<Measure['phase'], string> = {
  */
 function condemned(run: AnalysisRun, phase: 'failed' | 'inconclusive', facts: Facts): Failed[] {
   return measuresOf(run)
-    .filter((m) => m.phase === phase)
+    .filter((m) => m.phase === phase && !cutShort(m))
     .map((m) => {
       const series = facts.series.get(`${run.metadata.name}/${m.name}`);
       const result = run.status.metricResults.find((r) => r.name === m.name);
@@ -504,12 +504,22 @@ const LOOKED: Record<Measure['phase'], string> = {
   pending: 'measuring',
 };
 
-/** What a look found, in words, worst first: `latency failed; errors passed`. */
+/**
+ * What a look found, in words, worst first: `latency failed; errors passed`. A measure Argo Rollouts stopped before it
+ * finished judged nothing, and says so: `journeys not finished`.
+ */
 function lookWords(measures: readonly Measure[]): string {
   const list = (names: string[]) =>
     names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '');
-  return (Object.keys(LOOKED) as Measure['phase'][])
-    .map((phase) => [list(measures.filter((m) => m.phase === phase).map((m) => m.name)), LOOKED[phase]])
+  const judged = measures.filter((m) => !cutShort(m));
+  const stopped = list(measures.filter(cutShort).map((m) => m.name));
+  return [
+    ...(Object.keys(LOOKED) as Measure['phase'][]).map((phase) => [
+      list(judged.filter((m) => m.phase === phase).map((m) => m.name)),
+      LOOKED[phase],
+    ]),
+    [stopped, 'not finished'],
+  ]
     .filter(([names]) => names)
     .map(([names, words]) => `${names} ${words}`)
     .join('; ');
@@ -519,7 +529,9 @@ function lookWords(measures: readonly Measure[]): string {
 export function measuresOf(run: AnalysisRun): Measure[] {
   return run.status.metricResults.slice(0, 8).map((result) => {
     const last = result.measurements.at(-1);
-    return measureOf(run, result.name, result.phase, last, result.message ?? last?.message);
+    // A measurement Argo Rollouts stopped says so on itself, whatever its result says (`cutShort`).
+    const message = last?.message === 'Metric Terminated' ? last.message : (result.message ?? last?.message);
+    return measureOf(run, result.name, result.phase, last, message);
   });
 }
 
@@ -793,7 +805,7 @@ function canaryHold(
 ): Draft {
   const weight = endedAt(o, name, judged.last, attempt);
   const bad = measuresOf(judged.last)
-    .filter((m) => m.phase === 'inconclusive')
+    .filter((m) => m.phase === 'inconclusive' && !cutShort(m))
     .map((m) => (m.value !== null && m.limit !== null ? `${m.name} ${m.value} against at most ${m.limit}` : m.name));
   // The measures, and then the analysis's words, take the room left, so the reason always ends saying the canary is
   // Martin's to settle, and that auto-rollback, switched on again, does not take it from him: the run that judged it

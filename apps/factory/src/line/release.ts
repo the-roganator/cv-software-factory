@@ -47,7 +47,7 @@
  */
 
 import { type Attributes, trace } from '@opentelemetry/api';
-import { cutTo, MAX_BROUGHT, type PayloadOf, type RawEvent, upcast } from '@software-factory/events';
+import { condemns, cutTo, MAX_BROUGHT, type PayloadOf, type RawEvent, upcast } from '@software-factory/events';
 import { fromMartin, LINE_ROLE, lastEnd, openedAsImprovement, sendSignal } from '@software-factory/store';
 import type { Logger } from 'pino';
 import type { Sql } from 'postgres';
@@ -268,7 +268,7 @@ export class Releases {
       const from = startOf(o, run);
       if (!hashes || !at || !from) continue;
       // Each measure that condemned it: failed, or judged bad with auto-rollback off (`judgedBadOf`).
-      for (const measure of measuresOf(run).filter((m) => m.phase === 'failed' || m.phase === 'inconclusive')) {
+      for (const measure of measuresOf(run).filter(condemns)) {
         try {
           const drawn = await seriesOf(prometheus, measure.name, hashes, new Date(from), new Date(at));
           if (drawn) series.set(`${run.metadata.name}/${measure.name}`, drawn);

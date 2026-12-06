@@ -184,6 +184,8 @@ export function run(state: RunState): AnalysisRun {
             startedAt: state.created,
             finishedAt: state.completed ?? state.created,
             ...('value' in m && m.value ? { value: m.value } : {}),
+            // As Argo Rollouts writes it, on the measurement as on the result.
+            ...('message' in m && m.message ? { message: m.message } : {}),
           },
         ],
       })),

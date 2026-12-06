@@ -973,7 +973,11 @@ describe('a canary the analysis judged bad, with auto-rollback off', () => {
       phase: 'Inconclusive',
       completed: t(5),
       message: BACKGROUND_MESSAGE,
-      metrics: { latency: { phase: 'Inconclusive', value: '[0.31,0.31]', inconclusive: 2 } },
+      metrics: {
+        latency: { phase: 'Inconclusive', value: '[0.31,0.31]', inconclusive: 2 },
+        // Stopped in flight when latency ended the run: it judged nothing, and says so.
+        journeys: { phase: 'Inconclusive', message: 'Metric Terminated' },
+      },
     });
     const paused = rollout({
       current: CANARY,
@@ -985,7 +989,7 @@ describe('a canary the analysis judged bad, with auto-rollback off', () => {
     const held = s.pass(paused, [judged, step(2)]);
     // The look that judged it, then the hold: an inconclusive background run pauses the release, and ends nothing.
     expect(held.drafts.get('1001')?.map((d) => [d.type, d.summary])).toEqual([
-      ['canary.measuring', 'Canary at 50%, a look: latency inconclusive; errors and journeys passed'],
+      ['canary.measuring', 'Canary at 50%, a look: latency inconclusive; errors passed; journeys not finished'],
       ['hold.started', 'Canary paused for Martin at 50%: the analysis judged it bad'],
     ]);
     expect(s.pass(abortedAt(ABORTED_AT), [judged, step(2)], { abortedBy: 'martin' }).said).toEqual({

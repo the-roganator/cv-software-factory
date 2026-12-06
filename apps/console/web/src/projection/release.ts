@@ -349,17 +349,20 @@ export function afterFigures(
     const measure = look?.measures.find((x) => x.name === name);
     const taken = measure?.phase;
     // The last run's own words: a step's verdict on it ("passed at 25%") has none of them.
+    const stopped = measure !== undefined && cutShort(measure);
     const ran =
       taken === 'error'
         ? 'could not measure'
-        : measure && condemns(measure)
-          ? 'worse here'
-          : look
-            ? 'none worse here'
-            : 'not run';
+        : stopped
+          ? 'not finished'
+          : measure && condemns(measure)
+            ? 'worse here'
+            : look
+              ? 'none worse here'
+              : 'not run';
     const said = kind === 'running' || kind === 'warm' ? words || ran : ran;
     const warm = look !== undefined && against(r, name) !== '';
-    const measured = look !== undefined && taken !== 'error';
+    const measured = look !== undefined && taken !== 'error' && !stopped;
     return { now: canary, before: baseline, words: said, kind: warm ? 'warm' : measured ? 'running' : 'none' };
   }
   if (name === 'enough-requests') {
@@ -464,10 +467,14 @@ export function lookVerdict(r: Release, name: string): LookVerdict {
   const taken = look?.measures.find((x) => x.name === name);
   if (!taken) return waits(name === 'journeys' ? 'waits for its first run' : `waits for ${min} requests`);
   if (taken.phase === 'error') return { words: '', kind: taken.phase, ruled: false };
-  if (cutShort(taken)) return { words: '', kind: 'stopped', ruled: false };
   // With auto-rollback off, a bad look is inconclusive rather than failed, and counts towards the pause as a failed
   // look counts towards the rollback.
   const fails = r.looks.filter((l) => l.measures.some((x) => x.name === name && condemns(x))).length;
+  // Stopped before it finished, it judged nothing: what earlier looks found against it stands.
+  if (cutShort(taken))
+    return fails
+      ? { words: `not finished · ${fails} of ${BACKGROUND.failures}`, kind: 'warm', ruled: true }
+      : { words: '', kind: 'stopped', ruled: false };
   const failed = condemns(taken);
   let words: string;
   if (name === 'journeys') words = failed ? 'worse here' : 'none worse here';
@@ -1196,9 +1203,17 @@ export const CUT = {
   error: 'could not be judged',
 } as const;
 
-/** A step's verdict: its analysis's phase, or failed when any of its measures failed. */
-export const stepPhase = (m: Measured): Phase =>
-  m.stepped.analysis.measures.some((x) => x.phase === 'failed') ? 'failed' : m.stepped.analysis.phase;
+/**
+ * A step's verdict: its analysis's phase, or failed when any of its measures failed. A run Argo Rollouts terminated
+ * (an abort, a promotion past it) counts a measurement it stopped as inconclusive, which can end the run so: when no
+ * measure was judged bad, the step was stopped, not held.
+ */
+export function stepPhase(m: Measured): VerdictPhase {
+  const { phase, measures } = m.stepped.analysis;
+  if (measures.some((x) => x.phase === 'failed')) return 'failed';
+  if (phase === 'inconclusive' && measures.some(cutShort) && !measures.some(condemns)) return 'stopped';
+  return phase;
+}
 
 /** A share of 5xx answers and a p99, as a table of figures writes them, the canary's or a flag's: a dash for none. */
 export const shareCell = (x: number | null | undefined) => (x == null ? '—' : percent(x, 2));

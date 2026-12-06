@@ -17,6 +17,7 @@ import {
   measuring,
   phaseOf,
   releases,
+  stepPhase,
 } from '../../web/src/projection/release.ts';
 import { projectSheet } from '../../web/src/projection/sheet.ts';
 import { work } from './support.ts';
@@ -137,6 +138,59 @@ describe('a canary paused for Martin', () => {
     const m = r?.measured[0];
     if (!r || !m) throw new Error('not measured');
     expect([phaseOf(r, m, 'latency'), phaseOf(r, m, 'journeys')]).toEqual(['failed', 'stopped']);
+  });
+
+  it('keeps what earlier looks found against a measure whose next run was stopped, and holds no step on it', () => {
+    const at = (m: number) => work('1').at(m);
+    const journeys = (minute: number, phase: 'failed' | 'inconclusive', message?: string) =>
+      ({
+        release: 'r1',
+        version: 'v1.0.1',
+        weight: 25,
+        at: new Date(at(minute)).toISOString(),
+        measures: [
+          {
+            name: 'journeys',
+            phase,
+            value: null,
+            limit: null,
+            ...(message ? { message } : {}),
+            at: new Date(at(minute)).toISOString(),
+          },
+        ],
+        figures: FIGURES,
+        dryRun: false,
+      }) satisfies PayloadOf<'canary.measuring'>;
+    const once = work('1')
+      .open()
+      .add(1, 'release.started', 'rollouts', started)
+      .add(2, 'canary.measuring', 'rollouts', journeys(2, 'failed'));
+    const stoppedToo = once.add(3, 'canary.measuring', 'rollouts', journeys(3, 'inconclusive', 'Metric Terminated'));
+    const [r] = releases(stoppedToo.events, [], stoppedToo.at(3.5));
+    if (!r) throw new Error('no release');
+    expect(lookVerdict(r, 'journeys')).toEqual({ words: 'not finished · 1 of 2', kind: 'warm', ruled: true });
+    // Only stopped: nothing against it.
+    const alone = work('1')
+      .open()
+      .add(1, 'release.started', 'rollouts', started)
+      .add(3, 'canary.measuring', 'rollouts', journeys(3, 'inconclusive', 'Metric Terminated'));
+    const [s] = releases(alone.events, [], alone.at(3.5));
+    if (!s) throw new Error('no release');
+    expect(lookVerdict(s, 'journeys')).toEqual({ words: '', kind: 'stopped', ruled: false });
+    // A step's run terminated by an abort or a promotion, inconclusive only on what it stopped, was not held.
+    const step = {
+      ...stepped(25, [passed('errors'), stopped]),
+      analysis: { phase: 'inconclusive', requests: 846, measures: [passed('errors'), stopped] },
+    } satisfies PayloadOf<'canary.stepped'>;
+    const ended = work('1')
+      .open()
+      .add(1, 'release.started', 'rollouts', started)
+      .add(4, 'canary.stepped', 'rollouts', step);
+    const [e] = releases(ended.events, [], ended.at(5));
+    const m = e?.measured[0];
+    if (!e || !m) throw new Error('not measured');
+    expect(stepPhase(m)).toBe('stopped');
+    expect(e.judgedBad).toBeUndefined();
   });
 
   it('offers only Promote fully, past the verdict, and Abort, which counts as a rollback', () => {

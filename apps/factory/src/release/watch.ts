@@ -504,12 +504,22 @@ const LOOKED: Record<Measure['phase'], string> = {
   pending: 'measuring',
 };
 
-/** What a look found, in words, worst first: `latency failed; errors passed`. */
+/**
+ * What a look found, in words, worst first: `latency failed; errors passed`. A measure Argo Rollouts stopped before it
+ * finished judged nothing, and says so: `journeys not finished`.
+ */
 function lookWords(measures: readonly Measure[]): string {
   const list = (names: string[]) =>
     names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '');
-  return (Object.keys(LOOKED) as Measure['phase'][])
-    .map((phase) => [list(measures.filter((m) => m.phase === phase).map((m) => m.name)), LOOKED[phase]])
+  const judged = measures.filter((m) => !cutShort(m));
+  const stopped = list(measures.filter(cutShort).map((m) => m.name));
+  return [
+    ...(Object.keys(LOOKED) as Measure['phase'][]).map((phase) => [
+      list(judged.filter((m) => m.phase === phase).map((m) => m.name)),
+      LOOKED[phase],
+    ]),
+    [stopped, 'not finished'],
+  ]
     .filter(([names]) => names)
     .map(([names, words]) => `${names} ${words}`)
     .join('; ');
@@ -519,7 +529,9 @@ function lookWords(measures: readonly Measure[]): string {
 export function measuresOf(run: AnalysisRun): Measure[] {
   return run.status.metricResults.slice(0, 8).map((result) => {
     const last = result.measurements.at(-1);
-    return measureOf(run, result.name, result.phase, last, result.message ?? last?.message);
+    // A measurement Argo Rollouts stopped says so on itself, whatever its result says (`cutShort`).
+    const message = last?.message === 'Metric Terminated' ? last.message : (result.message ?? last?.message);
+    return measureOf(run, result.name, result.phase, last, message);
   });
 }
 

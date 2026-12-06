@@ -2178,9 +2178,10 @@ const share = (x) => (x * 100).toFixed(2) + '%';
 const count = (x) => x.toLocaleString('en-GB');
 // A measure's verdict: [word, tone, glyph]. In flight is ink; only a pass earns green; a failure is warm.
 // The analysis's phases: successful, failed, running and pending, then error (it could not measure, and tries again)
-// and inconclusive (Argo Rollouts pauses the release until someone decides).
+// inconclusive (judged bad with auto-rollback off: Argo Rollouts pauses the release until someone decides), and
+// stopped (Argo Rollouts stopped it in flight when the run ended, so it judged nothing).
 const VERDICT = { passed: ['passed', 'ok', 'check'], failed: ['failed', 'attn', 'cross'], measuring: ['measuring', 'signal', 'ring'], waiting: ['waiting', 'faint', 'dash'],
-  error: ['could not measure', 'faint', 'dash'], inconclusive: ['held · waits for Martin', 'attn', 'ring'], dry: ['recorded', 'faint', 'dash'] };
+  error: ['could not measure', 'faint', 'dash'], inconclusive: ['held · waits for Martin', 'attn', 'ring'], stopped: ['not finished', 'faint', 'dash'], dry: ['recorded', 'faint', 'dash'] };
 const verdict = (k, bare = false) => { const [w, t, g] = VERDICT[k]; return `<span class="v tone-${t}">${glyph(g)}${bare ? `<span class="sr">${w}</span>` : w}</span>`; };
 // The four measures, with how each is judged, in the words of policy/release.ts.
 const MEASURES = [

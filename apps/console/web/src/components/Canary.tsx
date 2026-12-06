@@ -3,7 +3,7 @@
  * line. It is always there; before the first release, it is one line. Under the steps and the measures are Martin's controls: buttons for
  * him, and for a visitor the same controls as labels beside what each does.
  */
-import type { ReleaseControl } from '@software-factory/events';
+import { cutShort, type ReleaseControl } from '@software-factory/events';
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Admin } from '../admin.ts';
 import { clockSeconds, duration, isCommit, shortVersion, times } from '../format.ts';
@@ -364,7 +364,8 @@ function Trend({ r, name }: { r: Release; name: string }) {
     );
   }
   if (name === 'journeys') {
-    const runs = r.looks.filter((l) => l.measures.some((m) => m.name === name));
+    // A run Argo Rollouts stopped before it finished is no run of the checks.
+    const runs = r.looks.filter((l) => l.measures.some((m) => m.name === name && !cutShort(m)));
     return (
       <td className="trend" aria-hidden="true">
         {(runs.length > 0 || go !== undefined) && (

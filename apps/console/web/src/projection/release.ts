@@ -1205,13 +1205,13 @@ export const CUT = {
 
 /**
  * A step's verdict: its analysis's phase, or failed when any of its measures failed. A run Argo Rollouts terminated
- * (an abort, a promotion past it) counts a measurement it stopped as inconclusive, which can end the run so: when no
- * measure was judged bad, the step was stopped, not held.
+ * (an abort, a promotion past it) ends with a measurement it stopped counted as inconclusive or successful, which can
+ * end the run either way: when no measure was judged bad, the step was stopped, neither held nor passed.
  */
 export function stepPhase(m: Measured): VerdictPhase {
   const { phase, measures } = m.stepped.analysis;
   if (measures.some((x) => x.phase === 'failed')) return 'failed';
-  if (phase === 'inconclusive' && measures.some(cutShort) && !measures.some(condemns)) return 'stopped';
+  if (phase !== 'error' && measures.some(cutShort) && !measures.some(condemns)) return 'stopped';
   return phase;
 }
 

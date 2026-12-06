@@ -191,6 +191,12 @@ describe('a canary paused for Martin', () => {
     if (!e || !m) throw new Error('not measured');
     expect(stepPhase(m)).toBe('stopped');
     expect(e.judgedBad).toBeUndefined();
+    // Nor passed, where Argo Rollouts counted what it stopped as successful.
+    const passedToo = {
+      ...m,
+      stepped: { ...m.stepped, analysis: { ...m.stepped.analysis, phase: 'successful' as const } },
+    };
+    expect(stepPhase(passedToo)).toBe('stopped');
   });
 
   it('offers only Promote fully, past the verdict, and Abort, which counts as a rollback', () => {

@@ -72,8 +72,8 @@ export default new Item('1276', '2026-10-02T08:10:00+01:00')
       {
         name: 'latency',
         phase: 'failed',
-        // The canary's p99, less the most the baseline allows it (139 ms and 100 ms more), in seconds.
-        value: 0.173,
+        // The canary's p99, less the most the baseline allows it (139 ms and a quarter more), in seconds.
+        value: 0.238,
         limit: 0,
         message: 'Metric "latency" assessed Failed due to failed (2) > failureLimit (1)',
         failures: 2,
@@ -82,8 +82,9 @@ export default new Item('1276', '2026-10-02T08:10:00+01:00')
           unit: 'ms',
           start: '2026-10-02T07:22:34.000Z',
           stepSeconds: 20,
-          canary: [140, 168, 214, 262, 318, 364, 396, 412, 409, 411, null, null, null, null],
-          baseline: [138, 141, 137, 139, 140, 138, 142, 139, 137, 140, 138, 139, 141, 139],
+          // As the line draws it: up to the look that failed, whose figures are the last.
+          canary: [140, 168, 214, 262, 318, 364, 396, 409, 411, 410, 412],
+          baseline: [138, 141, 137, 139, 140, 138, 142, 137, 140, 138, 139],
           at: 10,
         },
       },

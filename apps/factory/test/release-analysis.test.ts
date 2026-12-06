@@ -397,10 +397,10 @@ describe('with no stable version, as the analysis reads it', () => {
   );
   /** A bad canary for each measure: a tenth of its answers 5xx, or every answer slower than 100 ms. */
   const bad = (name: string) => (name === 'errors' ? { errors: 0.1 } : { le: '0.5' });
-  /** What a bad canary's figure is against a good stable version: 0.1 more 5xx; p99 0.496 s against 0.099 + 0.1 s. */
-  const badFigure = (name: string) => (name === 'errors' ? 0.1 : 0.297);
-  /** A good canary's against a good stable version: no more 5xx; p99 0.099 s against 0.099 + 0.1 s. */
-  const goodFigure = (name: string) => (name === 'errors' ? 0 : -0.1);
+  /** What a bad canary's figure is against a good stable version: 0.1 more 5xx; p99 0.496 s against 0.099 + 0.025 s. */
+  const badFigure = (name: string) => (name === 'errors' ? 0.1 : 0.372);
+  /** A good canary's against a good stable version: no more 5xx; p99 0.099 s against 0.099 + 0.025 s. */
+  const goodFigure = (name: string) => (name === 'errors' ? 0 : 0.099 - (0.099 + 0.025));
 
   it.each(measures)(
     '$template $name compares the canary with the stable version, exactly as before, when it has one',

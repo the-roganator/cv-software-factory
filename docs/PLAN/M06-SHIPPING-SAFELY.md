@@ -48,7 +48,7 @@ Then the orchestrator reviews the stack as a whole, and fixes bottom up, one sub
   | Measure | Fails when | From |
   |---|---|---|
   | Errors | the canary's share of 5xx answers is more than a point above the baseline's | Prometheus |
-  | Latency | the canary's p99 is more than a quarter above the baseline's, and more than 100 ms above it | Prometheus |
+  | Latency | the canary's p99 is more than a quarter above the baseline's, and more than 25 ms above it | Prometheus |
   | Journeys | a check passes on the baseline and fails on the canary, twice | the journeys gate's comparison, run against the two Services |
 
   The figures are a start, in `policy/release.ts`. A step with too few requests to judge fails, with that as its reason: a change nobody could judge does not reach everyone.

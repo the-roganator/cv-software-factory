@@ -76,7 +76,7 @@ test.describe('the Canary panel', () => {
     await expect(row('Requests')).toContainText('enough');
     await expect(row('Errors')).toContainText('1.02 pt to spare');
     await expect(row('Latency')).toContainText('128 ms');
-    await expect(row('Latency')).toContainText('102 ms to spare');
+    await expect(row('Latency')).toContainText('35 ms to spare');
     await expect(row('Journeys')).toContainText('none worse here');
     await expect(page.getByRole('button', { name: /^Release: .*, 50% · 1 waiting[.,] / })).toBeVisible();
     await canary.getByRole('button', { name: '#1314' }).click();
@@ -142,6 +142,53 @@ test.describe('the Canary panel', () => {
     expect(between).toBeGreaterThan(301);
     expect(between).toBeLessThan(376);
     await page.clock.runFor(1000);
+    await expect(cell).toHaveText('376baseline 524');
+  });
+
+  test('keeps a counting figure between its two values when the frames’ clock jumps', async ({ page, request }) => {
+    type Raw = { seq: number; type: string };
+    const events = (await (await request.get('/api/events')).json()) as Raw[];
+    const latest = events.findLast((e) => e.type === 'canary.measuring');
+    if (!latest) throw new Error('No look in the samples');
+    await page.route('**/api/events?after=0', (route) =>
+      route.fulfill({ json: events.filter((e) => e.seq < latest.seq) }),
+    );
+    await holdStream(page);
+    await page.clock.install();
+    await page.goto(consoleUrl({ motion: true }));
+    await shown(page);
+    // Each frame is handed its time moved by `skew`, which the test sets: a clock that jumps under a count.
+    await page.evaluate(() => {
+      const w = window as unknown as { skew: number };
+      w.skew = 0;
+      const frame = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (callback) => frame((t) => callback(t + w.skew));
+    });
+    const cell = panel(page)
+      .getByRole('row', { name: /^Requests / })
+      .locator('td.mono')
+      .first();
+    const figure = async () => Number(await cell.evaluate((td) => td.firstChild?.nodeValue));
+    const now = await page.evaluate(() => Date.now());
+    await page.clock.pauseAt(now + 60_000);
+    await sendOnStream(page, [latest]);
+    await page.clock.runFor(16);
+    await expect(cell).toHaveClass(/landed/);
+    await page.clock.runFor(160);
+    const between = await figure();
+    expect(between).toBeGreaterThan(301);
+    expect(between).toBeLessThan(376);
+    // Five minutes back: the figure holds where it was, and neither falls nor leaves its two values.
+    await page.evaluate(() => {
+      (window as unknown as { skew: number }).skew = -300_000;
+    });
+    await page.clock.runFor(48);
+    expect(await figure()).toBe(between);
+    // Five minutes on: the count is over.
+    await page.evaluate(() => {
+      (window as unknown as { skew: number }).skew = 300_000;
+    });
+    await page.clock.runFor(48);
     await expect(cell).toHaveText('376baseline 524');
   });
 

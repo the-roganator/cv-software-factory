@@ -39,7 +39,8 @@ export interface Release {
   errors: { maxAbove: number };
   /**
    * The canary fails when its latency at the percentile is more than `maxRatioAbove` above the baseline's and more
-   * than `minSecondsAbove` above it too: a fast route that becomes a little slower is not a regression.
+   * than `minSecondsAbove` above it too: a fast route that becomes a little slower is not a regression, and a quarter
+   * of a fast baseline is less than one look differs from the next.
    */
   latency: { percentile: number; maxRatioAbove: number; minSecondsAbove: number };
   /**
@@ -119,7 +120,10 @@ export const release = {
   // only when the traffic has, not by chance.
   minRequests: 100,
   errors: { maxAbove: 0.01 },
-  latency: { percentile: 0.99, maxRatioAbove: 0.25, minSecondsAbove: 0.1 },
+  // 25 ms is two and a half times the most a healthy canary's p99 has been above its baseline's (10 ms, at a baseline
+  // of about 40 ms), and less than half of what holding each request 40 ms adds to it. It is the most allowed up to a
+  // baseline of 100 ms; past that the quarter is.
+  latency: { percentile: 0.99, maxRatioAbove: 0.25, minSecondsAbove: 0.025 },
   // A journeys run takes about 25 s, with up to four browsers at once. Every three minutes from a minute and a half in
   // (half an interval), a run falls mid-step, between the steps' own runs, so no two overlap on the laptop.
   background: { intervalMinutes: 1, journeysIntervalMinutes: 3, failures: 2 },

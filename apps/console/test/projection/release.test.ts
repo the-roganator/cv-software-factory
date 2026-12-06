@@ -20,7 +20,10 @@ import {
   controlsOf,
   type End,
   type Failed,
+  failedAfter,
+  failedFigures,
   failedLooks,
+  figureOf,
   keepsLastLook,
   keptVerdict,
   type LookVerdict,
@@ -597,8 +600,8 @@ describe('the background analysis’s looks', () => {
       'enough-requests': said('enough'),
       // 0.19% against 0.21%: a point above the baseline's is 1.21%.
       errors: said('1.02 pt to spare'),
-      // 128 ms against 130 ms: the most is 100 ms above, since a quarter above is less.
-      latency: said('102 ms to spare'),
+      // 128 ms against 130 ms: the most is a quarter above, 32.5 ms, since 25 ms above is less.
+      latency: said('35 ms to spare'),
       journeys: said('none worse here'),
     });
   });
@@ -620,7 +623,7 @@ describe('the background analysis’s looks', () => {
     for (const name of ['enough-requests', 'errors', 'latency', 'journeys'])
       expect(passed[name]).toEqual(said('passed at 25%', 'successful'));
     // The 50% step's first look, at 127 ms.
-    expect(verdicts(inFlight(at('2026-10-06T14:21:12Z'))).latency).toEqual(said('103 ms to spare'));
+    expect(verdicts(inFlight(at('2026-10-06T14:21:12Z'))).latency).toEqual(said('36 ms to spare'));
   });
 
   describe('of hand-made releases', () => {
@@ -981,8 +984,8 @@ it('keeps the measures’ rules, and the background analysis’s figures, in the
   expect(words['enough-requests']).toBe(`at least ${policy.minRequests} in the window`);
   expect(policy.errors.maxAbove).toBe(0.01); // "a point above"
   expect(words.errors).toBe('5xx share · fails a point above');
-  expect(policy.latency).toMatchObject({ percentile: 0.99, maxRatioAbove: 0.25, minSecondsAbove: 0.1 });
-  expect(words.latency).toBe('p99 · fails 25% and 100 ms above');
+  expect(policy.latency).toMatchObject({ percentile: 0.99, maxRatioAbove: 0.25, minSecondsAbove: 0.025 });
+  expect(words.latency).toBe('p99 · fails 25% and 25 ms above');
   expect(policy.background.failures).toBe(2);
   expect(words.journeys).toBe('fails on a check failing here alone, twice');
   expect(ALLOWED).toEqual({ errors: policy.errors.maxAbove * 100, latency: policy.latency.minSecondsAbove * 1000 });
@@ -1069,6 +1072,45 @@ describe('what the analysis saw of a measure that failed', () => {
       // A measure with no value had nothing to compare, whatever its series.
       const none = withSeries(failed('latency', null, 0), series('ms', [140, 412], [138, 139]));
       expect(sawOf(none, reason)).toBe('no figures to compare, which counts as infinitely worse');
+    });
+
+    it('writes a failed measure’s figures as the look that failed compared them, in the samples’ rollback too', () => {
+      const end = (by: 'analysis' | 'martin', ...runs: Failed[]): End => ({
+        kind: 'rolled-back',
+        at: 2,
+        weight: 5,
+        reason,
+        failed: runs,
+        ticket: undefined,
+        by,
+      });
+      const latency = withSeries(failed('latency', 0.173, 0), series('ms', [140, 412.4], [138, 138.6]));
+      const errors = withSeries(failed('errors', 0.024, 0.01), series('%', [0.5, 3.4], [0.9, 1]));
+      expect(failedFigures(end('analysis', latency, errors), 'latency')).toEqual({
+        canary: '412 ms',
+        baseline: '139 ms',
+      });
+      expect(failedFigures(end('analysis', latency, errors), 'errors')).toEqual({ canary: '3.40%', baseline: '1.00%' });
+      // The step's own figures stay for a measure it did not fail, one two runs failed, and one with no figure for
+      // both versions; and for Martin's abort of a canary judged bad, whose figures are those that judged it.
+      expect(failedFigures(end('analysis', latency), 'errors')).toBeUndefined();
+      expect(failedFigures(end('analysis', latency, latency), 'latency')).toBeUndefined();
+      expect(failedFigures(end('analysis', failed('latency', 0.173, 0)), 'latency')).toBeUndefined();
+      expect(failedFigures(end('martin', latency), 'latency')).toBeUndefined();
+      expect(failedFigures({ kind: 'promoted', at: 2, weight: 100 }, 'latency')).toBeUndefined();
+
+      // The samples' rollback failed latency at a look three minutes after its 5% step passed it, at 140 ms.
+      const r = releases(SAMPLES, [], END).find((x) => x.id === 's4p9rxksg7-901');
+      const m = r?.measured.at(-1);
+      const back = r?.end;
+      if (!r || back?.kind !== 'rolled-back' || !m) throw new Error('No rollback after a step in the samples');
+      expect(figureOf(r, m, 'latency', 'canary')).toBe('140 ms');
+      expect(failedFigures(back, 'latency')).toEqual({ canary: '412 ms', baseline: '139 ms' });
+      expect(failedAfter(back, m)).toBe(true);
+      // Not said of a failure at another step, at the step's own moment, or with no figures of its own.
+      expect(failedAfter({ ...back, weight: 25 }, m)).toBe(false);
+      expect(failedAfter({ ...back, at: m.at }, m)).toBe(false);
+      expect(failedAfter(end('analysis', failed('latency', 0.173, 0)), { ...m, at: 1 })).toBe(false);
     });
   });
 

@@ -36,7 +36,7 @@ import { deployCaption, deployWords, QUARANTINE_AT, SENSE } from '../projection/
 import { clamp } from './flight.ts';
 import { Glyph } from './Glyph.tsx';
 import { LogoMark, logoFor } from './Logos.tsx';
-import { markLabel } from './marks.ts';
+import { markLabel, windowTop } from './marks.ts';
 import type { Opened } from './ShotViewer.tsx';
 
 // A screenshot at full size is opened from a sheet, so the first view never loads it.
@@ -155,7 +155,7 @@ const useFrame = () =>
  * A screenshot of the app, with the probe's marks drawn where it looked. Several marks are numbered, keyed to a
  * list beside the picture: one label per side still holds, and the list has room for what the screenshot can't show.
  * The frame shows the shot at its full width, so of a whole page it shows a window: the one that holds its first
- * mark, a third of the way down, or its top when it has none. Marks are placed in the shot's own scale, by its width,
+ * mark, a third of the way down, or its top when it has none (`windowTop`). Marks are placed in the shot's own scale, by its width,
  * and those outside the window are counted at the frame's foot instead.
  */
 export function Shot({
@@ -164,6 +164,7 @@ export function Shot({
   marks: given,
   numbered = false,
   anchor,
+  within,
   alt: said,
   opens: openable = true,
   of,
@@ -175,6 +176,8 @@ export function Shot({
   numbered?: boolean;
   /** The mark to place the window by, when not the shot's own first: two shots compared share one window. */
   anchor?: Mark | undefined;
+  /** The height of the shorter of two shots compared, which their one window stays within when it can. */
+  within?: number;
   /** What the picture shows, when it is no plain screenshot of the page: where two pictures of it differ. */
   alt?: string;
   /** False when what holds it opens it instead, as a wipe opens both its sides. */
@@ -191,7 +194,7 @@ export function Shot({
   // The shot's height the frame shows, in the shot's own pixels, from where the window starts.
   const shown = shot.width * ratio;
   const first = anchor ?? marks[0];
-  const top = first ? clamp(first.y - shown / 3, 0, Math.max(0, shot.height - shown)) : 0;
+  const top = windowTop(first, shown, shot.height, within);
   const scale = (px: number) => `${(px / shot.width) * 100}cqw`;
   // A mark counts as in the window by its middle, rather than be drawn half under its edge or the strip.
   const middle = (mark: Mark) => mark.y + mark.height / 2 - top;
@@ -298,8 +301,10 @@ function Wipe({ before, after, tags, interactive }: Extract<PictureData, { type:
     if (box) set(((event.clientX - box.left) / box.width) * 100);
   };
   const [a, b] = tags;
-  // Both sides show the same window, so the wipe lines up: the one around the after side's mark, or the before's.
+  // Both sides show the same window, so the wipe lines up: the one around the after side's mark, or the before's,
+  // within the shorter page, as a window past its foot is one only the longer could show.
   const anchor = after.boxes[0] ?? before.boxes[0];
+  const within = Math.min(before.height, after.height);
   // Pressed, the wipe opens both its sides whole, side by side, rather than the one under the pointer.
   const open = useContext(FullSize);
   const title = `${capital(pageName(after.route))}, ${a.toLowerCase()} and ${b.toLowerCase()}`;
@@ -312,10 +317,10 @@ function Wipe({ before, after, tags, interactive }: Extract<PictureData, { type:
   return (
     <div className="wipe" ref={wipe}>
       <div className="wipe-before">
-        <Shot shot={before} eager={interactive} anchor={anchor} opens={false} />
+        <Shot shot={before} eager={interactive} anchor={anchor} within={within} opens={false} />
       </div>
       <div className="wipe-after">
-        <Shot shot={after} eager={interactive} anchor={anchor} opens={false} />
+        <Shot shot={after} eager={interactive} anchor={anchor} within={within} opens={false} />
       </div>
       {open && (
         <OpenFull

@@ -10,6 +10,8 @@ Every port the cluster publishes (`deploy/k3d/cluster.yaml`) is on `127.0.0.1` a
 
 k3s's Traefik asks nowhere whether a newer release is out. `deploy/k3d/cluster.yaml` has k3d write a `HelmChartConfig` onto the node before k3s first starts, which turns off the version check and the usage report in k3s's chart and sets nothing else ([admission control](COMPONENTS/ADMISSION-CONTROL.md) holds it to that); `make up` writes it to a cluster made before it, which restarts Traefik once.
 
+k3s v1.37.3 installs its packaged Gateway API CRD chart again every few seconds, for ever: the chart asks Helm for a forced client-side apply, Helm refuses, and the install still exits 0 ([k3s#15097](https://github.com/k3s-io/k3s/issues/15097)). A second `HelmChartConfig` k3d writes onto the node turns `forceConflicts` off, so the chart installs once; it keeps the chart's `failurePolicy: retry`, as one left without it asks for `reinstall`, which deletes the CRDs. It sets none of the chart's values. `make up` writes it to a cluster made before it, which installs the chart once and restarts nothing. It comes out, with the file on the node and the `HelmChartConfig` itself, in the move to a k3s that carries [klipper-helm#151](https://github.com/k3s-io/klipper-helm/pull/151) (#1383).
+
 ## Its state, and a new k3s
 
 The cluster's state lives off its node, as on a managed cluster: k3s's data directory (its datastore, with every Secret and the feature flags, its certificates, and the local-path volumes, with the event store, the artifacts and the telemetry's history) is the Docker volume `k3d-software-factory-state`, which `make up` makes before the cluster and k3d does not delete with it; `make down` deletes it.

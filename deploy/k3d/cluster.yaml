@@ -46,6 +46,24 @@ files:
             sendAnonymousUsage: false
     destination: k3s-manifests-custom/traefik-config.yaml
     nodeFilters: [server:0]
+  # k3s v1.37.3's packaged Gateway API CRD chart sets `takeOwnership` and `forceConflicts`, and its installer then asks
+  # Helm for a client-side apply that forces conflicts, which Helm refuses. The install exits 0, so k3s runs it again
+  # every few seconds, for ever: a new failed release each time, and the node's API server busy with it
+  # (k3s-io/k3s#15097). This turns `forceConflicts` off, so the chart installs once and stays installed; `retry` is
+  # the chart's own policy, written here because a HelmChartConfig left without one asks for `reinstall`, which would
+  # delete the CRDs. It changes no values, and comes out with the k3s that carries k3s-io/klipper-helm#151.
+  - description: The Gateway API CRDs install once, not in a loop
+    source: |
+      apiVersion: helm.cattle.io/v1
+      kind: HelmChartConfig
+      metadata:
+        name: gateway-api-crd
+        namespace: kube-system
+      spec:
+        forceConflicts: false
+        failurePolicy: retry
+    destination: k3s-manifests-custom/gateway-api-crd-config.yaml
+    nodeFilters: [server:0]
 options:
   kubeconfig:
     updateDefaultKubeconfig: true

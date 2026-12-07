@@ -173,14 +173,22 @@ describe('Traefik', () => {
     expect(traefik.envFrom).toEqual([]);
     // One thing changes the chart's values, on the cluster and in this repository: the HelmChartConfig k3d copies onto
     // the node, which turns off Traefik's version check and its usage report and sets nothing else. On the cluster it
-    // adds one argument, and none to a provider. Argo CD deploys no HelmChartConfig, k3d copies no other manifest, and
-    // k3s gets no argument.
-    expect(helmChartConfigs).toEqual(['kube-system/traefik']);
+    // adds one argument, and none to a provider. Argo CD deploys no HelmChartConfig, k3d copies one other manifest,
+    // for another chart, and k3s gets no argument. That one is the Gateway API CRD chart's, which sets two of its
+    // install's options and no values; a record taken before it was written does not list it.
+    expect(helmChartConfigs.filter((name) => name !== 'kube-system/gateway-api-crd')).toEqual(['kube-system/traefik']);
     expect(traefik.args.filter((arg) => /^--global\./i.test(arg))).toEqual(['--global.checkNewVersion=false']);
     expect((await manifests()).filter(({ manifest }) => manifest.kind === 'HelmChartConfig')).toEqual([]);
     expect(cluster.files?.map(({ destination, nodeFilters }) => ({ destination, nodeFilters }))).toEqual([
       { destination: 'k3s-manifests-custom/traefik-config.yaml', nodeFilters: ['server:0'] },
+      { destination: 'k3s-manifests-custom/gateway-api-crd-config.yaml', nodeFilters: ['server:0'] },
     ]);
+    expect(parse(cluster.files?.[1]?.source ?? '')).toEqual({
+      apiVersion: 'helm.cattle.io/v1',
+      kind: 'HelmChartConfig',
+      metadata: { name: 'gateway-api-crd', namespace: 'kube-system' },
+      spec: { forceConflicts: false, failurePolicy: 'retry' },
+    });
     const config = parse(cluster.files?.[0]?.source ?? '') as { spec: { valuesContent: string } };
     expect({ ...config, spec: { ...config.spec, valuesContent: parse(config.spec.valuesContent) } }).toEqual({
       apiVersion: 'helm.cattle.io/v1',

@@ -6,6 +6,8 @@ CONTEXT := k3d-$(CLUSTER)
 STATE := k3d-$(CLUSTER)-state
 # Where k3d writes Traefik's HelmChartConfig on the node (deploy/k3d/cluster.yaml's `files`), and `make up` after it.
 TRAEFIK_CONFIG := /var/lib/rancher/k3s/server/manifests/custom/traefik-config.yaml
+# Where k3d writes the Gateway API CRD chart's HelmChartConfig, which stops k3s v1.37.3 installing it in a loop.
+GATEWAY_API_CRD_CONFIG := /var/lib/rancher/k3s/server/manifests/custom/gateway-api-crd-config.yaml
 KUBECTL := kubectl --context $(CONTEXT)
 # mise.toml holds Argo CD's CLI to the minor release this chart runs (its appVersion): move them together.
 ARGOCD_CHART := 10.20.4
@@ -146,6 +148,14 @@ up: cluster-node ## Create the local cluster; Argo CD then deploys everything fr
 			echo "  deploy/k3d/cluster.yaml has no file for k3s-manifests-custom/traefik-config.yaml: nothing written." >&2; exit 1; }; \
 		printf '%s\n' "$$config" | \
 			docker exec -i k3d-$(CLUSTER)-server-0 sh -c 'mkdir -p $(dir $(TRAEFIK_CONFIG)) && cat >$(TRAEFIK_CONFIG).part && mv $(TRAEFIK_CONFIG).part $(TRAEFIK_CONFIG)'; }
+	@# The Gateway API CRD chart's HelmChartConfig (deploy/k3d/cluster.yaml), likewise: without it k3s v1.37.3 installs
+	@# that chart again every few seconds. Written, k3s installs it once, and nothing restarts.
+	@docker exec k3d-$(CLUSTER)-server-0 test -e $(GATEWAY_API_CRD_CONFIG) || { \
+		echo "  This cluster installs the Gateway API CRDs in a loop: writing their HelmChartConfig, which installs them once."; \
+		config="$$(yq -e '.files[] | select(.destination == "k3s-manifests-custom/gateway-api-crd-config.yaml") | .source' deploy/k3d/cluster.yaml)" || { \
+			echo "  deploy/k3d/cluster.yaml has no file for k3s-manifests-custom/gateway-api-crd-config.yaml: nothing written." >&2; exit 1; }; \
+		printf '%s\n' "$$config" | \
+			docker exec -i k3d-$(CLUSTER)-server-0 sh -c 'mkdir -p $(dir $(GATEWAY_API_CRD_CONFIG)) && cat >$(GATEWAY_API_CRD_CONFIG).part && mv $(GATEWAY_API_CRD_CONFIG).part $(GATEWAY_API_CRD_CONFIG)'; }
 	helm upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version $(ARGOCD_CHART) \
 		--kube-context $(CONTEXT) --namespace argocd --create-namespace \
 		--values deploy/argocd/values.yaml --wait --timeout 5m --hide-notes

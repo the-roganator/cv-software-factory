@@ -176,6 +176,26 @@ test('a whole page shows the window around its first mark, and counts the marks 
   expect(Math.abs(image.y - frame.y)).toBeLessThan(1);
 });
 
+test('a wipe’s two sides show one window when one page is longer than the other', async ({ page, request }) => {
+  type Shot = { kind: string; height: number; boxes: { y: number }[] };
+  type Event = { work_item: string | null; type: string; artifacts: Shot[] };
+  const events = (await (await request.get('/api/events')).json()) as Event[];
+  // The fix's picture as a longer page than the one before it, 1411 tall against 800, its mark where it was.
+  for (const event of events) {
+    if (event.work_item !== '1296' || event.type !== 'verification.finished') continue;
+    for (const shot of event.artifacts) if (shot.kind === 'screenshot' && shot.boxes.length) shot.height = 1411;
+  }
+  await page.route('**/api/events?after=0', (route) => route.fulfill({ json: events }));
+  await page.goto(consoleUrl({ item: '1296' }));
+  const wipe = page.locator('.card[data-place="centre"] .wipe');
+  await wipe.scrollIntoViewIfNeeded();
+  await expect(wipe.locator('.wipe-after .mk')).toHaveCount(1);
+  const before = await wipe.locator('.wipe-before img').boundingBox();
+  const after = await wipe.locator('.wipe-after img').boundingBox();
+  if (!before || !after) throw new Error('No image');
+  expect(Math.abs(after.y - before.y)).toBeLessThan(0.5);
+});
+
 test('a panel’s chunk that never arrives leaves the page as it is, with a notice in its place', async ({ page }) => {
   // As a page older than the console's last deploy would ask for a chunk no longer served.
   await page.route('**/assets/NeedsYou-*.js', (route) => route.fulfill({ status: 404 }));

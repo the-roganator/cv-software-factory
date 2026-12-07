@@ -184,7 +184,8 @@ done >"$live"
 
 # What keeps Traefik from reading a reference across namespaces: its providers' settings, as k3s's bundled chart
 # renders them, and each HelmChartConfig on the cluster, which could change the chart's values: one, which turns off
-# Traefik's version check (deploy/k3d/cluster.yaml).
+# Traefik's version check, and one for the Gateway API CRD chart, which sets none of its values
+# (deploy/k3d/cluster.yaml).
 traefik=$("${kubectl[@]}" -n kube-system get deployment traefik -o json |
   jq '.spec.template.spec.containers[] | select(.name == "traefik") |
     {image, providers: [.args[] | select(startswith("--providers."))], args, env: [.env[]?.name], envFrom: (.envFrom // [])}')

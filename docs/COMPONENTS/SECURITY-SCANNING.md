@@ -171,6 +171,21 @@ A pin that is merely behind, with no finding a newer release would clear, is a m
 - **It changes no judgement.** The listing runs after the findings are judged: it changes no finding's fix, deadline or move, nor the run's verdict, and a lookup that fails costs that pin's routine update for the day, with one warning for each source, which never names a lockfile's package.
 - **Its lookups** are the deadlines' own, asked once a run and kept for the day ([deadlines](#deadlines)): a package's releases from npm, and a tag's digest by a request no registry counts as a pull, with no layer pulled. The log counts the pins read by what became of them: listed, waiting, up to date, left alone or unread, and `moves.json` gives the last (`totals.routineUnread`), so a reader knows whether the day's listing was whole.
 
+## Waits
+
+Nothing lands the day it is released: most malicious releases are pulled within hours. Each wait is set in one place and read from there, and a finding's severity sets its [deadline](#deadlines), never its wait.
+
+| What moves | Waits | Counted from | Set in |
+| --- | --- | --- | --- |
+| An npm package, whoever installs it: a finding's fix, the pin step, Dependabot, a session | 1 day | npm's publish time | `minimumReleaseAge` in each repository's `pnpm-workspace.yaml` |
+| An image's or a chart's fix | 1 day | the day the scan first saw the digest, or the chart's version | `ROUTINE.contentDays`, `policy/vulnerabilities.ts` |
+| Node, and a tool mise pins, for a finding or an upgrade | 3 days | its release | `minimum_release_age` in each repository's `mise.toml` |
+| A [routine update](#routine-updates) | 3 days, and the waits above | npm's publish time, a k3s release's publication, or the scan's first sight of an image's tag or a chart's version | `ROUTINE.days` |
+| A major, as a routine update | 7 days from the major's first release, then its newest release's 3; 14 at most | the same | `ROUTINE.majorDays`, `ROUTINE.settleDays` |
+| What Dependabot proposes | 3 days, 7 for a package's major in this repository's and the app's; a day for Playwright's library, which moves with its image | the registry's publish date, which most image registries do not give it | each repository's `.github/dependabot.yml` |
+
+pnpm's day is its own default, written out in `pnpm-workspace.yaml` because the default alone is not strict: where a range admits no release old enough pnpm would fall back to a younger one, and set there it fails instead (`minimumReleaseAgeStrict`). The pin step and the review gate give pnpm the age on its command line, which is strict too. Beside it, `blockExoticSubdeps` refuses a dependency of a dependency from a git repository or a tarball's URL, `trustPolicy: no-downgrade` a release with weaker provenance than the one before it, and `allowBuilds` every dependency's install script.
+
 ## Exceptions
 
 A finding that cannot reach us in the item it is found in is excepted by an entry in `policy/vulnerabilities.ts`, and nowhere else: the repository, the item (a lockfile's path, an image's reference, a chart's Application, as the repository's list names it), the advisory (a CVE or GHSA id), the package, why it cannot reach us there, and the last day it is in force.

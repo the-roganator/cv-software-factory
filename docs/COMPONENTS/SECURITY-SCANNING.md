@@ -2,8 +2,8 @@
 
 Code, dependencies, images and secrets. Part of the [GitHub plane](README.md#github-plane).
 
-- **v1:** CodeQL, Dependabot, GitHub secret scanning, the dependency graph of every package each lockfile resolves, the daily scan of everything either repository runs or pins, the lockfile gate on both repositories' pull requests, and two more gates on the app's.
-- **Later:** Semgrep, licence checks.
+- **v1:** CodeQL, Dependabot, its malware alerts, GitHub secret scanning, the dependency graph of every package each lockfile resolves, the daily scan of everything either repository runs or pins, the lockfile gate on both repositories' pull requests, and two more gates on the app's.
+- **Later:** Semgrep, licence checks, a gate on known malware.
 
 ## CodeQL
 
@@ -51,6 +51,16 @@ GitHub's dependency graph, and so Dependabot's alerts, read a repository's manif
 - **One snapshot replaces the last:** each names the commit, the ref and the graph's correlator, `dependency-graph.yml` (a new one would leave the last snapshot under that one in the graph for good), from a job whose token has `contents: write` alone and which refuses any event but a push to the default branch.
 - **A change to it proves itself** on its own pull request, as the scan does: the same snapshot of the base's checkout, in a job with `contents: read` alone, that submits nothing, installs each lockfile as the scan's coverage does, and fails if the snapshot lacks a package `pnpm list --depth Infinity` names, calls one direct or indirect where pnpm lists it the other way, or names no indirect package. Its log gives both counts.
 - **Dependency review** compares a pull request's manifests with the base's graph, so it sees a submitted indirect package on the base's side alone: it can find one removed, never added. What a change adds to a lockfile is the lockfile scan's to judge.
+
+## Known malware
+
+A release found to be malicious is reported by Dependabot's malware alerts, switched on in both repositories. GitHub's Advisory Database takes in the OpenSSF malicious-packages feed (OSV's `MAL-` records) and alerts on each advisory GitHub has reviewed; since `main` submits every package its lockfile resolves ([the dependency graph](#the-dependency-graph)), an alert covers an indirect dependency as much as a direct one.
+
+- **Trivy reads no malware advisory.** The pinned Trivy, on a lockfile holding three releases OSV records as malicious and one with CVEs, reports the CVEs alone. So neither the lockfile gate nor the daily scan sees a malicious release, and the alerts are what does.
+- **They tell; they hold nothing.** An alert is raised against the default branch, after a merge, and goes to Martin from GitHub. No pull request fails on one, and nothing in the factory reads them.
+- **What keeps one out before that** is the [waits](#waits), since most malicious releases are pulled within hours and a pulled release does not install; pnpm's refusal of a provenance downgrade and of a dependency's install scripts; and `--frozen-lockfile` on every install in CI.
+- **What is left** is a pull request that adds a package long known to be malicious, which is found on `main`, not before. A gate on the feed in the lockfile gate and the daily scan would close that: a verdict of its own, since such a record has no severity for a deadline and usually no fixed version to move to, with a second source of advisories and exceptions of its own.
+- **The setting is made by hand,** in each repository's Settings, under Advanced Security, Dependabot: GitHub's API has no field for it, so `scripts/github-settings.ts` neither sets it nor sees it drift. Of GitHub's auto-triage presets there, "Dismiss package malware alerts" stays off: it would dismiss the alert for a package malicious at every version, which is what a mistyped name installs.
 
 ## The daily scan
 

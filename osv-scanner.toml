@@ -3,6 +3,126 @@
 # warns when this file and the policy differ.
 
 [[IgnoredVulns]]
+id = "CVE-2026-100026"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-100100"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-138814"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-138816"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-139096"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-139103"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-139112"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-139113"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-139115"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-139150"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-139159"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-139316"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-139565"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-139590"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-139801"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-143099"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-143136"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-143137"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-143201"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-143205"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-143234"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-143253"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-143290"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-143346"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
 id = "CVE-2026-99287"
 ignoreUntil = 2027-02-26T23:59:59Z
 reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
@@ -64,5 +184,20 @@ reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev):
 
 [[IgnoredVulns]]
 id = "CVE-2026-99676"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-99852"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-99890"
+ignoreUntil = 2027-02-26T23:59:59Z
+reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."
+
+[[IgnoredVulns]]
+id = "CVE-2026-99896"
 ignoreUntil = 2027-02-26T23:59:59Z
 reason = "mcr.microsoft.com/devcontainers/base:3.0.14-resolute (linux-libc-dev): Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container."

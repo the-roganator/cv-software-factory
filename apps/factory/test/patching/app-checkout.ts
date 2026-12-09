@@ -322,8 +322,14 @@ snapshots:
 
   example-twice@7.6.4: {}
 `,
-  'pnpm-workspace.yaml': `# Supply chain. pnpm already waits a day before installing a new release (minimumReleaseAge) and runs no
-# dependency's install scripts unless allowed here.
+  'pnpm-workspace.yaml': `# Supply chain. pnpm runs no dependency's install scripts unless allowed here (allowBuilds).
+#
+# No release younger than a day is installed. That is pnpm's default, written out because the default alone is not
+# strict: where a range admits no release old enough, pnpm would fall back to a younger one. Set here, it fails.
+minimumReleaseAge: 1440
+minimumReleaseAgeStrict: true
+# No dependency of a dependency from a git repository or a tarball's URL: pnpm's default, held here.
+blockExoticSubdeps: true
 trustPolicy: no-downgrade # refuse a release published with weaker provenance than the one before it
 trustPolicyExclude:
   # Published by the same maintainer without provenance in January 2025, after two releases with it; used by Vitest.

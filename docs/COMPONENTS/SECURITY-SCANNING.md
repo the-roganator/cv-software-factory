@@ -2,8 +2,8 @@
 
 Code, dependencies, images and secrets. Part of the [GitHub plane](README.md#github-plane).
 
-- **v1:** CodeQL, Dependabot, GitHub secret scanning, the dependency graph of every package each lockfile resolves, the daily scan of everything either repository runs or pins, the lockfile gate on both repositories' pull requests, and two more gates on the app's.
-- **Later:** Semgrep, licence checks.
+- **v1:** CodeQL, Dependabot, its malware alerts, GitHub secret scanning, the dependency graph of every package each lockfile resolves, the daily scan of everything either repository runs or pins, the lockfile gate on both repositories' pull requests, and two more gates on the app's.
+- **Later:** Semgrep, licence checks, a gate on known malware.
 
 ## CodeQL
 
@@ -51,6 +51,16 @@ GitHub's dependency graph, and so Dependabot's alerts, read a repository's manif
 - **One snapshot replaces the last:** each names the commit, the ref and the graph's correlator, `dependency-graph.yml` (a new one would leave the last snapshot under that one in the graph for good), from a job whose token has `contents: write` alone and which refuses any event but a push to the default branch.
 - **A change to it proves itself** on its own pull request, as the scan does: the same snapshot of the base's checkout, in a job with `contents: read` alone, that submits nothing, installs each lockfile as the scan's coverage does, and fails if the snapshot lacks a package `pnpm list --depth Infinity` names, calls one direct or indirect where pnpm lists it the other way, or names no indirect package. Its log gives both counts.
 - **Dependency review** compares a pull request's manifests with the base's graph, so it sees a submitted indirect package on the base's side alone: it can find one removed, never added. What a change adds to a lockfile is the lockfile scan's to judge.
+
+## Known malware
+
+A release found to be malicious is reported by Dependabot's malware alerts, switched on in both repositories. GitHub's Advisory Database takes in the OpenSSF malicious-packages feed (OSV's `MAL-` records) and alerts on each advisory GitHub has reviewed; since `main` submits every package its lockfile resolves ([the dependency graph](#the-dependency-graph)), an alert covers an indirect dependency as much as a direct one.
+
+- **Trivy reads no malware advisory.** The pinned Trivy, on a lockfile holding three releases OSV records as malicious and one with CVEs, reports the CVEs alone. So neither the lockfile gate nor the daily scan sees a malicious release, and the alerts are what does.
+- **They tell; they hold nothing.** An alert is raised against the default branch, after a merge, and goes to Martin from GitHub. No pull request fails on one, and nothing in the factory reads them.
+- **What keeps one out before that** is the [waits](#waits), since most malicious releases are pulled within hours and a pulled release does not install; pnpm's refusal of a provenance downgrade and of a dependency's install scripts; and `--frozen-lockfile` on every install in CI.
+- **What is left** is a pull request that adds a package long known to be malicious, which is found on `main`, not before. A gate on the feed in the lockfile gate and the daily scan would close that: a verdict of its own, since such a record has no severity for a deadline and usually no fixed version to move to, with a second source of advisories and exceptions of its own.
+- **The setting is made by hand,** in each repository's Settings, under Advanced Security, Dependabot: GitHub's API has no field for it, so `scripts/github-settings.ts` neither sets it nor sees it drift. Of GitHub's auto-triage presets there, "Dismiss package malware alerts" stays off: it would dismiss the alert for a package malicious at every version, which is what a mistyped name installs.
 
 ## The daily scan
 
@@ -170,6 +180,21 @@ A pin that is merely behind, with no finding a newer release would clear, is a m
 - **One pin, one move.** A pin a finding's move has gets no routine update that day, and is not looked up. A routine update's `leaves` counts what its pin has open with no fix the scan can date.
 - **It changes no judgement.** The listing runs after the findings are judged: it changes no finding's fix, deadline or move, nor the run's verdict, and a lookup that fails costs that pin's routine update for the day, with one warning for each source, which never names a lockfile's package.
 - **Its lookups** are the deadlines' own, asked once a run and kept for the day ([deadlines](#deadlines)): a package's releases from npm, and a tag's digest by a request no registry counts as a pull, with no layer pulled. The log counts the pins read by what became of them: listed, waiting, up to date, left alone or unread, and `moves.json` gives the last (`totals.routineUnread`), so a reader knows whether the day's listing was whole.
+
+## Waits
+
+Nothing lands the day it is released: most malicious releases are pulled within hours. Each wait is set in one place and read from there, and a finding's severity sets its [deadline](#deadlines), never its wait.
+
+| What moves | Waits | Counted from | Set in |
+| --- | --- | --- | --- |
+| An npm package, whoever installs it: a finding's fix, the pin step, Dependabot, a session | 1 day | npm's publish time | `minimumReleaseAge` in each repository's `pnpm-workspace.yaml` |
+| An image's or a chart's fix | 1 day | the day the scan first saw the digest, or the chart's version | `ROUTINE.contentDays`, `policy/vulnerabilities.ts` |
+| Node, and a tool mise pins, for a finding or an upgrade | 3 days | its release | `minimum_release_age` in each repository's `mise.toml` |
+| A [routine update](#routine-updates) | 3 days, and the waits above | npm's publish time, a k3s release's publication, or the scan's first sight of an image's tag or a chart's version | `ROUTINE.days` |
+| A major, as a routine update | 7 days from the major's first release, then its newest release's 3; 14 at most | the same | `ROUTINE.majorDays`, `ROUTINE.settleDays` |
+| What Dependabot proposes | 3 days; 7 for a package's major; a day for Playwright's library, which moves with its image; 14 for flagd's image; none for a dev container's features, an ecosystem with no cooldown set. An image's holds only where its registry gives Dependabot a publish date, and none it has bumped an image from here does, so an image it proposes has in effect no wait of Dependabot's: the scan's own, above, is what holds | the registry's publish date | each repository's `.github/dependabot.yml` |
+
+pnpm's day is its own default, written out in `pnpm-workspace.yaml` because the default alone is not strict: where a range admits no release old enough pnpm would fall back to a younger one, and set there it fails instead (`minimumReleaseAgeStrict`). The pin step and the review gate give pnpm the age on its command line, which is strict too. Beside it, `blockExoticSubdeps` refuses a dependency of a dependency from a git repository or a tarball's URL, `trustPolicy: no-downgrade` a release with weaker provenance than the one before it, and `allowBuilds` every dependency's install script.
 
 ## Exceptions
 

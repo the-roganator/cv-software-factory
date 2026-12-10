@@ -10,7 +10,7 @@ controller:
     prometheus.io/scrape: "true"
     prometheus.io/port: "8090"
   image:
-    tag: v1.10.2@sha256:2a395642ea411ae7b09274a560c3934b16134dfe36f5ffaaa6054c8a21a2eecf
+    tag: v1.11.0@sha256:33929dffd2f74bb328e16b0575c821a5afcee0c032465145b6ffd2ba491212fb
   resources:
     requests:
       cpu: 20m

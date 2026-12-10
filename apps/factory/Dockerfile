@@ -8,7 +8,7 @@
 # that `policy/` is found where the code imports it. The probes and the crawler need a browser and run from
 # Dockerfile.browser instead. The migrations are not here: the console's image applies them.
 
-FROM node:24.23.0-alpine3.24@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS base
+FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS base
 WORKDIR /repo
 # pnpm at the version (and hash) pinned in package.json's packageManager field.
 RUN corepack enable
@@ -26,7 +26,7 @@ RUN pnpm install --frozen-lockfile --ignore-scripts --prod --filter @software-fa
   && chmod -R a+rX,go-w /repo
 
 # The dependencies first, then the code over them, each copy a layer of its own, the code with the same modes.
-FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:205ca5a5517c7c6177471aa27774daa918e87e291796688877eded3b01e3f8b6 AS runtime
+FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:5fdb66b60fd1637afb585b529db7d4a3c58df77d6deecae93e6fb918844497fe AS runtime
 COPY --from=deps /repo /repo
 WORKDIR /repo
 COPY --chmod=a+rX,go-w apps/factory/src apps/factory/src

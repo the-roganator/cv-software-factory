@@ -525,6 +525,50 @@ describe('the pin watch’s issues', () => {
     expect(issue?.state).toBe('closed');
   });
 
+  it('closes an issue whose why was its own target alone once the scan holds a later one, and keeps one of the pin’s', async () => {
+    const repo = new FakeRepo(FILES);
+    const scanned = repo.main;
+    // A version for a pin that names a digest: the watch cannot write it on the pin's line, as #1313's could not.
+    const sbom = move({
+      name: 'ghcr.io/example/sbom-tool',
+      pins: [{ file: 'deploy/images/sbom-tool/Dockerfile', line: 2 }],
+      from: 'v1.54.0',
+      to: 'version 8.1.0',
+      lane: 'worker',
+    });
+    const all = [...factoryMoves(), sbom];
+    const cd = all.find((m) => m.name === 'example-cd') as ReadMove;
+    let read: Moves = day(scanned, all);
+    const w = harness(repo, () => read);
+    await w.pass();
+    const notOnLines = repo.issues.find((i) => i.title.startsWith('Move ghcr.io/example/sbom-tool'));
+    const workflow = repo.issues.find((i) => i.title.startsWith('Move example-cd'));
+    expect(notOnLines?.body).toContain("The watch cannot write it on its pins' lines");
+    expect(workflow?.state).toBe('open');
+    const held = (m: ReadMove, to: string, index: number) => ({
+      index,
+      name: m.name,
+      pins: m.pins,
+      from: m.from,
+      lockfile: false as const,
+      why: 'content' as const,
+      to,
+      until: '2026-11-12T04:15:00Z',
+      clears: m.clears,
+      findings: [],
+    });
+    const rest = all.filter((m) => m !== sbom && m !== cd);
+    read = {
+      ...day(scanned, rest, 42_000_000_102),
+      waiting: [held(sbom, `image v1.55.0@${digest('sbom-tool/new')}`, 1), held(cd, 'chart example-cd 10.16.0', 2)],
+    };
+    await w.pass();
+    expect(notOnLines?.state).toBe('closed');
+    expect(notOnLines?.comments.at(-1)).toContain('holds this pin for a later target');
+    // A workflow's pin is a person's whatever its target: its issue stays for the scan that lists it again.
+    expect(workflow?.state).toBe('open');
+  });
+
   it('leaves an issue Martin closed, until its move has a later target', async () => {
     const repo = new FakeRepo(FILES);
     const scanned = repo.main;

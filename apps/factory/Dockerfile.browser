@@ -23,7 +23,7 @@
 # glibc build runs on the Playwright image's Ubuntu.
 FROM node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS node
 
-FROM mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5 AS browsers
+FROM mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe AS browsers
 
 # Playwright's browsers on mise.toml's Node. `make e2e` runs the browser tests in this stage too. The image's Node is
 # its Debian package, and npm's global packages (npm itself and yarn) beside it; dpkg takes the package out with no

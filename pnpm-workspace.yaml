@@ -31,6 +31,12 @@ overrides:
   # asks for 11.
   "@google-automations/git-file-utils>minimatch@<11.0.1": ^11.0.1
   "@tufjs/models>minimatch@<11.0.1": ^11.0.1
+  # GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff, GHSA-4x64-245j-54h4: css-what before 8.1.0 overflows the stack parsing
+  # or writing a deeply nested selector, and passes CSS's structural delimiters through. No 6.x release fixes them.
+  # release-please reaches it through node-html-parser 6 and css-select 5, which asks for ^6; 8 changed nothing of
+  # its interface but to be ES modules only, which css-select's require() loads on Node 24. Lifted for css-select
+  # alone, and nothing once css-select asks for 8.1.0.
+  "css-select>css-what@<8.1.0": ^8.1.0
 allowBuilds:
   lefthook: false # its postinstall only installs the git hooks, which `prepare` does
   protobufjs: false # its postinstall only prints a version-scheme warning

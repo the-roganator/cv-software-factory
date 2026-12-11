@@ -106,6 +106,9 @@ describe('the files a release changes', () => {
       'scripts/flagd-sides.ts',
       // The move rule's tests, whose pin step writes a package.json of their own, and a package's version in it.
       'scripts/move.test.ts',
+      // The overrides' check, which reads each parent's declared ranges from its package.json in pnpm's store, and not
+      // this checkout's version line.
+      'scripts/overrides.test.ts',
       // The review gate's tests, which tag a change to package.json, and read its verdict's version.
       'scripts/review-routing.test.ts',
       // package.json's packageManager, beside mise.lock's pnpm, and not its version line.

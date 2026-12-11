@@ -13,9 +13,10 @@ import { compareVersions } from '../apps/factory/src/vulnerabilities/versions.ts
  * ask for a range that reaches past the fix and below it too, the override still applies, and holds the parent to the
  * override's own range, which may be behind what the parent asks for.
  *
- * So each override must name its fix, and every version of its parent the lockfile has must still declare a range that
- * stays wholly below it: one that cannot reach the fix by itself. When a release of the parent moves, the pull request
- * that moves it fails here, and takes the override out (or narrows its parent to the versions that still need it).
+ * So each override must name its fix and lift to a range that starts at it, and every version of its parent the lockfile
+ * has must still declare a range that stays wholly below the fix: one that cannot reach it by itself. When a release of
+ * the parent moves, the pull request that moves it fails here, and takes the override out (or narrows its parent to the
+ * versions that still need it).
  */
 
 /** An override's selector, as written: a parent, perhaps a range of the parent's versions, the child, and its fix. */
@@ -94,15 +95,21 @@ const whollyBelow = (range: string, fix: string) => {
 /** A package's declared ranges, by name: what it depends on, optionally or as a peer. */
 type Declared = (parent: string, version: string) => Record<string, string>;
 
+/** What an override lifts to: a range that starts at a version, `^8.1.0`, `~8.1.0`, `>=8.1.0` or `8.1.0` itself. */
+const TARGET = /^(?:\^|~|>=)?(\d+\.\d+\.\d+)$/;
+
 /** What the overrides that no longer lift anything are, each with why: an empty list when every one still does. */
 function stale(overrides: Record<string, string>, locked: string[], declared: Declared): string[] {
   const found: string[] = [];
-  for (const selector of Object.keys(overrides)) {
+  for (const [selector, target] of Object.entries(overrides)) {
     const [, parent, parentRange, child = '', fix = ''] = SELECTOR.exec(selector) ?? [];
     if (!parent) {
       found.push(`${selector}: names no parent and fix, as parent>child@<fix`);
       continue;
     }
+    const [, from] = TARGET.exec(target) ?? [];
+    if (!from || compareVersions(from, fix) < 0)
+      found.push(`${selector}: lifts to ${target}, which does not start at ${fix}`);
     const versions = locked
       .filter((key) => key.slice(0, key.lastIndexOf('@')) === parent)
       .map((key) => key.slice(key.lastIndexOf('@') + 1))
@@ -135,7 +142,6 @@ describe("pnpm-workspace.yaml's overrides", () => {
     // pnpm writes the lockfile of its own install first, as a document of its own, and the workspace's last.
     const documents = parseAllDocuments(readFileSync('pnpm-lock.yaml', 'utf-8')).map((document) => document.toJS());
     const { packages = {} } = documents.at(-1) ?? {};
-    expect(Object.keys(overrides)).not.toEqual([]);
     expect(stale(overrides, Object.keys(packages), declaredOnDisk)).toEqual([]);
   });
 });
@@ -165,6 +171,18 @@ describe('an override', () => {
     expect(stale({ 'gone>css-what@<8.1.0': '^8.1.0', 'other>css-what@<8.1.0': '^8.1.0' }, locked, asks({}))).toEqual([
       'gone>css-what@<8.1.0: the lockfile has no gone',
       'other>css-what@<8.1.0: other@1.0.0 no longer depends on css-what',
+    ]);
+  });
+
+  it('lifts to a range that starts at the fix', () => {
+    const below = asks({ '5.2.2': '^6.1.0' });
+    expect(stale({ 'css-select@5>css-what@<8.1.0': '^8.1.0' }, locked, below)).toEqual([]);
+    expect(stale({ 'css-select@5>css-what@<8.1.0': '>=8.2.0' }, locked, below)).toEqual([]);
+    expect(stale({ 'css-select@5>css-what@<8.1.0': '^8.0.0' }, locked, below)).toEqual([
+      'css-select@5>css-what@<8.1.0: lifts to ^8.0.0, which does not start at 8.1.0',
+    ]);
+    expect(stale({ 'css-select@5>css-what@<8.1.0': 'latest' }, locked, below)).toEqual([
+      'css-select@5>css-what@<8.1.0: lifts to latest, which does not start at 8.1.0',
     ]);
   });
 

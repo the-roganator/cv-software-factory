@@ -895,6 +895,27 @@ describe('an image’s fix', () => {
       expect(asked).toEqual(['image gcr.io/distroless/nodejs24-debian13:nonroot']);
     });
 
+    it('drops the npm fix the last run kept once its lockfile no longer resolves the image’s copy: no base moves for it', async () => {
+      const own = inOurs({ type: 'node-pkg', package: 'example-a', installed: '1.0.0', fixed: '1.0.1' });
+      const lockfile = (version: string) =>
+        ['lockfileVersion: 9.0', 'packages:', `  example-a@${version}:`, '    resolution: {}'].join('\n');
+      const scanOf = (version: string) => ({
+        ...world([own], { 'gcr.io/distroless/nodejs24-debian13:nonroot': imageReport('2026-11-02T00:00:00Z') }),
+        targets: [ours, stage, LOCKFILE],
+        files: { ...files, 'pnpm-lock.yaml': lockfile(version) },
+        published: { 'example-a@1.0.1': '2026-10-15T00:00:00Z' },
+      });
+      const first = await judge(scanOf('1.0.0'));
+      expect(first.fixes[0]?.target).toEqual({ kind: 'version', versions: ['1.0.1'] });
+      expect(first.judged[0]).toMatchObject({ kind: 'lockfile', name: 'example-a' });
+      // The lockfile moved to 1.0.1, and the image the scan read was built before it: its copy has no route to a fix
+      // but a build of ours, and the version the last run kept is no target for the runtime stage's pin.
+      const second = await judge({ ...scanOf('1.0.1'), state: first.kept() }, NOW + DAY);
+      expect(second.judged[0]).toMatchObject({ kind: 'dockerfile', name: 'gcr.io/distroless/nodejs24-debian13' });
+      expect(second.fixes[0]).toBeUndefined();
+      expect(moves(second.judged, { repository: REPOSITORY, app: false, now: NOW + DAY })).toEqual([]);
+    });
+
     it('counts from the day the scan first saw the fix when the newest says it was made in 1970, as a reproducible build does', async () => {
       const undated = world([inOurs(), inStage()], {
         'gcr.io/distroless/nodejs24-debian13:nonroot': imageReport('1970-01-01T00:00:00Z'),

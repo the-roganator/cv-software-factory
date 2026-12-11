@@ -295,6 +295,24 @@ export function firstFixed(installed: string, fixed: string | undefined) {
 
 type Route = 'npm' | 'node' | 'image' | 'tool' | 'none';
 
+/**
+ * The targets each route gives a fix: a package's version through npm, Node's release, an image's pin moved (its
+ * tag, a chart's version, k3s's release, or a line no longer built), a tool's release; and nothing where the fix has no
+ * route. A fix the last run kept stands only on a route that gives its kind (`assess`): one kept through npm says
+ * nothing of a copy of the package this run finds only in an image of ours, whose stage's pin it would be moved on.
+ */
+const ROUTE_TARGETS: Record<Route, readonly Target['kind'][]> = {
+  npm: ['version'],
+  node: ['version'],
+  image: ['image', 'chart', 'k3s', 'unbuilt'],
+  tool: ['tool'],
+  none: [],
+};
+
+/** Whether a fix the last run kept fits the route this run takes to the result's fix; a result of no item, any. */
+const fitsRoute = (route: Route | undefined, target: Target) =>
+  route === undefined || ROUTE_TARGETS[route].includes(target.kind);
+
 /** How a finding's fix reaches us: through npm, Node's releases, a newer image on its pin's line, or a tool's release. */
 function routeOf(
   finding: Pick<Finding, 'type'>,
@@ -572,6 +590,8 @@ export async function installable(
   const at: (number | undefined)[] = findings.map(() => undefined);
   const fixes: (Target | undefined)[] = findings.map(() => undefined);
   const places: Where[] = [];
+  /** Each result's route to its fix; none for a result of no item on the list. */
+  const routes: (Route | undefined)[] = findings.map(() => undefined);
   const lines = {
     npm: 0,
     images: 0,
@@ -1098,6 +1118,7 @@ export async function installable(
       target?.kind === 'ours' && !fromBase && !inLockfile ? toolOf(finding.path, [...tools.keys()]) : undefined;
     const route = target ? routeOf(finding, target.kind, fromBase, inLockfile, tool !== undefined) : 'none';
     places[index] = whereOf(finding, target, route, tool);
+    if (target) routes[index] = route;
     if (!target || !finding.fixed || route === 'none') return;
     if (route === 'npm') {
       // Every copy of the package must be fixable: the clock runs from the last of their fixes.
@@ -1317,6 +1338,7 @@ export async function installable(
     missed,
     /** Each result whose pin's releases were refused as no better than the pin, by its index. */
     refused: findings.map((each) => refused.has(each)),
+    routes,
     listed,
   };
 }
@@ -1881,12 +1903,13 @@ export async function assess(
       waits[index] = waits[index]?.filter((each) => each.target !== targetText(target));
     }),
   );
-  // A fix the last run gave stands only where this run did not refuse the pin's releases as no better than the pin;
-  // and, where this run has no target of its own that is installable today, the content's wait counted, only while
-  // its registry still has its release: asked after the wait, which may put this run's own off.
+  // A fix the last run gave stands only where this run did not refuse the pin's releases as no better than the pin,
+  // and where the route this run takes to the result's fix gives one of its kind (`fitsRoute`); and, where this run
+  // has no target of its own that is installable today, the content's wait counted, only while its registry still has
+  // its release: asked after the wait, which may put this run's own off.
   const states = await Promise.all(
     stood.map(async (state, index) => {
-      if (!state || found.refused[index]) return undefined;
+      if (!state || found.refused[index] || !fitsRoute(found.routes[index], state.target)) return undefined;
       const day = found.at[index];
       const own = found.fixes[index] !== undefined && day !== undefined && day <= now;
       return own || (await found.listed(index, state.target)) ? state : undefined;

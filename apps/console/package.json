@@ -35,6 +35,6 @@
     "@software-factory/policy": "workspace:*",
     "@software-factory/testing": "workspace:*",
     "preact": "^11.3.0",
-    "vite": "^8.4.1"
+    "vite": "^8.4.2"
   }
 }

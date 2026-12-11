@@ -183,7 +183,6 @@ settings:
 
 overrides:
   '@google-automations/git-file-utils>minimatch@<11.0.1': ^11.0.1
-  '@tufjs/models>minimatch@<11.0.1': ^11.0.1
   css-select>css-what@<8.1.0: ^8.1.0
 
 importers:

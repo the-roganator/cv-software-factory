@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.1](https://github.com/the-roganator/cv-software-factory/compare/v0.19.0...v0.19.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **deps:** lift css-select's css-what to 8.1.0 ([#1413](https://github.com/the-roganator/cv-software-factory/issues/1413)) ([c79426a](https://github.com/the-roganator/cv-software-factory/commit/c79426a45a071ac1ff3054503f4a165feb0c2c98))
+
 ## [0.19.0](https://github.com/the-roganator/cv-software-factory/compare/v0.18.0...v0.19.0) (2026-12-11)
 
 

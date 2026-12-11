@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.19.0](https://github.com/the-roganator/cv-software-factory/compare/v0.18.0...v0.19.0) (2026-12-11)
+
+
+### Features
+
+* **console:** run the canary's bar up to each step, and say the step as it lands ([#1364](https://github.com/the-roganator/cv-software-factory/issues/1364)) ([6908918](https://github.com/the-roganator/cv-software-factory/commit/690891805ad3de5e1317b514d35cc140189077d9))
+* **design:** swing the Gates boom through its range while it works ([#1374](https://github.com/the-roganator/cv-software-factory/issues/1374)) ([639a210](https://github.com/the-roganator/cv-software-factory/commit/639a210017a25bb6aa8d60041bcc07faf6339cb5))
+
+
+### Bug Fixes
+
+* **console:** a measure Argo Rollouts cut short is "not finished", and a held one says so ([#1369](https://github.com/the-roganator/cv-software-factory/issues/1369)) ([118e0f1](https://github.com/the-roganator/cv-software-factory/commit/118e0f14d3113bf93742a49b857afc0b21d7550e))
+* **console:** keep the canary where it has walked to when the page moves under it ([#1378](https://github.com/the-roganator/cv-software-factory/issues/1378)) ([f1cd241](https://github.com/the-roganator/cv-software-factory/commit/f1cd24189c1c9192703f953dae171522ec850ae2))
+* **console:** let make e2e take a test file with UPDATE=1 ([#1384](https://github.com/the-roganator/cv-software-factory/issues/1384)) ([ffce675](https://github.com/the-roganator/cv-software-factory/commit/ffce6750d1522ab703c65d4018fc11caaf2f3c14))
+* **console:** show one window on both sides of a wipe when one page is longer ([#1388](https://github.com/the-roganator/cv-software-factory/issues/1388)) ([05588be](https://github.com/the-roganator/cv-software-factory/commit/05588be3393529bcb80b26a288dfd4e9a1666b09))
+* **deploy:** stop k3s v1.37.3 installing the Gateway API CRDs in a loop ([#1382](https://github.com/the-roganator/cv-software-factory/issues/1382)) ([25dbb76](https://github.com/the-roganator/cv-software-factory/commit/25dbb76c84707891d3daacf6378706331cf23e73))
+* **lint:** keep Biome out of scratch so nested checkouts don't stop it ([#1395](https://github.com/the-roganator/cv-software-factory/issues/1395)) ([77c0c73](https://github.com/the-roganator/cv-software-factory/commit/77c0c735cef398771a14f66a37f3d18c1a90ff5c))
+* **release:** fail a canary 25 ms slower, and show the look that failed it ([#1380](https://github.com/the-roganator/cv-software-factory/issues/1380)) ([5754a0b](https://github.com/the-roganator/cv-software-factory/commit/5754a0bcd21324a5943304f0ab312fad025457d5))
+
 ## [0.18.0](https://github.com/the-roganator/cv-software-factory/compare/v0.17.0...v0.18.0) (2026-12-05)
 
 

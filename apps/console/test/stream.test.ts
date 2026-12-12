@@ -5,6 +5,7 @@
 import { createServer, type Server } from 'node:http';
 import { connect } from 'node:net';
 import type { RawEvent } from '@software-factory/events';
+import { streamEvents } from '@software-factory/store';
 import { listenLocal } from '@software-factory/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Feed } from '../src/feed.ts';
@@ -110,4 +111,83 @@ describe('the public stream, of a backlog many times what a socket holds', () =>
     await expect.poll(() => feed.subscribers, { timeout: 5000 }).toBe(0);
     socket.destroy();
   });
+
+  it('sends a large event whole, with nothing else written inside it', async () => {
+    const feed = new Feed();
+    feed.add(
+      events(1, 3).map((each) => ({ ...each, event: { ...each.event, payload: { padding: 'x'.repeat(1 << 20) } } })),
+    );
+    server = createServer((req, res) => stream(feed, req, res, 0, { heartbeatMs: 1 }));
+    const res = await fetch((await listenLocal(server)).url);
+    const reader = res.body?.getReader();
+    const decoder = new TextDecoder();
+    let text = '';
+    const data = () =>
+      [...text.matchAll(/^data: (.*)\n\n/gm)].map(([, json]) => JSON.parse(json ?? '') as { seq?: number });
+    while (!text.includes('\nid: 3\ndata: ') || !text.endsWith('\n\n') || data().filter((d) => d.seq).length < 3) {
+      const chunk = await reader?.read();
+      expect(chunk?.done).toBe(false);
+      text += decoder.decode(chunk?.value, { stream: true });
+    }
+    await reader?.cancel();
+    expect(data().flatMap((d) => d.seq ?? [])).toEqual([1, 2, 3]);
+  });
+
+  it('waits for a browser that reads slowly, however large the event', async () => {
+    const feed = new Feed();
+    // Events far larger than the socket takes in the time a stalled browser is given.
+    feed.add(
+      events(1, 5).map((each) => ({ ...each, event: { ...each.event, payload: { padding: 'x'.repeat(4 << 20) } } })),
+    );
+    await serve(feed, 1000);
+    const socket = connect(port, '127.0.0.1');
+    socket.on('error', () => {});
+    socket.pause();
+    socket.write('GET /?after=0 HTTP/1.1\r\nhost: 127.0.0.1\r\n\r\n');
+    await expect.poll(() => feed.subscribers).toBe(1);
+    // A little every 50 ms: each event takes it three times as long as a browser taking nothing is waited for.
+    const reading = setInterval(() => socket.read(), 50);
+    await new Promise((resolve) => setTimeout(resolve, 4000));
+    clearInterval(reading);
+    expect(feed.subscribers).toBe(1);
+    socket.destroy();
+  });
+});
+
+describe('a stream woken as its read ends', () => {
+  // How many microtasks after the read that found no more the next event is appended: one of them falls between the
+  // loop's last look and its end.
+  for (const depth of [0, 1, 2, 3, 4, 5, 6]) {
+    it(`sends an event appended ${depth} microtasks after its last read`, async () => {
+      const held = [{ seq: 1, json: '{}' }];
+      let late = false;
+      server = createServer((req, res) => {
+        const stream = streamEvents(req, res, {
+          after: 0,
+          read: (after) => {
+            const page = held.filter((event) => event.seq > after);
+            if (!late && page.length === 0) {
+              late = true;
+              const append = (left: number): void => {
+                if (left > 0) {
+                  queueMicrotask(() => append(left - 1));
+                  return;
+                }
+                held.push({ seq: 2, json: '{}' });
+                stream.wake();
+              };
+              append(depth);
+            }
+            return page;
+          },
+          cacheControl: 'no-cache',
+          log: { info: () => {}, warn: () => {}, error: () => {} },
+        });
+        // An append that wakes it once more, so the first read that finds nothing is not the stream's first.
+        setTimeout(() => stream.wake(), 20);
+      });
+      const { url } = await listenLocal(server);
+      expect(await idsTo(url, 0, 2)).toEqual([1, 2]);
+    });
+  }
 });

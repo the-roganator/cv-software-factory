@@ -9,17 +9,19 @@
  * through proxies.
  *
  * Events are written no faster than the browser takes them. A store's history is many times what a socket holds, so
- * a write the socket cannot take waits for it to drain; a browser that takes nothing for 30 seconds is cut off, to
- * resume from the last event it had. Each stream is logged as it ends: where it began, the last event it sent, how
+ * a write the socket cannot take waits for it to drain, and a large event goes 64 KB at a time; a browser that has not
+ * taken what waits for it within 30 seconds is cut off, to resume from the last event it had. Each stream is logged as it ends: where it began, the last event it sent, how
  * many, and why it ended, as a warning when it was cut off.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 /** How many events a stream asks its caller for at a time. */
 export const STREAM_PAGE = 500;
-/** How long a browser may take nothing of what waits for it before it is cut off. */
+/** How long a browser may take to take what waits for it, 64 KB of an event at most, before it is cut off. */
 export const STALLED_MS = 30_000;
 const HEARTBEAT_MS = 15_000;
+/** The most of one event handed to the socket at a time. */
+const PIECE_BYTES = 64 * 1024;
 
 export interface StreamedEvent {
   seq: number;
@@ -117,6 +119,31 @@ export function streamEvents<E extends StreamedEvent>(
       res.once('close', done);
     });
 
+  // Part of an event is written and the rest is not: nothing else may be written until it is.
+  let within = false;
+  let waiting = '';
+  /**
+   * Writes one message, waiting for the socket to take it. A large one goes a piece at a time, so that a browser on
+   * a slow connection is waited for as long as it takes each piece in time, however large the event.
+   */
+  const write = async (message: string): Promise<void> => {
+    if (message.length <= PIECE_BYTES) {
+      if (!res.write(message)) await drained();
+      return;
+    }
+    const bytes = Buffer.from(message);
+    within = true;
+    try {
+      for (let at = 0; at < bytes.length && !gone(); at += PIECE_BYTES) {
+        if (!res.write(bytes.subarray(at, at + PIECE_BYTES))) await drained();
+      }
+    } finally {
+      within = false;
+      if (waiting && !gone()) res.write(waiting);
+      waiting = '';
+    }
+  };
+
   let reading: Promise<void> | undefined;
   let again = false;
   // One read at a time, and one more if the caller said there was more meanwhile.
@@ -126,6 +153,7 @@ export function streamEvents<E extends StreamedEvent>(
       again = true;
       return;
     }
+    again = false;
     reading = (async () => {
       do {
         again = false;
@@ -137,9 +165,8 @@ export function streamEvents<E extends StreamedEvent>(
             if (event.seq <= last) continue;
             last = event.seq;
             sent++;
-            const taken = res.write(`id: ${event.seq}\ndata: ${event.json}\n\n`);
-            onSent?.(event);
-            if (!taken) await drained();
+            await write(`id: ${event.seq}\ndata: ${event.json}\n\n`);
+            if (!gone()) onSent?.(event);
           }
           if (page.length < STREAM_PAGE) break;
         }
@@ -152,11 +179,14 @@ export function streamEvents<E extends StreamedEvent>(
       })
       .finally(() => {
         reading = undefined;
+        // Woken after the loop last looked and before this ran: that one is read now, not at the next append.
+        if (again) wake();
       });
   };
 
   const heartbeat = setInterval(() => {
-    if (!gone()) res.write(': still here\n\n');
+    // Not within an event: one going out a piece at a time keeps the connection open by itself.
+    if (!gone() && !within) res.write(': still here\n\n');
   }, heartbeatMs);
   const cleanUp = () => {
     if (ended) return;
@@ -174,12 +204,16 @@ export function streamEvents<E extends StreamedEvent>(
   return {
     wake,
     say: (message) => {
-      if (!gone()) res.write(message);
+      if (gone()) return;
+      if (within) waiting += message;
+      else res.write(message);
     },
     end: (reason, lastWords) => {
       if (!gone()) {
         why = reason;
-        res.end(lastWords);
+        // Within an event its last words would be read as part of it, so it is cut instead: the browser asks again.
+        if (within) res.destroy();
+        else res.end(lastWords);
       }
       cleanUp();
     },

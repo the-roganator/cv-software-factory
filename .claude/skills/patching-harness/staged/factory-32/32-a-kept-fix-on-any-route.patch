@@ -1,0 +1,105 @@
+# Test 32, an issue a later held target ends: the scan keeps a fix the last run gave on whatever route this run takes, as it did before fitsRoute, so the scan after a lockfile's move puts the package's versions on Playwright's pin and the watch has an issue to open
+diff --git a/apps/factory/src/vulnerabilities/deadlines.ts b/apps/factory/src/vulnerabilities/deadlines.ts
+index 6863d6c8..a59d89d5 100644
+--- a/apps/factory/src/vulnerabilities/deadlines.ts
++++ b/apps/factory/src/vulnerabilities/deadlines.ts
+@@ -295,24 +295,6 @@ export function firstFixed(installed: string, fixed: string | undefined) {
+ 
+ type Route = 'npm' | 'node' | 'image' | 'tool' | 'none';
+ 
+-/**
+- * The targets each route gives a fix: a package's version through npm, Node's release, an image's pin moved (its
+- * tag, a chart's version, k3s's release, or a line no longer built), a tool's release; and nothing where the fix has no
+- * route. A fix the last run kept stands only on a route that gives its kind (`assess`): one kept through npm says
+- * nothing of a copy of the package this run finds only in an image of ours, whose stage's pin it would be moved on.
+- */
+-const ROUTE_TARGETS: Record<Route, readonly Target['kind'][]> = {
+-  npm: ['version'],
+-  node: ['version'],
+-  image: ['image', 'chart', 'k3s', 'unbuilt'],
+-  tool: ['tool'],
+-  none: [],
+-};
+-
+-/** Whether a fix the last run kept fits the route this run takes to the result's fix; a result of no item, any. */
+-const fitsRoute = (route: Route | undefined, target: Target) =>
+-  route === undefined || ROUTE_TARGETS[route].includes(target.kind);
+-
+ /** How a finding's fix reaches us: through npm, Node's releases, a newer image on its pin's line, or a tool's release. */
+ function routeOf(
+   finding: Pick<Finding, 'type'>,
+@@ -590,8 +572,6 @@ export async function installable(
+   const at: (number | undefined)[] = findings.map(() => undefined);
+   const fixes: (Target | undefined)[] = findings.map(() => undefined);
+   const places: Where[] = [];
+-  /** Each result's route to its fix; none for a result of no item on the list. */
+-  const routes: (Route | undefined)[] = findings.map(() => undefined);
+   const lines = {
+     npm: 0,
+     images: 0,
+@@ -1118,7 +1098,6 @@ export async function installable(
+       target?.kind === 'ours' && !fromBase && !inLockfile ? toolOf(finding.path, [...tools.keys()]) : undefined;
+     const route = target ? routeOf(finding, target.kind, fromBase, inLockfile, tool !== undefined) : 'none';
+     places[index] = whereOf(finding, target, route, tool);
+-    if (target) routes[index] = route;
+     if (!target || !finding.fixed || route === 'none') return;
+     if (route === 'npm') {
+       // Every copy of the package must be fixable: the clock runs from the last of their fixes.
+@@ -1338,7 +1317,6 @@ export async function installable(
+     missed,
+     /** Each result whose pin's releases were refused as no better than the pin, by its index. */
+     refused: findings.map((each) => refused.has(each)),
+-    routes,
+     listed,
+   };
+ }
+@@ -1903,13 +1881,12 @@ export async function assess(
+       waits[index] = waits[index]?.filter((each) => each.target !== targetText(target));
+     }),
+   );
+-  // A fix the last run gave stands only where this run did not refuse the pin's releases as no better than the pin,
+-  // and where the route this run takes to the result's fix gives one of its kind (`fitsRoute`); and, where this run
+-  // has no target of its own that is installable today, the content's wait counted, only while its registry still has
+-  // its release: asked after the wait, which may put this run's own off.
++  // A fix the last run gave stands only where this run did not refuse the pin's releases as no better than the pin;
++  // and, where this run has no target of its own that is installable today, the content's wait counted, only while
++  // its registry still has its release: asked after the wait, which may put this run's own off.
+   const states = await Promise.all(
+     stood.map(async (state, index) => {
+-      if (!state || found.refused[index] || !fitsRoute(found.routes[index], state.target)) return undefined;
++      if (!state || found.refused[index]) return undefined;
+       const day = found.at[index];
+       const own = found.fixes[index] !== undefined && day !== undefined && day <= now;
+       return own || (await found.listed(index, state.target)) ? state : undefined;
+diff --git a/apps/factory/test/vulnerabilities/deadlines.test.ts b/apps/factory/test/vulnerabilities/deadlines.test.ts
+index da73784c..f48e5c09 100644
+--- a/apps/factory/test/vulnerabilities/deadlines.test.ts
++++ b/apps/factory/test/vulnerabilities/deadlines.test.ts
+@@ -895,27 +895,6 @@ describe('an image’s fix', () => {
+       expect(asked).toEqual(['image gcr.io/distroless/nodejs24-debian13:nonroot']);
+     });
+ 
+-    it('drops the npm fix the last run kept once its lockfile no longer resolves the image’s copy: no base moves for it', async () => {
+-      const own = inOurs({ type: 'node-pkg', package: 'example-a', installed: '1.0.0', fixed: '1.0.1' });
+-      const lockfile = (version: string) =>
+-        ['lockfileVersion: 9.0', 'packages:', `  example-a@${version}:`, '    resolution: {}'].join('\n');
+-      const scanOf = (version: string) => ({
+-        ...world([own], { 'gcr.io/distroless/nodejs24-debian13:nonroot': imageReport('2026-11-02T00:00:00Z') }),
+-        targets: [ours, stage, LOCKFILE],
+-        files: { ...files, 'pnpm-lock.yaml': lockfile(version) },
+-        published: { 'example-a@1.0.1': '2026-10-15T00:00:00Z' },
+-      });
+-      const first = await judge(scanOf('1.0.0'));
+-      expect(first.fixes[0]?.target).toEqual({ kind: 'version', versions: ['1.0.1'] });
+-      expect(first.judged[0]).toMatchObject({ kind: 'lockfile', name: 'example-a' });
+-      // The lockfile moved to 1.0.1, and the image the scan read was built before it: its copy has no route to a fix
+-      // but a build of ours, and the version the last run kept is no target for the runtime stage's pin.
+-      const second = await judge({ ...scanOf('1.0.1'), state: first.kept() }, NOW + DAY);
+-      expect(second.judged[0]).toMatchObject({ kind: 'dockerfile', name: 'gcr.io/distroless/nodejs24-debian13' });
+-      expect(second.fixes[0]).toBeUndefined();
+-      expect(moves(second.judged, { repository: REPOSITORY, app: false, now: NOW + DAY })).toEqual([]);
+-    });
+-
+     it('counts from the day the scan first saw the fix when the newest says it was made in 1970, as a reproducible build does', async () => {
+       const undated = world([inOurs(), inStage()], {
+         'gcr.io/distroless/nodejs24-debian13:nonroot': imageReport('1970-01-01T00:00:00Z'),

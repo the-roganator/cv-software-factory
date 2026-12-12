@@ -755,11 +755,16 @@ reset_one() { # <copy> <dir>
     gh_retry api -X DELETE "repos/$copy/actions/artifacts/$id" >/dev/null || true
   done
   # Code scanning: every analysis, and so every alert, so the next scan finds its findings anew.
-  local next
-  while next=$(gh_retry api "repos/$copy/code-scanning/analyses?per_page=100" --jq '[.[] | select(.deletable)][0].id' 2>/dev/null) \
-    && [[ -n "$next" && "$next" != null ]]; do
-    gh_retry api -X DELETE "repos/$copy/code-scanning/analyses/$next?confirm_delete=true" >/dev/null || break
+  # An analysis GitHub lists and then answers 404 for (one a delete before it took with it) is passed over, not the
+  # end: stopping there left every analysis after it, and their alerts gave the next scan each fix's day, so no
+  # content waited (test 28). What is left once no other can be deleted is said.
+  local next gone=' ' left
+  while next=$(gh_retry api "repos/$copy/code-scanning/analyses?per_page=100" --jq '[.[] | select(.deletable) | .id] | join(" ")' 2>/dev/null) \
+    && next=$(for id in $next; do [[ $gone == *" $id "* ]] || { echo "$id"; break; }; done) && [[ -n "$next" ]]; do
+    gh_retry api -X DELETE "repos/$copy/code-scanning/analyses/$next?confirm_delete=true" >/dev/null 2>&1 || gone+="$next "
   done
+  left=$(gh_retry api "repos/$copy/code-scanning/analyses?per_page=100" --jq 'length' 2>/dev/null || echo '?')
+  [[ $left == 0 ]] || echo "  code scanning still has $left analyses of $copy that could not be deleted: their alerts give the next scan its days" >&2
   # main, back to the baseline.
   local was; was=$(git ls-remote "https://github.com/$copy" refs/heads/main | cut -f1)
   push_baseline "$copy" "$dir"

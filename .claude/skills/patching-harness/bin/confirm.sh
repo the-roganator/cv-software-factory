@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The confirming pass: every test on one code baseline, in batches of a few, with the two level checks.
 #   ./confirm.sh <a directory for its baseline logs>
-#   STEPS="C D" ./confirm.sh <dir> runs some of its steps (A B C D apps W; all by default; X by name).
+#   STEPS="C D" ./confirm.sh <dir> runs some of its steps (A B C D apps W; all by default; X and S by name).
 #   KEEP_BASELINE=1 runs them on the baseline as built; without it the baseline is built first, and what its scans
 #   list is held to what the tests stand on (LISTING=no leaves that check out).
 #   D is three phases on one reset: Supervised with the line stopped, Guarded with it stopped (26), Supervised with it
@@ -211,6 +211,10 @@ echo "##### B: 4,6,7a,9,14b,15,18,19,29,30, Guarded $(date -u +%H:%MZ)"
 batch 4,6,7a,9,14b,15,18,29,30 && campaign --only 4,6,7a,9,14b,15,18,19,29,30 --no-forge
 watches
 why
+# 31, read from B's run: the scan it stood on, and the first after 6, 7a and 9's pull request merged. Its line is
+# printed here; the summary has none for it.
+ran=$(ls -t "$STATE/runs" | grep -- '-factory$' | head -1)
+(cd "$H" && mise exec -- node routes.ts "$ran") || broke "31, of run $ran"
 fi
 
 if want C && [ -n "$based" ]; then
@@ -447,6 +451,14 @@ extra x2
 batch X2 && baseline "$LOGS/confirm-x2.log" && campaign --only X2 --no-forge
 extra
 watches
+fi
+# 32, an issue a later held target ends: a baseline of its own, with staged/factory-32/, and stale-issue.sh, which
+# prints its line and 31's. Not in the default STEPS: STEPS=S ./confirm.sh <dir>. Guarded.
+if want S; then
+echo "##### 32: an issue a later held target ends, Guarded $(date -u +%H:%MZ)"
+extra 32
+batch 6,7a,9 && baseline "$LOGS/confirm-32.log" && { (cd "$H" && SKIP_RESET=1 ./stale-issue.sh) || broke "stale-issue.sh"; }
+extra
 fi
 echo "##### summary $(date -u +%H:%MZ)"
 (cd "$H" && set -o pipefail && mise exec -- node harness.ts summary | cut -c1-170) || broke "the summary"

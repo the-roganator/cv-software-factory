@@ -91,12 +91,21 @@ Accepted by Martin on 25 November 2026.
 | 28 | Factory: an image's fix first seen by the scan today (Postgres's, as 1) | not be listed that day, the scan's `waiting` naming the pin with why `content`; the scan lists it once it has known the content a day |
 | 29 | Factory: Node behind at two of its images, alpine and Debian (24.22.3 to 24.23.0, #1328 and #1329) | be one pull request of the App's carrying both moves, passed as `move`, merged and deployed, nobody touching it; no second |
 | 30 | Factory: Node and k3d both behind, each a move that writes `mise.lock` (29's moves and 14's) | be one pull request of the App's carrying every one, passed as `move`, merged and deployed, nobody touching it; no second |
+| 31 | Factory: a lockfile package also in our images, moved in the lockfile before any image is built again (6, 7a and 9's pull request, merged) | have no move of an image's pin to the package's version in the next scan, which reads the images built before the merge |
+| 32 | Factory: an issue for a target no pin's line can write (Playwright's, to three packages' versions), with the scan then holding that pin for a later target's content | be closed by the worker, saying the scan holds the pin for a later target's content |
 
 29 is Martin's word, 3 December 2026: the scan lists a move of Node for each image it runs at, and the pin step moves
 Node everywhere for any of them, so two pull requests of the same edits were opened, and the second failed in the merge
 queue three times. 30 is his word of the same day: Node's moves and k3d's were two pull
 requests that each wrote `mise.lock` whole, so once one merged the other's file differed from `main`'s, and a head that
 had to be written again waited for the next scan.
+
+31 and 32 are Martin's word, 12 December 2026. The scan of 11 December that followed a lockfile's move by two seconds
+(#1413, `css-what` to 8.1.0) listed the factory's two base images "to version 8.1.0", a fix it had kept through npm for
+copies now only in images built before the move, and the watch opened #1312 and #1313 again for a move nothing can
+write. #1313 then stayed open, with its words on the console, while the scan held Playwright's pin for v1.66.0's
+content. 32 needs such an issue, which a scan that passes 31 never gives: its baseline is one of its own
+(`STAGED_EXTRA=32`), whose scan keeps a fix on any route.
 
 21 is proven by the line's unit tests alone: no real package gives a second target without advisories of its own, so a
 live run ends at the scan's gates, short of the merge. 22 is Dependabot's pull request for Postgres's image beside

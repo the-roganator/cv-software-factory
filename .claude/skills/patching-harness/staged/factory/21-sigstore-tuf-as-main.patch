@@ -1,0 +1,143 @@
+# Tests 6, 7a, 9 and 15, whose lockfile moves must pass the lockfile gate and main's overrides test: @sigstore/tuf at 5.0.2, as main has it, which the reverts had put back to 5.0.1, whose @tufjs/models 5.0.2 asks for a minimatch ^10 that main no longer lifts (#1414)
+diff --git a/apps/factory/package.json b/apps/factory/package.json
+index 83283081..0c42129d 100644
+--- a/apps/factory/package.json
++++ b/apps/factory/package.json
+@@ -30,7 +30,7 @@
+     "@opentelemetry/sdk-node": "^0.301.2",
+     "@sigstore/bundle": "^5.0.1",
+     "@sigstore/protobuf-specs": "^0.5.2",
+-    "@sigstore/tuf": "^5.0.1",
++    "@sigstore/tuf": "^5.0.2",
+     "@sigstore/verify": "^4.1.3",
+     "@simplewebauthn/server": "^14.1.0",
+     "@software-factory/events": "workspace:*",
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index 8d7b34c8..0fca55cd 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -338,8 +338,8 @@ importers:
+         specifier: ^0.5.2
+         version: 0.5.2
+       '@sigstore/tuf':
+-        specifier: ^5.0.1
+-        version: 5.0.1(supports-color@7.2.0)
++        specifier: ^5.0.2
++        version: 5.0.2(supports-color@7.2.0)
+       '@sigstore/verify':
+         specifier: ^4.1.3
+         version: 4.1.3
+@@ -686,6 +686,9 @@ packages:
+   '@isaacs/nonrecursive-glob-match@1.0.3':
+     resolution: {integrity: sha512-SI7kyKHq4XXDRozw+r9GlRZkia1ZkFrpLW98r2IC2Bpr8YkFGE3fvjzmxCG0x78A++69HmDNrDvSMYBZmHGpKA==}
+ 
++  '@isaacs/nonrecursive-glob-match@1.1.0':
++    resolution: {integrity: sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==}
++
+   '@jridgewell/resolve-uri@3.1.2':
+     resolution: {integrity: sha512-bRISgCIjP20/tbWSPWMEi54QVPRZExkuD9lJL+UIxUKtwVJA8wW1Trb1jMs1RFXo1CBTNZ/5hpC9QvmKWdopKw==}
+     engines: {node: '>=6.0.0'}
+@@ -1313,8 +1316,8 @@ packages:
+     resolution: {integrity: sha512-SQqvFMt4V78fdjcDdYX6HbiVSOR4QK3ZgwCa2KOsopAgPIHy1rU5UDUmzLl02r5oyyaYcYHR1hpwDRk/yUe+Mw==}
+     engines: {node: ^18.17.0 || >=20.5.0}
+ 
+-  '@sigstore/tuf@5.0.1':
+-    resolution: {integrity: sha512-ofwYu9iXeMm85zPh0cauUXzXtIFNfHI1o9Ux1e0Eil6shsbx+8bAe58fhiU1FcHdOIxOkyDhZzD6Gu6uPnzoUg==}
++  '@sigstore/tuf@5.0.2':
++    resolution: {integrity: sha512-mGXsLzJyzm2fq7q7nM9BqISes8kPZpuGvheQ7QEgGb+G0h8+rNyzMAEqxlLy3vYv7Xdf1+Pp9myRVoz+wNxLiQ==}
+     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
+ 
+   '@sigstore/verify@4.1.3':
+@@ -1335,8 +1338,8 @@ packages:
+     resolution: {integrity: sha512-yVtV8zsdo8qFHe+/3kw81dSLyF7D576A5cCFCi4X7B39tWT7SekaEFUnvnWJHz+9qO7qJTah1JbrDjWKqFtdWA==}
+     engines: {node: ^16.14.0 || >=18.0.0}
+ 
+-  '@tufjs/models@5.0.2':
+-    resolution: {integrity: sha512-YzKuFwBcH+m4/YIN0magcH5AjgYVnNFUGhP14vCs+Ckanqz86dDn6K0anjjb730Iu6SSqjzXQCo3FzVqYyT+wg==}
++  '@tufjs/models@5.0.3':
++    resolution: {integrity: sha512-rNNqM2QoZoGLhUxMp0RK4fIFRhQz9viRHph6N3qA4+Hpa8linMhZv0VdQ+tDaNRzbWPiE2YAikU0orDk2X4DvA==}
+     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
+ 
+   '@tybys/wasm-util@0.10.5':
+@@ -2218,6 +2221,10 @@ packages:
+     resolution: {integrity: sha512-I9jwMn07Sy/IwOj3zVkVik2JTvgpaykDZEigL6Rx6N9LbMywwUSMtxET+7lVoDLLd3O3IXwJwvuuns8UB/HeAg==}
+     engines: {node: '>=4'}
+ 
++  minimatch@11.0.12:
++    resolution: {integrity: sha512-dGyog28vhmnAFXZovYZ1g2HRZoWBXiVSkNSttBGkPU/1u33JN7ZX/iY+xsXbrDcTkkFfeG9kLrJ89IuHZvoxRg==}
++    engines: {node: 20 || >=22}
++
+   minimatch@11.0.3:
+     resolution: {integrity: sha512-iny/40PEGkNJQ5/Pv6z3nm6FbRAby32GeZRjCUJk2WnNDbgPSTcdI+DDvLqsgBdD4cD5sMtMheqPPnehCCa8Nw==}
+     engines: {node: 18 || 20 || >=22}
+@@ -2666,8 +2673,8 @@ packages:
+     resolution: {integrity: sha512-axr3IdNuVIxnaK5XGEUFTu3YmAQ6lllgrvqfEoR16g/HGnYY/6We4oWENtAnzK6/LpJ2ur9PAb80RBt7/U4ugw==}
+     engines: {node: '>= 6.0.0'}
+ 
+-  tuf-js@6.0.2:
+-    resolution: {integrity: sha512-k78oXrR/Ssi2kTXgP0paoQ7efyw/fO2RBgxXnTQTfoyZRM72XuT8D0ylG9NkJgdnYtx4LWo+qpGdpI4o7FIiJA==}
++  tuf-js@6.0.3:
++    resolution: {integrity: sha512-CQz50PPEMX20Fv7VMjsZLrCT7sb5TZ1I43h59JPO7AixmWBJKbgYNLBbRUYXI4dAR1/gdi964+XG7vxIN98wzQ==}
+     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
+ 
+   type-fest@0.18.1:
+@@ -3033,6 +3040,8 @@ snapshots:
+ 
+   '@isaacs/nonrecursive-glob-match@1.0.3': {}
+ 
++  '@isaacs/nonrecursive-glob-match@1.1.0': {}
++
+   '@jridgewell/resolve-uri@3.1.2': {}
+ 
+   '@jridgewell/sourcemap-codec@1.6.0': {}
+@@ -3669,10 +3678,10 @@ snapshots:
+ 
+   '@sigstore/protobuf-specs@0.5.2': {}
+ 
+-  '@sigstore/tuf@5.0.1(supports-color@7.2.0)':
++  '@sigstore/tuf@5.0.2(supports-color@7.2.0)':
+     dependencies:
+       '@sigstore/protobuf-specs': 0.5.2
+-      tuf-js: 6.0.2(supports-color@7.2.0)
++      tuf-js: 6.0.3(supports-color@7.2.0)
+     transitivePeerDependencies:
+       - supports-color
+ 
+@@ -3701,10 +3710,10 @@ snapshots:
+ 
+   '@tufjs/canonical-json@2.0.0': {}
+ 
+-  '@tufjs/models@5.0.2':
++  '@tufjs/models@5.0.3':
+     dependencies:
+       '@tufjs/canonical-json': 2.0.0
+-      minimatch: 11.0.3
++      minimatch: 11.0.12
+ 
+   '@tybys/wasm-util@0.10.5':
+     dependencies:
+@@ -4452,6 +4461,11 @@ snapshots:
+ 
+   min-indent@1.0.1: {}
+ 
++  minimatch@11.0.12:
++    dependencies:
++      '@isaacs/nonrecursive-glob-match': 1.1.0
++      brace-expansion: 5.0.12
++
+   minimatch@11.0.3:
+     dependencies:
+       '@isaacs/nonrecursive-glob-match': 1.0.3
+@@ -4948,10 +4962,10 @@ snapshots:
+     dependencies:
+       tslib: 1.14.1
+ 
+-  tuf-js@6.0.2(supports-color@7.2.0):
++  tuf-js@6.0.3(supports-color@7.2.0):
+     dependencies:
+       '@gar/promise-retry': 1.0.3
+-      '@tufjs/models': 5.0.2
++      '@tufjs/models': 5.0.3
+       debug: 4.4.3(supports-color@7.2.0)
+     transitivePeerDependencies:
+       - supports-color

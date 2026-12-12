@@ -66,8 +66,8 @@ export class Feed {
     return this.#events.length;
   }
 
-  /** The events after a seq, in order. */
-  after(seq: number): FeedEvent[] {
+  /** The events after a seq, in order: all of them, or the first `limit`. */
+  after(seq: number, limit?: number): FeedEvent[] {
     // Seqs only grow, so a binary search finds the first one after.
     let [low, high] = [0, this.#events.length];
     while (low < high) {
@@ -75,7 +75,7 @@ export class Feed {
       if ((this.#events[mid]?.seq ?? 0) <= seq) low = mid + 1;
       else high = mid;
     }
-    return this.#events.slice(low);
+    return this.#events.slice(low, limit === undefined ? undefined : low + limit);
   }
 
   artifactType(hash: string): string | undefined {

@@ -11,7 +11,7 @@
  * - signing out, revoking and expiry close an open full-event stream;
  * - forwarded headers from anywhere but the proxy are ignored.
  */
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, connect } from 'node:net';
 import {
   ATTACKS,
   MARTIN_ANSWER_CHARS,
@@ -4192,4 +4192,75 @@ describe('starting', () => {
     ).rejects.toMatchObject({ code: 'EADDRINUSE' });
     await expect(sql`select 1`).rejects.toMatchObject({ code: 'CONNECTION_ENDED' });
   });
+});
+
+describe('the full-event stream, of a store many times what a socket holds', () => {
+  // Each a few kilobytes, as a day's read of the patching is: 500 of them, a page of the stream's reads, are 2 MB.
+  const BYTES = 4000;
+  const append = (events: number) => db.owner`
+    insert into events (id, ts, work_item, type, version, actor, summary, payload, artifacts, public, sample)
+    select gen_random_uuid(), now(), null, 'patching.read', ${VERSIONS['patching.read']}, 'patching', 'A day',
+           jsonb_build_object('padding', repeat('x', ${BYTES})), '[]', '{}', (select sample from events limit 1)
+    from generate_series(1, ${events})`;
+  const newest = async () => Number((await db.owner<{ seq: string }[]>`select max(seq) as seq from events`)[0]?.seq);
+
+  it('sends every event on one connection, from the first or from any event after', async () => {
+    const { browser } = await signedIn();
+    await append(1200);
+    const last = await newest();
+    // From the start, and from each place a browser cut off part-way would resume.
+    for (const after of [0, last - 1100, last - 600, last - 501]) {
+      const res = await fetch(`${base}/admin/events/stream?after=0`, {
+        headers: { cookie: `${COOKIE}=${browser.cookie}`, ...(after && { 'last-event-id': String(after) }) },
+      });
+      const reader = res.body?.getReader();
+      const decoder = new TextDecoder();
+      let text = '';
+      let ids: number[] = [];
+      while (ids.at(-1) !== last) {
+        const chunk = await reader?.read();
+        // A stream that closes here was cut: the browser would be left to ask again.
+        expect(chunk?.done, `closed after ${ids.at(-1) ?? after}, from ${after}`).toBe(false);
+        text += decoder.decode(chunk?.value, { stream: true });
+        const whole = text.lastIndexOf('\n\n');
+        ids = ids.concat([...text.slice(0, whole + 1).matchAll(/^id: (\d+)$/gm)].map((id) => Number(id[1])));
+        text = text.slice(whole + 1);
+      }
+      await reader?.cancel();
+      // Each once, in order, none missed.
+      expect(ids[0]).toBeGreaterThan(after);
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(ids).toEqual([...ids].sort((a, b) => a - b));
+      expect(ids.length).toBeGreaterThanOrEqual(Math.min(last - after, 1200));
+    }
+  });
+
+  it('cuts off a browser that takes nothing', async () => {
+    await service.stop();
+    service = await startAdmin(
+      { origin: ORIGIN, rpId: RP_ID, trusted: proxies(''), port: 0, profile: 'local' },
+      {
+        sql: as('factory_admin', PASSWORDS.admin),
+        port: 0,
+        host: '127.0.0.1',
+        recheckMs: 100,
+        stalledMs: 300,
+        held: false,
+      },
+    );
+    const { port } = service.server.address() as AddressInfo;
+    base = `http://127.0.0.1:${port}`;
+    const { browser } = await signedIn();
+    // More than this machine's sockets hold between them, so the service is left waiting.
+    await append(6000);
+
+    const socket = connect(port, '127.0.0.1');
+    socket.on('error', () => {});
+    // It reads nothing, so it never learns it was cut off: the service says when it let go.
+    socket.pause();
+    socket.write(`GET /admin/events/stream HTTP/1.1\r\nhost: 127.0.0.1\r\ncookie: ${COOKIE}=${browser.cookie}\r\n\r\n`);
+    await expect.poll(() => service.events.open).toBe(1);
+    await expect.poll(() => service.events.open, { timeout: 5000 }).toBe(0);
+    socket.destroy();
+  }, 20_000);
 });

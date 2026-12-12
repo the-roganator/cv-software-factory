@@ -12,3 +12,4 @@ export * from './inbox.ts';
 export * from './job-tokens.ts';
 export { migrate, storeAway } from './migrate.ts';
 export * from './reports.ts';
+export * from './stream.ts';

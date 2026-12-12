@@ -34,6 +34,7 @@ export async function startAdmin(
     port = config.port,
     host,
     recheckMs = RECHECK_MS,
+    stalledMs,
     stopWaitMs,
     kube,
     held: given,
@@ -42,6 +43,8 @@ export async function startAdmin(
     port?: number;
     host?: string;
     recheckMs?: number;
+    /** How long an open stream's browser may take nothing before it is cut off: 30 seconds unless the tests say less. */
+    stalledMs?: number;
     /** How long Stop the line waits between its looks at the Rollout: a second unless the tests say less. */
     stopWaitMs?: number;
     kube?: KubeWriter;
@@ -50,7 +53,7 @@ export async function startAdmin(
   } = {},
 ): Promise<AdminService> {
   const store = new AdminStore(sql);
-  const events = new FullEvents(sql, store, log, recheckMs);
+  const events = new FullEvents(sql, store, log, recheckMs, stalledMs);
   await events.start();
   // The app's Rollout, through the admin service's own service account (or `kubectl proxy` on a host), when it has one.
   const api = config.rollout || config.flags ? (kube ?? kubeFrom()) : undefined;

@@ -6,6 +6,7 @@
  */
 import { type PublicEvent, parseLog, type RawEvent, upcast } from '@software-factory/events';
 import { useEffect, useRef, useState } from 'react';
+import { firstRead } from './first-read.ts';
 
 export type Connection =
   /** Nothing has arrived yet. */
@@ -221,7 +222,8 @@ export function useEvents(from: Origin, want: Stream = 'public', lost?: () => Pr
       };
     };
     const read = () => {
-      fetch('/api/events?after=0')
+      // The page's first read is already on its way (first-read.ts); any later one is asked for here.
+      (firstRead() ?? fetch('/api/events?after=0'))
         .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
         .then((raws: RawEvent[]) => {
           if (closed) return;

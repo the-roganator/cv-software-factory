@@ -6,6 +6,8 @@
  * The session is checked again every few seconds, and the stream closes as soon as it is signed out, revoked or
  * expired: at once when this service ends it, and at the next check when `factory admin enrol --revoke-others` does,
  * or its hour runs out. It says why before it closes; the browser's next try is refused, and it stays closed.
+ *
+ * Each stream is logged as it ends: where it began, the last event it sent, how many, and why it ended.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { listen, readFull } from '@software-factory/store';
@@ -17,8 +19,8 @@ import type { AdminStore } from './store.ts';
 export const RECHECK_MS = 5_000;
 
 const HEARTBEAT_MS = 15_000;
-/** How much may wait unsent for the browser before it is cut off, to resume from where it was. */
-const MAX_BUFFERED_BYTES = 1 << 20;
+/** How long a browser may take nothing of what waits for it before it is cut off, to resume from where it was. */
+export const STALLED_MS = 30_000;
 const PAGE = 500;
 
 interface Open {
@@ -32,15 +34,17 @@ export class FullEvents {
   readonly #store: AdminStore;
   readonly #log: Logger;
   readonly #recheckMs: number;
+  readonly #stalledMs: number;
   readonly #open = new Set<Open>();
   readonly #listeners = new Set<() => void>();
   #unlisten: (() => Promise<void>) | undefined;
 
-  constructor(sql: Sql, store: AdminStore, log: Logger, recheckMs = RECHECK_MS) {
+  constructor(sql: Sql, store: AdminStore, log: Logger, recheckMs = RECHECK_MS, stalledMs = STALLED_MS) {
     this.#sql = sql;
     this.#store = store;
     this.#log = log;
     this.#recheckMs = recheckMs;
+    this.#stalledMs = stalledMs;
   }
 
   /** Starts listening for appends. */
@@ -81,6 +85,27 @@ export class FullEvents {
     let closed = false;
     const gone = () => closed || res.destroyed || res.writableEnded;
     let last = after;
+    let sent = 0;
+    const opened = Date.now();
+    // Why the stream ended, for the log: the browser left, unless this service ended it first.
+    let why = 'browser';
+    // Events are written no faster than the browser takes them: a store's whole history is many times what a socket
+    // holds, so each write the socket cannot take waits for it to drain, or for the stream to close.
+    const drained = () =>
+      new Promise<void>((resolve) => {
+        const stalled = setTimeout(() => {
+          why = 'stalled';
+          res.destroy();
+        }, this.#stalledMs);
+        const done = () => {
+          clearTimeout(stalled);
+          res.off('drain', done);
+          res.off('close', done);
+          resolve();
+        };
+        res.once('drain', done);
+        res.once('close', done);
+      });
     let reading: Promise<void> | undefined;
     let again = false;
     // One read at a time, and one more if an append arrived meanwhile.
@@ -98,11 +123,8 @@ export class FullEvents {
             for (const { event } of page) {
               if (gone()) return;
               last = event.seq;
-              res.write(`id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`);
-              if (res.writableLength > MAX_BUFFERED_BYTES) {
-                res.destroy();
-                return;
-              }
+              sent++;
+              if (!res.write(`id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`)) await drained();
             }
             if (page.length < PAGE) break;
           }
@@ -110,6 +132,7 @@ export class FullEvents {
       })()
         .catch((error: unknown) => {
           this.#log.error({ err: error }, 'could not read the full events');
+          why = 'failed';
           res.destroy();
         })
         .finally(() => {
@@ -135,13 +158,18 @@ export class FullEvents {
 
     const open: Open = {
       session,
-      close: (why) => {
-        if (!gone()) res.end(`event: ended\ndata: ${JSON.stringify({ why })}\n\n`);
+      close: (reason) => {
+        if (!gone()) {
+          why = reason;
+          res.end(`event: ended\ndata: ${JSON.stringify({ why: reason })}\n\n`);
+        }
         cleanUp();
       },
     };
     const cleanUp = () => {
+      if (closed) return;
       closed = true;
+      this.#log.info({ after, last, sent, ms: Date.now() - opened, why }, 'a full-event stream ended');
       clearInterval(heartbeat);
       clearInterval(recheck);
       this.#listeners.delete(catchUp);

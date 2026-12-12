@@ -127,7 +127,7 @@ export function streamEvents<E extends StreamedEvent>(
    * a slow connection is waited for as long as it takes each piece in time, however large the event.
    */
   const write = async (message: string): Promise<void> => {
-    if (message.length <= PIECE_BYTES) {
+    if (Buffer.byteLength(message) <= PIECE_BYTES) {
       if (!res.write(message)) await drained();
       return;
     }
@@ -163,10 +163,12 @@ export function streamEvents<E extends StreamedEvent>(
           for (const event of page) {
             if (gone()) return;
             if (event.seq <= last) continue;
+            await write(`id: ${event.seq}\ndata: ${event.json}\n\n`);
+            // Cut off or closed meanwhile: the event may not have arrived whole, and is not counted as sent.
+            if (gone()) return;
             last = event.seq;
             sent++;
-            await write(`id: ${event.seq}\ndata: ${event.json}\n\n`);
-            if (!gone()) onSent?.(event);
+            onSent?.(event);
           }
           if (page.length < STREAM_PAGE) break;
         }

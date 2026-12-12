@@ -457,7 +457,7 @@ fi
 if want S; then
 echo "##### 32: an issue a later held target ends, Guarded $(date -u +%H:%MZ)"
 extra 32
-batch 6,7a,9 && baseline "$LOGS/confirm-32.log" && { (cd "$H" && SKIP_RESET=1 ./stale-issue.sh) || broke "stale-issue.sh"; }
+batch 6,7a,9,15 && baseline "$LOGS/confirm-32.log" && { (cd "$H" && ./stale-issue.sh) || broke "stale-issue.sh"; }
 extra
 fi
 echo "##### summary $(date -u +%H:%MZ)"

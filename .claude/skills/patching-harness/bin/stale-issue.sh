@@ -2,7 +2,8 @@
 # Test 32, and test 31 on the way: an issue of the pin watch's written for one target, which a later target the scan
 # holds for its content's day ends.
 #   ./stale-issue.sh           the whole test, about an hour: prints 31's line and 32's, and exits 1 on a FAIL
-#   SKIP_RESET=1 ./stale-issue.sh   on the factory copy as a reset or a baseline just left it, the worker stopped
+#   SKIP_RESET=1 ./stale-issue.sh   on the factory copy as a reset just left it, the worker stopped since (it refuses
+#                              a worker that runs: one a baseline's reset started has opened the pull request already)
 # The case, on the factory copy alone, at Guarded:
 #   1. A reset with the worker stopped, the first scan (no state) and the scan after it, which lists the moves.
 #   2. The worker takes tests 6, 7a and 9's one pull request, which moves the lockfile and Playwright to its newest
@@ -59,13 +60,19 @@ main_at() { git ls-remote "https://github.com/$R" refs/heads/main | cut -f1; }
 
 (cd "$H" && ./level.sh guarded) >/dev/null
 (cd "$H" && ./stop.sh running) >/dev/null
-node_ harness.ts batch 6,7a,9 | tail -1
+# With 15, whose name is every lockfile move's: the watch then takes semver's two beside 7a's.
+node_ harness.ts batch 6,7a,9,15 | tail -1
 
 # 1. The reset, and the two scans. A reset that finds main at the baseline pushes nothing, so no scan starts: the
 # first is then dispatched here.
 t0=$(now)
 was=$(main_at)
-[[ -n ${SKIP_RESET:-} ]] || KEEP_WORKER_DOWN=1 copies reset factory | grep '^== reset done'
+if [[ -n ${SKIP_RESET:-} ]]; then
+  [[ $(k -n factory get deploy github -o 'jsonpath={.spec.replicas}') == 0 ]] ||
+    { echo "stale-issue.sh: SKIP_RESET with the scratch worker running: it has had the reset's scan to itself" >&2; exit 2; }
+else
+  KEEP_WORKER_DOWN=1 copies reset factory | grep '^== reset done'
+fi
 if [[ -n ${SKIP_RESET:-} || $was == "$(main_at)" ]]; then
   say "main was at the baseline, so no push started a scan: the first is dispatched"
   dispatch
@@ -89,6 +96,9 @@ done
 [[ -n $merged ]] || verdict 'NO VERDICT' "the lockfile's move of 6, 7a and 9 did not merge in an hour of scan $s1"
 read -r pull merge mergedAt <<<"$merged"
 say "#$pull merged at $mergedAt, as $merge"
+# It must carry Playwright's move: a pin left behind keeps its own move in the next scan, and shows nothing.
+gh_retry pr view "$pull" -R "$R" --json files --jq '.files[].path' | grep -qx 'apps/factory/Dockerfile.browser' ||
+  verdict 'NO VERDICT' "#$pull merged without Playwright's move, so its pin is not at its newest image"
 sm=$(scan_after "$mergedAt" 25) || verdict 'NO VERDICT' "no scan finished in 25 minutes of #$pull's merge"
 moves_of "$sm" scan2 || verdict 'NO VERDICT' "scan $sm left no moves.json"
 line31=$(node_ routes.ts "$RUN/scan1/moves.json" "$RUN/scan2/moves.json") || true

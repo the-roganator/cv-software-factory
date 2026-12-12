@@ -3,7 +3,7 @@
  * standing in for the server's answer.
  */
 import { AxeBuilder } from '@axe-core/playwright';
-import type { Page, Route } from '@playwright/test';
+import { type Page, type Route, webkit } from '@playwright/test';
 import { consoleUrl, emptyStore, expect, test } from './support.ts';
 
 const noFindings = async (page: Page) =>
@@ -17,9 +17,8 @@ test('while connecting, the stations wait, idle, and the header says so', async 
   await noFindings(page);
 });
 
-test('the page asks for its events once, while the rest of its script is still on its way', async ({ page }) => {
-  // The entry's script is held, as on a slow connection. A `fetch` is what every browser will not ask for again:
-  // Safari matches no preload to one.
+/** Opens the page with its entry's script held, as on a slow connection, and says what asked for the events. */
+async function readsOnOpening(page: Page) {
   let arrive = () => {};
   const arrived = new Promise<void>((resolve) => {
     arrive = resolve;
@@ -35,11 +34,28 @@ test('the page asks for its events once, while the rest of its script is still o
   const first = page.waitForRequest('**/api/events?after=0');
   await page.goto(consoleUrl(), { waitUntil: 'commit' });
   await first;
-  expect(reads).toEqual(['fetch']);
+  const early = [...reads];
 
   arrive();
   await expect(page.getByRole('button', { name: /^Sense: / })).toBeEnabled();
-  expect(reads).toEqual(['fetch']);
+  return { early, reads };
+}
+
+test('the page asks for its events once, while the rest of its script is still on its way', async ({ page }) => {
+  // A `fetch`, which the page's script takes up, and not a preload, which only some browsers match to one.
+  expect(await readsOnOpening(page)).toEqual({ early: ['fetch'], reads: ['fetch'] });
+});
+
+test('Safari’s engine asks for the events once too', async ({ baseURL }) => {
+  // WebKit matches no preload to a `fetch`: with one in the page, it asked for the whole log twice.
+  // With no arguments: the configuration's are Chromium's, which WebKit refuses.
+  const browser = await webkit.launch({ args: [] });
+  try {
+    const page = await browser.newPage({ ...(baseURL && { baseURL }) });
+    expect(await readsOnOpening(page)).toEqual({ early: ['fetch'], reads: ['fetch'] });
+  } finally {
+    await browser.close();
+  }
 });
 
 test('the stations take their states as the events arrive, and keep still when motion is switched off', async ({

@@ -253,8 +253,8 @@ importers:
         specifier: ^10.4.0
         version: 10.4.0
       postgres:
-        specifier: ^4.2.0
-        version: 4.2.0
+        specifier: ^4.3.0
+        version: 4.3.0
     devDependencies:
       '@axe-core/playwright':
         specifier: ^4.14.1
@@ -371,8 +371,8 @@ importers:
         specifier: ^7.0.0
         version: 7.0.0
       postgres:
-        specifier: ^4.2.0
-        version: 4.2.0
+        specifier: ^4.3.0
+        version: 4.3.0
       release-please:
         specifier: ^17.12.0
         version: 17.12.0(supports-color@7.2.0)
@@ -453,8 +453,8 @@ importers:
         specifier: workspace:*
         version: link:../events
       postgres:
-        specifier: ^4.2.0
-        version: 4.2.0
+        specifier: ^4.3.0
+        version: 4.3.0
     devDependencies:
       '@opentelemetry/sdk-metrics':
         specifier: ^3.1.2
@@ -474,8 +474,8 @@ importers:
         specifier: workspace:*
         version: link:../store
       postgres:
-        specifier: ^4.2.0
-        version: 4.2.0
+        specifier: ^4.3.0
+        version: 4.3.0
     devDependencies:
       '@software-factory/testing':
         specifier: workspace:*
@@ -2281,8 +2281,8 @@ packages:
     resolution: {integrity: sha512-P1Qzj0XXZjMda74C7qiVnBG90UKNbyNUAOeQRBW8X63RsIMV57gevRqjnkELdwtZ/S2/uQFksJhmwuN8xShLPw==}
     engines: {node: ^10 || ^12 || >=14}
 
-  postgres@4.2.0:
-    resolution: {integrity: sha512-9/HKJPaDuY7bhg97y8aYcTaF9hNAXGu85Fo/TNGnPkVoTGZWLsJNcLmhjv291K4mxC4glRdsfsbV42986JbntQ==}
+  postgres@4.3.0:
+    resolution: {integrity: sha512-szNqTXEd4J7oYteLv420B2uDz1dVciUuS15aLjiJUdLma3vRpgxXJgX6cbYiAK8BfLmSwhhdnqe8xgC5Dsuy2w==}
     engines: {node: '>=18'}
 
   preact@11.3.0:
@@ -4411,7 +4411,7 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.2.4
 
-  postgres@4.2.0: {}
+  postgres@4.3.0: {}
 
   preact@11.3.0: {}
 

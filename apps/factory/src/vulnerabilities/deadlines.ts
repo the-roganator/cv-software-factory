@@ -2272,11 +2272,10 @@ function realSources(
         const status = Number(/: (\d{3})\b/.exec(error instanceof Error ? error.message : '')?.[1]);
         return status ? answered("the scan's runs", status) : new Error(`the scan's runs: ${reason(error)}`);
       };
+      // The API asks again itself on what may pass (`realStateApi`): what reaches here is its last word.
       const api = {
-        json: (path: string) =>
-          transient(() => direct.json(path).catch((error: unknown) => Promise.reject(named(error)))),
-        bytes: (path: string) =>
-          transient(() => direct.bytes(path).catch((error: unknown) => Promise.reject(named(error)))),
+        json: (path: string) => direct.json(path).catch((error: unknown) => Promise.reject(named(error))),
+        bytes: (path: string) => direct.bytes(path).catch((error: unknown) => Promise.reject(named(error))),
       };
       try {
         const kept = await latest(api, handoff.repository, keeps.branch, keeps.run);

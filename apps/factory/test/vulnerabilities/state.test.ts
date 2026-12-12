@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import { listenLocal } from '@software-factory/testing';
 import { describe, expect, it } from 'vitest';
 import type { Target } from '../../src/vulnerabilities/fixes.ts';
 import {
@@ -8,6 +10,7 @@ import {
   open,
   openKept,
   readKey,
+  realStateApi,
   type State,
   type StateApi,
   StateError,
@@ -620,5 +623,44 @@ describe('the last state kept', () => {
     expect(() => openKept({ run: STATE.run, archive: Buffer.from('not a zip') }, KEY, REPOSITORY)).toThrow(
       'not a readable archive',
     );
+  });
+});
+
+describe('the API, when GitHub is busy', () => {
+  /** A server that gives each answer in turn, then the last for good, and how many times it was asked. */
+  async function answering(answers: { status: number; body: string }[]) {
+    let asked = 0;
+    const server = createServer((_, response) => {
+      const answer = answers[Math.min(asked++, answers.length - 1)] ?? { status: 500, body: '' };
+      response.writeHead(answer.status).end(answer.body);
+    });
+    const { url } = await listenLocal(server);
+    const waits: number[] = [];
+    const api = realStateApi('t', url, async (ms) => {
+      waits.push(ms);
+    });
+    return { api, waits, asked: () => asked, [Symbol.asyncDispose]: async () => void server.close() };
+  }
+  const busy = { status: 503, body: 'ServerBusy: Egress is over the account limit' };
+
+  it('asks for an archive again after a 503, and gives it', async () => {
+    await using github = await answering([busy, busy, { status: 200, body: 'zip' }]);
+    expect((await github.api.bytes('/zip'))?.toString()).toBe('zip');
+    expect(github.waits).toEqual([15_000, 45_000]);
+  });
+
+  it('asks four times and no more, and says the last answer', async () => {
+    await using github = await answering([busy]);
+    await expect(github.api.json('/runs')).rejects.toThrow('GET /runs: 503 ServerBusy');
+    expect(github.asked()).toBe(4);
+  });
+
+  it('asks once where asking again changes nothing: a refusal, or an archive that is gone', async () => {
+    await using refused = await answering([{ status: 403, body: 'no' }]);
+    await expect(refused.api.json('/runs')).rejects.toThrow('GET /runs: 403');
+    expect(refused.asked()).toBe(1);
+    await using gone = await answering([{ status: 410, body: '' }]);
+    expect(await gone.api.bytes('/zip')).toBeUndefined();
+    expect(gone.asked()).toBe(1);
   });
 });

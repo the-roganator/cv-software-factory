@@ -93,6 +93,8 @@ Accepted by Martin on 25 November 2026.
 | 30 | Factory: Node and k3d both behind, each a move that writes `mise.lock` (29's moves and 14's) | be one pull request of the App's carrying every one, passed as `move`, merged and deployed, nobody touching it; no second |
 | 31 | Factory: a lockfile package also in our images, moved in the lockfile before any image is built again (6, 7a and 9's pull request, merged) | have no move of an image's pin to the package's version in the next scan, which reads the images built before the merge |
 | 32 | Factory: an issue for a target no pin's line can write (Playwright's, to three packages' versions), with the scan then holding that pin for a later target's content | be closed by the worker, saying the scan holds the pin for a later target's content |
+| 33 | App: a move whose ticket closed as verified, with a newer target then out (Node's, 24.22.3 to 24.23.0 as 11, then 24.24.0) | open a ticket, an issue and a pull request of its own for the newer target, which merges and deploys, nobody touching it; the verified ticket and its issue stay closed |
+| 34 | App: a move whose ticket closed as verified, put back on the app's `main` (Node's, as 33) | be listed again by the scan to the same target, and open the same ticket and its issue again; no second ticket |
 
 29 is Martin's word, 3 December 2026: the scan lists a move of Node for each image it runs at, and the pin step moves
 Node everywhere for any of them, so two pull requests of the same edits were opened, and the second failed in the merge
@@ -106,6 +108,12 @@ copies now only in images built before the move, and the watch opened #1312 and 
 write. #1313 then stayed open, with its words on the console, while the scan held Playwright's pin for v1.66.0's
 content. 32 needs such an issue, which a scan that passes 31 never gives: its baseline is one of its own
 (`STAGED_EXTRA=32`), whose scan keeps a fix on any route.
+
+33 and 34 are Martin's word, 12 December 2026. A move's ticket was one by its name and ecosystem for good, so the next
+release of a pin opened the verified work item and its issue again, as if the fix had come undone: #1031 for Node
+24.24.0, nine days after 24.23.0 was verified, and #1017 for a newer distroless digest. A verified ticket is now its
+targets' alone. 33's second target is a release the scan lists only once the first is verified, which no reset gives
+on demand: its baseline is one of its own (`STAGED_EXTRA=33`), TODO how.
 
 21 is proven by the line's unit tests alone: no real package gives a second target without advisories of its own, so a
 live run ends at the scan's gates, short of the merge. 22 is Dependabot's pull request for Postgres's image beside

@@ -28,8 +28,8 @@
 #                            and test 22 on the factory copy; the harness calls it)
 #   ./copies.sh move-on-main <file> <image> <tag> <tag@digest>  an image's move put on the app copy's main, as another
 #                            change would have made it (W3b; the harness calls it)
-#   ./copies.sh revert-move <merge>  a merged move's pins put back on the factory copy's main, as Martin reverting its
-#                            merge commit (test 27; the harness calls it)
+#   ./copies.sh revert-move <merge> [factory|app]  a merged move's pins put back on a copy's main, as Martin
+#                            reverting its merge commit (test 27, the harness's; test 34, reopened.sh's, on the app's)
 #   ./copies.sh pin-watch    the moves the scratch pin watch takes, from batch.env, written where the worker reads them
 #                            as it starts (the harness calls it, once the scan its run stands on is in)
 #   ./copies.sh down         delete the scratch cluster and its state
@@ -432,7 +432,11 @@ line_make() {
     stop) in_copy make stop-the-line REASON='a patching test' ;;
     start) in_copy make start-the-line REASON='a patching test' ;;
     new-work-off) in_copy make new-work OFF=1 ;;
-    *) die "line takes stop, start or new-work-off, not ${1:-nothing}" ;;
+    take)
+      [[ ${2:-} =~ ^[0-9]+$ ]] || die "line take wants a work item's number, not ${2:-nothing}"
+      in_copy make take-the-line "ONLY=$2"
+      ;;
+    *) die "line takes stop, start, new-work-off or take <work item>, not ${1:-nothing}" ;;
   esac
 }
 
@@ -849,15 +853,21 @@ move_on_main() { # <file> <image> <tag> <tag@digest>
     perl -pi -e 's{\Q$ENV{IMAGE}\E:\Q$ENV{FROM}\E(\@sha256:[0-9a-f]{64})?(?!\S)}{$ENV{IMAGE}:$ENV{TO}}' "$file"
 }
 
-# Test 27: a merged move's pins put back on the factory copy's main, as Martin reverting its merge: `git revert` of
+# Tests 27 and 34: a merged move's pins put back on a copy's main, as Martin reverting its merge: `git revert` of
 # the merge's one commit, signed, pushed with the ruleset off for the push alone. `[skip ci]` in the subject, so no
-# build and no deploy pin follow it, which would roll the factory mid-test; the run dispatches the scan that reads it.
-revert_move() { # <merge commit>
-  local merge=${1:?the merge commit of the move to put back} dir="$WORK/factory" pushed=0
+# build and no deploy pin follow it, which would roll the factory, or the app, mid-test; the run dispatches the scan
+# that reads it.
+revert_move() { # <merge commit> [factory|app]
+  local merge=${1:?the merge commit of the move to put back} side=${2:-factory} dir copy pushed=0
+  case $side in
+    factory) dir="$WORK/factory" copy=$FACTORY_COPY ;;
+    app) dir="$WORK/app" copy=$APP_COPY ;;
+    *) die "revert-move takes factory or app, not $side" ;;
+  esac
   [[ $merge =~ ^[0-9a-f]{7,40}$ ]] || die "revert-move: $merge is no commit"
-  git -C "$dir" fetch -q "https://github.com/$FACTORY_COPY" main
+  git -C "$dir" fetch -q "https://github.com/$copy" main
   git -C "$dir" checkout -q -f --detach FETCH_HEAD
-  git -C "$dir" merge-base --is-ancestor "$merge" HEAD || die "revert-move: $merge is not on $FACTORY_COPY's main"
+  git -C "$dir" merge-base --is-ancestor "$merge" HEAD || die "revert-move: $merge is not on $copy's main"
   git -C "$dir" revert --no-commit "$merge" >/dev/null || {
     git -C "$dir" revert --abort 2>/dev/null || true
     die "revert-move: $merge does not revert cleanly on main"
@@ -866,11 +876,11 @@ revert_move() { # <merge commit>
   git -C "$dir" -c commit.gpgsign=true commit -q -m "chore(scratch): put back what ${merge:0:7} moved [skip ci]" \
     -m "This reverts commit $merge." -m "Scratch copy for the patching tests: not the real repository." ||
     die "the commit was not made (is a signing key set?): revert-move"
-  ruleset "$FACTORY_COPY" disabled
-  git -C "$dir" push -q "https://github.com/$FACTORY_COPY" HEAD:refs/heads/main || pushed=1
-  ruleset "$FACTORY_COPY" active
-  [[ $pushed == 0 ]] || die "could not push the revert of $merge to $FACTORY_COPY"
-  say "on $FACTORY_COPY's main at $(git -C "$dir" rev-parse HEAD): put back what ${merge:0:7} moved"
+  ruleset "$copy" disabled
+  git -C "$dir" push -q "https://github.com/$copy" HEAD:refs/heads/main || pushed=1
+  ruleset "$copy" active
+  [[ $pushed == 0 ]] || die "could not push the revert of $merge to $copy"
+  say "on $copy's main at $(git -C "$dir" rev-parse HEAD): put back what ${merge:0:7} moved"
 }
 
 # reset [factory|app] [--store]: both copies unless one is named; --store also puts the scratch store back to its clean
@@ -1024,7 +1034,7 @@ case "${1:-}" in
   forget-closed) forget_closed "$FACTORY_COPY"; forget_closed "$APP_COPY" ;;
   status) status ;;
   worker) worker "${2:?0 or 1}" ;;
-  line) line_make "${2:-}" ;;
+  line) line_make "${2:-}" "${3:-}" ;;
   summon-dependabot) summon_dependabot "${2:-app}" ;;
   reopen-dependabot)
     case "${2:-}" in
@@ -1034,7 +1044,7 @@ case "${1:-}" in
       *) die "reopen-dependabot takes factory or app, not $2" ;;
     esac ;;
   move-on-main) shift; move_on_main "$@" ;;
-  revert-move) revert_move "${2:-}" ;;
+  revert-move) revert_move "${2:-}" "${3:-factory}" ;;
   pin-watch) pin_watch ;;
   *) sed -n '2,44p' "$0"; exit 2 ;;
 esac

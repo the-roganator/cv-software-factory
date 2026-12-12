@@ -763,8 +763,14 @@ reset_one() { # <copy> <dir>
     && next=$(for id in $next; do [[ $gone == *" $id "* ]] || { echo "$id"; break; }; done) && [[ -n "$next" ]]; do
     gh_retry api -X DELETE "repos/$copy/code-scanning/analyses/$next?confirm_delete=true" >/dev/null 2>&1 || gone+="$next "
   done
-  # With none left the list itself answers 404, "no analysis found".
-  left=$(gh api "repos/$copy/code-scanning/analyses?per_page=100" --jq 'length' 2>/dev/null) || left=0
+  # With none left the list itself answers 404, "no analysis found": that alone is none. A list that cannot be read
+  # ends the reset, as a scan on alerts nobody counted is the fault this is here to stop.
+  if gh_gone api "repos/$copy/code-scanning/analyses?per_page=1"; then
+    left=0
+  else
+    left=$(gh_retry api "repos/$copy/code-scanning/analyses?per_page=100" --jq 'length') ||
+      die "code scanning's analyses of $copy could not be read after the delete"
+  fi
   [[ $left == 0 ]] || echo "  code scanning still has $left analyses of $copy that could not be deleted: their alerts give the next scan its days" >&2
   # main, back to the baseline.
   local was; was=$(git ls-remote "https://github.com/$copy" refs/heads/main | cut -f1)

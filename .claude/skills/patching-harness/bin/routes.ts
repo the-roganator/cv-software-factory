@@ -24,13 +24,24 @@ export interface Scan {
 }
 
 const DOCKERFILE = /(^|\/)Dockerfile(\.[\w-]+)?$/;
-/** A move to a version, or to several, written on a Dockerfile's line: Node's own bare release, or a stray. */
-const versioned = (move: Move) => /^versions? /.test(move.to) && move.pins.some((pin) => DOCKERFILE.test(pin.file));
+/**
+ * Whether a move is Node's own release, which a scan lists on the line of an image that runs Node while no image
+ * carries it (`node` from `24.22.0-alpine3.24`, or distroless's `nodejs24`, to `version 24.22.1`): one version, on
+ * the major the pin's image runs. It may be first listed between any two scans, and is no package's.
+ */
+const nodes = (move: Move) => {
+  const runs = move.name === 'node' ? /^(\d+)\./.exec(move.from)?.[1] : /nodejs(\d+)/.exec(move.name)?.[1];
+  const to = /^version (\d+)\.\d+\.\d+$/.exec(move.to)?.[1];
+  return runs !== undefined && to === runs;
+};
+/** A move to a version, or to several, written on a Dockerfile's line, that is not Node's own. */
+const versioned = (move: Move) =>
+  /^versions? /.test(move.to) && move.pins.some((pin) => DOCKERFILE.test(pin.file)) && !nodes(move);
 const place = (move: Move) => `${move.name} ${move.pins.map((pin) => `${pin.file}:${pin.line}`).join(',')} ${move.to}`;
 
 /**
- * The moves of the later scan that put a version on a Dockerfile's pin and were not in the earlier one: the earlier
- * scan's are Node's own (a bare release with no image yet), which a lockfile's move neither makes nor ends.
+ * The moves of the later scan that put a package's version on a Dockerfile's pin and were not in the earlier one: one
+ * the earlier scan listed too is no work of the lockfile's move between them.
  */
 export function strays(before: Scan, after: Scan): Move[] {
   const had = new Set(before.moves.filter(versioned).map(place));

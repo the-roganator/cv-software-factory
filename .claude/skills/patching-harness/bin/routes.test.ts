@@ -39,6 +39,14 @@ describe('test 31, no package’s version on an image’s pin', () => {
     expect(verdict(scan('1', [node, lockfile]), scan('2', [node])).pass).toBe(true);
   });
 
+  it('passes over Node’s own release first listed by the later scan, on either image that runs it', () => {
+    const distroless: Move = { ...node, name: 'gcr.io/distroless/nodejs24-debian13', from: 'nonroot' };
+    expect(strays(scan('1', [lockfile]), scan('2', [node, distroless]))).toEqual([]);
+    // A package's version on Node's own line is still a stray: hono's, as the scan of 28 November listed it.
+    const hono: Move = { ...node, from: '24.22.3-trixie-slim', to: 'version 4.13.16' };
+    expect(strays(scan('1', [lockfile]), scan('2', [hono]))).toEqual([hono]);
+  });
+
   it('gives no verdict on a scan of images built after the merge, or of none of ours', () => {
     expect(sameImages(scan('1', []), scan('2', [], 'bb'))).toBe(false);
     expect(verdict(scan('1', [image]), scan('2', [], 'bb')).pass).toBeUndefined();

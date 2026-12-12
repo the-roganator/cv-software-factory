@@ -17,6 +17,31 @@ test('while connecting, the stations wait, idle, and the header says so', async 
   await noFindings(page);
 });
 
+test('the page asks for its events once, while the rest of its script is still on its way', async ({ page }) => {
+  // The entry's script is held, as on a slow connection. A `fetch` is what every browser will not ask for again:
+  // Safari matches no preload to one.
+  let arrive = () => {};
+  const arrived = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  await page.route('**/assets/index-*.js', async (route) => {
+    await arrived;
+    await route.continue();
+  });
+  const reads: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/events?after=0')) reads.push(request.resourceType());
+  });
+  const first = page.waitForRequest('**/api/events?after=0');
+  await page.goto(consoleUrl(), { waitUntil: 'commit' });
+  await first;
+  expect(reads).toEqual(['fetch']);
+
+  arrive();
+  await expect(page.getByRole('button', { name: /^Sense: / })).toBeEnabled();
+  expect(reads).toEqual(['fetch']);
+});
+
 test('the stations take their states as the events arrive, and keep still when motion is switched off', async ({
   page,
 }) => {

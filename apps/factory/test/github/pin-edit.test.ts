@@ -59,4 +59,17 @@ describe('the edit a move makes at a pin’s line', () => {
       'deploy/a.yaml:3 does not write v1.2.3 once as a word of its own',
     );
   });
+
+  it('says a target of several versions is none a line takes, whatever the line writes', () => {
+    const several: Target = { kind: 'version', versions: ['5.7.2', '7.5.2', '11.0.8'] };
+    const line = `FROM mcr.microsoft.com/playwright:v1.66.0-noble@${OLD} AS browsers`;
+    expect(reasonOf(editAt(PIN, line, 'v1.66.0-noble', several))).toBe(
+      'deploy/a.yaml:3 writes one version, and the target names several',
+    );
+    expect(editAt(PIN, 'version: 5.7.1', '5.7.1', { kind: 'version', versions: ['5.7.2'] })).toEqual({
+      ...PIN,
+      from: '5.7.1',
+      to: '5.7.2',
+    });
+  });
 });

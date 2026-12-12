@@ -581,6 +581,7 @@ describe('the pin watch’s issues', () => {
     expect(endedBy(body("its target, version 8.1.0, is not a version or digest a pin's line writes"), later)).toBe(
       true,
     );
+    expect(endedBy(body('Dockerfile.browser:26 writes one version, and the target names several'), later)).toBe(true);
     // The line's or the file's: the later target meets them too.
     expect(endedBy(body('Dockerfile:2 does not write v1.54.0 once as a word of its own'), later)).toBe(false);
     expect(endedBy(body('Dockerfile is not a file the watch can read'), later)).toBe(false);

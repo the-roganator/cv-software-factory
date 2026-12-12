@@ -280,9 +280,10 @@ const ISSUE_MARK = /<!-- factory: pin-issue ([a-z0-9][a-z0-9.-]*) -->/;
 /** The target, URI-encoded, so nothing in it can end the comment it is in. */
 const TARGET_MARK = /<!-- factory: pin-target ([A-Za-z0-9%._~!*'()-]*) -->/;
 const targetMark = (target: string) => encodeURIComponent(target);
-/** The two reasons the watch cannot write a move on its pins' lines that are its target's, not the line's (`endedBy`). */
+/** The reasons the watch cannot write a move on its pins' lines that are its target's, not the line's (`endedBy`). */
 const DIGEST_UNNAMED = 'pins a digest the target does not name';
 const NOT_WRITABLE = "is not a version or digest a pin's line writes";
+const SEVERAL_VERSIONS = 'writes one version, and the target names several';
 /**
  * The mark that says which edits a pull request's branch was committed with: a change of them commits again, and a pull
  * request Martin closed is found again by it.
@@ -407,8 +408,9 @@ export function editAt(
       });
       break;
     case 'version':
-      if (target.versions.length === 1 && !from.includes(','))
-        tries.push({ from, to: (digested) => (digested ? undefined : target.versions[0]) });
+      // One line writes one version: a fix of a package in several versions is a target no line takes.
+      if (target.versions.length > 1) return { reason: `${at} ${SEVERAL_VERSIONS}` };
+      if (!from.includes(',')) tries.push({ from, to: (digested) => (digested ? undefined : target.versions[0]) });
       break;
     default:
       break;
@@ -784,7 +786,7 @@ export function issueWhy(move: ReadMove, why?: string, kind: RefusalKind = 'othe
 /**
  * Whether a later target the scan holds for its content's day ends what an issue asks: one written for another target
  * (`pin-target`), whose why was that target's alone. The watch could not write it on its pins' lines (a digest the
- * target does not name, or a target no pin's line writes), the pin step
+ * target does not name, several versions for a line that writes one, or a target no pin's line writes), the pin step
  * refused it, its merge was undone on `main`, alone or with another move, or its line is no longer built. A workflow's
  * pin, a bench run, a pin only a person writes, a branch someone else holds, a history the watch cannot read and
  * GitHub's refusal hold whatever the target, and their issue stays for the scan that lists the move again.
@@ -795,7 +797,8 @@ export function endedBy(body: string | null | undefined, held: string | undefine
   if (written === undefined || held === undefined || written === targetMark(held)) return false;
   // Of the lines' reasons, only the target's: a line that does not write the pin once, a file the watch cannot read,
   // or a main that moved since the scan, holds for the later target too.
-  if (text.includes(NOT_ON_LINES)) return text.includes(DIGEST_UNNAMED) || text.includes(NOT_WRITABLE);
+  if (text.includes(NOT_ON_LINES))
+    return [DIGEST_UNNAMED, NOT_WRITABLE, SEVERAL_VERSIONS].some((reason) => text.includes(reason));
   const why = issueWhyOf(text)?.issue;
   return why === 'refused' || why === 'reverted' || why === 'with-reverted' || why === 'none';
 }

@@ -2,10 +2,7 @@
 # commands (docs/COMPONENTS/ADMIN-SERVICE.md). The browser reaches it under /admin/ on the console's own host, so it sees one
 # origin (deploy/overlays/local/console-ingress.yaml).
 #
-# One replica, and a second only while a deploy replaces it: the next pod is ready before this one is stopped, so
-# Martin's page moves its stream of the full events from one to the other without a gap. Two may run for those seconds,
-# as nothing the service must keep is in memory: sessions, challenges and every write are the store's, and each pod reads
-# a narrowing of a flag the other took from it. Its rate limits are in memory, and a deploy forgets them either way.
+# One replica, replaced and never doubled: its rate limits are held in memory, so two would each count half.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -20,10 +17,7 @@ metadata:
 spec:
   replicas: 1
   strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxSurge: 1
-      maxUnavailable: 0
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: admin
@@ -114,13 +108,6 @@ spec:
               path: /admin/health
               port: http
             periodSeconds: 10
-          # A pod being replaced serves on for these seconds, while Traefik takes it out of the route: only then is it
-          # told to stop, and closes its streams, so the browser's next request, and its stream opened again, reach
-          # the next pod and not one that no longer listens.
-          lifecycle:
-            preStop:
-              sleep:
-                seconds: 5
           resources:
             requests:
               cpu: 20m

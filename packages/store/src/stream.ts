@@ -58,8 +58,12 @@ export interface EventStream {
   wake(): void;
   /** Sends a message that is not an event, between events. */
   say(message: string): void;
-  /** Ends the stream, with a last message if it is still open, and why for the log. */
-  end(why: string, last?: string): void;
+  /**
+   * Ends the stream, with a last message if it is still open, and why for the log. Within an event, the stream is cut
+   * at once, unless `whole`: then the event in hand goes out first, and the last message after it, so the browser
+   * hears it, and a browser that takes nothing is still cut off.
+   */
+  end(why: string, last?: string, whole?: boolean): void;
 }
 
 /** Where a browser resumes: the ID of the last event it had, or `?after=` on its first connection. */
@@ -122,6 +126,9 @@ export function streamEvents<E extends StreamedEvent>(
   // Part of an event is written and the rest is not: nothing else may be written until it is.
   let within = false;
   let waiting = '';
+  // Asked to end within an event, once it is whole: its last words, which nothing but that event goes before.
+  let closing: string | undefined;
+  let closes = false;
   /**
    * Writes one message, waiting for the socket to take it. A large one goes a piece at a time, so that a browser on
    * a slow connection is waited for as long as it takes each piece in time, however large the event.
@@ -139,7 +146,7 @@ export function streamEvents<E extends StreamedEvent>(
       }
     } finally {
       within = false;
-      if (waiting && !gone()) res.write(waiting);
+      if (waiting && !gone() && !closes) res.write(waiting);
       waiting = '';
     }
   };
@@ -169,6 +176,11 @@ export function streamEvents<E extends StreamedEvent>(
             last = event.seq;
             sent++;
             onSent?.(event);
+            // Asked to end while this event went out: whole now, and counted, it is the last, before the last words.
+            if (closes) {
+              res.end(closing);
+              return;
+            }
           }
           if (page.length < STREAM_PAGE) break;
         }
@@ -210,9 +222,15 @@ export function streamEvents<E extends StreamedEvent>(
       if (within) waiting += message;
       else res.write(message);
     },
-    end: (reason, lastWords) => {
+    end: (reason, lastWords, whole = false) => {
       if (!gone()) {
         why = reason;
+        if (within && whole) {
+          // The event in hand goes out first: the stream ends, and is logged, as its last piece is taken.
+          closing = lastWords;
+          closes = true;
+          return;
+        }
         // Within an event its last words would be read as part of it, so it is cut instead: the browser asks again.
         if (within) res.destroy();
         else res.end(lastWords);

@@ -338,7 +338,7 @@ describe('whether the app holds the flags as set', () => {
       now: () => clock,
       narrowed: async () => {
         reads.push(clock);
-        return recorded;
+        return recorded === undefined ? undefined : { at: recorded, revision: 'r4' };
       },
     });
     await held.check();
@@ -362,6 +362,59 @@ describe('whether the app holds the flags as set', () => {
     expect(held.figures()).toMatchObject({ narrowing: 0, differing: 60 });
   });
 
+  it('counts no narrowing the app took for a later write it has not taken yet, and still one it did not take', async () => {
+    const made = (answers: Record<string, string>) => {
+      const kube = new AppKube();
+      const pods = new Pods();
+      pods.answers = answers;
+      // Off recorded as r4 a minute ago by the pod this one replaces, and a widening since, r5, on this one.
+      kube.revision = 'r5';
+      const at = clock - 60_000;
+      const held = new FlagsHeld({
+        kube,
+        flags: FLAGS,
+        rollout: ROLLOUT,
+        log,
+        ask: pods.ask,
+        now: () => clock,
+        narrowed: async () => ({ at, revision: 'r4' }),
+      });
+      return held;
+    };
+    // Every pod took the Off, and not yet the widening: a difference, and no narrowing left untaken.
+    const took = made({ '10.42.0.11': 'r4', '10.42.0.12': 'r5' });
+    await took.check();
+    expect(took.figures()).toMatchObject({ narrowing: 0, checked: 1 });
+    expect(took.view().state).toBe('taking');
+    // One pod still on the flags from before the Off: counted from its write, whatever was written since.
+    const lags = made({ '10.42.0.11': 'r3', '10.42.0.12': 'r5' });
+    await lags.check();
+    expect(lags.figures()).toMatchObject({ narrowing: 60 });
+    // A pod that cannot say which revision it holds took nothing that can be told.
+    const stale = made({ '10.42.0.11': 'stale', '10.42.0.12': 'r5' });
+    await stale.check();
+    expect(stale.figures()).toMatchObject({ narrowing: 60 });
+  });
+
+  it('does not wait on a store that never answers', async () => {
+    vi.useFakeTimers();
+    const kube = new AppKube();
+    const pods = new Pods();
+    const held = new FlagsHeld({
+      kube,
+      flags: FLAGS,
+      rollout: ROLLOUT,
+      log,
+      ask: pods.ask,
+      now: () => clock,
+      narrowed: () => new Promise(() => {}),
+    });
+    const checking = held.check();
+    await vi.advanceTimersByTimeAsync(HELD.timeoutMs);
+    await checking;
+    expect(held.figures()).toMatchObject({ checked: 1, differing: 0 });
+  });
+
   it('checks all the same when the store cannot be read, and reads it again at the next check', async () => {
     const kube = new AppKube();
     const pods = new Pods();
@@ -376,7 +429,7 @@ describe('whether the app holds the flags as set', () => {
       now: () => clock,
       narrowed: async () => {
         if (failing) throw new Error('connection refused');
-        return at;
+        return { at };
       },
     });
     kube.revision = 'r4';

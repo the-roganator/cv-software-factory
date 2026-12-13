@@ -191,3 +191,37 @@ describe('a stream woken as its read ends', () => {
     });
   }
 });
+
+describe('a stream ended while a large event goes out', () => {
+  const ended = 'event: ended\ndata: {"why":"stopping"}\n\n';
+  /** A stream of one event far larger than a socket takes at once, ended a moment into it; what the browser got. */
+  const endedWithin = async (whole: boolean): Promise<string> => {
+    const json = JSON.stringify({ seq: 1, padding: 'x'.repeat(8 << 20) });
+    server = createServer((req, res) => {
+      const stream = streamEvents(req, res, {
+        after: 0,
+        read: (after) => (after < 1 ? [{ seq: 1, json }] : []),
+        cacheControl: 'no-cache',
+        log: { info: () => {}, warn: () => {}, error: () => {} },
+      });
+      setTimeout(() => stream.end('stopping', ended, whole), 20);
+    });
+    const { url } = await listenLocal(server);
+    const res = await fetch(url);
+    // Nothing is read until the stream has been ended, so the event is still going out when it is.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return res.text().catch(() => 'cut');
+  };
+
+  it('is cut at once, as a session that ended must be', async () => {
+    expect(await endedWithin(false)).toBe('cut');
+  });
+
+  it('sends the event whole and then says why, when asked to, as a service that is stopping does', async () => {
+    const text = await endedWithin(true);
+    expect(text.endsWith(`\n\n${ended}`)).toBe(true);
+    const [, data] = /^id: 1\ndata: (.*)\n\n/m.exec(text) ?? [];
+    expect((JSON.parse(data ?? '{}') as { padding: string }).padding).toHaveLength(8 << 20);
+    expect(text.match(/^event: /gm)).toHaveLength(1);
+  });
+});

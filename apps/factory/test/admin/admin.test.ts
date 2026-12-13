@@ -784,6 +784,18 @@ describe('the full-event stream', () => {
     await stream.cancel();
   });
 
+  it('says it is stopping to each open stream, and opens none after', async () => {
+    const { browser } = await signedIn();
+    const stream = await openStream(browser);
+    await stream.read('admin.signed-in');
+    await service.events.stop();
+    expect(await stream.closed()).toContain('event: ended\ndata: {"why":"stopping"}');
+    // One opened now would hear of no event and never be closed: refused, so the console waits and asks again.
+    const late = await openStream(browser);
+    expect(late.res.status).toBe(503);
+    expect(await late.closed()).toContain('"refused":"stopping"');
+  });
+
   it('closes when the session signs out, everywhere, or its passkey is revoked', async () => {
     const { browser, passkey } = await signedIn();
     const phone = await signedIn();

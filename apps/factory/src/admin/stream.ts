@@ -20,7 +20,8 @@ export const RECHECK_MS = 5_000;
 
 interface Open {
   session: string;
-  close(why: string): void;
+  /** Closes it, saying why: at once, or, when `whole`, after the event it is sending. */
+  close(why: string, whole?: boolean): void;
 }
 
 /** Every full-event stream this service has open, told of each append through one LISTEN. */
@@ -33,6 +34,7 @@ export class FullEvents {
   readonly #open = new Set<Open>();
   readonly #listeners = new Set<() => void>();
   #unlisten: (() => Promise<void>) | undefined;
+  #stopped = false;
 
   constructor(sql: Sql, store: AdminStore, log: Logger, recheckMs = RECHECK_MS, stalledMs?: number) {
     this.#sql = sql;
@@ -51,10 +53,20 @@ export class FullEvents {
     this.#unlisten = unlisten;
   }
 
-  /** Closes every stream and stops listening. */
+  /**
+   * Closes every stream, saying the service is stopping, and stops listening. A stream within an event sends it
+   * whole first, so the browser hears why and opens its stream again at once, on the pod that replaces this one,
+   * rather than finding the connection cut. It opens no stream after this (`stopped`).
+   */
   async stop(): Promise<void> {
-    for (const open of [...this.#open]) open.close('stopping');
+    this.#stopped = true;
+    for (const open of [...this.#open]) open.close('stopping', true);
     await this.#unlisten?.();
+  }
+
+  /** Whether it has stopped: a stream opened now would hear of no append, and never be closed. */
+  get stopped(): boolean {
+    return this.#stopped;
   }
 
   /** Closes each stream of the sessions given, or of every session, saying why. */
@@ -86,7 +98,7 @@ export class FullEvents {
     });
     const open: Open = {
       session,
-      close: (why) => stream.end(why, `event: ended\ndata: ${JSON.stringify({ why })}\n\n`),
+      close: (why, whole) => stream.end(why, `event: ended\ndata: ${JSON.stringify({ why })}\n\n`, whole),
     };
     const recheck = setInterval(() => {
       this.#store.session(session).then(

@@ -63,8 +63,17 @@ export interface Pod {
   name: string;
 }
 
-/** When Martin's last narrowing or Off was recorded, by the store's clock, or undefined when there is none. */
-export type Narrowed = () => Promise<number | undefined>;
+/**
+ * Martin's last narrowing or Off, as the store records it: when, by the store's clock, and the revision it wrote, or
+ * undefined when there is none.
+ */
+export type Narrowed = () => Promise<{ at: number; revision?: string } | undefined>;
+
+/** A revision's count, of one a write of ours made (`nextRevision`): a later write's is higher. */
+const counted = (revision: string | undefined): number | undefined => {
+  const n = revision === undefined ? undefined : /^r(\d{1,15})$/.exec(revision)?.[1];
+  return n === undefined ? undefined : Number(n);
+};
 
 /** Asks one pod for the revision it holds: the header's value, or undefined when it does not answer with one. */
 export type Ask = (pod: Pod, signal: AbortSignal) => Promise<string | undefined>;
@@ -176,6 +185,8 @@ export class FlagsHeld {
   #since: number | undefined;
   /** A narrowing or Off this service did not write, not yet known taken or not. */
   #restored: number | undefined;
+  /** The revision that narrowing wrote, when the store says: pods holding it, or a later one, took it. */
+  #restoredRevision: number | undefined;
   /** The last narrowing or Off read from the store, which is given to the check once. */
   #read: number | undefined;
   /** The earliest narrowing or Off the app has not been seen to take. */
@@ -259,9 +270,10 @@ export class FlagsHeld {
    * nothing of it. Only one written within the last few minutes, so an old one never pages for a difference that came
    * later.
    */
-  narrowedBefore(at: number): void {
+  narrowedBefore(at: number, revision?: string): void {
     if (this.#now() - at > RESTORE_MS) return;
     this.#restored = Math.min(this.#restored ?? at, at);
+    this.#restoredRevision = counted(revision);
     this.#written ??= at;
   }
 
@@ -274,8 +286,14 @@ export class FlagsHeld {
     this.#last = check;
     if (check.read) this.#set = check.revision !== undefined;
     if (check.checked && this.#restored !== undefined) {
-      if (!check.holds) this.#narrowed = Math.min(this.#narrowed ?? this.#restored, this.#restored);
+      // Not holding the flags as set may be a later write the app has not taken yet, which is no narrowing left
+      // untaken: every pod on the narrowing's revision or a later one took it.
+      const wrote = this.#restoredRevision;
+      const took =
+        wrote !== undefined && check.answers.every((answer) => (counted(answer) ?? Number.NEGATIVE_INFINITY) >= wrote);
+      if (!check.holds && !took) this.#narrowed = Math.min(this.#narrowed ?? this.#restored, this.#restored);
       this.#restored = undefined;
+      this.#restoredRevision = undefined;
     }
     if (check.holds && writes === this.#writes) {
       this.#since = undefined;
@@ -288,16 +306,22 @@ export class FlagsHeld {
 
   /**
    * Reads Martin's last narrowing or Off from the store, and gives the check one it has not read before: each once,
-   * so one the app took is not counted again for a difference that came later. A read that fails leaves it for the
-   * next check.
+   * so one the app took is not counted again for a difference that came later. A read that fails, or takes longer
+   * than a pod is waited for, leaves it for the next check, which it does not hold up.
    */
   async #restore(): Promise<void> {
     if (!this.#narrowedLast) return;
     try {
-      const at = await this.#narrowedLast();
-      if (at === undefined || at === this.#read) return;
-      this.#read = at;
-      this.narrowedBefore(at);
+      let late: NodeJS.Timeout | undefined;
+      const last = await Promise.race([
+        this.#narrowedLast(),
+        new Promise<never>((_, reject) => {
+          late = setTimeout(() => reject(new Error('the store did not answer in time')), HELD.timeoutMs);
+        }),
+      ]).finally(() => clearTimeout(late));
+      if (last === undefined || last.at === this.#read) return;
+      this.#read = last.at;
+      this.narrowedBefore(last.at, last.revision);
     } catch (error) {
       this.#log.warn(
         { err: error },

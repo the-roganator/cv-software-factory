@@ -15,6 +15,7 @@ pnpm dev                       # the console on :5173 with the samples, reloadin
 make e2e                       # every browser test CI runs, live ones too, in the pinned Playwright image
 make zap                       # ZAP's baseline scan of the console signed in as Martin, as CI runs it
 make up / make samples / make status / make down
+make tidy                      # free Docker's disk, which the clusters share, of images, cache and volumes nothing needs (DRY=1 says what)
 make upgrade-cluster           # move the cluster to the k3s deploy/k3d/cluster.yaml pins, keeping everything in it
 make upgrade-toolchain         # mise and every tool to its newest release old enough, here and on this machine, checked (DRY=1 says what)
 make enrol                     # a one-time code to enrol a passkey on the console

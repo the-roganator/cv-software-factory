@@ -591,18 +591,22 @@ export function realStateApi(
     }
     return response;
   };
-  const ask = (path: string) =>
-    retried(() => once(path), { waits: PULL_WAITS, permanent: (error) => error instanceof Refused, wait });
+  // The body is read inside the try: a connection dropped, or the time run out, part way through an archive is the
+  // same fault as one before its first byte.
+  const ask = <T>(path: string, read: (response: Response) => Promise<T>) =>
+    retried(async () => read(await once(path)), {
+      waits: PULL_WAITS,
+      permanent: (error) => error instanceof Refused,
+      wait,
+    });
   return {
-    async json(path) {
-      const response = await ask(path);
-      if (!response.ok) throw new Error(`GET ${path}: ${response.status}`);
-      return response.json();
-    },
-    async bytes(path) {
-      const response = await ask(path);
-      return response.ok ? Buffer.from(await response.arrayBuffer()) : undefined;
-    },
+    json: (path) =>
+      ask(path, async (response) => {
+        if (!response.ok) throw new Refused(`GET ${path}: ${response.status}`);
+        return response.json();
+      }),
+    bytes: (path) =>
+      ask(path, async (response) => (response.ok ? Buffer.from(await response.arrayBuffer()) : undefined)),
   };
 }
 

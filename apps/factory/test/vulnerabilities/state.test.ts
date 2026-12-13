@@ -649,6 +649,22 @@ describe('the API, when GitHub is busy', () => {
     expect(github.waits).toEqual([15_000, 45_000]);
   });
 
+  it('asks again for an archive whose connection dropped part way through its body', async () => {
+    let asked = 0;
+    const server = createServer((_, response) => {
+      if (asked++ > 0) return void response.writeHead(200).end('zip');
+      response.writeHead(200, { 'content-length': '1000' });
+      response.write('zi', () => response.destroy());
+    });
+    const { url } = await listenLocal(server);
+    try {
+      expect((await realStateApi('t', url, async () => {}).bytes('/zip'))?.toString()).toBe('zip');
+      expect(asked).toBe(2);
+    } finally {
+      server.close();
+    }
+  });
+
   it('asks four times and no more, and says the last answer', async () => {
     await using github = await answering([busy]);
     await expect(github.api.json('/runs')).rejects.toThrow('GET /runs: 503 ServerBusy');

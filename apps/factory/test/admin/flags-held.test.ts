@@ -324,6 +324,70 @@ describe('whether the app holds the flags as set', () => {
     expect(old.held.figures()).toMatchObject({ narrowing: 0 });
   });
 
+  it('counts a narrowing another pod recorded, read from the store before a check, from its write', async () => {
+    const kube = new AppKube();
+    const pods = new Pods();
+    let recorded: number | undefined;
+    const reads: number[] = [];
+    const held = new FlagsHeld({
+      kube,
+      flags: FLAGS,
+      rollout: ROLLOUT,
+      log,
+      ask: pods.ask,
+      now: () => clock,
+      narrowed: async () => {
+        reads.push(clock);
+        return recorded;
+      },
+    });
+    await held.check();
+    expect(held.figures()).toMatchObject({ narrowing: 0, differing: 0 });
+    // The pod this one replaces takes Martin's Off while both run, and ends: nothing told this one, but the store.
+    kube.revision = 'r4';
+    recorded = clock;
+    minutes(1);
+    await held.check();
+    expect(reads).toHaveLength(2);
+    expect(held.figures()).toMatchObject({ narrowing: 60, checked: 1 });
+    // Taken: forgotten, and the same record never counts again for a difference that comes later.
+    for (const address of Object.keys(pods.answers)) pods.answers[address] = 'r4';
+    await held.check();
+    expect(held.figures()).toMatchObject({ narrowing: 0, differing: 0 });
+    kube.revision = 'r5';
+    minutes(1);
+    await held.check();
+    expect(held.figures()).toMatchObject({ narrowing: 0, differing: 0 });
+    minutes(1);
+    expect(held.figures()).toMatchObject({ narrowing: 0, differing: 60 });
+  });
+
+  it('checks all the same when the store cannot be read, and reads it again at the next check', async () => {
+    const kube = new AppKube();
+    const pods = new Pods();
+    let failing = true;
+    const at = clock;
+    const held = new FlagsHeld({
+      kube,
+      flags: FLAGS,
+      rollout: ROLLOUT,
+      log,
+      ask: pods.ask,
+      now: () => clock,
+      narrowed: async () => {
+        if (failing) throw new Error('connection refused');
+        return at;
+      },
+    });
+    kube.revision = 'r4';
+    await held.check();
+    expect(held.figures()).toMatchObject({ narrowing: 0, checked: 1 });
+    failing = false;
+    minutes(1);
+    await held.check();
+    expect(held.figures()).toMatchObject({ narrowing: 60 });
+  });
+
   it('starts no narrowing’s count for a widening', async () => {
     const { kube, held } = made();
     await held.check();

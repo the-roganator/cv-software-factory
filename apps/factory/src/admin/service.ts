@@ -64,7 +64,15 @@ export async function startAdmin(
     given !== undefined
       ? given || undefined
       : api && config.flags && config.rollout
-        ? new FlagsHeld({ kube: api, flags: config.flags, rollout: config.rollout, log })
+        ? new FlagsHeld({
+            kube: api,
+            flags: config.flags,
+            rollout: config.rollout,
+            log,
+            // A narrowing or Off written before this start, or by the pod this one replaces while both run: its
+            // minute goes on, rather than being forgotten with the pod that wrote it.
+            narrowed: () => lastNarrowing(sql),
+          })
         : undefined;
   // The feature flags' stages, judged against the canary in flight that `controls` reads, each write checked by `held`.
   const flags = api && config.flags ? new FlagStages(api, config.flags, sql, log, controls, held) : undefined;
@@ -97,8 +105,6 @@ export async function startAdmin(
     );
     throw error;
   }
-  // A narrowing or Off written just before this start: its minute goes on, rather than being forgotten by the restart.
-  if (held && given === undefined) await narrowedBefore(sql, held);
   held?.start();
   const unobserve = held && observeHeld(held);
   const unobservePhone = observePhone(sql, config.profile, log);
@@ -133,16 +139,12 @@ export async function startAdmin(
   return { server, events, stop };
 }
 
-/** Gives the check the last narrowing or Off Martin recorded, if any: it counts only one written minutes ago. */
-async function narrowedBefore(sql: Sql, held: FlagsHeld): Promise<void> {
-  try {
-    const [last] = await sql<{ ts: Date }[]>`
-      select ts from events
-      where type = 'flag.staged' and (payload->>'action' in ('flag.narrow', 'flag.off') or payload ? 'dropped')
-        and appended_by = 'factory_admin' and not sample
-      order by seq desc limit 1`;
-    if (last) held.narrowedBefore(last.ts.getTime());
-  } catch (error) {
-    log.warn({ err: error }, 'could not read the last narrowing of a flag: one made before this start is not counted');
-  }
+/** When Martin's last narrowing or Off, or write that dropped a flag, was recorded. */
+async function lastNarrowing(sql: Sql): Promise<number | undefined> {
+  const [last] = await sql<{ ts: Date }[]>`
+    select ts from events
+    where type = 'flag.staged' and (payload->>'action' in ('flag.narrow', 'flag.off') or payload ? 'dropped')
+      and appended_by = 'factory_admin' and not sample
+    order by seq desc limit 1`;
+  return last?.ts.getTime();
 }

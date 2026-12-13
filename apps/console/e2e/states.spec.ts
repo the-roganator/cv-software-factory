@@ -4,7 +4,7 @@
  */
 import { AxeBuilder } from '@axe-core/playwright';
 import { type Page, type Route, webkit } from '@playwright/test';
-import { consoleUrl, emptyStore, expect, test } from './support.ts';
+import { adminService, consoleUrl, emptyStore, expect, test } from './support.ts';
 
 const noFindings = async (page: Page) =>
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze()).violations).toEqual([]);
@@ -140,6 +140,81 @@ test('a dropped connection keeps the page, and says when it dropped', async ({ p
   await expect(page.getByRole('status').filter({ hasText: 'The connection to the factory dropped at' })).toBeVisible();
   await expect(page.locator('header .status')).toHaveText('Reconnecting');
   await expect(page.locator('.card[data-place="centre"]')).toBeVisible();
+});
+
+/**
+ * Martin's full stream, standing in for an admin service a deploy replaces: each of the first `stopping` streams opens
+ * and is told the service is stopping, and the next stays open. When each was opened, and what the header said then, is kept.
+ */
+async function stoppingService(page: Page, stopping: number): Promise<() => Promise<{ at: number; status: string }[]>> {
+  await adminService(page, 'martin');
+  await page.addInitScript((stopping: number) => {
+    const Real = globalThis.EventSource;
+    const opened: { at: number; status: string }[] = [];
+    (globalThis as { sfOpened?: unknown }).sfOpened = opened;
+    class Full extends EventTarget {
+      readyState = 0;
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      constructor() {
+        super();
+        const nth = opened.push({
+          at: performance.now(),
+          status: document.querySelector('header .status')?.textContent ?? '',
+        });
+        setTimeout(() => {
+          if (this.readyState === 2) return;
+          this.readyState = 1;
+          this.onopen?.(new Event('open'));
+          if (nth <= stopping) {
+            this.dispatchEvent(new MessageEvent('ended', { data: JSON.stringify({ why: 'stopping' }) }));
+          }
+        }, 50);
+      }
+      close() {
+        this.readyState = 2;
+      }
+    }
+    class Either {
+      static readonly CONNECTING = 0;
+      static readonly OPEN = 1;
+      static readonly CLOSED = 2;
+      constructor(url: string, init?: EventSourceInit) {
+        // biome-ignore lint/correctness/noConstructorReturn: one name for two kinds of stream, as the page knows it
+        return url.startsWith('/admin/events/stream') ? new Full() : new Real(url, init);
+      }
+    }
+    (globalThis as { EventSource: unknown }).EventSource = Either;
+  }, stopping);
+  return () => page.evaluate(() => (globalThis as { sfOpened?: { at: number; status: string }[] }).sfOpened ?? []);
+}
+
+test('an admin service that stops for a deploy is followed on the next at once, and the page says nothing', async ({
+  page,
+}) => {
+  const opened = await stoppingService(page, 1);
+  await page.goto(consoleUrl());
+  await expect.poll(async () => (await opened()).length).toBe(2);
+  const [first, second] = await opened();
+  // At once, not after the wait a dropped connection gets, and never said to be reconnecting.
+  expect((second?.at ?? 0) - (first?.at ?? 0)).toBeLessThan(1000);
+  await expect(page.locator('header .status')).not.toHaveText('Reconnecting');
+  await expect(page.getByRole('status').filter({ hasText: 'The connection to the factory dropped at' })).toHaveCount(0);
+  // And it stays the one stream.
+  await page.waitForTimeout(500);
+  expect(await opened()).toHaveLength(2);
+});
+
+test('an admin service that says it is stopping again at once is waited for, as one that is down', async ({ page }) => {
+  const opened = await stoppingService(page, 2);
+  await page.goto(consoleUrl());
+  await expect(page.locator('header .status')).toHaveText('Reconnecting');
+  await expect(page.getByRole('status').filter({ hasText: 'The connection to the factory dropped at' })).toBeVisible();
+  await expect.poll(async () => (await opened()).length, { timeout: 10_000 }).toBe(3);
+  const [, second, third] = await opened();
+  expect((third?.at ?? 0) - (second?.at ?? 0)).toBeGreaterThan(4000);
+  await expect(page.locator('header .status')).not.toHaveText('Reconnecting');
 });
 
 test('an empty store whose connection drops draws no bottom row, as before it answered', async ({ page }) => {

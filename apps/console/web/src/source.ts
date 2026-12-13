@@ -55,6 +55,15 @@ const note = (raws: RawEvent[]) => {
   if (received) for (const raw of raws) if (raw.seq !== undefined) received.push(raw.seq);
 };
 
+/** Why the admin service ended a stream, as its `ended` says (`apps/factory/src/admin/stream.ts`), if it says. */
+function why(message: Event): string | undefined {
+  try {
+    return (JSON.parse((message as MessageEvent<string>).data) as { why?: string }).why;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Reads the page's meta tag. Anything unexpected means live. */
 export function origin(doc: Document = document): Origin {
   const content = doc.querySelector('meta[name="sf-events"]')?.getAttribute('content') ?? 'live';
@@ -164,10 +173,12 @@ export function useEvents(from: Origin, want: Stream = 'public', lost?: () => Pr
         const rest = before.filter((event) => event.seq > last);
         setSource((current) => ({ ...current, events: [...held, ...rest], newer: notUnderstood }));
       };
+      // When a stream was last opened again at once, for a service that was stopping.
+      let handedOver: number | undefined;
       const follow = () => {
         stream = new EventSource(`/admin/events/stream?after=${last}`);
         stream.onopen = () => set('live');
-        // The session ended (signed out, revoked or expired), or the service is stopping: ask before going on.
+        // The session ended (signed out, revoked or expired), or the service failed: ask before going on.
         const ask = () => {
           stream?.close();
           set('reconnecting');
@@ -175,7 +186,16 @@ export function useEvents(from: Origin, want: Stream = 'public', lost?: () => Pr
             if (live && !closed) retry = setTimeout(follow, RETRY_MS);
           });
         };
-        stream.addEventListener('ended', ask);
+        stream.addEventListener('ended', (message) => {
+          // The service is stopping, as a deploy replaces its pod once the next is ready: the stream opens again at
+          // once, on the next, from the last event held, and the page says nothing unless that fails. Once in a
+          // while, so a service that keeps saying it is stopping is asked no faster than one that is down.
+          const now = performance.now();
+          if (why(message) !== 'stopping' || (handedOver !== undefined && now - handedOver < RETRY_MS)) return ask();
+          handedOver = now;
+          stream?.close();
+          if (!closed) follow();
+        });
         stream.onerror = () => {
           set('reconnecting');
           // Refused (no session: a 401), or the service failed: the browser gives up, and so asks.

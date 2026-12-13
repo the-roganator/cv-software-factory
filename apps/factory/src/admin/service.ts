@@ -140,11 +140,13 @@ export async function startAdmin(
 }
 
 /** When Martin's last narrowing or Off, or write that dropped a flag, was recorded. */
-async function lastNarrowing(sql: Sql): Promise<{ at: number; revision?: string } | undefined> {
-  const [last] = await sql<{ ts: Date; revision: string | null }[]>`
-    select ts, payload->>'revision' as revision from events
+async function lastNarrowing(sql: Sql): Promise<{ seq: number; at: number; revision?: string } | undefined> {
+  const [last] = await sql<{ seq: string; ts: Date; revision: string | null }[]>`
+    select seq, ts, payload->>'revision' as revision from events
     where type = 'flag.staged' and (payload->>'action' in ('flag.narrow', 'flag.off') or payload ? 'dropped')
       and appended_by = 'factory_admin' and not sample
     order by seq desc limit 1`;
-  return last && { at: last.ts.getTime(), ...(last.revision !== null && { revision: last.revision }) };
+  return (
+    last && { seq: Number(last.seq), at: last.ts.getTime(), ...(last.revision !== null && { revision: last.revision }) }
+  );
 }

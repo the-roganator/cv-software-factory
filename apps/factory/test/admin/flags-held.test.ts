@@ -338,7 +338,7 @@ describe('whether the app holds the flags as set', () => {
       now: () => clock,
       narrowed: async () => {
         reads.push(clock);
-        return recorded === undefined ? undefined : { at: recorded, revision: 'r4' };
+        return recorded === undefined ? undefined : { seq: 7, at: recorded, revision: 'r4' };
       },
     });
     await held.check();
@@ -377,7 +377,7 @@ describe('whether the app holds the flags as set', () => {
         log,
         ask: pods.ask,
         now: () => clock,
-        narrowed: async () => ({ at, revision: 'r4' }),
+        narrowed: async () => ({ seq: 7, at, revision: 'r4' }),
       });
       return held;
     };
@@ -396,8 +396,37 @@ describe('whether the app holds the flags as set', () => {
     expect(stale.figures()).toMatchObject({ narrowing: 60 });
   });
 
+  it('counts two narrowings read between checks each by its own write, the earliest the app has not taken', async () => {
+    const kube = new AppKube();
+    const pods = new Pods();
+    kube.revision = 'r5';
+    const rows = [
+      { seq: 7, at: clock - 120_000, revision: 'r4' },
+      { seq: 8, at: clock - 30_000, revision: 'r5' },
+    ];
+    let row = 0;
+    const held = new FlagsHeld({
+      kube,
+      flags: FLAGS,
+      rollout: ROLLOUT,
+      log,
+      ask: pods.ask,
+      now: () => clock,
+      narrowed: async () => rows[row],
+    });
+    // Neither pod can be asked while the first is read, so both wait for a check that can.
+    pods.answers = { '10.42.0.11': new Error('connect ECONNREFUSED'), '10.42.0.12': 'r4' };
+    await held.check();
+    row = 1;
+    // The app took the first and not the second: counted from the second's write, not the first's.
+    pods.answers = { '10.42.0.11': 'r4', '10.42.0.12': 'r4' };
+    await held.check();
+    expect(held.figures()).toMatchObject({ narrowing: 30, checked: 1 });
+  });
+
   it('does not wait on a store that never answers', async () => {
     vi.useFakeTimers();
+    let asked = 0;
     const kube = new AppKube();
     const pods = new Pods();
     const held = new FlagsHeld({
@@ -407,12 +436,20 @@ describe('whether the app holds the flags as set', () => {
       log,
       ask: pods.ask,
       now: () => clock,
-      narrowed: () => new Promise(() => {}),
+      narrowed: () => {
+        asked += 1;
+        return new Promise(() => {});
+      },
     });
     const checking = held.check();
     await vi.advanceTimersByTimeAsync(HELD.timeoutMs);
     await checking;
     expect(held.figures()).toMatchObject({ checked: 1, differing: 0 });
+    // And asks it once, not again at each check while the first read has not answered.
+    const again = held.check();
+    await vi.advanceTimersByTimeAsync(HELD.timeoutMs);
+    await again;
+    expect(asked).toBe(1);
   });
 
   it('checks all the same when the store cannot be read, and reads it again at the next check', async () => {
@@ -429,7 +466,7 @@ describe('whether the app holds the flags as set', () => {
       now: () => clock,
       narrowed: async () => {
         if (failing) throw new Error('connection refused');
-        return { at };
+        return { seq: 7, at };
       },
     });
     kube.revision = 'r4';

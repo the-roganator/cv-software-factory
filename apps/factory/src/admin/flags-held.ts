@@ -64,10 +64,10 @@ export interface Pod {
 }
 
 /**
- * Martin's last narrowing or Off, as the store records it: when, by the store's clock, and the revision it wrote, or
- * undefined when there is none.
+ * Martin's last narrowing or Off, as the store records it: its event's seq, when, by the store's clock, and the
+ * revision it wrote, or undefined when there is none.
  */
-export type Narrowed = () => Promise<{ at: number; revision?: string } | undefined>;
+export type Narrowed = () => Promise<{ seq: number; at: number; revision?: string } | undefined>;
 
 /** A revision's count, of one a write of ours made (`nextRevision`): a later write's is higher. */
 const counted = (revision: string | undefined): number | undefined => {
@@ -183,12 +183,15 @@ export class FlagsHeld {
   #set = false;
   /** The first sign, in this run, that the app does not hold the flags as set. */
   #since: number | undefined;
-  /** A narrowing or Off this service did not write, not yet known taken or not. */
-  #restored: number | undefined;
-  /** The revision that narrowing wrote, when the store says: pods holding it, or a later one, took it. */
-  #restoredRevision: number | undefined;
-  /** The last narrowing or Off read from the store, which is given to the check once. */
+  /**
+   * Each narrowing or Off this service did not write, not yet known taken or not: when it was written, and the
+   * revision it wrote, when the store says, which pods holding it, or a later one, took.
+   */
+  #restored: { at: number; revision: number | undefined }[] = [];
+  /** The seq of the last narrowing or Off read from the store, which is given to the check once. */
   #read: number | undefined;
+  /** The read of the store in hand: one at a time, so a store that does not answer is asked no more meanwhile. */
+  #reading: ReturnType<Narrowed> | undefined;
   /** The earliest narrowing or Off the app has not been seen to take. */
   #narrowed: number | undefined;
   /** The last write of `flags`, which the checks follow sooner for a while. */
@@ -272,8 +275,7 @@ export class FlagsHeld {
    */
   narrowedBefore(at: number, revision?: string): void {
     if (this.#now() - at > RESTORE_MS) return;
-    this.#restored = Math.min(this.#restored ?? at, at);
-    this.#restoredRevision = counted(revision);
+    this.#restored.push({ at, revision: counted(revision) });
     this.#written ??= at;
   }
 
@@ -285,15 +287,18 @@ export class FlagsHeld {
     const check = await this.#look();
     this.#last = check;
     if (check.read) this.#set = check.revision !== undefined;
-    if (check.checked && this.#restored !== undefined) {
+    if (check.checked && this.#restored.length) {
       // Not holding the flags as set may be a later write the app has not taken yet, which is no narrowing left
-      // untaken: every pod on the narrowing's revision or a later one took it.
-      const wrote = this.#restoredRevision;
-      const took =
-        wrote !== undefined && check.answers.every((answer) => (counted(answer) ?? Number.NEGATIVE_INFINITY) >= wrote);
-      if (!check.holds && !took) this.#narrowed = Math.min(this.#narrowed ?? this.#restored, this.#restored);
-      this.#restored = undefined;
-      this.#restoredRevision = undefined;
+      // untaken: every pod on a narrowing's revision or a later one took it. The earliest not taken is counted.
+      const untaken = this.#restored.filter(
+        ({ revision }) =>
+          revision === undefined ||
+          !check.answers.every((answer) => (counted(answer) ?? Number.NEGATIVE_INFINITY) >= revision),
+      );
+      if (!check.holds && untaken.length) {
+        this.#narrowed = Math.min(this.#narrowed ?? Number.POSITIVE_INFINITY, ...untaken.map(({ at }) => at));
+      }
+      this.#restored = [];
     }
     if (check.holds && writes === this.#writes) {
       this.#since = undefined;
@@ -312,15 +317,27 @@ export class FlagsHeld {
   async #restore(): Promise<void> {
     if (!this.#narrowedLast) return;
     try {
+      // One read at a time: one that has not answered in time is waited for again at the next check, not asked
+      // again beside itself, so a store that hangs is left one query and not one more a minute.
+      this.#reading ??= this.#narrowedLast();
+      const reading = this.#reading;
+      void reading.then(
+        () => {
+          if (this.#reading === reading) this.#reading = undefined;
+        },
+        () => {
+          if (this.#reading === reading) this.#reading = undefined;
+        },
+      );
       let late: NodeJS.Timeout | undefined;
       const last = await Promise.race([
-        this.#narrowedLast(),
+        reading,
         new Promise<never>((_, reject) => {
           late = setTimeout(() => reject(new Error('the store did not answer in time')), HELD.timeoutMs);
         }),
       ]).finally(() => clearTimeout(late));
-      if (last === undefined || last.at === this.#read) return;
-      this.#read = last.at;
+      if (last === undefined || last.seq === this.#read) return;
+      this.#read = last.seq;
       this.narrowedBefore(last.at, last.revision);
     } catch (error) {
       this.#log.warn(

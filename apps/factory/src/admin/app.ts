@@ -249,6 +249,9 @@ export function createAdminApp({
     'full-events': async ({ req, res, url, session }) => {
       // Asked only whether it is there, it opens no stream.
       if (req.method === 'HEAD') return { status: 200, body: {} };
+      // Stopping, its streams closed: one opened now would never be told of an event, nor closed, and would keep the
+      // server from stopping. The console waits and asks again, as of a service that is down.
+      if (events.stopped) return refused(503, 'stopping', 'The admin service is stopping.');
       events.stream(req, res, (session as Session).hash, resumeFrom(req, url));
       return 'streaming';
     },

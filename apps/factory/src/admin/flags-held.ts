@@ -17,6 +17,8 @@
  *   header) is no proof the app holds them: the count goes on, and the figures say it could not ask.
  * - **After a narrowing or Off,** written through `FlagStages`, it asks every ten seconds for two minutes, and counts
  *   from that write until a check finds the app holding the flags as set: past a minute, Martin is paged.
+ * - **A narrowing or Off it did not write,** made before it started or by the pod a deploy replaces while both run, is
+ *   read from the store before each check (`narrowed`), each once, so no pod's end forgets one.
  *
  * Its figures are gauges the SDK reads each time it collects (`observeHeld`), which Prometheus's rules judge
  * (`apps/factory/src/alerts/rules.ts`); its view is public (`GET /admin/flags/held`), with no pod's address or name.
@@ -60,6 +62,18 @@ export interface Pod {
   port: number;
   name: string;
 }
+
+/**
+ * Martin's last narrowing or Off, as the store records it: its event's seq, when, by the store's clock, and the
+ * revision it wrote, or undefined when there is none.
+ */
+export type Narrowed = () => Promise<{ seq: number; at: number; revision?: string } | undefined>;
+
+/** A revision's count, of one a write of ours made (`nextRevision`): a later write's is higher. */
+const counted = (revision: string | undefined): number | undefined => {
+  const n = revision === undefined ? undefined : /^r(\d{1,15})$/.exec(revision)?.[1];
+  return n === undefined ? undefined : Number(n);
+};
 
 /** Asks one pod for the revision it holds: the header's value, or undefined when it does not answer with one. */
 export type Ask = (pod: Pod, signal: AbortSignal) => Promise<string | undefined>;
@@ -161,6 +175,7 @@ export class FlagsHeld {
   readonly #namespace: string;
   readonly #log: Logger;
   readonly #ask: Ask;
+  readonly #narrowedLast: Narrowed | undefined;
   readonly #now: () => number;
 
   #last: Check | undefined;
@@ -168,8 +183,15 @@ export class FlagsHeld {
   #set = false;
   /** The first sign, in this run, that the app does not hold the flags as set. */
   #since: number | undefined;
-  /** A narrowing or Off from before this start, not yet known taken or not. */
-  #restored: number | undefined;
+  /**
+   * Each narrowing or Off this service did not write, not yet known taken or not: when it was written, and the
+   * revision it wrote, when the store says, which pods holding it, or a later one, took.
+   */
+  #restored: { at: number; revision: number | undefined }[] = [];
+  /** The seq of the last narrowing or Off read from the store, which is given to the check once. */
+  #read: number | undefined;
+  /** The read of the store in hand: one at a time, so a store that does not answer is asked no more meanwhile. */
+  #reading: ReturnType<Narrowed> | undefined;
   /** The earliest narrowing or Off the app has not been seen to take. */
   #narrowed: number | undefined;
   /** The last write of `flags`, which the checks follow sooner for a while. */
@@ -191,8 +213,18 @@ export class FlagsHeld {
     rollout,
     log,
     ask = askPod,
+    narrowed,
     now = Date.now,
-  }: { kube: Kube; flags: RolloutRef; rollout: RolloutRef; log: Logger; ask?: Ask; now?: () => number }) {
+  }: {
+    kube: Kube;
+    flags: RolloutRef;
+    rollout: RolloutRef;
+    log: Logger;
+    ask?: Ask;
+    /** Martin's last narrowing or Off, as the store records it: read before each check. Without it, none is. */
+    narrowed?: Narrowed;
+    now?: () => number;
+  }) {
     this.#kube = kube;
     this.#flags = featureFlagPath(flags);
     this.#rollout =
@@ -201,6 +233,7 @@ export class FlagsHeld {
     this.#namespace = rollout.namespace;
     this.#log = log;
     this.#ask = ask;
+    this.#narrowedLast = narrowed;
     this.#now = now;
   }
 
@@ -233,27 +266,39 @@ export class FlagsHeld {
   }
 
   /**
-   * A narrowing or Off written before the service started (as `flag.staged` records it), whose minute a restart would
-   * otherwise forget. The app may have taken it before the restart, which nothing here knew, so it counts only once a
-   * check that asked every pod finds the app not holding the flags as set: then from its write. A check that holds
-   * them forgets it, and one that cannot ask says nothing of it. Only one written within the last few minutes, so an
-   * old one never pages for a difference that came later.
+   * A narrowing or Off this service did not write (as `flag.staged` records it): one from before it started, whose
+   * minute a restart would otherwise forget, or one the pod a deploy replaces wrote while both ran. The app may have
+   * taken it already, which nothing here knew, so it counts only once a check that asked every pod finds the app not
+   * holding the flags as set: then from its write. A check that holds them forgets it, and one that cannot ask says
+   * nothing of it. Only one written within the last few minutes, so an old one never pages for a difference that came
+   * later.
    */
-  narrowedBefore(at: number): void {
+  narrowedBefore(at: number, revision?: string): void {
     if (this.#now() - at > RESTORE_MS) return;
-    this.#restored = Math.min(this.#restored ?? at, at);
+    this.#restored.push({ at, revision: counted(revision) });
     this.#written ??= at;
   }
 
   /** Asks the app once, and keeps what it found. */
   async check(): Promise<void> {
+    // Counted before anything is awaited: a write made while this check runs is one it cannot say the app took.
     const writes = this.#writes;
+    await this.#restore();
     const check = await this.#look();
     this.#last = check;
     if (check.read) this.#set = check.revision !== undefined;
-    if (check.checked && this.#restored !== undefined) {
-      if (!check.holds) this.#narrowed = Math.min(this.#narrowed ?? this.#restored, this.#restored);
-      this.#restored = undefined;
+    if (check.checked && this.#restored.length) {
+      // Not holding the flags as set may be a later write the app has not taken yet, which is no narrowing left
+      // untaken: every pod on a narrowing's revision or a later one took it. The earliest not taken is counted.
+      const untaken = this.#restored.filter(
+        ({ revision }) =>
+          revision === undefined ||
+          !check.answers.every((answer) => (counted(answer) ?? Number.NEGATIVE_INFINITY) >= revision),
+      );
+      if (!check.holds && untaken.length) {
+        this.#narrowed = Math.min(this.#narrowed ?? Number.POSITIVE_INFINITY, ...untaken.map(({ at }) => at));
+      }
+      this.#restored = [];
     }
     if (check.holds && writes === this.#writes) {
       this.#since = undefined;
@@ -263,6 +308,45 @@ export class FlagsHeld {
       this.#since ??= check.at;
     }
   }
+
+  /**
+   * Reads Martin's last narrowing or Off from the store, and gives the check one it has not read before: each once,
+   * so one the app took is not counted again for a difference that came later. A read that fails, or takes longer
+   * than a pod is waited for, leaves it for the next check, which it does not hold up.
+   */
+  async #restore(): Promise<void> {
+    if (!this.#narrowedLast) return;
+    try {
+      // One read at a time: one that has not answered in time is waited for again at the next check, not asked
+      // again beside itself, so a store that hangs is left one query and not one more a minute.
+      this.#reading ??= this.#narrowedLast();
+      const reading = this.#reading;
+      void reading.then(
+        () => {
+          if (this.#reading === reading) this.#reading = undefined;
+        },
+        () => {
+          if (this.#reading === reading) this.#reading = undefined;
+        },
+      );
+      let late: NodeJS.Timeout | undefined;
+      const last = await Promise.race([
+        reading,
+        new Promise<never>((_, reject) => {
+          late = setTimeout(() => reject(new Error('the store did not answer in time')), HELD.timeoutMs);
+        }),
+      ]).finally(() => clearTimeout(late));
+      if (last === undefined || last.seq === this.#read) return;
+      this.#read = last.seq;
+      this.narrowedBefore(last.at, last.revision);
+    } catch (error) {
+      this.#log.warn(
+        { err: error },
+        'could not read the last narrowing of a flag: one this service did not write is not counted',
+      );
+    }
+  }
+
   /** The figures the gauges report, or none before the first check. */
   figures(): HeldFigures | undefined {
     const last = this.#last;

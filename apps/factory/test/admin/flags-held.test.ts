@@ -324,6 +324,160 @@ describe('whether the app holds the flags as set', () => {
     expect(old.held.figures()).toMatchObject({ narrowing: 0 });
   });
 
+  it('counts a narrowing another pod recorded, read from the store before a check, from its write', async () => {
+    const kube = new AppKube();
+    const pods = new Pods();
+    let recorded: number | undefined;
+    const reads: number[] = [];
+    const held = new FlagsHeld({
+      kube,
+      flags: FLAGS,
+      rollout: ROLLOUT,
+      log,
+      ask: pods.ask,
+      now: () => clock,
+      narrowed: async () => {
+        reads.push(clock);
+        return recorded === undefined ? undefined : { seq: 7, at: recorded, revision: 'r4' };
+      },
+    });
+    await held.check();
+    expect(held.figures()).toMatchObject({ narrowing: 0, differing: 0 });
+    // The pod this one replaces takes Martin's Off while both run, and ends: nothing told this one, but the store.
+    kube.revision = 'r4';
+    recorded = clock;
+    minutes(1);
+    await held.check();
+    expect(reads).toHaveLength(2);
+    expect(held.figures()).toMatchObject({ narrowing: 60, checked: 1 });
+    // Taken: forgotten, and the same record never counts again for a difference that comes later.
+    for (const address of Object.keys(pods.answers)) pods.answers[address] = 'r4';
+    await held.check();
+    expect(held.figures()).toMatchObject({ narrowing: 0, differing: 0 });
+    kube.revision = 'r5';
+    minutes(1);
+    await held.check();
+    expect(held.figures()).toMatchObject({ narrowing: 0, differing: 0 });
+    minutes(1);
+    expect(held.figures()).toMatchObject({ narrowing: 0, differing: 60 });
+  });
+
+  it('counts no narrowing the app took for a later write it has not taken yet, and still one it did not take', async () => {
+    const made = (answers: Record<string, string>) => {
+      const kube = new AppKube();
+      const pods = new Pods();
+      pods.answers = answers;
+      // Off recorded as r4 a minute ago by the pod this one replaces, and a widening since, r5, on this one.
+      kube.revision = 'r5';
+      const at = clock - 60_000;
+      const held = new FlagsHeld({
+        kube,
+        flags: FLAGS,
+        rollout: ROLLOUT,
+        log,
+        ask: pods.ask,
+        now: () => clock,
+        narrowed: async () => ({ seq: 7, at, revision: 'r4' }),
+      });
+      return held;
+    };
+    // Every pod took the Off, and not yet the widening: a difference, and no narrowing left untaken.
+    const took = made({ '10.42.0.11': 'r4', '10.42.0.12': 'r5' });
+    await took.check();
+    expect(took.figures()).toMatchObject({ narrowing: 0, checked: 1 });
+    expect(took.view().state).toBe('taking');
+    // One pod still on the flags from before the Off: counted from its write, whatever was written since.
+    const lags = made({ '10.42.0.11': 'r3', '10.42.0.12': 'r5' });
+    await lags.check();
+    expect(lags.figures()).toMatchObject({ narrowing: 60 });
+    // A pod that cannot say which revision it holds took nothing that can be told.
+    const stale = made({ '10.42.0.11': 'stale', '10.42.0.12': 'r5' });
+    await stale.check();
+    expect(stale.figures()).toMatchObject({ narrowing: 60 });
+  });
+
+  it('counts two narrowings read between checks each by its own write, the earliest the app has not taken', async () => {
+    const kube = new AppKube();
+    const pods = new Pods();
+    kube.revision = 'r5';
+    const rows = [
+      { seq: 7, at: clock - 120_000, revision: 'r4' },
+      { seq: 8, at: clock - 30_000, revision: 'r5' },
+    ];
+    let row = 0;
+    const held = new FlagsHeld({
+      kube,
+      flags: FLAGS,
+      rollout: ROLLOUT,
+      log,
+      ask: pods.ask,
+      now: () => clock,
+      narrowed: async () => rows[row],
+    });
+    // Neither pod can be asked while the first is read, so both wait for a check that can.
+    pods.answers = { '10.42.0.11': new Error('connect ECONNREFUSED'), '10.42.0.12': 'r4' };
+    await held.check();
+    row = 1;
+    // The app took the first and not the second: counted from the second's write, not the first's.
+    pods.answers = { '10.42.0.11': 'r4', '10.42.0.12': 'r4' };
+    await held.check();
+    expect(held.figures()).toMatchObject({ narrowing: 30, checked: 1 });
+  });
+
+  it('does not wait on a store that never answers', async () => {
+    vi.useFakeTimers();
+    let asked = 0;
+    const kube = new AppKube();
+    const pods = new Pods();
+    const held = new FlagsHeld({
+      kube,
+      flags: FLAGS,
+      rollout: ROLLOUT,
+      log,
+      ask: pods.ask,
+      now: () => clock,
+      narrowed: () => {
+        asked += 1;
+        return new Promise(() => {});
+      },
+    });
+    const checking = held.check();
+    await vi.advanceTimersByTimeAsync(HELD.timeoutMs);
+    await checking;
+    expect(held.figures()).toMatchObject({ checked: 1, differing: 0 });
+    // And asks it once, not again at each check while the first read has not answered.
+    const again = held.check();
+    await vi.advanceTimersByTimeAsync(HELD.timeoutMs);
+    await again;
+    expect(asked).toBe(1);
+  });
+
+  it('checks all the same when the store cannot be read, and reads it again at the next check', async () => {
+    const kube = new AppKube();
+    const pods = new Pods();
+    let failing = true;
+    const at = clock;
+    const held = new FlagsHeld({
+      kube,
+      flags: FLAGS,
+      rollout: ROLLOUT,
+      log,
+      ask: pods.ask,
+      now: () => clock,
+      narrowed: async () => {
+        if (failing) throw new Error('connection refused');
+        return { seq: 7, at };
+      },
+    });
+    kube.revision = 'r4';
+    await held.check();
+    expect(held.figures()).toMatchObject({ narrowing: 0, checked: 1 });
+    failing = false;
+    minutes(1);
+    await held.check();
+    expect(held.figures()).toMatchObject({ narrowing: 60 });
+  });
+
   it('starts no narrowing’s count for a widening', async () => {
     const { kube, held } = made();
     await held.check();

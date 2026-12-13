@@ -6,7 +6,8 @@
 # stands on a package because a fix moves a pin only as far as its findings need (1.14.4 to 1.14.5), which leaves the
 # newest release (1.14.7) for the next scan to list as a routine update, whose days npm's publish time counts: an
 # image's or Node's days are counted from the scan's state, which a reset deletes.
-#   1. The first ticket is the dependency's newest, closed as verified, with the target its last signal named.
+#   1. The first ticket is the dependency's newest, closed as verified, with the target its last signal named. The
+#      harness stops the line as its test's move is deployed, so the line is started here for that ticket's Verify.
 #   2. 33: a scan of main as the fix left it must list the move again from that target to a newer one. The sense
 #      sends it, and triage must open a ticket of its own for it, leaving the first closed. The line is given that
 #      ticket, which must merge, deploy and close as verified, with an issue of its own, the first's still closed.
@@ -106,7 +107,19 @@ watch_close() { # <work item> <since> <minutes>
 # 1. The first ticket, verified, and its target.
 tickets >"$RUN/tickets-before.txt"
 first=$(awk -F'|' '$2 == "verified" { n = $1 } END { print n }' "$RUN/tickets-before.txt")
-[[ -n $first ]] || { set33 'NO VERDICT' "the store has no ticket for $NAME closed as verified: run its test first"; finish; }
+if [[ -z $first ]]; then
+  # The harness stops the line the moment its test's move is deployed, which is before the line's Verify has read the
+  # release's scan and closed the ticket: the line is started, and the merged ticket given half an hour to close.
+  first=$(q "select o.work_item from events o where o.type = 'work-item.opened' and o.payload->'dependency'->>'name' = '$NAME' and exists (select 1 from events m where m.work_item = o.work_item and m.type = 'pull-request.merged') and not exists (select 1 from events c where c.work_item = o.work_item and c.type = 'work-item.closed') order by o.seq desc limit 1")
+  [[ -n $first ]] ||
+    { set33 'NO VERDICT' "the store has no ticket for $NAME verified, or merged and still open: run its test first"; finish; }
+  say "#$first is merged and not yet verified: the line is started for its Verify"
+  merged1=$(q "select to_char(ts at time zone 'utc', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') from events where work_item = '$first' and type = 'pull-request.merged' order by seq desc limit 1")
+  copies line start 2>&1 | tail -1 || true
+  end=$(watch_close "$first" "$merged1" 30) ||
+    { set33 'NO VERDICT' "#$first, merged, had not closed in 30 minutes of the line's start"; finish; }
+  [[ $end == verified ]] || { set33 'NO VERDICT' "#$first closed $end, not verified"; finish; }
+fi
 target1=$(target_of "$first")
 closed1=$(q "select to_char(ts at time zone 'utc', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') from events where work_item = '$first' and type = 'work-item.closed' order by seq desc limit 1")
 issue1=$(issue_of "$first")

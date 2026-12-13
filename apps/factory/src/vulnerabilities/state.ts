@@ -23,9 +23,11 @@
  */
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { type Retry, retried } from '../gates/retry.ts';
 import { dayText, type Fix, readTarget, type Target, targetText } from './fixes.ts';
 import { DIGEST } from './reference.ts';
 import { SEVERITIES, type Severity } from './sarif.ts';
+import { PULL_WAITS } from './scan.ts';
 import { ZipError, zipEntry } from './zip.ts';
 
 export const STATE_VERSION = 1;
@@ -562,29 +564,49 @@ export function openKept(kept: Kept, key: Buffer, repository: string): State {
   return open(sealed, key, repository, kept.run);
 }
 
-/** The API through fetch, with the token: a download follows GitHub's redirect to where the archive is. */
-export function realStateApi(token: string, base = process.env.GITHUB_API_URL ?? 'https://api.github.com'): StateApi {
+/** An answer of GitHub's that asking again cannot change: any status but a 429 or a 5xx. */
+class Refused extends Error {}
+
+/**
+ * The API through fetch, with the token: a download follows GitHub's redirect to where the archive is. A dropped
+ * connection, a timeout, a 429 or a 5xx is asked again, as a pull is (`PULL_WAITS`), for every reader: the scan loses
+ * no day's clocks, and the review gate holds no move, because the artifacts' storage was busy once (a 503,
+ * `ServerBusy`, on an archive's download). Any other answer is thrown at once.
+ */
+export function realStateApi(
+  token: string,
+  base = process.env.GITHUB_API_URL ?? 'https://api.github.com',
+  wait?: Retry['wait'],
+): StateApi {
   const headers = {
     accept: 'application/vnd.github+json',
     authorization: `Bearer ${token}`,
     'x-github-api-version': '2022-11-28',
   };
-  const ask = async (path: string) => {
+  const once = async (path: string) => {
     const response = await fetch(`${base}${path}`, { headers, signal: AbortSignal.timeout(60_000) });
-    if (!response.ok && response.status !== 404 && response.status !== 410)
-      throw new Error(`GET ${path}: ${response.status} ${(await response.text()).slice(0, 300)}`);
+    if (!response.ok && response.status !== 404 && response.status !== 410) {
+      const said = `GET ${path}: ${response.status} ${(await response.text()).slice(0, 300)}`;
+      throw response.status === 429 || response.status >= 500 ? new Error(said) : new Refused(said);
+    }
     return response;
   };
+  // The body is read inside the try: a connection dropped, or the time run out, part way through an archive is the
+  // same fault as one before its first byte.
+  const ask = <T>(path: string, read: (response: Response) => Promise<T>) =>
+    retried(async () => read(await once(path)), {
+      waits: PULL_WAITS,
+      permanent: (error) => error instanceof Refused,
+      wait,
+    });
   return {
-    async json(path) {
-      const response = await ask(path);
-      if (!response.ok) throw new Error(`GET ${path}: ${response.status}`);
-      return response.json();
-    },
-    async bytes(path) {
-      const response = await ask(path);
-      return response.ok ? Buffer.from(await response.arrayBuffer()) : undefined;
-    },
+    json: (path) =>
+      ask(path, async (response) => {
+        if (!response.ok) throw new Refused(`GET ${path}: ${response.status}`);
+        return response.json();
+      }),
+    bytes: (path) =>
+      ask(path, async (response) => (response.ok ? Buffer.from(await response.arrayBuffer()) : undefined)),
   };
 }
 

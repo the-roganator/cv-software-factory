@@ -226,6 +226,25 @@ describe("a move's signal", () => {
     expect(reopened?.public.payload).toMatchObject({ move: { name: 'a package', ecosystem: 'npm' } });
   });
 
+  it('opens a new ticket for a target its ticket closed as verified never had, and leaves that one closed', async () => {
+    await send(move([finding('CVE-2026-1', 'medium')]));
+    const first = (await ticketOf())?.work_item as string;
+    await events.append([closed(first, 'verified', '2026-11-13T12:00:00.000Z')]);
+    // The package's next release, with a finding or as a routine update: new work, not the fix come undone.
+    const next = { from: '1.2.4', to: '1.2.5' };
+    const later = { ...move([finding('CVE-2026-2', 'high', '1.2.5')], next), observedAt: '2026-11-14T05:30:00.000Z' };
+    expect(await send(later)).toEqual(['opened']);
+    const second = (await ticketOf())?.work_item as string;
+    expect(second).not.toBe(first);
+    expect((await typesOf(first)).at(-1)).toBe('work-item.closed');
+    // The day after, the same target is the new ticket's, and the first target is still the first ticket's.
+    expect(await send({ ...later, observedAt: '2026-11-15T05:30:00.000Z' })).toEqual(['counted']);
+    await events.append([closed(second, 'verified', '2026-11-15T12:00:00.000Z')]);
+    const back = { ...move([finding('CVE-2026-1', 'medium')]), observedAt: '2026-11-16T05:30:00.000Z' };
+    expect(await send(back)).toEqual(['reopened']);
+    expect((await typesOf(first)).slice(-2)).toEqual(['work-item.reopened', 'signal.received']);
+  });
+
   it('is public with no package and no advisory: its signal, its ticket and its work item', async () => {
     await send(move([finding('GHSA-aaaa-bbbb-cccc', 'high')]));
     const item = (await ticketOf())?.work_item as string;

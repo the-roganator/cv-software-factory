@@ -333,6 +333,20 @@ export const TESTS: Test[] = [
     deployed: { kind: 'app-deploy' },
   },
   {
+    // 33 and 34's first move (reopened.sh carries on from it): the package staged on the line behind, ~1.13.5 at
+    // 1.13.5 (staged/app-33/), whose fix is the newest release its range admits and leaves 1.14.7 for the next scan.
+    id: '33a',
+    title: 'app lockfile package on the line behind (@grpc/grpc-js), before 33 and 34',
+    repo: APP,
+    campaign: 'app',
+    moves: [],
+    lockfile: 'no-critical',
+    pr: { by: 'line' },
+    dependency: '@grpc/grpc-js',
+    staged: '33',
+    deployed: { kind: 'app-deploy' },
+  },
+  {
     id: '9',
     title: 'factory lockfile package at two versions (semver)',
     repo: FACTORY,

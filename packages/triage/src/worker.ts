@@ -802,8 +802,9 @@ export class Triage {
 
   /**
    * What a move's signal makes. One move, one open ticket: with none open, it opens one, unless a ticket closed as
-   * verified has the move, which reopens if the signal was seen after the close (one seen before is of the pin the fix
-   * replaced, and only counted). On its open ticket, a signal that says what the ticket's last said (`moveSays`: the
+   * verified has the move to this target, which reopens if the signal was seen after the close (one seen before is of
+   * the pin the fix replaced, and only counted). A target no verified ticket has is a newer release of what was moved,
+   * and opens a ticket of its own. On its open ticket, a signal that says what the ticket's last said (`moveSays`: the
    * same target and findings, as the next day's scan or a restarted sense sends) is counted; one that says something new
    * joins as evidence, and raises the ticket's severity when its worst finding with a fix is worse. A day's moves arrive
    * together by design, so a move is never held in a burst, and the sense reads nothing triage looks at. No model
@@ -833,7 +834,8 @@ export class Triage {
         events: moveEvidence(signal, seed, open.workItem, was, now),
       };
     }
-    const verified = await verifiedMove(sql, fingerprint);
+    // A verified ticket is its targets' alone: the move's next release is new work, not that fix come undone.
+    const verified = await verifiedMove(sql, fingerprint, signal.move.to);
     if (verified) {
       if (verified.dryRun || Date.parse(signal.observedAt) <= verified.closedAt.getTime())
         return { outcome: 'counted', workItem: verified.workItem, events: [] };
@@ -977,10 +979,11 @@ async function severityOf(sql: Sql, workItem: string): Promise<Severity> {
 }
 
 /**
- * The latest move's ticket whose last close or reopening is a close as verified, with this move's name and ecosystem,
- * when it closed, and whether its last verification was a dry run's (`verifiedTicket`, for a move).
+ * The latest move's ticket whose last close or reopening is a close as verified, with this move's name and ecosystem
+ * and a signal that named this target, when it closed, and whether its last verification was a dry run's
+ * (`verifiedTicket`, for a move).
  */
-async function verifiedMove(sql: Sql, fingerprint: { name: string; ecosystem: string }) {
+async function verifiedMove(sql: Sql, fingerprint: { name: string; ecosystem: string }, to: string) {
   const [row] = await sql<{ work_item: string; closed_at: Date; dry_run: boolean }[]>`
     select t.work_item, last_end.ts as closed_at, coalesce(last_check.dry_run, false) as dry_run from events t
     cross join lateral (
@@ -998,6 +1001,11 @@ async function verifiedMove(sql: Sql, fingerprint: { name: string; ecosystem: st
       and t.payload->'fingerprint'->>'name' = ${fingerprint.name}
       and t.payload->'fingerprint'->>'ecosystem' = ${fingerprint.ecosystem}
       and last_end.type = 'work-item.closed' and last_end.outcome = 'verified'
+      and exists (
+        select 1 from events s
+        where s.work_item = t.work_item and s.type = 'signal.received'
+          and s.payload->>'sense' = 'dependency' and s.payload->'move'->>'to' = ${to}
+      )
     order by t.seq desc limit 1`;
   return row && { workItem: row.work_item, closedAt: new Date(row.closed_at), dryRun: row.dry_run };
 }

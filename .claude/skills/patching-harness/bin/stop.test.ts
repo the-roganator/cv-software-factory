@@ -95,7 +95,7 @@ describe('the scratch line, stopped and started', () => {
     const makefile = readFileSync(join(import.meta.dirname, '../../../../Makefile'), 'utf8');
     const copies = readFileSync(join(import.meta.dirname, 'copies.sh'), 'utf8');
     const named = [...copies.matchAll(/in_copy make ([a-z-]+-the-line|new-work)\b/g)].map((m) => m[1]);
-    expect(named.sort()).toEqual(['new-work', 'start-the-line', 'stop-the-line']);
+    expect(named.sort()).toEqual(['new-work', 'start-the-line', 'stop-the-line', 'take-the-line']);
     for (const target of named) expect(makefile).toMatch(new RegExp(`^${target}:`, 'm'));
   });
 });

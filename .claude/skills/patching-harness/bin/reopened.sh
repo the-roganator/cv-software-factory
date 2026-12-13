@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Tests 33 and 34: what a move's ticket closed as verified becomes when the move is seen again.
-#   ./reopened.sh [<dependency>]   after `node harness.ts app 8a` passed, on the copies as that run left them (no
+#   ./reopened.sh [<dependency>]   after `node harness.ts app 33a` passed, on the copies as that run left them (no
 #                                  reset): prints 33's line and 34's, and exits 1 on a FAIL. About two hours.
-# The case, on the app copy, at Guarded, for `@grpc/grpc-js` (test 8a's move) unless another dependency is named. It
-# stands on a package because a fix moves a pin only as far as its findings need (1.14.4 to 1.14.5), which leaves the
-# newest release (1.14.7) for the next scan to list as a routine update, whose days npm's publish time counts: an
-# image's or Node's days are counted from the scan's state, which a reset deletes.
+# The case, on the app copy, at Lights-out, for `@grpc/grpc-js` (test 33a's move) unless another dependency is named. It
+# stands on a package staged on the line behind (staged/app-33/: ~1.13.5 at 1.13.5): a fix takes the newest release
+# its manifest's range admits (1.13.7), which leaves the newest release outside it (1.14.7) for the next scan to list
+# as a routine update, whose days npm's publish time counts. A package on its newest line has no second target, and
+# an image's or Node's days are counted from the scan's state, which a reset deletes.
 #   1. The first ticket is the dependency's newest, closed as verified, with the target its last signal named. The
 #      harness stops the line as its test's move is deployed, so the line is started here for that ticket's Verify.
 #   2. 33: a scan of main as the fix left it must list the move again from that target to a newer one. The sense
@@ -36,8 +37,9 @@ say() { printf '%s %s\n' "$(date -u +%H:%M:%SZ)" "$*" | tee -a "$RUN/log.txt"; }
 q() { k -n factory exec -i postgres-0 -- sh -c 'psql -U "${POSTGRES_USER:-postgres}" -d factory -AtF "|" -v ON_ERROR_STOP=1' <<<"$1"; }
 line33="33  NOT RUN  a verified move's newer target opens a ticket of its own  the run ended before it"
 line34="34  NOT RUN  a verified move put back opens the same ticket again  the run ended before it"
-finish() { # the two lines, the line stopped, and the exit
+finish() { # the two lines, the line stopped, the level back at Guarded, and the exit
   copies line stop >/dev/null 2>&1 || true
+  (cd "$H" && ./level.sh guarded) >/dev/null 2>&1 || true
   echo "$line33" | tee -a "$RUN/log.txt"
   echo "$line34" | tee -a "$RUN/log.txt"
   echo "run $(basename "$RUN")"
@@ -102,7 +104,10 @@ watch_close() { # <work item> <since> <minutes>
   return 1
 }
 
-(cd "$H" && ./level.sh guarded) >/dev/null
+# At Lights-out: the second target is outside the manifest's range, which the gate passes as a major, and the line
+# merges by that rule at no other level (as test 18's). The first move was made at Guarded, by its own test.
+(cd "$H" && ./level.sh lights-out) >/dev/null
+trap '(cd "$H" && ./level.sh guarded) >/dev/null 2>&1 || true' EXIT
 
 # 1. The first ticket, verified, and its target.
 tickets >"$RUN/tickets-before.txt"
@@ -128,6 +133,9 @@ say "the first ticket: #$first, verified at $closed1, to $target1, issue #$issue
 # 2. 33. The second ticket may be open already: the scan that confirmed test 11's merge lists the newer target, and
 # the sense sent it before this began.
 second_now() { awk -F'|' -v first="$first" '$1 + 0 > first + 0 { n = $1 } END { print n }' <(tickets); }
+# Triage takes nothing while the line is stopped, as the harness leaves it: started, the line still takes no ticket
+# but the one it is given, its last being closed.
+copies line start 2>&1 | tail -1 || true
 second=$(second_now)
 if [[ -z $second ]]; then
   scan=$(scan_now scan33) || { set33 'NO VERDICT' 'no scan of main finished, with its moves, in 25 minutes'; finish; }
@@ -152,7 +160,6 @@ if [[ $target2 == "$target1" ]]; then
 fi
 t33=$(now)
 copies line take "$second" | tail -1
-copies line start 2>&1 | tail -1 || true
 end=$(watch_close "$second" "$t33" 75) || { set33 FAIL "#$second had not closed in 75 minutes of its take"; finish; }
 issue2=$(issue_of "$second")
 merge2=$(merge_of "$second")

@@ -65,13 +65,22 @@ function inUse(): Set<string> {
   );
 }
 
-/** Whether a tracked file of this checkout holds the text. */
+/**
+ * A whole reference as an extended regular expression: `node:24.24` is not named by `node:24.24.0-alpine3.24`, nor
+ * `node:24` by `mynode:24`. A registry or a digest may stand beside it (`docker.io/library/node:24@sha256:…`).
+ */
+export function whole(text: string): string {
+  return `(^|[^A-Za-z0-9._-])${text.replace(/[.[\]()*+?{}|^$\\]/g, '\\$&')}($|[^A-Za-z0-9._-])`;
+}
+
+/** Whether a tracked file of this checkout names the reference. Git's failing is not an answer: it stops the run. */
 function named(text: string): boolean {
   try {
-    run('git', ['grep', '--quiet', '--fixed-strings', '-e', text]);
+    run('git', ['grep', '--quiet', '--extended-regexp', '-e', whole(text)]);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    if ((error as { status?: number }).status === 1) return false;
+    throw error;
   }
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Image, unwanted } from './tidy.ts';
+import { type Image, unwanted, whole } from './tidy.ts';
 
 /*
  * `make tidy` removes the images nothing needs: none a container uses, and none the repository pins now, by tag or by
@@ -33,5 +33,14 @@ describe('tidy.ts', () => {
   it('removes an image with no name at all, which nothing can ask for again', () => {
     const built = image('sha256:6', []);
     expect(unwanted([built], new Set(), named)).toEqual([built]);
+  });
+
+  it('names a reference only whole, with a registry or a digest beside it', () => {
+    const names = (text: string, line: string) => new RegExp(whole(text)).test(line);
+    expect(names('node:24.24', 'FROM node:24.24.0-alpine3.24')).toBe(false);
+    expect(names('node:24', 'image: mynode:24')).toBe(false);
+    expect(names('node:24', 'FROM docker.io/library/node:24@sha256:abc')).toBe(true);
+    expect(names('node:24', 'node:24')).toBe(true);
+    expect(names(PINNED, `postgres@${PINNED}`)).toBe(true);
   });
 });

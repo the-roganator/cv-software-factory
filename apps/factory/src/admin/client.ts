@@ -55,7 +55,8 @@ const REMEMBERED = 10_000;
 
 /**
  * A fixed window per address, in memory: the admin service runs as one replica, and a restart forgets the counts,
- * which costs an attacker a restart they cannot cause.
+ * which costs an attacker a restart they cannot cause. A deploy runs the next pod beside the one it replaces for a
+ * few seconds, each counting its own: no more than the restart itself forgets.
  */
 export class RateLimit {
   readonly #limit: Limit;

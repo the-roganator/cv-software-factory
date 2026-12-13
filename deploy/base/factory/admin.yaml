@@ -35,6 +35,9 @@ spec:
       # admission to the fields they set (deploy/base/analysis/admin-controls-release.yaml), and update `flags` for his
       # flags' stages, held by admission to their shapes (deploy/base/flagd/admin-stages-flags.yaml). Its one container
       # reads the token; the line is the only other pod in `factory` that has one.
+      # Long enough for the `preStop` sleep (5 s) and then for a stream to send the event it is on to a browser that
+      # reads slowly, which is cut off after 30 s of taking nothing (`packages/store/src/stream.ts`), before the kill.
+      terminationGracePeriodSeconds: 45
       serviceAccountName: admin
       automountServiceAccountToken: true
       securityContext:

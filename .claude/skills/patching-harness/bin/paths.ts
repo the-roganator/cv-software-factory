@@ -10,14 +10,14 @@ import { dirname, join } from 'node:path';
 export const BIN = import.meta.dirname;
 export const SKILL = dirname(BIN);
 
-const mainCheckout = () =>
-  dirname(
-    execFileSync('git', ['-C', BIN, 'rev-parse', '--path-format=absolute', '--git-common-dir'], {
-      encoding: 'utf8',
-    }).trim(),
-  );
+/** The main checkout, whichever worktree this runs from: its history is every worktree's. */
+export const MAIN_CHECKOUT = dirname(
+  execFileSync('git', ['-C', BIN, 'rev-parse', '--path-format=absolute', '--git-common-dir'], {
+    encoding: 'utf8',
+  }).trim(),
+);
 
-export const STATE = process.env.PATCHING_HARNESS_STATE || join(mainCheckout(), 'scratch/patching-harness');
+export const STATE = process.env.PATCHING_HARNESS_STATE || join(MAIN_CHECKOUT, 'scratch/patching-harness');
 /** The runs: each one's log, state, scans and workers' logs. */
 export const RUNS = join(STATE, 'runs');
 /** The two baselines' clones, as copies.sh builds them. */

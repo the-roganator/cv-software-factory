@@ -96,6 +96,9 @@ Accepted by Martin on 25 November 2026.
 | 33 | App: a move whose ticket closed as verified, with a newer target then out (`@grpc/grpc-js`, staged at 1.13.5: 1.13.7 as its fix, then 1.14.7 as a routine update) | open a ticket, an issue and a pull request of its own for the newer target, which merges and deploys at Lights-out, nobody touching it; the verified ticket and its issue stay closed |
 | 34 | App: a move whose ticket closed as verified, put back on the app's `main` (33's own, to 1.14.7) | be listed again by the scan to the same target, and open the same ticket and its issue again; no second ticket |
 | 35 | Factory: a routine update whose release is younger than seven days (a real package's young release, picked on the day) | not be listed, the scan's state recording the release as one that waits, and no pull request of the App's opened for it |
+| 36 | Factory: a routine update made while the lockfile holds an entry younger than seven days (`pino`, as 15, with a real package's young release pinned beside it by an exact version, picked on the day) | merge and deploy as 15, nobody touching it: the scan's pin step and the review gate make the same lockfile, and CI installs it. The young entry was in the baseline's lockfile and younger than seven days when the scan judged and when the pull request merged, and the scan listed no move of it |
+| 37 | Factory: a Critical's fix a day old (a real package's release of the day, a day or more old and under seven, with a staged advisory that rates it Critical) | be listed, pass the gate as a move, and merge and deploy, nobody touching it, with every other entry the move adds to the lockfile at least seven days old |
+| 38 | Factory: two High's fixes on one baseline, one under three days old and one of three days to seven (two real packages' releases of the day, each with a staged advisory that rates it High) | the younger not be listed: its finding in the scan's state with no move, and no pull request of the App's that carries the package. The older be listed, and merge as 37 |
 
 29 is Martin's word, 3 December 2026: the scan lists a move of Node for each image it runs at, and the pin step moves
 Node everywhere for any of them, so two pull requests of the same edits were opened, and the second failed in the merge
@@ -147,3 +150,27 @@ Martin's word, 17 November 2026. The tests above are judged at the level the scr
 | Lights-out | every move, majors too |
 
 For a move nothing in the cluster runs (9, 14a, 14b, 17, 20), merged is the end: there is no deploy to wait for.
+
+36 to 38 are the waits held where pnpm runs, 15 December 2026: the pin step and the review gate give pnpm seven days,
+as of the scan's time, for everything a move resolves; they let in what `main`'s lockfile already holds, and a fix's
+own release where its lane is shorter, with what that release names at one exact version. Each stands on a real
+release of the day, as 35 does, picked and staged by `young.ts`, and gives no verdict on a day with none:
+
+- 36 on `node young.ts stage --exact`, which pins a candidate at its newest release by an exact version, so the
+  lockfile holds an entry younger than the wait and the scan has nothing to list; `node young.ts locked` reads it
+  after 15's run.
+- 37 on `node young.ts stage --fix critical`, and 38 on `node young.ts stage --fix high`; `node young.ts moved` reads
+  each. The fix of a real advisory was published long ago, so no real Critical has a fix a day old on the day of a
+  pass. The copies' scan is therefore given one finding on the pick, by a staged step that is on every baseline and
+  does nothing without the pick's file (`staged/factory/37-a-staged-advisory.patch`, as 28's backdating): the package,
+  its pinned version, the rating and the fixed version. Everything after the advisory is real: the release and its
+  age, the scan's listing, pnpm, the gate, the merge.
+- 38 would need one release at two ages, a day apart. It is two packages on one scan instead: one whose fix has not
+  waited a High's three days, and one whose fix has.
+
+Each is a baseline of its own: one pick is staged at a time.
+
+22 stands on Dependabot's pull request for Postgres's image, which `.github/dependabot.yml` no longer asks for, since
+the scan lists that pin. The copy keeps that one entry by a staged patch
+(`staged/factory/95-dependabot-keeps-postgres.patch`), so the worker's closing of a duplicate is still proven on a real
+pull request of Dependabot's.

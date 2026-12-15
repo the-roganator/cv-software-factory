@@ -1637,32 +1637,6 @@ export function sensePass(log: string): 'read' | 'waiting' | 'none' {
     ? 'waiting'
     : 'none';
 }
-/**
- * The reads the sense's last pass failed on, where it has read no day since: its own words for each (`failed`, in
- * patching/sense.ts's "… of the reads failed, so the day is not appended"). After such a pass the sense reads again
- * only in an hour (patching/schedule.ts), so a harness that restarted it for a pass now restarts it again. Two reads
- * fail a pass the harness's own restart or reset brought on: the worker, restarted beside the sense, has not read a
- * copy's pull requests whole yet, and a copy's newest scan kept no state, as a reset that pushed nothing leaves it.
- */
-export function senseFailed(log: string): string[] | undefined {
-  let failed: string[] | undefined;
-  for (const line of log.split('\n')) {
-    if (/patching: (the day appended|nothing changed, nothing appended)/.test(line)) failed = undefined;
-    if (!/patching: \d+ of the reads failed/.test(line)) continue;
-    try {
-      const said = JSON.parse(line.slice(line.indexOf('{'))).failed;
-      failed = Array.isArray(said) && said.length ? said.map(String) : ['the reads failed, and the line names none'];
-    } catch {
-      failed = ['the reads failed, and the line is not read'];
-    }
-  }
-  return failed;
-}
-/** How often the harness restarts a sense whose pass failed, a minute apart, before it gives the run up. */
-export const SENSE_RESTARTS = 4;
-/** Whether a scan kept its state: the artifact `state` among its artifacts, and not expired or deleted. */
-export const keptState = (artifacts: readonly { name: string; expired?: boolean }[]): boolean =>
-  artifacts.some((artifact) => artifact.name === 'state' && !artifact.expired);
 /** How long a restarted sense has for its first pass, and how long its wait for a pin to settle is (patching/schedule.ts's `SETTLED_MS`). */
 export const SENSE_PASS_MS = 5 * 60_000;
 export const SENSE_SETTLE_MS = 30 * 60_000;

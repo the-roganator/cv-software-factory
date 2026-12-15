@@ -14,22 +14,25 @@
  *
  * - **Severity** is the higher of Trivy's and the publisher's (`Finding.publisher`: Trivy's `VendorSeverity` for the
  *   advisory's own source, or Node's own rating for Node's).
- * - **The fix is installable** from the first fixed version's publish time in npm's registry plus the scanned
- *   repository's `minimumReleaseAge` (pnpm's default of a day where it sets none), for an npm package of ours: a
- *   lockfile's, or one in an image of ours that a lockfile of ours resolves at that version. For Node, from the first patched release
- *   in Node's release index, once it is as old as `mise.toml`'s `minimum_release_age` where that pins Node. For a tool
- *   mise pins, from the day the newest release in its range without the finding is that old. For anything else in an
+ * - **A fix waits its days** (`waited`; policy/vulnerabilities.ts's `WAITS`): those of the worst finding its release
+ *   is the fix of on its pin, by Trivy's own rating, a Critical's 1, a High's 3, anything else 7, and 14 across a
+ *   major that clears no Critical. A kind of pin differs only in the day the count starts from.
+ * - **The fix is installable** once the first fixed version has waited its days from its publish time in npm's
+ *   registry, and never inside the scanned repository's `minimumReleaseAge` (pnpm's default of a day where it sets
+ *   none), for an npm package of ours: a lockfile's, or one in an image of ours that a lockfile of ours resolves at
+ *   that version. For Node, once the first patched release in Node's release index has waited its days, where
+ *   `mise.toml` pins Node. For a tool mise pins, once a release in its range without the finding has: the newest that
+ *   has waited, or the oldest where none has (`byAge`). For anything else in an
  *   image (an operating system's package, a binary it ships), from the creation of the newest image on the line of the pin that brings it (the runtime stage of its Dockerfile, for an
  *   image of ours), found as `scripts/ci-images.sh`'s `newest` finds it, or the tag's current image for a tag that is
  *   not a version, once that image no longer has the finding and is better than the pin (`fewer`: fewer at the worst
  *   severity where their counts differ, the excepted left out of both), or of the newest below it on the line that is, three
- *   tried at most; an image that runs Node only once the Node it
- *   runs is one mise may install, the release `mise.toml` pins or a later one as old as its `minimum_release_age`, as
- *   the pin step moves Node with it. k3s's node image is fixed by a release, not a tag: the newest published one
- *   after the pin on its Kubernetes minor (`k3sLine`) whose image is such a fix, three tried at most, installable
- *   from that release's publication. An image that arrives only with a k3s release is
- *   installable from the day the first k3s release after the pin on its Kubernetes minor (its node image's tags) was
- *   published whose `k3s-images.txt` lists a copy without the finding. In an image of ours, only what its runtime stage's image
+ *   tried at most; an image that runs Node only once the Node it runs is the release `mise.toml` pins, or a later one
+ *   that has waited the image's days from its own release, as the pin step moves Node with it. k3s's node image is
+ *   fixed by a release, not a tag: a published one after the pin on its Kubernetes minor (`k3sLine`) whose image is
+ *   such a fix, its days counted from its publication, chosen by age as a tool's is. An image that arrives only with
+ *   a k3s release is installable once the first k3s release after the pin on its Kubernetes minor (its node image's
+ *   tags) whose `k3s-images.txt` lists a copy without the finding has waited its days from its publication. In an image of ours, only what its runtime stage's image
  *   has comes that way; anything else its Dockerfile adds, but an npm package, has no fix to count from. A package in
  *   several versions is installable once every copy's fix is, and Node's fix is a release on the major installed. Only
  *   an image with such a finding that Trivy says is fixed has its line's newest scanned, each once, and nothing is
@@ -39,13 +42,14 @@
  *   and none is better, there is no fix that day, the last run's is not kept, and the log names the pin. A fix kept
  *   from the last run whose release its registry no longer lists, or whose digest it no longer serves, asked for by
  *   the digest, is dropped. While no fix is installable there is no deadline.
- * - **An image's or a chart's fix waits for its content**: it is installable only once the scan has known the image's
- *   digest, or the chart's version, for its days (`waited`, state.ts's `contentWaits`), since both are whatever
+ * - **An image's or a chart's fix waits from the scan's first sight**: it is installable only once the scan has known
+ *   the image's digest, or the chart's version, for its days (state.ts's `contentWaits`), since both are whatever
  *   their publisher pushed last; where today's is too new, the newest the last runs found for the finding that has
- *   waited stands in, while its registry still lists its tag and serves its digest, or today's waits its day; and
- *   with no state to read the wait starts that day.
+ *   waited stands in, while its registry still lists its tag and serves its digest, or today's waits; and with no
+ *   state to read the wait starts that day.
  * - **A fix that exists and is no move today** is said in `moves.json`'s `waiting` (moves.ts), by its pin: one that
- *   waits for its content, with its target and when it comes due, and one whose releases are no better than the pin
+ *   has not waited its days (an image's, a chart's, a tool's, Node's or k3s's; never a lockfile's, which the file
+ *   withholds), with its target and when it comes due, and one whose releases are no better than the pin
  *   (`heldOf`); with each routine update of an image that waits for its content alone (routine.ts). The state names
  *   each such result's place there, with the targets it waits for and their days (`waits`), and a routine update's
  *   release (`routine`), so a reader holds to it each place, each count, each wait for content's target and day, and
@@ -57,9 +61,10 @@
  *   upload that made the new item's first alerts), the new finding takes that day. An exception's expiry does
  *   not restart it: an excepted finding's alert is dismissed, not closed, and keeps its day. Critical 2 days, High 7,
  *   Medium 30, Low 90; a finding no source rates takes Low's. An excepted finding has no deadline.
- * - **The run fails** on a new High or Critical (first seen today) with a fix installable, on one due within a day,
- *   and on one past its deadline, after the upload, so a new finding's alert exists. A new one with no fix the scan
- *   can date is counted on its own and fails nothing, so a failed run always means a move not yet made. `--prove`, a
+ * - **The run fails** on a new High or Critical with a fix installable, on one due within a day, and on one past its
+ *   deadline, after the upload, so a new finding's alert exists. New is first seen today, or, for one first seen
+ *   while its fix was inside its wait, the first run that finds that fix installable (`fixNew`). A new one with no
+ *   fix yet is counted on its own and fails nothing, so a failed run always means a move not yet made. `--prove`, a
  *   proving run's, which uploads nothing, fails on none of them. The state and code scanning not read fail either, as
  *   an unread item fails the scan.
  * - **A source that does not answer** (npm, Node's index, an image line's tags, its newest image or its digest, a
@@ -1883,7 +1888,7 @@ function heldOf(
  * never moves forward. Where this run finds no fix installable but the alert states one, that fix stands: once a fix
  * could be installed, the deadline it started stands, and the next message keeps its day; `assess` gives none stated
  * for a release its registry no longer lists, or one of a pin whose releases this run found no better than it. A fix not yet installable
- * (inside pnpm's wait) with none stated is none yet. A line no longer built is first seen on the first run that found
+ * (inside its wait) with none stated is none yet. A line no longer built is first seen on the first run that found
  * it so. A fix the grammar cannot write (fixes.ts) is none.
  */
 function fixesOf(
@@ -2163,7 +2168,7 @@ export async function assess(
     if (!fix || stood[index] || day === undefined || day > now || first === undefined) return false;
     return began !== undefined && first >= began && first < day;
   });
-  // A fix's day where it has one; a fix still inside pnpm's wait keeps its time, so its row starts no clock yet.
+  // A fix's day where it has one; a fix still inside its wait keeps its time, so its row starts no clock yet.
   const installableAt = fixes.map((fix, index) =>
     fix && fix.target.kind !== 'unbuilt' ? fix.day : (found.at[index] ?? 0) > now ? found.at[index] : undefined,
   );

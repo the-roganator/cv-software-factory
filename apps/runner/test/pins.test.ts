@@ -1326,6 +1326,23 @@ ${LOCK('5.0.5', '4.2.1')}
     ]);
     // An importer's entry, a snapshot's and a setting are no entry; nor is anything where there is no lockfile.
     expect(lockedEntries('')).toEqual([]);
+    // Each entry lets one release in: a key that is not one package at one version is refused, never passed to pnpm.
+    for (const key of [
+      'evil@*',
+      "'*@1.0.0'",
+      "'evil@1.0.0 || 2.0.0'",
+      "'@scope/*@1.0.0'",
+      'evil',
+      "'evil@https://x.test/a.tgz'",
+    ])
+      expect(() => lockedEntries(`packages:\n\n  ${key}:\n    resolution: {integrity: sha512-x}\n`), key).toThrow(
+        /is not a package at a version/,
+      );
+    expect(
+      lockedEntries(
+        "packages:\n\n  JSONStream@1.3.5:\n    resolution: {integrity: sha512-x}\n\n  'a@1.0.0+build.1':\n    resolution: {integrity: sha512-y}\n",
+      ),
+    ).toEqual(['JSONStream@1.3.5', 'a@1.0.0+build.1']);
   });
 
   it('gives pnpm seven days as of the scan’s time, and an exclusion for every entry the lockfile holds', async () => {

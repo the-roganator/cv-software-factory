@@ -400,9 +400,13 @@ const PACKAGE = /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/;
 const EXCLUDE = '--config.minimum-release-age-exclude=';
 const excluded = (name: string, version: string) => `${EXCLUDE}${name}@${version}`;
 
+/** A lockfile's key for a package: its name as the registry has it, at one version, and nothing a flag could widen. */
+const LOCKED = /^(?:@[A-Za-z0-9][\w.-]*\/)?[A-Za-z0-9][\w.-]*@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+
 /**
  * Every entry a pnpm lockfile holds, as `name@version`, each once, sorted by code unit: the keys under each
- * `packages:` heading of the file, which is two documents, the package manager's own first.
+ * `packages:` heading of the file, which is two documents, the package manager's own first. Each becomes an exclusion
+ * of one release (`pnpmAsOf`), so a key that is not one package at one version is refused, never passed on.
  */
 export function lockedEntries(lock: string): string[] {
   const entries = new Set<string>();
@@ -410,8 +414,11 @@ export function lockedEntries(lock: string): string[] {
   for (const line of lock.split('\n')) {
     if (/^\S/.test(line)) packages = line.trimEnd() === 'packages:';
     if (!packages) continue;
-    const key = /^ {2}'?((?:@[^\s'@/]+\/)?[^\s'@/]+@[^\s':]+)'?:\s*$/.exec(line)?.[1];
-    if (key) entries.add(key);
+    const key = /^ {2}'?([^\s'][^']*?)'?:\s*(?:\{\})?$/.exec(line)?.[1];
+    if (key === undefined) continue;
+    if (!LOCKED.test(key))
+      throw new PinsRefused(`The lockfile's entry ${JSON.stringify(key)} is not a package at a version.`);
+    entries.add(key);
   }
   return [...entries].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }

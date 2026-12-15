@@ -815,7 +815,9 @@ async function nodeBehind(dir: string, to: string, get: Get, except?: string): P
  * the kind of the refusal from (`refusalKind`, apps/factory/src/github/pins.ts).
  */
 const young = (what: string, cameOut: string, move: Pick<Move, 'days'>) =>
-  new PinsRefused(`${what} came out on ${cameOut}, within the ${daysOf(move)} days its move waits.`);
+  new PinsRefused(
+    `${what} came out on ${cameOut}, within the ${daysOf(move)} ${daysOf(move) === 1 ? 'day' : 'days'} its move waits.`,
+  );
 
 /**
  * Moves Node: `mise.toml`, `mise.lock`, and each `FROM` of a Node image, the build's to the version's own tag and the

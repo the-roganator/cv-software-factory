@@ -13,7 +13,7 @@
  *   what the cluster runs (a k3s the cluster has not moved to, a routine update's too);
  * - `move-stopped`: the factory tried a move and stopped (`stopped`), once for each pull request, issue or pin and
  *   why: a pull request whose required checks failed on every try, or that the merge queue took out on every try (not
- *   one that conflicts with `main`, which the pin watch makes again on its head); an issue for a move the scan's pin step refused, whose branch another's pull request stands
+ *   one that conflicts with `main`, which the pin watch makes again on its head); an issue for a move the scan's pin step refused (never as young: that one waits its days, and has no issue), whose branch another's pull request stands
  *   on, whose pull request GitHub refused, or whose branch's closed pull requests the watch could not all read; or a pin
  *   a finding with a deadline asks to move that no release is better than. A routine update's never is;
  * - `move-due-soon`: a move still in the sense's last day comes within a day of its deadline. One first seen within a
@@ -99,10 +99,13 @@ const STOPPED_ISSUES: readonly NonNullable<Pull['issue']>[] = [
 function stopped(repository: string, pull: Pull): string | null {
   if (pull.state !== 'open') return null;
   const which = `${repository} #${pull.number ?? pull.moves.map((move) => move.name).join(' ')}`;
-  if (pull.kind === 'issue')
+  if (pull.kind === 'issue') {
+    // Refused as young is no stop: the move waits its days, and its deadline, if it has one, is what he hears of.
+    if (pull.issue === 'refused' && pull.refusal === 'young') return null;
     return pull.issue && STOPPED_ISSUES.includes(pull.issue)
       ? `${which} ${pull.issue}${pull.refusal ? ` ${pull.refusal}` : ''}`
       : null;
+  }
   return pull.hold && STOPPED_HOLDS.includes(pull.hold) ? `${which} ${pull.hold}` : null;
 }
 

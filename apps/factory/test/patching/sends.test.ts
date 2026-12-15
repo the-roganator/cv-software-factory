@@ -75,6 +75,46 @@ const node: ReadMove = {
 const read = (moves: ReadMove[]): Moves => ({ ...appMoves(), moves });
 
 describe("the sense's sends", () => {
+  it('sends no move the scan’s own pin step refused as young, says so, and sends it once a scan makes it', () => {
+    const young =
+      'pnpm refused left-pad: 1 version does not meet the minimumReleaseAge constraint: left-pad-core@1.2.4 was published at 2026-11-09T20:04:53.306Z, within the minimumReleaseAge cutoff (2026-11-04T04:59:00.000Z)';
+    const made = (refused: { move: number; reason: string }[]): Moves['made'] => ({
+      version: 1,
+      repository: APP,
+      run: '42000000202',
+      commit: 'a'.repeat(40),
+      groups: [{ files: ['pnpm-lock.yaml'], major: false, moves: [], refused, changed: [], steps: [] }],
+    });
+    // The line's own step would refuse it the same, and a step that fails so ends as a hold for Martin: none opens.
+    const held = sendsOf(
+      { ...read([lockfile, image]), made: made([{ move: 1, reason: young }]) },
+      '2026-11-11T04:59:00Z',
+    );
+    expect(held.sends.map((s) => s.signal.move?.name)).toEqual(['node']);
+    expect(held.skipped).toEqual([
+      "move 1: the scan's pin step holds it until what it resolves has waited its days, sent once a scan makes it",
+    ]);
+    // The next scan's step made it: sent as any move.
+    const next = sendsOf({ ...read([lockfile, image]), made: made([]) }, '2026-11-12T04:59:00Z');
+    expect(next.sends.map((s) => s.signal.move?.name)).toEqual(['left-pad', 'node']);
+    expect(next.skipped).toEqual([]);
+    // Any other refusal of the scan's step is the line's to meet, as it was: an override is Martin's file to change.
+    const other = sendsOf(
+      {
+        ...read([lockfile]),
+        made: made([
+          {
+            move: 1,
+            reason:
+              'left-pad stays at 1.2.3: parent@1.0.0 admit no 1.2.4, so it needs an override in pnpm-workspace.yaml',
+          },
+        ]),
+      },
+      '2026-11-11T04:59:00Z',
+    );
+    expect(other.sends.map((s) => s.signal.move?.name)).toEqual(['left-pad']);
+  });
+
   it('sends each of the app’s moves for the line with a target: a lockfile’s by its package, an image, Node', () => {
     const { sends, skipped } = sendsOf(read([lockfile, image, node]), '2026-11-11T04:59:00Z');
     expect(skipped).toEqual([]);

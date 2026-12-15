@@ -33,10 +33,12 @@
  *   commit it read (github/made.ts): the day's lockfile moves in one group, mise's in another, an image's with its
  *   Dockerfiles', each made on what the one before it wrote. The watch commits what the scan made, whole, once each file it wrote is the same at
  *   `main`'s head as there, through the same guard, which holds where it writes; the review gate makes the same moves
- *   again on main and compares. A move the step refused (pnpm's guards: a release younger than a day, a weaker
- *   provenance; a copy only an override would move; a routine update pnpm resolved past its target) waits, with an issue that says so by its mark and says which kind
- *   of refusal it was (`refusalKind`), in the watch's own words for the kind, and the step's own words in the
- *   worker's log; the rest of its group go on.
+ *   again on main and compares. A move the step refused (pnpm's guards: a weaker provenance; a copy only an override
+ *   would move; a routine update pnpm resolved past its target) waits, with an issue that says so by its mark and
+ *   says which kind of refusal it was (`refusalKind`), in the watch's own words for the kind, and the step's own
+ *   words in the worker's log; the rest of its group go on. One refused as young, a release or something it brings
+ *   still inside the days the step holds it to, waits with no issue: nothing is asked of anyone, a later day's scan
+ *   makes it, and a pull request that stands on its branch is left open meanwhile, said once in the log.
  * - **It makes every move of its lanes, whoever else proposes one.** A pull request of Dependabot's for the same pin is
  *   left as it is: the watch never pushes to Dependabot's branch or closes its pull request (the actions refuse both,
  *   as a branch the factory does not own and a pull request the App did not open). Once `main` has the version,
@@ -102,10 +104,17 @@ import {
   type MadeGroup,
   madeByStep,
   namedMajor,
+  type RefusalKind,
+  refusalKind,
+  resolvedPast,
   strays,
   type Wrote,
   writtenBy,
 } from './made.ts';
+
+// The kind of a refusal is read beside the record that holds it (made.ts), and named here as it always was.
+export { type RefusalKind, refusalKind, resolvedPast } from './made.ts';
+
 import { isOwnCommit } from './own-commit.ts';
 import { PatchRefused } from './patches.ts';
 import { DIGEST_UNNAMED, ownEdit, type PinEdit, SEVERAL_VERSIONS } from './pin-edit.ts';
@@ -494,58 +503,9 @@ export function pullBody(carried: readonly Carried[], moves: Moves): string {
 export const STEP_REFUSED = 'the pin step could not make it on the commit the scan read';
 
 /**
- * The kinds of refusal the pin step gives a move (apps/runner/src/pins.ts), by what will make the move go: a release
- * younger than the minimum age, one published with weaker provenance than the release before, an install script not
- * allowed, a copy only an override would move, a routine update pnpm resolved to a newer release than the scan
- * listed, a release mise could not lock; and anything else.
+ * What the scan's pin step could not do, and what will make the move go, by the kind of its refusal. A young one's
+ * words are written in no issue now, which the watch opens none for: they are kept to read one opened before.
  */
-export type RefusalKind = 'young' | 'provenance' | 'script' | 'override' | 'resolved' | 'lock' | 'other';
-
-/**
- * The kind of a refusal, from the step's one line of it (`MadeGroup.refused`), which carries pnpm's or mise's own
- * reason or the step's: read for the words each tool and the step use, and never repeated where the public reads.
- *
- * - `provenance`: pnpm's `High-risk trust downgrade … (possible package takeover)`, its `trustPolicy`.
- * - `override`: the step's own, of a copy its parents hold below the target: `… so it needs an override in
- *   pnpm-workspace.yaml`.
- * - `script`: pnpm's `… has to be built but the build scripts were ignored`, and its `allowBuilds`.
- * - `young`: pnpm's `… does not meet the minimumReleaseAge constraint: … within the minimumReleaseAge cutoff`, and
- *   the step's own of Node and of a tool, `… within the 7 days its move waits`.
- * - `resolved`: the step's own, of a routine update whose manifests' copy pnpm put past the target, at a release the
- *   range admits where pnpm would not take the target itself: `pnpm resolved … to …, past the … asked for: a routine
- *   update …` (`RESOLVED_PAST`).
- * - `lock`: anything else `mise lock` refused, which the step says as `mise refused …`.
- *
- * Each is a phrase with a space in it or a setting's name in capitals, which no package's name can be, so a package
- * named for one of them reads as `other`, which claims nothing.
- */
-export function refusalKind(reason: string): RefusalKind {
-  if (/\btrust downgrade\b|\bERR_PNPM_TRUST_DOWNGRADE\b/.test(reason)) return 'provenance';
-  if (/ needs an override in pnpm-workspace\.yaml/.test(reason)) return 'override';
-  if (/ build scripts were ignored\b| under allowBuilds\b|\bERR_PNPM_IGNORED_BUILDS\b/.test(reason)) return 'script';
-  if (/\bminimumReleaseAge (?:constraint|cutoff)\b| within the \d+ days its move waits\b/.test(reason)) return 'young';
-  if (RESOLVED_PAST.test(reason)) return 'resolved';
-  if (/^mise refused /.test(reason)) return 'lock';
-  return 'other';
-}
-
-/** A release as the step's own line names one: a version, and nothing else. */
-const RELEASE = String.raw`\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?`;
-/**
- * The step's own line for a routine update pnpm resolved past its target (`movePackage`, apps/runner/src/pins.ts),
- * from its start: the package, each release pnpm resolved, and the target the step asked for.
- */
-const RESOLVED_PAST = new RegExp(
-  `^pnpm resolved \\S+ to (${RELEASE}(?:, ${RELEASE})*), past the ${RELEASE} asked for: a routine update `,
-);
-
-/**
- * The releases pnpm resolved past a routine update's target, from the step's own line of that refusal, for the
- * move's issue; of any other reason, none. The step wrote them from the lockfile, and each is a version.
- */
-export const resolvedPast = (reason: string): string | undefined => RESOLVED_PAST.exec(reason)?.[1];
-
-/** What the scan's pin step could not do, and what will make the move go, by the kind of its refusal. */
 const REFUSED: Record<RefusalKind, string> = {
   young:
     'The scan’s pin step could not make it on the commit it read: the release is younger than the minimum age this repository gives a release before it takes one. Nothing is asked of you: the watch makes the move on a later day’s scan, once the release is old enough.',
@@ -1474,6 +1434,8 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     // A group is made whole, its files written for every move in it, so a move told takes its group's others with it:
     // the scan's pins job makes every group, whatever the watch is told, and the gate makes the group again whole.
     const writtenOf = new Map<string, Written>();
+    /** The issues of moves the step refused as young today, which want none: one open from before is closed as such. */
+    const waitsYoung = new Set<string>();
     for (const [branch, told] of stepped) {
       const [first] = told;
       if (!first) continue;
@@ -1488,11 +1450,18 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
         );
         continue;
       }
+      let young = false;
       for (const { move: index, reason } of made.refused) {
         const move = moves.find((each) => each.index === index);
         if (!move) continue;
+        const kind = refusalKind(reason);
+        // Refused as young, it waits for its days and asks nothing of anyone: no issue, and its branch is kept.
+        if (kind === 'young') {
+          young = true;
+          waitsYoung.add(issueKey(move));
+        }
         // Its issue only for a move told: the issue of one not told is never opened, updated or closed.
-        if (told.includes(move)) want(move, STEP_REFUSED, refusalKind(reason), resolvedPast(reason));
+        else if (told.includes(move)) want(move, STEP_REFUSED, kind, resolvedPast(reason));
         if (!said.has(`refused ${run} ${index}`)) {
           said.add(`refused ${run} ${index}`);
           log.warn(
@@ -1510,6 +1479,16 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
           'the scan made other moves here than the watch takes: they wait for a run that made these',
         );
         continue;
+      }
+      if (young) {
+        // Whatever stands on the branch stays: a pull request that carries the move alone is neither closed today
+        // nor opened again once the move is made.
+        keep.add(branch);
+        say(
+          `young ${run} ${branch}`,
+          { branch },
+          'the scan’s pin step holds a move here until what it resolves has waited its days: it waits for a later scan, and its pull request is left open',
+        );
       }
       if (!made.moves.length) continue;
       if (!made.changed.length) {
@@ -1840,7 +1819,9 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
         'completed',
         ended
           ? `${RunText(day)} holds this pin for a later target, and what this issue asks was for the target it was written for alone: the scan lists the move again once that target has waited its days.`
-          : `${RunText(day)} no longer lists this move as one the App cannot make: it is moved, made by a pull request of the factory's, or the scan has nothing left to move it for.`,
+          : waitsYoung.has(key)
+            ? `${RunText(day)} lists this move, and its pin step holds it until what it resolves has waited its days. Nothing is asked of anyone, so it needs no issue: the watch makes the move on a later day’s scan.`
+            : `${RunText(day)} no longer lists this move as one the App cannot make: it is moved, made by a pull request of the factory's, or the scan has nothing left to move it for.`,
       );
       acted.set(issue.number, { at: stamp(), did: 'closed' });
       log.info({ repo, number: issue.number, key }, 'closed a pin issue whose move is gone');

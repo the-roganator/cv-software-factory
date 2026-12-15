@@ -593,6 +593,22 @@ describe('a lockfile’s move, made by the line’s pin step on main (tests 8a a
     expect(await proveApp(change({ [LOCK]: lockfile('1.14.5', '7.6.6') }))).toMatchObject({ rule: 'move' });
   });
 
+  it('makes the app’s step with its days, as the line’s pin step is given them', async () => {
+    // What the fix clears, by the rating the state gives each finding: a Critical's waits a day, a High's three.
+    const rated = (severity: string) =>
+      [{ advisory: 'GHSA-xxxx-xxxx-xxxx', package: '@grpc/grpc-js', severity, type: 'pnpm' }] as ScanMove['findings'];
+    for (const [severity, days] of [
+      ['CRITICAL', 1],
+      ['HIGH', 3],
+      ['MEDIUM', 7],
+    ] as const) {
+      const asked: PinStepMove[][] = [];
+      const scan = [{ ...(APP_SCAN[0] as ScanMove), findings: rated(severity) }, APP_SCAN[1] as ScanMove];
+      expect(await proveApp(change(grpc), step(asked), scan)).toMatchObject({ rule: 'move' });
+      expect(asked).toEqual([[{ ecosystem: 'npm', name: '@grpc/grpc-js', from: '1.14.5', to: '1.14.7', days }]]);
+    }
+  });
+
   it('refuses any other bytes, and never says the package or version the scan withholds', async () => {
     for (const forged of [
       { ...grpc, [LOCK]: lockfile('1.14.8', '7.6.5') },

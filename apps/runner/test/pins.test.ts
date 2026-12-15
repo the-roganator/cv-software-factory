@@ -582,7 +582,7 @@ describe('a tool mise pins (the factory’s moves)', () => {
     ] as const) {
       asked.length = 0;
       await expect(move('5.9.1', last, days)).rejects.toThrow(
-        `k3d 5.9.1 came out on 2026-11-09T00:00:00Z, within the ${days ?? 7} days its move waits.`,
+        `k3d 5.9.1 came out on 2026-11-09T00:00:00Z, within the ${days ?? 7} ${days === 1 ? 'day' : 'days'} its move waits.`,
       );
       expect(asked).toEqual([]);
       await move('5.9.1', first, days);
@@ -759,7 +759,7 @@ describe('Node’s move', () => {
       [undefined, '2026-11-07T23:59:59Z', '2026-11-08T00:00:00Z'],
     ] as const) {
       await expect(move(last, days)).rejects.toThrow(
-        `Node 24.22.2 came out on 2026-11-01, within the ${days ?? 7} days its move waits.`,
+        `Node 24.22.2 came out on 2026-11-01, within the ${days ?? 7} ${days === 1 ? 'day' : 'days'} its move waits.`,
       );
       expect(await move(first, days)).toContain('node = "24.22.2"');
     }

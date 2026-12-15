@@ -345,6 +345,58 @@ export function daysFor(
   return days.length ? Math.max(...days) : undefined;
 }
 
+/**
+ * The kinds of refusal the pin step gives a move (apps/runner/src/pins.ts), by what will make the move go: a release
+ * inside the days the step holds it to, one published with weaker provenance than the release before, an install script not
+ * allowed, a copy only an override would move, a routine update pnpm resolved to a newer release than the scan
+ * listed, a release mise could not lock; and anything else.
+ */
+export type RefusalKind = 'young' | 'provenance' | 'script' | 'override' | 'resolved' | 'lock' | 'other';
+
+/**
+ * The kind of a refusal, from the step's one line of it (`MadeGroup.refused`), which carries pnpm's or mise's own
+ * reason or the step's: read for the words each tool and the step use, and never repeated where the public reads.
+ *
+ * - `provenance`: pnpm's `High-risk trust downgrade … (possible package takeover)`, its `trustPolicy`.
+ * - `override`: the step's own, of a copy its parents hold below the target: `… so it needs an override in
+ *   pnpm-workspace.yaml`.
+ * - `script`: pnpm's `… has to be built but the build scripts were ignored`, and its `allowBuilds`.
+ * - `young`: pnpm's `… does not meet the minimumReleaseAge constraint: … within the minimumReleaseAge cutoff`, and
+ *   the step's own of Node and of a tool, `… within the 7 days its move waits`.
+ * - `resolved`: the step's own, of a routine update whose manifests' copy pnpm put past the target, at a release the
+ *   range admits where pnpm would not take the target itself: `pnpm resolved … to …, past the … asked for: a routine
+ *   update …` (`RESOLVED_PAST`).
+ * - `lock`: anything else `mise lock` refused, which the step says as `mise refused …`.
+ *
+ * Each is a phrase with a space in it or a setting's name in capitals, which no package's name can be, so a package
+ * named for one of them reads as `other`, which claims nothing.
+ */
+export function refusalKind(reason: string): RefusalKind {
+  if (/\btrust downgrade\b|\bERR_PNPM_TRUST_DOWNGRADE\b/.test(reason)) return 'provenance';
+  if (/ needs an override in pnpm-workspace\.yaml/.test(reason)) return 'override';
+  if (/ build scripts were ignored\b| under allowBuilds\b|\bERR_PNPM_IGNORED_BUILDS\b/.test(reason)) return 'script';
+  if (/\bminimumReleaseAge (?:constraint|cutoff)\b| within the \d+ days? its move waits\b/.test(reason)) return 'young';
+  if (RESOLVED_PAST.test(reason)) return 'resolved';
+  if (/^mise refused /.test(reason)) return 'lock';
+  return 'other';
+}
+
+/** A release as the step's own line names one: a version, and nothing else. */
+const RELEASE = String.raw`\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?`;
+/**
+ * The step's own line for a routine update pnpm resolved past its target (`movePackage`, apps/runner/src/pins.ts),
+ * from its start: the package, each release pnpm resolved, and the target the step asked for.
+ */
+const RESOLVED_PAST = new RegExp(
+  `^pnpm resolved \\S+ to (${RELEASE}(?:, ${RELEASE})*), past the ${RELEASE} asked for: a routine update `,
+);
+
+/**
+ * The releases pnpm resolved past a routine update's target, from the step's own line of that refusal, for the
+ * move's issue; of any other reason, none. The step wrote them from the lockfile, and each is a version.
+ */
+export const resolvedPast = (reason: string): string | undefined => RESOLVED_PAST.exec(reason)?.[1];
+
 /** What a seal of the moves made binds besides its bytes. */
 const bound = (repository: string, run: string) => Buffer.from(`scan pins ${MADE_VERSION}\n${repository}\n${run}`);
 

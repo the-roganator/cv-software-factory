@@ -241,7 +241,7 @@ describe('the kind of a refusal of the pin step’s', () => {
     ).toBe('young');
     // The step's own, of Node and of a tool mise pins.
     expect(refusalKind('Node 24.11.1 came out on 2026-11-24, within the 7 days its move waits.')).toBe('young');
-    expect(refusalKind('k3d 5.9.0 came out on 2026-11-24T10:00:00Z, within the 1 days its move waits.')).toBe('young');
+    expect(refusalKind('k3d 5.9.0 came out on 2026-11-24T10:00:00Z, within the 1 day its move waits.')).toBe('young');
     // npm's record of a fixed release not read is no release too young: it waits for a run that reads it.
     expect(
       refusalKind(

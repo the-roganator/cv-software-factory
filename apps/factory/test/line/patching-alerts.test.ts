@@ -651,6 +651,22 @@ describe('a move tried and stopped', () => {
     expect(tally.kinds['move-stopped']).toBe(0);
   });
 
+  it('counts no stop for a move the pin step refused as young, and still tells of its deadline', () => {
+    const tally = emptyPatchingTally();
+    // An issue opened for one before the watch stopped opening them, still open: it waits its days, and stops nothing.
+    const young = open(1211, { kind: 'issue', issue: 'refused', refusal: 'young' });
+    addDay(
+      tally,
+      { ...DAY, repositories: DAY.repositories.map((r, i) => ({ ...r, pulls: i === 0 ? [young] : [] })) },
+      READ,
+    );
+    expect(tally.kinds['move-stopped']).toBe(0);
+    // The day lists its move with its deadline whatever stands for it, and no signal is read: he hears when it is due.
+    // The sidecar is due at 04:57 on 12 November.
+    judgeDeadlines(tally, at('2026-11-12T05:00:00Z'));
+    expect(tally.kinds['move-overdue']).toBe(1);
+  });
+
   it('says nothing of a conflict with main, which the pin watch makes again on its head', () => {
     const tally = emptyPatchingTally();
     addDay(tally, withPulls([open(1224, { hold: 'conflict' })]), READ);

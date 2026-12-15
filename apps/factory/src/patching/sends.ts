@@ -22,6 +22,7 @@
 import type { InboxSignal } from '@software-factory/events';
 import { validateSignal } from '@software-factory/events/schemas';
 import { uuidFrom } from '@software-factory/triage/events';
+import { refusalKind } from '../github/made.ts';
 import type { MoveFinding, Moves, ReadMove } from '../github/scanning.ts';
 import { compareVersions } from '../vulnerabilities/deadlines.ts';
 import { isRoutine } from '../vulnerabilities/moves.ts';
@@ -131,6 +132,20 @@ function findingOf(finding: MoveFinding): Scan['findings'][number] {
   };
 }
 
+/**
+ * The moves the scan's own pin step refused as young (github/made.ts's `refusalKind`), by their place: a release, or
+ * something it brings, still inside the days the step holds it to. The line's pin step would refuse each the same, as
+ * of the same scan, and a step that fails so ends as a hold for Martin with nothing he can do. So none is sent while
+ * it stands: a later scan's step makes it, and it is sent then. A fix among them is still told of by its deadline,
+ * which the alerts read from the day and not from a signal (line/patching-alerts.ts).
+ */
+function youngIn(moves: Moves): Set<number> {
+  const young = new Set<number>();
+  for (const group of moves.made?.groups ?? [])
+    for (const { move, reason } of group.refused) if (refusalKind(reason) === 'young') young.add(move);
+  return young;
+}
+
 /** Distinct words, joined by a comma: two moves of one name in one signal. */
 const joined = (words: string[]) => [...new Set(words)].join(',');
 
@@ -146,13 +161,21 @@ export interface Sends {
  * one signal with both: their versions joined, their pins and findings together. A name whose moves are all routine
  * updates is an outdated dependency's signal, with no evidence; with a finding's move among them it is a vulnerable
  * dependency's, the findings its evidence. A move that cannot be sent, a pin with no line, and a finding that does not
- * fit the signal's shape are each said, never dropped unsaid.
+ * fit the signal's shape are each said, never dropped unsaid. Nor is a move the scan's pin step refused as young
+ * sent (`youngIn`).
  */
 export function sendsOf(moves: Moves, observedAt: string): Sends {
   const skipped: string[] = [];
   const byName = new Map<string, { move: Move; reads: ReadMove[] }>();
+  const young = youngIn(moves);
   for (const read of moves.moves) {
     if (read.lane !== 'line') continue;
+    if (young.has(read.index)) {
+      skipped.push(
+        `move ${read.index}: the scan's pin step holds it until what it resolves has waited its days, sent once a scan makes it`,
+      );
+      continue;
+    }
     const made = moveOf(moves.repository, read);
     if (typeof made === 'string') {
       skipped.push(`move ${read.index}: ${made}`);

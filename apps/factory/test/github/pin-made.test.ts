@@ -15,6 +15,7 @@ import { LiveActions } from '../../src/github/actions.ts';
 import { WatchedHeads } from '../../src/github/branches.ts';
 import { IssueGuard, openedBy } from '../../src/github/issues.ts';
 import {
+  daysFor,
   groupKey,
   groupOf,
   type MadeGroup,
@@ -23,6 +24,7 @@ import {
   stepOf,
   strays,
   toolAt,
+  waitStep,
   writtenBy,
 } from '../../src/github/made.ts';
 import { pinBranchFor } from '../../src/github/pin-guard.ts';
@@ -39,7 +41,7 @@ import {
 import { RefusalRecorder } from '../../src/github/refusals.ts';
 import type { Moves, ReadMove } from '../../src/github/scanning.ts';
 import { client, quiet, type Sent } from './fake.ts';
-import { day, digest, FakeRepo, FILES, move, NONE, day as today, writes } from './pins-harness.ts';
+import { day, digest, FakeRepo, FILES, move, NONE, day as today, trivyCritical, writes } from './pins-harness.ts';
 
 const LOCK = [
   "lockfileVersion: '9.0'",
@@ -225,6 +227,44 @@ describe('the moves the scan made with the pin step', () => {
     });
   });
 
+  it('gives a step the days of its move’s worst finding, and fourteen across a major that clears no Critical', () => {
+    const pin = { file: 'pnpm-lock.yaml', line: 5 };
+    const rated = (severity: string) => ({ ...trivyCritical(pin), severity }) as ReadMove['findings'][number];
+    const a = npm(1, 'example-a', '1.0.0', '1.0.1', 5);
+    const days = (findings: ReadMove['findings'], major = false) => waitStep({ findings, major }).days;
+    expect(days([rated('MEDIUM'), rated('CRITICAL'), rated('HIGH')])).toBe(1);
+    expect(days([rated('LOW'), rated('HIGH')])).toBe(3);
+    expect(days([rated('MEDIUM'), rated('UNKNOWN')])).toBe(7);
+    // A routine update clears nothing.
+    expect(days([])).toBe(7);
+    expect(days([rated('HIGH')], true)).toBe(14);
+    expect(days([], true)).toBe(14);
+    expect(days([rated('CRITICAL')], true)).toBe(1);
+    // The step carries them, for a package and for a tool alike.
+    expect(stepOf({ ...a, findings: [rated('CRITICAL')] }, undefined)).toMatchObject({ name: 'example-a', days: 1 });
+    expect(stepOf({ ...k3d(3, 'k3d-tools'), findings: [rated('HIGH')] }, MISE_LOCK)).toMatchObject({
+      ecosystem: 'tool',
+      days: 3,
+    });
+  });
+
+  it('finds a line’s move among the scan’s by what moveOf reads, and none where the scan lists none', () => {
+    const pin = { file: 'pnpm-lock.yaml', line: 5 };
+    const critical = { ...npm(1, 'example-a', '1.0.0', '1.0.1', 5), findings: [trivyCritical(pin)] };
+    const routine = npm(2, 'example-b', '2.0.0', '2.0.3', 8);
+    const moves = [critical, routine];
+    expect(daysFor({ ecosystem: 'npm', name: 'example-a', to: '1.0.1' }, moves)).toBe(1);
+    expect(daysFor({ ecosystem: 'npm', name: 'example-b', to: '2.0.3' }, moves)).toBe(7);
+    // Another target, another ecosystem, or a package the scan does not list: none, and the step holds seven days.
+    expect(daysFor({ ecosystem: 'npm', name: 'example-a', to: '1.0.2' }, moves)).toBeUndefined();
+    expect(daysFor({ ecosystem: 'docker', name: 'example-a', to: '1.0.1' }, moves)).toBeUndefined();
+    expect(daysFor({ ecosystem: 'npm', name: 'example-c', to: '1.0.1' }, moves)).toBeUndefined();
+    // Two of the scan's that read as the one move: the longer wait.
+    expect(
+      daysFor({ ecosystem: 'npm', name: 'example-a', to: '1.0.1' }, [critical, { ...critical, findings: [] }]),
+    ).toBe(7);
+  });
+
   it('opens one pull request for the day’s lockfile moves and one for k3d’s two, each as the scan made it', async () => {
     const repo = new FakeRepo(files());
     const scanned = repo.main;
@@ -384,6 +424,90 @@ describe('the moves the scan made with the pin step', () => {
       level: 40,
       move: 2,
       reason: expect.stringContaining('TRUST_DOWNGRADE'),
+    });
+  });
+
+  describe('a move the step refused as young', () => {
+    // pnpm's own words for a release inside the days the step holds it to, as the step keeps them in one line.
+    const YOUNG =
+      'pnpm refused example-b@2.0.3: 1 version does not meet the minimumReleaseAge constraint: example-b@2.0.3 was published at 2026-11-08T20:04:53.306Z, within the minimumReleaseAge cutoff (2026-11-04T05:00:00.000Z)';
+    const A_ALONE = {
+      moves: [1],
+      changed: [{ path: 'pnpm-lock.yaml', text: LOCK.replace('example-a@1.0.0', 'example-a@1.0.1') }],
+      steps: [{ move: 1, ecosystem: 'npm' as const, name: 'example-a', before: ['1.0.0'], after: ['1.0.1'] }],
+    };
+
+    it('opens no issue for it, makes the rest of its group, and says once that it waits', async () => {
+      const repo = new FakeRepo(files());
+      const scanned = repo.main;
+      const group = lockGroup({ ...A_ALONE, refused: [{ move: 2, reason: YOUNG }] });
+      const w = harness(repo, () => made(scanned, scan().slice(0, 2), [group]));
+      await w.pass();
+      await w.pass();
+      expect(openPins(repo).map((p) => p.title)).toEqual(['chore(pin): move example-a in pnpm-lock.yaml']);
+      expect(repo.issues).toEqual([]);
+      expect(w.lines.filter((line) => String(line.msg).includes('has waited its days'))).toHaveLength(1);
+      // The step's own words are the worker's log's, as any refusal's.
+      expect(w.lines.find((line) => line.reason)).toMatchObject({ level: 40, move: 2, reason: YOUNG });
+    });
+
+    it('leaves its pull request open through the week the waits grow: neither closed, nor opened again', async () => {
+      const repo = new FakeRepo(files());
+      const scanned = repo.main;
+      // A routine update the scan listed at four days old, when that was its wait, and made.
+      const update: ReadMove = { ...npm(1, 'example-b', '2.0.0', '2.0.3', 8), clears: NONE, deadline: undefined };
+      const wrote = {
+        routine: true,
+        moves: [1],
+        changed: [{ path: 'pnpm-lock.yaml', text: LOCK.replace('example-b@2.0.0', 'example-b@2.0.3') }],
+        steps: [{ move: 1, ecosystem: 'npm' as const, name: 'example-b', before: ['2.0.0'], after: ['2.0.3'] }],
+      };
+      const refused = { routine: true, moves: [], refused: [{ move: 1, reason: YOUNG }], changed: [], steps: [] };
+      const days = [lockGroup(wrote), lockGroup(refused), lockGroup(refused), lockGroup(wrote)];
+      let at = 0;
+      const w = harness(repo, () => {
+        const read = today(scanned, [update], 42_000_000_101 + at);
+        const group = days[at] as MadeGroup;
+        return {
+          ...read,
+          made: { version: 1, repository: read.repository, run: String(read.run.id), commit: scanned, groups: [group] },
+        };
+      });
+      await w.pass();
+      const [pull] = openPins(repo);
+      expect(pull?.title).toBe('chore(pin): move example-b in pnpm-lock.yaml');
+      const head = repo.refs.get(pull?.head ?? '');
+      // The scan still lists it (a move once listed stands), and its step now holds it to seven days: two days so.
+      for (at = 1; at <= 2; at++) {
+        await w.pass();
+        expect(openPins(repo).map((p) => p.number)).toEqual([pull?.number]);
+        expect(repo.refs.get(pull?.head ?? '')).toBe(head);
+        expect(repo.issues).toEqual([]);
+      }
+      // Seven days old: made again, on the pull request that stood.
+      at = 3;
+      await w.pass();
+      expect(repo.pulls.filter((p) => p.head.startsWith('factory/pin/')).map((p) => [p.number, p.state])).toEqual([
+        [pull?.number, 'open'],
+      ]);
+      expect(repo.issues).toEqual([]);
+    });
+
+    it('closes an issue that stood for the move, saying that it waits and asks nothing', async () => {
+      const repo = new FakeRepo(files());
+      const scanned = repo.main;
+      let reason = 'ERR_PNPM_TRUST_DOWNGRADE example-b@2.0.3 has weaker provenance';
+      const w = harness(repo, () =>
+        made(scanned, scan().slice(0, 2), [lockGroup({ ...A_ALONE, refused: [{ move: 2, reason }] })]),
+      );
+      await w.pass();
+      expect(repo.issues.map((i) => i.state)).toEqual(['open']);
+      reason = YOUNG;
+      await w.pass();
+      expect(repo.issues.map((i) => i.state)).toEqual(['closed']);
+      expect(repo.issues[0]?.comments.at(-1)).toMatch(
+        /lists this move, and its pin step holds it until what it resolves has waited its days\. Nothing is asked of anyone/,
+      );
     });
   });
 

@@ -600,8 +600,8 @@ const covers = (a: Target, b: Target) => {
 };
 
 /**
- * Each fix's wait, worked into `found` in place: **a release waits the days of the worst finding it clears on its
- * pin**, by Trivy's own rating, the excepted counting for nothing (`waitDays`). `found.at` comes in as each release's
+ * Each fix's wait, worked into `found` in place: **a release waits the days of the worst finding on its pin it is
+ * the fix of**, by Trivy's own rating, the excepted counting for nothing (`waitDays`). `found.at` comes in as each release's
  * own day and goes out as the day the fix is installable, but for an image's and a chart's, whose content's wait
  * counts from the scan's first sight, which only the state has (`contentWaits`): those keep their day, and take the
  * days returned.
@@ -609,8 +609,9 @@ const covers = (a: Target, b: Target) => {
  * - An image's, a chart's, k3s's and a tool's findings share their pin's candidates, so the worst of them with a fix
  *   sets the wait for all. A tool's and k3s's fix is chosen by age: the newest release that has waited, or where
  *   none has, the oldest, whose day can only come.
- * - A package's findings each have their own first fixed version: each version waits by the worst finding it clears,
- *   and a finding whose version another's move reaches is installable with that move.
+ * - A package's findings each have their own first fixed version: each version waits by the worst finding it is the
+ *   first fix of, and a finding whose version another's move reaches is installable with that move. So a Medium an
+ *   older version fixes rides a Critical's newer one, and a Medium only a newer version fixes waits its own days.
  * - An image that brings a later Node waits for that Node's days as well.
  */
 function waited(
@@ -627,7 +628,7 @@ function waited(
   waits: Waits,
   minimumReleaseAge: number,
   now: number,
-): (number | undefined)[] {
+): { days: (number | undefined)[]; began: (number | undefined)[] } {
   const { findings, places, at, fixes, options } = found;
   const counts = (index: number) => {
     const finding = findings[index];
@@ -644,6 +645,8 @@ function waited(
     return finding ? trivysOwn(finding) : 'UNKNOWN';
   };
   const days: (number | undefined)[] = findings.map(() => undefined);
+  /** The day each fix's wait began: the release's own, or that of the release it rides; an image's Node's. */
+  const began: (number | undefined)[] = findings.map(() => undefined);
   for (const pin of byPin.values()) {
     // A tool's and k3s's: one wait for the pin, and each result's release chosen by it.
     const shared = waitDays(pin.filter(counts).map(rating), false, waits);
@@ -656,6 +659,7 @@ function waited(
       fixes[index] = pick.target;
       at[index] = due(pick);
       days[index] = shared;
+      began[index] = pick.day;
     }
     const crosses = (index: number) => {
       const target = fixes[index];
@@ -667,34 +671,47 @@ function waited(
       const target = fixes[index];
       const day = at[index];
       if (!target || day === undefined || options[index]?.length || target.kind === 'unbuilt') continue;
+      // The findings this release is the fix of. One a nearer release fixes is not among them: it would give a
+      // release nobody needed for it the shortest wait.
+      const text = targetText(target);
       const cleared = pin.filter((other) => {
         const theirs = fixes[other];
-        return (other === index || counts(other)) && theirs !== undefined && covers(target, theirs);
+        return (other === index || counts(other)) && theirs !== undefined && targetText(theirs) === text;
       });
       const wait = waitDays(cleared.map(rating), crosses(index), waits);
       days[index] = wait;
       if (target.kind === 'image' || target.kind === 'chart') {
         // The content's wait is the state's to count; the Node an image brings waits from its own release.
         const node = found.nodeDays[index];
-        if (node) at[index] = Math.max(day, node + wait * DAY);
+        if (node) {
+          at[index] = Math.max(day, node + wait * DAY);
+          began[index] = node;
+        }
         continue;
       }
+      began[index] = day;
       if (found.unwaited.has(index)) continue;
       const lockfile = places[index]?.kind === 'lockfile';
       // A package is never installable inside pnpm's own age, whatever the table says.
       own.set(index, day + Math.max(wait * DAY, lockfile ? minimumReleaseAge * 60_000 : 0));
     }
-    // A finding whose version another's move reaches is installable with that move, where that is sooner.
+    // A finding whose version another's move reaches is installable with that move, where that is sooner: its wait
+    // is then that release's, from that release's day.
+    const alone = new Map([...own.keys()].map((index) => [index, { days: days[index], began: began[index] }]));
     for (const [index, day] of own) {
       const target = fixes[index];
-      const rides = [...own].filter(([other]) => {
-        const theirs = fixes[other];
-        return other !== index && counts(other) && target && theirs && covers(theirs, target);
-      });
-      at[index] = Math.min(day, ...rides.map(([, theirs]) => theirs));
+      let soonest = { day, of: index };
+      for (const [other, theirs] of own) {
+        const reaches = fixes[other];
+        if (other === index || !counts(other) || !target || !reaches || !covers(reaches, target)) continue;
+        if (theirs < soonest.day) soonest = { day: theirs, of: other };
+      }
+      at[index] = soonest.day;
+      days[index] = alone.get(soonest.of)?.days;
+      began[index] = alone.get(soonest.of)?.began;
     }
   }
-  return days;
+  return { days, began };
 }
 
 /**
@@ -1397,7 +1414,7 @@ export async function installable(
   );
   // Each fix's wait, now that every result's release is known: the days of the worst finding the release clears on
   // its pin, by Trivy's own rating (`waited`).
-  const days = waited(
+  const { days, began } = waited(
     { findings, places, at, fixes, options, nodeDays, unwaited },
     excepted,
     waits,
@@ -1502,6 +1519,12 @@ export async function installable(
     fixes,
     /** Each fix's wait in days, by its index: what an image's or a chart's content waits (state.ts's `contentWaits`). */
     days,
+    /**
+     * The day each fix's wait began, by its index: its release's own day, or that of the release its move rides. None
+     * for an image's or a chart's content, whose wait begins at the scan's first sight, which the state has; but the
+     * day the Node an image brings was released, where it brings one.
+     */
+    began,
     places,
     looked: lines,
     lookups,
@@ -2084,7 +2107,8 @@ export async function assess(
     const place = found.places[index];
     if (!target || day === undefined || day <= now || waits[index] || !place || place.kind === 'lockfile') continue;
     if (target.kind === 'image' || target.kind === 'chart' || target.kind === 'unbuilt') continue;
-    const began = day - daysOf(index) * DAY;
+    const began = found.began[index];
+    if (began === undefined) continue;
     waits[index] = [{ from: place.from, target: targetText(target), seen: dayText(began), day: dayText(day) }];
   }
   // A target that stands in from the state's sightings is held to its registry as a fix the state kept is (`listed`):
@@ -2116,13 +2140,26 @@ export async function assess(
   const held = fixes.map((fix, index) =>
     heldOf(fix, found.refused[index] === true, waits[index], waitMs(daysOf(index), policy.WAITS.slackHours), now),
   );
+  /**
+   * The day the wait of a result's fix began: a release's own day (`installable`), and for an image's or a chart's
+   * content the scan's first sight of it, or the release of the Node it brings where that is later.
+   */
+  const beganOf = (index: number) => {
+    const target = found.fixes[index];
+    if (target?.kind !== 'image' && target?.kind !== 'chart') return found.began[index];
+    const seen = waits[index]?.find((each) => each.target === targetText(target))?.seen;
+    return seen === undefined ? undefined : Math.max(Date.parse(seen), found.began[index] ?? 0);
+  };
   // A High or Critical first seen while its fix was inside its wait is new on the first run that finds the fix
-  // installable (`rows`): the last run had none for it, and it was first seen on or after the day the wait began.
+  // installable (`rows`): the last run had none for it, and it was first seen on or after the day the wait began and
+  // before the day it ended. One whose fix was out of its wait when it was first seen was new that day, and is not
+  // again, whatever kept the last run from its fix (a source that did not answer).
   const fixNew = fixes.map((fix, index) => {
     const day = found.at[index];
     const first = seens[index]?.seen;
+    const began = beganOf(index);
     if (!fix || stood[index] || day === undefined || day > now || first === undefined) return false;
-    return first >= day - daysOf(index) * DAY;
+    return began !== undefined && first >= began && first < day;
   });
   // A fix's day where it has one; a fix still inside pnpm's wait keeps its time, so its row starts no clock yet.
   const installableAt = fixes.map((fix, index) =>

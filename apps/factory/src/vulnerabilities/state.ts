@@ -401,7 +401,8 @@ export function settle<T extends StateSeen>(last: T[], today: T, ready: (each: T
  * names each result's place, and `last` the state read with the same key of each of its findings; with none, every
  * such fix is first seen now. `days` gives each result's wait by its index (the days of the worst finding its release
  * clears, policy/vulnerabilities.ts's `waitDays`), less `slackHours` (`waitMs`). A sighting kept from an earlier run
- * keeps the day that run gave it where that is later: only today's own target takes today's days.
+ * keeps the day that run gave it where that is later: only today's own target takes today's days. A result of no days has
+ * no wait, and nothing of it is changed or kept.
  */
 export function contentWaits(
   found: { at: (number | undefined)[]; fixes: (Target | undefined)[]; places: { from: string }[] },
@@ -427,6 +428,8 @@ export function contentWaits(
   return found.fixes.map((target, index) => {
     const own = found.at[index];
     if (!target || own === undefined || (target.kind !== 'image' && target.kind !== 'chart')) return undefined;
+    // No days is no wait: the fix keeps its release's own day, and nothing is kept.
+    if (!(days(index) > 0)) return undefined;
     const wait = waitMs(days(index), slackHours);
     const dayOf = (each: StateWait) => Math.max(Date.parse(each.day), Date.parse(each.seen) + wait);
     const from = found.places[index]?.from ?? '';

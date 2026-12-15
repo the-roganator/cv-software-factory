@@ -228,6 +228,8 @@ export async function carry(
   targets: ReadTarget[],
   world: World,
   routine: Move[] = [],
+  /** The table of waits the scan judges by: none, but for a case of a wait. */
+  waits: POLICY.Waits = { critical: 0, high: 0, other: 0, major: 0, slackHours: 0 },
 ): Promise<Carried[]> {
   // The scan: its judgement, its moves, `moves.json` and the state, sealed and opened as the worker opens it.
   const handoff: Handoff = {
@@ -239,11 +241,8 @@ export async function carry(
     targets,
   };
   const sources = sourcesOf(world);
-  // With no day for an image's content to wait, which no one scan can show: the path is from a fix that is listed.
-  const judged = await assess(handoff, sources, NOW, undefined, {
-    ...POLICY,
-    WAITS: { critical: 0, high: 0, other: 0, major: 0, slackHours: 0 },
-  });
+  // With no waits, which no one scan can show the end of: the path is from a fix that is listed.
+  const judged = await assess(handoff, sources, NOW, undefined, { ...POLICY, WAITS: waits });
   const context: Context = {
     repository: APP,
     app: true,

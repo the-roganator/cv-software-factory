@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { syftPin } from '../apps/factory/src/vulnerabilities/graph.ts';
+import { inventory } from '../apps/factory/src/vulnerabilities/inventory.ts';
+import { ROUTINE, WAITS } from '../policy/vulnerabilities.ts';
 import { ENVIRONMENTS, KEY_BRANCH, SCAN_STATE_ENVIRONMENT } from './github-settings.ts';
 
 /**
@@ -497,7 +499,7 @@ describe('reading a workflow', () => {
 });
 
 /**
- * Trivy is one image everywhere, pinned by version and digest in one file, which Dependabot moves: every job that runs
+ * Trivy is one image everywhere, pinned by version and digest in one file, which the scan lists and the App moves: every job that runs
  * it reads that file from this repository at the workflow's own commit, never from a change's checkout or the app's,
  * so no pull request chooses its own scanner, and the gates and the daily scan cannot drift apart. A job in a workflow
  * that runs on this repository's pull requests and merge queue alone reads it from the base instead (the lockfile gate
@@ -527,20 +529,63 @@ function trivyPin(dockerfile: string) {
   return /^FROM (ghcr\.io\/aquasecurity\/trivy:\d+\.\d+\.\d+@sha256:[0-9a-f]{64})$/.exec(froms[0] ?? '')?.[1];
 }
 
+/**
+ * Dependabot proposes only what the daily scan does not list: the scan lists every other pin when it is behind, and
+ * the App makes the move once its release has waited (`WAITS`). A pin both proposed would arrive twice, and
+ * Dependabot's the sooner.
+ */
+describe('Dependabot', () => {
+  interface Update {
+    'package-ecosystem': string;
+    directory?: string;
+    directories?: string[];
+    allow?: { 'dependency-name'?: string }[];
+    cooldown?: { 'default-days'?: number; 'semver-major-days'?: number };
+  }
+  const config = parse(readFileSync('.github/dependabot.yml', 'utf-8')) as Record<string, unknown> & {
+    updates: Update[];
+  };
+  const of = (ecosystem: string) => config.updates.filter((update) => update['package-ecosystem'] === ecosystem);
+  /** The folders whose images Dependabot proposes: the dev container's base, and flagd, which the scan leaves. */
+  const DOCKER = ['/.devcontainer', '/deploy/base/flagd'];
+
+  it('keeps Dependabot to what the scan does not list', () => {
+    expect(config.updates.map((update) => update['package-ecosystem']).sort()).toEqual(
+      ['devcontainers', 'docker', 'docker', 'github-actions', 'npm'].sort(),
+    );
+    expect(config['multi-ecosystem-groups']).toBeUndefined();
+    // Of the packages, those the scan leaves alone that anything proposes: named one by one, never a pattern.
+    const left = ROUTINE.leave.flatMap((each) => (each.package ? [each.package] : []));
+    const [npm] = of('npm');
+    const allowed = npm?.allow?.map((each) => each['dependency-name']) ?? [];
+    expect(allowed).toEqual(['@anthropic-ai/claude-agent-sdk']);
+    expect(allowed.filter((name) => !left.includes(name ?? ''))).toEqual([]);
+    // Of the images, the dev container's base and what the scan leaves alone.
+    const docker = of('docker').flatMap((update) => update.directories ?? (update.directory ? [update.directory] : []));
+    expect(docker.sort()).toEqual(DOCKER);
+    expect(ROUTINE.leave.map((each) => each.image)).toContain('ghcr.io/open-feature/flagd');
+    expect(readFileSync('deploy/base/flagd/flagd.yaml', 'utf-8')).toContain('ghcr.io/open-feature/flagd:');
+  });
+
+  it('waits as long as a routine update does, and a major of a package as long as a major', () => {
+    for (const update of config.updates)
+      expect(update.cooldown?.['default-days'], update['package-ecosystem']).toBeGreaterThanOrEqual(WAITS.other);
+    expect(of('npm')[0]?.cooldown?.['semver-major-days']).toBe(WAITS.major);
+    // Only npm's cooldown tells a major apart: GitHub takes the option for no other ecosystem here.
+    for (const update of config.updates.filter((each) => each['package-ecosystem'] !== 'npm'))
+      expect(update.cooldown?.['semver-major-days'], update['package-ecosystem']).toBeUndefined();
+  });
+});
+
 describe("Trivy's pin", () => {
   it('is one image, by version and digest, in its own file', () => {
     expect(trivyPin(readFileSync(TRIVY_PIN, 'utf-8'))).toMatch(/^ghcr\.io\/aquasecurity\/trivy:/);
   });
 
-  it('is in a directory Dependabot moves, and none it moves is under .github/, where a docker update may not write', () => {
-    const config = parse(readFileSync('.github/dependabot.yml', 'utf-8')) as {
-      updates: { 'package-ecosystem': string; directory?: string; directories?: string[] }[];
-    };
-    const docker = config.updates
-      .filter((update) => update['package-ecosystem'] === 'docker')
-      .flatMap((update) => update.directories ?? (update.directory ? [update.directory] : []));
-    expect(docker).toContain(`/${TRIVY_PIN.replace(/\/Dockerfile$/, '')}`);
-    expect(docker.filter((directory) => `${directory}/`.startsWith('/.github/'))).toEqual([]);
+  it('is on the scan’s list, which moves it, in a file outside .github/, where no pull request of the App’s writes', () => {
+    const listed = inventory('.').items.filter((item) => item.image?.startsWith('ghcr.io/aquasecurity/trivy:'));
+    expect(listed.map((item) => item.file)).toEqual([TRIVY_PIN]);
+    expect(TRIVY_PIN.startsWith('.github/')).toBe(false);
   });
 
   it('refuses a FROM without a version, without a digest, of another image, or beside another', () => {

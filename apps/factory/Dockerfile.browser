@@ -6,7 +6,7 @@
 #
 # The Playwright package in the lockfile and the browsers in the image must be the same release. This is the
 # Playwright image's one pin: `make e2e` runs the browser tests in the `playwright` stage below, and the pull request
-# checks in the image itself, with mise.toml's Node put first. Dependabot moves it and the package in one pull
+# checks in the image itself, with mise.toml's Node put first. The scan's move of it brings the package, in one pull
 # request, and scripts/image-pins.test.ts fails while they disagree.
 #
 # Playwright's image carries a Node of its own, which its tag does not name and which moves to Node's next major

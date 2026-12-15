@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { WAITS } from '../policy/vulnerabilities.ts';
 
 /**
  * mise.toml names the releases each tool may move within, and mise.lock the one each is at, with its download and
@@ -89,6 +90,12 @@ describe('the toolchain', () => {
     const manager = /"packageManager": "pnpm@([^+"]+)/.exec(read('package.json'))?.[1];
     expect(manager).toMatch(/^\d+\.\d+\.\d+$/);
     expect(lock.get('pnpm')?.version).toBe(manager);
+  });
+
+  it('takes a release by hand only once it is as old as a routine update waits', () => {
+    // `mise upgrade`'s own age, which `make upgrade-toolchain` reads: the table's days for a routine update. The pin
+    // step reads none of it, and holds the scan's move of Node or a tool to that move's days (apps/runner/src/pins.ts).
+    expect(/^minimum_release_age = "(\d+)d"$/m.exec(read('mise.toml'))?.[1]).toBe(String(WAITS.other));
   });
 
   it('keeps Node exact, for the images to agree with (scripts/image-pins.test.ts)', () => {

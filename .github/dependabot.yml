@@ -1,172 +1,63 @@
-# Weekly dependency updates, each as a pull request through the same checks as any other change.
-# The cooldown waits a few days after a release before proposing it: most malicious releases are pulled within hours.
+# Weekly updates of what the daily scan does not list, each as a pull request through the same checks as any other
+# change, which waits for Martin.
 #
-# The daily scan lists most of the same pins when they are merely behind, as routine updates, after the same waits
-# (`ROUTINE` in policy/vulnerabilities.ts: three days, seven for a major), and the factory's App makes each move
-# (docs/COMPONENTS/SECURITY-SCANNING.md#routine-updates). So a pull request opened from here for a pin the scan lists
-# closes itself once main has the version. What only Dependabot proposes waits for Martin: the actions the workflows
-# use, and what the scan leaves alone (`ROUTINE.leave`).
+# The scan lists every other pin when it is merely behind, as a routine update, and the factory's App makes each move
+# once its release has waited (`WAITS` in policy/vulnerabilities.ts: seven days, fourteen for a major;
+# docs/COMPONENTS/SECURITY-SCANNING.md#routine-updates): the packages a manifest names, the images under `apps/` and
+# `deploy/`, the scanners' pins, the charts. Dependabot proposes none of those. What is left here is what the scan
+# leaves alone (`ROUTINE.leave`) or does not read: the agent SDK, the actions the workflows use, flagd's image, and the
+# dev container. Each waits as long as a routine update does, where Dependabot can tell a release's day: most
+# malicious releases are pulled within hours.
 version: 2
 
-# Playwright's library (npm) and its browsers' image (docker, apps/factory/Dockerfile.browser) are one release, so they
-# move in one pull request. An ecosystem entry in a multi-ecosystem group updates only the group's patterns, so each
-# ecosystem has a second entry, for everything else, which ignores Playwright. A group opens its pull request with the
-# ecosystems that have an update, and opens another, beside it, when the rest have theirs: it does not add them to the
-# first. Dependabot cannot tell when Microsoft's registry published an image, so the image has no cooldown, and the
-# library's is a day, pnpm's own minimum release age, so that both are usually ready on the same daily run. When they
-# are not, each half fails scripts/image-pins.test.ts: the image's pin goes onto the library's pull request, by hand,
-# and Dependabot closes the image's.
-multi-ecosystem-groups:
-  playwright:
-    schedule:
-      interval: daily
-    commit-message:
-      prefix: chore
-      include: scope
-
 updates:
+  # The agent SDK alone: the scan lists no routine update of it, since its bump merges only after a bench run
+  # (`ROUTINE.leave`, AGENTS.md). Fourteen days for a major, whose first release is the one most often followed by a
+  # fix: npm is the one ecosystem here whose cooldown tells a major apart.
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
-    # A day, not three: see the playwright group, above.
+    allow:
+      - dependency-name: "@anthropic-ai/claude-agent-sdk"
     cooldown:
-      default-days: 1
-    multi-ecosystem-group: playwright
-    patterns: ["playwright", "playwright-core", "@playwright/test"]
-
-  - package-ecosystem: npm
-    directory: /
-    schedule:
-      interval: weekly
-    ignore:
-      # In the playwright group, above.
-      - dependency-name: playwright
-      - dependency-name: playwright-core
-      - dependency-name: "@playwright/test"
-      # Node's own types follow the Node version in mise.toml, which moves by hand.
-      - dependency-name: "@types/node"
-        update-types: [version-update:semver-major]
-      # 2.1.15 was published without provenance (2.1.14 and 2.1.16 have it), so pnpm's trust policy refuses it and
-      # fails the whole update. Remove once lefthook 2.1.16 or later is merged.
-      - dependency-name: lefthook
-        versions: ["2.1.15"]
-    # A week for a major: postgres.js 4.0.0 lost LISTEN after a failed reconnect and leaked cached rows, and 4.1.0 fixed
-    # both a week later. The first release of a major is the one most often followed by a fix.
-    cooldown:
-      default-days: 3
-      semver-major-days: 7
+      default-days: 7
+      semver-major-days: 14
     commit-message:
       prefix: chore
       include: scope
-    # A dependency goes to the first group it matches, and the last two take what the first two leave, so a week's updates
-    # arrive as a few pull requests rather than one each, and fewer are left to bring up to date after each merge. A
-    # major of a production dependency comes alone, but for OpenTelemetry's, whose packages move together whatever the
-    # update: sdk-node's minor pins sdk-metrics's major.
-    groups:
-      opentelemetry:
-        patterns: ["@opentelemetry/*"]
-      fonts:
-        patterns: ["@fontsource/*", "@fontsource-variable/*"]
-      tooling:
-        dependency-type: development
-        # A development dependency of OpenTelemetry's moves with the SDK it tests, which needs the same API.
-        exclude-patterns: ["@opentelemetry/*"]
-      production:
-        dependency-type: production
-        update-types: [minor, patch]
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
     cooldown:
-      default-days: 3
+      default-days: 7
     commit-message:
       prefix: ci
     groups:
       actions:
         patterns: ["*"]
 
-  # CI pulls these images from its own copy in GHCR (scripts/ci-images.sh), but every pin names its upstream, which is
-  # what Dependabot reads. Docker's official images are named on Docker Hub, as `node` and `postgres`: Amazon's copy
-  # of it (public.ecr.aws) refuses Dependabot partway through listing Node's thousands of tags. Postgres has one pin, its
-  # StatefulSet's, which everything else that runs it reads. The Postgres exporter, which CI never runs, is named on
-  # Quay, where its maintainers publish it, and has one pin too, its Deployment's.
-  #
-  # A docker cooldown holds only where the registry gives Dependabot the image's publication date. Where it gives none,
-  # the pull request opens with Dependabot's warning that no publication date was available, and the image arrives at
-  # the first weekly run after its release, held by its digest and review alone. The scan's routine update of such an
-  # image waits seven days whatever the registry or the image says: from the day the scan first saw the pin behind
-  # its tag, which the scan's state keeps. By registry, from each one's bumps:
-  #   Docker Hub (node, postgres, nginxinc/nginx-unprivileged)       no date
-  #   gcr.io (distroless/nodejs24-debian13)                          no date
-  #   Microsoft's, mcr.microsoft.com (playwright, devcontainers)     no date
-  #   GHCR (open-feature/flagd, below)                               no date
-  #   GHCR (aquasecurity/trivy)                                      unknown until its first bump: taken to give none
-  #   GHCR (anchore/syft)                                            unknown until its first bump: taken to give none
-  #   Quay (prometheuscommunity/postgres-exporter)                   unknown until its first bump
-  # Trivy is the scanner every workflow runs, pinned once, in deploy/images/trivy/Dockerfile, which nothing builds: a
-  # docker update may not write under .github/ (GitHub refused one there, run 42667462814). The cooldown is kept for it
-  # so that it holds if GHCR gives a date, and a bump of Dependabot's waits for Martin, as deploy/ is his.
-  # Syft, which the dependency graph runs and build.yml attests SBOMs with, is pinned once, in
-  # deploy/images/syft/Dockerfile, which nothing builds: outside .github/, where Dependabot's docker updates may not
-  # write. Both run its image by the digest there, so its bump is the whole change (scripts/workflows.test.ts).
+  # The dev container's base image, which no scan has yet listed a move for. Microsoft's registry gives Dependabot no
+  # publication date (its pull request says so), so the cooldown holds only if it ever does: until then the image
+  # arrives at the first weekly run after its release, held by its digest and Martin's review.
   - package-ecosystem: docker
-    directory: /apps/factory
+    directory: /.devcontainer
     schedule:
       interval: weekly
-    multi-ecosystem-group: playwright
-    patterns: [playwright]
-
-  - package-ecosystem: docker
-    directories:
-      - /apps/console
-      - /apps/factory
-      - /apps/runner
-      - /.devcontainer
-      - /deploy/images/syft
-      - /deploy/base/postgres
-      - /deploy/base/postgres-exporter
-      # The read-only proxy's nginx (query.yaml).
-      - /deploy/base/telemetry
-      - /deploy/images/trivy
-    schedule:
-      interval: weekly
-    ignore:
-      # The build image's Node matches mise.toml's; a new major is a deliberate change, not a weekly bump.
-      - dependency-name: node
-        update-types: [version-update:semver-major]
-      # A new major of Postgres needs its data directory upgraded, which is a change of its own.
-      - dependency-name: postgres
-        update-types: [version-update:semver-major]
-      # In the playwright group, above.
-      - dependency-name: playwright
     cooldown:
-      default-days: 3
+      default-days: 7
     commit-message:
       prefix: chore
       include: scope
-    # Node and the distroless runtime move together: the runtime's digest carries its own Node, which no tag names, so
-    # a bump of one alone leaves the build's Node and the runtime's apart, and passes every check while it does
-    # (scripts/image-pins.test.ts reads the tag, not the binary). Their pull request then waits for mise.toml, which
-    # follows by hand. Dependabot names an image without its registry (`distroless/nodejs24-debian13`, as its pull
-    # requests say), so the pattern leaves `gcr.io/` out. Every other image pinned in several directories moves in all
-    # of them in one pull request, an image to a pull request: without `group-by`, a group here would make a pull
-    # request per directory instead; nothing makes one for every image.
-    groups:
-      node:
-        patterns: ["node", "distroless/nodejs*"]
-      images:
-        patterns: ["*"]
-        group-by: dependency-name
 
-  # flagd (deploy/base/flagd), from OpenFeature's GHCR. The cooldown below does not apply: GHCR gives Dependabot no
-  # publication date for flagd's image (its pull request says so), so Martin holds a bump until its release is two weeks
-  # old. It is kept so that it applies if GHCR ever gives one. Its pin is its Deployment's alone,
-  # which `flagd-images` admits (deploy/base/admission/flagd). The FeatureFlag kind's definition beside it is vendored
-  # at the version of OpenFeature's operator API that flagd builds against, so a release that moves that moves the
-  # definition too, by hand.
+  # flagd (deploy/base/flagd), from OpenFeature's GHCR, which the scan leaves alone (`ROUTINE.leave`). The cooldown
+  # below does not apply: GHCR gives Dependabot no publication date for flagd's image (its pull request says so), so
+  # Martin holds a bump until its release is two weeks old. It is kept so that it applies if GHCR ever gives one. Its
+  # pin is its Deployment's alone, which `flagd-images` admits (deploy/base/admission/flagd). The FeatureFlag kind's
+  # definition beside it is vendored at the version of OpenFeature's operator API that flagd builds against, so a
+  # release that moves that moves the definition too, by hand.
   - package-ecosystem: docker
     directory: /deploy/base/flagd
     schedule:
@@ -177,10 +68,13 @@ updates:
       prefix: chore
       include: scope
 
+  # The dev container's features, which are no pin the scan reads.
   - package-ecosystem: devcontainers
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: chore
       include: scope

@@ -1,9 +1,12 @@
-import { readFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { judgedNote } from '../apps/factory/src/gates/test-integrity.ts';
 import { cutPending, found, GIVEN_LIMIT, PENDING_LIMIT, readVerdict, TAGS } from '../policy/review-verdict.ts';
 import {
   atHead,
+  cosignVerify,
   definite,
   judge,
   MARTIN,
@@ -1128,6 +1131,37 @@ describe('trying a check that could not be made again', () => {
     expect(tried).toBe(1);
     expect(definite(new SyntaxError('x'))).toBe(true);
     expect(definite(new Error('x'))).toBe(false);
+  });
+
+  it('starts cosign with where it is found and its home, and none of the step’s tokens', async () => {
+    // A cosign of the test's own, first on PATH, which writes down what it was started with.
+    const dir = mkdtempSync(join(tmpdir(), 'gate-cosign-'));
+    try {
+      const said = join(dir, 'said');
+      writeFileSync(join(dir, 'cosign'), `#!/bin/sh\n{ env; echo "ARGS $*"; } > '${said}'\n`);
+      chmodSync(join(dir, 'cosign'), 0o755);
+      vi.stubEnv('PATH', `${dir}${delimiter}${process.env.PATH ?? ''}`);
+      vi.stubEnv('HOME', dir);
+      vi.stubEnv('GH_TOKEN', 'the-job-token');
+      vi.stubEnv('CHECKS_TOKEN', 'the-app-token');
+      vi.stubEnv('ACTIONS_RUNTIME_TOKEN', 'the-runner-token');
+      await cosignVerify('o/r', HEAD, `ghcr.io/o/r@sha256:${'c'.repeat(64)}`);
+      const lines = readFileSync(said, 'utf-8').trim().split('\n');
+      const env = Object.fromEntries(lines.filter((l) => !l.startsWith('ARGS ')).map((l) => l.split(/=(.*)/s)));
+      // The shell that stands in for cosign adds a few of its own (PWD, SHLVL, _); the gate gave it these two alone.
+      expect(env.PATH).toBe(process.env.PATH);
+      expect(env.HOME).toBe(dir);
+      expect(
+        Object.keys(env).filter((name) => !['PATH', 'HOME', 'PWD', 'OLDPWD', 'SHLVL', '_'].includes(name)),
+      ).toEqual([]);
+      expect(lines.join('\n')).not.toMatch(/the-(job|app|runner)-token/);
+      expect(lines.find((l) => l.startsWith('ARGS '))).toBe(
+        `ARGS verify --certificate-identity https://github.com/o/r/.github/workflows/build.yml@refs/heads/main --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-github-workflow-repository o/r --certificate-github-workflow-ref refs/heads/main --certificate-github-workflow-sha ${HEAD} ghcr.io/o/r@sha256:${'c'.repeat(64)}`,
+      );
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('tells a missing signature from a look that failed', () => {

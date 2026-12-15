@@ -1994,7 +1994,40 @@ export function anonymousEnv(work: string): NodeJS.ProcessEnv {
   return { ...env, DOCKER_CONFIG: config };
 }
 
-/** The sources as the workflow has them: npm, Node's index, crane, Trivy on the scan's database, the API. */
+/**
+ * The job's token, read once and taken out of the environment: the scan's own requests of GitHub's API carry it, and
+ * nothing the scan starts (crane, yq, tar, Helm, Docker) is given it. crane and Trivy read GHCR with the login in
+ * Docker's config file, and the rest read nothing that asks for one.
+ */
+export function takeToken(): string | undefined {
+  const token = process.env.GH_TOKEN;
+  delete process.env.GH_TOKEN;
+  return token;
+}
+
+/**
+ * A chart's versions in a repository's index, a file, with when each was published: read through yq, as the list reads
+ * YAML. yq is given where it is found, a home and the chart's name, and nothing else of the run's.
+ */
+export async function indexVersions(file: string, chart: string): Promise<unknown> {
+  const read = await run(
+    'yq',
+    [
+      'eval',
+      '--output-format=json',
+      '--indent=0',
+      '[.entries[strenv(CHART)][] | {"version": .version, "created": .created}]',
+      file,
+    ],
+    {
+      env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', CHART: chart },
+      maxBuffer: 256 * 1024 * 1024,
+      timeout: 5 * 60 * 1000,
+    },
+  );
+  return JSON.parse(read.stdout);
+}
+
 /** What a run that keeps a state reads the last one with: the key, its own run, and the default branch. */
 interface Keeps {
   key: Buffer;
@@ -2002,7 +2035,11 @@ interface Keeps {
   branch: string;
 }
 
-function realSources(
+/**
+ * The sources as the workflow has them: npm, Node's index, crane, Trivy on the scan's database, the API. The token is
+ * given, never read from the environment, which `main` has taken it out of.
+ */
+export function realSources(
   handoff: Handoff,
   checkout: string,
   trivyImage: string,
@@ -2157,21 +2194,10 @@ function realSources(
         throw new Permanent(`${source} is not an HTTPS repository`);
       const { status, text } = await transient(() => request(`${repo.replace(/\/$/, '')}/index.yaml`, source));
       if (status === 404) throw new Permanent(`${source} answered 404`);
-      // The index read through yq, as the list reads YAML: each version of the chart with when it was published.
+      // The index read through yq: each version of the chart with when it was published.
       const file = join(work, `index-${createHash('sha256').update(repo).digest('hex').slice(0, 12)}.yaml`);
       writeFileSync(file, text);
-      const read = await run(
-        'yq',
-        [
-          'eval',
-          '--output-format=json',
-          '--indent=0',
-          '[.entries[strenv(CHART)][] | {"version": .version, "created": .created}]',
-          file,
-        ],
-        { env: { ...process.env, CHART: chart }, maxBuffer: 256 * 1024 * 1024, timeout: 5 * 60 * 1000 },
-      );
-      const versions = JSON.parse(read.stdout) as unknown;
+      const versions = await indexVersions(file, chart);
       if (!Array.isArray(versions)) throw new Error(`${source} gave no versions of ${chart}`);
       return versions.filter(
         (each): each is { version: string; created: string } =>
@@ -2591,6 +2617,7 @@ export async function main(args: string[]): Promise<number> {
   }
   const handoff = JSON.parse(readFileSync(join(dir, 'deadlines.json'), 'utf-8')) as Handoff;
   const run = /^\d+$/.test(process.env.GITHUB_RUN_ID ?? '') ? process.env.GITHUB_RUN_ID : undefined;
+  const token = takeToken();
   let keeps: Keeps | undefined;
   if (branch) {
     // A run that keeps a state and cannot is stopped here, before anything is read: a scan with no state to hand on
@@ -2598,7 +2625,7 @@ export async function main(args: string[]): Promise<number> {
     try {
       if (!run) throw new StateError('GITHUB_RUN_ID names no run to keep the state on');
       keeps = { key: readKey(process.env[STATE_KEY] ?? ''), run, branch };
-      // Read once: nothing this starts (Trivy, crane, Helm) inherits it.
+      // Read once, as the token is: nothing this starts (Trivy, crane, Helm) inherits it.
       delete process.env[STATE_KEY];
     } catch (error) {
       console.error(`::error::The state cannot be kept: ${firstLine(error)}. The run fails, and nothing is uploaded.`);
@@ -2608,7 +2635,7 @@ export async function main(args: string[]): Promise<number> {
   const work = join(resolve(dir), 'deadlines');
   mkdirSync(work, { recursive: true });
   const now = Date.now();
-  const real = realSources(handoff, checkout, pin[1], mkdtempSync(join(work, 'work-')), process.env.GH_TOKEN, keeps);
+  const real = realSources(handoff, checkout, pin[1], mkdtempSync(join(work, 'work-')), token, keeps);
   const memo = memoFile ? readMemo(memoFile, memoDay ?? dayOf(now)) : undefined;
   const asked: MemoCount = { kept: 0, asked: 0 };
   // The Helm that renders a chart, from this repository's mise.lock, in the key of each rendering kept.

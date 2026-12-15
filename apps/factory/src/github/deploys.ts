@@ -128,7 +128,7 @@ export const DEPLOYS: DeployTarget[] = [
         what: '',
         file: 'deploy/overlays/local/image/kustomization.yaml',
         images: [{ name: 'website', image: APP_REPOSITORY }],
-        jobs: ['build and push', 'sign and attest'],
+        jobs: ['build and push', 'SBOM', 'sign and attest'],
       },
     ],
   },

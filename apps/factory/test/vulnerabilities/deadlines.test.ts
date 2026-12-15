@@ -1,6 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import * as policy from '../../../../policy/vulnerabilities.ts';
 import type { Alert } from '../../src/vulnerabilities/alerts.ts';
@@ -15,6 +15,7 @@ import {
   fewer,
   findingsTable,
   firstFixed,
+  indexVersions,
   k3sLine,
   k3sReleaseOf,
   manifestDigests,
@@ -23,6 +24,7 @@ import {
   NotCarried,
   newestOnLine,
   npmUrl,
+  realSources,
   registryName,
   rewrite,
   runtimeStage,
@@ -30,6 +32,7 @@ import {
   scannedImages,
   severityOf,
   stateOf,
+  takeToken,
   toolOf,
   toolUrl,
   UNBUILT_DAYS,
@@ -1884,6 +1887,75 @@ describe('the run', () => {
     expect(proving.lines.join('\n')).toContain('a proving run fails on none');
     expect(proving.lines.join('\n')).not.toMatch(/example-|CVE-/);
     expect(proving.lines[1]).toBe('By deadline: overdue 1, due within a day 0, within a week 0, later 1, no fix 0.');
+  });
+});
+
+describe('what the scan starts', () => {
+  const DIGEST = `sha256:${'d'.repeat(64)}`;
+
+  /** A directory first on PATH with a crane and a yq of the test's own, each writing down what it was started with. */
+  function started<T>(body: (dir: string, envOf: (tool: string) => Record<string, string>) => Promise<T>) {
+    const dir = mkdtempSync(join(tmpdir(), 'deadlines-tools-'));
+    const tool = (name: string, answer: string) => {
+      writeFileSync(join(dir, name), `#!/bin/sh\nenv > '${join(dir, `${name}.env`)}'\necho '${answer}'\n`);
+      chmodSync(join(dir, name), 0o755);
+    };
+    tool('crane', DIGEST);
+    tool('yq', '[{"version":"1.2.3","created":"2026-01-01T00:00:00Z"}]');
+    vi.stubEnv('PATH', `${dir}${delimiter}${process.env.PATH ?? ''}`);
+    vi.stubEnv('HOME', dir);
+    vi.stubEnv('GH_TOKEN', 'the-job-token');
+    vi.stubEnv('DOCKER_AUTH_CONFIG', '{"auths":{"ghcr.io":{"auth":"a-login"}}}');
+    const envOf = (name: string) =>
+      Object.fromEntries(
+        readFileSync(join(dir, `${name}.env`), 'utf-8')
+          .trim()
+          .split('\n')
+          .map((line) => line.split(/=(.*)/s).slice(0, 2)),
+      ) as Record<string, string>;
+    return body(dir, envOf).finally(() => {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    });
+  }
+
+  it('takes the job’s token out of the environment once read, so crane starts without it', async () => {
+    await started(async (dir, envOf) => {
+      const token = takeToken();
+      expect(token).toBe('the-job-token');
+      expect(process.env.GH_TOKEN).toBeUndefined();
+      const sources = realSources({ cache: join(dir, 'cache') } as never, dir, 'trivy', dir, token);
+      // With the job's login, as it lists a repository's tags.
+      expect(await sources.tags('ghcr.io/o/r')).toEqual([DIGEST]);
+      const listing = envOf('crane');
+      expect(listing.PATH).toBe(process.env.PATH);
+      expect(Object.keys(listing)).not.toContain('GH_TOKEN');
+      expect(Object.values(listing)).not.toContain('the-job-token');
+      // With no login at all, as it asks what a registry serves: a Docker config of its own, with nothing in it.
+      expect(await sources.served?.('ghcr.io/o/r:1')).toBe(DIGEST);
+      const anonymous = envOf('crane');
+      expect(Object.keys(anonymous)).not.toContain('GH_TOKEN');
+      expect(Object.keys(anonymous)).not.toContain('DOCKER_AUTH_CONFIG');
+      expect(Object.values(anonymous)).not.toContain('the-job-token');
+      expect(readFileSync(join(anonymous.DOCKER_CONFIG ?? '', 'config.json'), 'utf-8')).toBe('{}\n');
+    });
+  });
+
+  it('starts yq with where it is found, a home and the chart’s name, and nothing else', async () => {
+    await started(async (dir, envOf) => {
+      // The token still in the environment: yq is given none of it whatever is there.
+      expect(await indexVersions(join(dir, 'index.yaml'), 'a-chart')).toEqual([
+        { version: '1.2.3', created: '2026-01-01T00:00:00Z' },
+      ]);
+      const env = envOf('yq');
+      // The shell that stands in for yq adds a few of its own.
+      expect(
+        Object.keys(env)
+          .filter((name) => !['PWD', 'OLDPWD', 'SHLVL', '_'].includes(name))
+          .sort(),
+      ).toEqual(['CHART', 'HOME', 'PATH']);
+      expect(env).toMatchObject({ CHART: 'a-chart', HOME: dir, PATH: process.env.PATH });
+    });
   });
 });
 

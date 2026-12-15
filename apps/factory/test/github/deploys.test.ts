@@ -1206,6 +1206,23 @@ describe('the newest build, as the line reads it', () => {
     expect(proposals.build(APP_REPO, APP.branch)).toEqual({ ...base, signature: 'signed' });
   });
 
+  it('names the SBOM job where it failed and signing was skipped for it', async () => {
+    const proposals = new DeployProposals();
+    const gh = github(APP, {
+      pins: APP_PINS,
+      checkRuns: (sha) =>
+        sha === commit('b')
+          ? [job(1, 'build and push', 'success'), job(6, 'SBOM', 'failure'), job(7, 'sign and attest', 'skipped')]
+          : [],
+    });
+    let clock = 0;
+    const pass = watch(gh, APP, ghcr(), undefined, signatures([digest('7')]), quiet, () => clock, proposals);
+    await pass();
+    clock = SIGNING_GRACE_MS;
+    await pass();
+    expect(proposals.build(APP_REPO, APP.branch)?.job).toEqual({ run: 900, id: 6, name: 'SBOM' });
+  });
+
   it('says a build unsigned past the grace is, with the build job that failed on its commit', async () => {
     let clock = 0;
     const proposals = new DeployProposals();

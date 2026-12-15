@@ -55,6 +55,9 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.0
+          # Without the job's token: mise.lock holds each tool's download and its checksum, so the install asks
+          # GitHub's API nothing.
+          github_token: ""
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           install_args: node kustomize helm yq crane
       - env:
@@ -112,7 +115,7 @@ jobs:
             tools: node pnpm kustomize
           - job: tests
             tools: node pnpm kustomize step promtool yq crane
-          # ZAP's job, and review.yml's move job, which runs main's code with its locked dependencies.
+          # ZAP's job, and review.yml's move job, which runs main's code with mise's pnpm.
           - job: zap
             tools: node pnpm
           # Node alone, for the workflows that run one script: pull-request.yml, drift-check.yml and the rest.
@@ -147,5 +150,6 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.0
+          github_token: ""
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           install_args: ${{ matrix.tools }}

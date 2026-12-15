@@ -123,6 +123,18 @@ describe("the app's gates (ADR 0014)", () => {
   });
 });
 
+describe("the gates' builds of the app's image", () => {
+  it('read the layers the app’s signed build cached, under its scope, and write none', () => {
+    const caching = workflow
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => !line.startsWith('#') && /type=gha|cache-to/.test(line));
+    // Two builds in each of the two jobs that build: the base and the change. The app's build.yml alone writes the
+    // scope, on main, so no gate's build names a cache to write.
+    expect(caching).toEqual(Array.from({ length: 4 }, () => 'cache-from: type=gha,scope=build'));
+  });
+});
+
 describe('tests first, for a change that adds or changes no test', () => {
   it('is skipped on the word of `tests changed` alone, and runs when that read failed', () => {
     expect(jobs['tests-first']).toContain('\n    needs: tests-changed\n');

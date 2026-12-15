@@ -4,7 +4,7 @@
  * GitHub worker for what `moves.json` withholds, in place of paging every alert in code scanning for what the scan
  * itself wrote there. It also keeps the day the scan first saw each image's digest and each chart's version a move
  * could list at (`StateSeen`), which only it can: no move lists at content the scan has known for less than
- * `ROUTINE.contentDays` (`settle`, `contentWaits`), and a run with no state to read starts that wait.
+ * its days (`settle`, `contentWaits`), and a run with no state to read starts that wait.
  *
  * The repository is public and so are its runs' artifacts, so the file is sealed with the repository's key (AES-256-GCM
  * over the gzipped JSON), which the scan's job takes from an environment only `main` may use, and the worker from its
@@ -342,7 +342,7 @@ const DAY_MS = 86_400_000;
 
 /**
  * A wait of so many days counted from the scan's own first sight, in milliseconds: the days less the slack
- * (`ROUTINE.slackHours`), since a daily scan's runs are not exactly a day apart, and one that starts minutes earlier
+ * (`WAITS.slackHours`), since a daily scan's runs are not exactly a day apart, and one that starts minutes earlier
  * than the day before would find a day's wait a day longer. The one place a first sight's wait is worked out.
  */
 export const waitMs = (days: number, slackHours = 0) => Math.max(0, days * DAY_MS - slackHours * 3_600_000);
@@ -399,19 +399,18 @@ export function settle<T extends StateSeen>(last: T[], today: T, ready: (each: T
  * the same pin that has waited stands in for it; with none, the fix is not yet installable. `found` is changed in
  * place (deadlines.ts's `installable` made it), and each result's sightings are returned for the next state. `keys`
  * names each result's place, and `last` the state read with the same key of each of its findings; with none, every
- * such fix is first seen now. A policy of no days sets no wait, and nothing is changed or kept. The days are less
- * `slackHours` (`waitMs`).
+ * such fix is first seen now. `days` gives each result's wait by its index (the days of the worst finding its release
+ * clears, policy/vulnerabilities.ts's `waitDays`), less `slackHours` (`waitMs`). A sighting kept from an earlier run
+ * keeps the day that run gave it where that is later: only today's own target takes today's days.
  */
 export function contentWaits(
   found: { at: (number | undefined)[]; fixes: (Target | undefined)[]; places: { from: string }[] },
   keys: string[],
   last: { state: State; keyOf(finding: StateFinding): string } | undefined,
-  days: number,
+  days: (index: number) => number,
   now: number,
   slackHours = 0,
 ): (StateWait[] | undefined)[] {
-  if (!(days > 0)) return found.fixes.map(() => undefined);
-  const wait = waitMs(days, slackHours);
   const before = sightings(last?.state);
   // Each place's sightings, each target once, with the earliest day it has: two results may share a place.
   const byKey = new Map<string, Map<string, StateWait>>();
@@ -425,10 +424,11 @@ export function contentWaits(
     }
     byKey.set(key, waits);
   }
-  const dayOf = (each: StateWait) => Math.max(Date.parse(each.day), Date.parse(each.seen) + wait);
   return found.fixes.map((target, index) => {
     const own = found.at[index];
     if (!target || own === undefined || (target.kind !== 'image' && target.kind !== 'chart')) return undefined;
+    const wait = waitMs(days(index), slackHours);
+    const dayOf = (each: StateWait) => Math.max(Date.parse(each.day), Date.parse(each.seen) + wait);
     const from = found.places[index]?.from ?? '';
     const text = targetText(target);
     // The pin's own records: one of the pin as it was before it moved would move it back.

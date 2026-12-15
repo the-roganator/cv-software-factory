@@ -15,7 +15,7 @@
  *   ours, a value's pin in a chart's values file, an image a workflow names): the newest tag on its line (`newestOf`),
  *   or for a tag that is not a version the image it names now. Behind when the tag differs, or the tag is the same and
  *   a pin's digest is not the index digest the registry serves, which is asked with a request no registry counts as
- *   a pull. An image that runs Node waits for mise as a fix does (`nodeReady`). A newer tag on the line is never
+ *   a pull. An image that runs Node waits for that Node's own days too (`nodeReady`). A newer tag on the line is never
  *   another major: the line keeps its first number, so Node's and Postgres's majors are no routine move. Each run
  *   reads the line's newest tag and the tags the state has waiting for the pin, and takes the newest that has waited.
  * - **A chart** (an Application's, and the Makefile's): the newest version on the pinned major that renders with our
@@ -37,47 +37,48 @@
  * is `build.yml`'s, pinned by the deploy pull requests; a pin with no tag; and anything `policy/vulnerabilities.ts`
  * leaves alone (`ROUTINE.leave`).
  *
- * **The wait.** A release is listed once it has waited `ROUTINE.days`, on top of the waits a fix has (pnpm's
- * `minimumReleaseAge`, mise's for a Node an image brings); a package's release outside its range, on the major pinned,
- * waits `majorDays`. A major (a chart's next, a package's release of a major no copy pinned has) waits to settle as
- * well (`due`): nothing of it is listed until its first release has waited `majorDays`, and then its newest release is
- * listed once that has waited its own days, so a fix that follows the first release is the move, not the release it
- * fixed; past `settleDays` from the first release, the newest that has waited is listed, so a major that releases
- * faster than the wait still comes due. A package's day is npm's publish time and
- * a k3s release's its publication on GitHub, which the registry writes, not the publisher; neither is taken to be
- * later than the day the scan first saw the release. An image and a chart have no such day: the time an image's
- * configuration says it was made, and a chart index's `created`, are their publisher's to write, and a backdated one
- * would list the day it appeared. So an image's tag and a chart's version wait from the day the scan first saw the pin
- * behind them, which the state keeps (`StateRoutine.seen`); with no state to read (a proving run, a repository's
- * first run, a state lost) no image or chart is listed, and the wait starts that day. The wait is kept by the pin and
- * the release, never the release's digest: a tag built again while it waits, or after, is the release it was. A record
- * belongs to the pin as it was (its name, what it pins, and the digests an image's pins hold): once the pin moves,
- * its records are dropped and the wait starts again. Where the newest release is too young and an older one is not,
- * the pin takes the newest that has waited: a package's, a chart's and k3s's from what their registries list, an
- * image's from the tags the state has waiting for the pin, at most `TAGS`, and while they are that many no newer tag
- * is taken up, so a line that tags faster than the wait still comes due. A wait counted from the scan's first sight
- * (an image's, a chart's, and its content's day below) may be `ROUTINE.slackHours` less than its days (state.ts's
- * `waitMs`): the daily scan starts minutes either side of its time, and a day by its own clock is not always 24 hours.
+ * **The wait.** A release is listed once it has waited `WAITS.other` days (policy/vulnerabilities.ts). A major (a
+ * chart's next, a package's release of a major no copy pinned has, or one outside its manifest's range) is one
+ * sentence (`due`): once the major's first release has waited `WAITS.major`, the move is to its newest release that
+ * has waited `WAITS.other`, so a fix that follows the first release is the move, not the release it fixed. A
+ * package's day is npm's publish time and a k3s release's its publication on GitHub, which the registry writes, not
+ * the publisher; neither is taken to be later than the day the scan first saw the release. An image and a chart have
+ * no such day: the time an image's configuration says it was made, and a chart index's `created`, are their
+ * publisher's to write, and a backdated one would list the day it appeared. So an image's tag and a chart's version
+ * wait from the day the scan first saw the pin behind them, which the state keeps (`StateRoutine.seen`); with no
+ * state to read (a proving run, a repository's first run, a state lost) no image or chart is listed, and the wait
+ * starts that day. The wait is kept by the pin and the release, never the release's digest: a tag built again while
+ * it waits, or after, is the release it was. A record belongs to the pin as it was (its name, what it pins, and the
+ * digests an image's pins hold): once the pin moves, its records are dropped and the wait starts again. Where the
+ * newest release is too young and an older one is not, the pin takes the newest that has waited: a package's, a
+ * chart's and k3s's from what their registries list, an image's from the tags the state has waiting for the pin, at
+ * most `TAGS`, and while they are that many no newer tag is taken up, so a line that tags faster than the wait still
+ * comes due. A wait counted from the scan's first sight (an image's, a chart's, and its content's day below) may be
+ * `WAITS.slackHours` less than its days (state.ts's `waitMs`): the daily scan starts minutes either side of its time,
+ * and a day by its own clock is not always 24 hours.
  *
- * **The content's day.** A tag is a name, and its publisher, or whoever holds the account, can push it again: so an
- * image's move lists only at a digest the scan first saw at least `ROUTINE.contentDays` ago, on top of the tag's
- * wait. The state keeps the digests each waiting tag served, with the day each was first seen
- * (`StateRoutine.content`), and the move lists at the digest the tag serves that day where that has waited, or else
- * at the newest it has seen that has, so a tag rebuilt every day comes due all the same, a day behind, and one pushed
- * again after its wait lists at what it was. A digest the tag no longer serves is asked for by itself before it is
- * listed: one the registry answers that it no longer has is forgotten, and the pin waits for the next, while a
- * registry that does not answer forgets nothing, and the pin is unread that day. A pin whose tag has waited and
- * whose content has not is in the listing's `waits`, which `moves.json` gives as `waiting`: it is no move that day,
- * and not a move gone. A chart's pin holds no digest
- * and its index's is not read, so a chart's content is its version, whose day is the first sight its wait already
- * counts from. A package has pnpm's wait, and k3s its release's day on GitHub.
+ * **A move once listed stands** (`stands`): a release the last run listed for the pin as it is stays listed, an
+ * image's at the digest it was listed at, until a newer one has waited its own days or the pin moves. So the day a
+ * wait grows takes no pull request back.
+ *
+ * **The content's days.** A tag is a name, and its publisher, or whoever holds the account, can push it again: so an
+ * image's move lists only at a digest the scan first saw at least `WAITS.other` days ago, on top of the tag's wait.
+ * The state keeps the digests each waiting tag served, with the day each was first seen (`StateRoutine.content`), and
+ * the move lists at the digest the tag serves that day where that has waited, or else at the newest it has seen that
+ * has, so a tag rebuilt every day comes due all the same, its days behind, and one pushed again after its wait lists
+ * at what it was. A digest the tag no longer serves is asked for by itself before it is listed: one the registry
+ * answers that it no longer has is forgotten, and the pin waits for the next, while a registry that does not answer
+ * forgets nothing, and the pin is unread that day. A pin whose tag has waited and whose content has not is in the
+ * listing's `waits`, which `moves.json` gives as `waiting`: it is no move that day, and not a move gone. A chart's
+ * pin holds no digest and its index's is not read, so a chart's content is its version, whose day is the first
+ * sight its wait already counts from.
  *
  * **It never fails the run.** A lookup that fails costs that pin's routine move for the day, with one warning for each
  * source, which never names a lockfile's package: the log is public.
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
-import type { Routine } from '../../../../policy/vulnerabilities.ts';
+import type { Left, Waits } from '../../../../policy/vulnerabilities.ts';
 import { repositoryOfImage } from '../repositories.ts';
 import {
   CANDIDATES,
@@ -114,13 +115,14 @@ const DIRECT = new Set(['dependencies', 'devDependencies', 'optionalDependencies
 
 /**
  * How deadlines.ts reads a pin, shared by `installable`, each answer asked once a run: a repository's tags, a
- * reference's index digest, when the Node an image runs is one mise may install, the runtime stage of an image of
+ * reference's index digest, when the Node an image runs was released, the runtime stage of an image of
  * ours, where a target's pin is written and what it pins now, a chart's versions, a chart's rendering (none when it
  * does not render with our values), and a k3s release.
  */
 export interface Lookups {
   tags(repository: string): Promise<string[]>;
   digest(reference: string): Promise<string>;
+  /** The day the Node an image runs was released, 0 for the one mise.toml pins or none, undefined for one unread. */
   nodeReady(reference: string): Promise<number | undefined>;
   stageOf(target: ReadTarget): { image: string; dockerfile: string; line: number } | undefined;
   where(target: ReadTarget): Where;
@@ -135,8 +137,8 @@ export interface Asked {
   targets: ReadTarget[];
   sources: Pick<Sources, 'file' | 'versions' | 'served'>;
   lookups: Lookups;
-  /** The wait and what is left alone, or none, and then nothing is listed. */
-  policy: Routine | undefined;
+  /** The waits and what is left alone, or none, and then nothing is listed. */
+  policy: Policy | undefined;
   /** The records the last state kept (`State.routine`): when each target was first seen. */
   last?: StateRoutine[] | undefined;
   /** When the scan first saw each content any record of the last state has a day for (state.ts's `sightings`). */
@@ -149,6 +151,12 @@ export interface Asked {
   log?: ((line: string) => void) | undefined;
 }
 
+/** What the listing reads of policy/vulnerabilities.ts: the table of waits, and what is left alone (`ROUTINE.leave`). */
+export interface Policy {
+  waits: Waits;
+  leave: Left[];
+}
+
 /** A release a pin is behind, as the state keeps it, before its move has a place. */
 export type Seen = Omit<StateRoutine, 'move'>;
 
@@ -158,7 +166,7 @@ export interface Listing {
   /** Each release considered, listed or still waiting, with the day it was first seen. */
   records: Seen[];
   /**
-   * Each image whose tag has waited its days and whose content has not waited its own (`ROUTINE.contentDays`): the
+   * Each image whose tag has waited its days and whose content has not waited its own: the
    * first of its digests to come due, and when. Absent where there is none.
    */
   waits?: RoutineWait[] | undefined;
@@ -209,7 +217,7 @@ export function directs(lockfile: string) {
  * with `major` only its majors.
  */
 export function leftAlone(
-  policy: Routine,
+  policy: Pick<Policy, 'leave'>,
   repository: string,
   what: { package: string } | { image: string },
   major: boolean,
@@ -334,11 +342,12 @@ export async function routine(asked: Asked): Promise<Listing> {
   const log = asked.log ?? (() => {});
   const counts = { pins: 0, listed: 0, waiting: 0, current: 0, left: 0, unread: 0 };
   if (!policy) return { behind: [], records: [], counts };
+  const { waits } = policy;
   const { groups, left } = pinned(asked);
   counts.left = left;
   counts.pins = groups.length + left;
   const behind: Behind[] = [];
-  const waits: RoutineWait[] = [];
+  const waiting: RoutineWait[] = [];
   const records = new Map<string, Seen>();
   /** The digests an image's pins hold, in order: what tells a pin from the same pin once it has moved on its tag. */
   const heldOf = (group: Pinned) =>
@@ -358,6 +367,8 @@ export async function routine(asked: Asked): Promise<Listing> {
   const pinOf = (each: { name: string; from: string; held?: string[] | undefined }) =>
     JSON.stringify([each.name, each.from, each.held ?? []]);
   const before = new Map<string, number>();
+  /** Each target the last run listed a move at, by the wait's key: a move once listed stands (`stands`). */
+  const listedAt = new Map<string, Set<string>>();
   /** The digests each waiting tag served, as the last state has them, and the tags it has for each pin. */
   const contents = new Map<string, StateSeen[]>();
   const known = new Map<string, Set<string>>();
@@ -367,6 +378,7 @@ export async function routine(asked: Asked): Promise<Listing> {
     if (Number.isNaN(seen) || !target) continue;
     const key = waitKey(each, target);
     before.set(key, Math.min(before.get(key) ?? seen, seen));
+    if (each.move !== undefined) listedAt.set(key, (listedAt.get(key) ?? new Set()).add(each.to));
     if (target.kind !== 'image') continue;
     contents.set(key, [...(contents.get(key) ?? []), ...(each.content ?? [])]);
     known.set(pinOf(each), (known.get(pinOf(each)) ?? new Set()).add(target.tag));
@@ -376,6 +388,13 @@ export async function routine(asked: Asked): Promise<Listing> {
    * day the scan first saw it for this pin. `own` is the release's day where its registry, not its publisher, gives
    * one, never taken to be later than that first sight; with none (an image, a chart), first sight is its day.
    */
+  /**
+   * Whether the last run listed a move of this pin at this target, an image's at this digest: a move once listed
+   * stands, as a fix's day never moves forward, so the day a wait grows no pull request is taken back to be opened
+   * again. A newer release that has waited its own days still takes its place.
+   */
+  const stands = (group: Pinned, target: Target) =>
+    listedAt.get(waitKey({ ...group, held: heldOf(group) }, target))?.has(targetText(target)) ?? false;
   const waited = (group: Pinned, target: Target, own: number, days: number, also = 0, content?: StateSeen[]) => {
     const held = heldOf(group);
     const key = waitKey({ ...group, held }, target);
@@ -392,29 +411,24 @@ export async function routine(asked: Asked): Promise<Listing> {
       ...(content?.length ? { content } : {}),
     });
     // Counted from the scan's own first sight, the days are less the slack of a scan that starts a little early.
-    const wait = day === seen ? waitMs(days, policy.slackHours) : days * DAY;
-    return day + wait <= now && also <= now;
+    const wait = day === seen ? waitMs(days, waits.slackHours) : days * DAY;
+    return stands(group, target) || (day + wait <= now && also <= now);
   };
   /**
-   * The releases a pin may move to today, of those given newest first, newest first: each that has waited its own
-   * days. A major's (`settling`, its first release and the days that waits) waits as well for the major to settle:
-   * its first release has waited `majorDays`, and either the major's newest has waited its own days, or the first has
-   * waited `settleDays`, after which the newest that has waited is taken. Each release is recorded down to the first
-   * that has waited, so a newer one's wait runs while its major settles.
+   * The releases a pin may move to today, of those given newest first, newest first: each that has waited its days.
+   * A major's (`first`, its first release) is one sentence: once its first release has waited `WAITS.major`, the
+   * move is to its newest release that has waited its own days, so a fix that came in the major's first fortnight is
+   * taken with it. Each release is recorded down to the first that has waited, so a newer one's wait runs meanwhile.
+   * A release the last run listed stands, whatever its major's first has waited.
    */
-  const { settleDays } = policy;
-  function* due<R extends Release>(group: Pinned, releases: R[], settling?: { first: Release; days: number }) {
-    let open = settling ? undefined : true;
+  function* due<R extends Release>(group: Pinned, releases: R[], first?: Release) {
+    let open = first ? undefined : true;
     for (const release of releases) {
       if (!usable(release.target)) continue;
       const ready = waited(group, release.target, release.own, release.days, release.also);
-      if (settling && open === undefined) {
-        const { first, days } = settling;
-        open =
-          waited(group, first.target, first.own, days) && (ready || waited(group, first.target, first.own, settleDays));
-      }
+      if (first && open === undefined) open = waited(group, first.target, first.own, waits.major);
       if (!ready) continue;
-      if (!open) return;
+      if (!open && !stands(group, release.target)) return;
       yield release;
     }
   }
@@ -427,13 +441,20 @@ export async function routine(asked: Asked): Promise<Listing> {
   const usable = (target: Target) => writable({ target, day: now });
   /** A tag that has waited and whose content has not: the first of the digests seen to come due, and when. */
   const contentWait = (group: Pinned, seen: StateSeen[]): Outcome => {
-    const wait = waitMs(policy.contentDays, policy.slackHours);
+    const wait = waitMs(waits.other, waits.slackHours);
     const [first] = seen
       .map((each) => ({ to: readTarget(each.target), until: Date.parse(each.seen) + wait }))
       .filter((each) => each.to && !Number.isNaN(each.until))
       .sort((a, b) => a.until - b.until);
     if (first?.to)
-      waits.push({ kind: group.kind, name: group.name, pins: pinsOf(group), from: group.from, ...first, to: first.to });
+      waiting.push({
+        kind: group.kind,
+        name: group.name,
+        pins: pinsOf(group),
+        from: group.from,
+        ...first,
+        to: first.to,
+      });
     return 'waiting';
   };
 
@@ -453,7 +474,7 @@ export async function routine(asked: Asked): Promise<Listing> {
     const tags = had.includes(latest.tag) || had.length >= TAGS ? had : [...had, latest.tag];
     // The digest alone is wanted: asked with a request a registry does not count as a pull, where the sources have one.
     const served = sources.served ?? lookups.digest;
-    let waiting = false;
+    let behindTag = false;
     for (const each of tags.sort((a, b) => compareTags(b, a))) {
       const digest = await served(`${name}:${each}`);
       // The pin's own tag, serving what the pin holds: nothing there, or older, to move to.
@@ -472,14 +493,16 @@ export async function routine(asked: Asked): Promise<Listing> {
       const content = settle(
         last,
         { target: text, seen: dayText(first) },
-        (seen) => Date.parse(seen.seen) + waitMs(policy.contentDays, policy.slackHours) <= now,
+        (seen) =>
+          Date.parse(seen.seen) + waitMs(waits.other, waits.slackHours) <= now ||
+          (listedAt.get(key)?.has(seen.target) ?? false),
       );
       const due = content.due && readTarget(content.due.target);
       const target = due?.kind === 'image' ? due : today;
       // The wait is from the first day the scan saw the pin behind this tag, whatever digest the tag served then: the
       // day an image says it was made is its publisher's to write. A newer tag that waits still leaves the older ones.
-      waiting = true;
-      if (!waited(group, target, Number.NaN, policy.days, 0, content.kept)) continue;
+      behindTag = true;
+      if (!waited(group, target, Number.NaN, waits.other, 0, content.kept)) continue;
       // The newest tag that has waited: it lists at a digest that has waited its own day, or not yet.
       if (!due) return contentWait(group, content.kept);
       const at = target.digest === digest ? `${name}:${each}` : `${name}@${target.digest}`;
@@ -497,14 +520,15 @@ export async function routine(asked: Asked): Promise<Listing> {
       if (gone) {
         // A digest the tag has moved on from and the registry no longer has: forgotten, and the next is waited for.
         const left = content.kept.filter((seen) => seen !== content.due);
-        waited(group, today, Number.NaN, policy.days, 0, left);
+        waited(group, today, Number.NaN, waits.other, 0, left);
         return contentWait(group, left);
       }
-      // An image that runs Node brings its Node, which waits for mise as Node's own move does.
-      const ready = await lookups.nodeReady(at);
-      return ready !== undefined && ready <= now ? list(group, target) : 'waiting';
+      // An image that runs Node brings its Node, a release of its own, which waits its days from its own day.
+      const node = await lookups.nodeReady(at);
+      const ready = node !== undefined && (node === 0 || node + waits.other * DAY <= now);
+      return ready || (node !== undefined && stands(group, target)) ? list(group, target) : 'waiting';
     }
-    return waiting ? 'waiting' : 'current';
+    return behindTag ? 'waiting' : 'current';
   };
 
   const chart = async (group: Pinned): Promise<Outcome> => {
@@ -522,17 +546,15 @@ export async function routine(asked: Asked): Promise<Listing> {
     const major = !same.length;
     const candidates = (major ? newer.filter((each) => majorOf(each.version) === next) : same).sort(newestFirst);
     // From the first day the scan saw the version: the index's `created` is its publisher's to write. That day is its
-    // content's too, so no wait is less than the content's.
-    const days = Math.max(policy.days, policy.contentDays);
+    // content's too.
+    const days = waits.other;
     const releases = candidates.map((each) => ({
       target: { kind: 'chart', chart: pin.chart, version: each.version, major } as const,
       own: Number.NaN,
       days,
     }));
-    const first = releases.at(-1);
-    const settling = major && first ? { first, days: Math.max(policy.majorDays, policy.contentDays) } : undefined;
     let tried = 0;
-    for (const release of due(group, releases, settling)) {
+    for (const release of due(group, releases, major ? releases.at(-1) : undefined)) {
       // The newest that may be moved to and renders with our values, a few tried: one that does not is passed over.
       if (++tried > CANDIDATES) break;
       if (await lookups.rendered({ ...pin, version: release.target.version })) return list(group, release.target);
@@ -543,11 +565,13 @@ export async function routine(asked: Asked): Promise<Listing> {
   const k3s = async (group: Pinned): Promise<Outcome> => {
     const after = k3sLine(group.from, await lookups.tags(K3S_IMAGE)).reverse();
     if (!after.length) return 'current';
-    for (const release of after.slice(0, CANDIDATES)) {
+    // The whole line, newest first, down to the first that has waited: a line that releases faster than the wait
+    // still comes due, at the newest release old enough.
+    for (const release of after) {
       // A tag with no published, stable release is nothing to install.
       const read = await lookups.k3s(release);
       const target: Target = { kind: 'k3s', release };
-      if (read && usable(target) && waited(group, target, time(read.published), policy.days))
+      if (read && usable(target) && waited(group, target, time(read.published), waits.other))
         return list(group, target);
     }
     return 'waiting';
@@ -578,27 +602,36 @@ export async function routine(asked: Asked): Promise<Listing> {
     // What the range admits; only when it admits nothing newer, the newest outside it, a major.
     const outside = !admitted.length;
     if (outside && leftAlone(policy, repository, { package: group.name }, true)) return 'left';
-    const release = (each: { version: string; published?: string | undefined }, days: number) => {
+    const release = (each: { version: string; published?: string | undefined }) => {
       const target: Target = { kind: 'version', versions: [each.version] };
       const published = time(each.published);
-      return { target, own: published, days, also: published + asked.minimumReleaseAge * 60_000 };
+      return { target, own: published, days: waits.other, also: published + asked.minimumReleaseAge * 60_000 };
     };
-    // Newest first, in runs of one major: a release of the pinned major waits its days, or `majorDays` outside the
-    // range; one of another major waits its days, and its major waits to settle (`due`), from its first release.
+    // Newest first, in runs of one major: a release the range admits waits its days. One of a major no copy pinned
+    // has, or outside the range on the major pinned (a major whatever its numbers), waits as a major does (`due`),
+    // from the first release of that major, or of its caret line outside the range.
+    const lineOf = (version: string) => {
+      const [major = '0', minor = '0'] = version.split('.');
+      return major !== '0' ? major : minor !== '0' ? `0.${minor}` : version;
+    };
     const runs: { major: string | undefined; releases: ReturnType<typeof release>[] }[] = [];
+    const majorOfRelease = (version: string) =>
+      isMajor({ kind: 'version', versions: [version] }, group.from)
+        ? `major ${majorOf(version)}`
+        : outside
+          ? `line ${lineOf(version)}`
+          : undefined;
     for (const candidate of outside ? newer : admitted) {
-      const crosses = isMajor({ kind: 'version', versions: [candidate.version] }, group.from);
-      const major = crosses ? majorOf(candidate.version) : undefined;
-      const days = crosses ? policy.days : outside ? policy.majorDays : policy.days;
+      const major = majorOfRelease(candidate.version);
       const last = runs.at(-1);
-      if (last && last.major === major) last.releases.push(release(candidate, days));
-      else runs.push({ major, releases: [release(candidate, days)] });
+      if (last && last.major === major) last.releases.push(release(candidate));
+      else runs.push({ major, releases: [release(candidate)] });
     }
     for (const run of runs) {
       const oldest =
-        run.major === undefined ? undefined : newer.findLast((each) => majorOf(each.version) === run.major);
-      const settling = oldest && { first: release(oldest, policy.days), days: policy.majorDays };
-      for (const found of due(group, run.releases, settling)) return list(group, found.target, outside);
+        run.major === undefined ? undefined : newer.findLast((each) => majorOfRelease(each.version) === run.major);
+      for (const found of due(group, run.releases, oldest && release(oldest)))
+        return list(group, found.target, outside);
     }
     return 'waiting';
   };
@@ -655,7 +688,7 @@ export async function routine(asked: Asked): Promise<Listing> {
           ? -1
           : 1,
   );
-  return { behind, records: sorted, counts, ...(waits.length ? { waits } : {}) };
+  return { behind, records: sorted, counts, ...(waiting.length ? { waits: waiting } : {}) };
 }
 
 /**
@@ -677,8 +710,8 @@ export function recorded(records: Seen[], list: Move[]): StateRoutine[] {
 }
 
 /** What the log says of the listing: counts alone. */
-export function summary(listing: Listing, policy: Routine | undefined, lookups: { made: number; kept: number }) {
+export function summary(listing: Listing, policy: Policy | undefined, lookups: { made: number; kept: number }) {
   if (!policy) return "Routine moves: main's policy/vulnerabilities.ts sets no wait for them, so none is listed.";
   const { counts } = listing;
-  return `Routine moves: ${counts.pins} pins read, ${counts.listed} behind and listed, ${counts.waiting} waiting for a release to be ${policy.days} days old (a major's first ${policy.majorDays}), ${counts.left} left alone, ${counts.unread} not read. Lookups: ${lookups.made} made, ${lookups.kept} of them answered from the day's.`;
+  return `Routine moves: ${counts.pins} pins read, ${counts.listed} behind and listed, ${counts.waiting} waiting for a release to be ${policy.waits.other} days old (a major's first ${policy.waits.major}), ${counts.left} left alone, ${counts.unread} not read. Lookups: ${lookups.made} made, ${lookups.kept} of them answered from the day's.`;
 }

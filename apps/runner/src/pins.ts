@@ -769,7 +769,7 @@ export async function moveNode(
 /**
  * Moves a base image: each `FROM` of it at `from` to `to`, a tag and its digest, once its registry serves that digest
  * under the image's own repository, asked for by the digest (`servedAt`). The tag need not serve it now: the scan lists
- * a move at the newest digest of the tag that has waited its day (`ROUTINE.contentDays`, policy/vulnerabilities.ts),
+ * a move at the newest digest of the tag that has waited its days (`WAITS`, policy/vulnerabilities.ts),
  * which a tag rebuilt since no longer serves. What ties the digest to the tag is the scan alone: its sealed state
  * records that the tag served the digest and when, and the review gate makes the move from the same sealed
  * `moves.json`. A digest the registry does not have under that repository, or does not answer for, is refused. `from` is

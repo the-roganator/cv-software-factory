@@ -50,7 +50,7 @@ import {
 } from '../../../../apps/factory/src/vulnerabilities/state.ts';
 import { compareVersions, majorOf } from '../../../../apps/factory/src/vulnerabilities/versions.ts';
 import { REGISTRY as NPM, OWN_PNPM, OWN_PNPM_FLAG, pnpmAge } from '../../../../apps/runner/src/pins.ts';
-import { ROUTINE } from '../../../../policy/vulnerabilities.ts';
+import { WAITS } from '../../../../policy/vulnerabilities.ts';
 import { READ_THE_SCAN } from './decide.ts';
 import { BIN, MAIN_CHECKOUT, RUNS, SKILL, STATE } from './paths.ts';
 
@@ -113,7 +113,7 @@ export interface Pick {
 
 export interface Asked {
   side: Pick['side'];
-  /** The scan's wait for the lane under test, in days: a routine update's is `ROUTINE.days`. */
+  /** The scan's wait for the lane under test, in days: a routine update's is `WAITS.other`. */
   waitDays: number;
   /** How long the run needs the pick to hold: a baseline and its scan. */
   runHours: number;
@@ -465,7 +465,7 @@ interface Options {
 function options(args: string[]): Options {
   const out: Options = {
     side: 'held',
-    waitDays: ROUTINE.days,
+    waitDays: WAITS.other,
     runHours: 4,
     again: false,
     scanWait: 30,
@@ -504,7 +504,7 @@ async function pickToday(o: Options) {
     side: o.side,
     waitDays: o.waitDays,
     runHours: o.runHours,
-    marginHours: ROUTINE.slackHours,
+    marginHours: WAITS.slackHours,
     pnpmMinutes,
     now,
   });

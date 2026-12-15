@@ -6,10 +6,10 @@ import {
   stateOf,
 } from '../../../../apps/factory/src/vulnerabilities/deadlines.ts';
 import { moves, movesFile, pinsOf } from '../../../../apps/factory/src/vulnerabilities/moves.ts';
-import { recorded, routine } from '../../../../apps/factory/src/vulnerabilities/routine.ts';
+import { type Policy, recorded, routine } from '../../../../apps/factory/src/vulnerabilities/routine.ts';
 import type { Handoff, ReadTarget } from '../../../../apps/factory/src/vulnerabilities/scan.ts';
 import { newKey, open, readKey, type StateRoutine, seal } from '../../../../apps/factory/src/vulnerabilities/state.ts';
-import { ROUTINE, type Routine } from '../../../../policy/vulnerabilities.ts';
+import { ROUTINE, WAITS } from '../../../../policy/vulnerabilities.ts';
 import {
   type Asked,
   carries,
@@ -531,7 +531,10 @@ const LOCKFILE: ReadTarget = {
  * The scan's own listing of a copy whose root manifest pins one package (deadlines.ts's order: `assess`, `routine`,
  * `moves`, `recorded`), on npm's answer for it: its `moves.json` as it is written, and its state, sealed and opened.
  */
-async function scanned(name: string, range: string, version: string, body: NpmAnswer, now: number, policy: Routine) {
+/** The scan's policy with a routine update's wait at the three days these recorded releases were picked for. */
+const THREE: Policy = { waits: { ...WAITS, other: 3 }, leave: ROUTINE.leave };
+
+async function scanned(name: string, range: string, version: string, body: NpmAnswer, now: number, policy: Policy) {
   const never = async (): Promise<never> => {
     throw new Error('asked of a registry no package needs');
   };
@@ -601,7 +604,7 @@ const readOf = (pick: Pick, made: Awaited<ReturnType<typeof scanned>>): HeldRead
 
 describe('the verdict, on a state the scan’s own code wrote', () => {
   it('passes on today’s pick: the scan lists no move, and its state has the young release with no move', async () => {
-    const made = await scanned(PICK.package, PICK.range, PICK.pin.version, ELECTRON, NOW + HOUR, ROUTINE);
+    const made = await scanned(PICK.package, PICK.range, PICK.pin.version, ELECTRON, NOW + HOUR, THREE);
     expect(made.counts).toMatchObject({ pins: 1, listed: 0, waiting: 1 });
     expect(made.file.moves).toEqual([]);
     expect(made.state.routine).toEqual([
@@ -625,7 +628,7 @@ describe('the verdict, on a state the scan’s own code wrote', () => {
     const now = Date.parse('2026-12-10T12:00:00Z');
     const body = asOf(ELECTRON, now);
     const pick = picked('electron-to-chromium', body, { now });
-    const made = await scanned(pick.package, pick.range, pick.pin.version, body, now + HOUR, ROUTINE);
+    const made = await scanned(pick.package, pick.range, pick.pin.version, body, now + HOUR, THREE);
     expect(made.file.moves).toEqual([]);
     expect(made.state.routine?.map((each) => [each.from, each.to, each.move])).toEqual([
       ['1.5.501', 'version 1.5.502', undefined],
@@ -643,7 +646,7 @@ describe('the verdict, on a state the scan’s own code wrote', () => {
   it('fails on a scan that lists the young release: one whose wait is shorter than the pick’s', async () => {
     // caniuse-lite 1.0.30001833 is 2.7 days old: a scan that waits two days lists it, under the three the pick holds it to.
     const pick = picked('caniuse-lite', CANIUSE);
-    const hasty = { ...ROUTINE, days: 2 };
+    const hasty = { ...THREE, waits: { ...THREE.waits, other: 2 } };
     const made = await scanned(pick.package, pick.range, pick.pin.version, CANIUSE, NOW + HOUR, hasty);
     expect(made.file.moves).toHaveLength(1);
     expect(made.state.routine).toEqual([expect.objectContaining({ move: 1, to: 'version 1.0.30001833' })]);
@@ -655,7 +658,7 @@ describe('the verdict, on a state the scan’s own code wrote', () => {
 
   it('is written a move for the release that has waited, and a record with none for the one after it', async () => {
     const pick = picked('electron-to-chromium', ELECTRON, { side: 'moves' });
-    const made = await scanned(pick.package, pick.range, pick.pin.version, ELECTRON, NOW + HOUR, ROUTINE);
+    const made = await scanned(pick.package, pick.range, pick.pin.version, ELECTRON, NOW + HOUR, THREE);
     expect(made.file.moves).toHaveLength(1);
     expect(made.state.routine?.map((each) => [each.from, each.to, each.move])).toEqual([
       ['1.5.505', `version ${pick.target}`, 1],
@@ -666,7 +669,7 @@ describe('the verdict, on a state the scan’s own code wrote', () => {
   it('would wait a major’s days, not these, were the manifest to name the pin alone', async () => {
     // Why the set-up's range is a caret: outside its range, a release that has waited three days is no move for seven.
     const pick = picked('electron-to-chromium', ELECTRON, { side: 'moves' });
-    const exact = await scanned(pick.package, pick.pin.version, pick.pin.version, ELECTRON, NOW + HOUR, ROUTINE);
+    const exact = await scanned(pick.package, pick.pin.version, pick.pin.version, ELECTRON, NOW + HOUR, THREE);
     expect(exact.file.moves).toEqual([]);
     expect(exact.counts).toMatchObject({ listed: 0, waiting: 1 });
   });

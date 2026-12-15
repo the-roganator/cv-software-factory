@@ -242,7 +242,7 @@ export async function carry(
   // With no day for an image's content to wait, which no one scan can show: the path is from a fix that is listed.
   const judged = await assess(handoff, sources, NOW, undefined, {
     ...POLICY,
-    ROUTINE: { ...POLICY.ROUTINE, contentDays: 0 },
+    WAITS: { critical: 0, high: 0, other: 0, major: 0, slackHours: 0 },
   });
   const context: Context = {
     repository: APP,

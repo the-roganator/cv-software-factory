@@ -162,14 +162,14 @@ describe("the copies' scan, putting its state's sightings back", () => {
     // The first scan after a reset, with no state: the fix's content is first seen now, and waits its day.
     const now = Date.now();
     const first = found(now);
-    const [waits] = contentWaits(first, ['postgres'], undefined, 1, now);
+    const [waits] = contentWaits(first, ['postgres'], undefined, () => 1, now);
     expect(first.at[0]).toBeGreaterThan(now);
     const state: State = { version: 1, repository: REPOSITORY, run: RUN, findings: [finding(waits, day(9 * DAY))] };
     // The scan after it, on the state the step put back: the same target, installable now.
     const last = { state: aged(state, '2'), keyOf: () => 'postgres' };
     const later = Date.now();
     const second = found(later);
-    contentWaits(second, ['postgres'], last, 1, later);
+    contentWaits(second, ['postgres'], last, () => 1, later);
     expect(second.fixes[0]).toEqual(target);
     expect(second.at[0]).toBeLessThanOrEqual(later);
   });

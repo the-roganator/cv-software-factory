@@ -537,8 +537,9 @@ export interface Waiting {
   from: string;
   lockfile: false;
   /**
-   * `content`: its target's content (an image's digest, a chart's version) has not waited `ROUTINE.contentDays` since
-   * the scan first saw it. `no-better`: no release read has fewer findings than the pin, worst severity first, though
+   * `content`: its target has not waited its days (policy/vulnerabilities.ts's `WAITS`): an image's digest or a
+   * chart's version since the scan first saw it, a tool's, Node's or k3s's release since it was published.
+   * `no-better`: no release read has fewer findings than the pin, worst severity first, though
    * one no longer has a finding of it.
    */
   why: WaitingWhy;

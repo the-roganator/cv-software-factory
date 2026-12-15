@@ -1211,7 +1211,9 @@ snapshots:
     const both: Get = async (url, init) => {
       if (!url.startsWith('https://registry.npmjs.org/')) return get(url, init);
       asked.push(url);
-      const [name = '', version = ''] = url.slice('https://registry.npmjs.org/'.length).split('/');
+      const [name = '', version] = url.slice('https://registry.npmjs.org/'.length).split('/');
+      // A package's own record gives when each release came out; a release's, what it names.
+      if (version === undefined) return Response.json({ name, time: { '1.65.1': '2026-11-01T00:00:00Z' } });
       const needs = name === 'playwright-core' ? {} : { 'playwright-core': version };
       return Response.json({ name: decodeURIComponent(name), version, dependencies: needs });
     };
@@ -1229,8 +1231,10 @@ snapshots:
     ]);
     expect(asked).toEqual([
       'https://registry.npmjs.org/playwright/1.65.1',
+      'https://registry.npmjs.org/playwright-core',
       'https://registry.npmjs.org/playwright-core/1.65.1',
       'https://registry.npmjs.org/@playwright%2Ftest/1.65.1',
+      'https://registry.npmjs.org/playwright-core',
     ]);
     // An image that waited a routine update's days lets nothing in, and asks npm nothing.
     asked.length = 0;
@@ -1420,6 +1424,10 @@ ${LOCK('5.0.5', '4.2.1')}
         peerDependencies: { peer: '1.0.0' },
         devDependencies: { built: '1.0.0' },
       },
+      // Each published in the quarter-hour of the release, long enough ago.
+      '@vitest%2Frunner': { time: { '5.1.0': '2026-11-01T07:16:00Z' } },
+      'vitest-linux-x64': { time: { '5.1.0': '2026-11-01T07:20:00Z' } },
+      'vitest-darwin-arm64': { time: { '5.1.0': '2026-11-01T07:23:00Z' } },
     });
     await writePins(dir, { ...VITEST, days: 1 }, tools(pnpm, get));
     expect(runs).toEqual([
@@ -1434,6 +1442,46 @@ ${LOCK('5.0.5', '4.2.1')}
         'Infinity',
       ],
     ]);
+  });
+
+  it('lets in an exact dependency only once it has itself waited the move’s days, less the scan’s slack', async () => {
+    const DAY = 86_400_000;
+    const judged = Date.parse('2026-12-15T05:00:00Z');
+    const flags = (published: number, days: number) => {
+      const { get } = npm({
+        'vitest/5.1.0': { name: 'vitest', version: '5.1.0', optionalDependencies: { 'vitest-linux-x64': '5.1.0' } },
+        'vitest-linux-x64': { time: { '5.1.0': new Date(published).toISOString() } },
+      });
+      return ownExclusions([{ name: 'vitest', version: '5.1.0' }], days, get, judged);
+    };
+    const both = [`${EXCLUDE}vitest-linux-x64@5.1.0`, `${EXCLUDE}vitest@5.1.0`];
+    const alone = [`${EXCLUDE}vitest@5.1.0`];
+    const SLACK = 2 * 3_600_000;
+    for (const days of [1, 3]) {
+      // Published beside a release that has just waited its days: in. A millisecond inside the days less the slack: out,
+      // and pnpm then holds it to seven days, which refuses the move as young.
+      expect(await flags(judged - days * DAY, days), String(days)).toEqual(both);
+      expect(await flags(judged - days * DAY + SLACK, days), String(days)).toEqual(both);
+      expect(await flags(judged - days * DAY + SLACK + 1, days), String(days)).toEqual(alone);
+      expect(await flags(judged - 3_600_000, days), String(days)).toEqual(alone);
+    }
+    // A release npm has no day for (one named before it is published) refuses the move for the day.
+    const { get } = npm({
+      'vitest/5.1.0': { name: 'vitest', version: '5.1.0', dependencies: { later: '9.9.9' } },
+      later: { time: { '1.0.0': '2026-01-01T00:00:00Z' } },
+    });
+    await expect(ownExclusions([{ name: 'vitest', version: '5.1.0' }], 1, get, judged)).rejects.toThrow(
+      "npm's record of vitest@5.1.0 could not be read (nor when npm published later@9.9.9, which it names), so what it brings cannot be let in with it: the move waits for a run that reads it.",
+    );
+  });
+
+  it('never tells pnpm a time to come: a scan’s time ahead of the clock is the clock’s', async () => {
+    const { pnpm, runs } = fakePnpm(() => {});
+    const before = Date.now();
+    await pnpmAsOf(pnpm, before + 30 * 86_400_000)(checkout({ 'package.json': '{}\n' }), ['install']);
+    const at = Date.parse(runs[0]?.[1]?.split('=')[1] ?? '');
+    expect(at).toBeGreaterThanOrEqual(before);
+    expect(at).toBeLessThanOrEqual(Date.now());
   });
 
   it('lets in nothing a record names that is no package at a version', async () => {

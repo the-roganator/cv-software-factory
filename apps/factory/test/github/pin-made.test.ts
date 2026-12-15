@@ -259,6 +259,11 @@ describe('the moves the scan made with the pin step', () => {
     expect(daysFor({ ecosystem: 'npm', name: 'example-a', to: '1.0.2' }, moves)).toBeUndefined();
     expect(daysFor({ ecosystem: 'docker', name: 'example-a', to: '1.0.1' }, moves)).toBeUndefined();
     expect(daysFor({ ecosystem: 'npm', name: 'example-c', to: '1.0.1' }, moves)).toBeUndefined();
+    // A package at two versions is two of the scan's moves and one of the line's, its targets joined: the fewest days
+    // of its copies, each listed after its own, and none where the scan lists no move for one of them.
+    const other = { ...npm(3, 'example-a', '2.0.0', '2.0.3', 6), findings: [] };
+    expect(daysFor({ ecosystem: 'npm', name: 'example-a', to: '1.0.1,2.0.3' }, [critical, other])).toBe(1);
+    expect(daysFor({ ecosystem: 'npm', name: 'example-a', to: '1.0.1,3.0.0' }, [critical, other])).toBeUndefined();
     // Two of the scan's that read as the one move: the longer wait.
     expect(
       daysFor({ ecosystem: 'npm', name: 'example-a', to: '1.0.1' }, [critical, { ...critical, findings: [] }]),

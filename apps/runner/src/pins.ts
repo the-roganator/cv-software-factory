@@ -427,17 +427,21 @@ export function lockedEntries(lock: string): string[] {
  * What a fix on a lane shorter than a routine update's is let in early by: each fixed release, by its name and
  * version, and each package that release names at one exact version among its `dependencies` and
  * `optionalDependencies`, as npm's own record of the release gives them (a platform's build, published beside it).
- * Whoever published the fixed release chose those versions in the same act, so they are trusted as far as it is, and
- * no further: one level deep, and never a range, whose releases wait a routine update's days as anything else the
- * move resolves does. Nothing for a move that waits those days or longer.
+ * Whoever published the fixed release chose those versions, so they are trusted as far as it is, and no further: one
+ * level deep, never a range, whose releases wait a routine update's days as anything else the move resolves does, and
+ * only once the named release has itself waited the move's days at `now`, the scan's time, by npm's own publish time
+ * of it, less the scan's slack (`WAITS.slackHours`, which covers a build published beside its release, minutes after).
+ * One that has not gets no exclusion, so pnpm holds it to the routine days and refuses the move as young. Nothing for
+ * a move that waits those days or longer.
  *
- * A release's record never changes, so the scan's step and the review gate read the same. A registry that does not
- * answer, or answers with anything but that release's record, refuses the move for the day.
+ * A release's record and its publish time never change, so the scan's step and the review gate read the same. A
+ * registry that does not answer, or answers with anything but that release's record, refuses the move for the day.
  */
 export async function ownExclusions(
   releases: readonly { name: string; version: string }[],
   days: number,
   get: Get | undefined,
+  now = Date.now(),
 ): Promise<string[]> {
   if (days >= WAITS.other) return [];
   const flags = new Set<string>();
@@ -466,9 +470,13 @@ export async function ownExclusions(
       if (named === undefined) continue;
       if (typeof named !== 'object' || named === null || Array.isArray(named))
         throw unread(`its ${field} are not a list of packages`);
-      for (const [dependency, spec] of Object.entries(named))
-        if (PACKAGE.test(dependency) && typeof spec === 'string' && VERSION.test(spec))
+      for (const [dependency, spec] of Object.entries(named)) {
+        if (!PACKAGE.test(dependency) || typeof spec !== 'string' || !VERSION.test(spec)) continue;
+        const out = await publishedAt(dependency, spec, get);
+        if (out === undefined) throw unread(`nor when npm published ${dependency}@${spec}, which it names`);
+        if (now - Date.parse(out) >= days * DAY_MS - WAITS.slackHours * 3_600_000)
           flags.add(excluded(dependency, spec));
+      }
     }
   }
   return [...flags].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
@@ -495,7 +503,7 @@ export async function ownExclusions(
  * (`ownExclusions`). pnpm knows no lane, so that the fixed release has waited its own days is the scan's to hold,
  * which lists the move only then.
  */
-export async function movePackage(dir: string, move: Move, pnpm: Pnpm, get?: Get): Promise<void> {
+export async function movePackage(dir: string, move: Move, pnpm: Pnpm, get?: Get, now = Date.now()): Promise<void> {
   // A package at two versions: each copy to the target on its own line, the older line first.
   const tos = move.to.split(',').map((each) => each.trim());
   const froms = move.from.split(',').map((each) => each.trim());
@@ -509,7 +517,8 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm, get?: Get
     const unmet = copies.find((each) => each.from === undefined);
     if (unmet && copies.every((each) => each.from === undefined))
       throw new PinsRefused(`${move.name} is at no version on the line of ${unmet.to}: ${move.from}.`);
-    for (const { to, from } of copies) if (from !== undefined) await movePackage(dir, { ...move, from, to }, pnpm, get);
+    for (const { to, from } of copies)
+      if (from !== undefined) await movePackage(dir, { ...move, from, to }, pnpm, get, now);
     return;
   }
   if (!VERSION.test(move.to)) throw new PinsRefused(`${move.to} is not a version, so ${move.name} cannot move to it.`);
@@ -552,7 +561,7 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm, get?: Get
   // Every project of a workspace, when the checkout is one, so a nested project's copy moves too.
   const workspace = /^packages:/m.test(await readFile(join(dir, 'pnpm-workspace.yaml'), 'utf8').catch(() => ''));
   const what = move.routine ? `${move.name}@${move.to}` : move.name;
-  const early = await ownExclusions([{ name: move.name, version: move.to }], daysOf(move), get);
+  const early = await ownExclusions([{ name: move.name, version: move.to }], daysOf(move), get, now);
   // pnpm's own guards (a release younger than its age, a weaker provenance, a version it cannot record) refuse here.
   await pnpm(dir, [...early, 'update', ...(workspace ? ['--recursive'] : []), what, '--depth', 'Infinity']).catch(
     (error: unknown) => {
@@ -580,11 +589,29 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm, get?: Get
   }
   const below = lockedVersions(after, move.name).filter((v) => itsOwn(v) && compareVersions(v, move.to) < 0);
   if (below.length) {
+    // A target still inside the days pnpm was held to, with no shorter lane to let it in, is what kept the copy below
+    // it: young, which waits, and no override's to mend. Only the line can meet it, where it has no days for the move.
+    const out = daysOf(move) >= WAITS.other ? await publishedAt(move.name, move.to, get) : undefined;
+    if (out !== undefined && now - Date.parse(out) < WAITS.other * DAY_MS)
+      throw young(`${move.name} ${move.to}`, out, move);
     const parents = below.flatMap((v) => parentsAt(after, move.name, v));
     throw new PinsHeld(
       'pnpm-workspace.yaml',
       `${move.name} stays at ${below.join(', ')}: ${parents.length ? parents.join(', ') : 'its parents'} admit no ${move.to}, so it needs an override in pnpm-workspace.yaml`,
     );
+  }
+}
+
+/** When npm published a release, by its registry's own record of the package; nothing where that is not read. */
+async function publishedAt(name: string, version: string, get: Get | undefined): Promise<string | undefined> {
+  if (!get || !PACKAGE.test(name)) return undefined;
+  try {
+    const response = await get(`${REGISTRY}${name.replace('/', '%2F')}`);
+    if (!response.ok) return undefined;
+    const time = ((await response.json()) as { time?: Record<string, unknown> } | null)?.time?.[version];
+    return typeof time === 'string' && !Number.isNaN(Date.parse(time)) ? time : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -753,7 +780,8 @@ export function pnpmAsOf(pnpm: Pnpm, asOf: number): Pnpm {
     const minutes = Math.max(pnpmAge(await read('pnpm-workspace.yaml')), WAITS.other * 24 * 60);
     await pnpm(dir, [
       `--config.minimum-release-age=${minutes}`,
-      `--config.reference-time=${new Date(asOf).toISOString()}`,
+      // Never a time to come: a scan's time is behind every run that uses it, and one ahead would loosen the days.
+      `--config.reference-time=${new Date(Math.min(asOf, Date.now())).toISOString()}`,
       ...lockedEntries(await read('pnpm-lock.yaml')).map((entry) => `${EXCLUDE}${entry}`),
       ...args,
     ]);
@@ -818,8 +846,8 @@ async function nodeBehind(dir: string, to: string, get: Get, except?: string): P
 }
 
 /**
- * The step's refusal of Node's release or a tool's that has not waited its move's days, in the words the worker reads
- * the kind of the refusal from (`refusalKind`, apps/factory/src/github/pins.ts).
+ * The step's refusal of a release that has not waited its move's days (Node's, a tool's, or a fix's target that the
+ * days pnpm was held to kept out), in the words the worker reads the kind of the refusal from (`refusalKind`, apps/factory/src/github/pins.ts).
  */
 const young = (what: string, cameOut: string, move: Pick<Move, 'days'>) =>
   new PinsRefused(
@@ -951,6 +979,7 @@ export async function moveLibrary(
   pnpm: Pnpm,
   days: number = WAITS.other,
   get?: Get,
+  now = Date.now(),
 ): Promise<void> {
   const library = libraryOf(image);
   if (!library) return;
@@ -973,6 +1002,7 @@ export async function moveLibrary(
     library.map((name) => ({ name, version: release })),
     days,
     get,
+    now,
   );
   await pnpm(dir, [
     ...early,
@@ -1133,11 +1163,11 @@ export async function writePins(dir: string, move: Move, tools: PinTools): Promi
     // An image one release with a library brings it: the lockfile's copies, to the release its tag names.
     if (libraryOf(move.name)) {
       const tag = move.to.split('@')[0] ?? '';
-      await withPnpm(() => moveLibrary(dir, move.name, tag, tools.pnpm, daysOf(move), tools.get));
+      await withPnpm(() => moveLibrary(dir, move.name, tag, tools.pnpm, daysOf(move), tools.get, tools.now));
     }
     return;
   }
-  await withPnpm(() => movePackage(dir, move, tools.pnpm, tools.get));
+  await withPnpm(() => movePackage(dir, move, tools.pnpm, tools.get, tools.now));
 }
 
 async function refuseUnlessRegistry(dir: string, workspace = false): Promise<void> {

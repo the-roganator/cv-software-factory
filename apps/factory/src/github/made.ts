@@ -327,22 +327,30 @@ export const waitStep = (move: Pick<ReadMove, 'findings' | 'major'>): { days: nu
 /**
  * The days of the scan's move that a move sent to the line is (`waitStep`): the one whose reading
  * as a signal (`moveOf`) has its ecosystem, its name and its target. The longest where two are; none where the scan
- * lists no such move, and the step then holds it a routine update's days.
+ * lists no such move, and the step then holds it a routine update's days. A line's move of a package at two versions
+ * joins two of the scan's (`sendsOf`): each of its targets is found so, and the move has the fewest days among them,
+ * since the scan listed each target only once it had waited its own.
  */
 export function daysFor(
   sent: Pick<PinStepMove, 'ecosystem' | 'name' | 'to'>,
   moves: readonly ReadMove[],
 ): number | undefined {
-  const days = moves.flatMap((move) => {
-    const made = moveOf(move.repository, move);
-    return typeof made !== 'string' &&
-      made.ecosystem === sent.ecosystem &&
-      made.name === sent.name &&
-      made.to === sent.to
-      ? [waitStep(move).days]
-      : [];
-  });
-  return days.length ? Math.max(...days) : undefined;
+  const days: number[] = [];
+  // A package at two versions is two of the scan's moves and one of the line's, its targets joined: each by its own.
+  for (const target of sent.to.split(',')) {
+    const own = moves.flatMap((move) => {
+      const made = moveOf(move.repository, move);
+      return typeof made !== 'string' &&
+        made.ecosystem === sent.ecosystem &&
+        made.name === sent.name &&
+        made.to.split(',').includes(target)
+        ? [waitStep(move).days]
+        : [];
+    });
+    if (!own.length) return undefined;
+    days.push(Math.max(...own));
+  }
+  return Math.min(...days);
 }
 
 /**

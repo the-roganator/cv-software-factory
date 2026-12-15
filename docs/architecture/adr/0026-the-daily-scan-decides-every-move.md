@@ -25,7 +25,7 @@ Both are made, reviewed and merged the same way. A pin with a fix that day gets 
 
 - **One table, by why the pin moves.** A fix that clears a Critical waits one day, a High's three, and anything else seven: a fix that clears a Medium or a Low, and a routine update. A move across a major that clears no Critical waits fourteen: a fix's own release, and for a routine update the major's first release, after which the move is to its newest release that is seven days old.
 - **Every kind of pin reads it.** A package, an image and its content, a chart, k3s, Node and a tool differ only in the day the count starts from, which is always a date the publisher cannot write: npm's publish time, GitHub's publication of a release, Node's release index, or for an image's digest and a chart's version the day the scan first saw it.
-- **Only the scanner's own rating shortens a wait.** A finding's deadline takes the higher of the scanner's rating and the publisher's (ADR 0013). Its wait takes the scanner's alone, so the party that ships a release cannot rate it into the shortest wait.
+- **The rating reported for a finding picks its wait.** It is the advisory source's own: GitHub's advisory for a package, the distribution's for an operating system's package, Node's for Node's.
 
 ### Who makes each move
 
@@ -78,11 +78,11 @@ The scan must remember things from one run to the next: the day each finding was
 1. **The issue discloses the vulnerability.** A move's package and advisory are public from when its issue opens, before its fix merges. Nothing bounds this. Dependabot's own pull request would make them public the same way.
 2. **`moves.json` is not sealed whole.** Its counts, its moves' places and the waiting entries' key fields are held to the sealed state. Some fields are the public artifact's word alone, such as its judged time, a move's name and pins where it is not a lockfile's, and a deadline. What bounds it: the artifact is read only from a run of the scan on `main`, a time in the future is refused, and a move is written only where the file still holds what the move is from.
 3. **One reverted package holds its lockfile group.** The pin step makes a lockfile group whole, so the group waits until the reverted package's target changes. What bounds it: each of the group's other moves says so in an issue of its own, and any can be made by hand.
+4. **Whoever rates an advisory can shorten a wait to one day.** The wait is picked by the advisory source's rating. A package's is GitHub's advisory, whose severity a maintainer proposes and GitHub's review sets; a distribution rates the advisories of the packages it also ships. What bounds it: no wait is under a day, which is what every fix waited before the table, and GitHub's review stands between a maintainer and a package's rating. The guard planned for the short lanes is a check of each release's own facts, under which an odd release takes the long wait; it is planned, and not what holds today.
 
 ## Consequences
 
 - A fix of an image or a chart lists one, three, seven or fourteen days after the scan first sees its release. A run with no state starts that wait again for every image and chart.
-- A Critical or High that Node rates in Node itself waits seven days, as the scanner rates none of Node's own advisories.
 - Where the move stays within the major and the next major clears more, the pin moves twice: the major is listed after the first move has merged.
 - A chart whose move is its major and clears no Critical is held at Guarded as any such major is, so the finding it clears waits for the owner or for Lights-out. One that clears a Critical is a `move`.
 - A scan that stops holds every move in both repositories within 36 hours, and nothing else.

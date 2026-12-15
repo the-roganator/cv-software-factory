@@ -98,15 +98,7 @@ export interface Made {
  * them is one.
  */
 export const trivysCritical = (finding: Pick<MoveFinding, 'severity' | 'type'>): boolean =>
-  trivys(finding) === 'CRITICAL';
-
-/**
- * A finding's rating by Trivy alone, as the state gives it: what picks how long the move that clears it waits
- * (policy/vulnerabilities.ts's `waitDays`, as the scan picks it by deadlines.ts's `trivysOwn`). One of Node's own,
- * which Node rates, shortens no wait.
- */
-export const trivys = (finding: Pick<MoveFinding, 'severity' | 'type'>): MoveFinding['severity'] | 'UNKNOWN' =>
-  finding.type === 'node' ? 'UNKNOWN' : finding.severity;
+  finding.severity === 'CRITICAL' && finding.type !== 'node';
 
 /**
  * Whether the review gate names a move `major` (scripts/move.ts): across a major, clearing no Critical by Trivy's own

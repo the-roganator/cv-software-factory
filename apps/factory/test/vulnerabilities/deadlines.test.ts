@@ -416,7 +416,7 @@ describe('a finding’s deadline', () => {
     expect(rows[0]?.installable).toBe(at('2026-10-20T00:00:00Z'));
   });
 
-  it('dates Node’s fix, where mise.toml pins Node, from the day the release has waited its days: seven, whatever Node rates it', async () => {
+  it('dates Node’s fix, where mise.toml pins Node, from the day the release has waited its days: a High’s three, by Node’s own rating', async () => {
     const finding: Finding = { ...os(), type: 'node', package: 'node', installed: '24.22.0', fixed: '^24.22.1' };
     const { rows } = await judge({
       findings: [finding],
@@ -425,8 +425,7 @@ describe('a finding’s deadline', () => {
       alerts: [alertOf(finding, '2026-10-01T00:00:00Z')],
       policy,
     });
-    // Node rates its own advisories, and only Trivy's own rating shortens a wait (`trivysOwn`).
-    expect(rows[0]?.installable).toBe(at('2026-10-27T00:00:00Z'));
+    expect(rows[0]?.installable).toBe(at('2026-10-23T00:00:00Z'));
   });
 });
 
@@ -3574,8 +3573,8 @@ describe('the waits, on the table as it is', () => {
       await sighted(imageWorld(os(rated)), IMAGE_FIX, days, 'an image');
       const chart: Target = { kind: 'chart', chart: 'example', version: '13.7.0', major: false };
       await sighted(chartWorld(rated, '13.7.0'), chart, days, 'a chart');
-      // Node rates its own advisories, and only Trivy's own rating shortens a wait: the longest lane, whatever it says.
-      await dated(nodeWorld(rated), { kind: 'version', versions: ['24.22.1'] }, policy.WAITS.other, 'Node');
+      // Node's own advisory, by the rating Node gives it.
+      await dated(nodeWorld(rated), { kind: 'version', versions: ['24.22.1'] }, days, 'Node');
     });
   }
 
@@ -3618,17 +3617,23 @@ describe('the waits, on the table as it is', () => {
     const ends = at(RELEASED) + policy.WAITS.major * DAY;
     const { judged } = await judge({ ...moved, policy }, ends);
     expect(moves(judged, { repository: REPOSITORY, app: false, now: ends })[0]).toMatchObject({ major: true });
-    // On a tag of Node's own major it is no major: Node's seven days.
-    await dated(nodeWorld({ severity: 'HIGH' }), fix, policy.WAITS.other, 'a tag of the same major');
+    // A Critical's fix waits its one day, a major or not.
+    const critical = { ...finding, severity: 'CRITICAL' as const };
+    await dated({ ...moved, findings: [critical], alerts: known(critical) }, fix, policy.WAITS.critical, 'a Critical');
+    // On a tag of Node's own major it is no major: a High's three days.
+    await dated(nodeWorld({ severity: 'HIGH' }), fix, policy.WAITS.high, 'a tag of the same major');
   });
 
-  it('waits seven days, not one, for a finding Trivy rates Medium and its publisher Critical, and still counts its deadline as a Critical’s', async () => {
-    const rated: Rated = { severity: 'MEDIUM', publisher: 'CRITICAL' };
-    await dated(packageWorld(rated), { kind: 'version', versions: ['1.0.1'] }, policy.WAITS.other, 'a package');
-    await sighted(imageWorld(os(rated)), IMAGE_FIX, policy.WAITS.other, 'an image');
-    const ends = at(RELEASED) + policy.WAITS.other * DAY;
-    const { rows } = await judge({ ...packageWorld(rated), policy }, ends);
-    expect(rows[0]).toMatchObject({ severity: 'CRITICAL', due: ends + DAYS.CRITICAL * DAY });
+  it('picks a finding’s lane by the rating the scan reports for it, which the state keeps, and its deadline by the higher of that and the publisher’s', async () => {
+    // The two are the advisory source's one rating in every report Trivy gives; where a finding has both, the lane
+    // is the reported one's, which is the field the pin step and the review gate read from the state.
+    const rated: Rated = { severity: 'HIGH', publisher: 'CRITICAL' };
+    await dated(packageWorld(rated), { kind: 'version', versions: ['1.0.1'] }, policy.WAITS.high, 'a package');
+    const ends = at(RELEASED) + policy.WAITS.high * DAY;
+    const run = await judge({ ...packageWorld(rated), policy }, ends);
+    expect(run.rows[0]).toMatchObject({ severity: 'CRITICAL', due: ends + DAYS.CRITICAL * DAY });
+    expect(run.kept().findings[0]).toMatchObject({ severity: 'HIGH', publisher: 'CRITICAL' });
+    expect(policy.waitDays([run.kept().findings[0]?.severity ?? ''], false)).toBe(policy.WAITS.high);
   });
 
   it('gives an image’s release the days of the worst finding it clears, an excepted one counting for nothing', async () => {
@@ -3859,9 +3864,7 @@ describe('the waits, on the table as it is', () => {
         ...nodeWorld(rated),
         releases: [{ version: 'v24.22.1', date: young.slice(0, 10) }],
       });
-      expect(node.waiting).toEqual([
-        expect.objectContaining({ why: 'content', to: 'version 24.22.1', until: '2026-11-16T00:00:00Z' }),
-      ]);
+      expect(node.waiting).toEqual([expect.objectContaining({ why: 'content', to: 'version 24.22.1', until })]);
       const pkg = await named({ ...packageWorld(rated), published: { 'example-a@1.0.1': young } });
       expect(pkg.waiting).toEqual([]);
       expect(pkg.waits).toEqual([undefined]);

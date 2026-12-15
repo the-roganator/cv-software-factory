@@ -195,9 +195,9 @@ Nothing lands the day it is released. Every release is as likely to be malicious
 | Anything else: a fix that clears a Medium or a Low, and a [routine update](#routine-updates) | 7 days |
 | Across a major, clearing no Critical | 14 days: a fix's own release; for a routine update the major's first release, and the move is then to its newest release that has waited 7 |
 
-- **Only Trivy's own rating shortens a wait.** A finding's deadline, and what its move is said to clear, take the higher of Trivy's rating and the publisher's ([deadlines](#deadlines)); its wait takes Trivy's alone (`waitDays`; `trivysOwn`, `deadlines.ts`), or the party that ships a release could rate it into the shortest wait. Node rates its own advisories, so a Critical or High of Node's own waits 7 days.
+- **The wait is picked by the rating the scan reports for a finding** (`Finding.severity`, which the state keeps; `waitDays`): the advisory source's own, GitHub's advisory for a package, the distribution's for an operating system's package, Node's for Node's own. Whoever writes that rating can shorten a wait to a day, and never below it ([ADR 0026](../architecture/adr/0026-the-daily-scan-decides-every-move.md), its risks).
 - **A release waits the days of the worst finding it is the fix of, on its pin,** the excepted counting for nothing. An image's, a chart's and k3s's findings share one candidate release, so the pin's worst finding with a fix sets the wait for them all. A package's findings each have a first fixed version: each version waits by the worst finding it is the first fix of, so a Medium an older version fixes moves with a Critical's newer one, and a Medium only a newer version fixes waits its own 7 days.
-- **A major is what the move names one** (`isMajor`, `moves.ts`): a chart's next major, a package's version of a major no copy pinned has, and a version on a pin whose tag names none.
+- **A major is what the move names one** (`isMajor`, `moves.ts`): a chart's next major, a package's version of a major no copy pinned has, and a version on a pin whose tag names none, so Node's fix on an image tagged `nonroot` waits 14 days unless it clears a Critical.
 
 A kind of pin differs only in the day its wait counts from:
 

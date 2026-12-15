@@ -167,14 +167,14 @@ export interface Waits {
 export const WAITS: Waits = { critical: 1, high: 3, other: 7, major: 14, slackHours: 2 };
 
 /**
- * The days a move waits, from Trivy's own rating of each finding it clears (`CRITICAL`, `HIGH`…; none for a routine
- * update) and whether it crosses a major. Trivy's own, never the publisher's: a publisher's higher rating brings a
- * finding's deadline nearer and shortens no wait, or the party that ships a release could rate it into the shortest.
+ * The days a move waits, from the rating the scan reports for each finding it clears (`CRITICAL`, `HIGH`…; none for a
+ * routine update) and whether it crosses a major. That rating is the advisory source's own: GitHub's advisory for a
+ * package, the distribution's for an operating system's, Node's for Node's.
  */
-export function waitDays(trivys: readonly string[], major: boolean, waits: Waits = WAITS): number {
-  if (trivys.includes('CRITICAL')) return waits.critical;
+export function waitDays(ratings: readonly string[], major: boolean, waits: Waits = WAITS): number {
+  if (ratings.includes('CRITICAL')) return waits.critical;
   if (major) return waits.major;
-  return trivys.includes('HIGH') ? waits.high : waits.other;
+  return ratings.includes('HIGH') ? waits.high : waits.other;
 }
 
 /**

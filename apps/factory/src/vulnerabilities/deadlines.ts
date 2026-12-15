@@ -15,7 +15,7 @@
  * - **Severity** is the higher of Trivy's and the publisher's (`Finding.publisher`: Trivy's `VendorSeverity` for the
  *   advisory's own source, or Node's own rating for Node's).
  * - **A fix waits its days** (`waited`; policy/vulnerabilities.ts's `WAITS`): those of the worst finding its release
- *   is the fix of on its pin, by Trivy's own rating, a Critical's 1, a High's 3, anything else 7, and 14 across a
+ *   is the fix of on its pin, by the rating the scan reports for it, a Critical's 1, a High's 3, anything else 7, and 14 across a
  *   major that clears no Critical. A kind of pin differs only in the day the count starts from.
  * - **The fix is installable** once the first fixed version has waited its days from its publish time in npm's
  *   registry, and never inside the scanned repository's `minimumReleaseAge` (pnpm's default of a day where it sets
@@ -588,16 +588,6 @@ interface Option {
   target: Target;
 }
 
-/**
- * Trivy's own rating of a finding, which alone picks how long its fix waits (policy/vulnerabilities.ts's `waitDays`):
- * never the publisher's, which a deadline takes where it is higher (`severityOf`), or the party that ships a release
- * could rate it into the shortest wait. Node rates its own advisories (scan.ts's `nodeFindingsOf`), so one of those
- * shortens nothing. The state keeps the same rating (`StateFinding.severity`), which its readers pick by
- * (github/made.ts's `trivys`).
- */
-export const trivysOwn = (finding: Pick<Finding, 'severity' | 'type'>): Severity =>
-  finding.type === 'node' ? 'UNKNOWN' : finding.severity;
-
 /** Whether moving to one target of a pin clears what another asks for: the furthest of the two is the first. */
 const covers = (a: Target, b: Target) => {
   const far = furthest([a, b]);
@@ -606,7 +596,9 @@ const covers = (a: Target, b: Target) => {
 
 /**
  * Each fix's wait, worked into `found` in place: **a release waits the days of the worst finding on its pin it is
- * the fix of**, by Trivy's own rating, the excepted counting for nothing (`waitDays`). `found.at` comes in as each release's
+ * the fix of**, by the rating the scan reports for it (`Finding.severity`, which the state keeps and the pin step and
+ * the review gate read: the advisory source's own, and Node's for Node's), the excepted counting for nothing
+ * (`waitDays`). `found.at` comes in as each release's
  * own day and goes out as the day the fix is installable, but for an image's and a chart's, whose content's wait
  * counts from the scan's first sight, which only the state has (`contentWaits`): those keep their day, and take the
  * days returned.
@@ -647,7 +639,7 @@ function waited(
   }
   const rating = (index: number) => {
     const finding = findings[index];
-    return finding ? trivysOwn(finding) : 'UNKNOWN';
+    return finding ? finding.severity : 'UNKNOWN';
   };
   const days: (number | undefined)[] = findings.map(() => undefined);
   /** The day each fix's wait began: the release's own, or that of the release it rides; an image's Node's. */
@@ -1420,7 +1412,7 @@ export async function installable(
     }),
   );
   // Each fix's wait, now that every result's release is known: the days of the worst finding the release clears on
-  // its pin, by Trivy's own rating (`waited`).
+  // its pin (`waited`).
   const { days, began } = waited(
     { findings, places, at, fixes, options, nodeDays, unwaited },
     excepted,

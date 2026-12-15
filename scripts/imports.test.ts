@@ -14,9 +14,23 @@
  *
  * `import type` and `export type` are left out, as Node erases them. `import { type A } from` is not: Node keeps the
  * import, and loads the module.
+ *
+ * Every file found so is one `.github/CODEOWNERS` gives Martin, read as the review gate reads it
+ * (scripts/review-routing.ts): what decides a move changes only with his approval, and a module one of the three
+ * comes to import fails the test until it has an owner.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { builtinModules } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -35,6 +49,7 @@ import {
 } from 'typescript/unstable/ast';
 import { API } from 'typescript/unstable/sync';
 import { afterAll, describe, expect, it } from 'vitest';
+import { codeOwners, martinsRule } from './review-routing.ts';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const ENTRIES = ['scripts/moves.ts', 'scripts/pins.ts', 'scripts/review-gate.ts'];
@@ -136,6 +151,12 @@ function closure(root: string, entries: readonly string[], source: (file: string
   return { files: [...chains.keys()].map((file) => relative(root, file)).sort(), broken };
 }
 
+/** The files a CODEOWNERS text gives Martin none of, as the review gate reads it: the last rule that matches says. */
+function unowned(files: readonly string[], codeowners: string): string[] {
+  const rules = codeOwners(codeowners);
+  return files.filter((file) => !martinsRule(rules, file));
+}
+
 /** TypeScript, asked for the syntax trees of a project's files: the repository's, or a fixture's. */
 const typescript = new API({ cwd: ROOT });
 afterAll(() => typescript.close());
@@ -183,6 +204,25 @@ describe('the review gate’s scripts load Node’s own modules and this reposit
         'policy/vulnerabilities.ts',
       ]),
     );
+  });
+
+  it('finds every file they load owned in CODEOWNERS, as the review gate reads it', () => {
+    expect(unowned(real.files, readFileSync(join(ROOT, '.github/CODEOWNERS'), 'utf-8'))).toEqual([]);
+  });
+
+  it('names a file CODEOWNERS leaves out, gives to no one, or gives to another', () => {
+    const files = ['scripts/moves.ts', 'apps/factory/src/github/made.ts', 'apps/factory/src/patching/move-of.ts'];
+    const owners = '/scripts/moves.ts @mrogan\n/apps/factory/src/github/ @mrogan\n';
+    expect(unowned(files, owners)).toEqual(['apps/factory/src/patching/move-of.ts']);
+    expect(unowned(files, `${owners}/apps/factory/src/patching/move-of.ts @mrogan\n`)).toEqual([]);
+    // The last rule that matches a path says who owns it.
+    expect(unowned(files.slice(0, 2), `${owners}/apps/factory/src/github/made.ts\n`)).toEqual([
+      'apps/factory/src/github/made.ts',
+    ]);
+    expect(unowned(files, `${owners}/scripts/ @someone-else\n`)).toEqual([
+      'scripts/moves.ts',
+      'apps/factory/src/patching/move-of.ts',
+    ]);
   });
 
   it('runs scripts/moves.ts and scripts/pins.ts as far as their own usage from a copy with nothing installed', () => {

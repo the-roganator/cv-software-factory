@@ -541,7 +541,7 @@ describe('the scan’s moves', () => {
   });
 
   /**
-   * The routine day with two pins that wait: an image's fix held for its content's day, with the one finding the
+   * The routine day with two pins that wait: an image's fix held for its wait, with the one finding the
    * state names there, and a routine update of another image, which the state recorded and gave no move.
    */
   const waitingDay = () => {

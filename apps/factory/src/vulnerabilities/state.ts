@@ -72,7 +72,7 @@ export interface StateFinding {
   waiting?: number | undefined;
   /**
    * For a fix that is an image or a chart: each target the scan found to fix it on this pin, the newest whose content
-   * has waited its day and those still waiting (`contentWaits`). A state written before these has none, and each
+   * has waited its days and those still waiting (`contentWaits`). A state written before these has none, and each
    * such fix waits from the first run after.
    */
   waits?: StateWait[] | undefined;
@@ -120,7 +120,7 @@ export interface StateSeen {
 export interface StateWait extends StateSeen {
   /** What the pin held when it was seen (moves.ts's `from`): a pin that holds another has moved, and the record is not its own. */
   from: string;
-  /** The day it is installable, its content's day waited: what a fix's `day` is counted from. */
+  /** The day it is installable, its wait over: what a fix's `day` is counted from. */
   day: string;
 }
 
@@ -147,7 +147,7 @@ export interface StateRoutine {
    */
   seen: string;
   /**
-   * For an image, the digests its tag served while the pin was behind it: the newest that has waited its day, which
+   * For an image, the digests its tag served while the pin was behind it: the newest that has waited its days, which
    * is the one a move lists at, and those still waiting (`settle`). A state written before these has none.
    */
   content?: StateSeen[] | undefined;
@@ -393,7 +393,7 @@ export function settle<T extends StateSeen>(last: T[], today: T, ready: (each: T
 }
 
 /**
- * The content's day, for each fix that is an image or a chart: a fix is installable only once the scan has known its
+ * The wait from the scan's first sight, for each fix that is an image or a chart: a fix is installable only once the scan has known its
  * content for `days`, as an npm fix is only after pnpm's wait, so its deadline counts from then and the wait makes
  * nothing overdue. Where today's target is too new, the newest target the last runs found for the same finding on
  * the same pin that has waited stands in for it; with none, the fix is not yet installable. `found` is changed in

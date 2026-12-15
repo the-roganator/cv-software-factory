@@ -1281,7 +1281,7 @@ describe('an image’s fix, while the scan has known its digest less than a day'
     const first = await judge(serving('c'));
     expect(first.fixes).toEqual([undefined]);
     expect(first.rows[0]).toMatchObject({ installable: NOW + WAIT, bucket: 'none' });
-    // It is held for its content's day, by its target and when that comes due; and for nothing once it lists.
+    // It is held for its wait, by its target and when that comes due; and for nothing once it lists.
     const target = { kind: 'image', tag: '24.23.0-trixie-slim', digest: digest('c') };
     expect(first.held).toEqual([{ why: 'content', to: target, until: NOW + WAIT }]);
     expect(waiting(first.judged, first.held).map(publicWaiting)).toEqual([

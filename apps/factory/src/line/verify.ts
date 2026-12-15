@@ -349,7 +349,7 @@ async function byScan(signal: FirstSignal, target: Target, c: Context): Promise<
     fixed.some((finding) => finding.advisory === each.advisory && finding.package === each.package);
   // What the scan still has open of the move: every finding on its pins (its moves of the same name, a lockfile's by
   // its package), and any finding the signal listed wherever the scan now groups it, each once. A finding whose fix
-  // is no move today (it waits for its content's day, or no release read is better than the pin) is as open as one in
+  // is no move today (it is inside its wait, or no release read is better than the pin) is as open as one in
   // a move, where the scan says what waits; one from before it did says nothing of them.
   const open = [...read.moves, ...(read.waiting ?? [])].flatMap((each) =>
     each.findings.filter(
@@ -406,7 +406,7 @@ function stillListed(read: Moves, move: NonNullable<FirstSignal['move']>): boole
     });
     if (moved) return false;
   }
-  // A routine update the scan holds for its content's day is as listed as one it lists: the pin is where it was.
+  // A routine update the scan holds for its wait is as listed as one it lists: the pin is where it was.
   if ((read.waiting ?? []).some((each) => each.routine && each.name === move.name && from.has(each.from))) return true;
   return read.moves.some((each) => {
     const listed = moveOf(read.repository, each);

@@ -43,7 +43,7 @@
  * hold the rest.
  *
  * A fix that exists and is no move today is in `waiting` (`Waiting`), beside the moves, with why: its target's content
- * has not waited its day (`content`), or no release read is better than the pin (`no-better`); and so is a routine
+ * has not waited its days (`content`), or no release read is better than the pin (`no-better`); and so is a routine
  * update of an image whose tag has waited and whose content has not. One that waits for its content names the move
  * the pin will have, by the moves' own rule (`withinMajor`): the furthest target within its major, where any result
  * that waits has one there and none worse waits for a chart's major, and what only a major clears is what it leaves.
@@ -635,7 +635,7 @@ export interface DayCounts {
   overdue: number;
   /** Open results due within a day. */
   dueWithinDay: number;
-  /** New High or Critical today (first seen today) with a fix to install, and with none the scan can date. */
+  /** New High or Critical today (first seen today) with a fix to install, and with none yet (none at all, or one inside its wait). */
   newHighWithFix: number;
   newHighWithoutFix: number;
 }
@@ -787,6 +787,6 @@ export function waitingLine(each: Waiting): string {
   const what = each.routine ? 'a routine update' : `a fix of ${short(each.clears)}${left}`;
   const due = each.deadline ? `, due ${each.deadline}` : '';
   return each.why === 'content'
-    ? `${each.name} ${each.from}: ${what}${due}, to ${each.to ?? 'a release'}, waits for its content's day, until ${each.until ?? 'the next scan'}.`
+    ? `${each.name} ${each.from}: ${what}${due}, to ${each.to ?? 'a release'}, has not waited its days: it lists from ${each.until ?? 'a later scan'}.`
     : `${each.name} ${each.from}: ${what}${due} is not listed: no release read is better than the pin.`;
 }

@@ -466,7 +466,7 @@ describe('an image’s pin that is behind', () => {
         content: [{ target: `image nonroot@${digest('e')}`, seen: ago(1) }],
       },
     ];
-    // While the pin holds what it held, the record is its own: listed still, at the digest that has waited its day.
+    // While the pin holds what it held, the record is its own: listed still, at the digest that has waited its days.
     expect((await listed(at('a', 'f', old))).routine[0]?.to).toMatchObject({ digest: digest('e') });
     // The pin moved to what was listed, and the tag serves that: nothing behind, and no record kept.
     const moved = await listed(at('e', 'e', old));

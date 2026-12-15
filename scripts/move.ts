@@ -86,7 +86,7 @@ export interface MoveIO {
 /** Why a pin the scan says waits has no move today, as a pull request that changes it is told. */
 export function waitsFor(each: Pick<Waiting, 'name' | 'why' | 'until'>): string {
   return each.why === 'content'
-    ? `the scan of main holds the move of ${each.name} until ${each.until ?? 'a later scan'}: its content has not waited its day, and it is a move once the scan lists it`
+    ? `the scan of main holds the move of ${each.name} until ${each.until ?? 'a later scan'}: its release has not waited its days, and it is a move once the scan lists it`
     : `the scan of main lists no move of ${each.name}: no release it read is better than the pin`;
 }
 

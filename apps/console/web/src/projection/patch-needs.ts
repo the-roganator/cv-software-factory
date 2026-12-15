@@ -233,7 +233,7 @@ export function standingOf(repository: Repository, move: ScanMove): Standing {
   }
 }
 
-/** Where a pin that waits stands: its content's day, by itself; no release better than the pin, on Martin. */
+/** Where a pin that waits stands: its wait, by itself; no release better than the pin, on Martin. */
 export function waitingStanding(repository: Repository, waiting: Waiting): Standing {
   const { open } = pullsFor(repository, waiting.name, false, undefined);
   if (open) return openStanding(open, 'worker');

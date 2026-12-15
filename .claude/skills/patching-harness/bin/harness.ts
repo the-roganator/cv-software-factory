@@ -2170,7 +2170,7 @@ function verdict(state: State, test: Test): { pass: boolean; why: string; mark?:
     if (!by) return fail(`${so}; no scan after the merge was read for its major`);
     then = by.listed
       ? `, its major listed after as a move of its own (scan ${by.scan})`
-      : `, its major said by scan ${by.scan} to wait for its content's day`;
+      : `, its major said by scan ${by.scan} to wait its days`;
   }
   const ended = !scanned ? 'merged' : test.routine ? 'no longer listed' : 'cleared';
   const dirt = state.clean;

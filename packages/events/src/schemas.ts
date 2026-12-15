@@ -636,7 +636,7 @@ const patchPull = z
 
 /**
  * A pin whose fix exists and is no move today, as `moves.json`'s `waiting` gives it (moves.ts's `Waiting`): its
- * content's day (`content`, with the target and when it comes due) or no release better than the pin (`no-better`).
+ * wait (`content`, with the target and when it comes due) or no release better than the pin (`no-better`).
  * Never a lockfile's.
  */
 const patchingWaiting = z.strictObject({

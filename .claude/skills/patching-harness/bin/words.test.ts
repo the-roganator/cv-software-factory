@@ -164,7 +164,7 @@ describe('the scan’s document, as the harness reads it', () => {
         ),
       ),
     );
-  it('names a pin held for its content’s day under the key 28 and 2 read, with why', () => {
+  it('names a pin held for its wait under the key 28 and 2 read, with why', () => {
     const held = file('content');
     expect(held[WAITING_KEY]).toEqual([expect.objectContaining({ name: 'postgres', why: WAITS_FOR_CONTENT })]);
     expect(shownAs(held, 'postgres')).toBe('waiting');

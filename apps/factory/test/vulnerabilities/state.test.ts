@@ -286,7 +286,7 @@ describe('the day the scan first saw content, in a state', () => {
     findings: [STATE.findings[0] as State['findings'][0], { ...(STATE.findings[1] as State['findings'][0]), waits }],
     ...(routine ? { routine } : {}),
   });
-  /** One run over the image's finding: what the sources found, and what the content's day makes of it. */
+  /** One run over the image's finding: what the sources found, and what the content's wait makes of it. */
   const judged = (
     target: Target | undefined,
     own: number | undefined,

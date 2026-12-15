@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Test 32, and test 31 on the way: an issue of the pin watch's written for one target, which a later target the scan
-# holds for its content's day ends.
+# holds for its wait ends.
 #   ./stale-issue.sh           the whole test, about an hour: prints 31's line and 32's, and exits 1 on a FAIL
 #   SKIP_RESET=1 ./stale-issue.sh   on the factory copy as a reset just left it, the worker stopped since (it refuses
 #                              a worker that runs: one a baseline's reset started has opened the pull request already)

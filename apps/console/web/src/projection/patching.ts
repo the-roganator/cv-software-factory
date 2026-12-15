@@ -394,7 +394,7 @@ function moveRow(
   };
 }
 
-/** A pin that waits: its content's day, or no release better than it. Never a lockfile's. */
+/** A pin that waits: its wait, or no release better than it. Never a lockfile's. */
 function waitingRow(r: Repository, waiting: Waiting, standing: Standing, key: string): PatchingRow {
   const state = stateOf(standing, 'worker', undefined);
   const waits = state.kind === 'waits';

@@ -53,7 +53,7 @@
  *   its group, which the step makes whole. A `main` whose history no longer has the merge (one written again from an
  *   earlier commit) has had nothing undone on it, and the move is made.
  * - **A pull request with no move left** is closed, with a sentence, and so is the issue of a move that is gone. A
- *   move the scan holds for its content's day (`Moves.waiting`, why `content`) is not gone: the pull request that
+ *   move the scan holds for its wait (`Moves.waiting`, why `content`) is not gone: the pull request that
  *   carries it, and its issue, are left as they are for the scan that lists it again, said once in the log; but an
  *   issue whose why was the target it was written for alone, which the later target held ends, is closed (`endedBy`). One the
  *   scan refused as no better than the pin is gone, and the close says so. A scan that does not say what waits is
@@ -371,7 +371,7 @@ const runText = (moves: Moves) => `the scan of run [${moves.run.id}](${moves.run
 const RunText = (moves: Moves) => `T${runText(moves).slice(1)}`;
 
 /**
- * The names of the pins the scan says wait (scanning.ts's `Moves.waiting`), by why: held for their content's day, or
+ * The names of the pins the scan says wait (scanning.ts's `Moves.waiting`), by why: held inside their wait, or
  * refused as no better than the pin. None where the scan does not say what waits: a move it does not list is then
  * gone, as it ever was.
  */
@@ -644,7 +644,7 @@ export function issueWhy(move: ReadMove, why?: string, kind: RefusalKind = 'othe
 }
 
 /**
- * Whether a later target the scan holds for its content's day ends what an issue asks: one written for another target
+ * Whether a later target the scan holds for its wait ends what an issue asks: one written for another target
  * (`pin-target`), whose why was that target's alone. The watch could not write it on its pins' lines (a digest the
  * target does not name, several versions for a line that writes one, or a target no pin's line writes), the pin step
  * refused it, its merge was undone on `main`, alone or with another move, or its line is no longer built. A workflow's
@@ -1762,7 +1762,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
       const carries = carriedBy(pull.body);
       return carries.length > 0 && carries.every((name) => named.has(name));
     };
-    // A move the scan holds for its content's day is not gone: it lists again once the day has passed, so what stands
+    // A move the scan holds for its wait is not gone: it lists again once the day has passed, so what stands
     // for it stays as it is, neither closed today nor opened again tomorrow. One the scan refused, since no release
     // read is better than the pin, is gone, and its close says that.
     const held = heldBy(read.waiting);
@@ -1774,7 +1774,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
         say(
           `held ${run} ${pull.number}`,
           { number: pull.number, branch: pull.head.ref, moves: waits },
-          'the scan holds a move of this pull request for its content’s day: it is left open for the scan that lists it',
+          'the scan holds a move of this pull request until its release has waited its days: it is left open for the scan that lists it',
         );
         continue;
       }
@@ -1829,7 +1829,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     }
     for (const [key, issue] of issues) {
       if (issue.state !== 'open' || wanted.has(key) || !(every || ownIssues.has(key))) continue;
-      // Its move held for its content's day: the issue stays for the scan that lists it again, but for one that asks
+      // Its move held for its wait: the issue stays for the scan that lists it again, but for one that asks
       // what only the target it was written for needed, which the later target held ends.
       // Each target held for the pin, a fix's and a routine update's alike, must end it.
       const waits = (read.waiting ?? []).filter((each) => each.why === 'content' && segmentOf(each.name) === key);
@@ -1840,7 +1840,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
         issue.number,
         'completed',
         ended
-          ? `${RunText(day)} holds this pin for a later target's content, and what this issue asks was for the target it was written for alone: the scan lists the move again once that content has waited its day.`
+          ? `${RunText(day)} holds this pin for a later target, and what this issue asks was for the target it was written for alone: the scan lists the move again once that target has waited its days.`
           : `${RunText(day)} no longer lists this move as one the App cannot make: it is moved, made by a pull request of the factory's, or the scan has nothing left to move it for.`,
       );
       acted.set(issue.number, { at: stamp(), did: 'closed' });

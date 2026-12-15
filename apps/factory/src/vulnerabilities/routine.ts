@@ -53,7 +53,7 @@
  * newest release is too young and an older one is not, the pin takes the newest that has waited: a package's, a
  * chart's and k3s's from what their registries list, an image's from the tags the state has waiting for the pin, at
  * most `TAGS`, and while they are that many no newer tag is taken up, so a line that tags faster than the wait still
- * comes due. A wait counted from the scan's first sight (an image's, a chart's, and its content's day below) may be
+ * comes due. A wait counted from the scan's first sight (an image's, a chart's, and its content's days below) may be
  * `WAITS.slackHours` less than its days (state.ts's `waitMs`): the daily scan starts minutes either side of its time,
  * and a day by its own clock is not always 24 hours.
  *

@@ -495,7 +495,7 @@ describe('the pin watch’s issues', () => {
     expect(repo.issues.find((i) => i.title.startsWith('Move example-cd'))?.state).toBe('closed');
   });
 
-  it('leaves an issue open whose move the scan holds for its content’s day, and closes it once it is gone', async () => {
+  it('leaves an issue open whose move the scan holds for its wait, and closes it once it is gone', async () => {
     const repo = new FakeRepo(FILES);
     const scanned = repo.main;
     const all = factoryMoves();
@@ -1222,7 +1222,7 @@ describe('one pull request for the day’s moves at one file', () => {
     ...over,
   });
 
-  it('leaves a pull request open whose move the scan holds for its content’s day, and writes nothing to it', async () => {
+  it('leaves a pull request open whose move the scan holds for its wait, and writes nothing to it', async () => {
     const repo = new FakeRepo(files());
     const scanned = repo.main;
     let read: Moves = day(scanned, [behind()]);

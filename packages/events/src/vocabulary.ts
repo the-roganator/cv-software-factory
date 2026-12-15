@@ -682,7 +682,7 @@ export type PatchIssue = (typeof PATCH_ISSUES)[number];
 export const PIN_REFUSALS = ['young', 'provenance', 'script', 'override', 'resolved', 'lock', 'other'] as const;
 export type PinRefusal = (typeof PIN_REFUSALS)[number];
 
-/** Why a fix that exists is no move today (`moves.json`'s `waiting`): its content's day, or no release better. */
+/** Why a fix that exists is no move today (`moves.json`'s `waiting`): its wait, or no release better. */
 export const WAITING_WHYS = ['content', 'no-better'] as const;
 export type WaitingWhy = (typeof WAITING_WHYS)[number];
 

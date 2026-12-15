@@ -1569,9 +1569,9 @@ describe("what a baseline's scan lists, before a pass", () => {
     expect(unlisted({ moves: [], needs: ['kyverno: a'] }, file)).toBe('the scan lists no move of kyverno: a');
   });
 
-  it('names a move listed while its content waits its day, as the first scan after a reset lists one', () => {
+  it('names a move listed while its content waits its days, as the first scan after a reset lists one', () => {
     const waiting = { ...file, waiting: [{ name: 'postgres', why: 'content' }] };
-    expect(unlisted({ moves: ['postgres'] }, waiting)).toBe('the scan lists postgres while its content waits its day');
+    expect(unlisted({ moves: ['postgres'] }, waiting)).toBe('the scan lists postgres while its content waits its days');
     expect(unlisted({ moves: [], waits: { move: 'postgres' } }, waiting)).toBe('the scan lists no move of postgres');
   });
 

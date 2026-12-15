@@ -957,7 +957,7 @@ describe('a move the scan gave to no one to make', () => {
     const said = (waiting: MoveIO['waiting']) => proveMove(postgres, rest, { ...io(), waiting }, false);
     const none = `${POSTGRES}:${listed.pins[0]?.line} is no pin of a move the scan of main asked for`;
     expect(await said([held])).toEqual({
-      none: `${none}; the scan of main holds the move of postgres until 2026-11-27T04:00:00Z: its content has not waited its day, and it is a move once the scan lists it`,
+      none: `${none}; the scan of main holds the move of postgres until 2026-11-27T04:00:00Z: its release has not waited its days, and it is a move once the scan lists it`,
     });
     expect(await said([{ ...held, why: 'no-better', until: undefined }])).toEqual({
       none: `${none}; the scan of main lists no move of postgres: no release it read is better than the pin`,

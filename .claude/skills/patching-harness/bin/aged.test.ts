@@ -98,7 +98,7 @@ describe("the copies' scan, putting its state's sightings back", () => {
     expect(after?.seen).toBe(found);
   });
 
-  it('moves a pin of the same run’s moves.json that waits for that content’s day back the same, and no other', () => {
+  it('moves a pin of the same run’s moves.json that is inside that wait back the same, and no other', () => {
     const [seen, due] = [day(60_000), day(60_000 - DAY)];
     const state: State = {
       version: 1,

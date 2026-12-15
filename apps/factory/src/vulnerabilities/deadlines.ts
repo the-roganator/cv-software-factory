@@ -1858,7 +1858,7 @@ function statedIn(findings: Finding[], state: State) {
 
 /**
  * Why a result with no fix today has none though one exists (moves.ts's `waiting`), or nothing: its pin's releases
- * were refused as no better than the pin; or its targets' content has not waited its day (`contentWaits`), and then
+ * were refused as no better than the pin; or its targets' target has not waited its days (`contentWaits`), and then
  * the first of them to come due, and when. Any other result with no fix (none yet, a source that did not answer, a
  * Node mise may not install yet) waits for nothing the scan can name here.
  */
@@ -2095,7 +2095,7 @@ export async function assess(
   const seens = read.state
     ? seenIn(findings, handoff.targets, read.state, now)
     : seen(findings, handoff.targets, read.ours, now, time(handoff.started));
-  // An image's or a chart's fix is installable once its content has waited its day, which only the state can say.
+  // An image's or a chart's fix is installable once its content has waited its days, which only the state can say.
   const keys = findings.map((finding) => placeKey(placeOf(finding)));
   const last = read.state && { state: read.state, keyOf: placeKey };
   const own = [...found.fixes];

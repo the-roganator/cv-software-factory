@@ -112,7 +112,7 @@ jobs:
             tools: node pnpm kustomize
           - job: tests
             tools: node pnpm kustomize step promtool yq crane
-          # ZAP's job, and review.yml's move job, which runs main's code with its locked dependencies.
+          # ZAP's job, and review.yml's move job, which runs main's code with mise's pnpm.
           - job: zap
             tools: node pnpm
           # Node alone, for the workflows that run one script: pull-request.yml, drift-check.yml and the rest.

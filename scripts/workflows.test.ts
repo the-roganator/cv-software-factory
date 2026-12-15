@@ -128,6 +128,10 @@ function secretsOf(workflow: Workflow, job: Job): { names: string[]; passed: boo
 /** An Actions expression, as a workflow writes one. */
 const expression = (inside: string) => `\${{ ${inside} }}`;
 
+/** The steps of a job that run a package manager, which is how a dependency is installed. */
+const installs = (job: Job) =>
+  (job.steps ?? []).map((step) => step.run ?? '').filter((run) => /\b(pnpm|npm|npx|yarn|corepack)\b/.test(run));
+
 const environmentOf = (job: Job) => (typeof job.environment === 'string' ? job.environment : job.environment?.name);
 
 describe('codeql.yml', () => {
@@ -289,7 +293,8 @@ describe('every workflow', () => {
         .map((step) => step.run)
         .filter(Boolean)
         .slice(1),
-    ).toEqual(['pnpm install --frozen-lockfile --ignore-scripts', expect.stringMatching(/^node scripts\/pins\.ts /)]);
+    ).toEqual([expect.stringMatching(/^node scripts\/pins\.ts /)]);
+    expect(installs(job)).toEqual([]);
   });
 
   it('checks out nothing but main’s own files where an App’s key or a write to Actions is: a sparse copy at its commit', () => {
@@ -344,10 +349,8 @@ describe('every workflow', () => {
       ref: expression('job.workflow_sha'),
       'persist-credentials': false,
     });
-    expect((job.steps ?? []).map((s) => s.run).filter(Boolean)).toEqual([
-      'pnpm install --frozen-lockfile --ignore-scripts',
-      'node scripts/moves.ts --moves',
-    ]);
+    expect((job.steps ?? []).map((s) => s.run).filter(Boolean)).toEqual(['node scripts/moves.ts --moves']);
+    expect(installs(job)).toEqual([]);
     // The gate, which holds the key, takes its answers and reads no head itself; it runs whatever the job did.
     const review = workflow.jobs.review as Job & { needs?: unknown };
     expect(review.needs).toEqual([MOVE_JOB]);

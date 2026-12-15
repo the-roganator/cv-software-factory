@@ -179,12 +179,13 @@ describe('every use of mise in CI', () => {
     expect(uses.filter(warming)).toHaveLength(1);
   });
 
-  it('saves its cache on main alone, where every other run can read it', () => {
-    // A copy saved on a pull request's branch or the merge queue's could be read by that branch alone.
-    for (const { file, save } of uses) {
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, as the workflow writes it.
-      expect({ file, save }).toEqual({ file, save: "${{ github.ref == 'refs/heads/main' }}" });
-    }
+  it('saves its cache on main alone, where every other run can read it, or not at all', () => {
+    // A copy saved on a pull request's branch or the merge queue's could be read by that branch alone. A job given an
+    // environment's secrets saves none (scripts/workflows.test.ts): caches.yml saves its set of tools for it.
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, as the workflow writes it.
+    const onMain = "${{ github.ref == 'refs/heads/main' }}";
+    for (const { file, save } of uses) expect([onMain, 'false'], file).toContain(save);
+    expect(uses.filter(({ file, save }) => file === 'caches.yml' && save !== onMain)).toEqual([]);
   });
 
   it('checks out mise.lock beside mise.toml, so a sparse checkout installs from the lock too', () => {

@@ -204,7 +204,7 @@ build() {
 
 # Whether a baseline would build, and every baseline of a test's own: both real commits in clones under a temporary
 # folder, with every revert and every set-up patch (applies.sh's applies_side), each that does not apply named, and 1
-# when any is. It pushes nothing and leaves work/ and the copies alone; the folder goes on any exit. A read of GitHub
+# when any is, a test's own folder on the committed set-ups and beside the state folder's local patches alike. It pushes nothing and leaves work/ and the copies alone; the folder goes on any exit. A read of GitHub
 # that stalls for a minute ends it.
 applies() (
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/patching-applies.XXXXXX")

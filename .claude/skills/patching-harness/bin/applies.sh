@@ -28,8 +28,8 @@ revert_all() { # <dir> <commits…>
 # The committed ones (../staged/<side>/) and the state folder's (a set-up being tried, or a local diagnostic) are one
 # list in name order; a name in both is refused.
 LOCAL_STAGED=''
-staged_patch() { # <side> <dir> <patch>
-  local side=$1 dir=$2 p=$3
+staged_patch() { # <side> <dir> <patch> [<the tree it is put on, for a failure's name>]
+  local side=$1 dir=$2 p=$3 on=${4:-}
   # The state folder's are no commit's: each is said, and named again in build's last line.
   if [[ $p == "$STATE/"* ]]; then
     echo "  staged: $side/$(basename "$p")  (local, from $STATE/staged/$side/)"
@@ -38,7 +38,11 @@ staged_patch() { # <side> <dir> <patch>
     echo "  staged: ${p#"$SKILL/staged/"}"
   fi
   if ! git -C "$dir" apply --index "$p"; then
-    fails "${p#"$SKILL/"}"
+    # One that fails on the committed set-ups is named once, not again beside the local patches.
+    if [[ -z ${BESIDE:-} || " ${ALONE[*]-} " != *" $p "* ]]; then
+      ALONE+=("$p")
+      fails "${p#"$SKILL/"}${on:+ $on}"
+    fi
     return 0
   fi
   git -C "$dir" -c commit.gpgsign=false commit -q \
@@ -56,23 +60,38 @@ apply_staged() { # <side> <dir>
   # A test's own set-up, for a baseline of its own (STAGED_EXTRA in batch.env: ../staged/<side>-<extra>/), after the rest.
   [[ -n ${STAGED_EXTRA:-} && -d "$SKILL/staged/$side-$STAGED_EXTRA" ]] && patches+=("$SKILL/staged/$side-$STAGED_EXTRA"/*.patch)
   for p in ${patches[@]+"${patches[@]}"}; do
-    if [[ -e "$p" ]]; then staged_patch "$side" "$dir" "$p"; fi
+    if [[ -e "$p" ]]; then staged_patch "$side" "$dir" "$p" "${BESIDE:-}"; fi
   done
 }
 
 # Everything a baseline of a side can hold, on its clone at the real commit: the reverts, then the set-ups of every
-# baseline (staged/<side>/, the state folder's among them), then each test's own folder (staged/<side>-*/) in turn, on
-# the tree as those left it, which is each STAGED_EXTRA's baseline.
+# baseline (staged/<side>/), then each test's own folder (staged/<side>-*/) in turn, on the tree as those left it, which
+# is each STAGED_EXTRA's baseline. Where the state folder has local patches of the side, all of it is put on twice
+# from the reverts: on the committed set-ups alone, and again with the local ones among them, as the next build takes
+# them. A failure says which tree it is on, and one on both is named once.
+ALONE=()
+BESIDE=''
 applies_side() { # <side> <dir> <commits…>
-  local side=$1 dir=$2 base folder p; shift 2
+  local side=$1 dir=$2 reverted base folder p state=$STATE locals=''; shift 2
   revert_all "$dir" "$@"
-  STAGED_EXTRA='' apply_staged "$side" "$dir"
-  base=$(git -C "$dir" rev-parse HEAD)
-  for folder in "$SKILL/staged/$side"-*/; do
-    [[ -d $folder ]] || continue
-    for p in "$folder"*.patch; do
-      if [[ -e "$p" ]]; then staged_patch "$side" "$dir" "$p"; fi
-    done
-    git -C "$dir" reset -q --hard "$base"
+  reverted=$(git -C "$dir" rev-parse HEAD)
+  for p in "$STATE/staged/$side"/*.patch; do
+    if [[ -e "$p" ]]; then locals+="${locals:+ }$(basename "$p")"; fi
   done
+  for BESIDE in '' ${locals:+"beside the local patches $locals"}; do
+    # Alone: a state folder with no patch in it.
+    if [[ -z $BESIDE ]]; then STATE="$dir/.git/no-state"; else STATE=$state; fi
+    if [[ -n $locals ]]; then echo "  ${BESIDE:-on the committed set-ups}:"; fi
+    git -C "$dir" reset -q --hard "$reverted"
+    STAGED_EXTRA='' apply_staged "$side" "$dir"
+    base=$(git -C "$dir" rev-parse HEAD)
+    for folder in "$SKILL/staged/$side"-*/; do
+      [[ -d $folder ]] || continue
+      for p in "$folder"*.patch; do
+        if [[ -e "$p" ]]; then staged_patch "$side" "$dir" "$p" "${BESIDE:-on the committed set-ups}"; fi
+      done
+      git -C "$dir" reset -q --hard "$base"
+    done
+  done
+  STATE=$state BESIDE=''
 }

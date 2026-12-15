@@ -89,17 +89,21 @@ describe('a baseline’s reverts and set-up patches, on a clone', () => {
     expect(said(ran.out, 'FAILED ')).toEqual([
       `revert of ${a2} in the side baseline`,
       'staged/side/02-wrong.patch',
-      'staged/side-a/11-wrong.patch',
+      'staged/side-a/11-wrong.patch on the committed set-ups',
     ]);
-    // Every baseline's in name order, the state folder's among them, then each test's own folder in turn.
+    // Every baseline's in name order, then each test's own folder in turn: on the committed set-ups, and again with
+    // the state folder's among them.
+    const own = ['side-a/10-own.patch', 'side-a/11-wrong.patch', 'side-b/10-own.patch'];
     expect(said(ran.out, '  staged: ').map((line) => line.split('  ')[0])).toEqual([
       'side/01-first.patch',
       'side/02-wrong.patch',
+      ...own,
+      'side/01-first.patch',
+      'side/02-wrong.patch',
       'side/03-local.patch',
-      'side-a/10-own.patch',
-      'side-a/11-wrong.patch',
-      'side-b/10-own.patch',
+      ...own,
     ]);
+    expect(ran.out).toMatch(/ {2}on the committed set-ups:\n[\s\S]* {2}beside the local patches 03-local\.patch:\n/);
     // The tree is left as every baseline's set-ups made it: b and a's second move back, no test's own file.
     expect(readFileSync(join(side, 'pins'), 'utf8')).toMatch(/^a=2\n[\s\S]*b=1\n$/);
     expect(['first', 'local', 'own'].map((file) => existsSync(join(side, file)))).toEqual([true, true, false]);
@@ -115,6 +119,21 @@ describe('a baseline’s reverts and set-up patches, on a clone', () => {
     expect(ran).toMatchObject({ status: 0, err: '' });
     expect(ran.out).toContain('FAILED 0');
     expect(readFileSync(join(side, 'pins'), 'utf8')).toMatch(/^a=1\n[\s\S]*b=1\n$/);
+  });
+
+  it('says which tree a test’s own folder does not apply on, where only a local patch is in its way', () => {
+    const { root, side, run, said } = fixture();
+    rmSync(join(root, 'skill/staged/side/02-wrong.patch'));
+    rmSync(join(root, 'skill/staged/side-a/11-wrong.patch'));
+    // A local patch that adds the file both folders add: each applies on the committed set-ups, and neither beside it.
+    writeFileSync(join(root, 'state/staged/side/04-own.patch'), adds('own', 'local'));
+    const ran = run(`EVERY=1; applies_side side "${side}"; printf 'FAILED %s\\n' "\${FAILED[@]}"; echo "STATE $STATE"`);
+    expect(ran.status).toBe(0);
+    expect(said(ran.out, 'FAILED ')).toEqual([
+      'staged/side-a/10-own.patch beside the local patches 03-local.patch 04-own.patch',
+      'staged/side-b/10-own.patch beside the local patches 03-local.patch 04-own.patch',
+    ]);
+    expect(said(ran.out, 'STATE ')).toEqual([join(root, 'state')]);
   });
 
   it('ends a build at the first revert, and at the first patch, that does not apply', () => {

@@ -1,8 +1,8 @@
 /**
  * The scan's state key and the job's token for GitHub's API, each read once and taken out of the environment before
  * anything else runs: this module imports nothing, and a script that takes them (scripts/moves.ts, scripts/pins.ts)
- * imports it before anything else, so it is the first module Node evaluates, and nothing those scripts import or start
- * (git, mise, pnpm) ever finds either in the environment. The scripts hand each to the one reader that needs it: the
+ * imports it before anything else, so it is the first module Node evaluates, and nothing those scripts start (git,
+ * mise, pnpm) is handed either. The scripts hand each to the one reader that needs it: the
  * key to the state's, the token to their own requests of GitHub's API.
  */
 

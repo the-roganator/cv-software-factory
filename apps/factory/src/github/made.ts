@@ -26,9 +26,9 @@ import type { Move as PinStepMove } from '../../../runner/src/pins.ts';
 import { moveOf } from '../patching/move-of.ts';
 import { readTarget } from '../vulnerabilities/fixes.ts';
 import { APP, isRoutine } from '../vulnerabilities/moves.ts';
+import type { MoveFinding, ReadMove } from '../vulnerabilities/read-moves.ts';
 import { bringsPins, libraryOf, runsNode } from '../vulnerabilities/registry.ts';
 import { openJson, StateError, sealJson } from '../vulnerabilities/state.ts';
-import type { MoveFinding, ReadMove } from './scanning.ts';
 
 /** The scan's artifact of the moves it made, and the file in it. */
 export const MADE_ARTIFACT = 'pins';

@@ -10,7 +10,7 @@
  *
  * The scan's moves are the newest finished run of `vulnerabilities.yml` on `main`, by schedule, push or hand, in the
  * repository itself (state.ts's `latest`): its `moves.json` joined with the state it sealed, as the GitHub worker joins
- * them (github/scanning.ts's `joined`), so a lockfile's move has its package and versions. Nothing a pull request can
+ * them (vulnerabilities/read-moves.ts's `joined`), so a lockfile's move has its package and versions. Nothing a pull request can
  * change. The key comes from SCAN_STATE_KEY, which review.yml takes from the `scan-state` environment only main may
  * use; it is read once and taken out of the environment before anything this imports is evaluated (scripts/scan-key.ts),
  * so no dependency and no tool this runs has it. `scanMoves` is the one place the moves come from.
@@ -38,9 +38,9 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { askedIn, MADE_ARTIFACT, MADE_FILE, openMade } from '../apps/factory/src/github/made.ts';
-import { joined, MOVES_FILE, MOVES_FILE_SCHEMA, type ScanRun } from '../apps/factory/src/github/scanning.ts';
 import { APP_REPOSITORY } from '../apps/factory/src/repositories.ts';
 import type { MovesFile } from '../apps/factory/src/vulnerabilities/moves.ts';
+import { joined, MOVES_FILE, movesFileOf, type ScanRun } from '../apps/factory/src/vulnerabilities/read-moves.ts';
 import {
   keptBy,
   latest,
@@ -153,8 +153,8 @@ export async function scanMoves(
   if (sealed?.run !== kept.run) throw new Error(`run ${kept.run} of the scan kept its moves and no state`);
   const bytes = zipEntry(kept.archive, MOVES_FILE, MAX_MOVES_BYTES);
   if (!bytes) throw new Error(`run ${kept.run}'s moves hold no ${MOVES_FILE}`);
-  const file = MOVES_FILE_SCHEMA.parse(JSON.parse(bytes.toString('utf-8'))) as MovesFile;
   const run: ScanRun = { id: Number(kept.run), event: '', conclusion: null, headSha: '', updatedAt: '', url: '' };
+  const file = movesFileOf(repo, run, bytes);
   const { moves, waiting } = joined(repo, run, file, openKept(sealed, key, repo));
   return {
     moves,

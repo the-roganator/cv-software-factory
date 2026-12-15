@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { Routine } from '../../../../policy/vulnerabilities.ts';
 import * as policy from '../../../../policy/vulnerabilities.ts';
 import { REPOSITORIES } from '../../src/github/config.ts';
-import { joined, type ScanRun } from '../../src/github/scanning.ts';
 import {
   assess,
   type PackageVersions,
@@ -13,6 +12,7 @@ import {
 } from '../../src/vulnerabilities/deadlines.ts';
 import { readTarget } from '../../src/vulnerabilities/fixes.ts';
 import { APP, isRoutine, moves, movesFile, pinsOf, table, waiting } from '../../src/vulnerabilities/moves.ts';
+import { joined, type ScanRun } from '../../src/vulnerabilities/read-moves.ts';
 import { directs, leftAlone, recorded, routine, summary, TAGS } from '../../src/vulnerabilities/routine.ts';
 import type { Finding } from '../../src/vulnerabilities/sarif.ts';
 import type { Handoff, ReadTarget } from '../../src/vulnerabilities/scan.ts';

@@ -7,7 +7,6 @@ import { describe, expect, it } from 'vitest';
 import type { Sample } from '../../src/clients/http.ts';
 import { Loki } from '../../src/clients/loki.ts';
 import { Prometheus } from '../../src/clients/prometheus.ts';
-import { joined, type Moves, type ScanRun } from '../../src/github/scanning.ts';
 import {
   closingComment,
   closingPullComment,
@@ -22,6 +21,7 @@ import {
   whatClearedOnLook,
 } from '../../src/line/verify.ts';
 import type { MovesFile } from '../../src/vulnerabilities/moves.ts';
+import { joined, type Moves, type ScanRun } from '../../src/vulnerabilities/read-moves.ts';
 import type { State } from '../../src/vulnerabilities/state.ts';
 import { FakeProbes } from './fakes.ts';
 

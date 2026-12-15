@@ -33,11 +33,11 @@
 
 import { madeByLine, madeByStep, namedMajor, routineStep, stepOf } from '../apps/factory/src/github/made.ts';
 import { chartPinAt, ownEdit, spans, strayed } from '../apps/factory/src/github/pin-edit.ts';
-import type { ReadMove } from '../apps/factory/src/github/scanning.ts';
 import { moveOf } from '../apps/factory/src/patching/move-of.ts';
 import { repositoryOfImage } from '../apps/factory/src/repositories.ts';
 import { readTarget, type Target } from '../apps/factory/src/vulnerabilities/fixes.ts';
 import { isRoutine, type ScannedImage, type Waiting } from '../apps/factory/src/vulnerabilities/moves.ts';
+import type { ReadMove } from '../apps/factory/src/vulnerabilities/read-moves.ts';
 import { splitReference } from '../apps/factory/src/vulnerabilities/reference.ts';
 import { importedVersions, type Move as PinStepMove } from '../apps/runner/src/pins.ts';
 import type { MoveResult } from './review-routing.ts';

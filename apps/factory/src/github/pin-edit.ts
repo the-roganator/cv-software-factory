@@ -8,8 +8,8 @@
  */
 import type { Target } from '../vulnerabilities/fixes.ts';
 import type { ScannedImage } from '../vulnerabilities/moves.ts';
+import type { ReadMove } from '../vulnerabilities/read-moves.ts';
 import { DIGEST_PATTERN, splitReference } from '../vulnerabilities/reference.ts';
-import type { ReadMove } from './scanning.ts';
 
 /** One pin a commit moves: where it is, and the text it pins before and after (`2.14.2@sha256:…`, `13.7.0`). */
 export interface PinEdit {

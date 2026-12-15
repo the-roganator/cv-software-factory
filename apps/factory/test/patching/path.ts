@@ -16,11 +16,11 @@ import { codeOwners, type FileChange, tagsOf } from '../../../../scripts/review-
 import { PinsHeld, PinsRefused, writePins } from '../../../runner/src/pins.ts';
 import { filesIn } from '../../src/github/patches.ts';
 import { pinStepRefusals, protectedFrom } from '../../src/github/paths.ts';
-import { joined, markOf, type ScanRun } from '../../src/github/scanning.ts';
 import { sendsOf } from '../../src/patching/sends.ts';
 import { assess, type Sources, stateOf, verdict } from '../../src/vulnerabilities/deadlines.ts';
 import { type MoveTag, targetText } from '../../src/vulnerabilities/fixes.ts';
 import { APP, type Context, type Move, type MovesFile, moves, movesFile } from '../../src/vulnerabilities/moves.ts';
+import { joined, markOf, type ScanRun } from '../../src/vulnerabilities/read-moves.ts';
 import { type Finding, fingerprint } from '../../src/vulnerabilities/sarif.ts';
 import type { Handoff, ReadTarget, TrivyReport } from '../../src/vulnerabilities/scan.ts';
 import { newKey, open, readKey, type StateRoutine, seal } from '../../src/vulnerabilities/state.ts';

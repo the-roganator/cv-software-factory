@@ -8,8 +8,8 @@
  * installed (scripts/imports.test.ts).
  */
 import type { InboxSignal } from '@software-factory/events';
-import type { ReadMove } from '../github/scanning.ts';
 import { readTarget, type Target } from '../vulnerabilities/fixes.ts';
+import type { ReadMove } from '../vulnerabilities/read-moves.ts';
 
 /** A signal's move. */
 export type Move = NonNullable<InboxSignal['move']>;

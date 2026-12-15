@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import * as policy from '../../../../policy/vulnerabilities.ts';
-import { joined, type ScanRun } from '../../src/github/scanning.ts';
 import type { Alert } from '../../src/vulnerabilities/alerts.ts';
 import {
   aquaRepository,
@@ -40,6 +39,7 @@ import {
 import type { Policy } from '../../src/vulnerabilities/exceptions.ts';
 import type { Target } from '../../src/vulnerabilities/fixes.ts';
 import { moves, movesFile, publicWaiting, waiting } from '../../src/vulnerabilities/moves.ts';
+import { joined, type ScanRun } from '../../src/vulnerabilities/read-moves.ts';
 import { releasedAt } from '../../src/vulnerabilities/registry.ts';
 import { alertKey, type Finding, fingerprint, merge, messageOf, sarif } from '../../src/vulnerabilities/sarif.ts';
 import {

@@ -73,6 +73,7 @@ import {
   isRoutine,
   issueOfMove,
   type KeptDay,
+  keptState,
   LOKI_PAGE,
   leftAloneFault,
   lineTooEarly,
@@ -105,9 +106,12 @@ import {
   rolloutProgressing,
   routineBranch,
   rulesetsFault,
+  SENSE_PASS_MS,
+  SENSE_RESTARTS,
   type StorePod,
   saysNotPulled,
   sendOfScan,
+  senseFailed,
   sensePass,
   settleMs,
   shownAs,
@@ -2930,9 +2934,50 @@ function run(state: State) {
     save(state);
   }
   if (!state.kickedAt && !has('--no-kick')) {
+    // The sense reads both copies, and a copy whose newest scan kept no state fails its pass: a reset that found main
+    // at the baseline deleted the state and pushed nothing, so no scan wrote one again. The run's own copy has its
+    // scans by now; the other is scanned here, and waited for.
+    for (const other of [FACTORY, APP].filter((copy) => copy !== repo)) {
+      const last = (
+        api<any>(other, 'actions/workflows/vulnerabilities.yml/runs?branch=main&per_page=10').workflow_runs ?? []
+      ).find((run: any) => run.status === 'completed');
+      if (last && keptState(api<any>(other, `actions/runs/${last.id}/artifacts?per_page=100`).artifacts ?? []))
+        continue;
+      say(
+        state,
+        `${other}'s newest scan${last ? `, ${last.id},` : ''} kept no state, which the dependency sense cannot read a day without: the run dispatches one there and waits for it`,
+      );
+      const scan = awaitScan(state, other, dispatchScan(state, other), 'rest-scan');
+      say(state, `scan ${scan.id} of ${other} ${scan.conclusion}`);
+    }
     kubectl(['-n', 'factory', 'rollout', 'restart', 'deployment/github', 'deployment/patching']);
     kubectl(['-n', 'factory', 'rollout', 'status', 'deployment/patching', '--timeout=300s'], 320_000);
     kubectl(['-n', 'factory', 'rollout', 'status', 'deployment/github', '--timeout=300s'], 320_000);
+    // The sense reads as it starts, beside a worker that may not have read the copies' pull requests whole yet, and a
+    // pass that failed is taken again only in an hour: it is restarted alone, a minute apart, until a pass does not
+    // fail, and the run ends with the sense's own words where none does.
+    for (let again = 0; ; again++) {
+      const since = Date.now();
+      let failed: string[] | undefined;
+      while (Date.now() - since < SENSE_PASS_MS) {
+        sleep(10_000);
+        const log = kubectl(['-n', 'factory', 'logs', 'deployment/patching', '--tail=500']);
+        failed = senseFailed(log);
+        // Ninety seconds with no failed pass: the sense read, waits for a rollout to settle, or still asks the door.
+        if (failed || sensePass(log) !== 'none' || Date.now() - since > 90_000) break;
+      }
+      if (!failed) break;
+      const why = failed.join('; ').replace(/\s+/g, ' ').slice(0, 600);
+      if (again === SENSE_RESTARTS)
+        throw new Error(`the dependency sense's pass failed after each of ${again} restarts of it alone: ${why}`);
+      say(
+        state,
+        `the dependency sense's pass failed, and it reads again only in an hour: restarted alone in a minute, ${again + 1} of ${SENSE_RESTARTS} (${why})`,
+      );
+      sleep(60_000);
+      kubectl(['-n', 'factory', 'rollout', 'restart', 'deployment/patching']);
+      kubectl(['-n', 'factory', 'rollout', 'status', 'deployment/patching', '--timeout=300s'], 320_000);
+    }
     state.kickedAt = new Date().toISOString();
     // The worker's poll, as its Deployment sets it: how long "nothing after" is (W1b) counts its passes.
     const poll = kubectl([

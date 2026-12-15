@@ -27,6 +27,7 @@ import {
   holdFault,
   isRoutine,
   issueOfMove,
+  keptState,
   type LokiStream,
   leftAloneFault,
   lineTooEarly,
@@ -67,6 +68,7 @@ import {
   SENSE_SETTLE_MS,
   saysNotPulled,
   sendOfScan,
+  senseFailed,
   sensePass,
   settleMs,
   shownAs,
@@ -1898,5 +1900,46 @@ describe('the day a restarted sense is asked for', () => {
     expect(NO_DAY.waiting).toBe(
       "the sense is waiting for what the cluster runs and the scan's list to agree: no day read",
     );
+  });
+});
+
+describe('a sense whose pass failed after the harness restarted it', () => {
+  const started = '{"level":30,"github":"http://github:8083","msg":"patching: reading now, then each hour"}';
+  const failed = (...reads: string[]) =>
+    `{"level":50,"failed":${JSON.stringify(reads)},"msg":"patching: ${reads.length} of the reads failed, so the day is not appended"}`;
+  const worker =
+    "the pull requests of o/app: The worker has not read o/app's pull requests whole since it started (pins to come): ask again shortly.";
+  const state =
+    "the moves of o/factory: The scan's moves in o/factory cannot be read: run 7 left moves.json and kept no state to read its findings from.";
+
+  it('names the reads of the pass that failed, in the sense’s words', () => {
+    expect(senseFailed([started, failed(state, worker)].join('\n'))).toEqual([state, worker]);
+  });
+
+  it('is nothing before a pass, while the door is asked again, and once a later pass read the day', () => {
+    expect(senseFailed('')).toBeUndefined();
+    expect(senseFailed(started)).toBeUndefined();
+    const refused =
+      '{"level":30,"msg":"patching: the GitHub worker\'s door refused the connection, so the day is read again shortly"}';
+    expect(senseFailed([started, refused].join('\n'))).toBeUndefined();
+    const read = '{"level":30,"msg":"patching: the day appended"}';
+    expect(senseFailed([started, failed(worker), read].join('\n'))).toBeUndefined();
+    expect(senseFailed([started, read, failed(worker)].join('\n'))).toEqual([worker]);
+  });
+
+  it('still says a pass failed where its line names no read, or is cut short', () => {
+    expect(senseFailed('{"level":50,"msg":"patching: 1 of the reads failed, so the day is not appended"}')).toEqual([
+      'the reads failed, and the line names none',
+    ]);
+    expect(senseFailed('{"level":50,"failed":["a","msg":"patching: 2 of the reads failed')).toEqual([
+      'the reads failed, and the line is not read',
+    ]);
+  });
+
+  it('takes a scan to have kept its state only with the artifact there', () => {
+    expect(keptState([{ name: 'moves' }, { name: 'state' }])).toBe(true);
+    expect(keptState([{ name: 'moves' }])).toBe(false);
+    expect(keptState([{ name: 'moves' }, { name: 'state', expired: true }])).toBe(false);
+    expect(keptState([])).toBe(false);
   });
 });

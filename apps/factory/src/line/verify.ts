@@ -69,7 +69,7 @@ import {
 import { keptLine } from '../logs/errors.ts';
 import { sameError } from '../logs/patterns.ts';
 import { errorLogs, TIMING } from '../logs/watcher.ts';
-import { moveOf } from '../patching/sends.ts';
+import { moveOf } from '../patching/move-of.ts';
 import type { FlagCheckAnswer, FlagCheckRequest } from '../probes/flag-check.ts';
 import type { VerifyAnswer, VerifyRequest } from '../probes/verify.ts';
 import { short } from '../release/recorded.ts';

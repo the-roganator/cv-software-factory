@@ -24,36 +24,13 @@
 import type { Logger } from 'pino';
 import type { z } from 'zod';
 import { type AppCredentials, InstallationTokens } from './app.ts';
+import { GitHubError, type GitHubErrorKind } from './errors.ts';
+
+export { GitHubError };
 
 export const API = 'https://api.github.com';
 const VERSION = '2022-11-28';
 const USER_AGENT = 'mrogan-software-factory';
-
-export type GitHubErrorKind =
-  /** Not allowed: the App lacks the permission, a ruleset forbids it, or GitHub refused for its own reasons. */
-  | 'refused'
-  | 'not-found'
-  /** The request is not valid for the state it found (a stale head, a branch that exists, a validation failure). */
-  | 'conflict'
-  | 'rate-limited'
-  | 'server'
-  | 'network'
-  /** A write with no App key: the worker is running read-only. */
-  | 'read-only'
-  /** An answer that is not the shape the factory expects. */
-  | 'malformed';
-
-export class GitHubError extends Error {
-  override name = 'GitHubError';
-  readonly kind: GitHubErrorKind;
-  readonly status: number | undefined;
-
-  constructor(kind: GitHubErrorKind, message: string, status?: number) {
-    super(message);
-    this.kind = kind;
-    this.status = status;
-  }
-}
 
 export interface GitHubOptions {
   /** The App's key and Client ID. Without them the client reads public repositories and writes nothing. */

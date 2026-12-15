@@ -23,7 +23,7 @@
  */
 
 import type { Move as PinStepMove } from '../../../runner/src/pins.ts';
-import { moveOf } from '../patching/sends.ts';
+import { moveOf } from '../patching/move-of.ts';
 import { readTarget } from '../vulnerabilities/fixes.ts';
 import { APP, isRoutine } from '../vulnerabilities/moves.ts';
 import { bringsPins, libraryOf, runsNode } from '../vulnerabilities/registry.ts';

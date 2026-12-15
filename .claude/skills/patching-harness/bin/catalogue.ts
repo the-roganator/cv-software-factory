@@ -179,7 +179,7 @@ export const ASKED_FOR_CHANGES = /Martin asked for changes/;
  * What the gate's hold says of a change that writes a pin's line otherwise than the scan's move does: that it is no
  * move, which in the factory's repository reads "Not an exact pin (…), nor a move: …" and in the app's "not a move: …"
  * (review-routing.ts's `route`), or, where its own edit meets another pin on the scan's line, that main moved
- * (pins.ts's `strayed`). words.test.ts holds them to the gate's own.
+ * (pin-edit.ts's `strayed`). words.test.ts holds them to the gate's own.
  */
 export const NOT_THE_MOVE = /\b(not|nor) a move: |main moved since the scan/i;
 /**

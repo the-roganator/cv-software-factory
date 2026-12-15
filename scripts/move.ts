@@ -32,10 +32,9 @@
  */
 
 import { madeByLine, madeByStep, namedMajor, routineStep, stepOf } from '../apps/factory/src/github/made.ts';
-import { spans } from '../apps/factory/src/github/pin-guard.ts';
-import { chartPinAt, ownEdit, strayed } from '../apps/factory/src/github/pins.ts';
+import { chartPinAt, ownEdit, spans, strayed } from '../apps/factory/src/github/pin-edit.ts';
 import type { ReadMove } from '../apps/factory/src/github/scanning.ts';
-import { moveOf } from '../apps/factory/src/patching/sends.ts';
+import { moveOf } from '../apps/factory/src/patching/move-of.ts';
 import { repositoryOfImage } from '../apps/factory/src/repositories.ts';
 import { readTarget, type Target } from '../apps/factory/src/vulnerabilities/fixes.ts';
 import { isRoutine, type ScannedImage, type Waiting } from '../apps/factory/src/vulnerabilities/moves.ts';
@@ -212,7 +211,7 @@ function unedited(move: ScanMove, target: Target | undefined): string | undefine
 
 /**
  * The text of the files the edits write, each made from main's: the pin watch's edit at each pin, by the watch's own
- * function (`ownEdit`, github/pins.ts), so the watch writes a move exactly where the gate would.
+ * function (`ownEdit`, github/pin-edit.ts), so the watch writes a move exactly where the gate would.
  *
  * Each is written only on the move's own pin: the line the scan named holds, on main's tip, an image's repository, its
  * tag and the digest the scan read there (`scanned`); a chart's `targetRevision`, nearest its `chart:`; k3s's release,

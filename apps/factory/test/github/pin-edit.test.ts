@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { editAt } from '../../src/github/pins.ts';
+import { editAt } from '../../src/github/pin-edit.ts';
 import type { Target } from '../../src/vulnerabilities/fixes.ts';
 
 const digest = (c: string) => `sha256:${c.repeat(64)}`;

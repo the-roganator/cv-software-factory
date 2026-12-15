@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { levelWait } from '../../../../apps/factory/src/github/deploy-queue.ts';
-import { issueOf, PASS_MS, READ_THE_SCAN, REVERTED, strayed } from '../../../../apps/factory/src/github/pins.ts';
+import { strayed } from '../../../../apps/factory/src/github/pin-edit.ts';
+import { issueOf, PASS_MS, READ_THE_SCAN, REVERTED } from '../../../../apps/factory/src/github/pins.ts';
 import { type Judged, movesFile, waiting } from '../../../../apps/factory/src/vulnerabilities/moves.ts';
 import { day, FakeRepo, FILES, factoryMoves } from '../../../../apps/factory/test/github/pins-harness.ts';
 import { rulesets } from '../../../../scripts/github-settings.ts';

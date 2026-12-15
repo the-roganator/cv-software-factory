@@ -1160,7 +1160,10 @@ function patchOf(pick: Staged, say: (line: string) => void): string {
       throw new Error(`young.ts: pnpm changed more of the lockfile than its packages' entries (+${added} -${deleted})`);
     return git(['diff', '--cached', '--', ...expected]);
   } finally {
-    rmSync(work, { recursive: true, force: true });
+    // Never in the way of what failed above: a folder pnpm is still leaving is tried again, then left to the system.
+    try {
+      rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch {}
   }
 }
 

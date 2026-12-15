@@ -31,7 +31,8 @@ revert_all() { # <dir> <commits…>
 # A committed set-up that sorts after a local patch stands on it: one written on a change that is still being tried,
 # which reaches a baseline as a local patch (`90-being-tried.patch`) until main has it. `applies` tries such a one
 # only beside the local patches (FOLLOWS, the first local patch's name), not on the committed set-ups alone, where
-# the change it is written on is missing; with no local patch it is tried as any other.
+# the change it is written on is missing; with no local patch it is tried as any other. The same holds of a patch in
+# a test's own folder (`staged/<side>-<extra>/`), which a build applies after every other.
 LOCAL_STAGED=''
 FOLLOWS=''
 staged_patch() { # <side> <dir> <patch> [<the tree it is put on, for a failure's name>]
@@ -104,7 +105,12 @@ applies_side() { # <side> <dir> <commits…>
     for folder in "$SKILL/staged/$side"-*/; do
       [[ -d $folder ]] || continue
       for p in "$folder"*.patch; do
-        if [[ -e "$p" ]]; then staged_patch "$side" "$dir" "$p" "${BESIDE:-on the committed set-ups}"; fi
+        [[ -e "$p" ]] || continue
+        if follows "$p"; then
+          echo "  staged: ${p#"$SKILL/staged/"}  (follows the local $FOLLOWS: tried beside it)"
+          continue
+        fi
+        staged_patch "$side" "$dir" "$p" "${BESIDE:-on the committed set-ups}"
       done
       git -C "$dir" reset -q --hard "$base"
     done

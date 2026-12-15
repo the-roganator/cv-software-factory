@@ -8,7 +8,7 @@ import { afterAll, describe, expect, it } from 'vitest';
  * applies.sh, sourced as copies.sh sources it, on a small repository that stands for a real one: `pins` holds two
  * pins, `a` moved twice and `b` once, so the revert of a's first move conflicts unless its second went back first. A
  * skill's folder and a state folder beside it hold the set-up patches: two of every baseline, one of them wrong, a
- * local one, and two tests' own folders, each adding the same file.
+ * local one, named to sort after them as a change being tried is, and two tests' own folders, each adding the same file.
  */
 const dirs: string[] = [];
 afterAll(() => {
@@ -52,7 +52,7 @@ function fixture() {
   const files: [string, string][] = [
     ['skill/staged/side/01-first.patch', adds('first', 'one')],
     ['skill/staged/side/02-wrong.patch', WRONG],
-    ['state/staged/side/03-local.patch', adds('local', 'three')],
+    ['state/staged/side/90-local.patch', adds('local', 'three')],
     ['skill/staged/side-a/10-own.patch', adds('own', 'a')],
     ['skill/staged/side-a/11-wrong.patch', WRONG],
     ['skill/staged/side-b/10-own.patch', adds('own', 'b')],
@@ -100,10 +100,10 @@ describe('a baseline’s reverts and set-up patches, on a clone', () => {
       ...own,
       'side/01-first.patch',
       'side/02-wrong.patch',
-      'side/03-local.patch',
+      'side/90-local.patch',
       ...own,
     ]);
-    expect(ran.out).toMatch(/ {2}on the committed set-ups:\n[\s\S]* {2}beside the local patches 03-local\.patch:\n/);
+    expect(ran.out).toMatch(/ {2}on the committed set-ups:\n[\s\S]* {2}beside the local patches 90-local\.patch:\n/);
     // The tree is left as every baseline's set-ups made it: b and a's second move back, no test's own file.
     expect(readFileSync(join(side, 'pins'), 'utf8')).toMatch(/^a=2\n[\s\S]*b=1\n$/);
     expect(['first', 'local', 'own'].map((file) => existsSync(join(side, file)))).toEqual([true, true, false]);
@@ -126,12 +126,12 @@ describe('a baseline’s reverts and set-up patches, on a clone', () => {
     rmSync(join(root, 'skill/staged/side/02-wrong.patch'));
     rmSync(join(root, 'skill/staged/side-a/11-wrong.patch'));
     // A local patch that adds the file both folders add: each applies on the committed set-ups, and neither beside it.
-    writeFileSync(join(root, 'state/staged/side/04-own.patch'), adds('own', 'local'));
+    writeFileSync(join(root, 'state/staged/side/91-own.patch'), adds('own', 'local'));
     const ran = run(`EVERY=1; applies_side side "${side}"; printf 'FAILED %s\\n' "\${FAILED[@]}"; echo "STATE $STATE"`);
     expect(ran.status).toBe(0);
     expect(said(ran.out, 'FAILED ')).toEqual([
-      'staged/side-a/10-own.patch beside the local patches 03-local.patch 04-own.patch',
-      'staged/side-b/10-own.patch beside the local patches 03-local.patch 04-own.patch',
+      'staged/side-a/10-own.patch beside the local patches 90-local.patch 91-own.patch',
+      'staged/side-b/10-own.patch beside the local patches 90-local.patch 91-own.patch',
     ]);
     expect(said(ran.out, 'STATE ')).toEqual([join(root, 'state')]);
   });
@@ -143,27 +143,39 @@ describe('a baseline’s reverts and set-up patches, on a clone', () => {
     // Written on the local patch's file: it changes the line that one adds.
     const onLocal =
       '# stands on the local patch\ndiff --git a/local b/local\n--- a/local\n+++ b/local\n@@ -1 +1 @@\n-three\n+four\n';
-    writeFileSync(join(root, 'skill/staged/side/05-on-local.patch'), onLocal);
+    writeFileSync(join(root, 'skill/staged/side/95-on-local.patch'), onLocal);
     const ran = run(`EVERY=1; applies_side side "${side}"; echo "FAILED \${#FAILED[@]}"; echo "FOLLOWS [$FOLLOWS]"`);
     expect(ran).toMatchObject({ status: 0, err: '' });
     expect(ran.out).toContain('FAILED 0');
     expect(ran.out).toContain('FOLLOWS []');
-    expect(said(ran.out, '  staged: side/05-on-local.patch')).toEqual([
-      '  (follows the local 03-local.patch: tried beside it)',
+    expect(said(ran.out, '  staged: side/95-on-local.patch')).toEqual([
+      '  (follows the local 90-local.patch: tried beside it)',
       '',
     ]);
     expect(readFileSync(join(side, 'local'), 'utf8')).toBe('four\n');
+    // A test's own folder's too: one named after the local patch is tried on that folder's tree only beside it.
+    const own = fixture();
+    rmSync(join(own.root, 'skill/staged/side/02-wrong.patch'));
+    rmSync(join(own.root, 'skill/staged/side-a/11-wrong.patch'));
+    writeFileSync(join(own.root, 'skill/staged/side-a/95-on-local.patch'), onLocal);
+    const folder = own.run(`EVERY=1; applies_side side "${own.side}"; echo "FAILED \${#FAILED[@]}"`);
+    expect(folder).toMatchObject({ status: 0, err: '' });
+    expect(folder.out).toContain('FAILED 0');
+    expect(own.said(folder.out, '  staged: side-a/95-on-local.patch')).toEqual([
+      '  (follows the local 90-local.patch: tried beside it)',
+      '',
+    ]);
     // With no local patch it is tried as any other, and named where the change it stands on is missing.
     const bare = fixture();
     rmSync(join(bare.root, 'skill/staged/side/02-wrong.patch'));
     rmSync(join(bare.root, 'skill/staged/side-a/11-wrong.patch'));
-    rmSync(join(bare.root, 'state/staged/side/03-local.patch'));
-    writeFileSync(join(bare.root, 'skill/staged/side/05-on-local.patch'), onLocal);
+    rmSync(join(bare.root, 'state/staged/side/90-local.patch'));
+    writeFileSync(join(bare.root, 'skill/staged/side/95-on-local.patch'), onLocal);
     const alone = bare.run(`EVERY=1; applies_side side "${bare.side}"; printf 'FAILED %s\\n' "\${FAILED[@]}"`);
-    expect(bare.said(alone.out, 'FAILED ')).toEqual(['staged/side/05-on-local.patch']);
+    expect(bare.said(alone.out, 'FAILED ')).toEqual(['staged/side/95-on-local.patch']);
     // A build takes the one list in name order, the local patch before the one that stands on it.
     const built = fixture();
-    writeFileSync(join(built.root, 'skill/staged/side/05-on-local.patch'), onLocal);
+    writeFileSync(join(built.root, 'skill/staged/side/95-on-local.patch'), onLocal);
     rmSync(join(built.root, 'skill/staged/side/02-wrong.patch'));
     expect(built.run(`apply_staged side "${built.side}"`).status).toBe(0);
     expect(readFileSync(join(built.side, 'local'), 'utf8')).toBe('four\n');
@@ -180,7 +192,7 @@ describe('a baseline’s reverts and set-up patches, on a clone', () => {
     const staged = second.run(`apply_staged side "${second.side}"; echo went on`);
     expect(staged.status).toBe(1);
     expect(staged.err).toContain('copies.sh: staged/side/02-wrong.patch does not apply');
-    expect(staged.out).not.toContain('03-local');
+    expect(staged.out).not.toContain('90-local');
   });
 
   it('builds with the one folder STAGED_EXTRA names, after the rest, and says which are local', () => {
@@ -188,7 +200,7 @@ describe('a baseline’s reverts and set-up patches, on a clone', () => {
     rmSync(join(root, 'skill/staged/side/02-wrong.patch'));
     const ran = run(`STAGED_EXTRA=b; apply_staged side "${side}"; echo "LOCAL$LOCAL_STAGED"`);
     expect(ran.status).toBe(0);
-    expect(ran.out).toContain('LOCAL side/03-local.patch');
+    expect(ran.out).toContain('LOCAL side/90-local.patch');
     expect(readFileSync(join(side, 'own'), 'utf8')).toBe('b\n');
     expect(ran.out).not.toContain('side-a/');
   });

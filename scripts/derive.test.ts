@@ -1,8 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { stepOf } from '../apps/factory/src/github/made.ts';
+import type { ReadMove } from '../apps/factory/src/vulnerabilities/read-moves.ts';
 import type { Get, Move, Pnpm } from '../apps/runner/src/pins.ts';
 import { askedKey, deriveOn, githubGet, PNPM_RELEASE_AGE, pnpmAge, pnpmAsOf } from './derive.ts';
 
@@ -35,8 +37,6 @@ const registry =
     return new Response(null, { status: 404 });
   };
 
-const MINUTE = 60_000;
-
 describe('pnpm, as of the scan', () => {
   it('reads the checkout’s release age, or pnpm’s day, and refuses one it cannot read', () => {
     expect(pnpmAge('packages:\n  - apps/*\n')).toBe(PNPM_RELEASE_AGE);
@@ -44,24 +44,17 @@ describe('pnpm, as of the scan', () => {
     expect(() => pnpmAge('minimumReleaseAge: a day\n')).toThrow(/is not a number of minutes/);
   });
 
-  it('takes no release younger than the age at the scan’s time, however long after it runs (C-1)', async () => {
+  it('tells pnpm the scan’s time and a routine update’s days, the same whenever it runs (C-1)', async () => {
     const runs: string[][] = [];
     const pnpm: Pnpm = async (_dir, args) => {
       runs.push(args);
     };
     const judged = Date.parse('2026-11-20T05:00:00Z');
     const dir = checkout({ 'package.json': '{}\n' });
-    // The scan's own step, a few minutes after it judged; the gate, hours later; and a clock behind the scan's.
-    for (const later of [4 * MINUTE + 1, 9 * 60 * MINUTE, -5 * MINUTE])
-      await pnpmAsOf(pnpm, judged, () => judged + later)(dir, ['update', 'example']);
+    await pnpmAsOf(pnpm, judged)(dir, ['update', 'example']);
     expect(runs).toEqual([
-      ['--config.minimum-release-age=1445', 'update', 'example'],
-      ['--config.minimum-release-age=1980', 'update', 'example'],
-      ['--config.minimum-release-age=1440', 'update', 'example'],
+      ['--config.minimum-release-age=10080', '--config.reference-time=2026-11-20T05:00:00.000Z', 'update', 'example'],
     ]);
-    const longer = checkout({ 'pnpm-workspace.yaml': 'minimumReleaseAge: 4320\n' });
-    await pnpmAsOf(pnpm, judged, () => judged + 60 * MINUTE)(longer, ['install']);
-    expect(runs.at(-1)).toEqual(['--config.minimum-release-age=4380', 'install']);
   });
 });
 
@@ -92,8 +85,8 @@ describe('the derivation, made again with the answers the scan had (C-1)', () =>
     ).rejects.toThrow(/Its registry no longer has gcr\.io\/distroless\/static at sha256:5{64}/);
   });
 
-  it('runs pnpm as of the scan’s time', async () => {
-    // pnpm, as a script that keeps its arguments and moves the package as `pnpm update` would.
+  /** pnpm, as a script that keeps each run's arguments and moves the package as `pnpm update` would. */
+  const recording = () => {
     const bin = mkdtempSync(join(tmpdir(), 'derive-pnpm-'));
     const pnpm = join(bin, 'pnpm');
     const log = join(bin, 'args.json');
@@ -102,28 +95,80 @@ describe('the derivation, made again with the answers the scan had (C-1)', () =>
       `#!/usr/bin/env node\nconst fs = require('node:fs');\nfs.writeFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)));\nfs.writeFileSync('pnpm-lock.yaml', fs.readFileSync('pnpm-lock.yaml', 'utf8').replace(/(example@|version: )1\\.0\\.0/g, (_, at) => at + '1.0.1'));\n`,
     );
     chmodSync(pnpm, 0o755);
-    const lock = (v: string) =>
-      `lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      example:\n        specifier: ^1.0.0\n        version: ${v}\n\npackages:\n\n  example@${v}:\n    resolution: {integrity: sha512-x}\n\nsnapshots:\n\n  example@${v}: {}\n`;
-    const dir = checkout({
-      'package.json': `${JSON.stringify({ name: 'x', dependencies: { example: '^1.0.0' } })}\n`,
-      'pnpm-lock.yaml': lock('1.0.0'),
-    });
+    return { pnpm, args: () => JSON.parse(readFileSync(log, 'utf8')) as string[] };
+  };
+  const lock = (v: string) =>
+    `lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      example:\n        specifier: ^1.0.0\n        version: ${v}\n\npackages:\n\n  example@${v}:\n    resolution: {integrity: sha512-x}\n\n  other@2.0.0:\n    resolution: {integrity: sha512-y}\n\nsnapshots:\n\n  example@${v}: {}\n\n  other@2.0.0: {}\n`;
+  const files = {
+    'package.json': `${JSON.stringify({ name: 'x', dependencies: { example: '^1.0.0' } })}\n`,
+    'pnpm-lock.yaml': lock('1.0.0'),
+  };
+  /** The scan's move of the package, a High's fix, as the worker reads it with the state's key. */
+  const read = {
+    repository: 'the-roganator/cv-software-factory',
+    index: 1,
+    name: 'a package in `pnpm-lock.yaml`',
+    pins: [{ file: 'pnpm-lock.yaml', line: 0 }],
+    from: '',
+    to: '',
+    lockfile: true,
+    major: false,
+    lane: 'worker',
+    clears: { critical: 0, high: 1, medium: 0, low: 0, unknown: 0 },
+    leaves: { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 },
+    withheld: { package: 'example', from: '1.0.0', to: 'version 1.0.1', pins: [{ file: 'pnpm-lock.yaml', line: 13 }] },
+    findings: [{ advisory: 'GHSA-xxxx-xxxx-xxxx', package: 'example', severity: 'HIGH', type: 'npm' }],
+  } as unknown as ReadMove;
+  const npm: Get = async (url) =>
+    url === 'https://registry.npmjs.org/example/1.0.1'
+      ? Response.json({ name: 'example', version: '1.0.1' })
+      : new Response('{}', { status: 404 });
+
+  it('makes the scan’s command line and the gate’s the same for one move, whenever each runs', async () => {
+    const step = stepOf(read, undefined) as Move;
+    expect(step).toEqual({ ecosystem: 'npm', name: 'example', from: '1.0.0', to: '1.0.1', days: 3 });
+    const judged = Date.parse('2026-12-15T05:00:00.250Z');
+    const lines: string[][] = [];
+    // The scan's own step, minutes after it judged, and the review gate, hours later: each on its own checkout.
+    for (const _ of ['the scan', 'the gate']) {
+      const { pnpm, args } = recording();
+      const work = mkdtempSync(join(tmpdir(), 'derive-work-'));
+      const made = await deriveOn(checkout(files), [step], { work, workspace: true, pnpm, asOf: judged, get: npm });
+      expect(made.get('pnpm-lock.yaml')).toBe(lock('1.0.1'));
+      lines.push(args());
+    }
+    expect(lines[1]).toEqual(lines[0]);
+    expect(lines[0]?.filter((arg) => /release-age|reference-time|^update$|example|Infinity/.test(arg))).toEqual([
+      // Seven days as of the scan's time, to the millisecond: no clock of the run's is in it.
+      '--config.minimum-release-age=10080',
+      '--config.reference-time=2026-12-15T05:00:00.250Z',
+      // What the lockfile holds, then the fix's own release, on a lane shorter than the seven days.
+      '--config.minimum-release-age-exclude=example@1.0.0',
+      '--config.minimum-release-age-exclude=other@2.0.0',
+      '--config.minimum-release-age-exclude=example@1.0.1',
+      'update',
+      'example',
+      'Infinity',
+    ]);
+  });
+
+  it('holds a move made with no time given to the same days, as of now', async () => {
+    const { pnpm, args } = recording();
     const work = mkdtempSync(join(tmpdir(), 'derive-work-'));
-    mkdirSync(join(work, 'home'), { recursive: true });
-    const asOf = Date.now() - 3 * 60 * MINUTE;
-    const made = await deriveOn(dir, [{ ecosystem: 'npm', name: 'example', from: '1.0.0', to: '1.0.1' }], {
+    const before = Date.now();
+    await deriveOn(checkout(files), [{ ecosystem: 'npm', name: 'example', from: '1.0.0', to: '1.0.1' }], {
       work,
       workspace: true,
       pnpm,
-      asOf,
     });
-    expect(made.get('pnpm-lock.yaml')).toBe(lock('1.0.1'));
-    const args = JSON.parse(readFileSync(log, 'utf8')) as string[];
-    const age = Number(args.find((a) => a.startsWith('--config.minimum-release-age='))?.split('=')[1]);
-    // A day, and the three hours since the scan, to pnpm's minute: never a release the scan's pnpm would not take.
-    expect(age - PNPM_RELEASE_AGE).toBeGreaterThanOrEqual(180);
-    expect(age - PNPM_RELEASE_AGE).toBeLessThanOrEqual(181);
-    expect(args.slice(args.indexOf('update'))).toEqual(['update', 'example', '--depth', 'Infinity']);
+    expect(args()).toContain('--config.minimum-release-age=10080');
+    const at = Date.parse(
+      args()
+        .find((arg) => arg.startsWith('--config.reference-time='))
+        ?.split('=')[1] ?? '',
+    );
+    expect(at).toBeGreaterThanOrEqual(before);
+    expect(at).toBeLessThanOrEqual(Date.now());
   });
 });
 

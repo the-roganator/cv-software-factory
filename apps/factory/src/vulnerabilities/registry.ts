@@ -45,13 +45,6 @@ export const libraryOf = (image: string): readonly string[] | undefined =>
  */
 export const bringsPins = (image: string): boolean => runsNode(image) || libraryOf(image) !== undefined;
 
-/** `mise.toml`'s `minimum_release_age`, in milliseconds: none when it sets none. */
-export function releaseAge(miseToml: string): number {
-  const m = /^minimum_release_age\s*=\s*"(\d+)([dhm])"\s*$/m.exec(miseToml);
-  if (!m) return 0;
-  return Number(m[1]) * { d: 86_400_000, h: 3_600_000, m: 60_000 }[m[2] as 'd' | 'h' | 'm'];
-}
-
 /**
  * When a GitHub release's downloads became what they are, as its releases API gives it: the later of its
  * `published_at` and each asset's `updated_at`, since a maintainer can upload an asset again to a release published

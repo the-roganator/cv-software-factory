@@ -339,7 +339,14 @@ describe('the prepare step, on a dependency’s work item', () => {
     expect(pins.pins).toContain('+  semver@5.7.2:');
     expect(pins.pins).toContain('+  semver@7.5.2:');
     // pnpm moved both on the first copy's update; the second's is already there.
-    expect(updates).toEqual([[expect.stringMatching(/^--config/), 'update', 'semver', '--depth', 'Infinity']]);
+    // Behind what holds the move to its days (`pnpmAsOf`): the age, the time, and what the lockfile holds.
+    expect(updates.map((args) => args.filter((arg) => !arg.startsWith('--config.')))).toEqual([
+      ['update', 'semver', '--depth', 'Infinity'],
+    ]);
+    expect(updates[0]?.slice(0, 2)).toEqual([
+      '--config.minimum-release-age=10080',
+      expect.stringMatching(/^--config\.reference-time=\d{4}-/),
+    ]);
     expect(said.at(-1)).toMatchObject({ msg: 'installed the dependencies' });
     const repo = join(work, 'repo');
     expect(execFileSync('git', ['log', '-1', '--format=%s'], { cwd: repo, encoding: 'utf-8' }).trim()).toBe(

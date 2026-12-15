@@ -212,8 +212,8 @@ describe('the moves the scan made with the pin step', () => {
     expect(groupKey({ files: ['mise.lock', 'mise.toml'], major: false })).toBe(groupKey(groupOf(tools)));
     expect(toolAt(MISE_LOCK, 2)).toBe('k3d');
     expect(toolAt('[settings]\nx = 1\n', 2)).toBeUndefined();
-    expect(stepOf(a, undefined)).toEqual({ ecosystem: 'npm', name: 'example-a', from: '1.0.0', to: '1.0.1' });
-    expect(stepOf(tools, MISE_LOCK)).toEqual({ ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0' });
+    expect(stepOf(a, undefined)).toEqual({ ecosystem: 'npm', name: 'example-a', from: '1.0.0', to: '1.0.1', days: 7 });
+    expect(stepOf(tools, MISE_LOCK)).toEqual({ ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0', days: 7 });
     // A package at two versions is one move to two.
     const twice = npm(5, 'semver', '5.7.1, 7.5.1', '5.7.2, 7.5.2', 9);
     expect(stepOf(twice, undefined)).toEqual({
@@ -221,6 +221,7 @@ describe('the moves the scan made with the pin step', () => {
       name: 'semver',
       from: '5.7.1,7.5.1',
       to: '5.7.2,7.5.2',
+      days: 7,
     });
   });
 
@@ -296,12 +297,12 @@ describe('the moves the scan made with the pin step', () => {
     // The gate carries, of the day's lockfile moves, the one whose line each pull request rewrites, and makes it alone.
     const day = [fix, behind];
     const fixed = await gate(repo, LOCK_BRANCH, day, () => new Map([['pnpm-lock.yaml', FIXED]]));
-    expect(fixed.asked).toEqual([[{ ecosystem: 'npm', name: 'example-a', from: '1.0.0', to: '1.0.1' }]]);
+    expect(fixed.asked).toEqual([[{ ecosystem: 'npm', name: 'example-a', from: '1.0.0', to: '1.0.1', days: 7 }]]);
     expect(fixed.result).toMatchObject({ rule: 'move' });
     const updated = await gate(repo, ROUTINE_BRANCH, day, () => new Map([['pnpm-lock.yaml', UPDATED]]));
     // The routine update is asked of the step as one, which holds it to exactly its target (apps/runner/src/pins.ts).
     expect(updated.asked).toEqual([
-      [{ ecosystem: 'npm', name: 'example-b', from: '2.0.0', to: '2.0.3', routine: true }],
+      [{ ecosystem: 'npm', name: 'example-b', from: '2.0.0', to: '2.0.3', routine: true, days: 7 }],
     ]);
     expect(stepOf(behind, undefined)).toEqual(updated.asked[0]?.[0]);
     expect(updated.result).toMatchObject({ rule: 'move' });
@@ -332,8 +333,8 @@ describe('the moves the scan made with the pin step', () => {
     const lock = await gate(repo, LOCK_BRANCH, scan(), () => new Map([['pnpm-lock.yaml', MOVED]]));
     expect(lock.asked).toEqual([
       [
-        { ecosystem: 'npm', name: 'example-a', from: '1.0.0', to: '1.0.1' },
-        { ecosystem: 'npm', name: 'example-b', from: '2.0.0', to: '2.0.3' },
+        { ecosystem: 'npm', name: 'example-a', from: '1.0.0', to: '1.0.1', days: 7 },
+        { ecosystem: 'npm', name: 'example-b', from: '2.0.0', to: '2.0.3', days: 7 },
       ],
     ]);
     expect(lock.result).toMatchObject({ rule: 'move' });
@@ -342,8 +343,8 @@ describe('the moves the scan made with the pin step', () => {
     const tools = await gate(repo, MISE_BRANCH, scan(), () => new Map([['mise.lock', MISE_MOVED]]));
     expect(tools.asked).toEqual([
       [
-        { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0' },
-        { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0' },
+        { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0', days: 7 },
+        { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0', days: 7 },
       ],
     ]);
     expect(tools.result).toMatchObject({ rule: 'move' });
@@ -812,6 +813,7 @@ describe('the moves the scan made with the pin step', () => {
         name: PLAYWRIGHT,
         from: 'v1.65.0-noble',
         to: `v1.65.1-noble@${digest('playwright/new')}`,
+        days: 7,
       });
       // An image that brings nothing is a pin's edit, as it was.
       expect(madeByStep({ ...image(3), name: 'postgres' })).toBe(false);

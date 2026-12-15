@@ -22,6 +22,7 @@
  * Nothing here runs anything: it says which move is made so and what it is, and seals and opens what the scan made.
  */
 
+import { waitDays } from '../../../../policy/vulnerabilities.ts';
 import type { Move as PinStepMove } from '../../../runner/src/pins.ts';
 import { moveOf } from '../patching/move-of.ts';
 import { readTarget } from '../vulnerabilities/fixes.ts';
@@ -274,7 +275,14 @@ export function stepOf(move: ReadMove, lock: string | undefined): PinStepMove | 
   if (move.lockfile || move.name === 'node' || (image && bringsPins(move.name))) {
     const made = moveOf(move.repository, move);
     if (typeof made === 'string') return made;
-    return { ecosystem: made.ecosystem, name: made.name, from: made.from, to: made.to, ...routineStep(move) };
+    return {
+      ecosystem: made.ecosystem,
+      name: made.name,
+      from: made.from,
+      to: made.to,
+      ...routineStep(move),
+      ...waitStep(move),
+    };
   }
   const pin = move.pins.find((each) => each.file === 'mise.lock');
   if (!pin) return `${move.name} is pinned in no entry of mise.lock`;
@@ -284,7 +292,14 @@ export function stepOf(move: ReadMove, lock: string | undefined): PinStepMove | 
   const to =
     target?.kind === 'tool' ? target.version : target?.kind === 'image' ? target.tag.replace(/^v/, '') : undefined;
   if (!to) return `${move.name} moves to ${move.to || 'nothing'}, which is no release of ${tool}`;
-  return { ecosystem: 'tool', name: tool, from: move.from.replace(/^v/, ''), to, ...routineStep(move) };
+  return {
+    ecosystem: 'tool',
+    name: tool,
+    from: move.from.replace(/^v/, ''),
+    to,
+    ...routineStep(move),
+    ...waitStep(move),
+  };
 }
 
 /**
@@ -294,6 +309,41 @@ export function stepOf(move: ReadMove, lock: string | undefined): PinStepMove | 
  */
 export const routineStep = (move: Pick<ReadMove, 'clears' | 'lane'>): Pick<PinStepMove, 'routine'> =>
   isRoutine(move) ? { routine: true } : {};
+
+/**
+ * What tells the pin step the days a move waited before the scan listed it: the table's, by the rating the scan
+ * reports for each finding the move clears and whether it crosses a major (`waitDays`, policy/vulnerabilities.ts), the
+ * one rule the scan lists it by. The step holds Node's release and a tool's to them, and lets a package's fixed
+ * release in sooner than the rest of what pnpm resolves where they are fewer than a routine update's
+ * (apps/runner/src/pins.ts). The scan's pins job, the review gate and the line each give the step the same.
+ */
+export const waitStep = (move: Pick<ReadMove, 'findings' | 'major'>): { days: number } => ({
+  days: waitDays(
+    move.findings.map((each) => each.severity),
+    move.major,
+  ),
+});
+
+/**
+ * The days of the scan's move that a move sent to the line is (`waitStep`): the one whose reading
+ * as a signal (`moveOf`) has its ecosystem, its name and its target. The longest where two are; none where the scan
+ * lists no such move, and the step then holds it a routine update's days.
+ */
+export function daysFor(
+  sent: Pick<PinStepMove, 'ecosystem' | 'name' | 'to'>,
+  moves: readonly ReadMove[],
+): number | undefined {
+  const days = moves.flatMap((move) => {
+    const made = moveOf(move.repository, move);
+    return typeof made !== 'string' &&
+      made.ecosystem === sent.ecosystem &&
+      made.name === sent.name &&
+      made.to === sent.to
+      ? [waitStep(move).days]
+      : [];
+  });
+  return days.length ? Math.max(...days) : undefined;
+}
 
 /** What a seal of the moves made binds besides its bytes. */
 const bound = (repository: string, run: string) => Buffer.from(`scan pins ${MADE_VERSION}\n${repository}\n${run}`);

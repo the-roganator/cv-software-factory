@@ -8,20 +8,21 @@
  *   the coder's own (`PatchCommit.pins`):
  *   - a package (`npm`): `pnpm update <package>` when the range each manifest gives it admits the target, and the
  *     range moved to the target first, with the same operator, when it does not, so the move never crosses a major
- *     the fix does not need. pnpm takes the newest release the range admits under the app's own release age and trust
- *     policy (`pnpm-workspace.yaml`). A package no manifest names is moved where its parents' ranges admit the fix; a
+ *     the fix does not need. pnpm takes the newest release the range admits under the app's own trust policy
+ *     (`pnpm-workspace.yaml`), and everything the move resolves has waited a routine update's days as of the scan's
+ *     time (`pnpmAsOf`), but for the fixed release of a fix on a shorter lane (`ownExclusions`). A package no manifest names is moved where its parents' ranges admit the fix; a
  *     copy left below it needs an override in `pnpm-workspace.yaml`, which is Martin's file, so the step stops and the
  *     work item waits for him (`PinsHeld`). A package at two versions is one move to two (`1.0.0, 2.0.0` to
  *     `1.0.1,2.0.3`, as the scan names them): each copy moves to the target on its own line.
  *   - Node (`node`): `mise.toml`'s version, `mise.lock`'s entry, with the checksum of each platform's download from
  *     Node's own `SHASUMS256.txt`, and each `FROM` of a Node image, its tag moved where it names the version and its
- *     digest the registry's for that tag. Not before the release is as old as `mise.toml`'s `minimum_release_age`.
+ *     digest the registry's for that tag. Not before the release is as old as the days its move waits (`Move.days`).
  *   - a base image (`docker`): each `FROM` of the image at the move's `from`, given its `to`, once the registry
  *     serves that digest under the image's repository. An image that runs Node brings its Node: where the image at that digest runs another
  *     release than `mise.toml` pins, Node moves to it as above, and the image to the move's digest.
  *   - a tool mise pins (`tool`): its version in `mise.lock`, and then `mise lock <tool>`, which writes each
  *     platform's download and checksum for that version, within the range `mise.toml` gives it. Not before the
- *     release, and the newest upload of its downloads, are as old as `mise.toml`'s `minimum_release_age`. Only where
+ *     release, and the newest upload of its downloads, are as old as the days its move waits. Only where
  *     the step is given mise (`PinTools.mise`): the factory's moves, made by its scan and its review gate, never the
  *     runner.
  * - **After a coder's step** that changed a `package.json` (`writeLockfile`), it applies the pins and the coder's
@@ -47,13 +48,13 @@ import { execFile } from 'node:child_process';
 import { copyFile, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { WAITS } from '../../../policy/vulnerabilities.ts';
 import {
   digestOf,
   type Get,
   libraryOf,
   nodeInImage,
   PinsRefused,
-  releaseAge,
   releasedAt,
   runsNode,
 } from '../../factory/src/vulnerabilities/registry.ts';
@@ -69,7 +70,6 @@ export {
   nodeInTar,
   PinsRefused,
   registryOf,
-  releaseAge,
   runsNode,
 } from '../../factory/src/vulnerabilities/registry.ts';
 
@@ -86,7 +86,19 @@ export interface Move {
    * scan waited for, where a finding's fix takes `to` as a floor. Nothing to any other move, whose target is exact.
    */
   routine?: boolean | undefined;
+  /**
+   * The days the scan held the move before it listed it (`waitDays`, policy/vulnerabilities.ts): by what it clears, and
+   * whether it crosses a major. The step holds Node's release and a tool's to them, and lets a package's fixed release
+   * in sooner than everything else it resolves where they are fewer than a routine update's (`ownExclusions`). Not
+   * given, a routine update's.
+   */
+  days?: number | undefined;
 }
+
+/** The days a move waits: its own, or a routine update's where it names none. */
+const daysOf = (move: Pick<Move, 'days'>): number => move.days ?? WAITS.other;
+
+const DAY_MS = 86_400_000;
 
 /** A terminal's colour codes: an escape, a bracket, numbers and a letter. */
 const COLOURS = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`, 'g');
@@ -381,6 +393,80 @@ const lineOf = (version: string) => {
 export const movedRange = (spec: string, version: string): string =>
   `${/^[\^~]?/.exec(spec.trim())?.[0] ?? ''}${version}`;
 
+/** A package's name as npm has one, which reaches pnpm's command line as an argument. */
+const PACKAGE = /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/;
+
+/** The flag that lets one release in whatever its age: by its name and its version, and no other release of it. */
+const EXCLUDE = '--config.minimum-release-age-exclude=';
+const excluded = (name: string, version: string) => `${EXCLUDE}${name}@${version}`;
+
+/**
+ * Every entry a pnpm lockfile holds, as `name@version`, each once, sorted by code unit: the keys under each
+ * `packages:` heading of the file, which is two documents, the package manager's own first.
+ */
+export function lockedEntries(lock: string): string[] {
+  const entries = new Set<string>();
+  let packages = false;
+  for (const line of lock.split('\n')) {
+    if (/^\S/.test(line)) packages = line.trimEnd() === 'packages:';
+    if (!packages) continue;
+    const key = /^ {2}'?((?:@[^\s'@/]+\/)?[^\s'@/]+@[^\s':]+)'?:\s*$/.exec(line)?.[1];
+    if (key) entries.add(key);
+  }
+  return [...entries].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+/**
+ * What a fix on a lane shorter than a routine update's is let in early by: each fixed release, by its name and
+ * version, and each package that release names at one exact version among its `dependencies` and
+ * `optionalDependencies`, as npm's own record of the release gives them (a platform's build, published beside it).
+ * Whoever published the fixed release chose those versions in the same act, so they are trusted as far as it is, and
+ * no further: one level deep, and never a range, whose releases wait a routine update's days as anything else the
+ * move resolves does. Nothing for a move that waits those days or longer.
+ *
+ * A release's record never changes, so the scan's step and the review gate read the same. A registry that does not
+ * answer, or answers with anything but that release's record, refuses the move for the day.
+ */
+export async function ownExclusions(
+  releases: readonly { name: string; version: string }[],
+  days: number,
+  get: Get | undefined,
+): Promise<string[]> {
+  if (days >= WAITS.other) return [];
+  const flags = new Set<string>();
+  for (const { name, version } of releases) {
+    const unread = (why: string) =>
+      new PinsRefused(
+        `npm's record of ${name}@${version} could not be read (${why}), so what it brings cannot be let in with it: the move waits for a run that reads it.`,
+      );
+    if (!PACKAGE.test(name) || !VERSION.test(version)) throw unread('it is no release of a package');
+    if (!get) throw unread('the step was given no way to the registry');
+    let record: unknown;
+    try {
+      const response = await get(`${REGISTRY}${name.replace('/', '%2F')}/${version}`);
+      if (!response.ok) throw new Error(String(response.status));
+      record = await response.json();
+    } catch (error) {
+      throw unread(
+        (error instanceof Error ? error.message : String(error)).split('\n')[0]?.slice(0, 100) || 'no answer',
+      );
+    }
+    const manifest = (typeof record === 'object' && record !== null ? record : {}) as Manifest & { version?: unknown };
+    if (manifest.name !== name || manifest.version !== version) throw unread('it answers for another release');
+    flags.add(excluded(name, version));
+    for (const field of ['dependencies', 'optionalDependencies'] as const) {
+      const named = manifest[field];
+      if (named === undefined) continue;
+      if (typeof named !== 'object' || named === null || Array.isArray(named))
+        throw unread(`its ${field} are not a list of packages`);
+      for (const [dependency, spec] of Object.entries(named))
+        if (PACKAGE.test(dependency) && typeof spec === 'string' && VERSION.test(spec))
+          flags.add(excluded(dependency, spec));
+    }
+  }
+  return [...flags].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
 /**
  * Moves a package: each manifest's range that does not admit the target first, then `pnpm update` at every depth,
  * under the app's own policy. A copy the parents' ranges hold below the target holds the work item for an override:
@@ -396,8 +482,13 @@ export const movedRange = (spec: string, version: string): string =>
  * the target. A copy only a parent brings stays where that parent's range puts it, and is no part of a routine
  * update: nothing is wrong with the version it is at, so nothing asks for an override. A fix holds for one, since
  * every copy must leave the version its advisory names.
+ *
+ * Whatever the move resolves has waited a routine update's days (`pnpmAsOf`), but for a fix whose own days are fewer:
+ * its fixed release is let in by its name and version, with what that release names at one exact version
+ * (`ownExclusions`). pnpm knows no lane, so that the fixed release has waited its own days is the scan's to hold,
+ * which lists the move only then.
  */
-export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<void> {
+export async function movePackage(dir: string, move: Move, pnpm: Pnpm, get?: Get): Promise<void> {
   // A package at two versions: each copy to the target on its own line, the older line first.
   const tos = move.to.split(',').map((each) => each.trim());
   const froms = move.from.split(',').map((each) => each.trim());
@@ -411,7 +502,7 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<
     const unmet = copies.find((each) => each.from === undefined);
     if (unmet && copies.every((each) => each.from === undefined))
       throw new PinsRefused(`${move.name} is at no version on the line of ${unmet.to}: ${move.from}.`);
-    for (const { to, from } of copies) if (from !== undefined) await movePackage(dir, { ...move, from, to }, pnpm);
+    for (const { to, from } of copies) if (from !== undefined) await movePackage(dir, { ...move, from, to }, pnpm, get);
     return;
   }
   if (!VERSION.test(move.to)) throw new PinsRefused(`${move.to} is not a version, so ${move.name} cannot move to it.`);
@@ -454,8 +545,9 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<
   // Every project of a workspace, when the checkout is one, so a nested project's copy moves too.
   const workspace = /^packages:/m.test(await readFile(join(dir, 'pnpm-workspace.yaml'), 'utf8').catch(() => ''));
   const what = move.routine ? `${move.name}@${move.to}` : move.name;
+  const early = await ownExclusions([{ name: move.name, version: move.to }], daysOf(move), get);
   // pnpm's own guards (a release younger than its age, a weaker provenance, a version it cannot record) refuse here.
-  await pnpm(dir, ['update', ...(workspace ? ['--recursive'] : []), what, '--depth', 'Infinity']).catch(
+  await pnpm(dir, [...early, 'update', ...(workspace ? ['--recursive'] : []), what, '--depth', 'Infinity']).catch(
     (error: unknown) => {
       throw toolRefused('pnpm', what, error);
     },
@@ -633,21 +725,31 @@ export function pnpmAge(workspace: string): number {
 }
 
 /**
- * pnpm, made to resolve as of a time: told on its command line, over any setting of the checkout's, to take no
- * release younger than the checkout's own release age at `asOf`, which is that age and the time since. Never less
- * than the checkout's age now, and rounded up to pnpm's minute. The scan and the line's pin step each make a move so,
- * and the review gate makes it again as of the same time (scripts/derive.ts).
+ * pnpm, made to resolve as of a time, and to hold what it resolves to a routine update's days: told on its command
+ * line, over any setting of the checkout's, to take no release younger at `asOf` (pnpm's `referenceTime`) than
+ * `WAITS.other` days, or the checkout's own release age where that is longer. What the lockfile already holds is let
+ * in by its name and version (`lockedEntries`), read as the file is when pnpm starts: pnpm holds every locked entry to
+ * the age it is given, and `main` holds entries younger than these days, a fix merged on a shorter lane among them.
+ * So the days hold everything a move resolves that the lockfile does not have, and one move of a group lets in what
+ * the move before it wrote. pnpm's other checks of what is locked, its trust policy among them, stand.
+ *
+ * The scan and the line's pin step each make a move so, and the review gate makes it again as of the same time
+ * (scripts/derive.ts): the same lockfile and the same time give the same command line, whenever it runs.
  */
-export function pnpmAsOf(pnpm: Pnpm, asOf: number, now: () => number = Date.now): Pnpm {
+export function pnpmAsOf(pnpm: Pnpm, asOf: number): Pnpm {
   return async (dir, args) => {
-    const workspace = await readFile(join(dir, 'pnpm-workspace.yaml'), 'utf-8').catch(
-      (error: NodeJS.ErrnoException) => {
+    const read = (file: string) =>
+      readFile(join(dir, file), 'utf-8').catch((error: NodeJS.ErrnoException) => {
         if (error.code === 'ENOENT') return '';
         throw error;
-      },
-    );
-    const minutes = pnpmAge(workspace) + Math.ceil(Math.max(0, now() - asOf) / 60_000);
-    await pnpm(dir, [`--config.minimum-release-age=${minutes}`, ...args]);
+      });
+    const minutes = Math.max(pnpmAge(await read('pnpm-workspace.yaml')), WAITS.other * 24 * 60);
+    await pnpm(dir, [
+      `--config.minimum-release-age=${minutes}`,
+      `--config.reference-time=${new Date(asOf).toISOString()}`,
+      ...lockedEntries(await read('pnpm-lock.yaml')).map((entry) => `${EXCLUDE}${entry}`),
+      ...args,
+    ]);
   };
 }
 
@@ -709,6 +811,13 @@ async function nodeBehind(dir: string, to: string, get: Get, except?: string): P
 }
 
 /**
+ * The step's refusal of Node's release or a tool's that has not waited its move's days, in the words the worker reads
+ * the kind of the refusal from (`refusalKind`, apps/factory/src/github/pins.ts).
+ */
+const young = (what: string, cameOut: string, move: Pick<Move, 'days'>) =>
+  new PinsRefused(`${what} came out on ${cameOut}, within the ${daysOf(move)} days its move waits.`);
+
+/**
  * Moves Node: `mise.toml`, `mise.lock`, and each `FROM` of a Node image, the build's to the version's own tag and the
  * runtime's, whose tag names no version, to the digest its tag has now; but `except`'s, which a base image's move pins
  * itself (`moveImage`). A checkout whose `mise.toml` pins the target already has the move, and writes nothing, when
@@ -734,10 +843,7 @@ export async function moveNode(
   const releases = (await json(get, 'https://nodejs.org/dist/index.json')) as { version: string; date: string }[];
   const release = releases.find((r) => r.version === `v${move.to}`);
   if (!release) throw new PinsRefused(`Node ${move.to} is not a release of nodejs.org's.`);
-  const age = releaseAge(miseToml);
-  if (now - Date.parse(release.date) < age) {
-    throw new PinsRefused(`Node ${move.to} came out on ${release.date}, within mise.toml's minimum_release_age.`);
-  }
+  if (now - Date.parse(release.date) < daysOf(move) * DAY_MS) throw young(`Node ${move.to}`, release.date, move);
   const lock = await readFile(join(dir, 'mise.lock'), 'utf8');
   const lockMoved =
     lockedNode(lock) === move.to
@@ -803,7 +909,9 @@ export async function moveImage(
     const runs = await nodeInImage(move.name, toDigest, get);
     if (compareVersions(runs, pinned) < 0)
       throw new PinsRefused(`${move.name}@${toDigest} runs Node ${runs}, behind the ${pinned} mise.toml pins.`);
-    await moveNode(dir, { ecosystem: 'node', name: 'node', from: pinned, to: runs }, get, now, move.name, digest);
+    // The Node an image brings waits the image's own days.
+    const node: Move = { ecosystem: 'node', name: 'node', from: pinned, to: runs, days: move.days };
+    await moveNode(dir, node, get, now, move.name, digest);
   }
   let there = false;
   const moved = await moveFroms(
@@ -827,7 +935,14 @@ export async function moveImage(
  * must be at that release, or the move is refused. A lockfile that resolves none of them has nothing to move, and one
  * whose every copy is at the release has the move already.
  */
-export async function moveLibrary(dir: string, image: string, tag: string, pnpm: Pnpm): Promise<void> {
+export async function moveLibrary(
+  dir: string,
+  image: string,
+  tag: string,
+  pnpm: Pnpm,
+  days: number = WAITS.other,
+  get?: Get,
+): Promise<void> {
   const library = libraryOf(image);
   if (!library) return;
   const release = /^v?(\d+\.\d+\.\d+)(?![\d.])/.exec(tag)?.[1];
@@ -844,7 +959,14 @@ export async function moveLibrary(dir: string, image: string, tag: string, pnpm:
   if (!named.size)
     throw new PinsRefused(`No manifest names ${library.join(', ')}, so ${image}'s library cannot move to ${release}.`);
   const workspace = /^packages:/m.test(await readFile(join(dir, 'pnpm-workspace.yaml'), 'utf8').catch(() => ''));
+  // The whole library is one release, let in with its image where the image's days are fewer than a routine update's.
+  const early = await ownExclusions(
+    library.map((name) => ({ name, version: release })),
+    days,
+    get,
+  );
   await pnpm(dir, [
+    ...early,
     'update',
     ...(workspace ? ['--recursive'] : []),
     ...[...named].sort().map((n) => `${n}@${release}`),
@@ -873,8 +995,8 @@ export type Mise = (dir: string, args: string[]) => Promise<void>;
  * download and checksum for each platform the lockfile keeps. Within the range `mise.toml` gives the tool, which is
  * left as it is: a version outside it is refused, as `mise upgrade` would not take it. Not before the release, on the
  * repository mise.lock's aqua backend names, and the newest upload of its downloads (`releasedAt`), are as old as
- * `mise.toml`'s `minimum_release_age`, which mise holds only its own resolution to, never a version written into the
- * lockfile. A lockfile that already pins the target has the move, and nothing is written.
+ * the days its move waits (`Move.days`, the scan's table): `mise.toml`'s `minimum_release_age` is `mise upgrade`'s
+ * alone, which mise holds only its own resolution to, never a version written into the lockfile. A lockfile that already pins the target has the move, and nothing is written.
  */
 export async function moveTool(
   dir: string,
@@ -898,30 +1020,23 @@ export async function moveTool(
   if (range === undefined) throw new PinsRefused(`mise.toml names no ${move.name}.`);
   if (move.to !== range && !move.to.startsWith(`${range}.`))
     throw new PinsRefused(`${move.name} ${move.to} is outside the range mise.toml gives it, ${range}.`);
-  const age = releaseAge(miseToml);
-  if (age) {
-    const next = lock.indexOf('\n[[', entry.index + 1);
-    const section = lock.slice(entry.index, next < 0 ? undefined : next);
-    const repository = /^backend = "aqua:([\w.-]+\/[\w.-]+)"$/m.exec(section)?.[1];
-    if (!repository)
-      throw new PinsRefused(`mise.lock names no repository for ${move.name}, so its release has no day.`);
-    // As the scan reads a tool's releases (deadlines.ts's `toolReleases`): a published release, not a draft or a
-    // prerelease, by its tag with or without its `v`, as old as its downloads (`releasedAt`).
-    const releases = await json(get, `https://api.github.com/repos/${repository}/releases?per_page=100`);
-    const release = (Array.isArray(releases) ? (releases as Record<string, unknown>[]) : []).find(
-      (each) =>
-        typeof each.tag_name === 'string' &&
-        each.tag_name.replace(/^v/, '') === move.to &&
-        each.draft !== true &&
-        each.prerelease !== true,
-    );
-    const published = release && releasedAt(release);
-    if (!published) throw new PinsRefused(`${move.name} ${move.to} is not a published release of ${repository}'s.`);
-    if (now - Date.parse(published) < age)
-      throw new PinsRefused(
-        `${move.name} ${move.to} came out on ${published}, within mise.toml's minimum_release_age.`,
-      );
-  }
+  const next = lock.indexOf('\n[[', entry.index + 1);
+  const section = lock.slice(entry.index, next < 0 ? undefined : next);
+  const repository = /^backend = "aqua:([\w.-]+\/[\w.-]+)"$/m.exec(section)?.[1];
+  if (!repository) throw new PinsRefused(`mise.lock names no repository for ${move.name}, so its release has no day.`);
+  // As the scan reads a tool's releases (deadlines.ts's `toolReleases`): a published release, not a draft or a
+  // prerelease, by its tag with or without its `v`, as old as its downloads (`releasedAt`).
+  const releases = await json(get, `https://api.github.com/repos/${repository}/releases?per_page=100`);
+  const release = (Array.isArray(releases) ? (releases as Record<string, unknown>[]) : []).find(
+    (each) =>
+      typeof each.tag_name === 'string' &&
+      each.tag_name.replace(/^v/, '') === move.to &&
+      each.draft !== true &&
+      each.prerelease !== true,
+  );
+  const published = release && releasedAt(release);
+  if (!published) throw new PinsRefused(`${move.name} ${move.to} is not a published release of ${repository}'s.`);
+  if (now - Date.parse(published) < daysOf(move) * DAY_MS) throw young(`${move.name} ${move.to}`, published, move);
   await writeFile(path, lock.replace(entry[0], entry[0].replace(`"${move.from}"`, `"${move.to}"`)));
   await mise(dir, ['lock', move.name]).catch((error: unknown) => {
     throw toolRefused('mise', `${move.name}@${move.to}`, error);
@@ -1009,11 +1124,11 @@ export async function writePins(dir: string, move: Move, tools: PinTools): Promi
     // An image one release with a library brings it: the lockfile's copies, to the release its tag names.
     if (libraryOf(move.name)) {
       const tag = move.to.split('@')[0] ?? '';
-      await withPnpm(() => moveLibrary(dir, move.name, tag, tools.pnpm));
+      await withPnpm(() => moveLibrary(dir, move.name, tag, tools.pnpm, daysOf(move), tools.get));
     }
     return;
   }
-  await withPnpm(() => movePackage(dir, move, tools.pnpm));
+  await withPnpm(() => movePackage(dir, move, tools.pnpm, tools.get));
 }
 
 async function refuseUnlessRegistry(dir: string, workspace = false): Promise<void> {

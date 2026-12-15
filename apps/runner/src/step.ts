@@ -150,6 +150,8 @@ const STEP = z
         to: PINNED,
         // A routine update, which moves a package to exactly its target (pins.ts's `movePackage`).
         routine: z.boolean().optional(),
+        // The days the scan held the move before it listed it (pins.ts's `Move.days`): the table's, a whole number.
+        days: z.number().int().min(1).max(60).optional(),
       })
       // A package at two versions under one advisory is one move of both (`5.7.1,7.5.1`), which the pin step makes
       // copy by copy: Node and an image move from one pin to one.

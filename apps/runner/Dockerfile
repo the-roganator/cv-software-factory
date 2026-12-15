@@ -47,6 +47,9 @@ COPY --chmod=a+rX,go-w apps/runner/src apps/runner/src
 # files of the factory's, which import nothing.
 COPY --chmod=a+rX,go-w apps/factory/src/vulnerabilities/registry.ts apps/factory/src/vulnerabilities/registry.ts
 COPY --chmod=a+rX,go-w apps/factory/src/vulnerabilities/versions.ts apps/factory/src/vulnerabilities/versions.ts
+# The days a move waits, which the pin step holds a release to as the scan does: the policy's table, which imports
+# nothing.
+COPY --chmod=a+rX,go-w policy/vulnerabilities.ts policy/vulnerabilities.ts
 # The skills a step can name, as a plugin the agent step loads (`plugin/README.md`).
 COPY --chmod=a+rX,go-w apps/runner/plugin apps/runner/plugin
 USER 65532:65532

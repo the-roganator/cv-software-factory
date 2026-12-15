@@ -510,7 +510,7 @@ export type RefusalKind = 'young' | 'provenance' | 'script' | 'override' | 'reso
  *   pnpm-workspace.yaml`.
  * - `script`: pnpm's `… has to be built but the build scripts were ignored`, and its `allowBuilds`.
  * - `young`: pnpm's `… does not meet the minimumReleaseAge constraint: … within the minimumReleaseAge cutoff`, and
- *   the step's own of Node and of a tool, `… within mise.toml's minimum_release_age`.
+ *   the step's own of Node and of a tool, `… within the 7 days its move waits`.
  * - `resolved`: the step's own, of a routine update whose manifests' copy pnpm put past the target, at a release the
  *   range admits where pnpm would not take the target itself: `pnpm resolved … to …, past the … asked for: a routine
  *   update …` (`RESOLVED_PAST`).
@@ -523,8 +523,7 @@ export function refusalKind(reason: string): RefusalKind {
   if (/\btrust downgrade\b|\bERR_PNPM_TRUST_DOWNGRADE\b/.test(reason)) return 'provenance';
   if (/ needs an override in pnpm-workspace\.yaml/.test(reason)) return 'override';
   if (/ build scripts were ignored\b| under allowBuilds\b|\bERR_PNPM_IGNORED_BUILDS\b/.test(reason)) return 'script';
-  if (/\bminimumReleaseAge (?:constraint|cutoff)\b| within mise\.toml's minimum_release_age\b/.test(reason))
-    return 'young';
+  if (/\bminimumReleaseAge (?:constraint|cutoff)\b| within the \d+ days its move waits\b/.test(reason)) return 'young';
   if (RESOLVED_PAST.test(reason)) return 'resolved';
   if (/^mise refused /.test(reason)) return 'lock';
   return 'other';

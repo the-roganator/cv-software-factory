@@ -21,6 +21,7 @@ import {
   MISE_FILES,
   madeByStep,
   stepOf,
+  strays,
   toolAt,
   writtenBy,
 } from '../../src/github/made.ts';
@@ -861,6 +862,118 @@ describe('the moves the scan made with the pin step', () => {
         'chore(pin): move mcr.microsoft.com/playwright to v1.65.1-noble',
       ]);
     });
+  });
+});
+
+describe('the files a group’s moves write', () => {
+  const sha = (of: string) => `sha256:${of.repeat(64)}`;
+  const from = (image: string, tag: string, of: string) => `FROM ${image}:${tag}@${sha(of)} AS base\nRUN true\n`;
+  const lockfile = {
+    lockfile: true,
+    name: 'a package in `pnpm-lock.yaml`',
+    to: '',
+    pins: [{ file: 'pnpm-lock.yaml', line: 0 }],
+  };
+  const image = (name: string, file: string) => ({
+    lockfile: false,
+    name,
+    to: `image 2.0.0@${sha('b')}`,
+    pins: [{ file, line: 1 }],
+  });
+  const node = image('node', 'apps/console/Dockerfile');
+  const wrote = (path: string, before: string, after: string) => ({ path, before, after });
+  const moved = (path: string, name: string) => wrote(path, from(name, '1.0.0', 'a'), from(name, '2.0.0', 'b'));
+
+  it('lets a lockfile’s moves write the lockfile and the manifests, and nothing else', () => {
+    const own = [wrote('pnpm-lock.yaml', LOCK, MOVED), wrote('apps/console/package.json', '{}', '{ }')];
+    expect(strays([lockfile], own)).toBeUndefined();
+    expect(strays([lockfile], [...own, wrote('mise.lock', MISE_LOCK, MISE_MOVED)])).toBe(
+      'mise.lock is not a file these moves write',
+    );
+    expect(strays([lockfile], [...own, moved('apps/console/Dockerfile', 'node')])).toBe(
+      'apps/console/Dockerfile is not a file these moves write',
+    );
+  });
+
+  it('lets Node’s move write mise’s files and every FROM of an image that runs Node, whichever pin the scan named', () => {
+    // The scan names an image once, at one of its pins: the step moves Node at each Dockerfile that runs it.
+    const own = [
+      wrote('mise.toml', 'node = "1.0.0"', 'node = "2.0.0"'),
+      wrote('mise.lock', MISE_LOCK, MISE_MOVED),
+      moved('apps/console/Dockerfile', 'node'),
+      moved('apps/factory/Dockerfile', 'node'),
+      moved('apps/runner/Dockerfile', 'gcr.io/distroless/nodejs24-debian13'),
+    ];
+    expect(strays([node], own)).toBeUndefined();
+    expect(strays([node], [...own, moved('deploy/images/syft/Dockerfile', 'ghcr.io/anchore/syft')])).toBe(
+      'deploy/images/syft/Dockerfile is not a file these moves write',
+    );
+    expect(strays([node], [...own, wrote('pnpm-lock.yaml', LOCK, MOVED)])).toBe(
+      'pnpm-lock.yaml is not a file these moves write',
+    );
+  });
+
+  it('holds a Dockerfile to its FROMs: no other line, and none added or removed', () => {
+    const before = from('node', '1.0.0', 'a');
+    expect(strays([node], [wrote('apps/console/Dockerfile', before, before.replace('RUN true', 'RUN false'))])).toBe(
+      'apps/console/Dockerfile is not a file these moves write',
+    );
+    expect(strays([node], [wrote('apps/console/Dockerfile', before, `${from('node', '2.0.0', 'b')}RUN more\n`)])).toBe(
+      'apps/console/Dockerfile is not a file these moves write',
+    );
+  });
+
+  it('lets an image that runs Node bring its Node, and one with a library its lockfile, and each its own FROMs alone', () => {
+    const runtime = image('gcr.io/distroless/nodejs24-debian13', 'apps/console/Dockerfile');
+    expect(
+      strays(
+        [runtime],
+        [
+          moved('apps/console/Dockerfile', runtime.name),
+          moved('apps/factory/Dockerfile', 'node'),
+          wrote('mise.lock', MISE_LOCK, MISE_MOVED),
+        ],
+      ),
+    ).toBeUndefined();
+    const playwright = image('mcr.microsoft.com/playwright', 'apps/factory/Dockerfile.browser');
+    const own = [
+      moved('apps/factory/Dockerfile.browser', playwright.name),
+      wrote('pnpm-lock.yaml', LOCK, MOVED),
+      wrote('package.json', '{}', '{ }'),
+    ];
+    expect(strays([playwright], own)).toBeUndefined();
+    expect(strays([playwright], [...own, moved('apps/factory/Dockerfile', 'node')])).toBe(
+      'apps/factory/Dockerfile is not a file these moves write',
+    );
+    expect(strays([playwright], [...own, wrote('mise.toml', 'node = "1.0.0"', 'node = "2.0.0"')])).toBe(
+      'mise.toml is not a file these moves write',
+    );
+  });
+
+  it('lets a tool mise pins write mise.lock alone', () => {
+    const tool = k3d(3, 'k3d-tools');
+    expect(strays([tool], [wrote('mise.lock', MISE_LOCK, MISE_MOVED)])).toBeUndefined();
+    expect(strays([tool], [wrote('mise.toml', 'k3d = "5"', 'k3d = "6"')])).toBe(
+      'mise.toml is not a file these moves write',
+    );
+  });
+
+  it('leaves a group whose files stray unwritten, and says so once', async () => {
+    const dockerfile = 'apps/example/Dockerfile';
+    const repo = new FakeRepo({ ...files(), [dockerfile]: from('node', '1.0.0', 'a') });
+    const stray = lockGroup({
+      changed: [
+        { path: dockerfile, text: from('node', '2.0.0', 'b') },
+        { path: 'pnpm-lock.yaml', text: MOVED },
+      ],
+    });
+    const h = harness(repo, () => made(repo.main, scan().slice(0, 2), [stray]));
+    await h.pass();
+    await h.pass();
+    expect(writes(h.sent)).toEqual([]);
+    expect(h.lines.filter((line) => String(line.msg).includes('wrote a file these moves do not write'))).toMatchObject([
+      { stray: `${dockerfile} is not a file these moves write` },
+    ]);
   });
 });
 

@@ -40,6 +40,7 @@ import {
   reasonOf,
   sealMade,
   stepOf,
+  strays,
 } from '../apps/factory/src/github/made.ts';
 import { APP_REPOSITORY } from '../apps/factory/src/repositories.ts';
 import { joined, movesFileOf, type ReadMove } from '../apps/factory/src/vulnerabilities/read-moves.ts';
@@ -142,6 +143,17 @@ export async function makeGroup(
       },
     );
     const made = steps.filter(({ step }) => !refusedSteps.has(step));
+    // Each file the step wrote is one these moves write, by its text at the commit scanned: anything else is the
+    // step's fault, and nothing of the day is sealed.
+    const show = gitIn(checkout);
+    const wrote = await Promise.all(
+      [...changed].map(async ([path, after]) => ({ path, before: await show('show', `HEAD:${path}`), after })),
+    );
+    const stray = strays(
+      moves.filter((move) => made.some(({ index }) => index === move.index)),
+      wrote,
+    );
+    if (stray) throw new Error(`The pin step wrote a file its moves do not: ${stray}.`);
     return {
       files,
       major,

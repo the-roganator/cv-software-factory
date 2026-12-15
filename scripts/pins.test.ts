@@ -122,6 +122,23 @@ describe('the scan’s making of the moves the pin step makes', () => {
     expect(groupsOf([npm(1, 'example-a', '1.0.0', '1.0.1', 'issue')], FACTORY_REPOSITORY).size).toBe(0);
   });
 
+  it('seals nothing of a group whose step wrote a file its moves do not', async () => {
+    const dockerfile = `FROM node:1.0.0@sha256:${'a'.repeat(64)}\n`;
+    const dir = checkout({ 'pnpm-lock.yaml': LOCK('1.0.0', '2.0.0'), Dockerfile: dockerfile });
+    await expect(
+      makeGroup(
+        dir,
+        [npm(1, 'example-a', '1.0.0', '1.0.1')],
+        mkdtempSync(join(tmpdir(), 'scan-pins-work-')),
+        async () =>
+          new Map([
+            ['pnpm-lock.yaml', LOCK('1.0.1', '2.0.0')],
+            ['Dockerfile', dockerfile.replace('1.0.0', '2.0.0')],
+          ]),
+      ),
+    ).rejects.toThrow('The pin step wrote a file its moves do not: Dockerfile is not a file these moves write.');
+  });
+
   it('keeps what each made move moved, as the diff shows it, and a refused move with the step’s words', async () => {
     const dir = checkout({ 'pnpm-lock.yaml': LOCK('1.0.0', '2.0.0') });
     const group = await makeGroup(

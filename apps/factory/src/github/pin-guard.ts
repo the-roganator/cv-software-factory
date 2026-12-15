@@ -22,8 +22,9 @@
  *   that span alone replaced.
  *
  * A move no pin's line writes (a lockfile's package, what mise pins) is made by the pin step in the scan's run, and
- * its commit carries the files that step wrote, whole (github/made.ts). The guard cannot make them itself, and holds
- * each to what a move writes in it:
+ * its commit carries the files that step wrote, whole (github/made.ts), each one its group's moves write, which the
+ * watch holds them to before it asks (`strays`). The guard cannot make them itself, and holds each to what a move
+ * writes in it:
  *
  * - **Each such file** is one the step writes (`madeFile`): a pnpm lockfile, a manifest, mise's two files, or a
  *   Dockerfile whose `FROM`s an image's move writes with what it brings; of the files CODEOWNERS gives a person, only

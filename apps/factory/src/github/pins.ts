@@ -95,7 +95,17 @@ import { BranchRefused, PIN_PREFIX, type WatchedHeads } from './branches.ts';
 import { type GitHub, GitHubError } from './client.ts';
 import { MARTIN } from './issues.ts';
 import type { LevelReader } from './level.ts';
-import { type Apart, groupKey, groupOf, type MadeGroup, madeByStep, namedMajor, writtenBy } from './made.ts';
+import {
+  type Apart,
+  groupKey,
+  groupOf,
+  type MadeGroup,
+  madeByStep,
+  namedMajor,
+  strays,
+  type Wrote,
+  writtenBy,
+} from './made.ts';
 import { isOwnCommit } from './own-commit.ts';
 import { PatchRefused } from './patches.ts';
 import { DIGEST_UNNAMED, ownEdit, type PinEdit, SEVERAL_VERSIONS } from './pin-edit.ts';
@@ -1507,14 +1517,30 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
         say(`empty ${run} ${branch}`, { branch }, 'the scan’s pin step wrote nothing for these moves: main has them');
         continue;
       }
-      // What the step wrote is made on the files of the commit it read: each must be the same at main's head.
+      // What the step wrote is made on the files of the commit it read: each must be the same at main's head, and a
+      // file these moves write (`strays`).
       let same = true;
+      const wrote: Wrote[] = [];
       for (const file of made.changed) {
         const [now, then] = await Promise.all([
           source.file(repo, head, file.path),
           source.file(repo, scanned, file.path),
         ]);
         if (!now || !then || now.text !== then.text) same = false;
+        wrote.push({ path: file.path, before: then?.text ?? '', after: file.text });
+      }
+      const stray = strays(
+        moves.filter((move) => made.moves.includes(move.index)),
+        wrote,
+      );
+      if (stray) {
+        keep.add(branch);
+        say(
+          `strays ${run} ${branch}`,
+          { branch, stray },
+          'the scan’s pin step wrote a file these moves do not write: they wait for a run that writes theirs alone',
+        );
+        continue;
       }
       if (!same) {
         keep.add(branch);

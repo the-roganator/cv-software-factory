@@ -184,6 +184,72 @@ export function writtenBy(move: Pick<ReadMove, 'lockfile' | 'pins' | 'name' | 'r
   return [...new Set(files)].sort();
 }
 
+/** A Dockerfile's `FROM` that pins an image by its tag and digest: the image, as the pin step reads one. */
+const FROM =
+  /^\s*FROM\s+(?:--platform=\S+\s+)?([^\s:@/]+(?::\d+)?(?:\/[^\s:@/]+)*):[\w][\w.-]{0,127}@sha256:[0-9a-f]{64}/i;
+const MANIFEST = /(^|\/)package\.json$/;
+
+/** A file the pin step wrote for a group: its path, and its text at the commit the scan read and as the step left it. */
+export interface Wrote {
+  path: string;
+  before: string;
+  after: string;
+}
+
+/**
+ * Why a file the pin step wrote for a group is not one its moves write, or nothing: the first such file, in words.
+ * What a group may write is worked out from the scan's own moves, never from what the step made of them:
+ *
+ * - the lockfile and the manifests, whose ranges a package's move moves, only where a move is a lockfile's or an
+ *   image's that brings a library (`libraryOf`);
+ * - `mise.toml` and `mise.lock`, only where a move is Node's or an image's that runs Node, which brings its Node; and
+ *   `mise.lock` alone for any other tool mise pins;
+ * - any other file only where each line that changed is a `FROM`, as the commit the scan read has it, of an image the
+ *   group moves: the move's own, or, where the group moves Node, any image that runs it, as the step moves Node at
+ *   every `FROM` that does (apps/runner/src/pins.ts's `moveNode`).
+ *
+ * The scan's `scanned` list is no source for the last: it names each image once, at one of its pins, and two
+ * Dockerfiles may pin one image. What a move writes inside a file it may write is the guard's to hold
+ * (pin-guard.ts's `madeRefusal`), and the review gate's, which makes the group again and compares.
+ */
+export function strays(moves: readonly Pick<ReadMove, 'lockfile' | 'pins' | 'name' | 'to'>[], wrote: readonly Wrote[]) {
+  const files = new Set<string>();
+  const images = new Set<string>();
+  let manifests = false;
+  let node = false;
+  const locks = (paths: string[]) => {
+    for (const path of paths) files.add(path);
+    manifests = true;
+  };
+  const nodes = () => {
+    for (const path of MISE_FILES) files.add(path);
+    node = true;
+  };
+  for (const move of moves) {
+    if (move.lockfile) locks(move.pins.map((pin) => pin.file).filter((file) => LOCKFILE.test(file)));
+    else if (move.name === 'node') nodes();
+    else if (readTarget(move.to)?.kind === 'image' && !move.pins.some((pin) => MISE.test(pin.file))) {
+      if (!bringsPins(move.name)) continue;
+      images.add(move.name);
+      if (runsNode(move.name)) nodes();
+      if (libraryOf(move.name)) locks(['pnpm-lock.yaml']);
+    } else if (move.pins.some((pin) => pin.file === 'mise.lock')) files.add('mise.lock');
+  }
+  for (const { path, before, after } of wrote) {
+    if (files.has(path) || (manifests && MANIFEST.test(path))) continue;
+    const [was, now] = [before.split('\n'), after.split('\n')];
+    const line = was.length === now.length ? was.find((each, at) => each !== now[at] && !moved(each)) : '';
+    if (line !== undefined) return `${path} is not a file these moves write`;
+  }
+  return undefined;
+
+  /** Whether a line is a `FROM` of an image the group moves. */
+  function moved(line: string): boolean {
+    const image = FROM.exec(line)?.[1];
+    return image !== undefined && (images.has(image) || (node && runsNode(image)));
+  }
+}
+
 /** The tool whose entry in `mise.lock` holds a line: the nearest `[[tools.<name>]]` at or above it. */
 export function toolAt(lock: string, line: number): string | undefined {
   const lines = lock.split('\n');

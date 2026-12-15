@@ -45,6 +45,10 @@ describe('the files a release changes', () => {
       // scratch copy's manifest: never this checkout's version line.
       '.claude/skills/patching-harness/bin/catalogue.ts',
       '.claude/skills/patching-harness/bin/harness.ts',
+      // The harness's young release, which adds a package to a scratch baseline's manifest at a pinned version, and
+      // its tests: never this checkout's version line.
+      '.claude/skills/patching-harness/bin/young.test.ts',
+      '.claude/skills/patching-harness/bin/young.ts',
       // The GitHub worker's guard, which reads a manifest the pin step changed for its dependencies' ranges alone.
       'apps/factory/src/github/actions.ts',
       // The pin step's rule for a manifest's lines in the GitHub worker's guard: a dependency's range, and not its

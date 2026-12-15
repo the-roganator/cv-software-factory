@@ -661,10 +661,12 @@ function waited(
       days[index] = shared;
       began[index] = pick.day;
     }
+    // A major as the move names it (moves.ts's `isMajor`, by what the pin holds), so the scan's wait and the
+    // move's `major`, which the pin step and the review gate read, are one rule.
     const crosses = (index: number) => {
       const target = fixes[index];
-      if (target?.kind === 'chart') return target.major;
-      return target?.kind === 'version' && places[index]?.kind === 'lockfile' && isMajor(target, places[index].from);
+      const place = places[index];
+      return target !== undefined && place !== undefined && isMajor(target, place.from);
     };
     const own = new Map<number, number>();
     for (const index of pin) {

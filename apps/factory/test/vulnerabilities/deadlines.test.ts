@@ -3592,6 +3592,36 @@ describe('the waits, on the table as it is', () => {
     expect(policy.WAITS).toMatchObject({ critical: 1, high: 3, other: 7, major: 14 });
   });
 
+  it('counts a major as the move names it, so the wait and the move’s `major` are one rule: Node’s fix on an image whose tag is no version', async () => {
+    // moves.ts's `isMajor` reads what the pin holds: a tag that names no version has no major to stay on, so the move
+    // is named a major, and waits a major's days.
+    const DISTROLESS = `gcr.io/distroless/nodejs24-debian13:nonroot@sha256:${'e'.repeat(64)}`;
+    const target: ReadTarget = {
+      ...IMAGE,
+      key: 'Dockerfile distroless',
+      file: 'Dockerfile',
+      label: DISTROLESS,
+      image: DISTROLESS,
+    };
+    const world = nodeWorld({ severity: 'HIGH' });
+    const [node] = world.findings;
+    const finding = {
+      ...(node as Finding),
+      item: target.key,
+      file: target.file,
+      label: DISTROLESS,
+      listed: DISTROLESS,
+    };
+    const moved = { ...world, findings: [finding], targets: [target], alerts: known(finding) };
+    const fix: Target = { kind: 'version', versions: ['24.22.1'] };
+    await dated(moved, fix, policy.WAITS.major, 'a tag that is no version');
+    const ends = at(RELEASED) + policy.WAITS.major * DAY;
+    const { judged } = await judge({ ...moved, policy }, ends);
+    expect(moves(judged, { repository: REPOSITORY, app: false, now: ends })[0]).toMatchObject({ major: true });
+    // On a tag of Node's own major it is no major: Node's seven days.
+    await dated(nodeWorld({ severity: 'HIGH' }), fix, policy.WAITS.other, 'a tag of the same major');
+  });
+
   it('waits seven days, not one, for a finding Trivy rates Medium and its publisher Critical, and still counts its deadline as a Critical’s', async () => {
     const rated: Rated = { severity: 'MEDIUM', publisher: 'CRITICAL' };
     await dated(packageWorld(rated), { kind: 'version', versions: ['1.0.1'] }, policy.WAITS.other, 'a package');

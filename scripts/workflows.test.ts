@@ -743,7 +743,7 @@ describe('vulnerabilities.yml', () => {
 /**
  * The dependency graph (vulnerabilities.yml's `graph` and `graph-proof`): the job that submits holds `contents: write`
  * and nothing else, and refuses any event but a push to the default branch; the proof, on a pull request, can write
- * nothing. It runs Syft's image by digest from its one pin, whose version build.yml's sign job reads to attest SBOMs with.
+ * nothing. It runs Syft's image by digest from its one pin, whose version build.yml's sbom job reads to make SBOMs with.
  */
 describe('the dependency graph, in vulnerabilities.yml', () => {
   const workflow = read('vulnerabilities.yml');
@@ -825,12 +825,13 @@ describe('the dependency graph, in vulnerabilities.yml', () => {
     });
     expect(reads?.id).toBe('pin');
     expect(reads?.env?.PIN).toBe(`factory/${SYFT_PIN}`);
-    // The sign job checks nothing out, never runs without the image, and runs Syft from it alone: by the pin's digest,
+    // The sbom job checks nothing out, never runs without the image, and runs Syft from it alone: by the pin's digest,
     // with none of the job's environment, nothing fetched by a tag or a release's file.
-    expect(sign?.needs).toContain('syft-image');
-    expect(sign?.if).toContain("needs.syft-image.result == 'success'");
-    expect((sign?.steps ?? []).filter((step) => step.uses?.startsWith('actions/checkout@'))).toEqual([]);
-    const scans = (sign?.steps ?? []).filter((step) => step.run?.includes(' scan '));
+    const sbom = build.sbom;
+    expect(sbom?.needs).toContain('syft-image');
+    expect(sbom?.if).toContain("needs.syft-image.result == 'success'");
+    expect((sbom?.steps ?? []).filter((step) => step.uses?.startsWith('actions/checkout@'))).toEqual([]);
+    const scans = (sbom?.steps ?? []).filter((step) => step.run?.includes(' scan '));
     expect(scans).toHaveLength(1);
     expect(scans[0]?.env?.SYFT_IMAGE).toBe(expression('needs.syft-image.outputs.image'));
     const script = scans[0]?.run ?? '';
@@ -839,7 +840,42 @@ describe('the dependency graph, in vulnerabilities.yml', () => {
     const command = /docker run [\s\S]*?"\$SYFT_IMAGE" "\$@"/.exec(script)?.[0] ?? '';
     for (const flag of ['--pull never', '--read-only', '--cap-drop ALL', '--security-opt no-new-privileges', '--user '])
       expect(command, flag).toContain(flag);
-    expect(command).not.toMatch(/--env-file|--privileged|-e [A-Z_]*TOKEN|ACTIONS_|docker\.sock/);
+    expect(command).not.toMatch(
+      /--env-file|--privileged|-e [A-Z_]*TOKEN|ACTIONS_|docker\.sock|DOCKER_CONFIG|config\.json/,
+    );
+    // It holds nothing: no permission, so no OIDC token and no write to GHCR, no registry login and no secret. Syft
+    // reads each image, which is public, by the digest its push job gave, never a tag.
+    expect(sbom?.permissions).toEqual({});
+    expect(secretsOf(read('build.yml'), sbom as Job)).toEqual({ names: [], passed: false });
+    expect(JSON.stringify(sbom)).not.toMatch(/github\.token|id-token|login-action|cosign/);
+    expect(script).toContain('ref="ghcr.io/$GITHUB_REPOSITORY/$NAME@$DIGEST"');
+    expect(script).toMatch(/\[\[ "\$DIGEST" =~ \^sha256:\[0-9a-f\]\{64\}\$ \]\] \|\|/);
+    expect([...script.matchAll(/"registry:([^"]+)"/g)].map((m) => m[1])).toEqual(['$ref']);
+    // The sign job runs no Syft and no other container: it takes the SBOMs the sbom job kept, for its own image, and
+    // attests them on the digest they were read at, which is its own.
+    expect(sign?.needs).toContain('sbom');
+    expect((sign?.steps ?? []).filter((step) => step.uses?.startsWith('actions/checkout@'))).toEqual([]);
+    expect(JSON.stringify(sign)).not.toMatch(/syft|docker (run|pull)/i);
+    expect(sign?.permissions).toEqual({ packages: 'write', 'id-token': 'write' });
+    const kept = (sbom?.steps ?? []).find((step) => step.uses?.startsWith('actions/upload-artifact@'));
+    const taken = (sign?.steps ?? []).find((step) => step.uses?.startsWith('actions/download-artifact@'));
+    expect(kept?.with).toEqual({
+      name: `sbom-${expression('matrix.image')}`,
+      path: 'sboms',
+      'if-no-files-found': 'error',
+      'retention-days': 1,
+    });
+    expect(taken?.with).toEqual({ name: `sbom-${expression('matrix.image')}`, path: 'sboms' });
+    expect((sign?.steps ?? []).indexOf(taken as Step)).toBe(0);
+    // Each image's two jobs are for the same image at the same digest, and neither does anything for one not pushed.
+    expect((sbom as { strategy?: unknown }).strategy).toEqual((sign as { strategy?: unknown }).strategy);
+    expect(sbom?.env).toEqual(sign?.env);
+    for (const job of [sbom, sign])
+      for (const step of job?.steps ?? []) expect((step as { if?: string }).if).toBe("env.DIGEST != ''");
+    expect(script).toContain('echo "$DIGEST" > sboms/digest');
+    const signing = (sign?.steps ?? []).find((step) => step.run?.includes('cosign sign'))?.run ?? '';
+    expect(signing).toContain('[ "$read_at" = "$DIGEST" ] ||');
+    expect(signing.indexOf('[ "$read_at" = "$DIGEST" ] ||')).toBeLessThan(signing.indexOf('retry cosign attest'));
     expect(script).toMatch(/retry docker pull --quiet "\$SYFT_IMAGE"/);
     for (const { file } of workflows)
       expect(readFileSync(`${DIR}/${file}`, 'utf-8'), file).not.toMatch(/download-syft|anchore\/sbom-action/);

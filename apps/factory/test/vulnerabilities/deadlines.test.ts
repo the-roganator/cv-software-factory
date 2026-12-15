@@ -1941,7 +1941,7 @@ describe('what the scan starts', () => {
     });
   });
 
-  it('starts yq with where it is found, a home and the chart’s name, and nothing else', async () => {
+  it('starts yq with where it is found and the chart’s name, and nothing else', async () => {
     await started(async (dir, envOf) => {
       // The token still in the environment: yq is given none of it whatever is there.
       expect(await indexVersions(join(dir, 'index.yaml'), 'a-chart')).toEqual([
@@ -1953,8 +1953,8 @@ describe('what the scan starts', () => {
         Object.keys(env)
           .filter((name) => !['PWD', 'OLDPWD', 'SHLVL', '_'].includes(name))
           .sort(),
-      ).toEqual(['CHART', 'HOME', 'PATH']);
-      expect(env).toMatchObject({ CHART: 'a-chart', HOME: dir, PATH: process.env.PATH });
+      ).toEqual(['CHART', 'PATH']);
+      expect(env).toMatchObject({ CHART: 'a-chart', PATH: process.env.PATH });
     });
   });
 });

@@ -2007,7 +2007,8 @@ export function takeToken(): string | undefined {
 
 /**
  * A chart's versions in a repository's index, a file, with when each was published: read through yq, as the list reads
- * YAML. yq is given where it is found, a home and the chart's name, and nothing else of the run's.
+ * YAML. yq is given where it is found and the chart's name, and nothing else of the run's: no home, where the job's
+ * login of the registry is kept.
  */
 export async function indexVersions(file: string, chart: string): Promise<unknown> {
   const read = await run(
@@ -2020,7 +2021,7 @@ export async function indexVersions(file: string, chart: string): Promise<unknow
       file,
     ],
     {
-      env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', CHART: chart },
+      env: { PATH: process.env.PATH ?? '', CHART: chart },
       maxBuffer: 256 * 1024 * 1024,
       timeout: 5 * 60 * 1000,
     },

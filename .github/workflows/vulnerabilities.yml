@@ -257,7 +257,9 @@ jobs:
         with:
           version: 2026.12.0
           github_token: ""
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          # The toolchain's cache is read here and never saved: caches.yml saves it on main, in a job that runs nothing
+          # else.
+          cache_save: false
           working_directory: factory
           install_args: node kustomize helm yq cosign crane
       # What the scan derived, kept between runs, never what its verdicts depend on (the advisory databases, the alerts,
@@ -460,7 +462,9 @@ jobs:
         with:
           version: 2026.12.0
           github_token: ""
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          # The toolchain's cache is read here and never saved: caches.yml saves it on main, in a job that runs nothing
+          # else.
+          cache_save: false
           working_directory: factory
           install_args: node pnpm
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

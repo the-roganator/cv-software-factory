@@ -152,8 +152,9 @@ jobs:
           # Without the job's token: mise.lock holds each tool's download and its checksum, so the install asks
           # GitHub's API nothing.
           github_token: ""
-          # The ZAP job's set of tools, so its cache, which caches.yml warms on main: never the gate's.
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          # The ZAP job's set of tools, so its cache, never the gate's. It is read here and never saved: caches.yml
+          # saves it on main, in a job that runs nothing else.
+          cache_save: false
           install_args: node pnpm
       # No dependency is installed: the script imports Node's own modules and this checkout's files alone
       # (scripts/imports.test.ts), and the pnpm a lockfile's move is made with is mise's.
@@ -205,7 +206,9 @@ jobs:
         with:
           version: 2026.12.0
           github_token: ""
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          # The toolchain's cache is read here and never saved: caches.yml saves it on main, in a job that runs nothing
+          # else.
+          cache_save: false
           # cosign checks an exact pin's signatures, as scripts/admission-ready.sh does.
           install_args: node cosign
       # A token for checks alone: with it, the gate can post a check run and do nothing else.

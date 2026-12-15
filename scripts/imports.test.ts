@@ -1,22 +1,25 @@
 /**
- * What the review gate's scripts load when they run: scripts/moves.ts, scripts/pins.ts and scripts/review-gate.ts, and
- * every module they import, import nothing but Node's own modules and files of this repository, by a path written out.
- * So each runs from a checkout with nothing installed, and what it runs is what `main` holds.
+ * What the review gate's scripts and the scan's own load when they run: scripts/moves.ts, scripts/pins.ts,
+ * scripts/review-gate.ts and the scan's deadlines.ts, and every module they import, import nothing but Node's own
+ * modules and files of this repository, by a path written out. So each runs from a checkout with nothing installed,
+ * and what it runs is what `main` holds.
  *
  * The imports are read from TypeScript's own syntax tree of each file, never from its text, and followed from the
- * three scripts. Along the way, each of these fails the test, which names the file and the imports that lead to it:
+ * four scripts. Along the way, each of these fails the test, which names the file and the imports that lead to it:
  *
  * - an import, a re-export, an `import()` or a `require()` of anything but a `node:` module (or a builtin by its bare
  *   name) or a relative path to a TypeScript file that is there, in the repository, and under no `node_modules`;
  * - an `import()` or a `require()` of anything but a text written out;
  * - `node:module`, and the names a module is loaded by without an import: `createRequire`, `getBuiltinModule`,
- *   `registerHooks`.
+ *   `registerHooks`;
+ * - what runs code from a text or a file with no import at all: `node:vm`, `node:worker_threads`, and the names `eval`,
+ *   `Function` as a constructor, `dlopen` and `binding`.
  *
  * `import type` and `export type` are left out, as Node erases them. `import { type A } from` is not: Node keeps the
  * import, and loads the module.
  *
  * Every file found so is one `.github/CODEOWNERS` gives Martin, read as the review gate reads it
- * (scripts/review-routing.ts): what decides a move changes only with his approval, and a module one of the three
+ * (scripts/review-routing.ts): what decides a move changes only with his approval, and a module one of the four
  * comes to import fails the test until it has an owner.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -41,6 +44,7 @@ import {
   isIdentifier,
   isImportDeclaration,
   isImportEqualsDeclaration,
+  isNewExpression,
   isNoSubstitutionTemplateLiteral,
   isStringLiteral,
   type Node,
@@ -52,10 +56,19 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { codeOwners, martinsRule } from './review-routing.ts';
 
 const ROOT = resolve(import.meta.dirname, '..');
-const ENTRIES = ['scripts/moves.ts', 'scripts/pins.ts', 'scripts/review-gate.ts'];
+const ENTRIES = [
+  'scripts/moves.ts',
+  'scripts/pins.ts',
+  'scripts/review-gate.ts',
+  'apps/factory/src/vulnerabilities/deadlines.ts',
+];
 
 /** The names a module is loaded by with no import statement to read. */
 const LOADERS = new Set(['createRequire', 'getBuiltinModule', 'registerHooks']);
+/** The names code is run by from a text, or from a file Node does not import. */
+const RUNNERS = new Set(['eval', 'dlopen', 'binding']);
+/** Node's own modules that run code from a text or a file. */
+const RUNNING = new Set(['vm', 'worker_threads']);
 
 /** What one file imports when it runs: each specifier written out, and each thing in it the rule refuses outright. */
 function importsOf(file: SourceFile): { specifiers: string[]; refused: string[] } {
@@ -94,6 +107,10 @@ function importsOf(file: SourceFile): { specifiers: string[]; refused: string[] 
       LOADERS.has(node.text)
     )
       refused.push(`names \`${node.text}\`, which loads a module with no import`);
+    if (isIdentifier(node) && RUNNERS.has(node.text))
+      refused.push(`names \`${node.text}\`, which runs code no import names`);
+    if (isNewExpression(node) && isIdentifier(node.expression) && node.expression.text === 'Function')
+      refused.push('makes a function from a text, which runs code no import names');
     node.forEachChild(visit);
   };
   file.forEachChild(visit);
@@ -108,6 +125,7 @@ function leadsTo(
 ): { builtin: true } | { file: string } | { why: string } {
   const name = specifier.startsWith('node:') ? specifier.slice(5) : specifier;
   if (name === 'module') return { why: 'is `node:module`, which loads a module with no import' };
+  if (RUNNING.has(name)) return { why: `is \`node:${name}\`, which runs code no import names` };
   if (specifier.startsWith('node:') || builtinModules.includes(specifier)) return { builtin: true };
   if (!specifier.startsWith('./') && !specifier.startsWith('../'))
     return { why: 'is neither a `node:` module nor a relative path' };
@@ -193,7 +211,7 @@ describe('the review gate’s scripts load Node’s own modules and this reposit
 
   it('holds for scripts/moves.ts, scripts/pins.ts and scripts/review-gate.ts, and everything they import', () => {
     expect(real.broken).toEqual([]);
-    // The walk went somewhere: the modules the three are known to load are among those it read.
+    // The walk went somewhere: the modules the four are known to load are among those it read.
     expect(real.files).toEqual(
       expect.arrayContaining([
         ...ENTRIES,
@@ -298,6 +316,16 @@ describe('the review gate’s scripts load Node’s own modules and this reposit
     ['a builtin by its name', "export const z = () => process.getBuiltinModule('fs');", 'names `getBuiltinModule`'],
     ['a builtin by its name, as text', "export const z = (p: object) => p['getBuiltinModule' as never];", 'names `get'],
     ['a hook on loading', 'export const z = (m: object) => m.registerHooks;', 'names `regist'],
+    ['node:vm', "import { runInThisContext } from 'node:vm';", 'is `node:vm`'],
+    ['a worker', "import { Worker } from 'node:worker_threads';", 'is `node:worker_threads`'],
+    ['eval', 'export const z = (text: string) => eval(text);', 'names `eval`'],
+    [
+      'a function made from a text',
+      'export const z = (text: string) => new Function(text);',
+      'makes a function from a text',
+    ],
+    ['a native module', 'export const z = (p: NodeJS.Process) => p.dlopen;', 'names `dlopen`'],
+    ['an internal binding', 'export const z = (p: NodeJS.Process) => p.binding;', 'names `binding`'],
   ])('refuses %s', (_, line, why) => {
     const broken = brokenIn({
       'entry.ts': "import './lib/a.ts';",

@@ -170,6 +170,23 @@ describe('every workflow', () => {
     expect(unlimited).toEqual([]);
   });
 
+  it('saves no toolchain cache from a job that holds an environment’s secrets', () => {
+    // A cache saved on main is read by every later run. A job given a secret runs tools after its toolchain is
+    // installed, so it reads the cache and leaves the saving to caches.yml, whose job runs mise's action alone.
+    const saving = workflows.flatMap(({ file, workflow }) =>
+      Object.entries(workflow.jobs)
+        .filter(([, job]) => job.environment !== undefined)
+        .flatMap(([id, job]) =>
+          (job.steps ?? [])
+            .filter((step) => step.uses?.startsWith('jdx/mise-action@') && step.with?.cache_save !== false)
+            .map(() => `${file} ${id}`),
+        ),
+    );
+    expect(saving).toEqual([]);
+    const held = workflows.flatMap(({ workflow }) => Object.values(workflow.jobs).filter((job) => job.environment));
+    expect(held.length).toBeGreaterThan(3);
+  });
+
   it('hands mise’s action no token, wherever it installs the toolchain: mise.lock holds every download', () => {
     // The action takes the job's token by default, for GitHub's API. A locked install asks the API nothing, as each
     // tool's entry in mise.lock holds its download and checksum for the runners' platforms, so every use passes none.

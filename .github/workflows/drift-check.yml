@@ -66,7 +66,9 @@ jobs:
           # Without the job's token: mise.lock holds each tool's download and its checksum, so the install asks
           # GitHub's API nothing.
           github_token: ""
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          # The toolchain's cache is read here and never saved: caches.yml saves it on main, in a job that runs nothing
+          # else.
+          cache_save: false
           install_args: node
       # The two repositories' names, as the token below asks for them: the real two unless a copy's variables name copies.
       - id: repositories

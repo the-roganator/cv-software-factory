@@ -27,6 +27,7 @@
 /apps/runner/scripts/install-pnpm.ts            @mrogan
 /apps/factory/src/repositories.ts               @mrogan
 /apps/factory/src/patching/move-of.ts           @mrogan
+/apps/factory/src/vulnerabilities/alerts.ts     @mrogan
 /apps/factory/src/vulnerabilities/api-versions.ts @mrogan
 /apps/factory/src/vulnerabilities/exceptions.ts @mrogan
 /apps/factory/src/vulnerabilities/inventory.ts  @mrogan
@@ -35,6 +36,7 @@
 /apps/factory/src/vulnerabilities/deadlines.ts  @mrogan
 /apps/factory/src/vulnerabilities/fixes.ts      @mrogan
 /apps/factory/src/vulnerabilities/zip.ts        @mrogan
+/apps/factory/src/vulnerabilities/memo.ts       @mrogan
 /apps/factory/src/vulnerabilities/moves.ts      @mrogan
 /apps/factory/src/vulnerabilities/read-moves.ts @mrogan
 /apps/factory/src/vulnerabilities/scan.ts       @mrogan

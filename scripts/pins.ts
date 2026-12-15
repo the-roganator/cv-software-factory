@@ -14,10 +14,15 @@
  * time and with the same digests. What it made is sealed with the key, for this repository and run, and written to
  * `<out>`, the artifact `pins`: it names the packages a lockfile's moves withhold.
  *
+ * The key and the job's token (GH_TOKEN) are read once and taken out of the environment before anything this imports
+ * is evaluated (scripts/scan-key.ts), so no tool this runs has either; the token goes on the pin step's own requests of
+ * GitHub's API (scripts/derive.ts). It imports no package: Node's own modules and this repository's files, each by its
+ * path (scripts/imports.test.ts), so it runs from the workflow's checkout with nothing installed.
+ *
  * It prints what it made by group and count alone, and a move the step refused by its place in `moves.json`: never a
  * package or the step's words, which the sealed file keeps for the worker's log.
  */
-// First, before any other import, so it is evaluated first: it takes the key out of the environment.
+// First, before any other import, so it is evaluated first: it takes the key and the token out of the environment.
 import './scan-key.ts';
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -41,7 +46,7 @@ import { joined, movesFileOf, type ReadMove } from '../apps/factory/src/vulnerab
 import { open, readKey, STATE_KEY } from '../apps/factory/src/vulnerabilities/state.ts';
 import { askedList, lockedVersions, type Move as PinStepMove } from '../apps/runner/src/pins.ts';
 import { type Derivation, deriveOn, gitIn } from './derive.ts';
-import { SCAN_KEY } from './scan-key.ts';
+import { SCAN_KEY, SCAN_TOKEN } from './scan-key.ts';
 
 /** The lanes whose moves the pin watch commits (github/pins.ts). */
 const PULL_LANES = new Set(['worker', 'cluster']);
@@ -126,7 +131,7 @@ export async function makeGroup(
       {
         work: own,
         workspace: (moves[0] as ReadMove).repository !== APP_REPOSITORY,
-        token: process.env.GH_TOKEN,
+        token: SCAN_TOKEN,
         asOf,
         asked,
         refused: (step, error) => {

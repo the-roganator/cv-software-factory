@@ -1032,7 +1032,8 @@ async function judgeHead(each: Run, pr: PullRequest): Promise<void> {
 /** What a run is asked, from the environment Actions sets, or, by hand, `--print <owner/name> <number>`. */
 function asked(
   args: readonly string[],
-  read?: MoveReader,
+  read: MoveReader | undefined,
+  reading: string,
 ): {
   each: Run;
   event?: Event;
@@ -1040,7 +1041,7 @@ function asked(
   number?: number;
   asApp?: boolean;
 } {
-  const { GH_TOKEN: reading = '', CHECKS_TOKEN: token = '', AUTONOMY: autonomy = '' } = process.env;
+  const { CHECKS_TOKEN: token = '', AUTONOMY: autonomy = '' } = process.env;
   if (args[0] === '--print') {
     const asApp = args[1] === '--as-app';
     const [repo = '', number = ''] = args.slice(asApp ? 2 : 1);
@@ -1077,10 +1078,15 @@ function asked(
 
 /**
  * The gate, as review.yml runs it, or by hand; with a move's reader, as `scripts/moves.ts` runs it, whose answers are
- * written as its output once it has judged every pull request.
+ * written as its output once it has judged every pull request. `reading` is the token it reads GitHub with: GH_TOKEN,
+ * or what `scripts/moves.ts` took from there before anything else ran (scripts/scan-key.ts).
  */
-export async function main(args: readonly string[], read?: MoveReader): Promise<void> {
-  const asking = asked(args, read);
+export async function main(
+  args: readonly string[],
+  read?: MoveReader,
+  reading = process.env.GH_TOKEN ?? '',
+): Promise<void> {
+  const asking = asked(args, read, reading);
   try {
     await gate(asking);
   } finally {

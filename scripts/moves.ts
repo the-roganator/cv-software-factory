@@ -10,10 +10,14 @@
  *
  * The scan's moves are the newest finished run of `vulnerabilities.yml` on `main`, by schedule, push or hand, in the
  * repository itself (state.ts's `latest`): its `moves.json` joined with the state it sealed, as the GitHub worker joins
- * them (vulnerabilities/read-moves.ts's `joined`), so a lockfile's move has its package and versions. Nothing a pull request can
- * change. The key comes from SCAN_STATE_KEY, which review.yml takes from the `scan-state` environment only main may
- * use; it is read once and taken out of the environment before anything this imports is evaluated (scripts/scan-key.ts),
- * so no dependency and no tool this runs has it. `scanMoves` is the one place the moves come from.
+ * them (vulnerabilities/read-moves.ts's `joined`), so a lockfile's move has its package and versions. Nothing a pull
+ * request can change. The key comes from SCAN_STATE_KEY, which review.yml takes from the `scan-state` environment only
+ * main may use; it is read once and taken out of the environment before anything this imports is evaluated
+ * (scripts/scan-key.ts), and the job's token (GH_TOKEN) with it, so no tool this runs has either: the token goes on
+ * this script's own requests of GitHub's API, and nowhere else. `scanMoves` is the one place the moves come from.
+ *
+ * It imports no package: Node's own modules and this repository's files, each by its path (scripts/imports.test.ts),
+ * so it runs from main's checkout with nothing installed.
  *
  * A scan judged longer ago than `SCAN_MAX_AGE_HOURS` (policy/vulnerabilities.ts) is no judgement: a change that would
  * pass by it is not judged yet, a wait for the next scan, in a pull request's run and the merge queue's alike. One that
@@ -31,7 +35,7 @@
  *
  * A reader that fails, or runs past its time, is a refusal that says what it could not read, and never a package.
  */
-// First, before any other import, so it is evaluated first: it takes the key out of the environment.
+// First, before any other import, so it is evaluated first: it takes the key and the token out of the environment.
 import './scan-key.ts';
 
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -57,7 +61,7 @@ import { SCAN_CLOCK_SKEW_MS, SCAN_MAX_AGE_HOURS } from '../policy/vulnerabilitie
 import { askedKey, type Derivation, deriveOn, gitBytesIn, gitIn } from './derive.ts';
 import { type Changed, exactText, hunkLines, proveMove, rawEntries, type ScanMove } from './move.ts';
 import { type GitHub, type MoveAnswer, main, type PullRequest, type Run } from './review-gate.ts';
-import { SCAN_KEY } from './scan-key.ts';
+import { SCAN_KEY, SCAN_TOKEN } from './scan-key.ts';
 
 /** When every move's reads have ended, from the job's start: inside the job's time, with room for its answers. */
 export const MOVES_MS = 12 * 60_000;
@@ -238,7 +242,7 @@ export async function sides(
     await git('worktree', 'add', '--quiet', '--detach', dir, base);
     const own = join(work, 'derive');
     mkdirSync(own);
-    return deriveOn(dir, moves, { work: own, ...derivationOf(repo, day, moves), token: process.env.GH_TOKEN });
+    return deriveOn(dir, moves, { work: own, ...derivationOf(repo, day, moves), token: SCAN_TOKEN });
   };
   return { changed, base: show(base), derive };
 }
@@ -309,6 +313,6 @@ export async function readMove(each: Run, pr: PullRequest, github: GitHub): Prom
 }
 
 if (import.meta.main) {
-  await main(process.argv.slice(2), readMove);
+  await main(process.argv.slice(2), readMove, SCAN_TOKEN ?? '');
   process.exit();
 }

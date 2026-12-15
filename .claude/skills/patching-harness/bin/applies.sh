@@ -27,7 +27,13 @@ revert_all() { # <dir> <commits…>
 # on the real one's main would. Its first line, a `# ` comment, is the commit's subject; `git apply` skips it.
 # The committed ones (../staged/<side>/) and the state folder's (a set-up being tried, or a local diagnostic) are one
 # list in name order; a name in both is refused.
+#
+# A committed set-up that sorts after a local patch stands on it: one written on a change that is still being tried,
+# which reaches a baseline as a local patch (`90-being-tried.patch`) until main has it. `applies` tries such a one
+# only beside the local patches (FOLLOWS, the first local patch's name), not on the committed set-ups alone, where
+# the change it is written on is missing; with no local patch it is tried as any other.
 LOCAL_STAGED=''
+FOLLOWS=''
 staged_patch() { # <side> <dir> <patch> [<the tree it is put on, for a failure's name>]
   local side=$1 dir=$2 p=$3 on=${4:-}
   # The state folder's are no commit's: each is said, and named again in build's last line.
@@ -48,6 +54,10 @@ staged_patch() { # <side> <dir> <patch> [<the tree it is put on, for a failure's
   git -C "$dir" -c commit.gpgsign=false commit -q \
     -m "chore(scratch): staged, $(basename "$p" .patch)" -m "$(sed -n '1s/^# //p' "$p")"
 }
+follows() { # <patch>: its name sorts after FOLLOWS, as the one list of patches is sorted
+  local name; name=$(basename "$1")
+  [[ -n $FOLLOWS && $name != "$FOLLOWS" && $(printf '%s\n' "$FOLLOWS" "$name" | LC_ALL=C sort | head -1) == "$FOLLOWS" ]]
+}
 apply_staged() { # <side> <dir>
   local side=$1 dir=$2 p
   local patches=()
@@ -60,7 +70,12 @@ apply_staged() { # <side> <dir>
   # A test's own set-up, for a baseline of its own (STAGED_EXTRA in batch.env: ../staged/<side>-<extra>/), after the rest.
   [[ -n ${STAGED_EXTRA:-} && -d "$SKILL/staged/$side-$STAGED_EXTRA" ]] && patches+=("$SKILL/staged/$side-$STAGED_EXTRA"/*.patch)
   for p in ${patches[@]+"${patches[@]}"}; do
-    if [[ -e "$p" ]]; then staged_patch "$side" "$dir" "$p" "${BESIDE:-}"; fi
+    [[ -e "$p" ]] || continue
+    if [[ $p == "$SKILL/staged/$side/"* ]] && follows "$p"; then
+      echo "  staged: ${p#"$SKILL/staged/"}  (follows the local $FOLLOWS: tried beside it)"
+      continue
+    fi
+    staged_patch "$side" "$dir" "$p" "${BESIDE:-}"
   done
 }
 
@@ -75,12 +90,13 @@ applies_side() { # <side> <dir> <commits…>
   local side=$1 dir=$2 reverted base folder p state=$STATE locals=''; shift 2
   revert_all "$dir" "$@"
   reverted=$(git -C "$dir" rev-parse HEAD)
+  local first=''
   for p in "$STATE/staged/$side"/*.patch; do
-    if [[ -e "$p" ]]; then locals+="${locals:+ }$(basename "$p")"; fi
+    if [[ -e "$p" ]]; then locals+="${locals:+ }$(basename "$p")"; first=${first:-$(basename "$p")}; fi
   done
   for BESIDE in '' ${locals:+"beside the local patches $locals"}; do
     # Alone: a state folder with no patch in it.
-    if [[ -z $BESIDE ]]; then STATE="$dir/.git/no-state"; else STATE=$state; fi
+    if [[ -z $BESIDE ]]; then STATE="$dir/.git/no-state" FOLLOWS=$first; else STATE=$state FOLLOWS=''; fi
     if [[ -n $locals ]]; then echo "  ${BESIDE:-on the committed set-ups}:"; fi
     git -C "$dir" reset -q --hard "$reverted"
     STAGED_EXTRA='' apply_staged "$side" "$dir"
@@ -93,5 +109,5 @@ applies_side() { # <side> <dir> <commits…>
       git -C "$dir" reset -q --hard "$base"
     done
   done
-  STATE=$state BESIDE=''
+  STATE=$state BESIDE='' FOLLOWS=''
 }

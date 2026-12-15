@@ -736,7 +736,7 @@ The panel, whole ("A panel's sheet", above): its head's kicker says how many mov
 
 - **A banner** while the sense's read is 26 hours old or more: a cross and a 2px `attn` rule on its left, "**The dependency sense has not read since 9 Nov 05:30, 33 hours ago.** Everything below is that read's, and may be out of date: a pull request may have merged, or stopped, since.", and that his phone was told ("Martin has been told" for a visitor). Another for each scan judged more than 36 hours ago: past 36 hours the review gate passes no move, so every one of that repository's moves waits until a scan runs again, with its last run linked.
 - **The day's scan, in one line** of 11px mono: a cross and **Scan failed today** in `attn` (a tick and **Scan passed today** in `ok`), the time, then each of its three reasons with where it landed: new High or Critical, split into those with a fix (in how many moves below) and those with none yet; overdue; due within a day (in how many moves below), in `attn` when above zero. A zero is written `0` in `text-muted`, so a run of zeros reads as quiet.
-- **The day's read, in a second line:** when each repository's scan judged ("Judged: the factory's 04:17 · the app's 04:21", a judgement past 36 hours in `attn` with its day and how long ago), when the pull requests were read ("pull requests read 14:05"), and how many fixes wait their day ("1 fix waits its day (Redis, below)").
+- **The day's read, in a second line:** when each repository's scan judged ("Judged: the factory's 04:17 · the app's 04:21", a judgement past 36 hours in `attn` with its day and how long ago), when the pull requests were read ("pull requests read 14:05"), and how many releases are inside their wait ("1 release is inside its wait (Redis, below)").
 - **What waits on Martin, grouped by what he does,** each group under its heading in `t-label` `attn` with its count and a line in `text-muted` saying what the group is, each group by earliest deadline:
   - **Yours to approve** (Martin's to approve): ready on GitHub, waiting for a yes. A major the review gate passed as `major`, which waits below Lights-out; a pull request the gate held for his approval; a pull request of Dependabot's for a workflow's pin the scan lists, his at every level.
   - **Waits for your bench run** (Martin's): a move of the agent loop itself, which goes once a bench run on Claude passes.
@@ -776,7 +776,7 @@ The sheet is the page's width, so from 1180 up the What column takes what the fi
 |---|---|---|
 | What Martin does: Approve, Run the bench, Held, Stopped, By hand (Waits on Martin, for a visitor's withheld row) | ring | `attn`, and the row's rule |
 | Opened, Checks running, In the merge queue, In plan, In build, In review, The worker, The line | ring | `signal` |
-| Waits its day | ring, in `text-faint` | `text-muted` |
+| Inside its wait | ring, in `text-faint` | `text-muted` |
 | Merged | tick | `ok` |
 | Nothing to move to, No longer listed, Closed | dash, in `text-faint` | `text-muted` |
 

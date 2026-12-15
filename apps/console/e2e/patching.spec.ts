@@ -126,7 +126,7 @@ test('a visitor reads what waits on Martin by what he does, what moves by itself
   await expect(row(page, 'example/scanner-proxy').locator('.v')).toHaveText('Checks running');
   await expect(row(page, 'example-dashboards').locator('.v')).toHaveText('In the merge queue');
   await expect(row(page, 'example-dashboards')).toContainText('a major clears the rest');
-  await expect(row(page, 'example/cache').locator('.v')).toHaveText('Waits its day');
+  await expect(row(page, 'example/cache').locator('.v')).toHaveText('Inside its wait');
   await expect(row(page, 'example/cluster-proxy').locator('.v')).toHaveText('Nothing to move to');
   await expect(row(page, 'example-logs').locator('.route')).toHaveText('Martin’s approval · #1344');
   await expect(row(page, 'example/setup-tool').locator('.route')).toHaveText('Dependabot · #1350');
@@ -134,7 +134,7 @@ test('a visitor reads what waits on Martin by what he does, what moves by itself
     '41 new High or Critical: 6 have a fix (in 2 moves below), 35 have none yet',
   );
   await expect(panel(page).locator('.patch-read')).toHaveText(
-    'Judged: the factory’s 05:16 · the app’s 05:20 · pull requests read 06:12 · 1 fix waits its day (example/cache, below)',
+    'Judged: the factory’s 05:16 · the app’s 05:20 · pull requests read 06:12 · 1 release is inside its wait (example/cache, below)',
   );
   await expect(panel(page).locator('.patch-stale')).toHaveCount(0);
   await expect(panel(page).locator('.patch-counts b')).toHaveText(['15,056', '1,763', '0', '0']);

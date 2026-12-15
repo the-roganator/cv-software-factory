@@ -235,7 +235,7 @@ export type PatchingView =
       day: ScanDay;
       /** Each repository's scan, when it judged. */
       scans: ScanJudged[];
-      /** The fixes that wait their day: how many, and the one's name where there is one. */
+      /** The releases inside their wait: how many, and the one's name where there is one. */
       waitDay: { count: number; name: string | undefined };
       /**
        * Why no row shows, when none does: a run wrote no moves, or judged its moves and itself failed, so nothing can

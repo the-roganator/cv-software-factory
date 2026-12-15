@@ -158,7 +158,7 @@ describe('what Patching’s rows say', () => {
     expect(word('k3s')).toBe('By hand');
     expect(word('example/scanner-proxy')).toBe('Checks running');
     expect(word('example-dashboards')).toBe('In the merge queue');
-    expect(word('example/cache')).toBe('Waits its day');
+    expect(word('example/cache')).toBe('Inside its wait');
     expect(word('example/old-sidecar')).toBe('Merged');
     expect(word('example/runtime')).toBe('No longer listed');
   });

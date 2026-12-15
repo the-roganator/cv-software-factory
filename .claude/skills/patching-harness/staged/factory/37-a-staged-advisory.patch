@@ -1,0 +1,60 @@
+# Tests 37 and 38, a fix that waits its days and no more: a fix's wait is counted from a real release's own day, and no real advisory has a fix published this week. So the copies' scan adds to Trivy's report of the root lockfile each finding scripts/staged/advisories.txt names, while the lockfile holds that package at that version; young.ts writes the file in its set-up, on a real young release, and everything after the report is the scan's own. With no such file, as on every other baseline, it adds nothing.
+diff --git a/apps/factory/src/vulnerabilities/scan.ts b/apps/factory/src/vulnerabilities/scan.ts
+index 2ec74a1a..3f20fe63 100644
+--- a/apps/factory/src/vulnerabilities/scan.ts
++++ b/apps/factory/src/vulnerabilities/scan.ts
+@@ -387,7 +387,53 @@ export async function readLockfile(tools: Tools, root: string, target: Target):
+     if (why) return { target, reports: [], unreadable: why };
+     reports.push(report);
+   }
+-  return { target, reports };
++  return { target, reports: [...reports, ...stagedIn(root, target.item.file)] };
++}
++
++/**
++ * The scratch copies alone, for the patching tests (the harness's young.ts): each finding the scanned checkout's
++ * `scripts/staged/advisories.txt` names, as Trivy would report it of the root lockfile, while that lockfile holds the
++ * package at the version named. A line is a package, the version pinned, a rating, the version that fixes it and an
++ * id. A fix's wait is counted from a real release's own day, and no real advisory has a fix published this week, so
++ * the advisory is staged on a real young release and everything after this report is the scan's own. A repository
++ * with no such file, as every real one, has none.
++ */
++export const STAGED_ADVISORIES = 'scripts/staged/advisories.txt';
++export function stagedIn(root: string, lockfile: string): TrivyReport[] {
++  const file = join(root, STAGED_ADVISORIES);
++  if (lockfile !== 'pnpm-lock.yaml' || !existsSync(file)) return [];
++  const lines = readFileSync(join(root, lockfile), 'utf-8').split('\n');
++  const packages = lines.indexOf('packages:');
++  const holds = (name: string, version: string) =>
++    lines.some(
++      (line, index) => index > packages && (line === `  ${name}@${version}:` || line === `  '${name}@${version}':`),
++    );
++  const found = readFileSync(file, 'utf-8')
++    .split('\n')
++    .map((line) => line.trim())
++    .filter((line) => line && !line.startsWith('#'))
++    .flatMap((line): TrivyVulnerability[] => {
++      const [name, installed, rating, fixed, id, ...more] = line.split(/\s+/);
++      const rated = Object.entries(VENDOR).find(([, severity]) => severity === rating);
++      if (!name || !installed || !rated || !fixed || !id || more.length)
++        throw new Error(`${STAGED_ADVISORIES}: "${line}" is no staged finding`);
++      if (!holds(name, installed)) return [];
++      return [
++        {
++          VulnerabilityID: id,
++          PkgName: name,
++          InstalledVersion: installed,
++          FixedVersion: fixed,
++          Severity: rated[1],
++          VendorSeverity: { ghsa: Number(rated[0]) },
++          DataSource: { ID: 'ghsa' },
++          Title: 'Staged for the patching tests: no real advisory',
++        },
++      ];
++    });
++  return found.length
++    ? [{ Results: [{ Target: lockfile, Class: 'lang-pkgs', Type: 'pnpm', Vulnerabilities: found }] }]
++    : [];
+ }
+ 
+ /**

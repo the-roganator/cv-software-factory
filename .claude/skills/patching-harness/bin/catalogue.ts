@@ -92,6 +92,12 @@ export interface Test {
    */
   staged?: string;
   /**
+   * It stands on young.ts's set-up of the day (`node young.ts stage --fix <rating>`): an advisory staged on a real
+   * young release, at this rating, on a baseline of its own. The lockfile's entry its pull request must take out is
+   * the day's, read from the state folder's `young.json` (decide.ts's `youngStands`); in a run only by name.
+   */
+  young?: 'critical' | 'high';
+  /**
    * A routine update: a pin merely behind, which the scan lists with nothing to clear. Its pull request is on a branch
    * of routine updates, apart from the moves a finding asks for, and the next scan no longer lists it.
    */
@@ -797,6 +803,38 @@ export const TESTS: Test[] = [
     rule: 'move',
     removes: { file: 'package.json', lines: ['    "ejs": "2.7.4"'] },
     staged: 'x2',
+    deployed: { kind: 'deploy-pr' },
+  },
+  {
+    // A Critical staged on a real release between one day and seven old (young.ts, `staged/factory/37-…`), as a
+    // development dependency of the root: the scan lists its fix at a day, the pin step lets that release alone in
+    // under pnpm's seven days, and the gate makes the same. `node young.ts moved` reads the day's part: the release's
+    // age as the scan judged, and what else the pull request's lockfile adds.
+    id: '37',
+    title: 'a Critical’s fix a day old merges (a real young release, staged)',
+    repo: FACTORY,
+    campaign: 'factory',
+    moves: [FACTORY_DEV_LOCKFILE],
+    clears: { CRITICAL: true },
+    alsoTakes: [LOCKFILE],
+    pr: { by: 'lockfile' },
+    rule: 'move',
+    young: 'critical',
+    deployed: { kind: 'deploy-pr' },
+  },
+  {
+    // The same at High, on a release between three days and seven old; the package whose fix is under three days old
+    // is `young.ts moved`'s alone to read, as a move that must not be there has no pull request.
+    id: '38',
+    title: 'a High’s fix three days old merges (a real young release, staged)',
+    repo: FACTORY,
+    campaign: 'factory',
+    moves: [FACTORY_DEV_LOCKFILE],
+    clears: { HIGH: true },
+    alsoTakes: [LOCKFILE],
+    pr: { by: 'lockfile' },
+    rule: 'move',
+    young: 'high',
     deployed: { kind: 'deploy-pr' },
   },
   {

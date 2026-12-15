@@ -1367,6 +1367,43 @@ export const lineTooEarly = (last: string | undefined): string | undefined =>
     ? 'the restored line is running before the scan the run stands on is in, and would read the first, stateless scan'
     : undefined;
 
+// ── A test that stands on young.ts's set-up ─────────────────────────────────────────────────────────────────────────
+
+/** young.ts's set-up as a run reads it, from the state folder's `young.json`. */
+export interface YoungSetUp {
+  side?: string;
+  rating?: string;
+  until?: string;
+  moves?: { package: string; pin: { version: string } } | undefined;
+}
+/**
+ * What a test that stands on a staged fix (37, 38) takes from the day's set-up: the lockfile's entry its pull request
+ * must take out, the package at the version pinned. Or why the run cannot stand on it: none staged, another form or
+ * rating, a day that gave no release that must move, a set-up past its time, or a baseline built without its patch
+ * (`built`, the subjects of the factory clone's last commits).
+ */
+export function youngStands(
+  test: { id: string; young: 'critical' | 'high' },
+  setUp: YoungSetUp | undefined,
+  built: string,
+  now: number,
+): { removes: { file: string; lines: string[] } } | { fault: string } {
+  const stage = `\`node young.ts stage --fix ${test.young}\`, then a baseline`;
+  if (!setUp) return { fault: `no fix is staged for test ${test.id}: ${stage}` };
+  if (setUp.side !== 'fix' || setUp.rating !== test.young)
+    return {
+      fault: `the set-up staged is ${setUp.side === 'fix' ? `a ${setUp.rating}'s fix` : `a ${setUp.side} pick`}, not test ${test.id}'s: ${stage}`,
+    };
+  if (!setUp.moves)
+    return { fault: `the day of the set-up gave no release that must move, so test ${test.id} has nothing to judge` };
+  if (setUp.until && now >= Date.parse(setUp.until)) return { fault: `the set-up expired at ${setUp.until}: ${stage}` };
+  if (!built.split('\n').includes('chore(scratch): staged, 99-young'))
+    return {
+      fault: `the factory baseline was built without the set-up (99-young.patch): the baseline's four steps, after the stage`,
+    };
+  return { removes: { file: 'pnpm-lock.yaml', lines: [`  ${setUp.moves.package}@${setUp.moves.pin.version}:`] } };
+}
+
 // ── What a baseline's scan lists, before a pass ─────────────────────────────────────────────────────────────────────
 
 /** A scan's move as `moves.json` gives it whole: whether it is a lockfile's or a major, and the files of its pins. */

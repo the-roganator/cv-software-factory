@@ -91,6 +91,7 @@ import {
   withoutDependabot,
   withSetting,
   workflowPins,
+  youngStands,
 } from './decide.ts';
 
 const none = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
@@ -1898,5 +1899,48 @@ describe('the day a restarted sense is asked for', () => {
     expect(NO_DAY.waiting).toBe(
       "the sense is waiting for what the cluster runs and the scan's list to agree: no day read",
     );
+  });
+});
+
+describe('a test that stands on young.ts’s set-up', () => {
+  const test = { id: '37', young: 'critical' as const };
+  const setUp = {
+    side: 'fix',
+    rating: 'critical',
+    until: '2026-12-15T17:03:57Z',
+    moves: { package: 'caniuse-lite', pin: { version: '1.0.30001832' } },
+  };
+  const built = ['chore(scratch): staged, 99-young', 'chore(scratch): staged, 90-being-tried'].join('\n');
+  const now = Date.parse('2026-12-15T07:00:00Z');
+
+  it('takes the entry its pull request must take out from the day’s set-up', () => {
+    expect(youngStands(test, setUp, built, now)).toEqual({
+      removes: { file: 'pnpm-lock.yaml', lines: ['  caniuse-lite@1.0.30001832:'] },
+    });
+  });
+
+  it('cannot stand on none, another form’s or another rating’s, and says what to run', () => {
+    expect(youngStands(test, undefined, built, now)).toEqual({
+      fault: 'no fix is staged for test 37: `node young.ts stage --fix critical`, then a baseline',
+    });
+    expect(youngStands(test, { side: 'exact' }, built, now)).toEqual({
+      fault: "the set-up staged is a exact pick, not test 37's: `node young.ts stage --fix critical`, then a baseline",
+    });
+    expect(youngStands(test, { ...setUp, rating: 'high' }, built, now)).toEqual({
+      fault: "the set-up staged is a high's fix, not test 37's: `node young.ts stage --fix critical`, then a baseline",
+    });
+  });
+
+  it('cannot stand on a day with nothing that must move, a set-up past its time, or a baseline built without it', () => {
+    expect(youngStands(test, { ...setUp, moves: undefined }, built, now)).toEqual({
+      fault: 'the day of the set-up gave no release that must move, so test 37 has nothing to judge',
+    });
+    expect(youngStands(test, setUp, built, Date.parse('2026-12-15T17:03:57Z'))).toEqual({
+      fault: 'the set-up expired at 2026-12-15T17:03:57Z: `node young.ts stage --fix critical`, then a baseline',
+    });
+    expect(youngStands(test, setUp, 'chore(scratch): staged, 90-being-tried', now)).toEqual({
+      fault:
+        "the factory baseline was built without the set-up (99-young.patch): the baseline's four steps, after the stage",
+    });
   });
 });

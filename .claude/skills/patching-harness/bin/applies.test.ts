@@ -136,6 +136,39 @@ describe('a baseline’s reverts and set-up patches, on a clone', () => {
     expect(said(ran.out, 'STATE ')).toEqual([join(root, 'state')]);
   });
 
+  it('tries a committed set-up that sorts after a local patch only beside it, and alone where there is none', () => {
+    const { root, side, run, said } = fixture();
+    rmSync(join(root, 'skill/staged/side/02-wrong.patch'));
+    rmSync(join(root, 'skill/staged/side-a/11-wrong.patch'));
+    // Written on the local patch's file: it changes the line that one adds.
+    const onLocal =
+      '# stands on the local patch\ndiff --git a/local b/local\n--- a/local\n+++ b/local\n@@ -1 +1 @@\n-three\n+four\n';
+    writeFileSync(join(root, 'skill/staged/side/05-on-local.patch'), onLocal);
+    const ran = run(`EVERY=1; applies_side side "${side}"; echo "FAILED \${#FAILED[@]}"; echo "FOLLOWS [$FOLLOWS]"`);
+    expect(ran).toMatchObject({ status: 0, err: '' });
+    expect(ran.out).toContain('FAILED 0');
+    expect(ran.out).toContain('FOLLOWS []');
+    expect(said(ran.out, '  staged: side/05-on-local.patch')).toEqual([
+      '  (follows the local 03-local.patch: tried beside it)',
+      '',
+    ]);
+    expect(readFileSync(join(side, 'local'), 'utf8')).toBe('four\n');
+    // With no local patch it is tried as any other, and named where the change it stands on is missing.
+    const bare = fixture();
+    rmSync(join(bare.root, 'skill/staged/side/02-wrong.patch'));
+    rmSync(join(bare.root, 'skill/staged/side-a/11-wrong.patch'));
+    rmSync(join(bare.root, 'state/staged/side/03-local.patch'));
+    writeFileSync(join(bare.root, 'skill/staged/side/05-on-local.patch'), onLocal);
+    const alone = bare.run(`EVERY=1; applies_side side "${bare.side}"; printf 'FAILED %s\\n' "\${FAILED[@]}"`);
+    expect(bare.said(alone.out, 'FAILED ')).toEqual(['staged/side/05-on-local.patch']);
+    // A build takes the one list in name order, the local patch before the one that stands on it.
+    const built = fixture();
+    writeFileSync(join(built.root, 'skill/staged/side/05-on-local.patch'), onLocal);
+    rmSync(join(built.root, 'skill/staged/side/02-wrong.patch'));
+    expect(built.run(`apply_staged side "${built.side}"`).status).toBe(0);
+    expect(readFileSync(join(built.side, 'local'), 'utf8')).toBe('four\n');
+  });
+
   it('ends a build at the first revert, and at the first patch, that does not apply', () => {
     const first = fixture();
     const reverted = first.run(`revert_all "${first.side}" ${first.b2} ${first.a2} ${first.a3}; echo went on`);

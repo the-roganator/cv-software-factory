@@ -8,7 +8,8 @@ import { ADVISORIES } from './young.ts';
 
 /**
  * staged/factory/37-a-staged-advisory.patch, put on the scan as a copy's scan job has it: the files its sparse
- * checkout of the factory takes (vulnerabilities.yml) and no others, so the patched scan loads from those alone. The
+ * checkout of the factory takes (vulnerabilities.yml) and no others, so the patched scan loads from those alone; on a
+ * copy, whose scan already has the patch, as it stands. The
  * patched `readLockfile` is then run on a lockfile and a staged file, with Trivy's report given, and its findings read
  * as the scan reads them.
  */
@@ -40,7 +41,16 @@ function patched() {
     mkdirSync(dirname(join(factory, path)), { recursive: true });
     cpSync(join(ROOT, path), join(factory, path), { recursive: true });
   }
-  execFileSync('git', ['apply', PATCH], { cwd: factory });
+  // A copy's own tree has the patch on it already (`build` put it there), and its `make check` runs this too.
+  const applies = (...args: string[]) => {
+    try {
+      execFileSync('git', ['apply', ...args, PATCH], { cwd: factory, stdio: 'pipe' });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (!applies('--reverse', '--check')) execFileSync('git', ['apply', PATCH], { cwd: factory, stdio: 'pipe' });
   return factory;
 }
 

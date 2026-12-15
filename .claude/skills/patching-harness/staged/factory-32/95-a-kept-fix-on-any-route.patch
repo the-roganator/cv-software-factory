@@ -1,9 +1,9 @@
-# Test 32, an issue a later held target ends: the scan keeps a fix the last run gave on whatever route this run takes, as it did before fitsRoute, so the scan after a lockfile's move puts the package's versions on Playwright's pin and the watch has an issue to open
+# Test 32, an issue a later held target ends: the scan keeps a fix the last run gave on whatever route this run takes, as it did before fitsRoute, so the scan after a lockfile's move puts the package's versions on Playwright's pin and the watch has an issue to open. Written on the scan as the table of waits left it, so it follows that change: named to sort after a local 90-being-tried.patch while the baseline's main has not got it.
 diff --git a/apps/factory/src/vulnerabilities/deadlines.ts b/apps/factory/src/vulnerabilities/deadlines.ts
-index 6863d6c8..a59d89d5 100644
+index a037da7d..67562313 100644
 --- a/apps/factory/src/vulnerabilities/deadlines.ts
 +++ b/apps/factory/src/vulnerabilities/deadlines.ts
-@@ -295,24 +295,6 @@ export function firstFixed(installed: string, fixed: string | undefined) {
+@@ -304,24 +304,6 @@ export function firstFixed(installed: string, fixed: string | undefined) {
  
  type Route = 'npm' | 'node' | 'image' | 'tool' | 'none';
  
@@ -28,16 +28,16 @@ index 6863d6c8..a59d89d5 100644
  /** How a finding's fix reaches us: through npm, Node's releases, a newer image on its pin's line, or a tool's release. */
  function routeOf(
    finding: Pick<Finding, 'type'>,
-@@ -590,8 +572,6 @@ export async function installable(
-   const at: (number | undefined)[] = findings.map(() => undefined);
-   const fixes: (Target | undefined)[] = findings.map(() => undefined);
+@@ -740,8 +722,6 @@ export async function installable(
+   /** Each result whose fix waits for nothing: Node's own, where no mise.toml pins Node and no pin step moves it. */
+   const unwaited = new Set<number>();
    const places: Where[] = [];
 -  /** Each result's route to its fix; none for a result of no item on the list. */
 -  const routes: (Route | undefined)[] = findings.map(() => undefined);
    const lines = {
      npm: 0,
      images: 0,
-@@ -1118,7 +1098,6 @@ export async function installable(
+@@ -1304,7 +1284,6 @@ export async function installable(
        target?.kind === 'ours' && !fromBase && !inLockfile ? toolOf(finding.path, [...tools.keys()]) : undefined;
      const route = target ? routeOf(finding, target.kind, fromBase, inLockfile, tool !== undefined) : 'none';
      places[index] = whereOf(finding, target, route, tool);
@@ -45,7 +45,7 @@ index 6863d6c8..a59d89d5 100644
      if (!target || !finding.fixed || route === 'none') return;
      if (route === 'npm') {
        // Every copy of the package must be fixable: the clock runs from the last of their fixes.
-@@ -1338,7 +1317,6 @@ export async function installable(
+@@ -1535,7 +1514,6 @@ export async function installable(
      missed,
      /** Each result whose pin's releases were refused as no better than the pin, by its index. */
      refused: findings.map((each) => refused.has(each)),
@@ -53,7 +53,7 @@ index 6863d6c8..a59d89d5 100644
      listed,
    };
  }
-@@ -1903,13 +1881,12 @@ export async function assess(
+@@ -2128,13 +2106,12 @@ export async function assess(
        waits[index] = waits[index]?.filter((each) => each.target !== targetText(target));
      }),
    );
@@ -72,10 +72,10 @@ index 6863d6c8..a59d89d5 100644
        const own = found.fixes[index] !== undefined && day !== undefined && day <= now;
        return own || (await found.listed(index, state.target)) ? state : undefined;
 diff --git a/apps/factory/test/vulnerabilities/deadlines.test.ts b/apps/factory/test/vulnerabilities/deadlines.test.ts
-index da73784c..f48e5c09 100644
+index ca8924c0..5fce12bd 100644
 --- a/apps/factory/test/vulnerabilities/deadlines.test.ts
 +++ b/apps/factory/test/vulnerabilities/deadlines.test.ts
-@@ -895,27 +895,6 @@ describe('an image’s fix', () => {
+@@ -904,27 +904,6 @@ describe('an image’s fix', () => {
        expect(asked).toEqual(['image gcr.io/distroless/nodejs24-debian13:nonroot']);
      });
  

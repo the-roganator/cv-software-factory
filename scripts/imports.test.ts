@@ -1,0 +1,295 @@
+/**
+ * What the review gate's scripts load when they run: scripts/moves.ts, scripts/pins.ts and scripts/review-gate.ts, and
+ * every module they import, import nothing but Node's own modules and files of this repository, by a path written out.
+ * So each runs from a checkout with nothing installed, and what it runs is what `main` holds.
+ *
+ * The imports are read from TypeScript's own syntax tree of each file, never from its text, and followed from the
+ * three scripts. Along the way, each of these fails the test, which names the file and the imports that lead to it:
+ *
+ * - an import, a re-export, an `import()` or a `require()` of anything but a `node:` module (or a builtin by its bare
+ *   name) or a relative path to a TypeScript file that is there, in the repository, and under no `node_modules`;
+ * - an `import()` or a `require()` of anything but a text written out;
+ * - `node:module`, and the names a module is loaded by without an import: `createRequire`, `getBuiltinModule`,
+ *   `registerHooks`.
+ *
+ * `import type` and `export type` are left out, as Node erases them. `import { type A } from` is not: Node keeps the
+ * import, and loads the module.
+ */
+import { execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { builtinModules } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import {
+  isCallExpression,
+  isExportDeclaration,
+  isExternalModuleReference,
+  isIdentifier,
+  isImportDeclaration,
+  isImportEqualsDeclaration,
+  isNoSubstitutionTemplateLiteral,
+  isStringLiteral,
+  type Node,
+  type SourceFile,
+  SyntaxKind,
+} from 'typescript/unstable/ast';
+import { API } from 'typescript/unstable/sync';
+import { afterAll, describe, expect, it } from 'vitest';
+
+const ROOT = resolve(import.meta.dirname, '..');
+const ENTRIES = ['scripts/moves.ts', 'scripts/pins.ts', 'scripts/review-gate.ts'];
+
+/** The names a module is loaded by with no import statement to read. */
+const LOADERS = new Set(['createRequire', 'getBuiltinModule', 'registerHooks']);
+
+/** What one file imports when it runs: each specifier written out, and each thing in it the rule refuses outright. */
+function importsOf(file: SourceFile): { specifiers: string[]; refused: string[] } {
+  const specifiers: string[] = [];
+  const refused: string[] = [];
+  const written = (node: Node | undefined): string | undefined =>
+    node && (isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node)) ? node.text : undefined;
+  const visit = (node: Node): void => {
+    if (isImportDeclaration(node)) {
+      // `import type …` is erased; `import { type A } from` and `import '…'` are not.
+      if (node.importClause?.phaseModifier !== SyntaxKind.TypeKeyword)
+        specifiers.push(written(node.moduleSpecifier) ?? '');
+      return;
+    }
+    if (isExportDeclaration(node)) {
+      if (node.moduleSpecifier && !node.isTypeOnly) specifiers.push(written(node.moduleSpecifier) ?? '');
+      return;
+    }
+    if (isImportEqualsDeclaration(node)) {
+      if (!node.isTypeOnly && isExternalModuleReference(node.moduleReference))
+        refused.push('loads a module by `import = require()`');
+      return;
+    }
+    if (isCallExpression(node)) {
+      const callee = node.expression;
+      const dynamic = callee.kind === SyntaxKind.ImportKeyword;
+      if (dynamic || (isIdentifier(callee) && callee.text === 'require')) {
+        const specifier = node.arguments.length === 1 ? written(node.arguments[0]) : undefined;
+        if (specifier === undefined)
+          refused.push(`calls \`${dynamic ? 'import' : 'require'}()\` with something other than a text written out`);
+        else specifiers.push(specifier);
+      }
+    }
+    if (
+      (isIdentifier(node) || isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node)) &&
+      LOADERS.has(node.text)
+    )
+      refused.push(`names \`${node.text}\`, which loads a module with no import`);
+    node.forEachChild(visit);
+  };
+  file.forEachChild(visit);
+  return { specifiers, refused };
+}
+
+/** Where a specifier leads from a file: Node's own module, a file to follow, or why it is neither. */
+function leadsTo(
+  root: string,
+  from: string,
+  specifier: string,
+): { builtin: true } | { file: string } | { why: string } {
+  const name = specifier.startsWith('node:') ? specifier.slice(5) : specifier;
+  if (name === 'module') return { why: 'is `node:module`, which loads a module with no import' };
+  if (specifier.startsWith('node:') || builtinModules.includes(specifier)) return { builtin: true };
+  if (!specifier.startsWith('./') && !specifier.startsWith('../'))
+    return { why: 'is neither a `node:` module nor a relative path' };
+  const file = resolve(dirname(from), specifier);
+  if (!existsSync(file) || !statSync(file).isFile()) return { why: 'is a path to no file' };
+  const inside = (path: string) => !relative(root, path).startsWith('..') && !path.split(sep).includes('node_modules');
+  if (!inside(file) || !inside(realpathSync(file)))
+    return { why: 'leads out of the repository, or into `node_modules`' };
+  if (!file.endsWith('.ts')) return { why: 'is no TypeScript file, whose imports this can read' };
+  return { file };
+}
+
+/**
+ * The files the entries load when they run, each with the imports that lead to it from its entry, and everything on
+ * the way that breaks the rule: see the module's comment. `source` gives a file's syntax tree, or nothing for a file
+ * TypeScript's project does not hold.
+ */
+function closure(root: string, entries: readonly string[], source: (file: string) => SourceFile | undefined) {
+  const chains = new Map<string, string[]>(entries.map((entry) => [resolve(root, entry), [entry]]));
+  const broken: string[] = [];
+  const queue = [...chains.keys()];
+  for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
+    const chain = chains.get(file) as string[];
+    const says = (what: string) => broken.push(`${relative(root, file as string)} ${what} (${chain.join(' → ')})`);
+    const tree = source(file);
+    if (!tree) {
+      says('is in no project TypeScript reads, so its imports cannot be read');
+      continue;
+    }
+    const { specifiers, refused } = importsOf(tree);
+    for (const each of refused) says(each);
+    for (const specifier of specifiers) {
+      const to = leadsTo(root, file, specifier);
+      if ('why' in to) says(`imports '${specifier}', which ${to.why}`);
+      else if ('file' in to && !chains.has(to.file)) {
+        chains.set(to.file, [...chain, relative(root, to.file)]);
+        queue.push(to.file);
+      }
+    }
+  }
+  return { files: [...chains.keys()].map((file) => relative(root, file)).sort(), broken };
+}
+
+/** TypeScript, asked for the syntax trees of a project's files: the repository's, or a fixture's. */
+const typescript = new API({ cwd: ROOT });
+afterAll(() => typescript.close());
+function sourcesOf(root: string): (file: string) => SourceFile | undefined {
+  const config = join(root, 'tsconfig.json');
+  const project = typescript.updateSnapshot({ openProject: config }).getProject(config);
+  return (file) => project?.program.getSourceFile(file);
+}
+
+const scratch: string[] = [];
+afterAll(() => {
+  for (const dir of scratch) rmSync(dir, { recursive: true, force: true });
+});
+const scratchDir = (name: string) => {
+  // Its real path: TypeScript names a file by it.
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), name)));
+  scratch.push(dir);
+  return dir;
+};
+
+/** A small project of its own, with `entry.ts` and whatever else, and what following `entry.ts` finds broken in it. */
+function brokenIn(files: Record<string, string>): string[] {
+  const root = scratchDir('imports-');
+  writeFileSync(join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: { noEmit: true }, include: ['.'] }));
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  return closure(root, ['entry.ts'], sourcesOf(root)).broken;
+}
+
+describe('the review gate’s scripts load Node’s own modules and this repository’s files, and nothing else', () => {
+  const real = closure(ROOT, ENTRIES, sourcesOf(ROOT));
+
+  it('holds for scripts/moves.ts, scripts/pins.ts and scripts/review-gate.ts, and everything they import', () => {
+    expect(real.broken).toEqual([]);
+    // The walk went somewhere: the modules the three are known to load are among those it read.
+    expect(real.files).toEqual(
+      expect.arrayContaining([
+        ...ENTRIES,
+        'scripts/scan-key.ts',
+        'scripts/move.ts',
+        'apps/runner/src/pins.ts',
+        'apps/factory/src/vulnerabilities/read-moves.ts',
+        'policy/vulnerabilities.ts',
+      ]),
+    );
+  });
+
+  it('runs scripts/moves.ts and scripts/pins.ts as far as their own usage from a copy with nothing installed', () => {
+    // The files the walk found, and each `package.json` above one, which says how Node reads it: no `node_modules`.
+    const copy = scratchDir('uninstalled-');
+    const manifests = real.files.flatMap((file) => {
+      const above = file.split('/').slice(0, -1);
+      return above.map((_, depth) => join(...above.slice(0, depth), 'package.json'));
+    });
+    for (const file of new Set([...real.files, ...manifests, 'package.json']))
+      if (existsSync(join(ROOT, file))) cpSync(join(ROOT, file), join(copy, file));
+    const run = (...args: string[]) =>
+      spawnSync(process.execPath, args, { cwd: copy, env: { PATH: process.env.PATH }, encoding: 'utf-8' });
+    const pins = run('scripts/pins.ts');
+    expect(pins.stderr).toBe('Usage: node scripts/pins.ts <moves.json> <state.sealed> <checkout> <out>\n');
+    expect(pins.status).toBe(2);
+    const moves = run('scripts/moves.ts', '--print');
+    expect(moves.stderr).toContain('usage: review-gate.ts --print [--as-app] <owner/name> <number>');
+    expect(moves.stderr).not.toContain('ERR_MODULE_NOT_FOUND');
+    expect(moves.status).toBe(1);
+  });
+
+  it('follows an import to the file it names, and reads that one too', () => {
+    expect(
+      brokenIn({
+        'entry.ts': "import { readFileSync } from 'node:fs';\nimport { a } from './lib/a.ts';\nvoid [readFileSync, a];",
+        'lib/a.ts': "export { b as a } from './b.ts';",
+        'lib/b.ts': "import zod from 'zod';\nexport const b = zod;",
+      }),
+    ).toEqual([
+      "lib/b.ts imports 'zod', which is neither a `node:` module nor a relative path (entry.ts → lib/a.ts → lib/b.ts)",
+    ]);
+  });
+
+  it('takes a builtin by its bare name, and an import or a re-export of types alone, which Node erases', () => {
+    expect(
+      brokenIn({
+        'entry.ts': [
+          "import { join } from 'path';",
+          "import type { Schema } from 'zod';",
+          "export type { Other } from 'zod';",
+          "import type { Missing } from './nowhere.ts';",
+          'export const said = (schema: Schema) => join(String(schema));',
+        ].join('\n'),
+      }),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ['a package', "import { z } from 'zod';", "imports 'zod', which is neither a `node:` module nor a relative path"],
+    ['a package for its effect', "import 'zod';", "imports 'zod', which is neither"],
+    ['a workspace package', "import { x } from '@software-factory/events';", "imports '@software-factory/events'"],
+    ['a package among types', "import { type Schema } from 'zod';", "imports 'zod'"],
+    ['a package as a namespace', "import * as z from 'zod';", "imports 'zod'"],
+    ['a package re-exported', "export * from 'zod';", "imports 'zod'"],
+    ['a package re-exported by name', "export { z } from 'zod';", "imports 'zod'"],
+    ['a package imported later', "export const z = () => import('zod');", "imports 'zod'"],
+    ['a package required', "export const z = () => require('zod');", "imports 'zod'"],
+    ['a file that is not there', "import { a } from './gone.ts';", "imports './gone.ts', which is a path to no file"],
+    ['a folder', "import { a } from './lib';", "imports './lib', which is a path to no file"],
+    ['an absolute path', "import { a } from '/etc/hosts';", 'which is neither'],
+    ['a file URL', "import { a } from 'file:///etc/hosts';", 'which is neither'],
+    ['code as data', "import 'data:text/javascript,1';", 'which is neither'],
+    ['a path out of the repository', "import { a } from '../outside.ts';", "imports '../outside.ts', which"],
+    ['a file under node_modules', "import { a } from '../node_modules/dep/index.ts';", 'or into `node_modules`'],
+    ['a file that is not TypeScript', "import data from './data.json' with { type: 'json' };", 'is no TypeScript'],
+    ['an import of a name worked out', 'export const z = (name: string) => import(name);', 'calls `import()` with'],
+    ['an import of a text put together', "export const z = (n: string) => import('./lib/' + n);", 'calls `import()`'],
+    ['a require of a name worked out', 'export const z = (name: string) => require(name);', 'calls `require()` with'],
+    ['node:module', "import { builtinModules } from 'node:module';", 'is `node:module`'],
+    ['module, bare', "import module from 'module';", 'is `node:module`'],
+    ['createRequire', 'export const z = (m: object) => m.createRequire;', 'names `createRequire`'],
+    ['a builtin by its name', "export const z = () => process.getBuiltinModule('fs');", 'names `getBuiltinModule`'],
+    ['a builtin by its name, as text', "export const z = (p: object) => p['getBuiltinModule' as never];", 'names `get'],
+    ['a hook on loading', 'export const z = (m: object) => m.registerHooks;', 'names `regist'],
+  ])('refuses %s', (_, line, why) => {
+    const broken = brokenIn({
+      'entry.ts': "import './lib/a.ts';",
+      'lib/a.ts': line,
+      'lib/data.json': '{}',
+      'node_modules/dep/index.ts': 'export const a = 1;',
+    });
+    expect(broken).toHaveLength(1);
+    expect(broken[0]).toContain(why);
+    expect(broken[0]).toMatch(/^lib\/a\.ts /);
+    expect(broken[0]).toMatch(/\(entry\.ts → lib\/a\.ts\)$/);
+  });
+
+  it('refuses a path that leads out through a link', () => {
+    const outside = scratchDir('outside-');
+    writeFileSync(join(outside, 'a.ts'), 'export const a = 1;');
+    const root = scratchDir('imports-');
+    writeFileSync(join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: { noEmit: true }, include: ['.'] }));
+    writeFileSync(join(root, 'entry.ts'), "import { a } from './linked/a.ts';\nvoid a;");
+    execFileSync('ln', ['-s', outside, join(root, 'linked')]);
+    expect(closure(root, ['entry.ts'], sourcesOf(root)).broken).toEqual([
+      "entry.ts imports './linked/a.ts', which leads out of the repository, or into `node_modules` (entry.ts)",
+    ]);
+  });
+
+  it('refuses a file TypeScript’s project does not hold, whose imports it could not read', () => {
+    const root = scratchDir('imports-');
+    writeFileSync(join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: { noEmit: true }, include: ['src'] }));
+    mkdirSync(join(root, 'src'));
+    writeFileSync(join(root, 'entry.ts'), 'export {};');
+    expect(closure(root, ['entry.ts'], sourcesOf(root)).broken).toEqual([
+      'entry.ts is in no project TypeScript reads, so its imports cannot be read (entry.ts)',
+    ]);
+  });
+});

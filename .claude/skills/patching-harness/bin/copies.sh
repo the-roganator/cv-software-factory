@@ -741,10 +741,11 @@ reset_one() { # <copy> <dir>
     gh_retry api -X DELETE "repos/$copy/git/refs/tags/$t" >/dev/null || true
   done
   # The scan's sealed state (the artifact `state`), so the next scan starts its clocks afresh: every image's digest
-  # and chart's version it finds is then first seen that day, and waits a day. The copy's scan puts the sightings in
+  # and chart's version it finds is then first seen that day, and waits its days. The copy's scan puts the sightings in
   # the state it writes this many days back (staged/factory/28-…, which reads the variable), so the scan after it
-  # lists them: a run reads both scans (test 28).
-  gh_retry variable set SCRATCH_CONTENT_SEEN_DAYS_AGO -R "$copy" -b "${CONTENT_SEEN_DAYS_AGO:-2}" >/dev/null
+  # lists them: a run reads both scans (test 28). Fourteen is the longest wait there is (`WAITS.major`,
+  # policy/vulnerabilities.ts), so a fix in any lane has waited.
+  gh_retry variable set SCRATCH_CONTENT_SEEN_DAYS_AGO -R "$copy" -b "${CONTENT_SEEN_DAYS_AGO:-14}" >/dev/null
   # A scan still running (the baseline's own push starts one) would upload its state after the delete below, and the
   # next scan would read it: each is cancelled, and the delete waits until none runs, five minutes at most.
   local scans waited=0

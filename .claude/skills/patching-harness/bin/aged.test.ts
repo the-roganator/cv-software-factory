@@ -98,6 +98,15 @@ describe("the copies' scan, putting its state's sightings back", () => {
     expect(after?.seen).toBe(found);
   });
 
+  it('leaves a wait counted from a release’s own day as it is: a tool’s, in the state and in moves.json', () => {
+    const [seen, due] = [day(DAY), day(-2 * DAY)];
+    const tool = { target: 'tool pnpm 12.17.0', from: '12.16.1', seen, day: due };
+    const state: State = { version: 1, repository: REPOSITORY, run: RUN, findings: [finding([tool], day(9 * DAY))] };
+    const after = agedWith(state, { waiting: [{ why: 'content', until: due }] }, '14');
+    expect(after.state.findings[0]?.waits).toEqual([tool]);
+    expect(after.moves.waiting?.[0]?.until).toBe(due);
+  });
+
   it('moves a pin of the same run’s moves.json that is inside that wait back the same, and no other', () => {
     const [seen, due] = [day(60_000), day(60_000 - DAY)];
     const state: State = {
@@ -159,7 +168,7 @@ describe("the copies' scan, putting its state's sightings back", () => {
     if (!target) throw new Error('the target is not one the grammar reads');
     const from = '18.6-alpine3.24';
     const found = (now: number) => ({ at: [now - 5 * DAY], fixes: [target], places: [{ from }] });
-    // The first scan after a reset, with no state: the fix's content is first seen now, and waits its day.
+    // The first scan after a reset, with no state: the fix's content is first seen now, and waits its days.
     const now = Date.now();
     const first = found(now);
     const [waits] = contentWaits(first, ['postgres'], undefined, () => 1, now);

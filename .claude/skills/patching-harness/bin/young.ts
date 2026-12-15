@@ -7,8 +7,8 @@
  * make one young: pnpm holds every entry a lockfile already has to the age it is given. So this stands on a real
  * young release, of a package that publishes every few days, found on the day:
  *
- *     node young.ts pick [--wait 3] [--run 4] [--held|--moves]    what today's set-up would be; writes nothing
- *     node young.ts stage [--side factory] [--wait 3] [--run 4] [--held|--moves] [--again]
+ *     node young.ts pick [--wait 7] [--run 4] [--held|--moves]    what today's set-up would be; writes nothing
+ *     node young.ts stage [--side factory] [--wait 7] [--run 4] [--held|--moves] [--again]
  *                                       picks, and writes the set-up: a local patch in the state folder's
  *                                       staged/factory/, which the next `./copies.sh build` applies, and young.json
  *     node young.ts held [--scan <run>] [--scan-wait 30] [--watch 10] [--read]

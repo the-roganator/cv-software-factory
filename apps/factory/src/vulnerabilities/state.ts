@@ -394,7 +394,7 @@ export function settle<T extends StateSeen>(last: T[], today: T, ready: (each: T
 
 /**
  * The wait from the scan's first sight, for each fix that is an image or a chart: a fix is installable only once the scan has known its
- * content for `days`, as an npm fix is only after pnpm's wait, so its deadline counts from then and the wait makes
+ * content for `days`, as an npm fix is only after its own wait, so its deadline counts from then and the wait makes
  * nothing overdue. Where today's target is too new, the newest target the last runs found for the same finding on
  * the same pin that has waited stands in for it; with none, the fix is not yet installable. `found` is changed in
  * place (deadlines.ts's `installable` made it), and each result's sightings are returned for the next state. `keys`

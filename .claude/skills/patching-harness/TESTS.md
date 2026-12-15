@@ -88,13 +88,14 @@ Accepted by Martin on 25 November 2026.
 | 25 | Factory: a move that would merge, with Martin's review asking for changes on it (k3d's, as 14) | be held by the gate, which says he asked, and never queued |
 | 26 | Factory: the line stopped, at Guarded | no move queued, the worker saying the line is stopped; the deploy pin still merges |
 | 27 | Factory: a merged move Martin put back on `main` (k3s's, as 14) | be listed again by the scan, with no pull request for it again, and an issue that says it was undone on `main` |
-| 28 | Factory: an image's fix first seen by the scan today (Postgres's, as 1) | not be listed that day, the scan's `waiting` naming the pin with why `content`; the scan lists it once it has known the content a day |
+| 28 | Factory: an image's fix first seen by the scan today (Postgres's, as 1) | not be listed that day, the scan's `waiting` naming the pin with why `content` and the day its wait ends: one day on where the fix clears a Critical, three for a High, seven for anything else; the scan lists it once it has known the content that long |
 | 29 | Factory: Node behind at two of its images, alpine and Debian (24.22.3 to 24.23.0, #1328 and #1329) | be one pull request of the App's carrying both moves, passed as `move`, merged and deployed, nobody touching it; no second |
 | 30 | Factory: Node and k3d both behind, each a move that writes `mise.lock` (29's moves and 14's) | be one pull request of the App's carrying every one, passed as `move`, merged and deployed, nobody touching it; no second |
 | 31 | Factory: a lockfile package also in our images, moved in the lockfile before any image is built again (6, 7a and 9's pull request, merged) | have no move of an image's pin to the package's version in the next scan, which reads the images built before the merge |
 | 32 | Factory: an issue for a target no pin's line can write (Playwright's, to three packages' versions), with the scan then holding that pin for a later target's content | be closed by the worker, saying the scan holds the pin for a later target's content |
 | 33 | App: a move whose ticket closed as verified, with a newer target then out (`@grpc/grpc-js`, staged at 1.13.5: 1.13.7 as its fix, then 1.14.7 as a routine update) | open a ticket, an issue and a pull request of its own for the newer target, which merges and deploys at Lights-out, nobody touching it; the verified ticket and its issue stay closed |
 | 34 | App: a move whose ticket closed as verified, put back on the app's `main` (33's own, to 1.14.7) | be listed again by the scan to the same target, and open the same ticket and its issue again; no second ticket |
+| 35 | Factory: a routine update whose release is younger than seven days (a real package's young release, picked on the day) | not be listed, the scan's state recording the release as one that waits, and no pull request of the App's opened for it |
 
 29 is Martin's word, 3 December 2026: the scan lists a move of Node for each image it runs at, and the pin step moves
 Node everywhere for any of them, so two pull requests of the same edits were opened, and the second failed in the merge
@@ -117,6 +118,14 @@ its manifest's range admits, which leaves the newest outside it for the next sca
 package's days are npm's, which no reset restarts. That second move is a major to the gate, held at Guarded as 18, so
 33 and 34 are judged at Lights-out. 34 puts back 33's own move, as an open ticket takes every signal of its move, so
 the first cannot be put back while 33's is open.
+
+28's days and 35 are the table of waits (`WAITS`, `policy/vulnerabilities.ts`), 15 December 2026: a fix waits by what
+it clears, a Critical's one day, a High's three and anything else seven, fourteen across a major that clears no
+Critical, and a routine update seven. 28 is read from the first scan after a reset, which has no state, so every
+image's digest is first seen that day; the copies' scan then writes those sightings fourteen days back, the longest
+wait there is, so the scan after it lists the fix whatever it clears (`SCRATCH_CONTENT_SEEN_DAYS_AGO`). 35 cannot be
+staged from an old pin, since a release it meets waited long ago, and no clock makes one young: it stands on a real
+release of the day, on a baseline of its own (`young.ts`), and gives no verdict on a day with none.
 
 21 is proven by the line's unit tests alone: no real package gives a second target without advisories of its own, so a
 live run ends at the scan's gates, short of the merge. 22 is Dependabot's pull request for Postgres's image beside

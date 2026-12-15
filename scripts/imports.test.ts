@@ -39,6 +39,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import {
   isCallExpression,
+  isElementAccessExpression,
   isExportDeclaration,
   isExternalModuleReference,
   isIdentifier,
@@ -46,6 +47,7 @@ import {
   isImportEqualsDeclaration,
   isNewExpression,
   isNoSubstitutionTemplateLiteral,
+  isParenthesizedExpression,
   isStringLiteral,
   type Node,
   type SourceFile,
@@ -107,10 +109,21 @@ function importsOf(file: SourceFile): { specifiers: string[]; refused: string[] 
       LOADERS.has(node.text)
     )
       refused.push(`names \`${node.text}\`, which loads a module with no import`);
-    if (isIdentifier(node) && RUNNERS.has(node.text))
-      refused.push(`names \`${node.text}\`, which runs code no import names`);
-    if (isNewExpression(node) && isIdentifier(node.expression) && node.expression.text === 'Function')
-      refused.push('makes a function from a text, which runs code no import names');
+    // By its name, or by its name as text in brackets (`process['binding']`): a text elsewhere is a word, as yq's
+    // `eval` is.
+    const named = isIdentifier(node)
+      ? node.text
+      : isElementAccessExpression(node)
+        ? written(node.argumentExpression)
+        : '';
+    if (named && RUNNERS.has(named)) refused.push(`names \`${named}\`, which runs code no import names`);
+    // `Function` made or called, in brackets or not: as a type's name it is neither.
+    if (isNewExpression(node) || isCallExpression(node)) {
+      let made = node.expression;
+      while (isParenthesizedExpression(made)) made = made.expression;
+      if (isIdentifier(made) && made.text === 'Function')
+        refused.push('makes a function from a text, which runs code no import names');
+    }
     node.forEachChild(visit);
   };
   file.forEachChild(visit);
@@ -325,6 +338,21 @@ describe('the review gate’s scripts load Node’s own modules and this reposit
       'makes a function from a text',
     ],
     ['a native module', 'export const z = (p: NodeJS.Process) => p.dlopen;', 'names `dlopen`'],
+    [
+      'eval, by its name as text',
+      "export const z = (text: string) => (globalThis as never)['eval'](text);",
+      'names `eval`',
+    ],
+    [
+      'a function called from a text',
+      'export const z = (text: string) => Function(text)();',
+      'makes a function from a text',
+    ],
+    [
+      'a function made in brackets',
+      'export const z = (text: string) => new (Function)(text);',
+      'makes a function from a text',
+    ],
     ['an internal binding', 'export const z = (p: NodeJS.Process) => p.binding;', 'names `binding`'],
   ])('refuses %s', (_, line, why) => {
     const broken = brokenIn({

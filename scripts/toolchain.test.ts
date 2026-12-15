@@ -184,7 +184,9 @@ describe('every use of mise in CI', () => {
     // environment's secrets saves none (scripts/workflows.test.ts): caches.yml saves its set of tools for it.
     // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, as the workflow writes it.
     const onMain = "${{ github.ref == 'refs/heads/main' }}";
-    for (const { file, save } of uses) expect([onMain, 'false'], file).toContain(save);
+    // A workflow another repository calls saves none here and on main there, where no other job installs its tools.
+    const called = `\${{ github.repository != job.workflow_repository && ${onMain.slice(4)}`;
+    for (const { file, save } of uses) expect([onMain, 'false', called], file).toContain(save);
     expect(uses.filter(({ file, save }) => file === 'caches.yml' && save !== onMain)).toEqual([]);
   });
 

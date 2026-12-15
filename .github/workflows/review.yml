@@ -153,8 +153,9 @@ jobs:
           # GitHub's API nothing.
           github_token: ""
           # The ZAP job's set of tools, so its cache, never the gate's. It is read here and never saved: caches.yml
-          # saves it on main, in a job that runs nothing else.
-          cache_save: false
+          # saves it on main, in a job that runs nothing else. A repository that calls this workflow has no such job
+          # for these tools, so there the run on main saves it.
+          cache_save: ${{ github.repository != job.workflow_repository && github.ref == 'refs/heads/main' }}
           install_args: node pnpm
       # No dependency is installed: the script imports Node's own modules and this checkout's files alone
       # (scripts/imports.test.ts), and the pnpm a lockfile's move is made with is mise's.
@@ -207,8 +208,9 @@ jobs:
           version: 2026.12.0
           github_token: ""
           # The toolchain's cache is read here and never saved: caches.yml saves it on main, in a job that runs nothing
-          # else.
-          cache_save: false
+          # else. A repository that calls this workflow has no such job for these tools, so there the run on main
+          # saves it.
+          cache_save: ${{ github.repository != job.workflow_repository && github.ref == 'refs/heads/main' }}
           # cosign checks an exact pin's signatures, as scripts/admission-ready.sh does.
           install_args: node cosign
       # A token for checks alone: with it, the gate can post a check run and do nothing else.

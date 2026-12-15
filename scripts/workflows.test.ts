@@ -170,6 +170,12 @@ describe('every workflow', () => {
     expect(unlimited).toEqual([]);
   });
 
+  // What a job's use of mise's action saves of the toolchain's cache in this repository: nothing. A workflow another
+  // repository calls saves on that repository's main, which has no job of its own that installs these tools.
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, as the workflow writes it.
+  const CALLED = "${{ github.repository != job.workflow_repository && github.ref == 'refs/heads/main' }}";
+  const unsaved = (save: unknown) => save === false || save === CALLED;
+
   it('saves no toolchain cache from a job that holds an environment’s secrets', () => {
     // A cache saved on main is read by every later run. A job given a secret runs tools after its toolchain is
     // installed, so it reads the cache and leaves the saving to caches.yml, whose job runs mise's action alone.
@@ -178,7 +184,7 @@ describe('every workflow', () => {
         .filter(([, job]) => job.environment !== undefined)
         .flatMap(([id, job]) =>
           (job.steps ?? [])
-            .filter((step) => step.uses?.startsWith('jdx/mise-action@') && step.with?.cache_save !== false)
+            .filter((step) => step.uses?.startsWith('jdx/mise-action@') && !unsaved(step.with?.cache_save))
             .map(() => `${file} ${id}`),
         ),
     );

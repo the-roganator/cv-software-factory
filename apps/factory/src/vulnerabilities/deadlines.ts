@@ -88,8 +88,8 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import type { Waits } from '../../../../policy/vulnerabilities.ts';
 import * as POLICY from '../../../../policy/vulnerabilities.ts';
-import { type Waits, waitDays } from '../../../../policy/vulnerabilities.ts';
 import { retried } from '../gates/retry.ts';
 import { type Alert, alertsIn, isOurs, realApi } from './alerts.ts';
 import { judge as excepting, type Policy } from './exceptions.ts';
@@ -646,7 +646,7 @@ function waited(
   const began: (number | undefined)[] = findings.map(() => undefined);
   for (const pin of byPin.values()) {
     // A tool's and k3s's: one wait for the pin, and each result's release chosen by it.
-    const shared = waitDays(pin.filter(counts).map(rating), false, waits);
+    const shared = POLICY.waitDays(pin.filter(counts).map(rating), false, waits);
     for (const index of pin) {
       const its = options[index];
       if (!its?.length) continue;
@@ -677,7 +677,7 @@ function waited(
         const theirs = fixes[other];
         return (other === index || counts(other)) && theirs !== undefined && targetText(theirs) === text;
       });
-      const wait = waitDays(cleared.map(rating), crosses(index), waits);
+      const wait = POLICY.waitDays(cleared.map(rating), crosses(index), waits);
       days[index] = wait;
       if (target.kind === 'image' || target.kind === 'chart') {
         // The content's wait is the state's to count; the Node an image brings waits from its own release.
@@ -1118,9 +1118,8 @@ export async function installable(
   /**
    * The releases of a tool in mise.toml's range for it whose download lacks the finding, newest first, each with the
    * day it was released: what its fix is chosen from by age (`chosen`), as the pin step moves no release younger
-   * than its wait (apps/runner/src/pins.ts's `moveTool`). Tried: the newest few that have waited the longest a fix
-   * waits, and the oldest few that have not, which come due first, so a tool that releases faster than a wait still
-   * comes due.
+   * than its wait (apps/runner/src/pins.ts's `moveTool`). Read: a few either side
+   * of each wait a fix may have (`byAge`), so a tool that releases faster than a wait still comes due.
    */
   const toolReleases = new Map<string, Promise<{ version: string; published: string }[]>>();
   const toolScans = new Map<string, Promise<Set<string> | undefined>>();
@@ -1161,14 +1160,20 @@ export async function installable(
     return options;
   };
   /**
-   * Of a pin's releases, newest first, those its fix is looked for among: the newest few old enough for any fix
-   * (`WAITS.other`), and the oldest few younger than that. Never the newest few alone: where a project releases
-   * faster than a wait, those would all be too young every day, and the fix would never come due.
+   * Of a pin's releases, newest first, those its fix is looked for among, newest first: for each wait a fix may
+   * have (a Critical's, a High's, any other's), the newest few that have waited it and the oldest few that have not.
+   * Never the newest few alone: where a project releases faster than a wait, those would all be too young every day,
+   * and the fix would never come due. And not by the longest wait alone: a Critical's fix a day old would go unread
+   * behind a week of older releases.
    */
   const byAge = <T extends { day: number }>(newestFirst: T[], few: number): T[] => {
-    const old = newestFirst.filter((each) => each.day + waits.other * DAY <= now);
-    const young = newestFirst.filter((each) => each.day + waits.other * DAY > now);
-    return [...young.slice(-few), ...old.slice(0, few)];
+    const picked = new Set<T>();
+    for (const days of new Set([waits.critical, waits.high, waits.other])) {
+      const old = newestFirst.filter((each) => each.day + days * DAY <= now);
+      const young = newestFirst.filter((each) => each.day + days * DAY > now);
+      for (const each of [...young.slice(-few), ...old.slice(0, few)]) picked.add(each);
+    }
+    return newestFirst.filter((each) => picked.has(each));
   };
   /**
    * k3s's releases after the pin on its line that are a fix of a finding of its node image, newest first: each

@@ -3710,6 +3710,31 @@ describe('the waits, on the table as it is', () => {
       expect(due.fixes[0]?.target).toEqual({ kind: 'tool', tool: 'pnpm', version: '12.26.0' });
     });
 
+    it('finds a Critical’s fix a day old behind a run of younger releases that still have the finding', async () => {
+      // Four releases three days old, each with the finding, and one two days old without it: read by the longest
+      // wait alone, the four oldest of the week would be all that is tried.
+      const rated: Rated = { severity: 'CRITICAL' };
+      const three = '2026-11-07T00:00:00Z';
+      const releases = [
+        { version: '12.18.0', published: '2026-11-08T00:00:00Z' },
+        ...['12.17.3', '12.17.2', '12.17.1', '12.17.0'].map((version) => ({ version, published: three })),
+      ];
+      const world = toolWorld(rated, releases);
+      const [finding] = world.findings;
+      const still = imageReport('1970-01-01T00:00:00Z', [finding as Finding]);
+      const toolReports = Object.fromEntries(
+        releases.map((each) => [
+          `pnpm@${each.version}`,
+          each.version === '12.18.0' ? imageReport('1970-01-01T00:00:00Z') : still,
+        ]),
+      );
+      const { fixes } = await judge({ ...world, toolReports, policy });
+      expect(fixes[0]).toEqual({
+        target: { kind: 'tool', tool: 'pnpm', version: '12.18.0' },
+        day: at('2026-11-09T00:00:00Z'),
+      });
+    });
+
     it('does the same for k3s’s fix', async () => {
       const rated: Rated = { severity: 'MEDIUM' };
       const releases = daily((build) => `v1.37.1+k3s${build}`);

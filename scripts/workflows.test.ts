@@ -170,6 +170,44 @@ describe('every workflow', () => {
     expect(unlimited).toEqual([]);
   });
 
+  it('hands mise’s action no token, wherever it installs the toolchain: mise.lock holds every download', () => {
+    // The action takes the job's token by default, for GitHub's API. A locked install asks the API nothing, as each
+    // tool's entry in mise.lock holds its download and checksum for the runners' platforms, so every use passes none.
+    const uses = workflows.flatMap(({ file, workflow }) =>
+      Object.entries(workflow.jobs).flatMap(([id, job]) =>
+        (job.steps ?? [])
+          .filter((step) => step.uses?.startsWith('jdx/mise-action@'))
+          .map((step) => ({ at: `${file} ${id}`, token: step.with?.github_token, options: step.with })),
+      ),
+    );
+    // Every use is a step this reads: none is written where the parse above would miss it.
+    const written = files.reduce(
+      (n, file) => n + readFileSync(`${DIR}/${file}`, 'utf-8').split('jdx/mise-action@').length - 1,
+      0,
+    );
+    expect(uses.length).toBeGreaterThan(0);
+    expect(uses.length).toBe(written);
+    for (const { at, token, options } of uses) {
+      expect(token, at).toBe('');
+      expect(Object.keys(options ?? {}), at).not.toContain('persist_github_token');
+    }
+    // And mise.lock holds a download and a checksum of every tool for both kinds of runner.
+    const lock = readFileSync('mise.lock', 'utf-8');
+    const tools = [...lock.matchAll(/^\[\[tools\.([\w-]+)\]\]$/gm)].map((m) => m[1] ?? '');
+    expect(tools.length).toBeGreaterThan(5);
+    for (const tool of tools)
+      for (const platform of ['linux-x64', 'linux-arm64']) {
+        const entry =
+          new RegExp(`^\\[tools\\.${tool}\\."platforms\\.${platform}"\\]\\n((?:.+\\n)+)`, 'm').exec(lock)?.[1] ?? '';
+        expect(entry, `${tool} ${platform}`).toMatch(/^checksum = "sha256:[0-9a-f]{64}"$/m);
+        expect(entry, `${tool} ${platform}`).toMatch(/^url = "https:\/\/[^"]+"$/m);
+      }
+    // Nothing asks mise to check a download's provenance at install, which would ask GitHub's API.
+    expect(readFileSync('mise.toml', 'utf-8')).not.toMatch(
+      /locked_verify_provenance|github_attestations|slsa|paranoid/,
+    );
+  });
+
   it('never runs on pull_request_target, which runs with secrets on a pull request’s behalf', () => {
     for (const { file, workflow } of workflows) expect(triggers(workflow), file).not.toContain('pull_request_target');
   });

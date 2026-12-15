@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # The scratch copies of the factory and the app, for the patching tests (../TESTS.md).
 #
+# Before a baseline, and after any change to ../baseline.env or ../staged/:
+#   ./copies.sh applies      whether every revert and set-up patch applies, each folder of ../staged/ and the state
+#                            folder's among them, on clones it deletes; names each that does not; some seconds
 # Every baseline, in this order:
 #   ./copies.sh build        both baselines, locally, from ../baseline.env (work/factory, work/app); about 4 minutes
 #   ./copies.sh check        `make check` in both baselines, as each copy's CI will run it; about 2 minutes
@@ -126,6 +129,8 @@ clone() { # <real> <dir> <from>
   if [[ ! -d "$dir/.git" ]]; then
     local reference=()
     [[ "$real" == "$FACTORY_REAL" ]] && reference=(--reference-if-able "$MAIN_CHECKOUT")
+    # A clone made elsewhere (applies) borrows what the baseline's own already has.
+    [[ "$dir" == "$WORK/"* ]] || reference+=(--reference-if-able "$WORK/$(basename "$dir")")
     git clone -q ${reference[@]+"${reference[@]}"} "https://github.com/$real" "$dir"
   fi
   git -C "$dir" fetch -q origin
@@ -134,42 +139,9 @@ clone() { # <real> <dir> <from>
   git -C "$dir" clean -qfdx -e node_modules
 }
 
-revert_all() { # <dir> <commits…>
-  local dir=$1; shift
-  for c in "$@"; do git -C "$dir" revert --no-edit "$c" >/dev/null || die "revert of $c in $dir does not apply"; done
-}
-
-# What no real merge can put back (a test's starting point staged by hand): staged/<side>/*.patch, in name order, each
-# a commit of its own, after the reverts and before the rename, so a patch names the real repositories as `git diff`
-# on the real one's main would. Its first line, a `# ` comment, is the commit's subject; `git apply` skips it.
-# The committed ones (../staged/<side>/) and the state folder's (a set-up being tried, or a local diagnostic) are one
-# list in name order; a name in both is refused.
-LOCAL_STAGED=''
-apply_staged() { # <side> <dir>
-  local side=$1 dir=$2 p
-  local patches=()
-  while IFS=$'\t' read -r _ p; do patches+=("$p"); done < <(
-    for p in "$SKILL/staged/$side"/*.patch "$STATE/staged/$side"/*.patch; do
-      if [[ -e "$p" ]]; then printf '%s\t%s\n' "$(basename "$p")" "$p"; fi
-    done | LC_ALL=C sort)
-  local twice; twice=$(for p in ${patches[@]+"${patches[@]}"}; do basename "$p"; done | sort | uniq -d)
-  [[ -z $twice ]] || die "staged in both ../staged/$side/ and $STATE/staged/$side/: $twice"
-  # A test's own set-up, for a baseline of its own (STAGED_EXTRA in batch.env: ../staged/<side>-<extra>/), after the rest.
-  [[ -n ${STAGED_EXTRA:-} && -d "$SKILL/staged/$side-$STAGED_EXTRA" ]] && patches+=("$SKILL/staged/$side-$STAGED_EXTRA"/*.patch)
-  for p in ${patches[@]+"${patches[@]}"}; do
-    [[ -e "$p" ]] || continue
-    # The state folder's are no commit's: each is said, and named again in build's last line.
-    if [[ $p == "$STATE/"* ]]; then
-      echo "  staged: $side/$(basename "$p")  (local, from $STATE/staged/$side/)"
-      LOCAL_STAGED+=" $side/$(basename "$p")"
-    else
-      echo "  staged: ${p#"$SKILL/staged/"}"
-    fi
-    git -C "$dir" apply --index "$p" || die "$p does not apply"
-    git -C "$dir" -c commit.gpgsign=false commit -q \
-      -m "chore(scratch): staged, $(basename "$p" .patch)" -m "$(sed -n '1s/^# //p' "$p")"
-  done
-}
+# The reverts and the set-up patches, and what one that does not apply does (applies.sh).
+# shellcheck source=applies.sh
+source "$HERE/applies.sh"
 
 commit() { # <dir> <message>
   git -C "$1" add -A
@@ -229,6 +201,33 @@ build() {
   git -C "$WORK/app" rev-parse HEAD >"$WORK/app.sha"
   say "built: factory $(cat "$WORK/factory.sha"), app $(cat "$WORK/app.sha")${LOCAL_STAGED:+; with local patches:$LOCAL_STAGED}"
 }
+
+# Whether a baseline would build, and every baseline of a test's own: both real commits in clones under a temporary
+# folder, with every revert and every set-up patch (applies.sh's applies_side), each that does not apply named, and 1
+# when any is. It pushes nothing and leaves work/ and the copies alone; the folder goes on any exit. A read of GitHub
+# that stalls for a minute ends it.
+applies() (
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/patching-applies.XXXXXX")
+  trap 'rm -rf "$tmp"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM HUP
+  export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+  EVERY=1
+  say "factory from $FACTORY_FROM"
+  clone "$FACTORY_REAL" "$tmp/factory" "$FACTORY_FROM"
+  # shellcheck disable=SC2086
+  applies_side factory "$tmp/factory" $FACTORY_REVERTS
+  say "app from $APP_FROM"
+  clone "$APP_REAL" "$tmp/app" "$APP_FROM"
+  # shellcheck disable=SC2086
+  applies_side app "$tmp/app" $APP_REVERTS
+  if [[ ${#FAILED[@]} -gt 0 ]]; then
+    say "does not apply (${#FAILED[@]}):"
+    printf '  %s\n' "${FAILED[@]}"
+    exit 1
+  fi
+  say "applies: every revert and set-up patch, on factory $FACTORY_FROM and app $APP_FROM"
+)
 
 check() {
   for side in factory app; do
@@ -1021,6 +1020,7 @@ case "${1:-}" in
   app) (cd "$REPO" && mise exec -- node "$HERE/app.ts") ;;
   up) up ;;
   down) down ;;
+  applies) applies ;;
   build) build ;;
   check) check ;;
   create) create ;;

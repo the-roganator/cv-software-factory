@@ -126,8 +126,8 @@ export const MOVES_FILE_SCHEMA = z.strictObject({
       lockfile: z.boolean(),
       // A fix that waits for Martin's bench run: a file with no such move reads as it did.
       bench: z.literal(true).optional(),
-      // The days it waited, a day at least: a file from a scan that wrote none reads as it did.
-      days: z.number().int().positive().optional(),
+      // The days it waited, none where the table gives its lane none: a file from a scan that wrote none reads as it did.
+      days: z.number().int().nonnegative().optional(),
     }),
   ),
   // Each pin that waits, and why: a scan from before it said so writes none, and its file reads as it did.

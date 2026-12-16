@@ -328,8 +328,9 @@ const MOVE = strict<PublicMove>({
   lockfile: flag,
   // A fix that waits for Martin's bench run: a file with no such move reads as it did.
   bench: maybe(only(true)),
-  // The days it waited, a day at least: a file from a scan that wrote none reads as it did (`joined` gives them).
-  days: maybe(whole(1)),
+  // The days it waited, none where the table gives its lane none: a file from a scan that wrote none reads as it did
+  // (`joined` gives them).
+  days: maybe(count),
 });
 
 /** Why a pin waits: the compiler holds this to moves.ts's `WaitingWhy`. */

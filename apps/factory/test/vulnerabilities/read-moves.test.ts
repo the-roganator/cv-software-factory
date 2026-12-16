@@ -293,12 +293,13 @@ describe('moves.json’s reader, written out, beside the schema it is written fr
     expect(wrongOf(damaged(file, ['waiting', 1, 'why'], (holder, key) => (holder[key] = 'content')))).toEqual([
       'waiting.1',
     ]);
-    // A move's days are a whole number of them, one at least, where the scan wrote them.
-    for (const days of [0, 1.5, -1, '7', null])
+    // A move's days are a whole number of them, where the scan wrote them: none, for a table that waits none.
+    for (const days of [1.5, -1, '7', null])
       expect(wrongOf(damaged(file, ['moves', 0, 'days'], (holder, key) => (holder[key] = days)))).toEqual([
         'moves.0.days',
       ]);
-    expect(wrongOf(damaged(file, ['moves', 0, 'days'], (holder, key) => (holder[key] = 14)))).toEqual([]);
+    for (const days of [0, 14])
+      expect(wrongOf(damaged(file, ['moves', 0, 'days'], (holder, key) => (holder[key] = days)))).toEqual([]);
     expect(wrongOf(damaged(file, ['moves', 0, 'days'], (holder, key) => delete holder[key]))).toEqual([]);
     expect(wrongOf([])).toEqual(['(file)']);
     expect(wrongOf(null)).toEqual(['(file)']);

@@ -932,7 +932,10 @@ describe('the scan’s moves', () => {
     written.moves[1].days = 1;
     expect((await read({ moves: written })).moves.map((move) => move.days)).toEqual([14, 1]);
     expect((await read({ moves: written, state: rated('CRITICAL') })).moves[0]?.days).toBe(14);
-    for (const bad of [0, 2.5, -3, '7', null]) {
+    // No days is the scan's word too, where its table waits none: read as written, not worked out in its place.
+    written.moves[0].days = 0;
+    expect((await read({ moves: written })).moves[0]?.days).toBe(0);
+    for (const bad of [2.5, -3, '7', null]) {
       const wrong = fixture('moves.json');
       wrong.moves[0].days = bad;
       await fails({ moves: wrong }, /not the shape this worker reads \(moves\.0\.days\)/);

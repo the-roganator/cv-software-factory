@@ -22,7 +22,6 @@
  * Nothing here runs anything: it says which move is made so and what it is, and seals and opens what the scan made.
  */
 
-import { waitDays } from '../../../../policy/vulnerabilities.ts';
 import type { Move as PinStepMove } from '../../../runner/src/pins.ts';
 import { moveOf } from '../patching/move-of.ts';
 import { readTarget } from '../vulnerabilities/fixes.ts';
@@ -268,21 +267,12 @@ export function toolAt(lock: string, line: number): string | undefined {
  * what the state withholds; Node, where mise pins it, or Node's image to a tag of another release; an image that brings
  * another pin, to the scan's tag and digest; any other tool mise pins, at the entry its pin is in, moved to the scan's
  * target (a tool's release, or the image's tag for an image mise's tool pins, k3d's), read from `mise.lock` as it is
- * where the move is made. A routine update's says so (`routineStep`).
+ * where the move is made. Each with what the scan holds it to (`heldTo`).
  */
 export function stepOf(move: ReadMove, lock: string | undefined): PinStepMove | string {
   const image = readTarget(move.to)?.kind === 'image' && !move.pins.some((pin) => MISE.test(pin.file));
   if (move.lockfile || move.name === 'node' || (image && bringsPins(move.name))) {
-    const made = moveOf(move.repository, move);
-    if (typeof made === 'string') return made;
-    return {
-      ecosystem: made.ecosystem,
-      name: made.name,
-      from: made.from,
-      to: made.to,
-      ...routineStep(move),
-      ...waitStep(move),
-    };
+    return namedStep(move);
   }
   const pin = move.pins.find((each) => each.file === 'mise.lock');
   if (!pin) return `${move.name} is pinned in no entry of mise.lock`;
@@ -292,44 +282,42 @@ export function stepOf(move: ReadMove, lock: string | undefined): PinStepMove | 
   const to =
     target?.kind === 'tool' ? target.version : target?.kind === 'image' ? target.tag.replace(/^v/, '') : undefined;
   if (!to) return `${move.name} moves to ${move.to || 'nothing'}, which is no release of ${tool}`;
-  return {
-    ecosystem: 'tool',
-    name: tool,
-    from: move.from.replace(/^v/, ''),
-    to,
-    ...routineStep(move),
-    ...waitStep(move),
-  };
+  return { ecosystem: 'tool', name: tool, from: move.from.replace(/^v/, ''), to, ...heldTo(move) };
 }
 
 /**
- * What tells the pin step a move is a routine update (`isRoutine`), which it holds to exactly its target; nothing for
- * a finding's. The scan's pins job, the pin watch and the review gate each make a step from the scan's move with this,
- * so each asks pnpm the same.
+ * The pin step's move for one of the scan's that a signal names (`moveOf`: a lockfile's package, Node, an image), or
+ * why it cannot be: what moves, as the line's pin step is sent it, with what the scan holds it to (`heldTo`). The
+ * app's moves are all made so, on its line and at its review gate (scripts/move.ts).
  */
-export const routineStep = (move: Pick<ReadMove, 'clears' | 'lane'>): Pick<PinStepMove, 'routine'> =>
-  isRoutine(move) ? { routine: true } : {};
+export function namedStep(move: ReadMove): PinStepMove | string {
+  const made = moveOf(move.repository, move);
+  if (typeof made === 'string') return made;
+  return { ecosystem: made.ecosystem, name: made.name, from: made.from, to: made.to, ...heldTo(move) };
+}
 
 /**
- * What tells the pin step the days a move waited before the scan listed it: the table's, by the rating the scan
- * reports for each finding the move clears and whether it crosses a major (`waitDays`, policy/vulnerabilities.ts), the
- * one rule the scan lists it by. The step holds Node's release and a tool's to them, and lets a package's fixed
- * release in sooner than the rest of what pnpm resolves where they are fewer than a routine update's
- * (apps/runner/src/pins.ts). The scan's pins job, the review gate and the line each give the step the same.
+ * What the scan holds a move to, as the pin step takes it: exactly its target, for a routine update (`isRoutine`),
+ * where a finding's fix takes its target as a floor; and the days it waited before the scan listed it (`ReadMove.days`,
+ * the scan's word, which nothing here works out). The step holds Node's release and a tool's to those days, and lets a
+ * package's fixed release in sooner than the rest of what pnpm resolves where they are fewer than a routine update's
+ * (apps/runner/src/pins.ts). Every step made from a move of the scan's is given this, here alone: the scan's pins
+ * job's and the review gate's, in either repository, so each asks pnpm the same; the line's has its days from the
+ * same read (`daysFor`). Whatever else the scan says of a move that the step must hold it to is added here.
  */
-export const waitStep = (move: Pick<ReadMove, 'findings' | 'major'>): { days: number } => ({
-  days: waitDays(
-    move.findings.map((each) => each.severity),
-    move.major,
-  ),
+export const heldTo = (move: Pick<ReadMove, 'clears' | 'lane' | 'days'>): Pick<PinStepMove, 'routine' | 'days'> => ({
+  ...(isRoutine(move) ? { routine: true } : {}),
+  days: move.days,
 });
 
 /**
- * The days of the scan's move that a move sent to the line is (`waitStep`): the one whose reading
- * as a signal (`moveOf`) has its ecosystem, its name and its target. The longest where two are; none where the scan
- * lists no such move, and the step then holds it a routine update's days. A line's move of a package at two versions
- * joins two of the scan's (`sendsOf`): each of its targets is found so, and the move has the fewest days among them,
- * since the scan listed each target only once it had waited its own.
+ * The days of the scan's move that a move sent to the line is (`ReadMove.days`): the one whose reading as a signal
+ * (`moveOf`) has its ecosystem, its name and its target. The longest where two are; none where the scan lists no such
+ * move, and the step then holds it a routine update's days. The line's move is its ticket's, which triage joined from
+ * the signals of earlier scans, and its days are the newest scan's, as its time and its answers are (`askedIn`) and
+ * as the review gate's will be: so it is found in that scan's list, not carried on the signal. A line's move of a
+ * package at two versions joins two of the scan's (`sendsOf`): each of its targets is found so, and the move has the
+ * fewest days among them, since the scan listed each target only once it had waited its own.
  */
 export function daysFor(
   sent: Pick<PinStepMove, 'ecosystem' | 'name' | 'to'>,
@@ -343,8 +331,10 @@ export function daysFor(
       return typeof made !== 'string' &&
         made.ecosystem === sent.ecosystem &&
         made.name === sent.name &&
-        made.to.split(',').includes(target)
-        ? [waitStep(move).days]
+        made.to.split(',').includes(target) &&
+        // A read from a GitHub worker that gave a move no days is as one that lists no such move.
+        Number.isInteger(move.days)
+        ? [move.days]
         : [];
     });
     if (!own.length) return undefined;

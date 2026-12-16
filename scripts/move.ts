@@ -31,9 +31,8 @@
  * moves to, whether it crosses a major, and what it clears. Who opened the pull request decides nothing here.
  */
 
-import { madeByLine, madeByStep, namedMajor, routineStep, stepOf, waitStep } from '../apps/factory/src/github/made.ts';
+import { madeByLine, madeByStep, namedMajor, namedStep, stepOf } from '../apps/factory/src/github/made.ts';
 import { chartPinAt, ownEdit, spans, strayed } from '../apps/factory/src/github/pin-edit.ts';
-import { moveOf } from '../apps/factory/src/patching/move-of.ts';
 import { repositoryOfImage } from '../apps/factory/src/repositories.ts';
 import { readTarget, type Target } from '../apps/factory/src/vulnerabilities/fixes.ts';
 import { isRoutine, type ScannedImage, type Waiting } from '../apps/factory/src/vulnerabilities/moves.ts';
@@ -159,17 +158,8 @@ function stepMove(move: ScanMove, app: boolean, base: MoveIO['base']): PinStepMo
     return typeof step === 'string' ? step : (strayedTool(move, step, lock) ?? step);
   }
   if (!madeByLine(move)) return undefined;
-  const made = moveOf(move.repository, move);
-  if (typeof made === 'string') return made;
-  // A routine update is made as the line's pin step makes it, to exactly its target, and any move with its days.
-  return {
-    ecosystem: made.ecosystem,
-    name: made.name,
-    from: made.from,
-    to: made.to,
-    ...routineStep(move),
-    ...waitStep(move),
-  };
+  // As the line's pin step makes it: a routine update to exactly its target, and any move with the scan's days.
+  return namedStep(move);
 }
 
 const moved = (pin: { file: string; line: number }, move: ScanMove) => strayed(pin, move.name, move.from);

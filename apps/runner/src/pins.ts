@@ -87,10 +87,10 @@ export interface Move {
    */
   routine?: boolean | undefined;
   /**
-   * The days the scan held the move before it listed it (`waitDays`, policy/vulnerabilities.ts): by what it clears, and
-   * whether it crosses a major. The step holds Node's release and a tool's to them, and lets a package's fixed release
-   * in sooner than everything else it resolves where they are fewer than a routine update's (`ownExclusions`). Not
-   * given, a routine update's.
+   * The days the scan held the move before it listed it, as its move is read (`ReadMove.days`,
+   * apps/factory/src/vulnerabilities/read-moves.ts): the step is given them, and works none out. It holds Node's
+   * release and a tool's to them, and lets a package's fixed release in sooner than everything else it resolves where
+   * they are fewer than a routine update's (`ownExclusions`). Not given, a routine update's.
    */
   days?: number | undefined;
 }

@@ -606,6 +606,17 @@ export interface PublicMove {
    * no such move reads as it did.
    */
   bench?: true | undefined;
+  /**
+   * The days it waited before the scan listed it: the table's (policy/vulnerabilities.ts's `waitDays`, as `main` has
+   * it), by the rating the scan reports for each finding it clears and whether it crosses a major. The one word for
+   * the move's wait: the pin step holds the move to it, in the scan's run, at the review gate and on the line, and
+   * none of them works it out. Optional under the same `MOVES_VERSION`, as `bench` is: a file from a scan that
+   * predates it reads as it did, and its reader gives the move the table's days by its findings (read-moves.ts's
+   * `joined`). A reader built before it refuses a file that has it, and the file is read at three commits (the
+   * deployed worker's, the app's pinned workflows' and `main`'s): so `publicMove` writes none until each of them reads
+   * it.
+   */
+  days?: number | undefined;
 }
 
 /**

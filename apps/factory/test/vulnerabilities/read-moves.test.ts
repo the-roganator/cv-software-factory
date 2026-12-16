@@ -27,7 +27,7 @@ function full(): Json {
   const totals = file.totals as { [key: string]: Json };
   Object.assign(totals, { open: { ...NONE, HIGH: 3, LOW: 1 }, routine: 0, routineUnread: 1 });
   const [first] = file.moves as { [key: string]: Json }[];
-  Object.assign(first as object, { forMajor: { ...NONE, MEDIUM: 1 }, bench: true });
+  Object.assign(first as object, { forMajor: { ...NONE, MEDIUM: 1 }, bench: true, days: 3 });
   file.waiting = [
     {
       name: 'docker.io/example/sidecar',
@@ -166,7 +166,9 @@ function damageAt(file: Json, at: Place): { how: string; copy: Json }[] {
   }
   if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
     set('with a key no one knows', { ...value, unknown: 1 });
-    set('with a key named as a prototype is', JSON.parse(`{"__proto__":1,${JSON.stringify(value).slice(1)}`));
+    const rest = JSON.stringify(value).slice(1);
+    // An object with no key of its own, as an earlier damage of a pair leaves one, has nothing after the comma.
+    set('with a key named as a prototype is', JSON.parse(`{"__proto__":1${rest === '}' ? '' : ','}${rest}`));
     set('with its keys turned', Object.fromEntries(Object.entries(value).reverse()));
     if ('CRITICAL' in value) {
       set('counting nothing', NONE);
@@ -176,6 +178,7 @@ function damageAt(file: Json, at: Place): { how: string; copy: Json }[] {
     for (const [key, word] of Object.entries({
       routine: true,
       bench: true,
+      days: 7,
       why: 'content',
       until: '2026-11-12T06:00:00Z',
     }))
@@ -290,6 +293,13 @@ describe('moves.json’s reader, written out, beside the schema it is written fr
     expect(wrongOf(damaged(file, ['waiting', 1, 'why'], (holder, key) => (holder[key] = 'content')))).toEqual([
       'waiting.1',
     ]);
+    // A move's days are a whole number of them, one at least, where the scan wrote them.
+    for (const days of [0, 1.5, -1, '7', null])
+      expect(wrongOf(damaged(file, ['moves', 0, 'days'], (holder, key) => (holder[key] = days)))).toEqual([
+        'moves.0.days',
+      ]);
+    expect(wrongOf(damaged(file, ['moves', 0, 'days'], (holder, key) => (holder[key] = 14)))).toEqual([]);
+    expect(wrongOf(damaged(file, ['moves', 0, 'days'], (holder, key) => delete holder[key]))).toEqual([]);
     expect(wrongOf([])).toEqual(['(file)']);
     expect(wrongOf(null)).toEqual(['(file)']);
   });

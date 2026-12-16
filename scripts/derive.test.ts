@@ -118,6 +118,7 @@ describe('the derivation, made again with the answers the scan had (C-1)', () =>
     leaves: { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 },
     withheld: { package: 'example', from: '1.0.0', to: 'version 1.0.1', pins: [{ file: 'pnpm-lock.yaml', line: 13 }] },
     findings: [{ advisory: 'GHSA-xxxx-xxxx-xxxx', package: 'example', severity: 'HIGH', type: 'npm' }],
+    days: 3,
   } as unknown as ReadMove;
   const npm: Get = async (url) =>
     url === 'https://registry.npmjs.org/example/1.0.1'

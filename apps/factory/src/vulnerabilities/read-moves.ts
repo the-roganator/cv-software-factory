@@ -1,7 +1,8 @@
 /**
  * A day of the vulnerability scan as anyone who acts on it reads it: `moves.json`, the scan's public artifact, held to
  * the shape moves.ts writes (`readMovesFile`), and joined with the state the same run sealed (state.ts, ADR 0026) for
- * what the artifact withholds (`joined`): a lockfile move's package and versions, and each move's findings.
+ * what the artifact withholds (`joined`): a lockfile move's package and versions, and each move's findings; and with
+ * each move's days, the artifact's, or the table's by those findings where the scan wrote none.
  *
  * One reading for the three that act on a day's moves: the GitHub worker (github/scanning.ts, which fetches both from
  * the run), the scan's `pins` job (scripts/pins.ts) and the review gate's `move` job (scripts/moves.ts). So the worker
@@ -19,6 +20,7 @@
  * `GitHubError` of kind `malformed`, which says what does not agree.
  */
 import { createHmac } from 'node:crypto';
+import { waitDays } from '../../../../policy/vulnerabilities.ts';
 import { GitHubError } from '../github/errors.ts';
 import type { Made } from '../github/made.ts';
 import { type Fix, readTarget, type Target, targetText } from './fixes.ts';
@@ -97,6 +99,12 @@ export interface ReadMove extends PublicMove {
    */
   mark?: string | undefined;
   findings: MoveFinding[];
+  /**
+   * The days it waited before the scan listed it, on every move: `moves.json`'s word where the scan wrote it
+   * (`PublicMove.days`), and for a scan that predates that, the table's by the ratings the state gives its findings
+   * and whether it crosses a major (`waitDays`), the rule that scan listed it by. Whoever makes the move reads this.
+   */
+  days: number;
 }
 
 /**
@@ -320,6 +328,8 @@ const MOVE = strict<PublicMove>({
   lockfile: flag,
   // A fix that waits for Martin's bench run: a file with no such move reads as it did.
   bench: maybe(only(true)),
+  // The days it waited, a day at least: a file from a scan that wrote none reads as it did (`joined` gives them).
+  days: maybe(whole(1)),
 });
 
 /** Why a pin waits: the compiler holds this to moves.ts's `WaitingWhy`. */
@@ -485,7 +495,14 @@ export function joined(
     const withheld = isRoutine(move)
       ? routineLockfileOf(repo, move, i, routine.get(i + 1))
       : lockfileOf(repo, move, i, own, fixes[i] ?? []);
-    return { ...move, index: i + 1, ...withheld, findings: own };
+    // The scan's word for its wait; a scan that wrote none listed it by this rule, over these findings.
+    const days =
+      move.days ??
+      waitDays(
+        own.map((each) => each.severity),
+        move.major,
+      );
+    return { ...move, index: i + 1, ...withheld, findings: own, days };
   });
   const read = moves.reduce((sum, move) => sum + move.findings.length, 0);
   if (read !== file.totals.fixed)

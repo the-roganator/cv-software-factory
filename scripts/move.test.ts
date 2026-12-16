@@ -104,6 +104,7 @@ const move = (over: Partial<ScanMove>): ScanMove => ({
   lockfile: false,
   index: ++index,
   findings: [],
+  days: 7,
   ...over,
 });
 /** A lockfile's move: public by its file alone, its package and versions in what the state gives. */
@@ -398,6 +399,7 @@ describe('a routine update of a package whose old entry a parent keeps', () => {
     major: true,
     clears: NONE,
     leaves: NONE,
+    days: 14,
   };
   /** The change as git gives it: the importer's two lines rewritten, and the new entry inserted after the old one's. */
   const changed = (head = MOVED): Changed[] => [
@@ -593,17 +595,14 @@ describe('a lockfile’s move, made by the line’s pin step on main (tests 8a a
     expect(await proveApp(change({ [LOCK]: lockfile('1.14.5', '7.6.6') }))).toMatchObject({ rule: 'move' });
   });
 
-  it('makes the app’s step with its days, as the line’s pin step is given them', async () => {
-    // What the fix clears, by the rating the state gives each finding: a Critical's waits a day, a High's three.
-    const rated = (severity: string) =>
-      [{ advisory: 'GHSA-xxxx-xxxx-xxxx', package: '@grpc/grpc-js', severity, type: 'pnpm' }] as ScanMove['findings'];
-    for (const [severity, days] of [
-      ['CRITICAL', 1],
-      ['HIGH', 3],
-      ['MEDIUM', 7],
-    ] as const) {
+  it('makes the app’s step with the days the scan gave its move, as the line’s pin step is given them', async () => {
+    // The scan's word, read with the move: a finding the state rates Critical gives the gate no other days.
+    const critical = [
+      { advisory: 'GHSA-xxxx-xxxx-xxxx', package: '@grpc/grpc-js', severity: 'CRITICAL', type: 'pnpm' },
+    ] as ScanMove['findings'];
+    for (const days of [1, 3, 7, 14]) {
       const asked: PinStepMove[][] = [];
-      const scan = [{ ...(APP_SCAN[0] as ScanMove), findings: rated(severity) }, APP_SCAN[1] as ScanMove];
+      const scan = [{ ...(APP_SCAN[0] as ScanMove), findings: critical, days }, APP_SCAN[1] as ScanMove];
       expect(await proveApp(change(grpc), step(asked), scan)).toMatchObject({ rule: 'move' });
       expect(asked).toEqual([[{ ecosystem: 'npm', name: '@grpc/grpc-js', from: '1.14.5', to: '1.14.7', days }]]);
     }

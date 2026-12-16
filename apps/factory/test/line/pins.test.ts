@@ -251,7 +251,7 @@ describe('a dependency’s move on the line', () => {
     expect(steps.requests[1]?.move).not.toHaveProperty('days');
   });
 
-  it('gives the pin step a Critical’s one day for the move the scan lists', async () => {
+  it('gives the pin step the day the scan gave the move it lists, a Critical’s one', async () => {
     await moveTicket();
     const { pass, steps, github } = line({
       planner,
@@ -280,6 +280,7 @@ describe('a dependency’s move on the line', () => {
             pins: [{ file: 'pnpm-lock.yaml', line: 9 }],
           },
           findings: [{ advisory: 'GHSA-xxxx-xxxx-xxxx', package: 'vitest', severity: 'CRITICAL', type: 'pnpm' }],
+          days: 1,
         } as unknown as Moves['moves'][number],
       ],
     };

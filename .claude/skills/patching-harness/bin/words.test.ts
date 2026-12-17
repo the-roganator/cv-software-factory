@@ -1,7 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { levelWait } from '../../../../apps/factory/src/github/deploy-queue.ts';
 import { strayed } from '../../../../apps/factory/src/github/pin-edit.ts';
-import { issueOf, PASS_MS, READ_THE_SCAN, REVERTED } from '../../../../apps/factory/src/github/pins.ts';
+import { issueOf, PASS_MS, READ_THE_SCAN, REVERTED, STEP_REFUSED } from '../../../../apps/factory/src/github/pins.ts';
 import { type Judged, movesFile, waiting } from '../../../../apps/factory/src/vulnerabilities/moves.ts';
 import { day, FakeRepo, FILES, factoryMoves } from '../../../../apps/factory/test/github/pins-harness.ts';
 import { rulesets } from '../../../../scripts/github-settings.ts';
@@ -26,6 +27,7 @@ import {
   STOPPED_WAIT,
   SUPERVISED_WAIT,
   shownAs,
+  UNANSWERED_SAYS,
   WAITING_KEY,
   WAITS_FOR_CONTENT,
   waitsFault,
@@ -68,6 +70,20 @@ describe('the worker’s words, as the harness reads them', () => {
     expect(issueOf(move, moves, 'a pull request the App did not open stands on its branch').body).not.toMatch(
       REVERTED_SAYS,
     );
+  });
+
+  it('reads a move a registry did not answer for in the issue the watch writes for it (40)', () => {
+    const repo = new FakeRepo(FILES);
+    const [move] = factoryMoves();
+    if (!move) throw new Error('the fixture has no move');
+    const moves = day(repo.main, [move]);
+    expect(issueOf(move, moves, STEP_REFUSED, 'unanswered').body).toContain(UNANSWERED_SAYS);
+    // The step's refusal of any other kind does not say so.
+    for (const kind of ['other', 'lock', 'young', 'resolved'] as const)
+      expect(issueOf(move, moves, STEP_REFUSED, kind).body, kind).not.toContain(UNANSWERED_SAYS);
+    // The script reads the same words.
+    const script = readFileSync(new URL('./unanswered.sh', import.meta.url), 'utf8');
+    expect(script).toContain(`SAYS='${UNANSWERED_SAYS}'`);
   });
 
   it('reads the pin watch’s pass on a scan in its log, and waits for it by the watch’s own period (27)', () => {

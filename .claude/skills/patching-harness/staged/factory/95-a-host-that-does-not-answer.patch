@@ -1,0 +1,48 @@
+# Test 40: a registry that does not answer the scan's pin step. No real host stops answering on demand, so the copies' pins job carries two steps of the harness's: with the variable SCRATCH_UNANSWERED_HOST set, that host's name resolves to the runner itself for the step that makes the moves, where nothing listens, so the step's own fetch of it fails as a host that is down does, and the name is given back before anything is uploaded. What the step, the seal, the watch and its issue then do is the real code; what is staged is the silence. Written on the change that gives a refusal its kind, so it follows 90-being-tried.patch until a baseline takes a main that has it. The real repositories have no such step and no such variable.
+diff --git a/.github/workflows/vulnerabilities.yml b/.github/workflows/vulnerabilities.yml
+index b470b6c6..0f4eb9ae 100644
+--- a/.github/workflows/vulnerabilities.yml
++++ b/.github/workflows/vulnerabilities.yml
+@@ -479,6 +479,14 @@ jobs:
+         with:
+           name: state
+           path: ${{ runner.temp }}/state
++      - name: Keep a host from answering the pin step, for the patching tests
++        if: ${{ vars.SCRATCH_UNANSWERED_HOST != '' }}
++        env:
++          HOST: ${{ vars.SCRATCH_UNANSWERED_HOST }}
++        run: |
++          case "$HOST" in '' | *[!a-z0-9.-]*) echo "::error::SCRATCH_UNANSWERED_HOST is a host's name, and nothing else."; exit 1 ;; esac
++          echo "127.0.0.1 $HOST" | sudo tee -a /etc/hosts >/dev/null
++          echo "$HOST is kept from answering the pin step, for the patching tests."
+       - name: Make the moves
+         working-directory: factory
+         env:
+@@ -488,6 +496,11 @@ jobs:
+           GH_TOKEN: ${{ github.token }}
+           SCAN_STATE_KEY: ${{ secrets.SCAN_STATE_KEY }}
+         run: node scripts/pins.ts "$RUNNER_TEMP/moves/moves.json" "$RUNNER_TEMP/state/state.sealed" "$GITHUB_WORKSPACE/scanned" "$RUNNER_TEMP/pins.sealed"
++      - name: Let that host answer again
++        if: ${{ always() && vars.SCRATCH_UNANSWERED_HOST != '' }}
++        env:
++          HOST: ${{ vars.SCRATCH_UNANSWERED_HOST }}
++        run: sudo sed -i "/^127\.0\.0\.1 ${HOST//./\\.}\$/d" /etc/hosts
+       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+         timeout-minutes: 5
+         with:
+diff --git a/scripts/workflows.test.ts b/scripts/workflows.test.ts
+index a9338354..ec94796a 100644
+--- a/scripts/workflows.test.ts
++++ b/scripts/workflows.test.ts
+@@ -351,8 +351,11 @@ describe('every workflow', () => {
+       if (step.uses?.startsWith('actions/checkout@')) expect(step.with?.['persist-credentials'], step.name).toBe(false);
+       expect(step.run ?? '', step.name).not.toMatch(/(^|[\s;&|(])(\.\/)?scanned\/\S*(\s|$)/m);
+     }
++    // The scratch copies' own two steps, for the patching tests: a host kept from answering the step, and let again.
++    const scratch = ['Keep a host from answering the pin step, for the patching tests', 'Let that host answer again'];
+     expect(
+       steps
++        .filter((step) => !scratch.includes(step.name ?? ''))
+         .map((step) => step.run)
+         .filter(Boolean)
+         .slice(1),

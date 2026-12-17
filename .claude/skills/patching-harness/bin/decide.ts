@@ -1102,6 +1102,11 @@ export function rulesetsRefusal(o: {
  * `main` in backticks (apps/factory/src/github/pins.ts's `issueOf`, for `REVERTED`; words.test.ts holds the two together).
  */
 export const REVERTED_SAYS = /its merge was then undone on `main`/;
+/**
+ * What the App's issue says of a move a registry did not answer the scan's pin step for (apps/factory/src/github/
+ * pins.ts's `REFUSED.unanswered`), which unanswered.sh reads test 40 by; words.test.ts holds the three together.
+ */
+export const UNANSWERED_SAYS = 'a registry did not answer when the step asked it. Nothing is asked of you';
 /** The mark of a line that is neither a pass nor a failure: the run could not judge, for no fault of the code's. */
 export const NO_VERDICT = 'NO VERDICT';
 /**

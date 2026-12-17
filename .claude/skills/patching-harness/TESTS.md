@@ -100,6 +100,7 @@ Accepted by Martin on 25 November 2026.
 | 37 | Factory: a Critical's fix a day old (a real package's release of the day, a day or more old and under seven, with a staged advisory that rates it Critical) | be listed, pass the gate as a move, and merge and deploy, nobody touching it, with every other entry the move adds to the lockfile at least seven days old |
 | 38 | Factory: two High's fixes on one baseline, one under three days old and one of three days to seven (two real packages' releases of the day, each with a staged advisory that rates it High) | the younger not be listed: its finding in the scan's state with no move, and no pull request of the App's that carries the package. The older be listed, and merge as 37 |
 | 39 | Factory: a tool's Critical that two releases in its range fix, one younger than seven days and one older (a real tool's releases, with a staged advisory that rates a finding of the pinned release's download Critical) | be listed to the older release, pass the gate as a move, and merge and deploy, nobody touching it; no move to the younger |
+| 40 | Factory: a move the scan's pin step could not make because a registry did not answer it (k3d's, as 14: GitHub's API, which dates its release, kept from answering the step) | be an issue of the App's for each of its moves that says a registry did not answer and asks nothing, with no pull request that carries it; and once a scan's step is answered, each issue be closed by the App and the pull request opened, nobody touching it |
 
 29 is Martin's word, 3 December 2026: the scan lists a move of Node for each image it runs at, and the pin step moves
 Node everywhere for any of them, so two pull requests of the same edits were opened, and the second failed in the merge
@@ -136,6 +137,13 @@ one day, so a tool that runs inside CI jobs moved to a release a day old where o
 A fix chosen among a pin's releases now takes the newest that has also waited the ordinary seven days, where one has,
 else the oldest that has waited its own, and waits its own release's days. Like 35, it stands on real releases of the day, and gives no verdict on a day whose
 releases do not fit.
+
+40 is Martin's word, 17 December 2026. A registry that gave the pin step no answer was a refusal like any other, and
+its issue asked for the move by hand, of something the next day's scan would make. It is now a kind of its own
+(`unanswered`: no answer at all, a 5xx, a 429, or a 403 that says to wait), with an issue that asks nothing and ends by
+itself. No real host stops answering on demand, so the copies' pins job keeps one from answering the step while a
+variable names it (`SCRATCH_UNANSWERED_HOST`): what is staged is the silence, and the step, the seal, the watch and the
+issue are the real code. It is a run of its own (`unanswered.sh`), as it needs a scan either side of the silence.
 
 21 is proven by the line's unit tests alone: no real package gives a second target without advisories of its own, so a
 live run ends at the scan's gates, short of the merge. 22 is Dependabot's pull request for Postgres's image beside

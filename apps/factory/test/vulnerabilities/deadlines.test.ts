@@ -988,7 +988,7 @@ describe('an image’s fix', () => {
       expect(rows[0]?.installable).toBe(at('2026-11-03T12:00:00Z'));
     });
 
-    it('dates the fix from the first release that ships it fixed, past one not yet published', async () => {
+    it('takes the newest release that ships it fixed and has waited, past one not yet published', async () => {
       const fixedCopy = 'docker.io/rancher/mirrored-metrics-server:v0.9.2';
       const base = world([inK3s]);
       const { rows, asked } = await judge({
@@ -1015,13 +1015,15 @@ describe('an image’s fix', () => {
           [fixedCopy]: imageReport('1970-01-01T00:00:00Z'),
         },
       });
-      expect(rows[0]?.installable).toBe(at('2026-11-05T00:00:00Z'));
+      expect(rows[0]?.installable).toBe(at('2026-11-08T00:00:00Z'));
       expect(asked).toEqual([
         'tags rancher/k3s',
-        'k3s v1.37.2+k3s1',
-        'image rancher/mirrored-metrics-server:v0.9.0',
+        'k3s v1.37.4+k3s1',
+        'k3s v1.37.3+k3s1',
         'k3s v1.37.2+k3s2',
+        'k3s v1.37.2+k3s1',
         `image ${fixedCopy}`,
+        'image rancher/mirrored-metrics-server:v0.9.0',
       ]);
     });
 
@@ -1033,7 +1035,7 @@ describe('an image’s fix', () => {
         k3s: {},
       });
       expect(rows[0]?.installable).toBeUndefined();
-      expect(asked).toEqual(['tags rancher/k3s', 'k3s v1.37.2+k3s1', 'k3s v1.37.3+k3s1']);
+      expect(asked).toEqual(['tags rancher/k3s', 'k3s v1.37.3+k3s1', 'k3s v1.37.2+k3s1']);
     });
 
     it('takes no fix from a release that lists the pinned image itself', async () => {

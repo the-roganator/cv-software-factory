@@ -3,11 +3,10 @@
  *
  * - **Where its pin is**: the node image's line, named `k3s`, at its release (`v1.37.1+k3s1`, which the image's tag
  *   writes `v1.37.1-k3s1`). An image that arrives only with a k3s release (its `k3s-images.txt`) is pinned there too.
- * - **What fixes a finding**: a release, never a tag. Of the node image's: a published release after the pin on its
- *   Kubernetes minor (`k3sLine`) whose image has not the finding and is better than the pin (`worth.ts`), chosen by
- *   age among those read (`Found.among`). Of an image a release brings: the first release after the pin that lists a
- *   copy without the finding. Each from the day GitHub says it was published. Moving to another minor is an upgrade
- *   of Kubernetes, not the fix.
+ * - **What fixes a finding**: a release, never a tag: a published release after the pin on its Kubernetes minor
+ *   (`k3sLine`) whose copy of the image the finding is in (the node image, or one its list of images names) has not
+ *   the finding and is better than the pin's (`worth.ts`), chosen by age among those read (`Found.among`), from the
+ *   day GitHub says it was published. Moving to another minor is an upgrade of Kubernetes, not the fix.
  * - **Which release it is behind** (a routine update): the newest published release on its line that has waited,
  *   from the day GitHub says it was published.
  * - **Whether a kept fix is still there**: its release among the node image's tags.
@@ -21,10 +20,10 @@ import { repositoryOf } from '../reference.ts';
 import type { Finding } from '../sarif.ts';
 import type { ReadTarget } from '../scan.ts';
 import { compareTags } from '../versions.ts';
-import { type Answers, findingKey, type Scanned, time } from './answers.ts';
+import { type Answers, findingKey, time } from './answers.ts';
 import { nameAndTag, pinned, sameImage, sameRepository } from './image.ts';
 import type { Updates } from './ledger.ts';
-import { byAge, type Found, TRIED, type Where } from './release.ts';
+import { byAge, type Dated, type Found, TRIED, type Where } from './release.ts';
 import type { Comparison } from './worth.ts';
 
 /** k3s's node image, whose tags name its releases (`v1.37.1-k3s1` for `v1.37.1+k3s1`). */
@@ -66,94 +65,69 @@ export function k3s({ answers, compare, waits, now, log }: K3sReading) {
   const looked = { fixed: 0, none: 0 };
   const unpublished = new Set<string>();
   const dropped = new Set<string>();
-  // The k3s releases after a pinned one on its line, oldest first, each list read once.
-  const lines = new Map<string, Promise<string[]>>();
-  const after = (list: string) => {
-    let once = lines.get(list);
+  // The published releases after a pinned one on its line, newest first, each with its day and its list of images:
+  // those read by age (`byAge`), each line read once.
+  const lines = new Map<string, Promise<{ release: string; day: number; images: string[] }[]>>();
+  const after = (pinnedRelease: string) => {
+    let once = lines.get(pinnedRelease);
     if (!once) {
       once = (async () => {
-        const pinnedRelease = k3sReleaseOf(list);
-        if (!pinnedRelease) {
-          log(`::warning::No k3s release could be read from ${list}: the images it lists have no fix to count from.`);
-          return [];
-        }
-        return k3sLine(pinnedRelease, await answers.tags(K3S_IMAGE));
-      })();
-      lines.set(list, once);
-    }
-    return once;
-  };
-  /** The first k3s release after the pinned one whose copy of the image no longer has the finding, and its day. */
-  const shipped = async (target: ReadTarget, finding: Finding): Promise<Found | undefined> => {
-    if (!target.list) {
-      log(
-        `::warning::${repositoryOf(target.image ?? '')} came with a k3s release the scan named no list for: no fix to count from.`,
-      );
-      return undefined;
-    }
-    // Releases are walked in order: a pin is a release or two behind on its minor, so a few reads at most.
-    let listedLast = true;
-    for (const release of await after(target.list)) {
-      const read = await answers.k3s(release);
-      if (!read) {
-        unpublished.add(release);
-        continue;
-      }
-      const reference = read.images.find((image) => sameRepository(image, target.image ?? ''));
-      listedLast = reference !== undefined;
-      // The same image as the pin's is no fix, whatever the advisory database says of it today.
-      if (!reference || sameImage(reference, target.image ?? '')) continue;
-      const image = await answers.scanned(reference);
-      const published = time(read.published);
-      if (!image.has.has(findingKey(finding.package, finding.advisory)) && !Number.isNaN(published))
-        return { release: { target: { kind: 'k3s', release }, day: published } };
-    }
-    if (!listedLast) dropped.add(repositoryOf(target.image ?? ''));
-    return undefined;
-  };
-  const tried = new Map<string, Promise<{ release: string; day: number; image: Scanned; better: boolean }[]>>();
-  /**
-   * k3s's releases after the pin on its line that are a fix of a finding of its node image, newest first: each
-   * published, its image without the finding and better than the pin. Chosen among by age, as a tool's are.
-   */
-  const own = async (pin: string, finding: Finding): Promise<Found> => {
-    let once = tried.get(pin);
-    if (!once) {
-      once = (async () => {
-        const { repository, tag = '' } = nameAndTag(pin);
-        const published: { release: string; day: number }[] = [];
-        for (const release of k3sLine(tag.replace('-k3s', '+k3s'), await answers.tags(K3S_IMAGE)).reverse()) {
+        const published: { release: string; day: number; images: string[] }[] = [];
+        for (const release of k3sLine(pinnedRelease, await answers.tags(K3S_IMAGE)).reverse()) {
           const read = await answers.k3s(release);
           const day = time(read?.published);
           if (!read) unpublished.add(release);
-          else if (!Number.isNaN(day)) published.push({ release, day });
+          else if (!Number.isNaN(day)) published.push({ release, day, images: read.images });
         }
-        const scanned = [];
-        for (const each of byAge(published, TRIED, waits, now)) {
-          const image = await answers.scanned(`${repository}:${each.release.replace('+k3s', '-k3s')}`);
-          scanned.push({ ...each, image, better: compare.better(pin, image) });
-        }
-        return scanned;
+        return byAge(published, TRIED, waits, now);
       })();
-      tried.set(pin, once);
+      lines.set(pinnedRelease, once);
     }
-    const clear = (await once).filter((each) => !each.image.has.has(findingKey(finding.package, finding.advisory)));
-    // No release better than the pin is no fix today: said by the pin's name where one no longer has the finding.
-    if (clear.length && !clear.some((each) => each.better)) return { refused: `${repositoryOf(pin)} ${pinned(pin)}` };
-    return {
-      among: clear
-        .filter((each) => each.better)
-        .map((each) => ({ day: each.day, target: { kind: 'k3s', release: each.release } })),
-    };
+    return once;
+  };
+  /** The release a target's pin holds: the node image's, or the one whose list brought the image. */
+  const pinnedOf = (target: ReadTarget) =>
+    target.list ? k3sReleaseOf(target.list) : nameAndTag(target.image ?? '').tag?.replace(/-(k3s\d+)$/, '+$1');
+  /**
+   * The releases after the pin on its line that fix a finding, newest first, chosen among by age as a tool's are:
+   * each one whose copy of the image the finding is in (the node image, or the one its list names) has not the
+   * finding and is better than the pin's (`worth.ts`). Where a copy has not the finding and none is better, the
+   * releases are refused, said by the pin's name.
+   */
+  const fixOf = async (finding: Finding, target: ReadTarget): Promise<Found | undefined> => {
+    const pin = target.image ?? '';
+    const pinnedRelease = pinnedOf(target);
+    if (!pinnedRelease) {
+      log(`::warning::${repositoryOf(pin)} came with a k3s release the scan could not read: no fix to count from.`);
+      return undefined;
+    }
+    const releases = await after(pinnedRelease);
+    const { repository } = nameAndTag(pin);
+    const clear: Dated[] = [];
+    let noBetter = false;
+    for (const [index, each] of releases.entries()) {
+      const copy =
+        target.kind === 'k3s-release'
+          ? each.images.find((image) => sameRepository(image, pin))
+          : `${repository}:${each.release.replace('+k3s', '-k3s')}`;
+      // The newest release read no longer lists the image: said once the fixes are read.
+      if (!copy && index === 0) dropped.add(repositoryOf(pin));
+      // The same image as the pin's is no fix, whatever the advisory database says of it today.
+      if (!copy || sameImage(copy, pin)) continue;
+      const image = await answers.scanned(copy);
+      if (image.has.has(findingKey(finding.package, finding.advisory))) continue;
+      if (!compare.better(pin, image)) noBetter = true;
+      else clear.push({ day: each.day, target: { kind: 'k3s', release: each.release } });
+    }
+    if (!clear.length && noBetter) return { refused: `${repositoryOf(pin)} ${pinned(pin)}` };
+    return { among: clear };
   };
   /** Where k3s is pinned, and the release it pins: the node image's, or the one whose list brought the image. */
   const where = (target: ReadTarget, pin: Where['pin']): Where => ({
     kind: target.kind,
     name: 'k3s',
     pin,
-    from:
-      (target.list ? k3sReleaseOf(target.list) : nameAndTag(target.image ?? '').tag?.replace(/-(k3s\d+)$/, '+$1')) ??
-      '',
+    from: pinnedOf(target) ?? '',
   });
   /** k3s's routine updates: its pin holds nothing but its release. */
   const updates: Updates<null> = {
@@ -185,14 +159,10 @@ export function k3s({ answers, compare, waits, now, log }: K3sReading) {
     where,
     updates,
 
-    /**
-     * The release that fixes a finding: of the node image's, those chosen among by age; of an image that arrives only
-     * with a release, the first release after the pin that ships it fixed.
-     */
+    /** The releases that fix a finding, of the node image or of an image a release brings, chosen among by age. */
     async fix(finding: Finding, target: ReadTarget): Promise<Found | undefined> {
-      if (target.kind !== 'k3s-release') return own(target.image ?? '', finding);
-      const fixed = await shipped(target, finding);
-      looked[fixed === undefined ? 'none' : 'fixed']++;
+      const fixed = await fixOf(finding, target);
+      if (target.kind === 'k3s-release') looked[fixed && 'among' in fixed && fixed.among.length ? 'fixed' : 'none']++;
       return fixed;
     },
 

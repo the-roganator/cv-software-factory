@@ -49,23 +49,36 @@ describe('k3s', () => {
     expect(await kind.fix(HIGH, TARGET)).toEqual({ refused: 'rancher/k3s v1.37.1-k3s1' });
   });
 
-  it('fixes an image a release brings by the first release after the pin that lists a copy without the finding', async () => {
+  it('fixes an image a release brings by the releases whose copy of it is better than the pin, newest first', async () => {
     const { kind } = made({
       k3s: {
-        'v1.37.2+k3s1': { published: ago(9), images: ['docker.io/rancher/mirrored-pause:3.6'] },
-        'v1.37.3+k3s1': { published: ago(1), images: ['docker.io/rancher/mirrored-pause:3.7'] },
+        'v1.37.2+k3s1': { published: ago(9), images: ['docker.io/rancher/mirrored-pause:3.7'] },
+        'v1.37.3+k3s1': { published: ago(1), images: ['docker.io/rancher/mirrored-pause:3.8'] },
       },
-      images: { 'docker.io/rancher/mirrored-pause:3.7': {} },
+      images: { 'docker.io/rancher/mirrored-pause:3.7': {}, 'docker.io/rancher/mirrored-pause:3.8': {} },
     });
+    // Both, for the wait to choose among by age (kinds/wait.ts), as the node image's are.
     expect(await kind.fix(PAUSE, BROUGHT)).toEqual({
-      release: { target: { kind: 'k3s', release: 'v1.37.3+k3s1' }, day: Date.parse(ago(1)) },
+      among: [
+        { day: Date.parse(ago(1)), target: { kind: 'k3s', release: 'v1.37.3+k3s1' } },
+        { day: Date.parse(ago(9)), target: { kind: 'k3s', release: 'v1.37.2+k3s1' } },
+      ],
     });
     expect(kind.looked).toEqual({ fixed: 1, none: 0 });
   });
 
+  it('refuses the releases whose copy of an image it brings has not the finding and is no better than the pin', async () => {
+    const { kind } = made({
+      k3s: { 'v1.37.2+k3s1': { published: ago(9), images: ['docker.io/rancher/mirrored-pause:3.7'] } },
+      images: { 'docker.io/rancher/mirrored-pause:3.7': { has: ['curl CVE-2099-9'] } },
+    });
+    expect(await kind.fix(PAUSE, BROUGHT)).toEqual({ refused: 'rancher/mirrored-pause 3.6' });
+    expect(kind.looked).toEqual({ fixed: 0, none: 1 });
+  });
+
   it('passes over a tag with no published release, and says so once the fixes are read', async () => {
     const { kind } = made({ k3s: { 'v1.37.3+k3s1': { published: ago(1), images: [] } } });
-    expect(await kind.fix(PAUSE, BROUGHT)).toBeUndefined();
+    expect(await kind.fix(PAUSE, BROUGHT)).toEqual({ among: [] });
     expect(kind.looked).toEqual({ fixed: 0, none: 1 });
     expect(kind.warnings()).toEqual([
       '::warning::The last k3s release read after the pin no longer lists rancher/mirrored-pause: its findings have no fix to count from.',

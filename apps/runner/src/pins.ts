@@ -504,7 +504,7 @@ export async function ownExclusions(
       // No answer at all: the way to the registry's own refusal where it gives one (`answering`), or whatever it threw.
       throw unread(firstLine(error, 100), 'unanswered');
     }
-    if (!response.ok) throw unread(String(response.status), kindAt(response.status));
+    if (!response.ok) throw unread(String(response.status), kindAt(response));
     try {
       record = await response.json();
     } catch (error) {
@@ -685,7 +685,7 @@ async function published(
   } catch {
     return { unanswered: true };
   }
-  if (!response.ok) return kindAt(response.status) === 'unanswered' ? { unanswered: true } : {};
+  if (!response.ok) return kindAt(response) === 'unanswered' ? { unanswered: true } : {};
   try {
     const time = ((await response.json()) as { time?: Record<string, unknown> } | null)?.time?.[version];
     return typeof time === 'string' && !Number.isNaN(Date.parse(time)) ? { at: time } : {};
@@ -1183,7 +1183,7 @@ export async function moveTool(
 
 async function text(get: Get, url: string): Promise<string> {
   const response = await get(url);
-  if (!response.ok) throw new PinsRefused(`${url}: ${response.status}`, kindAt(response.status));
+  if (!response.ok) throw new PinsRefused(`${url}: ${response.status}`, kindAt(response));
   return response.text();
 }
 

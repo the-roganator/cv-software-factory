@@ -32,11 +32,18 @@ export const REFUSAL_KINDS = [
 export type RefusalKind = (typeof REFUSAL_KINDS)[number];
 
 /**
- * The kind of a refusal for a registry's answer that is not the thing asked for, by its status: `unanswered` where
- * the registry gave no answer of its own, a failure of its own (5xx) or a wait it asks for (429), which a later run
- * may be given; anything else, a 404 or a sign-in it wants among them, is an answer, and `other`.
+ * The kind of a refusal for a registry's answer that is not the thing asked for: `unanswered` where the registry
+ * gave no answer of its own, a failure of its own (5xx) or a wait it asks for, which a later run may be given. A wait
+ * is a 429, or a 403 that says so as GitHub's rate limits do: none of its allowance left (`x-ratelimit-remaining:
+ * 0`), or a time to come back after (`retry-after`). Anything else, a 404, a sign-in it wants or any other 403 among
+ * them, is an answer, and `other`.
  */
-export const kindAt = (status: number): RefusalKind => (status >= 500 || status === 429 ? 'unanswered' : 'other');
+export function kindAt(response: Pick<Response, 'status' | 'headers'>): RefusalKind {
+  const { status, headers } = response;
+  if (status >= 500 || status === 429) return 'unanswered';
+  const waits = headers.get('x-ratelimit-remaining')?.trim() === '0' || headers.has('retry-after');
+  return status === 403 && waits ? 'unanswered' : 'other';
+}
 
 /**
  * A way to a registry whose failure to answer at all (no connection, no name, a time run out) is the step's refusal,
@@ -124,7 +131,7 @@ export function releasedAt(release: { published_at?: unknown; assets?: unknown }
 
 const json = async (get: Get, url: string): Promise<unknown> => {
   const response = await get(url);
-  if (!response.ok) throw new PinsRefused(`${url}: ${response.status}`, kindAt(response.status));
+  if (!response.ok) throw new PinsRefused(`${url}: ${response.status}`, kindAt(response));
   return JSON.parse(await response.text());
 };
 
@@ -157,7 +164,7 @@ export function registryOf(image: string): { host: string; repository: string } 
 export async function digestOf(image: string, tag: string, get: Get): Promise<string> {
   const response = await fromRegistry(image, `manifests/${tag}`, get, 'HEAD');
   if (!response.ok)
-    throw new PinsRefused(`${image}:${tag} is not in its registry (${response.status}).`, kindAt(response.status));
+    throw new PinsRefused(`${image}:${tag} is not in its registry (${response.status}).`, kindAt(response));
   const digest = response.headers.get('docker-content-digest') ?? '';
   if (!DIGEST.test(digest)) throw new PinsRefused(`${image}:${tag}'s registry gives no SHA-256 digest.`, 'other');
   return digest;
@@ -198,7 +205,7 @@ async function byDigest(image: string, path: string, get: Get): Promise<Buffer> 
   if (!DIGEST.test(digest)) throw new PinsRefused(`${image}'s ${path} names no SHA-256 digest.`, 'other');
   const response = await fromRegistry(image, path, get);
   if (!response.ok)
-    throw new PinsRefused(`${image}'s ${path} is not in its registry (${response.status}).`, kindAt(response.status));
+    throw new PinsRefused(`${image}'s ${path} is not in its registry (${response.status}).`, kindAt(response));
   const bytes = Buffer.from(await response.arrayBuffer());
   if (`sha256:${createHash('sha256').update(bytes).digest('hex')}` !== digest)
     throw new PinsRefused(`${image}'s registry answers ${path} with bytes that are not its digest's.`, 'other');

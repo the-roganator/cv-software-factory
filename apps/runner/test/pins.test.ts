@@ -599,6 +599,15 @@ describe('a tool mise pins (the factory’s moves)', () => {
       "k3d 5.9.2 is not a published release of k3d-io/k3d's.",
     );
     expect(urls[0]).toBe('https://api.github.com/repos/k3d-io/k3d/releases?per_page=100');
+    // GitHub out of its allowance says so with a 403: no answer about the release, and a later run's to read.
+    const limited = (headers: Record<string, string>) =>
+      writePins(
+        checkout({ 'mise.toml': aged, 'mise.lock': lockAt('5.8.3') }),
+        { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.1' },
+        { ...tools(mise), get: async () => new Response('{}', { status: 403, headers }) },
+      ).catch((e) => refusalOf(e).kind);
+    expect(await limited({ 'x-ratelimit-remaining': '0' })).toBe('unanswered');
+    expect(await limited({})).toBe('other');
   });
 
   it('counts a release’s age from the newest upload of its downloads (S2-L3)', async () => {
@@ -1145,6 +1154,13 @@ describe('a base image’s move', () => {
     expect(await Promise.all([500, 503, 429].map(at))).toEqual(['unanswered', 'unanswered', 'unanswered']);
     // The tag is not there, or the registry wants a sign-in: an answer.
     expect(await Promise.all([404, 403].map(at))).toEqual(['other', 'other']);
+    // A 403 that says to wait, as GitHub says its rate limits, is no answer either; any other 403 is.
+    const limited = async (headers: Record<string, string>, status = 403) =>
+      refusalOf(await digestOf('node', '24', async () => new Response(null, { status, headers })).catch((e) => e)).kind;
+    expect(await limited({ 'x-ratelimit-remaining': '0' })).toBe('unanswered');
+    expect(await limited({ 'retry-after': '60' })).toBe('unanswered');
+    expect(await limited({ 'x-ratelimit-remaining': '41' })).toBe('other');
+    expect(await limited({ 'x-ratelimit-remaining': '0' }, 404)).toBe('other');
     // A digest that is no SHA-256's is an answer too, and a wrong one.
     const odd: Get = async () => new Response(null, { headers: { 'docker-content-digest': 'md5:abc' } });
     expect(refusalOf(await digestOf('node', '24', odd).catch((e) => e))).toEqual({ kind: 'other' });

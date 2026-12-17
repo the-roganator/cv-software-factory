@@ -7,9 +7,11 @@
  * and Node's for Node's), the excepted counting for nothing (`waitDays`), and a major's days across a major that
  * clears no Critical.
  *
- * - Results that share a pin's candidates (`Found.among`: a tool's, k3s's) share one wait, the worst of the pin's
- *   findings with a fix, and each one's release is chosen by it: the newest that has waited, or where none has, the
- *   oldest, whose day can only come.
+ * - A result chosen among a pin's releases (`Found.among`: a tool's, k3s's) takes, of those that have waited the days
+ *   of the worst finding each fixes, the newest that has also waited a release's ordinary days (`waits.other`, a
+ *   major's across one), else the newest; where none has waited, the one that comes due first. So a Critical's fix
+ *   is a release a week old where one is, and one a day old only where none is. The release taken then waits as any
+ *   other does, below.
  * - A result with a release of its own (`Found.release`) waits by the worst finding that release is the fix of on its
  *   pin. One a nearer release fixes is not among them. A finding whose release another's move reaches is installable
  *   with that move, where that is sooner: a Medium an older version fixes rides a Critical's newer one, and a Medium
@@ -88,25 +90,41 @@ export function waited(
     byPin.set(key, [...(byPin.get(key) ?? []), index]);
   }
   for (const pin of byPin.values()) {
-    // One wait for the pin, and each result's release chosen by it.
-    const shared = POLICY.waitDays(pin.filter(counts).map(rating), false, waits);
+    const crossing = (target: Target, index: number) => {
+      const place = places[index];
+      return place !== undefined && isMajor(target, place.from);
+    };
+    // Each result chosen among releases takes one, by the wait each would have with every finding it fixes. The
+    // ordinary days only prefer one release to another that has waited its own: the one taken waits its own days.
     for (const index of pin) {
       const its = among[index];
       if (!its) continue;
-      const due = (each: Release) => (each.day ?? Number.NaN) + shared * DAY;
-      const ready = its.filter((each) => due(each) <= now);
-      const pick = ready[0] ?? its.reduce((a, b) => ((b.day ?? Number.NaN) < (a.day ?? Number.NaN) ? b : a));
-      fixes[index] = pick.target;
-      at[index] = due(pick);
-      days[index] = shared;
-      began[index] = pick.day;
+      const due = (each: Release, days: number) => (each.day ?? Number.NaN) + days * DAY;
+      const judged = its.map((each) => {
+        const text = targetText(each.target);
+        const fixed = pin.filter(
+          (other) =>
+            (other === index || counts(other)) &&
+            (among[other]?.some((theirs) => targetText(theirs.target) === text) ||
+              (fixes[other] !== undefined && targetText(fixes[other]) === text)),
+        );
+        const major = crossing(each.target, index);
+        return {
+          release: each,
+          at: due(each, POLICY.waitDays(fixed.map(rating), major, waits)),
+          aged: due(each, POLICY.waitDays([], major, waits)) <= now,
+        };
+      });
+      const ready = judged.filter((each) => each.at <= now);
+      const pick = ready.find((each) => each.aged) ?? ready[0] ?? judged.reduce((a, b) => (b.at < a.at ? b : a));
+      releases[index] = pick.release;
+      fixes[index] = pick.release.target;
     }
     // A major as the move names it (moves.ts's `isMajor`, by what the pin holds), so the scan's wait and the
     // move's `major`, which the pin step and the review gate read, are one rule.
     const crosses = (index: number) => {
       const target = fixes[index];
-      const place = places[index];
-      return target !== undefined && place !== undefined && isMajor(target, place.from);
+      return target !== undefined && crossing(target, index);
     };
     const own = new Map<number, number>();
     for (const index of pin) {

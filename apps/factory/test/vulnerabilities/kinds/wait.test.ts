@@ -94,23 +94,78 @@ describe('a fix’s wait', () => {
     expect(judged.days).toEqual([1, 7]);
   });
 
-  it('chooses among a pin’s releases by age: the newest that has waited, or the oldest where none has', () => {
-    const among: Release[] = [
-      { target: { kind: 'tool', tool: 'pnpm', version: '12.3.0' }, day: ago(1) },
-      { target: { kind: 'tool', tool: 'pnpm', version: '12.2.0' }, day: ago(4) },
-      { target: { kind: 'tool', tool: 'pnpm', version: '12.1.0' }, day: ago(9) },
-    ];
-    const pin: Where = { kind: 'ours', name: 'pnpm', pin: { file: 'mise.lock', line: 2 }, from: '12.0.0' };
-    expect(judge([['HIGH', { among }]], [], pin)).toMatchObject({
-      fixes: [among[1]?.target],
-      at: [ago(4) + 3 * DAY],
-      days: [3],
-      began: [ago(4)],
+  describe('chosen among a pin’s releases (a tool’s, k3s’s)', () => {
+    const tool = (version: string, days: number): Release => ({
+      target: { kind: 'tool', tool: 'pnpm', version },
+      day: ago(days),
     });
-    const young = among.slice(0, 1);
-    expect(judge([['LOW', { among: young }]], [], pin)).toMatchObject({
-      fixes: [young[0]?.target],
-      at: [ago(1) + 7 * DAY],
+    const pin: Where = { kind: 'ours', name: 'pnpm', pin: { file: 'mise.lock', line: 2 }, from: '12.0.0' };
+
+    it('takes the newest that has waited the ordinary days over a younger one that has waited its own', () => {
+      const among = [tool('12.3.0', 2), tool('12.2.0', 9), tool('12.1.0', 30)];
+      expect(judge([['CRITICAL', { among }]], [], pin)).toMatchObject({
+        fixes: [among[1]?.target],
+        at: [ago(9) + DAY],
+        days: [1],
+        began: [ago(9)],
+      });
+    });
+
+    it('takes the newest that has waited its own days where none has waited the ordinary ones', () => {
+      const among = [tool('12.3.0', 0.5), tool('12.2.0', 2), tool('12.1.0', 4)];
+      expect(judge([['CRITICAL', { among }]], [], pin)).toMatchObject({ fixes: [among[1]?.target], days: [1] });
+      expect(judge([['HIGH', { among }]], [], pin)).toMatchObject({ fixes: [among[2]?.target], days: [3] });
+    });
+
+    it('takes the one due first where none has waited', () => {
+      const among = [tool('12.3.0', 1), tool('12.2.0', 2)];
+      expect(judge([['LOW', { among }]], [], pin)).toMatchObject({ fixes: [among[1]?.target], at: [ago(2) + 7 * DAY] });
+    });
+
+    it('gives a release no shorter wait for a Critical on the pin it does not fix', () => {
+      const young = tool('12.3.0', 0.5);
+      const older = tool('12.2.0', 2);
+      // The Medium's older fix waits a Medium's week; the Critical's release, which clears it too, comes due first.
+      const judged = judge(
+        [
+          ['CRITICAL', { among: [young] }],
+          ['MEDIUM', { among: [young, older] }],
+        ],
+        [],
+        pin,
+      );
+      expect(judged.fixes).toEqual([young.target, young.target]);
+      expect(judged.at).toEqual([ago(0.5) + DAY, ago(0.5) + DAY]);
+      expect(judged.days).toEqual([1, 1]);
+    });
+
+    it('counts a release’s wait by the findings that take it', () => {
+      const young = tool('12.3.0', 2);
+      const aged = tool('12.1.0', 10);
+      // The Medium takes the aged release, the Critical the young one that also fixes the Medium.
+      const medium = judge(
+        [
+          ['MEDIUM', { among: [young, aged] }],
+          ['CRITICAL', { among: [young] }],
+        ],
+        [],
+        pin,
+      );
+      expect(medium.fixes).toEqual([aged.target, young.target]);
+      expect(medium.days).toEqual([7, 1]);
+      expect(medium.at).toEqual([ago(10) + 7 * DAY, ago(2) + DAY]);
+      // The Critical takes the aged release; the High's young one, which the Critical needs no more, waits a High's.
+      const high = judge(
+        [
+          ['CRITICAL', { among: [young, aged] }],
+          ['HIGH', { among: [young] }],
+        ],
+        [],
+        pin,
+      );
+      expect(high.fixes).toEqual([aged.target, young.target]);
+      expect(high.days).toEqual([1, 3]);
+      expect(high.at).toEqual([ago(10) + DAY, ago(2) + 3 * DAY]);
     });
   });
 

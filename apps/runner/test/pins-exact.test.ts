@@ -16,7 +16,7 @@ import { listenLocal } from '@software-factory/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { isReason, type Made, openMade, reasonOf, refusedOf, sealMade } from '../../factory/src/github/made.ts';
 import { madeRefusal } from '../../factory/src/github/pin-guard.ts';
-import { answering } from '../../factory/src/vulnerabilities/registry.ts';
+import { refusingNoAnswer } from '../../factory/src/vulnerabilities/registry.ts';
 import { newKey, readKey } from '../../factory/src/vulnerabilities/state.ts';
 import {
   type Get,
@@ -536,7 +536,7 @@ describe('the days a move waits, held by pnpm itself', { timeout: 120_000 }, () 
     expect(await kind(async () => new Response('{}', { status: 429 }))).toBe('unanswered');
     expect(
       await kind(
-        answering(async () => {
+        refusingNoAnswer(async () => {
           throw new TypeError('fetch failed');
         }),
       ),

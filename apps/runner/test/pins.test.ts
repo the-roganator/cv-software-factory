@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { answering } from '../../factory/src/vulnerabilities/registry.ts';
+import { refusingNoAnswer } from '../../factory/src/vulnerabilities/registry.ts';
 import {
   admits,
   changesManifest,
@@ -1164,8 +1164,8 @@ describe('a base image’s move', () => {
     // A digest that is no SHA-256's is an answer too, and a wrong one.
     const odd: Get = async () => new Response(null, { headers: { 'docker-content-digest': 'md5:abc' } });
     expect(refusalOf(await digestOf('node', '24', odd).catch((e) => e))).toEqual({ kind: 'other' });
-    // No answer at all, where the way to the registry is the step's (`answering`): refused, by the host alone.
-    const none = answering(async () => {
+    // No answer at all, where the way to the registry is the step's (`refusingNoAnswer`): refused, by the host alone.
+    const none = refusingNoAnswer(async () => {
       throw new TypeError('fetch failed: connect ECONNREFUSED 10.0.0.1:443 token=abc');
     });
     const error = await digestOf('ghcr.io/anchore/syft', 'v1', none).catch((e) => e);

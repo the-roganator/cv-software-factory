@@ -501,7 +501,7 @@ export async function ownExclusions(
     try {
       response = await get(`${REGISTRY}${name.replace('/', '%2F')}/${version}`);
     } catch (error) {
-      // No answer at all: the way to the registry's own refusal where it gives one (`answering`), or whatever it threw.
+      // No answer at all: the way to the registry's own refusal where it gives one (`refusingNoAnswer`), or whatever it threw.
       throw unread(firstLine(error, 100), 'unanswered');
     }
     if (!response.ok) throw unread(String(response.status), kindAt(response));

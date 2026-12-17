@@ -50,7 +50,7 @@ export function kindAt(response: Pick<Response, 'status' | 'headers'>): RefusalK
  * `unanswered`, naming the host alone: the step's `get` is made with it (scripts/derive.ts), so nothing a registry
  * does not say is a failure of no kind.
  */
-export const answering =
+export const refusingNoAnswer =
   (get: Get): Get =>
   async (url, init) => {
     try {

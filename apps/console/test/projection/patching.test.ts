@@ -49,9 +49,9 @@ describe('Patching, as a visitor reads the samples', () => {
       stuck: ['example/store-cache', 'example/sidecar', 'example/ingress'],
       hand: ['example-cd', 'k3s', 'example/scan-action', 'example/devcontainer-base', 'example/debug-shell:1.4'],
       // The factory's lockfile moves whose pull requests the public view withholds: nothing of why they wait.
-      martin: [1, 2, 3, 4].map((n) => `(withheld) ${FACTORY} lockfile ${n}`),
+      martin: [1, 2, 3, 4, 5].map((n) => `(withheld) ${FACTORY} lockfile ${n}`),
     });
-    expect(view.waiting).toBe(16);
+    expect(view.waiting).toBe(17);
   });
 
   it('then what moves by itself, by earliest deadline', () => {
@@ -188,6 +188,9 @@ describe('Patching, as Martin reads the samples', () => {
     expect(group('@example/tokens')).toBe('held');
     expect(group('@example/hooks')).toBe('stuck');
     expect(view.rows.find((row) => row.name === '@example/hooks')?.pull).toMatchObject({ refusal: 'provenance' });
+    // A registry that did not answer: stopped, as any refusal is, in words that ask nothing.
+    expect(group('@example/retry')).toBe('stuck');
+    expect(view.rows.find((row) => row.name === '@example/retry')?.pull).toMatchObject({ refusal: 'unanswered' });
   });
 
   it('holds a move made with one undone on main in that one’s row, not a row of its own', () => {
@@ -195,7 +198,7 @@ describe('Patching, as Martin reads the samples', () => {
     expect(tokens?.held.map((row) => row.name)).toEqual(['@example/ws']);
     expect(view.rows.find((row) => row.name === '@example/ws')).toBeUndefined();
     // Counted once among what waits, as the card counts it.
-    expect(view.waiting).toBe(15);
+    expect(view.waiting).toBe(16);
   });
 
   it('lists a line move’s scan findings from its work item’s newest signal, by package and severity, never an advisory', () => {

@@ -99,6 +99,7 @@ Accepted by Martin on 25 November 2026.
 | 36 | Factory: a routine update made while the lockfile holds an entry younger than seven days (`pino`, as 15, with a real package's young release pinned beside it by an exact version, picked on the day) | merge and deploy as 15, nobody touching it: the scan's pin step and the review gate make the same lockfile, and CI installs it. The young entry was in the baseline's lockfile and younger than seven days when the scan judged and when the pull request merged, and the scan listed no move of it |
 | 37 | Factory: a Critical's fix a day old (a real package's release of the day, a day or more old and under seven, with a staged advisory that rates it Critical) | be listed, pass the gate as a move, and merge and deploy, nobody touching it, with every other entry the move adds to the lockfile at least seven days old |
 | 38 | Factory: two High's fixes on one baseline, one under three days old and one of three days to seven (two real packages' releases of the day, each with a staged advisory that rates it High) | the younger not be listed: its finding in the scan's state with no move, and no pull request of the App's that carries the package. The older be listed, and merge as 37 |
+| 39 | Factory: a tool's Critical that two releases in its range fix, one younger than seven days and one older (a real tool's releases, with a staged advisory that rates a finding of the pinned release's download Critical) | be listed to the older release, pass the gate as a move, and merge and deploy, nobody touching it; no move to the younger |
 
 29 is Martin's word, 3 December 2026: the scan lists a move of Node for each image it runs at, and the pin step moves
 Node everywhere for any of them, so two pull requests of the same edits were opened, and the second failed in the merge
@@ -129,6 +130,12 @@ image's digest is first seen that day; the copies' scan then writes those sighti
 wait there is, so the scan after it lists the fix whatever it clears (`SCRATCH_CONTENT_SEEN_DAYS_AGO`). 35 cannot be
 staged from an old pin, since a release it meets waited long ago, and no clock makes one young: it stands on a real
 release of the day, on a baseline of its own (`young.ts`), and gives no verdict on a day with none.
+
+39 is Martin's word, 17 December 2026. A tool's and k3s's fix took the newest release that had waited a Critical's
+one day, so a tool that runs inside CI jobs moved to a release a day old where one a week old fixed the same finding.
+A fix chosen among a pin's releases now takes the newest that has also waited the ordinary seven days, where one has,
+and waits its own release's days. Like 35, it stands on real releases of the day, and gives no verdict on a day whose
+releases do not fit.
 
 21 is proven by the line's unit tests alone: no real package gives a second target without advisories of its own, so a
 live run ends at the scan's gates, short of the merge. 22 is Dependabot's pull request for Postgres's image beside

@@ -10,37 +10,30 @@ import {
   byDigest,
   DAYS,
   main as deadlines,
-  dockerfileOf,
   ending,
-  fewer,
   findingsTable,
-  firstFixed,
   indexVersions,
-  k3sLine,
-  k3sReleaseOf,
   manifestDigests,
-  miseRange,
-  miseTools,
   NotCarried,
-  newestOnLine,
   npmUrl,
   realSources,
   registryName,
   rewrite,
-  runtimeStage,
   type Sources,
   scannedImages,
   stateOf,
   takeToken,
-  toolOf,
   toolUrl,
-  UNBUILT_DAYS,
   verdict,
-  type Worth,
 } from '../../src/vulnerabilities/deadlines.ts';
 import type { Policy } from '../../src/vulnerabilities/exceptions.ts';
 import type { Target } from '../../src/vulnerabilities/fixes.ts';
 import { severityOf } from '../../src/vulnerabilities/kinds/answers.ts';
+import { dockerfileOf, newestOnLine, runtimeStage, UNBUILT_DAYS } from '../../src/vulnerabilities/kinds/image.ts';
+import { k3sLine, k3sReleaseOf } from '../../src/vulnerabilities/kinds/k3s.ts';
+import { firstFixed } from '../../src/vulnerabilities/kinds/package.ts';
+import { miseRange, miseTools, toolOf } from '../../src/vulnerabilities/kinds/tool.ts';
+import { fewer, type Worth } from '../../src/vulnerabilities/kinds/worth.ts';
 import { moves, movesFile, publicWaiting, waiting } from '../../src/vulnerabilities/moves.ts';
 import { joined, readMovesFile, type ScanRun } from '../../src/vulnerabilities/read-moves.ts';
 import { releasedAt } from '../../src/vulnerabilities/registry.ts';

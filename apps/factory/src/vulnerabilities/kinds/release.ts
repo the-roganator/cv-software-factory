@@ -10,8 +10,11 @@
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
+import type { Waits } from '../../../../../policy/vulnerabilities.ts';
 import type { Target } from '../fixes.ts';
 import type { Kind } from '../inventory.ts';
+
+const DAY = 86_400_000;
 
 /** A release a pin could move to. */
 export interface Release {
@@ -58,6 +61,23 @@ export interface Where {
   name: string;
   pin: { file: string; line: number };
   from: string;
+}
+
+/**
+ * Of a pin's releases, newest first, those its fix is looked for among, newest first: for each wait a fix may have (a
+ * Critical's, a High's, any other's), the newest few that have waited it and the oldest few that have not. Never the
+ * newest few alone: where a project releases faster than a wait, those would all be too young every day, and the fix
+ * would never come due. And not by the longest wait alone: a Critical's fix a day old would go unread behind a week
+ * of older releases.
+ */
+export function byAge<T extends { day: number }>(newestFirst: T[], few: number, waits: Waits, now: number): T[] {
+  const picked = new Set<T>();
+  for (const days of new Set([waits.critical, waits.high, waits.other])) {
+    const old = newestFirst.filter((each) => each.day + days * DAY <= now);
+    const young = newestFirst.filter((each) => each.day + days * DAY > now);
+    for (const each of [...young.slice(-few), ...old.slice(0, few)]) picked.add(each);
+  }
+  return newestFirst.filter((each) => picked.has(each));
 }
 
 /** How many versions of one chart's major, or of a tool's range, are tried for a fix, newest first, at most. */

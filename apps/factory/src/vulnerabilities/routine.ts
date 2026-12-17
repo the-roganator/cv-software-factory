@@ -80,10 +80,12 @@
  */
 import type { Left, Waits } from '../../../../policy/vulnerabilities.ts';
 import { repositoryOfImage } from '../repositories.ts';
-import { K3S_IMAGE, k3sLine, newestOf, newestOnLine, pool, type Sources } from './deadlines.ts';
+import { pool, type Sources } from './deadlines.ts';
 import { dayText, readTarget, type Target, targetText, writable } from './fixes.ts';
 import { type Chart, isFixture } from './inventory.ts';
 import { EARLIEST, type PackageVersions } from './kinds/answers.ts';
+import { newestOf, newestOnLine } from './kinds/image.ts';
+import { K3S_IMAGE, k3sLine } from './kinds/k3s.ts';
 import { CANDIDATES, type Where } from './kinds/release.ts';
 import { type Behind, isMajor, isRoutine, type Move, type Pin, pinKey, type RoutineWait } from './moves.ts';
 import { satisfies } from './node.ts';

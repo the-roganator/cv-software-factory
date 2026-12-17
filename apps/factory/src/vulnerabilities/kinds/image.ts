@@ -1,0 +1,315 @@
+/**
+ * An image: a tag and its digest, wherever one is pinned.
+ *
+ * - **Where its pin is**: its own line (a third-party image under `deploy/`, a Dockerfile's `FROM`, an image a
+ *   workflow names); for an image of ours, the `FROM` of its Dockerfile's runtime stage, which brings what the image
+ *   has; for a chart's image one of its values files pins, that line.
+ * - **What fixes a finding**: the newest tag on the pin's line (`newestOnLine`), found as `scripts/ci-images.sh`'s
+ *   `newest` finds it, or for a tag that is not a version the image it names now, once that image has not the finding
+ *   and is better than the pin (`worth.ts`); else the newest below it on the line that is, `TRIED` scanned at most.
+ *   Its day is the time it says it was made, and its wait counts from the scan's first sight of its digest, since
+ *   both are its publisher's to write. One that runs Node brings its Node (`node.ts`'s `brought`). A tag that is
+ *   not a version, whose image nobody has made for `UNBUILT_DAYS`, is a line no longer built: a move with no target.
+ * - **Whether a kept fix is still there**: its tag among its repository's tags, and its digest still served, asked
+ *   for by the digest itself as the pin step asks (apps/runner/src/pins.ts's `servedAt`).
+ * - **How its move is written**: by an edit of its line (github/pin-edit.ts), a tag and its digest; by the pin step
+ *   where it brings another pin with it (registry.ts's `bringsPins`: `moveImage`, with the Node it runs or its
+ *   library); and an image of ours never, which `build.yml` pins.
+ *
+ * Node runs this with no dependencies, from a sparse checkout of this repository.
+ */
+import { repositoryOf, splitReference } from '../reference.ts';
+import type { Finding } from '../sarif.ts';
+import { isAnswer, type ReadTarget } from '../scan.ts';
+import { compareTags } from '../versions.ts';
+import { type Answers, findingKey, firstLine, type Scanned } from './answers.ts';
+import type { Node } from './node.ts';
+import { type Found, TRIED, type Where } from './release.ts';
+import type { Comparison } from './worth.ts';
+
+const DAY = 86_400_000;
+
+/** How old a non-version tag's image may be and still be a line someone builds. */
+export const UNBUILT_DAYS = 180;
+
+/** Whether two references name one repository, Docker Hub's written with its registry or without. */
+const bareName = (reference: string) => reference.replace(/^docker\.io\/(library\/)?/, '');
+
+/** Whether two references name one image: the same repository and tag (or digest). */
+export const sameImage = (a: string, b: string) => bareName(a) === bareName(b);
+
+export const sameRepository = (a: string, b: string) => bareName(repositoryOf(a)) === bareName(repositoryOf(b));
+
+/** A reference's name and tag, its digest left off. */
+export function nameAndTag(reference: string) {
+  const { repository, tag } = splitReference(reference);
+  return { repository, tag };
+}
+
+/** What an image pins, as a move's `from`: its tag, or its digest when it has none. */
+export const pinned = (reference: string) => {
+  const { tag, digest } = splitReference(reference);
+  return tag ?? digest ?? reference;
+};
+
+/** A tag's line, or undefined for a tag that is not a version. */
+function tagLine(tag: string) {
+  const head = tag.split('-')[0] ?? '';
+  const prefix = /^\D*/.exec(head)?.[0] ?? '';
+  const version = head.slice(prefix.length);
+  if (!/^v?$/.test(prefix) || !/^\d+(\.\d+)*$/.test(version)) return undefined;
+  const suffix = tag.slice(prefix.length + version.length);
+  const [major, ...rest] = version.split('.');
+  const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return {
+    prefix,
+    pattern: new RegExp(`^${prefix}${major}${rest.map(() => '\\.[0-9]+').join('')}${literal(suffix)}$`),
+  };
+}
+
+/**
+ * The newest tag on a tag's line, as `scripts/ci-images.sh`'s `newest` finds it: the same first number, as many
+ * numbers, and the same prefix (none or `v`) and suffix (24.21.0-alpine3.24 → 24.x.y-alpine3.24), the tag Dependabot
+ * would move the pin to. Undefined for a tag that is not a version.
+ */
+export function newestOnLine(tag: string, tags: string[]) {
+  const line = tagLine(tag);
+  if (!line) return undefined;
+  return tags
+    .filter((each) => line.pattern.test(each))
+    .sort(compareTags)
+    .at(-1);
+}
+
+/**
+ * What a pin's tag names now: for a version, the newest tag on its line (`newestOnLine`), and for any other tag, that
+ * tag, whose image is what it names today; undefined for a pin with no tag. The one way a target is resolved: the scan
+ * takes a fix from it, and the pin watch writes the target it names.
+ */
+export async function newestOf(pin: string, listTags: (repository: string) => Promise<string[]>) {
+  const { repository, tag } = nameAndTag(pin);
+  if (!tag) return undefined;
+  // A version's newest on its line; any other tag, the image it names now.
+  if (!tagLine(tag)) return { reference: `${repository}:${tag}`, tag, version: false };
+  const latest = newestOnLine(tag, await listTags(repository)) ?? tag;
+  return { reference: `${repository}:${latest}`, tag: latest, version: true };
+}
+
+/** The image a Dockerfile's last stage is built on, following its stages back to the one that names an image. */
+export function runtimeStage(dockerfile: string) {
+  const joined = dockerfile.replace(/\\\r?\n/g, ' ');
+  const stages: { image: string; alias?: string | undefined }[] = [];
+  for (const line of joined.split('\n')) {
+    const from = /^\s*FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?\s*$/i.exec(line);
+    if (from?.[1]) stages.push({ image: from[1], alias: from[2]?.toLowerCase() });
+  }
+  let image = stages.at(-1)?.image;
+  for (let hops = 0; image && hops < stages.length; hops++) {
+    const earlier = stages.find((stage) => stage.alias === image?.toLowerCase());
+    if (!earlier) return image;
+    image = earlier.image;
+  }
+  return undefined;
+}
+
+/**
+ * The Dockerfile that builds an image of ours, by the names `build.yml` gives them: `<name>` from `apps/<name>/Dockerfile`,
+ * `<a>-<b>` from `apps/<a>/Dockerfile.<b>` or `apps/<b>/Dockerfile`, or the repository's own `Dockerfile`.
+ */
+export function dockerfileOf(image: string, exists: (path: string) => boolean) {
+  const name = repositoryOf(image).split('/').at(-1) ?? '';
+  const [a, ...b] = name.split('-');
+  const rest = b.join('-');
+  const candidates = [
+    `apps/${name}/Dockerfile`,
+    ...(rest ? [`apps/${a}/Dockerfile.${rest}`, `apps/${rest}/Dockerfile`] : []),
+    'Dockerfile',
+  ];
+  return candidates.find(exists);
+}
+
+/** The line a Dockerfile's `FROM <image>` is on, or 0. */
+const fromLine = (dockerfile: string, image: string) =>
+  dockerfile
+    .split('\n')
+    .findIndex((line) =>
+      new RegExp(`^\\s*FROM\\s+(?:--\\S+\\s+)*${image.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s|$)`, 'i').test(line),
+    ) + 1;
+
+/** The runtime stage of an image of ours: the image it is built on, and where its Dockerfile names it. */
+export interface Stage {
+  image: string;
+  dockerfile: string;
+  line: number;
+}
+
+/** What an image is made over: the day's answers, the comparison with the pin, the time and the log. */
+export interface ImageReading {
+  answers: Pick<Answers, 'file' | 'tags' | 'digest' | 'head' | 'scanned'>;
+  compare: Pick<Comparison, 'counted' | 'better'>;
+  now: number;
+  log(line: string): void;
+}
+
+type Candidate = NonNullable<Awaited<ReturnType<typeof newestOf>>>;
+
+export function images({ answers, compare, now, log }: ImageReading, node: Pick<Node, 'brought'>) {
+  const stages = new Map<string, Stage | undefined>();
+  /** The pin whose line brings a target's image findings: its Dockerfile's runtime stage, for an image of ours. */
+  const stageOf = (target: ReadTarget) => {
+    if (stages.has(target.key)) return stages.get(target.key);
+    let stage: Stage | undefined;
+    if (target.kind === 'ours') {
+      const dockerfile = dockerfileOf(target.image ?? '', (path) => answers.file(path) !== undefined);
+      const text = dockerfile ? (answers.file(dockerfile) ?? '') : '';
+      const image = dockerfile ? runtimeStage(text) : undefined;
+      if (dockerfile && image) stage = { image, dockerfile, line: fromLine(text, image) || 1 };
+      else
+        log(
+          `::warning::No Dockerfile's runtime stage was found for ${repositoryOf(target.image ?? '')}: its image findings have no fix to count from.`,
+        );
+    }
+    stages.set(target.key, stage);
+    return stage;
+  };
+  /** The reference a target's pin holds: its own, or its runtime stage's for an image of ours. */
+  const pinOf = (target: ReadTarget) => (target.kind === 'ours' ? stageOf(target)?.image : target.image);
+  /**
+   * The tags a pin's fix is looked for at, newest first: what its tag names now (`newestOf`), then for a version the
+   * tags below that on its line and above the pin's own, `TRIED` in all at most.
+   */
+  const candidatesOf = async (pin: string): Promise<Candidate[]> => {
+    const first = await newestOf(pin, answers.tags);
+    if (!first) return [];
+    const { repository, tag = '' } = nameAndTag(pin);
+    const line = first.version ? tagLine(tag) : undefined;
+    if (!line) return [first];
+    const below = (await answers.tags(repository))
+      .filter((each) => line.pattern.test(each) && compareTags(each, first.tag) < 0 && compareTags(each, tag) > 0)
+      .sort((a, b) => compareTags(b, a))
+      .slice(0, TRIED - 1);
+    return [first, ...below.map((each) => ({ reference: `${repository}:${each}`, tag: each, version: true }))];
+  };
+  const picks = new Map<
+    string,
+    Promise<{ latest: Candidate; image: Scanned; tried: Scanned[]; better: boolean } | undefined>
+  >();
+  /**
+   * The image a pin's fix is: the newest of its candidates that is better than the pin, each pin once. Where none is,
+   * the newest, marked so, with every image tried. A pin with nothing counted has nothing a candidate could have
+   * fewer of, so only the newest is read.
+   */
+  const pickOf = (pin: string) => {
+    let once = picks.get(pin);
+    if (!once) {
+      once = (async () => {
+        const all = await candidatesOf(pin);
+        const candidates = compare.counted(pin) ? all : all.slice(0, 1);
+        const tried: Scanned[] = [];
+        for (const latest of candidates) {
+          const image = await answers.scanned(latest.reference, true);
+          tried.push(image);
+          if (compare.better(pin, image)) return { latest, image, tried, better: true };
+        }
+        const [latest] = candidates;
+        const [image] = tried;
+        return latest && image ? { latest, image, tried, better: false } : undefined;
+      })();
+      picks.set(pin, once);
+    }
+    return once;
+  };
+  const served = new Map<string, Promise<boolean>>();
+  /** Whether a registry still serves a digest: false only on its answer that it does not, or with another. */
+  const serves = (repository: string, digest: string) => {
+    const reference = `${repository}@${digest}`;
+    let once = served.get(reference);
+    if (!once) {
+      once = answers.head(reference).then(
+        (answer) => answer === digest,
+        (error: unknown) => {
+          if (isAnswer(error)) return false;
+          log(
+            `::warning::The digest of ${reference} could not be read (${firstLine(error) ?? ''}): a fix kept there stands today.`,
+          );
+          return true;
+        },
+      );
+      served.set(reference, once);
+    }
+    return once;
+  };
+  return {
+    stageOf,
+    pinOf,
+
+    /**
+     * Where a target's image is pinned, and what it pins now. `own` is the item's pin, and `listed` its name on the
+     * list: a chart's image one of its values files pins is named with its chart.
+     */
+    where(target: ReadTarget, own: Where['pin'], listed = target.name): Where {
+      const stage = target.kind === 'ours' ? stageOf(target) : undefined;
+      if (stage)
+        return {
+          kind: 'dockerfile',
+          name: repositoryOf(stage.image),
+          pin: { file: stage.dockerfile, line: stage.line },
+          from: pinned(stage.image),
+        };
+      if (target.kind === 'chart' && target.chart && target.pin)
+        return {
+          kind: 'chart',
+          name: `${listed ?? target.chart.release}: ${repositoryOf(target.image ?? '')}`,
+          pin: target.pin,
+          from: pinned(target.image ?? ''),
+        };
+      return { kind: target.kind, name: repositoryOf(target.image ?? ''), pin: own, from: pinned(target.image ?? '') };
+    },
+
+    /** The image that fixes a finding of a target's pin, the day it says it was made, and the Node it brings. */
+    async fix(finding: Finding, target: ReadTarget): Promise<Found | undefined> {
+      const pin = pinOf(target) ?? '';
+      const pick = await pickOf(pin);
+      if (!pick) return undefined;
+      const { latest, image } = pick;
+      const key = findingKey(finding.package, finding.advisory);
+      // No candidate better than the pin is no fix today: said by the pin's name where one no longer has the finding.
+      if (!pick.better && pick.tried.some((each) => !each.has.has(key)))
+        return { refused: `${repositoryOf(pin)} ${pinned(pin)}` };
+      if (!image.has.has(key)) {
+        // An image that runs Node brings its Node, which waits its days from its own release.
+        const brings = await node.brought(latest.reference);
+        if (brings === undefined) return undefined;
+        return {
+          release: {
+            target: { kind: 'image', tag: latest.tag, digest: await answers.digest(latest.reference) },
+            // An image that gives no time it was made is installable from now, the day the scan first saw it without
+            // the finding: the state keeps that day for every run after (deadlines.ts's `fixesOf` takes the earlier).
+            day: image.created ?? now,
+            sighted: true,
+            brings,
+          },
+        };
+      }
+      // A tag that is not a version, whose image nobody has made for half a year: a line no longer built.
+      if (!latest.version && image.created !== undefined && now - image.created > UNBUILT_DAYS * DAY)
+        return { unbuilt: image.created };
+      return undefined;
+    },
+
+    /**
+     * What of a fix the last run kept its registry no longer has, or nothing: its tag, no longer listed, or its
+     * digest, no longer served under the pin's repository.
+     */
+    async gone(kept: { tag: string; digest: string }, target: ReadTarget) {
+      const { repository } = nameAndTag(pinOf(target) ?? '');
+      if (!repository) return undefined;
+      if (!(await answers.tags(repository)).includes(kept.tag))
+        return { name: `${repository}:${kept.tag}`, what: 'listed' };
+      if (await serves(repository, kept.digest)) return undefined;
+      return { name: `${repository}@${kept.digest}`, what: 'served' };
+    },
+  };
+}
+
+export type Images = ReturnType<typeof images>;

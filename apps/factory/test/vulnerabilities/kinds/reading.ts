@@ -1,0 +1,142 @@
+import type { Waits } from '../../../../../policy/vulnerabilities.ts';
+import type { Chart } from '../../../src/vulnerabilities/inventory.ts';
+import { type Answers, answering, type Registries } from '../../../src/vulnerabilities/kinds/answers.ts';
+import type { Finding, Severity } from '../../../src/vulnerabilities/sarif.ts';
+import type { ReadTarget, TrivyReport } from '../../../src/vulnerabilities/scan.ts';
+
+/**
+ * What a kind's own tests read: a handful of answers written out, and nothing of the scan. Anything a test did not
+ * write is an answer that is none, so a kind that asks for more than its test gave it fails on what it found.
+ */
+export const DAY = 86_400_000;
+export const NOW = Date.parse('2026-11-10T04:30:00Z');
+export const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
+export const digest = (letter: string) => `sha256:${letter.repeat(64)}`;
+/** The tests' own table: a Critical's fix waits 1 day, a High's 3, any other 7, a major 14. */
+export const WAITS: Waits = { critical: 1, high: 3, other: 7, major: 14, slackHours: 0 };
+
+/** The registries' answers, each by what is asked. */
+export interface World {
+  files?: Record<string, string>;
+  tags?: Record<string, string[]>;
+  /** Each reference's index digest. */
+  digests?: Record<string, string>;
+  /** Each image as Trivy reads it: when it was made, and the findings it has, as `<package> <advisory> [severity]`. */
+  images?: Record<string, { created?: string; has?: string[] }>;
+  /** When npm published `<name>@<version>`. */
+  published?: Record<string, string>;
+  releases?: { version: string; date: string }[];
+  /** The Node release the image at `<repository>@<digest>` runs. */
+  runs?: Record<string, string>;
+  charts?: Record<string, { version: string; created: string }[]>;
+  /** What `<chart>@<version>` renders: its images, one a line. */
+  renders?: Record<string, string>;
+  toolReleases?: Record<string, { version: string; published: string }[]>;
+  /** What the download of `<tool>@<version>` has. */
+  tools?: Record<string, string[]>;
+  k3s?: Record<string, { published: string; images: string[] }>;
+}
+
+const report = (image: { created?: string; has?: string[] }): TrivyReport => ({
+  Metadata: { ImageConfig: image.created === undefined ? {} : { created: image.created } },
+  Results: [
+    {
+      Target: 'image',
+      Type: 'debian',
+      Vulnerabilities: (image.has ?? []).map((each) => {
+        const [PkgName = '', VulnerabilityID = '', Severity = 'HIGH'] = each.split(' ');
+        return { PkgName, VulnerabilityID, Severity };
+      }),
+    },
+  ],
+});
+
+/** The world as the registries answer it, with everything asked of them, in order. */
+export function registries(world: World): { sources: Registries; asked: string[] } {
+  const asked: string[] = [];
+  const answer = <T>(what: string, found: T | undefined): T => {
+    asked.push(what);
+    if (found === undefined) throw new Error(`${what}: nothing answers`);
+    return found;
+  };
+  const sources: Registries = {
+    published: async (name, version) => {
+      asked.push(`published ${name}@${version}`);
+      return world.published?.[`${name}@${version}`];
+    },
+    releases: async () => answer('releases', world.releases),
+    tags: async (repository) => answer(`tags ${repository}`, world.tags?.[repository]),
+    image: async (reference) => report(answer(`image ${reference}`, world.images?.[reference])),
+    digest: async (reference) => answer(`digest ${reference}`, world.digests?.[reference]),
+    chartVersions: async (_repo, chart) => answer(`chart ${chart}`, world.charts?.[chart]),
+    render: async (chart) =>
+      `${answer(`render ${chart.chart}@${chart.version}`, world.renders?.[`${chart.chart}@${chart.version}`])
+        .split('\n')
+        .map((image) => `image: ${image}`)
+        .join('\n')}\n`,
+    toolReleases: async (tool) => answer(`releases ${tool}`, world.toolReleases?.[tool]),
+    tool: async (tool, version) => {
+      asked.push(`tool ${tool}@${version}`);
+      const has = world.tools?.[`${tool}@${version}`];
+      return has && report({ has });
+    },
+    k3s: async (release) => {
+      asked.push(`k3s ${release}`);
+      return world.k3s?.[release];
+    },
+    node: async (image, at) => {
+      asked.push(`node ${image}@${at}`);
+      return world.runs?.[`${image}@${at}`];
+    },
+    file: (path) => world.files?.[path],
+  };
+  return { sources, asked };
+}
+
+/** The day's answers over a world, with what was asked and what the log was told. */
+export function reading(world: World): { answers: Answers; asked: string[]; said: string[]; log(line: string): void } {
+  const { sources, asked } = registries(world);
+  const said: string[] = [];
+  const log = (line: string) => void said.push(line);
+  return { answers: answering(sources, log), asked, said, log };
+}
+
+/** A finding of a package in an item. */
+export const finding = (
+  item: string,
+  advisory: string,
+  severity: Severity = 'HIGH',
+  more: Partial<Finding> = {},
+): Finding => ({
+  item,
+  label: item,
+  file: 'deploy/base/example.yaml',
+  line: 1,
+  type: 'debian',
+  package: 'openssl',
+  installed: '3.0.0',
+  fixed: '3.0.1',
+  advisory,
+  severity,
+  ...more,
+});
+
+/** A third-party image on the scan's list, pinned where it is named. */
+export const imageTarget = (image: string, more: Partial<ReadTarget> = {}): ReadTarget => ({
+  key: image,
+  kind: 'third-party',
+  file: 'deploy/base/example.yaml',
+  label: image,
+  image,
+  line: 1,
+  ...more,
+});
+
+export const chartOf = (version: string, more: Partial<Chart> = {}): Chart => ({
+  repo: 'https://charts.example.org',
+  chart: 'example',
+  version,
+  release: 'example-app',
+  values: [],
+  ...more,
+});

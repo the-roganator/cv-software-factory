@@ -94,19 +94,18 @@ import { retried } from '../gates/retry.ts';
 import { type Alert, alertsIn, isOurs, realApi } from './alerts.ts';
 import { judge as excepting, type Policy } from './exceptions.ts';
 import { dayText, type Fix, type MoveTag, readFix, readTarget, type Target, targetText, writable } from './fixes.ts';
-import { identity, type Kind } from './inventory.ts';
+import type { Kind } from './inventory.ts';
 import {
   answering,
-  findingKey,
   firstLine,
   type PackageVersions,
   type Registries,
   severityOf,
   time,
   Unanswered,
-  worst,
 } from './kinds/answers.ts';
-import { CANDIDATES, type Found, type Release, TRIED, type Where } from './kinds/release.ts';
+import { fitsRoute, kindsOf, type Route } from './kinds/kinds.ts';
+import type { Found, Where } from './kinds/release.ts';
 import { waited } from './kinds/wait.ts';
 import { counted, dayOf, type MemoCount, memoised, readMemo, writeMemo } from './memo.ts';
 import {
@@ -125,9 +124,8 @@ import {
   type ScannedImage,
   waiting,
 } from './moves.ts';
-import { satisfies } from './node.ts';
 import { DIGEST, hasRegistry, repositoryOf, splitReference } from './reference.ts';
-import { nodeInImage, PinsRefused, releasedAt, runsNode } from './registry.ts';
+import { nodeInImage, PinsRefused, releasedAt } from './registry.ts';
 import { type Listing, type Lookups, recorded, routine, summary as routineSummary } from './routine.ts';
 import {
   alertKey,
@@ -141,16 +139,7 @@ import {
   type Severity,
   sarif,
 } from './sarif.ts';
-import {
-  apiVersionsOf,
-  type Handoff,
-  isAnswer,
-  PULL_WAITS,
-  type ReadTarget,
-  realTools,
-  targetName,
-  trivyPin,
-} from './scan.ts';
+import { apiVersionsOf, type Handoff, PULL_WAITS, type ReadTarget, realTools, targetName, trivyPin } from './scan.ts';
 import {
   contentWaits,
   fixOf,
@@ -170,7 +159,6 @@ import {
   sightings,
   waitMs,
 } from './state.ts';
-import { compareTags, compareVersions, isPrerelease, majorOf } from './versions.ts';
 
 export { compareVersions } from './versions.ts';
 
@@ -185,45 +173,6 @@ const PNPM_DEFAULT_MINUTES = 24 * 60;
 
 const NODE_INDEX = 'https://nodejs.org/dist/index.json';
 
-/** Trivy's types of an npm package. */
-const NPM_TYPES = new Set(['pnpm', 'npm', 'yarn', 'node-pkg']);
-
-/** k3s's node image, whose tags name its releases (`v1.37.1-k3s1` for `v1.37.1+k3s1`). */
-export const K3S_IMAGE = 'rancher/k3s';
-
-/**
- * The k3s releases after a pinned one on its line, oldest first, from the node image's tags (`v1.37.2-k3s1` is
- * `v1.37.2+k3s1`): the same Kubernetes minor, any build, no release candidate. Moving to another minor is an upgrade
- * of Kubernetes, not the fix.
- */
-export function k3sLine(pinned: string, tags: string[]) {
-  const [, minor] = /^(v\d+\.\d+)\.\d+\+k3s\d+$/.exec(pinned) ?? [];
-  if (!minor) return [];
-  const pinnedTag = pinned.replace('+k3s', '-k3s');
-  return tags
-    .filter((tag) => /^v\d+\.\d+\.\d+-k3s\d+$/.test(tag) && tag.startsWith(`${minor}.`))
-    .filter((tag) => compareTags(tag, pinnedTag) > 0)
-    .sort(compareTags)
-    .map((tag) => tag.replace('-k3s', '+k3s'));
-}
-
-/** Whether two references name one repository, Docker Hub's written with its registry or without. */
-const bareName = (reference: string) => reference.replace(/^docker\.io\/(library\/)?/, '');
-
-/** Whether two references name one image: the same repository and tag (or digest). */
-const sameImage = (a: string, b: string) => bareName(a) === bareName(b);
-
-const sameRepository = (a: string, b: string) => {
-  const bare = (reference: string) => repositoryOf(reference).replace(/^docker\.io\/(library\/)?/, '');
-  return bare(a) === bare(b);
-};
-
-/** A k3s release's version, from the URL of its list of images (inventory.ts's `list`). */
-export function k3sReleaseOf(list: string) {
-  const version = /^https:\/\/github\.com\/k3s-io\/k3s\/releases\/download\/([^/]+)\/k3s-images\.txt$/.exec(list)?.[1];
-  return version ? decodeURIComponent(version) : undefined;
-}
-
 /** What the deadlines are read from, so the tests give recorded answers instead: what the kinds read, and the days. */
 export interface Sources extends Registries {
   /** An image's index digest, and every platform manifest it lists (none for a single manifest). */
@@ -235,143 +184,6 @@ export interface Sources extends Registries {
    * run), no run that kept one, or one that does not open. Absent, there is none.
    */
   state?(): Promise<{ state: State } | { none: string }>;
-}
-
-/**
- * The first fixed version above what is installed, from Trivy's list of fixed versions, or undefined. Never a
- * pre-release, as a routine update's target never is: a fix one alone has is none yet.
- */
-export function firstFixed(installed: string, fixed: string | undefined) {
-  if (!fixed) return undefined;
-  const [lowest] = installed.split(', ').filter(Boolean).sort(compareVersions);
-  return fixed
-    .split(/,\s*/)
-    .map((version) => version.trim())
-    .filter(
-      (version) => /^v?\d/.test(version) && !isPrerelease(version) && (!lowest || compareVersions(version, lowest) > 0),
-    )
-    .sort(compareVersions)[0];
-}
-
-type Route = 'npm' | 'node' | 'image' | 'tool' | 'none';
-
-/**
- * The targets each route gives a fix: a package's version through npm, Node's release, an image's pin moved (its
- * tag, a chart's version, k3s's release, or a line no longer built), a tool's release; and nothing where the fix has no
- * route. A fix the last run kept stands only on a route that gives its kind (`assess`): one kept through npm says
- * nothing of a copy of the package this run finds only in an image of ours, whose stage's pin it would be moved on.
- */
-const ROUTE_TARGETS: Record<Route, readonly Target['kind'][]> = {
-  npm: ['version'],
-  node: ['version'],
-  image: ['image', 'chart', 'k3s', 'unbuilt'],
-  tool: ['tool'],
-  none: [],
-};
-
-/** Whether a fix the last run kept fits the route this run takes to the result's fix; a result of no item, any. */
-const fitsRoute = (route: Route | undefined, target: Target) =>
-  route === undefined || ROUTE_TARGETS[route].includes(target.kind);
-
-/** How a finding's fix reaches us: through npm, Node's releases, a newer image on its pin's line, or a tool's release. */
-function routeOf(
-  finding: Pick<Finding, 'type'>,
-  kind: ReadTarget['kind'],
-  fromBase = false,
-  inLockfile = false,
-  fromTool = false,
-): Route {
-  if (finding.type === 'node') return 'node';
-  if (kind === 'lockfile') return 'npm';
-  if (kind !== 'ours') return 'image';
-  // An image of ours: what its runtime stage's image has comes with a newer one; an npm package a lockfile of ours
-  // resolves, through npm; one a tool in mise.toml brings, with the tool's release; anything else its Dockerfile adds
-  // itself, which no newer base brings, has no fix to count from.
-  if (fromBase) return 'image';
-  if (NPM_TYPES.has(finding.type) && inLockfile) return 'npm';
-  return fromTool ? 'tool' : 'none';
-}
-
-/** A reference's name and tag, its digest left off. */
-function nameAndTag(reference: string) {
-  const { repository, tag } = splitReference(reference);
-  return { repository, tag };
-}
-
-/**
- * The newest tag on a tag's line, as `scripts/ci-images.sh`'s `newest` finds it: the same first number, as many
- * numbers, and the same prefix (none or `v`) and suffix (24.21.0-alpine3.24 → 24.x.y-alpine3.24), the tag Dependabot
- * would move the pin to. Undefined for a tag that is not a version.
- */
-export function newestOnLine(tag: string, tags: string[]) {
-  const line = tagLine(tag);
-  if (!line) return undefined;
-  return tags
-    .filter((each) => line.pattern.test(each))
-    .sort(compareTags)
-    .at(-1);
-}
-
-/**
- * What a pin's tag names now: for a version, the newest tag on its line (`newestOnLine`), and for any other tag, that
- * tag, whose image is what it names today; undefined for a pin with no tag. The one way a target is resolved: the scan
- * takes a fix from it, and the pin watch writes the target it names.
- */
-export async function newestOf(pin: string, listTags: (repository: string) => Promise<string[]>) {
-  const { repository, tag } = nameAndTag(pin);
-  if (!tag) return undefined;
-  // A version's newest on its line; any other tag, the image it names now.
-  if (!tagLine(tag)) return { reference: `${repository}:${tag}`, tag, version: false };
-  const latest = newestOnLine(tag, await listTags(repository)) ?? tag;
-  return { reference: `${repository}:${latest}`, tag: latest, version: true };
-}
-
-/** A tag's line, or undefined for a tag that is not a version. */
-function tagLine(tag: string) {
-  const head = tag.split('-')[0] ?? '';
-  const prefix = /^\D*/.exec(head)?.[0] ?? '';
-  const version = head.slice(prefix.length);
-  if (!/^v?$/.test(prefix) || !/^\d+(\.\d+)*$/.test(version)) return undefined;
-  const suffix = tag.slice(prefix.length + version.length);
-  const [major, ...rest] = version.split('.');
-  const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return {
-    prefix,
-    pattern: new RegExp(`^${prefix}${major}${rest.map(() => '\\.[0-9]+').join('')}${literal(suffix)}$`),
-  };
-}
-
-/** The image a Dockerfile's last stage is built on, following its stages back to the one that names an image. */
-export function runtimeStage(dockerfile: string) {
-  const joined = dockerfile.replace(/\\\r?\n/g, ' ');
-  const stages: { image: string; alias?: string | undefined }[] = [];
-  for (const line of joined.split('\n')) {
-    const from = /^\s*FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?\s*$/i.exec(line);
-    if (from?.[1]) stages.push({ image: from[1], alias: from[2]?.toLowerCase() });
-  }
-  let image = stages.at(-1)?.image;
-  for (let hops = 0; image && hops < stages.length; hops++) {
-    const earlier = stages.find((stage) => stage.alias === image?.toLowerCase());
-    if (!earlier) return image;
-    image = earlier.image;
-  }
-  return undefined;
-}
-
-/**
- * The Dockerfile that builds an image of ours, by the names `build.yml` gives them: `<name>` from `apps/<name>/Dockerfile`,
- * `<a>-<b>` from `apps/<a>/Dockerfile.<b>` or `apps/<b>/Dockerfile`, or the repository's own `Dockerfile`.
- */
-export function dockerfileOf(image: string, exists: (path: string) => boolean) {
-  const name = repositoryOf(image).split('/').at(-1) ?? '';
-  const [a, ...b] = name.split('-');
-  const rest = b.join('-');
-  const candidates = [
-    `apps/${name}/Dockerfile`,
-    ...(rest ? [`apps/${a}/Dockerfile.${rest}`, `apps/${rest}/Dockerfile`] : []),
-    'Dockerfile',
-  ];
-  return candidates.find(exists);
 }
 
 /** The parts of a finding, or an alert, that a clock is matched by: never its line, its version or its digest. */
@@ -447,77 +259,6 @@ export interface Row {
   bucket: Bucket;
 }
 
-/** How old a non-version tag's image may be and still be a line someone builds. */
-export const UNBUILT_DAYS = 180;
-
-/** How many majors past a chart's pinned one are rendered for a fix, at most. */
-const CHART_MAJORS = 3;
-
-/** How many findings an image has at each severity, each package and advisory once. */
-export type Worth = Record<Severity, number>;
-
-/**
- * Whether a candidate is better than the pin, worst kind first: at the first severity where their counts differ,
- * Critical down to the last `SEVERITIES` lists, it has fewer. So a pin with no Critical and no High still moves for
- * a Medium or a Low it clears, and one that only trades a finding for another as bad, equal at every severity, does
- * not: nothing is gained.
- */
-export const fewer = (candidate: Worth, pin: Worth) => {
-  const differs = SEVERITIES.find((severity) => candidate[severity] !== pin[severity]);
-  return differs !== undefined && candidate[differs] < pin[differs];
-};
-
-/** A tool in mise.toml whose release brings a package into an image of ours, from where Trivy found it (`opt/pnpm/…`). */
-export function toolOf(path: string | undefined, tools: string[]) {
-  const name = /^\/?opt\/([\w.-]+)\//.exec(path ?? '')?.[1];
-  return name && tools.includes(name) ? name : undefined;
-}
-
-/** The tools mise.lock holds, with each one's version. */
-export function miseTools(lock: string | undefined) {
-  const found = new Map<string, string>();
-  let tool: string | undefined;
-  for (const line of (lock ?? '').split('\n')) {
-    const header = /^\[\[tools\.([\w.-]+|"[^"]+")\]\]$/.exec(line.trim());
-    if (header?.[1]) {
-      tool = header[1].replace(/"/g, '');
-      continue;
-    }
-    const version = /^version = "([^"]+)"$/.exec(line.trim())?.[1];
-    if (tool && version && !found.has(tool)) found.set(tool, version);
-  }
-  return found;
-}
-
-/** A tool's range in mise.toml (`pnpm = "12"`), or undefined. */
-export function miseRange(toml: string | undefined, tool: string) {
-  let inTools = false;
-  for (const line of (toml ?? '').split('\n')) {
-    const section = /^\s*\[([^\]]+)\]\s*$/.exec(line)?.[1];
-    if (section !== undefined) {
-      inTools = section.trim() === 'tools';
-      continue;
-    }
-    const m = /^\s*"?([\w.:/-]+)"?\s*=\s*"([^"]+)"/.exec(line);
-    if (inTools && m?.[1] === tool) return m[2];
-  }
-  return undefined;
-}
-
-/** The line a Dockerfile's `FROM <image>` is on, or 0. */
-const fromLine = (dockerfile: string, image: string) =>
-  dockerfile
-    .split('\n')
-    .findIndex((line) =>
-      new RegExp(`^\\s*FROM\\s+(?:--\\S+\\s+)*${image.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s|$)`, 'i').test(line),
-    ) + 1;
-
-/** What an image pins, as a move's `from`: its tag, or its digest when it has none. */
-const pinned = (reference: string) => {
-  const { tag, digest } = splitReference(reference);
-  return tag ?? digest ?? reference;
-};
-
 /**
  * When each result's fix became installable, and what fixes it, by its index in `findings`, from the sources; and
  * where moving it writes.
@@ -535,628 +276,89 @@ export async function installable(
   /** The table of waits (policy/vulnerabilities.ts), as `main` has it. */
   waits: Waits = POLICY.WAITS,
 ) {
-  const kinds = new Map(targets.map((target) => [target.key, target]));
+  const byKey = new Map(targets.map((target) => [target.key, target]));
+  const answers = answering(sources, log, kubeVersion);
+  const kinds = kindsOf({ findings, targets, answers, excepted, waits, minimumReleaseAge, now, log });
   /** What each result's kind found for it: its release, those its fix is chosen among, or why it has none. */
   const found: (Found | undefined)[] = findings.map(() => undefined);
   const places: Where[] = [];
   /** Each result's route to its fix; none for a result of no item on the list. */
   const routes: (Route | undefined)[] = findings.map(() => undefined);
-  const answers = answering(sources, log, kubeVersion);
-  const lines = Object.assign(answers.looked, {
-    k3s: { fixed: 0, none: 0 },
-    unbuilt: 0,
-    unanswered: { sources: 0, results: 0 },
-  });
-  const has = findingKey;
-  const { unanswered } = answers;
-  // What each image the scan read has, by its reference without its tag, so an image of ours can tell what its
-  // runtime stage brings from what its Dockerfile adds.
-  const byImage = new Map<string, Set<string>>();
-  for (const finding of findings) {
-    const image = kinds.get(finding.item)?.image;
-    if (!image) continue;
-    const found = byImage.get(identity(image)) ?? new Set<string>();
-    found.add(has(finding.package, finding.advisory));
-    byImage.set(identity(image), found);
-  }
-  // What Trivy rated in each image the scan read, by the same key: each package and advisory with its severity, the
-  // higher of two; and those an exception excepts there. Node's own advisories are not Trivy's, and no candidate's
-  // report has them, so they are in neither count.
-  const ratedByImage = new Map<string, Map<string, Severity>>();
-  const exceptedByImage = new Map<string, Set<string>>();
-  for (const finding of findings) {
-    const image = kinds.get(finding.item)?.image;
-    if (!image || finding.type === 'node') continue;
-    const key = has(finding.package, finding.advisory);
-    const rated = ratedByImage.get(identity(image)) ?? new Map<string, Severity>();
-    worst(rated, key, severityOf(finding));
-    ratedByImage.set(identity(image), rated);
-    if (!excepted.has(alertKey(finding))) continue;
-    exceptedByImage.set(identity(image), (exceptedByImage.get(identity(image)) ?? new Set<string>()).add(key));
-  }
-  /** An image's findings at each severity, from what Trivy rated in it, without those excepted at the pin given. */
-  const worth = (rated: Map<string, Severity> | undefined, pin: string): Worth => {
-    const left = exceptedByImage.get(identity(pin));
-    const count = (severity: Severity) =>
-      [...(rated ?? [])].filter(([key, its]) => its === severity && !left?.has(key)).length;
-    return Object.fromEntries(SEVERITIES.map((severity) => [severity, count(severity)])) as Worth;
-  };
-  /** Whether a candidate's image is better than the pin it would replace (`fewer`). */
-  const betterThan = (pin: string, candidate: { rated: Map<string, Severity> }) =>
-    fewer(worth(candidate.rated, pin), worth(ratedByImage.get(identity(pin)), pin));
-  const tools = miseTools(sources.file('mise.lock'));
-  const pins = new Map<string, { image: string; dockerfile: string; line: number } | undefined>();
-  /** The pin whose line brings a target's image findings: its own, or its Dockerfile's runtime stage for one of ours. */
-  const stageOf = (target: ReadTarget) => {
-    if (pins.has(target.key)) return pins.get(target.key);
-    let stage: { image: string; dockerfile: string; line: number } | undefined;
-    if (target.kind === 'ours') {
-      const dockerfile = dockerfileOf(target.image ?? '', (path) => sources.file(path) !== undefined);
-      const text = dockerfile ? (sources.file(dockerfile) ?? '') : '';
-      const image = dockerfile ? runtimeStage(text) : undefined;
-      if (dockerfile && image) stage = { image, dockerfile, line: fromLine(text, image) || 1 };
-      else
-        log(
-          `::warning::No Dockerfile's runtime stage was found for ${repositoryOf(target.image ?? '')}: its image findings have no fix to count from.`,
-        );
-    }
-    pins.set(target.key, stage);
-    return stage;
-  };
-  const pinOf = (target: ReadTarget) => (target.kind === 'ours' ? stageOf(target)?.image : target.image);
-  const listTags = answers.tags;
-  const nodeReleases = answers.nodeReleases;
-  // The k3s releases after a pinned one on its line, oldest first, each read once.
-  const k3sLines = new Map<string, Promise<string[]>>();
-  const k3sAfter = (list: string) => {
-    let once = k3sLines.get(list);
-    if (!once) {
-      once = (async () => {
-        const pinnedRelease = k3sReleaseOf(list);
-        if (!pinnedRelease) {
-          log(`::warning::No k3s release could be read from ${list}: the images it lists have no fix to count from.`);
-          return [];
-        }
-        return k3sLine(pinnedRelease, await listTags(K3S_IMAGE));
-      })();
-      k3sLines.set(list, once);
-    }
-    return once;
-  };
-  const k3sRelease = answers.k3s;
-  /** The first k3s release after the pinned one whose copy of the image no longer has the finding, and its day. */
-  const k3sFix = async (target: ReadTarget, finding: Finding) => {
-    if (!target.list) {
-      log(
-        `::warning::${repositoryOf(target.image ?? '')} came with a k3s release the scan named no list for: no fix to count from.`,
-      );
-      return undefined;
-    }
-    // Releases are walked in order: a pin is a release or two behind on its minor, so a few reads at most.
-    let listedLast = true;
-    for (const release of await k3sAfter(target.list)) {
-      const read = await k3sRelease(release);
-      if (!read) {
-        unpublished.add(release);
-        continue;
-      }
-      const reference = read.images.find((image) => sameRepository(image, target.image ?? ''));
-      listedLast = reference !== undefined;
-      // The same image as the pin's is no fix, whatever the advisory database says of it today.
-      if (!reference || sameImage(reference, target.image ?? '')) continue;
-      const image = await scanned(reference, false);
-      const published = time(read.published);
-      if (!image.has.has(has(finding.package, finding.advisory)) && !Number.isNaN(published))
-        return { at: published, release };
-    }
-    if (!listedLast) dropped.add(repositoryOf(target.image ?? ''));
-    return undefined;
-  };
-  const unpublished = new Set<string>();
-  const dropped = new Set<string>();
-  const scanned = answers.scanned;
-  const digestOf = answers.digest;
-  /**
-   * The tags a pin's fix is looked for at, newest first: what its tag names now (`newestOf`), then for a version the
-   * tags below that on its line and above the pin's own, `TRIED` in all at most.
-   */
-  const candidatesOf = async (pin: string) => {
-    const first = await newestOf(pin, listTags);
-    if (!first) return [];
-    const { repository, tag = '' } = nameAndTag(pin);
-    const line = first.version ? tagLine(tag) : undefined;
-    if (!line) return [first];
-    const below = (await listTags(repository))
-      .filter((each) => line.pattern.test(each) && compareTags(each, first.tag) < 0 && compareTags(each, tag) > 0)
-      .sort((a, b) => compareTags(b, a))
-      .slice(0, TRIED - 1);
-    return [first, ...below.map((each) => ({ reference: `${repository}:${each}`, tag: each, version: true }))];
-  };
-  type Scanned = Awaited<ReturnType<typeof scanned>>;
-  type Candidate = NonNullable<Awaited<ReturnType<typeof newestOf>>>;
-  const picks = new Map<
-    string,
-    Promise<{ latest: Candidate; image: Scanned; tried: Scanned[]; better: boolean } | undefined>
-  >();
-  /**
-   * The image a pin's fix is: the newest of its candidates that is better than the pin, each pin once. Where none is,
-   * the newest, marked so, with every image tried. A pin with nothing counted (its findings all excepted, or Node's
-   * own) has nothing a candidate could have fewer of, so only the newest is read.
-   */
-  const pickOf = (pin: string) => {
-    let once = picks.get(pin);
-    if (!once) {
-      once = (async () => {
-        const all = await candidatesOf(pin);
-        const own = worth(ratedByImage.get(identity(pin)), pin);
-        const candidates = SEVERITIES.some((severity) => own[severity]) ? all : all.slice(0, 1);
-        const tried: Scanned[] = [];
-        for (const latest of candidates) {
-          const image = await scanned(latest.reference, true);
-          tried.push(image);
-          if (betterThan(pin, image)) return { latest, image, tried, better: true };
-        }
-        const [latest] = candidates;
-        const [image] = tried;
-        return latest && image ? { latest, image, tried, better: false } : undefined;
-      })();
-      picks.set(pin, once);
-    }
-    return once;
-  };
-  // mise.toml pins the one Node every image of Node runs, and an image that runs another moves Node with it
-  // (apps/runner/src/pins.ts's `moveImage`), in the app and here alike: it is no fix until that Node is one mise may
-  // install.
-  const miseToml = sources.file('mise.toml') ?? '';
-  const pinnedNode = /^node\s*=\s*"(\d+\.\d+\.\d+)"\s*$/m.exec(miseToml)?.[1];
-  const nodeReadies = new Map<string, Promise<number | undefined>>();
-  /**
-   * The day the Node the image at a reference runs was released, which its move waits its days from: 0 for the
-   * release mise.toml pins (or an image that runs no Node), which waits for nothing; none for one behind, or one it
-   * does not say, which is never moved to. The image's own day still counts as well.
-   */
-  const nodeReady = (reference: string) => {
-    let once = nodeReadies.get(reference);
-    if (!once) {
-      once = (async () => {
-        const repository = repositoryOf(reference);
-        if (!pinnedNode || !runsNode(repository)) return 0;
-        const digest = await digestOf(reference);
-        const runs = await answers.node(reference, digest);
-        if (runs === pinnedNode) return 0;
-        const why = !runs
-          ? 'names no release of Node the scan can read'
-          : compareVersions(runs, pinnedNode) < 0
-            ? `runs Node ${runs}, behind the ${pinnedNode} mise.toml pins`
-            : undefined;
-        const release = runs && !why ? (await nodeReleases()).find((each) => each.version === `v${runs}`) : undefined;
-        if (!runs || why || !release) {
-          log(
-            `::warning::${reference} ${why ?? `runs Node ${runs}, which Node's release index does not list`}: no fix to count from.`,
-          );
-          return undefined;
-        }
-        return time(`${release.date}T00:00:00Z`);
-      })();
-      nodeReadies.set(reference, once);
-    }
-    return once;
-  };
-  const rendered = answers.rendered;
-  const chartListed = answers.chartVersions;
-  /**
-   * The newest chart on the pinned major whose rendering runs a copy of the image without the finding that is better
-   * than the pin's (`fewer`), or the first later major's newest that does, marked a major; dated from the chart's
-   * publication. Where a copy has not the finding and none is better, there is none, and the log names the chart.
-   */
-  const chartFix = async (target: ReadTarget, finding: Finding): Promise<Found | undefined> => {
-    const chart = target.chart;
-    if (!chart) return undefined;
-    const versions = (await chartListed(chart)).filter(
-      (each) => /^\d+\.\d+\.\d+$/.test(each.version) && compareVersions(each.version, chart.version) > 0,
-    );
-    // A major as a whole number of any size, since the next few are counted from it.
-    const whole = (version: string) => BigInt(majorOf(version) ?? '0');
-    const pinnedMajor = whole(chart.version);
-    // Each major from the pinned one, in order; within it, its versions newest first, a few at most: the newest clean
-    // one on the earliest major that has one.
-    const byMajor = new Map<bigint, { version: string; created: string }[]>();
-    for (const each of versions) {
-      const its = whole(each.version);
-      if (its < pinnedMajor || its > pinnedMajor + BigInt(CHART_MAJORS)) continue;
-      byMajor.set(its, [...(byMajor.get(its) ?? []), each]);
-    }
-    let noBetter = false;
-    for (const major of [...byMajor.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
-      const newestFirst = (byMajor.get(major) ?? [])
-        .sort((a, b) => compareVersions(b.version, a.version))
-        .slice(0, CANDIDATES);
-      for (const candidate of newestFirst) {
-        const images = await rendered({ ...chart, version: candidate.version });
-        const reference = images?.find((image) => sameRepository(image, target.image ?? ''));
-        // A chart that no longer runs the image is not taken for a fix: the image may only have moved registry.
-        if (!reference || sameImage(reference, target.image ?? '')) continue;
-        const image = await scanned(reference, false);
-        const created = time(candidate.created);
-        if (image.has.has(has(finding.package, finding.advisory)) || Number.isNaN(created)) continue;
-        if (!betterThan(target.image ?? '', image)) noBetter = true;
-        else
-          return {
-            release: {
-              target: { kind: 'chart', chart: chart.chart, version: candidate.version, major: major > pinnedMajor },
-              day: created,
-              sighted: true,
-            },
-          };
-      }
-    }
-    return noBetter
-      ? { refused: `the chart ${chart.chart} ${chart.version}, for ${repositoryOf(target.image ?? '')}` }
-      : undefined;
-  };
-  /**
-   * The releases of a tool in mise.toml's range for it whose download lacks the finding, newest first, each with the
-   * day it was released: what its fix is chosen from by age (`chosen`), as the pin step moves no release younger
-   * than its wait (apps/runner/src/pins.ts's `moveTool`). Read: a few either side
-   * of each wait a fix may have (`byAge`), so a tool that releases faster than a wait still comes due.
-   */
-  const toolFix = async (tool: string, finding: Finding): Promise<Release[]> => {
-    const locked = tools.get(tool);
-    if (!locked) return [];
-    const listed = answers.toolReleases(tool);
-    // Within mise.toml's range for it (`pnpm = "12"`, `kubectl = "1.37"`), as `mise upgrade` moves it; the locked
-    // major where mise.toml gives none.
-    const range = miseRange(sources.file('mise.toml'), tool) ?? locked.split('.')[0] ?? '';
-    const inRange = (await listed)
-      .filter(
-        (each) =>
-          (each.version === range || each.version.startsWith(`${range}.`)) && compareVersions(each.version, locked) > 0,
-      )
-      .map((each) => ({ ...each, day: time(each.published) }))
-      .filter((each) => !Number.isNaN(each.day))
-      .sort((a, b) => compareVersions(b.version, a.version));
-    const options: Release[] = [];
-    for (const candidate of byAge(inRange, CANDIDATES)) {
-      const set = await answers.toolScanned(tool, candidate.version);
-      if (set && !set.has(has(finding.package, finding.advisory)))
-        options.push({ day: candidate.day, target: { kind: 'tool', tool, version: candidate.version } });
-    }
-    return options;
-  };
-  /**
-   * Of a pin's releases, newest first, those its fix is looked for among, newest first: for each wait a fix may
-   * have (a Critical's, a High's, any other's), the newest few that have waited it and the oldest few that have not.
-   * Never the newest few alone: where a project releases faster than a wait, those would all be too young every day,
-   * and the fix would never come due. And not by the longest wait alone: a Critical's fix a day old would go unread
-   * behind a week of older releases.
-   */
-  const byAge = <T extends { day: number }>(newestFirst: T[], few: number): T[] => {
-    const picked = new Set<T>();
-    for (const days of new Set([waits.critical, waits.high, waits.other])) {
-      const old = newestFirst.filter((each) => each.day + days * DAY <= now);
-      const young = newestFirst.filter((each) => each.day + days * DAY > now);
-      for (const each of [...young.slice(-few), ...old.slice(0, few)]) picked.add(each);
-    }
-    return newestFirst.filter((each) => picked.has(each));
-  };
-  /**
-   * k3s's releases after the pin on its line that are a fix of a finding of its node image, newest first: each
-   * published, its image without the finding and better than the pin. Chosen among by age, as a tool's are.
-   */
-  const k3sTried = new Map<string, Promise<{ release: string; day: number; image: Scanned; better: boolean }[]>>();
-  const k3sOptions = async (pin: string, finding: Finding): Promise<Found> => {
-    let once = k3sTried.get(pin);
-    if (!once) {
-      once = (async () => {
-        const { repository, tag = '' } = nameAndTag(pin);
-        const published: { release: string; day: number }[] = [];
-        for (const release of k3sLine(tag.replace('-k3s', '+k3s'), await listTags(K3S_IMAGE)).reverse()) {
-          const read = await k3sRelease(release);
-          const day = time(read?.published);
-          if (!read) unpublished.add(release);
-          else if (!Number.isNaN(day)) published.push({ release, day });
-        }
-        const tried = [];
-        for (const each of byAge(published, TRIED)) {
-          const image = await scanned(`${repository}:${each.release.replace('+k3s', '-k3s')}`, true);
-          tried.push({ ...each, image, better: betterThan(pin, image) });
-        }
-        return tried;
-      })();
-      k3sTried.set(pin, once);
-    }
-    const tried = await once;
-    const clear = tried.filter((each) => !each.image.has.has(has(finding.package, finding.advisory)));
-    // No release better than the pin is no fix today: said by the pin's name where one no longer has the finding.
-    if (clear.length && !clear.some((each) => each.better)) return { refused: `${repositoryOf(pin)} ${pinned(pin)}` };
-    return {
-      among: clear
-        .filter((each) => each.better)
-        .map((each) => ({ day: each.day, target: { kind: 'k3s', release: each.release } })),
-    };
-  };
-  // The repository's lockfiles, read once: whether one resolves a package at a version.
-  const lockfiles = targets
-    .filter((target) => target.kind === 'lockfile')
-    .map((target) => sources.file(target.file) ?? '');
-  const resolves = (name: string, version: string) => {
-    const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const entry = new RegExp(`^  '?${literal(name)}@${literal(version)}['(:]`, 'm');
-    return lockfiles.some((lockfile) => entry.test(lockfile));
-  };
-  const published = answers.published;
-  /** Where moving a result writes, and what it pins now (moves.ts). */
-  const whereOf = (finding: Finding, target: ReadTarget | undefined, route: Route, tool?: string): Where => {
-    const own = { file: finding.file, line: finding.line };
-    if (!target)
-      return { kind: 'third-party', name: finding.listed ?? finding.item, pin: own, from: finding.installed };
-    if (route === 'npm') return { kind: 'lockfile', name: finding.package, pin: own, from: finding.installed };
-    if (route === 'tool' && tool) {
-      const lock = sources.file('mise.lock') ?? '';
-      const header = lock
-        .split('\n')
-        .findIndex((line) => [`[[tools.${tool}]]`, `[[tools."${tool}"]]`].includes(line.trim()));
-      return {
-        kind: target.kind,
-        name: tool,
-        pin: { file: 'mise.lock', line: header + 2 },
-        from: tools.get(tool) ?? '',
-      };
-    }
-    return pinOfTarget(target, own, finding.listed);
-  };
-  /**
-   * Where a target's own pin is written, and what it pins now: a finding's on it, and a routine move's (routine.ts),
-   * by one rule, so both have one name, one `from` and one branch. `own` is the item's pin, and `listed` its name on
-   * the list.
-   */
-  const pinOfTarget = (target: ReadTarget, own: Where['pin'], listed = target.name): Where => {
-    const stage = target.kind === 'ours' ? stageOf(target) : undefined;
-    const stagePin = stage ? { file: stage.dockerfile, line: stage.line } : own;
-    if (target.kind === 'ours' && stage)
-      return { kind: 'dockerfile', name: repositoryOf(stage.image), pin: stagePin, from: pinned(stage.image) };
-    if (target.kind === 'k3s' || target.kind === 'k3s-release')
-      return {
-        kind: target.kind,
-        name: 'k3s',
-        pin: own,
-        from:
-          (target.list
-            ? k3sReleaseOf(target.list)
-            : nameAndTag(target.image ?? '').tag?.replace(/-(k3s\d+)$/, '+$1')) ?? '',
-      };
-    if (target.kind === 'chart' && target.chart) {
-      const chartName = listed ?? target.chart.release;
-      if (target.pin)
-        return {
-          kind: 'chart',
-          name: `${chartName}: ${repositoryOf(target.image ?? '')}`,
-          pin: target.pin,
-          from: pinned(target.image ?? ''),
-        };
-      // The chart's own name, not its Application's, where every Application that pins the chart pins one version:
-      // one chart two Applications run is one move of two pins, as one image in two Dockerfiles is. Pinned at two
-      // versions they are two moves, each its Application's, as two moves of one name would be one branch.
-      const { repo, chart, version } = target.chart;
-      const together = targets.every(
-        (each) =>
-          !each.chart || each.chart.repo !== repo || each.chart.chart !== chart || each.chart.version === version,
-      );
-      return { kind: 'chart', name: together ? chart : chartName, pin: own, from: version };
-    }
-    return { kind: target.kind, name: repositoryOf(target.image ?? ''), pin: own, from: pinned(target.image ?? '') };
-  };
-  /** One result's fix, from the sources: where moving it writes, then when its fix became installable, and what it is. */
-  const fixFor = async (finding: Finding, index: number): Promise<Found | undefined> => {
-    const target = kinds.get(finding.item);
-    const stage = target?.kind === 'ours' ? stageOf(target) : undefined;
-    const fromBase =
-      stage !== undefined && (byImage.get(identity(stage.image))?.has(has(finding.package, finding.advisory)) ?? false);
-    const inLockfile =
-      target?.kind === 'ours' && finding.installed.split(', ').every((version) => resolves(finding.package, version));
-    const tool =
-      target?.kind === 'ours' && !fromBase && !inLockfile ? toolOf(finding.path, [...tools.keys()]) : undefined;
-    const route = target ? routeOf(finding, target.kind, fromBase, inLockfile, tool !== undefined) : 'none';
-    places[index] = whereOf(finding, target, route, tool);
-    if (target) routes[index] = route;
-    if (!target || !finding.fixed || route === 'none') return undefined;
-    if (route === 'npm') {
-      // Every copy of the package must be fixable: the clock runs from the last of their fixes.
-      const versions = finding.installed.split(', ').filter(Boolean);
-      const times: number[] = [];
-      const fixed: string[] = [];
-      for (const installed of versions) {
-        const version = firstFixed(installed, finding.fixed);
-        const when = version ? await published(finding.package, version) : Number.NaN;
-        if (!version || Number.isNaN(when)) return undefined;
-        times.push(when);
-        if (!fixed.includes(version)) fixed.push(version);
-      }
-      if (!times.length) return undefined;
-      const day = Math.max(...times);
-      // A package is never installable inside pnpm's own age, whatever the table says.
-      return {
-        release: {
-          target: { kind: 'version', versions: fixed.sort(compareVersions) },
-          day,
-          notBefore: day + minimumReleaseAge * 60_000,
-        },
-      };
-    }
-    if (route === 'node') {
-      const all = await nodeReleases();
-      // A patched release on the installed major: moving to another major is not the fix.
-      const major = majorOf(finding.installed);
-      const patched = all
-        .filter(
-          (release) =>
-            majorOf(release.version) === major &&
-            compareVersions(release.version, finding.installed) > 0 &&
-            satisfies(release.version, finding.fixed ?? ''),
-        )
-        .map((release) => ({ version: release.version.replace(/^v/, ''), at: time(`${release.date}T00:00:00Z`) }))
-        .filter((each) => !Number.isNaN(each.at))
-        .sort((a, b) => a.at - b.at || compareVersions(a.version, b.version));
-      const first = patched[0];
-      if (!first) return undefined;
-      // Where mise.toml pins Node, the pin step moves it, and the release waits its days.
-      return {
-        release: {
-          target: { kind: 'version', versions: [first.version] },
-          day: first.at,
-          ...(pinnedNode ? {} : { unheld: true as const }),
-        },
-      };
-    }
-    if (route === 'tool' && tool) return { among: await toolFix(tool, finding) };
-    // An image that arrives only with a k3s release: from the first release after the pin that ships it fixed.
-    if (target.kind === 'k3s-release') {
-      const fixed = await k3sFix(target, finding);
-      lines.k3s[fixed === undefined ? 'none' : 'fixed']++;
-      return fixed && { release: { target: { kind: 'k3s', release: fixed.release }, day: fixed.at } };
-    }
-    // A chart's image no values file pins: the chart moves, not the image.
-    if (target.kind === 'chart' && !target.pin) return chartFix(target, finding);
-    const pin = pinOf(target) ?? '';
-    // k3s's node image is its release, installable from the day that was published, its days waited.
-    if (target.kind === 'k3s') return k3sOptions(pin, finding);
-    const pick = await pickOf(pin);
-    if (!pick) return undefined;
-    const { latest, image } = pick;
-    // No candidate better than the pin is no fix today: said by the pin's name where one no longer has the finding.
-    if (!pick.better && pick.tried.some((each) => !each.has.has(has(finding.package, finding.advisory))))
-      return { refused: `${repositoryOf(pin)} ${pinned(pin)}` };
-    if (!image.has.has(has(finding.package, finding.advisory))) {
-      // An image that runs Node brings its Node, which waits its days from its own release (`waited`).
-      const ready = await nodeReady(latest.reference);
-      if (ready === undefined) return undefined;
-      // An image that gives no time it was made is installable from now, the day the scan first saw it without the
-      // finding: the state keeps that day for every run after (`fixesOf` takes the earlier).
-      return {
-        release: {
-          target: { kind: 'image', tag: latest.tag, digest: await digestOf(latest.reference) },
-          day: image.created ?? now,
-          sighted: true,
-          brings: ready,
-        },
-      };
-    }
-    // A tag that is not a version, whose image nobody has made for half a year: a line no longer built.
-    if (!latest.version && image.created !== undefined && now - image.created > UNBUILT_DAYS * DAY) {
-      lines.unbuilt++;
-      return { unbuilt: image.created };
-    }
-    return undefined;
-  };
+  // A source that does not answer costs the results that asked it and no others: each is left with no fix of this
+  // run's, so it keeps the one the last run gave it (`fixesOf`).
   await pool(
     findings.map((finding, index) => async () => {
       try {
-        found[index] = await fixFor(finding, index);
+        const placed = kinds.placed(finding);
+        places[index] = placed.where;
+        routes[index] = placed.route;
+        found[index] = await placed.fix();
       } catch (error) {
         if (!(error instanceof Unanswered)) throw error;
-        // No fix of this run's: the result keeps the one the last run gave it.
-        const source = unanswered.get(error.source);
+        const source = answers.unanswered.get(error.source);
         if (source) source.results++;
       }
     }),
   );
-  // Each fix's wait, now that every result's release is known: the days of the worst finding the release clears on
-  // its pin (`waited`).
+  // Each fix's wait, now that every result's release is known (kinds/wait.ts).
   const { at, fixes, days, began, sighted } = waited(found, findings, places, excepted, waits, now);
-  // The pins a release no longer has a finding of, and none is better than: named in the log, and their results.
-  const worse = new Set(found.flatMap((each) => (each && 'refused' in each ? [each.refused] : [])));
+  const looked = Object.assign(answers.looked, {
+    k3s: kinds.k3s.looked,
+    unbuilt: found.filter((each) => each !== undefined && 'unbuilt' in each).length,
+    unanswered: { sources: 0, results: 0 },
+  });
   const missed: Missed[] = [];
-  for (const [source, { why, results }] of unanswered) {
-    lines.unanswered.sources++;
-    lines.unanswered.results += results;
+  for (const [source, { why, results }] of answers.unanswered) {
+    looked.unanswered.sources++;
+    looked.unanswered.results += results;
     missed.push({ source, why, results });
     log(
       `::warning::${source} could not be read (${why}): ${results} ${results === 1 ? 'result keeps' : 'results keep'} the fix the last run gave, and one with none has none today.`,
     );
   }
+  // The pins a release no longer has a finding of, and none is better than: named in the log, and their results.
+  const worse = new Set(found.flatMap((each) => (each && 'refused' in each ? [each.refused] : [])));
   for (const name of [...worse].sort())
     log(
       `::warning::No release read for ${name} is better than the pin, by its findings at each severity, worst first, though one no longer has a finding of it: its findings have no fix today.`,
     );
   /**
    * Whether a fix the last run kept for a result, or a target the state's sightings stand in with, names a release its
-   * registry still has: an image's tag, or k3s's release, among its repository's tags, and a chart's version among the
-   * chart's; and for an image, its digest still served under that repository, asked for by the digest itself as the
-   * pin step asks (`servedAt`, apps/runner/src/pins.ts), which refuses a move to one that is gone. Any other target
-   * is; and so is one whose registry does not answer, which costs a result nothing it had. One that is gone is named
-   * in the log, each once.
+   * registry still has (`Kinds.gone`): asked of its kind, as the pin step refuses a move to one that is gone. One
+   * whose registry does not answer is, which costs a result nothing it had. One that is gone is named in the log,
+   * each once.
    */
   const gone = new Set<string>();
-  const byDigest = new Map<string, Promise<boolean>>();
-  /** Whether a registry still serves a digest: false only on its answer that it does not, or with another. */
-  const servesDigest = (repository: string, digest: string) => {
-    const reference = `${repository}@${digest}`;
-    let once = byDigest.get(reference);
-    if (!once) {
-      once = answers.head(reference).then(
-        (served) => served === digest,
-        (error: unknown) => {
-          if (isAnswer(error)) return false;
-          log(
-            `::warning::The digest of ${reference} could not be read (${firstLine(error) ?? ''}): a fix kept there stands today.`,
-          );
-          return true;
-        },
-      );
-      byDigest.set(reference, once);
-    }
-    return once;
-  };
   const listed = async (index: number, kept: Target) => {
     const finding = findings[index];
-    const target = finding ? kinds.get(finding.item) : undefined;
+    const target = finding ? byKey.get(finding.item) : undefined;
     if (!target) return true;
-    let name: string;
-    let what = 'listed';
+    let missing: Awaited<ReturnType<typeof kinds.gone>>;
     try {
-      if (kept.kind === 'image') {
-        const { repository } = nameAndTag(pinOf(target) ?? '');
-        if (!repository) return true;
-        name = `${repository}:${kept.tag}`;
-        if ((await listTags(repository)).includes(kept.tag)) {
-          if (await servesDigest(repository, kept.digest)) return true;
-          name = `${repository}@${kept.digest}`;
-          what = 'served';
-        }
-      } else if (kept.kind === 'k3s') {
-        if ((await listTags(K3S_IMAGE)).includes(kept.release.replace('+k3s', '-k3s'))) return true;
-        name = `k3s ${kept.release}`;
-      } else if (kept.kind === 'chart' && target.chart) {
-        if ((await chartListed(target.chart)).some((each) => each.version === kept.version)) return true;
-        name = `the chart ${kept.chart} ${kept.version}`;
-      } else return true;
+      missing = await kinds.gone(kept, target);
     } catch (error) {
       if (error instanceof Unanswered) return true;
       throw error;
     }
-    if (!gone.has(name)) {
-      gone.add(name);
-      log(`::warning::${name} is no longer ${what} by its registry: the fix the last run kept there is dropped.`);
+    if (!missing) return true;
+    if (!gone.has(missing.name)) {
+      gone.add(missing.name);
+      log(
+        `::warning::${missing.name} is no longer ${missing.what} by its registry: the fix the last run kept there is dropped.`,
+      );
     }
     return false;
   };
-  for (const repository of dropped)
-    log(
-      `::warning::The last k3s release read after the pin no longer lists ${repository}: its findings have no fix to count from.`,
-    );
-  for (const release of unpublished)
-    log(
-      `::warning::k3s ${release} has a node image and no published, stable release with its list of images: passed over.`,
-    );
+  for (const line of kinds.k3s.warnings()) log(line);
   const lookups: Lookups = {
-    tags: listTags,
-    digest: digestOf,
-    nodeReady,
-    stageOf,
-    where: (target) => pinOfTarget(target, { file: target.file, line: target.line ?? 1 }),
-    chartVersions: chartListed,
-    rendered,
-    k3s: k3sRelease,
+    tags: answers.tags,
+    digest: answers.digest,
+    nodeReady: kinds.node.brought,
+    stageOf: kinds.image.stageOf,
+    where: (target) => kinds.where(target),
+    chartVersions: answers.chartVersions,
+    rendered: answers.rendered,
+    k3s: answers.k3s,
   };
   return {
     at,
@@ -1170,7 +372,7 @@ export async function installable(
      */
     began,
     places,
-    looked: lines,
+    looked,
     lookups,
     missed,
     /** Each result whose pin's releases were refused as no better than the pin, by its index. */

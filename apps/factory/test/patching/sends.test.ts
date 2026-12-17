@@ -4,6 +4,7 @@
  */
 import { validateSignal } from '@software-factory/events/schemas';
 import { describe, expect, it } from 'vitest';
+import type { Refused } from '../../src/github/made.ts';
 import type { MoveFinding, Moves, ReadMove } from '../../src/github/scanning.ts';
 import { sendId, sendsOf } from '../../src/patching/sends.ts';
 import { APP, appMoves, digest } from './fixtures.ts';
@@ -79,7 +80,7 @@ describe("the sense's sends", () => {
   it('sends no move the scan’s own pin step refused as young, says so, and sends it once a scan makes it', () => {
     const young =
       'pnpm refused left-pad: 1 version does not meet the minimumReleaseAge constraint: left-pad-core@1.2.4 was published at 2026-11-09T20:04:53.306Z, within the minimumReleaseAge cutoff (2026-11-04T04:59:00.000Z)';
-    const made = (refused: { move: number; reason: string }[]): Moves['made'] => ({
+    const made = (refused: Refused[]): Moves['made'] => ({
       version: 1,
       repository: APP,
       run: '42000000202',
@@ -95,6 +96,11 @@ describe("the sense's sends", () => {
     expect(held.skipped).toEqual([
       "move 1: the scan's pin step holds it until what it resolves has waited its days, sent once a scan makes it",
     ]);
+    // By the kind the step said, where it said one, whatever its line reads as.
+    const said = (kind: Refused['kind'], reason: string) =>
+      sendsOf({ ...read([lockfile, image]), made: made([{ move: 1, reason, kind }]) }, '2026-11-11T04:59:00Z');
+    expect(said('young', 'it would not').sends.map((s) => s.signal.move?.name)).toEqual(['node']);
+    expect(said('other', young).sends.map((s) => s.signal.move?.name)).toEqual(['left-pad', 'node']);
     // The next scan's step made it: sent as any move.
     const next = sendsOf({ ...read([lockfile, image]), made: made([]) }, '2026-11-12T04:59:00Z');
     expect(next.sends.map((s) => s.signal.move?.name)).toEqual(['left-pad', 'node']);

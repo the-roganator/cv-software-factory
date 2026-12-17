@@ -12,9 +12,31 @@ import { createGunzip } from 'node:zlib';
 /** How the step reaches a registry: `fetch`, or a test's. */
 export type Get = (url: string, init?: RequestInit) => Promise<Response>;
 
-/** The step will not write this move, and says why: the work item fails its step, as any other failure. */
+/**
+ * The kinds of refusal the pin step gives a move (apps/runner/src/pins.ts), by what will make the move go: a release
+ * inside the days the step holds it to, one published with weaker provenance than the release before, an install
+ * script not allowed, a copy only an override would move, a routine update pnpm resolved to a newer release than the
+ * scan listed, a release mise could not lock; and anything else. The store's word for each is the same
+ * (`PIN_REFUSALS`, packages/events/src/vocabulary.ts).
+ */
+export const REFUSAL_KINDS = ['young', 'provenance', 'script', 'override', 'resolved', 'lock', 'other'] as const;
+export type RefusalKind = (typeof REFUSAL_KINDS)[number];
+
+/**
+ * The step will not write this move, and says why: the work item fails its step, as any other failure. Its words are
+ * for a person. What kind of refusal it is (`kind`) is said where it is thrown, every time, `other` where it is none of
+ * the rest, and nothing reads the words for it; `past` is the releases pnpm took past a routine update's target, of a
+ * `resolved` one alone.
+ */
 export class PinsRefused extends Error {
   override name = 'PinsRefused';
+  readonly kind: RefusalKind;
+  readonly past: readonly string[] | undefined;
+  constructor(message: string, kind: RefusalKind, past?: readonly string[]) {
+    super(message);
+    this.kind = kind;
+    this.past = past;
+  }
 }
 
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
@@ -62,7 +84,7 @@ export function releasedAt(release: { published_at?: unknown; assets?: unknown }
 
 const json = async (get: Get, url: string): Promise<unknown> => {
   const response = await get(url);
-  if (!response.ok) throw new PinsRefused(`${url}: ${response.status}`);
+  if (!response.ok) throw new PinsRefused(`${url}: ${response.status}`, 'other');
   return JSON.parse(await response.text());
 };
 
@@ -94,9 +116,9 @@ export function registryOf(image: string): { host: string; repository: string } 
  */
 export async function digestOf(image: string, tag: string, get: Get): Promise<string> {
   const response = await fromRegistry(image, `manifests/${tag}`, get, 'HEAD');
-  if (!response.ok) throw new PinsRefused(`${image}:${tag} is not in its registry (${response.status}).`);
+  if (!response.ok) throw new PinsRefused(`${image}:${tag} is not in its registry (${response.status}).`, 'other');
   const digest = response.headers.get('docker-content-digest') ?? '';
-  if (!DIGEST.test(digest)) throw new PinsRefused(`${image}:${tag}'s registry gives no SHA-256 digest.`);
+  if (!DIGEST.test(digest)) throw new PinsRefused(`${image}:${tag}'s registry gives no SHA-256 digest.`, 'other');
   return digest;
 }
 
@@ -113,7 +135,7 @@ async function fromRegistry(image: string, path: string, get: Get, method = 'GET
     const challenge = response.headers.get('www-authenticate') ?? '';
     const fields = Object.fromEntries([...challenge.matchAll(/(\w+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
     if (!/^Bearer /i.test(challenge) || !fields.realm?.startsWith('https://'))
-      throw new PinsRefused(`${host} asks for a sign-in the pin step does not make.`);
+      throw new PinsRefused(`${host} asks for a sign-in the pin step does not make.`, 'other');
     const query = new URLSearchParams({
       ...(fields.service ? { service: fields.service } : {}),
       scope: `repository:${repository}:pull`,
@@ -132,12 +154,12 @@ async function fromRegistry(image: string, path: string, get: Get, method = 'GET
  */
 async function byDigest(image: string, path: string, get: Get): Promise<Buffer> {
   const digest = path.split('/').at(-1) ?? '';
-  if (!DIGEST.test(digest)) throw new PinsRefused(`${image}'s ${path} names no SHA-256 digest.`);
+  if (!DIGEST.test(digest)) throw new PinsRefused(`${image}'s ${path} names no SHA-256 digest.`, 'other');
   const response = await fromRegistry(image, path, get);
-  if (!response.ok) throw new PinsRefused(`${image}'s ${path} is not in its registry (${response.status}).`);
+  if (!response.ok) throw new PinsRefused(`${image}'s ${path} is not in its registry (${response.status}).`, 'other');
   const bytes = Buffer.from(await response.arrayBuffer());
   if (`sha256:${createHash('sha256').update(bytes).digest('hex')}` !== digest)
-    throw new PinsRefused(`${image}'s registry answers ${path} with bytes that are not its digest's.`);
+    throw new PinsRefused(`${image}'s registry answers ${path} with bytes that are not its digest's.`, 'other');
   return bytes;
 }
 
@@ -168,11 +190,11 @@ export async function nodeInImage(image: string, digest: string, get: Get): Prom
   if (manifest.manifests) {
     const linux = manifest.manifests.find((m) => m.platform?.os === 'linux' && m.platform.architecture === 'amd64');
     if (!linux?.digest || !DIGEST.test(linux.digest))
-      throw new PinsRefused(`${image}@${digest} has no image for linux on amd64.`);
+      throw new PinsRefused(`${image}@${digest} has no image for linux on amd64.`, 'other');
     manifest = (await registryJson(image, `manifests/${linux.digest}`, get)) as Manifest;
   }
   const config = manifest.config?.digest;
-  if (!config || !DIGEST.test(config)) throw new PinsRefused(`${image}@${digest} names no configuration.`);
+  if (!config || !DIGEST.test(config)) throw new PinsRefused(`${image}@${digest} names no configuration.`, 'other');
   const env = ((await registryJson(image, `blobs/${config}`, get)) as { config?: { Env?: string[] | null } }).config
     ?.Env;
   const named = env?.map((each) => /^NODE_VERSION=v?(\d+\.\d+\.\d+)$/.exec(each)?.[1]).find(Boolean);
@@ -187,7 +209,7 @@ export async function nodeInImage(image: string, digest: string, get: Get): Prom
     const found = await nodeInTar(Readable.from([bytes]), gzipped);
     if (found) return found;
   }
-  throw new PinsRefused(`${image}@${digest} names no Node release the pin step can read.`);
+  throw new PinsRefused(`${image}@${digest} names no Node release the pin step can read.`, 'other');
 }
 
 /**

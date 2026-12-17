@@ -55,6 +55,7 @@ import {
   libraryOf,
   nodeInImage,
   PinsRefused,
+  type RefusalKind,
   releasedAt,
   runsNode,
 } from '../../factory/src/vulnerabilities/registry.ts';
@@ -69,6 +70,7 @@ export {
   nodeInImage,
   nodeInTar,
   PinsRefused,
+  type RefusalKind,
   registryOf,
   runsNode,
 } from '../../factory/src/vulnerabilities/registry.ts';
@@ -155,25 +157,55 @@ export function toolReason(error: unknown): string {
 }
 
 /**
- * A refusal of pnpm's or mise's, as the step says any refusal: one line of plain words with the tool's own reason,
- * and never the command line. The step's own refusals pass as they are.
+ * The kind of a refusal of pnpm's, from pnpm's own reason (`toolReason`), by the names pnpm gives its guards: its
+ * `trustPolicy`'s `High-risk trust downgrade … (possible package takeover)`, its `allowBuilds`'s `… has to be built
+ * but the build scripts were ignored`, and its `minimumReleaseAge`'s `… does not meet the minimumReleaseAge
+ * constraint: … within the minimumReleaseAge cutoff`. A tool's report is the one thing read for a kind, and here
+ * alone, where the step first has it: the step's own refusals say theirs as they are thrown.
  */
-function toolRefused(tool: string, what: string, error: unknown): Error {
+export function pnpmKind(reason: string): RefusalKind {
+  if (/\btrust downgrade\b|\bERR_PNPM_TRUST_DOWNGRADE\b/.test(reason)) return 'provenance';
+  if (/ build scripts were ignored\b| under allowBuilds\b|\bERR_PNPM_IGNORED_BUILDS\b/.test(reason)) return 'script';
+  if (/\bminimumReleaseAge (?:constraint|cutoff)\b/.test(reason)) return 'young';
+  return 'other';
+}
+
+/**
+ * A refusal of pnpm's or mise's, as the step says any refusal: one line of plain words with the tool's own reason,
+ * and never the command line; and its kind, pnpm's by its reason (`pnpmKind`) and mise's a release it could not lock.
+ * The step's own refusals pass as they are.
+ */
+function toolRefused(tool: 'pnpm' | 'mise', what: string, error: unknown): Error {
   if (error instanceof PinsRefused || error instanceof PinsHeld) return error;
   // The reason names what was asked for where the tool does (`for "lefthook@2.2.2"`): said once, before it.
   const name = escaped(what.replace(/(?!^)@[^@]*$/, ''));
   const reason = toolReason(error).replace(new RegExp(` for "?${name}(?:@[^"\\s]+)?"?`), '');
-  return new PinsRefused(`${tool} refused ${what}: ${reason}`);
+  return new PinsRefused(`${tool} refused ${what}: ${reason}`, tool === 'mise' ? 'lock' : pnpmKind(reason));
 }
 
-/** The move needs a file only Martin may change: the work item waits for him, told the file and why. */
+/**
+ * The move needs a file only Martin may change: the work item waits for him, told the file and why. To the scan's
+ * pins job it is a refusal as any other, of the kind it names.
+ */
 export class PinsHeld extends Error {
   override name = 'PinsHeld';
   readonly path: string;
-  constructor(path: string, reason: string) {
+  readonly kind: RefusalKind;
+  constructor(path: string, reason: string, kind: RefusalKind) {
     super(reason);
     this.path = path;
+    this.kind = kind;
   }
+}
+
+/**
+ * What kind of refusal the step gave, whatever it threw: its own word for it (`PinsRefused.kind`, `PinsHeld.kind`),
+ * with the releases pnpm took past a routine update's target; and of anything else, a failure of no kind.
+ */
+export function refusalOf(error: unknown): { kind: RefusalKind; past?: readonly string[] } {
+  if (error instanceof PinsHeld) return { kind: error.kind };
+  if (!(error instanceof PinsRefused)) return { kind: 'other' };
+  return { kind: error.kind, ...(error.past ? { past: error.past } : {}) };
 }
 
 /**
@@ -369,7 +401,11 @@ const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  */
 export function admits(spec: string, version: string): boolean {
   const m = /^([\^~]?)(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/.exec(spec.trim());
-  if (!m) throw new PinsRefused(`The range ${JSON.stringify(spec)} is not one the pin step moves: ^, ~ or a version.`);
+  if (!m)
+    throw new PinsRefused(
+      `The range ${JSON.stringify(spec)} is not one the pin step moves: ^, ~ or a version.`,
+      'other',
+    );
   const [, op, ...floor] = m;
   const base = `${floor[0]}.${floor[1]}.${floor[2]}${floor[3] ?? ''}`;
   if (op === '') return compareVersions(version, base) === 0;
@@ -417,7 +453,7 @@ export function lockedEntries(lock: string): string[] {
     const key = /^ {2}'?([^\s'][^']*?)'?:\s*(?:\{\})?$/.exec(line)?.[1];
     if (key === undefined) continue;
     if (!LOCKED.test(key))
-      throw new PinsRefused(`The lockfile's entry ${JSON.stringify(key)} is not a package at a version.`);
+      throw new PinsRefused(`The lockfile's entry ${JSON.stringify(key)} is not a package at a version.`, 'other');
     entries.add(key);
   }
   return [...entries].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
@@ -449,6 +485,7 @@ export async function ownExclusions(
     const unread = (why: string) =>
       new PinsRefused(
         `npm's record of ${name}@${version} could not be read (${why}), so what it brings cannot be let in with it: the move waits for a run that reads it.`,
+        'other',
       );
     if (!PACKAGE.test(name) || !VERSION.test(version)) throw unread('it is no release of a package');
     if (!get) throw unread('the step was given no way to the registry');
@@ -509,23 +546,25 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm, get?: Get
   const froms = move.from.split(',').map((each) => each.trim());
   if (tos.length > 1 || froms.length > 1) {
     const copies = [...tos].sort(compareVersions).map((to) => {
-      if (!VERSION.test(to)) throw new PinsRefused(`${to} is not a version, so ${move.name} cannot move to it.`);
+      if (!VERSION.test(to))
+        throw new PinsRefused(`${to} is not a version, so ${move.name} cannot move to it.`, 'other');
       return { to, from: froms.find((each) => VERSION.test(each) && lineOf(each) === lineOf(to)) };
     });
     // A target on a line no copy is at is no part of this move while another target has its copy: that one is made,
     // and the scan lists the rest once it has. With no copy on any target's line, the move is refused.
     const unmet = copies.find((each) => each.from === undefined);
     if (unmet && copies.every((each) => each.from === undefined))
-      throw new PinsRefused(`${move.name} is at no version on the line of ${unmet.to}: ${move.from}.`);
+      throw new PinsRefused(`${move.name} is at no version on the line of ${unmet.to}: ${move.from}.`, 'other');
     for (const { to, from } of copies)
       if (from !== undefined) await movePackage(dir, { ...move, from, to }, pnpm, get, now);
     return;
   }
-  if (!VERSION.test(move.to)) throw new PinsRefused(`${move.to} is not a version, so ${move.name} cannot move to it.`);
+  if (!VERSION.test(move.to))
+    throw new PinsRefused(`${move.to} is not a version, so ${move.name} cannot move to it.`, 'other');
   const lockPath = join(dir, 'pnpm-lock.yaml');
   const before = await readFile(lockPath, 'utf8');
   const versions = lockedVersions(before, move.name);
-  if (!versions.length) throw new PinsRefused(`The lockfile resolves no ${move.name}.`);
+  if (!versions.length) throw new PinsRefused(`The lockfile resolves no ${move.name}.`, 'other');
   // A copy on another major that the move does not name has no advisory this move fixes: it stays where it is.
   const itsOwn = (version: string) => version === move.from || lineOf(version) === lineOf(move.to);
   const own = versions.filter(itsOwn);
@@ -536,7 +575,7 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm, get?: Get
   const imported = importedVersions(before, move.name);
   if (move.routine && imported.length > 0 && imported.every((each) => each.version === move.to)) return;
   if (!versions.includes(move.from)) {
-    throw new PinsRefused(`The lockfile has ${move.name} at ${versions.join(', ')}, not at ${move.from}.`);
+    throw new PinsRefused(`The lockfile has ${move.name} at ${versions.join(', ')}, not at ${move.from}.`, 'other');
   }
   const manifests = await manifestsOf(dir);
   const named = manifests.some(({ json }) =>
@@ -545,6 +584,7 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm, get?: Get
   if (move.routine && !named) {
     throw new PinsRefused(
       `No manifest names ${move.name}, and pnpm moves a package to an exact version only where one does: a routine update of it cannot be held to ${move.to}.`,
+      'other',
     );
   }
   for (const { path, json } of manifests) {
@@ -572,17 +612,20 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm, get?: Get
   if (move.routine) {
     // The manifests' copy alone is the move's: exactly the target, and a parent's copy where its range puts it.
     const got = [...new Set(importedVersions(after, move.name).map((each) => each.version))];
-    // A release past the target, which pnpm took where it would not take the target: said with both releases, in the
-    // words the worker reads the kind of the refusal from (`refusalKind`, apps/factory/src/github/pins.ts).
+    // A release past the target, which pnpm took where it would not take the target: said with both releases, and
+    // given with the refusal, for the move's issue to name.
     const past = got.filter((v) => compareVersions(v, move.to) > 0);
     if (past.length) {
       throw new PinsRefused(
         `pnpm resolved ${move.name} to ${past.join(', ')}, past the ${move.to} asked for: a routine update moves to the release the scan listed, and no further.`,
+        'resolved',
+        past,
       );
     }
     if (got.length !== 1 || got[0] !== move.to) {
       throw new PinsRefused(
         `${move.name} resolves to ${got.join(', ') || 'no version'} where a manifest names it, not to ${move.to}: a routine update moves to exactly the release the scan listed.`,
+        'other',
       );
     }
     return;
@@ -598,6 +641,7 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm, get?: Get
     throw new PinsHeld(
       'pnpm-workspace.yaml',
       `${move.name} stays at ${below.join(', ')}: ${parents.length ? parents.join(', ') : 'its parents'} admit no ${move.to}, so it needs an override in pnpm-workspace.yaml`,
+      'override',
     );
   }
 }
@@ -637,17 +681,20 @@ export function shasums(text: string): Map<string, string> {
  */
 export function nodeLockMoved(lock: string, from: string, to: string, sums: Map<string, string>): string {
   const entry = /^\[\[tools\.node\]\]\n[\s\S]*?(?=^\[\[|(?![\s\S]))/m.exec(lock);
-  if (!entry) throw new PinsRefused('mise.lock has no entry for node.');
-  if (!entry[0].includes(`version = "${from}"`)) throw new PinsRefused(`mise.lock's node is not ${from}.`);
+  if (!entry) throw new PinsRefused('mise.lock has no entry for node.', 'other');
+  if (!entry[0].includes(`version = "${from}"`)) throw new PinsRefused(`mise.lock's node is not ${from}.`, 'other');
   const sections = entry[0].replaceAll(from, to).split(/(?=^\[tools\.node\.)/m);
   const moved = sections.map((section) => {
     if (!section.startsWith('[tools.node.')) return section;
     const url = /^url = "https:\/\/nodejs\.org\/dist\/v[^/"]+\/([^/"]+)"$/m.exec(section);
     const sum = url && sums.get(url[1] as string);
     if (!sum)
-      throw new PinsRefused(`Node ${to}'s SHASUMS256.txt has no checksum for ${url?.[1] ?? section.split('\n')[0]}.`);
+      throw new PinsRefused(
+        `Node ${to}'s SHASUMS256.txt has no checksum for ${url?.[1] ?? section.split('\n')[0]}.`,
+        'other',
+      );
     if (!/^checksum = "sha256:[0-9a-f]{64}"$/m.test(section))
-      throw new PinsRefused(`mise.lock's ${section.split('\n')[0]} has no checksum to move.`);
+      throw new PinsRefused(`mise.lock's ${section.split('\n')[0]} has no checksum to move.`, 'other');
     return section.replace(/^checksum = "sha256:[0-9a-f]{64}"$/m, `checksum = "sha256:${sum}"`);
   });
   return lock.replace(entry[0], moved.join(''));
@@ -693,7 +740,7 @@ const asRegistry =
  */
 export async function servedAt(image: string, digest: string, get: Get): Promise<void> {
   const gone = (why: string) =>
-    new PinsRefused(`Its registry no longer has ${image} at ${digest}, asked for by that digest (${why}).`);
+    new PinsRefused(`Its registry no longer has ${image} at ${digest}, asked for by that digest (${why}).`, 'other');
   let served: string;
   try {
     served = await digestOf(image, digest, get);
@@ -754,7 +801,7 @@ export const PNPM_RELEASE_AGE = 24 * 60;
 export function pnpmAge(workspace: string): number {
   if (!/^minimumReleaseAge\b/m.test(workspace)) return PNPM_RELEASE_AGE;
   const set = /^minimumReleaseAge:\s*(\d+)\s*(?:#.*)?$/m.exec(workspace);
-  if (!set) throw new PinsRefused("pnpm-workspace.yaml's minimumReleaseAge is not a number of minutes.");
+  if (!set) throw new PinsRefused("pnpm-workspace.yaml's minimumReleaseAge is not a number of minutes.", 'other');
   return Number(set[1]);
 }
 
@@ -847,11 +894,12 @@ async function nodeBehind(dir: string, to: string, get: Get, except?: string): P
 
 /**
  * The step's refusal of a release that has not waited its move's days (Node's, a tool's, or a fix's target that the
- * days pnpm was held to kept out), in the words the worker reads the kind of the refusal from (`refusalKind`, apps/factory/src/github/pins.ts).
+ * days pnpm was held to kept out).
  */
 const young = (what: string, cameOut: string, move: Pick<Move, 'days'>) =>
   new PinsRefused(
     `${what} came out on ${cameOut}, within the ${daysOf(move)} ${daysOf(move) === 1 ? 'day' : 'days'} its move waits.`,
+    'young',
   );
 
 /**
@@ -871,15 +919,15 @@ export async function moveNode(
   digest: DigestOf = asRegistry(get),
 ): Promise<void> {
   if (!VERSION.test(move.from) || !VERSION.test(move.to))
-    throw new PinsRefused('Node moves from a version to a version.');
+    throw new PinsRefused('Node moves from a version to a version.', 'other');
   const miseToml = await readFile(join(dir, 'mise.toml'), 'utf8');
   const pinned = pinnedNode(miseToml) === move.to;
   if (pinned && !(await nodeBehind(dir, move.to, get, except))) return;
   const pin = new RegExp(`^node\\s*=\\s*"${escaped(move.from)}"\\s*$`, 'm');
-  if (!pinned && !pin.test(miseToml)) throw new PinsRefused(`mise.toml does not pin node at ${move.from}.`);
+  if (!pinned && !pin.test(miseToml)) throw new PinsRefused(`mise.toml does not pin node at ${move.from}.`, 'other');
   const releases = (await json(get, 'https://nodejs.org/dist/index.json')) as { version: string; date: string }[];
   const release = releases.find((r) => r.version === `v${move.to}`);
-  if (!release) throw new PinsRefused(`Node ${move.to} is not a release of nodejs.org's.`);
+  if (!release) throw new PinsRefused(`Node ${move.to} is not a release of nodejs.org's.`, 'other');
   if (now - Date.parse(release.date) < daysOf(move) * DAY_MS) throw young(`Node ${move.to}`, release.date, move);
   const lock = await readFile(join(dir, 'mise.lock'), 'utf8');
   const lockMoved =
@@ -906,7 +954,7 @@ export async function moveNode(
     digest,
   );
   const left = pinned ? await nodeBehind(dir, move.to, get, except) : undefined;
-  if (left) throw new PinsRefused(`Node's move to ${move.to} leaves a pin behind: ${left}`);
+  if (left) throw new PinsRefused(`Node's move to ${move.to} leaves a pin behind: ${left}`, 'other');
 }
 
 /**
@@ -937,7 +985,7 @@ export async function moveImage(
 ): Promise<void> {
   const [toTag, toDigest] = move.to.split('@');
   if (!toTag || !toDigest || !DIGEST.test(toDigest))
-    throw new PinsRefused(`${move.to} is not a tag with its digest, so ${move.name} cannot move to it.`);
+    throw new PinsRefused(`${move.to} is not a tag with its digest, so ${move.name} cannot move to it.`, 'other');
   await servedAt(move.name, toDigest, get);
   const pinned = runsNode(move.name)
     ? await readFile(join(dir, 'mise.toml'), 'utf8').then(pinnedNode, () => undefined)
@@ -945,7 +993,10 @@ export async function moveImage(
   if (pinned) {
     const runs = await nodeInImage(move.name, toDigest, get);
     if (compareVersions(runs, pinned) < 0)
-      throw new PinsRefused(`${move.name}@${toDigest} runs Node ${runs}, behind the ${pinned} mise.toml pins.`);
+      throw new PinsRefused(
+        `${move.name}@${toDigest} runs Node ${runs}, behind the ${pinned} mise.toml pins.`,
+        'other',
+      );
     // The Node an image brings waits the image's own days.
     const node: Move = { ecosystem: 'node', name: 'node', from: pinned, to: runs, days: move.days };
     await moveNode(dir, node, get, now, move.name, digest);
@@ -962,7 +1013,7 @@ export async function moveImage(
     },
     digest,
   );
-  if (!moved && !there) throw new PinsRefused(`No FROM pins ${move.name} at ${move.from}.`);
+  if (!moved && !there) throw new PinsRefused(`No FROM pins ${move.name} at ${move.from}.`, 'other');
 }
 
 /**
@@ -984,7 +1035,8 @@ export async function moveLibrary(
   const library = libraryOf(image);
   if (!library) return;
   const release = /^v?(\d+\.\d+\.\d+)(?![\d.])/.exec(tag)?.[1];
-  if (!release) throw new PinsRefused(`${image}:${tag} names no release of its library, ${library.join(', ')}.`);
+  if (!release)
+    throw new PinsRefused(`${image}:${tag} names no release of its library, ${library.join(', ')}.`, 'other');
   const lockPath = join(dir, 'pnpm-lock.yaml');
   const copies = (lock: string) => library.flatMap((name) => lockedVersions(lock, name).map((v) => ({ name, v })));
   const before = copies(await readFile(lockPath, 'utf8').catch(() => ''));
@@ -995,7 +1047,10 @@ export async function moveLibrary(
     ),
   );
   if (!named.size)
-    throw new PinsRefused(`No manifest names ${library.join(', ')}, so ${image}'s library cannot move to ${release}.`);
+    throw new PinsRefused(
+      `No manifest names ${library.join(', ')}, so ${image}'s library cannot move to ${release}.`,
+      'other',
+    );
   const workspace = /^packages:/m.test(await readFile(join(dir, 'pnpm-workspace.yaml'), 'utf8').catch(() => ''));
   // The whole library is one release, let in with its image where the image's days are fewer than a routine update's.
   const early = await ownExclusions(
@@ -1023,6 +1078,7 @@ export async function moveLibrary(
   if (left.length)
     throw new PinsRefused(
       `${image}:${tag} is ${release}, and the lockfile keeps ${left.map(({ name, v }) => `${name}@${v}`).join(', ')}.`,
+      'other',
     );
 }
 
@@ -1044,25 +1100,28 @@ export async function moveTool(
   get: Get,
   now = Date.now(),
 ): Promise<void> {
-  if (!/^[a-z0-9][a-z0-9_-]*$/.test(move.name)) throw new PinsRefused(`${move.name} is not a tool's name in mise.`);
+  if (!/^[a-z0-9][a-z0-9_-]*$/.test(move.name))
+    throw new PinsRefused(`${move.name} is not a tool's name in mise.`, 'other');
   if (!VERSION.test(move.from) || !VERSION.test(move.to))
-    throw new PinsRefused(`A tool moves from a version to a version, not ${move.from} to ${move.to}.`);
-  if (!mise) throw new PinsRefused(`The pin step runs no mise here, so ${move.name} cannot move.`);
+    throw new PinsRefused(`A tool moves from a version to a version, not ${move.from} to ${move.to}.`, 'other');
+  if (!mise) throw new PinsRefused(`The pin step runs no mise here, so ${move.name} cannot move.`, 'other');
   const path = join(dir, 'mise.lock');
   const lock = await readFile(path, 'utf8');
   const entry = new RegExp(`^\\[\\[tools\\.${escaped(move.name)}\\]\\]\\nversion = "([^"]+)"\\n`, 'm').exec(lock);
-  if (!entry) throw new PinsRefused(`mise.lock has no entry for ${move.name}.`);
+  if (!entry) throw new PinsRefused(`mise.lock has no entry for ${move.name}.`, 'other');
   if (entry[1] === move.to) return;
-  if (entry[1] !== move.from) throw new PinsRefused(`mise.lock's ${move.name} is ${entry[1]}, not ${move.from}.`);
+  if (entry[1] !== move.from)
+    throw new PinsRefused(`mise.lock's ${move.name} is ${entry[1]}, not ${move.from}.`, 'other');
   const miseToml = await readFile(join(dir, 'mise.toml'), 'utf8');
   const range = new RegExp(`^${escaped(move.name)}\\s*=\\s*"([^"]+)"\\s*$`, 'm').exec(miseToml)?.[1];
-  if (range === undefined) throw new PinsRefused(`mise.toml names no ${move.name}.`);
+  if (range === undefined) throw new PinsRefused(`mise.toml names no ${move.name}.`, 'other');
   if (move.to !== range && !move.to.startsWith(`${range}.`))
-    throw new PinsRefused(`${move.name} ${move.to} is outside the range mise.toml gives it, ${range}.`);
+    throw new PinsRefused(`${move.name} ${move.to} is outside the range mise.toml gives it, ${range}.`, 'other');
   const next = lock.indexOf('\n[[', entry.index + 1);
   const section = lock.slice(entry.index, next < 0 ? undefined : next);
   const repository = /^backend = "aqua:([\w.-]+\/[\w.-]+)"$/m.exec(section)?.[1];
-  if (!repository) throw new PinsRefused(`mise.lock names no repository for ${move.name}, so its release has no day.`);
+  if (!repository)
+    throw new PinsRefused(`mise.lock names no repository for ${move.name}, so its release has no day.`, 'other');
   // As the scan reads a tool's releases (deadlines.ts's `toolReleases`): a published release, not a draft or a
   // prerelease, by its tag with or without its `v`, as old as its downloads (`releasedAt`).
   const releases = await json(get, `https://api.github.com/repos/${repository}/releases?per_page=100`);
@@ -1074,7 +1133,8 @@ export async function moveTool(
       each.prerelease !== true,
   );
   const published = release && releasedAt(release);
-  if (!published) throw new PinsRefused(`${move.name} ${move.to} is not a published release of ${repository}'s.`);
+  if (!published)
+    throw new PinsRefused(`${move.name} ${move.to} is not a published release of ${repository}'s.`, 'other');
   if (now - Date.parse(published) < daysOf(move) * DAY_MS) throw young(`${move.name} ${move.to}`, published, move);
   await writeFile(path, lock.replace(entry[0], entry[0].replace(`"${move.from}"`, `"${move.to}"`)));
   await mise(dir, ['lock', move.name]).catch((error: unknown) => {
@@ -1084,7 +1144,7 @@ export async function moveTool(
 
 async function text(get: Get, url: string): Promise<string> {
   const response = await get(url);
-  if (!response.ok) throw new PinsRefused(`${url}: ${response.status}`);
+  if (!response.ok) throw new PinsRefused(`${url}: ${response.status}`, 'other');
   return response.text();
 }
 
@@ -1173,13 +1233,19 @@ export async function writePins(dir: string, move: Move, tools: PinTools): Promi
 async function refuseUnlessRegistry(dir: string, workspace = false): Promise<void> {
   const refused = notFromRegistry(await manifestsOf(dir), workspace);
   if (refused.length)
-    throw new PinsRefused(`Only versions from the registry are pinned, and the manifests name ${refused.join('; ')}.`);
+    throw new PinsRefused(
+      `Only versions from the registry are pinned, and the manifests name ${refused.join('; ')}.`,
+      'other',
+    );
 }
 
 async function refuseUnlessRegistryLock(dir: string, workspace = false): Promise<void> {
   const lines = registryOnly(await readFile(join(dir, 'pnpm-lock.yaml'), 'utf8'), workspace);
   if (lines.length)
-    throw new PinsRefused(`The lockfile resolves something not from the registry: ${lines.slice(0, 5).join('; ')}.`);
+    throw new PinsRefused(
+      `The lockfile resolves something not from the registry: ${lines.slice(0, 5).join('; ')}.`,
+      'other',
+    );
 }
 
 /** Whether a path is one of `entries`: a file at any depth by its name, or under a folder ending in `/`. */
@@ -1207,7 +1273,10 @@ export const changesManifest = (patch: string): boolean =>
 export async function writeLockfile(dir: string, change: string, tools: PinTools): Promise<void> {
   const touched = changedIn(change).filter((path) => among(path, [...LOCKFILES, ...PNPM_SETTINGS]));
   if (touched.length)
-    throw new PinsRefused(`The change writes ${touched.join(', ')}, which only the pin step writes, or no step does.`);
+    throw new PinsRefused(
+      `The change writes ${touched.join(', ')}, which only the pin step writes, or no step does.`,
+      'other',
+    );
   const before = await manifestsOf(dir);
   // Into the index too, so a manifest the change adds is one `manifestsOf` reads and refuses as any other, and the
   // files it changed are git's to say, whatever its headers look like.
@@ -1218,13 +1287,19 @@ export async function writeLockfile(dir: string, change: string, tools: PinTools
     .split('\0')
     .filter((path) => path && among(path, [...LOCKFILES, ...PNPM_SETTINGS]));
   if (applied.length)
-    throw new PinsRefused(`The change writes ${applied.join(', ')}, which only the pin step writes, or no step does.`);
+    throw new PinsRefused(
+      `The change writes ${applied.join(', ')}, which only the pin step writes, or no step does.`,
+      'other',
+    );
   const after = await manifestsOf(dir);
   for (const { path, json } of after) {
     const was = before.find((m) => m.path === path)?.json ?? {};
     const changed = RESOLUTION_FIELDS.filter((field) => JSON.stringify(was[field]) !== JSON.stringify(json[field]));
     if (changed.length)
-      throw new PinsRefused(`The change moves ${changed.join(', ')} in ${path}, which overrides how pnpm resolves.`);
+      throw new PinsRefused(
+        `The change moves ${changed.join(', ')} in ${path}, which overrides how pnpm resolves.`,
+        'other',
+      );
   }
   await refuseUnlessRegistry(dir);
   await withoutNpmrc(dir, join(tools.aside, 'checkout.npmrc'), () => tools.pnpm(dir, ['install']));

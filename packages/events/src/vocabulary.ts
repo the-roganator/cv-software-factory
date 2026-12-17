@@ -678,7 +678,7 @@ export const PATCH_ISSUES = [
 ] as const;
 export type PatchIssue = (typeof PATCH_ISSUES)[number];
 
-/** The kinds of refusal the scan's pin step gives a move (apps/factory/src/github/pins.ts's `RefusalKind`). */
+/** The kinds of refusal the scan's pin step gives a move (`REFUSAL_KINDS`, apps/factory/src/vulnerabilities/registry.ts, the step's own words for them). */
 export const PIN_REFUSALS = ['young', 'provenance', 'script', 'override', 'resolved', 'lock', 'other'] as const;
 export type PinRefusal = (typeof PIN_REFUSALS)[number];
 

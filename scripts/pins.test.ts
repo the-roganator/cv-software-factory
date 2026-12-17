@@ -3,7 +3,15 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { isReason, type Made, MOST_REASON, openMade, reasonOf, sealMade } from '../apps/factory/src/github/made.ts';
+import {
+  isReason,
+  type Made,
+  MOST_REASON,
+  openMade,
+  reasonOf,
+  refusedOf,
+  sealMade,
+} from '../apps/factory/src/github/made.ts';
 import type { ReadMove } from '../apps/factory/src/github/scanning.ts';
 import { APP_REPOSITORY, FACTORY_REPOSITORY } from '../apps/factory/src/repositories.ts';
 import { newKey, readKey } from '../apps/factory/src/vulnerabilities/state.ts';
@@ -153,7 +161,10 @@ describe('the scan’s making of the moves the pin step makes', () => {
         derivation.asked?.set(`node:24-slim`, `sha256:${'9'.repeat(64)}`);
         derivation.asked?.set(`localhost:5000/tools:v1`, `sha256:${'8'.repeat(64)}`);
         expect(steps.map((step) => step.name)).toEqual(['example-a', 'example-b']);
-        derivation.refused?.(steps[1] as (typeof steps)[number], new PinsRefused('example-b@2.0.3 is too young'));
+        derivation.refused?.(
+          steps[1] as (typeof steps)[number],
+          new PinsRefused('example-b@2.0.3 is too young', 'young'),
+        );
         expect(checkoutDir).not.toBe(dir);
         return new Map([['pnpm-lock.yaml', LOCK('1.0.1', '2.0.0')]]);
       },
@@ -163,7 +174,8 @@ describe('the scan’s making of the moves the pin step makes', () => {
       files: ['pnpm-lock.yaml'],
       major: false,
       moves: [1],
-      refused: [{ move: 2, reason: 'example-b@2.0.3 is too young' }],
+      // With the kind the step said of it, which no reader takes from the words.
+      refused: [{ move: 2, reason: 'example-b@2.0.3 is too young', kind: 'young' }],
       changed: [{ path: 'pnpm-lock.yaml', text: LOCK('1.0.1', '2.0.0') }],
       steps: [{ move: 1, ecosystem: 'npm', name: 'example-a', before: ['1.0.0'], after: ['1.0.1'] }],
       asked: [
@@ -260,11 +272,52 @@ describe('the scan’s making of the moves the pin step makes', () => {
       expect(() => openMade(bad, key, FACTORY_REPOSITORY, '7')).toThrow(/give group 1 a refusal that is not one/);
       expect(isReason(reasonOf(reason))).toBe(true);
     }
+    // Nor a kind that is no word, or releases that are not versions, or that come with no kind: the issue writes
+    // them where the public reads.
+    const refusal = (more: object) => {
+      const bad = { ...made, groups: [{ ...group, refused: [{ move: 1, reason: 'it would not', ...more }] }] };
+      return () => openMade(sealMade(bad as Made, key), key, FACTORY_REPOSITORY, '7');
+    };
+    for (const more of [
+      { kind: 'Tired of it' },
+      { kind: '' },
+      { kind: null },
+      { past: ['1.0.1'] },
+      { kind: 'resolved', past: [] },
+      { kind: 'resolved', past: '1.0.1' },
+      { kind: 'resolved', past: ['1.0.1', '`x` [y](z)'] },
+      { kind: 'resolved', past: Array.from({ length: 17 }, () => '1.0.1') },
+    ])
+      expect(refusal(more), JSON.stringify(more)).toThrow(/give group 1 a refusal that is not one/);
+    // One with no kind, as a step from before it said one sealed it, opens; so does each the step seals.
+    for (const more of [
+      {},
+      { kind: 'lock' },
+      { kind: 'resolved' },
+      { kind: 'resolved', past: ['1.0.1', '2.0.0-rc.1'] },
+    ])
+      expect(refusal(more), JSON.stringify(more)).not.toThrow();
+    // And one of a kind a later step says, which this reader does not know: the day's file opens, whatever it adds.
+    for (const more of [{ kind: 'registry-away' }, { kind: 'malware', past: ['1.0.1'], seen: 'elsewhere' }])
+      expect(refusal(more), JSON.stringify(more)).not.toThrow();
+    // The writer seals none the reader refuses: a `resolved` whose releases are not versions is of no kind.
+    expect(refusedOf(3, 'two\nlines', { kind: 'resolved', past: ['`x`'] })).toEqual({
+      move: 3,
+      reason: 'two',
+      kind: 'other',
+    });
+    expect(refusedOf(3, 'it would not', { kind: 'resolved', past: ['1.0.1'] })).toEqual({
+      move: 3,
+      reason: 'it would not',
+      kind: 'resolved',
+      past: ['1.0.1'],
+    });
+    expect(refusedOf(3, 'it would not')).toEqual({ move: 3, reason: 'it would not', kind: 'other' });
     // A move the step cannot even name (`stepOf`'s words) is a refusal held to the same rule.
     const unnamed = { ...npm(1, 'example-a', '1.0.0', '1.0.1'), withheld: undefined };
     const none = await makeGroup(dir, [unnamed], mkdtempSync(join(tmpdir(), 'scan-pins-work-')), async () => new Map());
     expect(none.refused).toEqual([
-      { move: 1, reason: 'a lockfile’s move whose package the scan’s state does not give' },
+      { move: 1, reason: 'a lockfile’s move whose package the scan’s state does not give', kind: 'other' },
     ]);
   });
 

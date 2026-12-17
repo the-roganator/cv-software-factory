@@ -37,7 +37,7 @@ import {
   type MadeStep,
   madeByLine,
   madeByStep,
-  reasonOf,
+  refusedOf,
   sealMade,
   stepOf,
   strays,
@@ -45,7 +45,7 @@ import {
 import { APP_REPOSITORY } from '../apps/factory/src/repositories.ts';
 import { joined, movesFileOf, type ReadMove } from '../apps/factory/src/vulnerabilities/read-moves.ts';
 import { open, readKey, STATE_KEY } from '../apps/factory/src/vulnerabilities/state.ts';
-import { askedList, lockedVersions, type Move as PinStepMove } from '../apps/runner/src/pins.ts';
+import { askedList, lockedVersions, type Move as PinStepMove, refusalOf } from '../apps/runner/src/pins.ts';
 import { type Derivation, deriveOn, gitIn } from './derive.ts';
 import { SCAN_KEY, SCAN_TOKEN } from './scan-key.ts';
 
@@ -56,8 +56,8 @@ const PULL_LANES = new Set(['worker', 'cluster']);
 const stepMakes = (move: ReadMove, app: boolean) =>
   app ? move.lane === 'line' && madeByLine(move) : PULL_LANES.has(move.lane) && madeByStep(move);
 
-/** The step's words for a refusal, as the file may hold a reason (github/made.ts's `reasonOf`), whatever it threw. */
-const words = (error: unknown) => reasonOf(error instanceof Error ? error.message : String(error));
+/** The step's words for a refusal, whatever it threw: sealed as the file may hold a reason (github/made.ts's `refusedOf`). */
+const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** The moves to make, by group, in the order of `moves.json`. */
 export function groupsOf(moves: readonly ReadMove[], repository: string): Map<string, ReadMove[]> {
@@ -118,7 +118,7 @@ export async function makeGroup(
     const lock = before('mise.lock');
     for (const move of moves) {
       const step = stepOf(move, lock || undefined);
-      if (typeof step === 'string') refused.push({ move: move.index, reason: reasonOf(step) });
+      if (typeof step === 'string') refused.push(refusedOf(move.index, step));
       else steps.push({ index: move.index, step });
     }
     const lockBefore = new Map([['pnpm-lock.yaml', before('pnpm-lock.yaml')]]);
@@ -138,7 +138,7 @@ export async function makeGroup(
         refused: (step, error) => {
           refusedSteps.add(step);
           const index = steps.find((each) => each.step === step)?.index;
-          if (index !== undefined) refused.push({ move: index, reason: words(error) });
+          if (index !== undefined) refused.push(refusedOf(index, words(error), refusalOf(error)));
         },
       },
     );

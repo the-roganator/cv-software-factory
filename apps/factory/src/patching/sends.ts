@@ -22,7 +22,7 @@
 import type { InboxSignal } from '@software-factory/events';
 import { validateSignal } from '@software-factory/events/schemas';
 import { uuidFrom } from '@software-factory/triage/events';
-import { refusalKind } from '../github/made.ts';
+import { kindOf } from '../github/made.ts';
 import type { MoveFinding, Moves, ReadMove } from '../github/scanning.ts';
 import { compareVersions } from '../vulnerabilities/deadlines.ts';
 import { isRoutine } from '../vulnerabilities/moves.ts';
@@ -133,7 +133,7 @@ function findingOf(finding: MoveFinding): Scan['findings'][number] {
 }
 
 /**
- * The moves the scan's own pin step refused as young (github/made.ts's `refusalKind`), by their place: a release, or
+ * The moves the scan's own pin step refused as young (github/made.ts's `kindOf`), by their place: a release, or
  * something it brings, still inside the days the step holds it to. The line's pin step would refuse each the same, as
  * of the same scan, and a step that fails so ends as a hold for Martin with nothing he can do. So none is sent while
  * it stands: a later scan's step makes it, and it is sent then. A fix among them is still told of by its deadline,
@@ -142,7 +142,7 @@ function findingOf(finding: MoveFinding): Scan['findings'][number] {
 function youngIn(moves: Moves): Set<number> {
   const young = new Set<number>();
   for (const group of moves.made?.groups ?? [])
-    for (const { move, reason } of group.refused) if (refusalKind(reason) === 'young') young.add(move);
+    for (const refused of group.refused) if (kindOf(refused) === 'young') young.add(refused.move);
   return young;
 }
 

@@ -35,7 +35,7 @@
  *   `main`'s head as there, through the same guard, which holds where it writes; the review gate makes the same moves
  *   again on main and compares. A move the step refused (pnpm's guards: a weaker provenance; a copy only an override
  *   would move; a routine update pnpm resolved past its target) waits, with an issue that says so by its mark and
- *   says which kind of refusal it was (`refusalKind`), in the watch's own words for the kind, and the step's own
+ *   says which kind of refusal it was (`kindOf`), in the watch's own words for the kind, and the step's own
  *   words in the worker's log; the rest of its group go on. One refused as young, a release or something it brings
  *   still inside the days the step holds it to, waits with no issue: nothing is asked of anyone, a later day's scan
  *   makes it, and a pull request that stands on its branch is left open meanwhile, said once in the log.
@@ -101,19 +101,19 @@ import {
   type Apart,
   groupKey,
   groupOf,
+  kindOf,
   type MadeGroup,
   madeByStep,
   namedMajor,
+  pastOf,
   type RefusalKind,
-  refusalKind,
-  resolvedPast,
   strays,
   type Wrote,
   writtenBy,
 } from './made.ts';
 
 // The kind of a refusal is read beside the record that holds it (made.ts), and named here as it always was.
-export { type RefusalKind, refusalKind, resolvedPast } from './made.ts';
+export { kindFromWords, kindOf, pastOf, type RefusalKind } from './made.ts';
 
 import { isOwnCommit } from './own-commit.ts';
 import { PatchRefused } from './patches.ts';
@@ -671,7 +671,7 @@ function issueKey(move: ReadMove): string {
  * An issue's title and description, and the target it is written for (`pin-target`): for a lockfile's move none, which
  * the public list withholds, but for a routine update the pin step refused, whose issue names its release, so one
  * Martin closed opens again for a later release. `resolved` is the release pnpm took past such an update's target
- * (`resolvedPast`), which its issue names too.
+ * (`pastOf`), which its issue names too.
  */
 export function issueOf(
   move: ReadMove,
@@ -1451,17 +1451,18 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
         continue;
       }
       let young = false;
-      for (const { move: index, reason } of made.refused) {
+      for (const refused of made.refused) {
+        const { move: index, reason } = refused;
         const move = moves.find((each) => each.index === index);
         if (!move) continue;
-        const kind = refusalKind(reason);
+        const kind = kindOf(refused);
         // Refused as young, it waits for its days and asks nothing of anyone: no issue, and its branch is kept.
         if (kind === 'young') {
           young = true;
           waitsYoung.add(issueKey(move));
         }
         // Its issue only for a move told: the issue of one not told is never opened, updated or closed.
-        else if (told.includes(move)) want(move, STEP_REFUSED, kind, resolvedPast(reason));
+        else if (told.includes(move)) want(move, STEP_REFUSED, kind, pastOf(refused));
         if (!said.has(`refused ${run} ${index}`)) {
           said.add(`refused ${run} ${index}`);
           log.warn(

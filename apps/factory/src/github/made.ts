@@ -27,8 +27,10 @@ import { moveOf } from '../patching/move-of.ts';
 import { readTarget } from '../vulnerabilities/fixes.ts';
 import { APP, isRoutine } from '../vulnerabilities/moves.ts';
 import type { MoveFinding, ReadMove } from '../vulnerabilities/read-moves.ts';
-import { bringsPins, libraryOf, runsNode } from '../vulnerabilities/registry.ts';
+import { bringsPins, libraryOf, REFUSAL_KINDS, type RefusalKind, runsNode } from '../vulnerabilities/registry.ts';
 import { openJson, StateError, sealJson } from '../vulnerabilities/state.ts';
+
+export type { RefusalKind };
 
 /** The scan's artifact of the moves it made, and the file in it. */
 export const MADE_ARTIFACT = 'pins';
@@ -49,8 +51,8 @@ export interface MadeGroup {
   routine?: boolean | undefined;
   /** The moves made, by their place in `moves.json` (from 1), in the order they were made. */
   moves: number[];
-  /** The moves the step refused, by their place, with its words, which may name a package. */
-  refused: { move: number; reason: string }[];
+  /** The moves the step refused, by their place. */
+  refused: Refused[];
   /** Every file the made moves wrote, whole, where it differs from the commit scanned. */
   changed: { path: string; text: string }[];
   /**
@@ -63,6 +65,20 @@ export interface MadeGroup {
    * review gate makes the same moves with the same answers. Absent from a run before it was kept.
    */
   asked?: Asked[] | undefined;
+}
+
+/**
+ * A move the step refused: its place, the step's words, which are for a person and may name a package, and what the
+ * step said of the refusal as it made it (apps/runner/src/pins.ts's `refusalOf`): its kind, and of a `resolved` one
+ * the releases pnpm took past the target. A file sealed before the step said a kind has none, and is read by the
+ * words (`kindOf`).
+ */
+export interface Refused {
+  move: number;
+  reason: string;
+  /** The step's word for it: one of `REFUSAL_KINDS`, or a word of a later step's that this reader does not know. */
+  kind?: string | undefined;
+  past?: string[] | undefined;
 }
 
 /** A tag of an image, and the digest its registry gave it when the scan's step asked. */
@@ -343,33 +359,70 @@ export function daysFor(
   return Math.min(...days);
 }
 
-/**
- * The kinds of refusal the pin step gives a move (apps/runner/src/pins.ts), by what will make the move go: a release
- * inside the days the step holds it to, one published with weaker provenance than the release before, an install script not
- * allowed, a copy only an override would move, a routine update pnpm resolved to a newer release than the scan
- * listed, a release mise could not lock; and anything else.
- */
-export type RefusalKind = 'young' | 'provenance' | 'script' | 'override' | 'resolved' | 'lock' | 'other';
+/** A release as the step names one: a version, and nothing else. */
+const RELEASE = String.raw`\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?`;
+const IS_RELEASE = new RegExp(`^${RELEASE}$`);
+/** The most releases a `resolved` refusal names. */
+const MOST_PAST = 16;
 
 /**
- * The kind of a refusal, from the step's one line of it (`MadeGroup.refused`), which carries pnpm's or mise's own
- * reason or the step's: read for the words each tool and the step use, and never repeated where the public reads.
+ * A refusal as the file holds it, from what the step threw: its words (`reasonOf`) and what it said of the refusal
+ * (`refusalOf`). A `resolved` one names the releases pnpm took, each a version, which the move's issue writes where
+ * the public reads; one whose releases are anything else is of no kind, and names none.
+ */
+export function refusedOf(
+  move: number,
+  words: string,
+  said: { kind: RefusalKind; past?: readonly string[] | undefined } = { kind: 'other' },
+): Refused {
+  const reason = reasonOf(words);
+  if (said.kind !== 'resolved') return { move, reason, kind: said.kind };
+  const past = said.past ?? [];
+  if (!isPast(past)) return { move, reason, kind: 'other' };
+  return { move, reason, kind: 'resolved', past: [...past] };
+}
+
+const isPast = (value: unknown): value is string[] =>
+  Array.isArray(value) &&
+  value.length > 0 &&
+  value.length <= MOST_PAST &&
+  value.every((each) => typeof each === 'string' && each.length <= 256 && IS_RELEASE.test(each));
+
+/**
+ * The kind of a refusal: the step's own word for it, and for a file sealed before it said one, its words'
+ * (`kindFromWords`). A word this reader does not know, a later step's, is `other`, which claims nothing: a kind is
+ * added by the step alone, and the worst a reader from before it does is say less.
+ */
+export function kindOf(refused: Refused): RefusalKind {
+  if (refused.kind === undefined) return kindFromWords(refused.reason);
+  return (REFUSAL_KINDS as readonly string[]).includes(refused.kind) ? (refused.kind as RefusalKind) : 'other';
+}
+
+/**
+ * The releases pnpm resolved past a routine update's target, for the move's issue, as its words list them: the
+ * step's own list, and for a file sealed before it gave one, those its line names (`RESOLVED_PAST`). None of any other
+ * refusal.
+ */
+export function pastOf(refused: Refused): string | undefined {
+  if (refused.kind === undefined) return RESOLVED_PAST.exec(refused.reason)?.[1];
+  return refused.kind === 'resolved' ? refused.past?.join(', ') : undefined;
+}
+
+/**
+ * The kind of a refusal sealed with none, from the step's one line of it: for a file made by a step from before it
+ * said a kind (the app's scan, while its workflows are called at such a commit, and either repository's last scan
+ * from before), and nothing else. It knows the words those steps used, and learns no new ones: a step that words a
+ * refusal anew says its kind.
  *
- * - `provenance`: pnpm's `High-risk trust downgrade … (possible package takeover)`, its `trustPolicy`.
- * - `override`: the step's own, of a copy its parents hold below the target: `… so it needs an override in
- *   pnpm-workspace.yaml`.
- * - `script`: pnpm's `… has to be built but the build scripts were ignored`, and its `allowBuilds`.
+ * - `provenance`: pnpm's `High-risk trust downgrade … (possible package takeover)`.
+ * - `override`: `… so it needs an override in pnpm-workspace.yaml`.
+ * - `script`: pnpm's `… has to be built but the build scripts were ignored`.
  * - `young`: pnpm's `… does not meet the minimumReleaseAge constraint: … within the minimumReleaseAge cutoff`, and
  *   the step's own of Node and of a tool, `… within the 7 days its move waits`.
- * - `resolved`: the step's own, of a routine update whose manifests' copy pnpm put past the target, at a release the
- *   range admits where pnpm would not take the target itself: `pnpm resolved … to …, past the … asked for: a routine
- *   update …` (`RESOLVED_PAST`).
- * - `lock`: anything else `mise lock` refused, which the step says as `mise refused …`.
- *
- * Each is a phrase with a space in it or a setting's name in capitals, which no package's name can be, so a package
- * named for one of them reads as `other`, which claims nothing.
+ * - `resolved`: `pnpm resolved … to …, past the … asked for: a routine update …` (`RESOLVED_PAST`).
+ * - `lock`: anything else `mise lock` refused, `mise refused …`.
  */
-export function refusalKind(reason: string): RefusalKind {
+export function kindFromWords(reason: string): RefusalKind {
   if (/\btrust downgrade\b|\bERR_PNPM_TRUST_DOWNGRADE\b/.test(reason)) return 'provenance';
   if (/ needs an override in pnpm-workspace\.yaml/.test(reason)) return 'override';
   if (/ build scripts were ignored\b| under allowBuilds\b|\bERR_PNPM_IGNORED_BUILDS\b/.test(reason)) return 'script';
@@ -379,21 +432,10 @@ export function refusalKind(reason: string): RefusalKind {
   return 'other';
 }
 
-/** A release as the step's own line names one: a version, and nothing else. */
-const RELEASE = String.raw`\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?`;
-/**
- * The step's own line for a routine update pnpm resolved past its target (`movePackage`, apps/runner/src/pins.ts),
- * from its start: the package, each release pnpm resolved, and the target the step asked for.
- */
+/** The step's line for a routine update pnpm resolved past its target, as a step from before it said a kind wrote it. */
 const RESOLVED_PAST = new RegExp(
   `^pnpm resolved \\S+ to (${RELEASE}(?:, ${RELEASE})*), past the ${RELEASE} asked for: a routine update `,
 );
-
-/**
- * The releases pnpm resolved past a routine update's target, from the step's own line of that refusal, for the
- * move's issue; of any other reason, none. The step wrote them from the lockfile, and each is a version.
- */
-export const resolvedPast = (reason: string): string | undefined => RESOLVED_PAST.exec(reason)?.[1];
 
 /** What a seal of the moves made binds besides its bytes. */
 const bound = (repository: string, run: string) => Buffer.from(`scan pins ${MADE_VERSION}\n${repository}\n${run}`);
@@ -440,6 +482,20 @@ export function openMade(bytes: Buffer, key: Buffer, repository: string, run: st
   return made as Made;
 }
 
+/** A kind as the file holds one: a word, whichever, since a later step may say one this reader does not know. */
+const KIND = /^[a-z][a-z-]{0,31}$/;
+
+/**
+ * Whether a value is a refusal as the file holds one: a place and a reason, and where the step said them, a kind, a
+ * word, and the releases pnpm took, each a version. A kind this reader does not know fails nothing (`kindOf`).
+ */
+function isRefused(value: unknown): boolean {
+  const r = (value ?? {}) as Record<string, unknown>;
+  if (!isPlace(r.move) || !isReason(r.reason)) return false;
+  if (r.kind !== undefined && !(typeof r.kind === 'string' && KIND.test(r.kind))) return false;
+  return r.past === undefined || (r.kind !== undefined && isPast(r.past));
+}
+
 function problemOf(made: unknown, repository: string, run: string): string | undefined {
   if (typeof made !== 'object' || made === null) return 'are not an object';
   const m = made as Record<string, unknown>;
@@ -456,8 +512,7 @@ function problemOf(made: unknown, repository: string, run: string): string | und
     if (typeof g.major !== 'boolean') return `do not say whether ${at} is named major`;
     if (g.routine !== undefined && typeof g.routine !== 'boolean') return `do not say whether ${at} is routine`;
     if (!Array.isArray(g.moves) || !g.moves.every(isPlace)) return `give ${at} no moves`;
-    if (!Array.isArray(g.refused) || !g.refused.every((r) => isPlace(r?.move) && isReason(r?.reason)))
-      return `give ${at} a refusal that is not one`;
+    if (!Array.isArray(g.refused) || !g.refused.every(isRefused)) return `give ${at} a refusal that is not one`;
     if (
       !Array.isArray(g.changed) ||
       !g.changed.every((c) => isText(c?.path, 512) && PATH.test(c.path) && typeof c?.text === 'string')

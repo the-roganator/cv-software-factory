@@ -19,6 +19,7 @@ import {
   groupKey,
   groupOf,
   heldTo,
+  type Made,
   type MadeGroup,
   MISE_FILES,
   madeByStep,
@@ -458,6 +459,22 @@ describe('the moves the scan made with the pin step', () => {
       expect(w.lines.find((line) => line.reason)).toMatchObject({ level: 40, move: 2, reason: YOUNG });
     });
 
+    it('goes by the kind the step said of it, and never by its words', async () => {
+      const passed = async (refused: { move: number; reason: string; kind: 'young' | 'other' }) => {
+        const repo = new FakeRepo(files());
+        const scanned = repo.main;
+        const group = lockGroup({ ...A_ALONE, refused: [refused] });
+        await harness(repo, () => made(scanned, scan().slice(0, 2), [group])).pass();
+        return repo.issues.map((issue) => issue.body ?? '');
+      };
+      // Young by its kind, in words that say nothing of it: no issue.
+      expect(await passed({ move: 2, reason: 'it would not', kind: 'young' })).toEqual([]);
+      // Of no kind, in a young refusal's words: its issue, which claims nothing.
+      const [body, ...rest] = await passed({ move: 2, reason: YOUNG, kind: 'other' });
+      expect(rest).toEqual([]);
+      expect(body).toContain('The watch makes the move once a scan can; or move it by hand');
+    });
+
     it('leaves its pull request open through the week the waits grow: neither closed, nor opened again', async () => {
       const repo = new FakeRepo(files());
       const scanned = repo.main;
@@ -548,6 +565,17 @@ describe('the moves the scan made with the pin step', () => {
     // The step's line is the worker's log's, never the issue's.
     expect(body).not.toMatch(/asked for|no further|log says which/);
     expect(w.lines.find((line) => line.reason)).toMatchObject({ level: 40, move: 1, reason });
+    // As the step now seals it, its kind and the release beside words nothing reads: the same issue.
+    const sealed = new FakeRepo(files());
+    const typed = {
+      ...group,
+      refused: [{ move: 1, reason: 'it would not', kind: 'resolved' as const, past: ['2.0.2'] }],
+    };
+    await harness(sealed, () => ({
+      ...moves,
+      made: { ...(moves.made as Made), commit: sealed.main, groups: [typed] },
+    })).pass();
+    expect(sealed.issues.map((issue) => issue.body)).toEqual([body]);
     // A move a finding asks for never has this refusal; were its reason read so, its issue would name no release.
     const fix = { ...update, clears: { ...NONE, HIGH: 1 }, deadline: '2026-12-01' };
     const said = issueOf(fix, moves, STEP_REFUSED, 'resolved', '2.0.2');

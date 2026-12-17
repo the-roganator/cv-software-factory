@@ -14,9 +14,8 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { listenLocal } from '@software-factory/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { isReason, type Made, openMade, reasonOf, sealMade } from '../../factory/src/github/made.ts';
+import { isReason, type Made, openMade, reasonOf, refusedOf, sealMade } from '../../factory/src/github/made.ts';
 import { madeRefusal } from '../../factory/src/github/pin-guard.ts';
-import { refusalKind, resolvedPast } from '../../factory/src/github/pins.ts';
 import { newKey, readKey } from '../../factory/src/vulnerabilities/state.ts';
 import {
   type Get,
@@ -31,6 +30,7 @@ import {
   type Pnpm,
   pnpmAsOf,
   REGISTRY,
+  refusalOf,
 } from '../src/pins.ts';
 
 const exec = promisify(execFile);
@@ -325,9 +325,9 @@ describe('a routine update of a package, made by pnpm itself', { timeout: 120_00
       // What a refused move wrote, if anything, is undone by whoever ran the step (scripts/derive.ts).
       const error = await movePackage(dir, move, tool).catch((e) => e);
       expect(error, JSON.stringify(move)).toBeInstanceOf(PinsRefused);
-      return (error as Error).message;
+      return error as PinsRefused;
     };
-    const reasons = [
+    const refusals = [
       // pnpm's own guard: a release that has not waited the seven days, asked for by its version.
       await refusal(SHOP, update('1.0.3')),
       // The step's own: a package no manifest names, and a copy past the target.
@@ -343,15 +343,19 @@ describe('a routine update of a package, made by pnpm itself', { timeout: 120_00
         await realPnpm(`cache-${++caches}`)(dir, ['update', 'demo-parent@1.0.0', 'demo-absent@1.0.0']);
       }),
     ];
+    const reasons = refusals.map((each) => each.message);
+    // Each says its kind as it is thrown, pnpm's from pnpm's own report: nothing reads the line for it.
+    expect(refusals.map(refusalOf)).toEqual([
+      { kind: 'young' },
+      { kind: 'other' },
+      { kind: 'resolved', past: ['1.0.2'] },
+      { kind: 'other' },
+    ]);
     expect(reasons[0]).toMatch(/^pnpm refused demo-pkg@1\.0\.3: /);
-    expect(refusalKind(reasons[0] ?? '')).toBe('young');
     expect(reasons[1]).toMatch(/^No manifest names demo-pkg/);
     expect(reasons[2]).toBe(
       'pnpm resolved demo-pkg to 1.0.2, past the 1.0.1 asked for: a routine update moves to the release the scan listed, and no further.',
     );
-    // The worker reads the kind from the step's own line, and the release pnpm resolved.
-    expect(refusalKind(reasons[2] ?? '')).toBe('resolved');
-    expect(resolvedPast(reasons[2] ?? '')).toBe('1.0.2');
     expect(reasons[3]).toMatch(/^pnpm refused demo-pkg@1\.0\.1: /);
     for (const reason of reasons) {
       // One line, no command line, none of the marks pnpm draws its report with.
@@ -373,7 +377,7 @@ describe('a routine update of a package, made by pnpm itself', { timeout: 120_00
           major: false,
           routine: true,
           moves: [],
-          refused: reasons.map((reason, i) => ({ move: i + 1, reason: reasonOf(reason) })),
+          refused: refusals.map((each, i) => refusedOf(i + 1, each.message, refusalOf(each))),
           changed: [],
           steps: [],
         },
@@ -430,7 +434,7 @@ describe('the days a move waits, held by pnpm itself', { timeout: 120_000 }, () 
     const below = await movePackage(await checkout(SHOP), fix('1.0.3'), pnpm(), get).catch((e) => e);
     expect(below).toBeInstanceOf(PinsRefused);
     expect(below.message).toMatch(/^demo-pkg 1\.0\.3 came out on \S+, within the 7 days its move waits\.$/);
-    expect(refusalKind(below.message)).toBe('young');
+    expect(refusalOf(below)).toEqual({ kind: 'young' });
     // A copy a parent holds below a target that has waited is an override's to mend, as it was.
     const held = await movePackage(
       await checkout({ 'package.json': manifest('shop', { 'demo-holder': '^1.0.0', 'demo-pkg': '^1.0.0' }) }),
@@ -439,6 +443,7 @@ describe('the days a move waits, held by pnpm itself', { timeout: 120_000 }, () 
       get,
     ).catch((e) => e);
     expect(held).toBeInstanceOf(PinsHeld);
+    expect(refusalOf(held)).toEqual({ kind: 'override' });
   });
 
   it('lets in no exact dependency that has not itself waited the fix’s days: the move is refused as young', async () => {
@@ -447,7 +452,7 @@ describe('the days a move waits, held by pnpm itself', { timeout: 120_000 }, () 
     const error = await movePackage(dir, fixed('demo-hasty', 1), pnpm(), get).catch((e) => e);
     expect(error).toBeInstanceOf(PinsRefused);
     expect(error.message).toMatch(/^pnpm refused demo-hasty: .*demo-fresh@1\.0\.1 was published/);
-    expect(refusalKind(error.message)).toBe('young');
+    expect(refusalOf(error)).toEqual({ kind: 'young' });
   });
 
   it('lets in what the fixed release names at one exact version, and holds a range beside it to its seven days', async () => {
@@ -464,7 +469,7 @@ describe('the days a move waits, held by pnpm itself', { timeout: 120_000 }, () 
     const error = await movePackage(dir, fixed('demo-needy', 1), pnpm(), get).catch((e) => e);
     expect(error).toBeInstanceOf(PinsRefused);
     expect(error.message).toMatch(/^pnpm refused demo-needy: .*demo-ranged@1\.0\.1 was published/);
-    expect(refusalKind(error.message)).toBe('young');
+    expect(refusalOf(error)).toEqual({ kind: 'young' });
   });
 
   it('makes a routine update on a lockfile that holds a fix a day old, the same bytes twice, and CI installs it', async () => {
@@ -486,7 +491,7 @@ describe('the days a move waits, held by pnpm itself', { timeout: 120_000 }, () 
     await movePackage(held, fixed('demo-fix', 1), pnpm(), get);
     const error = await movePackage(held, update('1.0.1'), bare, get).catch((e) => e);
     expect(error).toBeInstanceOf(PinsRefused);
-    expect(refusalKind(error.message)).toBe('young');
+    expect(refusalOf(error)).toEqual({ kind: 'young' });
   });
 
   it('resolves as of the scan’s time, whenever it runs: a release that came of age since is not taken', async () => {

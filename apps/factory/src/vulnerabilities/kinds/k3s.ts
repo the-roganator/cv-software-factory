@@ -16,12 +16,11 @@
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
 import type { Waits } from '../../../../../policy/vulnerabilities.ts';
-import { repositoryOf } from '../reference.ts';
+import { nameAndTag, pinned, repositoryOf, sameImage, sameRepository } from '../reference.ts';
 import type { Finding } from '../sarif.ts';
 import type { ReadTarget } from '../scan.ts';
 import { compareTags } from '../versions.ts';
 import { type Answers, findingKey, time } from './answers.ts';
-import { nameAndTag, pinned, sameImage, sameRepository } from './image.ts';
 import type { Updates } from './ledger.ts';
 import { byAge, type Dated, type Found, TRIED, type Where } from './release.ts';
 import type { Comparison } from './worth.ts';

@@ -18,12 +18,11 @@
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
 import type { Chart } from '../inventory.ts';
-import { repositoryOf } from '../reference.ts';
+import { repositoryOf, sameImage, sameRepository } from '../reference.ts';
 import type { Finding } from '../sarif.ts';
 import type { ReadTarget } from '../scan.ts';
 import { compareVersions, majorOf } from '../versions.ts';
 import { type Answers, findingKey, time } from './answers.ts';
-import { sameImage, sameRepository } from './image.ts';
 import type { Updates } from './ledger.ts';
 import { CANDIDATES, type Found, type Release, type Where } from './release.ts';
 import type { Comparison } from './worth.ts';

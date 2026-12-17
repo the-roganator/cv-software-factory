@@ -69,3 +69,23 @@ export function parseReference(reference: string): Reference {
     repository = `docker.io/${repository.slice('index.docker.io/'.length)}`;
   return { repository: repository.toLowerCase(), tag, digest };
 }
+
+/** Whether two references name one repository, Docker Hub's written with its registry or without. */
+const bareName = (reference: string) => reference.replace(/^docker\.io\/(library\/)?/, '');
+
+/** Whether two references name one image: the same repository and tag (or digest). */
+export const sameImage = (a: string, b: string) => bareName(a) === bareName(b);
+
+export const sameRepository = (a: string, b: string) => bareName(repositoryOf(a)) === bareName(repositoryOf(b));
+
+/** A reference's name and tag, its digest left off. */
+export function nameAndTag(reference: string) {
+  const { repository, tag } = splitReference(reference);
+  return { repository, tag };
+}
+
+/** What an image pins, as a move's `from`: its tag, or its digest when it has none. */
+export const pinned = (reference: string) => {
+  const { tag, digest } = splitReference(reference);
+  return tag ?? digest ?? reference;
+};

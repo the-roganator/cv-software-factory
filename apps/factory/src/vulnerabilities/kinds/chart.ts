@@ -7,7 +7,7 @@
  * - **What fixes a finding** of an image the chart runs: the newest version on the pinned major whose rendering, with
  *   our values, runs a copy of the image without the finding that is better than the pin's (`worth.ts`); else the
  *   first later major's newest that does, marked a major, `CHART_MAJORS` majors and `CANDIDATES` versions of each
- *   tried at most, a version its index gives no day it was made never. Its wait counts from the scan's first sight
+ *   tried at most, a version its index dates in the future or not at all never. Its wait counts from the scan's first sight
  *   of the version alone: the day its index says it was made is its publisher's to write.
  * - **Which release it is behind** (a routine update): the newest version on the pinned major that renders with our
  *   values; only when that major has nothing newer, the newest of the next major there is, a major. It has no day
@@ -35,11 +35,12 @@ export interface ChartReading {
   answers: Pick<Answers, 'chartVersions' | 'rendered' | 'scanned'>;
   compare: Pick<Comparison, 'better'>;
   targets: readonly ReadTarget[];
+  now: number;
 }
 
-export function charts({ answers, compare, targets }: ChartReading) {
-  /** The versions passed over as a fix for giving no day they were made, each once: for the log. */
-  const undated = new Set<string>();
+export function charts({ answers, compare, targets, now }: ChartReading) {
+  /** The versions passed over as a fix for the day their index gives, each once with why: for the log. */
+  const misdated = new Map<string, string>();
   /** Where a chart is pinned, and the version it pins. `listed` is its item's name on the list, its Application's. */
   const where = (pinned: Chart, pin: Where['pin'], listed?: string): Where => {
     // The chart's own name, not its Application's, where every Application that pins the chart pins one version:
@@ -134,9 +135,16 @@ export function charts({ answers, compare, targets }: ChartReading) {
           if (!reference || sameImage(reference, target.image ?? '')) continue;
           const image = await answers.scanned(reference);
           if (image.has.has(findingKey(finding.package, finding.advisory))) continue;
-          // A version its index gives no day it was made is no fix: Helm's own tooling always writes one.
-          if (Number.isNaN(time(candidate.created))) {
-            undated.add(`${chart.chart} ${candidate.version}`);
+          // A version its index gives no day it was made, or a day after the scan's own time, is no fix: Helm's own
+          // tooling writes the time it packaged the chart, so neither was made the publisher's usual way.
+          const made = time(candidate.created);
+          if (Number.isNaN(made) || made > now) {
+            misdated.set(
+              `${chart.chart} ${candidate.version}`,
+              Number.isNaN(made)
+                ? 'has no day its index says it was made'
+                : `is dated ${candidate.created} by its index`,
+            );
             continue;
           }
           if (!compare.better(target.image ?? '', image)) noBetter = true;
@@ -156,11 +164,11 @@ export function charts({ answers, compare, targets }: ChartReading) {
 
     /** What the fixes found that the log says once they are all read. */
     warnings: () =>
-      [...undated]
-        .sort()
+      [...misdated]
+        .sort(([a], [b]) => a.localeCompare(b))
         .map(
-          (version) =>
-            `::warning::The chart ${version} has no day its index says it was made, which Helm's own tooling always writes: passed over as a fix.`,
+          ([version, why]) =>
+            `::warning::The chart ${version} ${why}, which Helm's own tooling never writes: passed over as a fix.`,
         ),
 
     /** What of a fix the last run kept is gone, or nothing: its version, no longer among the chart's. */

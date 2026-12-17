@@ -10,7 +10,10 @@ const TARGET = imageTarget(IMAGE, { kind: 'chart', name: 'example-app', chart: c
 const HIGH = finding(IMAGE, 'CVE-2099-1');
 const made = (world: World, targets: ReadTarget[] = [TARGET]) => {
   const read = reading(world);
-  return { ...read, kind: charts({ answers: read.answers, compare: comparison([HIGH], targets, new Set()), targets }) };
+  return {
+    ...read,
+    kind: charts({ answers: read.answers, compare: comparison([HIGH], targets, new Set()), targets, now: NOW }),
+  };
 };
 const versions = (...list: string[]) => list.map((version, index) => ({ version, created: ago(20 - index) }));
 
@@ -49,15 +52,30 @@ describe('a chart', () => {
     expect(await kind.fix(HIGH, TARGET)).toEqual({ refused: 'the chart example 1.0.0, for quay.io/example/server' });
   });
 
-  it('passes over a version its index gives no day it was made, and says so once the fixes are read', async () => {
+  it('passes over a version its index dates in the future or not at all, and says so once the fixes are read', async () => {
     const { kind } = made({
-      charts: { example: [...versions('1.0.0', '1.1.0'), { version: '1.2.0', created: '' }] },
-      renders: { 'example@1.1.0': 'quay.io/example/server:2.1.0', 'example@1.2.0': 'quay.io/example/server:2.2.0' },
-      images: { 'quay.io/example/server:2.1.0': {}, 'quay.io/example/server:2.2.0': {} },
+      charts: {
+        example: [
+          ...versions('1.0.0', '1.1.0'),
+          { version: '1.2.0', created: '' },
+          { version: '1.3.0', created: new Date(NOW + 60_000).toISOString() },
+        ],
+      },
+      renders: {
+        'example@1.1.0': 'quay.io/example/server:2.1.0',
+        'example@1.2.0': 'quay.io/example/server:2.2.0',
+        'example@1.3.0': 'quay.io/example/server:2.3.0',
+      },
+      images: {
+        'quay.io/example/server:2.1.0': {},
+        'quay.io/example/server:2.2.0': {},
+        'quay.io/example/server:2.3.0': {},
+      },
     });
     expect(await kind.fix(HIGH, TARGET)).toMatchObject({ release: { target: { version: '1.1.0' } } });
     expect(kind.warnings()).toEqual([
-      "::warning::The chart example 1.2.0 has no day its index says it was made, which Helm's own tooling always writes: passed over as a fix.",
+      "::warning::The chart example 1.2.0 has no day its index says it was made, which Helm's own tooling never writes: passed over as a fix.",
+      `::warning::The chart example 1.3.0 is dated ${new Date(NOW + 60_000).toISOString()} by its index, which Helm's own tooling never writes: passed over as a fix.`,
     ]);
   });
 

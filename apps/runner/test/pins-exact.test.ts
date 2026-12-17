@@ -16,6 +16,7 @@ import { listenLocal } from '@software-factory/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { isReason, type Made, openMade, reasonOf, refusedOf, sealMade } from '../../factory/src/github/made.ts';
 import { madeRefusal } from '../../factory/src/github/pin-guard.ts';
+import { answering } from '../../factory/src/vulnerabilities/registry.ts';
 import { newKey, readKey } from '../../factory/src/vulnerabilities/state.ts';
 import {
   type Get,
@@ -511,5 +512,33 @@ describe('the days a move waits, held by pnpm itself', { timeout: 120_000 }, () 
       "npm's record of demo-pkg@1.0.4 could not be read (503), so what it brings cannot be let in with it: the move waits for a run that reads it.",
     );
     expect(ran).toEqual([]);
+    // A registry that did not answer, by its status or by no answer at all, is a refusal of its own kind; one that
+    // answered, with nothing there or with another release's record, is not.
+    const kind = async (get: Get) =>
+      refusalOf(await movePackage(await checkout(SHOP), fix('1.0.4', 1), async () => {}, get).catch((e) => e)).kind;
+    expect(refusalOf(error)).toEqual({ kind: 'unanswered' });
+    expect(await kind(async () => new Response('{}', { status: 429 }))).toBe('unanswered');
+    expect(
+      await kind(
+        answering(async () => {
+          throw new TypeError('fetch failed');
+        }),
+      ),
+    ).toBe('unanswered');
+    expect(await kind(async () => new Response('{}', { status: 404 }))).toBe('other');
+    expect(await kind(async () => new Response('{}', { status: 403 }))).toBe('other');
+    expect(await kind(async () => Response.json({ name: 'demo-pkg', version: '9.9.9' }))).toBe('other');
+    expect(await kind(async () => new Response('not json'))).toBe('other');
+    // The same of the record of what the fixed release names: not answered is a later run's, not there is not.
+    const naming = async (status: number) => {
+      const partly: Get = (url, init) =>
+        url === `${REGISTRY}demo-fresh` ? Promise.resolve(new Response('{}', { status })) : get(url, init);
+      const dir = await checkout({ 'package.json': manifest('shop', { 'demo-hasty': '^1.0.0' }) });
+      const refused = await movePackage(dir, fixed('demo-hasty', 1), async () => {}, partly).catch((e) => e);
+      expect(refused.message).toMatch(/nor when npm published demo-fresh@1\.0\.1, which it names/);
+      return refusalOf(refused).kind;
+    };
+    expect(await naming(503)).toBe('unanswered');
+    expect(await naming(404)).toBe('other');
   });
 });

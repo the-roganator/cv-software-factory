@@ -517,6 +517,8 @@ const REFUSED: Record<RefusalKind, string> = {
     'The scan’s pin step could not make it on the commit it read: a copy of it stays below the target, because what depends on it admits nothing newer. It goes with a later release of what depends on it, which the watch then makes; or with an override for that copy in `pnpm-workspace.yaml`, with its reason, and that file is yours.',
   resolved:
     'The scan’s pin step could not make it on the commit it read: it asked pnpm for the release the scan listed, and pnpm resolved a newer one, which has not waited the days a routine update waits. Nothing is asked of you: the watch makes the move on a later day’s scan, once the scan lists that release.',
+  unanswered:
+    'The scan’s pin step could not make it on the commit it read: a registry did not answer when the step asked it. Nothing is asked of you: the watch makes the move on a later day’s scan, once the registry answers, and closes this issue then.',
   lock: 'The scan’s pin step could not make it on the commit it read: mise could not lock the release. The watch makes the move once a scan can, on a later run or a later release; or move it by hand, and the scan’s next run sees it.',
   other:
     'The scan’s pin step could not make it on the commit it read. The watch makes the move once a scan can; or move it by hand, and the scan’s next run sees it.',

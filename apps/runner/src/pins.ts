@@ -52,6 +52,7 @@ import { WAITS } from '../../../policy/vulnerabilities.ts';
 import {
   digestOf,
   type Get,
+  kindAt,
   libraryOf,
   nodeInImage,
   PinsRefused,
@@ -101,6 +102,10 @@ export interface Move {
 const daysOf = (move: Pick<Move, 'days'>): number => move.days ?? WAITS.other;
 
 const DAY_MS = 86_400_000;
+
+/** The first line of whatever was thrown, cut to a length: `no answer` where it said nothing. */
+const firstLine = (error: unknown, most: number): string =>
+  (error instanceof Error ? error.message : String(error)).split('\n')[0]?.slice(0, most) || 'no answer';
 
 /** A terminal's colour codes: an escape, a bracket, numbers and a letter. */
 const COLOURS = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`, 'g');
@@ -482,22 +487,28 @@ export async function ownExclusions(
   if (days >= WAITS.other) return [];
   const flags = new Set<string>();
   for (const { name, version } of releases) {
-    const unread = (why: string) =>
+    // A record npm did not give (`kind`, `unanswered`) is a later run's to read; one that is there and is not the
+    // release's, or names what cannot be read, is no such thing.
+    const unread = (why: string, kind: RefusalKind = 'other') =>
       new PinsRefused(
         `npm's record of ${name}@${version} could not be read (${why}), so what it brings cannot be let in with it: the move waits for a run that reads it.`,
-        'other',
+        kind,
       );
     if (!PACKAGE.test(name) || !VERSION.test(version)) throw unread('it is no release of a package');
     if (!get) throw unread('the step was given no way to the registry');
     let record: unknown;
+    let response: Response;
     try {
-      const response = await get(`${REGISTRY}${name.replace('/', '%2F')}/${version}`);
-      if (!response.ok) throw new Error(String(response.status));
+      response = await get(`${REGISTRY}${name.replace('/', '%2F')}/${version}`);
+    } catch (error) {
+      // No answer at all: the way to the registry's own refusal where it gives one (`answering`), or whatever it threw.
+      throw unread(firstLine(error, 100), 'unanswered');
+    }
+    if (!response.ok) throw unread(String(response.status), kindAt(response.status));
+    try {
       record = await response.json();
     } catch (error) {
-      throw unread(
-        (error instanceof Error ? error.message : String(error)).split('\n')[0]?.slice(0, 100) || 'no answer',
-      );
+      throw unread(firstLine(error, 100));
     }
     const manifest = (typeof record === 'object' && record !== null ? record : {}) as Manifest & { version?: unknown };
     if (manifest.name !== name || manifest.version !== version) throw unread('it answers for another release');
@@ -509,8 +520,12 @@ export async function ownExclusions(
         throw unread(`its ${field} are not a list of packages`);
       for (const [dependency, spec] of Object.entries(named)) {
         if (!PACKAGE.test(dependency) || typeof spec !== 'string' || !VERSION.test(spec)) continue;
-        const out = await publishedAt(dependency, spec, get);
-        if (out === undefined) throw unread(`nor when npm published ${dependency}@${spec}, which it names`);
+        const { at: out, unanswered } = await published(dependency, spec, get);
+        if (out === undefined)
+          throw unread(
+            `nor when npm published ${dependency}@${spec}, which it names`,
+            unanswered ? 'unanswered' : 'other',
+          );
         if (now - Date.parse(out) >= days * DAY_MS - WAITS.slackHours * 3_600_000)
           flags.add(excluded(dependency, spec));
       }
@@ -647,15 +662,32 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm, get?: Get
 }
 
 /** When npm published a release, by its registry's own record of the package; nothing where that is not read. */
-async function publishedAt(name: string, version: string, get: Get | undefined): Promise<string | undefined> {
-  if (!get || !PACKAGE.test(name)) return undefined;
+const publishedAt = async (name: string, version: string, get: Get | undefined): Promise<string | undefined> =>
+  (await published(name, version, get)).at;
+
+/**
+ * When npm published a release (`at`), by its registry's own record of the package; and where that is not read,
+ * whether because the registry did not answer (`unanswered`: no answer, a 5xx or a 429), which a later run may be
+ * given, or because its answer names no such time.
+ */
+async function published(
+  name: string,
+  version: string,
+  get: Get | undefined,
+): Promise<{ at?: string; unanswered?: true }> {
+  if (!get || !PACKAGE.test(name)) return {};
+  let response: Response;
   try {
-    const response = await get(`${REGISTRY}${name.replace('/', '%2F')}`);
-    if (!response.ok) return undefined;
-    const time = ((await response.json()) as { time?: Record<string, unknown> } | null)?.time?.[version];
-    return typeof time === 'string' && !Number.isNaN(Date.parse(time)) ? time : undefined;
+    response = await get(`${REGISTRY}${name.replace('/', '%2F')}`);
   } catch {
-    return undefined;
+    return { unanswered: true };
+  }
+  if (!response.ok) return kindAt(response.status) === 'unanswered' ? { unanswered: true } : {};
+  try {
+    const time = ((await response.json()) as { time?: Record<string, unknown> } | null)?.time?.[version];
+    return typeof time === 'string' && !Number.isNaN(Date.parse(time)) ? { at: time } : {};
+  } catch {
+    return {};
   }
 }
 
@@ -739,14 +771,18 @@ const asRegistry =
  * that is gone, that another repository alone has, or that the registry does not answer for, is refused.
  */
 export async function servedAt(image: string, digest: string, get: Get): Promise<void> {
-  const gone = (why: string) =>
-    new PinsRefused(`Its registry no longer has ${image} at ${digest}, asked for by that digest (${why}).`, 'other');
+  const gone = (why: string, kind: RefusalKind = 'other') =>
+    new PinsRefused(`Its registry no longer has ${image} at ${digest}, asked for by that digest (${why}).`, kind);
   let served: string;
   try {
     served = await digestOf(image, digest, get);
   } catch (error) {
     const said = (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
-    throw gone(/\((\d{3})\)\.$/.exec(said)?.[1] ?? (said.slice(0, 200) || 'no answer'));
+    // A registry that did not answer keeps its kind: the digest may be there for a later run.
+    throw gone(
+      /\((\d{3})\)\.$/.exec(said)?.[1] ?? (said.slice(0, 200) || 'no answer'),
+      error instanceof PinsRefused && error.kind === 'unanswered' ? 'unanswered' : 'other',
+    );
   }
   if (served !== digest) throw gone(`it answers with ${served}`);
 }
@@ -1144,7 +1180,7 @@ export async function moveTool(
 
 async function text(get: Get, url: string): Promise<string> {
   const response = await get(url);
-  if (!response.ok) throw new PinsRefused(`${url}: ${response.status}`, 'other');
+  if (!response.ok) throw new PinsRefused(`${url}: ${response.status}`, kindAt(response.status));
   return response.text();
 }
 

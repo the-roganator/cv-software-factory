@@ -230,6 +230,7 @@ const REFUSAL: Record<NonNullable<Pull['refusal']>, string> = {
   override: 'a copy of it stays below the target, as what depends on it admits nothing newer',
   resolved: 'pnpm resolved a newer release than the scan listed, which has not waited a routine update’s days',
   lock: 'mise could not lock the release',
+  unanswered: 'a registry did not answer when the scan’s pin step asked it',
   other: 'for a reason of its own',
 };
 
@@ -243,6 +244,7 @@ const REFUSAL_DOES: Record<NonNullable<Pull['refusal']>, string> = {
     'Wait for a release of what depends on it, which the worker then makes, or add an override in `pnpm-workspace.yaml`, with its reason.',
   resolved: 'Leave it: the worker makes the move on a later day’s scan, once the scan lists that release.',
   lock: 'Leave it for a later run, or move it by hand: the scan’s next run sees it.',
+  unanswered: 'Leave it: the worker makes the move on a later day’s scan, once the registry answers.',
   other: 'Leave it for a later run, or move it by hand: the scan’s next run sees it.',
 };
 

@@ -34,6 +34,7 @@ import {
   branchOf,
   carriedBy,
   issueOf,
+  issueWhyOf,
   PASS_MS,
   PIN_LABEL,
   type PinScope,
@@ -533,6 +534,38 @@ describe('the moves the scan made with the pin step', () => {
         /lists this move, and its pin step holds it until what it resolves has waited its days\. Nothing is asked of anyone/,
       );
     });
+  });
+
+  it('says of a move a registry did not answer for that nothing is asked, and closes its issue once a scan makes it', async () => {
+    const repo = new FakeRepo(files());
+    const scanned = repo.main;
+    const moved = {
+      moves: [1],
+      changed: [{ path: 'pnpm-lock.yaml', text: LOCK.replace('example-a@1.0.0', 'example-a@1.0.1') }],
+      steps: [{ move: 1, ecosystem: 'npm' as const, name: 'example-a', before: ['1.0.0'], after: ['1.0.1'] }],
+    };
+    // The step's line names the host, for the log alone.
+    const refused = { move: 2, reason: 'registry.npmjs.org did not answer.', kind: 'unanswered' as const };
+    let groups = [lockGroup({ ...moved, refused: [refused] })];
+    const w = harness(repo, () => made(scanned, scan().slice(0, 2), groups));
+    await w.pass();
+    // Unlike a young release, it has an issue: one that never clears is then an open issue, whose age says so.
+    expect(repo.issues).toHaveLength(1);
+    const issue = repo.issues[0];
+    expect(issue?.state).toBe('open');
+    expect(issue?.body).toContain(
+      'The scan’s pin step could not make it on the commit it read: a registry did not answer when the step asked it. Nothing is asked of you: the watch makes the move on a later day’s scan, once the registry answers, and closes this issue then.',
+    );
+    expect(issue?.body).not.toMatch(/registry\.npmjs\.org|move it by hand/);
+    expect(issueWhyOf(issue?.body)).toEqual({ issue: 'refused', refusal: 'unanswered' });
+    // The rest of its group goes on, and the same refusal the next pass is the same issue.
+    expect(openPins(repo).map((p) => p.title)).toEqual(['chore(pin): move example-a in pnpm-lock.yaml']);
+    await w.pass();
+    expect(repo.issues).toHaveLength(1);
+    // A scan whose step was answered refuses nothing: the issue is closed.
+    groups = [lockGroup({ ...moved, refused: [] })];
+    await w.pass();
+    expect(repo.issues.map((each) => each.state)).toEqual(['closed']);
   });
 
   it('says of a routine update pnpm resolved past its target that the newer release has not waited, naming it, and asks nothing', async () => {

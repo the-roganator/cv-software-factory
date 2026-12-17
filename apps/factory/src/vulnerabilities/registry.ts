@@ -16,11 +16,51 @@ export type Get = (url: string, init?: RequestInit) => Promise<Response>;
  * The kinds of refusal the pin step gives a move (apps/runner/src/pins.ts), by what will make the move go: a release
  * inside the days the step holds it to, one published with weaker provenance than the release before, an install
  * script not allowed, a copy only an override would move, a routine update pnpm resolved to a newer release than the
- * scan listed, a release mise could not lock; and anything else. The store's word for each is the same
- * (`PIN_REFUSALS`, packages/events/src/vocabulary.ts).
+ * scan listed, a release mise could not lock, a registry that did not answer; and anything else. The store's word
+ * for each is the same (`PIN_REFUSALS`, packages/events/src/vocabulary.ts).
  */
-export const REFUSAL_KINDS = ['young', 'provenance', 'script', 'override', 'resolved', 'lock', 'other'] as const;
+export const REFUSAL_KINDS = [
+  'young',
+  'provenance',
+  'script',
+  'override',
+  'resolved',
+  'lock',
+  'unanswered',
+  'other',
+] as const;
 export type RefusalKind = (typeof REFUSAL_KINDS)[number];
+
+/**
+ * The kind of a refusal for a registry's answer that is not the thing asked for, by its status: `unanswered` where
+ * the registry gave no answer of its own, a failure of its own (5xx) or a wait it asks for (429), which a later run
+ * may be given; anything else, a 404 or a sign-in it wants among them, is an answer, and `other`.
+ */
+export const kindAt = (status: number): RefusalKind => (status >= 500 || status === 429 ? 'unanswered' : 'other');
+
+/**
+ * A way to a registry whose failure to answer at all (no connection, no name, a time run out) is the step's refusal,
+ * `unanswered`, naming the host alone: the step's `get` is made with it (scripts/derive.ts), so nothing a registry
+ * does not say is a failure of no kind.
+ */
+export const answering =
+  (get: Get): Get =>
+  async (url, init) => {
+    try {
+      return await get(url, init);
+    } catch (error) {
+      if (error instanceof PinsRefused) throw error;
+      throw new PinsRefused(`${hostOf(url)} did not answer.`, 'unanswered');
+    }
+  };
+
+const hostOf = (url: string): string => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return 'A registry';
+  }
+};
 
 /**
  * The step will not write this move, and says why: the work item fails its step, as any other failure. Its words are
@@ -84,7 +124,7 @@ export function releasedAt(release: { published_at?: unknown; assets?: unknown }
 
 const json = async (get: Get, url: string): Promise<unknown> => {
   const response = await get(url);
-  if (!response.ok) throw new PinsRefused(`${url}: ${response.status}`, 'other');
+  if (!response.ok) throw new PinsRefused(`${url}: ${response.status}`, kindAt(response.status));
   return JSON.parse(await response.text());
 };
 
@@ -116,7 +156,8 @@ export function registryOf(image: string): { host: string; repository: string } 
  */
 export async function digestOf(image: string, tag: string, get: Get): Promise<string> {
   const response = await fromRegistry(image, `manifests/${tag}`, get, 'HEAD');
-  if (!response.ok) throw new PinsRefused(`${image}:${tag} is not in its registry (${response.status}).`, 'other');
+  if (!response.ok)
+    throw new PinsRefused(`${image}:${tag} is not in its registry (${response.status}).`, kindAt(response.status));
   const digest = response.headers.get('docker-content-digest') ?? '';
   if (!DIGEST.test(digest)) throw new PinsRefused(`${image}:${tag}'s registry gives no SHA-256 digest.`, 'other');
   return digest;
@@ -156,7 +197,8 @@ async function byDigest(image: string, path: string, get: Get): Promise<Buffer> 
   const digest = path.split('/').at(-1) ?? '';
   if (!DIGEST.test(digest)) throw new PinsRefused(`${image}'s ${path} names no SHA-256 digest.`, 'other');
   const response = await fromRegistry(image, path, get);
-  if (!response.ok) throw new PinsRefused(`${image}'s ${path} is not in its registry (${response.status}).`, 'other');
+  if (!response.ok)
+    throw new PinsRefused(`${image}'s ${path} is not in its registry (${response.status}).`, kindAt(response.status));
   const bytes = Buffer.from(await response.arrayBuffer());
   if (`sha256:${createHash('sha256').update(bytes).digest('hex')}` !== digest)
     throw new PinsRefused(`${image}'s registry answers ${path} with bytes that are not its digest's.`, 'other');

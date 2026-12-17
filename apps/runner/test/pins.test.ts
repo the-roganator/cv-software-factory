@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { answering } from '../../factory/src/vulnerabilities/registry.ts';
 import {
   admits,
   changesManifest,
@@ -25,9 +26,11 @@ import {
   type Pnpm,
   parentsAt,
   pnpmAsOf,
+  refusalOf,
   registryOf,
   registryOnly,
   registryRange,
+  servedAt,
   toolReason,
   writeLockfile,
   writePins,
@@ -1131,6 +1134,33 @@ describe('a base image’s move', () => {
   it('refuses a registry digest that is not a SHA-256’s', async () => {
     const get: Get = async () => new Response(null, { headers: { 'docker-content-digest': 'md5:abc' } });
     await expect(digestOf('node', '24', get)).rejects.toThrow(/gives no SHA-256 digest/);
+  });
+
+  it('says a registry that did not answer is its own kind of refusal, and one that answered is not', async () => {
+    const at = async (status: number) =>
+      refusalOf(await digestOf('node', '24', async () => new Response(null, { status })).catch((e) => e)).kind;
+    expect(await Promise.all([500, 503, 429].map(at))).toEqual(['unanswered', 'unanswered', 'unanswered']);
+    // The tag is not there, or the registry wants a sign-in: an answer.
+    expect(await Promise.all([404, 403].map(at))).toEqual(['other', 'other']);
+    // A digest that is no SHA-256's is an answer too, and a wrong one.
+    const odd: Get = async () => new Response(null, { headers: { 'docker-content-digest': 'md5:abc' } });
+    expect(refusalOf(await digestOf('node', '24', odd).catch((e) => e))).toEqual({ kind: 'other' });
+    // No answer at all, where the way to the registry is the step's (`answering`): refused, by the host alone.
+    const none = answering(async () => {
+      throw new TypeError('fetch failed: connect ECONNREFUSED 10.0.0.1:443 token=abc');
+    });
+    const error = await digestOf('ghcr.io/anchore/syft', 'v1', none).catch((e) => e);
+    expect(error).toBeInstanceOf(PinsRefused);
+    expect(error.message).toBe('ghcr.io did not answer.');
+    expect(refusalOf(error)).toEqual({ kind: 'unanswered' });
+    // Asked for by a digest: the same kinds, in `servedAt`'s words.
+    const digest = `sha256:${'a'.repeat(64)}`;
+    const served = async (get: Get) => refusalOf(await servedAt('node', digest, get).catch((e) => e)).kind;
+    expect(await served(async () => new Response(null, { status: 502 }))).toBe('unanswered');
+    expect(await served(none)).toBe('unanswered');
+    expect(await served(async () => new Response(null, { status: 404 }))).toBe('other');
+    const other = new Response(null, { headers: { 'docker-content-digest': `sha256:${'b'.repeat(64)}` } });
+    expect(await served(async () => other)).toBe('other');
   });
 });
 

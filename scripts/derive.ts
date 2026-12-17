@@ -27,6 +27,7 @@ import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { answering } from '../apps/factory/src/vulnerabilities/registry.ts';
 import { lockedPnpm } from '../apps/runner/scripts/install-pnpm.ts';
 import { type Get, type Mise, type Move, pnpmAsOf, pnpmIn, remembering, writePins } from '../apps/runner/src/pins.ts';
 import { exactText } from './move.ts';
@@ -147,7 +148,8 @@ export async function deriveOn(
   const { asked } = derivation;
   // With no time given it is made as of now, and holds the same days.
   const asOf = derivation.asOf ?? Date.now();
-  const get: Get = derivation.get ?? githubGet(derivation.token);
+  // A registry that gives no answer at all is the step's refusal, of its own kind (`answering`).
+  const get: Get = answering(derivation.get ?? githubGet(derivation.token));
   const digest = remembering(asked, get);
   const tools = {
     pnpm: pnpmAsOf(pnpmIn(env), asOf),

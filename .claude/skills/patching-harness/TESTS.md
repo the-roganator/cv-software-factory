@@ -134,7 +134,7 @@ release of the day, on a baseline of its own (`young.ts`), and gives no verdict 
 39 is Martin's word, 17 December 2026. A tool's and k3s's fix took the newest release that had waited a Critical's
 one day, so a tool that runs inside CI jobs moved to a release a day old where one a week old fixed the same finding.
 A fix chosen among a pin's releases now takes the newest that has also waited the ordinary seven days, where one has,
-and waits its own release's days. Like 35, it stands on real releases of the day, and gives no verdict on a day whose
+else the oldest that has waited its own, and waits its own release's days. Like 35, it stands on real releases of the day, and gives no verdict on a day whose
 releases do not fit.
 
 21 is proven by the line's unit tests alone: no real package gives a second target without advisories of its own, so a

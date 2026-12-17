@@ -9,8 +9,9 @@
  *
  * - A result chosen among a pin's releases (`Found.among`: a tool's, k3s's) takes, of those that have waited the days
  *   of the worst finding each fixes, the newest that has also waited a release's ordinary days (`waits.other`, a
- *   major's across one), else the newest; where none has waited, the one that comes due first. So a Critical's fix
- *   is a release a week old where one is, and one a day old only where none is. The release taken then waits as any
+ *   major's across one), else the oldest, public longest; where none has waited, the one that comes due first. So a
+ *   Critical's fix is a release a week old where one is, the oldest it may be where none is, and the pick holds as
+ *   the days pass: the oldest is the first to pass the ordinary days. The release taken then waits as any
  *   other does, below.
  * - A result with a release of its own (`Found.release`) waits by the worst finding that release is the fix of on its
  *   pin. One a nearer release fixes is not among them. A finding whose release another's move reaches is installable
@@ -116,7 +117,7 @@ export function waited(
         };
       });
       const ready = judged.filter((each) => each.at <= now);
-      const pick = ready.find((each) => each.aged) ?? ready[0] ?? judged.reduce((a, b) => (b.at < a.at ? b : a));
+      const pick = ready.find((each) => each.aged) ?? ready.at(-1) ?? judged.reduce((a, b) => (b.at < a.at ? b : a));
       releases[index] = pick.release;
       fixes[index] = pick.release.target;
     }

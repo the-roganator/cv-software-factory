@@ -111,10 +111,19 @@ describe('a fix’s wait', () => {
       });
     });
 
-    it('takes the newest that has waited its own days where none has waited the ordinary ones', () => {
+    it('takes the oldest that has waited its own days where none has waited the ordinary ones', () => {
       const among = [tool('12.3.0', 0.5), tool('12.2.0', 2), tool('12.1.0', 4)];
-      expect(judge([['CRITICAL', { among }]], [], pin)).toMatchObject({ fixes: [among[1]?.target], days: [1] });
+      expect(judge([['CRITICAL', { among }]], [], pin)).toMatchObject({ fixes: [among[2]?.target], days: [1] });
       expect(judge([['HIGH', { among }]], [], pin)).toMatchObject({ fixes: [among[2]?.target], days: [3] });
+    });
+
+    it('keeps the release it takes as the days pass: the oldest is the first to wait the ordinary days', () => {
+      // A Critical with a fix six and a half days old and one two days old: the older today, and the next day too,
+      // when it has waited seven.
+      const today = judge([['CRITICAL', { among: [tool('12.3.0', 2), tool('12.2.0', 6.5)] }]], [], pin);
+      const tomorrow = judge([['CRITICAL', { among: [tool('12.3.0', 3), tool('12.2.0', 7.5)] }]], [], pin);
+      expect(today.fixes).toEqual([{ kind: 'tool', tool: 'pnpm', version: '12.2.0' }]);
+      expect(tomorrow.fixes).toEqual(today.fixes);
     });
 
     it('takes the one due first where none has waited', () => {

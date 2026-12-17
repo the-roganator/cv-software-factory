@@ -321,7 +321,10 @@ describe('a package’s move', () => {
     const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') });
     // pnpm finds nothing pino admits: the lockfile is as it was.
     const { pnpm } = fakePnpm(() => {});
-    const held = writePins(dir, { ecosystem: 'npm', name: 'sonic-boom', from: '4.2.1', to: '5.0.2' }, tools(pnpm));
+    // npm says the target came out long ago, so it is no young release that keeps the copy below it.
+    const get: Get = async () => Response.json({ time: { '5.0.2': '2024-01-01T00:00:00.000Z' } });
+    const move = { ecosystem: 'npm' as const, name: 'sonic-boom', from: '4.2.1', to: '5.0.2' };
+    const held = writePins(dir, move, { ...tools(pnpm), get });
     await expect(held).rejects.toBeInstanceOf(PinsHeld);
     await expect(held).rejects.toMatchObject({
       path: 'pnpm-workspace.yaml',

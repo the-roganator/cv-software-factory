@@ -445,6 +445,22 @@ describe('the days a move waits, held by pnpm itself', { timeout: 120_000 }, () 
     ).catch((e) => e);
     expect(held).toBeInstanceOf(PinsHeld);
     expect(refusalOf(held)).toEqual({ kind: 'override' });
+    // Where npm does not say when it published the target, the step cannot tell the two apart, and asks for no
+    // override: unanswered, for the young target and for the held copy alike.
+    const silent: Get = (url, init) =>
+      url === `${REGISTRY}demo-pkg` ? Promise.resolve(new Response('{}', { status: 503 })) : get(url, init);
+    const unsaid = await movePackage(await checkout(SHOP), fix('1.0.3'), pnpm(), silent).catch((e) => e);
+    expect(unsaid).toBeInstanceOf(PinsRefused);
+    expect(unsaid.message).toMatch(
+      /^demo-pkg stays at \S+, and npm did not answer when asked when it published 1\.0\.3: /,
+    );
+    expect(refusalOf(unsaid)).toEqual({ kind: 'unanswered' });
+    // An answer with no such release in it is an answer: an override's, as it was.
+    const absent: Get = (url, init) =>
+      url === `${REGISTRY}demo-pkg` ? Promise.resolve(new Response('{}', { status: 404 })) : get(url, init);
+    expect(await movePackage(await checkout(SHOP), fix('1.0.3'), pnpm(), absent).catch((e) => e)).toBeInstanceOf(
+      PinsHeld,
+    );
   });
 
   it('lets in no exact dependency that has not itself waited the fix’s days: the move is refused as young', async () => {

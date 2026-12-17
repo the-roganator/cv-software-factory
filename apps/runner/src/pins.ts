@@ -649,9 +649,16 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm, get?: Get
   if (below.length) {
     // A target still inside the days pnpm was held to, with no shorter lane to let it in, is what kept the copy below
     // it: young, which waits, and no override's to mend. Only the line can meet it, where it has no days for the move.
-    const out = daysOf(move) >= WAITS.other ? await publishedAt(move.name, move.to, get) : undefined;
+    const { at: out, unanswered } = daysOf(move) >= WAITS.other ? await published(move.name, move.to, get) : {};
     if (out !== undefined && now - Date.parse(out) < WAITS.other * DAY_MS)
       throw young(`${move.name} ${move.to}`, out, move);
+    // npm did not say when it published the target: young or an override's to mend, the step cannot tell, and asks
+    // for no override it may not need. A later run is answered.
+    if (unanswered)
+      throw new PinsRefused(
+        `${move.name} stays at ${below.join(', ')}, and npm did not answer when asked when it published ${move.to}: whether that is too young or the copy needs an override waits for a run that reads it.`,
+        'unanswered',
+      );
     const parents = below.flatMap((v) => parentsAt(after, move.name, v));
     throw new PinsHeld(
       'pnpm-workspace.yaml',
@@ -660,10 +667,6 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm, get?: Get
     );
   }
 }
-
-/** When npm published a release, by its registry's own record of the package; nothing where that is not read. */
-const publishedAt = async (name: string, version: string, get: Get | undefined): Promise<string | undefined> =>
-  (await published(name, version, get)).at;
 
 /**
  * When npm published a release (`at`), by its registry's own record of the package; and where that is not read,

@@ -1,0 +1,67 @@
+/**
+ * What the kinds of pin share: a release a pin could move to, and how its wait is counted.
+ *
+ * The factory pins six kinds of thing, each with a home of its own in this folder: a package (`package.ts`), Node
+ * (`node.ts`), a tool mise pins (`tool.ts`), an image (`image.ts`), a chart (`chart.ts`) and k3s (`k3s.ts`). A kind
+ * says where its pin is, which release fixes a finding and which a pin is merely behind, and from what day each is
+ * counted. It never says how long a release waits: that is one rule for every kind, written where the releases are
+ * judged (deadlines.ts's `waited` for a fix, `ledger.ts` for a routine update), which read what a release says of
+ * itself here and name no kind.
+ *
+ * Node runs this with no dependencies, from a sparse checkout of this repository.
+ */
+import type { Target } from '../fixes.ts';
+import type { Kind } from '../inventory.ts';
+
+/** A release a pin could move to. */
+export interface Release {
+  /** What it is, as a move names it (fixes.ts). */
+  target: Target;
+  /**
+   * The day it came out, in milliseconds: npm's publish time, GitHub's publication, the day of Node's release index,
+   * the time an image or a chart's index says it was made. None for a routine update of an image or a chart, whose
+   * only day is the scan's first sight of it.
+   */
+  day?: number | undefined;
+  /**
+   * Set where that day is its publisher's to write (an image's, a chart's): its wait counts from the day the scan
+   * first saw it, which the state keeps, and never from before the day it gives.
+   */
+  sighted?: true | undefined;
+  /** A time it is never moved to before, whatever it has waited: a package's publish time and pnpm's own release age. */
+  notBefore?: number | undefined;
+  /**
+   * The day another release it brings came out, which waits the same days from its own day: the Node an image runs,
+   * where that is a later one than `mise.toml` pins. Nothing, or 0, where it brings none.
+   */
+  brings?: number | undefined;
+  /** Set where nothing holds it to a wait: Node's own fix where no `mise.toml` pins Node, and no pin step moves it. */
+  unheld?: true | undefined;
+}
+
+/**
+ * What a kind found for one result:
+ *
+ * - `release`: the release that fixes it;
+ * - `among`: the releases that fix it, newest first, of which one is chosen by age once every result's are known:
+ *   the newest that has waited, or where none has, the oldest, whose day can only come;
+ * - `unbuilt`: nothing to move to, on a line nobody has built since that day;
+ * - `refused`: a release no longer has the finding and none is better than the pin, which is named for the log.
+ *
+ * Nothing where it has no fix.
+ */
+export type Found = { release: Release } | { among: Release[] } | { unbuilt: number } | { refused: string };
+
+/** What moving a result writes: the kind of item the pin is, its name, where it is, and what it pins now (moves.ts). */
+export interface Where {
+  kind: Kind;
+  name: string;
+  pin: { file: string; line: number };
+  from: string;
+}
+
+/** How many versions of one chart's major, or of a tool's range, are tried for a fix, newest first, at most. */
+export const CANDIDATES = 4;
+
+/** How many tags of an image's line, or of k3s's releases, are tried for a fix, newest first, at most: each is a scan. */
+export const TRIED = 3;

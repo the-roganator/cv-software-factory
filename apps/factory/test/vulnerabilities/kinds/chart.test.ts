@@ -49,6 +49,18 @@ describe('a chart', () => {
     expect(await kind.fix(HIGH, TARGET)).toEqual({ refused: 'the chart example 1.0.0, for quay.io/example/server' });
   });
 
+  it('passes over a version its index gives no day it was made, and says so once the fixes are read', async () => {
+    const { kind } = made({
+      charts: { example: [...versions('1.0.0', '1.1.0'), { version: '1.2.0', created: '' }] },
+      renders: { 'example@1.1.0': 'quay.io/example/server:2.1.0', 'example@1.2.0': 'quay.io/example/server:2.2.0' },
+      images: { 'quay.io/example/server:2.1.0': {}, 'quay.io/example/server:2.2.0': {} },
+    });
+    expect(await kind.fix(HIGH, TARGET)).toMatchObject({ release: { target: { version: '1.1.0' } } });
+    expect(kind.warnings()).toEqual([
+      "::warning::The chart example 1.2.0 has no day its index says it was made, which Helm's own tooling always writes: passed over as a fix.",
+    ]);
+  });
+
   it('passes over a version that does not render with our values', async () => {
     const { kind, said } = made({
       charts: { example: versions('1.0.0', '1.1.0', '1.2.0') },

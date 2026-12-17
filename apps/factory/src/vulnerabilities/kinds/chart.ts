@@ -39,6 +39,8 @@ export interface ChartReading {
 }
 
 export function charts({ answers, compare, targets }: ChartReading) {
+  /** The versions passed over as a fix for giving no day they were made, each once: for the log. */
+  const undated = new Set<string>();
   /** Where a chart is pinned, and the version it pins. `listed` is its item's name on the list, its Application's. */
   const where = (pinned: Chart, pin: Where['pin'], listed?: string): Where => {
     // The chart's own name, not its Application's, where every Application that pins the chart pins one version:
@@ -132,9 +134,12 @@ export function charts({ answers, compare, targets }: ChartReading) {
           // A chart that no longer runs the image is not taken for a fix: the image may only have moved registry.
           if (!reference || sameImage(reference, target.image ?? '')) continue;
           const image = await answers.scanned(reference);
+          if (image.has.has(findingKey(finding.package, finding.advisory))) continue;
           // A version its index gives no day it was made is no fix: Helm's own tooling always writes one.
-          if (image.has.has(findingKey(finding.package, finding.advisory)) || Number.isNaN(time(candidate.created)))
+          if (Number.isNaN(time(candidate.created))) {
+            undated.add(`${chart.chart} ${candidate.version}`);
             continue;
+          }
           if (!compare.better(target.image ?? '', image)) noBetter = true;
           else
             return {
@@ -149,6 +154,15 @@ export function charts({ answers, compare, targets }: ChartReading) {
         ? { refused: `the chart ${chart.chart} ${chart.version}, for ${repositoryOf(target.image ?? '')}` }
         : undefined;
     },
+
+    /** What the fixes found that the log says once they are all read. */
+    warnings: () =>
+      [...undated]
+        .sort()
+        .map(
+          (version) =>
+            `::warning::The chart ${version} has no day its index says it was made, which Helm's own tooling always writes: passed over as a fix.`,
+        ),
 
     /** What of a fix the last run kept is gone, or nothing: its version, no longer among the chart's. */
     async gone(kept: { chart: string; version: string }, target: ReadTarget) {

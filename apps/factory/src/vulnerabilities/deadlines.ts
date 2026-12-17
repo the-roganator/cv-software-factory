@@ -335,7 +335,7 @@ export async function installable(
     }
     return false;
   };
-  for (const line of kinds.k3s.warnings()) log(line);
+  for (const line of [...kinds.chart.warnings(), ...kinds.k3s.warnings()]) log(line);
   return {
     at,
     fixes,

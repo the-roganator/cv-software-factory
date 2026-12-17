@@ -17,7 +17,7 @@ import type { Kind } from '../inventory.ts';
 import type { Finding } from '../sarif.ts';
 import { compareVersions } from '../versions.ts';
 import { type Answers, findingKey, time } from './answers.ts';
-import { byAge, CANDIDATES, type Found, type Release, type Where } from './release.ts';
+import { byAge, CANDIDATES, type Dated, type Found, type Where } from './release.ts';
 
 /** A tool in mise.toml whose release brings a package into an image of ours, from where Trivy found it (`opt/pnpm/…`). */
 export function toolOf(path: string | undefined, tools: string[]) {
@@ -98,7 +98,7 @@ export function tools({ answers, waits, now }: ToolReading) {
         .map((each) => ({ ...each, day: time(each.published) }))
         .filter((each) => !Number.isNaN(each.day))
         .sort((a, b) => compareVersions(b.version, a.version));
-      const among: Release[] = [];
+      const among: Dated[] = [];
       for (const candidate of byAge(inRange, CANDIDATES, waits, now)) {
         const has = await answers.toolScanned(tool, candidate.version);
         if (has && !has.has(findingKey(finding.package, finding.advisory)))

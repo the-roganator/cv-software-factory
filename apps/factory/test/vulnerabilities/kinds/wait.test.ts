@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Waits } from '../../../../../policy/vulnerabilities.ts';
 import type { Target } from '../../../src/vulnerabilities/fixes.ts';
-import type { Found, Release, Where } from '../../../src/vulnerabilities/kinds/release.ts';
+import type { Dated, Found, Release, Where } from '../../../src/vulnerabilities/kinds/release.ts';
 import { waited } from '../../../src/vulnerabilities/kinds/wait.ts';
 import { alertKey, type Finding, type Severity } from '../../../src/vulnerabilities/sarif.ts';
 
@@ -95,7 +95,7 @@ describe('a fix’s wait', () => {
   });
 
   describe('chosen among a pin’s releases (a tool’s, k3s’s)', () => {
-    const tool = (version: string, days: number): Release => ({
+    const tool = (version: string, days: number): Dated => ({
       target: { kind: 'tool', tool: 'pnpm', version },
       day: ago(days),
     });
@@ -169,15 +169,15 @@ describe('a fix’s wait', () => {
     });
   });
 
-  it('keeps the day of a release counted from the scan’s first sight, which the state counts', () => {
+  it('gives a release counted from the scan’s first sight its days and no day, which the state counts', () => {
     const target: Target = { kind: 'image', tag: '18.7', digest: `sha256:${'a'.repeat(64)}` };
-    const judged = judge([['HIGH', { release: { target, day: ago(30), sighted: true } }]]);
-    expect(judged).toMatchObject({ at: [ago(30)], days: [3], began: [undefined], sighted: [true] });
+    const judged = judge([['HIGH', { release: { target, sighted: true } }]]);
+    expect(judged).toMatchObject({ at: [undefined], days: [3], began: [undefined], sighted: [true] });
   });
 
   it('holds a release to the day what it brings has waited', () => {
     const target: Target = { kind: 'image', tag: '24.22.2', digest: `sha256:${'a'.repeat(64)}` };
-    const judged = judge([['HIGH', { release: { target, day: ago(30), sighted: true, brings: ago(1) } }]]);
+    const judged = judge([['HIGH', { release: { target, sighted: true, brings: ago(1) } }]]);
     expect(judged).toMatchObject({ at: [ago(1) + 3 * DAY], began: [ago(1)] });
   });
 

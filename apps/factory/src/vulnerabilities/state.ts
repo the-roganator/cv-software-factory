@@ -426,10 +426,14 @@ export function contentWaits(
     byKey.set(key, waits);
   }
   return found.fixes.map((target, index) => {
-    const own = found.at[index];
-    if (!target || own === undefined || (target.kind !== 'image' && target.kind !== 'chart')) return undefined;
-    // No days is no wait: the fix keeps its release's own day, and nothing is kept.
-    if (!(days(index) > 0)) return undefined;
+    if (!target || (target.kind !== 'image' && target.kind !== 'chart')) return undefined;
+    // The day what it brings has waited, where it brings one: its publisher's own day counts for nothing.
+    const own = found.at[index] ?? Number.NEGATIVE_INFINITY;
+    // No days is no wait: the fix is installable from the scan's first sight, and nothing is kept.
+    if (!(days(index) > 0)) {
+      found.at[index] = Math.max(own, Math.min(now, before.get(contentOf(target)) ?? now));
+      return undefined;
+    }
     const wait = waitMs(days(index), slackHours);
     const dayOf = (each: StateWait) => Math.max(Date.parse(each.day), Date.parse(each.seen) + wait);
     const from = found.places[index]?.from ?? '';

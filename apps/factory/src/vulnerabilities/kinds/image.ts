@@ -7,9 +7,9 @@
  * - **What fixes a finding**: the newest tag on the pin's line (`newestOnLine`), found as `scripts/ci-images.sh`'s
  *   `newest` finds it, or for a tag that is not a version the image it names now, once that image has not the finding
  *   and is better than the pin (`worth.ts`); else the newest below it on the line that is, `TRIED` scanned at most.
- *   Its day is the time it says it was made, and its wait counts from the scan's first sight of its digest, since
- *   both are its publisher's to write. One that runs Node brings its Node (`node.ts`'s `brought`). A tag that is
- *   not a version, whose image nobody has made for `UNBUILT_DAYS`, is a line no longer built: a move with no target.
+ *   Its wait counts from the scan's first sight of its digest alone: the day it says it was made is its publisher's
+ *   to write. One that runs Node brings its Node (`node.ts`'s `brought`). A tag that is not a version, whose image
+ *   was last made, by its own say, `UNBUILT_DAYS` ago, is a line no longer built: a move with no target.
  *   Only a finding Trivy says is fixed has its line's newest scanned, and nothing is uploaded for it.
  * - **Which release it is behind** (a routine update): the newest tag on its line, or for a tag that is not a version
  *   the image it names now. Behind when the tag differs, or the tag is the same and a pin's digest is not the index
@@ -222,7 +222,7 @@ export function images({ answers, compare, now, log }: ImageReading, node: Pick<
         const candidates = compare.counted(pin) ? all : all.slice(0, 1);
         const tried: Scanned[] = [];
         for (const latest of candidates) {
-          const image = await answers.scanned(latest.reference, true);
+          const image = await answers.scanned(latest.reference);
           tried.push(image);
           if (compare.better(pin, image)) return { latest, image, tried, better: true };
         }
@@ -359,7 +359,7 @@ export function images({ answers, compare, now, log }: ImageReading, node: Pick<
     where,
     updates,
 
-    /** The image that fixes a finding of a target's pin, the day it says it was made, and the Node it brings. */
+    /** The image that fixes a finding of a target's pin, and the Node it brings. */
     async fix(finding: Finding, target: ReadTarget): Promise<Found | undefined> {
       const pin = pinOf(target) ?? '';
       const pick = await pickOf(pin);
@@ -376,9 +376,6 @@ export function images({ answers, compare, now, log }: ImageReading, node: Pick<
         return {
           release: {
             target: { kind: 'image', tag: latest.tag, digest: await answers.digest(latest.reference) },
-            // An image that gives no time it was made is installable from now, the day the scan first saw it without
-            // the finding: the state keeps that day for every run after (deadlines.ts's `fixesOf` takes the earlier).
-            day: image.created ?? now,
             sighted: true,
             brings,
           },

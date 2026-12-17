@@ -150,8 +150,8 @@ export interface Answers {
    * tells "it has no such digest" (scan.ts's `isAnswer`) from a fault.
    */
   head(reference: string): Promise<string>;
-  /** An image as Trivy reads it. With `dated`, one that gives no time it was made is said in the log, once. */
-  scanned(reference: string, dated: boolean): Promise<Scanned>;
+  /** An image as Trivy reads it. */
+  scanned(reference: string): Promise<Scanned>;
   /** The Node release the image at a reference runs, its digest given, or undefined where it names none. */
   node(reference: string, digest: string): Promise<string | undefined>;
   /** Node's releases, each with its day. */
@@ -204,7 +204,6 @@ export function answering(sources: Registries, log: (line: string) => void = () 
   const tags = kept<string[]>();
   const digests = kept<string>();
   const images = kept<Scanned>();
-  const undated = new Set<string>();
   const k3s = kept<{ published: string; images: string[] } | undefined>();
   const charts = kept<{ version: string; created: string }[]>();
   const renders = kept<string[] | undefined>();
@@ -224,22 +223,11 @@ export function answering(sources: Registries, log: (line: string) => void = () 
         asking(`The digest of ${reference}`, () => (sources.served ?? sources.digest)(reference)),
       ),
     head: (reference) => (sources.served ?? sources.digest)(reference),
-    scanned(reference, dated) {
-      const once = images(reference, () => {
+    scanned: (reference) =>
+      images(reference, () => {
         looked.images++;
         return asking(`The image ${reference}`, () => sources.image(reference)).then(scannedOf);
-      });
-      if (!dated) return once;
-      return once.then((image) => {
-        if (image.created === undefined && !undated.has(reference)) {
-          undated.add(reference);
-          log(
-            `::warning::${reference} gives no time it was made: its fixes count from the day the scan first saw them.`,
-          );
-        }
-        return image;
-      });
-    },
+      }),
     node: (reference, digest) =>
       asking(`The Node ${reference} runs`, () => sources.node(repositoryOf(reference), digest)),
     nodeReleases() {

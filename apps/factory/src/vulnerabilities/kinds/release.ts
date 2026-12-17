@@ -16,44 +16,58 @@ import type { Kind } from '../inventory.ts';
 
 const DAY = 86_400_000;
 
-/** A release a pin could move to. */
-export interface Release {
+/**
+ * A release a pin could move to: dated by its registry (`Dated`), or counted from the scan's first sight of it
+ * (`Sighted`).
+ */
+export type Release = Dated | Sighted;
+
+interface Each {
   /** What it is, as a move names it (fixes.ts). */
   target: Target;
-  /**
-   * The day it came out, in milliseconds: npm's publish time, GitHub's publication, the day of Node's release index,
-   * the time an image or a chart's index says it was made. None for a routine update of an image or a chart, whose
-   * only day is the scan's first sight of it.
-   */
-  day?: number | undefined;
-  /**
-   * Set where that day is its publisher's to write (an image's, a chart's): its wait counts from the day the scan
-   * first saw it, which the state keeps, and never from before the day it gives.
-   */
-  sighted?: true | undefined;
   /** A time it is never moved to before, whatever it has waited: a package's publish time and pnpm's own release age. */
   notBefore?: number | undefined;
+  /** Set where nothing holds it to a wait: Node's own fix where no `mise.toml` pins Node, and no pin step moves it. */
+  unheld?: true | undefined;
+}
+
+/** A release its registry dates: a package's, Node's, a tool's, k3s's. */
+export interface Dated extends Each {
+  /**
+   * The day it came out, in milliseconds: npm's publish time, GitHub's publication, the day of Node's release index.
+   * Not a number where the registry gives none it can read, which never comes due.
+   */
+  day: number;
+  sighted?: undefined;
+  brings?: undefined;
+}
+
+/**
+ * A release whose own day is its publisher's to write (an image's, a chart's): its wait counts from the day the scan
+ * first saw it, which the state keeps, and from nothing its publisher says.
+ */
+export interface Sighted extends Each {
+  day?: undefined;
+  sighted: true;
   /**
    * The day another release it brings came out, which waits the same days from its own day: the Node an image runs,
    * where that is a later one than `mise.toml` pins. Nothing, or 0, where it brings none.
    */
   brings?: number | undefined;
-  /** Set where nothing holds it to a wait: Node's own fix where no `mise.toml` pins Node, and no pin step moves it. */
-  unheld?: true | undefined;
 }
 
 /**
  * What a kind found for one result:
  *
  * - `release`: the release that fixes it;
- * - `among`: the releases that fix it, newest first, of which one is chosen by age once every result's are known:
- *   the newest that has waited, or where none has, the oldest, whose day can only come;
+ * - `among`: the releases that fix it, newest first, each dated, of which one is chosen by age once every result's
+ *   are known (`wait.ts`);
  * - `unbuilt`: nothing to move to, on a line nobody has built since that day;
  * - `refused`: a release no longer has the finding and none is better than the pin, which is named for the log.
  *
  * Nothing where it has no fix.
  */
-export type Found = { release: Release } | { among: Release[] } | { unbuilt: number } | { refused: string };
+export type Found = { release: Release } | { among: Dated[] } | { unbuilt: number } | { refused: string };
 
 /** What moving a result writes: the kind of item the pin is, its name, where it is, and what it pins now (moves.ts). */
 export interface Where {

@@ -110,9 +110,9 @@ describe('a routine update’s wait', () => {
 
   it('lists a release only once what it brings has waited its own days', () => {
     const page = book().page(PIN);
-    expect(page.list({ target: tag('2.18.1'), brings: NOW - DAY })).toBe('waiting');
-    expect(page.list({ target: tag('2.18.1'), brings: NOW - 3 * DAY })).toBe('listed');
-    expect(page.list({ target: tag('2.18.2'), brings: 0 })).toBe('listed');
+    expect(page.list({ target: tag('2.18.1'), sighted: true, brings: NOW - DAY })).toBe('waiting');
+    expect(page.list({ target: tag('2.18.1'), sighted: true, brings: NOW - 3 * DAY })).toBe('listed');
+    expect(page.list({ target: tag('2.18.2'), sighted: true, brings: 0 })).toBe('listed');
   });
 
   it('lists a tag at the digest it serves once that has waited, or at the newest it has seen that has', () => {

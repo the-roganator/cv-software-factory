@@ -7,8 +7,8 @@
  * - **What fixes a finding** of an image the chart runs: the newest version on the pinned major whose rendering, with
  *   our values, runs a copy of the image without the finding that is better than the pin's (`worth.ts`); else the
  *   first later major's newest that does, marked a major, `CHART_MAJORS` majors and `CANDIDATES` versions of each
- *   tried at most. Its day is the time its index says it was made, and its wait counts from the scan's first sight of
- *   the version, since the index is its publisher's to write.
+ *   tried at most, a version its index gives no day it was made never. Its wait counts from the scan's first sight
+ *   of the version alone: the day its index says it was made is its publisher's to write.
  * - **Which release it is behind** (a routine update): the newest version on the pinned major that renders with our
  *   values; only when that major has nothing newer, the newest of the next major there is, a major. It has no day
  *   but the scan's first sight of the version.
@@ -80,7 +80,7 @@ export function charts({ answers, compare, targets }: ChartReading) {
       const same = newer.filter((each) => majorOf(each.version) === pinnedMajor);
       const [next] = newer.map((each) => majorOf(each.version) ?? '').sort(compareVersions);
       const major = !same.length;
-      // From the first day the scan saw the version: the index's `created` is its publisher's to write.
+      // From the first day the scan saw the version.
       const releases = (major ? newer.filter((each) => majorOf(each.version) === next) : same)
         .sort((a, b) => compareVersions(b.version, a.version))
         .map((each) => ({
@@ -101,7 +101,7 @@ export function charts({ answers, compare, targets }: ChartReading) {
     updates,
 
     /**
-     * The version that fixes a finding of an image the chart runs, dated from the chart's publication. Where a copy
+     * The version that fixes a finding of an image the chart runs, counted from the scan's first sight. Where a copy
      * has not the finding and none is better, the releases are refused, and the log names the chart.
      */
     async fix(finding: Finding, target: ReadTarget): Promise<Found | undefined> {
@@ -131,15 +131,15 @@ export function charts({ answers, compare, targets }: ChartReading) {
           const reference = rendered?.find((image) => sameRepository(image, target.image ?? ''));
           // A chart that no longer runs the image is not taken for a fix: the image may only have moved registry.
           if (!reference || sameImage(reference, target.image ?? '')) continue;
-          const image = await answers.scanned(reference, false);
-          const created = time(candidate.created);
-          if (image.has.has(findingKey(finding.package, finding.advisory)) || Number.isNaN(created)) continue;
+          const image = await answers.scanned(reference);
+          // A version its index gives no day it was made is no fix: Helm's own tooling always writes one.
+          if (image.has.has(findingKey(finding.package, finding.advisory)) || Number.isNaN(time(candidate.created)))
+            continue;
           if (!compare.better(target.image ?? '', image)) noBetter = true;
           else
             return {
               release: {
                 target: { kind: 'chart', chart: chart.chart, version: candidate.version, major: major > pinnedMajor },
-                day: created,
                 sighted: true,
               },
             };

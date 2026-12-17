@@ -427,7 +427,7 @@ describe('an image’s fix', () => {
   const alerts = [alertOf(finding, '2026-10-01T00:00:00Z')];
   const tags = { node: ['24.22.1-trixie-slim', '24.23.0-trixie-slim', '24.23.0-alpine3.24', '25.0.0-trixie-slim'] };
 
-  it('is installable from the newest image on the pin’s line once that image no longer has the finding', async () => {
+  it('is installable from the scan’s first sight of the newest image on the pin’s line, once it no longer has the finding', async () => {
     const { rows, asked } = await judge({
       findings: [finding],
       alerts,
@@ -435,8 +435,8 @@ describe('an image’s fix', () => {
       images: { 'node:24.23.0-trixie-slim': imageReport('2026-11-01T00:00:00Z') },
     });
     expect(asked).toEqual(['tags node', 'image node:24.23.0-trixie-slim', 'digest node:24.23.0-trixie-slim']);
-    expect(rows[0]?.installable).toBe(at('2026-11-01T00:00:00Z'));
-    expect(rows[0]?.due).toBe(at('2026-11-08T00:00:00Z'));
+    expect(rows[0]?.installable).toBe(NOW);
+    expect(rows[0]?.due).toBe(NOW + 7 * DAY);
   });
 
   it('waits, for an image that runs a Node newer than mise.toml pins, until that Node has waited the image’s days', async () => {
@@ -557,7 +557,7 @@ describe('an image’s fix', () => {
         'digest node:24.22.5-trixie-slim',
       ]);
       expect(fixes[0]?.target).toMatchObject({ kind: 'image', tag: '24.22.5-trixie-slim' });
-      expect(fixes[0]?.day).toBe(at('2026-10-28T00:00:00Z'));
+      expect(fixes[0]?.day).toBe(NOW);
       expect(lines.join('\n')).not.toContain(NO_BETTER);
     });
 
@@ -852,7 +852,7 @@ describe('an image’s fix', () => {
         'image gcr.io/distroless/nodejs24-debian13:nonroot',
         'digest gcr.io/distroless/nodejs24-debian13:nonroot',
       ]);
-      expect(rows[0]?.installable).toBe(at('2026-11-02T00:00:00Z'));
+      expect(rows[0]?.installable).toBe(NOW);
     });
 
     it('gives what its Dockerfile adds no fix from a newer base, and npm packages its lockfile resolves npm’s', async () => {
@@ -918,14 +918,13 @@ describe('an image’s fix', () => {
       expect(moves(second.judged, { repository: REPOSITORY, app: false, now: NOW + DAY })).toEqual([]);
     });
 
-    it('counts from the day the scan first saw the fix when the newest says it was made in 1970, as a reproducible build does', async () => {
+    it('counts from the day the scan first saw the fix, whatever day the newest says it was made: 1970, as a reproducible build says', async () => {
       const undated = world([inOurs(), inStage()], {
         'gcr.io/distroless/nodejs24-debian13:nonroot': imageReport('1970-01-01T00:00:00Z'),
       });
       const first = await judge(undated);
       expect(first.rows[0]?.installable).toBe(NOW);
       expect(first.fixes[0]?.target.kind).toBe('image');
-      expect(first.lines.join('\n')).toContain('gives no time it was made');
       // The next day's run reads the state this one kept, and the day stays the first.
       const next = await judge({ ...undated, state: first.kept() }, NOW + DAY);
       expect(next.rows[0]?.installable).toBe(NOW);
@@ -1144,7 +1143,7 @@ describe('an image’s fix', () => {
       alerts,
       images: { 'node:24.23.0-trixie-slim': imageReport('2026-11-01T00:00:00Z') },
     });
-    expect(first.fixes[0]?.day).toBe(at('2026-11-01T00:00:00Z'));
+    expect(first.fixes[0]?.day).toBe(NOW);
     expect(first.looked.unanswered).toEqual({ sources: 0, results: 0 });
     // The next day the registry does not serve the newest image: that fix stands, with its day and its deadline.
     const second = await judge({ ...world, state: first.kept(), images: {} }, NOW + DAY);
@@ -1742,7 +1741,7 @@ describe('the clock, from the state the last scan kept', () => {
       tags,
       images: { 'node:24.23.0-trixie-slim': imageReport('2026-11-03T00:00:00Z') },
     });
-    expect(first.fixes[0]?.day).toBe(at('2026-11-03T00:00:00Z'));
+    expect(first.fixes[0]?.day).toBe(NOW);
     // The newest has the finding again: the fix once installable stands, with its day.
     const second = await judge(
       {
@@ -2066,7 +2065,7 @@ describe('what fixes it', () => {
   const NEWEST = 'node:24.23.0-trixie-slim';
   const INDEX = `sha256:${'c'.repeat(64)}`;
 
-  it('names a newer image by its tag and index digest, dated from its making', async () => {
+  it('names a newer image by its tag and index digest, from the scan’s first sight', async () => {
     const finding = os();
     const { fixes } = await judge({
       findings: [finding],
@@ -2077,7 +2076,7 @@ describe('what fixes it', () => {
     });
     expect(fixes[0]).toEqual({
       target: { kind: 'image', tag: '24.23.0-trixie-slim', digest: INDEX },
-      day: at('2026-11-01T00:00:00Z'),
+      day: NOW,
     });
   });
 
@@ -2113,7 +2112,7 @@ describe('what fixes it', () => {
     const finding = os();
     const said = {
       ...finding,
-      fix: { target: { kind: 'version', versions: ['9'] } as Target, day: at('2026-11-09T00:00:00Z') },
+      fix: { target: { kind: 'version', versions: ['9'] } as Target, day: at('2026-11-11T00:00:00Z') },
     };
     const { fixes } = await judge({
       findings: [finding],
@@ -2121,7 +2120,7 @@ describe('what fixes it', () => {
       tags,
       images: { [NEWEST]: imageReport('2026-11-01T00:00:00Z') },
     });
-    expect(fixes[0]?.day).toBe(at('2026-11-01T00:00:00Z'));
+    expect(fixes[0]?.day).toBe(NOW);
   });
 
   it('reads the day afresh from an alert whose ending does not parse, and says so', async () => {
@@ -2135,7 +2134,7 @@ describe('what fixes it', () => {
       tags,
       images: { [NEWEST]: imageReport('2026-11-01T00:00:00Z') },
     });
-    expect(fixes[0]?.day).toBe(at('2026-11-01T00:00:00Z'));
+    expect(fixes[0]?.day).toBe(NOW);
   });
 
   it('names each copy’s version for a package in two versions, and Node’s release for Node', async () => {
@@ -2237,14 +2236,14 @@ describe('what fixes it', () => {
       ]);
     });
 
-    it('is fixed by the newest chart on the pinned major whose image lacks it, dated from the chart', async () => {
+    it('is fixed by the newest chart on the pinned major whose image lacks it, from the scan’s first sight', async () => {
       const finding = inChart();
       const { fixes, asked } = await judge(
         world(finding, { 'quay.io/example/sidecar:2.14.1': imageReport('2026-10-01T00:00:00Z') }),
       );
       expect(fixes[0]).toEqual({
         target: { kind: 'chart', chart: 'example', version: '13.7.0', major: false },
-        day: at('2026-10-05T00:00:00Z'),
+        day: NOW,
       });
       // No later major rendered once the pinned major has it.
       expect(asked).not.toContain('render example@14.3.1');
@@ -2260,7 +2259,7 @@ describe('what fixes it', () => {
       );
       expect(fixes[0]).toEqual({
         target: { kind: 'chart', chart: 'example', version: '14.3.1', major: true },
-        day: at('2026-10-20T00:00:00Z'),
+        day: NOW,
       });
     });
 
@@ -2511,7 +2510,7 @@ describe('what fixes it', () => {
   });
 
   it('names, in the run’s last lines, the moves that hold each reason it fails on', async () => {
-    const finding = os({ severity: 'CRITICAL' });
+    const finding = npm({ severity: 'CRITICAL' });
     const handoff: Handoff = {
       repository: REPOSITORY,
       started: new Date(NOW - 600_000).toISOString(),
@@ -2523,14 +2522,13 @@ describe('what fixes it', () => {
     const { sources } = sourcesOf({
       findings: [finding],
       alerts: [alertOf(finding, '2026-11-08T05:00:00Z')],
-      tags,
-      images: { [NEWEST]: imageReport('2026-11-01T00:00:00Z') },
+      published: { 'example-a@1.0.1': '2026-11-01T00:00:00Z' },
     });
     const { rows, judged } = await assess(handoff, sources, NOW, undefined, UNWAITED);
     const list = moves(judged, { repository: REPOSITORY, app: false, now: NOW });
     const { lines, passes } = verdict(rows, false, list);
     expect(passes).toBe(false);
-    expect(lines.at(-1)).toBe('Due within a day: 1, held by node 24.22.1-trixie-slim.');
+    expect(lines.at(-1)).toBe('Due within a day: 1, held by a package in `pnpm-lock.yaml`.');
   });
 
   it('ends each uploaded result’s message with its fix, and keys the excepted alerts by the message they will carry', () => {
@@ -2717,7 +2715,8 @@ describe('the day’s counts, in moves.json’s totals', () => {
   it('holds each to the number the log prints', async () => {
     const tags = { node: ['24.22.1-trixie-slim', '24.23.0-trixie-slim'] };
     const fresh = os({ severity: 'CRITICAL' });
-    const overdue = os({ advisory: 'CVE-2099-20010', severity: 'MEDIUM' });
+    // A package's fix, dated by npm: one the scan first sees today cannot be overdue.
+    const overdue = npm({ advisory: 'CVE-2099-20010', severity: 'MEDIUM' });
     const noFix = os({ advisory: 'CVE-2099-20011', fixed: undefined, severity: 'HIGH' });
     const waiting = os({ advisory: 'CVE-2099-20012', fixed: undefined, severity: 'CRITICAL' });
     const excepted = os({ advisory: 'CVE-2099-20013' });
@@ -2731,6 +2730,7 @@ describe('the day’s counts, in moves.json’s totals', () => {
       ],
       tags,
       images: { 'node:24.23.0-trixie-slim': imageReport('2026-07-01T00:00:00Z') },
+      published: { 'example-a@1.0.1': '2026-07-01T00:00:00Z' },
     });
     const list = moves(judged, { repository: REPOSITORY, app: false, now: NOW });
     const { lines, counts, bySeverity } = verdict(rows, false, list);
@@ -2770,7 +2770,7 @@ describe('the day’s counts, in moves.json’s totals', () => {
   it('counts what was found beside what of it is excepted, has no fix, has one, and is due now', async () => {
     const tags = { node: ['24.22.1-trixie-slim', '24.23.0-trixie-slim'] };
     const fresh = os({ advisory: 'CVE-2099-20021', severity: 'CRITICAL' });
-    const overdue = os({ advisory: 'CVE-2099-20022', severity: 'MEDIUM' });
+    const overdue = npm({ advisory: 'CVE-2099-20022', severity: 'MEDIUM' });
     const noFix = os({ advisory: 'CVE-2099-20023', fixed: undefined, severity: 'CRITICAL' });
     const excepted = os({ advisory: 'CVE-2099-20024', severity: 'CRITICAL' });
     const { rows } = await judge({
@@ -2779,6 +2779,7 @@ describe('the day’s counts, in moves.json’s totals', () => {
       alerts: [alertOf(overdue, '2026-08-01T00:00:00Z'), alertOf(excepted, '2026-10-01T00:00:00Z')],
       tags,
       images: { 'node:24.23.0-trixie-slim': imageReport('2026-07-01T00:00:00Z') },
+      published: { 'example-a@1.0.1': '2026-07-01T00:00:00Z' },
     });
     const table = findingsTable(rows);
     expect(table[0]).toBe('| Severity | Found | Excepted | No fix | Fix to install | Due now |');
@@ -2956,7 +2957,7 @@ describe('an image the registry did not serve', () => {
       whole.file.runs.map((run) => JSON.stringify(run.results)),
     );
     expect(carried.file.runs[0]?.results.map((result) => result.message.text)).toContain(
-      `libssl3 1.0-1 in ${LABEL}: CVE-2099-20040 (medium), fixed in 1.0-2. Fixed by image 8.6.5-alpine@sha256:${'d'.repeat(64)}, first seen 2026-11-03T00:00:00Z. Move 1 of run 1.`,
+      `libssl3 1.0-1 in ${LABEL}: CVE-2099-20040 (medium), fixed in 1.0-2. Fixed by image 8.6.5-alpine@sha256:${'d'.repeat(64)}, first seen 2026-11-10T04:30:00Z. Move 1 of run 1.`,
     );
     expect(carried.keys).toEqual(whole.keys);
     expect(carried.moves).toBe(whole.moves);

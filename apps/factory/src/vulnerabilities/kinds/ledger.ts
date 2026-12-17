@@ -242,7 +242,11 @@ export function ledger({ waits, now, last = [], seen, left }: Kept) {
           if (!usable(release.target)) continue;
           const ready = waited(release);
           // The major's first release waits a major's days from its own day, and nothing else.
-          if (first && open === undefined) open = waited({ target: first.target, day: first.day }, waits.major);
+          if (first && open === undefined)
+            open = waited(
+              first.sighted ? { target: first.target, sighted: true } : { target: first.target, day: first.day },
+              waits.major,
+            );
           if (!ready) continue;
           if (!open && !stands(release.target)) return;
           yield release;

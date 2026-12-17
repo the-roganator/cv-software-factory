@@ -492,10 +492,10 @@ describe('the day the scan first saw content, in a state', () => {
         fix: target,
         waits: undefined,
       });
-    // No fix, and a policy of no days: nothing waits, and nothing is kept.
+    // No fix, and a policy of no days: nothing waits, and nothing is kept; a fix is installable from first sight.
     expect(judged(undefined, undefined, undefined, NOW)).toEqual({ at: undefined, fix: undefined, waits: undefined });
     expect(judged(tagged('b'), NOW - 5 * DAY, undefined, NOW, 0)).toEqual({
-      at: NOW - 5 * DAY,
+      at: NOW,
       fix: tagged('b'),
       waits: undefined,
     });

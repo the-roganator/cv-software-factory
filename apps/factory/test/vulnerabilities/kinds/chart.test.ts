@@ -24,7 +24,6 @@ describe('a chart', () => {
     expect(await kind.fix(HIGH, TARGET)).toEqual({
       release: {
         target: { kind: 'chart', chart: 'example', version: '1.2.0', major: false },
-        day: Date.parse(ago(18)),
         sighted: true,
       },
     });

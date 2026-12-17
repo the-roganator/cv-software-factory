@@ -103,7 +103,7 @@ export function k3s({ answers, compare, waits, now, log }: K3sReading) {
       listedLast = reference !== undefined;
       // The same image as the pin's is no fix, whatever the advisory database says of it today.
       if (!reference || sameImage(reference, target.image ?? '')) continue;
-      const image = await answers.scanned(reference, false);
+      const image = await answers.scanned(reference);
       const published = time(read.published);
       if (!image.has.has(findingKey(finding.package, finding.advisory)) && !Number.isNaN(published))
         return { release: { target: { kind: 'k3s', release }, day: published } };
@@ -130,7 +130,7 @@ export function k3s({ answers, compare, waits, now, log }: K3sReading) {
         }
         const scanned = [];
         for (const each of byAge(published, TRIED, waits, now)) {
-          const image = await answers.scanned(`${repository}:${each.release.replace('+k3s', '-k3s')}`, true);
+          const image = await answers.scanned(`${repository}:${each.release.replace('+k3s', '-k3s')}`);
           scanned.push({ ...each, image, better: compare.better(pin, image) });
         }
         return scanned;

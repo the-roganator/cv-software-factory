@@ -16,9 +16,9 @@
  *   pin. One a nearer release fixes is not among them. A finding whose release another's move reaches is installable
  *   with that move, where that is sooner: a Medium an older version fixes rides a Critical's newer one, and a Medium
  *   only a newer version fixes waits its own days.
- * - A release counted from the scan's first sight (`sighted`) keeps its own day here and takes the days: only the
- *   state has the day it was first seen (state.ts's `contentWaits`). What it brings (`brings`) waits the same days
- *   from its own day.
+ * - A release counted from the scan's first sight (`sighted`: an image's, a chart's) takes its days here and no day:
+ *   only the state has the day it was first seen (state.ts's `contentWaits`), and the day its publisher writes counts
+ *   for nothing. What it brings (`brings`) waits the same days from its own day.
  * - A release is never installable before `notBefore`, and one nothing holds (`unheld`) is installable from its day.
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.
@@ -28,7 +28,7 @@ import * as POLICY from '../../../../../policy/vulnerabilities.ts';
 import { type Target, targetText } from '../fixes.ts';
 import { furthest, isMajor, pinKey } from '../moves.ts';
 import { alertKey, type Finding } from '../sarif.ts';
-import type { Found, Release, Where } from './release.ts';
+import type { Dated, Found, Release, Where } from './release.ts';
 
 const DAY = 86_400_000;
 
@@ -44,7 +44,7 @@ export interface Waited {
   fixes: (Target | undefined)[];
   /**
    * The day the fix is installable: its release's own day and its wait. A release counted from the scan's first
-   * sight keeps its own day, or the day what it brings has waited, and the state counts the rest.
+   * sight has none here, or the day what it brings has waited, and the state counts the rest.
    */
   at: (number | undefined)[];
   /** The fix's wait in days. */
@@ -99,7 +99,7 @@ export function waited(
     for (const index of pin) {
       const its = among[index];
       if (!its) continue;
-      const due = (each: Release, days: number) => (each.day ?? Number.NaN) + days * DAY;
+      const due = (each: Dated, days: number) => each.day + days * DAY;
       const judged = its.map((each) => {
         const text = targetText(each.target);
         const fixed = pin.filter(
@@ -129,8 +129,7 @@ export function waited(
     const own = new Map<number, number>();
     for (const index of pin) {
       const release = releases[index];
-      const day = release?.day;
-      if (!release || day === undefined) continue;
+      if (!release) continue;
       // The findings this release is the fix of. One a nearer release fixes is not among them: it would give a
       // release nobody needed for it the shortest wait.
       const text = targetText(release.target);
@@ -143,14 +142,14 @@ export function waited(
       if (release.sighted) {
         // Its own wait is the state's to count; what it brings waits from its own day.
         if (release.brings) {
-          at[index] = Math.max(day, release.brings + wait * DAY);
+          at[index] = release.brings + wait * DAY;
           began[index] = release.brings;
         }
         continue;
       }
-      began[index] = day;
+      began[index] = release.day;
       if (release.unheld) continue;
-      own.set(index, Math.max(day + wait * DAY, release.notBefore ?? Number.NEGATIVE_INFINITY));
+      own.set(index, Math.max(release.day + wait * DAY, release.notBefore ?? Number.NEGATIVE_INFINITY));
     }
     // A finding whose release another's move reaches is installable with that move, where that is sooner: its wait
     // is then that release's, from that release's day.

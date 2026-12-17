@@ -34,7 +34,6 @@ describe('an image', () => {
     expect(await kind.fix(HIGH, TARGET)).toEqual({
       release: {
         target: { kind: 'image', tag: '18.8', digest: digest('b') },
-        day: Date.parse(ago(4)),
         sighted: true,
         brings: 0,
       },
@@ -64,16 +63,16 @@ describe('an image', () => {
     expect(await kind.fix(HIGH, TARGET)).toEqual({ refused: 'postgres 18.6' });
   });
 
-  it('counts an image that gives no time it was made from today, and says so', async () => {
+  it('counts an image that gives no time it was made from the scan’s first sight, as any other', async () => {
     const { kind, said } = made({
       tags: TAGS,
       images: { 'postgres:18.8': {} },
       digests: { 'postgres:18.8': digest('b') },
     });
-    expect(await kind.fix(HIGH, TARGET)).toMatchObject({ release: { day: NOW } });
-    expect(said).toEqual([
-      '::warning::postgres:18.8 gives no time it was made: its fixes count from the day the scan first saw them.',
-    ]);
+    expect(await kind.fix(HIGH, TARGET)).toEqual({
+      release: { target: { kind: 'image', tag: '18.8', digest: digest('b') }, sighted: true, brings: 0 },
+    });
+    expect(said).toEqual([]);
   });
 
   it('brings the Node it runs, and is no fix while that Node is one mise may not install', async () => {

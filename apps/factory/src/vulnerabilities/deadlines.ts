@@ -94,7 +94,18 @@ import { retried } from '../gates/retry.ts';
 import { type Alert, alertsIn, isOurs, realApi } from './alerts.ts';
 import { judge as excepting, type Policy } from './exceptions.ts';
 import { dayText, type Fix, type MoveTag, readFix, readTarget, type Target, targetText, writable } from './fixes.ts';
-import { type Chart, identity, type Kind } from './inventory.ts';
+import { identity, type Kind } from './inventory.ts';
+import {
+  answering,
+  findingKey,
+  firstLine,
+  type PackageVersions,
+  type Registries,
+  severityOf,
+  time,
+  Unanswered,
+  worst,
+} from './kinds/answers.ts';
 import { counted, dayOf, type MemoCount, memoised, readMemo, writeMemo } from './memo.ts';
 import {
   APP,
@@ -134,13 +145,10 @@ import {
 import {
   apiVersionsOf,
   type Handoff,
-  imagesIn,
   isAnswer,
   PULL_WAITS,
-  publisherOf,
   type ReadTarget,
   realTools,
-  type TrivyReport,
   targetName,
   trivyPin,
 } from './scan.ts';
@@ -177,9 +185,6 @@ export const DAYS: Record<Severity, number> = { CRITICAL: 2, HIGH: 7, MEDIUM: 30
 const PNPM_DEFAULT_MINUTES = 24 * 60;
 
 const NODE_INDEX = 'https://nodejs.org/dist/index.json';
-
-/** The earliest time an image may say it was made: before it, the build set none (a reproducible one says 1970). */
-export const EARLIEST = Date.parse('2000-01-01T00:00:00Z');
 
 /** Trivy's types of an npm package. */
 const NPM_TYPES = new Set(['pnpm', 'npm', 'yarn', 'node-pkg']);
@@ -220,45 +225,10 @@ export function k3sReleaseOf(list: string) {
   return version ? decodeURIComponent(version) : undefined;
 }
 
-/** What the deadlines are read from, so the tests give recorded answers instead. */
-export interface Sources {
-  /** When npm published a version of a package, or undefined when npm has no such version. */
-  published(name: string, version: string): Promise<string | undefined>;
-  /**
-   * A package's releases in npm's registry, for a routine move (routine.ts): each version that is no prerelease and
-   * not deprecated, with when it was published, and the version its `latest` tag names; undefined when npm has no
-   * such package. Absent, no package is listed as behind.
-   */
-  versions?(name: string): Promise<PackageVersions | undefined>;
-  /** Node's releases, from its release index: each version with its day. */
-  releases(): Promise<{ version: string; date: string }[]>;
-  /** Every tag of an image's repository. */
-  tags(repository: string): Promise<string[]>;
-  /** Trivy's report of an image. */
-  image(reference: string): Promise<TrivyReport>;
-  /** An image's index digest, as `scripts/ci-images.sh current` reads one: the SHA-256 of its raw manifest. */
-  digest(reference: string): Promise<string>;
+/** What the deadlines are read from, so the tests give recorded answers instead: what the kinds read, and the days. */
+export interface Sources extends Registries {
   /** An image's index digest, and every platform manifest it lists (none for a single manifest). */
   manifests(reference: string): Promise<{ digest: string; platforms: string[] }>;
-  /**
-   * An image's index digest, as `digest` gives it, asked with a HEAD, which no registry counts as a pull: for every
-   * read that wants the digest alone. Absent, `digest` is asked.
-   */
-  served?(reference: string): Promise<string>;
-  /** A chart's versions in its repository's index, each with when it was published. */
-  chartVersions(repo: string, chart: string): Promise<{ version: string; created: string }[]>;
-  /** A chart, rendered as the scan renders it, with its values files from the checkout. */
-  render(chart: Chart, kubeVersion?: string): Promise<string>;
-  /** A tool's releases, from its publisher's repository, as mise.lock names it, each with when it was published. */
-  toolReleases(tool: string): Promise<{ version: string; published: string }[]>;
-  /** Trivy's report of a tool's release, as mise.lock's download for linux-x64 at that version; none if not built. */
-  tool(tool: string, version: string): Promise<TrivyReport | undefined>;
-  /** A k3s release (`v1.37.2+k3s1`): when it was published, and the images its `k3s-images.txt` lists. */
-  k3s(release: string): Promise<{ published: string; images: string[] } | undefined>;
-  /** The Node release an image at a digest runs, as the pin step reads it, or undefined where it names none. */
-  node(image: string, digest: string): Promise<string | undefined>;
-  /** A file of the scanned checkout, or undefined. */
-  file(path: string): string | undefined;
   /** The scan's alerts: open, dismissed, and closed as fixed. Read only when there is no state to read. */
   alerts(): Promise<Alert[]>;
   /**
@@ -266,24 +236,6 @@ export interface Sources {
    * run), no run that kept one, or one that does not open. Absent, there is none.
    */
   state?(): Promise<{ state: State } | { none: string }>;
-}
-
-/** A package's releases, as `Sources.versions` gives them. */
-export interface PackageVersions {
-  latest?: string | undefined;
-  versions: { version: string; published: string }[];
-}
-
-/** The higher of Trivy's rating and the publisher's. */
-export function severityOf(finding: Pick<Finding, 'severity' | 'publisher'>): Severity {
-  const { severity, publisher } = finding;
-  return publisher && SEVERITIES.indexOf(publisher) < SEVERITIES.indexOf(severity) ? publisher : severity;
-}
-
-/** Keeps the higher of two severities under a key. */
-function worst(rated: Map<string, Severity>, key: string, severity: Severity) {
-  const seen = rated.get(key);
-  if (seen === undefined || SEVERITIES.indexOf(severity) < SEVERITIES.indexOf(seen)) rated.set(key, severity);
 }
 
 /**
@@ -472,7 +424,6 @@ const SPLIT = 10 * 60_000;
 const placeKey = (place: Pick<Place, 'advisory' | 'file' | 'package' | 'repository'>) =>
   JSON.stringify([place.advisory, place.file, place.package, place.repository]);
 const itemKey = (place: Pick<Place, 'file' | 'repository'>) => JSON.stringify([place.file, place.repository]);
-const time = (text: string | null | undefined) => (text ? Date.parse(text) : Number.NaN);
 
 type Bucket = 'overdue' | 'day' | 'week' | 'later' | 'none';
 
@@ -742,29 +693,14 @@ export async function installable(
   const places: Where[] = [];
   /** Each result's route to its fix; none for a result of no item on the list. */
   const routes: (Route | undefined)[] = findings.map(() => undefined);
-  const lines = {
-    npm: 0,
-    images: 0,
+  const answers = answering(sources, log, kubeVersion);
+  const lines = Object.assign(answers.looked, {
     k3s: { fixed: 0, none: 0 },
-    charts: 0,
-    tools: 0,
     unbuilt: 0,
     unanswered: { sources: 0, results: 0 },
-  };
-  const has = (pkg: string, advisory: string) => JSON.stringify([pkg, advisory]);
-  // A source that does not answer (a registry, npm, a release index: a fault after its retries, or an answer that is
-  // none) costs the results that asked it and no others: each is left with no fix of this run's, so it keeps the one
-  // the last run gave it (`fixesOf`), and the log names the source once, never what was asked of npm.
-  const unanswered = new Map<string, { why: string; results: number }>();
-  const asking = async <T>(source: string, ask: () => Promise<T>): Promise<T> => {
-    try {
-      return await ask();
-    } catch (error) {
-      if (error instanceof Unanswered) throw error;
-      if (!unanswered.has(source)) unanswered.set(source, { why: firstLine(error) ?? '', results: 0 });
-      throw new Unanswered(source);
-    }
-  };
+  });
+  const has = findingKey;
+  const { unanswered } = answers;
   // What each image the scan read has, by its reference without its tag, so an image of ours can tell what its
   // runtime stage brings from what its Dockerfile adds.
   const byImage = new Map<string, Set<string>>();
@@ -804,14 +740,6 @@ export async function installable(
   const worse = new Set<string>();
   const refused = new Set<Finding>();
   const tools = miseTools(sources.file('mise.lock'));
-  // npm: each package and version once; each repository's tags once; each line's newest once.
-  const npm = new Map<string, Promise<string | undefined>>();
-  const tags = new Map<string, Promise<string[]>>();
-  let releases: Promise<{ version: string; date: string }[]> | undefined;
-  const newest = new Map<
-    string,
-    Promise<{ created?: number | undefined; has: Set<string>; rated: Map<string, Severity> }>
-  >();
   const pins = new Map<string, { image: string; dockerfile: string; line: number } | undefined>();
   /** The pin whose line brings a target's image findings: its own, or its Dockerfile's runtime stage for one of ours. */
   const stageOf = (target: ReadTarget) => {
@@ -831,21 +759,10 @@ export async function installable(
     return stage;
   };
   const pinOf = (target: ReadTarget) => (target.kind === 'ours' ? stageOf(target)?.image : target.image);
-  const listTags = (repository: string) => {
-    let listed = tags.get(repository);
-    if (!listed) {
-      listed = asking(`The tags of ${repository}`, () => sources.tags(repository));
-      tags.set(repository, listed);
-    }
-    return listed;
-  };
-  const nodeReleases = () => {
-    releases ??= asking("Node's release index", () => sources.releases());
-    return releases;
-  };
+  const listTags = answers.tags;
+  const nodeReleases = answers.nodeReleases;
   // The k3s releases after a pinned one on its line, oldest first, each read once.
   const k3sLines = new Map<string, Promise<string[]>>();
-  const k3sReleases = new Map<string, Promise<{ published: string; images: string[] } | undefined>>();
   const k3sAfter = (list: string) => {
     let once = k3sLines.get(list);
     if (!once) {
@@ -861,14 +778,7 @@ export async function installable(
     }
     return once;
   };
-  const k3sRelease = (release: string) => {
-    let once = k3sReleases.get(release);
-    if (!once) {
-      once = asking(`k3s's release ${release}`, () => sources.k3s(release));
-      k3sReleases.set(release, once);
-    }
-    return once;
-  };
+  const k3sRelease = answers.k3s;
   /** The first k3s release after the pinned one whose copy of the image no longer has the finding, and its day. */
   const k3sFix = async (target: ReadTarget, finding: Finding) => {
     if (!target.list) {
@@ -899,52 +809,8 @@ export async function installable(
   };
   const unpublished = new Set<string>();
   const dropped = new Set<string>();
-  /** An image scanned once: what it has, and when it was made, where the day is wanted. */
-  const scanned = (reference: string, dated: boolean) => {
-    let once = newest.get(reference);
-    if (!once) {
-      lines.images++;
-      once = asking(`The image ${reference}`, () => sources.image(reference)).then((report) => found(report));
-      newest.set(reference, once);
-    }
-    return dated
-      ? once.then((image) => {
-          if (image.created === undefined && !undated.has(reference)) {
-            undated.add(reference);
-            log(
-              `::warning::${reference} gives no time it was made: its fixes count from the day the scan first saw them.`,
-            );
-          }
-          return image;
-        })
-      : once;
-  };
-  const found = (report: TrivyReport) => {
-    let created: number | undefined = time(report.Metadata?.ImageConfig?.created);
-    // A reproducible build (distroless's) says it was made in 1970: it gives no day of its own.
-    if (Number.isNaN(created) || created < EARLIEST) created = undefined;
-    const set = new Set<string>();
-    const rated = new Map<string, Severity>();
-    for (const result of report.Results ?? [])
-      for (const v of result.Vulnerabilities ?? [])
-        if (v.PkgName && v.VulnerabilityID) {
-          set.add(has(v.PkgName, v.VulnerabilityID));
-          // Rated as a finding of the scan's is: the higher of Trivy's and the publisher's.
-          const severity = SEVERITIES.includes(v.Severity as Severity) ? (v.Severity as Severity) : 'UNKNOWN';
-          worst(rated, has(v.PkgName, v.VulnerabilityID), severityOf({ severity, publisher: publisherOf(v) }));
-        }
-    return { created, has: set, rated };
-  };
-  const undated = new Set<string>();
-  const digests = new Map<string, Promise<string>>();
-  const digestOf = (reference: string) => {
-    let once = digests.get(reference);
-    if (!once) {
-      once = asking(`The digest of ${reference}`, () => (sources.served ?? sources.digest)(reference));
-      digests.set(reference, once);
-    }
-    return once;
-  };
+  const scanned = answers.scanned;
+  const digestOf = answers.digest;
   /**
    * The tags a pin's fix is looked for at, newest first: what its tag names now (`newestOf`), then for a version the
    * tags below that on its line and above the pin's own, `TRIED` in all at most.
@@ -1011,7 +877,7 @@ export async function installable(
         const repository = repositoryOf(reference);
         if (!pinnedNode || !runsNode(repository)) return 0;
         const digest = await digestOf(reference);
-        const runs = await asking(`The Node ${reference} runs`, () => sources.node(repository, digest));
+        const runs = await answers.node(reference, digest);
         if (runs === pinnedNode) return 0;
         const why = !runs
           ? 'names no release of Node the scan can read'
@@ -1031,36 +897,8 @@ export async function installable(
     }
     return once;
   };
-  // Charts: each chart's versions once, each version rendered once.
-  const chartVersions = new Map<string, Promise<{ version: string; created: string }[]>>();
-  const renders = new Map<string, Promise<string[] | undefined>>();
-  const rendered = (chart: Chart) => {
-    const key = JSON.stringify([chart.repo, chart.chart, chart.version, chart.values]);
-    let once = renders.get(key);
-    if (!once) {
-      lines.charts++;
-      once = sources.render(chart, kubeVersion).then(
-        (text) => imagesIn(text),
-        (error: unknown) => {
-          log(
-            `::warning::${chart.chart} ${chart.version} does not render with our values: passed over (${firstLine(error)}).`,
-          );
-          return undefined;
-        },
-      );
-      renders.set(key, once);
-    }
-    return once;
-  };
-  const chartListed = (chart: Chart) => {
-    const key = JSON.stringify([chart.repo, chart.chart]);
-    let listed = chartVersions.get(key);
-    if (!listed) {
-      listed = asking(`The versions of the chart ${chart.chart}`, () => sources.chartVersions(chart.repo, chart.chart));
-      chartVersions.set(key, listed);
-    }
-    return listed;
-  };
+  const rendered = answers.rendered;
+  const chartListed = answers.chartVersions;
   /**
    * The newest chart on the pinned major whose rendering runs a copy of the image without the finding that is better
    * than the pin's (`fewer`), or the first later major's newest that does, marked a major; dated from the chart's
@@ -1121,16 +959,10 @@ export async function installable(
    * than its wait (apps/runner/src/pins.ts's `moveTool`). Read: a few either side
    * of each wait a fix may have (`byAge`), so a tool that releases faster than a wait still comes due.
    */
-  const toolReleases = new Map<string, Promise<{ version: string; published: string }[]>>();
-  const toolScans = new Map<string, Promise<Set<string> | undefined>>();
   const toolFix = async (tool: string, finding: Finding): Promise<Option[]> => {
     const locked = tools.get(tool);
     if (!locked) return [];
-    let listed = toolReleases.get(tool);
-    if (!listed) {
-      listed = asking(`The releases of ${tool}`, () => sources.toolReleases(tool));
-      toolReleases.set(tool, listed);
-    }
+    const listed = answers.toolReleases(tool);
     // Within mise.toml's range for it (`pnpm = "12"`, `kubectl = "1.37"`), as `mise upgrade` moves it; the locked
     // major where mise.toml gives none.
     const range = miseRange(sources.file('mise.toml'), tool) ?? locked.split('.')[0] ?? '';
@@ -1144,16 +976,7 @@ export async function installable(
       .sort((a, b) => compareVersions(b.version, a.version));
     const options: Option[] = [];
     for (const candidate of byAge(inRange, CANDIDATES)) {
-      const key = `${tool}@${candidate.version}`;
-      let once = toolScans.get(key);
-      if (!once) {
-        lines.tools++;
-        once = asking(`The download of ${tool} ${candidate.version}`, () => sources.tool(tool, candidate.version)).then(
-          (report) => (report ? found(report).has : undefined),
-        );
-        toolScans.set(key, once);
-      }
-      const set = await once;
+      const set = await answers.toolScanned(tool, candidate.version);
       if (set && !set.has(has(finding.package, finding.advisory)))
         options.push({ day: candidate.day, target: { kind: 'tool', tool, version: candidate.version } });
     }
@@ -1221,16 +1044,7 @@ export async function installable(
     const entry = new RegExp(`^  '?${literal(name)}@${literal(version)}['(:]`, 'm');
     return lockfiles.some((lockfile) => entry.test(lockfile));
   };
-  const published = async (name: string, version: string) => {
-    const key = `${name}@${version}`;
-    let once = npm.get(key);
-    if (!once) {
-      once = asking("npm's registry", () => sources.published(name, version));
-      npm.set(key, once);
-      lines.npm++;
-    }
-    return time(await once);
-  };
+  const published = answers.published;
   /** Where moving a result writes, and what it pins now (moves.ts). */
   const whereOf = (finding: Finding, target: ReadTarget | undefined, route: Route, tool?: string): Where => {
     const own = { file: finding.file, line: finding.line };
@@ -1453,7 +1267,7 @@ export async function installable(
     const reference = `${repository}@${digest}`;
     let once = byDigest.get(reference);
     if (!once) {
-      once = (sources.served ?? sources.digest)(reference).then(
+      once = answers.head(reference).then(
         (served) => served === digest,
         (error: unknown) => {
           if (isAnswer(error)) return false;
@@ -2684,15 +2498,6 @@ export function toolUrl(lock: string, tool: string, version: string) {
 /** An answer trying again cannot change: a 4xx but 429. */
 class Permanent extends Error {}
 
-/** A source that gave no answer, by the name the log gives it: what `installable` contains to the results that asked it. */
-class Unanswered extends Error {
-  readonly source: string;
-  constructor(source: string) {
-    super(`${source} could not be read`);
-    this.source = source;
-  }
-}
-
 /** Tries again on a dropped connection, a timeout, a 429 or a 5xx, as a pull is tried; a permanent answer at once. */
 const transient = <T>(what: () => Promise<T>) =>
   retried(what, { waits: PULL_WAITS, permanent: (error) => error instanceof Permanent });
@@ -2708,9 +2513,6 @@ const reason = (error: unknown) => {
   const cause = (error as { cause?: { code?: string; message?: string } } | undefined)?.cause;
   return cause ? `${message} (${cause.code ?? cause.message ?? 'no cause given'})` : message;
 };
-
-const firstLine = (error: unknown) =>
-  (error instanceof Error ? error.message : String(error)).split('\n')[0]?.slice(0, 300);
 
 /**
  * Each result's message ended with its fix, in the SARIF the scan wrote and in the comments its excepted alerts are

@@ -31,6 +31,7 @@
 /apps/factory/src/vulnerabilities/api-versions.ts @mrogan
 /apps/factory/src/vulnerabilities/exceptions.ts @mrogan
 /apps/factory/src/vulnerabilities/inventory.ts  @mrogan
+/apps/factory/src/vulnerabilities/kinds/        @mrogan
 /apps/factory/src/vulnerabilities/proof.ts      @mrogan
 /apps/factory/src/vulnerabilities/registry.ts   @mrogan
 /apps/factory/src/vulnerabilities/deadlines.ts  @mrogan

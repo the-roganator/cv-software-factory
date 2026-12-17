@@ -5,15 +5,9 @@ import { describe, expect, it } from 'vitest';
 import * as policy from '../../../../policy/vulnerabilities.ts';
 import { type Left, WAITS } from '../../../../policy/vulnerabilities.ts';
 import { REPOSITORIES } from '../../src/github/config.ts';
-import {
-  assess,
-  type PackageVersions,
-  packageVersions,
-  type Sources,
-  stateOf,
-  verdict,
-} from '../../src/vulnerabilities/deadlines.ts';
+import { assess, packageVersions, type Sources, stateOf, verdict } from '../../src/vulnerabilities/deadlines.ts';
 import { readTarget } from '../../src/vulnerabilities/fixes.ts';
+import type { PackageVersions } from '../../src/vulnerabilities/kinds/answers.ts';
 import { APP, isRoutine, moves, movesFile, pinsOf, table, waiting } from '../../src/vulnerabilities/moves.ts';
 import { joined, type ScanRun } from '../../src/vulnerabilities/read-moves.ts';
 import {

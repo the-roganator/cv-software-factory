@@ -30,7 +30,6 @@ import {
   runtimeStage,
   type Sources,
   scannedImages,
-  severityOf,
   stateOf,
   takeToken,
   toolOf,
@@ -41,6 +40,7 @@ import {
 } from '../../src/vulnerabilities/deadlines.ts';
 import type { Policy } from '../../src/vulnerabilities/exceptions.ts';
 import type { Target } from '../../src/vulnerabilities/fixes.ts';
+import { severityOf } from '../../src/vulnerabilities/kinds/answers.ts';
 import { moves, movesFile, publicWaiting, waiting } from '../../src/vulnerabilities/moves.ts';
 import { joined, readMovesFile, type ScanRun } from '../../src/vulnerabilities/read-moves.ts';
 import { releasedAt } from '../../src/vulnerabilities/registry.ts';

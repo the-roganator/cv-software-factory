@@ -14,6 +14,7 @@ import type { Answers } from './answers.ts';
 import { charts } from './chart.ts';
 import { images } from './image.ts';
 import { k3s as k3sKind } from './k3s.ts';
+import { asking } from './ledger.ts';
 import { node as nodeKind } from './node.ts';
 import { packages } from './package.ts';
 import type { Found, Where } from './release.ts';
@@ -153,6 +154,21 @@ export function kindsOf(reading: Reading) {
           return image.fix(finding, target);
         },
       };
+    },
+
+    /**
+     * Every pin that may be merely behind, each once, as the routine listing asks it (routine.ts), and how many are
+     * left as they are: k3s's, a chart's, an image's and a package's. Never Node's or a tool's: the toolchain moves
+     * only when someone upgrades it, or for a finding.
+     */
+    updating(all: readonly ReadTarget[]) {
+      const each = [
+        asking(k3s.updates, all),
+        asking(chart.updates, all),
+        asking(image.updates, all),
+        asking(pkg.updates, all),
+      ];
+      return { pins: each.flatMap((one) => one.pins), left: each.reduce((sum, one) => sum + one.left, 0) };
     },
 
     /**

@@ -8,17 +8,11 @@ import { REPOSITORIES } from '../../src/github/config.ts';
 import { assess, packageVersions, type Sources, stateOf, verdict } from '../../src/vulnerabilities/deadlines.ts';
 import { readTarget } from '../../src/vulnerabilities/fixes.ts';
 import type { PackageVersions } from '../../src/vulnerabilities/kinds/answers.ts';
+import { TAGS } from '../../src/vulnerabilities/kinds/image.ts';
+import { directs } from '../../src/vulnerabilities/kinds/package.ts';
 import { APP, isRoutine, moves, movesFile, pinsOf, table, waiting } from '../../src/vulnerabilities/moves.ts';
 import { joined, type ScanRun } from '../../src/vulnerabilities/read-moves.ts';
-import {
-  directs,
-  leftAlone,
-  type Policy,
-  recorded,
-  routine,
-  summary,
-  TAGS,
-} from '../../src/vulnerabilities/routine.ts';
+import { leftAlone, type Policy, recorded, routine, summary } from '../../src/vulnerabilities/routine.ts';
 import type { Finding } from '../../src/vulnerabilities/sarif.ts';
 import type { Handoff, ReadTarget } from '../../src/vulnerabilities/scan.ts';
 import { newKey, open, readKey, type StateRoutine, seal } from '../../src/vulnerabilities/state.ts';
@@ -157,12 +151,10 @@ async function run(world: World, now: number, last: StateRoutine[] | undefined) 
   const listing = await routine({
     repository,
     targets: world.targets,
-    sources,
-    lookups: judged.lookups,
+    kinds: judged.kinds,
     policy: 'policy' in world ? world.policy : POLICY,
     last,
     taken: pinsOf(moves(judged.judged, context)),
-    minimumReleaseAge: world.minimumReleaseAge ?? 24 * 60,
     now,
     log: (line) => lines.push(line),
   });
@@ -431,12 +423,10 @@ describe('an image’s pin that is behind', () => {
     const listing = await routine({
       repository: REPOSITORY,
       targets: [PINNED],
-      sources,
-      lookups: judged.lookups,
+      kinds: judged.kinds,
       policy: POLICY,
       last: old,
       seen: new Map([[digest('b'), NOW - 3 * DAY]]),
-      minimumReleaseAge: 24 * 60,
       now: NOW,
     });
     expect(listing.behind.map((each) => each.to)).toEqual([{ kind: 'image', tag: '2.18.1', digest: digest('b') }]);
@@ -715,10 +705,15 @@ describe('an image’s pin that is behind', () => {
     // With a fix, the finding's move has the pin: nothing is asked for a routine one.
     const fixed = { ...finding, fixed: '1.0-2' };
     const { sources } = sourcesOf({ targets: [PINNED] });
+    const served: string[] = [];
     const scanned: Sources = {
       ...sources,
       tags: async () => ['2.17.0', '2.18.1'],
       image: async () => ({ Metadata: { ImageConfig: { created: ago(9) } }, Results: [] }),
+      served: async (reference) => {
+        served.push(reference);
+        return sources.digest(reference);
+      },
     };
     const handoff: Handoff = {
       repository: REPOSITORY,
@@ -733,26 +728,18 @@ describe('an image’s pin that is behind', () => {
     const judged = await assess(handoff, scanned, NOW, undefined, unwaited);
     const context = { repository: REPOSITORY, app: false, now: NOW };
     const taken = pinsOf(moves(judged.judged, context));
-    const asked: string[] = [];
+    const before = served.length;
     const listing = await routine({
       repository: REPOSITORY,
       targets: [PINNED],
-      sources: {
-        ...scanned,
-        served: async (reference) => {
-          asked.push(reference);
-          return digest('b');
-        },
-      },
-      lookups: judged.lookups,
+      kinds: judged.kinds,
       policy: POLICY,
       taken,
-      minimumReleaseAge: 1440,
       now: NOW,
     });
     expect(taken.size).toBe(1);
     expect(listing.behind).toEqual([]);
-    expect(asked).toEqual([]);
+    expect(served.slice(before)).toEqual([]);
     expect(moves(judged.judged, context, listing.behind)).toHaveLength(1);
   });
 
@@ -1438,7 +1425,8 @@ describe('the listing never fails the run', () => {
     expect(none.routine).toEqual([]);
     expect(none.asked).toEqual([]);
     expect(summary(none.listing, undefined, { made: 0, kept: 0 })).toContain('sets no wait');
-    const { sources } = sourcesOf(world());
+    // Sources that list no package's releases: the scan's own, before it could.
+    const { versions: _, ...undated } = sourcesOf(world()).sources;
     const judged = await assess(
       {
         repository: REPOSITORY,
@@ -1448,16 +1436,14 @@ describe('the listing never fails the run', () => {
         excepted: [],
         targets: world().targets,
       },
-      sources,
+      undated,
       NOW,
     );
     const listing = await routine({
       repository: REPOSITORY,
       targets: world().targets,
-      sources: { file: sources.file },
-      lookups: judged.lookups,
+      kinds: judged.kinds,
       policy: POLICY,
-      minimumReleaseAge: 1440,
       now: NOW,
     });
     expect(listing.behind).toEqual([]);

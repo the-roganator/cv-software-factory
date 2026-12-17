@@ -54,7 +54,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { npmUrl, packageVersions } from '../../../../apps/factory/src/vulnerabilities/deadlines.ts';
-import { directs } from '../../../../apps/factory/src/vulnerabilities/routine.ts';
+import { directs } from '../../../../apps/factory/src/vulnerabilities/kinds/package.ts';
 import {
   open,
   readKey,

@@ -8,6 +8,8 @@
  *   age among those read (`Found.among`). Of an image a release brings: the first release after the pin that lists a
  *   copy without the finding. Each from the day GitHub says it was published. Moving to another minor is an upgrade
  *   of Kubernetes, not the fix.
+ * - **Which release it is behind** (a routine update): the newest published release on its line that has waited,
+ *   from the day GitHub says it was published.
  * - **Whether a kept fix is still there**: its release among the node image's tags.
  * - **How its move is written**: by an edit of its line (github/pin-edit.ts), in the lane `cluster`: only the
  *   cluster's own command applies it (`make upgrade-cluster`).
@@ -21,6 +23,7 @@ import type { ReadTarget } from '../scan.ts';
 import { compareTags } from '../versions.ts';
 import { type Answers, findingKey, type Scanned, time } from './answers.ts';
 import { nameAndTag, pinned, sameImage, sameRepository } from './image.ts';
+import type { Updates } from './ledger.ts';
 import { byAge, type Found, TRIED, type Where } from './release.ts';
 import type { Comparison } from './worth.ts';
 
@@ -143,18 +146,44 @@ export function k3s({ answers, compare, waits, now, log }: K3sReading) {
         .map((each) => ({ day: each.day, target: { kind: 'k3s', release: each.release } })),
     };
   };
+  /** Where k3s is pinned, and the release it pins: the node image's, or the one whose list brought the image. */
+  const where = (target: ReadTarget, pin: Where['pin']): Where => ({
+    kind: target.kind,
+    name: 'k3s',
+    pin,
+    from:
+      (target.list ? k3sReleaseOf(target.list) : nameAndTag(target.image ?? '').tag?.replace(/-(k3s\d+)$/, '+$1')) ??
+      '',
+  });
+  /** k3s's routine updates: its pin holds nothing but its release. */
+  const updates: Updates<null> = {
+    pins: (targets) => ({
+      found: targets.flatMap((target) =>
+        target.kind === 'k3s' || target.kind === 'k3s-release'
+          ? [{ where: where(target, { file: target.file, line: target.line ?? 1 }), part: null }]
+          : [],
+      ),
+      left: 0,
+    }),
+    source: () => "k3s's releases",
+    async behind(pin, page) {
+      const after = k3sLine(pin.from, await answers.tags(K3S_IMAGE)).reverse();
+      if (!after.length) return 'current';
+      // The whole line, newest first, down to the first that has waited: a line that releases faster than the wait
+      // still comes due, at the newest release old enough.
+      for (const release of after) {
+        // A tag with no published, stable release is nothing to install.
+        const read = await answers.k3s(release);
+        const found = { target: { kind: 'k3s', release } as const, day: time(read?.published) };
+        if (read && page.usable(found.target) && page.waited(found)) return page.list(found);
+      }
+      return 'waiting';
+    },
+  };
   return {
     looked,
-
-    /** Where k3s is pinned, and the release it pins: the node image's, or the one whose list brought the image. */
-    where: (target: ReadTarget, pin: Where['pin']): Where => ({
-      kind: target.kind,
-      name: 'k3s',
-      pin,
-      from:
-        (target.list ? k3sReleaseOf(target.list) : nameAndTag(target.image ?? '').tag?.replace(/-(k3s\d+)$/, '+$1')) ??
-        '',
-    }),
+    where,
+    updates,
 
     /**
      * The release that fixes a finding: of the node image's, those chosen among by age; of an image that arrives only

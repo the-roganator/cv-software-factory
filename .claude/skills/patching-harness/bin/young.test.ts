@@ -754,12 +754,10 @@ async function scanned(name: string, range: string, version: string, body: NpmAn
   const listing = await routine({
     repository: REPOSITORY,
     targets: handoff.targets,
-    sources,
-    lookups: judged.lookups,
+    kinds: judged.kinds,
     policy,
     last: undefined,
     taken: pinsOf(moves(judged.judged, context)),
-    minimumReleaseAge: 1440,
     now,
   });
   const list = moves(judged.judged, context, listing.behind);
@@ -1176,12 +1174,10 @@ async function scannedFix(pick: FixPick, now: number, waits = WAITS) {
   const listing = await routine({
     repository: REPOSITORY,
     targets: handoff.targets,
-    sources,
-    lookups: judged.lookups,
+    kinds: judged.kinds,
     policy,
     last: undefined,
     taken: pinsOf(moves(judged.judged, context)),
-    minimumReleaseAge: 1440,
     now,
   });
   const list = moves(judged.judged, context, listing.behind);

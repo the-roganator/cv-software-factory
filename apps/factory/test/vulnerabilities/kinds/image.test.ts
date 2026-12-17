@@ -3,7 +3,7 @@ import { images, UNBUILT_DAYS } from '../../../src/vulnerabilities/kinds/image.t
 import { comparison } from '../../../src/vulnerabilities/kinds/worth.ts';
 import type { Finding } from '../../../src/vulnerabilities/sarif.ts';
 import type { ReadTarget } from '../../../src/vulnerabilities/scan.ts';
-import { ago, digest, finding, imageTarget, NOW, reading, type World } from './reading.ts';
+import { ago, DAY, digest, finding, imageTarget, NOW, reading, updated, type World } from './reading.ts';
 
 /** An image (kinds/image.ts), on its registry's tags and Trivy's reading of each candidate. */
 const PIN = `postgres:18.6@${digest('a')}`;
@@ -148,5 +148,58 @@ describe('an image', () => {
       name: 'postgres:18.9',
       what: 'listed',
     });
+  });
+});
+
+describe('an image that is merely behind', () => {
+  const served = (letter: string): World => ({ tags: TAGS, digests: { 'postgres:18.8': digest(letter) } });
+  const on = (given: World, last?: Parameters<typeof updated>[2], brought?: () => number | undefined) =>
+    updated(made(given, [], [TARGET], brought).kind.updates, [TARGET], last);
+
+  it('waits from the day the scan first saw the pin behind the tag, and lists at the digest that has waited', async () => {
+    const first = await on(served('b'));
+    expect(first.outcomes).toEqual(['waiting']);
+    expect(first.pins).toMatchObject([{ name: 'postgres', from: '18.6', held: [digest('a')], parts: [PIN] }]);
+    const later = await on(served('b'), { last: first.records, now: NOW + 7 * DAY });
+    expect(later.behind).toMatchObject([{ name: 'postgres', to: { kind: 'image', tag: '18.8', digest: digest('b') } }]);
+  });
+
+  it('lists a tag pushed again at what waited, and says a pin waits where only its content has not', async () => {
+    const first = await on(served('b'));
+    // The tag has waited its days and serves another digest today: the move is to the one that waited them.
+    const pushed = await on(
+      { ...served('c'), digests: { 'postgres:18.8': digest('c'), [`postgres@${digest('b')}`]: digest('b') } },
+      { last: first.records, now: NOW + 7 * DAY },
+    );
+    expect(pushed.behind.map((each) => each.to)).toEqual([{ kind: 'image', tag: '18.8', digest: digest('b') }]);
+    // A tag seen today for the first time, though the scan has long known the pin: nothing has waited.
+    expect(first.waits).toBeUndefined();
+  });
+
+  it('is current while its own tag serves what it holds, and behind once that tag is pushed again', async () => {
+    const own = (letter: string): World => ({
+      tags: { postgres: ['18.6'] },
+      digests: { 'postgres:18.6': digest(letter) },
+    });
+    expect((await on(own('a'))).outcomes).toEqual(['current']);
+    expect((await on(own('e'))).outcomes).toEqual(['waiting']);
+  });
+
+  it('is never listed while the Node it brings is one mise may not install', async () => {
+    const first = await on(served('b'));
+    const later = await on(served('b'), { last: first.records, now: NOW + 7 * DAY }, () => undefined);
+    expect(later.outcomes).toEqual(['waiting']);
+    expect(later.behind).toEqual([]);
+  });
+
+  it('is no pin of an image’s where the image is ours, has no tag, or is k3s’s or mise’s', () => {
+    const { kind } = made({}, [], []);
+    const others = [
+      imageTarget(`ghcr.io/the-roganator/cv-software-factory/console@${digest('a')}`),
+      imageTarget(`example/untagged@${digest('a')}`),
+      imageTarget('rancher/k3s:v1.37.1-k3s1', { kind: 'k3s' }),
+      imageTarget('ghcr.io/k3d-io/k3d-proxy:5.8.3', { kind: 'k3d' }),
+    ];
+    expect(kind.updates.pins(others).found).toEqual([]);
   });
 });

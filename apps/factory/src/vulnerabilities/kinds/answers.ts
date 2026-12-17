@@ -78,6 +78,24 @@ export const time = (text: string | null | undefined) => (text ? Date.parse(text
 export const firstLine = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).split('\n')[0]?.slice(0, 300);
 
+/** Runs each task, a few at a time; the first failure is thrown once all have settled. */
+export async function pool(tasks: (() => Promise<void>)[], size = 8) {
+  let next = 0;
+  let failed: unknown;
+  const worker = async () => {
+    while (next < tasks.length) {
+      const task = tasks[next++];
+      try {
+        await task?.();
+      } catch (error) {
+        failed ??= error;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: size }, worker));
+  if (failed) throw failed;
+}
+
 /** What a finding is known by in an image or a download: its package and its advisory. */
 export const findingKey = (pkg: string, advisory: string) => JSON.stringify([pkg, advisory]);
 

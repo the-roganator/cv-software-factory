@@ -1,8 +1,10 @@
 import type { Waits } from '../../../../../policy/vulnerabilities.ts';
 import type { Chart } from '../../../src/vulnerabilities/inventory.ts';
 import { type Answers, answering, type Registries } from '../../../src/vulnerabilities/kinds/answers.ts';
+import { asking, ledger, type Updates } from '../../../src/vulnerabilities/kinds/ledger.ts';
 import type { Finding, Severity } from '../../../src/vulnerabilities/sarif.ts';
 import type { ReadTarget, TrivyReport } from '../../../src/vulnerabilities/scan.ts';
+import type { StateRoutine } from '../../../src/vulnerabilities/state.ts';
 
 /**
  * What a kind's own tests read: a handful of answers written out, and nothing of the scan. Anything a test did not
@@ -140,3 +142,28 @@ export const chartOf = (version: string, more: Partial<Chart> = {}): Chart => ({
   values: [],
   ...more,
 });
+
+/**
+ * A kind's routine updates over the targets given, each pin asked on a ledger of its own: what became of each pin,
+ * the day's listing, and the records to give the next day as `last`.
+ */
+export async function updated<Part>(
+  updates: Updates<Part>,
+  targets: readonly ReadTarget[],
+  kept: {
+    last?: StateRoutine[];
+    now?: number;
+    left?: (what: { package: string } | { image: string }, major: boolean) => boolean;
+  } = {},
+) {
+  const book = ledger({ waits: WAITS, now: kept.now ?? NOW, last: kept.last, left: kept.left ?? (() => false) });
+  const { pins, left } = asking(updates, targets);
+  const outcomes = [];
+  for (const each of pins) outcomes.push(await each.behind(book.page(each.pin)));
+  const listing = book.listing();
+  // Each record as the state would keep it: its move's place where it was listed.
+  const records: StateRoutine[] = listing.records.map((record) =>
+    listing.behind.some((each) => each.name === record.name) ? { move: 1, ...record } : record,
+  );
+  return { outcomes, left, pins: pins.map((each) => each.pin), ...listing, records };
+}

@@ -99,6 +99,7 @@ import {
   answering,
   firstLine,
   type PackageVersions,
+  pool,
   type Registries,
   severityOf,
   time,
@@ -126,7 +127,7 @@ import {
 } from './moves.ts';
 import { DIGEST, hasRegistry, repositoryOf, splitReference } from './reference.ts';
 import { nodeInImage, PinsRefused, releasedAt } from './registry.ts';
-import { type Listing, type Lookups, recorded, routine, summary as routineSummary } from './routine.ts';
+import { type Listing, recorded, routine, summary as routineSummary } from './routine.ts';
 import {
   alertKey,
   type Finding,
@@ -350,16 +351,6 @@ export async function installable(
     return false;
   };
   for (const line of kinds.k3s.warnings()) log(line);
-  const lookups: Lookups = {
-    tags: answers.tags,
-    digest: answers.digest,
-    nodeReady: kinds.node.brought,
-    stageOf: kinds.image.stageOf,
-    where: (target) => kinds.where(target),
-    chartVersions: answers.chartVersions,
-    rendered: answers.rendered,
-    k3s: answers.k3s,
-  };
   return {
     at,
     fixes,
@@ -373,7 +364,8 @@ export async function installable(
     began,
     places,
     looked,
-    lookups,
+    /** The kinds of pin, made over this run's answers: the routine listing asks the same (routine.ts). */
+    kinds,
     missed,
     /** Each result whose pin's releases were refused as no better than the pin, by its index. */
     refused: found.map((each) => each !== undefined && 'refused' in each),
@@ -1038,29 +1030,11 @@ export async function assess(
     held,
     looked: found.looked,
     missed: found.missed,
-    lookups: found.lookups,
+    kinds: found.kinds,
     state: read.state,
     unread: carry.unread,
     excepted: carry.excepted,
   };
-}
-
-/** Runs each task, a few at a time; the first failure is thrown once all have settled. */
-export async function pool(tasks: (() => Promise<void>)[], size = 8) {
-  let next = 0;
-  let failed: unknown;
-  const worker = async () => {
-    while (next < tasks.length) {
-      const task = tasks[next++];
-      try {
-        await task?.();
-      } catch (error) {
-        failed ??= error;
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: size }, worker));
-  if (failed) throw failed;
 }
 
 /** A package's document in npm's registry: its whole name encoded, the scope's `@` kept, as the registry writes it. */
@@ -1764,13 +1738,11 @@ export async function main(args: string[]): Promise<number> {
     listing = await routine({
       repository: handoff.repository,
       targets: handoff.targets,
-      sources,
-      lookups: judged.lookups,
+      kinds: judged.kinds,
       policy,
       last: judged.state?.routine,
       seen: sightings(judged.state),
       taken: pinsOf(moves(judged.judged, context)),
-      minimumReleaseAge: handoff.minimumReleaseAge ?? PNPM_DEFAULT_MINUTES,
       now,
       log: (line) => console.log(line),
     });

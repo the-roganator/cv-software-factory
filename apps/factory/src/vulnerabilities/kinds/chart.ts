@@ -9,6 +9,9 @@
  *   first later major's newest that does, marked a major, `CHART_MAJORS` majors and `CANDIDATES` versions of each
  *   tried at most. Its day is the time its index says it was made, and its wait counts from the scan's first sight of
  *   the version, since the index is its publisher's to write.
+ * - **Which release it is behind** (a routine update): the newest version on the pinned major that renders with our
+ *   values; only when that major has nothing newer, the newest of the next major there is, a major. It has no day
+ *   but the scan's first sight of the version.
  * - **Whether a kept fix is still there**: its version among the chart's.
  * - **How its move is written**: by an edit of its line (github/pin-edit.ts), which Argo CD then deploys.
  *
@@ -21,7 +24,8 @@ import type { ReadTarget } from '../scan.ts';
 import { compareVersions, majorOf } from '../versions.ts';
 import { type Answers, findingKey, time } from './answers.ts';
 import { sameImage, sameRepository } from './image.ts';
-import { CANDIDATES, type Found, type Where } from './release.ts';
+import type { Updates } from './ledger.ts';
+import { CANDIDATES, type Found, type Release, type Where } from './release.ts';
 import type { Comparison } from './worth.ts';
 
 /** How many majors past a chart's pinned one are rendered for a fix, at most. */
@@ -35,19 +39,66 @@ export interface ChartReading {
 }
 
 export function charts({ answers, compare, targets }: ChartReading) {
-  return {
-    /** Where a chart is pinned, and the version it pins. `listed` is its item's name on the list, its Application's. */
-    where(pinned: Chart, pin: Where['pin'], listed?: string): Where {
-      // The chart's own name, not its Application's, where every Application that pins the chart pins one version:
-      // one chart two Applications run is one move of two pins, as one image in two Dockerfiles is. Pinned at two
-      // versions they are two moves, each its Application's, as two moves of one name would be one branch.
-      const { repo, chart, version } = pinned;
-      const together = targets.every(
-        (each) =>
-          !each.chart || each.chart.repo !== repo || each.chart.chart !== chart || each.chart.version === version,
+  /** Where a chart is pinned, and the version it pins. `listed` is its item's name on the list, its Application's. */
+  const where = (pinned: Chart, pin: Where['pin'], listed?: string): Where => {
+    // The chart's own name, not its Application's, where every Application that pins the chart pins one version:
+    // one chart two Applications run is one move of two pins, as one image in two Dockerfiles is. Pinned at two
+    // versions they are two moves, each its Application's, as two moves of one name would be one branch.
+    const { repo, chart, version } = pinned;
+    const together = targets.every(
+      (each) => !each.chart || each.chart.repo !== repo || each.chart.chart !== chart || each.chart.version === version,
+    );
+    return { kind: 'chart', name: together ? chart : (listed ?? pinned.release), pin, from: version };
+  };
+  /** A chart's routine updates: each pin by the chart it holds. */
+  const updates: Updates<Chart> = {
+    pins: (all) => ({
+      // The chart's own pin, whichever of its images the target is: an image a values file pins is a pin of its own.
+      found: all.flatMap((target) =>
+        target.kind === 'chart' && target.chart
+          ? [
+              {
+                where: where(target.chart, { file: target.file, line: target.line ?? 1 }, target.name),
+                part: target.chart,
+              },
+            ]
+          : [],
+      ),
+      left: 0,
+    }),
+    source: (pin) => `the chart repository ${pin.parts[0]?.repo ?? ''}`,
+    async behind(pin, page) {
+      const [pinned] = pin.parts;
+      // The pin read as a fix for it reads it (`fix`): by its major, a `v` before it or none.
+      const pinnedMajor = pinned ? majorOf(pinned.version) : undefined;
+      if (!pinned || pinnedMajor === undefined) return 'current';
+      const newer = (await answers.chartVersions(pinned)).filter(
+        (each) => /^\d+\.\d+\.\d+$/.test(each.version) && compareVersions(each.version, pinned.version) > 0,
       );
-      return { kind: 'chart', name: together ? chart : (listed ?? pinned.release), pin, from: version };
+      if (!newer.length) return 'current';
+      // The pinned major while it has anything newer; only then the next major there is.
+      const same = newer.filter((each) => majorOf(each.version) === pinnedMajor);
+      const [next] = newer.map((each) => majorOf(each.version) ?? '').sort(compareVersions);
+      const major = !same.length;
+      // From the first day the scan saw the version: the index's `created` is its publisher's to write.
+      const releases = (major ? newer.filter((each) => majorOf(each.version) === next) : same)
+        .sort((a, b) => compareVersions(b.version, a.version))
+        .map((each) => ({
+          target: { kind: 'chart', chart: pinned.chart, version: each.version, major } as const,
+          sighted: true,
+        })) satisfies Release[];
+      let tried = 0;
+      for (const release of page.due(releases, major ? releases.at(-1) : undefined)) {
+        // The newest that may be moved to and renders with our values, a few tried: one that does not is passed over.
+        if (++tried > CANDIDATES) break;
+        if (await answers.rendered({ ...pinned, version: release.target.version })) return page.list(release);
+      }
+      return 'waiting';
     },
+  };
+  return {
+    where,
+    updates,
 
     /**
      * The version that fixes a finding of an image the chart runs, dated from the chart's publication. Where a copy

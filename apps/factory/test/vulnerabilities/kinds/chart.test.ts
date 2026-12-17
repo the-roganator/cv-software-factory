@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { charts } from '../../../src/vulnerabilities/kinds/chart.ts';
 import { comparison } from '../../../src/vulnerabilities/kinds/worth.ts';
 import type { ReadTarget } from '../../../src/vulnerabilities/scan.ts';
-import { ago, chartOf, digest, finding, imageTarget, reading, type World } from './reading.ts';
+import { ago, chartOf, DAY, digest, finding, imageTarget, NOW, reading, updated, type World } from './reading.ts';
 
 /** A chart (kinds/chart.ts), on its index, its renderings and Trivy's reading of the image each runs. */
 const IMAGE = `quay.io/example/server:2.0.0@${digest('a')}`;
@@ -85,5 +85,46 @@ describe('a chart', () => {
       name: 'the chart example 1.1.0',
       what: 'listed',
     });
+  });
+});
+
+describe('a chart that is merely behind', () => {
+  const world = (list: string[], renders: string[] = list): World => ({
+    charts: { example: versions(...list) },
+    renders: Object.fromEntries(renders.map((version) => [`example@${version}`, IMAGE])),
+  });
+  /** The chart's listing on two days, the second a week on with the first day's records. */
+  const twice = async (given: World) => {
+    const first = await updated(made(given).kind.updates, [TARGET]);
+    const later = await updated(made(given).kind.updates, [TARGET], { last: first.records, now: NOW + 7 * DAY });
+    return { first, later };
+  };
+
+  it('waits from the day the scan first saw the version, whatever its index says', async () => {
+    const { first, later } = await twice(world(['1.0.0', '1.1.0']));
+    expect(first.outcomes).toEqual(['waiting']);
+    expect(later.behind).toMatchObject([
+      { name: 'example', from: '1.0.0', to: { kind: 'chart', version: '1.1.0', major: false } },
+    ]);
+  });
+
+  it('moves to the newest on its major that renders with our values, and passes over one that does not', async () => {
+    const { later } = await twice(world(['1.0.0', '1.1.0', '1.2.0', '2.0.0'], ['1.1.0']));
+    expect(later.behind.map((each) => each.to)).toMatchObject([{ version: '1.1.0', major: false }]);
+  });
+
+  it('moves to the next major only where its own has nothing newer, and not before a major’s days', async () => {
+    const given = world(['1.0.0', '2.0.0', '2.1.0', '3.0.0']);
+    const { first, later } = await twice(given);
+    // A week on is the routine days, not a major's.
+    expect(later.outcomes).toEqual(['waiting']);
+    const fortnight = await updated(made(given).kind.updates, [TARGET], { last: first.records, now: NOW + 14 * DAY });
+    expect(fortnight.behind.map((each) => each.to)).toEqual([
+      { kind: 'chart', chart: 'example', version: '2.1.0', major: true },
+    ]);
+  });
+
+  it('is current where its index lists nothing newer', async () => {
+    expect((await updated(made(world(['0.9.0', '1.0.0'])).kind.updates, [TARGET])).outcomes).toEqual(['current']);
   });
 });

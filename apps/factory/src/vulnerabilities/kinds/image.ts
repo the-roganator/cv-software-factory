@@ -10,6 +10,14 @@
  *   Its day is the time it says it was made, and its wait counts from the scan's first sight of its digest, since
  *   both are its publisher's to write. One that runs Node brings its Node (`node.ts`'s `brought`). A tag that is
  *   not a version, whose image nobody has made for `UNBUILT_DAYS`, is a line no longer built: a move with no target.
+ * - **Which release it is behind** (a routine update): the newest tag on its line, or for a tag that is not a version
+ *   the image it names now. Behind when the tag differs, or the tag is the same and a pin's digest is not the index
+ *   digest the registry serves, asked with a request no registry counts as a pull. A newer tag on the line is never
+ *   another major: the line keeps its first number. It has no day but the scan's first sight, of the tag and of the
+ *   digest it serves (`ledger.ts`'s content): each run reads the line's newest tag and the tags the state has
+ *   waiting for the pin, `TAGS` at most, and while they are that many no newer tag is taken up, so a line that tags
+ *   faster than the wait still comes due. A digest the tag no longer serves is asked for by itself before it is
+ *   listed: one the registry answers that it no longer has is forgotten, and the pin waits for the next.
  * - **Whether a kept fix is still there**: its tag among its repository's tags, and its digest still served, asked
  *   for by the digest itself as the pin step asks (apps/runner/src/pins.ts's `servedAt`).
  * - **How its move is written**: by an edit of its line (github/pin-edit.ts), a tag and its digest; by the pin step
@@ -18,11 +26,14 @@
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
+import { repositoryOfImage } from '../../repositories.ts';
+import { readTarget, type Target } from '../fixes.ts';
 import { repositoryOf, splitReference } from '../reference.ts';
 import type { Finding } from '../sarif.ts';
 import { isAnswer, type ReadTarget } from '../scan.ts';
 import { compareTags } from '../versions.ts';
 import { type Answers, findingKey, firstLine, type Scanned } from './answers.ts';
+import type { Updates } from './ledger.ts';
 import type { Node } from './node.ts';
 import { type Found, TRIED, type Where } from './release.ts';
 import type { Comparison } from './worth.ts';
@@ -31,6 +42,9 @@ const DAY = 86_400_000;
 
 /** How old a non-version tag's image may be and still be a line someone builds. */
 export const UNBUILT_DAYS = 180;
+
+/** The most tags of one image's line the state keeps for a pin: the newest that has waited and those still waiting. */
+export const TAGS = 8;
 
 /** Whether two references name one repository, Docker Hub's written with its registry or without. */
 const bareName = (reference: string) => reference.replace(/^docker\.io\/(library\/)?/, '');
@@ -239,32 +253,110 @@ export function images({ answers, compare, now, log }: ImageReading, node: Pick<
     }
     return once;
   };
+  /**
+   * Where a target's image is pinned, and what it pins now. `own` is the item's pin, and `listed` its name on the
+   * list: a chart's image one of its values files pins is named with its chart.
+   */
+  const where = (target: ReadTarget, own: Where['pin'], listed = target.name): Where => {
+    const stage = target.kind === 'ours' ? stageOf(target) : undefined;
+    if (stage)
+      return {
+        kind: 'dockerfile',
+        name: repositoryOf(stage.image),
+        pin: { file: stage.dockerfile, line: stage.line },
+        from: pinned(stage.image),
+      };
+    if (target.kind === 'chart' && target.chart && target.pin)
+      return {
+        kind: 'chart',
+        name: `${listed ?? target.chart.release}: ${repositoryOf(target.image ?? '')}`,
+        pin: target.pin,
+        from: pinned(target.image ?? ''),
+      };
+    return { kind: target.kind, name: repositoryOf(target.image ?? ''), pin: own, from: pinned(target.image ?? '') };
+  };
+  /** An image's routine updates: each pin by the reference it holds. */
+  const updates: Updates<string> = {
+    pins(targets) {
+      const found: { where: Where; part: string }[] = [];
+      for (const target of targets) {
+        // A lockfile is a package's; what mise pins (k3d's images, at its version in mise.lock) moves with the
+        // toolchain; k3s is its release's; and a chart's image no values file pins is the chart's.
+        if (['lockfile', 'k3d', 'k3s', 'k3s-release'].includes(target.kind)) continue;
+        if (target.kind === 'chart' && !target.pin) continue;
+        const reference = pinOf(target);
+        // An image of ours is build.yml's to pin; one with no tag names no line to be behind on.
+        if (!reference || repositoryOfImage(repositoryOf(reference)) || !splitReference(reference).tag) continue;
+        found.push({ where: where(target, { file: target.file, line: target.line ?? 1 }), part: reference });
+      }
+      return { found, left: 0 };
+    },
+    held: (references) => [...new Set(references.flatMap((each) => splitReference(each).digest ?? []))].sort(),
+    source: (pin) => `the registry of ${repositoryOf(pin.parts[0] ?? pin.name)}`,
+    async behind(pin, page) {
+      const [reference = ''] = pin.parts;
+      const { repository: name, tag = '' } = splitReference(reference);
+      if (page.left({ image: name }, false)) return 'left';
+      const latest = await newestOf(reference, answers.tags);
+      // A registry that lists nothing as new as the pin moves nothing back.
+      if (!latest || (latest.version && compareTags(latest.tag, tag) < 0)) return 'current';
+      // The tags the state has for the pin that the line still lists, and the newest while they are fewer than `TAGS`.
+      const listed = latest.version ? await answers.tags(name) : [latest.tag];
+      const had = page
+        .tags()
+        .filter(
+          (each) =>
+            listed.includes(each) && (!latest.version || newestOnLine(tag, [each])) && compareTags(each, tag) >= 0,
+        );
+      const tags = had.includes(latest.tag) || had.length >= TAGS ? had : [...had, latest.tag];
+      let behindTag = false;
+      for (const each of tags.sort((a, b) => compareTags(b, a))) {
+        // The digest alone is wanted: asked with a request a registry does not count as a pull.
+        const digest = await answers.head(`${name}:${each}`);
+        // The pin's own tag, serving what the pin holds: nothing there, or older, to move to.
+        if (each === tag && pin.held.every((held) => held === digest)) break;
+        const today: Target & { kind: 'image' } = { kind: 'image', tag: each, digest };
+        if (!page.usable(today)) continue;
+        // The digests the tag has served, and the one a move lists at.
+        const content = page.content(today);
+        const due = content.due && readTarget(content.due.target);
+        const target = due?.kind === 'image' ? due : today;
+        // The wait is from the first day the scan saw the pin behind this tag, whatever digest the tag served then: the
+        // day an image says it was made is its publisher's to write. A newer tag that waits still leaves the older ones.
+        behindTag = true;
+        if (!page.waited({ target, sighted: true }, undefined, content.kept)) continue;
+        // The newest tag that has waited: it lists at a digest that has waited its own day, or not yet.
+        if (!due) return page.waitsForContent(content.kept);
+        const at = target.digest === digest ? `${name}:${each}` : `${name}@${target.digest}`;
+        // Only the registry's answer says a digest is gone (`isAnswer`): a fault is thrown on, the pin is unread today,
+        // and its record stands.
+        const gone =
+          target.digest !== digest &&
+          (await answers.head(at).then(
+            () => false,
+            (error: unknown) => {
+              if (isAnswer(error)) return true;
+              throw error;
+            },
+          ));
+        if (gone) {
+          // A digest the tag has moved on from and the registry no longer has: forgotten, and the next is waited for.
+          const left = content.kept.filter((seen) => seen !== content.due);
+          page.waited({ target: today, sighted: true }, undefined, left);
+          return page.waitsForContent(left);
+        }
+        // An image that runs Node brings its Node, a release of its own; one mise may not install is never listed.
+        const brings = await node.brought(at);
+        return brings === undefined ? 'waiting' : page.list({ target, sighted: true, brings });
+      }
+      return behindTag ? 'waiting' : 'current';
+    },
+  };
   return {
     stageOf,
     pinOf,
-
-    /**
-     * Where a target's image is pinned, and what it pins now. `own` is the item's pin, and `listed` its name on the
-     * list: a chart's image one of its values files pins is named with its chart.
-     */
-    where(target: ReadTarget, own: Where['pin'], listed = target.name): Where {
-      const stage = target.kind === 'ours' ? stageOf(target) : undefined;
-      if (stage)
-        return {
-          kind: 'dockerfile',
-          name: repositoryOf(stage.image),
-          pin: { file: stage.dockerfile, line: stage.line },
-          from: pinned(stage.image),
-        };
-      if (target.kind === 'chart' && target.chart && target.pin)
-        return {
-          kind: 'chart',
-          name: `${listed ?? target.chart.release}: ${repositoryOf(target.image ?? '')}`,
-          pin: target.pin,
-          from: pinned(target.image ?? ''),
-        };
-      return { kind: target.kind, name: repositoryOf(target.image ?? ''), pin: own, from: pinned(target.image ?? '') };
-    },
+    where,
+    updates,
 
     /** The image that fixes a finding of a target's pin, the day it says it was made, and the Node it brings. */
     async fix(finding: Finding, target: ReadTarget): Promise<Found | undefined> {

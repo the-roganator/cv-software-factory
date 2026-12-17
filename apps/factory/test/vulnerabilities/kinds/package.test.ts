@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { packages } from '../../../src/vulnerabilities/kinds/package.ts';
-import { ago, finding, reading, type World } from './reading.ts';
+import { ago, finding, reading, updated, type World } from './reading.ts';
 
 /** A package (kinds/package.ts), on npm's answers alone. */
 const LOCKFILE = { key: 'pnpm-lock.yaml', kind: 'lockfile' as const, file: 'pnpm-lock.yaml', label: 'pnpm-lock.yaml' };
@@ -62,5 +62,60 @@ describe('a package', () => {
     expect(kind.resolves('example', '1.0.0')).toBe(true);
     expect(kind.resolves('@scope/other', '2.0.0')).toBe(true);
     expect(kind.resolves('example', '1.0.1')).toBe(false);
+  });
+});
+
+describe('a package that is merely behind', () => {
+  const lockfile = (specifier: string, version: string) =>
+    `importers:\n\n  .:\n    dependencies:\n      example:\n        specifier: ${specifier}\n        version: ${version}\n\npackages:\n\n  example@${version}:\n    resolution: {}\n`;
+  const releases = (...each: [string, number][]) => ({
+    latest: each[0]?.[0],
+    versions: each.map(([version, days]) => ({ version, published: ago(days) })),
+  });
+  const behind = async (specifier: string, versions: ReturnType<typeof releases> | undefined, left = false) => {
+    const read = reading({ files: { 'pnpm-lock.yaml': lockfile(specifier, '1.2.0') } });
+    const answers = { ...read.answers, versions: versions && (async () => versions) };
+    const kind = packages({ answers, targets: [LOCKFILE], minimumReleaseAge: 1440 });
+    return updated(kind.updates, [LOCKFILE], { left: () => left });
+  };
+
+  it('is pinned where an importer names it, by the range its manifest gives', async () => {
+    const { pins } = await behind('^1.2.0', releases(['1.2.0', 30]));
+    expect(pins).toEqual([
+      {
+        kind: 'lockfile',
+        name: 'example',
+        from: '1.2.0',
+        pins: [{ file: 'pnpm-lock.yaml', line: 11 }],
+        parts: ['^1.2.0'],
+        held: [],
+      },
+    ]);
+  });
+
+  it('moves to the newest release its range admits that has waited, by npm’s publish time', async () => {
+    const { outcomes, behind: listed } = await behind('^1.2.0', releases(['2.0.0', 30], ['1.4.0', 2], ['1.3.0', 9]));
+    expect(outcomes).toEqual(['listed']);
+    expect(listed).toMatchObject([{ to: { kind: 'version', versions: ['1.3.0'] }, outside: false }]);
+  });
+
+  it('moves outside its range, as a major, only where the range admits nothing newer', async () => {
+    const { behind: listed } = await behind('~1.2.0', releases(['1.4.0', 20], ['1.3.0', 30]));
+    expect(listed).toMatchObject([{ to: { kind: 'version', versions: ['1.4.0'] }, outside: true }]);
+  });
+
+  it('waits while every newer release is too young, and is current where there is none', async () => {
+    expect((await behind('^1.2.0', releases(['1.3.0', 1]))).outcomes).toEqual(['waiting']);
+    expect((await behind('^1.2.0', releases(['1.2.0', 30]))).outcomes).toEqual(['current']);
+  });
+
+  it('is left alone where the policy leaves it, and as it is where the pin step could not move it', async () => {
+    expect((await behind('^1.2.0', releases(['1.3.0', 9]), true)).outcomes).toEqual(['left']);
+    const workspace = await behind('workspace:*', releases(['1.3.0', 9]));
+    expect(workspace).toMatchObject({ pins: [], left: 1 });
+  });
+
+  it('is never listed where the sources list no package’s releases', async () => {
+    expect((await behind('^1.2.0', undefined)).outcomes).toEqual(['current']);
   });
 });

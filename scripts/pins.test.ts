@@ -5,9 +5,12 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   isReason,
+  kindOf,
   type Made,
   MOST_REASON,
   openMade,
+  pastOf,
+  type Refused,
   reasonOf,
   refusedOf,
   sealMade,
@@ -272,40 +275,41 @@ describe('the scan’s making of the moves the pin step makes', () => {
       expect(() => openMade(bad, key, FACTORY_REPOSITORY, '7')).toThrow(/give group 1 a refusal that is not one/);
       expect(isReason(reasonOf(reason))).toBe(true);
     }
-    // Nor a kind that is no word, or releases that are not versions, or that come with no kind: the issue writes
-    // them where the public reads.
+    // What a step says of a refusal besides fails no file, in any shape: a step from before it said a kind, this
+    // step, and a later one whose kinds and keys this reader does not know. One refusal it cannot make out costs the
+    // day's other moves nothing.
     const refusal = (more: object) => {
-      const bad = { ...made, groups: [{ ...group, refused: [{ move: 1, reason: 'it would not', ...more }] }] };
-      return () => openMade(sealMade(bad as Made, key), key, FACTORY_REPOSITORY, '7');
+      const odd = { ...made, groups: [{ ...group, refused: [{ move: 1, reason: 'it would not', ...more }] }] };
+      return openMade(sealMade(odd as Made, key), key, FACTORY_REPOSITORY, '7').groups[0]?.refused[0] as Refused;
     };
-    for (const more of [
-      { kind: 'Tired of it' },
-      { kind: '' },
-      { kind: null },
-      { past: ['1.0.1'] },
-      { kind: 'resolved', past: [] },
-      { kind: 'resolved', past: '1.0.1' },
-      { kind: 'resolved', past: ['1.0.1', '`x` [y](z)'] },
-      { kind: 'resolved', past: Array.from({ length: 17 }, () => '1.0.1') },
+    const read = (more: object) => [kindOf(refusal(more)), pastOf(refusal(more))];
+    expect(read({})).toEqual(['other', undefined]);
+    expect(read({ kind: 'lock' })).toEqual(['lock', undefined]);
+    expect(read({ kind: 'resolved' })).toEqual(['resolved', undefined]);
+    expect(read({ kind: 'resolved', past: ['1.0.1', '2.0.0-rc.1'] })).toEqual(['resolved', '1.0.1, 2.0.0-rc.1']);
+    for (const kind of ['registry-away', 'young_tool', 'Tired of it', '', null, 7, ['young']])
+      expect(read({ kind, past: ['1.0.1'], seen: 'elsewhere' }), JSON.stringify(kind)).toEqual(['other', undefined]);
+    // The releases reach an issue, where the public reads, only as versions and only of a `resolved` refusal: a list
+    // that is anything else names none, and the refusal is `resolved` still.
+    for (const past of [
+      [],
+      '1.0.1',
+      ['1.0.1', '`x` [y](z)'],
+      [7],
+      Array.from({ length: 17 }, () => '1.0.1'),
+      { 0: '1.0.1' },
     ])
-      expect(refusal(more), JSON.stringify(more)).toThrow(/give group 1 a refusal that is not one/);
-    // One with no kind, as a step from before it said one sealed it, opens; so does each the step seals.
-    for (const more of [
-      {},
-      { kind: 'lock' },
-      { kind: 'resolved' },
-      { kind: 'resolved', past: ['1.0.1', '2.0.0-rc.1'] },
-    ])
-      expect(refusal(more), JSON.stringify(more)).not.toThrow();
-    // And one of a kind a later step says, which this reader does not know: the day's file opens, whatever it adds.
-    for (const more of [{ kind: 'registry-away' }, { kind: 'malware', past: ['1.0.1'], seen: 'elsewhere' }])
-      expect(refusal(more), JSON.stringify(more)).not.toThrow();
-    // The writer seals none the reader refuses: a `resolved` whose releases are not versions is of no kind.
+      expect(read({ kind: 'resolved', past }), JSON.stringify(past)).toEqual(['resolved', undefined]);
+    expect(read({ past: ['1.0.1'] })).toEqual(['other', undefined]);
+    // The writer seals a `resolved` refusal as one whatever its releases: those that are versions, the first sixteen.
     expect(refusedOf(3, 'two\nlines', { kind: 'resolved', past: ['`x`'] })).toEqual({
       move: 3,
       reason: 'two',
-      kind: 'other',
+      kind: 'resolved',
     });
+    expect(refusedOf(3, 'it would not', { kind: 'resolved', past: ['`x`', '1.0.2'] }).past).toEqual(['1.0.2']);
+    const many = Array.from({ length: 20 }, (_, i) => `1.0.${i}`);
+    expect(refusedOf(3, 'it would not', { kind: 'resolved', past: many }).past).toEqual(many.slice(0, 16));
     expect(refusedOf(3, 'it would not', { kind: 'resolved', past: ['1.0.1'] })).toEqual({
       move: 3,
       reason: 'it would not',

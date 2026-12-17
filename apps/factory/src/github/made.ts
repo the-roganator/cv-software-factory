@@ -76,9 +76,12 @@ export interface MadeGroup {
 export interface Refused {
   move: number;
   reason: string;
-  /** The step's word for it: one of `REFUSAL_KINDS`, or a word of a later step's that this reader does not know. */
-  kind?: string | undefined;
-  past?: string[] | undefined;
+  /**
+   * The step's word for it: one of `REFUSAL_KINDS`. From a later step it may be anything, as `past` may: the file is
+   * held to neither, and they are read only through `kindOf` and `pastOf`, which take what they know.
+   */
+  kind?: unknown;
+  past?: unknown;
 }
 
 /** A tag of an image, and the digest its registry gave it when the scan's step asked. */
@@ -367,8 +370,9 @@ const MOST_PAST = 16;
 
 /**
  * A refusal as the file holds it, from what the step threw: its words (`reasonOf`) and what it said of the refusal
- * (`refusalOf`). A `resolved` one names the releases pnpm took, each a version, which the move's issue writes where
- * the public reads; one whose releases are anything else is of no kind, and names none.
+ * (`refusalOf`). A `resolved` one names the releases pnpm took, each a version and no more than `MOST_PAST` of them,
+ * which the move's issue writes where the public reads; anything else among them is left out, and it is `resolved`
+ * all the same, as its issue says without a release to name.
  */
 export function refusedOf(
   move: number,
@@ -377,35 +381,35 @@ export function refusedOf(
 ): Refused {
   const reason = reasonOf(words);
   if (said.kind !== 'resolved') return { move, reason, kind: said.kind };
-  const past = said.past ?? [];
-  if (!isPast(past)) return { move, reason, kind: 'other' };
-  return { move, reason, kind: 'resolved', past: [...past] };
+  const past = (said.past ?? []).filter(isRelease).slice(0, MOST_PAST);
+  return { move, reason, kind: 'resolved', ...(past.length ? { past } : {}) };
 }
 
+const isRelease = (value: unknown): value is string =>
+  typeof value === 'string' && value.length <= 256 && IS_RELEASE.test(value);
+/** Whether a value is the releases of a `resolved` refusal, as an issue may write them: versions, and not too many. */
 const isPast = (value: unknown): value is string[] =>
-  Array.isArray(value) &&
-  value.length > 0 &&
-  value.length <= MOST_PAST &&
-  value.every((each) => typeof each === 'string' && each.length <= 256 && IS_RELEASE.test(each));
+  Array.isArray(value) && value.length > 0 && value.length <= MOST_PAST && value.every(isRelease);
 
 /**
  * The kind of a refusal: the step's own word for it, and for a file sealed before it said one, its words'
- * (`kindFromWords`). A word this reader does not know, a later step's, is `other`, which claims nothing: a kind is
- * added by the step alone, and the worst a reader from before it does is say less.
+ * (`kindFromWords`). Anything this reader does not know, a later step's word or no word at all, is `other`, which
+ * claims nothing: a kind is added by the step alone, and the worst a reader from before it does is say less.
  */
 export function kindOf(refused: Refused): RefusalKind {
   if (refused.kind === undefined) return kindFromWords(refused.reason);
-  return (REFUSAL_KINDS as readonly string[]).includes(refused.kind) ? (refused.kind as RefusalKind) : 'other';
+  return (REFUSAL_KINDS as readonly unknown[]).includes(refused.kind) ? (refused.kind as RefusalKind) : 'other';
 }
 
 /**
  * The releases pnpm resolved past a routine update's target, for the move's issue, as its words list them: the
  * step's own list, and for a file sealed before it gave one, those its line names (`RESOLVED_PAST`). None of any other
- * refusal.
+ * refusal, and none from a list that is anything but versions (`isPast`): the issue writes them where the public
+ * reads, and this is the one way to them.
  */
 export function pastOf(refused: Refused): string | undefined {
   if (refused.kind === undefined) return RESOLVED_PAST.exec(refused.reason)?.[1];
-  return refused.kind === 'resolved' ? refused.past?.join(', ') : undefined;
+  return refused.kind === 'resolved' && isPast(refused.past) ? refused.past.join(', ') : undefined;
 }
 
 /**
@@ -488,18 +492,14 @@ export function openMade(bytes: Buffer, key: Buffer, repository: string, run: st
   return made as Made;
 }
 
-/** A kind as the file holds one: a word, whichever, since a later step may say one this reader does not know. */
-const KIND = /^[a-z][a-z-]{0,31}$/;
-
 /**
- * Whether a value is a refusal as the file holds one: a place and a reason, and where the step said them, a kind, a
- * word, and the releases pnpm took, each a version. A kind this reader does not know fails nothing (`kindOf`).
+ * Whether a value is a refusal as the file holds one: a place and a reason. What a step says of it besides (`kind`,
+ * `past`, whatever a later step adds) fails no file, in any shape: one refusal this reader cannot make out costs the
+ * day's other moves nothing, and is read for what it can be (`kindOf`, `pastOf`).
  */
 function isRefused(value: unknown): boolean {
   const r = (value ?? {}) as Record<string, unknown>;
-  if (!isPlace(r.move) || !isReason(r.reason)) return false;
-  if (r.kind !== undefined && !(typeof r.kind === 'string' && KIND.test(r.kind))) return false;
-  return r.past === undefined || (r.kind !== undefined && isPast(r.past));
+  return isPlace(r.move) && isReason(r.reason);
 }
 
 function problemOf(made: unknown, repository: string, run: string): string | undefined {

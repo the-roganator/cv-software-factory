@@ -268,6 +268,11 @@ describe('the kind of a refusal of the pin step’s', () => {
     // The step's own, of Node and of a tool mise pins.
     expect(kindFromWords('Node 24.11.1 came out on 2026-11-24, within the 7 days its move waits.')).toBe('young');
     expect(kindFromWords('k3d 5.9.0 came out on 2026-11-24T10:00:00Z, within the 1 day its move waits.')).toBe('young');
+    // And as the step said them before it held a move to its own days: a file such a step sealed is still read.
+    expect(kindFromWords("Node 24.11.1 came out on 2026-11-24, within mise.toml's minimum_release_age.")).toBe('young');
+    expect(kindFromWords("k3d 5.9.0 came out on 2026-11-24T10:00:00Z, within mise.toml's minimum_release_age.")).toBe(
+      'young',
+    );
     // npm's record of a fixed release not read is no release too young: it waits for a run that reads it.
     expect(
       kindFromWords(

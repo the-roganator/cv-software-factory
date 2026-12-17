@@ -14,34 +14,19 @@
  *
  * - **Severity** is the higher of Trivy's and the publisher's (`Finding.publisher`: Trivy's `VendorSeverity` for the
  *   advisory's own source, or Node's own rating for Node's).
- * - **A fix waits its days** (`waited`; policy/vulnerabilities.ts's `WAITS`): those of the worst finding its release
- *   is the fix of on its pin, by the rating the scan reports for it, a Critical's 1, a High's 3, anything else 7, and 14 across a
- *   major that clears no Critical. A kind of pin differs only in the day the count starts from.
- * - **The fix is installable** once the first fixed version has waited its days from its publish time in npm's
- *   registry, and never inside the scanned repository's `minimumReleaseAge` (pnpm's default of a day where it sets
- *   none), for an npm package of ours: a lockfile's, or one in an image of ours that a lockfile of ours resolves at
- *   that version. For Node, once the first patched release in Node's release index has waited its days, where
- *   `mise.toml` pins Node. For a tool mise pins, once a release in its range without the finding has: the newest that
- *   has waited, or the oldest where none has (`byAge`). For anything else in an
- *   image (an operating system's package, a binary it ships), from the creation of the newest image on the line of the pin that brings it (the runtime stage of its Dockerfile, for an
- *   image of ours), found as `scripts/ci-images.sh`'s `newest` finds it, or the tag's current image for a tag that is
- *   not a version, once that image no longer has the finding and is better than the pin (`fewer`: fewer at the worst
- *   severity where their counts differ, the excepted left out of both), or of the newest below it on the line that is, three
- *   tried at most; an image that runs Node only once the Node it runs is the release `mise.toml` pins, or a later one
- *   that has waited the image's days from its own release, as the pin step moves Node with it. k3s's node image is
- *   fixed by a release, not a tag: a published one after the pin on its Kubernetes minor (`k3sLine`) whose image is
- *   such a fix, its days counted from its publication, chosen by age as a tool's is. An image that arrives only with
- *   a k3s release is installable once the first k3s release after the pin on its Kubernetes minor (its node image's
- *   tags) whose `k3s-images.txt` lists a copy without the finding has waited its days from its publication. In an image of ours, only what its runtime stage's image
- *   has comes that way; anything else its Dockerfile adds, but an npm package, has no fix to count from. A package in
- *   several versions is installable once every copy's fix is, and Node's fix is a release on the major installed. Only
- *   an image with such a finding that Trivy says is fixed has its line's newest scanned, each once, and nothing is
- *   uploaded for it; a newest that gives no time it was made (a reproducible build says 1970) is installable from the
- *   day the scan first saw it without the finding, which the state keeps. A chart's version is a fix on the same
- *   terms: the image it runs has not the finding and is better than the pin's. Where a release has not the finding
- *   and none is better, there is no fix that day, the last run's is not kept, and the log names the pin. A fix kept
- *   from the last run whose release its registry no longer lists, or whose digest it no longer serves, asked for by
- *   the digest, is dropped. While no fix is installable there is no deadline.
+ * - **What fixes a finding** is its kind's to say (kinds/kinds.ts), with the day that release came out: a package's
+ *   first fixed version (kinds/package.ts), Node's first patched release (kinds/node.ts), a tool's release
+ *   (kinds/tool.ts), an image's newer tag (kinds/image.ts), a chart's version (kinds/chart.ts) or k3s's release
+ *   (kinds/k3s.ts). In an image of ours, what its runtime stage's image has comes with a newer one, an npm package a
+ *   lockfile of ours resolves at that version comes through npm, and what a tool in `mise.toml` brings comes with the
+ *   tool's release; anything else its Dockerfile adds has no fix to count from. Where a release has not the finding
+ *   and none is better than the pin, there is no fix that day, the last run's is not kept, and the log names the
+ *   pin. A fix kept from the last run whose release its registry no longer lists, or whose digest it no longer
+ *   serves, asked for by the digest, is dropped.
+ * - **A fix waits its days** (kinds/wait.ts; policy/vulnerabilities.ts's `WAITS`): those of the worst finding its
+ *   release is the fix of on its pin, by the rating the scan reports for it, a Critical's 1, a High's 3, anything
+ *   else 7, and 14 across a major that clears no Critical. A kind of pin differs only in the day the count starts
+ *   from. **The fix is installable** once its release has waited them, and while none is there is no deadline.
  * - **An image's or a chart's fix waits from the scan's first sight**: it is installable only once the scan has known
  *   the image's digest, or the chart's version, for its days (state.ts's `contentWaits`), since both are whatever
  *   their publisher pushed last; where today's is too new, the newest the last runs found for the finding that has

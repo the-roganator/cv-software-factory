@@ -10,6 +10,7 @@
  *   Its day is the time it says it was made, and its wait counts from the scan's first sight of its digest, since
  *   both are its publisher's to write. One that runs Node brings its Node (`node.ts`'s `brought`). A tag that is
  *   not a version, whose image nobody has made for `UNBUILT_DAYS`, is a line no longer built: a move with no target.
+ *   Only a finding Trivy says is fixed has its line's newest scanned, and nothing is uploaded for it.
  * - **Which release it is behind** (a routine update): the newest tag on its line, or for a tag that is not a version
  *   the image it names now. Behind when the tag differs, or the tag is the same and a pin's digest is not the index
  *   digest the registry serves, asked with a request no registry counts as a pull. A newer tag on the line is never

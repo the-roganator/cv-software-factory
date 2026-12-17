@@ -5,7 +5,7 @@
  * (`node.ts`), a tool mise pins (`tool.ts`), an image (`image.ts`), a chart (`chart.ts`) and k3s (`k3s.ts`). A kind
  * says where its pin is, which release fixes a finding and which a pin is merely behind, and from what day each is
  * counted. It never says how long a release waits: that is one rule for every kind, written where the releases are
- * judged (deadlines.ts's `waited` for a fix, `ledger.ts` for a routine update), which read what a release says of
+ * judged (`wait.ts` for a fix, `ledger.ts` for a routine update), which read what a release says of
  * itself here and name no kind.
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.

@@ -582,7 +582,7 @@ export const SETTLED_DAYS = 28;
  *
  * In the public view a lockfile's move's package is left out, and a pull request or issue that carries one, but for
  * one merged, is `withheld`: no number, its times to the day, and, while it waits on Martin, nothing of what it waits
- * for.
+ * for; an issue for a refusal that asks nothing of him (`ASKS_NOTHING`) keeps that and its kind.
  */
 const patchPull = z
   .strictObject({

@@ -13,7 +13,7 @@
  *   what the cluster runs (a k3s the cluster has not moved to, a routine update's too);
  * - `move-stopped`: the factory tried a move and stopped (`stopped`), once for each pull request, issue or pin and
  *   why: a pull request whose required checks failed on every try, or that the merge queue took out on every try (not
- *   one that conflicts with `main`, which the pin watch makes again on its head); an issue for a move the scan's pin step refused (never as young: that one waits its days, and has no issue), whose branch another's pull request stands
+ *   one that conflicts with `main`, which the pin watch makes again on its head); an issue for a move the scan's pin step refused (never for a kind that asks nothing of him, `ASKS_NOTHING`: a later day's scan makes that move, and its deadline is what he hears of), whose branch another's pull request stands
  *   on, whose pull request GitHub refused, or whose branch's closed pull requests the watch could not all read; or a pin
  *   a finding with a deadline asks to move that no release is better than. A routine update's never is;
  * - `move-due-soon`: a move still in the sense's last day comes within a day of its deadline. One first seen within a
@@ -43,7 +43,7 @@
  * judged yet is measured from the first day that says so, and a store with no day at all, as a new cluster's is until
  * the sense's first read, has nothing to measure from: nothing is stale there.
  */
-import type { PayloadOf } from '@software-factory/events';
+import { asksNothing, type PayloadOf } from '@software-factory/events';
 import { SCAN_CLOCK_SKEW_MS, SCAN_MAX_AGE_HOURS } from '../../../../policy/vulnerabilities.ts';
 import { rowKey } from '../patching/day.ts';
 import { KEEP_DAY_HOURS } from '../patching/schedule.ts';
@@ -100,8 +100,9 @@ function stopped(repository: string, pull: Pull): string | null {
   if (pull.state !== 'open') return null;
   const which = `${repository} #${pull.number ?? pull.moves.map((move) => move.name).join(' ')}`;
   if (pull.kind === 'issue') {
-    // Refused as young is no stop: the move waits its days, and its deadline, if it has one, is what he hears of.
-    if (pull.issue === 'refused' && pull.refusal === 'young') return null;
+    // A refusal that asks nothing of him (`ASKS_NOTHING`) is no stop: a later day's scan makes the move, and its
+    // deadline, if it has one, is what he hears of.
+    if (pull.issue === 'refused' && asksNothing(pull.refusal)) return null;
     return pull.issue && STOPPED_ISSUES.includes(pull.issue)
       ? `${which} ${pull.issue}${pull.refusal ? ` ${pull.refusal}` : ''}`
       : null;

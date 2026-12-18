@@ -210,14 +210,15 @@ test('a row opens in place, one at a time: why it waits, what failed and its run
     'https://github.com/the-roganator/cv-software-factory/security/code-scanning',
   );
 
-  // A move a registry did not answer for: stopped, in words that ask nothing of him.
+  // A move a registry did not answer for: it waits for a later scan, in words that ask nothing of him.
   const retry = row(page, '@example/retry');
+  await expect(retry).toContainText('Waits for a later scan');
   await retry.click();
   await expect(panel(page).locator('.more')).toContainText(
     'a registry did not answer when the scan’s pin step asked it',
   );
   await expect(panel(page).locator('.more')).toContainText(
-    'Leave it: the worker makes the move on a later day’s scan, once the registry answers.',
+    'Nothing is asked of you: the worker makes the move on a later day’s scan, once the registry answers, and closes its issue.',
   );
 
   const logs = row(page, 'example-logs');
@@ -265,15 +266,15 @@ test('Martin reads every lockfile move named, grouped by what it asks of him, an
 }) => {
   await patching(page, 'martin');
   await expect(sheet(page).locator('.sheet-head .panel-count')).toHaveText(
-    '23 moves · 1 unscanned image running · 16 wait on you',
+    '23 moves · 1 unscanned image running · 15 wait on you',
   );
   await expect(panel(page).locator('.pm-group h3')).toHaveText([
     'Yours to approve · 2',
     'Waits for your bench run · 1',
     'Held by you · 3',
-    'Tried and stopped · 5',
+    'Tried and stopped · 4',
     'Yours to do by hand · 5',
-    'Moving by itself · 7',
+    'Moving by itself · 8',
   ]);
   await expect(row(page, '@example/agent-sdk').locator('.route')).toHaveText('Your bench run · #1352');
   await expect(row(page, '@example/tokens')).toContainText('holds 1 more with it');
@@ -433,13 +434,13 @@ test('Needs you has one Patching card, counting what waits by what Martin does, 
   await page.goto(consoleUrl());
   await ready(page);
   await expect(card(page)).toHaveCount(1);
-  await expect(card(page).locator('h3')).toHaveText('16 patches wait on you');
+  await expect(card(page).locator('h3')).toHaveText('15 patches wait on you');
   await expect(card(page).locator('.kick span')).toHaveText('next due in 8 h');
   await expect(card(page).locator('.need-counts li')).toHaveText([
     '2 to approve',
     '1 bench run',
     '3 held by you',
-    '5 tried and stopped',
+    '4 tried and stopped',
     '5 to do by hand',
   ]);
   await expect(card(page)).toContainText('First due: example-cd, in 8 h.');

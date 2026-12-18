@@ -98,12 +98,12 @@ type Running = Day['rows'][number];
 
 /**
  * A row's state, each a glyph and a word in the design system: waiting on Martin, by why; moving by itself (its pull
- * request opened, its checks running, in the merge queue, its day to wait, nothing to move to, its lane while nothing
+ * request opened, its checks running, in the merge queue, its day to wait, a later scan to make it, nothing to move to, its lane while nothing
  * carries it, or its work item's stage on the line); or done (merged, no longer listed, or closed without a merge).
  */
 export type MoveState =
   | { kind: 'waits'; why: WaitWhy; group: PatchGroup }
-  | { kind: 'opened' | 'checks' | 'queue' | 'day' | 'none' }
+  | { kind: 'opened' | 'checks' | 'queue' | 'day' | 'later' | 'none' }
   | { kind: 'lane'; lane: Exclude<MoveLane, 'none'> }
   | { kind: 'stage'; stage: 'plan' | 'build' | 'review' }
   | { kind: 'merged' | 'gone' | 'closed' };

@@ -9,7 +9,7 @@ import { publicView } from '../src/public.ts';
 import { PAYLOADS } from '../src/schemas.ts';
 import { upcast } from '../src/upcast.ts';
 import { LINE_TYPES, PATCHING_ONLY_TYPES, VERSIONS } from '../src/versions.ts';
-import { RUNNING_ROWS } from '../src/vocabulary.ts';
+import { ASKS_NOTHING, asksNothing, PIN_REFUSALS, RUNNING_ROWS } from '../src/vocabulary.ts';
 
 const DAY = JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', 'patching-day.json'), 'utf8'));
 const schema = PAYLOADS['patching.read'];
@@ -206,6 +206,35 @@ describe("the day's moves", () => {
       settled: '2026-10-06T00:00:00Z',
       withheld: true,
     });
+    // Refused by the scan's pin step for a kind that asks nothing of Martin, its issue does not wait on him, and a
+    // visitor is not told it does: that it was refused and the kind, and nothing else. Every field is named here.
+    for (const refusal of ASKS_NOTHING) {
+      const refused = as({ ...lockfile, number: 1214, issue: 'refused', refusal, opened: '2026-10-05T04:42:00Z' });
+      expect(refused, refusal).toEqual({
+        kind: 'issue',
+        moves: [{ name: 'a package in `pnpm-lock.yaml`', lockfile: true }],
+        opened: '2026-10-05T00:00:00Z',
+        state: 'open',
+        issue: 'refused',
+        refusal,
+        withheld: true,
+      });
+      // Twice changes nothing, and the store takes it.
+      expect(as(refused), refusal).toEqual(refused);
+    }
+    // Of any other kind it waits on him, and says nothing of what for; so does one closed, whatever its kind.
+    for (const refusal of PIN_REFUSALS.filter((kind) => !asksNothing(kind))) {
+      const waits = as({ ...lockfile, issue: 'refused', refusal });
+      expect(Object.keys(waits).sort(), refusal).toEqual(['kind', 'moves', 'opened', 'state', 'withheld']);
+    }
+    const ended = as({
+      ...lockfile,
+      issue: 'refused',
+      refusal: 'unanswered',
+      state: 'closed',
+      settled: '2026-10-06T07:31:12Z',
+    });
+    expect(Object.keys(ended).sort()).toEqual(['kind', 'moves', 'opened', 'settled', 'state', 'withheld']);
     // Merged, its fix is on main: public whole but for its package.
     const merged = as({ ...lockfile, kind: 'pin', issue: undefined, state: 'merged', settled: '2026-10-06T07:31:12Z' });
     expect(merged.number).toBe(1352);

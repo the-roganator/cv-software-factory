@@ -85,12 +85,13 @@
  * and Dependabot's pull requests for a pin of the day.
  */
 import { createHash } from 'node:crypto';
+import { asksNothing } from '@software-factory/events';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { APP_REPOSITORY, FACTORY_REPOSITORY } from '../repositories.ts';
 import { readTarget, type Target } from '../vulnerabilities/fixes.ts';
 import { isRoutine } from '../vulnerabilities/moves.ts';
-import { libraryOf } from '../vulnerabilities/registry.ts';
+import { libraryOf, REFUSAL_KINDS } from '../vulnerabilities/registry.ts';
 import { SEVERITIES } from '../vulnerabilities/sarif.ts';
 import { type Actions, APP_LOGIN } from './actions.ts';
 import { BranchRefused, PIN_PREFIX, type WatchedHeads } from './branches.ts';
@@ -506,23 +507,56 @@ export const STEP_REFUSED = 'the pin step could not make it on the commit the sc
  * What the scan's pin step could not do, and what will make the move go, by the kind of its refusal. A young one's
  * words are written in no issue now, which the watch opens none for: they are kept to read one opened before.
  */
-const REFUSED: Record<RefusalKind, string> = {
-  young:
-    'The scan’s pin step could not make it on the commit it read: the release is younger than the minimum age this repository gives a release before it takes one. Nothing is asked of you: the watch makes the move on a later day’s scan, once the release is old enough.',
-  provenance:
-    'The scan’s pin step could not make it on the commit it read: pnpm refuses the release, which was published with weaker provenance than the release before it. The watch makes the move once a later release is published with the provenance the earlier ones had. This release goes only with an exception for it in `pnpm-workspace.yaml`, with its reason, and that file is yours.',
-  script:
-    'The scan’s pin step could not make it on the commit it read: the release has an install script this repository does not allow. It goes only with an entry for it in `pnpm-workspace.yaml`, with its reason, and that file is yours; or with a later release that needs none.',
-  override:
-    'The scan’s pin step could not make it on the commit it read: a copy of it stays below the target, because what depends on it admits nothing newer. It goes with a later release of what depends on it, which the watch then makes; or with an override for that copy in `pnpm-workspace.yaml`, with its reason, and that file is yours.',
-  resolved:
-    'The scan’s pin step could not make it on the commit it read: it asked pnpm for the release the scan listed, and pnpm resolved a newer one, which has not waited the days a routine update waits. Nothing is asked of you: the watch makes the move on a later day’s scan, once the scan lists that release.',
-  unanswered:
-    'The scan’s pin step could not make it on the commit it read: a registry did not answer when the step asked it. Nothing is asked of you: the watch makes the move on a later day’s scan, once the registry answers, and closes this issue then.',
-  lock: 'The scan’s pin step could not make it on the commit it read: mise could not lock the release. The watch makes the move once a scan can, on a later run or a later release; or move it by hand, and the scan’s next run sees it.',
-  other:
-    'The scan’s pin step could not make it on the commit it read. The watch makes the move once a scan can; or move it by hand, and the scan’s next run sees it.',
+const REFUSED_WORDS: Record<RefusalKind, [could: string, goes: string]> = {
+  young: [
+    'The scan’s pin step could not make it on the commit it read: the release is younger than the minimum age this repository gives a release before it takes one.',
+    'the watch makes the move on a later day’s scan, once the release is old enough.',
+  ],
+  provenance: [
+    'The scan’s pin step could not make it on the commit it read: pnpm refuses the release, which was published with weaker provenance than the release before it.',
+    'the watch makes the move once a later release is published with the provenance the earlier ones had. This release goes only with an exception for it in `pnpm-workspace.yaml`, with its reason, and that file is yours.',
+  ],
+  script: [
+    'The scan’s pin step could not make it on the commit it read: the release has an install script this repository does not allow.',
+    'it goes only with an entry for it in `pnpm-workspace.yaml`, with its reason, and that file is yours; or with a later release that needs none.',
+  ],
+  override: [
+    'The scan’s pin step could not make it on the commit it read: a copy of it stays below the target, because what depends on it admits nothing newer.',
+    'it goes with a later release of what depends on it, which the watch then makes; or with an override for that copy in `pnpm-workspace.yaml`, with its reason, and that file is yours.',
+  ],
+  resolved: [
+    'The scan’s pin step could not make it on the commit it read: it asked pnpm for the release the scan listed, and pnpm resolved a newer one, which has not waited the days a routine update waits.',
+    'the watch makes the move on a later day’s scan, once the scan lists that release.',
+  ],
+  unanswered: [
+    'The scan’s pin step could not make it on the commit it read: a registry did not answer when the step asked it.',
+    'the watch makes the move on a later day’s scan, once the registry answers, and closes this issue then.',
+  ],
+  lock: [
+    'The scan’s pin step could not make it on the commit it read: mise could not lock the release.',
+    'the watch makes the move once a scan can, on a later run or a later release; or move it by hand, and the scan’s next run sees it.',
+  ],
+  other: [
+    'The scan’s pin step could not make it on the commit it read.',
+    'the watch makes the move once a scan can; or move it by hand, and the scan’s next run sees it.',
+  ],
 };
+
+/**
+ * Each kind's words in its issue: what the step could not do, then what makes the move go, which a kind that asks
+ * nothing of Martin (`ASKS_NOTHING`) says first, and no other kind says at all.
+ */
+const REFUSED = Object.fromEntries(
+  REFUSAL_KINDS.map((kind) => {
+    const [could, goes] = REFUSED_WORDS[kind];
+    return [
+      kind,
+      asksNothing(kind)
+        ? `${could} Nothing is asked of you: ${goes}`
+        : `${could} ${goes[0]?.toUpperCase()}${goes.slice(1)}`,
+    ];
+  }),
+) as Record<RefusalKind, string>;
 
 /** Why a move the watch made before is left unmade: its merge was undone on `main`. */
 export const REVERTED = 'its merge was undone on main';

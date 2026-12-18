@@ -8,7 +8,7 @@
  */
 import type { PayloadOf, View } from './types.ts';
 import type { EventType } from './versions.ts';
-import { WITHHELD_PACKAGE } from './vocabulary.ts';
+import { asksNothing, WITHHELD_PACKAGE } from './vocabulary.ts';
 
 type Rule = [pattern: RegExp, replacement: string];
 
@@ -293,7 +293,9 @@ const toDay = (ts: string) => `${ts.slice(0, 10)}T00:00:00Z`;
  * shows it. One that does loses each move's package; once merged its fix is in `main`, and it is public whole. Until
  * then it is `withheld`: no number, which GitHub's diff of it would name the package by, and its times to the day, so
  * no list of GitHub's by time finds it; and while it waits on Martin (an issue, or a hold), nothing of what it waits
- * for, nor its rule or checks. Applying it twice changes nothing.
+ * for, nor its rule or checks. An issue for a move the scan's pin step refused for a kind that asks nothing of him
+ * (`ASKS_NOTHING`) does not wait on him, and a visitor is not told it does: it keeps that it was refused and the kind,
+ * which say nothing of the package or a finding, and nothing else. Applying it twice changes nothing.
  */
 function publicPull(pull: PatchPull): PatchPull {
   const lockfile = pull.withheld || pull.moves.some((move) => move.lockfile);
@@ -304,6 +306,16 @@ function publicPull(pull: PatchPull): PatchPull {
     opened: toDay(pull.opened),
     ...(pull.settled === undefined ? {} : { settled: toDay(pull.settled) }),
   };
+  if (pull.state === 'open' && pull.issue === 'refused' && asksNothing(pull.refusal))
+    return {
+      kind: pull.kind,
+      moves,
+      state: pull.state,
+      ...times,
+      issue: pull.issue,
+      refusal: pull.refusal,
+      withheld: true,
+    };
   const waits = pull.state === 'open' && (pull.kind === 'issue' || pull.hold !== undefined);
   if (waits || pull.state !== 'open') return { kind: pull.kind, moves, state: pull.state, ...times, withheld: true };
   const { number: _number, checks, ...open } = pull;

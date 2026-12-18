@@ -57,10 +57,10 @@ describe('Needs you’s Patching card, from the samples', () => {
       ['approve', 2],
       ['bench', 1],
       ['held', 3],
-      ['stuck', 5],
+      ['stuck', 4],
       ['hand', 5],
     ]);
-    expect(need?.waiting).toBe(16);
+    expect(need?.waiting).toBe(15);
   });
 
   it('counts what the sheet shows waiting, group by group', () => {

@@ -1,6 +1,6 @@
 # Test 32, an issue a later held target ends: the scan keeps a fix the last run gave on whatever route this run takes, as it did before fitsRoute, so the scan after a lockfile's move puts the package's versions on Playwright's pin and the watch has an issue to open. Written on the scan as the kinds' homes left it (`fitsRoute` is `kinds/kinds.ts`'s), so it follows that change: named to sort after a local 90-being-tried.patch while the baseline's main has not got it.
 diff --git a/apps/factory/src/vulnerabilities/deadlines.ts b/apps/factory/src/vulnerabilities/deadlines.ts
-index 9ca5f06e..1f79f0ac 100644
+index 974c6363..a3700946 100644
 --- a/apps/factory/src/vulnerabilities/deadlines.ts
 +++ b/apps/factory/src/vulnerabilities/deadlines.ts
 @@ -90,7 +90,7 @@ import {
@@ -86,7 +86,7 @@ index 5bbffcfb..74c6de4d 100644
  export interface Reading {
    /** The results the scan found, and the targets it read. */
 diff --git a/apps/factory/test/vulnerabilities/deadlines.test.ts b/apps/factory/test/vulnerabilities/deadlines.test.ts
-index b7571739..b7e68e81 100644
+index 8f3d50d9..c64242ed 100644
 --- a/apps/factory/test/vulnerabilities/deadlines.test.ts
 +++ b/apps/factory/test/vulnerabilities/deadlines.test.ts
 @@ -897,27 +897,6 @@ describe('an image’s fix', () => {
@@ -114,6 +114,6 @@ index b7571739..b7e68e81 100644
 -      expect(moves(second.judged, { repository: REPOSITORY, app: false, now: NOW + DAY })).toEqual([]);
 -    });
 -
-     it('counts from the day the scan first saw the fix when the newest says it was made in 1970, as a reproducible build does', async () => {
+     it('counts from the day the scan first saw the fix, whatever day the newest says it was made: 1970, as a reproducible build says', async () => {
        const undated = world([inOurs(), inStage()], {
          'gcr.io/distroless/nodejs24-debian13:nonroot': imageReport('1970-01-01T00:00:00Z'),

@@ -27,6 +27,8 @@ export interface World {
   images?: Record<string, { created?: string; has?: string[] }>;
   /** When npm published `<name>@<version>`. */
   published?: Record<string, string>;
+  /** Set where npm's registry does not answer. */
+  npmDown?: true;
   releases?: { version: string; date: string }[];
   /** The Node release the image at `<repository>@<digest>` runs. */
   runs?: Record<string, string>;
@@ -64,6 +66,7 @@ export function registries(world: World): { sources: Registries; asked: string[]
   const sources: Registries = {
     published: async (name, version) => {
       asked.push(`published ${name}@${version}`);
+      if (world.npmDown) throw new Error("npm's registry answered 503");
       return world.published?.[`${name}@${version}`];
     },
     releases: async () => answer('releases', world.releases),

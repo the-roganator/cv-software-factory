@@ -23,7 +23,8 @@
  *   each waiting tag served, with the day each was first seen (`StateRoutine.content`), and a move lists at the
  *   digest the tag serves that day where that has waited `WAITS.other`, or else at the newest it has seen that has.
  *   A pin whose tag has waited and whose content has not is in the listing's `waits` (`waitsForContent`).
- * - **What a release brings** (`Release.brings`: the Node an image runs) waits its days from its own day.
+ * - **What a release brings** (`Release.brings`: the Node an image runs, or its library) waits its days from its own
+ *   day.
  * - **A pin not read today** (`unread`) keeps the records of the last run: a day's fault restarts no release's wait.
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.

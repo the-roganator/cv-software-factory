@@ -229,7 +229,7 @@ jobs:
           OTHER: \${{ secrets.OTHER }}
           REPO: \${{ job.workflow_repository }}
           AT: \${{ job.workflow_sha }}
-        run: echo "echoed=\${{ inputs.word }} $REPO $AT key=\${#KEY} other=\${#OTHER} \${{ github.repository }}" >> "$GITHUB_OUTPUT"
+        run: echo "echoed=\${{ inputs.word }} $REPO $AT key=\${#KEY} other=\${#OTHER} \${{ github.repository }} \${{ github.workflow }}" >> "$GITHUB_OUTPUT"
   skipped:
     if: inputs.skip
     runs-on: ubuntu-24.04
@@ -268,7 +268,7 @@ jobs:
     const run = detail(runner, record?.id);
     expect(run.conclusion).toBe('success');
     const inner = job(run, 'the call / inner job');
-    expect(inner.outputs.echoed).toBe(`hello acme/lib ${pinned} key=15 other=0 acme/app`);
+    expect(inner.outputs.echoed).toBe(`hello acme/lib ${pinned} key=15 other=0 acme/app caller`);
     expect(job(run, 'the call / skipped').conclusion).toBe('skipped');
     expect(job(run, 'after').log).toContain(`out=hello acme/lib ${pinned}`);
     expect(github.check('the call / inner job')).toMatchObject({ conclusion: 'success', sha });

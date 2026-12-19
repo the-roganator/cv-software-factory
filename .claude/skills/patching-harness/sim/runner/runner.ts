@@ -131,8 +131,11 @@ class Run {
   readonly eventPath: string;
   readonly controller = new AbortController();
   cancelledWhy: string | undefined;
-  constructor(detail: RunDetail, occasion: Occasion, folder: string) {
+  /** The run's own workflow, whose name and ref a called workflow's jobs see in `github` too. */
+  readonly workflow: Workflow;
+  constructor(detail: RunDetail, occasion: Occasion, workflow: Workflow, folder: string) {
     this.detail = detail;
+    this.workflow = workflow;
     this.occasion = occasion;
     this.folder = folder;
     mkdirSync(folder, { recursive: true });
@@ -294,10 +297,10 @@ export class Runner {
       jobs: [],
     };
     this.details.set(record.id, detail);
-    const run = new Run(detail, occasion, join(this.root, 'runs', String(record.id)));
+    const run = new Run(detail, occasion, workflow, join(this.root, 'runs', String(record.id)));
     const vars = this.github.variables(repo);
     const inputs = this.dispatchInputs(workflow, occasion);
-    const github = this.githubContext(run, workflow, '');
+    const github = this.githubContext(run, '');
     const scope = (where: Where): Scope => ({ contexts: { github, inputs, vars }, where });
     detail.displayTitle = workflow.runName
       ? interpolate(workflow.runName.value, scope(workflow.runName.where))
@@ -378,8 +381,8 @@ export class Runner {
   }
 
   /** The `github` context a job sees: the run's, which a called workflow's jobs share. */
-  private githubContext(run: Run, workflow: Workflow, job: string, token = ''): Record<string, unknown> {
-    const { occasion } = run;
+  private githubContext(run: Run, job: string, token = ''): Record<string, unknown> {
+    const { occasion, workflow } = run;
     const repo = occasion.event.repo;
     const refName = occasion.ref.replace(/^refs\/(heads|tags)\//, '');
     return {
@@ -467,7 +470,7 @@ export class Runner {
       needs[need] = { result: result.result, outputs: result.outputs };
     }
     const vars = this.github.variables(run.occasion.event.repo);
-    const github = this.githubContext(run, level.workflow, job.id);
+    const github = this.githubContext(run, job.id);
     const status = this.jobStatus(run, level, job, results);
     const ifScope: Scope = {
       contexts: { github, needs, vars, inputs: level.inputs },
@@ -580,7 +583,7 @@ export class Runner {
   ): Promise<Result> {
     const repo = run.occasion.event.repo;
     const vars = this.github.variables(repo);
-    const github = this.githubContext(run, level.workflow, job.id);
+    const github = this.githubContext(run, job.id);
     const scope = (where: Where): Scope => ({
       contexts: {
         github,
@@ -745,7 +748,7 @@ export class Runner {
 
     const repo = run.occasion.event.repo;
     const vars = this.github.variables(repo);
-    const github = this.githubContext(run, level.workflow, job.id);
+    const github = this.githubContext(run, job.id);
     const scope = (where: Where): Scope => ({
       contexts: {
         github,
@@ -876,7 +879,7 @@ export class Runner {
     const token = this.github.jobToken(repo, permissions, run.detail.id);
     const baseScope = (where: Where, extra: Partial<Scope['contexts']> = {}): Scope => ({
       contexts: {
-        github: this.githubContext(run, workflow, job.id, token),
+        github: this.githubContext(run, job.id, token),
         needs: given.needs,
         vars,
         inputs: level.inputs,
@@ -891,7 +894,7 @@ export class Runner {
       : undefined;
     const secrets = { ...level.secrets(environment), GITHUB_TOKEN: token };
     const masks = new Set<string>([token, ...Object.values(secrets).filter((secret) => secret.length > 0)]);
-    const github: Record<string, unknown> = { ...this.githubContext(run, workflow, job.id, token), workspace };
+    const github: Record<string, unknown> = { ...this.githubContext(run, job.id, token), workspace };
     const runnerContext = {
       os: 'Linux',
       arch: ARCH,
@@ -1039,7 +1042,7 @@ export class Runner {
           GITHUB_STATE: stateFile,
           GITHUB_STEP_SUMMARY: summaryFile,
           GITHUB_TRIGGERING_ACTOR: occasion.actor,
-          GITHUB_WORKFLOW: workflow.name,
+          GITHUB_WORKFLOW: run.workflow.name,
           GITHUB_WORKFLOW_REF: String(github.workflow_ref),
           GITHUB_WORKFLOW_SHA: occasion.sha,
           GITHUB_WORKSPACE: workspace,

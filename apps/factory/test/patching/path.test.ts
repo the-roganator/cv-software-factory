@@ -144,6 +144,7 @@ const behind = (over: Pick<Move, 'name' | 'pins' | 'from' | 'to' | 'lockfile'> &
   deadline: undefined,
   newToday: 0,
   lane: 'line',
+  days: 7,
   results: [],
   ...over,
 });

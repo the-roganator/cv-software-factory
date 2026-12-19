@@ -163,6 +163,7 @@ describe('the scan’s document, as the harness reads it', () => {
     name: 'postgres',
     pin: { file: 'deploy/postgres.yaml', line: 9 },
     from: '17.1',
+    days: 3,
   };
   const target = { kind: 'image' as const, tag: '17.2', digest: `sha256:${'b'.repeat(64)}` };
   const file = (why: 'content' | 'no-better') =>

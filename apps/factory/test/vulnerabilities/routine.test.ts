@@ -817,6 +817,8 @@ describe('a chart that is behind', () => {
         to: { kind: 'chart', chart: 'grafana', version: '13.7.0', major: false },
         major: false,
         lane: 'worker',
+        // The days its release was held, a routine update's.
+        days: POLICY.waits.other,
       }),
     ]);
     expect(asked).toEqual(['chart grafana', 'render grafana@13.8.0', 'render grafana@13.7.0']);
@@ -841,6 +843,8 @@ describe('a chart that is behind', () => {
       to: { kind: 'chart', chart: 'grafana', version: '14.3.1', major: true },
       major: true,
       lane: 'worker',
+      // The major's days, which its first release was held for, though 14.3.1 is a routine update on that major.
+      days: POLICY.waits.major,
     });
     // Its record says so, sealed, for a reader to hold the public move to.
     expect(major.records.find((record) => record.move === 1)).toMatchObject({
@@ -1116,6 +1120,8 @@ describe('a lockfile’s package that is behind', () => {
         major: false,
         lane: 'worker',
         lockfile: true,
+        // The days its release was held, as the listing gives them: nothing works them out from the move.
+        days: POLICY.waits.other,
       }),
     ]);
     // Neither pnpm itself, which mise pins, nor a package no importer names is asked for.
@@ -1180,6 +1186,8 @@ describe('a lockfile’s package that is behind', () => {
     });
     // A major with one release, as @simplewebauthn/browser's 14.0.0, moves once it has waited its week.
     expect((await listed(world({ '2.0.0': 7 }))).routine[0]?.to).toEqual({ kind: 'version', versions: ['2.0.0'] });
+    // The move's days are the major's, which it was held for.
+    expect((await listed(world({ '2.0.0': 7 }))).routine[0]?.days).toBe(POLICY.waits.major);
     // A major that releases faster than the wait comes due all the same, at the newest that has waited.
     const busy = { '2.0.0': 14, '2.0.1': 11, '2.0.2': 8, '2.0.3': 5, '2.0.4': 2 };
     expect((await listed(world({ ...busy, '2.0.0': 6.9 }))).routine).toEqual([]);

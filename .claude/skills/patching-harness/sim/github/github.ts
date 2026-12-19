@@ -527,10 +527,10 @@ export class FakeGitHub implements RunnerGitHub {
           .split('\n')
           .filter(Boolean);
         if (touched.length) {
-          const who = caller.kind === 'installation' ? 'a GitHub App' : 'a GitHub App';
           return new Refusal(
             403,
-            `refusing to allow ${who} to create or update workflow \`${touched[0]}\` without \`workflows\` permission`,
+            // A job's token is GitHub Actions' installation token, refused in the same words.
+            `refusing to allow a GitHub App to create or update workflow \`${touched[0]}\` without \`workflows\` permission`,
           );
         }
       }

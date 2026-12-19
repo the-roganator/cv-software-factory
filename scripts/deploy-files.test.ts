@@ -32,6 +32,10 @@ describe('the files a deploy changes', () => {
       '.claude/skills/patching-harness/bin/copies.sh',
       '.claude/skills/patching-harness/bin/decide.test.ts',
       '.claude/skills/patching-harness/bin/forge.ts',
+      // The patching simulation's build and cluster, whose tests give a scratch copy's pins in repositories of their
+      // own: that a deploy builds nothing, and what a deploy runs.
+      '.claude/skills/patching-harness/sim/orchestrator/build.test.ts',
+      '.claude/skills/patching-harness/sim/orchestrator/cluster.test.ts',
       // The app's gates, which run the journeys on the factory's browser at the digest pinned here; called from the
       // app's repository at a pinned commit, and never by this repository's checks.
       '.github/workflows/app-gates.yml',

@@ -49,6 +49,9 @@ describe('the files a release changes', () => {
       // its tests: never this checkout's version line.
       '.claude/skills/patching-harness/bin/young.test.ts',
       '.claude/skills/patching-harness/bin/young.ts',
+      // The patching simulation's build, whose test reads each image's package name from its manifest to hold it to the
+      // Dockerfile's `--filter`: never the version line.
+      '.claude/skills/patching-harness/sim/orchestrator/build.test.ts',
       // The GitHub worker's guard, which reads a manifest the pin step changed for its dependencies' ranges alone.
       'apps/factory/src/github/actions.ts',
       // The pin step's rule for a manifest's lines in the GitHub worker's guard: a dependency's range, and not its

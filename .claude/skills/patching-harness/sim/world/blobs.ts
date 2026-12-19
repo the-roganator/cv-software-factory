@@ -35,6 +35,16 @@ export class Blobs {
     return this.put(JSON.stringify(value));
   }
 
+  /**
+   * Keeps bytes under a digest that is not theirs: a synthetic world's stand-in for an image whose real bytes it does
+   * not have but whose digest the code under test names (the scan's proof). A client that holds bytes to their digest
+   * refuses them, as it should.
+   */
+  alias(digest: string, bytes: Uint8Array) {
+    if (!HEX.test(digest)) throw new Error(`${digest} is not a SHA-256 digest`);
+    this.#memory.set(digest, Buffer.from(bytes));
+  }
+
   has(digest: string): boolean {
     return this.#memory.has(digest) || this.#file(digest) !== undefined;
   }

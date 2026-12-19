@@ -1,7 +1,7 @@
 /**
  * The pin watch in the app's repository, where it keeps issues alone (`ISSUE_REPOS`): one for each move no ticket of
  * the line's is made for, and never a branch, a commit or a pull request, whatever the day lists. And the kind of a
- * refusal of the pin step's: the step's own word for it, and for a file sealed with none, its words'.
+ * refusal of the pin step's: the step's own word for it.
  */
 import { PIN_REFUSALS } from '@software-factory/events';
 import { pino } from 'pino';
@@ -11,7 +11,6 @@ import { IssueGuard, openedBy } from '../../src/github/issues.ts';
 import type { MadeGroup } from '../../src/github/made.ts';
 import {
   ISSUE_REPOS,
-  kindFromWords,
   kindOf,
   PASS_MS,
   PIN_LABEL,
@@ -249,74 +248,8 @@ describe('the kind of a refusal of the pin step’s', () => {
     expect(pastOf({ move: 1, reason: past, kind: 'registry-away', past: ['2.2.3'] })).toBeUndefined();
     // The step's words for the kinds are the store's, one for one.
     expect([...REFUSAL_KINDS]).toEqual([...PIN_REFUSALS]);
-    // A file sealed before the step said a kind: by its words.
-    expect(kindOf({ move: 1, reason: young })).toBe('provenance');
-    expect(pastOf({ move: 1, reason: past })).toBe('2.2.3');
-  });
-
-  it('reads a refusal sealed with no kind by the words the step then used, for each kind', () => {
-    // pnpm 12's report of `trustPolicy: no-downgrade`, as the step keeps it (apps/runner/test/pins.test.ts).
-    expect(kindFromWords('pnpm refused lefthook@2.2.2: High-risk trust downgrade (possible package takeover)')).toBe(
-      'provenance',
-    );
-    // pnpm 12's report of a release inside `minimumReleaseAge`, joined to one line as the step joins a report.
-    expect(
-      kindFromWords(
-        'pnpm refused is-odd@3.0.1: 1 version does not meet the minimumReleaseAge constraint: is-odd@3.0.1 was published at 2026-11-24T20:04:53.306Z, within the minimumReleaseAge cutoff (2026-11-24T06:15:00.000Z)',
-      ),
-    ).toBe('young');
-    // The step's own, of Node and of a tool mise pins.
-    expect(kindFromWords('Node 24.11.1 came out on 2026-11-24, within the 7 days its move waits.')).toBe('young');
-    expect(kindFromWords('k3d 5.9.0 came out on 2026-11-24T10:00:00Z, within the 1 day its move waits.')).toBe('young');
-    // And as the step said them before it held a move to its own days: a file such a step sealed is still read.
-    expect(kindFromWords("Node 24.11.1 came out on 2026-11-24, within mise.toml's minimum_release_age.")).toBe('young');
-    expect(kindFromWords("k3d 5.9.0 came out on 2026-11-24T10:00:00Z, within mise.toml's minimum_release_age.")).toBe(
-      'young',
-    );
-    // npm's record of a fixed release not read is no release too young: it waits for a run that reads it.
-    expect(
-      kindFromWords(
-        "npm's record of hono@4.13.26 could not be read (503), so what it brings cannot be let in with it: the move waits for a run that reads it.",
-      ),
-    ).toBe('other');
-    // The step's own, of a copy its parents hold back (`PinsHeld`).
-    expect(
-      kindFromWords(
-        'zod stays at 3.25.0: demo-parent@1.0.0 admit no 4.0.0, so it needs an override in pnpm-workspace.yaml',
-      ),
-    ).toBe('override');
-    // pnpm 12's, of a dependency whose build it was not allowed to run.
-    expect(
-      kindFromWords('pnpm refused esbuild: esbuild@0.27.0 has to be built but the build scripts were ignored'),
-    ).toBe('script');
-    // Anything `mise lock` refused.
-    expect(kindFromWords('mise refused k3d@9.9.9: mise ERROR no release 9.9.9')).toBe('lock');
-    // The step's own, of a routine update pnpm resolved past its target (apps/runner/test/pins-exact.test.ts).
-    const past =
-      'pnpm resolved lefthook to 2.2.3, past the 2.2.2 asked for: a routine update moves to the release the scan listed, and no further.';
-    expect(kindFromWords(past)).toBe('resolved');
-    expect(pastOf({ move: 1, reason: past })).toBe('2.2.3');
-    expect(pastOf({ move: 1, reason: past.replace('2.2.3', '2.2.3, 3.0.0-rc.1') })).toBe('2.2.3, 3.0.0-rc.1');
-    expect(
-      pastOf({ move: 1, reason: 'pnpm refused lefthook@2.2.2: High-risk trust downgrade (possible package takeover)' }),
-    ).toBeUndefined();
-  });
-
-  it('claims nothing of what it does not know, a package named for a guard among it', () => {
-    for (const reason of [
-      'the pin step refused it, and said nothing of why',
-      'pnpm refused left-pad@1.3.1: it failed, and said nothing of why',
-      'The lockfile has example-b at 2.0.1, not at 2.0.0.',
-      'No manifest names sonic-boom, and pnpm moves a package to an exact version only where one does: a routine update of it cannot be held to 4.2.2.',
-      'pnpm refused minimum_release_age@1.0.0: No matching version found',
-      'pnpm refused trust-downgrade@1.0.0: GET https://registry.npmjs.org/trust-downgrade: Not Found - 404',
-      'pnpm refused allowbuilds@2.0.0: it failed, and said nothing of why',
-      // The step's other refusal of a routine update's copy, and a line that only has the words in it.
-      'lefthook resolves to 2.2.0 where a manifest names it, not to 2.2.2: a routine update moves to exactly the release the scan listed.',
-      'pnpm refused resolved@1.0.0: pnpm resolved it to 1.0.1, past the 1.0.0 asked for: a routine update',
-      'pnpm resolved lefthook to `x` [y](z), past the 2.2.2 asked for: a routine update moves to the release the scan listed, and no further.',
-      '',
-    ])
-      expect(kindFromWords(reason), reason).toBe('other');
+    // A refusal sealed with no kind claims none, whatever its line says, and gives no releases.
+    expect(kindOf({ move: 1, reason: young })).toBe('other');
+    expect(pastOf({ move: 1, reason: past })).toBeUndefined();
   });
 });

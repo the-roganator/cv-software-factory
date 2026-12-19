@@ -177,27 +177,12 @@ export function waitDays(ratings: readonly string[], major: boolean, waits: Wait
   return ratings.includes('HIGH') ? waits.high : waits.other;
 }
 
-/**
- * What the scan lists no routine move for, and the waits its code read before `WAITS`. The app's scan runs the code
- * of the commit it pins on this file as `main` has it, so that older code still finds its numbers here, at the values
- * it always had; nothing at this commit reads them (apps/factory/test/vulnerabilities/waits.test.ts).
- */
+/** What the scan lists no routine move for. */
 export interface Routine {
-  /** Read by the scan's code from before `WAITS` alone. */
-  days: number;
-  majorDays: number;
-  settleDays: number;
-  contentDays: number;
-  slackHours: number;
   leave: Left[];
 }
 
 export const ROUTINE: Routine = {
-  days: 3,
-  majorDays: 7,
-  settleDays: 14,
-  contentDays: 1,
-  slackHours: 2,
   leave: [
     {
       repository: 'all',

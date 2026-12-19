@@ -114,7 +114,7 @@ import {
 } from './made.ts';
 
 // The kind of a refusal is read beside the record that holds it (made.ts), and named here as it always was.
-export { kindFromWords, kindOf, pastOf, type RefusalKind } from './made.ts';
+export { kindOf, pastOf, type RefusalKind } from './made.ts';
 
 import { isOwnCommit } from './own-commit.ts';
 import { PatchRefused } from './patches.ts';

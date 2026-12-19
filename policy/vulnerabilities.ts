@@ -180,7 +180,7 @@ export function waitDays(ratings: readonly string[], major: boolean, waits: Wait
 /**
  * What the scan lists no routine move for, and the waits its code read before `WAITS`. The app's scan runs the code
  * of the commit it pins on this file as `main` has it, so that older code still finds its numbers here, at the values
- * it always had; nothing at this commit reads them (policy/vulnerabilities.test.ts).
+ * it always had; nothing at this commit reads them (apps/factory/test/vulnerabilities/waits.test.ts).
  */
 export interface Routine {
   /** Read by the scan's code from before `WAITS` alone. */

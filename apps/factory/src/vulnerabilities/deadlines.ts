@@ -1000,7 +1000,7 @@ export async function assess(
       firstSeenToday: row.firstSeenToday || row.fixNew === true,
       ...where,
       // What its fix was held for, which its move's days are taken from (moves.ts's `heldFor`).
-      days: daysOf(index),
+      days: found.days[index],
     };
   });
   return {

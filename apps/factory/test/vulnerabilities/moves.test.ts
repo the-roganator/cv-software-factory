@@ -385,6 +385,11 @@ describe('one pin with several targets', () => {
     const image = result({ days: 7 });
     const node = result({ target: { kind: 'version', versions: ['24.22.2'] }, severity: 'CRITICAL', days: 1 });
     expect(days(image, node)).toEqual([7]);
+    // A fix kept from an earlier scan, which today's lookup did not find, has no days of this scan's: the move says
+    // none, and its reader works them out from the state as for an older file, a Critical's day included.
+    const kept = { ...npm(['1.0.1'], '1.0.0'), severity: 'CRITICAL' as Severity, days: undefined };
+    expect(days(kept)).toEqual([undefined]);
+    expect(days(kept, fix(['1.0.1'], 'MEDIUM', 7))).toEqual([undefined]);
   });
 
   it('is one move, to the furthest target within the pin’s major, and leaves what only a major clears', () => {

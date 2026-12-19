@@ -97,9 +97,10 @@ export interface Judged {
   /**
    * The days the scan held its fix before it was one (deadlines.ts's `waited`): those of the release that fixes it,
    * by the worst finding that release is the fix of, or of a further release it came in with. A routine update's
-   * days where it has no fix, which no move reads.
+   * days where it has no fix, which no move reads. None for a fix kept from an earlier scan that today's lookup did not
+   * find: this scan did not judge its wait, and its move says no days, which its reader works out as for an older file.
    */
-  days: number;
+  days: number | undefined;
 }
 
 export type Counts = Record<Severity, number>;
@@ -136,9 +137,9 @@ export interface Move {
   /**
    * The days the scan held its target before it listed the move (`heldFor`): what deadlines.ts and routine.ts held
    * the release for, taken from them and worked out nowhere else, and written with the move: whoever makes the move
-   * reads it.
+   * reads it. None where a result it clears has no days of this scan's (`Judged.days`): its reader works them out.
    */
-  days: number;
+  days: number | undefined;
   /** The results it clears, by their fingerprints (sarif.ts): never printed. */
   results: string[];
 }
@@ -285,7 +286,7 @@ export function furthest(targets: Target[]): Target | undefined {
  * each copy, held apart: the fewest of them, as the pin step is given one number, and a copy's fix that waited fewer
  * must not be refused for the other's.
  */
-export function heldFor(members: Pick<Judged, 'finding' | 'days'>[], target: Target): number {
+export function heldFor(members: Pick<Judged, 'finding' | 'days'>[], target: Target): number | undefined {
   const text = targetText(target);
   const own = members.filter((each) => {
     const fix = each.finding.fix?.target;
@@ -295,7 +296,9 @@ export function heldFor(members: Pick<Judged, 'finding' | 'days'>[], target: Tar
     return targetText(fix) === text;
   });
   // The target is one of its results' fixes, or joined from them: there is always one.
-  return Math.min(...(own.length ? own : members).map((each) => each.days));
+  const days = (own.length ? own : members).map((each) => each.days);
+  // A result whose fix this scan did not judge (one kept from an earlier scan) leaves the move's days to its reader.
+  return days.every((each) => each !== undefined) ? Math.min(...days) : undefined;
 }
 
 /** A pin that is merely behind: what a routine move is made from (routine.ts finds them). */

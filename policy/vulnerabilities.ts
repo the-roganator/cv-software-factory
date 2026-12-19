@@ -130,27 +130,23 @@ export type Left = {
     }
 );
 
-/** The wait before a pin that is merely behind is listed as a move, and what is never listed so. */
-export interface Routine {
-  /** How long a release waits, in days, before a pin with no finding is moved to it. */
-  days: number;
+/**
+ * The waits (docs/COMPONENTS/SECURITY-SCANNING.md#waits): how many days a release waits before a move lists at it,
+ * by why the pin moves. One table, read for every kind of pin: a package, an image and its content, a chart, k3s, Node
+ * and a tool differ only in the day the count starts from.
+ */
+export interface Waits {
+  /** A fix that clears a Critical. */
+  critical: number;
+  /** A fix that clears a High, and no Critical. */
+  high: number;
+  /** Anything else: a fix that clears a Medium or a Low, and a routine update. */
+  other: number;
   /**
-   * How long the first release of a major waits before any release of that major is moved to: a chart's next major,
-   * or a package's release of a major no copy pinned has. The major then waits to settle: it is moved to once its
-   * newest release has waited `days`, at that release. A package's release outside its manifest's range, on the major
-   * pinned, waits these days itself.
+   * A move across a major that clears no Critical. For a fix, the fixed release's own days; for a routine update,
+   * the days the major's first release waits, and the move is then to its newest release that has waited `other`.
    */
-  majorDays: number;
-  /**
-   * The most a major waits to settle, counted from its first release: past it the move takes the major's newest
-   * release that has waited `days`, so a project that releases faster than the wait still comes due.
-   */
-  settleDays: number;
-  /**
-   * How long the scan must have known an image's digest, or a chart's version, before any move lists at it, a fix as
-   * much as a routine update: a tag pushed again is new content, whatever its release has waited.
-   */
-  contentDays: number;
+  major: number;
   /**
    * How much less than its days a wait may be, in hours, where it counts from the scan's own first sight (an image's
    * tag and digest, a chart's version): for a daily scan that starts a little early. GitHub starts a scheduled run
@@ -158,19 +154,44 @@ export interface Routine {
    * day, and without the slack would wait a second day.
    */
   slackHours: number;
-  leave: Left[];
 }
 
 /**
- * The scan lists a pin that is behind, with no finding, as a routine move once the release it would move to has
- * waited: most malicious releases are pulled within hours, and the first releases of a major are the ones most often
- * followed by a fix (postgres.js 4.0.0 lost LISTEN after a failed reconnect, and 4.1.0 fixed it a week later), so a
- * major is moved to only once its first release has waited a week and its newest release three days, at that newest
- * release, or after two weeks at the newest that has waited. A fix for a finding does not wait those days: it has its
- * own waits (pnpm's `minimumReleaseAge`, mise's `minimum_release_age`), and for an image or a chart, which have
- * neither, `contentDays`: nothing lands whose content the scan first saw less than a day ago, since an image's digest
- * and a chart's version are whatever their publisher, or whoever holds its account, pushed last.
+ * Every release is as likely to be malicious as any other, and nearly every one published from a stolen account was
+ * pulled within hours, a few days at worst: seven days covers those, and the ones it misses lasted weeks or months,
+ * which no wait answers. What differs is what waiting costs: a Critical left open costs the most, so its fix waits
+ * least. The first releases of a major are the ones most often followed by a fix (postgres.js 4.0.0 lost LISTEN after
+ * a failed reconnect, and 4.1.0 fixed it a week later), so a major waits longest. A wait costs no deadline: a
+ * finding's counts from the day its fix is installable, which is after its wait.
  */
+export const WAITS: Waits = { critical: 1, high: 3, other: 7, major: 14, slackHours: 2 };
+
+/**
+ * The days a move waits, from the rating the scan reports for each finding it clears (`CRITICAL`, `HIGH`…; none for a
+ * routine update) and whether it crosses a major. That rating is the advisory source's own: GitHub's advisory for a
+ * package, the distribution's for an operating system's, Node's for Node's.
+ */
+export function waitDays(ratings: readonly string[], major: boolean, waits: Waits = WAITS): number {
+  if (ratings.includes('CRITICAL')) return waits.critical;
+  if (major) return waits.major;
+  return ratings.includes('HIGH') ? waits.high : waits.other;
+}
+
+/**
+ * What the scan lists no routine move for, and the waits its code read before `WAITS`. The app's scan runs the code
+ * of the commit it pins on this file as `main` has it, so that older code still finds its numbers here, at the values
+ * it always had; nothing at this commit reads them (policy/vulnerabilities.test.ts).
+ */
+export interface Routine {
+  /** Read by the scan's code from before `WAITS` alone. */
+  days: number;
+  majorDays: number;
+  settleDays: number;
+  contentDays: number;
+  slackHours: number;
+  leave: Left[];
+}
+
 export const ROUTINE: Routine = {
   days: 3,
   majorDays: 7,

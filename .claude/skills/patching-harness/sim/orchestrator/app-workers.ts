@@ -35,8 +35,11 @@ import type { RunningContainer } from '../../../../../apps/factory/src/patching/
 import type { RolloutRef } from '../../../../../apps/factory/src/release/rollout-ref.ts';
 import type { Kube } from '../../../../../apps/factory/src/runners/kube.ts';
 import type { Database } from '../../../../../packages/store/test/postgres.ts';
+import type { SimKube } from './kube.ts';
+import { WEBSITE } from './kube.ts';
 import type { Logs } from './logs.ts';
 import type { EventLoop, Scheduled } from './loop.ts';
+import { PROMETHEUS_URL, type SimPrometheus } from './prometheus.ts';
 
 type LineModule = typeof import('../../../../../apps/factory/src/line/worker.ts');
 type TriageModule = typeof import('../../../../../packages/triage/src/index.ts');
@@ -46,6 +49,8 @@ type Running = typeof import('../../../../../apps/factory/src/patching/running.t
 type Store = typeof import('../../../../../packages/store/src/index.ts');
 type Pictures = typeof import('../../../../../apps/factory/src/pictures/index.ts');
 type Jobs = typeof import('../../../../../apps/factory/src/runners/jobs.ts');
+type KubeModule = typeof import('../../../../../apps/factory/src/runners/kube.ts');
+type PrometheusModule = typeof import('../../../../../apps/factory/src/clients/prometheus.ts');
 
 export type Line = InstanceType<LineModule['Line']>;
 export type GitHubPort = import('../../../../../apps/factory/src/line/worker.ts').GitHubPort;
@@ -67,6 +72,8 @@ export interface AppProduct {
   store: Store;
   pictures: Pictures;
   jobs: Jobs;
+  kube: KubeModule;
+  prometheus: PrometheusModule;
 }
 
 const load = <T>(root: string, path: string): Promise<T> =>
@@ -78,7 +85,7 @@ const load = <T>(root: string, path: string): Promise<T> =>
  * that loaded the product with another is refused, as the GitHub worker's loader refuses one (`product.ts`).
  */
 export async function loadAppProduct(app: string, root = WORKTREE): Promise<AppProduct> {
-  const [line, triage, patching, schedule, running, store, pictures, jobs] = await Promise.all([
+  const [line, triage, patching, schedule, running, store, pictures, jobs, kube, prometheus] = await Promise.all([
     load<LineModule>(root, 'apps/factory/src/line/worker.ts'),
     load<TriageModule>(root, 'packages/triage/src/index.ts'),
     load<PatchingWorker>(root, 'apps/factory/src/patching/worker.ts'),
@@ -87,6 +94,8 @@ export async function loadAppProduct(app: string, root = WORKTREE): Promise<AppP
     load<Store>(root, 'packages/store/src/index.ts'),
     load<Pictures>(root, 'apps/factory/src/pictures/index.ts'),
     load<Jobs>(root, 'apps/factory/src/runners/jobs.ts'),
+    load<KubeModule>(root, 'apps/factory/src/runners/kube.ts'),
+    load<PrometheusModule>(root, 'apps/factory/src/clients/prometheus.ts'),
   ]);
   if (line.APP_REPOSITORY !== app)
     throw new Error(
@@ -95,7 +104,7 @@ export async function loadAppProduct(app: string, root = WORKTREE): Promise<AppP
     );
   if (typeof patching.patchingWorker !== 'function' || typeof line.linePasses !== 'function')
     throw new Error(`${root} has no patchingWorker or linePasses: its app workers cannot be run here.`);
-  return { root, line, triage, patching, schedule, running, store, pictures, jobs };
+  return { root, line, triage, patching, schedule, running, store, pictures, jobs, kube, prometheus };
 }
 
 export interface AppWorkersOptions {
@@ -116,6 +125,12 @@ export interface AppWorkersOptions {
   steps: Steps;
   /** What the cluster's pods run, for the sense to compare with the scan's list; by default, read from `kube`. */
   running?: (() => Promise<RunningContainer[]>) | undefined;
+  /**
+   * The simulation's cluster and its Prometheus: with them, the sense compares what the cluster's pods run, and the line
+   * watches the app's Rollout (`kube.ts`, `WEBSITE`) and reads each version's figures (`prometheus.ts`), so a merged
+   * move is released and verified. They are given to the product's own clients, as `send` and `fetch`.
+   */
+  cluster?: { kube: SimKube; prometheus: SimPrometheus } | undefined;
   /**
    * The cluster's Kubernetes API (`runners/kube.ts`'s `client`, sending to the cluster stand-in): the pods, and with
    * `rollout` and `prometheus` the app's Rollout and its runs, for the line's watch of its releases. With none, the
@@ -153,7 +168,10 @@ export function startAppWorkers(o: AppWorkersOptions): AppWorkers {
 
   // The dependency sense, as `factory patching` builds it, as its own role.
   const senseLog = logs.logger('patching');
-  const kube = o.kube ?? null;
+  const kube = o.kube ?? (o.cluster ? product.kube.client(o.cluster.kube.send) : null);
+  const rollout = o.rollout ?? (o.cluster ? WEBSITE : null);
+  const prometheus =
+    o.prometheus ?? (o.cluster ? new product.prometheus.Prometheus(PROMETHEUS_URL, o.cluster.prometheus.fetch) : null);
   const running = o.running ?? (kube ? () => product.running.runningContainers(kube) : async () => []);
   const { sense, pass: sensePass } = product.patching.patchingWorker({
     sql: store.patching,
@@ -183,7 +201,7 @@ export function startAppWorkers(o: AppWorkersOptions): AppWorkers {
 
   // The line, as `factory line serve` builds it at LINE_MODE=live, with the simulation's steps.
   const lineLog = logs.logger('line');
-  const release = kube && o.rollout && o.prometheus ? { kube, rollout: o.rollout, prometheus: o.prometheus } : null;
+  const release = kube && rollout && prometheus ? { kube, rollout, prometheus } : null;
   const line = new product.line.Line({
     sql: store.as.line,
     events: new EventWriter(store.as.line, {

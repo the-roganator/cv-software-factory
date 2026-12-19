@@ -27,6 +27,7 @@ import type {
 } from '../ports.ts';
 import { Actions } from './actions.ts';
 import { Checks } from './checks.ts';
+import { Dependabot } from './dependabot.ts';
 import { type Commit, type Change as FileChangeIn, GitRepo, ZERO } from './git.ts';
 import { GraphQL } from './graphql.ts';
 import { installHooks } from './hooks.ts';
@@ -105,6 +106,7 @@ export class FakeGitHub implements RunnerGitHub {
   readonly actions: Actions;
   readonly scanning: Scanning;
   readonly graphql: GraphQL;
+  readonly dependabot: Dependabot;
   /** Every request the fake answered, in order: who asked, what, and its status. */
   readonly requests: { method: string; url: string; status: number; caller: string }[] = [];
   /** The commits GitHub made and signed itself: the API's, the merges', the queue's. */
@@ -156,6 +158,7 @@ export class FakeGitHub implements RunnerGitHub {
     this.actions = new Actions(this);
     this.scanning = new Scanning(this);
     this.graphql = new GraphQL(this);
+    this.dependabot = new Dependabot(this);
     this.router.add(...routes(this), ...releaseRoutes(this), ...this.actions.routes(), ...this.scanning.routes());
   }
 
@@ -403,6 +406,36 @@ export class FakeGitHub implements RunnerGitHub {
     const account = login === MARTIN.login ? MARTIN : login === DEPENDABOT_BOT.login ? DEPENDABOT_BOT : undefined;
     if (!account) throw new Error(`the fake GitHub knows no login ${login}`);
     return this.tokens.userToken(account);
+  }
+
+  /**
+   * A login's acts through the API, as a scenario makes them (Martin's review, his label, his dequeue): each a request
+   * to the fake's own handler with the login's token, answered with its status and its body as JSON (or text).
+   */
+  as(login: string): (method: string, path: string, body?: unknown) => Promise<{ status: number; body: unknown }> {
+    const token = this.tokenFor(login);
+    const handler = this.handler();
+    return async (method, path, body) => {
+      const response = await handler(
+        new Request(path.startsWith('https://') ? path : `https://api.github.com${path}`, {
+          method,
+          headers: {
+            authorization: `token ${token}`,
+            accept: 'application/vnd.github+json',
+            ...(body !== undefined && { 'content-type': 'application/json' }),
+          },
+          ...(body !== undefined && { body: JSON.stringify(body) }),
+        }),
+      );
+      const text = await response.text();
+      let parsed: unknown = text;
+      try {
+        parsed = text ? JSON.parse(text) : undefined;
+      } catch {
+        // Not JSON: the text as it came.
+      }
+      return { status: response.status, body: parsed };
+    };
   }
 
   jobToken(repo: string, permissions: Record<string, Permission>, runId: number): string {

@@ -14,7 +14,7 @@
     "prepare": "lefthook install"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
+    "@biomejs/biome": "^2.6.11",
     "@software-factory/testing": "workspace:*",
     "@types/node": "^24.19.5",
     "@types/pngjs": "^6.0.5",

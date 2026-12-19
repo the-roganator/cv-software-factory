@@ -55,10 +55,7 @@ export function toolLink(value: unknown): { href: string; host: string } | undef
  * - `martin`: signed in.
  */
 export type Admin =
-  | { kind: 'checking' }
-  | { kind: 'none' }
-  | { kind: 'visitor' }
-  | { kind: 'martin'; session: Session };
+  { kind: 'checking' } | { kind: 'none' } | { kind: 'visitor' } | { kind: 'martin'; session: Session };
 
 /** An answer from the admin service: its status, and its JSON, or nothing when it sent none. */
 export interface Answer {

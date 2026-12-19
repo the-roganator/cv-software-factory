@@ -187,8 +187,7 @@ export function figuresOf(samples: readonly Sample[], sides: Sides, percentile =
 
 /** A comparison judged, or why it waits. */
 export type Judgement =
-  | { kind: 'wait'; why: string }
-  | { kind: 'judged'; outcome: 'passed' | 'failed'; reason?: string };
+  { kind: 'wait'; why: string } | { kind: 'judged'; outcome: 'passed' | 'failed'; reason?: string };
 
 const percent = (rate: number | null) => (rate === null ? 'none' : `${(rate * 100).toFixed(2)}%`);
 const ms = (seconds: number) => `${Math.round(seconds * 1000)} ms`;

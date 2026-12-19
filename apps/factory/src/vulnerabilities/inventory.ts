@@ -42,15 +42,7 @@ import { PROOF } from './proof.ts';
 import { DIGEST, DIGEST_PATTERN, hasRegistry, splitReference } from './reference.ts';
 
 export type Kind =
-  | 'lockfile'
-  | 'ours'
-  | 'third-party'
-  | 'chart'
-  | 'k3s'
-  | 'k3s-release'
-  | 'k3d'
-  | 'dockerfile'
-  | 'workflow';
+  'lockfile' | 'ours' | 'third-party' | 'chart' | 'k3s' | 'k3s-release' | 'k3d' | 'dockerfile' | 'workflow';
 
 export interface Chart {
   /** The chart's repository, as Helm's `--repo` takes it. */

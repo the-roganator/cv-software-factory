@@ -70,8 +70,7 @@ export interface MadeGroup {
 /**
  * A move the step refused: its place, the step's words, which are for a person and may name a package, and what the
  * step said of the refusal as it made it (apps/runner/src/pins.ts's `refusalOf`): its kind, and of a `resolved` one
- * the releases pnpm took past the target. A file sealed before the step said a kind has none, and is read by the
- * words (`kindOf`).
+ * the releases pnpm took past the target. One sealed with no kind claims none (`kindOf`).
  */
 export interface Refused {
   move: number;
@@ -393,60 +392,22 @@ const isPast = (value: unknown): value is string[] =>
   Array.isArray(value) && value.length > 0 && value.length <= MOST_PAST && value.every(isRelease);
 
 /**
- * The kind of a refusal: the step's own word for it, and for a file sealed before it said one, its words'
- * (`kindFromWords`). Anything this reader does not know, a later step's word or no word at all, is `other`, which
- * claims nothing: a kind is added by the step alone, and the worst a reader from before it does is say less.
+ * The kind of a refusal: the step's own word for it. Anything this reader does not know, a later step's word or no word
+ * at all, is `other`, which claims nothing: a kind is added by the step alone, and the worst a reader from before it
+ * does is say less.
  */
 export function kindOf(refused: Refused): RefusalKind {
-  if (refused.kind === undefined) return kindFromWords(refused.reason);
   return (REFUSAL_KINDS as readonly unknown[]).includes(refused.kind) ? (refused.kind as RefusalKind) : 'other';
 }
 
 /**
- * The releases pnpm resolved past a routine update's target, for the move's issue, as its words list them: the
- * step's own list, and for a file sealed before it gave one, those its line names (`RESOLVED_PAST`). None of any other
- * refusal, and none from a list that is anything but versions (`isPast`): the issue writes them where the public
+ * The releases pnpm resolved past a routine update's target, for the move's issue: the step's own list. None of any
+ * other refusal, and none from a list that is anything but versions (`isPast`): the issue writes them where the public
  * reads, and this is the one way to them.
  */
 export function pastOf(refused: Refused): string | undefined {
-  if (refused.kind === undefined) return RESOLVED_PAST.exec(refused.reason)?.[1];
   return refused.kind === 'resolved' && isPast(refused.past) ? refused.past.join(', ') : undefined;
 }
-
-/**
- * The kind of a refusal sealed with none, from the step's one line of it: for a file made by a step from before it
- * said a kind (the app's scan, while its workflows are called at such a commit, and either repository's last scan
- * from before), and nothing else. It knows the words those steps used, and learns no new ones: a step that words a
- * refusal anew says its kind.
- *
- * - `provenance`: pnpm's `High-risk trust downgrade … (possible package takeover)`.
- * - `override`: `… so it needs an override in pnpm-workspace.yaml`.
- * - `script`: pnpm's `… has to be built but the build scripts were ignored`.
- * - `young`: pnpm's `… does not meet the minimumReleaseAge constraint: … within the minimumReleaseAge cutoff`, and
- *   the step's own of Node and of a tool, `… within the 7 days its move waits`, and as it said that before it held
- *   a move to its own days, `… within mise.toml's minimum_release_age`.
- * - `resolved`: `pnpm resolved … to …, past the … asked for: a routine update …` (`RESOLVED_PAST`).
- * - `lock`: anything else `mise lock` refused, `mise refused …`.
- */
-export function kindFromWords(reason: string): RefusalKind {
-  if (/\btrust downgrade\b|\bERR_PNPM_TRUST_DOWNGRADE\b/.test(reason)) return 'provenance';
-  if (/ needs an override in pnpm-workspace\.yaml/.test(reason)) return 'override';
-  if (/ build scripts were ignored\b| under allowBuilds\b|\bERR_PNPM_IGNORED_BUILDS\b/.test(reason)) return 'script';
-  if (
-    /\bminimumReleaseAge (?:constraint|cutoff)\b| within (?:the \d+ days? its move waits|mise\.toml's minimum_release_age)\b/.test(
-      reason,
-    )
-  )
-    return 'young';
-  if (RESOLVED_PAST.test(reason)) return 'resolved';
-  if (/^mise refused /.test(reason)) return 'lock';
-  return 'other';
-}
-
-/** The step's line for a routine update pnpm resolved past its target, as a step from before it said a kind wrote it. */
-const RESOLVED_PAST = new RegExp(
-  `^pnpm resolved \\S+ to (${RELEASE}(?:, ${RELEASE})*), past the ${RELEASE} asked for: a routine update `,
-);
 
 /** What a seal of the moves made binds besides its bytes. */
 const bound = (repository: string, run: string) => Buffer.from(`scan pins ${MADE_VERSION}\n${repository}\n${run}`);

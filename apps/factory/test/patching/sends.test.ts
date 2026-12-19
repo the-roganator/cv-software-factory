@@ -89,7 +89,7 @@ describe("the sense's sends", () => {
     });
     // The line's own step would refuse it the same, and a step that fails so ends as a hold for Martin: none opens.
     const held = sendsOf(
-      { ...read([lockfile, image]), made: made([{ move: 1, reason: young }]) },
+      { ...read([lockfile, image]), made: made([{ move: 1, reason: young, kind: 'young' }]) },
       '2026-11-11T04:59:00Z',
     );
     expect(held.sends.map((s) => s.signal.move?.name)).toEqual(['node']);

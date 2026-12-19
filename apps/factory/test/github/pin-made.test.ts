@@ -419,7 +419,9 @@ describe('the moves the scan made with the pin step', () => {
     const scanned = repo.main;
     const group = lockGroup({
       moves: [1],
-      refused: [{ move: 2, reason: 'ERR_PNPM_TRUST_DOWNGRADE example-b@2.0.3 has weaker provenance' }],
+      refused: [
+        { move: 2, reason: 'ERR_PNPM_TRUST_DOWNGRADE example-b@2.0.3 has weaker provenance', kind: 'provenance' },
+      ],
       changed: [{ path: 'pnpm-lock.yaml', text: LOCK.replace('example-a@1.0.0', 'example-a@1.0.1') }],
       steps: [{ move: 1, ecosystem: 'npm', name: 'example-a', before: ['1.0.0'], after: ['1.0.1'] }],
     });
@@ -454,7 +456,7 @@ describe('the moves the scan made with the pin step', () => {
     it('opens no issue for it, makes the rest of its group, and says once that it waits', async () => {
       const repo = new FakeRepo(files());
       const scanned = repo.main;
-      const group = lockGroup({ ...A_ALONE, refused: [{ move: 2, reason: YOUNG }] });
+      const group = lockGroup({ ...A_ALONE, refused: [{ move: 2, reason: YOUNG, kind: 'young' }] });
       const w = harness(repo, () => made(scanned, scan().slice(0, 2), [group]));
       await w.pass();
       await w.pass();
@@ -492,7 +494,13 @@ describe('the moves the scan made with the pin step', () => {
         changed: [{ path: 'pnpm-lock.yaml', text: LOCK.replace('example-b@2.0.0', 'example-b@2.0.3') }],
         steps: [{ move: 1, ecosystem: 'npm' as const, name: 'example-b', before: ['2.0.0'], after: ['2.0.3'] }],
       };
-      const refused = { routine: true, moves: [], refused: [{ move: 1, reason: YOUNG }], changed: [], steps: [] };
+      const refused = {
+        routine: true,
+        moves: [],
+        refused: [{ move: 1, reason: YOUNG, kind: 'young' }],
+        changed: [],
+        steps: [],
+      };
       const days = [lockGroup(wrote), lockGroup(refused), lockGroup(refused), lockGroup(wrote)];
       let at = 0;
       const w = harness(repo, () => {
@@ -527,12 +535,14 @@ describe('the moves the scan made with the pin step', () => {
       const repo = new FakeRepo(files());
       const scanned = repo.main;
       let reason = 'ERR_PNPM_TRUST_DOWNGRADE example-b@2.0.3 has weaker provenance';
+      let kind = 'provenance';
       const w = harness(repo, () =>
-        made(scanned, scan().slice(0, 2), [lockGroup({ ...A_ALONE, refused: [{ move: 2, reason }] })]),
+        made(scanned, scan().slice(0, 2), [lockGroup({ ...A_ALONE, refused: [{ move: 2, reason, kind }] })]),
       );
       await w.pass();
       expect(repo.issues.map((i) => i.state)).toEqual(['open']);
       reason = YOUNG;
+      kind = 'young';
       await w.pass();
       expect(repo.issues.map((i) => i.state)).toEqual(['closed']);
       expect(repo.issues[0]?.comments.at(-1)).toMatch(
@@ -585,7 +595,13 @@ describe('the moves the scan made with the pin step', () => {
       clears: NONE,
       deadline: undefined,
     };
-    const group = lockGroup({ routine: true, moves: [], refused: [{ move: 1, reason }], changed: [], steps: [] });
+    const group = lockGroup({
+      routine: true,
+      moves: [],
+      refused: [{ move: 1, reason, kind: 'resolved', past: ['2.0.2'] }],
+      changed: [],
+      steps: [],
+    });
     const read = today(scanned, [update], 42_000_000_101);
     const moves: Moves = {
       ...read,
@@ -640,7 +656,7 @@ describe('the moves the scan made with the pin step', () => {
         major: true,
         routine: true,
         moves: [],
-        refused: [{ move: index, reason }],
+        refused: [{ move: index, reason, kind: 'provenance' }],
         changed: [],
         steps: [],
       });
@@ -758,7 +774,7 @@ describe('the moves the scan made with the pin step', () => {
     const refused = (index: number) =>
       lockGroup({
         moves: [3 - index],
-        refused: [{ move: index, reason: 'ERR_PNPM_TRUST_DOWNGRADE' }],
+        refused: [{ move: index, reason: 'ERR_PNPM_TRUST_DOWNGRADE', kind: 'provenance' }],
         changed: [{ path: 'pnpm-lock.yaml', text: MOVED }],
       });
     const other = new FakeRepo(files());

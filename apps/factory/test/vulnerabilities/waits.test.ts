@@ -1,6 +1,3 @@
-import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as policy from '../../../../policy/vulnerabilities.ts';
 
@@ -36,21 +33,5 @@ describe('the policy’s waits', () => {
     expect(slackHours).toBeGreaterThanOrEqual(0);
     expect(slackHours).toBeLessThanOrEqual(6);
     expect(slackHours < critical * 24).toBe(true);
-  });
-
-  it('keeps the older code’s numbers as they were, and nothing at this commit reads them', () => {
-    // The app's scan runs the code of the commit it pins on main's policy: that code reads these, at these values.
-    expect(policy.ROUTINE).toMatchObject({ days: 3, majorDays: 7, settleDays: 14, contentDays: 1, slackHours: 2 });
-    const root = join(import.meta.dirname, '../../../..');
-    const tracked = execFileSync('git', ['-C', root, 'ls-files', '--', '*.ts', '*.yml', '*.sh'], { encoding: 'utf8' });
-    const readers = tracked
-      .split('\n')
-      .filter((file) => file && !file.endsWith('.test.ts') && file !== 'policy/vulnerabilities.ts')
-      .filter((file) =>
-        /\b(contentDays|settleDays|majorDays)\b|ROUTINE\.(days|slackHours)\b/.test(
-          readFileSync(join(root, file), 'utf8'),
-        ),
-      );
-    expect(readers).toEqual([]);
   });
 });

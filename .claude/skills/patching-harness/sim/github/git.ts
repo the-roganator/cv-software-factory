@@ -490,22 +490,26 @@ export class GitRepo {
         sha: kind === 'D' ? oldSha : newSha,
         ...(previous !== undefined && { previous_filename: previous }),
       };
-      if (!count.binary) {
-        const patch = this.patch(base, head, previous ?? filename, filename);
-        if (patch !== undefined) file.patch = patch;
-      }
       files.push(file);
     }
+    // Every file's hunks from one diff, each found by the path its header names.
+    const patches = new Map<string, string>();
+    for (const chunk of this.text(['diff', '-M', '--no-color', '--no-ext-diff', base, head])
+      .split(/^diff --git /m)
+      .slice(1)) {
+      const path =
+        /^\+\+\+ b\/(.*)$/m.exec(chunk)?.[1] ??
+        /^--- a\/(.*)$/m.exec(chunk)?.[1] ??
+        /^rename to (.*)$/m.exec(chunk)?.[1];
+      const hunk = chunk.search(/^@@/m);
+      if (path !== undefined && hunk >= 0 && !patches.has(path))
+        patches.set(path, chunk.slice(hunk).replace(/\n$/, ''));
+    }
+    for (const file of files) {
+      const patch = patches.get(file.filename);
+      if (patch !== undefined && !(counts.get(file.filename)?.binary ?? false)) file.patch = patch;
+    }
     return files;
-  }
-
-  /** One file's hunks between two commits, from the first `@@`, as GitHub's `patch` holds them. */
-  patch(base: string, head: string, from: string, to: string): string | undefined {
-    const paths = from === to ? [from] : [from, to];
-    const text = this.text(['diff', '-M', '--no-color', '--no-ext-diff', base, head, '--', ...paths]);
-    const at = text.indexOf('\n@@');
-    if (at < 0) return text.startsWith('@@') ? text.replace(/\n$/, '') : undefined;
-    return text.slice(at + 1).replace(/\n$/, '');
   }
 }
 

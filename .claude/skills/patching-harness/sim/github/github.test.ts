@@ -95,6 +95,16 @@ describe('pull requests', () => {
     const merge = git.commit(git.resolve(`refs/pull/${pull.number}/merge`) as string);
     expect(merge?.parents).toEqual([main(), first]);
     expect(git.resolve(`refs/pull/${pull.number}/head`)).toBe(first);
+    const files = (await w.gh.as('mrogan')('GET', `/repos/${FACTORY}/pulls/${pull.number}/files`)).body;
+    expect(files).toMatchObject([
+      {
+        filename: 'README.md',
+        status: 'modified',
+        additions: 1,
+        deletions: 1,
+        patch: '@@ -1 +1 @@\n-the factory\n+one',
+      },
+    ]);
 
     const second = w.gh.commitChanges(
       w.gh.repo(FACTORY),

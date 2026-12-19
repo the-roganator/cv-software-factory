@@ -314,7 +314,7 @@ export interface Alert {
   dismissedBy: Account | null;
   dismissedReason: string | null;
   dismissedComment: string | null;
-  /** Each ref's latest instance, the default branch's among them. */
+  /** Its instance in each configuration that has reported it (ref, analysis key and category), by that configuration. */
   instances: Map<string, AlertInstance>;
 }
 

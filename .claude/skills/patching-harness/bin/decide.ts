@@ -1110,6 +1110,18 @@ export const UNANSWERED_SAYS = 'a registry did not answer when the step asked it
 /** The mark of a line that is neither a pass nor a failure: the run could not judge, for no fault of the code's. */
 export const NO_VERDICT = 'NO VERDICT';
 /**
+ * A line's mark, from its test's verdict: the verdict's own where it names one, NOT RUN for a test the pre-flight
+ * dropped, PASS, and for the rest FAIL, but for a verdict whose words begin "no verdict:", which is NO VERDICT. Such a
+ * verdict is the run's word that it could not judge (Dependabot moved to another line than the App did, a review
+ * posted with every check in), and under FAIL it read as the code's fault in a report and in the summary.
+ */
+export function markOf(o: { pass: boolean; why: string; mark?: string | undefined; dropped?: boolean }): string {
+  if (o.mark) return o.mark;
+  if (o.dropped) return 'NOT RUN';
+  if (o.pass) return 'PASS';
+  return /^no verdict: /.test(o.why) ? NO_VERDICT : 'FAIL';
+}
+/**
  * How often the worker's pin watch reads the scan's moves (apps/factory/src/github/pins.ts's `PASS_MS`; words.test.ts
  * holds the two together): between two reads a new scan is unknown to it, however often the worker polls. It reads at
  * once only as it starts.

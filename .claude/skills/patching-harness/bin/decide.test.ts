@@ -35,6 +35,7 @@ import {
   majorNext,
   majorNextFault,
   majorNotFirst,
+  markOf,
   movedUnder,
   moveFits,
   NO_DAY,
@@ -693,6 +694,43 @@ describe("an issue of the pin watch's", () => {
     expect(issueOfMove(`Move ${base} off a line no longer built`, base)).toBe(true);
     expect(issueOfMove('Move postgres to image 18.7', 'postgres')).toBe(true);
     expect(issueOfMove('Move postgres-exporter to image 1', 'postgres')).toBe(false);
+  });
+});
+
+describe("a line's mark", () => {
+  it('is NO VERDICT, not FAIL, for a verdict that says the run could not judge', () => {
+    const why = "no verdict: Dependabot's #1443 is not a duplicate of #1452, so the worker rightly leaves it";
+    expect(markOf({ pass: false, why })).toBe(NO_VERDICT);
+    expect(markOf({ pass: false, why, dropped: false })).toBe(NO_VERDICT);
+  });
+  it('is FAIL for any other verdict that did not pass, those that only mention a verdict among them', () => {
+    expect(markOf({ pass: false, why: "Dependabot's #7 still open after #9 merged" })).toBe('FAIL');
+    expect(markOf({ pass: false, why: '#12 merged, and must not; no verdict: of another' })).toBe('FAIL');
+  });
+  it("is the verdict's own mark where it names one, NOT RUN for a test the pre-flight dropped, and PASS", () => {
+    expect(markOf({ pass: false, why: 'no verdict: the watch had not read the scan', mark: 'NOT RUN' })).toBe(
+      'NOT RUN',
+    );
+    expect(markOf({ pass: false, why: 'pre-flight, no verdict: no pull request', dropped: true })).toBe('NOT RUN');
+    expect(markOf({ pass: true, why: '#9 merged 0:20' })).toBe('PASS');
+  });
+  it("reads test 22's line as no verdict when Dependabot moved to another line than the App did", () => {
+    const pull = {
+      number: 1443,
+      state: 'closed' as const,
+      openedAt: '2026-12-18T09:35:36Z',
+      closedAt: '2026-12-18T10:18:23Z',
+      closedBy: 'dependabot[bot]',
+      comments: [],
+    };
+    const verdict = duplicateVerdict({
+      pull,
+      app: 'the-app[bot]',
+      merge: { number: 1452, commit: 'abcdef0123', at: '2026-12-18T10:16:33Z' },
+      lines: { theirs: ['image: postgres:18.6@sha256:9ba5'], ours: ['image: postgres:18.7@sha256:35e9'] },
+    });
+    expect(verdict.pass).toBe(false);
+    expect(markOf(verdict)).toBe(NO_VERDICT);
   });
 });
 

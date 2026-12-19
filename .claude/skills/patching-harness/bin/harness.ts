@@ -83,6 +83,7 @@ import {
   majorNext,
   majorNextFault,
   majorNotFirst,
+  markOf,
   moveFits,
   N10_RULESETS,
   NO_DAY,
@@ -2237,7 +2238,7 @@ function report(state: State) {
   }
   const lines = TESTS.filter((t) => inRun(state, t)).map((test) => {
     const { pass, why, mark: other } = verdict(state, test);
-    const mark = other ?? (state.dropped?.[test.id] ? 'NOT RUN' : pass ? 'PASS' : 'FAIL');
+    const mark = markOf({ pass, why, mark: other, dropped: Boolean(state.dropped?.[test.id]) });
     return { id: test.id, mark, title: test.title, why };
   });
   for (const line of folded(lines)) console.log(printed(line));
@@ -2348,7 +2349,7 @@ function summary(pass: string | undefined) {
       from.map(({ run, level, earlier }) => {
         const on = earlier ? `(earlier baseline, ${baselineWords(run.baseline)}) ` : '';
         const { pass: passed, why, mark: other } = verdict(run, test);
-        const mark = other ?? (run.dropped?.[test.id] ? 'NOT RUN' : passed ? 'PASS' : 'FAIL');
+        const mark = markOf({ pass: passed, why, mark: other, dropped: Boolean(run.dropped?.[test.id]) });
         return { id, mark, title, why: `${on}${why}`, run: run.id, level };
       }),
     );

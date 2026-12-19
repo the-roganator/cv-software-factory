@@ -13,6 +13,7 @@ import {
   clearsAs,
   type DayRow,
   type DuplicateFacts,
+  dayDueIn,
   dayLines,
   dependabotMissing,
   duplicateVerdict,
@@ -1937,6 +1938,30 @@ describe('the day a restarted sense is asked for', () => {
     expect(NO_DAY.waiting).toBe(
       "the sense is waiting for what the cluster runs and the scan's list to agree: no day read",
     );
+  });
+  it('goes on waiting for a sense that was waiting and whose pod a rollout then replaced', () => {
+    const min = 60_000;
+    // The new pod's log has no pass yet: not "no pass in five minutes", 28 minutes into the settle.
+    expect(freshDayStep('none', 28 * min, true, true)).toBe('wait');
+    expect(freshDayStep('none', 35 * min, true, true)).toBe('waiting');
+    expect(freshDayStep('none', 28 * min, false, true)).toBe('waiting');
+    // A sense that never made a pass is still none, at five minutes.
+    expect(freshDayStep('none', 28 * min, true, false)).toBe('none');
+    expect(freshDayStep('read', 28 * min, true, true)).toBe('keep');
+  });
+  it("is asked for only two of the worker's polls after the newest merge, and never waited for longer", () => {
+    const now = Date.parse('2026-12-18T10:22:00Z');
+    // Test 14a's merge, sixteen seconds before the day was read, in a run whose other merges were minutes old.
+    const merges = ['2026-12-18T10:11:21Z', '2026-12-18T10:21:53Z', '2026-12-18T10:16:33Z'];
+    expect(dayDueIn(merges, now, 60)).toBe(113_000);
+    expect(dayDueIn(merges, now, undefined)).toBe(113_000);
+    expect(dayDueIn(merges, now, 20)).toBe(33_000);
+    expect(dayDueIn(merges, now + 113_000, 60)).toBe(0);
+    expect(dayDueIn(['2026-12-18T10:11:21Z'], now, 60)).toBe(0);
+    expect(dayDueIn([], now, 60)).toBe(0);
+    // A merge GitHub dates after this clock, or a time that is none, never makes the wait longer than the two polls.
+    expect(dayDueIn(['2026-12-18T10:30:00Z'], now, 60)).toBe(120_000);
+    expect(dayDueIn(['', 'never'], now, 60)).toBe(0);
   });
 });
 

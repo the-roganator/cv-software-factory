@@ -61,9 +61,11 @@ import {
   clearsAs,
   type DayAsk,
   type DuplicateFacts,
+  dayDueIn,
   dayLines,
   dependabotMissing,
   duplicateVerdict,
+  END_DAY_WAIT,
   eitherVerdict,
   factoryBusy,
   forgeFault,
@@ -124,7 +126,6 @@ import {
   VERDICT_WAIT,
   WAITING_KEY,
   type WaitingPull,
-  WORKER_POLL_S,
   waitedVerdict,
   waitsReading,
   watcherRode,
@@ -2581,7 +2582,7 @@ function mergeDay(state: State) {
     .sort()[0];
   if (!merged) return;
   if (!state.dayAsked) {
-    if (Date.now() - Date.parse(merged) < 2 * (state.workerPollS ?? WORKER_POLL_S) * 1000) return;
+    if (dayDueIn([merged], Date.now(), state.workerPollS) > 0) return;
     state.dayAsked = askDay(state);
     say(state, 'the dependency sense restarted, for its day after the first merge');
   } else {
@@ -2608,6 +2609,17 @@ function endDay(state: State) {
   const dir = dirOf(state.id);
   if (state.campaign !== 'factory' || state.flags.includes('--once') || existsSync(join(daysOf(dir), 'end.json')))
     return;
+  // A merge the worker's queue has not written yet would read as open in the day: two of its polls first, at most.
+  const merges = Object.values(state.seen).flatMap((seen) => seen.pulls.map((pull) => pull.mergedAt ?? ''));
+  const due = dayDueIn(merges.filter(Boolean), Date.now(), state.workerPollS);
+  if (due > 0) {
+    say(
+      state,
+      `the newest merge is ${Math.round(due / 1000)} s short of two of the worker's polls old: waiting them out before the day is asked`,
+    );
+    sleep(due);
+  }
+  say(state, END_DAY_WAIT);
   const day = freshDay(dir, 'end', runAsks(state, false), state, true);
   say(state, day ? `the sense's day at the end of the watch kept: seq ${day.seq}` : NO_DAY[noDay]);
 }
@@ -2620,8 +2632,14 @@ let noDay = 'none' as 'waiting' | 'none';
 function freshDay(dir: string, label: string, asks: DayAsk[], state?: State, settle = false): KeptDay | undefined {
   const asked = askDay(state);
   const started = Date.now();
+  let wasWaiting = false;
   for (;;) {
-    const step = freshDayStep(sensePassed(asked), Date.now() - started, settle);
+    const pass = sensePassed(asked);
+    const step = freshDayStep(pass, Date.now() - started, settle, wasWaiting);
+    if (pass === 'waiting' && !wasWaiting) {
+      wasWaiting = true;
+      if (state) say(state, `${NO_DAY.waiting} yet`);
+    }
     if (step === 'keep') return keepDay(dir, label, asks);
     if (step !== 'wait') {
       noDay = step;

@@ -1704,12 +1704,31 @@ export function freshDayStep(
   pass: ReturnType<typeof sensePass>,
   waited: number,
   settle: boolean,
+  /** An earlier look since the restart found the sense waiting on a row to settle. */
+  wasWaiting = false,
 ): 'keep' | 'wait' | 'waiting' | 'none' {
   if (pass === 'read') return 'keep';
   if (waited < SENSE_PASS_MS) return 'wait';
-  if (pass === 'none') return 'none';
+  // A sense that was waiting and now shows no pass is another pod: a deploy pin's rollout replaced it during the
+  // wait, and the new one's log starts empty. It is waiting still, with its own five minutes for a first pass
+  // inside the settle; "it made no pass in five minutes" would be untrue of it.
+  if (pass === 'none' && !wasWaiting) return 'none';
   return settle && waited < SENSE_PASS_MS + SENSE_SETTLE_MS ? 'wait' : 'waiting';
 }
+/**
+ * How long yet before the sense is asked for a day that must have a merge: two of the worker's polls after the newest
+ * merge, as the day's rows are what the worker's queue last wrote, a poll behind GitHub. Asked sooner, the day reads a
+ * pull request open that GitHub has merged (seconds after test 14a's merge, 18 December 2026), which is the read's
+ * fault and not the day's. Nothing where no merge is that new; never more than the two polls.
+ */
+export function dayDueIn(merges: readonly string[], now: number, workerPollS: number | undefined): number {
+  const settle = 2 * (workerPollS && workerPollS > 0 ? workerPollS : WORKER_POLL_S) * 1000;
+  const newest = Math.max(0, ...merges.map((at) => Date.parse(at)).filter((at) => Number.isFinite(at)));
+  return Math.min(settle, Math.max(0, newest + settle - now));
+}
+/** How long the read at the end of a watch may take, which a run's limit does not count: said as it starts. */
+export const END_DAY_WAIT =
+  "the sense's day at the end of the watch: up to 35 minutes, 5 for its pass and its own 30 while it waits for the cluster and the scan's list to agree; the run's limit does not count them";
 /** What a read that kept no day says, by why (`freshDayStep`). */
 export const NO_DAY = {
   waiting: "the sense is waiting for what the cluster runs and the scan's list to agree: no day read",

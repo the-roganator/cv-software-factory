@@ -678,11 +678,33 @@ export const PATCH_ISSUES = [
 ] as const;
 export type PatchIssue = (typeof PATCH_ISSUES)[number];
 
-/** The kinds of refusal the scan's pin step gives a move (apps/factory/src/github/pins.ts's `RefusalKind`). */
-export const PIN_REFUSALS = ['young', 'provenance', 'script', 'override', 'resolved', 'lock', 'other'] as const;
+/** The kinds of refusal the scan's pin step gives a move (`REFUSAL_KINDS`, apps/factory/src/vulnerabilities/registry.ts, the step's own words for them). */
+export const PIN_REFUSALS = [
+  'young',
+  'provenance',
+  'script',
+  'override',
+  'resolved',
+  'lock',
+  'unanswered',
+  'other',
+] as const;
 export type PinRefusal = (typeof PIN_REFUSALS)[number];
 
-/** Why a fix that exists is no move today (`moves.json`'s `waiting`): its content's day, or no release better. */
+/**
+ * The kinds of refusal that ask nothing of Martin: a later day's scan makes the move with nobody touching it, once the
+ * release is old enough, the scan lists the release pnpm resolved, or the registry answers. The one place that says
+ * so: the issue's words (apps/factory/src/github/pins.ts), the move-stopped alert
+ * (apps/factory/src/line/patching-alerts.ts), where the console's row stands (`patch-needs.ts`) and what the public
+ * view keeps of its issue (`public.ts`) all read it, so a kind cannot say one thing and do another.
+ */
+export const ASKS_NOTHING = ['young', 'resolved', 'unanswered'] as const satisfies readonly PinRefusal[];
+export type AsksNothing = (typeof ASKS_NOTHING)[number];
+/** Whether a refusal's kind asks nothing of Martin (`ASKS_NOTHING`); a refusal of no kind asks. */
+export const asksNothing = (kind: PinRefusal | undefined): kind is AsksNothing =>
+  (ASKS_NOTHING as readonly (PinRefusal | undefined)[]).includes(kind);
+
+/** Why a fix that exists is no move today (`moves.json`'s `waiting`): its wait, or no release better. */
 export const WAITING_WHYS = ['content', 'no-better'] as const;
 export type WaitingWhy = (typeof WAITING_WHYS)[number];
 

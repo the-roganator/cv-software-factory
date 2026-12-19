@@ -22,8 +22,9 @@
  *   that span alone replaced.
  *
  * A move no pin's line writes (a lockfile's package, what mise pins) is made by the pin step in the scan's run, and
- * its commit carries the files that step wrote, whole (github/made.ts). The guard cannot make them itself, and holds
- * each to what a move writes in it:
+ * its commit carries the files that step wrote, whole (github/made.ts), each one its group's moves write, which the
+ * watch holds them to before it asks (`strays`). The guard cannot make them itself, and holds each to what a move
+ * writes in it:
  *
  * - **Each such file** is one the step writes (`madeFile`): a pnpm lockfile, a manifest, mise's two files, or a
  *   Dockerfile whose `FROM`s an image's move writes with what it brings; of the files CODEOWNERS gives a person, only
@@ -55,14 +56,7 @@ import {
   plainPath,
   protectedFrom,
 } from './paths.ts';
-
-/** One pin a commit moves: where it is, and the text it pins before and after (`2.14.2@sha256:…`, `13.7.0`). */
-export interface PinEdit {
-  file: string;
-  line: number;
-  from: string;
-  to: string;
-}
+import { type PinEdit, spans } from './pin-edit.ts';
 
 /** A pin pull request's commit, as the watch asks for it: every pin of the moves it carries. */
 export interface PinCommit {
@@ -321,27 +315,6 @@ function shapeOf(text: string): { kind: 'image'; tag: string } | { kind: 'versio
   return read?.kind === 'version' && read.versions.length === 1 && read.versions[0] === text && VERSIONED.test(text)
     ? { kind: 'version' }
     : undefined;
-}
-
-/** A character a pin's text could run on into: a word's, a reference's, or a path's. */
-const WORDISH = /[A-Za-z0-9._+@:~/-]/;
-
-/**
- * Where a text is on a line as a word of its own, every time it is: after the line's start, `:` (a tag, `syft:v1.54.0`)
- * or a character no word has (a space, a quote, `=`), and before the line's end or such a character, or, with
- * `digestAfter`, `@` (a tag the watch reads with its digest after it). The one rule for the watch's edit and the guard.
- */
-export function spans(line: string, text: string, { digestAfter = false } = {}): number[] {
-  const found: number[] = [];
-  if (!text) return found;
-  for (let at = line.indexOf(text); at !== -1; at = line.indexOf(text, at + 1)) {
-    const before = at === 0 ? '' : (line[at - 1] ?? '');
-    const after = line[at + text.length] ?? '';
-    const startsWord = before === '' || before === ':' || !WORDISH.test(before);
-    const endsWord = after === '' || !WORDISH.test(after) || (digestAfter && after === '@');
-    if (startsWord && endsWord) found.push(at);
-  }
-  return found;
 }
 
 const refuse = (output: string): never => {

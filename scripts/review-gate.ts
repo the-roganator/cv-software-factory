@@ -507,6 +507,38 @@ async function revisionOf(image: string, digest: string): Promise<string | { rea
 const run = promisify(execFile);
 
 /**
+ * What cosign is started with: where it is found, and the home it keeps Sigstore's trust root in. It reads public
+ * images and public logs, so the step's tokens are not its to hold. On a runner mise's action puts the directory of
+ * the cosign `mise.lock` names on PATH itself, ahead of its shims, so cosign needs none of mise's own variables.
+ */
+const cosignEnv = (): NodeJS.ProcessEnv =>
+  Object.fromEntries(
+    ['PATH', 'HOME'].flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]])),
+  );
+
+/** Whether cosign verifies an image as signed by `build.yml` on main at a commit: it throws as `execFile` does. */
+export async function cosignVerify(repo: string, revision: string, reference: string): Promise<void> {
+  await run(
+    'cosign',
+    [
+      'verify',
+      '--certificate-identity',
+      `https://github.com/${repo}/.github/workflows/build.yml@refs/heads/main`,
+      '--certificate-oidc-issuer',
+      'https://token.actions.githubusercontent.com',
+      '--certificate-github-workflow-repository',
+      repo,
+      '--certificate-github-workflow-ref',
+      'refs/heads/main',
+      '--certificate-github-workflow-sha',
+      revision,
+      reference,
+    ],
+    { timeout: COSIGN_TIMEOUT_MS, env: cosignEnv() },
+  );
+}
+
+/**
  * Whether cosign's failure says the image has no signature that matches, rather than that it could not look: one
  * that names no match but also a network or a server's error is a look that failed, as cosign gathers the error of
  * each signature it could not verify under "no matching signatures".
@@ -540,24 +572,7 @@ function signedAt(repo: string, image: string, digest: string): Promise<string |
       }
       if (typeof revision !== 'string') return revision;
       try {
-        await run(
-          'cosign',
-          [
-            'verify',
-            '--certificate-identity',
-            `https://github.com/${repo}/.github/workflows/build.yml@refs/heads/main`,
-            '--certificate-oidc-issuer',
-            'https://token.actions.githubusercontent.com',
-            '--certificate-github-workflow-repository',
-            repo,
-            '--certificate-github-workflow-ref',
-            'refs/heads/main',
-            '--certificate-github-workflow-sha',
-            revision,
-            `${image}@${digest}`,
-          ],
-          { timeout: COSIGN_TIMEOUT_MS },
-        );
+        await cosignVerify(repo, revision, `${image}@${digest}`);
         return revision;
       } catch (error) {
         const said = error instanceof Error ? error.message : String(error);
@@ -1032,7 +1047,8 @@ async function judgeHead(each: Run, pr: PullRequest): Promise<void> {
 /** What a run is asked, from the environment Actions sets, or, by hand, `--print <owner/name> <number>`. */
 function asked(
   args: readonly string[],
-  read?: MoveReader,
+  read: MoveReader | undefined,
+  reading: string,
 ): {
   each: Run;
   event?: Event;
@@ -1040,7 +1056,7 @@ function asked(
   number?: number;
   asApp?: boolean;
 } {
-  const { GH_TOKEN: reading = '', CHECKS_TOKEN: token = '', AUTONOMY: autonomy = '' } = process.env;
+  const { CHECKS_TOKEN: token = '', AUTONOMY: autonomy = '' } = process.env;
   if (args[0] === '--print') {
     const asApp = args[1] === '--as-app';
     const [repo = '', number = ''] = args.slice(asApp ? 2 : 1);
@@ -1077,10 +1093,15 @@ function asked(
 
 /**
  * The gate, as review.yml runs it, or by hand; with a move's reader, as `scripts/moves.ts` runs it, whose answers are
- * written as its output once it has judged every pull request.
+ * written as its output once it has judged every pull request. `reading` is the token it reads GitHub with: GH_TOKEN,
+ * or what `scripts/moves.ts` took from there before anything else ran (scripts/scan-key.ts).
  */
-export async function main(args: readonly string[], read?: MoveReader): Promise<void> {
-  const asking = asked(args, read);
+export async function main(
+  args: readonly string[],
+  read?: MoveReader,
+  reading = process.env.GH_TOKEN ?? '',
+): Promise<void> {
+  const asking = asked(args, read, reading);
   try {
     await gate(asking);
   } finally {

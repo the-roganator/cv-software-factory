@@ -53,7 +53,7 @@ export interface Finding {
   url?: string | undefined;
   /** The highest CVSS base score any source gives, for code scanning's own severity. */
   score?: number | undefined;
-  /** Where in an image Trivy found the package, for one a tool brings (deadlines.ts). */
+  /** Where in an image Trivy found the package, for one a tool brings (kinds/tool.ts). */
   path?: string | undefined;
   /** What fixes it and the day that was first seen, which its message ends with (fixes.ts), set by deadlines.ts. */
   fix?: Fix | undefined;

@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { WAITS } from '../policy/vulnerabilities.ts';
 
 /**
  * mise.toml names the releases each tool may move within, and mise.lock the one each is at, with its download and
@@ -91,6 +92,12 @@ describe('the toolchain', () => {
     expect(lock.get('pnpm')?.version).toBe(manager);
   });
 
+  it('takes a release by hand only once it is as old as a routine update waits', () => {
+    // `mise upgrade`'s own age, which `make upgrade-toolchain` reads: the table's days for a routine update. The pin
+    // step reads none of it, and holds the scan's move of Node or a tool to that move's days (apps/runner/src/pins.ts).
+    expect(/^minimum_release_age = "(\d+)d"$/m.exec(read('mise.toml'))?.[1]).toBe(String(WAITS.other));
+  });
+
   it('keeps Node exact, for the images to agree with (scripts/image-pins.test.ts)', () => {
     expect(wanted.get('node')).toMatch(/^\d+\.\d+\.\d+$/);
   });
@@ -179,12 +186,15 @@ describe('every use of mise in CI', () => {
     expect(uses.filter(warming)).toHaveLength(1);
   });
 
-  it('saves its cache on main alone, where every other run can read it', () => {
-    // A copy saved on a pull request's branch or the merge queue's could be read by that branch alone.
-    for (const { file, save } of uses) {
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, as the workflow writes it.
-      expect({ file, save }).toEqual({ file, save: "${{ github.ref == 'refs/heads/main' }}" });
-    }
+  it('saves its cache on main alone, where every other run can read it, or not at all', () => {
+    // A copy saved on a pull request's branch or the merge queue's could be read by that branch alone. A job given an
+    // environment's secrets saves none (scripts/workflows.test.ts): caches.yml saves its set of tools for it.
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, as the workflow writes it.
+    const onMain = "${{ github.ref == 'refs/heads/main' }}";
+    // A workflow another repository calls saves none here and on main there, where no other job installs its tools.
+    const called = `\${{ github.repository != job.workflow_repository && ${onMain.slice(4)}`;
+    for (const { file, save } of uses) expect([onMain, 'false', called], file).toContain(save);
+    expect(uses.filter(({ file, save }) => file === 'caches.yml' && save !== onMain)).toEqual([]);
   });
 
   it('checks out mise.lock beside mise.toml, so a sparse checkout installs from the lock too', () => {

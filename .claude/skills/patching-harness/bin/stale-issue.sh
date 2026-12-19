@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Test 32, and test 31 on the way: an issue of the pin watch's written for one target, which a later target the scan
-# holds for its content's day ends.
+# holds for its wait ends.
 #   ./stale-issue.sh           the whole test, about an hour: prints 31's line and 32's, and exits 1 on a FAIL
 #   SKIP_RESET=1 ./stale-issue.sh   on the factory copy as a reset just left it, the worker stopped since (it refuses
 #                              a worker that runs: one a baseline's reset started has opened the pull request already)
@@ -16,7 +16,7 @@
 #   4. The merge is put back on main as Martin reverting it (copies.sh revert-move), the scan's state deleted, and
 #      main scanned: Playwright's pin is then behind, its newer image first seen that day, so the scan lists no move
 #      of it and says it waits for its content, at another target than the issue's.
-#   5. The worker, started again, must close the issue, saying the scan holds the pin for a later target's content.
+#   5. The worker, started again, must close the issue, saying the scan holds the pin for a later target.
 # Every wait has a limit, and one that runs out ends the test with NO VERDICT and what it waited for.
 set -euo pipefail
 H="$(cd "$(dirname "$0")" && pwd)"
@@ -162,7 +162,7 @@ gh_retry issue view "$issue" -R "$R" --json state,stateReason,comments \
 k -n factory logs deploy/github >"$RUN/github.log" 2>/dev/null || true
 last=$(tail -1 "$RUN/issue-after.txt")
 if [[ $state != CLOSED ]]; then verdict FAIL "#$issue, written for $written, is open with $PIN held for $held by scan $s3"; fi
-if grep -q "holds this pin for a later target's content" "$RUN/issue-after.txt"; then
+if grep -q "holds this pin for a later target" "$RUN/issue-after.txt"; then
   verdict PASS "#$issue, written for $written, closed with $PIN held for $held: \"${last#*: }\""
 fi
 verdict FAIL "#$issue closed, but not as ended by the held target: \"${last#*: }\""

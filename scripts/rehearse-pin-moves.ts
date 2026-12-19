@@ -28,10 +28,10 @@ import { promisify } from 'node:util';
 import type { Actions } from '../apps/factory/src/github/actions.ts';
 import { PIN_PREFIX } from '../apps/factory/src/github/branches.ts';
 import type { GitHub } from '../apps/factory/src/github/client.ts';
+import type { PinEdit } from '../apps/factory/src/github/pin-edit.ts';
 import {
   segmentOf as keyOf,
   type PinCommit,
-  type PinEdit,
   type PinSource,
   pinChanges,
 } from '../apps/factory/src/github/pin-guard.ts';

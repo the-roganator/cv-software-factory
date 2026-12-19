@@ -10,7 +10,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { DRY_RUN_NUMBERS_FROM } from '../../src/github/actions.ts';
 import type { DependencyPull } from '../../src/github/dependabot.ts';
 import { workItemMark } from '../../src/github/issue-mark.ts';
-import { joined, type ScanRun } from '../../src/github/scanning.ts';
 import { GitHubWorkerError } from '../../src/github/worker-client.ts';
 import { commitTitle, titleFor } from '../../src/line/agents/agent.ts';
 import { TARGET_MOVED } from '../../src/line/machine.ts';
@@ -29,6 +28,7 @@ import {
   writtenVersion,
 } from '../../src/line/moves.ts';
 import { Queue } from '../../src/line/queue.ts';
+import { joined, type ScanRun } from '../../src/vulnerabilities/read-moves.ts';
 import { MAIN } from './fakes.ts';
 import {
   AGENTS,

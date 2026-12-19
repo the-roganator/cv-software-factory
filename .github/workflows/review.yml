@@ -38,8 +38,8 @@
 # scan's, never the pull request's. The level is not the gate's: policy/line.ts's ENQUEUES says at which level a `move`
 # and a `major` are queued. Working a move out reads the pull request's head, as data, which the job holding the App's
 # key never does: the `move` job does it, with no key of the App's and read-only permissions, from main's whole checkout
-# and its locked dependencies, and hands the gate one answer for each pull request it would judge, `<number>@<head>`. It
-# holds one secret, the scan's state key, from the `scan-state` environment, which only main may use; a caller passes it
+# with no dependency installed, and hands the gate one answer for each pull request it would judge, `<number>@<head>`.
+# It holds one secret, the scan's state key, from the `scan-state` environment, which only main may use; a caller passes it
 # by name, as it passes the review App's. A missing or unreadable answer is no move. Whether the checks pass is not the
 # gate's either: the merge queue requires every required check.
 #
@@ -149,10 +149,16 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.0
-          # The ZAP job's set of tools, so its cache, which caches.yml warms on main: never the gate's.
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          # Without the job's token: mise.lock holds each tool's download and its checksum, so the install asks
+          # GitHub's API nothing.
+          github_token: ""
+          # The ZAP job's set of tools, so its cache, never the gate's. It is read here and never saved: caches.yml
+          # saves it on main, in a job that runs nothing else. A repository that calls this workflow has no such job
+          # for these tools, so there the run on main saves it.
+          cache_save: ${{ github.repository != job.workflow_repository && github.ref == 'refs/heads/main' }}
           install_args: node pnpm
-      - run: pnpm install --frozen-lockfile --ignore-scripts
+      # No dependency is installed: the script imports Node's own modules and this checkout's files alone
+      # (scripts/imports.test.ts), and the pnpm a lockfile's move is made with is mise's.
       - id: moves
         name: Work out the moves
         env:
@@ -200,7 +206,11 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.0
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          github_token: ""
+          # The toolchain's cache is read here and never saved: caches.yml saves it on main, in a job that runs nothing
+          # else. A repository that calls this workflow has no such job for these tools, so there the run on main
+          # saves it.
+          cache_save: ${{ github.repository != job.workflow_repository && github.ref == 'refs/heads/main' }}
           # cosign checks an exact pin's signatures, as scripts/admission-ready.sh does.
           install_args: node cosign
       # A token for checks alone: with it, the gate can post a check run and do nothing else.

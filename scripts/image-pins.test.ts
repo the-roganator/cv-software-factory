@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Docker's official images are pinned by digest, and Dependabot moves the pins it can read. Node is pinned in four
- * Dockerfiles, which Dependabot moves together; a pin left behind runs a different image from the others. Postgres
- * has one pin, its StatefulSet's, which everything else that runs it reads, so that Dependabot's update of it is the
- * whole update. Pins of one image share a name, a major version and a tag suffix (node 24's alpine3.24 and
+ * Docker's official images are pinned by digest, and the scan's moves move the pins. Node is pinned in four
+ * Dockerfiles, which a move of Node moves together; a pin left behind runs a different image from the others. Postgres
+ * has one pin, its StatefulSet's, which everything else that runs it reads, so that the move of it is the whole
+ * update. Pins of one image share a name, a major version and a tag suffix (node 24's alpine3.24 and
  * trixie-slim are two images, and so are Postgres 18 and 19 side by side during an upgrade). Prose is left out.
  * Each is named on Docker Hub, with no registry, as a Dockerfile's FROM or a manifest's image: scripts/ci-images.sh
  * finds them the same way, with Playwright's (below), to copy them into CI's GHCR.
@@ -66,7 +66,7 @@ describe("the pins of Docker's official images", () => {
     expect(postgres.flatMap(([, where]) => where.map(([file]) => file))).toEqual([POSTGRES]);
   });
 
-  it("follow a Dependabot update of Postgres's one pin everywhere it runs", () => {
+  it("follow a move of Postgres's one pin everywhere it runs", () => {
     const pin = pinned(readFileSync(POSTGRES, 'utf-8'));
     const moved = `postgres:18.7-alpine3.24@sha256:${'1'.repeat(64)}`;
     const bump = (file: string) => readFileSync(file, 'utf-8').replace(pin, moved);
@@ -91,8 +91,7 @@ describe("the pins of Docker's official images", () => {
  * the lockfile; the browsers are in its image, pinned once, under the probes and the crawler (Dockerfile.browser), and
  * read from there where the browser tests run (check.yml, the Makefile). The scan's move of the image brings the
  * library with it (`LIBRARIES`, apps/factory/src/vulnerabilities/registry.ts, and the pin step's `moveImage`), in one
- * pull request. Dependabot moves them in one group, but proposes each when it is ready, in a pull request of its own
- * when the other is not (.github/dependabot.yml), and this fails each half.
+ * pull request, and this fails a change that moves either half alone.
  */
 const PLAYWRIGHT = /mcr\.microsoft\.com\/playwright:v(\d+\.\d+\.\d+)-noble@(sha256:[0-9a-f]{64})/g;
 
@@ -148,13 +147,13 @@ describe("Playwright's pins", () => {
 
 /**
  * Node is one release on a laptop, in CI and in the dev container, which take it from mise.toml, and in the images,
- * which pin it. Dependabot moves the images' pins and not mise.toml, which moves by hand, so a Node update fails here
- * until mise.toml moves with it.
+ * which pin it. The scan's move of Node writes mise.toml and the images' pins together (the pin step's `moveNode`); a
+ * change that moves one without the other fails here.
  *
  * The distroless runtime under the console and the factory carries a Node of its own that its tag does not name, so
- * nothing here can check it, and Dependabot moves it by digest in a pull request of its own. When Node moves, see what
- * its pin runs (`docker run --rm --entrypoint /nodejs/bin/node <pin> --version`) and take the digest that runs the new
- * release into the same change.
+ * nothing here can check it: the scan's move of it by digest brings the Node it runs (the pin step's `moveImage`). When
+ * Node moves by hand, see what its pin runs (`docker run --rm --entrypoint /nodejs/bin/node <pin> --version`) and take
+ * the digest that runs the new release into the same change.
  *
  * Playwright's image, which the factory's browser image is built on, carries a Node of its own too, and that moves a
  * major when Playwright's does. So Dockerfile.browser takes that Node out and puts in the Node image's, which is

@@ -8,6 +8,7 @@
  * written by hand to the scan's shape, and are carried from the state and `moves.json` on as a finding's is.
  */
 import { describe, expect, it } from 'vitest';
+import * as POLICY from '../../../../policy/vulnerabilities.ts';
 import { APP, isRoutine, type Move } from '../../src/vulnerabilities/moves.ts';
 import type { Finding } from '../../src/vulnerabilities/sarif.ts';
 import type { ReadTarget } from '../../src/vulnerabilities/scan.ts';
@@ -118,6 +119,8 @@ interface Case {
   /** The symptom each move is sent as, where it is not a vulnerable dependency's. */
   symptom?: string;
   world?: World;
+  /** The table of waits the scan judges by, for a case of a wait: none otherwise. */
+  waits?: POLICY.Waits;
   /** Where each of the scan's moves ends, and the step's own words where it ends short. */
   ends: {
     ends: Carried['ends'];
@@ -228,13 +231,16 @@ const CASES: Case[] = [
     ends: [{ ends: 'pull request', tags: ['code-owned'], wrote: ['Dockerfile', 'mise.lock', 'mise.toml'] }],
   },
   {
-    name: 'the Dockerfile’s runtime stage: its newer image runs a Node younger than mise.toml’s minimum_release_age',
+    name: 'the Dockerfile’s runtime stage: its newer image runs a Node younger than the image’s wait',
     findings: () => [found(T.distroless, {})],
     world: runtimeRuns(
       { ...WORLD, node: [{ version: 'v24.22.3', date: '2026-11-14' }, ...(WORLD.node ?? []).slice(1)] },
       '24.22.3',
     ),
-    // No fix yet, so no move: the scan lists it once mise may install that Node, and the line makes it then.
+    // The table as it is, with slack as long as its longest wait, so content first seen today has waited and the
+    // Node, a day old, alone has not.
+    waits: { ...POLICY.WAITS, slackHours: POLICY.WAITS.major * 24 },
+    // No fix yet, so no move: the scan lists it once that Node has waited its days, and the line makes it then.
     ends: [],
   },
   {
@@ -315,7 +321,7 @@ describe('a move of the app’s, from the scan’s finding to a pull request', (
 
   for (const each of CASES)
     it(`${each.name}${each.gap ? ` (gap: ${each.gap})` : ''}`, async () => {
-      const carried = await carry(each.findings(), TARGETS, each.world ?? WORLD, each.routine);
+      const carried = await carry(each.findings(), TARGETS, each.world ?? WORLD, each.routine, each.waits);
       expect(carried.map((one) => one.move.lane)).toEqual(each.ends.map((end) => end.lane ?? 'line'));
       for (const [i, wanted] of each.ends.entries()) {
         const got = carried[i] as Carried;

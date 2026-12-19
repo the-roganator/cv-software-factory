@@ -15,7 +15,7 @@ resources:
   - rollouts
   - flagd
 
-# Postgres has one pin, its StatefulSet's, so that Dependabot's update of it is the whole update: the factory's admission
+# Postgres has one pin, its StatefulSet's, so that a move of it is the whole update: the factory's admission
 # policy admits the image it names, wherever else the policy is built from. The same for the Postgres exporter's, its
 # Deployment's. And flagd's, its Deployment's, into its own copy.
 replacements:

@@ -3499,7 +3499,7 @@ const MOVE_STATE = {
   wait: () => ['attn', 'ring', S.visitor ? 'Waits on Martin' : 'Waits on you'],
   checks: () => ['signal', 'ring', 'Checks running'], queue: () => ['signal', 'ring', 'In the merge queue'],
   plan: () => ['signal', 'ring', 'In plan'], build: () => ['signal', 'ring', 'In build'], review: () => ['signal', 'ring', 'In review'],
-  opened: () => ['signal', 'ring', 'Opened'], done: () => ['ok', 'check', 'Merged'], gone: () => ['faint', 'dash', 'No longer listed'], day: () => ['faint', 'ring', 'Waits its day'], merged: () => ['ok', 'check', 'Merged, running'], unrun: () => ['signal', 'ring', 'Merged, not running yet'],
+  opened: () => ['signal', 'ring', 'Opened'], done: () => ['ok', 'check', 'Merged'], gone: () => ['faint', 'dash', 'No longer listed'], day: () => ['faint', 'ring', 'Inside its wait'], merged: () => ['ok', 'check', 'Merged, running'], unrun: () => ['signal', 'ring', 'Merged, not running yet'],
   none: () => ['faint', 'dash', 'Nothing to move to'], noroute: () => ['faint', 'dash', 'No route yet'],
 };
 const MOVE_ROUTE = { cluster: () => (S.visitor ? 'Martin’s cluster' : 'Your cluster'), approval: () => (S.visitor ? 'Martin’s approval' : 'Your approval'),
@@ -3598,10 +3598,10 @@ const MOVES = [
     why: 'The app’s move goes down the line as a work item, #1338: its pins are written, then its gates and review, as any change.',
     pins: [['pnpm-lock.yaml', '4.2.0 → 4.2.3']] },
   { key: 'redis', st: 'day', name: 'Redis image', pin: 'deploy/base/cache/redis.yaml:17', from: '8.2.2', to: '8.2.3', c: [0, 1, 2, 0], due: 'in 6 days', h: 140, route: 'worker',
-    why: 'A fix exists, but the scan first saw its digest 14 hours ago, and an image or chart waits a day before it is a move, so a release pulled in its first hours never runs here. It is listed tomorrow.',
+    why: 'A fix exists, but its release is inside its wait. A release waits before it is a move, least where what it clears is most urgent, so one pulled soon after it is published never runs here. It is listed from 12 Nov 04:10 UTC.',
     pins: [['deploy/base/cache/redis.yaml:17', 'image redis 8.2.2 → 8.2.3']] },
   { key: 'syft', st: 'opened', routine: true, name: 'Syft’s image', pin: 'deploy/images/syft/Dockerfile:6', from: 'v1.54.0', to: 'v1.55.1', c: [0, 0, 0, 0], clrNote: 'nothing: a routine update', due: 'none', route: 'worker', pr: 1339,
-    why: 'A routine update, its release three days old. The worker opened #1339 apart from the fixes, so it never holds one up; Dependabot’s own pull request for it is closed once main has the version.',
+    why: 'A routine update, its release seven days old. The worker opened #1339 apart from the fixes, so it never holds one up; Dependabot’s own pull request for it is closed once main has the version.',
     pins: [['deploy/images/syft/Dockerfile:6', 'ARG SYFT_VERSION v1.54.0 → v1.55.1']] },
   { key: 'proxy', st: 'none', name: 'k3d’s proxy', pin: 'mise.lock:141', from: '5.9.0, none newer', c: null, clrNote: 'nothing: no fix yet', due: 'none', route: 'none',
     why: 'Nobody publishes a version without its 8 findings yet (2 High, 5 Medium, 1 Low), so they are counted under No fix yet. The scan looks again each day; a fix starts its deadline.',
@@ -3624,7 +3624,7 @@ const DONE = [
   { key: 'd-postgres', st: 'done', on: '1 Nov', name: 'Postgres', pin: 'deploy/base/store/postgres.yaml:22', from: '18.6-alpine3.24', to: '18.7-alpine3.24', c: [0, 4, 6, 2], route: 'worker', pr: 1191,
     why: 'The worker’s #1191 merged on 31 Oct.' },
   { key: 'd-argocd', st: 'done', on: '29 Oct', name: 'Argo CD chart', pin: 'Makefile:7', from: '10.19.2', to: '10.20.0', c: [0, 0, 0, 0], routine: true, route: 'worker', pr: 1209,
-    why: 'A routine update: the worker’s #1209 merged on 28 Oct, its release three days old.' },
+    why: 'A routine update: the worker’s #1209 merged on 28 Oct, its release seven days old.' },
   { key: 'd-grafana', st: 'gone', on: '24 Oct', name: 'Grafana chart', pin: 'deploy/base/telemetry/grafana.yaml:14', from: '13.2.7', to: '13.5.0', c: [0, 6, 9, 1], route: 'worker', pr: 1180,
     why: 'No longer listed: the next scan named a newer target, 13.7.2, which clears more. The worker closed #1180, and the move goes on under its new target.' },
   { key: 'd-k3s', st: 'done', on: '20 Oct', name: 'k3s and what it brings', pin: 'deploy/k3d/cluster.yaml:8', from: 'v1.36.3+k3s1', to: 'v1.36.4+k3s1', c: [0, 12, 30, 7], route: 'cluster', pr: 1162,
@@ -3737,7 +3737,7 @@ function patchingBody() {
     <p class="help">Everything the factory and the app build or run is scanned every day. A finding with a fix has a deadline by its severity. One row here is one pin to move, and what moving it clears.</p>
     ${c.stale ? `<p class="patch-stale">${glyph('cross')}<span><b>The dependency sense has not read since 9 Nov 05:30 UTC, 33 hours ago.</b> Everything below is that read’s, and may be out of date: a pull request may have merged, or stopped, since. ${v ? 'Martin has been told.' : 'Its log says why; your phone was told at 26 hours.'}</span></p>` : ''}
     <p class="patch-day"><span class="v tone-attn">${glyph('cross')}Scan failed today</span><span>· 04:17 UTC · 41 new High or Critical: 6 have a fix (in 2 moves below), 35 have none yet · <span class="zero">0</span> overdue · <span class="tone-attn">6 due within a day (in 3 moves below)</span></span></p>
-    <p class="patch-day patch-read"><span>Judged: the factory’s ${c.scanStale ? '<span class="tone-attn">8 Nov 23:50 UTC, 38 hours ago</span>' : '04:17 UTC'} · the app’s 04:21 UTC · pull requests read ${c.stale ? '9 Nov 05:30' : '14:05'} UTC · 1 fix waits its day (Redis, below)</span></p>
+    <p class="patch-day patch-read"><span>Judged: the factory’s ${c.scanStale ? '<span class="tone-attn">8 Nov 23:50 UTC, 38 hours ago</span>' : '04:17 UTC'} · the app’s 04:21 UTC · pull requests read ${c.stale ? '9 Nov 05:30' : '14:05'} UTC · 1 release is inside its wait (Redis, below)</span></p>
     ${c.scanStale ? `<p class="patch-stale">${glyph('cross')}<span><b>The factory’s scan was last judged 38 hours ago.</b> Past 36 hours the review gate passes no move, so every factory move below waits until a scan runs again. ${v ? 'Martin has been told.' : 'Your phone was told. Its last run is linked from the line above.'}</span></p>` : ''}
     <div class="pm-head"><span class="pm">${clrHead()}</span></div>
     ${waiting.map(([title, line, rows]) => `<div class="pm-group wait"><h3 class="label">${title} · ${rows.length}</h3><p class="help">${line}</p></div><div class="pm-list">${rows.map(row).join('')}</div>`).join('')}

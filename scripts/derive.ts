@@ -14,10 +14,11 @@
  *
  * Both make it as of one time and with one set of the registries' answers, so a move made later is the same move:
  *
- * - **As of the scan** (`Derivation.asOf`, `moves.json`'s `judged`): pnpm takes no release published later than its
- *   release age before it, whenever it runs, as the scan's own pnpm would have; and the step's clock, by which a Node
- *   release or a tool's is old enough for mise's `minimum_release_age` (`moveNode`, `moveTool`), reads it too. A
- *   release out between the scan and the gate is one neither takes.
+ * - **As of the scan** (`Derivation.asOf`, `moves.json`'s `judged`): pnpm takes no release that had not waited a
+ *   routine update's days by then, whenever it runs, but what the lockfile already holds and a fix's own release on a
+ *   shorter lane (`pnpmAsOf`, `ownExclusions`); and the step's clock, by which a Node release or a tool's has waited
+ *   its move's days (`moveNode`, `moveTool`), reads it too. `mise.toml`'s `minimum_release_age` is `mise upgrade`'s
+ *   alone, and nothing here reads it. A release out between the scan and the gate is one neither takes.
  * - **With the digests the scan was given** (`Derivation.asked`): each tag of an image the scan's step asked its
  *   registry for is answered as the registry answered it then, sealed with what the scan made (github/made.ts), so a
  *   tag the registry has pushed again since moves nothing the gate makes. A tag it never asked is asked now.
@@ -26,6 +27,7 @@ import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { refusingNoAnswer } from '../apps/factory/src/vulnerabilities/registry.ts';
 import { lockedPnpm } from '../apps/runner/scripts/install-pnpm.ts';
 import { type Get, type Mise, type Move, pnpmAsOf, pnpmIn, remembering, writePins } from '../apps/runner/src/pins.ts';
 import { exactText } from './move.ts';
@@ -114,7 +116,7 @@ export interface Derivation {
   pnpm?: string;
   /** The job's read-only token, for GitHub's API alone (`githubGet`); none, and its requests go without one. */
   token?: string | undefined;
-  /** The time it is made as of, in milliseconds: the scan's (`moves.json`'s `judged`). Not given, now. */
+  /** The time it is made as of, in milliseconds: the scan's (`moves.json`'s `judged`). Not given, when it starts. */
   asOf?: number | undefined;
   /**
    * The digest each tag of an image was found at, by `askedKey`: a tag it holds is answered from it, and one it does
@@ -143,17 +145,23 @@ export async function deriveOn(
   const pnpm = derivation.pnpm ?? (await pinnedPnpm());
   // pnpm's and mise's environment is their own: no token, no key, and a home of its own.
   const env = { PATH: `${dirname(pnpm)}:${process.env.PATH ?? ''}`, HOME: home };
-  const { asOf, asked } = derivation;
-  const get: Get = derivation.get ?? githubGet(derivation.token);
+  const { asked } = derivation;
+  // With no time given it is made as of now, and holds the same days.
+  const asOf = derivation.asOf ?? Date.now();
+  // A registry that gives no answer at all is the step's refusal, of its own kind (`refusingNoAnswer`): here, where
+  // the scan's pins job seals the kind and the gate makes the move again. The line's own step (apps/runner/src/
+  // prepare.ts) is not given it on purpose: a step that throws there fails its work item whatever it threw, and
+  // nothing reads a kind.
+  const get: Get = refusingNoAnswer(derivation.get ?? githubGet(derivation.token));
   const digest = remembering(asked, get);
   const tools = {
-    pnpm: asOf === undefined ? pnpmIn(env) : pnpmAsOf(pnpmIn(env), asOf),
+    pnpm: pnpmAsOf(pnpmIn(env), asOf),
     mise: miseIn(env),
     get,
     aside,
     workspace: derivation.workspace,
     digestOf: digest,
-    ...(asOf !== undefined && { now: asOf }),
+    now: asOf,
   };
   for (const move of moves) {
     try {

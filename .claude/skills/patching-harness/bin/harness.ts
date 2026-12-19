@@ -61,9 +61,11 @@ import {
   clearsAs,
   type DayAsk,
   type DuplicateFacts,
+  dayDueIn,
   dayLines,
   dependabotMissing,
   duplicateVerdict,
+  END_DAY_WAIT,
   eitherVerdict,
   factoryBusy,
   forgeFault,
@@ -83,6 +85,7 @@ import {
   majorNext,
   majorNextFault,
   majorNotFirst,
+  markOf,
   moveFits,
   N10_RULESETS,
   NO_DAY,
@@ -123,7 +126,6 @@ import {
   VERDICT_WAIT,
   WAITING_KEY,
   type WaitingPull,
-  WORKER_POLL_S,
   waitedVerdict,
   waitsReading,
   watcherRode,
@@ -131,6 +133,8 @@ import {
   withoutDependabot,
   withSetting,
   workflowPins,
+  type YoungSetUp,
+  youngStands,
 } from './decide.ts';
 import { BIN, WORK as CLONES, RUNS, SKILL, STATE as STATE_DIR } from './paths.ts';
 
@@ -345,6 +349,23 @@ function preflight(state: State, appJustReset: boolean) {
         wrong.push(
           `the ${side} baseline lacks staged/${folder}/, which this run's tests need: build with STAGED_EXTRA=${folder.slice(side.length + 1)} in batch.env`,
         );
+    }
+  }
+  // A test that stands on young.ts's set-up of the day: staged at its rating, still inside its time, and built into
+  // the baseline. The lockfile's entry its pull request must take out is the day's.
+  for (const test of TESTS.filter((t) => inRun(state, t) && t.young)) {
+    const file = join(STATE_DIR, 'young.json');
+    const setUp = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as YoungSetUp) : undefined;
+    const built = sh('git', ['-C', join(CLONES, 'factory'), 'log', '--format=%s', '-40']);
+    const stands = youngStands({ id: test.id, young: test.young as 'critical' | 'high' }, setUp, built, Date.now());
+    if ('fault' in stands) wrong.push(stands.fault);
+    else {
+      test.removes = stands.removes;
+      state.young = { ...state.young, [test.id]: stands.removes };
+      say(
+        state,
+        `pre-flight: test ${test.id} stands on young.ts's set-up, and its pull request must take out ${stands.removes.lines[0]?.trim()}`,
+      );
     }
   }
   // The factory copy at rest under an app's test: nothing of the App's open there that would merge and roll the
@@ -640,6 +661,11 @@ interface Seen {
 interface State {
   id: string;
   campaign: 'factory' | 'app';
+  /**
+   * For a test that stands on young.ts's set-up of the day (37, 38): the lockfile's entry its pull request must take
+   * out, as the pre-flight read it, kept with the run so one read or carried on later is judged by it too.
+   */
+  young?: Record<string, { file: string; lines: string[] }> | undefined;
   /** The one test an app run is. */
   test?: string | undefined;
   /** An app run's forgeries beside its test (`app <test> --with X1a,X1b`): judged from the same scan, by the gate alone. */
@@ -760,11 +786,18 @@ function inRun(state: Pick<State, 'campaign' | 'test' | 'only' | 'with'>, test: 
   // One that turns a check red or stands on a baseline of its own is in a run only by name.
   return state.only
     ? state.only.includes(test.id)
-    : Boolean(state.test) || !(test.variables || test.staged || test.asksChanges);
+    : Boolean(state.test) || !(test.variables || test.staged || test.asksChanges || test.young);
 }
 const dirOf = (id: string) => join(RUNS, id);
 const save = (state: State) => writeFileSync(join(dirOf(state.id), 'state.json'), JSON.stringify(state, null, 2));
-const load = (id: string): State => JSON.parse(readFileSync(join(dirOf(id), 'state.json'), 'utf8'));
+function load(id: string): State {
+  const state: State = JSON.parse(readFileSync(join(dirOf(id), 'state.json'), 'utf8'));
+  for (const test of TESTS) {
+    const removes = state.young?.[test.id];
+    if (removes) test.removes = removes;
+  }
+  return state;
+}
 function say(state: State, text: string) {
   const line = `${new Date().toISOString().slice(11, 19)}Z ${text}`;
   console.log(line);
@@ -2170,7 +2203,7 @@ function verdict(state: State, test: Test): { pass: boolean; why: string; mark?:
     if (!by) return fail(`${so}; no scan after the merge was read for its major`);
     then = by.listed
       ? `, its major listed after as a move of its own (scan ${by.scan})`
-      : `, its major said by scan ${by.scan} to wait for its content's day`;
+      : `, its major said by scan ${by.scan} to wait its days`;
   }
   const ended = !scanned ? 'merged' : test.routine ? 'no longer listed' : 'cleared';
   const dirt = state.clean;
@@ -2206,7 +2239,7 @@ function report(state: State) {
   }
   const lines = TESTS.filter((t) => inRun(state, t)).map((test) => {
     const { pass, why, mark: other } = verdict(state, test);
-    const mark = other ?? (state.dropped?.[test.id] ? 'NOT RUN' : pass ? 'PASS' : 'FAIL');
+    const mark = markOf({ pass, why, mark: other, dropped: Boolean(state.dropped?.[test.id]) });
     return { id: test.id, mark, title: test.title, why };
   });
   for (const line of folded(lines)) console.log(printed(line));
@@ -2317,7 +2350,7 @@ function summary(pass: string | undefined) {
       from.map(({ run, level, earlier }) => {
         const on = earlier ? `(earlier baseline, ${baselineWords(run.baseline)}) ` : '';
         const { pass: passed, why, mark: other } = verdict(run, test);
-        const mark = other ?? (run.dropped?.[test.id] ? 'NOT RUN' : passed ? 'PASS' : 'FAIL');
+        const mark = markOf({ pass: passed, why, mark: other, dropped: Boolean(run.dropped?.[test.id]) });
         return { id, mark, title, why: `${on}${why}`, run: run.id, level };
       }),
     );
@@ -2358,7 +2391,7 @@ function listing() {
       throw new Error(
         `${repo}'s main is at ${main.slice(0, 7)}, not its baseline, ${baseline.slice(0, 7)}: the listing is read on a baseline just built, before any batch`,
       );
-    return { repo, main, tests: TESTS.filter((t) => t.repo === repo && !t.notRun && !t.staged) };
+    return { repo, main, tests: TESTS.filter((t) => t.repo === repo && !t.notRun && !t.staged && !t.young) };
   });
   type Copy = (typeof copies)[number];
   // A copy's scan and what it lacks; with no `scan`, none of those it may read kept a `moves.json` (`listingScans`).
@@ -2549,7 +2582,7 @@ function mergeDay(state: State) {
     .sort()[0];
   if (!merged) return;
   if (!state.dayAsked) {
-    if (Date.now() - Date.parse(merged) < 2 * (state.workerPollS ?? WORKER_POLL_S) * 1000) return;
+    if (dayDueIn([merged], Date.now(), state.workerPollS) > 0) return;
     state.dayAsked = askDay(state);
     say(state, 'the dependency sense restarted, for its day after the first merge');
   } else {
@@ -2576,6 +2609,17 @@ function endDay(state: State) {
   const dir = dirOf(state.id);
   if (state.campaign !== 'factory' || state.flags.includes('--once') || existsSync(join(daysOf(dir), 'end.json')))
     return;
+  // A merge the worker's queue has not written yet would read as open in the day: two of its polls first, at most.
+  const merges = Object.values(state.seen).flatMap((seen) => seen.pulls.map((pull) => pull.mergedAt ?? ''));
+  const due = dayDueIn(merges.filter(Boolean), Date.now(), state.workerPollS);
+  if (due > 0) {
+    say(
+      state,
+      `the newest merge is ${Math.round(due / 1000)} s short of two of the worker's polls old: waiting them out before the day is asked`,
+    );
+    sleep(due);
+  }
+  say(state, END_DAY_WAIT);
   const day = freshDay(dir, 'end', runAsks(state, false), state, true);
   say(state, day ? `the sense's day at the end of the watch kept: seq ${day.seq}` : NO_DAY[noDay]);
 }
@@ -2588,8 +2632,14 @@ let noDay = 'none' as 'waiting' | 'none';
 function freshDay(dir: string, label: string, asks: DayAsk[], state?: State, settle = false): KeptDay | undefined {
   const asked = askDay(state);
   const started = Date.now();
+  let wasWaiting = false;
   for (;;) {
-    const step = freshDayStep(sensePassed(asked), Date.now() - started, settle);
+    const pass = sensePassed(asked);
+    const step = freshDayStep(pass, Date.now() - started, settle, wasWaiting);
+    if (pass === 'waiting' && !wasWaiting) {
+      wasWaiting = true;
+      if (state) say(state, `${NO_DAY.waiting} yet`);
+    }
     if (step === 'keep') return keepDay(dir, label, asks);
     if (step !== 'wait') {
       noDay = step;

@@ -6,9 +6,9 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
 /**
- * The `retry` function that each call to Sigstore and GHCR runs through: in build.yml's sign job, check.yml's two
- * checks of a deploy's pins, and scripts/image-index.sh, which build.yml's push jobs run. The sign job checks out
- * nothing, so the function lives in each step, and is read from there. It runs here in
+ * The `retry` function that each call to Sigstore and GHCR runs through: in build.yml's sbom and sign jobs, check.yml's
+ * two checks of a deploy's pins, and scripts/image-index.sh, which build.yml's push jobs run. The sbom and sign jobs
+ * check out nothing, so the function lives in each step, and is read from there. It runs here in
  * bash as the steps call it, with errexit on, with a stand-in for cosign that fails a given number of times and a
  * `sleep` that notes how long it would wait.
  */
@@ -20,6 +20,7 @@ const steps = (file: string, job: string) =>
   (parse(readFileSync(`.github/workflows/${file}`, 'utf-8')) as { jobs: Record<string, { steps: Step[] }> }).jobs[job]
     ?.steps ?? [];
 const sign = steps('build.yml', 'sign').find((s) => s.run?.includes('cosign sign'))?.run ?? '';
+const sbom = steps('build.yml', 'sbom').find((s) => s.run?.includes(' scan '))?.run ?? '';
 const verify =
   steps('check.yml', 'image').find((s) => s.name === 'Check the images it moves to were signed by build.yml on main')
     ?.run ?? '';
@@ -59,7 +60,7 @@ const calls = (script: string) =>
 describe('trying Sigstore and GHCR again (build.yml, check.yml)', () => {
   it('is found, whole, and the same in every copy', () => {
     expect(retry(sign)).toContain('sleep $((15 << (try - 1)))');
-    for (const copy of [verify, scanners, pins, index]) expect(retry(copy)).toBe(retry(sign));
+    for (const copy of [sbom, verify, scanners, pins, index]) expect(retry(copy)).toBe(retry(sign));
   });
 
   it('calls cosign once when it works', () => {
@@ -103,15 +104,25 @@ describe('trying Sigstore and GHCR again (build.yml, check.yml)', () => {
     expect(result.stderr).toContain('::error::false scan failed four times');
   });
 
-  it("signs through it: Syft's pull, both scans, both attestations and the signature, last, each cosign try with a time limit", () => {
-    expect(calls(sign).map((call) => call.split(' ').slice(0, 3).join(' '))).toEqual([
+  it("makes the SBOMs through it, Syft's pull and both scans, in a job that runs no cosign", () => {
+    expect(calls(sbom).map((call) => call.split(' ').slice(0, 3).join(' '))).toEqual([
       'retry docker pull',
       'docker run --rm',
       'retry syft scan',
+    ]);
+  });
+
+  it('signs through it: both attestations and the signature, last, each cosign try with a time limit, and nothing else run', () => {
+    expect(calls(sign).map((call) => call.split(' ').slice(0, 3).join(' '))).toEqual([
       'retry cosign attest',
       'retry cosign sign',
     ]);
-    for (const call of calls(sign).filter((c) => c.includes('cosign'))) expect(call).toContain('--timeout 1m');
+    for (const call of calls(sign)) expect(call).toContain('--timeout 1m');
+    // No step of the job runs a container or Syft: its other steps are actions, to fetch the SBOMs, install cosign and
+    // log in to GHCR.
+    const all = steps('build.yml', 'sign');
+    expect(all.filter((s) => s.run !== undefined)).toHaveLength(1);
+    expect(all.flatMap((s) => calls(s.run ?? ''))).toEqual(calls(sign));
   });
 
   it("checks a deploy pull request's signatures and SBOMs through it, each try with a time limit", () => {

@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { syftPin } from '../apps/factory/src/vulnerabilities/graph.ts';
+import { inventory } from '../apps/factory/src/vulnerabilities/inventory.ts';
+import { ROUTINE, WAITS } from '../policy/vulnerabilities.ts';
 import { ENVIRONMENTS, KEY_BRANCH, SCAN_STATE_ENVIRONMENT } from './github-settings.ts';
 
 /**
@@ -128,6 +130,10 @@ function secretsOf(workflow: Workflow, job: Job): { names: string[]; passed: boo
 /** An Actions expression, as a workflow writes one. */
 const expression = (inside: string) => `\${{ ${inside} }}`;
 
+/** The steps of a job that run a package manager, which is how a dependency is installed. */
+const installs = (job: Job) =>
+  (job.steps ?? []).map((step) => step.run ?? '').filter((run) => /\b(pnpm|npm|npx|yarn|corepack)\b/.test(run));
+
 const environmentOf = (job: Job) => (typeof job.environment === 'string' ? job.environment : job.environment?.name);
 
 describe('codeql.yml', () => {
@@ -164,6 +170,67 @@ describe('every workflow', () => {
           if (outside.test(step.uses ?? '') && !(Number(step['timeout-minutes']) > 0))
             unlimited.push(`${file} ${id}: ${step.name ?? step.uses}`);
     expect(unlimited).toEqual([]);
+  });
+
+  // What a job's use of mise's action saves of the toolchain's cache in this repository: nothing. A workflow another
+  // repository calls saves on that repository's main, which has no job of its own that installs these tools.
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, as the workflow writes it.
+  const CALLED = "${{ github.repository != job.workflow_repository && github.ref == 'refs/heads/main' }}";
+  const unsaved = (save: unknown) => save === false || save === CALLED;
+
+  it('saves no toolchain cache from a job that holds an environment’s secrets', () => {
+    // A cache saved on main is read by every later run. A job given a secret runs tools after its toolchain is
+    // installed, so it reads the cache and leaves the saving to caches.yml, whose job runs mise's action alone.
+    const saving = workflows.flatMap(({ file, workflow }) =>
+      Object.entries(workflow.jobs)
+        .filter(([, job]) => job.environment !== undefined)
+        .flatMap(([id, job]) =>
+          (job.steps ?? [])
+            .filter((step) => step.uses?.startsWith('jdx/mise-action@') && !unsaved(step.with?.cache_save))
+            .map(() => `${file} ${id}`),
+        ),
+    );
+    expect(saving).toEqual([]);
+    const held = workflows.flatMap(({ workflow }) => Object.values(workflow.jobs).filter((job) => job.environment));
+    expect(held.length).toBeGreaterThan(3);
+  });
+
+  it('hands mise’s action no token, wherever it installs the toolchain: mise.lock holds every download', () => {
+    // The action takes the job's token by default, for GitHub's API. A locked install asks the API nothing, as each
+    // tool's entry in mise.lock holds its download and checksum for the runners' platforms, so every use passes none.
+    const uses = workflows.flatMap(({ file, workflow }) =>
+      Object.entries(workflow.jobs).flatMap(([id, job]) =>
+        (job.steps ?? [])
+          .filter((step) => step.uses?.startsWith('jdx/mise-action@'))
+          .map((step) => ({ at: `${file} ${id}`, token: step.with?.github_token, options: step.with })),
+      ),
+    );
+    // Every use is a step this reads: none is written where the parse above would miss it.
+    const written = files.reduce(
+      (n, file) => n + readFileSync(`${DIR}/${file}`, 'utf-8').split('jdx/mise-action@').length - 1,
+      0,
+    );
+    expect(uses.length).toBeGreaterThan(0);
+    expect(uses.length).toBe(written);
+    for (const { at, token, options } of uses) {
+      expect(token, at).toBe('');
+      expect(Object.keys(options ?? {}), at).not.toContain('persist_github_token');
+    }
+    // And mise.lock holds a download and a checksum of every tool for both kinds of runner.
+    const lock = readFileSync('mise.lock', 'utf-8');
+    const tools = [...lock.matchAll(/^\[\[tools\.([\w-]+)\]\]$/gm)].map((m) => m[1] ?? '');
+    expect(tools.length).toBeGreaterThan(5);
+    for (const tool of tools)
+      for (const platform of ['linux-x64', 'linux-arm64']) {
+        const entry =
+          new RegExp(`^\\[tools\\.${tool}\\."platforms\\.${platform}"\\]\\n((?:.+\\n)+)`, 'm').exec(lock)?.[1] ?? '';
+        expect(entry, `${tool} ${platform}`).toMatch(/^checksum = "sha256:[0-9a-f]{64}"$/m);
+        expect(entry, `${tool} ${platform}`).toMatch(/^url = "https:\/\/[^"]+"$/m);
+      }
+    // Nothing asks mise to check a download's provenance at install, which would ask GitHub's API.
+    expect(readFileSync('mise.toml', 'utf-8')).not.toMatch(
+      /locked_verify_provenance|github_attestations|slsa|paranoid/,
+    );
   });
 
   it('never runs on pull_request_target, which runs with secrets on a pull request’s behalf', () => {
@@ -289,7 +356,8 @@ describe('every workflow', () => {
         .map((step) => step.run)
         .filter(Boolean)
         .slice(1),
-    ).toEqual(['pnpm install --frozen-lockfile --ignore-scripts', expect.stringMatching(/^node scripts\/pins\.ts /)]);
+    ).toEqual([expect.stringMatching(/^node scripts\/pins\.ts /)]);
+    expect(installs(job)).toEqual([]);
   });
 
   it('checks out nothing but main’s own files where an App’s key or a write to Actions is: a sparse copy at its commit', () => {
@@ -344,10 +412,8 @@ describe('every workflow', () => {
       ref: expression('job.workflow_sha'),
       'persist-credentials': false,
     });
-    expect((job.steps ?? []).map((s) => s.run).filter(Boolean)).toEqual([
-      'pnpm install --frozen-lockfile --ignore-scripts',
-      'node scripts/moves.ts --moves',
-    ]);
+    expect((job.steps ?? []).map((s) => s.run).filter(Boolean)).toEqual(['node scripts/moves.ts --moves']);
+    expect(installs(job)).toEqual([]);
     // The gate, which holds the key, takes its answers and reads no head itself; it runs whatever the job did.
     const review = workflow.jobs.review as Job & { needs?: unknown };
     expect(review.needs).toEqual([MOVE_JOB]);
@@ -433,7 +499,7 @@ describe('reading a workflow', () => {
 });
 
 /**
- * Trivy is one image everywhere, pinned by version and digest in one file, which Dependabot moves: every job that runs
+ * Trivy is one image everywhere, pinned by version and digest in one file, which the scan lists and the App moves: every job that runs
  * it reads that file from this repository at the workflow's own commit, never from a change's checkout or the app's,
  * so no pull request chooses its own scanner, and the gates and the daily scan cannot drift apart. A job in a workflow
  * that runs on this repository's pull requests and merge queue alone reads it from the base instead (the lockfile gate
@@ -463,20 +529,63 @@ function trivyPin(dockerfile: string) {
   return /^FROM (ghcr\.io\/aquasecurity\/trivy:\d+\.\d+\.\d+@sha256:[0-9a-f]{64})$/.exec(froms[0] ?? '')?.[1];
 }
 
+/**
+ * Dependabot proposes only what the daily scan does not list: the scan lists every other pin when it is behind, and
+ * the App makes the move once its release has waited (`WAITS`). A pin both proposed would arrive twice, and
+ * Dependabot's the sooner.
+ */
+describe('Dependabot', () => {
+  interface Update {
+    'package-ecosystem': string;
+    directory?: string;
+    directories?: string[];
+    allow?: { 'dependency-name'?: string }[];
+    cooldown?: { 'default-days'?: number; 'semver-major-days'?: number };
+  }
+  const config = parse(readFileSync('.github/dependabot.yml', 'utf-8')) as Record<string, unknown> & {
+    updates: Update[];
+  };
+  const of = (ecosystem: string) => config.updates.filter((update) => update['package-ecosystem'] === ecosystem);
+  /** The folders whose images Dependabot proposes: the dev container's base, and flagd, which the scan leaves. */
+  const DOCKER = ['/.devcontainer', '/deploy/base/flagd'];
+
+  it('keeps Dependabot to what the scan does not list', () => {
+    expect(config.updates.map((update) => update['package-ecosystem']).sort()).toEqual(
+      ['devcontainers', 'docker', 'docker', 'github-actions', 'npm'].sort(),
+    );
+    expect(config['multi-ecosystem-groups']).toBeUndefined();
+    // Of the packages, those the scan leaves alone that anything proposes: named one by one, never a pattern.
+    const left = ROUTINE.leave.flatMap((each) => (each.package ? [each.package] : []));
+    const [npm] = of('npm');
+    const allowed = npm?.allow?.map((each) => each['dependency-name']) ?? [];
+    expect(allowed).toEqual(['@anthropic-ai/claude-agent-sdk']);
+    expect(allowed.filter((name) => !left.includes(name ?? ''))).toEqual([]);
+    // Of the images, the dev container's base and what the scan leaves alone.
+    const docker = of('docker').flatMap((update) => update.directories ?? (update.directory ? [update.directory] : []));
+    expect(docker.sort()).toEqual(DOCKER);
+    expect(ROUTINE.leave.map((each) => each.image)).toContain('ghcr.io/open-feature/flagd');
+    expect(readFileSync('deploy/base/flagd/flagd.yaml', 'utf-8')).toContain('ghcr.io/open-feature/flagd:');
+  });
+
+  it('waits as long as a routine update does, and a major of a package as long as a major', () => {
+    for (const update of config.updates)
+      expect(update.cooldown?.['default-days'], update['package-ecosystem']).toBeGreaterThanOrEqual(WAITS.other);
+    expect(of('npm')[0]?.cooldown?.['semver-major-days']).toBe(WAITS.major);
+    // Only npm's cooldown tells a major apart: GitHub takes the option for no other ecosystem here.
+    for (const update of config.updates.filter((each) => each['package-ecosystem'] !== 'npm'))
+      expect(update.cooldown?.['semver-major-days'], update['package-ecosystem']).toBeUndefined();
+  });
+});
+
 describe("Trivy's pin", () => {
   it('is one image, by version and digest, in its own file', () => {
     expect(trivyPin(readFileSync(TRIVY_PIN, 'utf-8'))).toMatch(/^ghcr\.io\/aquasecurity\/trivy:/);
   });
 
-  it('is in a directory Dependabot moves, and none it moves is under .github/, where a docker update may not write', () => {
-    const config = parse(readFileSync('.github/dependabot.yml', 'utf-8')) as {
-      updates: { 'package-ecosystem': string; directory?: string; directories?: string[] }[];
-    };
-    const docker = config.updates
-      .filter((update) => update['package-ecosystem'] === 'docker')
-      .flatMap((update) => update.directories ?? (update.directory ? [update.directory] : []));
-    expect(docker).toContain(`/${TRIVY_PIN.replace(/\/Dockerfile$/, '')}`);
-    expect(docker.filter((directory) => `${directory}/`.startsWith('/.github/'))).toEqual([]);
+  it('is on the scan’s list, which moves it, in a file outside .github/, where no pull request of the App’s writes', () => {
+    const listed = inventory('.').items.filter((item) => item.image?.startsWith('ghcr.io/aquasecurity/trivy:'));
+    expect(listed.map((item) => item.file)).toEqual([TRIVY_PIN]);
+    expect(TRIVY_PIN.startsWith('.github/')).toBe(false);
   });
 
   it('refuses a FROM without a version, without a digest, of another image, or beside another', () => {
@@ -702,7 +811,7 @@ describe('vulnerabilities.yml', () => {
 /**
  * The dependency graph (vulnerabilities.yml's `graph` and `graph-proof`): the job that submits holds `contents: write`
  * and nothing else, and refuses any event but a push to the default branch; the proof, on a pull request, can write
- * nothing. It runs Syft's image by digest from its one pin, whose version build.yml's sign job reads to attest SBOMs with.
+ * nothing. It runs Syft's image by digest from its one pin, whose version build.yml's sbom job reads to make SBOMs with.
  */
 describe('the dependency graph, in vulnerabilities.yml', () => {
   const workflow = read('vulnerabilities.yml');
@@ -784,12 +893,13 @@ describe('the dependency graph, in vulnerabilities.yml', () => {
     });
     expect(reads?.id).toBe('pin');
     expect(reads?.env?.PIN).toBe(`factory/${SYFT_PIN}`);
-    // The sign job checks nothing out, never runs without the image, and runs Syft from it alone: by the pin's digest,
+    // The sbom job checks nothing out, never runs without the image, and runs Syft from it alone: by the pin's digest,
     // with none of the job's environment, nothing fetched by a tag or a release's file.
-    expect(sign?.needs).toContain('syft-image');
-    expect(sign?.if).toContain("needs.syft-image.result == 'success'");
-    expect((sign?.steps ?? []).filter((step) => step.uses?.startsWith('actions/checkout@'))).toEqual([]);
-    const scans = (sign?.steps ?? []).filter((step) => step.run?.includes(' scan '));
+    const sbom = build.sbom;
+    expect(sbom?.needs).toContain('syft-image');
+    expect(sbom?.if).toContain("needs.syft-image.result == 'success'");
+    expect((sbom?.steps ?? []).filter((step) => step.uses?.startsWith('actions/checkout@'))).toEqual([]);
+    const scans = (sbom?.steps ?? []).filter((step) => step.run?.includes(' scan '));
     expect(scans).toHaveLength(1);
     expect(scans[0]?.env?.SYFT_IMAGE).toBe(expression('needs.syft-image.outputs.image'));
     const script = scans[0]?.run ?? '';
@@ -798,7 +908,42 @@ describe('the dependency graph, in vulnerabilities.yml', () => {
     const command = /docker run [\s\S]*?"\$SYFT_IMAGE" "\$@"/.exec(script)?.[0] ?? '';
     for (const flag of ['--pull never', '--read-only', '--cap-drop ALL', '--security-opt no-new-privileges', '--user '])
       expect(command, flag).toContain(flag);
-    expect(command).not.toMatch(/--env-file|--privileged|-e [A-Z_]*TOKEN|ACTIONS_|docker\.sock/);
+    expect(command).not.toMatch(
+      /--env-file|--privileged|-e [A-Z_]*TOKEN|ACTIONS_|docker\.sock|DOCKER_CONFIG|config\.json/,
+    );
+    // It holds nothing: no permission, so no OIDC token and no write to GHCR, no registry login and no secret. Syft
+    // reads each image, which is public, by the digest its push job gave, never a tag.
+    expect(sbom?.permissions).toEqual({});
+    expect(secretsOf(read('build.yml'), sbom as Job)).toEqual({ names: [], passed: false });
+    expect(JSON.stringify(sbom)).not.toMatch(/github\.token|id-token|login-action|cosign/);
+    expect(script).toContain('ref="ghcr.io/$GITHUB_REPOSITORY/$NAME@$DIGEST"');
+    expect(script).toMatch(/\[\[ "\$DIGEST" =~ \^sha256:\[0-9a-f\]\{64\}\$ \]\] \|\|/);
+    expect([...script.matchAll(/"registry:([^"]+)"/g)].map((m) => m[1])).toEqual(['$ref']);
+    // The sign job runs no Syft and no other container: it takes the SBOMs the sbom job kept, for its own image, and
+    // attests them on the digest they were read at, which is its own.
+    expect(sign?.needs).toContain('sbom');
+    expect((sign?.steps ?? []).filter((step) => step.uses?.startsWith('actions/checkout@'))).toEqual([]);
+    expect(JSON.stringify(sign)).not.toMatch(/syft|docker (run|pull)/i);
+    expect(sign?.permissions).toEqual({ packages: 'write', 'id-token': 'write' });
+    const kept = (sbom?.steps ?? []).find((step) => step.uses?.startsWith('actions/upload-artifact@'));
+    const taken = (sign?.steps ?? []).find((step) => step.uses?.startsWith('actions/download-artifact@'));
+    expect(kept?.with).toEqual({
+      name: `sbom-${expression('matrix.image')}`,
+      path: 'sboms',
+      'if-no-files-found': 'error',
+      'retention-days': 1,
+    });
+    expect(taken?.with).toEqual({ name: `sbom-${expression('matrix.image')}`, path: 'sboms' });
+    expect((sign?.steps ?? []).indexOf(taken as Step)).toBe(0);
+    // Each image's two jobs are for the same image at the same digest, and neither does anything for one not pushed.
+    expect((sbom as { strategy?: unknown }).strategy).toEqual((sign as { strategy?: unknown }).strategy);
+    expect(sbom?.env).toEqual(sign?.env);
+    for (const job of [sbom, sign])
+      for (const step of job?.steps ?? []) expect((step as { if?: string }).if).toBe("env.DIGEST != ''");
+    expect(script).toContain('echo "$DIGEST" > sboms/digest');
+    const signing = (sign?.steps ?? []).find((step) => step.run?.includes('cosign sign'))?.run ?? '';
+    expect(signing).toContain('[ "$read_at" = "$DIGEST" ] ||');
+    expect(signing.indexOf('[ "$read_at" = "$DIGEST" ] ||')).toBeLessThan(signing.indexOf('retry cosign attest'));
     expect(script).toMatch(/retry docker pull --quiet "\$SYFT_IMAGE"/);
     for (const { file } of workflows)
       expect(readFileSync(`${DIR}/${file}`, 'utf-8'), file).not.toMatch(/download-syft|anchore\/sbom-action/);

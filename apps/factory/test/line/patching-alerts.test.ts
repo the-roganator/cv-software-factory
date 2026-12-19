@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { PayloadOf } from '@software-factory/events';
+import { ASKS_NOTHING, asksNothing, type PayloadOf, PIN_REFUSALS } from '@software-factory/events';
 import { describe, expect, it } from 'vitest';
 import { SCAN_CLOCK_SKEW_MS, SCAN_MAX_AGE_HOURS } from '../../../../policy/vulnerabilities.ts';
 import {
@@ -649,6 +649,31 @@ describe('a move tried and stopped', () => {
     );
     addDay(tally, day, READ);
     expect(tally.kinds['move-stopped']).toBe(0);
+  });
+
+  it.each(ASKS_NOTHING)(
+    'counts no stop for a move the pin step refused as %s, and still tells of its deadline',
+    (refusal) => {
+      const tally = emptyPatchingTally();
+      // A young one's is an issue opened before the watch stopped opening them, still open. None stops anything.
+      const issue = open(1211, { kind: 'issue', issue: 'refused', refusal });
+      addDay(
+        tally,
+        { ...DAY, repositories: DAY.repositories.map((r, i) => ({ ...r, pulls: i === 0 ? [issue] : [] })) },
+        READ,
+      );
+      expect(tally.kinds['move-stopped']).toBe(0);
+      // The day lists its move with its deadline whatever stands for it, and no signal is read: he hears when it is due.
+      // The sidecar is due at 04:57 on 12 November.
+      judgeDeadlines(tally, at('2026-11-12T05:00:00Z'));
+      expect(tally.kinds['move-overdue']).toBe(1);
+    },
+  );
+
+  it.each(PIN_REFUSALS)('counts a stop for a move refused as %s unless its kind asks nothing of him', (refusal) => {
+    const tally = emptyPatchingTally();
+    addDay(tally, withPulls([open(1211, { kind: 'issue', issue: 'refused', refusal })]), READ);
+    expect(tally.kinds['move-stopped']).toBe(asksNothing(refusal) ? 0 : 1);
   });
 
   it('says nothing of a conflict with main, which the pin watch makes again on its head', () => {

@@ -582,7 +582,7 @@ export const SETTLED_DAYS = 28;
  *
  * In the public view a lockfile's move's package is left out, and a pull request or issue that carries one, but for
  * one merged, is `withheld`: no number, its times to the day, and, while it waits on Martin, nothing of what it waits
- * for.
+ * for; an issue for a refusal that asks nothing of him (`ASKS_NOTHING`) keeps that and its kind.
  */
 const patchPull = z
   .strictObject({
@@ -636,7 +636,7 @@ const patchPull = z
 
 /**
  * A pin whose fix exists and is no move today, as `moves.json`'s `waiting` gives it (moves.ts's `Waiting`): its
- * content's day (`content`, with the target and when it comes due) or no release better than the pin (`no-better`).
+ * wait (`content`, with the target and when it comes due) or no release better than the pin (`no-better`).
  * Never a lockfile's.
  */
 const patchingWaiting = z.strictObject({

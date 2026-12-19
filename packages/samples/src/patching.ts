@@ -79,6 +79,7 @@ const TOKENS = { name: '@example/tokens', from: '3.0.1', to: '3.0.2', line: 2140
 const WS = { name: '@example/ws', from: '8.18.2', to: '8.18.3', line: 2211 };
 const SDK = { name: '@example/agent-sdk', from: '0.4.2', to: '0.4.3', line: 96 };
 const HOOKS = { name: '@example/hooks', from: '2.2.1', to: '2.2.2', line: 1530 };
+const RETRY = { name: '@example/retry', from: '4.1.0', to: '4.1.1', line: 1874 };
 const WS_LIB = { name: '@example/ws-lib', from: '1.6.0', to: '1.6.2', line: 2215 };
 
 /** The factory's moves on the last morning. */
@@ -252,6 +253,7 @@ const FACTORY_MOVES: Move[] = [
   lockfile(WS, { clears: counts(0, 1, 0, 0), lane: 'worker', deadline: '2026-10-09T04:16:00.000Z' }),
   lockfile(SDK, { clears: counts(0, 1, 0, 0), lane: 'issue', deadline: '2026-10-12T04:16:00.000Z' }),
   lockfile(HOOKS, { clears: none, lane: 'worker' }),
+  lockfile(RETRY, { clears: none, lane: 'worker' }),
   {
     name: 'example/cluster-proxy',
     pins: [{ file: 'mise.lock', line: 141 }],
@@ -413,6 +415,15 @@ const FACTORY_PULLS: Pull[] = [
     state: 'open',
     issue: 'refused',
     refusal: 'provenance',
+  },
+  {
+    kind: 'issue',
+    number: 1214,
+    moves: [carries(LOCKFILE, RETRY.name)],
+    opened: '2026-10-05T04:42:00.000Z',
+    state: 'open',
+    issue: 'refused',
+    refusal: 'unanswered',
   },
   // Settled since the day before: one merged, one at a lockfile, and one the worker closed for a newer target.
   {

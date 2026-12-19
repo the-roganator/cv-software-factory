@@ -114,6 +114,9 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.0
+          # Without the job's token: mise.lock holds each tool's download and its checksum, so the install asks
+          # GitHub's API nothing.
+          github_token: ""
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           install_args: crane
       - id: bases
@@ -192,6 +195,7 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.0
+          github_token: ""
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           install_args: crane
       - id: bases
@@ -292,10 +296,11 @@ jobs:
       - id: push
         run: scripts/image-index.sh factory factory-browser factory-runner
 
-  # Syft's image is pinned once, by version and digest, in deploy/images/syft/Dockerfile, and the sign job runs it by that
+  # Syft's image is pinned once, by version and digest, in deploy/images/syft/Dockerfile, and the sbom job runs it by that
   # digest, as the dependency graph does: read here from this workflow's own commit, so Dependabot's bump of that file is
-  # the whole change. A job of its own, so that no checkout happens where the OIDC token can be asked for: a sparse
-  # checkout of that one file, with no credentials, and nothing of it runs. Only the image's name, tag and digest leave it.
+  # the whole change. A job of its own, so that no checkout happens where Syft runs or where the OIDC token can be asked
+  # for: a sparse checkout of that one file, with no credentials, and nothing of it runs. Only the image's name, tag and
+  # digest leave it.
   syft-image:
     name: Syft's image
     runs-on: ubuntu-24.04
@@ -330,19 +335,115 @@ jobs:
           echo "image=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
           echo "Syft's image ${BASH_REMATCH[1]}, from $PIN"
 
-  # Signs each image the jobs above pushed, by digest, and attests an SBOM of each of its platforms, made by Syft. Jobs
-  # of their own, so that only they can ask for the workflow's OIDC token, and nothing an image's build runs ever can:
-  # one for each image, side by side. A brief failure of Sigstore's or GHCR's is tried again within the job; if one
-  # still fails, its image is in GHCR unsigned, and the deploy watch will not propose it until it is run again.
-  sign:
-    name: sign
+  # An SBOM of each platform of each image the jobs above pushed, made by Syft and kept as an artifact for the sign job
+  # to attest. A job of its own, which holds nothing: no permission, no registry login and no identity to sign with.
+  # The images are public, so Syft reads each as anyone does, by the digest its push job gave and never by a tag. One
+  # for each image, side by side.
+  sbom:
+    name: SBOM
     needs: [push-console, push-factory, syft-image]
     # Never without Syft's image, by its pin's digest: nothing else makes the SBOMs.
     if: ${{ !cancelled() && needs.syft-image.result == 'success' && (needs.push-console.result == 'success' || needs.push-factory.result == 'success') }}
     runs-on: ubuntu-24.04
-    # Room for every try: Syft's pull and the two scans, four tries each, three cosign calls of four one-minute tries
-    # each, and up to 105 seconds of waiting between each call's tries.
+    # Room for every try: Syft's pull and the two scans, four tries each, with up to 105 seconds of waiting between
+    # each call's tries.
     timeout-minutes: 30
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [console, factory, factory-browser, factory-runner]
+        include:
+          - image: console
+            push: push-console
+          - image: factory
+            push: push-factory
+          - image: factory-browser
+            push: push-factory
+          - image: factory-runner
+            push: push-factory
+    env:
+      # Only what its group's push job output, when it finished: every index of the group made, from builds that all
+      # finished. An image it did not make has none, and its job does nothing.
+      DIGEST: ${{ needs[matrix.push].result == 'success' && needs[matrix.push].outputs[matrix.image] || '' }}
+    steps:
+      - if: env.DIGEST != ''
+        env:
+          NAME: ${{ matrix.image }}
+          SYFT_IMAGE: ${{ needs.syft-image.outputs.image }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::$NAME has no digest: $DIGEST"; exit 1; }
+          [[ "$SYFT_IMAGE" =~ ^ghcr\.io/anchore/syft:v[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$ ]] ||
+            { echo "::error::Syft's image is not pinned by digest: $SYFT_IMAGE"; exit 1; }
+          ref="ghcr.io/$GITHUB_REPOSITORY/$NAME@$DIGEST"
+          # GHCR fails now and then (a 500, a dropped connection) and answers again soon after. Each call to it gets
+          # four tries, 15, 30 and 60 seconds apart, and no more: an outage that lasts longer, or a failure that is not
+          # its own, still fails the job, once it has been tried four times. The sign job's copy, which
+          # scripts/build-signing.test.ts runs.
+          retry() {
+            local try
+            for try in 1 2 3 4; do
+              "$@" && return 0
+              [ "$try" -lt 4 ] || break
+              echo "::warning::${1##*/} $2 failed (try $try of 4); trying again in $((15 << (try - 1)))s" >&2
+              sleep $((15 << (try - 1)))
+            done
+            echo "::error::${1##*/} $2 failed four times" >&2
+            return 1
+          }
+          # Syft from its image, by the pin's digest, pulled once. Each scan runs it as the dependency graph does: as the
+          # runner's user, read-only, with no capabilities and none to gain, and none of the job's environment. It is
+          # given no registry login: the images are public, and it reads GHCR as anyone does. It keeps the layers it
+          # pulls in a directory of the runner's, which goes when it ends, and writes its SBOM here.
+          retry docker pull --quiet "$SYFT_IMAGE"
+          mkdir sboms
+          syft() {
+            local layers status=0
+            layers=$(mktemp -d "$RUNNER_TEMP/syft-XXXXXX")
+            docker run --rm --pull never --read-only --cap-drop ALL --security-opt no-new-privileges \
+              --user "$(id -u):$(id -g)" -e HOME=/tmp -e TMPDIR=/tmp -e SYFT_CHECK_FOR_APP_UPDATE=false \
+              -v "$layers:/tmp" -v "$PWD/sboms:/out" "$SYFT_IMAGE" "$@" || status=$?
+            rm -rf "$layers"
+            return "$status"
+          }
+          # One SBOM for each platform, made side by side: Syft pulls each platform's layers, which is most of the time.
+          scans=()
+          for arch in amd64 arm64; do
+            retry syft scan --quiet --platform "linux/$arch" "registry:$ref" --output "spdx-json=/out/sbom-$arch.spdx.json" &
+            scans+=("$!")
+          done
+          # Every scan is waited for, so a failure of each is reported, and nothing is kept unless both finished.
+          failed=0
+          for scan in "${scans[@]}"; do wait "$scan" || failed=1; done
+          [ "$failed" = 0 ] || exit 1
+          # The digest they were read at, beside them: the sign job attests them on that digest and no other.
+          echo "$DIGEST" > sboms/digest
+          echo "$ref: an SBOM of each platform made"
+      - if: env.DIGEST != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 5
+        with:
+          name: sbom-${{ matrix.image }}
+          path: sboms
+          if-no-files-found: error
+          retention-days: 1
+
+  # Signs each image the jobs above pushed, by digest, and attests the SBOM of each of its platforms that the sbom job
+  # made, as this workflow's. Jobs of their own, so that only they can ask for the workflow's OIDC token, and nothing an
+  # image's build runs ever can, nor Syft: they run cosign and nothing else. One for each image, side by side, and
+  # whatever became of another image's SBOMs: an image whose own were not made has none to download, and its job fails
+  # before it signs. A brief failure of Sigstore's or GHCR's is tried again within the job; if one still fails, its
+  # image is in GHCR unsigned, and the deploy watch will not propose it until it is run again: this job alone within a
+  # day, while the SBOMs it attests are kept, and the whole workflow after.
+  sign:
+    name: sign
+    needs: [push-console, push-factory, sbom]
+    if: ${{ !cancelled() && (needs.push-console.result == 'success' || needs.push-factory.result == 'success') }}
+    runs-on: ubuntu-24.04
+    # Room for every try: three cosign calls of four one-minute tries each, and up to 105 seconds of waiting between
+    # each call's tries.
+    timeout-minutes: 20
     permissions:
       packages: write # cosign keeps the signatures and attestations beside the images
       id-token: write # the workflow's identity, which Fulcio certifies
@@ -364,6 +465,13 @@ jobs:
       # finished. An image it did not make has none, and its job does nothing.
       DIGEST: ${{ needs[matrix.push].result == 'success' && needs[matrix.push].outputs[matrix.image] || '' }}
     steps:
+      # The image's SBOMs, as the sbom job kept them. With none, the step fails, and nothing of the image is signed.
+      - if: env.DIGEST != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 5
+        with:
+          name: sbom-${{ matrix.image }}
+          path: sboms
       - if: env.DIGEST != ''
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
@@ -377,13 +485,16 @@ jobs:
       - if: env.DIGEST != ''
         env:
           NAME: ${{ matrix.image }}
-          SYFT_IMAGE: ${{ needs.syft-image.outputs.image }}
         run: |
           set -euo pipefail
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::$NAME has no digest: $DIGEST"; exit 1; }
-          [[ "$SYFT_IMAGE" =~ ^ghcr\.io/anchore/syft:v[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$ ]] ||
-            { echo "::error::Syft's image is not pinned by digest: $SYFT_IMAGE"; exit 1; }
           ref="ghcr.io/$GITHUB_REPOSITORY/$NAME@$DIGEST"
+          # The SBOMs are of this digest, each a file with something in it.
+          read_at=$(cat sboms/digest)
+          [ "$read_at" = "$DIGEST" ] || { echo "::error::$NAME's SBOMs were read at $read_at, not $DIGEST"; exit 1; }
+          for arch in amd64 arm64; do
+            [ -s "sboms/sbom-$arch.spdx.json" ] || { echo "::error::$NAME has no SBOM for linux/$arch"; exit 1; }
+          done
           # Fulcio, Rekor and GHCR fail now and then (a 500, a dropped connection) and answer again soon after. Each call
           # to them gets four tries, 15, 30 and 60 seconds apart, and no more: an outage that lasts longer, or a failure
           # that is not theirs, still fails the job, once it has been tried four times. Cosign's errors are not stable
@@ -401,41 +512,12 @@ jobs:
             echo "::error::${1##*/} $2 failed four times" >&2
             return 1
           }
-          # Syft from its image, by the pin's digest, pulled once. Each scan runs it as the dependency graph does: as the
-          # runner's user, read-only, with no capabilities and none to gain, and none of the job's environment, so none
-          # of what asks for the OIDC token. It reads GHCR with the login above, the one file of it mounted read-only:
-          # the factory's images are private, and that login is the job's token, which may write packages, as the binary
-          # this replaced could read it too. It keeps the layers it pulls in a directory of the runner's, which goes when
-          # it ends, and writes its SBOM here.
-          login="${DOCKER_CONFIG:-$HOME/.docker}/config.json"
-          [ -f "$login" ] || { echo "::error::No registry login at $login for Syft to read GHCR with"; exit 1; }
-          retry docker pull --quiet "$SYFT_IMAGE"
-          syft() {
-            local layers status=0
-            layers=$(mktemp -d "$RUNNER_TEMP/syft-XXXXXX")
-            docker run --rm --pull never --read-only --cap-drop ALL --security-opt no-new-privileges \
-              --user "$(id -u):$(id -g)" -e HOME=/tmp -e TMPDIR=/tmp -e SYFT_CHECK_FOR_APP_UPDATE=false \
-              -e DOCKER_CONFIG=/docker -v "$login:/docker/config.json:ro" \
-              -v "$layers:/tmp" -v "$PWD:/out" "$SYFT_IMAGE" "$@" || status=$?
-            rm -rf "$layers"
-            return "$status"
-          }
-          # One SBOM for each platform, made side by side: Syft pulls each platform's layers, which is most of the time.
-          scans=()
-          for arch in amd64 arm64; do
-            retry syft scan --quiet --platform "linux/$arch" "registry:$ref" --output "spdx-json=/out/sbom-$arch.spdx.json" &
-            scans+=("$!")
-          done
-          # Every scan is waited for, so a failure of each is reported, and nothing is attested unless both finished.
-          failed=0
-          for scan in "${scans[@]}"; do wait "$scan" || failed=1; done
-          [ "$failed" = 0 ] || exit 1
           # Each attested on the image index that the cluster pins. The signature comes last, so an image that carries
           # one has its SBOMs too: the deploy watch looks for the signature alone. A try again after one that failed
           # late can leave a second signature or SBOM by the same identity, and everything that verifies one accepts
           # any one that verifies.
           for arch in amd64 arm64; do
-            retry cosign attest --yes --timeout 1m --type spdxjson --predicate "sbom-$arch.spdx.json" "$ref"
+            retry cosign attest --yes --timeout 1m --type spdxjson --predicate "sboms/sbom-$arch.spdx.json" "$ref"
           done
           retry cosign sign --yes --timeout 1m "$ref"
           echo "$ref: signed, with an SBOM of each platform attested"

@@ -445,7 +445,7 @@ const at = (time: number, t: number) => (startOfDay(time) === startOfDay(t) ? cl
 /** How many hours ago, counted down. */
 const hoursAgo = (time: number, t: number) => `${Math.floor((t - time) / 3_600_000)} hours ago`;
 
-/** When each repository's scan judged, when the pull requests were read, and the fixes that wait their day. */
+/** When each repository's scan judged, when the pull requests were read, and the releases inside their wait. */
 function ReadLine({ view, t }: { view: Read; t: number }) {
   const stale = new Set(staleScans(view.scans, t).map((scan) => scan.repository));
   // The factory's first, then the app's.
@@ -476,7 +476,8 @@ function ReadLine({ view, t }: { view: Read; t: number }) {
         {waitDay.count > 0 && (
           <>
             {' '}
-            · {plural(waitDay.count, 'fix', 'fixes')} {waitDay.count === 1 ? 'waits its' : 'wait their'} day
+            · {plural(waitDay.count, 'release', 'releases')}{' '}
+            {waitDay.count === 1 ? 'is inside its' : 'are inside their'} wait
             {waitDay.name ? ` (${waitDay.name}, below)` : ''}
           </>
         )}

@@ -466,7 +466,7 @@ describe('a chart whose move within its major would leave worse than it clears',
         ),
       ),
     );
-  /** The move the results make, and the wait the same results make while their content has not waited its day. */
+  /** The move the results make, and the wait the same results make while their target has not waited its days. */
   const both = (results: Judged[]) => {
     const [move, ...others] = moves(results, context());
     const held = results.map((each) => {
@@ -969,7 +969,7 @@ describe('the pins that wait', () => {
     expect(move).toMatchObject({ to: list.map(publicWaiting)[0]?.to, major: false });
     expect([move?.clears, move?.leaves]).toEqual([list[0]?.clears, list[0]?.leaves]);
     expect(waitingLine(publicWaiting(list[0] as Wait))).toBe(
-      "prometheus 29.35.0: a fix of 1 critical, 1 high, leaving 1 high for a major, due 2026-11-12T04:30:00Z, to chart prometheus 29.49.0, waits for its content's day, until 2026-11-11T02:30:00Z.",
+      'prometheus 29.35.0: a fix of 1 critical, 1 high, leaving 1 high for a major, due 2026-11-12T04:30:00Z, to chart prometheus 29.49.0, has not waited its days: it lists from 2026-11-11T02:30:00Z.',
     );
     // Its target's own day, where the nearer release's content came first.
     const later = waiting(results, [held[0], { ...held[1], until: soon + DAY }, held[2]] as typeof held);
@@ -1036,7 +1036,7 @@ describe('the pins that wait', () => {
       '',
       'Waiting: 1 with somewhere to go and no move today.',
       '',
-      `- example/image 2.17.0: a fix of 1 high, to image 2.18.0@${DIGEST}, waits for its content's day, until 2026-11-11T02:30:00Z.`,
+      `- example/image 2.17.0: a fix of 1 high, to image 2.18.0@${DIGEST}, has not waited its days: it lists from 2026-11-11T02:30:00Z.`,
     ]);
     const refused = movesFile(
       [],

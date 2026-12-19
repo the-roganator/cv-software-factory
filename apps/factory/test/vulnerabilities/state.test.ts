@@ -286,7 +286,7 @@ describe('the day the scan first saw content, in a state', () => {
     findings: [STATE.findings[0] as State['findings'][0], { ...(STATE.findings[1] as State['findings'][0]), waits }],
     ...(routine ? { routine } : {}),
   });
-  /** One run over the image's finding: what the sources found, and what the content's day makes of it. */
+  /** One run over the image's finding: what the sources found, and what the content's wait makes of it. */
   const judged = (
     target: Target | undefined,
     own: number | undefined,
@@ -295,7 +295,7 @@ describe('the day the scan first saw content, in a state', () => {
     days = 1,
   ) => {
     const found = { at: [own], fixes: [target], places: [{ from: FROM }] };
-    const waits = contentWaits(found, ['CVE-2099-20002'], state && { state, keyOf }, days, now);
+    const waits = contentWaits(found, ['CVE-2099-20002'], state && { state, keyOf }, () => days, now);
     return { at: found.at[0], fix: found.fixes[0], waits: waits[0] };
   };
 
@@ -472,7 +472,7 @@ describe('the day the scan first saw content, in a state', () => {
     expect(judged(tagged('c'), NOW, moved, NOW)).toMatchObject({ at: NOW + DAY, fix: tagged('c') });
     const found = { at: [NOW], fixes: [tagged('c')], places: [{ from: FROM }] };
     const other = kept([{ from: FROM, target: text('b'), seen: day(-3), day: day(-2) }]);
-    contentWaits(found, ['CVE-2099-29999'], { state: other, keyOf }, 1, NOW);
+    contentWaits(found, ['CVE-2099-29999'], { state: other, keyOf }, () => 1, NOW);
     expect(found).toMatchObject({ at: [NOW + DAY], fixes: [tagged('c')] });
   });
 
@@ -492,10 +492,10 @@ describe('the day the scan first saw content, in a state', () => {
         fix: target,
         waits: undefined,
       });
-    // No fix, and a policy of no days: nothing waits, and nothing is kept.
+    // No fix, and a policy of no days: nothing waits, and nothing is kept; a fix is installable from first sight.
     expect(judged(undefined, undefined, undefined, NOW)).toEqual({ at: undefined, fix: undefined, waits: undefined });
     expect(judged(tagged('b'), NOW - 5 * DAY, undefined, NOW, 0)).toEqual({
-      at: NOW - 5 * DAY,
+      at: NOW,
       fix: tagged('b'),
       waits: undefined,
     });

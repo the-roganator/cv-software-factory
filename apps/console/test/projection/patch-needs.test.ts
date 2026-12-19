@@ -42,9 +42,9 @@ describe('Needs you’s Patching card, from the samples', () => {
         ['held', 2],
         ['stuck', 3],
         ['hand', 5],
-        ['martin', 4],
+        ['martin', 5],
       ],
-      waiting: 16,
+      waiting: 17,
       stale: undefined,
       scanStale: [],
     });
@@ -93,7 +93,7 @@ describe('Needs you’s Patching card, from the samples', () => {
   });
 
   it('is in Needs you’s view, at the view’s time', () => {
-    expect(needsView(foldItems(SAMPLES), END, undefined, patchingDay(SAMPLES)).patching?.waiting).toBe(16);
+    expect(needsView(foldItems(SAMPLES), END, undefined, patchingDay(SAMPLES)).patching?.waiting).toBe(17);
     expect(needsView(foldItems(SAMPLES), END).patching).toBeUndefined();
   });
 });
@@ -126,7 +126,7 @@ describe('the card when nothing waits', () => {
 
 describe('the sense’s day, for the card', () => {
   it('is read from Martin’s command line’s role too, which the store lets append one only as a sample', () => {
-    expect(patchingDay([readAt('2026-10-06T04:20:00.000Z', last().payload, 'factory_operator')])?.rows.length).toBe(16);
+    expect(patchingDay([readAt('2026-10-06T04:20:00.000Z', last().payload, 'factory_operator')])?.rows.length).toBe(17);
   });
 
   it('is read only from the sense’s own role, and is none before its first day', () => {

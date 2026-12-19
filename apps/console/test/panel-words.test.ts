@@ -158,7 +158,7 @@ describe('what Patching’s rows say', () => {
     expect(word('k3s')).toBe('By hand');
     expect(word('example/scanner-proxy')).toBe('Checks running');
     expect(word('example-dashboards')).toBe('In the merge queue');
-    expect(word('example/cache')).toBe('Waits its day');
+    expect(word('example/cache')).toBe('Inside its wait');
     expect(word('example/old-sidecar')).toBe('Merged');
     expect(word('example/runtime')).toBe('No longer listed');
   });
@@ -195,6 +195,40 @@ describe('what Patching’s rows say', () => {
 
   it('says a refusal’s kind in the factory’s words, and what a move left as it is comes to', () => {
     expect(whyWords(row(mine, '@example/hooks'), MARTIN)).toContain('provenance downgrade');
+    // A refusal that asks nothing says so, of whoever reads, with what ends it and nothing to open.
+    const retry = row(mine, '@example/retry');
+    expect(stateWords(retry, MARTIN)).toEqual(['Waits for a later scan', 'faint', 'ring']);
+    expect(whyWords(retry, MARTIN)).toBe(
+      'A routine update the pin step refused: a registry did not answer when the scan’s pin step asked it. The worker made it an issue, #1214, which says the kind of refusal, never the tool’s words. Nothing is asked of you: the worker makes the move on a later day’s scan, once the registry answers, and closes its issue.',
+    );
+    expect(wayOf(retry)).toBeUndefined();
+    // A visitor's, alone among its repository's withheld: refused and asking nothing, with no number and no package.
+    const day = SAMPLES.findLast((e): e is PublicEvent<'patching.read'> => e.type === 'patching.read');
+    if (!day) throw new Error('the samples have no patching.read');
+    const [factory, ...others] = day.payload.repositories;
+    if (!factory) throw new Error('the samples’ day has no repository');
+    const alone = {
+      ...day.payload,
+      rows: [],
+      repositories: [
+        {
+          ...factory,
+          moves: factory.moves.filter((move) => move.lockfile).slice(0, 1),
+          waiting: [],
+          pulls: factory.pulls.filter((pull) => pull.refusal === 'unanswered'),
+        },
+        ...others.map((r) => ({ ...r, moves: [], waiting: [], pulls: [] })),
+      ],
+    };
+    const view = dayView(alone, END, []);
+    if (view.state !== 'read') throw new Error('the day was not read');
+    const [visitors] = view.rows;
+    if (!visitors) throw new Error('the day has no row');
+    expect(stateWords(visitors, VISITOR)[0]).toBe('Waits for a later scan');
+    expect(whyWords(visitors, VISITOR)).toMatch(
+      /: a registry did not answer when the scan’s pin step asked it\. Nothing is asked of Martin: the worker makes the move on a later day’s scan, once the registry answers, and closes its issue\. Its package is withheld, as every lockfile’s is until its move merges\. Martin sees it, signed in\.$/,
+    );
+    expect(whyWords(visitors, VISITOR)).not.toContain('#');
     expect(leftWords(row(mine, 'example-logs'))).toMatch(/^Left as it is, the scan fails from /);
     expect(leftWords(row(mine, 'example/setup-tool'))).toBe(
       'Left as it is, nothing comes due. Dependabot keeps it up to date.',

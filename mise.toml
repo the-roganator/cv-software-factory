@@ -12,8 +12,10 @@ min_version = "2026.12.0"
 lockfile = true
 # A Mac (Apple Silicon or Intel), CI's runners, and the dev container on either kind of host.
 lockfile_platforms = ["macos-arm64", "macos-x64", "linux-x64", "linux-arm64"]
-# `mise upgrade` takes a release only once it is three days old, as Dependabot's cooldown does.
-minimum_release_age = "3d"
+# `mise upgrade` takes a release only once it is seven days old, as a routine update waits (`WAITS.other`,
+# policy/vulnerabilities.ts): `make upgrade-toolchain`'s alone. The pin step, which makes the scan's move of Node or a
+# tool, reads no age here: it holds the release to the days of its move, by the same table (apps/runner/src/pins.ts).
+minimum_release_age = "7d"
 
 [tools]
 # Exact: the images' Node, which scripts/image-pins.test.ts holds them to.

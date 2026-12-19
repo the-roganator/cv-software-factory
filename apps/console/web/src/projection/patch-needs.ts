@@ -9,12 +9,14 @@
  *
  * Where a move stands is what the day says of it and of the pull requests and issues that carry it (`pulls`, the
  * GitHub worker's read of them): it waits on Martin when he alone can move it on, grouped by what he does; it moves by
- * itself while the factory carries it; and it is done once the pull request that carried it merged. A move is joined to
+ * itself while the factory carries it, as it does a move the scan's pin step refused for a reason that asks nothing of
+ * him (`ASKS_NOTHING`), whatever issue says so; and it is done once the pull request that carried it merged. A move is joined to
  * a pull request by its name, and a lockfile's by its package too, which the public view leaves out of both: a visitor's
  * lockfile move is joined to every one of its repository's lockfile pull requests, and one the view withholds, which
- * waits on Martin, makes it wait on him, saying nothing of why.
+ * waits on Martin, makes it wait on him, saying nothing of why. A withheld issue for a refusal that asks nothing of him
+ * keeps its kind, and its row moves by itself for a visitor as it does for Martin.
  */
-import type { MoveLane, PayloadOf, PublicEvent } from '@software-factory/events';
+import { asksNothing, type MoveLane, type PayloadOf, type PublicEvent } from '@software-factory/events';
 
 /** The role that appends the sense's day. */
 export const PATCHING_ROLE = 'factory_patching';
@@ -111,7 +113,8 @@ export const GROUP_OF: Record<WaitWhy, PatchGroup> = {
 
 /**
  * Where a row stands. It waits on Martin, for a reason; or it moves by itself: its pull request opened and not judged
- * yet, its checks running, in the merge queue, its fix waiting its day, nothing to move to, or no pull request yet,
+ * yet, its checks running, in the merge queue, its fix waiting its day, refused by the scan's pin step for a reason a
+ * later scan ends (`later`), nothing to move to, or no pull request yet,
  * which its lane says (and, for the line's, its work item's stage); `stopped` when it would queue but the line is
  * stopped. Or it is done: the pull request that carried it merged since its scan judged it.
  */
@@ -119,7 +122,7 @@ export type Standing =
   | { place: 'waits'; why: WaitWhy; pull: Pull | undefined }
   | {
       place: 'moves';
-      state: 'opened' | 'checks' | 'queue' | 'day' | 'none' | 'lane';
+      state: 'opened' | 'checks' | 'queue' | 'day' | 'later' | 'none' | 'lane';
       pull: Pull | undefined;
       stopped: boolean;
     }
@@ -141,21 +144,27 @@ export function carriesMove(pull: Pull, name: string, lockfile: boolean, pkg: st
   );
 }
 
+/** Whether an issue is for a refusal that asks nothing of Martin (`ASKS_NOTHING`): a later day's scan makes its move. */
+const asksNothingOf = (pull: Pull) => pull.issue === 'refused' && asksNothing(pull.refusal);
+
 /**
- * Which of several open ones a row stands by: one withheld; then Dependabot's that is Martin's to merge, as one for a
+ * Which of several open ones a row stands by: one withheld, and of those one that may wait on Martin before one whose
+ * refusal asks nothing of him, as a visitor's lockfile row cannot tell which is its own; then Dependabot's that is Martin's to merge, as one for a
  * workflow's pin the scan lists is, before the issue the pin watch opens for the same pin; then an issue, then the
  * App's, then Dependabot's.
  */
 const RANK = (pull: Pull) =>
   pull.withheld
-    ? 0
-    : pull.kind === 'dependabot' && pull.hold === 'martin'
+    ? asksNothingOf(pull)
       ? 1
+      : 0
+    : pull.kind === 'dependabot' && pull.hold === 'martin'
+      ? 2
       : pull.kind === 'issue'
-        ? 2
+        ? 3
         : pull.kind === 'pin'
-          ? 3
-          : 4;
+          ? 4
+          : 5;
 
 /** The open pull request or issue a row stands by, and the newest settled one, of those that carry it. */
 function pullsFor(repository: Repository, name: string, lockfile: boolean, pkg: string | undefined) {
@@ -171,13 +180,17 @@ function pullsFor(repository: Repository, name: string, lockfile: boolean, pkg: 
 function openStanding(pull: Pull, lane: MoveLane): Standing {
   // The public view keeps of a lockfile's pull request that waits on Martin (an issue, or a hold) only what it is and
   // where it stands; one that moves by itself keeps its rule, checks and place in the queue.
+  // A refusal that asks nothing of him is no wait on him: a later day's scan makes the move, and closes the issue.
+  const later = asksNothingOf(pull);
   if (pull.withheld) {
+    if (later) return moves('later', pull);
     const moving = pull.kind !== 'issue' && (pull.rule || pull.checks || pull.queued);
     if (!moving) return waits('withheld', pull);
     return moves(pull.queued ? 'queue' : pull.checks?.state === 'running' ? 'checks' : 'opened', pull);
   }
   // Only the cluster's own command applies a new k3s, whatever its pull request's checks say.
   if (lane === 'cluster') return waits('cluster', pull);
+  if (later) return moves('later', pull);
   if (pull.kind === 'issue') return waits(pull.issue ?? 'other', pull);
   switch (pull.hold) {
     case 'level':
@@ -233,7 +246,7 @@ export function standingOf(repository: Repository, move: ScanMove): Standing {
   }
 }
 
-/** Where a pin that waits stands: its content's day, by itself; no release better than the pin, on Martin. */
+/** Where a pin that waits stands: its wait, by itself; no release better than the pin, on Martin. */
 export function waitingStanding(repository: Repository, waiting: Waiting): Standing {
   const { open } = pullsFor(repository, waiting.name, false, undefined);
   if (open) return openStanding(open, 'worker');

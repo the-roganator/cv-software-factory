@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import { tools } from '../../../src/vulnerabilities/kinds/tool.ts';
+import { ago, finding, NOW, reading, WAITS, type World } from './reading.ts';
+
+/** A tool mise pins (kinds/tool.ts), on its publisher's releases and Trivy's reading of each download. */
+const FILES = {
+  'mise.toml': '[tools]\npnpm = "12"\n',
+  'mise.lock':
+    '[[tools.node]]\nversion = "24.22.0"\n\n[[tools.pnpm]]\nversion = "12.1.0"\nbackend = "aqua:pnpm/pnpm"\n',
+};
+const made = (world: World) => {
+  const read = reading({ files: FILES, ...world });
+  return { ...read, kind: tools({ answers: read.answers, waits: WAITS, now: NOW }) };
+};
+const brought = finding('factory', 'CVE-2099-1', 'HIGH', { package: 'tar', path: 'opt/pnpm/dist/node_modules/tar' });
+
+describe('a tool mise pins', () => {
+  it('brings what Trivy found under its folder in an image of ours', () => {
+    const { kind } = made({});
+    expect(kind.of(brought)).toBe('pnpm');
+    expect(kind.of({ path: 'usr/lib/node_modules/tar' })).toBeUndefined();
+    expect(kind.of({ path: 'opt/helm/tar' })).toBeUndefined();
+  });
+
+  it('is pinned at its entry’s version in mise.lock', () => {
+    const { kind } = made({});
+    expect(kind.where('pnpm', 'ours')).toEqual({
+      kind: 'ours',
+      name: 'pnpm',
+      pin: { file: 'mise.lock', line: 5 },
+      from: '12.1.0',
+    });
+  });
+
+  it('is fixed by the releases in mise.toml’s range whose download has not the finding, newest first', async () => {
+    const { kind, asked } = made({
+      toolReleases: {
+        pnpm: [
+          { version: '13.0.0', published: ago(2) },
+          { version: '12.3.0', published: ago(2) },
+          { version: '12.2.0', published: ago(9) },
+          { version: '12.1.0', published: ago(30) },
+        ],
+      },
+      tools: { 'pnpm@12.3.0': [], 'pnpm@12.2.0': ['tar CVE-2099-1'] },
+    });
+    expect(await kind.fix('pnpm', brought)).toEqual({
+      among: [{ day: Date.parse(ago(2)), target: { kind: 'tool', tool: 'pnpm', version: '12.3.0' } }],
+    });
+    // Never a release outside the range, nor the one pinned.
+    expect(asked).toEqual(['releases pnpm', 'tool pnpm@12.3.0', 'tool pnpm@12.2.0']);
+  });
+
+  it('has no release to choose among for a tool mise.lock does not hold', async () => {
+    const { kind, asked } = made({});
+    expect(await kind.fix('helm', brought)).toEqual({ among: [] });
+    expect(asked).toEqual([]);
+  });
+});

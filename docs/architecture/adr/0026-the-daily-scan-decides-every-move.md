@@ -23,9 +23,10 @@ Both are made, reviewed and merged the same way. A pin with a fix that day gets 
 
 ### How long a release waits
 
-- **Content waits a day.** An image's tag and a chart's version are whatever their publisher pushed last, and they have no release age of their own. No move lands at an image digest or a chart version the scan first saw less than a day ago. Packages already have this wait from pnpm, and tools from mise.
-- **A routine update waits three days, seven for a major.** The content's day runs within that wait, not after it. The wait counts from a date the publisher cannot write: npm's publish time, GitHub's publication of a k3s release, or for an image or a chart the day the scan first saw the release.
-- **A fix does not wait those days.** Not patching is the danger there.
+- **One table, by why the pin moves.** A fix that clears a Critical waits one day, a High's three, and anything else seven: a fix that clears a Medium or a Low, and a routine update. A move across a major that clears no Critical waits fourteen: a fix's own release, and for a routine update the major's first release, after which the move is to its newest release that is seven days old.
+- **Every kind of pin reads it.** A package, an image and its content, a chart, k3s, Node and a tool differ only in the day the count starts from, which is always a date the publisher cannot write: npm's publish time, GitHub's publication of a release, Node's release index, or for an image's digest and a chart's version the day the scan first saw it.
+- **The rating reported for a finding picks its wait.** It is the advisory source's own: GitHub's advisory for a package, the distribution's for an operating system's package, Node's for Node's.
+- **A package's wait is held where pnpm runs too.** A package's move has pnpm resolve releases the scan never judged. So the pin step and the review gate give pnpm seven days, as of the scan's time, for everything a move resolves that the lockfile does not already hold. A fix on a shorter lane lets in its own fixed release, and what that release names at one exact version once that has waited the lane's days too, by name and version.
 
 ### Who makes each move
 
@@ -43,7 +44,7 @@ A move that needs pnpm's resolver or mise (a lockfile's package, a tool) is made
 
 ### What is held is said
 
-A pin whose fix or routine update exists but is not a move today is listed as **waiting**, with why: its content has not waited a day, or no release is better than the pin. No reader takes a finding that no move lists for a fixed one.
+A pin whose fix or routine update exists but is not a move today is listed as **waiting**, with why: its release has not waited its days, or no release is better than the pin. No reader takes a finding that no move lists for a fixed one.
 
 ### A scan is a judgement for a day and a half
 
@@ -62,9 +63,10 @@ The scan must remember things from one run to the next: the day each finding was
 
 - **A patch that waits is unsafe too.** Each day a move waits, the factory runs something it knows is vulnerable. The deadline exists to end that exposure, so the decision of what to move is made by the scan, which can make it every day.
 - **One mechanism for fixes and updates.** Both are a pin going from one version to another; a second path would be a second thing to keep right.
-- **The wait is a cooldown.** Most malicious releases are pulled within hours. The first release of a major is the one most often followed by a fix: postgres.js 4.0.0 lost LISTEN after a failed reconnect, and 4.1.0 fixed it a week later.
+- **The wait is a cooldown, and seven days is what one buys.** Every release is as likely to be malicious as any other, and nearly every one published from a stolen account was pulled within hours, a few days at worst. Seven days covers those; the ones it misses lasted weeks or months, which no wait answers.
+- **A wait is shorter only where waiting costs more.** A Critical left open costs the most, so its fix waits least. The first release of a major is the one most often followed by a fix, so a major waits longest: postgres.js 4.0.0 lost LISTEN after a failed reconnect, and 4.1.0 fixed it a week later.
 - **Publisher dates are not trusted.** An image's build time and a chart index's `created` field are written by whoever publishes them, so a backdated release would skip the wait it exists for. The day the scan first saw a release is the only date nobody else writes.
-- **A day, because every other pin already has one.** pnpm holds a package release a day by default; an image had nothing. The day delays the start of a fix, not its deadline: the clock starts when the wait ends.
+- **A wait costs no deadline.** It delays the start of a fix, not its deadline: the clock starts when the wait ends.
 - **Better than the pin, because a move costs something.** Each move costs a round of checks and a merge, and may break something. Trading one finding for another as bad buys nothing for that cost.
 - **Within the major, because the smaller move merges sooner.** A move within the major can merge at the Guarded level, so it clears what it can while a major that clears no Critical waits for the owner or for Lights-out.
 - **A chart's major at once, because a small move must not delay a worse finding.** A chart release that clears only Lows would push the move that clears a High behind a second scan. A chart is one pin, so its major can be taken whole. A package cannot always: a copy that only another package brings in cannot cross a major without an override.
@@ -77,10 +79,12 @@ The scan must remember things from one run to the next: the day each finding was
 1. **The issue discloses the vulnerability.** A move's package and advisory are public from when its issue opens, before its fix merges. Nothing bounds this. Dependabot's own pull request would make them public the same way.
 2. **`moves.json` is not sealed whole.** Its counts, its moves' places and the waiting entries' key fields are held to the sealed state. Some fields are the public artifact's word alone, such as its judged time, a move's name and pins where it is not a lockfile's, and a deadline. What bounds it: the artifact is read only from a run of the scan on `main`, a time in the future is refused, and a move is written only where the file still holds what the move is from.
 3. **One reverted package holds its lockfile group.** The pin step makes a lockfile group whole, so the group waits until the reverted package's target changes. What bounds it: each of the group's other moves says so in an issue of its own, and any can be made by hand.
+4. **Whoever rates an advisory can shorten a wait to one day.** The wait is picked by the advisory source's rating. A package's is GitHub's advisory, whose severity a maintainer proposes and GitHub's review sets; a distribution rates the advisories of the packages it also ships. What bounds it: no wait is under a day, which is what every fix waited before the table, and GitHub's review stands between a maintainer and a package's rating. The guard planned for the short lanes is a check of each release's own facts, under which an odd release takes the long wait; it is planned, and not what holds today.
+5. **What a fixed release names at one exact version comes in with it.** A fix on a shorter lane often cannot install without a package published beside it, a platform's build, so each one its release names at an exact version is let in with it once it has itself waited the lane's days. What bounds it: whoever published the fixed release chose those versions, so they are trusted exactly as far as the release; it is one level deep, and a range still waits seven days.
 
 ## Consequences
 
-- A fix of an image or a chart lists a day after its release is first seen. A run with no state starts that wait again for every image and chart.
+- A fix of an image or a chart lists one, three, seven or fourteen days after the scan first sees its release. A run with no state starts that wait again for every image and chart.
 - Where the move stays within the major and the next major clears more, the pin moves twice: the major is listed after the first move has merged.
 - A chart whose move is its major and clears no Critical is held at Guarded as any such major is, so the finding it clears waits for the owner or for Lights-out. One that clears a Critical is a `move`.
 - A scan that stops holds every move in both repositories within 36 hours, and nothing else.

@@ -4,7 +4,7 @@
  * GitHub worker for what `moves.json` withholds, in place of paging every alert in code scanning for what the scan
  * itself wrote there. It also keeps the day the scan first saw each image's digest and each chart's version a move
  * could list at (`StateSeen`), which only it can: no move lists at content the scan has known for less than
- * `ROUTINE.contentDays` (`settle`, `contentWaits`), and a run with no state to read starts that wait.
+ * its days (`settle`, `contentWaits`), and a run with no state to read starts that wait.
  *
  * The repository is public and so are its runs' artifacts, so the file is sealed with the repository's key (AES-256-GCM
  * over the gzipped JSON), which the scan's job takes from an environment only `main` may use, and the worker from its
@@ -72,7 +72,7 @@ export interface StateFinding {
   waiting?: number | undefined;
   /**
    * For a fix that is an image or a chart: each target the scan found to fix it on this pin, the newest whose content
-   * has waited its day and those still waiting (`contentWaits`). A state written before these has none, and each
+   * has waited its days and those still waiting (`contentWaits`). A state written before these has none, and each
    * such fix waits from the first run after.
    */
   waits?: StateWait[] | undefined;
@@ -120,7 +120,7 @@ export interface StateSeen {
 export interface StateWait extends StateSeen {
   /** What the pin held when it was seen (moves.ts's `from`): a pin that holds another has moved, and the record is not its own. */
   from: string;
-  /** The day it is installable, its content's day waited: what a fix's `day` is counted from. */
+  /** The day it is installable, its wait over: what a fix's `day` is counted from. */
   day: string;
 }
 
@@ -147,7 +147,7 @@ export interface StateRoutine {
    */
   seen: string;
   /**
-   * For an image, the digests its tag served while the pin was behind it: the newest that has waited its day, which
+   * For an image, the digests its tag served while the pin was behind it: the newest that has waited its days, which
    * is the one a move lists at, and those still waiting (`settle`). A state written before these has none.
    */
   content?: StateSeen[] | undefined;
@@ -342,7 +342,7 @@ const DAY_MS = 86_400_000;
 
 /**
  * A wait of so many days counted from the scan's own first sight, in milliseconds: the days less the slack
- * (`ROUTINE.slackHours`), since a daily scan's runs are not exactly a day apart, and one that starts minutes earlier
+ * (`WAITS.slackHours`), since a daily scan's runs are not exactly a day apart, and one that starts minutes earlier
  * than the day before would find a day's wait a day longer. The one place a first sight's wait is worked out.
  */
 export const waitMs = (days: number, slackHours = 0) => Math.max(0, days * DAY_MS - slackHours * 3_600_000);
@@ -393,25 +393,25 @@ export function settle<T extends StateSeen>(last: T[], today: T, ready: (each: T
 }
 
 /**
- * The content's day, for each fix that is an image or a chart: a fix is installable only once the scan has known its
- * content for `days`, as an npm fix is only after pnpm's wait, so its deadline counts from then and the wait makes
+ * The wait from the scan's first sight, for each fix that is an image or a chart: a fix is installable only once the scan has known its
+ * content for `days`, as an npm fix is only after its own wait, so its deadline counts from then and the wait makes
  * nothing overdue. Where today's target is too new, the newest target the last runs found for the same finding on
  * the same pin that has waited stands in for it; with none, the fix is not yet installable. `found` is changed in
  * place (deadlines.ts's `installable` made it), and each result's sightings are returned for the next state. `keys`
  * names each result's place, and `last` the state read with the same key of each of its findings; with none, every
- * such fix is first seen now. A policy of no days sets no wait, and nothing is changed or kept. The days are less
- * `slackHours` (`waitMs`).
+ * such fix is first seen now. `days` gives each result's wait by its index (the days of the worst finding its release
+ * clears, policy/vulnerabilities.ts's `waitDays`), less `slackHours` (`waitMs`). A sighting kept from an earlier run
+ * keeps the day that run gave it where that is later: only today's own target takes today's days. A result of no days has
+ * no wait, and nothing of it is changed or kept.
  */
 export function contentWaits(
   found: { at: (number | undefined)[]; fixes: (Target | undefined)[]; places: { from: string }[] },
   keys: string[],
   last: { state: State; keyOf(finding: StateFinding): string } | undefined,
-  days: number,
+  days: (index: number) => number,
   now: number,
   slackHours = 0,
 ): (StateWait[] | undefined)[] {
-  if (!(days > 0)) return found.fixes.map(() => undefined);
-  const wait = waitMs(days, slackHours);
   const before = sightings(last?.state);
   // Each place's sightings, each target once, with the earliest day it has: two results may share a place.
   const byKey = new Map<string, Map<string, StateWait>>();
@@ -425,10 +425,17 @@ export function contentWaits(
     }
     byKey.set(key, waits);
   }
-  const dayOf = (each: StateWait) => Math.max(Date.parse(each.day), Date.parse(each.seen) + wait);
   return found.fixes.map((target, index) => {
-    const own = found.at[index];
-    if (!target || own === undefined || (target.kind !== 'image' && target.kind !== 'chart')) return undefined;
+    if (!target || (target.kind !== 'image' && target.kind !== 'chart')) return undefined;
+    // The day what it brings has waited, where it brings one: its publisher's own day counts for nothing.
+    const own = found.at[index] ?? Number.NEGATIVE_INFINITY;
+    // No days is no wait: the fix is installable from the scan's first sight, and nothing is kept.
+    if (!(days(index) > 0)) {
+      found.at[index] = Math.max(own, Math.min(now, before.get(contentOf(target)) ?? now));
+      return undefined;
+    }
+    const wait = waitMs(days(index), slackHours);
+    const dayOf = (each: StateWait) => Math.max(Date.parse(each.day), Date.parse(each.seen) + wait);
     const from = found.places[index]?.from ?? '';
     const text = targetText(target);
     // The pin's own records: one of the pin as it was before it moved would move it back.

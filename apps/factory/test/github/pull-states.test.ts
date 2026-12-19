@@ -623,7 +623,7 @@ describe('each reason the pin watch opens an issue for', () => {
     [moves.plain, BRANCH_HELD, undefined, { issue: 'branch-held' }],
     [moves.plain, HISTORY_UNREAD, undefined, { issue: 'history-unread' }],
     [moves.plain, OPEN_REFUSED, undefined, { issue: 'open-refused' }],
-    ...(['young', 'provenance', 'script', 'override', 'resolved', 'lock', 'other'] as const).map(
+    ...(['young', 'provenance', 'script', 'override', 'resolved', 'lock', 'unanswered', 'other'] as const).map(
       (kind): [ReadMove, string, RefusalKind, object] => [
         moves.plain,
         STEP_REFUSED,

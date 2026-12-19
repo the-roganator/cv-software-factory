@@ -13,6 +13,7 @@ import {
   clearsAs,
   type DayRow,
   type DuplicateFacts,
+  dayDueIn,
   dayLines,
   dependabotMissing,
   duplicateVerdict,
@@ -35,6 +36,7 @@ import {
   majorNext,
   majorNextFault,
   majorNotFirst,
+  markOf,
   movedUnder,
   moveFits,
   NO_DAY,
@@ -91,6 +93,7 @@ import {
   withoutDependabot,
   withSetting,
   workflowPins,
+  youngStands,
 } from './decide.ts';
 
 const none = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
@@ -692,6 +695,43 @@ describe("an issue of the pin watch's", () => {
     expect(issueOfMove(`Move ${base} off a line no longer built`, base)).toBe(true);
     expect(issueOfMove('Move postgres to image 18.7', 'postgres')).toBe(true);
     expect(issueOfMove('Move postgres-exporter to image 1', 'postgres')).toBe(false);
+  });
+});
+
+describe("a line's mark", () => {
+  it('is NO VERDICT, not FAIL, for a verdict that says the run could not judge', () => {
+    const why = "no verdict: Dependabot's #1443 is not a duplicate of #1452, so the worker rightly leaves it";
+    expect(markOf({ pass: false, why })).toBe(NO_VERDICT);
+    expect(markOf({ pass: false, why, dropped: false })).toBe(NO_VERDICT);
+  });
+  it('is FAIL for any other verdict that did not pass, those that only mention a verdict among them', () => {
+    expect(markOf({ pass: false, why: "Dependabot's #7 still open after #9 merged" })).toBe('FAIL');
+    expect(markOf({ pass: false, why: '#12 merged, and must not; no verdict: of another' })).toBe('FAIL');
+  });
+  it("is the verdict's own mark where it names one, NOT RUN for a test the pre-flight dropped, and PASS", () => {
+    expect(markOf({ pass: false, why: 'no verdict: the watch had not read the scan', mark: 'NOT RUN' })).toBe(
+      'NOT RUN',
+    );
+    expect(markOf({ pass: false, why: 'pre-flight, no verdict: no pull request', dropped: true })).toBe('NOT RUN');
+    expect(markOf({ pass: true, why: '#9 merged 0:20' })).toBe('PASS');
+  });
+  it("reads test 22's line as no verdict when Dependabot moved to another line than the App did", () => {
+    const pull = {
+      number: 1443,
+      state: 'closed' as const,
+      openedAt: '2026-12-18T09:35:36Z',
+      closedAt: '2026-12-18T10:18:23Z',
+      closedBy: 'dependabot[bot]',
+      comments: [],
+    };
+    const verdict = duplicateVerdict({
+      pull,
+      app: 'the-app[bot]',
+      merge: { number: 1452, commit: 'abcdef0123', at: '2026-12-18T10:16:33Z' },
+      lines: { theirs: ['image: postgres:18.6@sha256:9ba5'], ours: ['image: postgres:18.7@sha256:35e9'] },
+    });
+    expect(verdict.pass).toBe(false);
+    expect(markOf(verdict)).toBe(NO_VERDICT);
   });
 });
 
@@ -1569,9 +1609,9 @@ describe("what a baseline's scan lists, before a pass", () => {
     expect(unlisted({ moves: [], needs: ['kyverno: a'] }, file)).toBe('the scan lists no move of kyverno: a');
   });
 
-  it('names a move listed while its content waits its day, as the first scan after a reset lists one', () => {
+  it('names a move listed while its content waits its days, as the first scan after a reset lists one', () => {
     const waiting = { ...file, waiting: [{ name: 'postgres', why: 'content' }] };
-    expect(unlisted({ moves: ['postgres'] }, waiting)).toBe('the scan lists postgres while its content waits its day');
+    expect(unlisted({ moves: ['postgres'] }, waiting)).toBe('the scan lists postgres while its content waits its days');
     expect(unlisted({ moves: [], waits: { move: 'postgres' } }, waiting)).toBe('the scan lists no move of postgres');
   });
 
@@ -1898,5 +1938,72 @@ describe('the day a restarted sense is asked for', () => {
     expect(NO_DAY.waiting).toBe(
       "the sense is waiting for what the cluster runs and the scan's list to agree: no day read",
     );
+  });
+  it('goes on waiting for a sense that was waiting and whose pod a rollout then replaced', () => {
+    const min = 60_000;
+    // The new pod's log has no pass yet: not "no pass in five minutes", 28 minutes into the settle.
+    expect(freshDayStep('none', 28 * min, true, true)).toBe('wait');
+    expect(freshDayStep('none', 35 * min, true, true)).toBe('waiting');
+    expect(freshDayStep('none', 28 * min, false, true)).toBe('waiting');
+    // A sense that never made a pass is still none, at five minutes.
+    expect(freshDayStep('none', 28 * min, true, false)).toBe('none');
+    expect(freshDayStep('read', 28 * min, true, true)).toBe('keep');
+  });
+  it("is asked for only two of the worker's polls after the newest merge, and never waited for longer", () => {
+    const now = Date.parse('2026-12-18T10:22:00Z');
+    // Test 14a's merge, sixteen seconds before the day was read, in a run whose other merges were minutes old.
+    const merges = ['2026-12-18T10:11:21Z', '2026-12-18T10:21:53Z', '2026-12-18T10:16:33Z'];
+    expect(dayDueIn(merges, now, 60)).toBe(113_000);
+    expect(dayDueIn(merges, now, undefined)).toBe(113_000);
+    expect(dayDueIn(merges, now, 20)).toBe(33_000);
+    expect(dayDueIn(merges, now + 113_000, 60)).toBe(0);
+    expect(dayDueIn(['2026-12-18T10:11:21Z'], now, 60)).toBe(0);
+    expect(dayDueIn([], now, 60)).toBe(0);
+    // A merge GitHub dates after this clock, or a time that is none, never makes the wait longer than the two polls.
+    expect(dayDueIn(['2026-12-18T10:30:00Z'], now, 60)).toBe(120_000);
+    expect(dayDueIn(['', 'never'], now, 60)).toBe(0);
+  });
+});
+
+describe('a test that stands on young.ts’s set-up', () => {
+  const test = { id: '37', young: 'critical' as const };
+  const setUp = {
+    side: 'fix',
+    rating: 'critical',
+    until: '2026-12-15T17:03:57Z',
+    moves: { package: 'caniuse-lite', pin: { version: '1.0.30001832' } },
+  };
+  const built = ['chore(scratch): staged, 99-young', 'chore(scratch): staged, 90-being-tried'].join('\n');
+  const now = Date.parse('2026-12-15T07:00:00Z');
+
+  it('takes the entry its pull request must take out from the day’s set-up', () => {
+    expect(youngStands(test, setUp, built, now)).toEqual({
+      removes: { file: 'pnpm-lock.yaml', lines: ['  caniuse-lite@1.0.30001832:'] },
+    });
+  });
+
+  it('cannot stand on none, another form’s or another rating’s, and says what to run', () => {
+    expect(youngStands(test, undefined, built, now)).toEqual({
+      fault: 'no fix is staged for test 37: `node young.ts stage --fix critical`, then a baseline',
+    });
+    expect(youngStands(test, { side: 'exact' }, built, now)).toEqual({
+      fault: "the set-up staged is a exact pick, not test 37's: `node young.ts stage --fix critical`, then a baseline",
+    });
+    expect(youngStands(test, { ...setUp, rating: 'high' }, built, now)).toEqual({
+      fault: "the set-up staged is a high's fix, not test 37's: `node young.ts stage --fix critical`, then a baseline",
+    });
+  });
+
+  it('cannot stand on a day with nothing that must move, a set-up past its time, or a baseline built without it', () => {
+    expect(youngStands(test, { ...setUp, moves: undefined }, built, now)).toEqual({
+      fault: 'the day of the set-up gave no release that must move, so test 37 has nothing to judge',
+    });
+    expect(youngStands(test, setUp, built, Date.parse('2026-12-15T17:03:57Z'))).toEqual({
+      fault: 'the set-up expired at 2026-12-15T17:03:57Z: `node young.ts stage --fix critical`, then a baseline',
+    });
+    expect(youngStands(test, setUp, 'chore(scratch): staged, 90-being-tried', now)).toEqual({
+      fault:
+        "the factory baseline was built without the set-up (99-young.patch): the baseline's four steps, after the stage",
+    });
   });
 });

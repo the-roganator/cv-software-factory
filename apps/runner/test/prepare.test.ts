@@ -339,7 +339,14 @@ describe('the prepare step, on a dependency’s work item', () => {
     expect(pins.pins).toContain('+  semver@5.7.2:');
     expect(pins.pins).toContain('+  semver@7.5.2:');
     // pnpm moved both on the first copy's update; the second's is already there.
-    expect(updates).toEqual([[expect.stringMatching(/^--config/), 'update', 'semver', '--depth', 'Infinity']]);
+    // Behind what holds the move to its days (`pnpmAsOf`): the age, the time, and what the lockfile holds.
+    expect(updates.map((args) => args.filter((arg) => !arg.startsWith('--config.')))).toEqual([
+      ['update', 'semver', '--depth', 'Infinity'],
+    ]);
+    expect(updates[0]?.slice(0, 2)).toEqual([
+      '--config.minimum-release-age=10080',
+      expect.stringMatching(/^--config\.reference-time=\d{4}-/),
+    ]);
     expect(said.at(-1)).toMatchObject({ msg: 'installed the dependencies' });
     const repo = join(work, 'repo');
     expect(execFileSync('git', ['log', '-1', '--format=%s'], { cwd: repo, encoding: 'utf-8' }).trim()).toBe(
@@ -357,6 +364,13 @@ describe('the prepare step, on a dependency’s work item', () => {
     await refused({ ecosystem: 'node', name: 'node', from: '24.1.0,22.1.0', to: '24.1.1,22.1.1' }).toThrow(
       'only a package moves from versions joined by a comma',
     );
+    // Days for each target, as many as it has, or one for all.
+    const twice = { ...npm, from: '5.7.1,7.5.1', to: '5.7.2,7.5.2' };
+    await refused({ ...twice, days: [1, 3, 7] }).toThrow('a move gives days for each of its targets, or one for all');
+    await refused({ ...npm, from: '5.7.1', to: '5.7.2', days: [1, 3] }).toThrow(
+      'a move gives days for each of its targets, or one for all',
+    );
+    await refused({ ...twice, days: [1, 0] }).toThrow('move.days');
   });
 
   it('prints that the pins wait for Martin, and installs nothing, when the move needs his file', async () => {

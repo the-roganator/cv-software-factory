@@ -7,7 +7,6 @@ import { describe, expect, it } from 'vitest';
 import type { Sample } from '../../src/clients/http.ts';
 import { Loki } from '../../src/clients/loki.ts';
 import { Prometheus } from '../../src/clients/prometheus.ts';
-import { joined, type Moves, type ScanRun } from '../../src/github/scanning.ts';
 import {
   closingComment,
   closingPullComment,
@@ -22,6 +21,7 @@ import {
   whatClearedOnLook,
 } from '../../src/line/verify.ts';
 import type { MovesFile } from '../../src/vulnerabilities/moves.ts';
+import { joined, type Moves, type ScanRun } from '../../src/vulnerabilities/read-moves.ts';
 import type { State } from '../../src/vulnerabilities/state.ts';
 import { FakeProbes } from './fakes.ts';
 
@@ -796,7 +796,7 @@ describe('Verify by the scan', () => {
     ...over,
   });
 
-  it('persists on a finding whose fix the scan holds as no move today, for its content’s day or as no better', async () => {
+  it('persists on a finding whose fix the scan holds as no move today, inside its wait or as no better', async () => {
     // No move lists the finding, and the scan says it waits: it is open, not fixed.
     for (const why of ['content', 'no-better'] as const) {
       const day = { ...recorded(true), waiting: [held({ why })] };
@@ -951,7 +951,7 @@ describe('Verify by the scan', () => {
     });
   });
 
-  it('persists while the scan holds the routine update for its content’s day: its pin is where it was', async () => {
+  it('persists while the scan holds the routine update inside its wait: its pin is where it was', async () => {
     const image = { ...routine, move: { ...routine.move, ecosystem: 'docker' } } as FirstSignal;
     const waits = held({ name: 'invented-pkg', from: '2.0.0', routine: true, findings: [] });
     const day = (waiting: NonNullable<Moves['waiting']>) => scans({ ...whole(recorded(true)), waiting });

@@ -15,22 +15,37 @@
 /scripts/pins.ts             @mrogan
 /scripts/scan-key.ts         @mrogan
 /scripts/scan-key.test.ts    @mrogan
+# The test that holds what those scripts load to Node's own modules and this repository's files
+/scripts/imports.test.ts     @mrogan
 # What the gate's proofs run beyond their own files: the pin step, with its git, the pnpm it installs and its reading
-# of an image's registry, the daily scan's code that chooses each move's target, the grammar a target is read by, and
-# the archive its moves are read from
+# of an image's registry, the daily scan's code that chooses each move's target, the grammar a target is read by, the
+# archive its moves are read from, and the reader of `moves.json` and its joining with the state. With the folders
+# owned whole below, every module those scripts load when they run is here: scripts/imports.test.ts fails on one that
+# is not
 /apps/runner/src/pins.ts                        @mrogan
 /apps/runner/src/git.ts                         @mrogan
 /apps/runner/scripts/install-pnpm.ts            @mrogan
+/apps/factory/src/repositories.ts               @mrogan
+/apps/factory/src/patching/move-of.ts           @mrogan
+/apps/factory/src/vulnerabilities/alerts.ts     @mrogan
+/apps/factory/src/vulnerabilities/api-versions.ts @mrogan
+/apps/factory/src/vulnerabilities/exceptions.ts @mrogan
+/apps/factory/src/vulnerabilities/inventory.ts  @mrogan
+/apps/factory/src/vulnerabilities/kinds/        @mrogan
+/apps/factory/src/vulnerabilities/proof.ts      @mrogan
 /apps/factory/src/vulnerabilities/registry.ts   @mrogan
 /apps/factory/src/vulnerabilities/deadlines.ts  @mrogan
 /apps/factory/src/vulnerabilities/fixes.ts      @mrogan
 /apps/factory/src/vulnerabilities/zip.ts        @mrogan
+/apps/factory/src/vulnerabilities/memo.ts       @mrogan
 /apps/factory/src/vulnerabilities/moves.ts      @mrogan
+/apps/factory/src/vulnerabilities/read-moves.ts @mrogan
 /apps/factory/src/vulnerabilities/scan.ts       @mrogan
 /apps/factory/src/vulnerabilities/node.ts       @mrogan
 /apps/factory/src/vulnerabilities/trivy-pin.ts  @mrogan
 /apps/factory/src/vulnerabilities/versions.ts   @mrogan
 /apps/factory/src/vulnerabilities/routine.ts    @mrogan
+/apps/factory/src/vulnerabilities/sarif.ts      @mrogan
 # The seal of the state the scan keeps, which the next scan and the GitHub worker read (ADR 0026)
 /apps/factory/src/vulnerabilities/state.ts      @mrogan
 /scripts/copilot-held-runs.ts @mrogan

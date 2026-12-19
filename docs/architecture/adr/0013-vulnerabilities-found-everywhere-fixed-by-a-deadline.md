@@ -36,7 +36,7 @@ On each push to `main`, a job submits Syft's SBOM of the lockfile to GitHub's de
 
 ### Deadlines
 
-A finding's severity is the higher of the scanner's rating and that of the project that published the fix. The publisher's rating counts wherever a machine can read one; where it cannot, the scanner's stands alone. Its deadline counts from the day its fix can be installed: the first fixed version's publish time in its registry, plus pnpm's day for a package, or the patched image's or chart's release, once the scan has known its content a day (ADR 0026). No first finding counts from before the day it is first scanned. Both are worked out from the registry, and kept from one run to the next in the scan's sealed state (ADR 0026), or read from the code-scanning alerts where it has none:
+A finding's severity is the higher of the scanner's rating and that of the project that published the fix. The publisher's rating counts wherever a machine can read one; where it cannot, the scanner's stands alone. Its deadline counts from the day its fix can be installed: the first fixed version's publish time in its registry for a package, or the patched image's or chart's release as the scan first saw it, once it has waited its days (ADR 0026). No first finding counts from before the day it is first scanned. Both are worked out from the registry, and kept from one run to the next in the scan's sealed state (ADR 0026), or read from the code-scanning alerts where it has none:
 
 | Severity | Fixed within |
 |---|---|

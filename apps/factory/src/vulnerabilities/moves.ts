@@ -43,7 +43,7 @@
  * hold the rest.
  *
  * A fix that exists and is no move today is in `waiting` (`Waiting`), beside the moves, with why: its target's content
- * has not waited its day (`content`), or no release read is better than the pin (`no-better`); and so is a routine
+ * has not waited its days (`content`), or no release read is better than the pin (`no-better`); and so is a routine
  * update of an image whose tag has waited and whose content has not. One that waits for its content names the move
  * the pin will have, by the moves' own rule (`withinMajor`): the furthest target within its major, where any result
  * that waits has one there and none worse waits for a chart's major, and what only a major clears is what it leaves.
@@ -537,8 +537,9 @@ export interface Waiting {
   from: string;
   lockfile: false;
   /**
-   * `content`: its target's content (an image's digest, a chart's version) has not waited `ROUTINE.contentDays` since
-   * the scan first saw it. `no-better`: no release read has fewer findings than the pin, worst severity first, though
+   * `content`: its target has not waited its days (policy/vulnerabilities.ts's `WAITS`): an image's digest or a
+   * chart's version since the scan first saw it, a tool's, Node's or k3s's release since it was published.
+   * `no-better`: no release read has fewer findings than the pin, worst severity first, though
    * one no longer has a finding of it.
    */
   why: WaitingWhy;
@@ -605,6 +606,17 @@ export interface PublicMove {
    * no such move reads as it did.
    */
   bench?: true | undefined;
+  /**
+   * The days it waited before the scan listed it: the table's (policy/vulnerabilities.ts's `waitDays`, as `main` has
+   * it), by the rating the scan reports for each finding it clears and whether it crosses a major. The one word for
+   * the move's wait: the pin step holds the move to it, in the scan's run, at the review gate and on the line, and
+   * none of them works it out. Optional under the same `MOVES_VERSION`, as `bench` is: a file from a scan that
+   * predates it reads as it did, and its reader gives the move the table's days by its findings (read-moves.ts's
+   * `joined`). A reader built before it refuses a file that has it, and the file is read at three commits (the
+   * deployed worker's, the app's pinned workflows' and `main`'s): so `publicMove` writes none until each of them reads
+   * it.
+   */
+  days?: number | undefined;
 }
 
 /**
@@ -634,7 +646,7 @@ export interface DayCounts {
   overdue: number;
   /** Open results due within a day. */
   dueWithinDay: number;
-  /** New High or Critical today (first seen today) with a fix to install, and with none the scan can date. */
+  /** New High or Critical today (first seen today) with a fix to install, and with none yet (none at all, or one inside its wait). */
   newHighWithFix: number;
   newHighWithoutFix: number;
 }
@@ -786,6 +798,6 @@ export function waitingLine(each: Waiting): string {
   const what = each.routine ? 'a routine update' : `a fix of ${short(each.clears)}${left}`;
   const due = each.deadline ? `, due ${each.deadline}` : '';
   return each.why === 'content'
-    ? `${each.name} ${each.from}: ${what}${due}, to ${each.to ?? 'a release'}, waits for its content's day, until ${each.until ?? 'the next scan'}.`
+    ? `${each.name} ${each.from}: ${what}${due}, to ${each.to ?? 'a release'}, has not waited its days: it lists from ${each.until ?? 'a later scan'}.`
     : `${each.name} ${each.from}: ${what}${due} is not listed: no release read is better than the pin.`;
 }

@@ -541,7 +541,7 @@ describe('the scan’s moves', () => {
   });
 
   /**
-   * The routine day with two pins that wait: an image's fix held for its content's day, with the one finding the
+   * The routine day with two pins that wait: an image's fix held for its wait, with the one finding the
    * state names there, and a routine update of another image, which the state recorded and gave no move.
    */
   const waitingDay = () => {
@@ -910,6 +910,35 @@ describe('the scan’s moves', () => {
       const wrong = fixture('moves.json');
       wrong.totals.open = bad;
       await fails({ moves: wrong }, /not the shape this worker reads \(totals/);
+    }
+  });
+
+  it('give each move the days the scan wrote for it, and the table’s by its findings where the scan wrote none', async () => {
+    // A scan from before it wrote them: the worst rating the state gives the move's findings, a High's three days.
+    expect((await read()).moves.map((move) => move.days)).toEqual([3, 3]);
+    const rated = (severity: StateFinding['severity']) =>
+      withFinding('CVE-2099-0001', (finding) => Object.assign(finding, { severity }));
+    expect((await read({ state: rated('CRITICAL') })).moves[0]?.days).toBe(1);
+    expect((await read({ state: rated('LOW') })).moves[0]?.days).toBe(7);
+    // Fourteen across a major that clears no Critical, and a routine update, which clears nothing, seven.
+    const major = fixture('moves.json');
+    major.moves[0].major = true;
+    expect((await read({ moves: major })).moves[0]?.days).toBe(14);
+    expect((await read({ moves: major, state: rated('CRITICAL') })).moves[0]?.days).toBe(1);
+    expect((await read(routineDay())).moves.map((move) => move.days)).toEqual([3, 3, 7, 7]);
+    // The scan's own word is the move's days, whatever its findings would give: nothing here works them out.
+    const written = fixture('moves.json');
+    written.moves[0].days = 14;
+    written.moves[1].days = 1;
+    expect((await read({ moves: written })).moves.map((move) => move.days)).toEqual([14, 1]);
+    expect((await read({ moves: written, state: rated('CRITICAL') })).moves[0]?.days).toBe(14);
+    // No days is the scan's word too, where its table waits none: read as written, not worked out in its place.
+    written.moves[0].days = 0;
+    expect((await read({ moves: written })).moves[0]?.days).toBe(0);
+    for (const bad of [2.5, -3, '7', null]) {
+      const wrong = fixture('moves.json');
+      wrong.moves[0].days = bad;
+      await fails({ moves: wrong }, /not the shape this worker reads \(moves\.0\.days\)/);
     }
   });
 

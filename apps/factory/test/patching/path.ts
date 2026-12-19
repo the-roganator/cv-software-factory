@@ -16,11 +16,11 @@ import { codeOwners, type FileChange, tagsOf } from '../../../../scripts/review-
 import { PinsHeld, PinsRefused, writePins } from '../../../runner/src/pins.ts';
 import { filesIn } from '../../src/github/patches.ts';
 import { pinStepRefusals, protectedFrom } from '../../src/github/paths.ts';
-import { joined, markOf, type ScanRun } from '../../src/github/scanning.ts';
 import { sendsOf } from '../../src/patching/sends.ts';
 import { assess, type Sources, stateOf, verdict } from '../../src/vulnerabilities/deadlines.ts';
 import { type MoveTag, targetText } from '../../src/vulnerabilities/fixes.ts';
 import { APP, type Context, type Move, type MovesFile, moves, movesFile } from '../../src/vulnerabilities/moves.ts';
+import { joined, markOf, type ScanRun } from '../../src/vulnerabilities/read-moves.ts';
 import { type Finding, fingerprint } from '../../src/vulnerabilities/sarif.ts';
 import type { Handoff, ReadTarget, TrivyReport } from '../../src/vulnerabilities/scan.ts';
 import { newKey, open, readKey, type StateRoutine, seal } from '../../src/vulnerabilities/state.ts';
@@ -228,6 +228,8 @@ export async function carry(
   targets: ReadTarget[],
   world: World,
   routine: Move[] = [],
+  /** The table of waits the scan judges by: none, but for a case of a wait. */
+  waits: POLICY.Waits = { critical: 0, high: 0, other: 0, major: 0, slackHours: 0 },
 ): Promise<Carried[]> {
   // The scan: its judgement, its moves, `moves.json` and the state, sealed and opened as the worker opens it.
   const handoff: Handoff = {
@@ -239,11 +241,8 @@ export async function carry(
     targets,
   };
   const sources = sourcesOf(world);
-  // With no day for an image's content to wait, which no one scan can show: the path is from a fix that is listed.
-  const judged = await assess(handoff, sources, NOW, undefined, {
-    ...POLICY,
-    ROUTINE: { ...POLICY.ROUTINE, contentDays: 0 },
-  });
+  // With no waits, which no one scan can show the end of: the path is from a fix that is listed.
+  const judged = await assess(handoff, sources, NOW, undefined, { ...POLICY, WAITS: waits });
   const context: Context = {
     repository: APP,
     app: true,

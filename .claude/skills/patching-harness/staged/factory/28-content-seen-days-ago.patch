@@ -1,19 +1,19 @@
-# Test 28 and every test that stands on an image's or a chart's fix: a reset deletes the scan's state, so the content of every fix is first seen at the next scan and waits a day. With the repository variable SCRATCH_CONTENT_SEEN_DAYS_AGO set, the scan writes each such sighting in its state as that many days old, so the scan after it lists the moves, and the waits in that run's moves.json moved back the same; unset, the step does not run. The step holds the scan's key, to seal the state again, so the workflows' test of which steps hold it names this one.
+# Test 28 and every test that stands on an image's or a chart's fix: a reset deletes the scan's state, so the content of every fix is first seen at the next scan and waits its days, fourteen at most. With the repository variable SCRATCH_CONTENT_SEEN_DAYS_AGO set, the scan writes each such sighting in its state as that many days old, so the scan after it lists the moves, and the waits in that run's moves.json moved back the same; unset, the step does not run. The step holds the scan's key, to seal the state again, so the workflows' test of which steps hold it names this one.
 diff --git a/.github/workflows/vulnerabilities.yml b/.github/workflows/vulnerabilities.yml
 index cbfc9071..f1d3bd70 100644
 --- a/.github/workflows/vulnerabilities.yml
 +++ b/.github/workflows/vulnerabilities.yml
-@@ -335,6 +335,61 @@ jobs:
+@@ -335,6 +335,63 @@ jobs:
          with:
            path: ${{ runner.temp }}/lookups/deadlines.json
            key: vulnerabilities-lookups-${{ steps.day.outputs.day }}
 +      # The scratch copies alone, for the patching tests: with the repository variable SCRATCH_CONTENT_SEEN_DAYS_AGO set
 +      # (a whole number of days), each fix's content the state has seen for less than that long is written as first
 +      # seen that many days ago, and the state sealed again for this run; a pin of this run's moves.json that waits for
-+      # that content's day is moved back the same, before either is uploaded, so the two agree as the GitHub worker
++      # that content is moved back the same, before either is uploaded, so the two agree as the GitHub worker
 +      # holds them to. A reset of a copy deletes its scan's state, so every image's digest and chart's version is first
-+      # seen at the next scan and waits its day; the scan after it reads this state and lists them, and the tests read
-+      # both. With the variable unset, as at every other time, the step does not run.
++      # seen at the next scan and waits its days; the scan after it reads this state and lists them, and the tests read
++      # both. A wait counted from a release's own day (a tool's, Node's, k3s's) is no sighting, and is left as it is. With the variable unset, as at every other time, the step does not run.
 +      - name: Put the state’s sightings back for the patching tests
 +        if: ${{ steps.scan.outputs.sarif == 'true' && vars.SCRATCH_CONTENT_SEEN_DAYS_AGO != '' }}
 +        env:
@@ -40,6 +40,8 @@ index cbfc9071..f1d3bd70 100644
 +          // A fix's content, on its pin: when it was first seen, and the day it is installable, where that came after.
 +          for (const finding of kept.findings) {
 +            for (const wait of finding.waits ?? []) {
++              // An image's digest or a chart's version alone: any other wait is from its release's own day.
++              if (!/^(image|chart) /.test(wait.target)) continue;
 +              if (Date.now() - Date.parse(wait.seen) >= span) continue;
 +              if (Date.parse(wait.day) > Date.parse(wait.seen)) {
 +                moved.set(Date.parse(wait.day), back(wait.day));

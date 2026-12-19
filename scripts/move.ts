@@ -31,14 +31,12 @@
  * moves to, whether it crosses a major, and what it clears. Who opened the pull request decides nothing here.
  */
 
-import { madeByLine, madeByStep, namedMajor, routineStep, stepOf } from '../apps/factory/src/github/made.ts';
-import { spans } from '../apps/factory/src/github/pin-guard.ts';
-import { chartPinAt, ownEdit, strayed } from '../apps/factory/src/github/pins.ts';
-import type { ReadMove } from '../apps/factory/src/github/scanning.ts';
-import { moveOf } from '../apps/factory/src/patching/sends.ts';
+import { madeByLine, madeByStep, namedMajor, namedStep, stepOf } from '../apps/factory/src/github/made.ts';
+import { chartPinAt, ownEdit, spans, strayed } from '../apps/factory/src/github/pin-edit.ts';
 import { repositoryOfImage } from '../apps/factory/src/repositories.ts';
 import { readTarget, type Target } from '../apps/factory/src/vulnerabilities/fixes.ts';
 import { isRoutine, type ScannedImage, type Waiting } from '../apps/factory/src/vulnerabilities/moves.ts';
+import type { ReadMove } from '../apps/factory/src/vulnerabilities/read-moves.ts';
 import { splitReference } from '../apps/factory/src/vulnerabilities/reference.ts';
 import { importedVersions, type Move as PinStepMove } from '../apps/runner/src/pins.ts';
 import type { MoveResult } from './review-routing.ts';
@@ -87,7 +85,7 @@ export interface MoveIO {
 /** Why a pin the scan says waits has no move today, as a pull request that changes it is told. */
 export function waitsFor(each: Pick<Waiting, 'name' | 'why' | 'until'>): string {
   return each.why === 'content'
-    ? `the scan of main holds the move of ${each.name} until ${each.until ?? 'a later scan'}: its content has not waited its day, and it is a move once the scan lists it`
+    ? `the scan of main holds the move of ${each.name} until ${each.until ?? 'a later scan'}: its release has not waited its days, and it is a move once the scan lists it`
     : `the scan of main lists no move of ${each.name}: no release it read is better than the pin`;
 }
 
@@ -160,10 +158,8 @@ function stepMove(move: ScanMove, app: boolean, base: MoveIO['base']): PinStepMo
     return typeof step === 'string' ? step : (strayedTool(move, step, lock) ?? step);
   }
   if (!madeByLine(move)) return undefined;
-  const made = moveOf(move.repository, move);
-  if (typeof made === 'string') return made;
-  // A routine update is made as the line's pin step makes it: to exactly its target.
-  return { ecosystem: made.ecosystem, name: made.name, from: made.from, to: made.to, ...routineStep(move) };
+  // As the line's pin step makes it: a routine update to exactly its target, and any move with the scan's days.
+  return namedStep(move);
 }
 
 const moved = (pin: { file: string; line: number }, move: ScanMove) => strayed(pin, move.name, move.from);
@@ -212,7 +208,7 @@ function unedited(move: ScanMove, target: Target | undefined): string | undefine
 
 /**
  * The text of the files the edits write, each made from main's: the pin watch's edit at each pin, by the watch's own
- * function (`ownEdit`, github/pins.ts), so the watch writes a move exactly where the gate would.
+ * function (`ownEdit`, github/pin-edit.ts), so the watch writes a move exactly where the gate would.
  *
  * Each is written only on the move's own pin: the line the scan named holds, on main's tip, an image's repository, its
  * tag and the digest the scan read there (`scanned`); a chart's `targetRevision`, nearest its `chart:`; k3s's release,

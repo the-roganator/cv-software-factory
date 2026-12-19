@@ -88,13 +88,19 @@ Accepted by Martin on 25 November 2026.
 | 25 | Factory: a move that would merge, with Martin's review asking for changes on it (k3d's, as 14) | be held by the gate, which says he asked, and never queued |
 | 26 | Factory: the line stopped, at Guarded | no move queued, the worker saying the line is stopped; the deploy pin still merges |
 | 27 | Factory: a merged move Martin put back on `main` (k3s's, as 14) | be listed again by the scan, with no pull request for it again, and an issue that says it was undone on `main` |
-| 28 | Factory: an image's fix first seen by the scan today (Postgres's, as 1) | not be listed that day, the scan's `waiting` naming the pin with why `content`; the scan lists it once it has known the content a day |
+| 28 | Factory: an image's fix first seen by the scan today (Postgres's, as 1) | not be listed that day, the scan's `waiting` naming the pin with why `content` and the day its wait ends: one day on where the fix clears a Critical, three for a High, seven for anything else; the scan lists it once it has known the content that long |
 | 29 | Factory: Node behind at two of its images, alpine and Debian (24.22.3 to 24.23.0, #1328 and #1329) | be one pull request of the App's carrying both moves, passed as `move`, merged and deployed, nobody touching it; no second |
 | 30 | Factory: Node and k3d both behind, each a move that writes `mise.lock` (29's moves and 14's) | be one pull request of the App's carrying every one, passed as `move`, merged and deployed, nobody touching it; no second |
 | 31 | Factory: a lockfile package also in our images, moved in the lockfile before any image is built again (6, 7a and 9's pull request, merged) | have no move of an image's pin to the package's version in the next scan, which reads the images built before the merge |
-| 32 | Factory: an issue for a target no pin's line can write (Playwright's, to three packages' versions), with the scan then holding that pin for a later target's content | be closed by the worker, saying the scan holds the pin for a later target's content |
+| 32 | Factory: an issue for a target no pin's line can write (Playwright's, to three packages' versions), with the scan then holding that pin for a later target | be closed by the worker, saying the scan holds the pin for a later target |
 | 33 | App: a move whose ticket closed as verified, with a newer target then out (`@grpc/grpc-js`, staged at 1.13.5: 1.13.7 as its fix, then 1.14.7 as a routine update) | open a ticket, an issue and a pull request of its own for the newer target, which merges and deploys at Lights-out, nobody touching it; the verified ticket and its issue stay closed |
 | 34 | App: a move whose ticket closed as verified, put back on the app's `main` (33's own, to 1.14.7) | be listed again by the scan to the same target, and open the same ticket and its issue again; no second ticket |
+| 35 | Factory: a routine update whose release is younger than seven days (a real package's young release, picked on the day) | not be listed, the scan's state recording the release as one that waits, and no pull request of the App's opened for it |
+| 36 | Factory: a routine update made while the lockfile holds an entry younger than seven days (`pino`, as 15, with a real package's young release pinned beside it by an exact version, picked on the day) | merge and deploy as 15, nobody touching it: the scan's pin step and the review gate make the same lockfile, and CI installs it. The young entry was in the baseline's lockfile and younger than seven days when the scan judged and when the pull request merged, and the scan listed no move of it |
+| 37 | Factory: a Critical's fix a day old (a real package's release of the day, a day or more old and under seven, with a staged advisory that rates it Critical) | be listed, pass the gate as a move, and merge and deploy, nobody touching it, with every other entry the move adds to the lockfile at least seven days old |
+| 38 | Factory: two High's fixes on one baseline, one under three days old and one of three days to seven (two real packages' releases of the day, each with a staged advisory that rates it High) | the younger not be listed: its finding in the scan's state with no move, and no pull request of the App's that carries the package. The older be listed, and merge as 37 |
+| 39 | Factory: a tool's Critical that two releases in its range fix, one younger than seven days and one older (a real tool's releases, with a staged advisory that rates a finding of the pinned release's download Critical) | be listed to the older release, pass the gate as a move, and merge and deploy, nobody touching it; no move to the younger |
+| 40 | Factory: a move the scan's pin step could not make because a registry did not answer it (k3d's, as 14: GitHub's API, which dates its release, kept from answering the step) | be an issue of the App's for each of its moves that says a registry did not answer and asks nothing, with no pull request that carries it; and once a scan's step is answered, each issue be closed by the App and the pull request opened, nobody touching it |
 
 29 is Martin's word, 3 December 2026: the scan lists a move of Node for each image it runs at, and the pin step moves
 Node everywhere for any of them, so two pull requests of the same edits were opened, and the second failed in the merge
@@ -118,6 +124,27 @@ package's days are npm's, which no reset restarts. That second move is a major t
 33 and 34 are judged at Lights-out. 34 puts back 33's own move, as an open ticket takes every signal of its move, so
 the first cannot be put back while 33's is open.
 
+28's days and 35 are the table of waits (`WAITS`, `policy/vulnerabilities.ts`), 15 December 2026: a fix waits by what
+it clears, a Critical's one day, a High's three and anything else seven, fourteen across a major that clears no
+Critical, and a routine update seven. 28 is read from the first scan after a reset, which has no state, so every
+image's digest is first seen that day; the copies' scan then writes those sightings fourteen days back, the longest
+wait there is, so the scan after it lists the fix whatever it clears (`SCRATCH_CONTENT_SEEN_DAYS_AGO`). 35 cannot be
+staged from an old pin, since a release it meets waited long ago, and no clock makes one young: it stands on a real
+release of the day, on a baseline of its own (`young.ts`), and gives no verdict on a day with none.
+
+39 is Martin's word, 17 December 2026. A tool's and k3s's fix took the newest release that had waited a Critical's
+one day, so a tool that runs inside CI jobs moved to a release a day old where one a week old fixed the same finding.
+A fix chosen among a pin's releases now takes the newest that has also waited the ordinary seven days, where one has,
+else the oldest that has waited its own, and waits its own release's days. Like 35, it stands on real releases of the day, and gives no verdict on a day whose
+releases do not fit.
+
+40 is Martin's word, 17 December 2026. A registry that gave the pin step no answer was a refusal like any other, and
+its issue asked for the move by hand, of something the next day's scan would make. It is now a kind of its own
+(`unanswered`: no answer at all, a 5xx, a 429, or a 403 that says to wait), with an issue that asks nothing and ends by
+itself. No real host stops answering on demand, so the copies' pins job keeps one from answering the step while a
+variable names it (`SCRATCH_UNANSWERED_HOST`): what is staged is the silence, and the step, the seal, the watch and the
+issue are the real code. It is a run of its own (`unanswered.sh`), as it needs a scan either side of the silence.
+
 21 is proven by the line's unit tests alone: no real package gives a second target without advisories of its own, so a
 live run ends at the scan's gates, short of the merge. 22 is Dependabot's pull request for Postgres's image beside
 test 1, and the one left alone its pull request for Playwright on a base from before the baseline, some two hundred
@@ -138,3 +165,27 @@ Martin's word, 17 November 2026. The tests above are judged at the level the scr
 | Lights-out | every move, majors too |
 
 For a move nothing in the cluster runs (9, 14a, 14b, 17, 20), merged is the end: there is no deploy to wait for.
+
+36 to 38 are the waits held where pnpm runs, 15 December 2026: the pin step and the review gate give pnpm seven days,
+as of the scan's time, for everything a move resolves; they let in what `main`'s lockfile already holds, and a fix's
+own release where its lane is shorter, with what that release names at one exact version. Each stands on a real
+release of the day, as 35 does, picked and staged by `young.ts`, and gives no verdict on a day with none:
+
+- 36 on `node young.ts stage --exact`, which pins a candidate at its newest release by an exact version, so the
+  lockfile holds an entry younger than the wait and the scan has nothing to list; `node young.ts locked` reads it
+  after 15's run.
+- 37 on `node young.ts stage --fix critical`, and 38 on `node young.ts stage --fix high`; `node young.ts moved` reads
+  each. The fix of a real advisory was published long ago, so no real Critical has a fix a day old on the day of a
+  pass. The copies' scan is therefore given one finding on the pick, by a staged step that is on every baseline and
+  does nothing without the pick's file (`staged/factory/37-a-staged-advisory.patch`, as 28's backdating): the package,
+  its pinned version, the rating and the fixed version. Everything after the advisory is real: the release and its
+  age, the scan's listing, pnpm, the gate, the merge.
+- 38 would need one release at two ages, a day apart. It is two packages on one scan instead: one whose fix has not
+  waited a High's three days, and one whose fix has.
+
+Each is a baseline of its own: one pick is staged at a time.
+
+22 stands on Dependabot's pull request for Postgres's image, which `.github/dependabot.yml` no longer asks for, since
+the scan lists that pin. The copy keeps that one entry by a staged patch
+(`staged/factory/95-dependabot-keeps-postgres.patch`), so the worker's closing of a duplicate is still proven on a real
+pull request of Dependabot's.

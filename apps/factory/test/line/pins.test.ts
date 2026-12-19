@@ -210,6 +210,85 @@ describe('a dependency’s move on the line', () => {
     expect(message).not.toMatch(/Pins-/);
   });
 
+  it('tells the pin step the days of the scan’s move, and none where the scan lists no such move', async () => {
+    await moveTicket();
+    const { pass, steps, github } = line({
+      planner,
+      coder: () => ({ kind: 'handed-back', handback: handback(CODED, PATCH), pins: PINS }),
+    });
+    const repository = 'the-roganator/cv-worlds-worst-website';
+    /** The scan's move of a package, a Critical's fix, as the worker reads it with the state's key. */
+    const listed = (to: string) =>
+      ({
+        repository,
+        index: 1,
+        name: 'a package in `pnpm-lock.yaml`',
+        pins: [{ file: 'pnpm-lock.yaml', line: 0 }],
+        from: '',
+        to: '',
+        lockfile: true,
+        major: false,
+        lane: 'line',
+        withheld: {
+          package: 'vitest',
+          from: '5.0.5',
+          to: `version ${to}`,
+          pins: [{ file: 'pnpm-lock.yaml', line: 9 }],
+        },
+        findings: [{ advisory: 'GHSA-xxxx-xxxx-xxxx', package: 'vitest', severity: 'CRITICAL', type: 'pnpm' }],
+      }) as unknown as Moves['moves'][number];
+    const scan = (to: string): Moves => ({
+      repository,
+      run: { id: 42, event: 'schedule', conclusion: 'success', headSha: 'c'.repeat(40), updatedAt: '', url: '' },
+      file: { judged: '2026-11-20T05:00:00Z' } as Moves['file'],
+      moves: [listed(to)],
+    });
+    // A later target than the ticket's: no move of the scan's is this one, and the step holds it a routine update's days.
+    github.moves = scan('5.2.0');
+    await pass();
+    await pass();
+    expect(steps.requests[1]).toMatchObject({ move: MOVE, made: { at: '2026-11-20T05:00:00Z' } });
+    expect(steps.requests[1]?.move).not.toHaveProperty('days');
+  });
+
+  it('gives the pin step the day the scan gave the move it lists, a Critical’s one', async () => {
+    await moveTicket();
+    const { pass, steps, github } = line({
+      planner,
+      coder: () => ({ kind: 'handed-back', handback: handback(CODED, PATCH), pins: PINS }),
+    });
+    const repository = 'the-roganator/cv-worlds-worst-website';
+    github.moves = {
+      repository,
+      run: { id: 42, event: 'schedule', conclusion: 'success', headSha: 'c'.repeat(40), updatedAt: '', url: '' },
+      file: { judged: '2026-11-20T05:00:00Z' } as Moves['file'],
+      moves: [
+        {
+          repository,
+          index: 1,
+          name: 'a package in `pnpm-lock.yaml`',
+          pins: [{ file: 'pnpm-lock.yaml', line: 0 }],
+          from: '',
+          to: '',
+          lockfile: true,
+          major: false,
+          lane: 'line',
+          withheld: {
+            package: 'vitest',
+            from: '5.0.5',
+            to: 'version 5.1.0',
+            pins: [{ file: 'pnpm-lock.yaml', line: 9 }],
+          },
+          findings: [{ advisory: 'GHSA-xxxx-xxxx-xxxx', package: 'vitest', severity: 'CRITICAL', type: 'pnpm' }],
+          days: 1,
+        } as unknown as Moves['moves'][number],
+      ],
+    };
+    await pass();
+    await pass();
+    expect(steps.requests[1]).toMatchObject({ move: { ...MOVE, days: 1 }, made: { at: '2026-11-20T05:00:00Z' } });
+  });
+
   it('makes the move as of now where the scan’s moves cannot be read (S2-M1)', async () => {
     await moveTicket();
     const { pass, steps } = line({

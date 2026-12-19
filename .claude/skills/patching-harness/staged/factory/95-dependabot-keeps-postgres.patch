@@ -1,0 +1,54 @@
+# Test 22, Dependabot's duplicate: Dependabot proposes only what the scan does not list, so the real file has no entry for Postgres's image. The copy keeps one, as it was while Dependabot proposed the images, so that its pull request stands beside the App's move of the same pin (test 1) for the GitHub worker to close; the test of what Dependabot is kept to is told of it. It is written on the trimmed file, so it follows the change that trims it: named to sort after a local 90-being-tried.patch while the baseline's main has no trim.
+diff --git a/.github/dependabot.yml b/.github/dependabot.yml
+index 89e08ad..4359f78 100644
+--- a/.github/dependabot.yml
++++ b/.github/dependabot.yml
+@@ -68,6 +68,29 @@ updates:
+       prefix: chore
+       include: scope
+ 
++  # The scratch copies alone, for the patching tests (test 22): Postgres's image, which the scan lists and the App
++  # moves, so that Dependabot's pull request for it stands beside the App's move and the GitHub worker closes it once
++  # `main` has every version it moves. The entry is as it was while Dependabot proposed the images: a group by the
++  # image's name, which Dependabot opens again after a close. Docker Hub gives no publication date, so the cooldown
++  # holds nothing back.
++  - package-ecosystem: docker
++    directories:
++      - /deploy/base/postgres
++    schedule:
++      interval: weekly
++    ignore:
++      - dependency-name: postgres
++        update-types: [version-update:semver-major]
++    cooldown:
++      default-days: 7
++    commit-message:
++      prefix: chore
++      include: scope
++    groups:
++      images:
++        patterns: ["*"]
++        group-by: dependency-name
++
+   # The dev container's features, which are no pin the scan reads.
+   - package-ecosystem: devcontainers
+     directory: /
+diff --git a/scripts/workflows.test.ts b/scripts/workflows.test.ts
+index a933835..73a11e2 100644
+--- a/scripts/workflows.test.ts
++++ b/scripts/workflows.test.ts
+@@ -547,11 +547,12 @@ describe('Dependabot', () => {
+   };
+   const of = (ecosystem: string) => config.updates.filter((update) => update['package-ecosystem'] === ecosystem);
+   /** The folders whose images Dependabot proposes: the dev container's base, and flagd, which the scan leaves. */
+-  const DOCKER = ['/.devcontainer', '/deploy/base/flagd'];
++  // And, on the scratch copies alone, Postgres's, for the patching tests (test 22).
++  const DOCKER = ['/.devcontainer', '/deploy/base/flagd', '/deploy/base/postgres'];
+ 
+   it('keeps Dependabot to what the scan does not list', () => {
+     expect(config.updates.map((update) => update['package-ecosystem']).sort()).toEqual(
+-      ['devcontainers', 'docker', 'docker', 'github-actions', 'npm'].sort(),
++      ['devcontainers', 'docker', 'docker', 'docker', 'github-actions', 'npm'].sort(),
+     );
+     expect(config['multi-ecosystem-groups']).toBeUndefined();
+     // Of the packages, those the scan leaves alone that anything proposes: named one by one, never a pattern.

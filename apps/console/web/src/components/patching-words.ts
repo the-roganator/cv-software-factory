@@ -8,6 +8,7 @@
  * Martin, signed in, reads "you"; everyone else reads "Martin". A visitor's lockfile row the public view withholds says
  * only that it waits on Martin, never what for, and has no number.
  */
+import { type AsksNothing, asksNothing } from '@software-factory/events';
 import { capital, count, plural, when } from '../format.ts';
 import type { PatchGroup, PatchingRow, Pull } from '../projection/patching.ts';
 import { REPOSITORIES } from '../repositories.ts';
@@ -111,7 +112,8 @@ export function routeWords(row: PatchingRow, who: Who): string {
       return `${Your(who)} approval`;
     return 'The worker';
   }
-  if (source.kind === 'waiting') return source.why === 'content' ? 'The worker' : 'None yet';
+  // A wait names no lane, so nobody is named for it: the move's own row says who, once the scan lists it.
+  if (source.kind === 'waiting') return source.why === 'content' ? 'After its wait' : 'None yet';
   switch (source.lane) {
     case 'line':
       return 'The line';
@@ -146,7 +148,9 @@ export function stateWords(row: PatchingRow, who: Who): [word: string, tone: str
     case 'lane':
       return [routeWords(row, who), 'signal', 'ring'];
     case 'day':
-      return ['Waits its day', 'faint', 'ring'];
+      return ['Inside its wait', 'faint', 'ring'];
+    case 'later':
+      return ['Waits for a later scan', 'faint', 'ring'];
     case 'none':
       return ['Nothing to move to', 'faint', 'dash'];
     case 'merged':
@@ -229,20 +233,36 @@ const REFUSAL: Record<NonNullable<Pull['refusal']>, string> = {
   override: 'a copy of it stays below the target, as what depends on it admits nothing newer',
   resolved: 'pnpm resolved a newer release than the scan listed, which has not waited a routine update’s days',
   lock: 'mise could not lock the release',
+  unanswered: 'a registry did not answer when the scan’s pin step asked it',
   other: 'for a reason of its own',
 };
 
-/** What to do about a refusal, by its kind. */
-const REFUSAL_DOES: Record<NonNullable<Pull['refusal']>, string> = {
-  young: 'Leave it: the worker makes the move on a later day’s scan, once the release is old enough.',
+/** What to do about a refusal that waits on Martin, by its kind. */
+const REFUSAL_DOES: Record<Exclude<NonNullable<Pull['refusal']>, AsksNothing>, string> = {
   provenance:
     'Leave it: a later release with its provenance is taken by itself, and closes the issue. Or allow it in `pnpm-workspace.yaml`, with its reason.',
   script: 'Allow it in `pnpm-workspace.yaml`, with its reason, or wait for a release that needs none.',
   override:
     'Wait for a release of what depends on it, which the worker then makes, or add an override in `pnpm-workspace.yaml`, with its reason.',
-  resolved: 'Leave it: the worker makes the move on a later day’s scan, once the scan lists that release.',
   lock: 'Leave it for a later run, or move it by hand: the scan’s next run sees it.',
   other: 'Leave it for a later run, or move it by hand: the scan’s next run sees it.',
+};
+
+/** What ends a refusal that asks nothing of Martin (`ASKS_NOTHING`): when a later day's scan makes the move. */
+const REFUSAL_ENDS: Record<AsksNothing, string> = {
+  young: 'once the release is old enough',
+  resolved: 'once the scan lists that release',
+  unanswered: 'once the registry answers',
+};
+
+/** What a row says of a move the scan's pin step refused: its kind, and the issue that says so, where it has a number. */
+const refusedWords = (pull: Pull | undefined, routine: boolean) =>
+  `${routine ? 'A routine update the pin step refused' : 'The scan’s pin step refused it'}: ${REFUSAL[pull?.refusal ?? 'other']}.${pull?.number === undefined ? '' : ` The worker made it an issue, ${named(pull)}, which says the kind of refusal, never the tool’s words.`}`;
+
+/** What a row says of a refusal that asks nothing of Martin: its kind, that nothing is asked, and what ends it. */
+const laterWords = (pull: Pull | undefined, routine: boolean, who: Who) => {
+  const kind = pull?.refusal;
+  return `${refusedWords(pull, routine)} Nothing is asked of ${you(who)}: the worker makes the move on a later day’s scan, ${asksNothing(kind) ? REFUSAL_ENDS[kind] : 'once it can'}, and closes its issue.`;
 };
 
 /** The sense's rows, why each waits. */
@@ -261,7 +281,11 @@ export function whyWords(row: PatchingRow, who: Who): string {
   if (source.kind === 'not-running')
     return `main pins it, and ${your(who)} cluster runs another of the same image: Argo CD has not applied the pin yet, or, for k3s, only the cluster’s own command does.`;
   const isDone = state.kind === 'merged' || state.kind === 'gone' || state.kind === 'closed';
+  const routine = (source.kind === 'move' || source.kind === 'waiting') && source.routine;
   if (withheld(row)) {
+    // A refusal that asks nothing of Martin is said to a visitor too: its kind tells nothing of the package.
+    if (state.kind === 'later')
+      return `${laterWords(pull, routine, who)} Its package is withheld, as every lockfile’s is until its move merges. Martin sees it, signed in.`;
     return row.waits
       ? 'Its package is withheld while it has an open finding, and so is what it waits for. Martin sees both, signed in.'
       : isDone
@@ -269,7 +293,6 @@ export function whyWords(row: PatchingRow, who: Who): string {
         : 'A lockfile’s package is withheld, as every vulnerable one is, and so are its versions. Martin sees both, signed in.';
   }
   if (isDone) return doneWords(row, who);
-  const routine = (source.kind === 'move' || source.kind === 'waiting') && source.routine;
   const leaves = row.leaves
     ? ` It stays within its major, and leaves ${severitiesWords(row.leaves)} that only the next major clears: that major is listed on a later scan, and the deadline here is the earliest of what it clears or leaves.`
     : '';
@@ -304,7 +327,7 @@ export function whyWords(row: PatchingRow, who: Who): string {
       case 'queue-spent':
         return `${passed ? capital(passed) : opener(pull as Pull)}, and the merge queue took it out on each try, so the worker stopped adding it.`;
       case 'refused':
-        return `${routine ? 'A routine update the pin step refused' : 'The scan’s pin step refused it'}: ${REFUSAL[pull?.refusal ?? 'other']}. The worker made it an issue, ${named(pull)}, which says the kind of refusal, never the tool’s words.`;
+        return refusedWords(pull, routine);
       case 'branch-held':
         return `A pull request the App did not open stands on its branch, so the worker refused the move and opened issue ${named(pull)}. It never writes a branch it does not own.`;
       case 'open-refused':
@@ -341,7 +364,9 @@ export function whyWords(row: PatchingRow, who: Who): string {
     case 'queue':
       return `${passed ? capital(passed) : pull ? opener(pull) : 'It opened'}, its checks passed, and the worker added it to the merge queue.${leaves}`;
     case 'day':
-      return `A fix exists, but the scan first saw its content less than a day ago, and an image or chart waits a day before it is a move, so a release pulled in its first hours never runs here. It is listed ${row.until !== undefined ? `from ${when(row.until)}` : 'tomorrow'}.`;
+      return `${routine ? 'A newer release exists' : 'A fix exists'}, but its release is inside its wait. A release waits before it is a move, least where what it clears is most urgent, so one pulled soon after it is published never runs here. It is listed ${row.until !== undefined ? `from ${when(row.until)}` : 'once it has waited'}.`;
+    case 'later':
+      return laterWords(pull, routine, who);
     case 'none':
       return row.leaves
         ? `Nobody publishes a version without its ${plural(countOf(row.leaves), 'finding')} yet (${severitiesWords(row.leaves)}), so they are counted under No fix yet. The scan looks again each day; a fix starts its deadline.`
@@ -446,7 +471,8 @@ export function wayOf(row: PatchingRow): Way | undefined {
         'Read why the queue took it out there, put it right on its branch, or add it to the queue by hand.',
       );
     case 'refused':
-      return at('Open', REFUSAL_DOES[pull.refusal ?? 'other']);
+      // A kind that asks nothing of him never waits on him (`patch-needs.ts`): its row has no way forward to open.
+      return asksNothing(pull.refusal) ? undefined : at('Open', REFUSAL_DOES[pull.refusal ?? 'other']);
     case 'branch-held':
       return at('Open', 'Close the pull request that stands on its branch: the next pass makes the move.');
     case 'open-refused':

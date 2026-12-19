@@ -19,14 +19,15 @@
  * own binary `node`. An advisory's text never reaches a signal: only the fixed fields the scan's state holds, each
  * checked against the signal's own shape, and a finding that does not fit is counted with the rest, never sent.
  */
-import type { InboxSignal } from '@software-factory/events';
+import { type AsksNothing, asksNothing, type InboxSignal } from '@software-factory/events';
 import { validateSignal } from '@software-factory/events/schemas';
 import { uuidFrom } from '@software-factory/triage/events';
+import { kindOf } from '../github/made.ts';
 import type { MoveFinding, Moves, ReadMove } from '../github/scanning.ts';
 import { compareVersions } from '../vulnerabilities/deadlines.ts';
-import { readTarget, type Target } from '../vulnerabilities/fixes.ts';
 import { isRoutine } from '../vulnerabilities/moves.ts';
 import type { Severity } from '../vulnerabilities/sarif.ts';
+import { type Move, moveOf } from './move-of.ts';
 
 /** A signal for the inbox, with the id that makes a send the same send. */
 export interface Send {
@@ -34,7 +35,6 @@ export interface Send {
   signal: InboxSignal;
 }
 
-type Move = NonNullable<InboxSignal['move']>;
 type Scan = Extract<NonNullable<InboxSignal['evidence']>[number], { kind: 'scan' }>;
 type Rating = Scan['findings'][number]['severity']['scanner'];
 
@@ -55,67 +55,6 @@ const ORDER: Rating[] = ['critical', 'high', 'medium', 'low', 'unknown'];
 /** The id of a move's send: its repository, the scan's run and the move's name and ecosystem. */
 export const sendId = (repository: string, run: number, move: Pick<Move, 'name' | 'ecosystem'>) =>
   uuidFrom(`dependency:${repository}:${run}:${move.ecosystem}:${move.name}`);
-
-/** A target as one word: a version, or several joined; an image's tag and digest; a tool's version. */
-function targetWord(target: Target | undefined): string | undefined {
-  switch (target?.kind) {
-    case 'version':
-      return target.versions.join(',');
-    case 'image':
-      return `${target.tag}@${target.digest}`;
-    case 'tool':
-      return target.version;
-    default:
-      // A chart, k3s, or a line no longer built: no pin of the app's moves to one.
-      return undefined;
-  }
-}
-
-/** The release a tag or a version starts with: `24.22.2-alpine3.24` is Node 24.22.2. */
-const releaseOf = (text: string) => /^v?(\d+\.\d+\.\d+)(?![\d.])/.exec(text)?.[1];
-
-/**
- * A move of the build stage's image (`node`, pinned by a tag that names its release) that needs another Node, as a
- * move of Node from one release to another, which the pin step writes whole (mise.toml, mise.lock and each `FROM` of a
- * Node image, apps/runner/src/pins.ts): Node's own fix, and the image moving to a tag of another release, which would
- * leave mise's pin behind were its `FROM` written alone. Nothing for any other move: Node's own fix found in the
- * runtime's image, whose tag names no release and whose Node is its publisher's to move, is no move a signal names.
- */
-function nodeMove(read: ReadMove, target: Target | undefined): { from: string; to: string } | undefined {
-  if (read.name !== 'node') return undefined;
-  const from = releaseOf(read.from);
-  const to =
-    target?.kind === 'version'
-      ? target.versions.length === 1
-        ? target.versions[0]
-        : undefined
-      : target?.kind === 'image'
-        ? releaseOf(target.tag)
-        : undefined;
-  return from && to && from !== to ? { from, to } : undefined;
-}
-
-/** A read move as the signal names it, or why it cannot be sent: it has no target to move to, or no ecosystem. */
-export function moveOf(repository: string, read: ReadMove): Move | string {
-  if (read.lockfile) {
-    const withheld = read.withheld;
-    if (!withheld) return 'a lockfile’s move whose package the scan’s state does not give';
-    // The state gives the package's target in the scan's grammar (`version 1.0.1`).
-    const to = targetWord(readTarget(withheld.to));
-    // A package locked at two versions under one advisory is one finding from both (`6.11.0, 7.6.4`, sarif.ts): one
-    // word, as its target is, which the pin step reads as each copy on its own line.
-    const from = withheld.from.split(', ').filter(Boolean).join(',');
-    if (!to || !from) return 'a lockfile’s move with no version to move from or to';
-    return { repository, name: withheld.package, ecosystem: 'npm', from, to, pins: withheld.pins };
-  }
-  const target = readTarget(read.to);
-  const to = targetWord(target);
-  if (!to || !read.from) return `${read.name}: no target to move to`;
-  const node = nodeMove(read, target);
-  if (node) return { repository, name: 'node', ecosystem: 'node', ...node, pins: read.pins };
-  if (target?.kind !== 'image') return `${read.name}: a target of no ecosystem a signal names`;
-  return { repository, name: read.name, ecosystem: 'docker', from: read.from, to, pins: read.pins };
-}
 
 /**
  * Each advisory in each package once, however many pins the scan found it at (a lockfile's and an image's are two
@@ -193,6 +132,32 @@ function findingOf(finding: MoveFinding): Scan['findings'][number] {
   };
 }
 
+/** Why the scan's own pin step did not make a move, for each kind of refusal that asks nothing of anyone. */
+const DEFERRED: Record<AsksNothing, string> = {
+  young: 'holds it until what it resolves has waited its days',
+  resolved: 'found pnpm takes a release past the one it waited for, which a later scan lists once it has waited',
+  unanswered: 'was given no answer by a registry it asked',
+};
+
+/**
+ * The moves the scan's own pin step refused for a kind that asks nothing of anyone (`ASKS_NOTHING`, by
+ * github/made.ts's `kindOf`), by their place, each with its kind: a release, or something it brings, still inside the
+ * days the step holds it to; a routine update pnpm resolves past its target; a registry that did not answer. The
+ * line's pin step, as of the same scan, would refuse each the same, or meet a registry a later scan may find answers,
+ * and a step that fails so ends as a hold for Martin with nothing he can do. So none is sent while it stands: a later
+ * scan's step makes it, and it is sent then. A fix among them is still told of by its deadline, which the alerts read
+ * from the day and not from a signal (line/patching-alerts.ts).
+ */
+function deferredIn(moves: Moves): Map<number, AsksNothing> {
+  const deferred = new Map<number, AsksNothing>();
+  for (const group of moves.made?.groups ?? [])
+    for (const refused of group.refused) {
+      const kind = kindOf(refused);
+      if (asksNothing(kind)) deferred.set(refused.move, kind);
+    }
+  return deferred;
+}
+
 /** Distinct words, joined by a comma: two moves of one name in one signal. */
 const joined = (words: string[]) => [...new Set(words)].join(',');
 
@@ -208,13 +173,20 @@ export interface Sends {
  * one signal with both: their versions joined, their pins and findings together. A name whose moves are all routine
  * updates is an outdated dependency's signal, with no evidence; with a finding's move among them it is a vulnerable
  * dependency's, the findings its evidence. A move that cannot be sent, a pin with no line, and a finding that does not
- * fit the signal's shape are each said, never dropped unsaid.
+ * fit the signal's shape are each said, never dropped unsaid. Nor is a move the scan's pin step refused for a kind
+ * that asks nothing of anyone sent (`deferredIn`).
  */
 export function sendsOf(moves: Moves, observedAt: string): Sends {
   const skipped: string[] = [];
   const byName = new Map<string, { move: Move; reads: ReadMove[] }>();
+  const deferred = deferredIn(moves);
   for (const read of moves.moves) {
     if (read.lane !== 'line') continue;
+    const kind = deferred.get(read.index);
+    if (kind) {
+      skipped.push(`move ${read.index}: the scan's pin step ${DEFERRED[kind]}, sent once a scan makes it`);
+      continue;
+    }
     const made = moveOf(moves.repository, read);
     if (typeof made === 'string') {
       skipped.push(`move ${read.index}: ${made}`);

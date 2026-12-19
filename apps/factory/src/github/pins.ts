@@ -33,10 +33,12 @@
  *   commit it read (github/made.ts): the day's lockfile moves in one group, mise's in another, an image's with its
  *   Dockerfiles', each made on what the one before it wrote. The watch commits what the scan made, whole, once each file it wrote is the same at
  *   `main`'s head as there, through the same guard, which holds where it writes; the review gate makes the same moves
- *   again on main and compares. A move the step refused (pnpm's guards: a release younger than a day, a weaker
- *   provenance; a copy only an override would move; a routine update pnpm resolved past its target) waits, with an issue that says so by its mark and says which kind
- *   of refusal it was (`refusalKind`), in the watch's own words for the kind, and the step's own words in the
- *   worker's log; the rest of its group go on.
+ *   again on main and compares. A move the step refused (pnpm's guards: a weaker provenance; a copy only an override
+ *   would move; a routine update pnpm resolved past its target) waits, with an issue that says so by its mark and
+ *   says which kind of refusal it was (`kindOf`), in the watch's own words for the kind, and the step's own
+ *   words in the worker's log; the rest of its group go on. One refused as young, a release or something it brings
+ *   still inside the days the step holds it to, waits with no issue: nothing is asked of anyone, a later day's scan
+ *   makes it, and a pull request that stands on its branch is left open meanwhile, said once in the log.
  * - **It makes every move of its lanes, whoever else proposes one.** A pull request of Dependabot's for the same pin is
  *   left as it is: the watch never pushes to Dependabot's branch or closes its pull request (the actions refuse both,
  *   as a branch the factory does not own and a pull request the App did not open). Once `main` has the version,
@@ -53,7 +55,7 @@
  *   its group, which the step makes whole. A `main` whose history no longer has the merge (one written again from an
  *   earlier commit) has had nothing undone on it, and the move is made.
  * - **A pull request with no move left** is closed, with a sentence, and so is the issue of a move that is gone. A
- *   move the scan holds for its content's day (`Moves.waiting`, why `content`) is not gone: the pull request that
+ *   move the scan holds for its wait (`Moves.waiting`, why `content`) is not gone: the pull request that
  *   carries it, and its issue, are left as they are for the scan that lists it again, said once in the log; but an
  *   issue whose why was the target it was written for alone, which the later target held ends, is closed (`endedBy`). One the
  *   scan refused as no better than the pin is gone, and the close says so. A scan that does not say what waits is
@@ -83,32 +85,41 @@
  * and Dependabot's pull requests for a pin of the day.
  */
 import { createHash } from 'node:crypto';
+import { asksNothing } from '@software-factory/events';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { APP_REPOSITORY, FACTORY_REPOSITORY } from '../repositories.ts';
 import { readTarget, type Target } from '../vulnerabilities/fixes.ts';
-import { isRoutine, type ScannedImage } from '../vulnerabilities/moves.ts';
-import { DIGEST_PATTERN, splitReference } from '../vulnerabilities/reference.ts';
-import { libraryOf } from '../vulnerabilities/registry.ts';
+import { isRoutine } from '../vulnerabilities/moves.ts';
+import { libraryOf, REFUSAL_KINDS } from '../vulnerabilities/registry.ts';
 import { SEVERITIES } from '../vulnerabilities/sarif.ts';
 import { type Actions, APP_LOGIN } from './actions.ts';
 import { BranchRefused, PIN_PREFIX, type WatchedHeads } from './branches.ts';
 import { type GitHub, GitHubError } from './client.ts';
 import { MARTIN } from './issues.ts';
 import type { LevelReader } from './level.ts';
-import { type Apart, groupKey, groupOf, type MadeGroup, madeByStep, namedMajor, writtenBy } from './made.ts';
+import {
+  type Apart,
+  groupKey,
+  groupOf,
+  kindOf,
+  type MadeGroup,
+  madeByStep,
+  namedMajor,
+  pastOf,
+  type RefusalKind,
+  strays,
+  type Wrote,
+  writtenBy,
+} from './made.ts';
+
+// The kind of a refusal is read beside the record that holds it (made.ts), and named here as it always was.
+export { kindFromWords, kindOf, pastOf, type RefusalKind } from './made.ts';
+
 import { isOwnCommit } from './own-commit.ts';
 import { PatchRefused } from './patches.ts';
-import {
-  type PinCommit,
-  type PinEdit,
-  type PinSource,
-  pinBranchFor,
-  pinChanges,
-  segmentOf,
-  spans,
-  treeSource,
-} from './pin-guard.ts';
+import { DIGEST_UNNAMED, ownEdit, type PinEdit, SEVERAL_VERSIONS } from './pin-edit.ts';
+import { type PinCommit, type PinSource, pinBranchFor, pinChanges, segmentOf, treeSource } from './pin-guard.ts';
 import type { Watch } from './poller.ts';
 import {
   closedByPerson,
@@ -280,10 +291,8 @@ const ISSUE_MARK = /<!-- factory: pin-issue ([a-z0-9][a-z0-9.-]*) -->/;
 /** The target, URI-encoded, so nothing in it can end the comment it is in. */
 const TARGET_MARK = /<!-- factory: pin-target ([A-Za-z0-9%._~!*'()-]*) -->/;
 const targetMark = (target: string) => encodeURIComponent(target);
-/** The reasons the watch cannot write a move on its pins' lines that are its target's, not the line's (`endedBy`). */
-const DIGEST_UNNAMED = 'pins a digest the target does not name';
+/** With pin-edit.ts's two, the reasons the watch cannot write a move on its pins' lines that are its target's, not the line's (`endedBy`). */
 const NOT_WRITABLE = "is not a version or digest a pin's line writes";
-const SEVERAL_VERSIONS = 'writes one version, and the target names several';
 /**
  * The mark that says which edits a pull request's branch was committed with: a change of them commits again, and a pull
  * request Martin closed is found again by it.
@@ -366,152 +375,13 @@ function versionOf(target: Target): string | undefined {
   }
 }
 
-/** A digest written after a pin's tag, as `@sha256:…`. */
-const DIGEST_AFTER = new RegExp(`^@${DIGEST_PATTERN}`);
-
-/** The repository a line writes before a tag, which follows its `:`; none where the tag stands alone (a values file's). */
-const REPOSITORY_BEFORE = /([A-Za-z0-9._/:-]+):$/;
-
-/**
- * The edit a move makes at one pin's line, or why it cannot be written there: what it pins now, as the line writes it
- * (a tag and its digest, or a version), replaced by the target, in the same shape.
- *
- * An image's line must be the move's own pin still, or main has moved since the scan and the edit would be written on
- * another's: where `from` carries the digest the scan read there (`tag@sha256:…`), the line writes that digest after the
- * tag; and with the move's `name`, the repository the line writes before the tag is the move's. A line that writes a tag
- * alone (a chart's value) names no repository, and is known by its digest or not at all.
- */
-export function editAt(
-  pin: { file: string; line: number },
-  line: string,
-  from: string,
-  target: Target,
-  name?: string,
-): PinEdit | { reason: string } {
-  const at = `${pin.file}:${pin.line}`;
-  const tries: { from: string; to: (digested: boolean) => string | undefined }[] = [];
-  const { name: tag, digest: read } = splitReference(from);
-  const moved = strayed(pin, name ?? 'the move', from);
-  switch (target.kind) {
-    case 'image':
-      tries.push({ from: tag, to: (digested) => (digested ? `${target.tag}@${target.digest}` : target.tag) });
-      break;
-    case 'chart':
-      tries.push({ from, to: (digested) => (digested ? undefined : target.version) });
-      break;
-    case 'k3s':
-      // k3s's image tag writes its release's `+` as `-`.
-      tries.push({ from, to: (digested) => (digested ? undefined : target.release) });
-      tries.push({
-        from: from.replace('+', '-'),
-        to: (digested) => (digested ? undefined : target.release.replace('+', '-')),
-      });
-      break;
-    case 'version':
-      // One line writes one version: a fix of a package in several versions is a target no line takes.
-      if (target.versions.length > 1) return { reason: `${at} ${SEVERAL_VERSIONS}` };
-      if (!from.includes(',')) tries.push({ from, to: (digested) => (digested ? undefined : target.versions[0]) });
-      break;
-    default:
-      break;
-  }
-  for (const each of tries) {
-    const found = spans(line, each.from, { digestAfter: true });
-    if (found.length !== 1) continue;
-    const start = found[0] as number;
-    const digest = DIGEST_AFTER.exec(line.slice(start + each.from.length))?.[0];
-    const written = `${each.from}${digest ?? ''}`;
-    // What the guard reads as a word of its own, the same rule: the span with its digest, once on the line.
-    if (spans(line, written).length !== 1) continue;
-    if (target.kind === 'image') {
-      if (read !== undefined && digest !== `@${read}`) return { reason: moved };
-      // A chart's image is named `<chart>: <repository>`, and pinned by a value that writes its tag alone.
-      const repository = REPOSITORY_BEFORE.exec(line.slice(0, start))?.[1];
-      const own = name?.slice(name.lastIndexOf(': ') + 1).trim();
-      if (own !== undefined && (repository === undefined ? read === undefined : repository !== own))
-        return { reason: moved };
-    }
-    const to = each.to(digest !== undefined);
-    if (to === undefined) return { reason: `${at} ${DIGEST_UNNAMED}` };
-    return { file: pin.file, line: pin.line, from: written, to };
-  }
-  return { reason: `${at} does not write ${from} once as a word of its own` };
-}
-
-/** What a refusal says of a line that is not the move's own pin now. */
-export const strayed = (pin: { file: string; line: number }, name: string, from: string) =>
-  `${pin.file}:${pin.line} is not ${name}'s pin at ${from} now: main moved since the scan`;
-
-/** A chart's `chart:` line, and its `targetRevision:` at a version, as an Application writes them (inventory.ts). */
-const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const keyLine = (key: string, value: string) =>
-  new RegExp(`^\\s*-?\\s*${key}:\\s*['"]?${literal(value)}['"]?\\s*(?:#.*)?$`);
-
-/**
- * Whether a line is a chart's pin at a version, placed as the list places it (inventory.ts): in its YAML document, the
- * `targetRevision` at that version nearest the chart's `chart:` line; or in the Makefile, which installs one chart,
- * the line that sets `ARGOCD_CHART`.
- */
-export function chartPinAt(lines: readonly string[], line: number, chart: string, version: string): boolean {
-  const text = lines[line - 1] ?? '';
-  if (/^ARGOCD_CHART\s*:?=/.test(text)) return true;
-  let [start, end] = [line - 1, line - 1];
-  while (start > 0 && lines[start - 1] !== '---') start--;
-  while (end < lines.length && lines[end] !== '---') end++;
-  const [named, revision] = [keyLine('chart', chart), keyLine('targetRevision', version)];
-  const at = lines.findIndex((each, index) => index >= start && index < end && named.test(each));
-  if (at < 0) return false;
-  const revisions = lines.flatMap((each, index) =>
-    index >= start && index < end && revision.test(each) ? [index] : [],
-  );
-  return revisions.sort((a, b) => Math.abs(a - at) - Math.abs(b - at))[0] === line - 1;
-}
-
-/**
- * The edit a move makes at one of its pins, in a file's lines, or why it is not written there: `editAt`, on the line
- * only where it is the move's own pin. The one check the pin watch writes by and the review gate makes the move again
- * by (scripts/move.ts), with the same inputs, so a move the watch writes is one the gate makes on the same line:
- *
- * - an image's line writes the move's repository before the tag, and after it the digest the scan read at that pin
- *   (`scanned`, `moves.json`'s list of the images read: the one at this pin with the move's repository and tag). A
- *   values file's line, which writes a tag alone, is known by that digest or not at all;
- * - a chart's is the `targetRevision` nearest its `chart:` (`chartPinAt`);
- * - a version's line names what it is a version of.
- */
-export function ownEdit(
-  move: Pick<ReadMove, 'name' | 'from'>,
-  pin: { file: string; line: number },
-  lines: readonly string[],
-  target: Target,
-  scanned: readonly Pick<ScannedImage, 'image' | 'pin'>[] = [],
-): PinEdit | { reason: string } {
-  const line = lines[pin.line - 1] ?? '';
-  if (
-    (target.kind === 'chart' && !chartPinAt(lines, pin.line, target.chart, move.from)) ||
-    (target.kind === 'version' && !line.includes(move.name))
-  )
-    return { reason: strayed(pin, move.name, move.from) };
-  let from = move.from;
-  if (target.kind === 'image') {
-    // The image the scan read at the pin, by its repository and tag: the digest the move is from.
-    const repository = move.name.slice(move.name.lastIndexOf(': ') + 1).trim();
-    const [digest] = scanned
-      .filter((each) => each.pin.file === pin.file && each.pin.line === pin.line)
-      .map((each) => splitReference(each.image))
-      .filter((each) => each.repository === repository && each.tag === move.from)
-      .flatMap((each) => each.digest ?? []);
-    if (digest) from = `${move.from}@${digest}`;
-  }
-  return editAt(pin, line, from, target, move.name);
-}
-
 /** What the scan's run is, in a sentence. */
 const runText = (moves: Moves) => `the scan of run [${moves.run.id}](${moves.run.url})`;
 /** The same, to start a sentence. */
 const RunText = (moves: Moves) => `T${runText(moves).slice(1)}`;
 
 /**
- * The names of the pins the scan says wait (scanning.ts's `Moves.waiting`), by why: held for their content's day, or
+ * The names of the pins the scan says wait (scanning.ts's `Moves.waiting`), by why: held inside their wait, or
  * refused as no better than the pin. None where the scan does not say what waits: a move it does not list is then
  * gone, as it ever was.
  */
@@ -634,74 +504,59 @@ export function pullBody(carried: readonly Carried[], moves: Moves): string {
 export const STEP_REFUSED = 'the pin step could not make it on the commit the scan read';
 
 /**
- * The kinds of refusal the pin step gives a move (apps/runner/src/pins.ts), by what will make the move go: a release
- * younger than the minimum age, one published with weaker provenance than the release before, an install script not
- * allowed, a copy only an override would move, a routine update pnpm resolved to a newer release than the scan
- * listed, a release mise could not lock; and anything else.
+ * What the scan's pin step could not do, and what will make the move go, by the kind of its refusal. A young one's
+ * words are written in no issue now, which the watch opens none for: they are kept to read one opened before.
  */
-export type RefusalKind = 'young' | 'provenance' | 'script' | 'override' | 'resolved' | 'lock' | 'other';
-
-/**
- * The kind of a refusal, from the step's one line of it (`MadeGroup.refused`), which carries pnpm's or mise's own
- * reason or the step's: read for the words each tool and the step use, and never repeated where the public reads.
- *
- * - `provenance`: pnpm's `High-risk trust downgrade … (possible package takeover)`, its `trustPolicy`.
- * - `override`: the step's own, of a copy its parents hold below the target: `… so it needs an override in
- *   pnpm-workspace.yaml`.
- * - `script`: pnpm's `… has to be built but the build scripts were ignored`, and its `allowBuilds`.
- * - `young`: pnpm's `… does not meet the minimumReleaseAge constraint: … within the minimumReleaseAge cutoff`, and
- *   the step's own of Node and of a tool, `… within mise.toml's minimum_release_age`.
- * - `resolved`: the step's own, of a routine update whose manifests' copy pnpm put past the target, at a release the
- *   range admits where pnpm would not take the target itself: `pnpm resolved … to …, past the … asked for: a routine
- *   update …` (`RESOLVED_PAST`).
- * - `lock`: anything else `mise lock` refused, which the step says as `mise refused …`.
- *
- * Each is a phrase with a space in it or a setting's name in capitals, which no package's name can be, so a package
- * named for one of them reads as `other`, which claims nothing.
- */
-export function refusalKind(reason: string): RefusalKind {
-  if (/\btrust downgrade\b|\bERR_PNPM_TRUST_DOWNGRADE\b/.test(reason)) return 'provenance';
-  if (/ needs an override in pnpm-workspace\.yaml/.test(reason)) return 'override';
-  if (/ build scripts were ignored\b| under allowBuilds\b|\bERR_PNPM_IGNORED_BUILDS\b/.test(reason)) return 'script';
-  if (/\bminimumReleaseAge (?:constraint|cutoff)\b| within mise\.toml's minimum_release_age\b/.test(reason))
-    return 'young';
-  if (RESOLVED_PAST.test(reason)) return 'resolved';
-  if (/^mise refused /.test(reason)) return 'lock';
-  return 'other';
-}
-
-/** A release as the step's own line names one: a version, and nothing else. */
-const RELEASE = String.raw`\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?`;
-/**
- * The step's own line for a routine update pnpm resolved past its target (`movePackage`, apps/runner/src/pins.ts),
- * from its start: the package, each release pnpm resolved, and the target the step asked for.
- */
-const RESOLVED_PAST = new RegExp(
-  `^pnpm resolved \\S+ to (${RELEASE}(?:, ${RELEASE})*), past the ${RELEASE} asked for: a routine update `,
-);
-
-/**
- * The releases pnpm resolved past a routine update's target, from the step's own line of that refusal, for the
- * move's issue; of any other reason, none. The step wrote them from the lockfile, and each is a version.
- */
-export const resolvedPast = (reason: string): string | undefined => RESOLVED_PAST.exec(reason)?.[1];
-
-/** What the scan's pin step could not do, and what will make the move go, by the kind of its refusal. */
-const REFUSED: Record<RefusalKind, string> = {
-  young:
-    'The scan’s pin step could not make it on the commit it read: the release is younger than the minimum age this repository gives a release before it takes one. Nothing is asked of you: the watch makes the move on a later day’s scan, once the release is old enough.',
-  provenance:
-    'The scan’s pin step could not make it on the commit it read: pnpm refuses the release, which was published with weaker provenance than the release before it. The watch makes the move once a later release is published with the provenance the earlier ones had. This release goes only with an exception for it in `pnpm-workspace.yaml`, with its reason, and that file is yours.',
-  script:
-    'The scan’s pin step could not make it on the commit it read: the release has an install script this repository does not allow. It goes only with an entry for it in `pnpm-workspace.yaml`, with its reason, and that file is yours; or with a later release that needs none.',
-  override:
-    'The scan’s pin step could not make it on the commit it read: a copy of it stays below the target, because what depends on it admits nothing newer. It goes with a later release of what depends on it, which the watch then makes; or with an override for that copy in `pnpm-workspace.yaml`, with its reason, and that file is yours.',
-  resolved:
-    'The scan’s pin step could not make it on the commit it read: it asked pnpm for the release the scan listed, and pnpm resolved a newer one, which has not waited the days a routine update waits. Nothing is asked of you: the watch makes the move on a later day’s scan, once the scan lists that release.',
-  lock: 'The scan’s pin step could not make it on the commit it read: mise could not lock the release. The watch makes the move once a scan can, on a later run or a later release; or move it by hand, and the scan’s next run sees it.',
-  other:
-    'The scan’s pin step could not make it on the commit it read. The watch makes the move once a scan can; or move it by hand, and the scan’s next run sees it.',
+const REFUSED_WORDS: Record<RefusalKind, [could: string, goes: string]> = {
+  young: [
+    'The scan’s pin step could not make it on the commit it read: the release is younger than the minimum age this repository gives a release before it takes one.',
+    'the watch makes the move on a later day’s scan, once the release is old enough.',
+  ],
+  provenance: [
+    'The scan’s pin step could not make it on the commit it read: pnpm refuses the release, which was published with weaker provenance than the release before it.',
+    'the watch makes the move once a later release is published with the provenance the earlier ones had. This release goes only with an exception for it in `pnpm-workspace.yaml`, with its reason, and that file is yours.',
+  ],
+  script: [
+    'The scan’s pin step could not make it on the commit it read: the release has an install script this repository does not allow.',
+    'it goes only with an entry for it in `pnpm-workspace.yaml`, with its reason, and that file is yours; or with a later release that needs none.',
+  ],
+  override: [
+    'The scan’s pin step could not make it on the commit it read: a copy of it stays below the target, because what depends on it admits nothing newer.',
+    'it goes with a later release of what depends on it, which the watch then makes; or with an override for that copy in `pnpm-workspace.yaml`, with its reason, and that file is yours.',
+  ],
+  resolved: [
+    'The scan’s pin step could not make it on the commit it read: it asked pnpm for the release the scan listed, and pnpm resolved a newer one, which has not waited the days a routine update waits.',
+    'the watch makes the move on a later day’s scan, once the scan lists that release.',
+  ],
+  unanswered: [
+    'The scan’s pin step could not make it on the commit it read: a registry did not answer when the step asked it.',
+    'the watch makes the move on a later day’s scan, once the registry answers, and closes this issue then.',
+  ],
+  lock: [
+    'The scan’s pin step could not make it on the commit it read: mise could not lock the release.',
+    'the watch makes the move once a scan can, on a later run or a later release; or move it by hand, and the scan’s next run sees it.',
+  ],
+  other: [
+    'The scan’s pin step could not make it on the commit it read.',
+    'the watch makes the move once a scan can; or move it by hand, and the scan’s next run sees it.',
+  ],
 };
+
+/**
+ * Each kind's words in its issue: what the step could not do, then what makes the move go, which a kind that asks
+ * nothing of Martin (`ASKS_NOTHING`) says first, and no other kind says at all.
+ */
+const REFUSED = Object.fromEntries(
+  REFUSAL_KINDS.map((kind) => {
+    const [could, goes] = REFUSED_WORDS[kind];
+    return [
+      kind,
+      asksNothing(kind)
+        ? `${could} Nothing is asked of you: ${goes}`
+        : `${could} ${goes[0]?.toUpperCase()}${goes.slice(1)}`,
+    ];
+  }),
+) as Record<RefusalKind, string>;
 
 /** Why a move the watch made before is left unmade: its merge was undone on `main`. */
 export const REVERTED = 'its merge was undone on main';
@@ -784,7 +639,7 @@ export function issueWhy(move: ReadMove, why?: string, kind: RefusalKind = 'othe
 }
 
 /**
- * Whether a later target the scan holds for its content's day ends what an issue asks: one written for another target
+ * Whether a later target the scan holds for its wait ends what an issue asks: one written for another target
  * (`pin-target`), whose why was that target's alone. The watch could not write it on its pins' lines (a digest the
  * target does not name, several versions for a line that writes one, or a target no pin's line writes), the pin step
  * refused it, its merge was undone on `main`, alone or with another move, or its line is no longer built. A workflow's
@@ -852,7 +707,7 @@ function issueKey(move: ReadMove): string {
  * An issue's title and description, and the target it is written for (`pin-target`): for a lockfile's move none, which
  * the public list withholds, but for a routine update the pin step refused, whose issue names its release, so one
  * Martin closed opens again for a later release. `resolved` is the release pnpm took past such an update's target
- * (`resolvedPast`), which its issue names too.
+ * (`pastOf`), which its issue names too.
  */
 export function issueOf(
   move: ReadMove,
@@ -1615,6 +1470,8 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     // A group is made whole, its files written for every move in it, so a move told takes its group's others with it:
     // the scan's pins job makes every group, whatever the watch is told, and the gate makes the group again whole.
     const writtenOf = new Map<string, Written>();
+    /** The issues of moves the step refused as young today, which want none: one open from before is closed as such. */
+    const waitsYoung = new Set<string>();
     for (const [branch, told] of stepped) {
       const [first] = told;
       if (!first) continue;
@@ -1629,11 +1486,19 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
         );
         continue;
       }
-      for (const { move: index, reason } of made.refused) {
+      let young = false;
+      for (const refused of made.refused) {
+        const { move: index, reason } = refused;
         const move = moves.find((each) => each.index === index);
         if (!move) continue;
+        const kind = kindOf(refused);
+        // Refused as young, it waits for its days and asks nothing of anyone: no issue, and its branch is kept.
+        if (kind === 'young') {
+          young = true;
+          waitsYoung.add(issueKey(move));
+        }
         // Its issue only for a move told: the issue of one not told is never opened, updated or closed.
-        if (told.includes(move)) want(move, STEP_REFUSED, refusalKind(reason), resolvedPast(reason));
+        else if (told.includes(move)) want(move, STEP_REFUSED, kind, pastOf(refused));
         if (!said.has(`refused ${run} ${index}`)) {
           said.add(`refused ${run} ${index}`);
           log.warn(
@@ -1652,19 +1517,45 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
         );
         continue;
       }
+      if (young) {
+        // Whatever stands on the branch stays: a pull request that carries the move alone is neither closed today
+        // nor opened again once the move is made.
+        keep.add(branch);
+        say(
+          `young ${run} ${branch}`,
+          { branch },
+          'the scan’s pin step holds a move here until what it resolves has waited its days: it waits for a later scan, and its pull request is left open',
+        );
+      }
       if (!made.moves.length) continue;
       if (!made.changed.length) {
         say(`empty ${run} ${branch}`, { branch }, 'the scan’s pin step wrote nothing for these moves: main has them');
         continue;
       }
-      // What the step wrote is made on the files of the commit it read: each must be the same at main's head.
+      // What the step wrote is made on the files of the commit it read: each must be the same at main's head, and a
+      // file these moves write (`strays`).
       let same = true;
+      const wrote: Wrote[] = [];
       for (const file of made.changed) {
         const [now, then] = await Promise.all([
           source.file(repo, head, file.path),
           source.file(repo, scanned, file.path),
         ]);
         if (!now || !then || now.text !== then.text) same = false;
+        wrote.push({ path: file.path, before: then?.text ?? '', after: file.text });
+      }
+      const stray = strays(
+        moves.filter((move) => made.moves.includes(move.index)),
+        wrote,
+      );
+      if (stray) {
+        keep.add(branch);
+        say(
+          `strays ${run} ${branch}`,
+          { branch, stray },
+          'the scan’s pin step wrote a file these moves do not write: they wait for a run that writes theirs alone',
+        );
+        continue;
       }
       if (!same) {
         keep.add(branch);
@@ -1886,7 +1777,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
       const carries = carriedBy(pull.body);
       return carries.length > 0 && carries.every((name) => named.has(name));
     };
-    // A move the scan holds for its content's day is not gone: it lists again once the day has passed, so what stands
+    // A move the scan holds for its wait is not gone: it lists again once the day has passed, so what stands
     // for it stays as it is, neither closed today nor opened again tomorrow. One the scan refused, since no release
     // read is better than the pin, is gone, and its close says that.
     const held = heldBy(read.waiting);
@@ -1898,7 +1789,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
         say(
           `held ${run} ${pull.number}`,
           { number: pull.number, branch: pull.head.ref, moves: waits },
-          'the scan holds a move of this pull request for its content’s day: it is left open for the scan that lists it',
+          'the scan holds a move of this pull request until its release has waited its days: it is left open for the scan that lists it',
         );
         continue;
       }
@@ -1953,7 +1844,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     }
     for (const [key, issue] of issues) {
       if (issue.state !== 'open' || wanted.has(key) || !(every || ownIssues.has(key))) continue;
-      // Its move held for its content's day: the issue stays for the scan that lists it again, but for one that asks
+      // Its move held for its wait: the issue stays for the scan that lists it again, but for one that asks
       // what only the target it was written for needed, which the later target held ends.
       // Each target held for the pin, a fix's and a routine update's alike, must end it.
       const waits = (read.waiting ?? []).filter((each) => each.why === 'content' && segmentOf(each.name) === key);
@@ -1964,8 +1855,10 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
         issue.number,
         'completed',
         ended
-          ? `${RunText(day)} holds this pin for a later target's content, and what this issue asks was for the target it was written for alone: the scan lists the move again once that content has waited its day.`
-          : `${RunText(day)} no longer lists this move as one the App cannot make: it is moved, made by a pull request of the factory's, or the scan has nothing left to move it for.`,
+          ? `${RunText(day)} holds this pin for a later target, and what this issue asks was for the target it was written for alone: the scan lists the move again once that target has waited its days.`
+          : waitsYoung.has(key)
+            ? `${RunText(day)} lists this move, and its pin step holds it until what it resolves has waited its days. Nothing is asked of anyone, so it needs no issue: the watch makes the move on a later day’s scan.`
+            : `${RunText(day)} no longer lists this move as one the App cannot make: it is moved, made by a pull request of the factory's, or the scan has nothing left to move it for.`,
       );
       acted.set(issue.number, { at: stamp(), did: 'closed' });
       log.info({ repo, number: issue.number, key }, 'closed a pin issue whose move is gone');

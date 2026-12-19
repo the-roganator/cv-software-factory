@@ -1,4 +1,4 @@
-import type { PayloadOf, PublicEvent } from '@software-factory/events';
+import { asksNothing, type PayloadOf, PIN_REFUSALS, type PublicEvent } from '@software-factory/events';
 import { describe, expect, it } from 'vitest';
 import { own } from '../../e2e/full.ts';
 import { foldItems } from '../../web/src/projection/items.ts';
@@ -49,9 +49,9 @@ describe('Patching, as a visitor reads the samples', () => {
       stuck: ['example/store-cache', 'example/sidecar', 'example/ingress'],
       hand: ['example-cd', 'k3s', 'example/scan-action', 'example/devcontainer-base', 'example/debug-shell:1.4'],
       // The factory's lockfile moves whose pull requests the public view withholds: nothing of why they wait.
-      martin: [1, 2, 3, 4].map((n) => `(withheld) ${FACTORY} lockfile ${n}`),
+      martin: [1, 2, 3, 4, 5].map((n) => `(withheld) ${FACTORY} lockfile ${n}`),
     });
-    expect(view.waiting).toBe(16);
+    expect(view.waiting).toBe(17);
   });
 
   it('then what moves by itself, by earliest deadline', () => {
@@ -98,7 +98,7 @@ describe('Patching, as a visitor reads the samples', () => {
     expect(row('example/devcontainer-base')?.pull).toMatchObject({ kind: 'issue', number: 81, issue: 'none' });
   });
 
-  it('says when the pull requests were read, and the one fix that waits its day', () => {
+  it('says when the pull requests were read, and the one release inside its wait', () => {
     expect(view.read).toBe(Date.parse('2026-10-06T05:12:00.000Z'));
     expect(view.waitDay).toEqual({ count: 1, name: 'example/cache' });
     expect(view.scans.map((scan) => scan.repository)).toEqual([FACTORY, 'the-roganator/cv-worlds-worst-website']);
@@ -188,6 +188,13 @@ describe('Patching, as Martin reads the samples', () => {
     expect(group('@example/tokens')).toBe('held');
     expect(group('@example/hooks')).toBe('stuck');
     expect(view.rows.find((row) => row.name === '@example/hooks')?.pull).toMatchObject({ refusal: 'provenance' });
+    // A registry that did not answer asks nothing of him: its row waits for a later scan, among what moves by itself.
+    expect(group('@example/retry')).toBeUndefined();
+    expect(view.rows.find((row) => row.name === '@example/retry')).toMatchObject({
+      waits: false,
+      state: { kind: 'later' },
+      pull: { number: 1214, refusal: 'unanswered' },
+    });
   });
 
   it('holds a move made with one undone on main in that one’s row, not a row of its own', () => {
@@ -274,8 +281,21 @@ describe('where a move stands, from its pull request or issue', () => {
     ['other', 'hand'],
     ['cluster', 'hand'],
   ] as const)('an issue that asks for %s waits in %s', (why, group) => {
-    const { row } = only(oneMove({}, [issue(why, why === 'refused' ? { refusal: 'young' } : {})]));
+    const { row } = only(oneMove({}, [issue(why, why === 'refused' ? { refusal: 'provenance' } : {})]));
     expect(row).toMatchObject({ waits: true, group });
+  });
+
+  it.each(PIN_REFUSALS)('a move refused as %s waits on Martin unless its kind asks nothing of him', (refusal) => {
+    const { row, view } = only(oneMove({}, [issue('refused', { refusal })]));
+    if (asksNothing(refusal)) {
+      expect(row).toMatchObject({ waits: false, group: undefined, state: { kind: 'later' }, pull: { refusal } });
+      expect(view.waiting).toBe(0);
+    } else expect(row).toMatchObject({ waits: true, group: 'stuck', state: { kind: 'waits', why: 'refused' } });
+  });
+
+  it('waits on Martin for his cluster’s own command, whatever the pin step refused its move for', () => {
+    const { row } = only(oneMove({ lane: 'cluster' }, [issue('refused', { refusal: 'unanswered' })]));
+    expect(row).toMatchObject({ waits: true, group: 'hand', state: { kind: 'waits', why: 'cluster' } });
   });
 
   it('moves by itself while its pull request conflicts with main: the pin watch makes the move again on main', () => {
@@ -301,6 +321,11 @@ describe('where a move stands, from its pull request or issue', () => {
     expect(only(oneMove(lockfile, [base])).row).toMatchObject({ group: 'martin' });
     const queued = { ...base, rule: 'move', queued: true } as Pull;
     expect(only(oneMove(lockfile, [queued])).row).toMatchObject({ waits: false, state: { kind: 'queue' } });
+    // A withheld issue for a refusal that asks nothing of him keeps its kind, and its row waits for a later scan; beside
+    // one that waits on him, which a visitor's row cannot tell from its own, the row waits on him.
+    const later = { ...base, kind: 'issue', issue: 'refused', refusal: 'unanswered' } as Pull;
+    expect(only(oneMove(lockfile, [later])).row).toMatchObject({ waits: false, state: { kind: 'later' } });
+    expect(only(oneMove(lockfile, [later, base])).row).toMatchObject({ waits: true, group: 'martin' });
   });
 
   it('moves by itself while the gate has not judged it, its checks run, or it is in the merge queue', () => {
@@ -387,7 +412,7 @@ describe('a pin that waits', () => {
       ],
     });
 
-  it('waits its day by itself, with when it comes due; no release better than the pin is tried and stopped', () => {
+  it('is inside its wait by itself, with when it comes due; no release better than the pin is tried and stopped', () => {
     expect(only(waiting('content')).row).toMatchObject({
       waits: false,
       state: { kind: 'day' },

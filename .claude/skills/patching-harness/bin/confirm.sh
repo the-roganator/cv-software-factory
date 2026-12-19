@@ -176,6 +176,17 @@ listing() {
     { broke "the listing: the baseline's scans lack what those tests stand on, so no step was run"; return 1; }
 }
 
+# Before a baseline is built: every revert and every set-up patch applies, each test's own folder among them
+# (copies.sh applies, some seconds). One that does not is named, and nothing is run.
+if [ -z "${KEEP_BASELINE:-}" ] || want X; then
+  echo "##### applies $(date -u +%H:%MZ)"
+  (cd "$H" && ./copies.sh applies) >"$LOGS/confirm-applies.log" 2>&1 || {
+    { grep -A99 '^== does not apply' "$LOGS/confirm-applies.log" || tail -5 "$LOGS/confirm-applies.log"; } | cut -c1-300
+    echo "BROKE: the baseline would not build, so nothing was run (see $LOGS/confirm-applies.log)"
+    exit 1
+  }
+fi
+
 # One baseline for every step but X: every staged set-up, no STAGED_EXTRA. A batch differs from another only in the
 # moves the pin watch takes (batch): none while the baseline is built and its listing read, so the worker opens
 # nothing on it before the first batch's reset. KEEP_BASELINE=1 runs on the baseline as built. A step whose baseline

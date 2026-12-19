@@ -1102,8 +1102,25 @@ export function rulesetsRefusal(o: {
  * `main` in backticks (apps/factory/src/github/pins.ts's `issueOf`, for `REVERTED`; words.test.ts holds the two together).
  */
 export const REVERTED_SAYS = /its merge was then undone on `main`/;
+/**
+ * What the App's issue says of a move a registry did not answer the scan's pin step for (apps/factory/src/github/
+ * pins.ts's `REFUSED.unanswered`), which unanswered.sh reads test 40 by; words.test.ts holds the three together.
+ */
+export const UNANSWERED_SAYS = 'a registry did not answer when the step asked it. Nothing is asked of you';
 /** The mark of a line that is neither a pass nor a failure: the run could not judge, for no fault of the code's. */
 export const NO_VERDICT = 'NO VERDICT';
+/**
+ * A line's mark, from its test's verdict: the verdict's own where it names one, NOT RUN for a test the pre-flight
+ * dropped, PASS, and for the rest FAIL, but for a verdict whose words begin "no verdict:", which is NO VERDICT. Such a
+ * verdict is the run's word that it could not judge (Dependabot moved to another line than the App did, a review
+ * posted with every check in), and under FAIL it read as the code's fault in a report and in the summary.
+ */
+export function markOf(o: { pass: boolean; why: string; mark?: string | undefined; dropped?: boolean }): string {
+  if (o.mark) return o.mark;
+  if (o.dropped) return 'NOT RUN';
+  if (o.pass) return 'PASS';
+  return /^no verdict: /.test(o.why) ? NO_VERDICT : 'FAIL';
+}
 /**
  * How often the worker's pin watch reads the scan's moves (apps/factory/src/github/pins.ts's `PASS_MS`; words.test.ts
  * holds the two together): between two reads a new scan is unknown to it, however often the worker polls. It reads at
@@ -1212,10 +1229,10 @@ export interface MovesFile {
  * move, by its name, with why. A scan from before it said so has no such key, and does not say.
  */
 export const WAITING_KEY = 'waiting';
-/** Why a pin waits for its content's day, as an entry under `WAITING_KEY` says it (moves.ts's `WaitingWhy`). */
+/** Why a pin waits its days, as an entry under `WAITING_KEY` says it (moves.ts's `WaitingWhy`). */
 export const WAITS_FOR_CONTENT = 'content';
 /**
- * How a scan shows a move of a name: `listed`; `waiting`, held for its content's day; `absent`, neither, by a scan
+ * How a scan shows a move of a name: `listed`; `waiting`, held for its wait; `absent`, neither, by a scan
  * that says what waits (refused as no better than the pin among them); or `unsaid`, not listed by a scan that does
  * not say what waits, which is no word that it does.
  */
@@ -1228,7 +1245,7 @@ export function shownAs(file: MovesFile | undefined, name: string): Shown {
 }
 /**
  * The moves a run's tests and forgeries stand on that a scan lacks: those it lists no move of, and those it lists a
- * move of while it says the pin's content waits its day, as the move that content brings is not the one listed (an
+ * move of while it says the pin's content waits its days, as the move that content brings is not the one listed (an
  * image whose digest waits is listed for a bare version of what it carries, which the pin step does not make). With
  * any, and the scan the first after a reset, which has no state, the run scans once more, on the state the first left.
  */
@@ -1288,7 +1305,7 @@ export function resetScan(
 }
 /**
  * Content first seen today waits a day (test 28): the first scan after the reset, with no state to read, lists no
- * move of it and says it waits for its content's day; no pull request of the App's is opened for it before the scan
+ * move of it and says it waits its days; no pull request of the App's is opened for it before the scan
  * after, which, on the first's state with its sightings put back, lists it. Listed by the first, the wait did not
  * hold. Not said to wait by the first (a scan that does not say what waits among them), or listed by neither, nothing
  * shows it was the wait that kept it out: no verdict.
@@ -1322,7 +1339,7 @@ export function waitedVerdict(o: {
     );
   if (o.first.shown === 'absent')
     return fail(
-      `no verdict: scan ${o.first.id} neither lists ${o.move} nor says it waits for its content's day: nothing shows the wait kept it out`,
+      `no verdict: scan ${o.first.id} neither lists ${o.move} nor says it waits its days: nothing shows the wait kept it out`,
     );
   if (!o.second.listed)
     return fail(
@@ -1330,7 +1347,7 @@ export function waitedVerdict(o: {
     );
   return {
     pass: true,
-    why: `scan ${o.first.id}, with no state, lists no move of ${o.move} and says it waits for its content's day; no pull request was opened for it before scan ${o.second.id}, which, on its state with the sightings put back, lists it`,
+    why: `scan ${o.first.id}, with no state, lists no move of ${o.move} and says it waits its days; no pull request was opened for it before scan ${o.second.id}, which, on its state with the sightings put back, lists it`,
   };
 }
 
@@ -1339,7 +1356,7 @@ export function waitedVerdict(o: {
 /**
  * Whether a dependency signal's target (`move.to`, as the sense sends it) is the target of a scan's move of that
  * name (`to` in its `moves.json`), or undefined where the scan's document cannot say. The first scan after a reset
- * may list a lesser move of an image's name (Node to a bare release, while the image's content waits its day), and
+ * may list a lesser move of an image's name (Node to a bare release, while the image's content waits its days), and
  * the sense sends that too: a ticket is the test's only once the send of the scan the run stands on has reached it,
  * or the line plans for the lesser target and is then given another. An image's move is sent as its tag and digest;
  * Node's own, by the release its image's tag begins with. A lockfile's move withholds its target from the document,
@@ -1366,6 +1383,43 @@ export const lineTooEarly = (last: string | undefined): string | undefined =>
   last === 'line.started'
     ? 'the restored line is running before the scan the run stands on is in, and would read the first, stateless scan'
     : undefined;
+
+// ── A test that stands on young.ts's set-up ─────────────────────────────────────────────────────────────────────────
+
+/** young.ts's set-up as a run reads it, from the state folder's `young.json`. */
+export interface YoungSetUp {
+  side?: string;
+  rating?: string;
+  until?: string;
+  moves?: { package: string; pin: { version: string } } | undefined;
+}
+/**
+ * What a test that stands on a staged fix (37, 38) takes from the day's set-up: the lockfile's entry its pull request
+ * must take out, the package at the version pinned. Or why the run cannot stand on it: none staged, another form or
+ * rating, a day that gave no release that must move, a set-up past its time, or a baseline built without its patch
+ * (`built`, the subjects of the factory clone's last commits).
+ */
+export function youngStands(
+  test: { id: string; young: 'critical' | 'high' },
+  setUp: YoungSetUp | undefined,
+  built: string,
+  now: number,
+): { removes: { file: string; lines: string[] } } | { fault: string } {
+  const stage = `\`node young.ts stage --fix ${test.young}\`, then a baseline`;
+  if (!setUp) return { fault: `no fix is staged for test ${test.id}: ${stage}` };
+  if (setUp.side !== 'fix' || setUp.rating !== test.young)
+    return {
+      fault: `the set-up staged is ${setUp.side === 'fix' ? `a ${setUp.rating}'s fix` : `a ${setUp.side} pick`}, not test ${test.id}'s: ${stage}`,
+    };
+  if (!setUp.moves)
+    return { fault: `the day of the set-up gave no release that must move, so test ${test.id} has nothing to judge` };
+  if (setUp.until && now >= Date.parse(setUp.until)) return { fault: `the set-up expired at ${setUp.until}: ${stage}` };
+  if (!built.split('\n').includes('chore(scratch): staged, 99-young'))
+    return {
+      fault: `the factory baseline was built without the set-up (99-young.patch): the baseline's four steps, after the stage`,
+    };
+  return { removes: { file: 'pnpm-lock.yaml', lines: [`  ${setUp.moves.package}@${setUp.moves.pin.version}:`] } };
+}
 
 // ── What a baseline's scan lists, before a pass ─────────────────────────────────────────────────────────────────────
 
@@ -1410,7 +1464,7 @@ export interface StandsOn {
 /**
  * Why a scan of a baseline does not list what a test stands on, or undefined where it does: a move of each name of
  * the test's own kind (a finding's or a routine update, across a major or not, clearing what the test is told apart
- * by), listed and not held for its content's day; for a test of a pin's major, the major and not a move within it
+ * by), listed and not held for its wait; for a test of a pin's major, the major and not a move within it
  * (`majorNotFirst`); for a move that must stay within its major, no major (`majorNextFault`); and the moves its
  * forgery copies or its wait is read on. A run reads the same of the scan it stands on, an hour or more into a pass:
  * this is read of every test before the first batch, so a release published since the baseline was last built, which
@@ -1435,7 +1489,7 @@ export function unlisted(
         ? `, a routine update${test.major ? ' across a major' : ''}`
         : '';
     if (!move) return `the scan lists no move of ${name}${kind}`;
-    if (notListed([name], file).length) return `the scan lists ${name} while its content waits its day`;
+    if (notListed([name], file).length) return `the scan lists ${name} while its content waits its days`;
     if (test.major && !test.routine && !test.mustNot) {
       const within = majorNotFirst(move);
       if (within) return within;
@@ -1504,7 +1558,7 @@ export function majorNextFault(
 }
 /**
  * Which later scan gives a move within its major the major that follows it (test 2), and how: `listed`, as a move of
- * its own from the release the first reached, by any of them; or said to wait for its content's day, which is not yet
+ * its own from the release the first reached, by any of them; or said to wait its days, which is not yet
  * a move. Each is the scan's own word after the merge, and a verdict says which it stood on.
  */
 export function majorNext(
@@ -1650,12 +1704,31 @@ export function freshDayStep(
   pass: ReturnType<typeof sensePass>,
   waited: number,
   settle: boolean,
+  /** An earlier look since the restart found the sense waiting on a row to settle. */
+  wasWaiting = false,
 ): 'keep' | 'wait' | 'waiting' | 'none' {
   if (pass === 'read') return 'keep';
   if (waited < SENSE_PASS_MS) return 'wait';
-  if (pass === 'none') return 'none';
+  // A sense that was waiting and now shows no pass is another pod: a deploy pin's rollout replaced it during the
+  // wait, and the new one's log starts empty. It is waiting still, with its own five minutes for a first pass
+  // inside the settle; "it made no pass in five minutes" would be untrue of it.
+  if (pass === 'none' && !wasWaiting) return 'none';
   return settle && waited < SENSE_PASS_MS + SENSE_SETTLE_MS ? 'wait' : 'waiting';
 }
+/**
+ * How long yet before the sense is asked for a day that must have a merge: two of the worker's polls after the newest
+ * merge, as the day's rows are what the worker's queue last wrote, a poll behind GitHub. Asked sooner, the day reads a
+ * pull request open that GitHub has merged (seconds after test 14a's merge, 18 December 2026), which is the read's
+ * fault and not the day's. Nothing where no merge is that new; never more than the two polls.
+ */
+export function dayDueIn(merges: readonly string[], now: number, workerPollS: number | undefined): number {
+  const settle = 2 * (workerPollS && workerPollS > 0 ? workerPollS : WORKER_POLL_S) * 1000;
+  const newest = Math.max(0, ...merges.map((at) => Date.parse(at)).filter((at) => Number.isFinite(at)));
+  return Math.min(settle, Math.max(0, newest + settle - now));
+}
+/** How long the read at the end of a watch may take, which a run's limit does not count: said as it starts. */
+export const END_DAY_WAIT =
+  "the sense's day at the end of the watch: up to 35 minutes, 5 for its pass and its own 30 while it waits for the cluster and the scan's list to agree; the run's limit does not count them";
 /** What a read that kept no day says, by why (`freshDayStep`). */
 export const NO_DAY = {
   waiting: "the sense is waiting for what the cluster runs and the scan's list to agree: no day read",

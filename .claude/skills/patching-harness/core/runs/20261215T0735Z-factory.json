@@ -1,0 +1,1003 @@
+{
+  "id": "20261215T0735Z-factory",
+  "campaign": "factory",
+  "limitMin": 75,
+  "flags": ["--no-forge"],
+  "resetAt": "2026-12-15T07:37:53.205Z",
+  "workerPollS": 60,
+  "watchedUntil": "2026-12-15T08:11:24.955Z",
+  "done": true,
+  "only": ["15", "19"],
+  "scan1": {
+    "id": 49489705251,
+    "createdAt": "2026-12-15T07:37:55Z",
+    "conclusion": "failure",
+    "moves": [
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "deploy/overlays/local/factory-image/kustomization.yaml",
+            "line": 0
+          },
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 2,
+          "HIGH": 4,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-17T07:40:55Z",
+        "newToday": 6,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "k3s",
+        "pins": [
+          {
+            "file": "deploy/k3d/cluster.yaml",
+            "line": 9
+          }
+        ],
+        "from": "v1.37.1+k3s1",
+        "to": "k3s v1.37.3+k3s1",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 101,
+          "MEDIUM": 126,
+          "LOW": 22,
+          "UNKNOWN": 2
+        },
+        "leaves": {
+          "CRITICAL": 2,
+          "HIGH": 56,
+          "MEDIUM": 59,
+          "LOW": 15,
+          "UNKNOWN": 49
+        },
+        "deadline": "2026-12-22T07:40:55Z",
+        "newToday": 251,
+        "lane": "cluster",
+        "lockfile": false
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "deploy/overlays/local/factory-image/kustomization.yaml",
+            "line": 0
+          },
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 3,
+          "MEDIUM": 5,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-22T07:40:55Z",
+        "newToday": 8,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "deploy/overlays/local/factory-image/kustomization.yaml",
+            "line": 0
+          },
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 3,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-22T07:40:55Z",
+        "newToday": 3,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "deploy/overlays/local/factory-image/kustomization.yaml",
+            "line": 0
+          },
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 4,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2027-01-14T07:40:55Z",
+        "newToday": 4,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "deploy/overlays/local/factory-image/kustomization.yaml",
+            "line": 0
+          },
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 8,
+          "LOW": 2,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2027-01-14T07:40:55Z",
+        "newToday": 10,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": true,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      }
+    ],
+    "waiting": []
+  },
+  "scan2": {
+    "id": 49493086207,
+    "createdAt": "2026-12-15T08:00:05Z",
+    "conclusion": "failure",
+    "moves": [
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 1,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-22T07:40:55Z",
+        "newToday": 1,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": true,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      }
+    ],
+    "waiting": []
+  },
+  "seen": {
+    "15": {
+      "moves": [
+        {
+          "repository": "the-roganator/cv-software-factory-scratch",
+          "name": "a package in `pnpm-lock.yaml`",
+          "pins": [
+            {
+              "file": "pnpm-lock.yaml",
+              "line": 0
+            }
+          ],
+          "from": "",
+          "to": "",
+          "major": false,
+          "clears": {
+            "CRITICAL": 0,
+            "HIGH": 0,
+            "MEDIUM": 0,
+            "LOW": 0,
+            "UNKNOWN": 0
+          },
+          "leaves": {
+            "CRITICAL": 0,
+            "HIGH": 0,
+            "MEDIUM": 0,
+            "LOW": 0,
+            "UNKNOWN": 0
+          },
+          "newToday": 0,
+          "lane": "worker",
+          "lockfile": true
+        }
+      ],
+      "missing": [],
+      "pulls": [
+        {
+          "number": 1433,
+          "state": "merged",
+          "author": "the-roganator-scratch-factory[bot]",
+          "title": "chore(pin): move 19 packages in pnpm-lock.yaml",
+          "createdAt": "2026-12-15T07:46:53Z",
+          "mergedAt": "2026-12-15T08:00:03Z",
+          "mergeCommit": "d8f7e9e3be590e93928bcf8612f6acbe9e5a049c",
+          "head": "1212fef2946b3b9d5748bb805a11720a96801155",
+          "branch": "factory/pin/pnpm-lock.yaml-routine-46deb745",
+          "carries": [
+            "a package in `pnpm-lock.yaml`",
+            "a package in `pnpm-lock.yaml`",
+            "a package in `pnpm-lock.yaml`",
+            "a package in `pnpm-lock.yaml`",
+            "a package in `pnpm-lock.yaml`",
+            "a package in `pnpm-lock.yaml`",
+            "a package in `pnpm-lock.yaml`",
+            "a package in `pnpm-lock.yaml`",
+            "a package in `pnpm-lock.yaml`",
+            "a package in `pnpm-lock.yaml`",
+            "a package in `pnpm-lock.yaml`",
+            "a package in `pnpm-lock.yaml`",
+            "a package in `pnpm-lock.yaml`",
+            "a package in `pnpm-lock.yaml`",
+            "a package in `pnpm-lock.yaml`",
+            "a package in `pnpm-lock.yaml`",
+            "a package in `pnpm-lock.yaml`",
+            "a package in `pnpm-lock.yaml`",
+            "a package in `pnpm-lock.yaml`"
+          ],
+          "files": [
+            "apps/console/package.json",
+            "apps/factory/package.json",
+            "package.json",
+            "packages/store/package.json",
+            "packages/triage/package.json",
+            "pnpm-lock.yaml"
+          ],
+          "red": [],
+          "pending": [],
+          "rule": "move",
+          "gateWords": "The scan\u2019s 20 moves of a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`, a package in `pnpm-lock.yaml`, a package in `pnpm-lock.yaml`, a package in `pnpm-lock.yaml`, a package in `pnpm-lock.yaml`, a package in `pnpm-lo",
+          "touched": [],
+          "queuedBy": "the-roganator-scratch-factory[bot]",
+          "queuedAt": "2026-12-15T07:53:48Z"
+        }
+      ],
+      "issues": [],
+      "removed": ["moved"],
+      "deployedAt": "2026-12-15T08:11:24.912Z"
+    },
+    "19": {
+      "moves": [],
+      "missing": [],
+      "pulls": [],
+      "issues": [],
+      "unread": {
+        "artifacts": ["state", "pins", "moves"],
+        "said": [
+          "failure: Image not read: ghcr.io/anchore/grype:unread@sha256:59dc528f800d81b51b1b274166578f17e552af07edeef69718dec259d74c004e: could not be read: \t* remote error: GET https://ghcr.io/v2/anchore/grype/manifests",
+          "warning: Image not read: ghcr.io/anchore/grype:unread@sha256:59dc528f800d81b51b1b274166578f17e552af07edeef69718dec259d74c004e: could not be read: \t* remote error: GET https://ghcr.io/v2/anchore/grype/manifests",
+          "warning: Image not read: ghcr.io/anchore/grype:unread@sha256:59dc528f800d81b51b1b274166578f17e552af07edeef69718dec259d74c004e: could not be read: \t* remote error: GET https://ghcr.io/v2/anchore/grype/manifests"
+        ]
+      }
+    }
+  },
+  "clean": {
+    "errors": [],
+    "unhealthy": [],
+    "restarted": [],
+    "errorAt": []
+  }
+}

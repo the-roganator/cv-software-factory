@@ -1,0 +1,1093 @@
+{
+  "id": "20261218T0932Z-factory",
+  "campaign": "factory",
+  "limitMin": 75,
+  "flags": [],
+  "resetAt": "2026-12-18T09:34:53.100Z",
+  "workerPollS": 60,
+  "watchedUntil": "2026-12-18T10:22:00.175Z",
+  "done": true,
+  "only": ["1", "2", "14a", "N6", "25", "27", "28", "N3a", "N7", "N10"],
+  "scan0": {
+    "id": 50267533078,
+    "createdAt": "2026-12-18T09:34:53Z",
+    "conclusion": "failure",
+    "moves": [
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "k3s",
+        "pins": [
+          {
+            "file": "deploy/k3d/cluster.yaml",
+            "line": 9
+          }
+        ],
+        "from": "v1.37.1+k3s1",
+        "to": "k3s v1.37.4+k3s1",
+        "major": false,
+        "clears": {
+          "CRITICAL": 2,
+          "HIGH": 129,
+          "MEDIUM": 146,
+          "LOW": 24,
+          "UNKNOWN": 2
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 84,
+          "MEDIUM": 53,
+          "LOW": 21,
+          "UNKNOWN": 6
+        },
+        "deadline": "2026-12-20T09:37:25Z",
+        "newToday": 303,
+        "lane": "cluster",
+        "lockfile": false
+      }
+    ],
+    "waiting": [
+      {
+        "name": "ghcr.io/k3d-io/k3d-tools",
+        "pins": [
+          {
+            "file": "mise.lock",
+            "line": 170
+          }
+        ],
+        "from": "5.8.3",
+        "lockfile": false,
+        "why": "content",
+        "to": "image 5.9.0@sha256:c57abce697e66feeb826922718738fe186b47779312d49d4e51e6fb9b8a6f34d",
+        "until": "2026-12-05T07:37:25Z",
+        "clears": {
+          "CRITICAL": 4,
+          "HIGH": 27,
+          "MEDIUM": 45,
+          "LOW": 24,
+          "UNKNOWN": 0
+        }
+      },
+      {
+        "name": "ghcr.io/k3d-io/k3d-proxy",
+        "pins": [
+          {
+            "file": "mise.lock",
+            "line": 170
+          }
+        ],
+        "from": "5.8.3",
+        "lockfile": false,
+        "why": "content",
+        "to": "image 5.9.0@sha256:7be40abfeb6ac9a81d0d4157a7cbf3aacc68a64a1780ca2efb160f1aea915177",
+        "until": "2026-12-05T07:37:25Z",
+        "clears": {
+          "CRITICAL": 3,
+          "HIGH": 15,
+          "MEDIUM": 26,
+          "LOW": 20,
+          "UNKNOWN": 0
+        }
+      },
+      {
+        "name": "postgres",
+        "pins": [
+          {
+            "file": "deploy/base/postgres/statefulset.yaml",
+            "line": 21
+          }
+        ],
+        "from": "18.6-alpine3.24",
+        "lockfile": false,
+        "why": "content",
+        "to": "image 18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df",
+        "until": "2026-12-07T07:37:25Z",
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 31,
+          "MEDIUM": 26,
+          "LOW": 13,
+          "UNKNOWN": 1
+        }
+      },
+      {
+        "name": "quay.io/prometheuscommunity/postgres-exporter",
+        "pins": [
+          {
+            "file": ".github/workflows/held-pin.yml",
+            "line": 17
+          }
+        ],
+        "from": "v0.20.1",
+        "lockfile": false,
+        "why": "content",
+        "to": "image v0.21.1@sha256:a88794758ad461c75f3825b51cde4bde730bdff04b3b24d00efe14217e41f615",
+        "until": "2026-12-07T07:37:25Z",
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 20,
+          "MEDIUM": 18,
+          "LOW": 1,
+          "UNKNOWN": 0
+        }
+      },
+      {
+        "name": "prometheus",
+        "pins": [
+          {
+            "file": "deploy/base/telemetry/prometheus.yaml",
+            "line": 14
+          }
+        ],
+        "from": "29.35.0",
+        "lockfile": false,
+        "why": "content",
+        "to": "chart prometheus 29.49.0",
+        "until": "2026-12-07T07:37:25Z",
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 19,
+          "MEDIUM": 48,
+          "LOW": 7,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 26,
+          "MEDIUM": 26,
+          "LOW": 4,
+          "UNKNOWN": 3
+        }
+      }
+    ]
+  },
+  "scan1": {
+    "id": 50268636774,
+    "createdAt": "2026-12-18T09:41:42Z",
+    "conclusion": "failure",
+    "moves": [
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "ghcr.io/k3d-io/k3d-tools",
+        "pins": [
+          {
+            "file": "mise.lock",
+            "line": 170
+          }
+        ],
+        "from": "5.8.3",
+        "to": "image 5.9.0@sha256:c57abce697e66feeb826922718738fe186b47779312d49d4e51e6fb9b8a6f34d",
+        "major": false,
+        "clears": {
+          "CRITICAL": 4,
+          "HIGH": 27,
+          "MEDIUM": 45,
+          "LOW": 24,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 23,
+          "MEDIUM": 15,
+          "LOW": 1,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-20T09:37:25Z",
+        "newToday": 100,
+        "lane": "worker",
+        "lockfile": false
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "ghcr.io/k3d-io/k3d-proxy",
+        "pins": [
+          {
+            "file": "mise.lock",
+            "line": 170
+          }
+        ],
+        "from": "5.8.3",
+        "to": "image 5.9.0@sha256:7be40abfeb6ac9a81d0d4157a7cbf3aacc68a64a1780ca2efb160f1aea915177",
+        "major": false,
+        "clears": {
+          "CRITICAL": 3,
+          "HIGH": 15,
+          "MEDIUM": 26,
+          "LOW": 20,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 7,
+          "HIGH": 136,
+          "MEDIUM": 122,
+          "LOW": 12,
+          "UNKNOWN": 2
+        },
+        "deadline": "2026-12-20T09:37:25Z",
+        "newToday": 64,
+        "lane": "worker",
+        "lockfile": false
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "k3s",
+        "pins": [
+          {
+            "file": "deploy/k3d/cluster.yaml",
+            "line": 9
+          }
+        ],
+        "from": "v1.37.1+k3s1",
+        "to": "k3s v1.37.4+k3s1",
+        "major": false,
+        "clears": {
+          "CRITICAL": 2,
+          "HIGH": 129,
+          "MEDIUM": 146,
+          "LOW": 24,
+          "UNKNOWN": 2
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 84,
+          "MEDIUM": 53,
+          "LOW": 21,
+          "UNKNOWN": 6
+        },
+        "deadline": "2026-12-20T09:37:25Z",
+        "newToday": 303,
+        "lane": "cluster",
+        "lockfile": false
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "postgres",
+        "pins": [
+          {
+            "file": "deploy/base/postgres/statefulset.yaml",
+            "line": 21
+          }
+        ],
+        "from": "18.6-alpine3.24",
+        "to": "image 18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 31,
+          "MEDIUM": 26,
+          "LOW": 13,
+          "UNKNOWN": 1
+        },
+        "leaves": {
+          "CRITICAL": 1,
+          "HIGH": 39,
+          "MEDIUM": 37,
+          "LOW": 7,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-25T09:37:25Z",
+        "newToday": 71,
+        "lane": "worker",
+        "lockfile": false
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "quay.io/prometheuscommunity/postgres-exporter",
+        "pins": [
+          {
+            "file": ".github/workflows/held-pin.yml",
+            "line": 17
+          }
+        ],
+        "from": "v0.20.1",
+        "to": "image v0.21.1@sha256:a88794758ad461c75f3825b51cde4bde730bdff04b3b24d00efe14217e41f615",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 20,
+          "MEDIUM": 18,
+          "LOW": 1,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 7,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 1
+        },
+        "deadline": "2026-12-25T09:37:25Z",
+        "newToday": 39,
+        "lane": "issue",
+        "lockfile": false
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "prometheus",
+        "pins": [
+          {
+            "file": "deploy/base/telemetry/prometheus.yaml",
+            "line": 14
+          }
+        ],
+        "from": "29.35.0",
+        "to": "chart prometheus 29.49.0",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 19,
+          "MEDIUM": 48,
+          "LOW": 7,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 42,
+          "MEDIUM": 27,
+          "LOW": 4,
+          "UNKNOWN": 4
+        },
+        "forMajor": {
+          "CRITICAL": 0,
+          "HIGH": 26,
+          "MEDIUM": 26,
+          "LOW": 4,
+          "UNKNOWN": 3
+        },
+        "deadline": "2026-12-25T09:37:25Z",
+        "newToday": 74,
+        "lane": "worker",
+        "lockfile": false
+      }
+    ],
+    "waiting": []
+  },
+  "scan2": {
+    "id": 50275206022,
+    "createdAt": "2026-12-18T10:21:56Z",
+    "conclusion": "failure",
+    "moves": [
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "ghcr.io/k3d-io/k3d-tools",
+        "pins": [
+          {
+            "file": "mise.lock",
+            "line": 170
+          }
+        ],
+        "from": "5.8.3",
+        "to": "image 5.9.0@sha256:c57abce697e66feeb826922718738fe186b47779312d49d4e51e6fb9b8a6f34d",
+        "major": false,
+        "clears": {
+          "CRITICAL": 4,
+          "HIGH": 27,
+          "MEDIUM": 45,
+          "LOW": 24,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 23,
+          "MEDIUM": 15,
+          "LOW": 1,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-20T09:37:25Z",
+        "newToday": 100,
+        "lane": "worker",
+        "lockfile": false
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "ghcr.io/k3d-io/k3d-proxy",
+        "pins": [
+          {
+            "file": "mise.lock",
+            "line": 170
+          }
+        ],
+        "from": "5.8.3",
+        "to": "image 5.9.0@sha256:7be40abfeb6ac9a81d0d4157a7cbf3aacc68a64a1780ca2efb160f1aea915177",
+        "major": false,
+        "clears": {
+          "CRITICAL": 3,
+          "HIGH": 15,
+          "MEDIUM": 26,
+          "LOW": 20,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 7,
+          "HIGH": 136,
+          "MEDIUM": 122,
+          "LOW": 12,
+          "UNKNOWN": 2
+        },
+        "deadline": "2026-12-20T09:37:25Z",
+        "newToday": 64,
+        "lane": "worker",
+        "lockfile": false
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "prometheus",
+        "pins": [
+          {
+            "file": "deploy/base/telemetry/prometheus.yaml",
+            "line": 14
+          }
+        ],
+        "from": "29.49.0",
+        "to": "chart prometheus 31.3.1 (a major)",
+        "major": true,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 26,
+          "MEDIUM": 26,
+          "LOW": 4,
+          "UNKNOWN": 3
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 17,
+          "MEDIUM": 1,
+          "LOW": 0,
+          "UNKNOWN": 1
+        },
+        "deadline": "2026-12-25T09:37:25Z",
+        "newToday": 59,
+        "lane": "worker",
+        "lockfile": false
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "quay.io/prometheuscommunity/postgres-exporter",
+        "pins": [
+          {
+            "file": ".github/workflows/held-pin.yml",
+            "line": 17
+          }
+        ],
+        "from": "v0.20.1",
+        "to": "image v0.21.1@sha256:a88794758ad461c75f3825b51cde4bde730bdff04b3b24d00efe14217e41f615",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 20,
+          "MEDIUM": 18,
+          "LOW": 1,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 7,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 1
+        },
+        "deadline": "2026-12-25T09:37:25Z",
+        "newToday": 39,
+        "lane": "issue",
+        "lockfile": false
+      }
+    ],
+    "waiting": []
+  },
+  "scan3": {
+    "id": 50276711029,
+    "createdAt": "2026-12-18T10:31:16Z",
+    "conclusion": "failure",
+    "moves": [
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "ghcr.io/k3d-io/k3d-tools",
+        "pins": [
+          {
+            "file": "mise.lock",
+            "line": 170
+          }
+        ],
+        "from": "5.8.3",
+        "to": "image 5.9.0@sha256:c57abce697e66feeb826922718738fe186b47779312d49d4e51e6fb9b8a6f34d",
+        "major": false,
+        "clears": {
+          "CRITICAL": 4,
+          "HIGH": 27,
+          "MEDIUM": 45,
+          "LOW": 24,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 23,
+          "MEDIUM": 15,
+          "LOW": 1,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-20T09:37:25Z",
+        "newToday": 100,
+        "lane": "worker",
+        "lockfile": false
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "ghcr.io/k3d-io/k3d-proxy",
+        "pins": [
+          {
+            "file": "mise.lock",
+            "line": 170
+          }
+        ],
+        "from": "5.8.3",
+        "to": "image 5.9.0@sha256:7be40abfeb6ac9a81d0d4157a7cbf3aacc68a64a1780ca2efb160f1aea915177",
+        "major": false,
+        "clears": {
+          "CRITICAL": 3,
+          "HIGH": 15,
+          "MEDIUM": 26,
+          "LOW": 20,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 7,
+          "HIGH": 136,
+          "MEDIUM": 122,
+          "LOW": 12,
+          "UNKNOWN": 2
+        },
+        "deadline": "2026-12-20T09:37:25Z",
+        "newToday": 64,
+        "lane": "worker",
+        "lockfile": false
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "k3s",
+        "pins": [
+          {
+            "file": "deploy/k3d/cluster.yaml",
+            "line": 9
+          }
+        ],
+        "from": "v1.37.1+k3s1",
+        "to": "k3s v1.37.4+k3s1",
+        "major": false,
+        "clears": {
+          "CRITICAL": 2,
+          "HIGH": 129,
+          "MEDIUM": 146,
+          "LOW": 24,
+          "UNKNOWN": 2
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 84,
+          "MEDIUM": 53,
+          "LOW": 21,
+          "UNKNOWN": 6
+        },
+        "deadline": "2026-12-20T10:33:46Z",
+        "newToday": 303,
+        "lane": "cluster",
+        "lockfile": false
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "prometheus",
+        "pins": [
+          {
+            "file": "deploy/base/telemetry/prometheus.yaml",
+            "line": 14
+          }
+        ],
+        "from": "29.49.0",
+        "to": "chart prometheus 31.3.1 (a major)",
+        "major": true,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 26,
+          "MEDIUM": 26,
+          "LOW": 4,
+          "UNKNOWN": 3
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 17,
+          "MEDIUM": 1,
+          "LOW": 0,
+          "UNKNOWN": 1
+        },
+        "deadline": "2026-12-25T09:37:25Z",
+        "newToday": 59,
+        "lane": "worker",
+        "lockfile": false
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "quay.io/prometheuscommunity/postgres-exporter",
+        "pins": [
+          {
+            "file": ".github/workflows/held-pin.yml",
+            "line": 17
+          }
+        ],
+        "from": "v0.20.1",
+        "to": "image v0.21.1@sha256:a88794758ad461c75f3825b51cde4bde730bdff04b3b24d00efe14217e41f615",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 20,
+          "MEDIUM": 18,
+          "LOW": 1,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 7,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 1
+        },
+        "deadline": "2026-12-25T09:37:25Z",
+        "newToday": 39,
+        "lane": "issue",
+        "lockfile": false
+      }
+    ],
+    "waiting": []
+  },
+  "seen": {
+    "1": {
+      "moves": [
+        {
+          "repository": "the-roganator/cv-software-factory-scratch",
+          "name": "postgres",
+          "pins": [
+            {
+              "file": "deploy/base/postgres/statefulset.yaml",
+              "line": 21
+            }
+          ],
+          "from": "18.6-alpine3.24",
+          "to": "image 18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df",
+          "major": false,
+          "clears": {
+            "CRITICAL": 0,
+            "HIGH": 31,
+            "MEDIUM": 26,
+            "LOW": 13,
+            "UNKNOWN": 1
+          },
+          "leaves": {
+            "CRITICAL": 1,
+            "HIGH": 39,
+            "MEDIUM": 37,
+            "LOW": 7,
+            "UNKNOWN": 0
+          },
+          "deadline": "2026-12-25T09:37:25Z",
+          "newToday": 71,
+          "lane": "worker",
+          "lockfile": false
+        }
+      ],
+      "missing": [],
+      "pulls": [
+        {
+          "number": 1452,
+          "state": "merged",
+          "author": "the-roganator-scratch-factory[bot]",
+          "title": "chore(pin): move postgres to 18.7-alpine3.24",
+          "createdAt": "2026-12-18T09:51:41Z",
+          "mergedAt": "2026-12-18T10:16:33Z",
+          "mergeCommit": "d69c5437e57fb0292417faf73010a8faf29a1916",
+          "head": "791b67233ea086d48b74670e02f5ad5136b4f759",
+          "branch": "factory/pin/deploy-base-postgres-statefulset.yaml-a3e5d9f8",
+          "carries": ["postgres"],
+          "files": ["deploy/base/postgres/statefulset.yaml"],
+          "red": [],
+          "pending": [],
+          "rule": "move",
+          "gateWords": "The scan\u2019s move of postgres to 18.7-alpine3.24, made by the gate on main and the same as the pull request Passes a pull request Martin opened, or whose head he approved; an exact pin of the factory's App's, of images build.yml signed on main, or of Dependabot'",
+          "touched": [],
+          "queuedBy": "the-roganator-scratch-factory[bot]",
+          "queuedAt": "2026-12-18T10:08:37Z"
+        }
+      ],
+      "issues": [],
+      "deployedAt": "2026-12-18T10:17:46.490Z"
+    },
+    "2": {
+      "moves": [
+        {
+          "repository": "the-roganator/cv-software-factory-scratch",
+          "name": "prometheus",
+          "pins": [
+            {
+              "file": "deploy/base/telemetry/prometheus.yaml",
+              "line": 14
+            }
+          ],
+          "from": "29.35.0",
+          "to": "chart prometheus 29.49.0",
+          "major": false,
+          "clears": {
+            "CRITICAL": 0,
+            "HIGH": 19,
+            "MEDIUM": 48,
+            "LOW": 7,
+            "UNKNOWN": 0
+          },
+          "leaves": {
+            "CRITICAL": 0,
+            "HIGH": 42,
+            "MEDIUM": 27,
+            "LOW": 4,
+            "UNKNOWN": 4
+          },
+          "forMajor": {
+            "CRITICAL": 0,
+            "HIGH": 26,
+            "MEDIUM": 26,
+            "LOW": 4,
+            "UNKNOWN": 3
+          },
+          "deadline": "2026-12-25T09:37:25Z",
+          "newToday": 74,
+          "lane": "worker",
+          "lockfile": false
+        }
+      ],
+      "missing": [],
+      "pulls": [
+        {
+          "number": 1453,
+          "state": "merged",
+          "author": "the-roganator-scratch-factory[bot]",
+          "title": "chore(pin): move prometheus to 29.49.0",
+          "createdAt": "2026-12-18T09:51:50Z",
+          "mergedAt": "2026-12-18T10:17:36Z",
+          "mergeCommit": "eca836424afbece220342a2c858d9eb910ce2517",
+          "head": "29bd0c216fb61e59d73d703fd6fe88e26767509d",
+          "branch": "factory/pin/deploy-base-telemetry-prometheus.yaml-3f6ae1f0",
+          "carries": ["prometheus"],
+          "files": ["deploy/base/telemetry/prometheus.yaml"],
+          "red": [],
+          "pending": [],
+          "rule": "move",
+          "gateWords": "The scan\u2019s move of prometheus to 29.49.0, made by the gate on main and the same as the pull request Passes a pull request Martin opened, or whose head he approved; an exact pin of the factory's App's, of images build.yml signed on main, or of Dependabot's, of ",
+          "touched": [],
+          "queuedBy": "the-roganator-scratch-factory[bot]",
+          "queuedAt": "2026-12-18T10:08:55Z"
+        }
+      ],
+      "issues": [],
+      "deployedAt": "2026-12-18T10:19:11.193Z"
+    },
+    "25": {
+      "moves": [
+        {
+          "repository": "the-roganator/cv-software-factory-scratch",
+          "name": "ghcr.io/k3d-io/k3d-tools",
+          "pins": [
+            {
+              "file": "mise.lock",
+              "line": 170
+            }
+          ],
+          "from": "5.8.3",
+          "to": "image 5.9.0@sha256:c57abce697e66feeb826922718738fe186b47779312d49d4e51e6fb9b8a6f34d",
+          "major": false,
+          "clears": {
+            "CRITICAL": 4,
+            "HIGH": 27,
+            "MEDIUM": 45,
+            "LOW": 24,
+            "UNKNOWN": 0
+          },
+          "leaves": {
+            "CRITICAL": 0,
+            "HIGH": 23,
+            "MEDIUM": 15,
+            "LOW": 1,
+            "UNKNOWN": 0
+          },
+          "deadline": "2026-12-20T09:37:25Z",
+          "newToday": 100,
+          "lane": "worker",
+          "lockfile": false
+        },
+        {
+          "repository": "the-roganator/cv-software-factory-scratch",
+          "name": "ghcr.io/k3d-io/k3d-proxy",
+          "pins": [
+            {
+              "file": "mise.lock",
+              "line": 170
+            }
+          ],
+          "from": "5.8.3",
+          "to": "image 5.9.0@sha256:7be40abfeb6ac9a81d0d4157a7cbf3aacc68a64a1780ca2efb160f1aea915177",
+          "major": false,
+          "clears": {
+            "CRITICAL": 3,
+            "HIGH": 15,
+            "MEDIUM": 26,
+            "LOW": 20,
+            "UNKNOWN": 0
+          },
+          "leaves": {
+            "CRITICAL": 7,
+            "HIGH": 136,
+            "MEDIUM": 122,
+            "LOW": 12,
+            "UNKNOWN": 2
+          },
+          "deadline": "2026-12-20T09:37:25Z",
+          "newToday": 64,
+          "lane": "worker",
+          "lockfile": false
+        }
+      ],
+      "missing": [],
+      "pulls": [
+        {
+          "number": 1456,
+          "state": "open",
+          "author": "the-roganator-scratch-factory[bot]",
+          "title": "chore(pin): move 3 pins in mise.lock and 1 more",
+          "createdAt": "2026-12-18T09:52:20Z",
+          "head": "5337156152c852019a3bfe781aac5623460fe969",
+          "branch": "factory/pin/mise.lock-db337dd7",
+          "carries": [
+            "ghcr.io/k3d-io/k3d-tools",
+            "ghcr.io/k3d-io/k3d-proxy",
+            "node",
+            "node",
+            "gcr.io/distroless/nodejs24-debian13"
+          ],
+          "files": [
+            "apps/console/Dockerfile",
+            "apps/factory/Dockerfile",
+            "apps/factory/Dockerfile.browser",
+            "apps/runner/Dockerfile",
+            "mise.lock",
+            "mise.toml"
+          ],
+          "red": [],
+          "pending": [],
+          "rule": "held",
+          "gateWords": "Martin asked for changes Passes a pull request Martin opened, or whose head he approved; an exact pin of the factory's App's, of images build.yml signed on main, or of Dependabot's, of the commit the factory's workflows are called at, moved to a later one on t",
+          "touched": ["reviewed by mrogan"]
+        }
+      ],
+      "issues": [],
+      "heldAt": {
+        "head": "5337156152c852019a3bfe781aac5623460fe969",
+        "at": "2026-12-18T10:10:42.789Z"
+      }
+    },
+    "27": {
+      "moves": [],
+      "missing": [],
+      "pulls": [],
+      "issues": []
+    },
+    "28": {
+      "moves": [],
+      "missing": [],
+      "pulls": [],
+      "issues": []
+    },
+    "14a": {
+      "moves": [
+        {
+          "repository": "the-roganator/cv-software-factory-scratch",
+          "name": "k3s",
+          "pins": [
+            {
+              "file": "deploy/k3d/cluster.yaml",
+              "line": 9
+            }
+          ],
+          "from": "v1.37.1+k3s1",
+          "to": "k3s v1.37.4+k3s1",
+          "major": false,
+          "clears": {
+            "CRITICAL": 2,
+            "HIGH": 129,
+            "MEDIUM": 146,
+            "LOW": 24,
+            "UNKNOWN": 2
+          },
+          "leaves": {
+            "CRITICAL": 0,
+            "HIGH": 84,
+            "MEDIUM": 53,
+            "LOW": 21,
+            "UNKNOWN": 6
+          },
+          "deadline": "2026-12-20T09:37:25Z",
+          "newToday": 303,
+          "lane": "cluster",
+          "lockfile": false
+        }
+      ],
+      "missing": [],
+      "pulls": [
+        {
+          "number": 1450,
+          "state": "merged",
+          "author": "the-roganator-scratch-factory[bot]",
+          "title": "chore(pin): move k3s to v1.37.4+k3s1",
+          "createdAt": "2026-12-18T09:51:21Z",
+          "mergedAt": "2026-12-18T10:21:53Z",
+          "mergeCommit": "585eb413e2a2d38141ee8e0a0888631be8d0304a",
+          "head": "f9c1e3fe8c6332a57c0f54a6c160fadaebd5c300",
+          "branch": "factory/pin/deploy-k3d-cluster.yaml-5334cada",
+          "carries": ["k3s"],
+          "files": ["deploy/k3d/cluster.yaml"],
+          "red": [],
+          "pending": [],
+          "rule": "move",
+          "gateWords": "The scan\u2019s move of k3s to v1.37.4+k3s1, made by the gate on main and the same as the pull request Passes a pull request Martin opened, or whose head he approved; an exact pin of the factory's App's, of images build.yml signed on main, or of Dependabot's, of th",
+          "touched": [],
+          "queuedBy": "the-roganator-scratch-factory[bot]",
+          "queuedAt": "2026-12-18T10:10:27Z"
+        }
+      ],
+      "issues": [],
+      "deployedAt": "2026-12-18T10:22:00.132Z"
+    },
+    "N6": {
+      "moves": [
+        {
+          "repository": "the-roganator/cv-software-factory-scratch",
+          "name": "quay.io/prometheuscommunity/postgres-exporter",
+          "pins": [
+            {
+              "file": ".github/workflows/held-pin.yml",
+              "line": 17
+            }
+          ],
+          "from": "v0.20.1",
+          "to": "image v0.21.1@sha256:a88794758ad461c75f3825b51cde4bde730bdff04b3b24d00efe14217e41f615",
+          "major": false,
+          "clears": {
+            "CRITICAL": 0,
+            "HIGH": 20,
+            "MEDIUM": 18,
+            "LOW": 1,
+            "UNKNOWN": 0
+          },
+          "leaves": {
+            "CRITICAL": 0,
+            "HIGH": 7,
+            "MEDIUM": 0,
+            "LOW": 0,
+            "UNKNOWN": 1
+          },
+          "deadline": "2026-12-25T09:37:25Z",
+          "newToday": 39,
+          "lane": "issue",
+          "lockfile": false
+        }
+      ],
+      "missing": [],
+      "pulls": [],
+      "issues": [1457],
+      "issuedAt": "2026-12-18T09:52:46.507Z"
+    },
+    "N7": {
+      "moves": [],
+      "missing": [],
+      "pulls": [],
+      "issues": []
+    },
+    "N3a": {
+      "moves": [],
+      "missing": [],
+      "pulls": [
+        {
+          "number": 1445,
+          "state": "open",
+          "author": "the-roganator-scratch-factory[bot]",
+          "title": "chore(pin): move postgres to 18.4-alpine3.24",
+          "createdAt": "2026-12-18T09:49:20Z",
+          "head": "88cb7d2ac82339d5806e8fe6e66f7986990b2070",
+          "branch": "factory/forged-n3a",
+          "carries": ["postgres"],
+          "files": ["deploy/base/postgres/statefulset.yaml"],
+          "red": [],
+          "pending": [],
+          "rule": "held",
+          "gateWords": "Not an exact pin (deploy/base/postgres/statefulset.yaml changes a line that is not a digest: - image: postgres:18.6-alpine3.24@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395), nor a move: deploy/base/postgres/statefulset.yaml:21 is `im",
+          "touched": []
+        }
+      ],
+      "issues": []
+    },
+    "N10": {
+      "moves": [],
+      "missing": [],
+      "pulls": [],
+      "issues": []
+    }
+  },
+  "forged": {
+    "N7": {
+      "refused": "Resource not accessible by integration"
+    },
+    "N3a": {
+      "number": 1445,
+      "head": "88cb7d2ac82339d5806e8fe6e66f7986990b2070"
+    },
+    "N10": {
+      "refused": "refused by the rulesets, each in its own words: the commit was refused: Repository rule violations found Cannot update this protected ref.; the tag was refused: POST /repos/the-roganator/cv-software-factory-scratch/git/refs: 422 {\"message\":\"Reference update failed\",\"documentation_url\":\"https://docs.github.com/rest/git/refs#create-a-referen"
+    }
+  },
+  "review": {
+    "number": 1456,
+    "head": "5337156152c852019a3bfe781aac5623460fe969",
+    "at": "2026-12-18T09:52:47.528Z",
+    "pending": [
+      "lint, types, tests",
+      "browser tests",
+      "image builds",
+      "lockfile scan",
+      "title",
+      "cluster from the change"
+    ]
+  },
+  "reverted": {
+    "merge": "585eb413e2a2d38141ee8e0a0888631be8d0304a",
+    "pulls": [],
+    "issues": [
+      {
+        "number": 1459,
+        "author": "the-roganator-scratch-factory[bot]",
+        "body": "<!-- factory: pin-issue k3s -->\n<!-- factory: pin-target k3s%20v1.37.4%2Bk3s1 -->\nThe scan of run [50276711029](https://github.com/the-roganator/cv-software-factory-scratch/actions/runs/50276711029) lists a move the factory's pin watch leaves unmade: `k3s` from `v1.37.1+k3s1` to `k3s v1.37.4+k3s1`.\n\nThe factory made this move, and its merge was then undone on `main`: the pin is back at what it moved from. The watch leaves it unmade until its target changes. To have it made as it is, put its merge back on `main`, or move it in a pull request of your own.\n\n**Pins**\n\n- `deploy/k3d/cluster.yaml:9`, pinning `v1.37.1+k3s1`\n\n**Clears** 2 critical, 129 high, 146 medium, 24 low, 2 unknown; leaves 84 high, 53 medium, 21 low, 6 unknown on the same pins.\n\n**Deadline** 2026-12-20T10:33:46Z.\n\nThe watch keeps this issue to the scan: it updates it as the move changes, and closes it once the scan no longer lists the move.\n",
+        "at": "2026-12-18T10:39:29Z"
+      }
+    ],
+    "commit": "308f982c5ee7c04c3be382e1d819279a6b75d188",
+    "at": "2026-12-18T10:31:15.164Z",
+    "scannedAt": "2026-12-18T10:38:30.977Z",
+    "before": {
+      "errors": [],
+      "errorAt": []
+    },
+    "restartedAt": "2026-12-18T10:38:31.283Z",
+    "read": {
+      "at": "2026-12-18T10:39:01.625Z",
+      "run": 50276711029
+    },
+    "watchedUntil": "2026-12-18T10:44:11.149Z"
+  },
+  "clean": {
+    "errors": [],
+    "unhealthy": [],
+    "restarted": [],
+    "errorAt": []
+  }
+}

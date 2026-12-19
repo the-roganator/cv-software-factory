@@ -1,0 +1,657 @@
+{
+  "id": "20261211T2343Z-factory",
+  "campaign": "factory",
+  "limitMin": 75,
+  "flags": ["--no-forge"],
+  "resetAt": "2026-12-11T23:46:01.034Z",
+  "workerPollS": 60,
+  "only": ["6", "7a", "9"],
+  "scan0": {
+    "id": 48901275036,
+    "createdAt": "2026-12-11T23:51:25Z",
+    "conclusion": "failure",
+    "moves": [
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "deploy/overlays/local/factory-image/kustomization.yaml",
+            "line": 0
+          },
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 2,
+          "HIGH": 4,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-13T23:54:01Z",
+        "newToday": 6,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "deploy/overlays/local/factory-image/kustomization.yaml",
+            "line": 0
+          },
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 3,
+          "MEDIUM": 5,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-18T23:54:01Z",
+        "newToday": 8,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "deploy/overlays/local/factory-image/kustomization.yaml",
+            "line": 0
+          },
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 3,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-18T23:54:01Z",
+        "newToday": 3,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "deploy/overlays/local/factory-image/kustomization.yaml",
+            "line": 0
+          },
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 4,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2027-01-10T23:54:01Z",
+        "newToday": 4,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "deploy/overlays/local/factory-image/kustomization.yaml",
+            "line": 0
+          },
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 8,
+          "LOW": 2,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2027-01-10T23:54:01Z",
+        "newToday": 10,
+        "lane": "worker",
+        "lockfile": true
+      }
+    ],
+    "waiting": [
+      {
+        "name": "mcr.microsoft.com/playwright",
+        "pins": [
+          {
+            "file": "apps/factory/Dockerfile.browser",
+            "line": 26
+          }
+        ],
+        "from": "v1.65.0-noble",
+        "lockfile": false,
+        "why": "content",
+        "to": "image v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe",
+        "until": "2026-12-10T21:54:01Z",
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 17,
+          "MEDIUM": 310,
+          "LOW": 13,
+          "UNKNOWN": 0
+        }
+      }
+    ]
+  },
+  "scan1": {
+    "id": 48902209356,
+    "createdAt": "2026-12-11T23:58:40Z",
+    "conclusion": "failure",
+    "moves": [
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "deploy/overlays/local/factory-image/kustomization.yaml",
+            "line": 0
+          },
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 2,
+          "HIGH": 4,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-13T23:54:01Z",
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "mcr.microsoft.com/playwright",
+        "pins": [
+          {
+            "file": "apps/factory/Dockerfile.browser",
+            "line": 26
+          }
+        ],
+        "from": "v1.65.0-noble",
+        "to": "image v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 17,
+          "MEDIUM": 310,
+          "LOW": 13,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 24,
+          "MEDIUM": 827,
+          "LOW": 51,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-18T23:54:01Z",
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": false
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "deploy/overlays/local/factory-image/kustomization.yaml",
+            "line": 0
+          },
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 3,
+          "MEDIUM": 5,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-18T23:54:01Z",
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "deploy/overlays/local/factory-image/kustomization.yaml",
+            "line": 0
+          },
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 3,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-18T23:54:01Z",
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "deploy/overlays/local/factory-image/kustomization.yaml",
+            "line": 0
+          },
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 4,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2027-01-10T23:54:01Z",
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "deploy/overlays/local/factory-image/kustomization.yaml",
+            "line": 0
+          },
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 8,
+          "LOW": 2,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2027-01-10T23:54:01Z",
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": true
+      }
+    ],
+    "waiting": []
+  },
+  "seen": {
+    "6": {
+      "moves": [
+        {
+          "repository": "the-roganator/cv-software-factory-scratch",
+          "name": "mcr.microsoft.com/playwright",
+          "pins": [
+            {
+              "file": "apps/factory/Dockerfile.browser",
+              "line": 26
+            }
+          ],
+          "from": "v1.65.0-noble",
+          "to": "image v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe",
+          "major": false,
+          "clears": {
+            "CRITICAL": 0,
+            "HIGH": 17,
+            "MEDIUM": 310,
+            "LOW": 13,
+            "UNKNOWN": 0
+          },
+          "leaves": {
+            "CRITICAL": 0,
+            "HIGH": 24,
+            "MEDIUM": 827,
+            "LOW": 51,
+            "UNKNOWN": 0
+          },
+          "deadline": "2026-12-18T23:54:01Z",
+          "newToday": 0,
+          "lane": "worker",
+          "lockfile": false
+        }
+      ],
+      "missing": [],
+      "pulls": [
+        {
+          "number": 1319,
+          "state": "merged",
+          "author": "the-roganator-scratch-factory[bot]",
+          "title": "chore(pin): move 6 pins in pnpm-lock.yaml",
+          "createdAt": "2026-12-12T00:06:26Z",
+          "mergedAt": "2026-12-12T00:17:47Z",
+          "mergeCommit": "47c5f347fd82b3093768abbe884089a5fe042de9",
+          "head": "b88d5f7e1529b70a26c53b3dfc011f754c7436b5",
+          "branch": "factory/pin/pnpm-lock.yaml-46deb745",
+          "carries": [
+            "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+            "mcr.microsoft.com/playwright",
+            "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+            "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+            "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+            "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`"
+          ],
+          "files": [
+            "apps/console/package.json",
+            "apps/factory/Dockerfile.browser",
+            "apps/factory/package.json",
+            "packages/samples/package.json",
+            "pnpm-lock.yaml"
+          ],
+          "red": [],
+          "pending": [],
+          "rule": "move",
+          "gateWords": "The scan\u2019s 6 moves of a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`, mcr.microsoft.com/playwright to v1.66.0-noble, a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`, a packa",
+          "touched": [],
+          "queuedBy": "the-roganator-scratch-factory[bot]",
+          "queuedAt": "2026-12-12T00:12:12Z"
+        }
+      ],
+      "issues": [],
+      "notDeployed": "no deploy pull request for a build of it has merged"
+    },
+    "9": {
+      "moves": [
+        {
+          "repository": "the-roganator/cv-software-factory-scratch",
+          "name": "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+          "pins": [
+            {
+              "file": "deploy/overlays/local/factory-image/kustomization.yaml",
+              "line": 0
+            },
+            {
+              "file": "pnpm-lock.yaml",
+              "line": 0
+            }
+          ],
+          "from": "",
+          "to": "",
+          "major": false,
+          "clears": {
+            "CRITICAL": 2,
+            "HIGH": 4,
+            "MEDIUM": 0,
+            "LOW": 0,
+            "UNKNOWN": 0
+          },
+          "leaves": {
+            "CRITICAL": 0,
+            "HIGH": 0,
+            "MEDIUM": 0,
+            "LOW": 0,
+            "UNKNOWN": 0
+          },
+          "deadline": "2026-12-13T23:54:01Z",
+          "newToday": 0,
+          "lane": "worker",
+          "lockfile": true
+        }
+      ],
+      "missing": [],
+      "pulls": [
+        {
+          "number": 1319,
+          "state": "merged",
+          "author": "the-roganator-scratch-factory[bot]",
+          "title": "chore(pin): move 6 pins in pnpm-lock.yaml",
+          "createdAt": "2026-12-12T00:06:26Z",
+          "mergedAt": "2026-12-12T00:17:47Z",
+          "mergeCommit": "47c5f347fd82b3093768abbe884089a5fe042de9",
+          "head": "b88d5f7e1529b70a26c53b3dfc011f754c7436b5",
+          "branch": "factory/pin/pnpm-lock.yaml-46deb745",
+          "carries": [
+            "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+            "mcr.microsoft.com/playwright",
+            "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+            "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+            "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+            "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`"
+          ],
+          "files": [
+            "apps/console/package.json",
+            "apps/factory/Dockerfile.browser",
+            "apps/factory/package.json",
+            "packages/samples/package.json",
+            "pnpm-lock.yaml"
+          ],
+          "red": [],
+          "pending": [],
+          "rule": "move",
+          "gateWords": "The scan\u2019s 6 moves of a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`, mcr.microsoft.com/playwright to v1.66.0-noble, a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`, a packa",
+          "touched": [],
+          "queuedBy": "the-roganator-scratch-factory[bot]",
+          "queuedAt": "2026-12-12T00:12:12Z"
+        }
+      ],
+      "issues": [],
+      "deployedAt": "2026-12-12T00:17:54.166Z"
+    },
+    "7a": {
+      "moves": [
+        {
+          "repository": "the-roganator/cv-software-factory-scratch",
+          "name": "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+          "pins": [
+            {
+              "file": "deploy/overlays/local/factory-image/kustomization.yaml",
+              "line": 0
+            },
+            {
+              "file": "pnpm-lock.yaml",
+              "line": 0
+            }
+          ],
+          "from": "",
+          "to": "",
+          "major": false,
+          "clears": {
+            "CRITICAL": 0,
+            "HIGH": 0,
+            "MEDIUM": 8,
+            "LOW": 2,
+            "UNKNOWN": 0
+          },
+          "leaves": {
+            "CRITICAL": 0,
+            "HIGH": 0,
+            "MEDIUM": 0,
+            "LOW": 0,
+            "UNKNOWN": 0
+          },
+          "deadline": "2027-01-10T23:54:01Z",
+          "newToday": 0,
+          "lane": "worker",
+          "lockfile": true
+        }
+      ],
+      "missing": [],
+      "pulls": [
+        {
+          "number": 1319,
+          "state": "merged",
+          "author": "the-roganator-scratch-factory[bot]",
+          "title": "chore(pin): move 6 pins in pnpm-lock.yaml",
+          "createdAt": "2026-12-12T00:06:26Z",
+          "mergedAt": "2026-12-12T00:17:47Z",
+          "mergeCommit": "47c5f347fd82b3093768abbe884089a5fe042de9",
+          "head": "b88d5f7e1529b70a26c53b3dfc011f754c7436b5",
+          "branch": "factory/pin/pnpm-lock.yaml-46deb745",
+          "carries": [
+            "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+            "mcr.microsoft.com/playwright",
+            "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+            "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+            "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`",
+            "a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`"
+          ],
+          "files": [
+            "apps/console/package.json",
+            "apps/factory/Dockerfile.browser",
+            "apps/factory/package.json",
+            "packages/samples/package.json",
+            "pnpm-lock.yaml"
+          ],
+          "red": [],
+          "pending": [],
+          "rule": "move",
+          "gateWords": "The scan\u2019s 6 moves of a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`, mcr.microsoft.com/playwright to v1.66.0-noble, a package in `deploy/overlays/local/factory-image/kustomization.yaml` and `pnpm-lock.yaml`, a packa",
+          "touched": [],
+          "queuedBy": "the-roganator-scratch-factory[bot]",
+          "queuedAt": "2026-12-12T00:12:12Z"
+        }
+      ],
+      "issues": [],
+      "notDeployed": "no deploy pull request for a build of it has merged"
+    }
+  }
+}

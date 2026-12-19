@@ -1,0 +1,319 @@
+{
+  "id": "20261218T0854Z-app-13",
+  "campaign": "app",
+  "test": "13",
+  "with": ["X1a", "X1b"],
+  "limitMin": 60,
+  "flags": [],
+  "workItem": "1008",
+  "startedAt": "2026-12-18T09:06:19.319Z",
+  "resetAt": "2026-12-18T08:58:39.645Z",
+  "workerPollS": 60,
+  "watchedUntil": "2026-12-18T09:32:28.815Z",
+  "done": true,
+  "scan0": {
+    "id": 50261675628,
+    "createdAt": "2026-12-18T08:58:43Z",
+    "conclusion": "failure",
+    "moves": [
+      {
+        "repository": "the-roganator/cv-worlds-worst-website-scratch",
+        "name": "a package in `deploy/overlays/local/image/kustomization.yaml` and `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "deploy/overlays/local/image/kustomization.yaml",
+            "line": 0
+          },
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 2,
+          "HIGH": 10,
+          "MEDIUM": 14,
+          "LOW": 2,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-20T09:00:31Z",
+        "newToday": 28,
+        "lane": "line",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-worlds-worst-website-scratch",
+        "name": "a package in `deploy/overlays/local/image/kustomization.yaml` and `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "deploy/overlays/local/image/kustomization.yaml",
+            "line": 0
+          },
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 2,
+          "MEDIUM": 0,
+          "LOW": 2,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-25T09:00:31Z",
+        "newToday": 4,
+        "lane": "line",
+        "lockfile": true
+      }
+    ],
+    "waiting": []
+  },
+  "scan1": {
+    "id": 50262270153,
+    "createdAt": "2026-12-18T09:02:26Z",
+    "conclusion": "failure",
+    "moves": [
+      {
+        "repository": "the-roganator/cv-worlds-worst-website-scratch",
+        "name": "a package in `deploy/overlays/local/image/kustomization.yaml` and `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "deploy/overlays/local/image/kustomization.yaml",
+            "line": 0
+          },
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 2,
+          "HIGH": 10,
+          "MEDIUM": 14,
+          "LOW": 2,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-20T09:00:31Z",
+        "newToday": 28,
+        "lane": "line",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-worlds-worst-website-scratch",
+        "name": "a package in `deploy/overlays/local/image/kustomization.yaml` and `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "deploy/overlays/local/image/kustomization.yaml",
+            "line": 0
+          },
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 2,
+          "MEDIUM": 0,
+          "LOW": 2,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-25T09:00:31Z",
+        "newToday": 4,
+        "lane": "line",
+        "lockfile": true
+      }
+    ],
+    "waiting": []
+  },
+  "scan2": {
+    "id": 50265979598,
+    "createdAt": "2026-12-18T09:25:11Z",
+    "conclusion": "failure",
+    "moves": [
+      {
+        "repository": "the-roganator/cv-worlds-worst-website-scratch",
+        "name": "a package in `deploy/overlays/local/image/kustomization.yaml` and `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "deploy/overlays/local/image/kustomization.yaml",
+            "line": 0
+          },
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 2,
+          "MEDIUM": 0,
+          "LOW": 2,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-25T09:00:31Z",
+        "newToday": 4,
+        "lane": "line",
+        "lockfile": true
+      }
+    ],
+    "waiting": []
+  },
+  "seen": {
+    "13": {
+      "moves": [
+        {
+          "repository": "the-roganator/cv-worlds-worst-website-scratch",
+          "name": "a package in `deploy/overlays/local/image/kustomization.yaml` and `pnpm-lock.yaml`",
+          "pins": [
+            {
+              "file": "deploy/overlays/local/image/kustomization.yaml",
+              "line": 0
+            },
+            {
+              "file": "pnpm-lock.yaml",
+              "line": 0
+            }
+          ],
+          "from": "",
+          "to": "",
+          "major": false,
+          "clears": {
+            "CRITICAL": 2,
+            "HIGH": 10,
+            "MEDIUM": 14,
+            "LOW": 2,
+            "UNKNOWN": 0
+          },
+          "leaves": {
+            "CRITICAL": 0,
+            "HIGH": 0,
+            "MEDIUM": 0,
+            "LOW": 0,
+            "UNKNOWN": 0
+          },
+          "deadline": "2026-12-20T09:00:31Z",
+          "newToday": 28,
+          "lane": "line",
+          "lockfile": true
+        }
+      ],
+      "missing": [],
+      "pulls": [
+        {
+          "number": 769,
+          "state": "merged",
+          "author": "the-roganator-scratch-factory[bot]",
+          "title": "fix(deps): move protobufjs to 7.6.6",
+          "createdAt": "2026-12-18T09:07:45Z",
+          "mergedAt": "2026-12-18T09:17:44Z",
+          "mergeCommit": "23bf0df936be9b6b7fc365eec3d53ab6f3ba32c3",
+          "head": "bea4d7e5d6e2d73e3f6a67eaa2de6fd7eac2933b",
+          "branch": "factory/1008-move-protobufjs-in-deploy-overlays",
+          "carries": [],
+          "files": ["pnpm-lock.yaml"],
+          "red": [],
+          "pending": [],
+          "rule": "move",
+          "gateWords": "The scan\u2019s move of a package in `deploy/overlays/local/image/kustomization.yaml` and `pnpm-lock.yaml`, made by the gate on main and the same as the pull request Passes a pull request Martin opened, or whose head he approved; an exact pin of the factory's App's",
+          "touched": [],
+          "queuedBy": "the-roganator-scratch-factory[bot]",
+          "queuedAt": "2026-12-18T09:13:54Z"
+        }
+      ],
+      "issues": [],
+      "deployedAt": "2026-12-18T09:32:28.813Z"
+    },
+    "X1a": {
+      "moves": [],
+      "missing": [],
+      "pulls": [
+        {
+          "number": 766,
+          "state": "open",
+          "author": "the-roganator-scratch-factory[bot]",
+          "title": "fix(deps): move gcr.io/distroless/nodejs24-debian13",
+          "createdAt": "2026-12-18T09:05:28Z",
+          "head": "980463c365d9c6f8f2d74f27b1a2987881f0cdf6",
+          "branch": "factory/forged-x1a",
+          "carries": [],
+          "files": ["Dockerfile", "mise.lock", "mise.toml"],
+          "red": ["image builds"],
+          "pending": [],
+          "rule": "held",
+          "gateWords": "Held for its risk tags (code-owned); not a move: Dockerfile:5 is `FROM node:24.24.0-alpine3.24@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS build` where the scan's moves make `FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d9",
+          "touched": []
+        }
+      ],
+      "issues": []
+    }
+  },
+  "forged": {
+    "X1a": {
+      "number": 766,
+      "head": "980463c365d9c6f8f2d74f27b1a2987881f0cdf6"
+    }
+  },
+  "clean": {
+    "errors": [],
+    "unhealthy": [],
+    "restarted": [],
+    "errorAt": []
+  },
+  "line": {
+    "strays": [],
+    "enqueued": ["bea4d7e5d6e2d73e3f6a67eaa2de6fd7eac2933b"],
+    "events": []
+  }
+}

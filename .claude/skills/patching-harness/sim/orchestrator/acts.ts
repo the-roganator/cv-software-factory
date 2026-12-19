@@ -144,6 +144,14 @@ export class Acts {
     await this.api('martin', 'POST', `repos/${repo}/pulls/${number}/reviews`, { event, body });
   }
 
+  /**
+   * A workflow run on a branch, as Martin's `gh workflow run` (the harness's dispatch of `vulnerabilities.yml` on a
+   * copy's `main`): the fake GitHub says it as `workflow_dispatch`, and the runner starts it.
+   */
+  async dispatch(repo: string, workflow: string, ref = 'main', inputs: Record<string, string> = {}): Promise<void> {
+    await this.api('martin', 'POST', `repos/${repo}/actions/workflows/${workflow}/dispatches`, { ref, inputs });
+  }
+
   /** A comment on a pull request or an issue, as a login: `@dependabot recreate`, as the harness's reset asks. */
   async comment(login: Login, repo: string, number: number, body: string): Promise<void> {
     await this.api(login, 'POST', `repos/${repo}/issues/${number}/comments`, { body });

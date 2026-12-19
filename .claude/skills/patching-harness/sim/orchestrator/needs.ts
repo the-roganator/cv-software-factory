@@ -1,0 +1,79 @@
+/**
+ * What the orchestrator asks of the other parts, beyond the contract they share (`../ports.ts`): the methods it calls
+ * on the fake GitHub, the world and the runner, written here so it compiles and is tested against doubles of its own
+ * before the parts are joined. Each is a proposal to that part; when a part offers the same in another shape, the join
+ * adapts it here, and nothing in the orchestrator's modules changes.
+ */
+import type { GitHubEvent, HostHandler, RunnerGitHub, SimClock, WorldPort } from '../ports.ts';
+
+/** A login of the fake GitHub's, for a scenario's own acts: Martin's, and Dependabot's. */
+export type Login = 'martin' | 'dependabot';
+
+/** The scratch App, as the fake GitHub knows it: what the worker in-process signs its JWT with. */
+export interface SimApp {
+  clientId: string;
+  /** The App's private key, as PEM: a test key the fake GitHub made, never the real App's. */
+  privateKey: string;
+  /** Its login, `<slug>[bot]`. */
+  login: string;
+}
+
+/** What the orchestrator asks of the fake GitHub. */
+export interface OrchestratorGitHub extends RunnerGitHub {
+  /** `api.github.com`, as a handler (README.md, Hosts). */
+  handler: HostHandler;
+  /** The scratch App, for the worker's credentials. */
+  app(): SimApp;
+  /** A login's token, for a scenario's acts through the API, checked as GitHub checks a person's. */
+  token(login: Login): string;
+  /** Says an event GitHub makes by the clock and not by a request: `schedule`. */
+  emit(event: GitHubEvent): void;
+}
+
+/** An image of ours, as the simulation's build makes it from a commit (`build.ts`). */
+export interface BuiltImage {
+  /** Without a tag: `ghcr.io/<owner>/<repository>[/<image>]`. */
+  image: string;
+  /** The commit it was built from, which is also its tag. */
+  commit: string;
+  tags: string[];
+  /** Its manifest's digest, `sha256:…`. */
+  digest: string;
+  /** The base image it was built on, with its digest, as the Dockerfile's `FROM` pins it. */
+  base: string;
+  /** What is in it, as the SBOM `build.yml` attests lists it: its lockfile's packages, and the base image's. */
+  packages: { name: string; version: string; purl: string }[];
+  /** When it was built: the clock's time of the push. */
+  created: string;
+  /** Whether `build.yml` signed it, which it does for a push to `main` alone. */
+  signedOnMain: boolean;
+}
+
+/** What the orchestrator asks of the world, beyond what it offers the runner. */
+export interface OrchestratorWorld extends WorldPort {
+  /** Puts an image of ours in the world's GHCR: its manifest, tags, config (with the revision label) and SBOM. */
+  publishImage(image: BuiltImage): void;
+}
+
+/** What the orchestrator hands the runner, and asks of it. */
+export interface OrchestratorRunner {
+  /** Every request a process in the simulation's own process makes, routed by host to the handlers, as `fetch`. */
+  fetch: typeof fetch;
+  /** Starts listening to the fake GitHub's events; returns what stops it. */
+  start(): () => void;
+}
+
+/** What the runner is built with by the simulation. */
+export interface RunnerWiring {
+  clock: SimClock;
+  /**
+   * Each workflow run the runner starts, handed to the loop, which moves the clock on only once every run in flight
+   * has ended (`loop.ts`).
+   */
+  track: <T>(name: string, work: Promise<T>) => Promise<T>;
+  /**
+   * The workflows the runner leaves alone, by path: their checks are a scenario's verdicts, which the orchestrator
+   * posts (`checks.ts`), and their builds the orchestrator's (`build.ts`).
+   */
+  stubbed: readonly string[];
+}

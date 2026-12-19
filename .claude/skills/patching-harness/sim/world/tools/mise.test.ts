@@ -1,0 +1,111 @@
+import { copyFileSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { type Mise, moveTool, refusalOf } from '../../../../../../apps/runner/src/pins.ts';
+import { FAULTS } from '../faults.ts';
+import { World } from '../world.ts';
+import { worldFetch } from './fetch.ts';
+import type { ToolCall } from './protocol.ts';
+import { runTool } from './run.ts';
+
+const REPO = join(import.meta.dirname, '../../../../../..');
+const at = Date.parse('2026-12-01T12:00:00Z');
+const clock = { now: () => at };
+const DAY = 86_400_000;
+const ASSETS = ['argocd-linux-arm64', 'argocd-linux-amd64', 'argocd-darwin-arm64', 'argocd-darwin-amd64'];
+
+function setUp() {
+  const world = World.empty(clock);
+  world.publishRelease('argoproj/argo-cd', 'v3.6.4', { at: at - 40 * DAY, assets: ASSETS.map((name) => ({ name })) });
+  const dir = mkdtempSync(join(tmpdir(), 'sim-mise-'));
+  for (const file of ['mise.lock', 'mise.toml']) copyFileSync(join(REPO, file), join(dir, file));
+  return { world, dir };
+}
+
+/** mise as scripts/derive.ts's `miseIn` runs it: a failure is a throw with what mise wrote. */
+const miseOf =
+  (world: World): Mise =>
+  async (dir, args) => {
+    const answer = await runTool(world, { tool: 'mise', args, cwd: dir, env: {} });
+    if ('exec' in answer) throw new Error('mise ran a binary');
+    if (answer.code !== 0)
+      throw Object.assign(new Error(`Command failed: mise ${args.join(' ')}`), {
+        stderr: Buffer.from(answer.stderr, 'base64').toString(),
+      });
+  };
+
+const move = { ecosystem: 'tool' as const, name: 'argocd', from: '3.6.4', to: '3.6.5', days: 7 };
+
+describe('mise lock', () => {
+  it('writes each platform’s download of the moved release, and leaves the rest of mise.lock byte for byte', async () => {
+    const { world, dir } = setUp();
+    const release = world.publishTool('argoproj/argo-cd', '3.6.5', { at: at - 10 * DAY });
+    const before = readFileSync(join(dir, 'mise.lock'), 'utf-8');
+    await moveTool(dir, move, miseOf(world), worldFetch(world), at);
+    const after = readFileSync(join(dir, 'mise.lock'), 'utf-8');
+    let expected = before.replace('[[tools.argocd]]\nversion = "3.6.4"', '[[tools.argocd]]\nversion = "3.6.5"');
+    for (const asset of release.assets) {
+      const old = new RegExp(
+        `checksum = "[^"]+"(\\n(?:checksum_source = "[^"]+"\\n)?)url = "https://github.com/argoproj/argo-cd/releases/download/v3.6.4/${asset.name}"\\nurl_api = "[^"]+"`,
+      );
+      expect(old.test(expected)).toBe(true);
+      expected = expected.replace(
+        old,
+        `checksum = "${asset.digest}"$1url = "${asset.browser_download_url}"\nurl_api = "https://api.github.com/repos/argoproj/argo-cd/releases/assets/${asset.id}"`,
+      );
+    }
+    expect(after).toBe(expected);
+  });
+
+  it('fails as mise does where the release has no such download: the step’s refusal of a lock', async () => {
+    const { world, dir } = setUp();
+    world.publishRelease('argoproj/argo-cd', 'v3.6.5', { at: at - 10 * DAY, assets: [{ name: 'argocd-linux-arm64' }] });
+    const error = await moveTool(dir, move, miseOf(world), worldFetch(world), at).catch((thrown: unknown) => thrown);
+    expect(refusalOf(error).kind).toBe('lock');
+    expect((error as Error).message).toMatch(/^mise refused argocd@3\.6\.5: .*no asset argocd-linux-amd64/);
+  });
+
+  it('fails as mise does where GitHub does not answer: a refusal a later scan may not meet', async () => {
+    const { world, dir } = setUp();
+    world.publishTool('argoproj/argo-cd', '3.6.5', { at: at - 10 * DAY });
+    world.fault(FAULTS.serverError('api.github.com', '/repos/argoproj/argo-cd/releases/tags/'));
+    const error = await moveTool(dir, move, miseOf(world), worldFetch(world), at).catch((thrown: unknown) => thrown);
+    expect(refusalOf(error).kind).toBe('unanswered');
+    expect((error as Error).message).toContain('HTTP status server error (503');
+  });
+});
+
+describe("mise's other commands", () => {
+  const call = (args: string[], more: Partial<ToolCall> = {}): ToolCall => ({
+    tool: 'mise',
+    args,
+    cwd: '/w',
+    env: { PATH: '/usr/bin:/bin' },
+    ...more,
+  });
+  const text = async (world: World, args: string[], more: Partial<ToolCall> = {}) => {
+    const answer = await runTool(world, call(args, more));
+    if ('exec' in answer) return answer;
+    return { code: answer.code, stdout: Buffer.from(answer.stdout, 'base64').toString() };
+  };
+
+  it('names the world’s own pnpm shim for `which`, and the Mac’s for a tool the world does not shim', async () => {
+    const world = World.empty(clock);
+    expect(await text(world, ['which', 'pnpm'])).toEqual({ code: 0, stdout: `${join(world.shimDir(), 'pnpm')}\n` });
+    expect(await text(world, ['which', 'sh'])).toEqual({ code: 0, stdout: '/bin/sh\n' });
+  });
+
+  it('runs the command `exec` is given, with the PATH as it is', async () => {
+    expect(await text(World.empty(clock), ['exec', 'pnpm@12.26.0', '--', 'node', 'coverage.ts', '--x'])).toEqual({
+      exec: { file: 'node', args: ['coverage.ts', '--x'] },
+    });
+  });
+
+  it('trusts, says its version, and refuses what it does not do', async () => {
+    const world = World.empty(clock);
+    expect(await text(world, ['trust', '/w/mise.toml'])).toEqual({ code: 0, stdout: '' });
+    expect((await text(world, ['--version'])) as { stdout: string }).toMatchObject({ code: 0 });
+    expect((await text(world, ['install'])) as { code: number }).toMatchObject({ code: 1 });
+  });
+});

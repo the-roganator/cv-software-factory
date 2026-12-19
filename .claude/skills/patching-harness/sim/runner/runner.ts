@@ -18,7 +18,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, globSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, globSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { GitHubEvent, HostHandler, Permission, RunnerGitHub, RunRecord, SimClock, WorldPort } from '../ports.ts';
@@ -1275,9 +1275,4 @@ export function hashFilesIn(workspace: string, patterns: string[]): string {
         .digest(),
     );
   return all.digest('hex');
-}
-
-/** Removes what the runner kept for a run: its workspaces, once a scenario has read them. */
-export function forget(runner: Runner, id: number) {
-  rmSync(join(runner.root, 'runs', String(id)), { recursive: true, force: true });
 }

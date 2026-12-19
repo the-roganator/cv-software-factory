@@ -36,7 +36,8 @@ const KNOWN: Record<string, string[]> = {
     "'.claude/skills/*/sim/**/*.test.ts',",
     "'.claude/skills/*/sim/scenarios/**',",
     "// The patching simulation's scenarios (.claude/skills/patching-harness/sim/README.md): minutes, not seconds, so",
-    "include: ['.claude/skills/*/sim/scenarios/**/*.test.ts'],",
+    "include: ['.claude/skills/*/sim/scenarios/**/*.test.ts', '.claude/skills/*/sim/**/*.db.test.ts'],",
+    "'.claude/skills/*/sim/**/*.db.test.ts',",
   ],
   'tsconfig.json': ['".claude/skills/*/sim/**/*.ts",'],
   Makefile: [

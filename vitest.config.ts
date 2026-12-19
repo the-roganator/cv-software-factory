@@ -29,6 +29,7 @@ export default defineConfig({
             'packages/*/test/database/**',
             'apps/factory/test/**',
             '.claude/skills/*/sim/scenarios/**',
+            '.claude/skills/*/sim/**/*.db.test.ts',
           ],
         },
       },
@@ -56,7 +57,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'simulation',
-          include: ['.claude/skills/*/sim/scenarios/**/*.test.ts'],
+          include: ['.claude/skills/*/sim/scenarios/**/*.test.ts', '.claude/skills/*/sim/**/*.db.test.ts'],
           globalSetup: ['packages/store/test/postgres.ts'],
           testTimeout: 15 * 60_000,
           hookTimeout: 15 * 60_000,

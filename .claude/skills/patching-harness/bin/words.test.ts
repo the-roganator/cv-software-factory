@@ -15,7 +15,7 @@ import {
   type PullRequest,
   route,
 } from '../../../../scripts/review-routing.ts';
-import { ASKED_FOR_CHANGES, FACTORY, NOT_THE_MOVE, RULESET_REFUSAL } from './catalogue.ts';
+import { ASKED_FOR_CHANGES, FACTORY, NOT_THE_MOVE, RULESET_REFUSAL } from '../core/catalogue.ts';
 import {
   N10_RULESETS,
   OF_A_MOVE,

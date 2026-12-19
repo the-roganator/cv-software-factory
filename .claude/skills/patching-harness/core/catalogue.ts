@@ -1,11 +1,18 @@
 /**
- * The patching tests (../TESTS.md), one entry each: what the harness looks for and what "deployed" means
- * for it. The list is Martin's; an entry here says only how the outcome is read from GitHub and the scratch cluster.
+ * The patching tests (../TESTS.md), one entry each: what a run looks for and what "deployed" means for it. The list is
+ * Martin's; an entry here says only how the outcome is read from GitHub and the cluster, which for the harness are the
+ * scratch copies and the scratch cluster. Every run reads the same names: the copies' and the scratch App's.
  */
-import { BOTH_REFUSED } from './decide.ts';
+import { BOTH_REFUSED } from '../bin/decide.ts';
 
 export const FACTORY = 'the-roganator/cv-software-factory-scratch';
 export const APP = 'the-roganator/cv-worlds-worst-website-scratch';
+/** The scratch cluster's GitHub App, as GitHub names its login. */
+export const APP_BOT = 'the-roganator-scratch-factory[bot]';
+/** The App as GraphQL names an actor or author: its login without `[bot]`. */
+export const APP_ACTOR = APP_BOT.replace(/\[bot\]$/, '');
+/** The review gate's App, whose check `review` alone carries the gate's verdict. */
+export const REVIEW_APP = 5470762;
 
 /** How a merged move is seen running. */
 export type Deployed =

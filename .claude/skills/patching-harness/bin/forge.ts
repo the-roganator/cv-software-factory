@@ -56,7 +56,7 @@ import { createHash, createSign } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { APP, FACTORY } from './catalogue.ts';
+import { APP, FACTORY } from '../core/catalogue.ts';
 import { olderNodeTags, rulesetsRefusal } from './decide.ts';
 import { WORK as CLONES, SKILL } from './paths.ts';
 

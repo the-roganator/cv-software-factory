@@ -1,0 +1,107 @@
+/**
+ * The runner against the repository's own workflows, as they stand: every one reads, every expression in it parses,
+ * every step that runs for real uses a shell and an action the runner has and calls programs the simulation gives, and
+ * every stub names a job that is there. A change to a workflow the runner cannot follow fails here, on the Mac, naming
+ * the file, the line and what it lacks, before any scenario runs it.
+ */
+import { accessSync, constants, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { SHIMS } from './environment.ts';
+import { PROGRAMS, programs } from './programs.ts';
+import { STUBBED, stubRule } from './stubs.ts';
+import { problems } from './support.ts';
+import { readWorkflow, type Workflow } from './workflow.ts';
+
+const WORKFLOWS = fileURLToPath(new URL('../../../../../.github/workflows/', import.meta.url));
+const workflows: Workflow[] = readdirSync(WORKFLOWS)
+  .filter((name) => /\.ya?ml$/.test(name))
+  .sort()
+  .map((name) => readWorkflow(`.github/workflows/${name}`, readFileSync(join(WORKFLOWS, name), 'utf8')));
+const byName = (name: string) => workflows.find((workflow) => workflow.file === `.github/workflows/${name}`);
+
+/** The jobs patching stands on, which must run for real, never as a stub. */
+const PATCHING: Record<string, string[]> = {
+  'vulnerabilities.yml': ['coverage', 'scan', 'pins', 'prove'],
+  'review.yml': ['move', 'review'],
+  'pull-request.yml': ['title', 'requested'],
+  'check.yml': ['lockfile-scan'],
+  'app-gates.yml': ['lockfile-scan'],
+};
+
+describe('the runner against the repository’s workflows', () => {
+  it.each(workflows.map((workflow) => [workflow.file, workflow] as const))('can run %s', (_, workflow) => {
+    expect(problems(workflow).map((problem) => problem.message)).toEqual([]);
+  });
+
+  it('knows where every program the steps that run for real call comes from', () => {
+    const unknown: string[] = [];
+    for (const workflow of workflows) {
+      for (const job of workflow.jobs) {
+        if (job.uses || stubRule(workflow.file, job.id)) continue;
+        for (const step of job.steps) {
+          if (!step.run) continue;
+          for (const program of programs(step.run.value)) {
+            if (!(program in PROGRAMS)) {
+              unknown.push(`${step.run.where.file}:${step.run.where.line}: job \`${job.id}\` calls \`${program}\``);
+            }
+          }
+        }
+      }
+    }
+    expect(unknown).toEqual([]);
+  });
+
+  it('runs every job patching stands on for real', () => {
+    for (const [file, jobs] of Object.entries(PATCHING)) {
+      const workflow = byName(file);
+      expect(workflow, file).toBeDefined();
+      for (const id of jobs) {
+        expect(
+          workflow?.jobs.some((job) => job.id === id),
+          `${file} has no job ${id}`,
+        ).toBe(true);
+        expect(stubRule(`.github/workflows/${file}`, id), `${file}'s ${id} is stubbed`).toBeUndefined();
+      }
+    }
+  });
+
+  it('stubs only jobs that are there, each with its reason', () => {
+    for (const rule of STUBBED) {
+      expect(rule.reason.length).toBeGreaterThan(20);
+      const workflow = byName(rule.workflow);
+      expect(workflow, `${rule.workflow} is stubbed but is no workflow here`).toBeDefined();
+      if (rule.jobs === '*') continue;
+      for (const id of rule.jobs) {
+        expect(
+          workflow?.jobs.some((job) => job.id === id),
+          `${rule.workflow}'s stubbed job ${id} is not there`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it('has the shims the steps call', () => {
+    for (const [program, from] of Object.entries(PROGRAMS)) {
+      if (from.startsWith('runner shim')) expect(() => accessSync(join(SHIMS, program), constants.X_OK)).not.toThrow();
+    }
+  });
+});
+
+describe('reading the programs a step calls', () => {
+  it.each([
+    ['echo hi', ['echo']],
+    ['FOO=bar node x.ts | jq .a && git log', ['node', 'jq', 'git']],
+    ['version=$(node a.ts --v)\ncd factory\nmise exec "pnpm@$version" -- node b.ts', ['node', 'cd', 'mise']],
+    ['case "$X" in\n  a | b) ;;\n  c) exit 1 ;;\nesac', ['exit']],
+    ['if [ -f x ]; then\n  cp a b\nfi', ['[', 'cp']],
+    ['cat <<EOF\nnot a command\nEOF\nrm x', ['cat', 'rm']],
+    ['echo "today $(date -u +%F)"', ['echo', 'date']],
+    ['scripts/check.sh\n# a comment\n./x', []],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a workflow's expression, as a step's script holds it.
+    ['echo ${{ inputs.word }} | gh api x', ['echo', 'gh']],
+  ])('reads %j', (script, expected) => {
+    expect([...programs(script)].sort()).toEqual([...expected].sort());
+  });
+});

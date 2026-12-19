@@ -143,7 +143,6 @@ import {
   type StateWait,
   seal,
   sightings,
-  waitMs,
 } from './state.ts';
 
 export { compareVersions } from './versions.ts';
@@ -682,21 +681,17 @@ function statedIn(findings: Finding[], state: State) {
 /**
  * Why a result with no fix today has none though one exists (moves.ts's `waiting`), or nothing: its pin's releases
  * were refused as no better than the pin; or its targets' target has not waited its days (`contentWaits`), and then
- * the first of them to come due, and when. Any other result with no fix (none yet, a source that did not answer, a
- * Node mise may not install yet) waits for nothing the scan can name here.
+ * the first of them to come due, and when. Each is due on the day its wait records (`StateWait.day`), which is no
+ * earlier than its days from its first sight and may be later: a release dated by its registry waits all its days,
+ * with no slack, and an image's content waits for the Node or the library it brings too. Any other result with no fix
+ * (none yet, a source that did not answer, a Node mise may not install yet) waits for nothing the scan can name here.
  */
-function heldOf(
-  fix: Fix | undefined,
-  refused: boolean,
-  waits: StateWait[] | undefined,
-  wait: number,
-  now: number,
-): Held | undefined {
+function heldOf(fix: Fix | undefined, refused: boolean, waits: StateWait[] | undefined, now: number): Held | undefined {
   if (fix) return undefined;
   if (refused) return { why: 'no-better' };
   const [first] = (waits ?? [])
-    .map((each) => ({ to: readTarget(each.target), until: Date.parse(each.day), seen: Date.parse(each.seen) }))
-    .filter((each) => each.to && each.until > now && each.seen + wait > now)
+    .map((each) => ({ to: readTarget(each.target), until: Date.parse(each.day) }))
+    .filter((each) => each.to && each.until > now)
     .sort((a, b) => a.until - b.until);
   return first?.to ? { why: 'content', to: first.to, until: first.until } : undefined;
 }
@@ -962,9 +957,7 @@ export async function assess(
     }),
   );
   const fixes = fixesOf(found.at, found.fixes, states, now);
-  const held = fixes.map((fix, index) =>
-    heldOf(fix, found.refused[index] === true, waits[index], waitMs(daysOf(index), policy.WAITS.slackHours), now),
-  );
+  const held = fixes.map((fix, index) => heldOf(fix, found.refused[index] === true, waits[index], now));
   /**
    * The day the wait of a result's fix began: a release's own day (`installable`), and for an image's or a chart's
    * content the scan's first sight of it, or the release of what it brings (its Node, or its library) where that is

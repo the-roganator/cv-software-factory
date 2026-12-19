@@ -93,13 +93,15 @@ export interface Move {
    * The days the scan held the move before it listed it, as its move is read (`ReadMove.days`,
    * apps/factory/src/vulnerabilities/read-moves.ts): the step is given them, and works none out. It holds Node's
    * release and a tool's to them, and lets a package's fixed release in sooner than everything else it resolves where
-   * they are fewer than a routine update's (`ownExclusions`). Not given, a routine update's.
+   * they are fewer than a routine update's (`ownExclusions`). Not given, a routine update's. A package at two versions
+   * (`to` two targets joined) whose targets the scan listed after different days has each target's, in `to`'s order:
+   * each copy is held to its own, as the review gate holds each of the scan's moves.
    */
-  days?: number | undefined;
+  days?: number | number[] | undefined;
 }
 
-/** The days a move waits: its own, or a routine update's where it names none. */
-const daysOf = (move: Pick<Move, 'days'>): number => move.days ?? WAITS.other;
+/** The days a move of one target waits: its own, or a routine update's where it names none. */
+const daysOf = (move: Pick<Move, 'days'>): number => (typeof move.days === 'number' ? move.days : WAITS.other);
 
 const DAY_MS = 86_400_000;
 
@@ -176,16 +178,52 @@ export function pnpmKind(reason: string): RefusalKind {
 }
 
 /**
+ * What pnpm and mise say when a registry, or the way to it, did not answer them: pnpm's `ERR_PNPM_FETCH_<status>`
+ * for a 5xx or a 429 and its `ERR_PNPM_META_FETCH_FAIL` for no answer at all, mise's (reqwest's) `HTTP status server
+ * error`, a 429 or a rate limit, and either's word for a connection, a name or a time that failed. As `kindAt` reads a
+ * response: a later run may be answered.
+ */
+const NO_ANSWER = new RegExp(
+  [
+    String.raw`\bERR_PNPM_(?:META_)?FETCH_(?:5\d\d|429)\b`,
+    String.raw`\bERR_PNPM_META_FETCH_FAIL\b`,
+    String.raw`\b(?:ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|ESOCKETTIMEDOUT|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ERR_SOCKET_TIMEOUT|UND_ERR_[A-Z_]+)\b`,
+    String.raw`\bHTTP status server error\b`,
+    String.raw`\b429 Too Many Requests\b`,
+    String.raw`\brate limit exceeded\b`,
+    String.raw`\b(?:error sending request|operation timed out|dns error|tcp connect error|connection closed before message completed)\b`,
+  ].join('|'),
+  'i',
+);
+
+/**
+ * Whether a tool's failure says a registry did not answer it, anywhere in its whole report (what it wrote, and its
+ * message): pnpm and mise each put the fetch that failed under causes of their own, so the last cause alone, the
+ * reason the step gives (`toolReason`), may not name it.
+ */
+export function unansweredIn(error: unknown): boolean {
+  const failed = error as { stderr?: unknown; stdout?: unknown; message?: unknown } | null;
+  const said = [failed?.stderr, failed?.stdout, failed?.message ?? String(error)]
+    .map((each) => (typeof each === 'string' ? each : ''))
+    .join('\n')
+    .replace(COLOURS, '');
+  return NO_ANSWER.test(said);
+}
+
+/**
  * A refusal of pnpm's or mise's, as the step says any refusal: one line of plain words with the tool's own reason,
- * and never the command line; and its kind, pnpm's by its reason (`pnpmKind`) and mise's a release it could not lock.
- * The step's own refusals pass as they are.
+ * and never the command line; and its kind: pnpm's by its reason (`pnpmKind`) where it names one of its guards, and
+ * otherwise `unanswered` where its report says a registry did not answer (`unansweredIn`), which a later scan may be,
+ * and mise's a release it could not lock. The step's own refusals pass as they are.
  */
 function toolRefused(tool: 'pnpm' | 'mise', what: string, error: unknown): Error {
   if (error instanceof PinsRefused || error instanceof PinsHeld) return error;
   // The reason names what was asked for where the tool does (`for "lefthook@2.2.2"`): said once, before it.
   const name = escaped(what.replace(/(?!^)@[^@]*$/, ''));
   const reason = toolReason(error).replace(new RegExp(` for "?${name}(?:@[^"\\s]+)?"?`), '');
-  return new PinsRefused(`${tool} refused ${what}: ${reason}`, tool === 'mise' ? 'lock' : pnpmKind(reason));
+  const guard = tool === 'pnpm' ? pnpmKind(reason) : 'other';
+  const kind = guard !== 'other' ? guard : unansweredIn(error) ? 'unanswered' : tool === 'mise' ? 'lock' : 'other';
+  return new PinsRefused(`${tool} refused ${what}: ${reason}`, kind);
 }
 
 /**
@@ -471,9 +509,10 @@ export function lockedEntries(lock: string): string[] {
  * Whoever published the fixed release chose those versions, so they are trusted as far as it is, and no further: one
  * level deep, never a range, whose releases wait a routine update's days as anything else the move resolves does, and
  * only once the named release has itself waited the move's days at `now`, the scan's time, by npm's own publish time
- * of it, less the scan's slack (`WAITS.slackHours`, which covers a build published beside its release, minutes after).
- * One that has not gets no exclusion, so pnpm holds it to the routine days and refuses the move as young. Nothing for
- * a move that waits those days or longer.
+ * of it, less the scan's slack (`WAITS.slackHours`, which covers a build published beside its release, minutes after),
+ * and never less than the checkout's own release age (`age`, in minutes: `pnpmAge`), which CI's frozen install holds
+ * every locked release to, with no slack. One that has not gets no exclusion, so pnpm holds it to the routine days
+ * and refuses the move as young. Nothing for a move that waits those days or longer.
  *
  * A release's record and its publish time never change, so the scan's step and the review gate read the same. A
  * registry that does not answer, or answers with anything but that release's record, refuses the move for the day.
@@ -483,8 +522,10 @@ export async function ownExclusions(
   days: number,
   get: Get | undefined,
   now = Date.now(),
+  age = PNPM_RELEASE_AGE,
 ): Promise<string[]> {
   if (days >= WAITS.other) return [];
+  const waited = Math.max(days * DAY_MS - WAITS.slackHours * 3_600_000, age * 60_000);
   const flags = new Set<string>();
   for (const { name, version } of releases) {
     // A record npm did not give (`kind`, `unanswered`) is a later run's to read; one that is there and is not the
@@ -526,8 +567,7 @@ export async function ownExclusions(
             `nor when npm published ${dependency}@${spec}, which it names`,
             unanswered ? 'unanswered' : 'other',
           );
-        if (now - Date.parse(out) >= days * DAY_MS - WAITS.slackHours * 3_600_000)
-          flags.add(excluded(dependency, spec));
+        if (now - Date.parse(out) >= waited) flags.add(excluded(dependency, spec));
       }
     }
   }
@@ -560,18 +600,23 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm, get?: Get
   const tos = move.to.split(',').map((each) => each.trim());
   const froms = move.from.split(',').map((each) => each.trim());
   if (tos.length > 1 || froms.length > 1) {
+    // Each target's own days, where the move gives them so: never the fewest of them for both copies.
+    const each = Array.isArray(move.days) ? move.days : undefined;
+    if (each && each.length !== tos.length)
+      throw new PinsRefused(`${move.name}'s move gives ${each.length} days for ${tos.length} targets.`, 'other');
     const copies = [...tos].sort(compareVersions).map((to) => {
       if (!VERSION.test(to))
         throw new PinsRefused(`${to} is not a version, so ${move.name} cannot move to it.`, 'other');
-      return { to, from: froms.find((each) => VERSION.test(each) && lineOf(each) === lineOf(to)) };
+      const days = each ? each[tos.indexOf(to)] : move.days;
+      return { to, days, from: froms.find((each) => VERSION.test(each) && lineOf(each) === lineOf(to)) };
     });
     // A target on a line no copy is at is no part of this move while another target has its copy: that one is made,
     // and the scan lists the rest once it has. With no copy on any target's line, the move is refused.
     const unmet = copies.find((each) => each.from === undefined);
     if (unmet && copies.every((each) => each.from === undefined))
       throw new PinsRefused(`${move.name} is at no version on the line of ${unmet.to}: ${move.from}.`, 'other');
-    for (const { to, from } of copies)
-      if (from !== undefined) await movePackage(dir, { ...move, from, to }, pnpm, get, now);
+    for (const { to, from, days } of copies)
+      if (from !== undefined) await movePackage(dir, { ...move, from, to, days }, pnpm, get, now);
     return;
   }
   if (!VERSION.test(move.to))
@@ -614,9 +659,10 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm, get?: Get
     if (moved) await writeJson(join(dir, path), json);
   }
   // Every project of a workspace, when the checkout is one, so a nested project's copy moves too.
-  const workspace = /^packages:/m.test(await readFile(join(dir, 'pnpm-workspace.yaml'), 'utf8').catch(() => ''));
+  const settings = await readFile(join(dir, 'pnpm-workspace.yaml'), 'utf8').catch(() => '');
+  const workspace = /^packages:/m.test(settings);
   const what = move.routine ? `${move.name}@${move.to}` : move.name;
-  const early = await ownExclusions([{ name: move.name, version: move.to }], daysOf(move), get, now);
+  const early = await ownExclusions([{ name: move.name, version: move.to }], daysOf(move), get, now, pnpmAge(settings));
   // pnpm's own guards (a release younger than its age, a weaker provenance, a version it cannot record) refuse here.
   await pnpm(dir, [...early, 'update', ...(workspace ? ['--recursive'] : []), what, '--depth', 'Infinity']).catch(
     (error: unknown) => {
@@ -1090,13 +1136,15 @@ export async function moveLibrary(
       `No manifest names ${library.join(', ')}, so ${image}'s library cannot move to ${release}.`,
       'other',
     );
-  const workspace = /^packages:/m.test(await readFile(join(dir, 'pnpm-workspace.yaml'), 'utf8').catch(() => ''));
+  const settings = await readFile(join(dir, 'pnpm-workspace.yaml'), 'utf8').catch(() => '');
+  const workspace = /^packages:/m.test(settings);
   // The whole library is one release, let in with its image where the image's days are fewer than a routine update's.
   const early = await ownExclusions(
     library.map((name) => ({ name, version: release })),
     days,
     get,
     now,
+    pnpmAge(settings),
   );
   await pnpm(dir, [
     ...early,

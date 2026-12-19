@@ -1998,7 +1998,7 @@ export class Line {
   async #madeAs(
     repo: string,
     sent: NonNullable<Step['move']>,
-  ): Promise<{ made: Step['made']; days?: number } | undefined> {
+  ): Promise<{ made: Step['made']; days?: number | number[] } | undefined> {
     try {
       const moves = await this.#o.github.read('moves', repo, {});
       if (!moves.file) return undefined;

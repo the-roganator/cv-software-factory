@@ -77,7 +77,7 @@ const node: ReadMove = {
 const read = (moves: ReadMove[]): Moves => ({ ...appMoves(), moves });
 
 describe("the sense's sends", () => {
-  it('sends no move the scan’s own pin step refused as young, says so, and sends it once a scan makes it', () => {
+  it('sends no move the scan’s own pin step refused for a kind that asks nothing, says so, and sends it once a scan makes it', () => {
     const young =
       'pnpm refused left-pad: 1 version does not meet the minimumReleaseAge constraint: left-pad-core@1.2.4 was published at 2026-11-09T20:04:53.306Z, within the minimumReleaseAge cutoff (2026-11-04T04:59:00.000Z)';
     const made = (refused: Refused[]): Moves['made'] => ({
@@ -101,6 +101,15 @@ describe("the sense's sends", () => {
       sendsOf({ ...read([lockfile, image]), made: made([{ move: 1, reason, kind }]) }, '2026-11-11T04:59:00Z');
     expect(said('young', 'it would not').sends.map((s) => s.signal.move?.name)).toEqual(['node']);
     expect(said('other', young).sends.map((s) => s.signal.move?.name)).toEqual(['left-pad', 'node']);
+    // Every other kind that asks nothing waits for a later scan the same: the line's step would meet it too.
+    expect(said('resolved', 'pnpm took past it').sends.map((s) => s.signal.move?.name)).toEqual(['node']);
+    expect(said('resolved', 'pnpm took past it').skipped).toEqual([
+      "move 1: the scan's pin step found pnpm takes a release past the one it waited for, which a later scan lists once it has waited, sent once a scan makes it",
+    ]);
+    expect(said('unanswered', 'npm did not answer').sends.map((s) => s.signal.move?.name)).toEqual(['node']);
+    expect(said('unanswered', 'npm did not answer').skipped).toEqual([
+      "move 1: the scan's pin step was given no answer by a registry it asked, sent once a scan makes it",
+    ]);
     // The next scan's step made it: sent as any move.
     const next = sendsOf({ ...read([lockfile, image]), made: made([]) }, '2026-11-12T04:59:00Z');
     expect(next.sends.map((s) => s.signal.move?.name)).toEqual(['left-pad', 'node']);

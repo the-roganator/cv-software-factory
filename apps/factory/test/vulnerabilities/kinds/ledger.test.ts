@@ -108,11 +108,24 @@ describe('a routine update’s wait', () => {
     expect(due(6)).toEqual([]);
   });
 
-  it('lists a release only once what it brings has waited its own days', () => {
-    const page = book().page(PIN);
+  it('lists a release only once what it brings has waited its own days, and says until then that it waits', () => {
+    const made = book();
+    const page = made.page(PIN);
     expect(page.list({ target: tag('2.18.1'), sighted: true, brings: NOW - DAY })).toBe('waiting');
+    // Never in neither the moves nor waiting: Verify would take an update that is not made for one that is.
+    expect(made.listing().waits).toEqual([
+      {
+        kind: 'third-party',
+        name: 'example/image',
+        pins: PIN.pins,
+        from: '2.17.0',
+        to: tag('2.18.1'),
+        until: NOW + 2 * DAY,
+      },
+    ]);
     expect(page.list({ target: tag('2.18.1'), sighted: true, brings: NOW - 3 * DAY })).toBe('listed');
     expect(page.list({ target: tag('2.18.2'), sighted: true, brings: 0 })).toBe('listed');
+    expect(made.listing().waits).toHaveLength(1);
   });
 
   it('lists a tag at the digest it serves once that has waited, or at the newest it has seen that has', () => {

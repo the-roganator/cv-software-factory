@@ -335,13 +335,14 @@ export const heldTo = (move: Pick<ReadMove, 'clears' | 'lane' | 'days'>): Pick<P
  * move, and the step then holds it a routine update's days. The line's move is its ticket's, which triage joined from
  * the signals of earlier scans, and its days are the newest scan's, as its time and its answers are (`askedIn`) and
  * as the review gate's will be: so it is found in that scan's list, not carried on the signal. A line's move of a
- * package at two versions joins two of the scan's (`sendsOf`): each of its targets is found so, and the move has the
- * fewest days among them, since the scan listed each target only once it had waited its own.
+ * package at two versions joins two of the scan's (`sendsOf`): each of its targets is found so, and the move has each
+ * target's days, in `to`'s order, where they differ, since the review gate makes each of the scan's moves with its
+ * own: the fewest for both would let in, beside the target that waited fewer, what the gate holds out of the other.
  */
 export function daysFor(
   sent: Pick<PinStepMove, 'ecosystem' | 'name' | 'to'>,
   moves: readonly ReadMove[],
-): number | undefined {
+): number | number[] | undefined {
   const days: number[] = [];
   // A package at two versions is two of the scan's moves and one of the line's, its targets joined: each by its own.
   for (const target of sent.to.split(',')) {
@@ -359,7 +360,7 @@ export function daysFor(
     if (!own.length) return undefined;
     days.push(Math.max(...own));
   }
-  return Math.min(...days);
+  return days.every((each) => each === days[0]) ? days[0] : days;
 }
 
 /** A release as the step names one: a version, and nothing else. */

@@ -32,6 +32,7 @@ import {
   registryRange,
   servedAt,
   toolReason,
+  unansweredIn,
   writeLockfile,
   writePins,
 } from '../src/pins.ts';
@@ -269,6 +270,55 @@ describe('a package’s move', () => {
     expect(toolReason(undefined)).toBe('undefined');
     for (const odd of [TRUST, indirect, 'a\u0000b\tc\r\nd', { stderr: '\u001b[31m× bad\u001b[0m\n' }])
       expect(toolReason(odd)).not.toMatch(/[\p{Cc}│├╰─▶×]|Command failed/u);
+  });
+
+  it('calls a registry that did not answer pnpm or mise unanswered, from anywhere in its report, and keeps a guard’s kind', async () => {
+    const lefthook = () =>
+      checkout({
+        'package.json': MANIFEST('^5.0.5').replace('vitest', 'lefthook'),
+        'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1').replaceAll('vitest', 'lefthook'),
+      });
+    const move = { ecosystem: 'npm' as const, name: 'lefthook', from: '5.0.5', to: '6.0.0', routine: true };
+    const pnpmSays = async (failure: unknown) => {
+      const failing: Pnpm = async () => {
+        throw failure;
+      };
+      return refusalOf(await writePins(lefthook(), move, tools(failing)).catch((e) => e)).kind;
+    };
+    const report = (stderr: string) =>
+      Object.assign(new Error('Command failed: pnpm update lefthook@6.0.0'), { stderr });
+    // The fetch that failed is a cause under pnpm's own; the last cause alone does not name it.
+    expect(
+      await pnpmSays(
+        report(
+          ' ERR_PNPM_FETCH_503  GET https://registry.npmjs.org/lefthook: Service Unavailable - 503\n\nThis error happened while installing a direct dependency of /shop\n',
+        ),
+      ),
+    ).toBe('unanswered');
+    expect(
+      await pnpmSays(
+        report(
+          ' ERR_PNPM_META_FETCH_FAIL  GET https://registry.npmjs.org/lefthook: request to https://registry.npmjs.org/lefthook failed, reason: getaddrinfo EAI_AGAIN registry.npmjs.org\n',
+        ),
+      ),
+    ).toBe('unanswered');
+    expect(
+      await pnpmSays(report(' ERR_PNPM_FETCH_429  GET https://registry.npmjs.org/lefthook: Too Many Requests\n')),
+    ).toBe('unanswered');
+    // An answer that is a refusal is no outage: a release that is not there, and a guard of pnpm's, keep theirs.
+    expect(
+      await pnpmSays(report(' ERR_PNPM_FETCH_404  GET https://registry.npmjs.org/lefthook: Not Found - 404\n')),
+    ).toBe('other');
+    expect(await pnpmSays(TRUST)).toBe('provenance');
+    // mise's, from its message where it wrote nothing else: an outage of GitHub's, and no outage.
+    const mise = (said: string) => new Error(`Command failed: mise lock k3d\nmise ERROR ${said}`);
+    expect(
+      unansweredIn(
+        mise('HTTP status server error (502 Bad Gateway) for url (https://api.github.com/repos/k3d-io/k3d/releases)'),
+      ),
+    ).toBe(true);
+    expect(unansweredIn(mise('error sending request for url (https://api.github.com/)'))).toBe(true);
+    expect(unansweredIn(mise('no release 9.9.9'))).toBe(false);
   });
 
   it('moves the range first when it does not admit the target', async () => {
@@ -530,6 +580,26 @@ describe('a tool mise pins (the factory’s moves)', () => {
     expect(seen).toContain('/v5.8.3/');
     expect(read(dir, 'mise.lock')).toBe(lockAt('5.9.0'));
     expect(read(dir, 'mise.toml')).toBe(MISE_TOML);
+  });
+
+  it('calls mise’s refusal unanswered where a registry did not answer it, and a lock’s otherwise', async () => {
+    const said = async (stderr: string) => {
+      const mise: Mise = async () => {
+        throw Object.assign(new Error('Command failed: mise lock k3d'), { stderr });
+      };
+      const dir = checkout({ 'mise.toml': MISE_TOML, 'mise.lock': lockAt('5.8.3') });
+      return refusalOf(
+        await writePins(dir, { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0' }, tools(mise)).catch(
+          (e) => e,
+        ),
+      ).kind;
+    };
+    expect(
+      await said(
+        'mise ERROR failed to lock k3d\nmise ERROR HTTP status server error (503 Service Unavailable) for url (https://api.github.com/repos/k3d-io/k3d/releases/tags/v5.9.0)\n',
+      ),
+    ).toBe('unanswered');
+    expect(await said('mise ERROR no asset for linux-x64 in k3d 5.9.0\n')).toBe('lock');
   });
 
   it('writes nothing where the entry pins the target, and refuses outside the range, another from, or with no mise', async () => {
@@ -1493,27 +1563,33 @@ ${LOCK('5.0.5', '4.2.1')}
     ]);
   });
 
-  it('lets in an exact dependency only once it has itself waited the move’s days, less the scan’s slack', async () => {
+  it('lets in an exact dependency only once it has itself waited the move’s days, less the scan’s slack, and never less than the checkout’s release age', async () => {
     const DAY = 86_400_000;
     const judged = Date.parse('2026-12-15T05:00:00Z');
-    const flags = (published: number, days: number) => {
+    const flags = (published: number, days: number, age?: number) => {
       const { get } = npm({
         'vitest/5.1.0': { name: 'vitest', version: '5.1.0', optionalDependencies: { 'vitest-linux-x64': '5.1.0' } },
         'vitest-linux-x64': { time: { '5.1.0': new Date(published).toISOString() } },
       });
-      return ownExclusions([{ name: 'vitest', version: '5.1.0' }], days, get, judged);
+      return ownExclusions([{ name: 'vitest', version: '5.1.0' }], days, get, judged, age);
     };
     const both = [`${EXCLUDE}vitest-linux-x64@5.1.0`, `${EXCLUDE}vitest@5.1.0`];
     const alone = [`${EXCLUDE}vitest@5.1.0`];
     const SLACK = 2 * 3_600_000;
-    for (const days of [1, 3]) {
-      // Published beside a release that has just waited its days: in. A millisecond inside the days less the slack: out,
-      // and pnpm then holds it to seven days, which refuses the move as young.
-      expect(await flags(judged - days * DAY, days), String(days)).toEqual(both);
-      expect(await flags(judged - days * DAY + SLACK, days), String(days)).toEqual(both);
-      expect(await flags(judged - days * DAY + SLACK + 1, days), String(days)).toEqual(alone);
-      expect(await flags(judged - 3_600_000, days), String(days)).toEqual(alone);
-    }
+    // A High's three days: published beside a release that has just waited them, in. A millisecond inside the days less
+    // the slack: out, and pnpm then holds it to seven days, which refuses the move as young.
+    expect(await flags(judged - 3 * DAY, 3)).toEqual(both);
+    expect(await flags(judged - 3 * DAY + SLACK, 3)).toEqual(both);
+    expect(await flags(judged - 3 * DAY + SLACK + 1, 3)).toEqual(alone);
+    expect(await flags(judged - 3_600_000, 3)).toEqual(alone);
+    // A Critical's one day less the slack is under pnpm's day, which CI's frozen install holds the lockfile to: a
+    // dependency 22 hours old would be sealed in a lockfile CI refuses, so it waits the whole day.
+    expect(await flags(judged - DAY, 1)).toEqual(both);
+    expect(await flags(judged - DAY + 1, 1)).toEqual(alone);
+    expect(await flags(judged - DAY + SLACK, 1)).toEqual(alone);
+    // The checkout's own release age where it is longer than the move's days: two days.
+    expect(await flags(judged - 2 * DAY + 1, 1, 2 * 24 * 60)).toEqual(alone);
+    expect(await flags(judged - 2 * DAY, 1, 2 * 24 * 60)).toEqual(both);
     // A release npm has no day for (one named before it is published) refuses the move for the day.
     const { get } = npm({
       'vitest/5.1.0': { name: 'vitest', version: '5.1.0', dependencies: { later: '9.9.9' } },
@@ -1600,6 +1676,40 @@ ${LOCK('5.0.5', '4.2.1')}
       [`${EXCLUDE}semver@5.7.2`, 'update', 'semver', '--depth', 'Infinity'],
       [`${EXCLUDE}semver@7.5.2`, 'update', 'semver', '--depth', 'Infinity'],
     ]);
+  });
+
+  it('holds each copy of a package at two versions to its own target’s days, never the fewest for both', async () => {
+    const TWICE = (old: string, newer: string) =>
+      `lockfileVersion: '9.0'\n\nimporters:\n\n  .: {}\n\npackages:\n\n  semver@${old}:\n    resolution: {integrity: sha512-old}\n\n  semver@${newer}:\n    resolution: {integrity: sha512-new}\n\nsnapshots:\n\n  semver@${old}: {}\n\n  semver@${newer}: {}\n`;
+    const judged = Date.parse('2026-12-15T05:00:00Z');
+    // Each fixed release names a build published two days ago: inside a High's three, past a Critical's one.
+    const { get } = npm({
+      'semver/5.7.2': { name: 'semver', version: '5.7.2', optionalDependencies: { 'semver-a': '1.0.0' } },
+      'semver/7.5.2': { name: 'semver', version: '7.5.2', optionalDependencies: { 'semver-b': '1.0.0' } },
+      'semver-a': { time: { '1.0.0': new Date(judged - 2 * 86_400_000).toISOString() } },
+      'semver-b': { time: { '1.0.0': new Date(judged - 2 * 86_400_000).toISOString() } },
+    });
+    const made = async (days: number | number[]) => {
+      const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': TWICE('5.7.1', '7.5.1') });
+      let n = 0;
+      const { pnpm, runs } = fakePnpm((d) =>
+        writeFileSync(join(d, 'pnpm-lock.yaml'), n++ === 0 ? TWICE('5.7.2', '7.5.1') : TWICE('5.7.2', '7.5.2')),
+      );
+      const move = { ecosystem: 'npm' as const, name: 'semver', from: '5.7.1, 7.5.1', to: '7.5.2,5.7.2', days };
+      await writePins(dir, move, { ...tools(pnpm, get), now: judged });
+      return runs.map((run) => run.filter((arg) => arg.startsWith(EXCLUDE)));
+    };
+    // 7.5.2 a Critical's fix, 5.7.2 a High's, in `to`'s order: the High's copy lets in no build younger than its three.
+    expect(await made([1, 3])).toEqual([
+      [`${EXCLUDE}semver@5.7.2`],
+      [`${EXCLUDE}semver-b@1.0.0`, `${EXCLUDE}semver@7.5.2`],
+    ]);
+    // The same days for both, as one number: each lets in its build.
+    expect(await made(1)).toEqual([
+      [`${EXCLUDE}semver-a@1.0.0`, `${EXCLUDE}semver@5.7.2`],
+      [`${EXCLUDE}semver-b@1.0.0`, `${EXCLUDE}semver@7.5.2`],
+    ]);
+    await expect(made([1, 3, 7])).rejects.toThrow("semver's move gives 3 days for 2 targets.");
   });
 
   it('excludes what the group’s earlier move wrote, as locked', async () => {

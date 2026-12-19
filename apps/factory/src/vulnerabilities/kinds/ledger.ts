@@ -254,9 +254,13 @@ export function ledger({ waits, now, last = [], seen, left }: Kept) {
         }
       },
       list(release, outside = false) {
-        // What it brings is a release of its own, which waits its days from its own day.
-        const brought = !release.brings || release.brings + waits.other * DAY <= now;
-        if (!brought && !stands(release.target)) return 'waiting';
+        // What it brings is a release of its own, which waits its days from its own day: until then the pin waits,
+        // and says so with the day it comes due, as a pin whose content has not waited does.
+        const until = release.brings ? release.brings + waits.other * DAY : 0;
+        if (until > now && !stands(release.target)) {
+          waiting.push({ kind: pin.kind, name: pin.name, pins: pin.pins, from: pin.from, to: release.target, until });
+          return 'waiting';
+        }
         behind.push({ kind: pin.kind, name: pin.name, pins: pin.pins, from: pin.from, to: release.target, outside });
         return 'listed';
       },

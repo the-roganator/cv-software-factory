@@ -19,7 +19,7 @@
  * own binary `node`. An advisory's text never reaches a signal: only the fixed fields the scan's state holds, each
  * checked against the signal's own shape, and a finding that does not fit is counted with the rest, never sent.
  */
-import type { InboxSignal } from '@software-factory/events';
+import { type AsksNothing, asksNothing, type InboxSignal } from '@software-factory/events';
 import { validateSignal } from '@software-factory/events/schemas';
 import { uuidFrom } from '@software-factory/triage/events';
 import { kindOf } from '../github/made.ts';
@@ -132,18 +132,30 @@ function findingOf(finding: MoveFinding): Scan['findings'][number] {
   };
 }
 
+/** Why the scan's own pin step did not make a move, for each kind of refusal that asks nothing of anyone. */
+const DEFERRED: Record<AsksNothing, string> = {
+  young: 'holds it until what it resolves has waited its days',
+  resolved: 'found pnpm takes a release past the one it waited for, which a later scan lists once it has waited',
+  unanswered: 'was given no answer by a registry it asked',
+};
+
 /**
- * The moves the scan's own pin step refused as young (github/made.ts's `kindOf`), by their place: a release, or
- * something it brings, still inside the days the step holds it to. The line's pin step would refuse each the same, as
- * of the same scan, and a step that fails so ends as a hold for Martin with nothing he can do. So none is sent while
- * it stands: a later scan's step makes it, and it is sent then. A fix among them is still told of by its deadline,
- * which the alerts read from the day and not from a signal (line/patching-alerts.ts).
+ * The moves the scan's own pin step refused for a kind that asks nothing of anyone (`ASKS_NOTHING`, by
+ * github/made.ts's `kindOf`), by their place, each with its kind: a release, or something it brings, still inside the
+ * days the step holds it to; a routine update pnpm resolves past its target; a registry that did not answer. The
+ * line's pin step, as of the same scan, would refuse each the same, or meet a registry a later scan may find answers,
+ * and a step that fails so ends as a hold for Martin with nothing he can do. So none is sent while it stands: a later
+ * scan's step makes it, and it is sent then. A fix among them is still told of by its deadline, which the alerts read
+ * from the day and not from a signal (line/patching-alerts.ts).
  */
-function youngIn(moves: Moves): Set<number> {
-  const young = new Set<number>();
+function deferredIn(moves: Moves): Map<number, AsksNothing> {
+  const deferred = new Map<number, AsksNothing>();
   for (const group of moves.made?.groups ?? [])
-    for (const refused of group.refused) if (kindOf(refused) === 'young') young.add(refused.move);
-  return young;
+    for (const refused of group.refused) {
+      const kind = kindOf(refused);
+      if (asksNothing(kind)) deferred.set(refused.move, kind);
+    }
+  return deferred;
 }
 
 /** Distinct words, joined by a comma: two moves of one name in one signal. */
@@ -161,19 +173,18 @@ export interface Sends {
  * one signal with both: their versions joined, their pins and findings together. A name whose moves are all routine
  * updates is an outdated dependency's signal, with no evidence; with a finding's move among them it is a vulnerable
  * dependency's, the findings its evidence. A move that cannot be sent, a pin with no line, and a finding that does not
- * fit the signal's shape are each said, never dropped unsaid. Nor is a move the scan's pin step refused as young
- * sent (`youngIn`).
+ * fit the signal's shape are each said, never dropped unsaid. Nor is a move the scan's pin step refused for a kind
+ * that asks nothing of anyone sent (`deferredIn`).
  */
 export function sendsOf(moves: Moves, observedAt: string): Sends {
   const skipped: string[] = [];
   const byName = new Map<string, { move: Move; reads: ReadMove[] }>();
-  const young = youngIn(moves);
+  const deferred = deferredIn(moves);
   for (const read of moves.moves) {
     if (read.lane !== 'line') continue;
-    if (young.has(read.index)) {
-      skipped.push(
-        `move ${read.index}: the scan's pin step holds it until what it resolves has waited its days, sent once a scan makes it`,
-      );
+    const kind = deferred.get(read.index);
+    if (kind) {
+      skipped.push(`move ${read.index}: the scan's pin step ${DEFERRED[kind]}, sent once a scan makes it`);
       continue;
     }
     const made = moveOf(moves.repository, read);

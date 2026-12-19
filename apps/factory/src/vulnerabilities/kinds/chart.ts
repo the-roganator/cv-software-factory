@@ -38,6 +38,13 @@ export interface ChartReading {
   now: number;
 }
 
+/** Why a chart's version is given no day it could have been made, or nothing: its index's `created`, at `now`. */
+function misdatedAt(created: string, now: number): string | undefined {
+  const made = time(created);
+  if (Number.isNaN(made)) return 'has no day its index says it was made';
+  return made > now ? `is dated ${created} by its index` : undefined;
+}
+
 export function charts({ answers, compare, targets, now }: ChartReading) {
   /** The versions passed over as a fix for the day their index gives, each once with why: for the log. */
   const misdated = new Map<string, string>();
@@ -117,10 +124,18 @@ export function charts({ answers, compare, targets, now }: ChartReading) {
       const pinnedMajor = whole(chart.version);
       // Each major from the pinned one, in order; within it, its versions newest first, a few at most: the newest
       // clean one on the earliest major that has one.
+      // A version its index gives no day it was made, or a day after the scan's own time, is no fix: Helm's own
+      // tooling writes the time it packaged the chart, so neither was made the publisher's usual way. It is passed
+      // over before the few of its major are taken, so none of them is spent on it.
       const byMajor = new Map<bigint, { version: string; created: string }[]>();
       for (const each of versions) {
         const its = whole(each.version);
         if (its < pinnedMajor || its > pinnedMajor + BigInt(CHART_MAJORS)) continue;
+        const why = misdatedAt(each.created, now);
+        if (why) {
+          misdated.set(`${chart.chart} ${each.version}`, why);
+          continue;
+        }
         byMajor.set(its, [...(byMajor.get(its) ?? []), each]);
       }
       let noBetter = false;
@@ -135,18 +150,6 @@ export function charts({ answers, compare, targets, now }: ChartReading) {
           if (!reference || sameImage(reference, target.image ?? '')) continue;
           const image = await answers.scanned(reference);
           if (image.has.has(findingKey(finding.package, finding.advisory))) continue;
-          // A version its index gives no day it was made, or a day after the scan's own time, is no fix: Helm's own
-          // tooling writes the time it packaged the chart, so neither was made the publisher's usual way.
-          const made = time(candidate.created);
-          if (Number.isNaN(made) || made > now) {
-            misdated.set(
-              `${chart.chart} ${candidate.version}`,
-              Number.isNaN(made)
-                ? 'has no day its index says it was made'
-                : `is dated ${candidate.created} by its index`,
-            );
-            continue;
-          }
           if (!compare.better(target.image ?? '', image)) noBetter = true;
           else
             return {
@@ -171,11 +174,19 @@ export function charts({ answers, compare, targets, now }: ChartReading) {
             `::warning::The chart ${version} ${why}, which Helm's own tooling never writes: passed over as a fix.`,
         ),
 
-    /** What of a fix the last run kept is gone, or nothing: its version, no longer among the chart's. */
+    /**
+     * What of a fix the last run kept is gone, or nothing: its version, no longer among the chart's, or no longer
+     * given a day it was made at or before the scan's time, which no fix found today could be (`fix`).
+     */
     async gone(kept: { chart: string; version: string }, target: ReadTarget) {
       if (!target.chart) return undefined;
-      if ((await answers.chartVersions(target.chart)).some((each) => each.version === kept.version)) return undefined;
-      return { name: `the chart ${kept.chart} ${kept.version}`, what: 'listed' };
+      const listed = (await answers.chartVersions(target.chart)).find((each) => each.version === kept.version);
+      const name = `the chart ${kept.chart} ${kept.version}`;
+      if (!listed) return { name, what: 'listed' };
+      const why = misdatedAt(listed.created, now);
+      if (!why) return undefined;
+      misdated.set(`${kept.chart} ${kept.version}`, why);
+      return { name, what: 'listed with a past day' };
     },
   };
 }

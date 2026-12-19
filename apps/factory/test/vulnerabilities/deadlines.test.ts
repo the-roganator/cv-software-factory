@@ -456,6 +456,8 @@ describe('an image’s fix', () => {
     const young = await judge(world('2026-11-11', (await judge(world('2026-11-11'))).kept()), then);
     expect(young.fixes[0]).toBeUndefined();
     expect(young.rows[0]?.installable).toBe(at('2026-11-14T00:00:00Z'));
+    // Held for its Node though its content has waited, until that Node's day: never in neither the moves nor waiting.
+    expect(young.held[0]).toMatchObject({ why: 'content', until: at('2026-11-14T00:00:00Z') });
     const old = await judge(world('2026-10-25', (await judge(world('2026-10-25'))).kept()), then);
     expect(old.fixes[0]?.target).toMatchObject({ kind: 'image', tag: '24.23.0-trixie-slim' });
     expect(old.rows[0]?.installable).toBe(then - policy.WAITS.slackHours * 3_600_000);
@@ -3889,6 +3891,19 @@ describe('the waits, on the table as it is', () => {
       const pkg = await named({ ...packageWorld(rated), published: { 'example-a@1.0.1': young } });
       expect(pkg.waiting).toEqual([]);
       expect(pkg.waits).toEqual([undefined]);
+    });
+
+    it('is named in `waiting` to the end of its days, its last two hours too: the slack is a first sight’s alone', async () => {
+      // A tool's release published three days less an hour ago: its registry's day, so it waits all three.
+      const young = new Date(NOW - 3 * DAY + 3_600_000).toISOString().replace('.000Z', 'Z');
+      const until = new Date(NOW + 3_600_000).toISOString().replace('.000Z', 'Z');
+      const { judged, held } = await judge({
+        ...toolWorld({ severity: 'HIGH' }, [{ version: '12.17.0', published: young }]),
+        policy,
+      });
+      expect(waiting(judged, held).map(publicWaiting)).toEqual([
+        expect.objectContaining({ name: 'pnpm', why: 'content', to: 'tool pnpm 12.17.0', until }),
+      ]);
     });
 
     it('writes a file and a state their strict readers take: `readMovesFile`, `open` and `joined`', async () => {

@@ -79,6 +79,24 @@ describe('a chart', () => {
     ]);
   });
 
+  it('spends none of its few versions a major on one misdated: an older fix behind them is still found', async () => {
+    const future = new Date(NOW + 60_000).toISOString();
+    const { kind, asked } = made({
+      charts: {
+        example: [
+          ...versions('1.0.0', '1.1.0', '2.0.0'),
+          ...['1.2.0', '1.3.0', '1.4.0', '1.5.0'].map((version) => ({ version, created: future })),
+        ],
+      },
+      renders: { 'example@1.1.0': 'quay.io/example/server:2.1.0', 'example@2.0.0': 'quay.io/example/server:3.0.0' },
+      images: { 'quay.io/example/server:2.1.0': {}, 'quay.io/example/server:3.0.0': {} },
+    });
+    // On its own major, not the next: the four dated ahead are passed over before any is rendered.
+    expect(await kind.fix(HIGH, TARGET)).toMatchObject({ release: { target: { version: '1.1.0', major: false } } });
+    expect(asked).toEqual(['chart example', 'render example@1.1.0', 'image quay.io/example/server:2.1.0']);
+    expect(kind.warnings()).toHaveLength(4);
+  });
+
   it('passes over a version that does not render with our values', async () => {
     const { kind, said } = made({
       charts: { example: versions('1.0.0', '1.1.0', '1.2.0') },
@@ -114,6 +132,24 @@ describe('a chart', () => {
       name: 'the chart example 1.1.0',
       what: 'listed',
     });
+  });
+
+  it('says a kept fix is gone once its index dates it ahead of the scan or not at all, as no fix found today is', async () => {
+    const { kind } = made({
+      charts: {
+        example: [
+          ...versions('1.0.0'),
+          { version: '1.1.0', created: '' },
+          { version: '1.2.0', created: new Date(NOW + 60_000).toISOString() },
+        ],
+      },
+    });
+    for (const version of ['1.1.0', '1.2.0'])
+      expect(await kind.gone({ chart: 'example', version }, TARGET)).toEqual({
+        name: `the chart example ${version}`,
+        what: 'listed with a past day',
+      });
+    expect(kind.warnings()).toHaveLength(2);
   });
 });
 

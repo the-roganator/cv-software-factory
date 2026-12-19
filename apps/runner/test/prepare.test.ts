@@ -364,6 +364,13 @@ describe('the prepare step, on a dependency’s work item', () => {
     await refused({ ecosystem: 'node', name: 'node', from: '24.1.0,22.1.0', to: '24.1.1,22.1.1' }).toThrow(
       'only a package moves from versions joined by a comma',
     );
+    // Days for each target, as many as it has, or one for all.
+    const twice = { ...npm, from: '5.7.1,7.5.1', to: '5.7.2,7.5.2' };
+    await refused({ ...twice, days: [1, 3, 7] }).toThrow('a move gives days for each of its targets, or one for all');
+    await refused({ ...npm, from: '5.7.1', to: '5.7.2', days: [1, 3] }).toThrow(
+      'a move gives days for each of its targets, or one for all',
+    );
+    await refused({ ...twice, days: [1, 0] }).toThrow('move.days');
   });
 
   it('prints that the pins wait for Martin, and installs nothing, when the move needs his file', async () => {

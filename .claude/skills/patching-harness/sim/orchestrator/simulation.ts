@@ -27,11 +27,13 @@ import { type CheckRule, Checks, stubbedWorkflows } from './checks.ts';
 import { fakeDate, VirtualClock } from './clock.ts';
 import { Cluster, inventoryReader } from './cluster.ts';
 import { Dependabot, type DependabotPull } from './dependabot.ts';
+import { SimKube } from './kube.ts';
 import { type RunProcess, SimSteps } from './line.ts';
 import { type LogLine, Logs } from './logs.ts';
 import { EventLoop, type RunResult } from './loop.ts';
 import type { OrchestratorGitHub, OrchestratorRunner, OrchestratorWorld } from './needs.ts';
 import { loadProduct, type Product, SCRATCH, WORKTREE } from './product.ts';
+import { SimPrometheus } from './prometheus.ts';
 import { SimReader } from './reader.ts';
 import { Schedules } from './schedules.ts';
 import { SimSignatures } from './signatures.ts';
@@ -122,6 +124,8 @@ export class Simulation {
   readonly dependabot: Dependabot;
   readonly worker: SimWorker;
   readonly app: AppWorkers | undefined;
+  /** The app's figures, healthy unless a scenario sets them otherwise; with the app's workers alone. */
+  readonly prometheus: SimPrometheus | undefined;
   /** The core's `Reader`, answered from the simulation, and the store's and the logs' reads beside it. */
   readonly reader: SimReader;
   readonly acts: Acts;
@@ -140,6 +144,7 @@ export class Simulation {
     dependabot: Dependabot;
     worker: SimWorker;
     app: AppWorkers | undefined;
+    prometheus: SimPrometheus | undefined;
     reader: SimReader;
     acts: Acts;
     stops: (() => void | Promise<void>)[];
@@ -156,6 +161,7 @@ export class Simulation {
     this.dependabot = fields.dependabot;
     this.worker = fields.worker;
     this.app = fields.app;
+    this.prometheus = fields.prometheus;
     this.reader = fields.reader;
     this.acts = fields.acts;
     this.#stops = fields.stops;
@@ -267,6 +273,7 @@ export class Simulation {
       await worker.start();
 
       let app: AppWorkers | undefined;
+      let prometheus: SimPrometheus | undefined;
       if (options.appWorkers) {
         if (!store) throw new Error("The app's workers need the run's store.");
         const appProduct = await loadAppProduct(repos.app, root);
@@ -275,6 +282,7 @@ export class Simulation {
         const { GitHubWorker } = (await import(
           join(root, 'apps/factory/src/github/worker-client.ts')
         )) as typeof import('../../../../../apps/factory/src/github/worker-client.ts');
+        prometheus = new SimPrometheus();
         const scratch = mkdtempSync(join(tmpdir(), 'sim-steps-'));
         stops.push(() => rmSync(scratch, { recursive: true, force: true }));
         app = startAppWorkers({
@@ -285,6 +293,8 @@ export class Simulation {
           repositories: [repos.factory, repos.app],
           app: repos.app,
           door: new GitHubWorker(doorUrl),
+          // The cluster's pods, the app's Rollout and its runs, and healthy figures, for the sense and the line's release.
+          cluster: { kube: new SimKube({ cluster, clock, app: repos.app }), prometheus },
           steps: new SimSteps({
             root,
             scratch,
@@ -319,6 +329,7 @@ export class Simulation {
         dependabot,
         worker,
         app,
+        prometheus,
         reader,
         acts,
         stops,

@@ -64,6 +64,34 @@ export interface OrchestratorWorld extends WorldPort {
    * built on it lists it (`build.ts`); undefined when the world has not recorded it.
    */
   imageContents?(reference: string): BuiltImage['packages'] | undefined;
+  /** A release published now, by the clock, which the registry it belongs to then lists (a scenario's act). */
+  publishRelease?(release: Release): void;
+  /** An advisory the vulnerability databases give from now on (a scenario's act, as a drill stages one). */
+  stageAdvisory?(advisory: Advisory): void;
+}
+
+/** A release a scenario publishes in the world. */
+export interface Release {
+  /** Where it is published: npm, an image registry, a chart repository, a tool's or k3s's releases, Node's index. */
+  kind: 'npm' | 'image' | 'chart' | 'tool' | 'k3s' | 'node';
+  /** The package, the image without its tag, the chart (`<repository>/<chart>`), the tool. */
+  name: string;
+  version: string;
+  /** For an image: its digest; for a chart or a package, what it depends on, as the registry gives it. */
+  digest?: string;
+  dependencies?: Record<string, string>;
+}
+
+/** An advisory a scenario stages. */
+export interface Advisory {
+  id: string;
+  /** As OSV names it: `npm`, `Go`, a distribution's. */
+  ecosystem: string;
+  package: string;
+  /** The versions it affects, as a range (`<1.14.7`), and the first that fixes it, if any. */
+  affected: string;
+  fixed?: string;
+  severity: 'critical' | 'high' | 'medium' | 'low';
 }
 
 /** What the orchestrator hands the runner, and asks of it. */

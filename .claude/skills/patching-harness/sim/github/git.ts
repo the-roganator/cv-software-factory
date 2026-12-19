@@ -9,7 +9,7 @@
  * moves it.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, type Dirent, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SimClock } from '../ports.ts';
@@ -98,6 +98,7 @@ export class GitRepo {
   readonly #commits = new Map<string, Commit>();
   readonly #trees = new Map<string, TreeEntry[]>();
   readonly #blobs = new Map<string, Buffer>();
+  readonly #indexes = new Map<string, Map<string, TreeEntry>>();
 
   constructor(dir: string, clock: SimClock) {
     this.dir = dir;
@@ -110,14 +111,16 @@ export class GitRepo {
    */
   static seed(dir: string, from: string, clock: SimClock, options: { ref?: string; tags?: boolean } = {}): GitRepo {
     git(['init', '--quiet', '--bare', '--initial-branch=main', dir]);
-    git(['--git-dir', dir, 'config', 'uploadpack.allowAnySHA1InWant', 'true']);
-    git(['--git-dir', dir, 'config', 'receive.advertisePushOptions', 'true']);
+    // What GitHub's own repositories allow a client: any commit fetched by its name, partial clones.
+    appendFileSync(
+      join(dir, 'config'),
+      '[uploadpack]\n\tallowAnySHA1InWant = true\n\tallowReachableSHA1InWant = true\n\tallowFilter = true\n[receive]\n\tadvertisePushOptions = true\n',
+    );
     const sha = git(['rev-parse', '--verify', `${options.ref ?? 'HEAD'}^{commit}`], { cwd: from })
       .toString()
       .trim();
     git(['--git-dir', dir, 'fetch', '--quiet', '--no-tags', from, `+${sha}:refs/heads/main`]);
     if (options.tags) git(['--git-dir', dir, 'fetch', '--quiet', from, '+refs/tags/*:refs/tags/*']);
-    git(['--git-dir', dir, 'symbolic-ref', 'HEAD', 'refs/heads/main']);
     return new GitRepo(dir, clock);
   }
 
@@ -155,6 +158,44 @@ export class GitRepo {
     for (const line of text.split('\n')) {
       const [sha, name] = line.split(' ');
       if (sha && name) out.set(name, sha);
+    }
+    return out;
+  }
+
+  /**
+   * Every branch and tag, read from the repository's files rather than by running git: its loose refs, then
+   * `packed-refs` for any not loose. What `sync()` asks before every request, so it costs no process.
+   */
+  branchesAndTags(): Map<string, string> {
+    const out = new Map<string, string>();
+    const walk = (folder: string, name: string) => {
+      let entries: Dirent[];
+      try {
+        entries = readdirSync(folder, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        const path = join(folder, entry.name);
+        const ref = `${name}/${entry.name}`;
+        if (entry.isDirectory()) walk(path, ref);
+        else if (!entry.name.endsWith('.lock')) {
+          const text = readFileSync(path, 'utf-8').trim();
+          if (/^[0-9a-f]{40}$/.test(text)) out.set(ref, text);
+        }
+      }
+    };
+    walk(join(this.dir, 'refs/heads'), 'refs/heads');
+    walk(join(this.dir, 'refs/tags'), 'refs/tags');
+    let packed = '';
+    try {
+      packed = readFileSync(join(this.dir, 'packed-refs'), 'utf-8');
+    } catch {
+      // Nothing packed.
+    }
+    for (const line of packed.split('\n')) {
+      const match = /^([0-9a-f]{40}) (refs\/(?:heads|tags)\/.+)$/.exec(line);
+      if (match && !out.has(match[2] as string)) out.set(match[2] as string, match[1] as string);
     }
     return out;
   }
@@ -267,23 +308,26 @@ export class GitRepo {
     const tree = this.commit(commit)?.tree;
     if (!tree) return undefined;
     const clean = path.replace(/^\/+|\/+$/g, '');
-    if (clean === '')
-      return { type: 'tree', entry: { mode: '040000', type: 'tree', sha: tree, path: '' }, entries: this.tree(tree) };
-    let entries = this.tree(tree);
-    const parts = clean.split('/');
-    for (let i = 0; i < parts.length; i++) {
-      const found = entries.find((e) => e.path === parts[i]);
-      if (!found) return undefined;
-      const entry = { ...found, path: parts.slice(0, i + 1).join('/') };
-      if (i === parts.length - 1) {
-        if (found.type === 'tree') return { type: 'tree', entry, entries: this.tree(found.sha) };
-        if (found.type === 'blob') return { type: 'blob', entry, bytes: this.blob(found.sha) ?? Buffer.alloc(0) };
-        return undefined;
-      }
-      if (found.type !== 'tree') return undefined;
-      entries = this.tree(found.sha);
+    const index = this.#index(tree);
+    const entry = clean === '' ? { mode: '040000', type: 'tree' as const, sha: tree, path: '' } : index.get(clean);
+    if (!entry) return undefined;
+    if (entry.type === 'blob') return { type: 'blob', entry, bytes: this.blob(entry.sha) ?? Buffer.alloc(0) };
+    if (entry.type !== 'tree') return undefined;
+    const prefix = clean === '' ? '' : `${clean}/`;
+    const entries = [...index.values()]
+      .filter((e) => e.path.startsWith(prefix) && !e.path.slice(prefix.length).includes('/'))
+      .map((e) => ({ ...e, path: e.path.slice(prefix.length) }));
+    return { type: 'tree', entry, entries };
+  }
+
+  /** Every blob and tree beneath a tree, by path: one listing, kept, for every lookup in it. */
+  #index(tree: string): Map<string, TreeEntry> {
+    let index = this.#indexes.get(tree);
+    if (!index) {
+      index = new Map(this.tree(tree, true).map((e) => [e.path, e]));
+      this.#indexes.set(tree, index);
     }
-    return undefined;
+    return index;
   }
 
   /** A file's bytes at a commit, or undefined. */

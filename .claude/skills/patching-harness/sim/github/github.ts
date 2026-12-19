@@ -182,8 +182,6 @@ export class FakeGitHub implements RunnerGitHub {
     const dir = join(this.root, 'git', owner, `${name}.git`);
     mkdirSync(join(this.root, 'git', owner), { recursive: true });
     const git = GitRepo.seed(dir, from, this.clock, options);
-    git.run(['config', 'uploadpack.allowFilter', 'true']);
-    git.run(['config', 'uploadpack.allowReachableSHA1InWant', 'true']);
     installHooks(dir);
     const id = this.nextId();
     const repo: Repository = {
@@ -196,7 +194,7 @@ export class FakeGitHub implements RunnerGitHub {
       defaultBranch: 'main',
       createdAt: this.now(),
       git,
-      seen: git.refs('refs/heads/'),
+      seen: git.branchesAndTags(),
       nextNumber: 1,
       issues: new Map(),
       comments: [],
@@ -223,7 +221,6 @@ export class FakeGitHub implements RunnerGitHub {
       environments: new Map(),
       settings: {},
     };
-    for (const [ref, sha] of git.refs('refs/tags/')) repo.seen.set(ref, sha);
     this.repos.set(fullName.toLowerCase(), repo);
     this.actions.registerWorkflows(repo);
     return repo;
@@ -550,7 +547,7 @@ export class FakeGitHub implements RunnerGitHub {
     this.#syncing = true;
     try {
       for (const repo of this.repos.values()) {
-        const now = new Map([...repo.git.refs('refs/heads/'), ...repo.git.refs('refs/tags/')]);
+        const now = repo.git.branchesAndTags();
         for (const [ref, sha] of now) {
           const was = repo.seen.get(ref);
           if (was !== sha)

@@ -7,6 +7,7 @@
  * the simulation applies what the harness's copies have, and a change to the script is a change here.
  */
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { GitRepo } from './git.ts';
@@ -42,10 +43,20 @@ export function readSettings(
   scratch: string,
   names: { factory: string; app: string },
 ): Settings {
-  const dir = join(scratch, `settings-${commit.slice(0, 12)}`);
-  for (const path of SETTINGS_FILES) {
+  const files = SETTINGS_FILES.map((path) => {
     const bytes = git.file(commit, path);
     if (!bytes) throw new Error(`the factory's copy has no ${path} at ${commit}, so its rulesets cannot be read`);
+    return { path, bytes };
+  });
+  // The same files read with the same names say the same: a process reads them once.
+  const key = createHash('sha256')
+    .update(JSON.stringify(names))
+    .update(Buffer.concat(files.map((f) => f.bytes)))
+    .digest('hex');
+  const kept = READ.get(key);
+  if (kept) return structuredClone(kept);
+  const dir = join(scratch, `settings-${key.slice(0, 12)}`);
+  for (const { path, bytes } of files) {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), bytes);
   }
@@ -68,8 +79,12 @@ export function readSettings(
     },
     encoding: 'utf-8',
   });
-  return JSON.parse(out) as Settings;
+  const settings = JSON.parse(out) as Settings;
+  READ.set(key, settings);
+  return structuredClone(settings);
 }
+
+const READ = new Map<string, Settings>();
 
 /**
  * A ruleset's ref pattern as GitHub reads one (`fnmatch`, with `*` stopping at a `/` and `**` not), or one of its two

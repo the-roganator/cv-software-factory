@@ -93,6 +93,24 @@ export const PERMISSIONS = [
 
 const HOUR = 3_600_000;
 
+/**
+ * Each App's key, made once in a process and kept: making an RSA key costs a good part of a second, and a fake
+ * GitHub is made for each test. A key that only ever signs for the fake needs to be no more than a key.
+ */
+const KEYS = new Map<number, string>();
+function keyFor(id: number): string {
+  let key = KEYS.get(id);
+  if (!key) {
+    key = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+    }).privateKey as string;
+    KEYS.set(id, key);
+  }
+  return key;
+}
+
 interface Held {
   caller: Caller;
   expiresAt: number;
@@ -122,13 +140,7 @@ export class Tokens {
     permissions: Record<string, Permission>;
     botId?: number;
   }): AppRecord {
-    const privateKey =
-      app.privateKey ??
-      (generateKeyPairSync('rsa', {
-        modulusLength: 2048,
-        privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
-        publicKeyEncoding: { type: 'spki', format: 'pem' },
-      }).privateKey as string);
+    const privateKey = app.privateKey ?? keyFor(app.id);
     const publicKey = createPublicKey(privateKey).export({ type: 'spki', format: 'pem' }).toString();
     const record: AppRecord = {
       id: app.id,

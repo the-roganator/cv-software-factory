@@ -4,7 +4,8 @@
  * process would reach GitHub. Nothing here reads the harness's baselines, so the tests run anywhere `make check` does.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type { SimClock } from '../ports.ts';
@@ -47,8 +48,18 @@ const GIT_ENV = {
   GIT_COMMITTER_DATE: '@1764579600 +0000',
 };
 
-/** A clone with one commit of the files given, from which a repository is seeded. */
-export function source(dir: string, files: Record<string, string>): string {
+/**
+ * A clone with one commit of the files given, from which a repository is seeded: made once in a process for the same
+ * files, as a seed only reads it.
+ */
+export function source(files: Record<string, string>): string {
+  const key = createHash('sha256')
+    .update(JSON.stringify(Object.entries(files).sort()))
+    .digest('hex')
+    .slice(0, 16);
+  const dir = join(SOURCES, key);
+  if (existsSync(join(dir, '.git', 'sim-ready'))) return dir;
+  rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   const run = (...args: string[]) =>
     execFileSync('git', args, { cwd: dir, env: { PATH: process.env.PATH ?? '', HOME: dir, ...GIT_ENV } });
@@ -59,8 +70,13 @@ export function source(dir: string, files: Record<string, string>): string {
   }
   run('add', '-A');
   run('commit', '--quiet', '-m', 'chore(scratch): the baseline');
+  writeFileSync(join(dir, '.git', 'sim-ready'), '');
   return dir;
 }
+
+/** Where the sources are kept for the process's tests. */
+const SOURCES = mkdtempSync(join(tmpdir(), 'sim-github-sources-'));
+process.on('exit', () => rmSync(SOURCES, { recursive: true, force: true }));
 
 /** The workflows the tests' repositories carry: a check, the pull request's title, a scan a person may dispatch. */
 export const WORKFLOWS: Record<string, string> = {
@@ -92,16 +108,14 @@ export function world(
   } = {},
 ): World {
   const root = mkdtempSync(join(tmpdir(), 'sim-github-'));
-  const settings = Object.fromEntries(
-    SETTINGS.map((path) => [path, execFileSync('cat', [join(CHECKOUT, path)], { encoding: 'utf-8' })]),
-  );
-  const factory = source(join(root, 'sources/factory'), {
+  const settings = Object.fromEntries(SETTINGS.map((path) => [path, readFileSync(join(CHECKOUT, path), 'utf-8')]));
+  const factory = source({
     ...settings,
     ...WORKFLOWS,
     'README.md': 'the factory\n',
     ...extra.factory,
   });
-  const app = source(join(root, 'sources/app'), { ...WORKFLOWS, 'README.md': 'the app\n', ...extra.app });
+  const app = source({ ...WORKFLOWS, 'README.md': 'the app\n', ...extra.app });
   const clock = new ManualClock();
   const gh = new FakeGitHub({
     clock,

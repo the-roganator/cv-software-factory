@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type { SimClock } from '../ports.ts';
-import { FakeGitHub } from './github.ts';
+import { FakeGitHub, type FakeGitHubOptions } from './github.ts';
 
 /** This checkout's root, where the settings script and the policy it reads are. */
 export const CHECKOUT = resolve(import.meta.dirname, '../../../../..');
@@ -84,7 +84,13 @@ export interface World {
 }
 
 /** A fake GitHub with the two copies seeded and the factory's settings applied. */
-export function world(extra: { factory?: Record<string, string>; app?: Record<string, string> } = {}): World {
+export function world(
+  extra: {
+    factory?: Record<string, string>;
+    app?: Record<string, string>;
+    factoryApp?: FakeGitHubOptions['factoryApp'];
+  } = {},
+): World {
   const root = mkdtempSync(join(tmpdir(), 'sim-github-'));
   const settings = Object.fromEntries(
     SETTINGS.map((path) => [path, execFileSync('cat', [join(CHECKOUT, path)], { encoding: 'utf-8' })]),
@@ -97,7 +103,12 @@ export function world(extra: { factory?: Record<string, string>; app?: Record<st
   });
   const app = source(join(root, 'sources/app'), { ...WORKFLOWS, 'README.md': 'the app\n', ...extra.app });
   const clock = new ManualClock();
-  const gh = new FakeGitHub({ clock, root, martinEmails: ['martin@example.com'] });
+  const gh = new FakeGitHub({
+    clock,
+    root,
+    martinEmails: ['martin@example.com'],
+    ...(extra.factoryApp && { factoryApp: extra.factoryApp }),
+  });
   gh.seed(FACTORY, factory);
   gh.seed(APP, app);
   gh.applySettings(FACTORY, APP);

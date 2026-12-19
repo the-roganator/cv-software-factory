@@ -183,6 +183,11 @@ export class Tokens {
     return this.#issue({ kind: 'user', account }, 365 * 24 * HOUR, account.type === 'Bot' ? 'ghs' : 'gho').token;
   }
 
+  /** Takes back one token, as `DELETE /installation/token` does. */
+  revoke(token: string): void {
+    this.#tokens.delete(token);
+  }
+
   /** Takes back every token a run's jobs hold, as GitHub does when the run ends. */
   revokeRun(runId: number): void {
     for (const [token, held] of this.#tokens) {

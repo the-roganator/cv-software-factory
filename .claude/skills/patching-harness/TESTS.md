@@ -189,3 +189,24 @@ Each is a baseline of its own: one pick is staged at a time.
 the scan lists that pin. The copy keeps that one entry by a staged patch
 (`staged/factory/95-dependabot-keeps-postgres.patch`), so the worker's closing of a duplicate is still proven on a real
 pull request of Dependabot's.
+
+## In the simulation
+
+Martin's word, 19 December 2026: one core of tests for the harness and the simulation, so the two do not drift. The
+simulation (`sim/`) runs, in minutes on the Mac, the tests the catalogue marks to run in both (`proof` in
+`core/catalogue.ts`), against a simulated GitHub, registries recorded from the real ones and a runner of the real
+workflows' steps, and judges them by the same core as the harness (`core/`): the catalogue, what a run observes of each
+test, and the verdict read from it. Its verdict is a filter before the harness's, never the proof. In every test it
+runs, GitHub, its merge queue and Dependabot are the simulation's, the registries a recording, the cluster its own, and
+a time limit is met on its clock; where it proves less than that of a test, the catalogue says what (`simulated`).
+
+Only the harness proves:
+
+| # | Why |
+|---|---|
+| N7 | Its pass is GitHub's own refusal of the App's push of a workflow file: a simulated GitHub refuses only what it was written to |
+| N10 | Its pass is GitHub's rulesets refusing the App's commit on Martin's branch and its tag `main`, likewise |
+| W5 | The store's pod is deleted under the log watcher's send, in a real cluster: the simulation has no store, no log watcher and no pod |
+| 8a, 10 to 13, 16, 33a, W2, W3b, W4 | Their pull request is the line's, from the dependency sense's ticket through triage, the line's steps and the store, which only the scratch cluster runs |
+
+So is every test the catalogue has no entry for, which the harness reads by a script of its own.

@@ -1,0 +1,127 @@
+/**
+ * The contract between the simulation's parts (README.md, "The contract between the parts"): what each offers the
+ * others. A part changes one of these only in step with every part that uses it.
+ */
+
+/** A fake that answers HTTP for one host, as that host answers: the request as it was sent, the answer as it comes. */
+export type HostHandler = (request: Request) => Promise<Response>;
+
+/** The simulation's one clock, moved by the event loop alone. Every fake reads the time here, never `Date.now()`. */
+export interface SimClock {
+  now(): number;
+}
+
+/**
+ * How a client that cannot add a header (pnpm, Helm) reaches the gateway: `/_sim/<token>/<host>/<path>`, which the
+ * gateway answers as `https://<host>/<path>`. Every other client sends its own URL in `x-sim-url` and the token in
+ * `x-sim-token`.
+ */
+export const GATEWAY_PREFIX = '/_sim';
+export const URL_HEADER = 'x-sim-url';
+export const TOKEN_HEADER = 'x-sim-token';
+/** What the gateway answers for a host no fake stands for: never a status a real host gives. */
+export const REFUSED_STATUS = 599;
+
+/** The environment the simulation gives every process it starts, beside the job's own. */
+export const ENV = {
+  /** The gateway's base URL, `http://127.0.0.1:<port>`. */
+  gateway: 'SIM_GATEWAY',
+  /** The run's token, which the gateway asks of every request. */
+  token: 'SIM_TOKEN',
+  /** The virtual time less the real time when the process starts, in milliseconds. */
+  clockOffset: 'SIM_CLOCK_OFFSET_MS',
+} as const;
+
+/** GitHub's webhook events, as Actions hands one to a workflow in `GITHUB_EVENT_PATH`. */
+export interface GitHubEvent {
+  name:
+    | 'push'
+    | 'pull_request'
+    | 'pull_request_review'
+    | 'merge_group'
+    | 'workflow_run'
+    | 'workflow_dispatch'
+    | 'schedule'
+    | 'issue_comment';
+  /** `owner/name`. */
+  repo: string;
+  payload: Record<string, unknown>;
+}
+
+export type Permission = 'read' | 'write' | 'none';
+
+export interface RunRecord {
+  id: number;
+  runNumber: number;
+  attempt: number;
+}
+
+export interface ArtifactFile {
+  /** The file's path inside the artifact. */
+  path: string;
+  bytes: Uint8Array;
+}
+
+/** What the fake GitHub offers the runner: the parts of GitHub Actions that are GitHub's and not the runner's. */
+export interface RunnerGitHub {
+  /** The bare repository on disk, `<run>/git/<owner>/<name>.git`. */
+  gitDir(repo: string): string;
+  /** Every event, as it happens, in order. Returns what stops listening. */
+  onEvent(listener: (event: GitHubEvent) => void): () => void;
+  /** A job's `GITHUB_TOKEN`, with the permissions its workflow and job name, good for the run alone. */
+  jobToken(repo: string, permissions: Record<string, Permission>, runId: number): string;
+  /** A run of a workflow, queued, as GitHub lists it (`/actions/runs`). */
+  createRun(
+    repo: string,
+    run: {
+      workflowPath: string;
+      name: string;
+      event: GitHubEvent['name'];
+      headSha: string;
+      headBranch: string;
+      actor: string;
+    },
+  ): RunRecord;
+  startRun(runId: number): void;
+  createJob(runId: number, name: string): { id: number };
+  completeJob(
+    jobId: number,
+    conclusion: 'success' | 'failure' | 'cancelled' | 'skipped',
+    steps: { name: string; conclusion: string }[],
+    log: string,
+  ): void;
+  /** Ends the run, and says so as `workflow_run` completed. */
+  completeRun(runId: number, conclusion: 'success' | 'failure' | 'cancelled'): void;
+  /** Each annotation a run's steps wrote (`::error::`, `::warning::`), as the check run's annotations hold them. */
+  annotate(runId: number, annotations: { level: 'failure' | 'warning' | 'notice'; message: string }[]): void;
+  uploadArtifact(runId: number, name: string, files: ArtifactFile[]): void;
+  /** An artifact of a run, by name; undefined when the run kept none of that name. */
+  artifact(repo: string, runId: number, name: string): ArtifactFile[] | undefined;
+  /** As `github/codeql-action/upload-sarif` sends a SARIF file: an analysis, and the alerts it opens and fixes. */
+  uploadSarif(repo: string, upload: { commitSha: string; ref: string; sarif: unknown; category?: string }): void;
+  /** A check run on a commit, posted as the App named (`github-actions` for a job's own). */
+  setCheck(
+    repo: string,
+    sha: string,
+    check: {
+      name: string;
+      app: string;
+      status: 'queued' | 'in_progress' | 'completed';
+      conclusion?: 'success' | 'failure' | 'neutral' | 'cancelled' | 'skipped' | 'action_required';
+      title?: string;
+      summary?: string;
+    },
+  ): void;
+  /** The repository's secrets, and an environment's where the job names one: an environment's win. */
+  secrets(repo: string, environment?: string): Record<string, string>;
+  /** The repository's variables (`vars.`). */
+  variables(repo: string): Record<string, string>;
+}
+
+/** What the world offers the runner and the orchestrator. */
+export interface WorldPort {
+  /** A fake for each host the scan, the pin step and the gate ask, by host. */
+  handlers(): Map<string, HostHandler>;
+  /** A folder of fake tools, put first on a job's `PATH`. */
+  shimDir(): string;
+}

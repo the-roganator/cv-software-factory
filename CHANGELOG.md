@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.20.0](https://github.com/the-roganator/cv-software-factory/compare/v0.19.0...v0.20.0) (2026-12-19)
+
+
+### Features
+
+* **admin:** hand the full stream to the next pod when the service stops ([#1442](https://github.com/the-roganator/cv-software-factory/issues/1442)) ([5536a95](https://github.com/the-roganator/cv-software-factory/commit/5536a95c81bc4ca057cdb53adf966a33f971cc6e))
+* **deploy:** replace the admin service's pod with a rolling update ([#1443](https://github.com/the-roganator/cv-software-factory/issues/1443)) ([9b6f1f3](https://github.com/the-roganator/cv-software-factory/commit/9b6f1f396c15a3dcc33e5b5b3167cf076a5ba32b))
+* **patching:** hold every wait where a move is made, with one home for each kind of pin ([#1474](https://github.com/the-roganator/cv-software-factory/issues/1474)) ([310629a](https://github.com/the-roganator/cv-software-factory/commit/310629a9a5a7aede5d2327106ff29ad4a0a79917))
+* **policy:** every wait in one table, ahead of the scan that reads it ([#1471](https://github.com/the-roganator/cv-software-factory/issues/1471)) ([234658c](https://github.com/the-roganator/cv-software-factory/commit/234658c2ec05901283f8476001095fe6c2c73ea0))
+* **scan:** a move's days are the days the scan held its target ([#1477](https://github.com/the-roganator/cv-software-factory/issues/1477)) ([aa19026](https://github.com/the-roganator/cv-software-factory/commit/aa190269b79402f6cc13a5145f04becbe878f730))
+
+
+### Bug Fixes
+
+* **console:** ask for the events once in Safari ([#1437](https://github.com/the-roganator/cv-software-factory/issues/1437)) ([9a981d0](https://github.com/the-roganator/cv-software-factory/commit/9a981d020c734e11fce4f276ce7798e3a429dbf3))
+* **console:** send both event streams no faster than the browser reads ([#1434](https://github.com/the-roganator/cv-software-factory/issues/1434)) ([3bff77c](https://github.com/the-roganator/cv-software-factory/commit/3bff77cb68d3ba0afb9b0be863317517f9d057a8))
+* **deps:** lift css-select's css-what to 8.1.0 ([#1413](https://github.com/the-roganator/cv-software-factory/issues/1413)) ([c79426a](https://github.com/the-roganator/cv-software-factory/commit/c79426a45a071ac1ff3054503f4a165feb0c2c98))
+* **patching:** a kept fix stands only on its route, and a later held target ends an issue ([#1425](https://github.com/the-roganator/cv-software-factory/issues/1425)) ([d0eb375](https://github.com/the-roganator/cv-software-factory/commit/d0eb375c574ca18a62289a36c77a5c8c383d7253))
+* **triage:** a move's newer target opens a new ticket, and the scan's artifacts are asked for again ([#1439](https://github.com/the-roganator/cv-software-factory/issues/1439)) ([fbc821f](https://github.com/the-roganator/cv-software-factory/commit/fbc821f8e1c4fe17ffa68ad28543e620e7699383))
+
 ## [0.19.0](https://github.com/the-roganator/cv-software-factory/compare/v0.18.0...v0.19.0) (2026-12-11)
 
 

@@ -1,0 +1,15 @@
+#!/bin/bash
+# The runner's `date`: the system's, at the simulation's time. A step that asks for the time now (`date -u +%Y-%m-%d`)
+# is given the real time moved by SIM_CLOCK_OFFSET_MS, as the preload moves Node's; one that names its own time (`-r`,
+# `-d`, `-j`, `-f`, `-v`) is passed through unchanged.
+offset=${SIM_CLOCK_OFFSET_MS:-0}
+offset=${offset%.*}
+if [ -z "$offset" ] || [ "$offset" = 0 ] || [ "$offset" = - ]; then
+  exec /bin/date "$@"
+fi
+for arg in "$@"; do
+  case "$arg" in
+    --date | --date=* | -[!-]*[rdjfv]* | -[rdjfv]*) exec /bin/date "$@" ;;
+  esac
+done
+exec /bin/date -r "$(($(/bin/date +%s) + offset / 1000))" "$@"

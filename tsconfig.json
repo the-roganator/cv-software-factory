@@ -12,6 +12,8 @@
     "scripts",
     "docs/design/system/build.ts",
     ".claude/skills/*/bin/*.ts",
+    ".claude/skills/*/core/*.ts",
+    ".claude/skills/*/sim/**/*.ts",
     ".claude/hooks/*.ts",
     "*.ts"
   ]

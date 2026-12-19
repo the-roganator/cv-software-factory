@@ -20,9 +20,16 @@ export default defineConfig({
             'packages/*/test/**/*.test.ts',
             'scripts/**/*.test.ts',
             '.claude/skills/*/bin/*.test.ts',
+            '.claude/skills/*/core/*.test.ts',
+            '.claude/skills/*/sim/**/*.test.ts',
             '.claude/hooks/*.test.ts',
           ],
-          exclude: ['packages/store/test/**', 'packages/*/test/database/**', 'apps/factory/test/**'],
+          exclude: [
+            'packages/store/test/**',
+            'packages/*/test/database/**',
+            'apps/factory/test/**',
+            '.claude/skills/*/sim/scenarios/**',
+          ],
         },
       },
       {
@@ -41,6 +48,18 @@ export default defineConfig({
           // template, which a busy machine takes seconds over, and which fails, naming its cause, past COPY_LIMIT_MS.
           // Each test has that, and vitest's five seconds for its own work, so a slow copy never times it out first.
           testTimeout: COPY_LIMIT_MS + 5_000,
+        },
+      },
+      {
+        // The patching simulation's scenarios (.claude/skills/patching-harness/sim/README.md): minutes, not seconds, so
+        // `make sim` runs them, not `make check`. Against a real Postgres, as the line's store needs one.
+        extends: true,
+        test: {
+          name: 'simulation',
+          include: ['.claude/skills/*/sim/scenarios/**/*.test.ts'],
+          globalSetup: ['packages/store/test/postgres.ts'],
+          testTimeout: 15 * 60_000,
+          hookTimeout: 15 * 60_000,
         },
       },
       {

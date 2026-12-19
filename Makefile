@@ -421,6 +421,9 @@ check-static: ## All of `make check` but the tests
 check-tests: ## The unit and database tests; SHARD=1/3 runs the first of three parts
 	pnpm exec vitest run --project unit --project database $(if $(SHARD),--shard $(SHARD))
 
+sim: node_modules ## Run the patching simulation's scenarios (.claude/skills/patching-harness/sim), in minutes; ARGS goes to vitest
+	pnpm exec vitest run --project simulation $(ARGS)
+
 # The browser tests run in the pinned Playwright image, so their snapshots match wherever they run, on mise.toml's Node:
 # Dockerfile.browser's `playwright` stage, built from that file alone, as the probes' image is built on it.
 # The live tests' Postgres is the store tests' throwaway kind (packages/store/test/postgres.ts): its data goes with it,

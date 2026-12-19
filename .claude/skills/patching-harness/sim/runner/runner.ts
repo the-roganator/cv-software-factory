@@ -32,7 +32,7 @@ import { condition, interpolate, type Scope, type Status, stringify, value } fro
 import { Gateway, RefusingProxy } from './gateway.ts';
 import { Bare } from './git.ts';
 import { type Combination, combinationName, expand } from './matrix.ts';
-import { runScript } from './steps.ts';
+import { killAll, runScript } from './steps.ts';
 import { STUBBED, type StubRule, type Stubs, stubRule } from './stubs.ts';
 import { accepts, assertSupported } from './support.ts';
 import { type Occasion, occasion, starts } from './triggers.ts';
@@ -44,6 +44,7 @@ import {
   readWorkflow,
   type Step,
   scopes,
+  type Trigger,
   type Workflow,
 } from './workflow.ts';
 
@@ -105,6 +106,8 @@ const ROOT = fileURLToPath(new URL('../../../../../', import.meta.url));
 const ARCH = process.arch === 'arm64' ? 'ARM64' : 'X64';
 /** GitHub's limit on a job that names none, in minutes. */
 const JOB_TIMEOUT_MINUTES = 360;
+/** The events on which a run Dependabot starts has a read-only token and no Actions secrets. */
+const DEPENDABOT_EVENTS = new Set(['push', 'pull_request', 'pull_request_review', 'merge_group']);
 /** GitHub's limit on workflows calling workflows. */
 const CALL_DEPTH = 10;
 
@@ -116,6 +119,16 @@ export function macTools(cwd = ROOT): string[] {
     env: { HOME: process.env.HOME ?? '', PATH: '/usr/bin:/bin', MISE_OFFLINE: '1', MISE_YES: '1' },
   });
   return out.split('\n').filter(Boolean);
+}
+
+/** A reusable workflow a job calls, read where its `uses:` says. */
+interface Resolved {
+  called: Workflow;
+  call: Trigger;
+  repository: string;
+  sha: string;
+  /** `job.workflow_ref`'s ref: the commit, or the branch or tag the call names. */
+  ref: string;
 }
 
 interface Result {
@@ -181,6 +194,8 @@ export class Runner {
   private readonly toolPaths: string[];
   private readonly concurrency = new Concurrency();
   private readonly details = new Map<number, RunDetail>();
+  private readonly active = new Map<number, Run>();
+  private readonly calls = new Map<string, Promise<Resolved | string>>();
   private readonly say: (line: string) => void;
   private gitRootCache: string | undefined;
   private readonly hosts: Map<string, HostHandler>;
@@ -212,7 +227,10 @@ export class Runner {
     await this.proxy.start();
   }
 
+  /** Stops every run still going, and every process its steps started, then the gateway and the proxy. */
   async stop() {
+    for (const detail of this.details.values()) this.active.get(detail.id)?.cancel('the runner stopped');
+    killAll();
     await this.gateway.stop();
     await this.proxy.stop();
   }
@@ -298,14 +316,25 @@ export class Runner {
     };
     this.details.set(record.id, detail);
     const run = new Run(detail, occasion, workflow, join(this.root, 'runs', String(record.id)));
+    this.active.set(record.id, run);
     const vars = this.github.variables(repo);
     const inputs = this.dispatchInputs(workflow, occasion);
     const github = this.githubContext(run, '');
     const scope = (where: Where): Scope => ({ contexts: { github, inputs, vars }, where });
     detail.displayTitle = workflow.runName
       ? interpolate(workflow.runName.value, scope(workflow.runName.where))
-      : this.defaultTitle(occasion);
-    if (detail.displayTitle === '') detail.displayTitle = this.defaultTitle(occasion);
+      : this.defaultTitle(occasion, workflow);
+    if (detail.displayTitle === '') detail.displayTitle = this.defaultTitle(occasion, workflow);
+
+    // What GitHub checks as it makes the run: every workflow it calls, found, and called as it declares.
+    const problem = await this.callProblem(workflow, repo, occasion.sha, undefined, 0);
+    if (problem) {
+      this.say(`${repo} ${workflow.file} #${record.id}: ${problem}`);
+      this.github.annotate(record.id, [{ level: 'failure', message: problem }]);
+      detail.conclusion = 'failure';
+      this.github.completeRun(record.id, 'failure');
+      return record;
+    }
 
     let release: (() => void) | undefined;
     if (workflow.concurrency) {
@@ -314,7 +343,7 @@ export class Runner {
         workflow.concurrency.cancelInProgress,
         scope(workflow.concurrency.cancelInProgress.where),
       );
-      release = await this.concurrency.acquire(`${repo}\n${group}`, cancel, (why) => run.cancel(why));
+      release = await this.concurrency.acquire(`${repo}\n${group}`, cancel, (why) => run.cancel(why), run.detail.id);
       if (!release) {
         this.say(`${repo} ${workflow.file} #${record.id}: ${run.cancelledWhy ?? 'replaced'}`);
         detail.conclusion = 'cancelled';
@@ -353,18 +382,20 @@ export class Runner {
     } finally {
       release?.();
     }
+    this.active.delete(record.id);
     this.say(`${repo} ${workflow.file} #${record.id}: ${detail.conclusion}`);
     this.github.completeRun(record.id, detail.conclusion ?? 'failure');
     return record;
   }
 
-  private defaultTitle(occasion: Occasion): string {
+  /** GitHub's title for a run whose workflow names none: a pull request's title, a push's commit, or the workflow's name. */
+  private defaultTitle(occasion: Occasion, workflow: Workflow): string {
     const payload = occasion.event.payload as Record<string, Record<string, unknown> | undefined>;
     const pull = payload.pull_request;
     if (pull && typeof pull.title === 'string') return pull.title;
     const head = payload.head_commit as { message?: string } | undefined;
-    if (head?.message) return head.message.split('\n')[0] ?? '';
-    return occasion.event.name;
+    if (occasion.event.name === 'push' && head?.message) return head.message.split('\n')[0] ?? '';
+    return workflow.name;
   }
 
   /** `workflow_dispatch`'s inputs, typed as the workflow declares them. */
@@ -608,7 +639,12 @@ export class Runner {
       if (job.concurrency) {
         const group = interpolate(job.concurrency.group.value, scope(job.concurrency.group.where));
         const cancel = this.truth(job.concurrency.cancelInProgress, scope(job.concurrency.cancelInProgress.where));
-        release = await this.concurrency.acquire(`${repo}\n${group}`, cancel, (why) => cancelJob.abort(why));
+        release = await this.concurrency.acquire(
+          `${repo}\n${group}`,
+          cancel,
+          (why) => cancelJob.abort(why),
+          run.detail.id,
+        );
         if (!release) {
           const created = this.github.createJob(run.detail.id, given.name);
           const why = String(cancelJob.signal.reason ?? 'replaced in its concurrency group');
@@ -695,6 +731,108 @@ export class Runner {
     return { result: verdict.conclusion, outputs };
   }
 
+  /** A called workflow, read from the repository and commit its `uses:` names; what is missing, when it is. */
+  private resolveCall(repository: string, sha: string, uses: Located<string>): Promise<Resolved | string> {
+    const key = `${repository}@${sha}:${uses.value}`;
+    const known = this.calls.get(key);
+    if (known) return known;
+    const resolving = (async (): Promise<Resolved | string> => {
+      const local = /^\.\/(\.github\/workflows\/[^@]+\.ya?ml)$/.exec(uses.value);
+      const remote = /^([^/\s]+\/[^/\s]+)\/(\.github\/workflows\/[^@]+\.ya?ml)@(\S+)$/.exec(uses.value);
+      let target: string;
+      let ref: string;
+      let file: string;
+      if (local) [target, ref, file] = [repository, sha, local[1] as string];
+      else if (remote) [target, file, ref] = [remote[1] as string, remote[2] as string, remote[3] as string];
+      else throw new WorkflowError(uses.where, `\`uses: ${uses.value}\` is no reusable workflow the runner can read`);
+      const dir = this.github.gitDir(target);
+      if (!existsSync(dir)) return `${uses.value}: the repository ${target} is not found`;
+      const bare = new Bare(dir);
+      const isSha = /^[0-9a-f]{40}$/.test(ref);
+      const tag = !isSha && !(await bare.resolve(`refs/heads/${ref}`)) && (await bare.resolve(`refs/tags/${ref}`));
+      const at = isSha ? await bare.resolve(ref) : await bare.resolve(tag ? `refs/tags/${ref}` : `refs/heads/${ref}`);
+      if (!at) return `${uses.value}: ${target} has no ${ref}`;
+      const text = await bare.read(at, file);
+      if (text === undefined) return `${uses.value}: ${target} has no ${file} at ${ref}`;
+      const called = readWorkflow(file, text);
+      const call = called.on.get('workflow_call');
+      if (!call) return `${uses.value} is not a reusable workflow: it has no workflow_call`;
+      assertSupported(called, this.stubbed);
+      return {
+        called,
+        call,
+        repository: target,
+        sha: at,
+        ref: isSha ? ref : tag ? `refs/tags/${ref}` : `refs/heads/${ref}`,
+      };
+    })();
+    this.calls.set(key, resolving);
+    return resolving;
+  }
+
+  /** What a job that calls a workflow may give that workflow's jobs: its own permissions, within its caller's. */
+  private callerCap(level: { workflow: Workflow; cap: Record<string, Permission> | undefined }, job: Job) {
+    const asked = job.permissions ?? level.workflow.permissions;
+    if (!level.cap) return scopes(asked);
+    return asked ? narrowed(level.cap, scopes(asked)) : level.cap;
+  }
+
+  /**
+   * What fails a run as GitHub makes it, before any job runs: a called workflow that is not there, an input or secret
+   * it does not declare or a required one not given, or a job of it asking for more than its caller gives.
+   */
+  private async callProblem(
+    workflow: Workflow,
+    repository: string,
+    sha: string,
+    cap: Record<string, Permission> | undefined,
+    depth: number,
+  ): Promise<string | undefined> {
+    for (const job of workflow.jobs) {
+      if (!job.uses || stubRule(workflow.file, job.id, this.stubbed)) continue;
+      if (depth + 1 > CALL_DEPTH) return `${job.uses.value}: workflows call each other too deeply`;
+      const resolved = await this.resolveCall(repository, sha, job.uses);
+      if (typeof resolved === 'string') return resolved;
+      const { called, call } = resolved;
+      const where = `${workflow.file}, job ${job.id}`;
+      const inputs = call.inputs ?? {};
+      for (const name of Object.keys(job.with)) {
+        if (!(name in inputs)) return `${where}: Invalid input, ${name} is not defined in the referenced workflow.`;
+      }
+      for (const [name, input] of Object.entries(inputs)) {
+        if (input.required && input.default === undefined && !(name in job.with)) {
+          return `${where}: Input ${name} is required, but not provided while calling.`;
+        }
+      }
+      const secrets = call.secrets ?? {};
+      if (job.secrets && job.secrets !== 'inherit') {
+        for (const name of Object.keys(job.secrets)) {
+          if (!(name in secrets)) return `${where}: Invalid secret, ${name} is not defined in the referenced workflow.`;
+        }
+        for (const [name, secret] of Object.entries(secrets)) {
+          if (secret.required && !(name in job.secrets)) {
+            return `${where}: Secret ${name} is required, but not provided while calling.`;
+          }
+        }
+      }
+      const allowed = this.callerCap({ workflow, cap }, job);
+      const rank = { none: 0, read: 1, write: 2 } as const;
+      for (const inner of called.jobs) {
+        const asked = inner.permissions ?? called.permissions;
+        if (inner.uses || !asked) continue;
+        for (const [name, level] of Object.entries(scopes(asked))) {
+          const given = allowed[name] ?? 'none';
+          if (rank[level] > rank[given]) {
+            return `${where}: The nested job '${inner.id}' is requesting '${name}: ${level}', but is only allowed '${name}: ${given}'.`;
+          }
+        }
+      }
+      const deeper = await this.callProblem(called, resolved.repository, resolved.sha, allowed, depth + 1);
+      if (deeper) return deeper;
+    }
+    return undefined;
+  }
+
   /** A job that calls a reusable workflow: that workflow's jobs, read where `uses:` says, run as a level of the run. */
   private async runCall(
     run: Run,
@@ -717,34 +855,9 @@ export class Runner {
       });
       return { result: 'failure', outputs: {} };
     };
-    let repository: string;
-    let ref: string;
-    let file: string;
-    const local = /^\.\/(\.github\/workflows\/[^@]+\.ya?ml)$/.exec(uses.value);
-    const remote = /^([^/\s]+\/[^/\s]+)\/(\.github\/workflows\/[^@]+\.ya?ml)@(\S+)$/.exec(uses.value);
-    if (local) {
-      repository = level.repository;
-      ref = level.sha;
-      file = local[1] as string;
-    } else if (remote) {
-      repository = remote[1] as string;
-      file = remote[2] as string;
-      ref = remote[3] as string;
-    } else {
-      throw new WorkflowError(uses.where, `\`uses: ${uses.value}\` is no reusable workflow the runner can read`);
-    }
-    const dir = this.github.gitDir(repository);
-    if (!existsSync(dir)) return fail(`${uses.value}: the repository ${repository} is not found`);
-    const bare = new Bare(dir);
-    const sha = /^[0-9a-f]{40}$/.test(ref)
-      ? await bare.resolve(ref)
-      : ((await bare.resolve(`refs/heads/${ref}`)) ?? (await bare.resolve(`refs/tags/${ref}`)));
-    if (!sha) return fail(`${uses.value}: ${repository} has no ${ref}`);
-    const text = await bare.read(sha, file);
-    if (text === undefined) return fail(`${uses.value}: ${repository} has no ${file} at ${ref}`);
-    const called = readWorkflow(file, text);
-    const call = called.on.get('workflow_call');
-    if (!call) throw new WorkflowError(uses.where, `${uses.value} is not a reusable workflow: it has no workflow_call`);
+    const resolved = await this.resolveCall(level.repository, level.sha, uses);
+    if (typeof resolved === 'string') return fail(resolved);
+    const { called, call, repository, sha, ref } = resolved;
 
     const repo = run.occasion.event.repo;
     const vars = this.github.variables(repo);
@@ -760,38 +873,34 @@ export class Runner {
       },
       where,
     });
-    // Its inputs, typed as it declares them.
+    // Its inputs, as it declares them: what it does not declare, or a required one not given, failed the run as it
+    // was made; a value of the wrong type fails the job that calls it, as on GitHub.
     const inputs: Record<string, unknown> = {};
     const declared = call.inputs ?? {};
     for (const [name, raw] of Object.entries(job.with)) {
-      if (!(name in declared)) {
-        throw new WorkflowError(raw.where, `${uses.value} has no input \`${name}\``);
-      }
       inputs[name] = typeof raw.value === 'string' ? value(raw.value, scope(raw.where)) : raw.value;
     }
     for (const [name, input] of Object.entries(declared)) {
       if (!(name in inputs)) {
-        if (input.required && input.default === undefined) {
-          throw new WorkflowError(uses.where, `${uses.value} requires the input \`${name}\`, which is not given`);
-        }
         inputs[name] = input.default ?? (input.type === 'boolean' ? false : input.type === 'number' ? 0 : '');
       }
       const got = inputs[name];
-      if (input.type === 'boolean') inputs[name] = got === true || got === 'true';
-      else if (input.type === 'number') inputs[name] = Number(got);
-      else inputs[name] = typeof got === 'string' ? got : stringify(got);
+      if (input.type === 'boolean' && typeof got !== 'boolean') {
+        return fail(
+          `The input ${name} of ${uses.value}: unexpected type of value '${stringify(got)}', expected type: Boolean.`,
+        );
+      }
+      if (input.type === 'number' && (typeof got !== 'number' || Number.isNaN(got))) {
+        return fail(
+          `The input ${name} of ${uses.value}: unexpected type of value '${stringify(got)}', expected type: Number.`,
+        );
+      }
+      if (input.type !== 'boolean' && input.type !== 'number')
+        inputs[name] = typeof got === 'string' ? got : stringify(got);
     }
     // Its secrets: those the caller passes, by name or all with `inherit`, each resolved in the environment the called
     // job names, as GitHub resolves an environment's secret a caller passes by name.
     const passed = job.secrets;
-    const declaredSecrets = call.secrets ?? {};
-    if (passed && passed !== 'inherit') {
-      for (const [name, secret] of Object.entries(passed)) {
-        if (!(name in declaredSecrets)) {
-          throw new WorkflowError(secret.where, `${uses.value} declares no secret \`${name}\``);
-        }
-      }
-    }
     const secrets = (environment: string | undefined): Record<string, string> => {
       if (passed === undefined) return {};
       const caller = level.secrets(environment);
@@ -805,13 +914,12 @@ export class Runner {
       }
       return out;
     };
-    const own = scopes(job.permissions ?? level.workflow.permissions);
-    const cap = level.cap ? narrowed(level.cap, own) : own;
+    const cap = this.callerCap(level, job);
     const inner: Level = {
       workflow: called,
       repository,
       sha,
-      ref: /^[0-9a-f]{40}$/.test(ref) ? ref : `refs/heads/${ref}`,
+      ref,
       prefix: `${given.name} / `,
       inputs,
       secrets,
@@ -824,7 +932,7 @@ export class Runner {
       const innerScope: Scope = { contexts: { github, inputs, vars }, where: called.concurrency.group.where };
       const group = interpolate(called.concurrency.group.value, innerScope);
       const cancel = this.truth(called.concurrency.cancelInProgress, innerScope);
-      release = await this.concurrency.acquire(`${repo}\n${group}`, cancel, (why) => run.cancel(why));
+      release = await this.concurrency.acquire(`${repo}\n${group}`, cancel, (why) => run.cancel(why), run.detail.id);
       if (!release) return { result: 'cancelled', outputs: {} };
     }
     try {
@@ -873,9 +981,16 @@ export class Runner {
     for (const dir of [workspace, temp, home, files, tmp]) mkdirSync(dir, { recursive: true });
 
     const vars = this.github.variables(repo);
-    const permissions = level.cap
-      ? narrowed(level.cap, scopes(job.permissions ?? workflow.permissions))
-      : scopes(job.permissions ?? workflow.permissions);
+    const asked = job.permissions ?? workflow.permissions;
+    // A called workflow's job that asks for none has its caller's.
+    let permissions = level.cap ? (asked ? narrowed(level.cap, scopes(asked)) : level.cap) : scopes(asked);
+    // A run Dependabot starts on its own events gets a read-only token and none of the Actions secrets, as on GitHub.
+    const dependabot = occasion.actor === 'dependabot[bot]' && DEPENDABOT_EVENTS.has(occasion.event.name);
+    if (dependabot) {
+      permissions = Object.fromEntries(
+        Object.entries(permissions).map(([name, level]) => [name, level === 'write' ? 'read' : level]),
+      ) as Record<string, Permission>;
+    }
     const token = this.github.jobToken(repo, permissions, run.detail.id);
     const baseScope = (where: Where, extra: Partial<Scope['contexts']> = {}): Scope => ({
       contexts: {
@@ -892,7 +1007,7 @@ export class Runner {
     const environment = job.environment
       ? interpolate(job.environment.value, baseScope(job.environment.where))
       : undefined;
-    const secrets = { ...level.secrets(environment), GITHUB_TOKEN: token };
+    const secrets = { ...(dependabot ? {} : level.secrets(environment)), GITHUB_TOKEN: token };
     const masks = new Set<string>([token, ...Object.values(secrets).filter((secret) => secret.length > 0)]);
     const github: Record<string, unknown> = { ...this.githubContext(run, job.id, token), workspace };
     const runnerContext = {
@@ -1083,6 +1198,7 @@ export class Runner {
             write(`Error: ${said.why}`);
           } else write(said.line);
         };
+        const stepSignal = cancelled() ? new AbortController().signal : cancelJob.signal;
         if (step.run) {
           const script = interpolate(step.run.value, stepScope(step.run.where));
           const shell = step.shell?.value ?? job.defaults.shell?.value ?? workflow.defaults.shell?.value;
@@ -1105,7 +1221,8 @@ export class Runner {
               env: processEnv,
               temp,
               timeoutMs: stepTimeout === undefined ? undefined : stepTimeout * 60_000,
-              signal: cancelJob.signal,
+              // A step that runs once the job is cancelled (`always()`, `cancelled()`) runs to its end, as on GitHub.
+              signal: stepSignal,
               onLine,
             });
             if (result.cancelled) {

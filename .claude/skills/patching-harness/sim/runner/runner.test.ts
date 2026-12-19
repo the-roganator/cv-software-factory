@@ -218,7 +218,6 @@ jobs:
     environment: keys
     permissions:
       contents: read
-      checks: write
     outputs:
       echoed: \${{ steps.e.outputs.echoed }}
     runs-on: ubuntu-24.04
@@ -272,12 +271,63 @@ jobs:
     expect(job(run, 'the call / skipped').conclusion).toBe('skipped');
     expect(job(run, 'after').log).toContain(`out=hello acme/lib ${pinned}`);
     expect(github.check('the call / inner job')).toMatchObject({ conclusion: 'success', sha });
-    // No more than the caller gave: `checks: write` asked for, none granted.
     expect(github.tokens.find((token) => token.runId === run.id)?.permissions).toEqual({
       contents: 'read',
-      checks: 'none',
       metadata: 'read',
     });
+  });
+
+  it.each([
+    [
+      'a job of it asking for more than its caller gives',
+      'permissions:\n      contents: read',
+      'jobs:\n  inner:\n    permissions:\n      checks: write\n    runs-on: x\n    steps:\n      - run: echo',
+      "The nested job 'inner' is requesting 'checks: write', but is only allowed 'checks: none'.",
+    ],
+    [
+      'an input it does not declare',
+      'with:\n      nope: 1',
+      'jobs:\n  inner:\n    runs-on: x\n    steps:\n      - run: echo',
+      'Invalid input, nope is not defined in the referenced workflow.',
+    ],
+    [
+      'a secret it does not declare',
+      'secrets:\n      NOPE: x',
+      'jobs:\n  inner:\n    runs-on: x\n    steps:\n      - run: echo',
+      'Invalid secret, NOPE is not defined in the referenced workflow.',
+    ],
+    ['a commit that is not there', 'PIN', '', `has no ${'f'.repeat(40)}`],
+  ])(
+    'fails a run that calls a workflow with %s as GitHub makes it, before any job',
+    async (_, caller, called, message) => {
+      const { github, runner, repo } = await setup();
+      const pinned = repo('acme/lib').commit({
+        '.github/workflows/called.yml': `on:\n  workflow_call:\n${called || 'jobs:\n  inner:\n    runs-on: x\n    steps:\n      - run: echo'}\n`,
+      });
+      const at = caller === 'PIN' ? 'f'.repeat(40) : pinned;
+      const sha = repo('acme/app').commit({
+        '.github/workflows/caller.yml': `name: caller\non: push\njobs:\n  first:\n    runs-on: x\n    steps:\n      - run: echo\n  call:\n    uses: acme/lib/.github/workflows/called.yml@${at}\n    ${caller === 'PIN' ? '' : caller}\n`,
+      });
+      const [record] = await runner.handle(push('acme/app', sha));
+      const run = detail(runner, record?.id);
+      expect(run.conclusion).toBe('failure');
+      expect(run.jobs).toEqual([]);
+      expect(github.annotations.map((annotation) => annotation.message).join('\n')).toContain(message);
+    },
+  );
+
+  it('gives a run Dependabot starts a read-only token and no secrets', async () => {
+    const { github, runner, repo } = await setup();
+    github.secretsByRepo.set('acme/app', { MY_SECRET: 'never' });
+    const sha = repo('acme/app').commit({
+      '.github/workflows/d.yml':
+        'name: d\non: push\npermissions:\n  contents: write\njobs:\n  j:\n    runs-on: x\n    steps:\n      - run: echo "secret=${{ secrets.MY_SECRET }}"\n',
+    });
+    const event = push('acme/app', sha);
+    event.payload.sender = { login: 'dependabot[bot]' };
+    const [record] = await runner.handle(event);
+    expect(job(detail(runner, record?.id), 'j').log).toContain('secret=\n');
+    expect(github.tokens.at(-1)?.permissions).toEqual({ contents: 'read', metadata: 'read' });
   });
 
   it('expands a matrix, and stubs the jobs outside the simulation with the orchestrator’s conclusion', async () => {
@@ -490,6 +540,36 @@ jobs:
       delete process.env.GH_TOKEN;
       delete process.env.NPM_TOKEN;
     }
+  });
+
+  it('runs a cancelled job’s always() steps to their end', async () => {
+    const { runner, repo } = await setup();
+    const sha = repo('acme/app').commit({
+      '.github/workflows/c.yml': `name: c
+on: push
+concurrency:
+  group: one
+  cancel-in-progress: true
+jobs:
+  j:
+    runs-on: x
+    steps:
+      - run: if [ "$GITHUB_RUN_NUMBER" = 1 ]; then sleep 20; fi
+      - if: always()
+        run: sleep 0.5 && echo "tidied after \${{ job.status }}"
+      - run: echo never
+`,
+    });
+    const first = runner.handle(push('acme/app', sha));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const second = runner.handle(push('acme/app', sha));
+    const [a] = await first;
+    const [b] = await second;
+    const cancelled = job(detail(runner, a?.id), 'j');
+    expect(cancelled.conclusion).toBe('cancelled');
+    expect(cancelled.steps.map((step) => step.conclusion)).toEqual(['cancelled', 'success', 'skipped']);
+    expect(detail(runner, b?.id).conclusion).toBe('success');
+    expect(cancelled.log).toContain('tidied after');
   });
 
   it('stops a step at its timeout and fails it', async () => {

@@ -106,13 +106,12 @@ export function readPairs(text: string): Map<string, string> {
   return out;
 }
 
-/** The folders a `GITHUB_PATH` file adds, newest first, as the runner puts them on `PATH`. */
+/** The folders a `GITHUB_PATH` file adds, in the file's order: each is put first on `PATH`, so the last leads. */
 export function readPath(text: string): string[] {
   return text
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter(Boolean)
-    .reverse();
+    .filter(Boolean);
 }
 
 /** A log line with every masked value put out of sight, as GitHub's log shows it. */

@@ -198,7 +198,7 @@ describe('what a step says', () => {
       ]),
     );
     expect(() => readPairs('b<<EOF\nnever closed\n')).toThrow(/never closed/);
-    expect(readPath('/a\n/b\n')).toEqual(['/b', '/a']);
+    expect(readPath('/a\n/b\n')).toEqual(['/a', '/b']);
   });
 });
 
@@ -206,17 +206,25 @@ describe('a concurrency group', () => {
   it('runs one, keeps one waiting, and cancels the one a newer one replaces', async () => {
     const groups = new Concurrency();
     const cancelled: string[] = [];
-    const first = await groups.acquire('g', false, () => cancelled.push('first'));
-    const second = groups.acquire('g', false, () => cancelled.push('second'));
-    const third = groups.acquire('g', false, () => cancelled.push('third'));
+    const first = await groups.acquire('g', false, () => cancelled.push('first'), 1);
+    const second = groups.acquire('g', false, () => cancelled.push('second'), 2);
+    const third = groups.acquire('g', false, () => cancelled.push('third'), 3);
     expect(await second).toBeUndefined();
     expect(cancelled).toEqual(['second']);
     first?.();
     const released = await third;
     expect(released).toBeTypeOf('function');
-    const fourth = groups.acquire('g', true, () => cancelled.push('fourth'));
+    const fourth = groups.acquire('g', true, () => cancelled.push('fourth'), 4);
     expect(cancelled).toEqual(['second', 'third']);
     released?.();
     expect(await fourth).toBeTypeOf('function');
+  });
+
+  it('cancels a run that asks for a group it already holds, as GitHub cancels a deadlock', async () => {
+    const groups = new Concurrency();
+    const said: string[] = [];
+    expect(await groups.acquire('repo\nshared', false, () => said.push('caller'), 7)).toBeTypeOf('function');
+    expect(await groups.acquire('repo\nshared', false, (why) => said.push(why), 7)).toBeUndefined();
+    expect(said).toEqual(["Canceling since a deadlock for concurrency group 'shared' was detected"]);
   });
 });

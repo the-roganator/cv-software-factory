@@ -30,6 +30,20 @@ export interface ScriptResult {
   cancelled: boolean;
 }
 
+/** The process groups of the steps that run now, which go with the runner however it ends. */
+const live = new Set<number>();
+
+/** Kills every step's process group still running. */
+export function killAll() {
+  for (const group of live) {
+    try {
+      process.kill(-group, 'SIGKILL');
+    } catch {}
+  }
+  live.clear();
+}
+process.once('exit', killAll);
+
 /** How long a stopped step is given between SIGTERM and SIGKILL. */
 const GRACE_MS = 5_000;
 
@@ -67,6 +81,7 @@ export function runScript(run: ScriptRun): Promise<ScriptResult> {
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: true,
     });
+    if (child.pid !== undefined) live.add(child.pid);
     let timedOut = false;
     let cancelled = false;
     let killer: NodeJS.Timeout | undefined;
@@ -126,6 +141,7 @@ export function runScript(run: ScriptRun): Promise<ScriptResult> {
       try {
         if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
       } catch {}
+      if (child.pid !== undefined) live.delete(child.pid);
       resolve({ exitCode: code, timedOut, cancelled });
     });
   });

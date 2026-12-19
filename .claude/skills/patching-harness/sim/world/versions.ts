@@ -132,3 +132,21 @@ export function rangesOfFixes(ecosystem: string, fixed: readonly string[]): Rang
   if (OS.test(ecosystem)) return [{ fixed: sorted.at(-1) }];
   return [{ fixed: first }, ...rest.map((fix) => ({ introduced: `${majorOf(fix)}.0.0-0`, fixed: fix }))];
 }
+
+/**
+ * The ranges a recording's sightings give: each version Trivy found vulnerable lies in a range from the lowest version
+ * seen up to the first fix ahead of it, and one with no fix ahead from the lowest seen up. A version below every one
+ * seen is not taken to be vulnerable: Trivy said nothing of it, and a package at two majors (one affected, one not)
+ * would otherwise have both.
+ */
+export function rangesSeen(ecosystem: string, versions: readonly string[], fixed: readonly string[]): Range[] {
+  const cmp = (a: string, b: string) => compareIn(ecosystem, a, b);
+  const fixes = [...fixed].sort(cmp);
+  const lowest = new Map<string | undefined, string>();
+  for (const version of versions) {
+    const fix = fixes.find((each) => cmp(each, version) > 0);
+    const low = lowest.get(fix);
+    if (low === undefined || cmp(version, low) < 0) lowest.set(fix, version);
+  }
+  return [...lowest].map(([fix, introduced]) => ({ introduced, ...(fix === undefined ? {} : { fixed: fix }) }));
+}

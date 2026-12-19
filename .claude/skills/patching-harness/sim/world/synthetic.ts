@@ -253,7 +253,10 @@ export function syntheticWorld(clock: SimClock): Synthetic {
   refs[`ghcr.io/${SYNTHETIC_REPOSITORY}/factory:main`] = built.digest;
 
   // The proof, at its own digest, running the Node its advisory is of.
-  const proofContents: Contents = { os: { family: 'debian', name: '13.1' }, results: debian('3.5.1-1').results };
+  const proofContents: Contents = {
+    os: { family: 'debian', name: '13.1' },
+    results: [...debian('3.5.1-1').results, npmInNode('7.0.5')],
+  };
   aliasImage(world, PROOF.image, proofContents);
   world.sign(
     parseReference(PROOF.image).digest ?? '',

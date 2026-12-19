@@ -312,10 +312,32 @@ describe('Trivy on an SBOM of ours', () => {
     });
     expect(read).toMatchObject({ source: 'sbom', node: '24.22.0' });
     const findings = findingsOf(read);
+    // Syft names no operating system, so Trivy reads none of the Debian packages, as the real one does.
     expect(findings.map((f) => [f.advisory, f.type, f.path])).toEqual([
-      // Syft names a Debian package's two places, which the scan reads as none.
-      ['CVE-2026-0001', 'debian', undefined],
       ['GHSA-lodash', 'node-pkg', 'opt/app/node_modules/lodash/package.json'],
+    ]);
+    // An SBOM that names its operating system has its packages read.
+    const named = spdx as { packages: Record<string, unknown>[] };
+    const withOs = {
+      ...named,
+      packages: [
+        ...named.packages,
+        { name: 'debian', versionInfo: '13.1', SPDXID: 'SPDXRef-OS', primaryPackagePurpose: 'OPERATING-SYSTEM' },
+      ],
+    };
+    const both = await readOurs(
+      { ...tools, attestations: async () => [withOs] },
+      {
+        item: { kind: 'ours', name: image, file: 'deploy/x.yaml', line: 3, image, signer: 'signer' },
+        key: `deploy/x.yaml ghcr.io/o/ours`,
+        label: image,
+        image,
+        signer: 'signer',
+      },
+    );
+    expect(findingsOf(both).map((f) => [f.advisory, f.type])).toEqual([
+      ['CVE-2026-0001', 'debian'],
+      ['GHSA-lodash', 'node-pkg'],
     ]);
   });
 });

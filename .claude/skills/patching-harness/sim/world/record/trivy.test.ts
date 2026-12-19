@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { advisoriesFromFindings, findingsFor } from '../advisories.ts';
-import { contentsOf, findingsIn, osOf, type Report } from './trivy.ts';
+import { contentsOf, findingsIn, fullVersion, osOf, type Report } from './trivy.ts';
 
 /** A report as the pinned Trivy gives one of an image, cut down from flagd's: Debian's packages and a Go binary's. */
 const image: Report = {
@@ -142,5 +142,13 @@ describe("a Trivy report's advisories", () => {
     expect(
       findingsFor(advisories, 'go', { name: 'golang.org/x/net', version: 'v0.40.0' }).map((v) => v.FixedVersion),
     ).toEqual(['0.41.0']);
+  });
+});
+
+describe('fullVersion', () => {
+  it("joins an operating system's package's epoch, version and release as Trivy's findings name it", () => {
+    expect(fullVersion({ Version: '2.36', Release: '9+deb12u10', Epoch: 1 })).toBe('1:2.36-9+deb12u10');
+    expect(fullVersion({ Version: '3.5.4-r0' })).toBe('3.5.4-r0');
+    expect(fullVersion({ Version: '1.0.0', Epoch: 0 })).toBe('1.0.0');
   });
 });

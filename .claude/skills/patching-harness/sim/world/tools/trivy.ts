@@ -521,6 +521,7 @@ interface SpdxPackage {
   name?: string;
   versionInfo?: string;
   sourceInfo?: string;
+  primaryPackagePurpose?: string;
   externalRefs?: { referenceCategory?: string; referenceType?: string; referenceLocator?: string }[];
 }
 
@@ -535,26 +536,28 @@ const SBOM_LANGUAGES: Record<string, { type: string; target: string }> = {
 };
 
 /**
- * An SPDX SBOM's packages, as Trivy reads one: each by its purl, an operating system's packages a result of their
- * own with the OS from the purl's `distro`, each language's another. `pkg:generic/node` is no package Trivy reports:
- * the scan reads Node from the SBOM itself (node.ts's `nodeInSbom`).
+ * An SPDX SBOM's packages, as Trivy reads one: each by its purl, each language's a result of its own. An operating
+ * system's packages are read only where the document names the operating system, as a package whose purpose is
+ * `OPERATING-SYSTEM`: Syft writes none, and the real Trivy then gives the OS as `none` and reads no Debian or Alpine
+ * package from the SBOM at all, whatever their purls' `distro` says (seen with the pinned 0.77.0 on our console's
+ * SBOM). So an image of ours read from its SBOM has its language's findings alone. `pkg:generic/node` is no package
+ * Trivy reports: the scan reads Node from the SBOM itself (node.ts's `nodeInSbom`).
  */
 function sbom(world: World, file: string, name: string) {
   const document = JSON.parse(readFileSync(file, 'utf-8')) as { packages?: SpdxPackage[] };
-  let os: Contents['os'];
+  const named = (document.packages ?? []).find((pkg) => pkg.primaryPackagePurpose === 'OPERATING-SYSTEM');
+  const os: Contents['os'] = named?.name ? { family: named.name, name: named.versionInfo ?? '' } : undefined;
   const groups = new Map<string, ContentResult>();
   for (const pkg of document.packages ?? []) {
     const purl = pkg.externalRefs?.find((ref) => ref.referenceType === 'purl')?.referenceLocator;
     const parsed = purl ? /^pkg:([^/]+)\/(.+)@([^@?#]+)(?:\?([^#]*))?/.exec(purl) : null;
     if (!parsed?.[1] || !parsed[2] || !parsed[3]) continue;
-    const [, kind, path, rawVersion, query] = parsed;
+    const [, kind, path, rawVersion] = parsed;
     const version = decodeURIComponent(rawVersion);
     if (kind === 'deb' || kind === 'apk' || kind === 'rpm') {
-      const distro = new URLSearchParams(query ?? '').get('distro');
-      const [family = path.split('/')[0] ?? kind, release = ''] = (distro ?? '').split(/-(.*)/s);
-      os ??= { family, name: release };
-      const key = `os ${family}`;
-      const group = groups.get(key) ?? { target: '', class: 'os-pkgs', type: family, packages: [] };
+      if (!os) continue;
+      const key = `os ${os.family}`;
+      const group = groups.get(key) ?? { target: '', class: 'os-pkgs', type: os.family, packages: [] };
       group.packages.push({ name: path.split('/').slice(1).join('/'), version });
       groups.set(key, group);
       continue;
@@ -573,7 +576,7 @@ function sbom(world: World, file: string, name: string) {
   const results = [...groups.values()].map((group) =>
     resultOf(world, group, os, group.class === 'os-pkgs' && os ? `${name} (${os.family} ${os.name})` : group.target),
   );
-  return { results, ...(os ? { metadata: { OS: { Family: os.family, Name: os.name } } } : {}) };
+  return { results, metadata: { OS: os ? { Family: os.family, Name: os.name } : { Family: 'none', Name: '' } } };
 }
 
 /** A tool's download unpacked: what the world says it holds, by the marker that names the download. */

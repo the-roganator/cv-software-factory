@@ -6,7 +6,7 @@
  * download's findings by matching what it holds against them, so a lockfile the pin step rewrites is judged again from
  * what it now holds, and an advisory a scenario stages reaches every item that holds the package.
  */
-import { compareIn, inRange, type Range, rangesOfFixes } from './versions.ts';
+import { compareIn, inRange, type Range, rangesOfFixes, rangesSeen } from './versions.ts';
 
 export type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'UNKNOWN';
 
@@ -20,7 +20,10 @@ export interface Affected {
   package: string;
   /** Versions known to be vulnerable, whatever the ranges say: what a recording saw Trivy report. */
   versions?: string[] | undefined;
-  /** The ranges the vulnerable versions lie in; none given, those of `fixed` (`rangesOfFixes`). */
+  /**
+   * The ranges the vulnerable versions lie in. None given: from the versions seen vulnerable, each up to the fix ahead
+   * of it (`rangesSeen`), or, with none seen, everything below each fix (`rangesOfFixes`).
+   */
   ranges?: Range[] | undefined;
   /** The versions that fix it, as Trivy's `FixedVersion` lists them. None: no fix. */
   fixed?: string[] | undefined;
@@ -90,7 +93,10 @@ export function ecosystemOf(result: { class?: string; type: string }, os?: { fam
 export function affects(affected: Affected, ecosystem: string, name: string, version: string) {
   if (affected.ecosystem !== ecosystem || affected.package !== name) return false;
   if (affected.versions?.includes(version)) return true;
-  const ranges = affected.ranges ?? (affected.versions?.length ? [] : rangesOfFixes(ecosystem, affected.fixed ?? []));
+  const fixed = affected.fixed ?? [];
+  const ranges =
+    affected.ranges ??
+    (affected.versions?.length ? rangesSeen(ecosystem, affected.versions, fixed) : rangesOfFixes(ecosystem, fixed));
   return ranges.some((range) => inRange(ecosystem, version, range));
 }
 
@@ -192,8 +198,6 @@ export function advisoriesFromFindings(
     if (!entry.versions?.includes(v.InstalledVersion)) entry.versions = [...(entry.versions ?? []), v.InstalledVersion];
     for (const fix of fixed) if (!entry.fixed?.includes(fix)) entry.fixed = [...(entry.fixed ?? []), fix];
   }
-  // Each affected package's ranges, from its fixes and the versions seen: below the fixes, and every version seen.
-  for (const advisory of byId.values())
-    for (const entry of advisory.affected) entry.ranges = rangesOfFixes(entry.ecosystem, entry.fixed ?? []);
+  // No ranges are written: they are read from the versions seen and the fixes (`rangesSeen`) when matched.
   return [...byId.values()];
 }

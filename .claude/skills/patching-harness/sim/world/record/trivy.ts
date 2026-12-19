@@ -25,6 +25,8 @@ export interface Report {
           ID?: string;
           Name?: string;
           Version?: string;
+          Release?: string;
+          Epoch?: number;
           PkgPath?: string;
           FilePath?: string;
           SrcName?: string;
@@ -41,6 +43,14 @@ export function osOf(report: Report): Contents['os'] {
   return os?.Family && os.Name ? { family: os.Family, name: os.Name } : undefined;
 }
 
+/**
+ * A package's whole version, as Trivy's findings name it (`InstalledVersion`): an operating system's package lists its
+ * epoch and release apart (`Epoch: 1`, `Version: 2.36`, `Release: 9+deb12u10`), which a finding joins as `1:2.36-9+deb12u10`.
+ */
+export function fullVersion(pkg: { Version?: string; Release?: string; Epoch?: number }) {
+  return `${pkg.Epoch ? `${pkg.Epoch}:` : ''}${pkg.Version ?? ''}${pkg.Release ? `-${pkg.Release}` : ''}`;
+}
+
 /** What a report says an image or a download holds: each result's target, class, type and packages. */
 export function contentsOf(report: Report): Contents {
   const results: ContentResult[] = (report.Results ?? []).map((result) => ({
@@ -52,7 +62,7 @@ export function contentsOf(report: Report): Contents {
         ? [
             {
               name: pkg.Name,
-              version: pkg.Version,
+              version: fullVersion(pkg),
               ...(pkg.PkgPath || pkg.FilePath ? { path: pkg.PkgPath ?? pkg.FilePath } : {}),
               ...(pkg.ID ? { id: pkg.ID } : {}),
               ...(pkg.SrcName ? { srcName: pkg.SrcName } : {}),

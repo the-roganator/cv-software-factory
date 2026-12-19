@@ -297,7 +297,8 @@ export class Recorder {
     await pool(choice.whole, 4, async (tag, index) => {
       const target = `${ref.host}/${ref.repository}:${tag}`;
       const recorded = await this.image(target);
-      if (recorded && tag !== ref.tag)
+      // The pinned tag too where it has moved on from the pin's digest: what it serves now is a fix the scan reads.
+      if (recorded && (tag !== ref.tag || recorded.digest !== ref.digest))
         this.queue(target, recorded, named.includes(tag) ? 2 : priority + index, `after ${reference}`);
     });
     await pool(choice.listed, 4, (tag) =>

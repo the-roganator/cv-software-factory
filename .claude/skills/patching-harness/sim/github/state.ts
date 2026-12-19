@@ -361,6 +361,31 @@ export interface Environment {
   createdAt: number;
 }
 
+export interface Release {
+  id: number;
+  nodeId: string;
+  tagName: string;
+  targetCommitish: string;
+  name: string | null;
+  body: string | null;
+  draft: boolean;
+  prerelease: boolean;
+  author: Account;
+  createdAt: number;
+  publishedAt: number | null;
+}
+
+/** A change of a branch or tag, as the repository's activity lists it. */
+export interface Activity {
+  id: number;
+  ref: string;
+  before: string;
+  after: string;
+  timestamp: number;
+  type: 'push' | 'force_push' | 'branch_creation' | 'branch_deletion';
+  actor: Account | null;
+}
+
 export interface Repository {
   fullName: string;
   owner: string;
@@ -397,6 +422,8 @@ export interface Repository {
   secrets: Map<string, string>;
   variables: Map<string, { value: string; createdAt: number; updatedAt: number }>;
   environments: Map<string, Environment>;
+  releases: Release[];
+  activity: Activity[];
   /** The repository's settings that a script writes and reads back. */
   settings: Record<string, unknown>;
 }

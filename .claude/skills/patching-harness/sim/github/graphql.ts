@@ -109,6 +109,11 @@ export class GraphQL {
     }
   }
 
+  /** The mutations the fake answers, by name. */
+  mutationNames(): string[] {
+    return Object.keys(this.#mutations({ kind: 'anonymous' })).filter((k) => k !== '__typename');
+  }
+
   // ─── Nodes ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
   #repository(caller: Caller, repo: Repository): Node {
@@ -618,6 +623,12 @@ export class GraphQL {
             url: `https://github.com/${repo.fullName}/pull/${issue.number}#pullrequestreview-${review.id}`,
           },
         };
+      },
+      deleteIssue: (args: Record<string, unknown>) => {
+        const { repo, issue } = this.#byNode(input(args).issueId);
+        gh.demand(caller, repo, 'administration', 'write');
+        repo.issues.delete(issue.number);
+        return { __typename: 'DeleteIssuePayload', clientMutationId: null, repository: this.#repository(caller, repo) };
       },
       addComment: (args: Record<string, unknown>) => {
         const given = input(args);

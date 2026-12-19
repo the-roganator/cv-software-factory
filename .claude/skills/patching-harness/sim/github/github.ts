@@ -33,6 +33,7 @@ import { installHooks } from './hooks.ts';
 import { type Call, error as errorResponse, iso, type Method, Refusal, Router } from './http.ts';
 import { Pulls } from './pulls.ts';
 import { MergeQueue } from './queue.ts';
+import { releaseRoutes } from './releases.ts';
 import { routes } from './routes.ts';
 import { type Actor, appIdOf, judge, pushWords, readSettings, restWords, type Settings } from './rulesets.ts';
 import { Scanning } from './scanning.ts';
@@ -61,6 +62,11 @@ export interface FakeGitHubOptions {
   factoryApp?: { id: number; slug: string; botId: number; clientId?: string; privateKey?: string };
   /** Addresses that are Martin's, for matching commits to his account, as GitHub matches a commit's email. */
   martinEmails?: string[];
+  /**
+   * What answers for a repository the fake does not hold, on `api.github.com` and `github.com` (a tool's releases,
+   * k3s's): the simulation's world. Without one, such a request is GitHub's 404.
+   */
+  foreign?: HostHandler;
 }
 
 /** The scratch App's identity, as the baselines rename the factory's to it (`bin/rename.pl`). */
@@ -106,6 +112,7 @@ export class FakeGitHub implements RunnerGitHub {
   readonly #listeners = new Set<Listener>();
   readonly #martinEmails: Set<string>;
   #id = 1_000_000;
+  #foreign: HostHandler | undefined;
   #settings: Settings | undefined;
   #syncing = false;
 
@@ -114,6 +121,7 @@ export class FakeGitHub implements RunnerGitHub {
     this.root = options.root;
     this.tokens = new Tokens(this.clock);
     this.#martinEmails = new Set((options.martinEmails ?? []).map((e) => e.toLowerCase()));
+    this.#foreign = options.foreign;
     const factory = options.factoryApp ?? SCRATCH_APP;
     this.apps = {
       factory: this.tokens.registerApp({
@@ -148,7 +156,17 @@ export class FakeGitHub implements RunnerGitHub {
     this.actions = new Actions(this);
     this.scanning = new Scanning(this);
     this.graphql = new GraphQL(this);
-    this.router.add(...routes(this), ...this.actions.routes(), ...this.scanning.routes());
+    this.router.add(...routes(this), ...releaseRoutes(this), ...this.actions.routes(), ...this.scanning.routes());
+  }
+
+  /** Sets what answers for the repositories the fake does not hold (`FakeGitHubOptions.foreign`). */
+  setForeign(handler: HostHandler | undefined): void {
+    this.#foreign = handler;
+  }
+
+  /** Whether the fake holds a repository. */
+  holds(fullName: string): boolean {
+    return this.repos.has(fullName.toLowerCase());
   }
 
   nextId(): number {
@@ -219,6 +237,8 @@ export class FakeGitHub implements RunnerGitHub {
       secrets: new Map(),
       variables: new Map(),
       environments: new Map(),
+      releases: [],
+      activity: [],
       settings: {},
     };
     this.repos.set(fullName.toLowerCase(), repo);
@@ -533,6 +553,22 @@ export class FakeGitHub implements RunnerGitHub {
   refMoved(repo: Repository, ref: string, before: string, after: string, pusher: Account | undefined): void {
     if (after === ZERO) repo.seen.delete(ref);
     else repo.seen.set(ref, after);
+    repo.activity.push({
+      id: this.nextId(),
+      ref,
+      before,
+      after,
+      timestamp: this.now(),
+      type:
+        before === ZERO
+          ? 'branch_creation'
+          : after === ZERO
+            ? 'branch_deletion'
+            : repo.git.isAncestor(before, after)
+              ? 'push'
+              : 'force_push',
+      actor: pusher ?? null,
+    });
     this.emit('push', repo, this.pushPayload(repo, ref, before, after, pusher));
     if (ref.startsWith('refs/heads/'))
       this.pulls.branchMoved(repo, ref.slice('refs/heads/'.length), before, after, pusher);
@@ -786,6 +822,13 @@ export class FakeGitHub implements RunnerGitHub {
     // GitHub answers the same path with or without a trailing slash.
     const path = url.pathname.replace(/\/+$/, '') || '/';
     if (path === '/graphql' && method === 'POST') return this.graphql.answer(caller, body);
+    const held = /^\/repos\/([^/]+)\/([^/]+)/.exec(path);
+    if (held && !this.holds(`${held[1]}/${held[2]}`)) {
+      if (!this.#foreign) throw new Refusal(404, 'Not Found');
+      return this.#foreign(
+        new Request(url, { method, headers: request.headers, ...(bytes.length && { body: bytes }) }),
+      );
+    }
     const found = this.router.match(method, path);
     if (found === undefined) throw new Refusal(404, `Not Found (the fake GitHub has no route for ${method} ${path})`);
     if (found === 'method') throw new Refusal(404, 'Not Found');
@@ -821,6 +864,7 @@ export class FakeGitHub implements RunnerGitHub {
       this.sync();
       return plain({ ok: true, message: '' });
     }
+    if (this.#foreign) return this.#foreign(request);
     return new Response('Not Found', { status: 404 });
   }
 }

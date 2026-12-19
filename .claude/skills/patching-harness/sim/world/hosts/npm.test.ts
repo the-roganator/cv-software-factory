@@ -98,7 +98,7 @@ describe("npm's registry", () => {
 
   it("names each tarball by the gateway's path form where there is a gateway", async () => {
     const { w } = world();
-    w.useGateway({ url: 'http://127.0.0.1:9', token: 't' });
+    w.setGateway({ url: 'http://127.0.0.1:9', token: 't' });
     const body = await (await fetchVia(w)('https://registry.npmjs.org/left-pad')).json();
     expect(body.versions['1.0.0']?.dist?.tarball).toBe(
       'http://127.0.0.1:9/_sim/t/registry.npmjs.org/left-pad/-/left-pad-1.0.0.tgz',

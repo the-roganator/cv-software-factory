@@ -120,7 +120,7 @@ export class World implements WorldPort {
 
   /**
    * The world's own folder of shims, made once, outside the tracked tree (tools/shim-dir.ts): each runs the tracked
-   * `shims/call.ts`, and finds the gateway beside it, where `useGateway` writes it.
+   * `shims/call.ts`, and finds the gateway beside it, where `setGateway` writes it.
    */
   shimDir(): string {
     if (!this.#shims) {
@@ -134,7 +134,7 @@ export class World implements WorldPort {
    * Where the gateway is: the answers that name a URL for pnpm or Helm to follow name it in the gateway's path form, and
    * the shims find it beside them, for a step that runs a tool with an environment of its own.
    */
-  useGateway(gateway: Gateway | undefined) {
+  setGateway(gateway: Gateway | undefined) {
     this.#gateway = gateway;
     if (this.#shims) writeGateway(this.#shims, gateway);
   }

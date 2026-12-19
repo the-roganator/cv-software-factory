@@ -84,7 +84,7 @@ describe("the world's shims", () => {
   });
 
   it('reach the world through the gateway the world wrote beside them, with no gateway in their environment', async () => {
-    world.useGateway({ url: gateway, token: TOKEN });
+    world.setGateway({ url: gateway, token: TOKEN });
     expect(statSync(join(world.shimDir(), GATEWAY_FILE)).mode & 0o777).toBe(0o600);
     const before = asked.length;
     const result = await run(
@@ -100,7 +100,7 @@ describe("the world's shims", () => {
   });
 
   it('name the world’s pnpm for `mise which`, which runs the real pnpm for its version', async () => {
-    world.useGateway({ url: gateway, token: TOKEN });
+    world.setGateway({ url: gateway, token: TOKEN });
     const which = await run(join(world.shimDir(), 'mise'), ['which', 'pnpm']);
     expect(which).toMatchObject({ code: 0, stdout: `${join(world.shimDir(), 'pnpm')}\n` });
     const shimmed = await run(join(world.shimDir(), 'pnpm'), ['--version']);
@@ -110,7 +110,7 @@ describe("the world's shims", () => {
   });
 
   it('run the command `mise exec` names, with the caller’s environment, its preload put back', async () => {
-    world.useGateway({ url: gateway, token: TOKEN });
+    world.setGateway({ url: gateway, token: TOKEN });
     const result = await run(
       join(world.shimDir(), 'mise'),
       [
@@ -138,7 +138,7 @@ describe("the world's shims", () => {
     });
     expect(elsewhere.code).toBe(1);
     expect(elsewhere.stderr).toContain('must be on 127.0.0.1');
-    world.useGateway(undefined);
+    world.setGateway(undefined);
     expect(existsSync(join(world.shimDir(), GATEWAY_FILE))).toBe(false);
   });
 });

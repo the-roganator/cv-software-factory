@@ -12,7 +12,7 @@
  * `SIM_TOKEN` in the environment; a caller that runs a tool with an environment of its own (the pin step's pnpm and
  * mise, the scan's Helm, the gate's cosign) keeps only `PATH` and `HOME`, so they are also read from
  * `sim-gateway.json` (`{ "gateway", "token" }`) in the shims' folder, which the world writes there
- * (`World.useGateway`), or in any folder on `PATH`.
+ * (`World.setGateway`), or in any folder on `PATH`.
  *
  * It imports nothing of the world's, and nothing but Node's own modules: it runs in the caller's environment, with no
  * preload, and its shapes are tools/protocol.ts's, written again here.

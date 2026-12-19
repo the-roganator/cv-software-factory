@@ -41,7 +41,7 @@ const yq = (() => {
 describe('chart repositories', () => {
   it('give an index of the versions made by now, each URL by the gateway', async () => {
     const { w } = world();
-    w.useGateway({ url: 'http://127.0.0.1:9', token: 't' });
+    w.setGateway({ url: 'http://127.0.0.1:9', token: 't' });
     const response = await fetchVia(w)(`${ARGO}/index.yaml`);
     expect(response.status).toBe(200);
     const index = JSON.parse(await response.text());

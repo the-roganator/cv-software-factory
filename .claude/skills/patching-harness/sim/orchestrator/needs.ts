@@ -28,6 +28,12 @@ export interface OrchestratorGitHub extends RunnerGitHub {
   token(login: Login): string;
   /** Says an event GitHub makes by the clock and not by a request: `schedule`. */
   emit(event: GitHubEvent): void;
+  /**
+   * Pushes `refspec` from a clone, as `git push https://github.com/<repo> <refspec>` does with the login's credentials:
+   * through the repository's rulesets, said as a `push` event, and as `synchronize` on a pull request of the branch.
+   * Dependabot's branches (`dependabot.ts`) and a scenario's commits on `main` (`acts.ts`) are pushed so.
+   */
+  push(login: Login, repo: string, clone: string, refspec: string): Promise<void>;
 }
 
 /** An image of ours, as the simulation's build makes it from a commit (`build.ts`). */
@@ -53,6 +59,11 @@ export interface BuiltImage {
 export interface OrchestratorWorld extends WorldPort {
   /** Puts an image of ours in the world's GHCR: its manifest, tags, config (with the revision label) and SBOM. */
   publishImage(image: BuiltImage): void;
+  /**
+   * What a third-party image holds, by its reference with its digest (a Dockerfile's `FROM`), as the SBOM of an image
+   * built on it lists it (`build.ts`); undefined when the world has not recorded it.
+   */
+  imageContents?(reference: string): BuiltImage['packages'] | undefined;
 }
 
 /** What the orchestrator hands the runner, and asks of it. */

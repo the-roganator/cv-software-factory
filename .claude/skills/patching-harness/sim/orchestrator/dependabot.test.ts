@@ -1,0 +1,163 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { VirtualClock } from './clock.ts';
+import { Dependabot, type DependabotPull, imageEdit, LOOK_MS, workflowPinsEdit } from './dependabot.ts';
+import { refOf, show } from './git.ts';
+import { EventLoop } from './loop.ts';
+import { FakeGitHub } from './testing/fake-github.ts';
+
+const FACTORY = 'the-roganator/cv-software-factory-scratch';
+const APP = 'the-roganator/cv-worlds-worst-website-scratch';
+const MINUTE = 60_000;
+const sha = (c: string) => c.repeat(40);
+const pinned = (commit: string) =>
+  `jobs:\n  gates:\n    uses: ${FACTORY}/.github/workflows/app-gates.yml@${commit} # main\n  scan:\n    uses: ${FACTORY}/.github/workflows/vulnerabilities.yml@${commit} # main\n`;
+const POSTGRES = `postgres:18.6-alpine3.24@sha256:${'1'.repeat(64)}`;
+const POSTGRES_NEXT = `postgres:18.7-alpine3.24@sha256:${'2'.repeat(64)}`;
+
+describe("Dependabot's edits", () => {
+  const tree = (files: Record<string, string>) => ({
+    read: (path: string) => files[path],
+    list: (folder: string) => Object.keys(files).filter((f) => f.startsWith(`${folder}/`)),
+  });
+
+  it('moves an image wherever a file names it, by its tag and digest', () => {
+    const edit = imageEdit(['deploy/base/postgres/statefulset.yaml'], 'postgres', POSTGRES_NEXT);
+    const files = {
+      'deploy/base/postgres/statefulset.yaml': `      - image: ${POSTGRES}\n        name: postgres-exporter\n`,
+    };
+    expect(edit(tree(files))).toEqual({
+      'deploy/base/postgres/statefulset.yaml': `      - image: ${POSTGRES_NEXT}\n        name: postgres-exporter\n`,
+    });
+  });
+
+  it("moves every pin of the factory's workflows to one commit, and no other line", () => {
+    const edit = workflowPinsEdit(FACTORY, () => sha('b'));
+    const files = {
+      '.github/workflows/gates.yml': pinned(sha('a')),
+      '.github/workflows/check.yml': 'jobs:\n  x:\n    uses: actions/checkout@v7\n',
+    };
+    expect(edit(tree(files))).toEqual({ '.github/workflows/gates.yml': pinned(sha('b')) });
+  });
+});
+
+describe('Dependabot', () => {
+  let github: FakeGitHub;
+  afterEach(() => github?.dispose());
+
+  function setUp(spec?: Partial<DependabotPull>) {
+    github = new FakeGitHub();
+    const loop = new EventLoop(new VirtualClock('2026-12-19T00:00:00Z'));
+    const factoryMain = github.init(FACTORY, { 'README.md': 'factory' });
+    github.init(APP, { '.github/workflows/gates.yml': pinned(sha('a')), '.github/dependabot.yml': 'version: 2\n' });
+    const dependabot = new Dependabot({ github, loop });
+    let calledAt = factoryMain;
+    const group: DependabotPull = {
+      repo: APP,
+      branch: 'dependabot/github_actions/factory-abc',
+      title: 'chore(deps): bump the factory group across 1 directory with 2 updates',
+      edit: workflowPinsEdit(FACTORY, () => calledAt),
+      ...spec,
+    };
+    dependabot.keep(group);
+    dependabot.start();
+    return {
+      loop,
+      dependabot,
+      group,
+      moveFactory: (to: string) => {
+        calledAt = to;
+      },
+      factoryMain,
+    };
+  }
+  const pullsBy = (repo: string) => github.pulls.get(repo) ?? [];
+
+  it('opens its pull request when summoned, with the edit on main, as its own login', async () => {
+    const { loop, dependabot, factoryMain, group } = setUp();
+    dependabot.summon(APP);
+    await loop.advance(2 * MINUTE);
+    const [pull] = pullsBy(APP);
+    expect(pull).toMatchObject({
+      title: group.title,
+      state: 'open',
+      user: { login: 'dependabot[bot]' },
+      head: { ref: group.branch },
+    });
+    expect(show(github.gitDir(APP), pull?.head.sha ?? '', '.github/workflows/gates.yml')).toBe(pinned(factoryMain));
+    expect(
+      github.events.find((e) => e.name === 'push' && e.payload.ref === `refs/heads/${group.branch}`)?.payload.pusher,
+    ).toEqual({
+      name: 'dependabot[bot]',
+    });
+  });
+
+  it('looks on its own once a day, and when a push to main changes dependabot.yml', async () => {
+    const { loop } = setUp();
+    await loop.advance(LOOK_MS - MINUTE);
+    // Its first look is as it starts.
+    expect(pullsBy(APP)).toHaveLength(1);
+    github.pulls.set(APP, []);
+    await github.commit(
+      APP,
+      { '.github/dependabot.yml': 'version: 2\n# Dependabot was last asked to look on now.\n' },
+      'chore: summon',
+    );
+    await loop.advance(2 * MINUTE);
+    expect(pullsBy(APP)).toHaveLength(1);
+  });
+
+  it('makes its branch again on main at `@dependabot recreate`, taking the newer target', async () => {
+    const { loop, moveFactory } = setUp();
+    await loop.advance(MINUTE);
+    const [pull] = pullsBy(APP);
+    const first = pull?.head.sha;
+    const main = await github.commit(APP, { 'src/a.ts': 'a' }, 'feat: a');
+    moveFactory(sha('c'));
+    github.comment(APP, pull?.number ?? 0, '@dependabot recreate');
+    await loop.advance(2 * MINUTE);
+    expect(pull?.head.sha).not.toBe(first);
+    const gitDir = github.gitDir(APP);
+    expect(show(gitDir, pull?.head.sha ?? '', '.github/workflows/gates.yml')).toBe(pinned(sha('c')));
+    expect(refOf(gitDir, `${pull?.head.sha}^`)).toBe(main);
+    expect(github.events.some((e) => e.name === 'pull_request' && e.payload.action === 'synchronize')).toBe(true);
+  });
+
+  it('closes its own pull request once main has every version it moves, in its own words', async () => {
+    const { loop, dependabot, factoryMain } = setUp({ name: 'the factory group' });
+    await loop.advance(MINUTE);
+    const [pull] = pullsBy(APP);
+    await github.commit(APP, { '.github/workflows/gates.yml': pinned(factoryMain) }, 'chore(deps): the pins, by hand');
+    await dependabot.look();
+    expect(pull?.state).toBe('closed');
+    expect(github.comments.at(-1)).toMatchObject({
+      issue: pull?.number,
+      login: 'dependabot[bot]',
+      body: 'Looks like the factory group is up-to-date now, so this is no longer needed.',
+    });
+    expect(dependabot.did.map((d) => d.what)).toEqual(['opened', 'closed']);
+  });
+
+  it('does not open again a pull request a person closed', async () => {
+    const { loop, dependabot } = setUp();
+    await loop.advance(MINUTE);
+    const [pull] = pullsBy(APP);
+    github.close(APP, pull?.number ?? 0, 'martin');
+    await dependabot.look();
+    expect(pullsBy(APP)).toHaveLength(1);
+    expect(dependabot.did.at(-1)?.what).toBe('left');
+  });
+
+  it('brings an open pull request up to main only where its files would now differ', async () => {
+    const { loop, dependabot, moveFactory } = setUp();
+    await loop.advance(MINUTE);
+    const [pull] = pullsBy(APP);
+    const first = pull?.head.sha;
+    await github.commit(APP, { 'src/b.ts': 'b' }, 'feat: b');
+    await dependabot.look();
+    expect(pull?.head.sha).toBe(first);
+    moveFactory(sha('d'));
+    await dependabot.look();
+    expect(pull?.head.sha).not.toBe(first);
+    expect(dependabot.did.map((d) => d.what)).toEqual(['opened', 'updated']);
+  });
+});

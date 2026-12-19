@@ -38,16 +38,7 @@ const VIEWBOX: Record<Logo, string> = {
 
 /** The tools whose marks stand beside what they made, in `base.css` as `.toolmark-<name>`. */
 export type ToolName =
-  | 'kubernetes'
-  | 'argo'
-  | 'prometheus'
-  | 'loki'
-  | 'tempo'
-  | 'playwright'
-  | 'kyverno'
-  | 'sigstore'
-  | 'github'
-  | 'claude';
+  'kubernetes' | 'argo' | 'prometheus' | 'loki' | 'tempo' | 'playwright' | 'kyverno' | 'sigstore' | 'github' | 'claude';
 
 /**
  * A tool's mark, at text height in `text-muted`, hidden from a screen reader: the words beside it name the tool. It

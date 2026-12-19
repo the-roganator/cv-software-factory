@@ -69,15 +69,7 @@ export const OPEN_STAGES = Object.keys(EVERY_STAGE) as OpenStage[];
  * A result whose effects failed and wait to be tried again has not ended yet: it is counted when they end.
  */
 export type StepEnding =
-  | 'done'
-  | 'failed'
-  | 'max-turns'
-  | 'capped'
-  | 'stopped'
-  | 'held'
-  | 'stale'
-  | 'effects-failed'
-  | 'errored';
+  'done' | 'failed' | 'max-turns' | 'capped' | 'stopped' | 'held' | 'stale' | 'effects-failed' | 'errored';
 
 /** Every way a step ends: a record, so an ending added to `StepEnding` and left out here fails to type-check. */
 const EVERY_ENDING: Record<StepEnding, true> = {

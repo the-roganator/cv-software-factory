@@ -35,9 +35,7 @@ export interface Process {
   started: string;
 }
 export type LockState =
-  | { kind: 'free' }
-  | { kind: 'held'; lock: Lock; live: boolean }
-  | { kind: 'unreadable'; why: string };
+  { kind: 'free' } | { kind: 'held'; lock: Lock; live: boolean } | { kind: 'unreadable'; why: string };
 
 export const defaultLockPath = (): string => join(homedir(), '.config', 'software-factory', 'cluster.lock');
 

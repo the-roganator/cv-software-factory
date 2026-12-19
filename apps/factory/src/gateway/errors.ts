@@ -9,13 +9,7 @@ import type { z } from 'zod';
 
 /** A provider's failure: what kind, and the HTTP status if it answered at all. */
 export type ProviderErrorKind =
-  | 'rate-limited'
-  | 'overloaded'
-  | 'server'
-  | 'network'
-  | 'timeout'
-  | 'rejected'
-  | 'malformed';
+  'rate-limited' | 'overloaded' | 'server' | 'network' | 'timeout' | 'rejected' | 'malformed';
 
 export class ProviderError extends Error {
   readonly kind: ProviderErrorKind;

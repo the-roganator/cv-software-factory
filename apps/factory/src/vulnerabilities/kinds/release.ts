@@ -51,7 +51,8 @@ export interface Sighted extends Each {
   sighted: true;
   /**
    * The day another release it brings came out, which waits the same days from its own day: the Node an image runs,
-   * where that is a later one than `mise.toml` pins. Nothing, or 0, where it brings none.
+   * where that is a later one than `mise.toml` pins, and the library an image is one release with, where the lockfile
+   * resolves it at another; the later where it brings both. Nothing, or 0, where it brings none.
    */
   brings?: number | undefined;
 }

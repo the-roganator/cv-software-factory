@@ -344,7 +344,7 @@ export async function installable(
     /**
      * The day each fix's wait began, by its index: its release's own day, or that of the release its move rides. None
      * for an image's or a chart's content, whose wait begins at the scan's first sight, which the state has; but the
-     * day the Node an image brings was released, where it brings one.
+     * day what an image brings (the Node it runs, or its library) was released, where it brings one.
      */
     began,
     places,
@@ -967,7 +967,8 @@ export async function assess(
   );
   /**
    * The day the wait of a result's fix began: a release's own day (`installable`), and for an image's or a chart's
-   * content the scan's first sight of it, or the release of the Node it brings where that is later.
+   * content the scan's first sight of it, or the release of what it brings (its Node, or its library) where that is
+   * later.
    */
   const beganOf = (index: number) => {
     const target = found.fixes[index];

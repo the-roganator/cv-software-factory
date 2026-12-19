@@ -8,9 +8,9 @@
  *   `newest` finds it, or for a tag that is not a version the image it names now, once that image has not the finding
  *   and is better than the pin (`worth.ts`); else the newest below it on the line that is, `TRIED` scanned at most.
  *   Its wait counts from the scan's first sight of its digest alone: the day it says it was made is its publisher's
- *   to write. One that runs Node brings its Node (`node.ts`'s `brought`). A tag that is not a version, whose image
- *   was last made, by its own say, `UNBUILT_DAYS` ago, is a line no longer built: a move with no target.
- *   Only a finding Trivy says is fixed has its line's newest scanned, and nothing is uploaded for it.
+ *   to write. A tag that is not a version, whose image was last made, by its own say, `UNBUILT_DAYS` ago, is a line
+ *   no longer built: a move with no target. Only a finding Trivy says is fixed has its line's newest scanned, and
+ *   nothing is uploaded for it.
  * - **Which release it is behind** (a routine update): the newest tag on its line, or for a tag that is not a version
  *   the image it names now. Behind when the tag differs, or the tag is the same and a pin's digest is not the index
  *   digest the registry serves, asked with a request no registry counts as a pull. A newer tag on the line is never
@@ -19,6 +19,12 @@
  *   waiting for the pin, `TAGS` at most, and while they are that many no newer tag is taken up, so a line that tags
  *   faster than the wait still comes due. A digest the tag no longer serves is asked for by itself before it is
  *   listed: one the registry answers that it no longer has is forgotten, and the pin waits for the next.
+ * - **What it brings**: a release of its own, which the pin step moves with it, and which a fix and a routine update
+ *   alike wait their days for from its own day as well (`Release.brings`), the later where it brings two. One that
+ *   runs Node brings its Node (`node.ts`'s `brought`). One that is one release with a library (registry.ts's
+ *   `libraryOf`) brings that release of it, where the lockfile resolves a copy at another: its day is npm's publish
+ *   time, the latest of the library's packages'. A tag that names no release of its library, and a release npm has
+ *   not published, is never moved to.
  * - **Whether a kept fix is still there**: its tag among its repository's tags, and its digest still served, asked
  *   for by the digest itself as the pin step asks (apps/runner/src/pins.ts's `servedAt`).
  * - **How its move is written**: by an edit of its line (github/pin-edit.ts), a tag and its digest; by the pin step
@@ -30,6 +36,7 @@
 import { repositoryOfImage } from '../../repositories.ts';
 import { readTarget, type Target } from '../fixes.ts';
 import { nameAndTag, pinned, repositoryOf, splitReference } from '../reference.ts';
+import { libraryOf } from '../registry.ts';
 import type { Finding } from '../sarif.ts';
 import { isAnswer, type ReadTarget } from '../scan.ts';
 import { compareTags } from '../versions.ts';
@@ -131,6 +138,20 @@ const fromLine = (dockerfile: string, image: string) =>
       new RegExp(`^\\s*FROM\\s+(?:--\\S+\\s+)*${image.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s|$)`, 'i').test(line),
     ) + 1;
 
+/** The release of its library a tag names (`v1.65.1-noble` is 1.65.1), as the pin step's `moveLibrary` reads it. */
+const libraryRelease = (tag: string) => /^v?(\d+\.\d+\.\d+)(?![\d.])/.exec(tag)?.[1];
+
+/** The versions a pnpm lockfile resolves a package at, as the pin step's `lockedVersions` reads them. */
+const lockedAt = (lockfile: string, name: string) =>
+  [
+    ...lockfile.matchAll(
+      new RegExp(
+        `^ {2}'?${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}@(\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?)'?:`,
+        'gm',
+      ),
+    ),
+  ].map((entry) => entry[1]);
+
 /** The runtime stage of an image of ours: the image it is built on, and where its Dockerfile names it. */
 export interface Stage {
   image: string;
@@ -140,7 +161,7 @@ export interface Stage {
 
 /** What an image is made over: the day's answers, the comparison with the pin, the time and the log. */
 export interface ImageReading {
-  answers: Pick<Answers, 'file' | 'tags' | 'digest' | 'head' | 'scanned'>;
+  answers: Pick<Answers, 'file' | 'tags' | 'digest' | 'head' | 'scanned' | 'published'>;
   compare: Pick<Comparison, 'counted' | 'better'>;
   now: number;
   log(line: string): void;
@@ -234,6 +255,53 @@ export function images({ answers, compare, now, log }: ImageReading, node: Pick<
     }
     return once;
   };
+  const libraries = new Map<string, Promise<number | undefined>>();
+  /**
+   * The day npm published the release of its library an image's tag names, which its move waits its days from: the
+   * latest of the library's packages' publish times. 0 for an image with no library, and where the lockfile resolves
+   * none of it, or every copy at that release already, so the pin step has nothing to move with the image
+   * (apps/runner/src/pins.ts's `moveLibrary`). None for a tag that names no release, or a release npm has not
+   * published, which is never moved to; each said once.
+   */
+  const library = (reference: string, tag: string) => {
+    const image = repositoryOf(reference);
+    const names = libraryOf(image);
+    if (!names) return 0;
+    let once = libraries.get(`${image}:${tag}`);
+    if (!once) {
+      once = (async () => {
+        const release = libraryRelease(tag);
+        if (!release) {
+          log(`::warning::${image}:${tag} names no release of its library the scan can read: no fix to count from.`);
+          return undefined;
+        }
+        const lockfile = answers.file('pnpm-lock.yaml') ?? '';
+        if (names.flatMap((name) => lockedAt(lockfile, name)).every((version) => version === release)) return 0;
+        // A time npm does not give is not a number, and the latest of any with it is none.
+        let day = 0;
+        for (const name of names) day = Math.max(day, await answers.published(name, release));
+        if (Number.isNaN(day)) {
+          log(
+            `::warning::${image}:${tag} brings its library at ${release}, which npm has not published: no fix to count from.`,
+          );
+          return undefined;
+        }
+        return day;
+      })();
+      libraries.set(`${image}:${tag}`, once);
+    }
+    return once;
+  };
+  /**
+   * The day what the image at a reference brings came out, its tag given: the Node it runs and its library, the later
+   * of the two. 0 where it brings neither, and none where either is one it is never moved to.
+   */
+  const brought = async (reference: string, tag: string) => {
+    const runs = await node.brought(reference);
+    if (runs === undefined) return undefined;
+    const its = await library(reference, tag);
+    return its === undefined ? undefined : Math.max(runs, its);
+  };
   /**
    * Where a target's image is pinned, and what it pins now. `own` is the item's pin, and `listed` its name on the
    * list: a chart's image one of its values files pins is named with its chart.
@@ -326,8 +394,8 @@ export function images({ answers, compare, now, log }: ImageReading, node: Pick<
           page.waited({ target: today, sighted: true }, undefined, left);
           return page.waitsForContent(left);
         }
-        // An image that runs Node brings its Node, a release of its own; one mise may not install is never listed.
-        const brings = await node.brought(at);
+        // What it brings is a release of its own, its Node or its library; one it is never moved to is never listed.
+        const brings = await brought(at, each);
         return brings === undefined ? 'waiting' : page.list({ target, sighted: true, brings });
       }
       return behindTag ? 'waiting' : 'current';
@@ -339,7 +407,7 @@ export function images({ answers, compare, now, log }: ImageReading, node: Pick<
     where,
     updates,
 
-    /** The image that fixes a finding of a target's pin, and the Node it brings. */
+    /** The image that fixes a finding of a target's pin, and the day of what it brings. */
     async fix(finding: Finding, target: ReadTarget): Promise<Found | undefined> {
       const pin = pinOf(target) ?? '';
       const pick = await pickOf(pin);
@@ -350,8 +418,8 @@ export function images({ answers, compare, now, log }: ImageReading, node: Pick<
       if (!pick.better && pick.tried.some((each) => !each.has.has(key)))
         return { refused: `${repositoryOf(pin)} ${pinned(pin)}` };
       if (!image.has.has(key)) {
-        // An image that runs Node brings its Node, which waits its days from its own release.
-        const brings = await node.brought(latest.reference);
+        // What it brings, its Node or its library, waits its days from its own release.
+        const brings = await brought(latest.reference, latest.tag);
         if (brings === undefined) return undefined;
         return {
           release: {

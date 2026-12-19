@@ -434,7 +434,8 @@ jobs:
   # image's build runs ever can, nor Syft: they run cosign and nothing else. One for each image, side by side, and
   # whatever became of another image's SBOMs: an image whose own were not made has none to download, and its job fails
   # before it signs. A brief failure of Sigstore's or GHCR's is tried again within the job; if one still fails, its
-  # image is in GHCR unsigned, and the deploy watch will not propose it until it is run again.
+  # image is in GHCR unsigned, and the deploy watch will not propose it until it is run again: this job alone within a
+  # day, while the SBOMs it attests are kept, and the whole workflow after.
   sign:
     name: sign
     needs: [push-console, push-factory, sbom]

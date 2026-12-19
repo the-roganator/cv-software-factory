@@ -154,8 +154,11 @@ export function deployedImage(repo: string, image: string): string {
   return image;
 }
 
-/** How long after it first sees a build with no signature the watch warns of it: longer than the signing job takes. */
-export const SIGNING_GRACE_MS = 30 * 60_000;
+/**
+ * How long after it first sees a build with no signature the watch warns of it: longer than the jobs after the push
+ * can take, the SBOMs' (30 minutes at most) and the signing's (20), in either repository's build.yml.
+ */
+export const SIGNING_GRACE_MS = 60 * 60_000;
 
 /** Where a deploy's new pins are committed before its deploy branch moves to them. */
 export const scratchBranch = (target: DeployTarget) => `factory/${target.branch}`;

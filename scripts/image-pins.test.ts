@@ -11,14 +11,16 @@ import { describe, expect, it } from 'vitest';
  * update. Pins of one image share a name, a major version and a tag suffix (node 24's alpine3.24 and
  * trixie-slim are two images, and so are Postgres 18 and 19 side by side during an upgrade). Prose is left out.
  * Each is named on Docker Hub, with no registry, as a Dockerfile's FROM or a manifest's image: scripts/ci-images.sh
- * finds them the same way, with Playwright's (below), to copy them into CI's GHCR.
+ * finds them the same way, with Playwright's (below), to copy them into CI's GHCR. The patching harness's folder is
+ * left out: its pins are a scratch copy's, or a simulated world's, never this checkout's.
  */
 const PIN = /(?:^FROM|image:) +(([a-z0-9._-]+)(?::([A-Za-z0-9._-]+))?@(sha256:[0-9a-f]{64}))/gm;
 const POSTGRES = 'deploy/base/postgres/statefulset.yaml';
+const HARNESS = ':!.claude/skills/patching-harness/';
 
 /** Each image's pins, each as [file, tag@digest], from every file but prose: one file can pin an image twice. */
 function pins(read = (file: string) => readFileSync(file, 'utf-8')) {
-  const files = execFileSync('git', ['grep', '-lE', PIN.source.replaceAll('(?:', '('), '--', ':!*.md'], {
+  const files = execFileSync('git', ['grep', '-lE', PIN.source.replaceAll('(?:', '('), '--', ':!*.md', HARNESS], {
     encoding: 'utf-8',
   });
   const found = new Map<string, [string, string][]>();
@@ -97,7 +99,7 @@ const PLAYWRIGHT = /mcr\.microsoft\.com\/playwright:v(\d+\.\d+\.\d+)-noble@(sha2
 
 /** Every Playwright release in use, each as [where, version@digest]; the lockfile's entries have no digest. */
 function playwright(read = (file: string) => readFileSync(file, 'utf-8')) {
-  const files = execFileSync('git', ['grep', '-lE', 'mcr\\.microsoft\\.com/playwright', '--', ':!*.md'], {
+  const files = execFileSync('git', ['grep', '-lE', 'mcr\\.microsoft\\.com/playwright', '--', ':!*.md', HARNESS], {
     encoding: 'utf-8',
   });
   const images = files

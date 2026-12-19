@@ -37,21 +37,14 @@ describe('the files a release changes', () => {
     // npm and pnpm hand a script its package's version in the environment.
     expect(named('npm_package_version', ':!scripts/release-files.test.ts')).toEqual([]);
     const code = ['*.ts', '*.tsx', '*.js', '*.mjs', '*.cjs', '*.mts', '*.sh', 'Makefile'];
-    const readers = named('package\\.json', ...code, ':!scripts/release-files.test.ts').filter((file) =>
-      /version/i.test(readFileSync(file, 'utf-8')),
-    );
+    // The patching harness and its simulation read a scratch copy's manifests, never this checkout's version line.
+    const readers = named(
+      'package\\.json',
+      ...code,
+      ':!scripts/release-files.test.ts',
+      ':!.claude/skills/patching-harness/',
+    ).filter((file) => /version/i.test(readFileSync(file, 'utf-8')));
     expect(readers).toEqual([
-      // The patching harness, which reads the app's scratch copy's dependencies' ranges, and names a test's move in a
-      // scratch copy's manifest: never this checkout's version line.
-      '.claude/skills/patching-harness/bin/catalogue.ts',
-      '.claude/skills/patching-harness/bin/harness.ts',
-      // The harness's young release, which adds a package to a scratch baseline's manifest at a pinned version, and
-      // its tests: never this checkout's version line.
-      '.claude/skills/patching-harness/bin/young.test.ts',
-      '.claude/skills/patching-harness/bin/young.ts',
-      // The patching simulation's build, whose test reads each image's package name from its manifest to hold it to the
-      // Dockerfile's `--filter`: never the version line.
-      '.claude/skills/patching-harness/sim/orchestrator/build.test.ts',
       // The GitHub worker's guard, which reads a manifest the pin step changed for its dependencies' ranges alone.
       'apps/factory/src/github/actions.ts',
       // The pin step's rule for a manifest's lines in the GitHub worker's guard: a dependency's range, and not its

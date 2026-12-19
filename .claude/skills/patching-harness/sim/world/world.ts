@@ -36,13 +36,14 @@ import {
   type WorldData,
 } from './model.ts';
 import { isIndex, type Made, makeImage, nodeLayer, type Platform, parseReference, type Reference, tar } from './oci.ts';
+import { makeShimDir, writeGateway } from './tools/shim-dir.ts';
 import { compareSemver } from './versions.ts';
 
 /** The host the fake tools reach the world by, through the gateway: no real host is ever named so. */
 export const INTERNAL_HOST = 'world.sim.invalid';
 
-/** The folder of shims, beside this file. */
-const SHIMS = join(import.meta.dirname, 'shims');
+/** Where Trivy's advisory databases are pulled from, as scan.ts pulls them. */
+export const DATABASES = ['ghcr.io/aquasecurity/trivy-db:2', 'ghcr.io/aquasecurity/trivy-java-db:1'] as const;
 
 /**
  * Thrown by a handler for a host that gives no answer at all: the gateway drops the connection, as a host that does
@@ -69,6 +70,7 @@ export class World implements WorldPort {
   readonly #npm = new Map<string, NpmPackage | null>();
   readonly #npmDir: string | undefined;
   #gateway: Gateway | undefined;
+  #shims: string | undefined;
   #ids = 1_000_000;
 
   constructor(data: WorldData, clock: SimClock, options: { blobs?: Blobs; npmDir?: string } = {}) {
@@ -81,13 +83,17 @@ export class World implements WorldPort {
 
   /** An empty world, as of the clock's now. */
   static empty(clock: SimClock, name = 'empty'): World {
-    return new World(emptyData(name, clock.now()), clock);
+    const world = new World(emptyData(name, clock.now()), clock);
+    world.ensureDatabases();
+    return world;
   }
 
   /** A recorded world, from the folder record.ts wrote: read, never written. */
   static load(dir: string, clock: SimClock): World {
     const data = JSON.parse(readFileSync(join(dir, 'world.json'), 'utf-8')) as WorldData;
-    return new World(data, clock, { blobs: new Blobs(dir), npmDir: join(dir, 'npm') });
+    const world = new World(data, clock, { blobs: new Blobs(dir), npmDir: join(dir, 'npm') });
+    world.ensureDatabases();
+    return world;
   }
 
   /** Writes the world to a folder: its data, every package's document and every blob. */
@@ -112,13 +118,25 @@ export class World implements WorldPort {
     return all;
   }
 
+  /**
+   * The world's own folder of shims, made once, outside the tracked tree (tools/shim-dir.ts): each runs the tracked
+   * `shims/call.ts`, and finds the gateway beside it, where `useGateway` writes it.
+   */
   shimDir(): string {
-    return SHIMS;
+    if (!this.#shims) {
+      this.#shims = makeShimDir();
+      writeGateway(this.#shims, this.#gateway);
+    }
+    return this.#shims;
   }
 
-  /** Where the gateway is: the answers that name a URL for pnpm or Helm to follow name it in the gateway's path form. */
+  /**
+   * Where the gateway is: the answers that name a URL for pnpm or Helm to follow name it in the gateway's path form, and
+   * the shims find it beside them, for a step that runs a tool with an environment of its own.
+   */
   useGateway(gateway: Gateway | undefined) {
     this.#gateway = gateway;
+    if (this.#shims) writeGateway(this.#shims, gateway);
   }
 
   get gateway(): Gateway | undefined {
@@ -577,6 +595,20 @@ export class World implements WorldPort {
   /** Withdraws an advisory. */
   withdrawAdvisory(id: string) {
     this.data.advisories = this.data.advisories.filter((each) => each.id !== id);
+  }
+
+  /**
+   * Trivy's two advisory databases, at the tags the scan pulls them by, where the world has neither: tiny images, as
+   * the fake Trivy only needs their registry to serve them (tools/trivy.ts), so a fault there fails the pull.
+   */
+  ensureDatabases() {
+    for (const reference of DATABASES)
+      if (!this.digestOf(reference))
+        this.publishImage(reference, {
+          platforms: [{ os: 'linux', architecture: 'amd64' }],
+          contents: { results: [] },
+          created: this.iso(this.data.recordedAt),
+        });
   }
 
   /** When Trivy's advisory database was built: an hour before the clock's now, unless a scenario made it older. */

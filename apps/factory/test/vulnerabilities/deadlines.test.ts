@@ -27,14 +27,14 @@ import {
   verdict,
 } from '../../src/vulnerabilities/deadlines.ts';
 import type { Policy } from '../../src/vulnerabilities/exceptions.ts';
-import type { Target } from '../../src/vulnerabilities/fixes.ts';
+import { type Target, targetText } from '../../src/vulnerabilities/fixes.ts';
 import { severityOf } from '../../src/vulnerabilities/kinds/answers.ts';
 import { dockerfileOf, newestOnLine, runtimeStage, UNBUILT_DAYS } from '../../src/vulnerabilities/kinds/image.ts';
 import { k3sLine, k3sReleaseOf } from '../../src/vulnerabilities/kinds/k3s.ts';
 import { firstFixed } from '../../src/vulnerabilities/kinds/package.ts';
 import { miseRange, miseTools, toolOf } from '../../src/vulnerabilities/kinds/tool.ts';
 import { fewer, type Worth } from '../../src/vulnerabilities/kinds/worth.ts';
-import { moves, movesFile, publicWaiting, waiting } from '../../src/vulnerabilities/moves.ts';
+import { type Judged, moves, movesFile, publicWaiting, waiting } from '../../src/vulnerabilities/moves.ts';
 import { joined, readMovesFile, type ScanRun } from '../../src/vulnerabilities/read-moves.ts';
 import { releasedAt } from '../../src/vulnerabilities/registry.ts';
 import { alertKey, type Finding, fingerprint, merge, messageOf, sarif } from '../../src/vulnerabilities/sarif.ts';
@@ -3357,6 +3357,54 @@ describe('a day’s moves.json', () => {
     expect(() => joined(REPOSITORY, run, later, sealed)).toThrow(/place 2 waits for a target, or until a day/);
   });
 
+  it('writes each move’s days, those the scan held its target for, which a reader takes as written', async () => {
+    const run = { id: 19234567890 } as ScanRun;
+    /** A day's moves, its file, and the file's days as a reader gives them with the state the scan seals. */
+    const written = async (over: Partial<World> = {}) => {
+      const { judged, rows } = await day(over);
+      const list = moves(judged, context);
+      const { counts, bySeverity } = verdict(rows, false, list);
+      const file = movesFile(list, context, '19234567890', [], counts, bySeverity);
+      const tags = new Map(
+        list.flatMap((move, index) =>
+          move.results.map((result) => [result, { index: index + 1, run: '19234567890' }] as const),
+        ),
+      );
+      const sealed = stateOf(
+        REPOSITORY,
+        '19234567890',
+        rows,
+        judged.map((each) => ({ ...each.finding, move: tags.get(fingerprint(each.finding)) })),
+      );
+      const read = (given: typeof file) => joined(REPOSITORY, run, given, sealed).moves.map((move) => move.days);
+      return { list, file, read };
+    };
+    // The recorded day is judged by a table with no waits: the scan held nothing, and each move says so, read as written.
+    const unwaited = await written();
+    expect(unwaited.list.map((move) => [move.name, move.days])).toEqual([
+      ['k3s', 0],
+      ['example', 0],
+      ['example-a', 0],
+      ['node', 0],
+    ]);
+    expect(unwaited.read(unwaited.file)).toEqual([0, 0, 0, 0]);
+    // By the policy's table, a release and a package that have waited are held a High's three days; the image and
+    // the chart, whose content the scan first sees today, are no move yet.
+    const held = await written({ policy });
+    expect(held.list.map((move) => [move.name, move.days])).toEqual([
+      ['k3s', 3],
+      ['example-a', 3],
+    ]);
+    expect(held.file.moves.map((move) => move.days)).toEqual([3, 3]);
+    expect(held.read(held.file)).toEqual([3, 3]);
+    // A file from before the scan wrote them: here the reader's rule over the state's findings gives the same days.
+    const dayless = { ...held.file, moves: held.file.moves.map(({ days: _, ...move }) => move) };
+    expect(held.read(dayless)).toEqual([3, 3]);
+    // The days follow the table the scan judged by, and a reader works none out where they are written.
+    const other = await written({ policy: { ...policy, WAITS: { ...policy.WAITS, high: 2 } } });
+    expect(other.read(other.file)).toEqual([2, 2]);
+  });
+
   it('marks a chart’s later major a major whether or not its pinned version is written with a v', async () => {
     const pinned = { ...inChart, chart: { ...chart, version: 'v13.2.7' } };
     const { fixes } = await day({ targets: [LOCKFILE, IMAGE, pinned, inK3s] });
@@ -3676,6 +3724,20 @@ describe('the waits, on the table as it is', () => {
       expect(early.rows[1]?.installable).toBe(second);
       const late = await judge(world('CRITICAL', 'MEDIUM'), second);
       expect(late.fixes[1]).toEqual({ target: { kind: 'version', versions: ['1.0.2'] }, day: second });
+      // The move says what its target was held for: a day while it is the Critical's own fix, and seven once it is
+      // the newer version, which clears the Critical too and was never on its lane.
+      const listed = (judged: Judged[], now: number) =>
+        moves(judged, { repository: REPOSITORY, app: false, now }).map((move) => [
+          move.to && targetText(move.to),
+          move.clears.CRITICAL,
+          move.days,
+        ]);
+      expect(listed(early.judged, second - MINUTE)).toEqual([['version 1.0.1', 1, policy.WAITS.critical]]);
+      expect(listed(late.judged, second)).toEqual([['version 1.0.2', 1, policy.WAITS.other]]);
+      // Where the newer version is the Critical's own fix, it was held a day, and the move says a day.
+      const ends = day(SECOND, policy.WAITS.critical);
+      const urgent = await judge(world('MEDIUM', 'CRITICAL'), ends);
+      expect(listed(urgent.judged, ends)).toEqual([['version 1.0.2', 1, policy.WAITS.critical]]);
     });
   });
 

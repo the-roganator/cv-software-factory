@@ -116,6 +116,12 @@ export function asking<Part>(updates: Updates<Part>, targets: readonly ReadTarge
   return { pins, left };
 }
 
+/**
+ * A release `due` gave, with the days it was held (`held`): a major's where it waited for its major's first release,
+ * else a routine update's. Carried on the release, never remembered beside it, so a copy keeps them.
+ */
+export type Due<R extends Release = Release> = R & { held: number };
+
 /** A release a pin is behind, as the state keeps it, before its move has a place. */
 export type Seen = Omit<StateRoutine, 'move'>;
 
@@ -137,14 +143,15 @@ export interface Page {
    * The releases the pin may move to today, of those given newest first, newest first: each that has waited its
    * days. With `first`, they are a major's, and `first` its first release: none is due until that has waited a
    * major's days, but one the last run listed, which stands. Each is recorded down to the first that has waited, so a
-   * newer one's wait runs meanwhile.
+   * newer one's wait runs meanwhile. Each is given with the days it was held (`Due`), which `list` writes.
    */
-  due<R extends Release>(releases: R[], first?: Release): Generator<R>;
+  due<R extends Release>(releases: R[], first?: Release): Generator<Due<R>>;
   /**
-   * Lists the pin's move to a release that has waited, once what it brings has waited its own days from its own day.
+   * Lists the pin's move to a release that has waited, once what it brings has waited its own days from its own day,
+   * with the days it was held (`Behind.days`): those `due` gave it with (`Due.held`), else a routine update's.
    * `outside` marks a package's release its manifest's range does not admit: a major whatever its numbers.
    */
-  list(release: Release, outside?: boolean): Outcome;
+  list(release: Release | Due, outside?: boolean): Outcome;
   /** The tags the state has waiting for the pin. */
   tags(): string[];
   /**
@@ -250,7 +257,7 @@ export function ledger({ waits, now, last = [], seen, left }: Kept) {
             );
           if (!ready) continue;
           if (!open && !stands(release.target)) return;
-          yield release;
+          yield { ...release, held: first ? waits.major : waits.other };
         }
       },
       list(release, outside = false) {
@@ -261,7 +268,16 @@ export function ledger({ waits, now, last = [], seen, left }: Kept) {
           waiting.push({ kind: pin.kind, name: pin.name, pins: pin.pins, from: pin.from, to: release.target, until });
           return 'waiting';
         }
-        behind.push({ kind: pin.kind, name: pin.name, pins: pin.pins, from: pin.from, to: release.target, outside });
+        const days = 'held' in release ? release.held : waits.other;
+        behind.push({
+          kind: pin.kind,
+          name: pin.name,
+          pins: pin.pins,
+          from: pin.from,
+          to: release.target,
+          outside,
+          days,
+        });
         return 'listed';
       },
       tags: () => [...(known.get(pinKey(pin)) ?? [])],

@@ -19,6 +19,10 @@
  * nothing of its package, so a finding's move keeps the place it would have with none listed. One pin is one move: a pin a finding's move has gets no routine move that day. Routine
  * is worked out (`isRoutine`), never a field.
  *
+ * A move says how many days the scan held its target before it listed the move (`days`, `heldFor`): the days
+ * deadlines.ts held the release that fixes its results, or routine.ts the release a pin is behind, carried here and
+ * written in `moves.json`, so the pin step is given them wherever the move is made and nothing works them out again.
+ *
  * Its lane says who moves it, worked out, never chosen, in this order:
  *
  * - `none`: nothing to move to (a line no longer built);
@@ -90,6 +94,13 @@ export interface Judged {
   pin: Pin;
   /** What it pins now: a tag, a version, a chart's or k3s's release. */
   from: string;
+  /**
+   * The days the scan held its fix before it was one (deadlines.ts's `waited`): those of the release that fixes it,
+   * by the worst finding that release is the fix of, or of a further release it came in with. A routine update's
+   * days where it has no fix, which no move reads. None for a fix kept from an earlier scan that today's lookup did not
+   * find: this scan did not judge its wait, and its move says no days, which its reader works out as for an older file.
+   */
+  days: number | undefined;
 }
 
 export type Counts = Record<Severity, number>;
@@ -123,6 +134,12 @@ export interface Move {
   lockfile: boolean;
   /** Set for a fix that waits for Martin's bench run (`Context.benched`): its lane is `issue`. */
   bench?: true | undefined;
+  /**
+   * The days the scan held its target before it listed the move (`heldFor`): what deadlines.ts and routine.ts held
+   * the release for, taken from them and worked out nowhere else, and written with the move: whoever makes the move
+   * reads it. None where a result it clears has no days of this scan's (`Judged.days`): its reader works them out.
+   */
+  days: number | undefined;
   /** The results it clears, by their fingerprints (sarif.ts): never printed. */
   results: string[];
 }
@@ -261,6 +278,29 @@ export function furthest(targets: Target[]): Target | undefined {
   return { kind: 'version', versions: [...byMajor.values()].sort(later) };
 }
 
+/**
+ * The days the scan held a move's target before the move was listed, from the results it clears: those of the results
+ * whose own fix the target is, since a result a nearer release fixes waited that release's days and not the target's.
+ * So a Critical an older version fixes gives a move to a newer one, which a Medium needs, the Medium's days, and a
+ * Critical only the newer version fixes gives it a Critical's. A package at two versions is one move with a target for
+ * each copy, held apart: the fewest of them, as the pin step is given one number, and a copy's fix that waited fewer
+ * must not be refused for the other's.
+ */
+export function heldFor(members: Pick<Judged, 'finding' | 'days'>[], target: Target): number | undefined {
+  const text = targetText(target);
+  const own = members.filter((each) => {
+    const fix = each.finding.fix?.target;
+    if (!fix) return false;
+    if (fix.kind === 'version' && target.kind === 'version')
+      return fix.versions.some((version) => target.versions.includes(version));
+    return targetText(fix) === text;
+  });
+  // The target is one of its results' fixes, or joined from them: there is always one.
+  const days = (own.length ? own : members).map((each) => each.days);
+  // A result whose fix this scan did not judge (one kept from an earlier scan) leaves the move's days to its reader.
+  return days.every((each) => each !== undefined) ? Math.min(...days) : undefined;
+}
+
 /** A pin that is merely behind: what a routine move is made from (routine.ts finds them). */
 export interface Behind {
   /** The kind of item the pin is, as a finding on it would have it. */
@@ -274,6 +314,11 @@ export interface Behind {
    * 1.0 a new minor is outside a caret range), since the pin step writes the manifest for it.
    */
   outside?: boolean | undefined;
+  /**
+   * The days the scan held the release before it listed it (routine.ts): a routine update's, and a major's where the
+   * move waited for its major's first release.
+   */
+  days: number;
 }
 
 /**
@@ -343,6 +388,7 @@ export function moves(results: Judged[], context: Context, behind: Behind[] = []
       newToday: members.filter((each) => each.firstSeenToday).length,
       lane: 'none',
       lockfile: first.kind === 'lockfile',
+      days: heldFor(members, target),
       results: members.map((each) => fingerprint(each.finding)),
     };
     move.lane = laneOf(move, new Set(members.map((each) => each.kind)), context);
@@ -383,6 +429,7 @@ export function moves(results: Judged[], context: Context, behind: Behind[] = []
       newToday: 0,
       lane: 'none',
       lockfile: each.kind === 'lockfile',
+      days: each.days,
       results: [],
     };
     move.lane = laneOf(move, new Set([each.kind]), context);
@@ -607,14 +654,11 @@ export interface PublicMove {
    */
   bench?: true | undefined;
   /**
-   * The days it waited before the scan listed it: the table's (policy/vulnerabilities.ts's `waitDays`, as `main` has
-   * it), by the rating the scan reports for each finding it clears and whether it crosses a major. The one word for
-   * the move's wait: the pin step holds the move to it, in the scan's run, at the review gate and on the line, and
-   * none of them works it out. Optional under the same `MOVES_VERSION`, as `bench` is: a file from a scan that
+   * The days the scan held its target before it listed the move (`Move.days`): the wait it judged the release by, from
+   * the table as `main` has it (policy/vulnerabilities.ts's `WAITS`). The one word for the move's wait: the pin step
+   * holds the move to it, in the scan's run, at the review gate and on the line, and none of them works it out. Optional under the same `MOVES_VERSION`, as `bench` is: a file from a scan that
    * predates it reads as it did, and its reader gives the move the table's days by its findings (read-moves.ts's
-   * `joined`). A reader built before it refuses a file that has it, and the file is read at three commits (the
-   * deployed worker's, the app's pinned workflows' and `main`'s): so `publicMove` writes none until each of them reads
-   * it.
+   * `joined`).
    */
   days?: number | undefined;
 }
@@ -718,6 +762,7 @@ export function publicMove(move: Move): PublicMove {
     lane: move.lane,
     lockfile: hidden,
     ...(move.bench ? { bench: true as const } : {}),
+    days: move.days,
   };
 }
 

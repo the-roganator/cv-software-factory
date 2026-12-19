@@ -999,6 +999,8 @@ export async function assess(
       due: row.due,
       firstSeenToday: row.firstSeenToday || row.fixNew === true,
       ...where,
+      // What its fix was held for, which its move's days are taken from (moves.ts's `heldFor`).
+      days: found.days[index],
     };
   });
   return {

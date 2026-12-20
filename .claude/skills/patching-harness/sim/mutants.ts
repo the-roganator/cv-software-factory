@@ -27,8 +27,12 @@ import { CHECKOUT, simBaseline } from './baseline.ts';
 
 const MUTANTS = join(import.meta.dirname, 'mutants');
 const SCENARIO = join(import.meta.dirname, 'scenarios', 'only.test.ts');
-/** The longest a mutant's run may take, in real time: a campaign of a few tests takes minutes. */
-const RUN_LIMIT_MS = 30 * 60_000;
+/**
+ * The longest a mutant's run may take, in real time. A campaign of a few tests takes minutes, but a mutant that lets
+ * through what must be held leaves its run watching to the limit of its virtual time, which on a busy machine is more
+ * than vitest's own limit for a scenario: the run is given this, so it ends in its verdicts.
+ */
+const RUN_LIMIT_MS = 45 * 60_000;
 
 export interface Mutant {
   name: string;
@@ -93,7 +97,16 @@ function run(mutant: Mutant): Promise<Outcome> {
   return new Promise((done) => {
     execFile(
       'pnpm',
-      ['exec', 'vitest', 'run', '--project', 'simulation', SCENARIO],
+      [
+        'exec',
+        'vitest',
+        'run',
+        '--project',
+        'simulation',
+        `--testTimeout=${RUN_LIMIT_MS - 60_000}`,
+        `--hookTimeout=${RUN_LIMIT_MS - 60_000}`,
+        SCENARIO,
+      ],
       {
         cwd: CHECKOUT,
         env: { ...process.env, SIM_MUTANT: mutant.path, SIM_ONLY: mutant.tests.join(',') },

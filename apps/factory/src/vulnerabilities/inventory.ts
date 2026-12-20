@@ -1,38 +1,14 @@
 /**
- * The list of what a repository runs or pins, worked out from a checkout of it: each item the daily scan reads, with the
- * file and line of the pin that brings it, where its alerts are located.
+ * The list of what a repository runs or pins, worked out from a checkout of it: each item the daily scan reads, once,
+ * at the file and line of the first pin that brings it, where its alerts are located. That is every lockfile git
+ * tracks, our images and every other the rendered local overlay runs, the charts it installs and Argo CD's own, the
+ * k3s release and k3d's images, each Dockerfile's stages, and what the workflows and the scripts they run start.
  *
  *     node apps/factory/src/vulnerabilities/inventory.ts <checkout> [--json]   the list, as a table or as JSON
  *     node apps/factory/src/vulnerabilities/inventory.ts --unlisted <checkout>  every pin the list does not read
  *
- * It reads, in this order, and lists an item once, at the first source that brings it:
- *
- * - each lockfile git tracks, at any depth, fixtures included: `pnpm-lock.yaml`, and a branch's `pnpm-lock.<name>.yaml`,
- *   as the lockfile gate reads them (gates/lockfile-scan.ts), since whatever points pnpm at one (`lockfileDir` in
- *   `pnpm-workspace.yaml`, a flag, a variable, a branch) can make a frozen install read it. One git tracks as anything
- *   but a regular file, which pnpm would follow, is an item the scan cannot read;
- * - each image of ours the local overlay pins (`deploy/overlays/local/*image/kustomization.yaml`), with the identity
- *   that signed it, `build.yml` on its repository's `main`;
- * - each other image `kustomize build deploy/overlays/local` runs, with CI's copy of it where `scripts/ci-images.sh`
- *   keeps one, for the scan to ask `ci-images.sh resolve` for;
- * - each Helm chart an Application in the rendered overlay installs, at its `targetRevision`, with the values files its
- *   `$values` source names, and Argo CD's own chart, at the Makefile's `ARGOCD_CHART`, with the values it installs with,
- *   for the scan to render with `helm template`; and each tag or digest one of those values files sets for an image by
- *   digest, a pin of that chart's item (`pins`), where the image's alerts are located;
- * - the k3s node image `deploy/k3d/cluster.yaml` names, the release whose `k3s-images.txt` lists the images k3s runs,
- *   for the scan to fetch, and the load balancer and tools images k3d starts beside it, at the version mise.lock holds;
- * - each stage of each tracked Dockerfile that names an image rather than an earlier stage;
- * - each image the workflows start: those a workflow names by digest or as a job's `image:`, `container:` or
- *   `docker://` action, those its Dockerfiles under `deploy/images/` pin (Trivy's), and those the scripts it runs name
- *   (ZAP's). The Postgres service and the Playwright container come through `ci-images.sh` from pins already listed.
- *
- * `--unlisted` names, and exits 1 for, every reference by digest in a tracked file outside prose and test fixtures,
- * every `image:` in the rendered overlay, every Application with a chart and every `FROM` that the list does not read,
- * so a new kind of pin is caught rather than left unscanned.
- *
- * The checkout is data: nothing in it runs, and a tracked symbolic link is not followed. Node runs this with no
- * dependencies, from a sparse checkout of this repository, and reads YAML through `yq`; `kustomize` renders the overlay,
- * with no plugins, Helm or exec functions (both from this repository's mise.toml).
+ * `--unlisted` exits 1 for any, so a new kind of pin is caught rather than left unscanned. The checkout is data: nothing
+ * in it runs, a tracked symbolic link is not followed, and YAML is read through `yq` and `kustomize`, with no plugins.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -70,16 +46,12 @@ export interface Item {
   /** For an image of ours, the identity that signed it: `build.yml` on its repository's `main`, as signatures.ts has it. */
   signer?: string | undefined;
   /**
-   * CI's copy of a third-party image, by digest, as `scripts/ci-images.sh` names it (`ciCopy`, or `clusterCopy` for an
-   * image the cluster runs): what the scan reads first, falling back to the image's own registry when the copy is not
-   * there (caches.yml copies the factory's pins and the cluster's images alone).
+   * CI's copy of a third-party image, by digest, as `scripts/ci-images.sh` names it (`ciCopy`, or `clusterCopy`): what
+   * the scan reads first, falling back to the image's own registry when caches.yml has made no copy.
    */
   ci?: string | undefined;
   chart?: Chart;
-  /**
-   * For a chart, each image its values files pin by digest (`tag: 2.14.3@sha256:…`, or `digest: sha256:…`): the file and
-   * line, and the digest the rendered image carries, so moving one is a pin's line, and nothing the list cannot see.
-   */
+  /** For a chart, each image its values files pin by digest (`tag: 2.14.3@sha256:…`, `digest: sha256:…`): a pin's line. */
   pins?: ValuePin[];
   /** For the k3s release, the list of the images it runs, an asset of its GitHub release. */
   list?: string;
@@ -156,10 +128,9 @@ export function ciCopy(reference: string) {
 }
 
 /**
- * Where caches.yml copies the images the cluster runs, by the registry each comes from, for the platform check's cluster
- * (`scripts/ci-images.sh cluster`): deploy/k3d/ci-registries.yaml's rewrites, which a test holds these to. Written here,
- * not read from the checkout, which is data: a checkout that could name the copies could have the scan read an image of
- * its choosing in place of the one the cluster runs.
+ * Where caches.yml copies the images the cluster runs, by registry (`scripts/ci-images.sh cluster`): deploy/k3d/
+ * ci-registries.yaml's rewrites, which a test holds these to. Written here, not read from the checkout, which is data
+ * and could otherwise have the scan read an image of its choosing in place of the one the cluster runs.
  */
 const CLUSTER_COPIES: Readonly<Record<string, string>> = {
   'docker.io': 'docker',
@@ -171,8 +142,7 @@ const CLUSTER_COPIES: Readonly<Record<string, string>> = {
 
 /**
  * CI's copy of an image the cluster runs, as `scripts/ci-images.sh cluster` makes it: by digest for one pinned by digest,
- * which is the image byte for byte, and otherwise at its tag, which is what the tag named when the copy was last made
- * (caches.yml, daily). Undefined for an image from a registry it copies nothing from, GHCR's own among them.
+ * and otherwise at its tag as it was at the last daily copy. Undefined for a registry it copies nothing from, GHCR's.
  */
 export function clusterCopy(reference: string) {
   const { repository, tag, digest } = splitReference(reference);
@@ -192,20 +162,15 @@ export function clusterCopy(reference: string) {
 /** Whether a copy is by digest, and so the image itself: what the scan reads first. */
 export const byDigest = (reference: string) => splitReference(reference).digest !== undefined;
 
-/**
- * The identity `build.yml` on main signs an image of ours with, for the factory's and the app's images in GHCR alone:
- * the pipeline apps/factory/src/github/signatures.ts verifies, for the two repositories (../repositories.ts), as the
- * review gate trusts them. Any other image has no signer the scan can verify, and none is named.
- */
+/** The identity `build.yml` on main signs the two repositories' images in GHCR with (github/signatures.ts); no other. */
 export function signerOf(image: string) {
   const repository = repositoryOfImage(image);
   return repository && `https://github.com/${repository}/.github/workflows/build.yml@refs/heads/main`;
 }
 
 /**
- * A lockfile pnpm may install from: `pnpm-lock.yaml`, or a branch's `pnpm-lock.<name>.yaml`. The lockfile gate's
- * LOCKFILE, which a test holds this to: the coverage job imports this module and checks out no gate, or the policy the
- * gate imports.
+ * A lockfile pnpm may install from: `pnpm-lock.yaml`, or a branch's `pnpm-lock.<name>.yaml`. A copy of the lockfile
+ * gate's LOCKFILE, which a test holds this to, as the coverage job checks out no gate.
  */
 export const LOCKFILE = /(^|\/)pnpm-lock(\.[^/]+)?\.yaml$/;
 
@@ -331,46 +296,43 @@ function chartSources(manifests: Manifest[]) {
     });
 }
 
-/**
- * The lockfiles pnpm installs where they lie, which coverage and the dependency graph install: each `pnpm-lock.yaml`
- * git tracks as a regular file, outside prose and fixtures. The list itself has every lockfile (inventory below), and
- * the scan holds Trivy to every package each lists.
- */
+/** The lockfiles coverage and the dependency graph install: each tracked `pnpm-lock.yaml` outside prose and fixtures. */
 export function lockfiles(root: string) {
   return new Checkout(root).files.filter((file) => /(^|\/)pnpm-lock\.yaml$/.test(file) && !isFixture(file));
 }
 
-/** The list, and what it read along the way that `--unlisted` compares with it. */
-export function inventory(root: string) {
-  const checkout = new Checkout(root);
-  const items: Item[] = [];
-  const seen = new Set<string>();
-  const unplaced: Unlisted[] = [];
-  const add = (item: Item) => {
+/** The list as it is made: each item once, at the first source that brings it, and what no file was found to pin. */
+class Listing {
+  readonly items: Item[] = [];
+  readonly seen = new Set<string>();
+  readonly unplaced: Unlisted[] = [];
+
+  add(item: Item): void {
     const key = item.image ? identity(item.image) : `${item.kind} ${item.name} ${item.file}:${item.line}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    items.push(item);
-  };
-  const unread = (reference: string, why: string) =>
-    unplaced.push({ file: 'deploy/overlays/local', line: 0, reference, why });
-  // Prose and test fixtures bring in nothing that runs.
-  const tracked = checkout.files.filter((file) => !isFixture(file));
+    if (this.seen.has(key)) return;
+    this.seen.add(key);
+    this.items.push(item);
+  }
 
-  // Lockfiles, every one git tracks, fixtures and branches' included.
+  /** Something the rendered overlay runs that no file was found to pin. */
+  unread(reference: string, why: string): void {
+    this.unplaced.push({ file: 'deploy/overlays/local', line: 0, reference, why });
+  }
+}
+
+/** Lockfiles, every one git tracks, fixtures and branches' included, and those git tracks that the scan cannot read. */
+function listLockfiles(checkout: Checkout, list: Listing): void {
   for (const file of checkout.files.filter((file) => LOCKFILE.test(file)))
-    add({ kind: 'lockfile', name: file, file, line: 1 });
+    list.add({ kind: 'lockfile', name: file, file, line: 1 });
+  const irregular = 'a lockfile git tracks as something other than a regular file, which pnpm would follow';
   for (const file of checkout.irregularLockfiles)
-    unplaced.push({
-      file,
-      line: 0,
-      reference: file,
-      why: 'a lockfile git tracks as something other than a regular file, which pnpm would follow',
-    });
+    list.unplaced.push({ file, line: 0, reference: file, why: irregular });
   for (const file of checkout.missingLockfiles)
-    unplaced.push({ file, line: 0, reference: file, why: 'a lockfile git tracks that is not in the checkout' });
+    list.unplaced.push({ file, line: 0, reference: file, why: 'a lockfile git tracks that is not in the checkout' });
+}
 
-  // Images of ours, as the local overlay pins them.
+/** Images of ours, as the local overlay pins them. */
+function listOurs(checkout: Checkout, tracked: string[], list: Listing): void {
   for (const file of tracked.filter((file) =>
     /^deploy\/overlays\/local\/([a-z0-9-]+-)?image\/kustomization\.yaml$/.test(file),
   )) {
@@ -379,48 +341,61 @@ export function inventory(root: string) {
       if (!image.newName || !image.digest) continue;
       const reference = `${image.newName}@${image.digest}`;
       const line = checkout.lineOf(file, (text) => text.includes(image.digest ?? ''));
-      add({ kind: 'ours', name: reference, file, line, image: reference, signer: signerOf(image.newName) });
+      list.add({ kind: 'ours', name: reference, file, line, image: reference, signer: signerOf(image.newName) });
     }
   }
+}
 
-  // Third-party images and charts, from the rendered overlay: each image at the `image:` line in deploy/ that writes
-  // it, not in a chart's values, which the chart's own rendering reads.
-  const { text, manifests } = checkout.rendered();
-  const charts = chartSources(manifests);
-  const values = new Set(charts.flatMap((chart) => chart.values));
-  const deployFiles = tracked.filter((file) => file.startsWith('deploy/') && !values.has(file));
+/** The first `image:` line of `files` that writes a reference. */
+function placeImage(checkout: Checkout, files: string[], reference: string) {
+  for (const file of files) {
+    const line = checkout.lineOf(file, (text) => IMAGE_LINE.exec(text)?.[1] === reference);
+    if (line) return { file, line };
+  }
+  return undefined;
+}
+
+/** Third-party images the rendered overlay runs, each at the first `image:` line of `files` that writes it. */
+function listThirdParty(checkout: Checkout, text: string, files: string[], list: Listing): void {
   for (const line of text.split('\n')) {
     const reference = IMAGE_LINE.exec(line)?.[1];
-    if (!reference || seen.has(identity(reference))) continue;
-    let placed: { file: string; line: number } | undefined;
-    for (const file of deployFiles) {
-      const at = checkout.lineOf(file, (text) => IMAGE_LINE.exec(text)?.[1] === reference);
-      if (at) {
-        placed = { file, line: at };
-        break;
-      }
-    }
-    if (placed)
-      add({
-        kind: 'third-party',
-        name: reference,
-        ...placed,
-        image: reference,
-        // Every one is pinned by digest: its copy is the image, as Docker's official images' and Playwright's are.
-        ci: ciCopy(reference) ?? (byDigest(reference) ? clusterCopy(reference) : undefined),
-      });
-    else unread(reference, 'rendered, but pinned in no file');
-  }
-  for (const { application, name, namespace, source, values } of charts) {
-    const placed = placeApplication(checkout, deployFiles, application, source);
+    if (!reference || list.seen.has(identity(reference))) continue;
+    const placed = placeImage(checkout, files, reference);
     if (!placed) {
-      unread(`Application ${name}`, 'its chart is pinned in no file');
+      list.unread(reference, 'rendered, but pinned in no file');
       continue;
     }
-    const pins = values
-      .filter((file) => tracked.includes(file))
-      .flatMap((file) => valuePins(file, checkout.lines(file)));
-    add({
+    list.add({
+      kind: 'third-party',
+      name: reference,
+      ...placed,
+      image: reference,
+      // Every one is pinned by digest: its copy is the image, as Docker's official images' and Playwright's are.
+      ci: ciCopy(reference) ?? (byDigest(reference) ? clusterCopy(reference) : undefined),
+    });
+  }
+}
+
+/** The pins by digest in a chart's values files that the checkout tracks. */
+const chartPins = (checkout: Checkout, tracked: string[], values: string[]) =>
+  values.filter((file) => tracked.includes(file)).flatMap((file) => valuePins(file, checkout.lines(file)));
+
+/** Each chart the rendered overlay's Applications install, at the `targetRevision` in `files` that pins it. */
+function listCharts(
+  checkout: Checkout,
+  tracked: string[],
+  files: string[],
+  charts: ReturnType<typeof chartSources>,
+  list: Listing,
+): void {
+  for (const { application, name, namespace, source, values } of charts) {
+    const placed = placeApplication(checkout, files, application, source);
+    if (!placed) {
+      list.unread(`Application ${name}`, 'its chart is pinned in no file');
+      continue;
+    }
+    const pins = chartPins(checkout, tracked, values);
+    list.add({
       kind: 'chart',
       name,
       ...placed,
@@ -436,61 +411,64 @@ export function inventory(root: string) {
       ...(pins.length ? { pins } : {}),
     });
   }
+}
+
+/** Argo CD's own chart, at the Makefile's pin, whose values files join those the charts render with. */
+function listArgoCD(checkout: Checkout, tracked: string[], values: Set<string>, list: Listing): void {
   const argocd = argoCD(checkout);
-  if (argocd === 'unread')
-    unplaced.push({
-      file: 'Makefile',
-      line: 0,
-      reference: 'ARGOCD_CHART',
-      why: 'no helm command installs it as the list reads one',
-    });
-  else if (argocd) {
-    const pins = (argocd.chart?.values ?? [])
-      .filter((file) => tracked.includes(file))
-      .flatMap((file) => valuePins(file, checkout.lines(file)));
-    add(pins.length ? { ...argocd, pins } : argocd);
-    for (const file of argocd.chart?.values ?? []) values.add(file);
+  if (argocd === 'unread') {
+    const why = 'no helm command installs it as the list reads one';
+    list.unplaced.push({ file: 'Makefile', line: 0, reference: 'ARGOCD_CHART', why });
+    return;
   }
+  if (!argocd) return;
+  const pins = chartPins(checkout, tracked, argocd.chart?.values ?? []);
+  list.add(pins.length ? { ...argocd, pins } : argocd);
+  for (const file of argocd.chart?.values ?? []) values.add(file);
+}
 
-  // The cluster k3d makes: its k3s node, the images k3s runs, and k3d's own beside it.
-  if (tracked.includes('deploy/k3d/cluster.yaml')) {
-    const file = 'deploy/k3d/cluster.yaml';
-    const line = checkout.lineOf(file, (text) => /^image:/.test(text));
-    const node = IMAGE_LINE.exec(checkout.lines(file)[line - 1] ?? '')?.[1];
-    if (node) {
-      add({ kind: 'k3s', name: node, file, line, image: node });
-      // k3s tags its image v1.37.1-k3s1 for its release v1.37.1+k3s1, a tag Docker cannot write.
-      const release = tagOf(node)?.replace(/-(k3s\d+)$/, '+$1');
-      if (release)
-        add({
-          kind: 'k3s-release',
-          name: `k3s ${release}`,
-          file,
-          line,
-          list: `https://github.com/k3s-io/k3s/releases/download/${encodeURIComponent(release)}/k3s-images.txt`,
-        });
+/** The cluster k3d makes: its k3s node, the images k3s runs, and k3d's own beside it. */
+function listCluster(checkout: Checkout, tracked: string[], list: Listing): void {
+  const file = 'deploy/k3d/cluster.yaml';
+  if (!tracked.includes(file)) return;
+  const line = checkout.lineOf(file, (text) => /^image:/.test(text));
+  const node = IMAGE_LINE.exec(checkout.lines(file)[line - 1] ?? '')?.[1];
+  if (node) {
+    list.add({ kind: 'k3s', name: node, file, line, image: node });
+    // k3s tags its image v1.37.1-k3s1 for its release v1.37.1+k3s1, a tag Docker cannot write.
+    const release = tagOf(node)?.replace(/-(k3s\d+)$/, '+$1');
+    if (release)
+      list.add({
+        kind: 'k3s-release',
+        name: `k3s ${release}`,
+        file,
+        line,
+        list: `https://github.com/k3s-io/k3s/releases/download/${encodeURIComponent(release)}/k3s-images.txt`,
+      });
+  }
+  if (!tracked.includes('mise.lock')) return;
+  const tool = checkout.lineOf('mise.lock', (text) => text.trim() === '[[tools.k3d]]');
+  const at = tool ? checkout.lineOf('mise.lock', (text) => /^version = /.test(text), tool) : 0;
+  const version = /^version = "([^"]+)"/.exec(checkout.lines('mise.lock')[at - 1] ?? '')?.[1];
+  if (version)
+    for (const image of ['k3d-proxy', 'k3d-tools']) {
+      const reference = `ghcr.io/k3d-io/${image}:${version}`;
+      list.add({ kind: 'k3d', name: reference, file: 'mise.lock', line: at, image: reference });
     }
-  }
-  if (tracked.includes('mise.lock') && tracked.includes('deploy/k3d/cluster.yaml')) {
-    const tool = checkout.lineOf('mise.lock', (text) => text.trim() === '[[tools.k3d]]');
-    const line = tool ? checkout.lineOf('mise.lock', (text) => /^version = /.test(text), tool) : 0;
-    const version = /^version = "([^"]+)"/.exec(checkout.lines('mise.lock')[line - 1] ?? '')?.[1];
-    if (version)
-      for (const image of ['k3d-proxy', 'k3d-tools']) {
-        const reference = `ghcr.io/k3d-io/${image}:${version}`;
-        add({ kind: 'k3d', name: reference, file: 'mise.lock', line, image: reference });
-      }
-  }
+}
 
-  // Dockerfiles: their stages that name an image. Those under deploy/images/ are images the workflows start.
+/** Dockerfiles: their stages that name an image. Those under deploy/images/ are images the workflows start. */
+function listDockerfiles(checkout: Checkout, tracked: string[], list: Listing): void {
   for (const file of tracked.filter(isDockerfile)) {
     const kind: Kind = file.startsWith('deploy/images/') ? 'workflow' : 'dockerfile';
     // A FROM built from an ARG names no image until it is built, so it is not read: --unlisted names it.
     for (const stage of stages(checkout.lines(file)).filter((stage) => !stage.image.includes('$')))
-      add({ kind, name: stage.image, file, line: stage.line, image: stage.image, ci: ciCopy(stage.image) });
+      list.add({ kind, name: stage.image, file, line: stage.line, image: stage.image, ci: ciCopy(stage.image) });
   }
+}
 
-  // What the workflows start by name: in the workflows themselves, and in the scripts they run.
+/** What the workflows start by name: in the workflows themselves, and in the scripts they run. */
+function listWorkflows(checkout: Checkout, tracked: string[], list: Listing): void {
   const workflows = tracked.filter((file) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(file));
   for (const file of [...workflows, ...CI_SCRIPTS.filter((file) => tracked.includes(file))]) {
     const named = workflows.includes(file) ? workflowImages(yaml(checkout.lines(file).join('\n'))[0]) : [];
@@ -503,11 +481,32 @@ export function inventory(root: string) {
         ),
       ];
       for (const reference of found)
-        add({ kind: 'workflow', name: reference, file, line: index + 1, image: reference, ci: ciCopy(reference) });
+        list.add({ kind: 'workflow', name: reference, file, line: index + 1, image: reference, ci: ciCopy(reference) });
     });
   }
+}
 
-  return { items, checkout, text, unplaced, values };
+/** The list, and what it read along the way that `--unlisted` compares with it. */
+export function inventory(root: string) {
+  const checkout = new Checkout(root);
+  const list = new Listing();
+  // Prose and test fixtures bring in nothing that runs.
+  const tracked = checkout.files.filter((file) => !isFixture(file));
+  listLockfiles(checkout, list);
+  listOurs(checkout, tracked, list);
+  // Third-party images and charts, from the rendered overlay: each image at the `image:` line in deploy/ that writes
+  // it, not in a chart's values, which the chart's own rendering reads.
+  const { text, manifests } = checkout.rendered();
+  const charts = chartSources(manifests);
+  const values = new Set(charts.flatMap((chart) => chart.values));
+  const deployFiles = tracked.filter((file) => file.startsWith('deploy/') && !values.has(file));
+  listThirdParty(checkout, text, deployFiles, list);
+  listCharts(checkout, tracked, deployFiles, charts, list);
+  listArgoCD(checkout, tracked, values, list);
+  listCluster(checkout, tracked, list);
+  listDockerfiles(checkout, tracked, list);
+  listWorkflows(checkout, tracked, list);
+  return { items: list.items, checkout, text, unplaced: list.unplaced, values };
 }
 
 interface Workflow {
@@ -591,9 +590,8 @@ function placeApplication(checkout: Checkout, files: string[], name: string, sou
 }
 
 /**
- * Argo CD's own chart, which `make up` installs with Helm before Argo CD deploys the rest: none when the Makefile has no
- * ARGOCD_CHART, and `unread` when no helm command installs it with a repository, so the list never names a chart it
- * cannot render.
+ * Argo CD's own chart, which `make up` installs with Helm: none when the Makefile has no ARGOCD_CHART, and `unread`
+ * when no helm command installs it with a repository, so the list never names a chart it cannot render.
  */
 function argoCD(checkout: Checkout): Item | 'unread' | undefined {
   if (!checkout.files.includes('Makefile')) return undefined;

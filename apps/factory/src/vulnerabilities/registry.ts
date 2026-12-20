@@ -1,9 +1,8 @@
 /**
  * An image's registry, read as data by an anonymous reader: what a tag's digest is now, and which release of Node an
- * image at a digest runs; and which images run Node or are one release with a library, and how long mise waits for a
- * release. The daily scan reads it
- * (deadlines.ts), and the pin step (apps/runner/src/pins.ts, whose image copies this file alone), so the two
- * read one answer the same way. Node runs this with no dependencies, from a sparse checkout of this repository.
+ * image at a digest runs; and which images run Node or are one release with a library. The daily scan reads it
+ * (deadlines.ts), and the pin step (apps/runner/src/pins.ts, whose image copies this file alone), so the two read one
+ * answer the same way. Node runs this with no dependencies, from a sparse checkout of this repository.
  */
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
@@ -14,10 +13,9 @@ export type Get = (url: string, init?: RequestInit) => Promise<Response>;
 
 /**
  * The kinds of refusal the pin step gives a move (apps/runner/src/pins.ts), by what will make the move go: a release
- * inside the days the step holds it to, one published with weaker provenance than the release before, an install
- * script not allowed, a copy only an override would move, a routine update pnpm resolved to a newer release than the
- * scan listed, a release mise could not lock, a registry that did not answer; and anything else. The store's word
- * for each is the same (`PIN_REFUSALS`, packages/events/src/vocabulary.ts).
+ * too young, weaker provenance, an install script not allowed, a copy only an override would move, pnpm resolving past
+ * the scan's target, a release mise could not lock, a registry that did not answer; and anything else. The store's
+ * word for each is the same (`PIN_REFUSALS`, packages/events/src/vocabulary.ts).
  */
 export const REFUSAL_KINDS = [
   'young',
@@ -32,11 +30,9 @@ export const REFUSAL_KINDS = [
 export type RefusalKind = (typeof REFUSAL_KINDS)[number];
 
 /**
- * The kind of a refusal for a registry's answer that is not the thing asked for: `unanswered` where the registry
- * gave no answer of its own, a failure of its own (5xx) or a wait it asks for, which a later run may be given. A wait
- * is a 429, or a 403 that says so as GitHub's rate limits do: none of its allowance left (`x-ratelimit-remaining:
- * 0`), or a time to come back after (`retry-after`). Anything else, a 404, a sign-in it wants or any other 403 among
- * them, is an answer, and `other`.
+ * The kind of a refusal for a registry's answer that is not the thing asked for: `unanswered`, which a later run may
+ * be given, for a failure of its own (5xx), a 429, or a 403 that asks for a wait as GitHub's rate limits do
+ * (`x-ratelimit-remaining: 0` or `retry-after`); anything else, a 404 or a sign-in among them, is `other`.
  */
 export function kindAt(response: Pick<Response, 'status' | 'headers'>): RefusalKind {
   const { status, headers } = response;
@@ -47,8 +43,7 @@ export function kindAt(response: Pick<Response, 'status' | 'headers'>): RefusalK
 
 /**
  * A way to a registry whose failure to answer at all (no connection, no name, a time run out) is the step's refusal,
- * `unanswered`, naming the host alone: the step's `get` is made with it (scripts/derive.ts), so nothing a registry
- * does not say is a failure of no kind.
+ * `unanswered`, naming the host alone (scripts/derive.ts makes the step's `get` with it).
  */
 export const refusingNoAnswer =
   (get: Get): Get =>
@@ -61,19 +56,12 @@ export const refusingNoAnswer =
     }
   };
 
-const hostOf = (url: string): string => {
-  try {
-    return new URL(url).host;
-  } catch {
-    return 'A registry';
-  }
-};
+const hostOf = (url: string): string => (URL.canParse(url) ? new URL(url).host : 'A registry');
 
 /**
- * The step will not write this move, and says why: the work item fails its step, as any other failure. Its words are
- * for a person. What kind of refusal it is (`kind`) is said where it is thrown, every time, `other` where it is none of
- * the rest, and nothing reads the words for it; `past` is the releases pnpm took past a routine update's target, of a
- * `resolved` one alone.
+ * The step will not write this move, and says why, in words for a person: the work item fails its step. Its `kind` is
+ * said where it is thrown, so nothing reads the words for it; `past`, of a `resolved` one alone, is the releases pnpm
+ * took past the scan's target.
  */
 export class PinsRefused extends Error {
   override name = 'PinsRefused';
@@ -108,16 +96,14 @@ export const libraryOf = (image: string): readonly string[] | undefined =>
   Object.hasOwn(LIBRARIES, image) ? LIBRARIES[image] : undefined;
 
 /**
- * Whether an image's move brings another pin with it, which the pin step moves in the same change (apps/runner/src/
- * pins.ts's `moveImage`): the Node it runs, or its library. The one test of a move the pin step makes whole rather than
- * a pin's line alone.
+ * Whether an image's move brings another pin with it, the Node it runs or its library, which the pin step moves in the
+ * same change (apps/runner/src/pins.ts's `moveImage`) rather than at a pin's line alone.
  */
 export const bringsPins = (image: string): boolean => runsNode(image) || libraryOf(image) !== undefined;
 
 /**
- * When a GitHub release's downloads became what they are, as its releases API gives it: the later of its
- * `published_at` and each asset's `updated_at`, since a maintainer can upload an asset again to a release published
- * long before. Nothing for a release not published.
+ * When a GitHub release's downloads became what they are: the later of its `published_at` and each asset's
+ * `updated_at`, since a maintainer can upload an asset again long after. Nothing for a release not published.
  */
 export function releasedAt(release: { published_at?: unknown; assets?: unknown }): string | undefined {
   if (typeof release.published_at !== 'string' || Number.isNaN(Date.parse(release.published_at))) return undefined;
@@ -228,11 +214,10 @@ const RELEASE_URL = /https:\/\/nodejs\.org\/download\/release\/v(\d+\.\d+\.\d+)\
 
 /**
  * The Node release an image runs, at a digest, read from the registry as data and never run: its configuration's
- * `NODE_VERSION`, as Node's own images set it, or else the release its `bin/node` names, as each of Node's builds
- * does in `process.release` (distroless's images set nothing in their configuration). Linux on amd64's image, which
- * runs the release every platform's does. Each layer is read, the last first, until one holds `bin/node`. Everything
- * is read by its digest, and each manifest, configuration and layer is held to it, so what decides the release is the
- * image at that digest and no other answer of its registry's.
+ * `NODE_VERSION`, as Node's own images set it, or else the release its `bin/node` names in `process.release`, read from
+ * its layers, the last first (distroless's set nothing in their configuration). Linux on amd64's image, which runs the
+ * release every platform's does. Every manifest, configuration and layer is held to its digest, so what decides the
+ * release is the image at that digest and no other answer of its registry's.
  */
 export async function nodeInImage(image: string, digest: string, get: Get): Promise<string> {
   let manifest = (await registryJson(image, `manifests/${digest}`, get)) as Manifest;
@@ -261,6 +246,67 @@ export async function nodeInImage(image: string, digest: string, get: Get): Prom
   throw new PinsRefused(`${image}@${digest} names no Node release the pin step can read.`, 'other');
 }
 
+/** A ustar header's field, up to its first NUL. */
+const field = (header: Buffer, start: number, length: number) =>
+  header
+    .subarray(start, start + length)
+    .toString('utf8')
+    .replace(/\0.*$/s, '');
+
+/**
+ * A tar read as it streams, between chunks: what is left of the entry in hand and then of its padding to 512 bytes, and
+ * whether the entry is `bin/node` (`tail` keeps the end of its last chunk, so a URL split across two is found), or a
+ * GNU long name (`L`) or pax header (`x`) that names the entry after it.
+ */
+class TarCursor {
+  left = 0;
+  padding = 0;
+  reading = false;
+  tail = '';
+  meta: string | undefined;
+  metaText = '';
+  longName: string | undefined;
+  /** The release `bin/node` names, once its bytes have shown it. */
+  found: string | undefined;
+
+  /** Takes what it can of the entry in hand, or else its padding, from `pending`, and gives back the rest. */
+  take(pending: Buffer): Buffer {
+    const take = Math.min(this.left > 0 ? this.left : this.padding, pending.length);
+    if (this.left <= 0) {
+      this.padding -= take;
+      return pending.subarray(take);
+    }
+    const part = pending.subarray(0, take);
+    if (this.reading) {
+      const text = this.tail + part.toString('latin1');
+      this.found = RELEASE_URL.exec(text)?.[1];
+      if (this.found) return pending;
+      this.tail = text.slice(-120);
+    } else if (this.meta) this.metaText += part.toString('utf8');
+    this.left -= take;
+    if (this.left > 0) return pending.subarray(take);
+    if (this.meta === 'L') this.longName = this.metaText.replace(/\0.*$/s, '');
+    if (this.meta === 'x') this.longName = /(?:^|\n)\d+ path=([^\n]*)\n/.exec(this.metaText)?.[1] ?? this.longName;
+    [this.meta, this.metaText, this.reading] = [undefined, '', false];
+    return pending.subarray(take);
+  }
+
+  /** Starts the entry a header names: its size, its padding, and what kind of entry it is. */
+  header(header: Buffer): void {
+    const size = Number.parseInt(field(header, 124, 12).trim() || '0', 8);
+    const type = field(header, 156, 1) || '0';
+    const prefix = header.subarray(257, 262).toString('latin1') === 'ustar' ? field(header, 345, 155) : '';
+    const name = this.longName ?? (prefix ? `${prefix}/${field(header, 0, 100)}` : field(header, 0, 100));
+    this.longName = undefined;
+    this.left = Number.isFinite(size) ? size : 0;
+    this.padding = (512 - (this.left % 512)) % 512;
+    this.meta = type === 'L' || type === 'x' ? type : undefined;
+    this.reading =
+      this.left > 0 && (type === '0' || type === '7') && /(^|\/)bin\/node$/.test(name.replace(/^\.\//, ''));
+    this.tail = '';
+  }
+}
+
 /**
  * The release a tar's `bin/node` names, read as the tar streams, or nothing when it has none. Each entry's header is
  * read for its name (a GNU long name, a pax `path`, or a ustar prefix and name) and size; `bin/node`'s bytes are read
@@ -269,68 +315,22 @@ export async function nodeInImage(image: string, digest: string, get: Get): Prom
 export async function nodeInTar(stream: Readable, gzipped: boolean): Promise<string | undefined> {
   const source = gzipped ? stream.pipe(createGunzip()) : stream;
   if (source !== stream) stream.on('error', (error) => source.destroy(error));
+  const cursor = new TarCursor();
   let pending: Buffer = Buffer.alloc(0);
-  /** What is left of the entry in hand, then its padding to the next 512 bytes. */
-  let left = 0;
-  let padding = 0;
-  let reading = false;
-  let tail = '';
-  let longName: string | undefined;
-  let longNext = false;
-  let paxNext = false;
-  let pax = '';
   try {
     for await (const chunk of source as AsyncIterable<Buffer>) {
       pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
       while (pending.length) {
-        if (left > 0) {
-          const take = Math.min(left, pending.length);
-          const part = pending.subarray(0, take);
-          if (reading) {
-            const text = tail + part.toString('latin1');
-            const m = RELEASE_URL.exec(text);
-            if (m) return m[1];
-            tail = text.slice(-120);
-          } else if (longNext || paxNext) pax += part.toString('utf8');
-          pending = pending.subarray(take);
-          left -= take;
-          if (left === 0) {
-            if (longNext) longName = pax.replace(/\0.*$/s, '');
-            if (paxNext) longName = /(?:^|\n)\d+ path=([^\n]*)\n/.exec(pax)?.[1] ?? longName;
-            if (longNext || paxNext) pax = '';
-            longNext = false;
-            paxNext = false;
-            reading = false;
-          }
-          continue;
-        }
-        if (padding > 0) {
-          const take = Math.min(padding, pending.length);
-          pending = pending.subarray(take);
-          padding -= take;
+        if (cursor.left > 0 || cursor.padding > 0) {
+          pending = cursor.take(pending);
+          if (cursor.found) return cursor.found;
           continue;
         }
         if (pending.length < 512) break;
         const header = pending.subarray(0, 512);
         pending = pending.subarray(512);
         if (header.every((byte) => byte === 0)) return undefined;
-        const field = (start: number, length: number) =>
-          header
-            .subarray(start, start + length)
-            .toString('utf8')
-            .replace(/\0.*$/s, '');
-        const size = Number.parseInt(field(124, 12).trim() || '0', 8);
-        const type = field(156, 1) || '0';
-        const prefix = header.subarray(257, 262).toString('latin1') === 'ustar' ? field(345, 155) : '';
-        const name = longName ?? (prefix ? `${prefix}/${field(0, 100)}` : field(0, 100));
-        longName = undefined;
-        left = Number.isFinite(size) ? size : 0;
-        padding = (512 - (left % 512)) % 512;
-        longNext = type === 'L';
-        paxNext = type === 'x';
-        reading = (type === '0' || type === '7') && /(^|\/)bin\/node$/.test(name.replace(/^\.\//, ''));
-        tail = '';
-        if (left === 0 && reading) reading = false;
+        cursor.header(header);
       }
     }
     return undefined;

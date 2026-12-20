@@ -1,44 +1,14 @@
 /**
- * The pin watch's guard (`pins.ts`): what lets a commit onto `factory/pin/<files>` replace the version or digest at each
- * pin of the moves it carries, and write the files the scan's pin step made for them where a move writes them, and
- * refuses everything else. It is the guard, not the watch's good behaviour, that holds "nothing
- * else": `commitPins` is the one action that writes a pin branch (`branches.ts`), and it writes only what this gives
- * back, worked out here from the repository itself, never from the file text its caller read.
- *
- * A commit is let through only when all of these hold, and refused, before GitHub is asked to write, otherwise:
- *
- * - **Its branch** is `factory/pin/<files>`, one plain segment made from the files its moves pin (`pinBranchFor`):
- *   nothing that could reach outside it.
- * - **Its pins** are at most `MAX_PINS`, no two at one line, each in a plain path (`plainPath`), none under `.github/` or
- *   `policy/`, in a lockfile, or in mise's files, which only the pin step writes (below). Of the Makefile, the one
- *   line that pins Argo CD's chart (`makefilePin`), and no other.
- * - **Each pin's file** is an ordinary file in the tree of `main`'s head, as git's own tree names it (a symbolic link,
- *   a submodule or a folder is refused), and of the commit the scan read.
- * - **Each pin's line** is the same at `main`'s head as at the commit the scan read: a line that has changed since
- *   is not the pin the scan named.
- * - **What it pins** before and after is a version, or a tag and its digest, as the scan's grammar writes a target
- *   (`fixes.ts`'s `readTarget`), the same shape on both sides, and different.
- * - **The line** holds what it pins before exactly once, as a word of its own, and the commit's line is that line with
- *   that span alone replaced.
- *
- * A move no pin's line writes (a lockfile's package, what mise pins) is made by the pin step in the scan's run, and
- * its commit carries the files that step wrote, whole (github/made.ts), each one its group's moves write, which the
- * watch holds them to before it asks (`strays`). The guard cannot make them itself, and holds each to what a move
- * writes in it:
- *
- * - **Each such file** is one the step writes (`madeFile`): a pnpm lockfile, a manifest, mise's two files, or a
- *   Dockerfile whose `FROM`s an image's move writes with what it brings; of the files CODEOWNERS gives a person, only
- *   mise's and a pin's place (`ownedPinPlace`); never under `.github/` or `policy/`, and never a file the commit's edits
- *   also write.
- * - **It is the same** at `main`'s head as at the commit the scan made it on, an ordinary file in both, and the commit
- *   changes it.
- * - **What changes** is what a move writes there (`madeRefusal`), and nothing that runs: a Dockerfile's `FROM`s, a
- *   manifest's ranges, a lockfile's registry packages, `mise.toml`'s Node, `mise.lock`'s tools' entries. Which
- *   versions they move to is the scan's, which the review gate makes again on main and compares, byte for byte,
- *   before anything merges.
- *
- * `main`'s head is read here, and a commit is made on it alone: one that moved since the watch read it is no refusal,
- * the watch tries again on its next pass.
+ * The pin watch's guard (`pins.ts`): what lets a commit onto `factory/pin/<files>` move the version or digest at each
+ * pin of the moves it carries, and write whole the files the scan's pin step made for them, and refuses everything
+ * else. It is the guard, not the watch's good behaviour, that holds "nothing else": `commitPins` is the one action that
+ * writes a pin branch (`branches.ts`), and it writes only what this gives back, worked out from the repository itself.
+ * A pin is a plain path outside `.github/`, `policy/`, lockfiles and mise's files, an ordinary file whose line is the
+ * same on `main` as where the scan read it, and the one span of a version, or a tag's digest, replaced with another of
+ * the same shape. A file the pin step wrote is one it writes, the same on `main` as where it was made, and changed only
+ * where a move writes (`madeRefusal`); which versions it moves to the review gate checks by making them again. In a
+ * rule of the line CODEOWNERS names, only the cluster's pins, a Dockerfile's, mise's and the Makefile's chart move.
+ * A `main` that moved since the watch read it is no refusal: the watch tries again on its next pass.
  */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -313,9 +283,142 @@ function shapeOf(text: string): { kind: 'image'; tag: string } | { kind: 'versio
     : undefined;
 }
 
-const refuse = (output: string): never => {
+function refuse(output: string): never {
   throw new PatchRefused('protected', output);
-};
+}
+
+/** Refuses a file the scan's pin step wrote that is not one it writes, or is written twice or also edited at a line. */
+function guardMadePaths(made: readonly { path: string }[], pins: readonly PinEdit[]): Set<string> {
+  const madePaths = new Set<string>();
+  for (const file of made) {
+    if (!plainPath(file.path)) refuse(`${JSON.stringify(file.path)} is not a plain path in the repository.`);
+    if (file.path.startsWith('.github/') || file.path.startsWith('policy/') || !madeFile(file.path))
+      refuse(`${file.path} is not a file the scan’s pin step writes: a lockfile, a manifest, mise’s or a Dockerfile.`);
+    if (madePaths.has(file.path)) refuse(`${file.path} is written twice in one pin move.`);
+    if (pins.some((pin) => pin.file === file.path)) refuse(`${file.path} is both edited and written whole.`);
+    madePaths.add(file.path);
+  }
+  return madePaths;
+}
+
+const shapeName = (shape: { kind: 'image' | 'version' }) => (shape.kind === 'image' ? 'digest' : 'version alone');
+
+/** Refuses a pin, by what it names alone, that is not a move of one version or one tag's digest at one line. */
+function guardPin(pin: PinEdit, places: Set<string>): void {
+  const place = `${pin.file}:${pin.line}`;
+  if (!plainPath(pin.file)) refuse(`${JSON.stringify(pin.file)} is not a plain path in the repository.`);
+  const forbidden = forbiddenPin(pin.file);
+  if (forbidden) refuse(`${pin.file} is not a pin the watch may move: ${forbidden}.`);
+  if (!Number.isInteger(pin.line) || pin.line < 1) refuse(`${place} is not a line of ${pin.file}.`);
+  if (places.has(place)) refuse(`${place} is named twice in one pin move.`);
+  places.add(place);
+  const from = shapeOf(pin.from);
+  if (!from) refuse(`${place} pins ${JSON.stringify(pin.from)}, which is not a version or a tag with its digest.`);
+  const to = shapeOf(pin.to);
+  if (!to) refuse(`${place} would pin ${JSON.stringify(pin.to)}, which is not a version or a tag with its digest.`);
+  if (from.kind !== to.kind) refuse(`${place} would pin a ${shapeName(to)} where it pinned a ${shapeName(from)}.`);
+  // A tag that is not a version keeps its name: only its digest moves, as the scan's fix for it does.
+  if (
+    from.kind === 'image' &&
+    to.kind === 'image' &&
+    from.tag !== to.tag &&
+    !(VERSIONED.test(from.tag) && VERSIONED.test(to.tag))
+  )
+    refuse(
+      `${place} would pin the tag ${to.tag} where it pinned ${from.tag}: a tag that is not a version moves its digest alone.`,
+    );
+  if (pin.from === pin.to) refuse(`${place} would pin what it pins already.`);
+}
+
+/**
+ * Refuses a pin or a written file in a rule of the line, as CODEOWNERS at main's head gives them: of those, a pin may be
+ * the cluster's, a Dockerfile's, or the Makefile's of Argo CD's chart (held to its line later), and a written file
+ * mise's or a pin's place.
+ */
+async function guardOwned(
+  repo: string,
+  commit: PinCommit,
+  source: PinSource,
+  madePaths: ReadonlySet<string>,
+): Promise<void> {
+  const owners = (await Promise.all(CODEOWNERS_PATHS.map((path) => source.file(repo, commit.base, path)))).find(
+    (found) => found !== null,
+  );
+  const owned = protectedFrom(owners?.text ?? null).filter((entry) => entry !== 'deploy/');
+  for (const pin of commit.pins)
+    if (inScope(pin.file, owned) && !ownedPinPlace(pin.file) && pin.file !== MAKEFILE)
+      refuse(`${pin.file} is a rule of the line CODEOWNERS gives a person, and holds no pin the watch moves.`);
+  for (const path of madePaths)
+    if (inScope(path, owned) && path !== 'mise.toml' && path !== 'mise.lock' && !ownedPinPlace(path))
+      refuse(`${path} is a rule of the line CODEOWNERS gives a person, and the scan’s pin step writes no such file.`);
+}
+
+/** A file at main's head and at the commit the scan read, refused unless it is an ordinary file in both. */
+async function ordinaryFile(
+  repo: string,
+  commit: PinCommit,
+  source: PinSource,
+  path: string,
+  why = '',
+): Promise<[TreeFile, TreeFile]> {
+  const both = await Promise.all([source.file(repo, commit.base, path), source.file(repo, commit.scanned, path)]);
+  for (const [at, found] of [
+    ['main', both[0]],
+    ['the commit the scan read', both[1]],
+  ] as const) {
+    if (!found) refuse(`${path} is not a file in ${at}.`);
+    else if (found.mode !== '100644' && found.mode !== '100755')
+      refuse(`${path} is not an ordinary file in ${at} (mode ${found.mode})${why}.`);
+  }
+  return both as [TreeFile, TreeFile];
+}
+
+/**
+ * A file the scan's pin step wrote, refused unless it is the same at main's head as at the commit it was made on, so
+ * what it made is made on main's file, and differs from it only by what a move writes. Its bytes are the scan's; the
+ * review gate makes them again on main.
+ */
+async function madeChange(repo: string, commit: PinCommit, source: PinSource, file: { path: string; text: string }) {
+  const [now, then] = await ordinaryFile(repo, commit, source, file.path);
+  if (now.text !== then.text)
+    refuse(`${file.path} has changed since the scan made its moves: they are not made on main’s file.`);
+  if (now.text === file.text) refuse(`${file.path} would be written as it is.`);
+  const why = madeRefusal(file.path, now.text, file.text);
+  if (why) refuse(`${file.path} is not what a move writes in it: it ${why}.`);
+  return { path: file.path, contents: new TextEncoder().encode(file.text) };
+}
+
+/** A file with the one span at each of its pins replaced, each line refused unless the scan read it as it is on main. */
+async function pinnedChange(repo: string, commit: PinCommit, source: PinSource, file: string) {
+  const [now, then] = await ordinaryFile(
+    repo,
+    commit,
+    source,
+    file,
+    ': a symbolic link, a submodule or a folder is no pin',
+  );
+  const lines = now.text.split('\n');
+  const scannedLines = then.text.split('\n');
+  for (const pin of commit.pins.filter((each) => each.file === file)) {
+    const place = `${pin.file}:${pin.line}`;
+    const line = lines[pin.line - 1];
+    if (line === undefined) return refuse(`${place} is past the end of ${file}.`);
+    if (scannedLines[pin.line - 1] !== line)
+      refuse(`${place} has changed since the scan read it: it is not the pin the scan named.`);
+    if (file === MAKEFILE && !makefilePin(line, pin.from))
+      refuse(
+        `${place} is not the Makefile’s pin of Argo CD’s chart (ARGOCD_CHART) at ${JSON.stringify(pin.from)}: no pin move writes any other line of the Makefile.`,
+      );
+    const at = spans(line, pin.from);
+    if (at.length !== 1)
+      refuse(
+        `${place} holds ${JSON.stringify(pin.from)} ${at.length ? `${at.length} times` : 'nowhere'} as a word of its own: the watch replaces one span.`,
+      );
+    const start = at[0] as number;
+    lines[pin.line - 1] = `${line.slice(0, start)}${pin.to}${line.slice(start + pin.from.length)}`;
+  }
+  return { path: file, contents: new TextEncoder().encode(lines.join('\n')) };
+}
 
 /**
  * The files a pin move's commit changes, each its text at `base` with the one span at each pin replaced, or a refusal
@@ -331,47 +434,11 @@ export async function pinChanges(
   const { pins } = commit;
   const made = commit.files ?? [];
   if (!pins.length && !made.length) refuse('A pin move with no pins moves nothing.');
-  const madePaths = new Set<string>();
-  for (const file of made) {
-    if (!plainPath(file.path)) refuse(`${JSON.stringify(file.path)} is not a plain path in the repository.`);
-    if (file.path.startsWith('.github/') || file.path.startsWith('policy/') || !madeFile(file.path))
-      refuse(`${file.path} is not a file the scan’s pin step writes: a lockfile, a manifest, mise’s or a Dockerfile.`);
-    if (madePaths.has(file.path)) refuse(`${file.path} is written twice in one pin move.`);
-    if (pins.some((pin) => pin.file === file.path)) refuse(`${file.path} is both edited and written whole.`);
-    madePaths.add(file.path);
-  }
+  const madePaths = guardMadePaths(made, pins);
   if (pins.length > MAX_PINS)
     refuse(`A commit of ${pins.length} pins is more than one pull request writes (${MAX_PINS}).`);
   const places = new Set<string>();
-  for (const pin of pins) {
-    const place = `${pin.file}:${pin.line}`;
-    if (!plainPath(pin.file)) refuse(`${JSON.stringify(pin.file)} is not a plain path in the repository.`);
-    const forbidden = forbiddenPin(pin.file);
-    if (forbidden) refuse(`${pin.file} is not a pin the watch may move: ${forbidden}.`);
-    if (!Number.isInteger(pin.line) || pin.line < 1) refuse(`${place} is not a line of ${pin.file}.`);
-    if (places.has(place)) refuse(`${place} is named twice in one pin move.`);
-    places.add(place);
-    const [from, to] = [shapeOf(pin.from), shapeOf(pin.to)];
-    if (!from)
-      return refuse(`${place} pins ${JSON.stringify(pin.from)}, which is not a version or a tag with its digest.`);
-    if (!to)
-      return refuse(`${place} would pin ${JSON.stringify(pin.to)}, which is not a version or a tag with its digest.`);
-    if (from.kind !== to.kind)
-      refuse(
-        `${place} would pin a ${to.kind === 'image' ? 'digest' : 'version alone'} where it pinned a ${from.kind === 'image' ? 'digest' : 'version alone'}.`,
-      );
-    // A tag that is not a version keeps its name: only its digest moves, as the scan's fix for it does.
-    if (
-      from.kind === 'image' &&
-      to.kind === 'image' &&
-      from.tag !== to.tag &&
-      !(VERSIONED.test(from.tag) && VERSIONED.test(to.tag))
-    )
-      refuse(
-        `${place} would pin the tag ${to.tag} where it pinned ${from.tag}: a tag that is not a version moves its digest alone.`,
-      );
-    if (pin.from === pin.to) refuse(`${place} would pin what it pins already.`);
-  }
+  for (const pin of pins) guardPin(pin, places);
   const head = await source.head(repo);
   if (head !== commit.base)
     throw new GitHubError(
@@ -379,83 +446,10 @@ export async function pinChanges(
       `main is at ${head.slice(0, 7)}, not ${commit.base.slice(0, 7)}: the watch reads it again.`,
       409,
     );
-
-  // The rules of the line, as CODEOWNERS at main's head gives them, hold no pin but the cluster's, a Dockerfile's, and
-  // the Makefile's of Argo CD's chart, whose line is held to that below.
-  const owners = (await Promise.all(CODEOWNERS_PATHS.map((path) => source.file(repo, commit.base, path)))).find(
-    (found) => found !== null,
-  );
-  const owned = protectedFrom(owners?.text ?? null).filter((entry) => entry !== 'deploy/');
-  for (const pin of pins)
-    if (inScope(pin.file, owned) && !ownedPinPlace(pin.file) && pin.file !== MAKEFILE)
-      refuse(`${pin.file} is a rule of the line CODEOWNERS gives a person, and holds no pin the watch moves.`);
-  // mise's files are Martin's, and a move may write them (the scan's pin step, for what mise pins), as it may a
-  // Dockerfile's FROMs, a pin's place; no other.
-  for (const path of madePaths)
-    if (inScope(path, owned) && path !== 'mise.toml' && path !== 'mise.lock' && !ownedPinPlace(path))
-      refuse(`${path} is a rule of the line CODEOWNERS gives a person, and the scan’s pin step writes no such file.`);
-
+  await guardOwned(repo, commit, source, madePaths);
   const out: { path: string; contents: Uint8Array }[] = [];
-  // A file the scan's pin step wrote: the same at main's head as at the commit it was made on, so what it made is
-  // made on main's file, and different from it. Its bytes are the scan's; the review gate makes them again on main.
-  for (const file of made) {
-    const [now, then] = await Promise.all([
-      source.file(repo, commit.base, file.path),
-      source.file(repo, commit.scanned, file.path),
-    ]);
-    for (const [at, found] of [
-      ['main', now],
-      ['the commit the scan read', then],
-    ] as const) {
-      if (!found) refuse(`${file.path} is not a file in ${at}.`);
-      else if (found.mode !== '100644' && found.mode !== '100755')
-        refuse(`${file.path} is not an ordinary file in ${at} (mode ${found.mode}).`);
-    }
-    if ((now as TreeFile).text !== (then as TreeFile).text)
-      refuse(`${file.path} has changed since the scan made its moves: they are not made on main’s file.`);
-    if ((now as TreeFile).text === file.text) refuse(`${file.path} would be written as it is.`);
-    const why = madeRefusal(file.path, (now as TreeFile).text, file.text);
-    if (why) refuse(`${file.path} is not what a move writes in it: it ${why}.`);
-    out.push({ path: file.path, contents: new TextEncoder().encode(file.text) });
-  }
-  for (const file of [...new Set(pins.map((pin) => pin.file))]) {
-    const [now, then] = await Promise.all([
-      source.file(repo, commit.base, file),
-      source.file(repo, commit.scanned, file),
-    ]);
-    for (const [at, found] of [
-      ['main', now],
-      ['the commit the scan read', then],
-    ] as const) {
-      if (!found) refuse(`${file} is not a file in ${at}.`);
-      else if (found.mode !== '100644' && found.mode !== '100755')
-        refuse(
-          `${file} is not an ordinary file in ${at} (mode ${found.mode}): a symbolic link, a submodule or a folder is no pin.`,
-        );
-    }
-    const lines = (now as TreeFile).text.split('\n');
-    const scannedLines = (then as TreeFile).text.split('\n');
-    for (const pin of pins.filter((each) => each.file === file)) {
-      const place = `${pin.file}:${pin.line}`;
-      const line = lines[pin.line - 1];
-      if (line === undefined) refuse(`${place} is past the end of ${file}.`);
-      if (scannedLines[pin.line - 1] !== line)
-        refuse(`${place} has changed since the scan read it: it is not the pin the scan named.`);
-      if (file === MAKEFILE && !makefilePin(line as string, pin.from))
-        refuse(
-          `${place} is not the Makefile’s pin of Argo CD’s chart (ARGOCD_CHART) at ${JSON.stringify(pin.from)}: no pin move writes any other line of the Makefile.`,
-        );
-      const at = spans(line as string, pin.from);
-      if (at.length !== 1)
-        refuse(
-          `${place} holds ${JSON.stringify(pin.from)} ${at.length ? `${at.length} times` : 'nowhere'} as a word of its own: the watch replaces one span.`,
-        );
-      const start = at[0] as number;
-      lines[pin.line - 1] =
-        `${(line as string).slice(0, start)}${pin.to}${(line as string).slice(start + pin.from.length)}`;
-    }
-    out.push({ path: file, contents: new TextEncoder().encode(lines.join('\n')) });
-  }
+  for (const file of made) out.push(await madeChange(repo, commit, source, file));
+  for (const file of new Set(pins.map((pin) => pin.file))) out.push(await pinnedChange(repo, commit, source, file));
   return out;
 }
 

@@ -21,6 +21,7 @@ import {
 } from '../../src/github/deploy-queue.ts';
 import { APP_USER, DEPENDABOT_USER, IssueGuard, MARTIN, openedBy } from '../../src/github/issues.ts';
 import type { LevelReader } from '../../src/github/level.ts';
+import { namedMark } from '../../src/github/made.ts';
 import { type MergeQueue, REVIEW_APP, type ReviewVerdict } from '../../src/github/merging.ts';
 import {
   BRANCH_HELD,
@@ -188,6 +189,8 @@ describe('the record of pull requests that carry moves', () => {
     expect(restarted.read(FACTORY).pulls[0]?.moves).toEqual(named);
     expect(lockfileName('a package in `pnpm-lock.yaml` and `apps/x/pnpm-lock.yaml`')).toBe(true);
     expect(lockfileName('ghcr.io/example/sbom-tool')).toBe(false);
+    // A pin pull request's mark names a lockfile move by its own mark, which is said to be one.
+    expect(namedMove('0123456789ab')).toEqual({ name: '0123456789ab', lockfile: true });
   });
 
   it('keeps the hold the watch that saw it gave, where a queue says nothing of it', () => {
@@ -732,7 +735,7 @@ describe('what the pin watch records in a pass', () => {
 
   it('records the issues it opens and keeps, the pull requests settled in 28 days, and Dependabot’s for a pin of the day', async () => {
     const repo = new FakeRepo(FILES);
-    const marks = (names: string[]) => `<!-- factory: pin-moves ${encodeURIComponent(JSON.stringify(names))} -->`;
+    const marks = (names: string[]) => namedMark(42_000_000_101, names);
     const merged = repo.addPull({
       head: 'factory/pin/zap',
       labels: ['pin'],
@@ -857,7 +860,7 @@ describe('what the pin watch records in a pass', () => {
   });
 
   describe('a pass that makes nothing still makes the read ready, with what GitHub lists', () => {
-    const marks = (names: string[]) => `<!-- factory: pin-moves ${encodeURIComponent(JSON.stringify(names))} -->`;
+    const marks = (names: string[]) => namedMark(42_000_000_101, names);
     const fixture = () => {
       const repo = new FakeRepo(FILES);
       const open = repo.addPull({ head: 'factory/pin/zap', labels: ['pin'], body: marks(['zap']) });
@@ -869,24 +872,19 @@ describe('what the pin watch records in a pass', () => {
         merged_at: at(NOW - DAY),
       });
       // The lockfile's pull requests as the pin step names their moves, open: a lockfile at two files with an image the
-      // step makes with it, and the lockfile's routine updates and routine majors on branches of their own.
+      // step makes with it, and the lockfile's majors on a branch of their own. The mark names each move once.
       const both = 'a package in `apps/factory/Dockerfile` and `pnpm-lock.yaml`';
       const lock = 'a package in `pnpm-lock.yaml`';
       const step = [
         repo.addPull({
           head: 'factory/pin/pnpm-lock.yaml-46deb745',
           labels: ['pin'],
-          body: marks([both, 'mcr.microsoft.com/playwright', both, both]),
+          body: marks([both, 'mcr.microsoft.com/playwright']),
         }),
         repo.addPull({
-          head: 'factory/pin/pnpm-lock.yaml-routine-major-46deb745',
+          head: 'factory/pin/pnpm-lock.yaml-major-46deb745',
           labels: ['pin'],
           body: marks([lock]),
-        }),
-        repo.addPull({
-          head: 'factory/pin/pnpm-lock.yaml-routine-46deb745',
-          labels: ['pin'],
-          body: marks([lock, lock, lock, lock]),
         }),
       ];
       // The day's lockfile moves, merged in one pull request and named by its marks alone; and a lockfile move's issue.
@@ -901,17 +899,17 @@ describe('what the pin watch records in a pass', () => {
       return { repo, open, merged, lockfiles, issue, step };
     };
     const expectStep = (pulls: PatchPull[], step: { number: number }[]) => {
-      const [both, major, routine] = step.map((each) => pulls.find((p) => p.number === each.number));
-      expect(both?.moves.map((m) => m.lockfile)).toEqual([true, false, true, true]);
+      const [both, major] = step.map((each) => pulls.find((p) => p.number === each.number));
+      expect(both?.moves.map((m) => m.lockfile)).toEqual([true, false]);
       expect(major).toMatchObject({
         state: 'open',
         moves: [{ name: 'a package in `pnpm-lock.yaml`', lockfile: true }],
       });
-      expect(routine?.moves).toHaveLength(4);
     };
     const expectLockfiles = (pulls: PatchPull[], lockfiles: number, issue: number) => {
       const lockfileMove = { name: lockfile.name, lockfile: true };
-      expect(pulls.find((p) => p.number === lockfiles)?.moves).toEqual([lockfileMove, lockfileMove]);
+      // The mark names each move once, so the day's lockfile moves, which share one public name, read as one.
+      expect(pulls.find((p) => p.number === lockfiles)?.moves).toEqual([lockfileMove]);
       expect(pulls.find((p) => p.number === issue)).toMatchObject({ kind: 'issue', moves: [lockfileMove] });
     };
     const expectListed = (pulls: PatchPull[], open: number, merged: number) => {

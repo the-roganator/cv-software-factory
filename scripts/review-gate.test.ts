@@ -734,10 +734,26 @@ describe('judging a pull request through the API', () => {
       );
     });
 
-    it('passes anyone’s from a branch here', async () => {
+    it('never passes anyone else’s, an exact copy of the App’s change though it is, and asks nothing of it', async () => {
       github({ '/pulls/9/files': files });
       const answers = new Map<string, MoveAnswer>([[`9@${HEAD}`, { rule: 'move', title }]]);
-      expect(await judge(taking(answers), { ...here, user: { id: 42 } })).toMatchObject({ pass: true, rule: 'move' });
+      let asked = 0;
+      const reading = {
+        ...run,
+        repo: FACTORY,
+        moves: {
+          kind: 'read' as const,
+          read: async () => {
+            asked++;
+            return { rule: 'move' as const, title };
+          },
+        },
+      };
+      for (const id of [42, DEPENDABOT]) {
+        expect(await judge(taking(answers), { ...here, user: { id } })).toMatchObject({ pass: false, rule: 'held' });
+        expect(await judge(reading, { ...here, user: { id } })).toMatchObject({ pass: false, rule: 'held' });
+      }
+      expect(asked).toBe(0);
     });
 
     it('holds on the reader’s own words when it throws, rather than reading the pull request as unread', async () => {

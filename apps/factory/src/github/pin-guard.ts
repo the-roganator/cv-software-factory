@@ -238,19 +238,15 @@ export function segmentOf(text: string, most = MAX_SEGMENT): string {
 /**
  * The branch of the pull request that carries the day's moves at these files: the first file's path, for whoever reads
  * it, and a digest of them all, so no two sets of files share a branch whatever their paths fold or are cut to.
- * `deploy/base/postgres/statefulset.yaml` is `factory/pin/deploy-base-postgres-statefulset.yaml-<8 hex>`. The moves the
- * review gate names `major` are on a branch of their own, marked so, and so are the routine updates, which no finding
- * asks for: `…-major-<8 hex>`, `…-routine-<8 hex>`, and `…-routine-major-<8 hex>` for a routine update across a major.
- * So neither a major the level holds nor a routine update whose checks fail keeps a fix from merging.
+ * `deploy/base/postgres/statefulset.yaml` is `factory/pin/deploy-base-postgres-statefulset.yaml-<8 hex>`. What waits
+ * for Martin, the moves the review gate names `major`, is on a branch of its own, `…-major-<8 hex>`.
  */
-export function pinBranchFor(files: readonly string[], major = false, routine = false): string {
+export function pinBranchFor(files: readonly string[], major = false): string {
   const sorted = [...new Set(files)].sort();
   const digest = createHash('sha256').update(JSON.stringify(sorted)).digest('hex').slice(0, 8);
-  // The path is cut so the whole is one segment the guard takes, with `-major-` and the digest after it, and
-  // `-routine` before them for a routine update.
-  const path = segmentOf(sorted[0] ?? '', MAX_SEGMENT - 15 - (routine ? '-routine'.length : 0));
-  const marks = [...(routine ? ['routine'] : []), ...(major ? ['major'] : [])];
-  return `${PIN_PREFIX}${[path, ...marks, digest].filter(Boolean).join('-')}`;
+  // The path is cut so the whole is one segment the guard takes, with `-major-` and the digest after it.
+  const path = segmentOf(sorted[0] ?? '', MAX_SEGMENT - 15);
+  return `${PIN_PREFIX}${[path, ...(major ? ['major'] : []), digest].filter(Boolean).join('-')}`;
 }
 
 /** Where a pin branch's commit is made before the branch moves to it. */

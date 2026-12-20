@@ -12,7 +12,7 @@ import type { Get, Move as PinStepMove } from '../apps/runner/src/pins.ts';
 import { SCAN_MAX_AGE_HOURS } from '../policy/vulnerabilities.ts';
 import { askedKey, type Derivation, deriveOn } from './derive.ts';
 import { type MoveIO, proveMove, type ScanMove } from './move.ts';
-import { askedOf, byAge, derivationOf, mergeOf, type ScanDay, scanMoves, sides, tooOld } from './moves.ts';
+import { askedOf, byAge, derivationOf, mergeOf, readMove, type ScanDay, scanMoves, sides, tooOld } from './moves.ts';
 import type { GitHub, PullRequest, Run } from './review-gate.ts';
 
 // The gate's two sides of a merge, read from a repository of git's own as from GitHub's copy, and the move proved on
@@ -89,7 +89,7 @@ const packageMove = (index: number, name: string, line: number): ScanMove => ({
   days: 7,
   withheld: { package: name, from: '1.0.0', to: 'version 2.0.0', pins: [{ file: LOCK, line }] },
 });
-const SCAN = [packageMove(1, 'a', 3), packageMove(2, 'b', 9)];
+const [MOVE_A, MOVE_B] = [[packageMove(1, 'a', 3)], [packageMove(2, 'b', 9)]];
 
 /**
  * pnpm, as the derivation runs it on a checkout: each package to its version, and `shared` to what they need together.
@@ -114,17 +114,17 @@ const DAY: ScanDay = { moves: [], judged: Date.parse('2026-11-20T05:00:00Z'), as
 
 let made = 0;
 /** The answer the gate's move job gives on these two sides. */
-async function proved(merge: Parameters<typeof sides>[1], scan: ScanMove[] = SCAN) {
+async function proved(merge: Parameters<typeof sides>[1], named: ScanMove[]) {
   const work = join(root, `work-${++made}`);
   mkdirSync(work);
   const two = await sides(APP, merge, work, DAY, SOURCE);
-  return proveMove(two.changed, scan, { base: () => undefined, derive: pnpm(two.base) }, true);
+  return proveMove(two.changed, named, { base: () => undefined, derive: pnpm(two.base) }, true);
 }
 
 describe('what the move job proves a move on (S-L5)', () => {
   it('proves each pull request alone on main’s tip, as the gate judges its head', async () => {
-    expect(await proved({ base: MAIN, mergeBase: MAIN, head: A })).toMatchObject({ rule: 'move' });
-    expect(await proved({ base: MAIN, mergeBase: MAIN, head: B })).toMatchObject({ rule: 'move' });
+    expect(await proved({ base: MAIN, mergeBase: MAIN, head: A }, MOVE_A)).toMatchObject({ rule: 'move' });
+    expect(await proved({ base: MAIN, mergeBase: MAIN, head: B }, MOVE_B)).toMatchObject({ rule: 'move' });
   });
 
   it('proves a head the watch wrote again for its checks as it proved the head before (`commitAgain`)', async () => {
@@ -134,18 +134,18 @@ describe('what the move job proves a move on (S-L5)', () => {
     git('branch', '--force', 'a-again', again);
     expect(again).not.toBe(A);
     expect(git('log', '-1', '--format=%B', again)).toContain('Checks-run: 2');
-    expect(await proved({ base: MAIN, mergeBase: MAIN, head: again })).toEqual(
-      await proved({ base: MAIN, mergeBase: MAIN, head: A }),
+    expect(await proved({ base: MAIN, mergeBase: MAIN, head: again }, MOVE_A)).toEqual(
+      await proved({ base: MAIN, mergeBase: MAIN, head: A }, MOVE_A),
     );
   });
 
   it('proves the queue’s commit on the entries ahead of it, and refuses a combination no derivation writes', async () => {
     // A first in the queue: its commit is main's tip and its move, which the derivation writes.
     const first = queued('gh-readonly-queue/main/pr-1-x', MAIN, A, MAIN);
-    expect(await proved({ queue: first })).toMatchObject({ rule: 'move' });
+    expect(await proved({ queue: first }, MOVE_A)).toMatchObject({ rule: 'move' });
     // B behind it: git merges the two cleanly, `shared` at 2.0.0, where the derivation of both writes 3.0.0.
     const second = queued('gh-readonly-queue/main/pr-2-x', first, B, MAIN);
-    expect(await proved({ queue: second })).toEqual({
+    expect(await proved({ queue: second }, MOVE_B)).toEqual({
       reason: `${LOCK}:15 is not what the pin step writes for the moves it carries`,
     });
   });
@@ -210,6 +210,14 @@ describe('which merge the move job judges', () => {
       head: 'a'.repeat(40),
     });
     expect(await mergeOf(run, pr(7), github)).toMatchObject({ base: 'c'.repeat(40) });
+  });
+
+  it('proves no move of a pull request whose description names no run of the scan, reading nothing', async () => {
+    const said = { none: 'its description names no run of the scan and no moves of it' };
+    const github = { api: async () => Promise.reject(new Error('read')) } as never;
+    expect(await readMove(run, pr(7), github)).toEqual(said);
+    for (const body of [null, 'Moves postgres.', '<!-- factory: pin-moves 12 %5B%5D -->'])
+      expect(await readMove(run, { ...pr(7), body }, github)).toEqual(said);
   });
 });
 
@@ -463,37 +471,41 @@ describe('the scan the gate judges by has an age limit', () => {
   });
 });
 
-describe('the scan’s moves as the gate reads them, with what waits', () => {
+describe('the scan’s moves as the gate reads them', () => {
   const FIXTURES = join(import.meta.dirname, '../apps/factory/test/github/fixtures/scanning');
   const fixture = (name: string) => JSON.parse(readFileSync(join(FIXTURES, name), 'utf8'));
   const RUN = '42000000001';
   const text = newKey();
-  /** GitHub with one finished scan of main, its `moves.json` and the state sealed for that run. */
-  const github = (file: object, state: State): StateApi => ({
-    json: async (path) => {
-      if (path.includes('/actions/workflows/'))
-        return {
-          workflow_runs: path.includes('event=schedule')
-            ? [
-                {
-                  id: Number(RUN),
+  /** GitHub with finished scans of main, each its `moves.json` and the state sealed for that run, by run. */
+  const github = (file: object, state: State, newer: Record<string, [object, State]> = {}): StateApi => {
+    const runs: Record<string, [object, State]> = { [RUN]: [file, state], ...newer };
+    return {
+      json: async (path) => {
+        if (path.includes('/actions/workflows/'))
+          return {
+            workflow_runs: path.includes('event=schedule')
+              ? Object.keys(runs).map((id) => ({
+                  id: Number(id),
                   status: 'completed',
                   event: 'schedule',
                   head_branch: 'main',
                   head_repository: { full_name: APP },
-                },
-              ]
-            : [],
-        };
-      const name = /artifacts\?name=(\w+)/.exec(path)?.[1] ?? '';
-      const id = { moves: 1, state: 2 }[name];
-      return { artifacts: id ? [{ id, name, expired: false, size_in_bytes: 1 }] : [] };
-    },
-    bytes: async (path) =>
-      path.includes('/artifacts/1/')
-        ? zipOf({ 'moves.json': JSON.stringify(file) })
-        : zipOf({ 'state.sealed': seal(state, readKey(text)) }),
-  });
+                }))
+              : [],
+          };
+        const [, run = '', name = ''] = /runs\/(\d+)\/artifacts\?name=(\w+)/.exec(path) ?? [];
+        const id = { moves: 1, state: 2 }[name];
+        return { artifacts: id ? [{ id: Number(`${run}${id}`), name, expired: false, size_in_bytes: 1 }] : [] };
+      },
+      bytes: async (path) => {
+        const [, run = '', id] = /artifacts\/(\d+)(\d)\//.exec(path) ?? [];
+        const [moves, sealed] = runs[run] as [object, State];
+        return id === '1'
+          ? zipOf({ 'moves.json': JSON.stringify(moves) })
+          : zipOf({ 'state.sealed': seal(sealed, readKey(text)) });
+      },
+    };
+  };
   const held = {
     name: 'ghcr.io/example/held',
     pins: [{ file: 'deploy/held/Dockerfile', line: 1 }],
@@ -518,24 +530,21 @@ describe('the scan’s moves as the gate reads them, with what waits', () => {
     return state;
   };
 
-  it('reads a file with what waits, held to the state its run sealed, and one from a scan that does not say', async () => {
-    const before = await scanMoves(APP, 'token', text, github(fixture('moves.json'), fixture('state.json')));
-    expect(before.moves).toHaveLength(2);
-    expect(before).not.toHaveProperty('waiting');
-    const day = await scanMoves(
-      APP,
-      'token',
-      text,
-      github({ ...fixture('moves.json'), waiting: [held] }, waitingState()),
-    );
-    expect(day.moves).toEqual(before.moves);
-    expect(day.waiting).toEqual([
-      {
-        ...held,
-        index: 1,
-        findings: [{ advisory: 'CVE-2099-40001', package: 'libwaits', severity: expect.any(String) }],
-      },
+  it('reads the newest scan, each lockfile move with its mark, whichever run a description names', async () => {
+    const day = await scanMoves(APP, 'token', text, github(fixture('moves.json'), fixture('state.json')));
+    expect(day.moves.map((move) => [move.name, move.lane, move.mark !== undefined])).toEqual([
+      ['ghcr.io/example/base', 'line', false],
+      ['a package in `pnpm-lock.yaml`', 'line', true],
     ]);
+    // A newer scan gave the image's move to no one: the gate judges by it, not by the run a description names.
+    const NEWER = '42000000002';
+    const file = fixture('moves.json');
+    file.run = NEWER;
+    file.moves[0].lane = 'issue';
+    file.totals.lanes = { ...file.totals.lanes, line: 1, issue: 1 };
+    const newer = { [NEWER]: [file, { ...fixture('state.json'), run: NEWER }] as [object, State] };
+    const later = await scanMoves(APP, 'token', text, github(fixture('moves.json'), fixture('state.json'), newer));
+    expect(later.moves.map((move) => move.lane)).toEqual(['issue', 'line']);
   });
 
   it('refuses a list of what waits that the sealed state does not bear out', async () => {

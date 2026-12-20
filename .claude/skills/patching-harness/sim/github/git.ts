@@ -117,6 +117,8 @@ export class GitRepo {
   readonly #indexes = new Map<string, Map<string, TreeEntry>>();
   /** What was worked out from commits named by sha alone, by the question and its shas: never different again. */
   readonly #worked = new Map<string, unknown>();
+  /** Each object's type, by its sha, once known. */
+  readonly #types = new Map<string, string>();
 
   constructor(dir: string, clock: SimClock) {
     this.dir = dir;
@@ -150,13 +152,46 @@ export class GitRepo {
     return this.run(args, options).toString('utf-8');
   }
 
-  /** A ref's commit, or undefined: a full ref, a branch's name, a tag's, or a sha. */
+  /**
+   * A ref's commit, or undefined: a full ref, a branch's name, a tag's, or a sha. A commit's sha, or a full ref to a
+   * commit, is read from the repository's files (`#refFiles`); anything else (a short name, a tag to peel, a name git
+   * would read another way) is git's `rev-parse`.
+   */
   resolve(ref: string): string | undefined {
+    if (SHA.test(ref) && this.#isCommit(ref)) return ref;
+    if (ref.startsWith('refs/') && !/[\^~:@{}*?[\\ ]|\.\./.test(ref)) {
+      const all = this.#refFiles();
+      const sha = all?.get(ref);
+      if (sha && this.#isCommit(sha)) return sha;
+      // No such ref, and none of the names git would read it as in its place (`git help revisions`): none.
+      const instead = [
+        `refs/${ref}`,
+        `refs/tags/${ref}`,
+        `refs/heads/${ref}`,
+        `refs/remotes/${ref}`,
+        `refs/remotes/${ref}/HEAD`,
+      ];
+      if (all && !sha && !instead.some((name) => all.has(name))) return undefined;
+    }
     try {
       return this.text(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).trim() || undefined;
     } catch {
       return undefined;
     }
+  }
+
+  /** Whether an object is a commit itself (a tag is not, though git reads one as the commit it names), kept once known. */
+  #isCommit(sha: string): boolean {
+    let type = this.#types.get(sha);
+    if (type === undefined) {
+      try {
+        type = this.text(['cat-file', '-t', sha]).trim();
+      } catch {
+        return false;
+      }
+      this.#types.set(sha, type);
+    }
+    return type === 'commit';
   }
 
   /** Whether an object of any kind is in the repository. */
@@ -169,8 +204,20 @@ export class GitRepo {
     }
   }
 
-  /** Every ref under a prefix (`refs/heads/`), each to the object it names. */
+  /**
+   * Every ref under a prefix (`refs/heads/`), or the ref it names, and those under it, each to the object it names, in
+   * the order of their names: as `git for-each-ref <prefix>` lists them, read from the repository's files where it can
+   * be (`#refFiles`), and by git where a pattern has a wildcard.
+   */
   refs(prefix = 'refs/'): Map<string, string> {
+    const all = /[*?[]/.test(prefix) ? undefined : this.#refFiles();
+    if (all) {
+      const under = prefix.endsWith('/') ? prefix : `${prefix}/`;
+      const names = [...all.keys()]
+        .filter((name) => name === prefix || name.startsWith(under))
+        .sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+      return new Map(names.map((name) => [name, all.get(name) as string]));
+    }
     const out = new Map<string, string>();
     const text = this.text(['for-each-ref', '--format=%(objectname) %(refname)', prefix]);
     for (const line of text.split('\n')) {
@@ -178,6 +225,53 @@ export class GitRepo {
       if (sha && name) out.set(name, sha);
     }
     return out;
+  }
+
+  /**
+   * Every ref under `refs/`, read from the repository's files as git reads them: each loose ref, and `packed-refs` for
+   * any not loose. Undefined where a file is not a ref as this reads one (a symbolic ref, one being written), for git
+   * itself to read: what git runs synchronously in this process holds it, and the gateway with it, so a ref that can be
+   * read from a file is.
+   */
+  #refFiles(): Map<string, string> | undefined {
+    const out = new Map<string, string>();
+    let plain = true;
+    const walk = (folder: string, name: string) => {
+      let entries: Dirent[];
+      try {
+        entries = readdirSync(folder, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        const path = join(folder, entry.name);
+        const ref = `${name}/${entry.name}`;
+        if (entry.isDirectory()) walk(path, ref);
+        else if (entry.name.endsWith('.lock')) plain = false;
+        else {
+          let text = '';
+          try {
+            text = readFileSync(path, 'utf-8').trim();
+          } catch {
+            plain = false;
+          }
+          if (SHA.test(text)) out.set(ref, text);
+          else plain = false;
+        }
+      }
+    };
+    walk(join(this.dir, 'refs'), 'refs');
+    let packed = '';
+    try {
+      packed = readFileSync(join(this.dir, 'packed-refs'), 'utf-8');
+    } catch {
+      // Nothing packed.
+    }
+    for (const line of packed.split('\n')) {
+      const match = /^([0-9a-f]{40}) (refs\/.+)$/.exec(line);
+      if (match && !out.has(match[2] as string)) out.set(match[2] as string, match[1] as string);
+    }
+    return plain ? out : undefined;
   }
 
   /**
@@ -268,7 +362,9 @@ export class GitRepo {
       if (size === undefined) continue;
       const body = out.subarray(at, at + Number(size)).toString('utf-8');
       at += Number(size) + 1;
-      if (type !== 'commit' || name !== sha) continue;
+      if (name !== sha) continue;
+      if (type) this.#types.set(sha, type);
+      if (type !== 'commit') continue;
       const commit = parseCommit(sha, body);
       if (commit) this.#commits.set(sha, commit);
     }

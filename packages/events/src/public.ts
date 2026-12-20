@@ -93,7 +93,10 @@ export const PUBLIC_VIEWS = {
   },
   'ticket.opened': redacted,
   'issue.opened': redacted,
-  'spec.written': redacted,
+  // A criterion's `quote` is words from the ticket's evidence, which a view of the payload alone cannot judge safe to
+  // show: withheld from every spec. Its `from` says where it was found, and stays.
+  'spec.written': ({ payload, ...event }) =>
+    redacted({ ...event, payload: { ...payload, criteria: payload.criteria.map(({ quote: _quote, ...c }) => c) } }),
   'pull-request.pushed': redacted,
   'suggestions.answered': redacted,
   'wait.started': redacted,

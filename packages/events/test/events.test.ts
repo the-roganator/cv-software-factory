@@ -2580,3 +2580,20 @@ describe('a dependency update’s work item', () => {
     expect(opened('docker', true)).toBe(true);
   });
 });
+
+describe('a spec’s public view', () => {
+  it('leaves no criterion its quote, words from the ticket’s evidence, and keeps where it was found', () => {
+    const quoted = { given: 'a page', when: 'it loads', expect: 'it shows', from: 'signal 1', quote: 'the words' };
+    const plain = { given: 'a form', when: 'it is sent', expect: 'it answers', from: 'the ticket' };
+    const payload = {
+      outcome: 'It works.',
+      criteria: [quoted, plain],
+      scope: ['src/a.ts'],
+      risks: [],
+      rollout: 'As is.',
+    };
+    const view = publicView('spec.written', { summary: 'A spec', payload, artifacts: [] });
+    const { quote: _quote, ...unquoted } = quoted;
+    expect(view.payload.criteria).toEqual([unquoted, plain]);
+  });
+});

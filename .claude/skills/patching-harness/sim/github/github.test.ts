@@ -328,6 +328,23 @@ describe('a push through the gateway', () => {
   });
 });
 
+describe('rulesets', () => {
+  it('changes only what an update gives, as rulesets.sh turns one off and on by its enforcement alone', async () => {
+    const as = w.gh.as('mrogan');
+    const [set] = (await as('GET', `/repos/${APP}/rulesets`)).body as { id: number; name: string }[];
+    if (!set) throw new Error('the app has no ruleset');
+    const before = (await as('GET', `/repos/${APP}/rulesets/${set.id}`)).body as Record<string, unknown>;
+    const off = await as('PUT', `/repos/${APP}/rulesets/${set.id}`, { enforcement: 'disabled' });
+    expect(off.status).toBe(200);
+    const after = (await as('GET', `/repos/${APP}/rulesets/${set.id}`)).body as Record<string, unknown>;
+    expect(after).toMatchObject({ name: before.name, enforcement: 'disabled', rules: before.rules });
+    await as('PUT', `/repos/${APP}/rulesets/${set.id}`, { enforcement: 'active' });
+    expect(((await as('GET', `/repos/${APP}/rulesets/${set.id}`)).body as { enforcement: string }).enforcement).toBe(
+      'active',
+    );
+  });
+});
+
 describe('Dependabot', () => {
   it('opens a pull request from its branch, rebases it on main, and hears what is asked of it', async () => {
     const pull = w.gh.dependabot.open(APP, {

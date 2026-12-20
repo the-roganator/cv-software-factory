@@ -53,7 +53,7 @@ describe('the GitHub worker, built', () => {
 
     await built.github.read('the-roganator/example', 'pulls', z.unknown()).catch(() => undefined);
     await built.registry.tags('the-roganator/example').catch(() => undefined);
-    expect(asked.some((url) => url.startsWith(API))).toBe(true);
-    expect(asked.some((url) => url.startsWith(GHCR))).toBe(true);
+    expect(asked.some((url) => new URL(url).origin === API)).toBe(true);
+    expect(asked.some((url) => new URL(url).origin === GHCR)).toBe(true);
   });
 });

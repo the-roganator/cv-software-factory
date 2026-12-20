@@ -80,6 +80,16 @@ export interface CampaignOptions {
   /** What a scenario changes of the world before anything reads it (a release published, an advisory staged). */
   edit?: (world: World) => void;
   /**
+   * What the world does at each look of the watch, before it reads (21: a release published once a move's pull request
+   * is open, and the scans that list it). Never a touch of a pull request: the watch is nobody touching anything.
+   */
+  during?: (run: {
+    simulation: Simulation;
+    joined: Joined;
+    state: State;
+    say: (line: string) => void;
+  }) => Promise<void>;
+  /**
    * young.ts's set-up the baseline carries (its `young.json`), for a test that stands on it (37, 38): the pre-flight
    * reads it as the harness's does (decide.ts's `youngStands`), and the entry its pull request must take out with it.
    */
@@ -238,6 +248,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   // (`../../core/watch.ts`).
   const deadline = watchUntil(state, tests);
   for (;;) {
+    await options.during?.({ simulation, joined, state, say });
     await watch.observe(state, tests);
     const ask = changesToAsk(state, tests);
     if (ask) {

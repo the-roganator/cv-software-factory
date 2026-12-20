@@ -28,32 +28,22 @@ export const cleared = (move: Pick<ListedMove, 'clears'>) =>
 export const isRoutine = (move: Pick<ListedMove, 'clears' | 'lane'>) => cleared(move) === 0 && move.lane !== 'none';
 
 /**
- * Whether a pin branch is one of routine updates, which ride apart from the moves a finding asks for (pin-guard.ts's
- * `pinBranchFor`): `factory/pin/<path>-routine-<8 hex>`, or `-routine-major-<8 hex>` across a major.
+ * Whether a branch is a pin pull request's (pin-guard.ts's `pinBranchFor`): `factory/pin/<path>-<8 hex>`, what merges
+ * by itself (a file's fixes, or on a day it has none its routine updates), or `-major-<8 hex>`, what waits for Martin.
  */
-export const routineBranch = (branch: string | undefined) =>
-  /^factory\/pin\/.*-routine(-major)?-[0-9a-f]{8}$/.test(branch ?? '');
-/** Whether a pin branch is one of routine updates across a major, which the level may hold apart from the rest. */
-export const routineMajorBranch = (branch: string | undefined) =>
-  /^factory\/pin\/.*-routine-major-[0-9a-f]{8}$/.test(branch ?? '');
+export const pinBranch = (branch: string | undefined) => /^factory\/pin\/.+-[0-9a-f]{8}$/.test(branch ?? '');
 /**
- * Whether a pin branch is the kind a test stands on: a finding's moves (any branch that is not of routine updates), or
- * routine updates, and then across a major or not as the test is.
+ * Whether a pin branch is its files' `-major-` one, which the level may hold: a major's, a routine one's too. A test whose
+ * move stays within its major (test 2) has its major listed after as a move of its own, on such a branch, which is that
+ * later move's and not the test's; so has a test that only stands on the same move (W1a).
  */
-export const branchFits = (
-  branch: string | undefined,
-  test: { routine?: boolean; major?: boolean; thenMajor?: boolean; withinMajor?: boolean },
-) =>
-  test.routine
-    ? routineBranch(branch) && routineMajorBranch(branch) === Boolean(test.major)
-    : !routineBranch(branch) && !((test.thenMajor || test.withinMajor) && majorBranch(branch));
+export const majorBranch = (branch: string | undefined) => /^factory\/pin\/.*-major-[0-9a-f]{8}$/.test(branch ?? '');
 /**
- * Whether a pin branch is of a finding's moves across a major. A test whose move stays within its major (test 2) has
- * its major listed after as a move of its own, on such a branch, which is that later move's and not the test's; so has
- * a test that only stands on the same move (W1a), whose long watch outlasts the pin watch's hour.
+ * Whether a pin branch is the kind a test stands on: a routine update's, across a major or not as the test is; a major's
+ * on either; any other on the branch that merges by itself.
  */
-export const majorBranch = (branch: string | undefined) =>
-  /^factory\/pin\/.*-major-[0-9a-f]{8}$/.test(branch ?? '') && !routineBranch(branch);
+export const branchFits = (branch: string | undefined, test: { routine?: boolean; major?: boolean }) =>
+  test.routine ? pinBranch(branch) && majorBranch(branch) === Boolean(test.major) : test.major || !majorBranch(branch);
 /**
  * Whether a scan's move is the kind a test stands on. A routine update and a finding's move may share a name (a
  * lockfile's names no package), and so may a routine update across a major and one within it.

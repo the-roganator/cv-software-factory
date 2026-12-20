@@ -1,20 +1,24 @@
 /**
  * `copies.sh pin-images`, as the simulation makes it: each copy's overlays pinned to the images the simulation's build
- * makes of its baseline, and the refusal record's two unsigned images (the amd64 manifests inside the factory's build
- * and the app's) to those builds' own, in one commit on `main` that the baseline's push then carries. The harness's
+ * makes of its baseline, and the factory's refusal record's two unsigned images (the amd64 manifests inside the
+ * factory's build and the app's) to those builds' own, in one commit on `main` that the baseline's push then carries: the
+ * app's first, so the factory's record names its build. The two signed as another identity stay as the record has
+ * them: no run forges a deploy of them (forge.ts's `--as other-identity` is by hand alone). The harness's
  * clones (`work/`) are pinned to images GitHub built of an earlier baseline, which the simulation's repositories do not
  * hold: a deploy pin from those reads a commit nothing has, and the gate holds it.
  *
  * It writes straight into the bare repository, as a push of the baseline before the run, so no event is said: the
- * reset's push (`pushBaseline`) is the first the run sees. A repository whose history already has the commit (a kept
- * opening taken up) is left as it is.
+ * reset's push (`pushBaseline`) is the first the run sees. A repository whose history already has the simulation's
+ * commit (a kept opening taken up) is left as it is; one copies.sh's own pin-images pinned is pinned again, as that
+ * names images of another commit than the one the code under test was put on.
  */
 import { execFileSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { git, gitEnv, show, subjects } from './git.ts';
 import type { BuiltImage } from './needs.ts';
 
-export const PIN_SUBJECT = "chore(scratch): pin the images this copy's build made from its baseline";
+/** The simulation's commit alone: copies.sh's pin-images writes "chore(scratch): pin the images this copy's build…". */
+export const PIN_SUBJECT = 'chore(scratch): the simulation pins each image to its build of the baseline';
 
 /** The overlays copies.sh's `pin_overlays` writes, by image name under the repository ('' for the app's one image). */
 const OVERLAYS: Record<string, { file: string; name?: string }> = {
@@ -43,6 +47,14 @@ export interface PinOptions {
   republish?: (from: string, image: BuiltImage) => string | undefined;
   /** An image published so, kept as `build.yml` on main made it. */
   remember?: (image: BuiltImage) => void;
+  /** Lines of the refusal record to write beside its own image's, by key: the app's unsigned image, in the factory. */
+  refusals?: Record<string, string>;
+}
+
+/** What the pin made: main's new head, and the amd64 manifest of its one unsigned image (the factory's, the app's). */
+export interface Pinned {
+  head: string;
+  unsigned?: string | undefined;
 }
 
 /** The digest an overlay pins one image at. */
@@ -64,14 +76,16 @@ export function pinRefusal(text: string, key: string, digest: string): string {
   return text.replace(new RegExp(`^(${key}=[^@\\n]+@)sha256:[0-9a-f]{64}$`, 'm'), `$1${digest}`);
 }
 
-/** Pins `main` to the build of itself, once; gives the new head, or undefined where it was pinned already. */
-export function pinBaseline(options: PinOptions): string | undefined {
+/** Pins `main` to the build of itself, once; undefined where it was pinned already. */
+export function pinBaseline(options: PinOptions): Pinned | undefined {
   const { gitDir, repo } = options;
   const head = git({ gitDir }, ['rev-parse', 'refs/heads/main']).trim();
   if (subjects(gitDir, head).includes(PIN_SUBJECT)) return undefined;
   const built = options.build(head);
   const edits = new Map<string, string>();
   const read = (path: string) => edits.get(path) ?? show(gitDir, head, path);
+  let unsigned: string | undefined;
+  let ownLine: string | undefined;
   for (const made of built) {
     const own = made.image === `ghcr.io/${repo}` ? '' : (made.image.split('/').at(-1) ?? '');
     const overlay = OVERLAYS[own];
@@ -82,11 +96,16 @@ export function pinBaseline(options: PinOptions): string | undefined {
     const image = again ? { ...made, digest: again } : made;
     if (again) options.remember?.(image);
     edits.set(overlay.file, pinOverlay(text, overlay.name, image.digest));
-    const unsigned = own === 'factory' ? 'factory_unsigned' : own === '' ? 'website_unsigned' : undefined;
-    const child = unsigned && options.amd64?.(image.digest);
-    const record = unsigned && read(REFUSALS);
-    if (unsigned && child && record !== undefined) edits.set(REFUSALS, pinRefusal(record, unsigned, child));
+    if (own === 'factory' || own === '') unsigned = options.amd64?.(image.digest);
+    if (own === 'factory') ownLine = unsigned;
   }
+  const lines = { ...options.refusals, ...(ownLine ? { factory_unsigned: ownLine } : {}) };
+  const record = Object.keys(lines).length ? read(REFUSALS) : undefined;
+  if (record !== undefined)
+    edits.set(
+      REFUSALS,
+      Object.entries(lines).reduce((text, [key, digest]) => pinRefusal(text, key, digest), record),
+    );
   if (!edits.size) return undefined;
   // A tree of `main`'s with the edits, through an index of its own, committed on `main`.
   const index = `${gitDir}/pin-index`;
@@ -112,7 +131,7 @@ export function pinBaseline(options: PinOptions): string | undefined {
       'Scratch copy for the patching tests: not the real repository.',
     ]).trim();
     run(['update-ref', 'refs/heads/main', commit, head]);
-    return commit;
+    return { head: commit, unsigned };
   } finally {
     rmSync(index, { force: true });
   }

@@ -22,6 +22,7 @@ const OVERLAY = `images:
 `;
 const REFUSALS = `#!/usr/bin/env bash
 factory_unsigned=ghcr.io/${REPO}/factory@${OLD}
+website_unsigned=ghcr.io/the-roganator/cv-worlds-worst-website-scratch@${OLD}
 factory_other=ghcr.io/${REPO}/factory@${OLD}
 `;
 
@@ -122,5 +123,37 @@ describe("the simulation's pin-images", () => {
     expect(show(gitDir, 'main', 'scripts/admission-refusals.sh')).toContain(
       `factory_unsigned=ghcr.io/${REPO}/factory@${CHILD}`,
     );
+  });
+
+  it("writes the app's unsigned image it is handed beside its own, and gives its own back", () => {
+    const gitDir = bare();
+    const website = `sha256:${'5'.repeat(64)}`;
+    const pinned = pinBaseline({
+      gitDir,
+      repo: REPO,
+      build: built,
+      amd64: () => CHILD,
+      refusals: { website_unsigned: website },
+    });
+    expect(pinned?.unsigned).toBe(CHILD);
+    const record = show(gitDir, 'main', 'scripts/admission-refusals.sh') ?? '';
+    expect(record).toContain(`factory_unsigned=ghcr.io/${REPO}/factory@${CHILD}`);
+    expect(record).toContain(`website_unsigned=ghcr.io/the-roganator/cv-worlds-worst-website-scratch@${website}`);
+    expect(record).toContain(`factory_other=ghcr.io/${REPO}/factory@${OLD}`);
+  });
+
+  it("pins a baseline copies.sh's own pin-images pinned, whose images are of another commit", () => {
+    const gitDir = bare();
+    const work = mkdtempSync(join(tmpdir(), 'sim-pin-again-'));
+    execFileSync('git', ['clone', '-q', gitDir, work], { env: gitEnv() });
+    git({ dir: work }, [
+      'commit',
+      '-q',
+      '--allow-empty',
+      '-m',
+      "chore(scratch): pin the images this copy's build made from its baseline",
+    ]);
+    git({ dir: work }, ['push', '-q', 'origin', 'HEAD:main']);
+    expect(pinBaseline({ gitDir, repo: REPO, build: built })).toBeDefined();
   });
 });

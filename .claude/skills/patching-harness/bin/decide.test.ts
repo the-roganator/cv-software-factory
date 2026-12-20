@@ -35,6 +35,7 @@ import {
   lineTooEarly,
   listingScans,
   lokiPage,
+  majorBranch,
   majorNext,
   majorNextFault,
   majorNotFirst,
@@ -51,6 +52,7 @@ import {
   type PullFacts,
   passBaseline,
   pickScan,
+  pinBranch,
   pinsFault,
   pinWatchLacks,
   pinWatchLine,
@@ -63,8 +65,6 @@ import {
   restartVerdict,
   revertedVerdict,
   rolloutProgressing,
-  routineBranch,
-  routineMajorBranch,
   rowFault,
   type ScanRun,
   SENSE_PASS_MS,
@@ -108,13 +108,13 @@ describe('a routine move', () => {
     expect(isRoutine({ lane: 'none', clears: none })).toBe(false);
   });
 
-  it('rides on a branch marked so, across a major or not', () => {
-    expect(routineBranch('factory/pin/deploy-base-rollouts-argo-rollouts.yaml-routine-0a1b2c3d')).toBe(true);
-    expect(routineBranch('factory/pin/pnpm-lock.yaml-routine-major-0a1b2c3d')).toBe(true);
-    expect(routineBranch('factory/pin/pnpm-lock.yaml-major-0a1b2c3d')).toBe(false);
-    expect(routineBranch('factory/pin/deploy-base-postgres-statefulset.yaml-0a1b2c3d')).toBe(false);
-    expect(routineBranch('forged/routine-0a1b2c3d')).toBe(false);
-    expect(routineBranch(undefined)).toBe(false);
+  it("is a pin branch's, of what merges by itself or the `-major-` one", () => {
+    expect(pinBranch('factory/pin/deploy-base-rollouts-argo-rollouts.yaml-0a1b2c3d')).toBe(true);
+    expect(pinBranch('factory/pin/pnpm-lock.yaml-major-0a1b2c3d')).toBe(true);
+    expect(majorBranch('factory/pin/pnpm-lock.yaml-major-0a1b2c3d')).toBe(true);
+    expect(majorBranch('factory/pin/deploy-base-postgres-statefulset.yaml-0a1b2c3d')).toBe(false);
+    expect(pinBranch('forged/routine-0a1b2c3d')).toBe(false);
+    expect(pinBranch(undefined)).toBe(false);
   });
 });
 
@@ -141,29 +141,18 @@ describe('the kind of move a test stands on', () => {
   it('has a branch of the same kind', () => {
     const plain = 'factory/pin/pnpm-lock.yaml-0a1b2c3d';
     const held = 'factory/pin/pnpm-lock.yaml-major-0a1b2c3d';
-    const behind = 'factory/pin/pnpm-lock.yaml-routine-0a1b2c3d';
-    const across = 'factory/pin/pnpm-lock.yaml-routine-major-0a1b2c3d';
-    expect([plain, held, behind, across].map((b) => branchFits(b, {}))).toEqual([true, true, false, false]);
-    // A move within its major (test 2): its major, listed after as a move of its own, is on a branch of its own.
-    const major = 'factory/pin/deploy-base-telemetry-prometheus.yaml-major-3f6ae1f0';
-    const within = 'factory/pin/deploy-base-telemetry-prometheus.yaml-3f6ae1f0';
-    expect([within, major].map((b) => branchFits(b, { thenMajor: true }))).toEqual([true, false]);
-    expect([within, major].map((b) => branchFits(b, {}))).toEqual([true, true]);
-    // W1a stands on the same move and judges nothing of the major: the major's pull request is not its own either.
-    expect([within, major].map((b) => branchFits(b, { withinMajor: true }))).toEqual([true, false]);
-    expect([plain, held, behind, across].map((b) => branchFits(b, { routine: true }))).toEqual([
-      false,
-      false,
+    // A finding's move merges by itself; a major's waits for Martin on the other branch, and may be read on either.
+    expect([plain, held].map((b) => branchFits(b, {}))).toEqual([true, false]);
+    expect([plain, held].map((b) => branchFits(b, { major: true }))).toEqual([true, true]);
+    // A move within its major (test 2, W1a): its major, listed after as a move of its own, is not the test's.
+    expect([plain, held].map((b) => branchFits(b, { thenMajor: true } as { routine?: boolean }))).toEqual([
       true,
       false,
     ]);
-    expect([plain, held, behind, across].map((b) => branchFits(b, { routine: true, major: true }))).toEqual([
-      false,
-      false,
-      false,
-      true,
-    ]);
-    expect(routineMajorBranch(across)).toBe(true);
+    // A routine update rides on its files' branch, a routine major on the `-major-` one.
+    expect([plain, held].map((b) => branchFits(b, { routine: true }))).toEqual([true, false]);
+    expect([plain, held].map((b) => branchFits(b, { routine: true, major: true }))).toEqual([false, true]);
+    expect(branchFits('forged/n5', { routine: true })).toBe(false);
     expect(branchFits(undefined, {})).toBe(true);
   });
 });

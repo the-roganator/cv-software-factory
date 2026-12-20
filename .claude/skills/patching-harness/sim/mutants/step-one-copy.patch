@@ -1,26 +1,29 @@
 Fault: the pin step moves a package at two versions to the older copy's target alone, by its exact version, as a routine update moves, so the newer copy stays at its vulnerable version.
 Tests: 6, 7a, 9
 Catches: 9
-
 diff --git a/apps/runner/src/pins.ts b/apps/runner/src/pins.ts
-index 33f241e2..1aba1edb 100644
+index 743c49b..04e5b0c 100644
 --- a/apps/runner/src/pins.ts
 +++ b/apps/runner/src/pins.ts
-@@ -570,7 +570,7 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm, get?: Get
+@@ -615,7 +615,7 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm, get?: Get
      const unmet = copies.find((each) => each.from === undefined);
      if (unmet && copies.every((each) => each.from === undefined))
        throw new PinsRefused(`${move.name} is at no version on the line of ${unmet.to}: ${move.from}.`, 'other');
--    for (const { to, from } of copies)
-+    for (const { to, from } of copies.slice(0, 1))
-       if (from !== undefined) await movePackage(dir, { ...move, from, to }, pnpm, get, now);
+-    for (const { to, from, days } of copies)
++    for (const { to, from, days } of copies.slice(0, 1))
+       if (from !== undefined) await movePackage(dir, { ...move, from, to, days }, pnpm, get, now);
      return;
    }
-@@ -615,7 +615,7 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm, get?: Get
-   }
+diff --git a/apps/runner/src/pins.ts b/apps/runner/src/pins.ts
+index 743c49b..67943f1 100644
+--- a/apps/runner/src/pins.ts
++++ b/apps/runner/src/pins.ts
+@@ -661,7 +661,7 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm, get?: Get
    // Every project of a workspace, when the checkout is one, so a nested project's copy moves too.
-   const workspace = /^packages:/m.test(await readFile(join(dir, 'pnpm-workspace.yaml'), 'utf8').catch(() => ''));
+   const settings = await readFile(join(dir, 'pnpm-workspace.yaml'), 'utf8').catch(() => '');
+   const workspace = /^packages:/m.test(settings);
 -  const what = move.routine ? `${move.name}@${move.to}` : move.name;
 +  const what = `${move.name}@${move.to}`;
-   const early = await ownExclusions([{ name: move.name, version: move.to }], daysOf(move), get, now);
+   const early = await ownExclusions([{ name: move.name, version: move.to }], daysOf(move), get, now, pnpmAge(settings));
    // pnpm's own guards (a release younger than its age, a weaker provenance, a version it cannot record) refuse here.
    await pnpm(dir, [...early, 'update', ...(workspace ? ['--recursive'] : []), what, '--depth', 'Infinity']).catch(

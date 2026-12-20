@@ -921,9 +921,9 @@ describe('the one line of an entry younger than the wait', () => {
   });
 
   it('reads a routine pull request by its branch, and an entry by its key in the lockfile', () => {
-    expect(ROUTINE_BRANCH.test('factory/pin/pnpm-lock.yaml-routine-0a1b2c3d')).toBe(true);
-    expect(ROUTINE_BRANCH.test('factory/pin/pnpm-lock.yaml-routine-major-0a1b2c3d')).toBe(false);
-    expect(ROUTINE_BRANCH.test('factory/pin/pnpm-lock.yaml-0a1b2c3d')).toBe(false);
+    expect(ROUTINE_BRANCH.test('factory/pin/pnpm-lock.yaml-0a1b2c3d')).toBe(true);
+    expect(ROUTINE_BRANCH.test('factory/pin/pnpm-lock.yaml-major-0a1b2c3d')).toBe(false);
+    expect(ROUTINE_BRANCH.test('factory/deploy/local')).toBe(false);
     const lockfile = lockfileWith('caniuse-lite', '1.0.30001833', '1.0.30001833');
     expect(locks(lockfile, 'caniuse-lite', '1.0.30001833')).toBe(true);
     expect(locks(lockfile, 'caniuse-lite', '1.0.3000183')).toBe(false);

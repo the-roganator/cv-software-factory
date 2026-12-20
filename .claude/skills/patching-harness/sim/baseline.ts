@@ -73,6 +73,12 @@ export interface BaselineOptions {
   mutant?: string;
 }
 
+/** The one set-up a scenario may ask to leave out that the built baseline need not have: young.ts's local patch. */
+const OPTIONAL_UNSTAGED = '99-young';
+
+/** The real `main` the factory's baseline starts from (baseline.env's `FACTORY_FROM`). */
+export const factoryFrom = (): string | undefined => settings().FACTORY_FROM || undefined;
+
 /** What the harness leaves out of the code under test: its own folder, which only the Mac runs. */
 const LEFT_OUT = '.claude/skills/patching-harness';
 
@@ -167,7 +173,8 @@ export function simBaseline(options: BaselineOptions = {}): SimBaseline {
       diff: renamedDiff(text.slice(text.indexOf('diff --git '))),
     };
   });
-  // A set-up the built baseline lacks needs no leaving out: `99-young` is in it only while young.ts's pick is staged.
+  // `99-young` is in the built baseline only while young.ts's pick is staged: a baseline without it leaves nothing out.
+  // Any other set-up named that the baseline lacks is a mistake.
   const unstaged = (options.unstaged ?? []).flatMap((name) => {
     const commit = git(from, [
       'log',
@@ -178,7 +185,9 @@ export function simBaseline(options: BaselineOptions = {}): SimBaseline {
     ])
       .trim()
       .split('\n')[0];
-    return commit ? [{ name, commit }] : [];
+    if (commit) return [{ name, commit }];
+    if (name === OPTIONAL_UNSTAGED) return [];
+    throw new Error(`The baseline ${baselineCommit.slice(0, 7)} has no staged set-up ${name} to leave out.`);
   });
   const mutantPath = options.mutant ?? (process.env.SIM_MUTANT || undefined);
   const mutant = mutantPath ? { path: resolve(mutantPath), text: readFileSync(mutantPath, 'utf8') } : undefined;

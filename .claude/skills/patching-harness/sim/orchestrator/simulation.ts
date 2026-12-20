@@ -209,8 +209,9 @@ export class Simulation {
 
       const build = new Build({ github, world, loop, repos, ...(options.buildMs ? { buildMs: options.buildMs } : {}) });
       stops.push(build.start());
-      // Each copy pinned to the build of its baseline, as copies.sh's pin-images leaves it, before anything reads main.
-      for (const repo of [repos.factory, repos.app]) {
+      // Each copy pinned to the build of its baseline, as copies.sh's pin-images leaves it, before anything reads main:
+      // the app's first, so the factory's refusal record names the app's own unsigned image.
+      const pin = (repo: string, refusals?: Record<string, string>) => {
         const pinned = pinBaseline({
           gitDir: github.gitDir(repo),
           repo,
@@ -220,9 +221,13 @@ export class Simulation {
             ? { republish: (from: string, image: BuiltImage) => world.republish?.(from, image) }
             : {}),
           remember: (image) => build.remember([image]),
+          ...(refusals ? { refusals } : {}),
         });
         if (pinned) github.settle?.(repo);
-      }
+        return pinned;
+      };
+      const website = pin(repos.app)?.unsigned;
+      pin(repos.factory, website ? { website_unsigned: website } : undefined);
       const cluster = new Cluster({
         github,
         loop,

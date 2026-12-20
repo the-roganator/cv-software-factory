@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { APP_BOT, FACTORY, REVIEW_APP, TESTS, type Test } from './catalogue.ts';
-import { observer, type Reader } from './observe.ts';
+import { observer, pinMoves, type Reader } from './observe.ts';
 import type { Cluster, Pull, Seen, State } from './state.ts';
 
 const recorded: State = JSON.parse(
@@ -179,5 +179,16 @@ describe('observe through a Reader', () => {
     await observer(empty).observe(state, [test('1')]);
     expect(state.seen['1']?.deployedAt).toBeUndefined();
     expect(state.seen['1']?.notDeployed).toBe('no ready pod runs postgres at sha256:35e905948140');
+  });
+});
+
+describe("a pin pull request's moves", () => {
+  const mark = (run: string, names: string[]) =>
+    `<!-- factory: pin-moves ${run}${encodeURIComponent(JSON.stringify(names))} -->`;
+  it('reads the mark the App writes after the run, a lockfile move by its mark, and the older mark too', () => {
+    const title = 'chore(pin): move 2 packages in pnpm-lock.yaml';
+    expect(pinMoves({ title, body: mark('1000118 ', ['0a1b2c3d4e5f', 'node']) })).toEqual(['0a1b2c3d4e5f', 'node']);
+    expect(pinMoves({ title, body: mark('', ['postgres']) })).toEqual(['postgres']);
+    expect(pinMoves({ title: 'chore(pin): move postgres to 18.7', body: '' })).toEqual(['postgres']);
   });
 });

@@ -9,6 +9,11 @@ import type { Baseline, DuplicateFacts, MovesFile, TicketFacts } from '../bin/de
 import { WAITING_KEY } from '../bin/decide.ts';
 import { FACTORY, type Test } from './catalogue.ts';
 
+/** A lockfile's move's mark, as a pin pull request's description names it in place of the public name (made.ts). */
+export const MARK = /^[0-9a-f]{12}$/;
+/** Whether a move's public name is a lockfile's, which names no package. */
+export const lockfileMove = (name: string) => name.startsWith('a package in ');
+
 export interface Scan {
   id: number;
   createdAt: string;

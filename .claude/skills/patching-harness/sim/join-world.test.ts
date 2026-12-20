@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { actionCommit, actionPins, installedAt, nodeInLayers } from './join.ts';
+import { actionCommit, actionPins, installedAt, nodeInLayers, worldPort } from './join.ts';
 import { World } from './world/world.ts';
 
 describe("the Node in a base image's layers", () => {
@@ -59,5 +59,51 @@ describe("an image of ours's packages", () => {
       'app/node_modules/.pnpm/@grpc+grpc-js@1.13.5/node_modules/@grpc/grpc-js/package.json',
     );
     expect(installedAt('@grpc/grpc-js', '1.14.6')).not.toBe(installedAt('@grpc/grpc-js', '1.13.5'));
+  });
+});
+
+describe('a recorded image of ours published again as built from the baseline', () => {
+  it("keeps what its Dockerfile put in, and holds this baseline's lockfile packages in place of the recorded build's", () => {
+    const world = World.empty({ now: () => Date.parse('2026-12-19T00:00:00Z') });
+    const image = 'ghcr.io/the-roganator/cv-software-factory-scratch/factory-runner';
+    const recorded = world.publishImage(`${image}:old`, {
+      node: '24.22.3',
+      contents: {
+        results: [
+          { target: 'debian', class: 'os-pkgs', type: 'debian', packages: [{ name: 'libc6', version: '2.41' }] },
+          {
+            target: 'Node.js',
+            class: 'lang-pkgs',
+            type: 'node-pkg',
+            packages: [
+              { name: 'confbox', version: '0.3.2', path: 'opt/pnpm/node_modules/confbox/package.json' },
+              {
+                name: 'semver',
+                version: '7.8.6',
+                path: 'repo/node_modules/.pnpm/semver@7.8.6/node_modules/semver/package.json',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const commit = 'c'.repeat(40);
+    const digest = worldPort(world).republish?.(recorded.digest, {
+      image,
+      commit,
+      tags: [commit],
+      digest: '',
+      base: '',
+      packages: [{ name: 'semver', version: '7.5.1', purl: 'pkg:npm/semver@7.5.1' }],
+      created: '2026-12-19T00:00:00Z',
+      signedOnMain: true,
+    });
+    expect(digest).toBeDefined();
+    const manifest = world.platformManifest(digest as string) as string;
+    const held = (world.contentsOf(manifest, digest as string)?.results ?? []).flatMap((r) =>
+      (r.packages ?? []).map((p) => `${p.name}@${p.version}`),
+    );
+    expect(held.sort()).toEqual(['confbox@0.3.2', 'libc6@2.41', 'semver@7.5.1']);
+    expect(world.data.signed[digest as string]?.signatures.length).toBe(1);
   });
 });

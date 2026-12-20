@@ -1,17 +1,16 @@
 Fault: the pin watch puts each move on a branch of its own, so moves the scan groups (Kyverno's four images in one file) open a pull request each.
 Tests: 5
 Catches: 5
-
 diff --git a/apps/factory/src/github/pins.ts b/apps/factory/src/github/pins.ts
-index 2c083f52..a8c83bc9 100644
+index fdc0a90..616a308 100644
 --- a/apps/factory/src/github/pins.ts
 +++ b/apps/factory/src/github/pins.ts
-@@ -348,7 +348,7 @@ const filesOf = (move: Pick<ReadMove, 'pins'>) => [...new Set(move.pins.map((pin
-  * mise's files (`MISE_FILES`).
+@@ -335,7 +335,7 @@ const nameOf = (move: Pick<ReadMove, 'name' | 'mark'>) => move.mark ?? move.name
   */
- export const branchOf = (move: Pick<ReadMove, 'pins' | 'lockfile' | 'name' | 'to' | 'repository'> & Apart): string =>
--  pinBranchFor(madeByStep(move) ? writtenBy(move) : filesOf(move), namedMajor(move), isRoutine(move));
-+  pinBranchFor([...(madeByStep(move) ? writtenBy(move) : filesOf(move)), move.name], namedMajor(move), isRoutine(move));
+ export const branchOf = (move: ReadMove): string => {
+   const { files, major } = groupOf(move);
+-  return pinBranchFor(files, major);
++  return pinBranchFor([...files, move.name], major);
+ };
  
  /** A move's name as code in a description: no backtick, no line break. */
- const code = (text: string) => `\`${text.replace(/[`\r\n]/g, '')}\``;

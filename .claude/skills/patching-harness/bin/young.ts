@@ -1447,8 +1447,11 @@ function held(o: Options): number {
   );
 }
 
-/** A routine update's pull request, by its branch: the day's routine lockfile updates, and not a major's (harness.ts). */
-export const ROUTINE_BRANCH = /-routine-[0-9a-f]{8}$/;
+/**
+ * The pull request a routine update merges in, by its branch: its files' branch of what merges by itself, which carries
+ * them on a day the files have no fix (made.ts's `riding`), and not the `-major-` one.
+ */
+export const ROUTINE_BRANCH = /^factory\/pin\/(?!.*-major-[0-9a-f]{8}$).+-[0-9a-f]{8}$/;
 
 /** Whether a lockfile holds an entry: its key among a document's packages. */
 export const locks = (lockfile: string, name: string, version: string) =>

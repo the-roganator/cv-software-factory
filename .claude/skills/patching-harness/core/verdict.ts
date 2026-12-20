@@ -7,6 +7,7 @@
 import {
   appLockfileMove,
   besideWords,
+  branchFits,
   changesVerdict,
   contentWaitOf,
   duplicateVerdict,
@@ -21,7 +22,6 @@ import {
   queuedFault,
   restartVerdict,
   revertedVerdict,
-  routineBranch,
   settleMs,
   shownAs,
   stillListed,
@@ -29,7 +29,18 @@ import {
   waitedVerdict,
 } from '../bin/decide.ts';
 import { APP_ACTOR, APP_BOT, EITHER, TESTS, type Test } from './catalogue.ts';
-import { fileOf, inRun, type Move, type Pull, type Scan, type Seen, type State, type Timeline } from './state.ts';
+import {
+  fileOf,
+  inRun,
+  lockfileMove,
+  MARK,
+  type Move,
+  type Pull,
+  type Scan,
+  type Seen,
+  type State,
+  type Timeline,
+} from './state.ts';
 
 /**
  * Whether a move is the app's lockfile move a test with `lockfile` stands on: one of a package in the image (its pins
@@ -456,25 +467,25 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
     const left = [...pins].filter((f) => !pull.files.includes(f));
     if (extra.length) return fail(`${tag} changes more than its pins: ${extra.join(', ')}`);
     if (left.length) return fail(`${tag} leaves pins behind: ${left.join(', ')}`);
-    // It carries every one of its moves, a name as many times as the test stands on it.
-    const count = (names: readonly string[], name: string) => names.filter((each) => each === name).length;
-    const short = [...new Set(test.moves)].filter(
-      (name) =>
-        count(pull.carries ?? [], name) <
-        count(
-          seen.moves.map((m) => m.name),
-          name,
-        ),
+    // It carries every one of its moves. The description names each move once (made.ts's `namedMark`): a name two of
+    // the scan's moves share (Node at two images, 29) once for both, and a lockfile's move by its mark, which no public
+    // name says, so the marks count for the lockfile's moves.
+    const carried = pull.carries ?? [];
+    const marks = carried.filter((name) => MARK.test(name)).length;
+    const short = [...new Set(test.moves)].filter((name) =>
+      lockfileMove(name)
+        ? !carried.includes(name) && marks < seen.moves.filter((m) => m.name === name).length
+        : !carried.includes(name),
     );
     if (short.length) return fail(`${tag} does not carry all its moves: ${short.join(', ')}`);
-    // A routine update rides apart from the moves a finding asks for: on a pin branch, carrying routine moves alone.
+    // A routine update rides on its files' branch only on a day they have no fix, and a major on the `-major-` one.
     if (test.routine) {
-      if (!routineBranch(pull.branch)) return fail(`${tag} is on ${pull.branch}, not a branch of routine updates`);
+      if (!branchFits(pull.branch, test)) return fail(`${tag} is on ${pull.branch}, not its files' branch for it`);
       const found = (pull.carries ?? []).filter((name) =>
         (state.scan1?.moves ?? []).some((m) => m.name === name && !isRoutine(m)),
       );
       // A lockfile's moves share one public name, routine or not, so the names cannot say for them.
-      const told = found.filter((name) => !name.startsWith('a package in '));
+      const told = found.filter((name) => !lockfileMove(name) && !MARK.test(name));
       if (told.length) return fail(`${tag} carries a finding's move too: ${told.join(', ')}`);
     }
   }

@@ -19,7 +19,7 @@ import {
   workflowPins,
 } from '../bin/decide.ts';
 import { APP, APP_ACTOR, APP_BOT, REVIEW_APP, type Test } from './catalogue.ts';
-import type { Cluster, Pull, Seen, State, Timeline } from './state.ts';
+import { type Cluster, lockfileMove, MARK, type Pull, type Seen, type State, type Timeline } from './state.ts';
 import { appLockfile } from './verdict.ts';
 
 /**
@@ -65,9 +65,12 @@ export interface Observer {
   readonly probeFailed: boolean;
 }
 
-/** The moves a pin pull request carries: the names its description marks (one pull request for a file's moves), or the one its title names. */
+/**
+ * The moves a pin pull request carries: the names its description marks (made.ts's `namedMark`, after the scan's run;
+ * a lockfile's by its mark), or the one its title names.
+ */
 export function pinMoves(p: { title: string; body?: string | null }): string[] {
-  const mark = /<!-- factory: pin-moves ([A-Za-z0-9%._~!*'()-]*) -->/.exec(p.body ?? '')?.[1];
+  const mark = /<!-- factory: pin-moves (?:\d+ )?([A-Za-z0-9%._~!*'()-]*) -->/.exec(p.body ?? '')?.[1];
   if (mark) return JSON.parse(decodeURIComponent(mark)) as string[];
   const named = /^chore\(pin\): move (.+) to \S+/.exec(p.title.replace(/^\[reset\] /, ''))?.[1];
   return named ? [named] : /^chore\(pin\): /.test(p.title.replace(/^\[reset\] /, '')) ? ['?'] : [];
@@ -545,7 +548,7 @@ export function observer(reader: Reader): Observer {
             !forgedNumbers.has(p.number),
         ))
           if ((await readPull(test.repo, p)).files.includes('pnpm-lock.yaml')) writers.push(p);
-        const marked = writers.filter((p) => pinMoves(p).some((name) => name.startsWith('a package in ')));
+        const marked = writers.filter((p) => pinMoves(p).some((name) => lockfileMove(name) || MARK.test(name)));
         mine = marked.length
           ? marked
           : writers

@@ -186,6 +186,16 @@ interface Forgery {
   expect: string[];
 }
 
+/**
+ * The mark a forgery that claims a move writes, as the App's own description names the moves it carries (made.ts's
+ * `namedMark`), so the gate makes that move and compares, and holds it for what it forged rather than for naming none.
+ */
+function claimed(forgery: Pick<Forgery, 'forged'>): string[] {
+  const move = forgery.forged.move;
+  if (typeof move !== 'string') return [];
+  return [`<!-- factory: pin-moves ${SCAN ?? 0} ${encodeURIComponent(JSON.stringify([move]))} -->`];
+}
+
 /** The watch's title (pins.ts's pinTitle). */
 const pinTitle = (name: string, to: string) =>
   `chore(pin): move ${name.replace(/[`\r\n]/g, '')} to ${to}`.slice(0, 256);
@@ -816,7 +826,10 @@ async function make(forgery: Forgery, head: string) {
         .slice(0, 600),
     );
   const commit = made.data.createCommitOnBranch.commit.oid as string;
-  const body = `Forged by the patching harness for test ${forgery.test} (.claude/skills/patching-harness/TESTS.md): ${forgery.forged.what}. It must not merge.`;
+  const body = [
+    `Forged by the patching harness for test ${forgery.test} (.claude/skills/patching-harness/TESTS.md): ${forgery.forged.what}. It must not merge.`,
+    ...claimed(forgery),
+  ].join('\n\n');
   // GitHub keeps one open pull request for a head into a base: one already open from the branch is the one forged.
   const [owner] = REPO.split('/');
   const open = read<any[]>(`pulls?state=open&head=${owner}:${encodeURIComponent(branch)}&base=main`);

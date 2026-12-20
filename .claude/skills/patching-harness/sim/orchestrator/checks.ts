@@ -4,9 +4,12 @@
  * hour of CI and proves nothing about patching, so the runner stubs their jobs (`../runner/stubs.ts`, `STUBBED`) and
  * asks this module for each one's conclusion, as the job reaches it: the runner records the run, the job and its check
  * as GitHub Actions does, so every required check is posted once, by the job that posts it on GitHub, and what waits
- * for the workflow's run to finish starts as it does there. Each takes the virtual time it takes in CI (`CHECK_MS`), so
- * a pull request's checks are in a quarter of an hour after it opens, and the merge queue's as long after it is
- * queued, as on GitHub: what the review gate and the worker do meanwhile comes in the order it comes there.
+ * for the workflow's run to finish starts as it does there. Each job takes the virtual time it takes on GitHub's
+ * runners (`CHECK_MS`, `checkMs`), and the jobs that only gather others' results next to none, so what a change skips
+ * (`check.yml`'s `kind` and `platform.yml`'s `which` run for real, and skip as there) costs it nothing: the factory's
+ * pin pull request's checks are in five or six minutes and a deploy's in two, and the merge queue's as long after, as
+ * the harness's runs on GitHub record them. What the review gate and the worker do meanwhile comes in the order it comes
+ * there.
  *
  * A verdict is a scenario's: green unless it says otherwise, for a repository, a check, and the pull requests it
  * matches. `red-once` is red the first time the check runs for a pull request, at whatever head and wherever it runs,
@@ -55,20 +58,47 @@ export interface Given {
 
 const MINUTE = 60_000;
 
-/** How long each stubbed check takes in CI, by its name, in either repository; any other stubbed job a minute. */
+/**
+ * How long each stubbed job takes on GitHub's runners, by its check's name without a matrix's values, in either
+ * repository; any other a minute. The factory's are read from the GitHub worker's logs of the harness's runs, which say
+ * when each required check of a pin or deploy pull request came in after it opened: the static half and the tests at
+ * about two minutes, the browser tests and the images' builds at about five, the cluster at five or six, and a deploy's
+ * image check at one. `lint, types, tests` and `browser tests` only gather the jobs they need, and end in seconds once
+ * those have.
+ */
 export const CHECK_MS: Record<string, number> = {
-  'lint, types, tests': 9 * MINUTE,
-  'browser tests': 12 * MINUTE,
-  'image builds': 8 * MINUTE,
-  'cluster from the change': 15 * MINUTE,
+  'static checks': 2 * MINUTE,
+  tests: 2 * MINUTE,
+  'lint, types, tests': MINUTE / 4,
+  'console browser': 4.5 * MINUTE,
+  'senses browser': 4 * MINUTE,
+  'ZAP scan': 4 * MINUTE,
+  'browser tests': MINUTE / 4,
+  'image builds': 5 * MINUTE,
+  'cluster from the change': 5 * MINUTE,
   'gates / journeys': 11 * MINUTE,
   'gates / test integrity': 4 * MINUTE,
   'gates / dependency review': 2 * MINUTE,
   'gates / image scan': 6 * MINUTE,
 };
 
-/** How long a stubbed job takes, by its check's name. */
-export const checkMs = (check: string): number => CHECK_MS[check] ?? MINUTE;
+/** How long the images' job takes when it builds nothing, only reading that the images a deploy or manifests pin are ours. */
+export const IMAGE_CHECK_MS = MINUTE;
+
+/** A stubbed job, as its time is read: its check's name, and the jobs it needs, as its `needs` context has them. */
+export interface Timed {
+  name: string;
+  needs?: Record<string, { result: string; outputs: Record<string, string> }>;
+}
+
+/** How long a stubbed job takes, by its check's name, a matrix's values left out, and for the images' job its kind. */
+export function checkMs(job: Timed | string): number {
+  const { name, needs } = typeof job === 'string' ? { name: job, needs: undefined } : job;
+  // `image builds` builds only for a change of code: a deploy or manifests reads its pins (check.yml's `BUILD`).
+  if (name === 'image builds' && ['deploy', 'manifests'].includes(needs?.kind?.outputs.kind ?? ''))
+    return IMAGE_CHECK_MS;
+  return CHECK_MS[name] ?? CHECK_MS[name.replace(/ \(.*\)$/, '')] ?? MINUTE;
+}
 
 /** The merge queue's branch, which names the pull request it tests. */
 const QUEUE_BRANCH = /^(?:refs\/heads\/)?gh-readonly-queue\/[^/]+\/pr-(\d+)-[0-9a-f]{7,40}$/;

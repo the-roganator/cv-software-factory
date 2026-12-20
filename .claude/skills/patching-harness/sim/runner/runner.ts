@@ -33,7 +33,7 @@ import { Gateway, RefusingProxy } from './gateway.ts';
 import { Bare } from './git.ts';
 import { type Combination, combinationName, expand } from './matrix.ts';
 import { killAll, runScript } from './steps.ts';
-import { STUBBED, type StubRule, type Stubs, stubRule } from './stubs.ts';
+import { STUBBED, type StubbedJob, type StubRule, type Stubs, stubRule } from './stubs.ts';
 import { accepts, assertSupported } from './support.ts';
 import { type Occasion, occasion, starts } from './triggers.ts';
 import {
@@ -758,7 +758,7 @@ export class Runner {
     run: Run,
     level: Level,
     job: Job,
-    given: { matrix: Record<string, unknown>; name: string },
+    given: { needs: Record<string, unknown>; matrix: Record<string, unknown>; name: string },
     rule: StubRule,
   ): Promise<Result> {
     const created = this.github.createJob(run.detail.id, given.name);
@@ -775,6 +775,7 @@ export class Runner {
       sha: run.occasion.sha,
       ref: run.occasion.ref,
       matrix: Object.keys(given.matrix).length > 0 ? given.matrix : undefined,
+      needs: given.needs as StubbedJob['needs'],
       reason: rule.reason,
     });
     const log = verdict.log ?? `Stubbed by the simulation: ${rule.reason}.`;

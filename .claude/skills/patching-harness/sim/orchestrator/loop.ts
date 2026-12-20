@@ -222,6 +222,7 @@ export class EventLoop {
       if (this.#awake < 0)
         throw new Error(`the loop counts ${this.#awake} pieces of work awake: a wait or sleep unpaired`);
       if (this.#awake === 0) {
+        if (!this.#onIdle.length) return;
         for (const settle of this.#onIdle) settle();
         await new Promise<void>((resolve) => setImmediate(resolve));
         if (this.#awake === 0) return;

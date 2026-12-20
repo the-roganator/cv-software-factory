@@ -108,7 +108,7 @@ export function joinParts(options: JoinOptions): {
       // A stubbed job's verdict is the scenario's, given as it starts, and it takes the time it takes in CI.
       stubs: async (job) => {
         const conclusion = wiring.checks.verdict({ repo: job.repo, check: job.name, event: job.event });
-        await wiring.loop.sleep(checkMs(job.name), `${job.name} on ${job.repo} ${job.headSha.slice(0, 7)}`);
+        await wiring.loop.sleep(checkMs(job), `${job.name} on ${job.repo} ${job.headSha.slice(0, 7)}`);
         return { conclusion };
       },
       ...(options.log ? { log: options.log } : {}),

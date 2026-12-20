@@ -63,8 +63,11 @@ export const IMAGES = {
   app: [{ image: '', dockerfile: 'Dockerfile', importer: '.' }],
 } satisfies Record<'factory' | 'app', ImageSpec[]>;
 
-/** How long a build takes, from the push to the signed image in GHCR: some twelve minutes in CI. */
-export const BUILD_MS = 12 * 60_000;
+/**
+ * How long a build takes, from the push to the signed image in GHCR: five minutes, as the harness's runs on GitHub record
+ * it, the GitHub worker moving its deploy pull request to the build five to seven minutes after the merge.
+ */
+export const BUILD_MS = 5 * 60_000;
 
 export type Package = BuiltImage['packages'][number];
 

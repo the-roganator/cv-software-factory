@@ -6,7 +6,7 @@ import { REPOSITORIES } from '../../../../../scripts/github-settings.ts';
 import { WORK } from '../../bin/paths.ts';
 import type { GitHubEvent } from '../ports.ts';
 import { stubRule } from '../runner/stubs.ts';
-import { CHECK_MS, Checks, checkMs } from './checks.ts';
+import { CHECK_MS, Checks, checkMs, IMAGE_CHECK_MS } from './checks.ts';
 
 const ROOT = new URL('../../../../../', import.meta.url).pathname;
 const APP_CLONE = join(WORK, 'app');
@@ -92,11 +92,44 @@ describe('the required checks', () => {
 });
 
 describe('how long a stubbed check takes', () => {
-  it('names only checks the rulesets require, and gives any other stubbed job a minute', () => {
-    const required = (Object.values(REPOSITORIES) as string[][]).flat();
-    for (const check of Object.keys(CHECK_MS)) expect(required, check).toContain(check);
-    expect(checkMs('cluster from the change')).toBe(15 * 60_000);
+  it('names only checks a stubbed job posts, and gives any other stubbed job a minute', () => {
+    const stubbed = new Set<string>();
+    for (const dir of [ROOT, APP_CLONE]) {
+      if (!existsSync(dir)) continue;
+      for (const [check, by] of postedBy(dir)) {
+        if (by.some((b) => stubRule(b.split(' ')[0] as string, b.split(' ')[1] as string)))
+          stubbed.add(check.replace(/ \$\{\{.*$/, '').replace(/ \(.*\)$/, ''));
+      }
+    }
+    for (const check of Object.keys(CHECK_MS)) expect([...stubbed], check).toContain(check);
+    expect(checkMs('cluster from the change')).toBe(5 * 60_000);
     expect(checkMs('scorecard')).toBe(60_000);
+  });
+
+  it("reads a matrix's job by its check's name, and the images' job by the change's kind", () => {
+    expect(checkMs('tests (2/3)')).toBe(checkMs('tests'));
+    expect(checkMs({ name: 'console browser (1/4, --project console --shard 1/4)' })).toBe(checkMs('console browser'));
+    const kind = (k: string) => ({ kind: { result: 'success', outputs: { kind: k } } });
+    expect(checkMs({ name: 'image builds', needs: kind('code') })).toBe(5 * 60_000);
+    expect(checkMs({ name: 'image builds', needs: kind('deploy') })).toBe(IMAGE_CHECK_MS);
+    expect(checkMs({ name: 'image builds', needs: kind('manifests') })).toBe(IMAGE_CHECK_MS);
+  });
+
+  it("gives the factory's deploy pull request its checks in about two minutes, and a pin's in about six", () => {
+    // The longest chain of stubbed jobs each kind of change runs, `kind` and `which` taking no virtual time.
+    const deploy = Math.max(
+      checkMs('static checks') + checkMs('lint, types, tests'),
+      checkMs({ name: 'image builds', needs: { kind: { result: 'success', outputs: { kind: 'deploy' } } } }),
+    );
+    const code = Math.max(
+      Math.max(checkMs('static checks'), checkMs('tests')) + checkMs('lint, types, tests'),
+      Math.max(checkMs('console browser'), checkMs('senses browser'), checkMs('ZAP scan')) + checkMs('browser tests'),
+      checkMs('image builds'),
+      checkMs('cluster from the change'),
+    );
+    expect(deploy / 60_000).toBeLessThanOrEqual(2.5);
+    expect(code / 60_000).toBeGreaterThanOrEqual(5);
+    expect(code / 60_000).toBeLessThanOrEqual(6);
   });
 });
 

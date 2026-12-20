@@ -21,9 +21,9 @@ export interface StubRule {
 export const STUBBED: StubRule[] = [
   {
     workflow: 'check.yml',
-    jobs: ['kind', 'static', 'tests', 'check', 'console-browser', 'senses-browser', 'zap', 'browser', 'image'],
+    jobs: ['static', 'tests', 'check', 'console-browser', 'senses-browser', 'zap', 'browser', 'image'],
     reason:
-      "the code's own checks (lint, types, tests, the browser tests, ZAP, the images' builds), which judge the code and not its pins: the orchestrator gives each the verdict a scenario sets. The lockfile scan, which judges a lockfile's move, runs",
+      "the code's own checks (lint, types, tests, the browser tests, ZAP, the images' builds), which judge the code and not its pins: the orchestrator gives each the verdict a scenario sets. The lockfile scan, which judges a lockfile's move, runs, and so does `kind`, which says which of these a change skips, as on GitHub",
   },
   {
     workflow: 'app-gates.yml',
@@ -33,8 +33,9 @@ export const STUBBED: StubRule[] = [
   },
   {
     workflow: 'platform.yml',
-    jobs: '*',
-    reason: 'a cluster made from the change, which is k3s and Argo CD: the harness proves it, never the simulation',
+    jobs: ['platform'],
+    reason:
+      'a cluster made from the change, which is k3s and Argo CD: the harness proves it, never the simulation. `which` runs, and says when a change makes none, as on GitHub',
   },
   {
     workflow: 'build.yml',
@@ -94,6 +95,8 @@ export interface StubbedJob {
   sha: string;
   ref: string;
   matrix: Record<string, unknown> | undefined;
+  /** The jobs it needs, as its `needs` context has them: each one's result and outputs. */
+  needs: Record<string, { result: string; outputs: Record<string, string> }>;
   reason: string;
 }
 

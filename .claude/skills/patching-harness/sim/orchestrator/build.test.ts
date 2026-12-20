@@ -183,7 +183,7 @@ describe('the build on a push to main', () => {
   it("builds the group whose inputs changed, after the build's time, signed, with its SBOM", async () => {
     const { loop, build, published } = await setUp();
     const commit = await github.commit(FACTORY, { 'apps/factory/src/a.ts': 'b' }, 'fix: a');
-    await loop.advance(11 * MINUTE);
+    await loop.advance(4 * MINUTE);
     expect(published).toEqual([]);
     await loop.advance(2 * MINUTE);
     expect(published.map((p) => p.image)).toEqual([
@@ -195,7 +195,7 @@ describe('the build on a push to main', () => {
     expect(factory).toMatchObject({ commit, tags: [commit], base: 'node:24@sha256:aaaa', signedOnMain: true });
     expect(factory.digest).toBe(imageDigest(`ghcr.io/${FACTORY}/factory`, commit));
     expect(factory.packages.map((p) => p.name).sort()).toEqual(['@pinojs/redact', 'node', 'pino', 'postgres']);
-    expect(factory.created).toBe('2026-12-19T00:12:00.000Z');
+    expect(factory.created).toBe('2026-12-19T00:05:00.000Z');
     expect(build.builtOnMain(factory.image, factory.digest)).toBe(true);
     expect(build.builtOnMain(factory.image, imageDigest(factory.image, 'other'))).toBe(false);
   });

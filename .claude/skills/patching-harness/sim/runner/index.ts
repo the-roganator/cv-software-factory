@@ -12,5 +12,6 @@ export {
   Runner,
   type RunnerOptions,
   type StepDetail,
+  type Strands,
 } from './runner.ts';
 export { STUBBED, type StubbedJob, type StubRule, type Stubs, type StubVerdict } from './stubs.ts';

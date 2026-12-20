@@ -6,7 +6,9 @@
  * - `fetch` sends every request to the gateway, with the URL it was meant for in `x-sim-url` and the run's token, and
  *   follows a redirect itself, so a fake's `Location` goes through the gateway too. A request to the gateway itself
  *   (a repository's hook, asking in the gateway's own form) goes as it is. With no gateway it refuses every call:
- *   there is no way to the network from here, ever.
+ *   there is no way to the network from here, ever. A timeout the caller set (`AbortSignal.timeout`) does not abandon
+ *   such a request: the fakes answer at the virtual time it was asked, which stands still while it waits, so a timeout
+ *   in real time would be the machine's slowness taken for the host's. Any other abort is the caller's, and is kept.
  * - `node:http` and `node:https` refuse a request to any host but this machine's loopback, as a fence for code that
  *   does not use `fetch`.
  * - `Date` reads the simulation's clock: the real time moved by `SIM_CLOCK_OFFSET_MS`, the virtual time less the real
@@ -29,6 +31,8 @@ const gateway = process.env[GATEWAY_VARIABLE];
 const token = process.env[TOKEN_VARIABLE] ?? '';
 const realFetch = globalThis.fetch;
 const REDIRECTS = 20;
+/** How long a request through the gateway may take in real time before it is given up as a fault of the simulation. */
+const BACKSTOP_MS = 10 * 60_000;
 
 /** One request as the gateway is sent it: the URL it was meant for, and what it carries, its body read once. */
 interface Asked {
@@ -37,6 +41,29 @@ interface Asked {
   headers: Headers;
   body: ArrayBuffer | undefined;
   signal: AbortSignal;
+}
+
+/** Whether an abort is a timeout's, as `AbortSignal.timeout` gives one, alone or through `AbortSignal.any`. */
+const timedOut = (reason: unknown): boolean => (reason as { name?: unknown } | undefined)?.name === 'TimeoutError';
+
+/**
+ * The signal a request through the gateway goes with: the caller's aborts but a timeout's, and a backstop of its own,
+ * whose reason says it is the simulation's, so a fake that never answers is not taken for a host that was slow.
+ */
+function unhurried(signal: AbortSignal): AbortSignal {
+  const controller = new AbortController();
+  const follow = () => {
+    if (!timedOut(signal.reason)) controller.abort(signal.reason);
+  };
+  if (signal.aborted) follow();
+  else signal.addEventListener('abort', follow, { once: true });
+  const backstop = setTimeout(
+    () => controller.abort(new Error(`simulation: the gateway gave no answer in ${BACKSTOP_MS / 60_000} minutes`)),
+    BACKSTOP_MS,
+  );
+  backstop.unref();
+  controller.signal.addEventListener('abort', () => clearTimeout(backstop), { once: true });
+  return controller.signal;
 }
 
 /** Sends a request through the gateway, its URL in a header, and gives back the fake's answer, a redirect unfollowed. */
@@ -67,7 +94,7 @@ async function simulatedFetch(input: string | URL | Request, init?: RequestInit)
     method: request.method,
     headers: request.headers,
     body: request.method === 'GET' || request.method === 'HEAD' ? undefined : await request.arrayBuffer(),
-    signal: request.signal,
+    signal: unhurried(request.signal),
   };
   for (let hop = 0; ; hop++) {
     const response = await viaGateway(asked, gateway);

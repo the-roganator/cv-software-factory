@@ -112,6 +112,8 @@ export function joinParts(options: JoinOptions): {
         return { conclusion };
       },
       ...(options.log ? { log: options.log } : {}),
+      // Its runs, jobs and waits, as the loop counts them: the clock moves only while none is awake.
+      strands: { fork: (work) => wiring.loop.fork(work), wait: (other) => wiring.loop.wait(other) },
     });
     await runner.start();
     world.setGateway({ url: runner.gateway.url, token: runner.gateway.token });
@@ -158,10 +160,13 @@ export function joinParts(options: JoinOptions): {
       start: () => {
         // Every event the fake says, handed to the runner; each run it starts is work the loop waits for.
         const off = github.onEvent((event) => {
-          void wiring.track(`${event.name} on ${event.repo}`, runner.handle(event));
+          wiring.loop.start(`${event.name} on ${event.repo}`, () => runner.handle(event));
         });
+        // A push a process made is noticed before the clock moves on, not at whichever request comes next.
+        const settle = wiring.loop.onIdle(() => github.sync());
         return () => {
           off();
+          settle();
           tick.cancel();
           void runner.stop().finally(() => {
             if (ownRoot) rmSync(root, { recursive: true, force: true });

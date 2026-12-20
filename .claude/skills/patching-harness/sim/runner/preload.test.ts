@@ -21,6 +21,7 @@ const gateway = new Gateway({
         if (request.url.endsWith('/moved')) {
           return new Response(null, { status: 302, headers: { location: 'https://registry.npmjs.org/there' } });
         }
+        if (request.url.endsWith('/slow')) await new Promise((resolve) => setTimeout(resolve, 300));
         return Response.json({ url: request.url });
       },
     ],
@@ -115,6 +116,21 @@ describe('the preload', () => {
     );
     expect(JSON.parse(out)).toEqual({ status: 200, body: { url: 'https://registry.npmjs.org/from-a-hook' } });
     expect(asked).toContain('POST https://registry.npmjs.org/from-a-hook hook');
+  });
+
+  it("waits for a fake however slow the machine is, past the caller's timeout, and keeps its own abort", async () => {
+    const out = await node(
+      `const timed = await fetch('https://registry.npmjs.org/slow', { signal: AbortSignal.timeout(50) });
+       const either = AbortSignal.any([AbortSignal.timeout(50), new AbortController().signal]);
+       const anyOf = await fetch('https://registry.npmjs.org/slow', { signal: either });
+       const own = new AbortController();
+       setTimeout(() => own.abort(new Error('the caller gave up')), 50);
+       let aborted;
+       try { await fetch('https://registry.npmjs.org/slow', { signal: own.signal }); } catch (e) { aborted = e.message; }
+       console.log(JSON.stringify({ timed: timed.status, anyOf: anyOf.status, aborted }));`,
+      environment(),
+    );
+    expect(JSON.parse(out)).toEqual({ timed: 200, anyOf: 200, aborted: 'the caller gave up' });
   });
 
   it('gets a refusal naming a host no fake stands for', async () => {

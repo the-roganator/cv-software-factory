@@ -4,11 +4,17 @@
  * here at its virtual time, and run in time order, the clock jumped to each. Nothing sleeps.
  *
  * Work a real process does (a workflow run, a pin step) takes real time and no virtual time: whatever starts it hands
- * the loop its promise (`track`), and the loop moves the clock on only once every piece of work in flight has ended. A
- * workflow that takes three real minutes therefore ends at the same virtual minute it began, as if GitHub's runners
- * were instant; a check's own time, where a test needs one, is a delay the stand-in puts in the loop. Work that waits
- * on that delay (a stubbed job, `sleep`) does nothing real meanwhile: once every piece of work in flight is either
- * ended or so asleep, the clock moves on, as it would while GitHub's runners ran those jobs.
+ * the loop its promise (`track`), and the loop moves the clock on only once no work is awake. A workflow that takes
+ * three real minutes therefore ends at the same virtual minute it began, as if GitHub's runners were instant; a check's
+ * own time, where a test needs one, is a delay the stand-in puts in the loop (`sleep`), during which that work does
+ * nothing real. Work counts as awake from when it is tracked or forked until it ends, but while it sleeps, or waits on
+ * other work (`wait`): a run whose stubbed job sleeps beside a real job is awake until the real job ends, so the clock
+ * never moves under real work, and a run lands at the same virtual minute however slow the machine is. Whoever runs
+ * work side by side says so (`fork` for each piece, `wait` where it waits on them), as the runner does for a run's jobs.
+ *
+ * What an act starts by an event (`start`) begins once the act has ended, so an act never sees half of what it set
+ * going, and whatever is said when the work in flight has ended (`onIdle`, the fake GitHub noticing a push a process
+ * made) is said before the clock moves: each happens at the same virtual time, in the same order, run after run.
  *
  * Two things at one time run in the order they were put in. An act that throws is a fault of the simulation, not of
  * the code under test (a watch that fails is the poller's to log, as in the cluster): the loop stops and says which.
@@ -73,9 +79,16 @@ export class EventLoop {
   readonly #failures: LoopError[] = [];
   #seq = 0;
   #work = 0;
-  /** How many `sleep`s are waiting for the clock, and what wakes a look at the work in flight when that changes. */
-  #sleeping = 0;
+  /**
+   * How many pieces of work are awake: tracked or forked, and neither ended, asleep, nor waiting on other work. The
+   * clock moves only at none; what wakes a look at the work in flight when that falls.
+   */
+  #awake = 0;
   #changed: () => void = () => {};
+  /** Whether an act is running, and the work its events start once it has ended. */
+  #acting = false;
+  readonly #deferred: { name: string; work: () => Promise<unknown> }[] = [];
+  readonly #onIdle: (() => void)[] = [];
   /** Acts run, in order, for a scenario's account of a run: the last thousand. */
   readonly ran: { at: number; name: string }[] = [];
 
@@ -128,6 +141,7 @@ export class EventLoop {
    */
   track<T>(name: string, work: Promise<T>): Promise<T> {
     const id = this.#work++;
+    this.#awake++;
     const kept = work.then(
       () => {},
       (error: unknown) => {
@@ -135,8 +149,61 @@ export class EventLoop {
       },
     );
     this.#inFlight.set(id, { name, work: kept });
-    void kept.finally(() => this.#inFlight.delete(id));
+    void kept.finally(() => {
+      this.#inFlight.delete(id);
+      this.#fall();
+    });
     return work;
+  }
+
+  /**
+   * Starts work an event asks for (a workflow run a push starts): at once, or, while an act runs, once the act has
+   * ended, in the order its events came. Tracked either way.
+   */
+  start(name: string, work: () => Promise<unknown>): void {
+    if (this.#acting) this.#deferred.push({ name, work });
+    else void this.track(name, work());
+  }
+
+  /**
+   * Runs `work` beside other work of the same piece (a run's job beside its others), awake until it ends but while it
+   * sleeps or waits. Its result and failure are its caller's, who waits on it (`wait`).
+   */
+  async fork<T>(work: () => Promise<T>): Promise<T> {
+    this.#awake++;
+    try {
+      return await work();
+    } finally {
+      this.#fall();
+    }
+  }
+
+  /** Waits on other work (pieces `fork` started, a turn another run holds): not awake meanwhile. */
+  async wait<T>(other: Promise<T>): Promise<T> {
+    this.#fall();
+    try {
+      return await other;
+    } finally {
+      this.#awake++;
+    }
+  }
+
+  /**
+   * Calls `settle` each time the work in flight has ended, before the clock moves or the next act runs: what it says
+   * (an event) may start more work, which the loop then waits for too.
+   */
+  onIdle(settle: () => void): () => void {
+    this.#onIdle.push(settle);
+    return () => {
+      const at = this.#onIdle.indexOf(settle);
+      if (at >= 0) this.#onIdle.splice(at, 1);
+    };
+  }
+
+  /** One piece of work less awake: a look at the work in flight is due. */
+  #fall(): void {
+    this.#awake--;
+    this.#changed();
   }
 
   /** The names of the work in flight. */
@@ -145,20 +212,25 @@ export class EventLoop {
   }
 
   /**
-   * Waits until nothing is in flight but work asleep, work started by work included: every piece either ended, or as
-   * many asleep as there are pieces in flight (a piece's real work beside its own sleep then runs on as the clock
-   * moves, as a runner's other jobs run while one waits).
+   * Waits until no work is awake, work started by work included: every piece ended, asleep, or waiting on work that is.
+   * What `onIdle` says then is said, and the loop waits again for whatever that starts.
    */
   async idle(): Promise<void> {
     for (;;) {
       // Let anything a settled promise starts be started, and tracked, before the look.
       await new Promise<void>((resolve) => setImmediate(resolve));
-      if (!this.#inFlight.size || this.#sleeping >= this.#inFlight.size) return;
-      const changed = new Promise<void>((resolve) => {
+      if (this.#awake < 0)
+        throw new Error(`the loop counts ${this.#awake} pieces of work awake: a wait or sleep unpaired`);
+      if (this.#awake === 0) {
+        for (const settle of this.#onIdle) settle();
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        if (this.#awake === 0) return;
+      }
+      // Any piece ending, falling asleep or waiting is a reason to look again.
+      await new Promise<void>((resolve) => {
         this.#changed = resolve;
       });
-      // Any piece ending, or another falling asleep, is a reason to look again.
-      await Promise.race([...[...this.#inFlight.values()].map((w) => w.work), changed]);
+      this.#changed = () => {};
     }
   }
 
@@ -167,11 +239,10 @@ export class EventLoop {
    * on past it, and it ends when the loop reaches its time.
    */
   sleep(ms: number, name: string): Promise<void> {
-    this.#sleeping++;
-    this.#changed();
+    this.#fall();
     return new Promise<void>((resolve) => {
       this.after(ms, name, () => {
-        this.#sleeping--;
+        this.#awake++;
         resolve();
       });
     });
@@ -200,11 +271,15 @@ export class EventLoop {
     this.clock.advanceTo(entry.at);
     this.ran.push({ at: entry.at, name: entry.name });
     if (this.ran.length > 1000) this.ran.shift();
+    this.#acting = true;
     try {
       await entry.act();
     } catch (error) {
       throw new LoopError(entry.name, entry.at, error);
+    } finally {
+      this.#acting = false;
     }
+    for (const { name, work } of this.#deferred.splice(0)) void this.track(name, work());
     await this.idle();
     this.#throwFailure();
     return true;

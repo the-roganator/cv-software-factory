@@ -71,7 +71,9 @@ rulesets' required checks to the workflows' jobs). A stubbed job takes the virtu
 asleep in the loop (`EventLoop.sleep`), which moves the clock past work that only sleeps: a pull request's checks are
 in a quarter of an hour, and the merge queue's as long after, so the gate judges every pull request of a scan before
 the first of them merges, as on GitHub. The lockfile scans, `pull-request.yml` and `review.yml` run for real, and take
-no virtual time.
+no virtual time: the clock never moves while any work is awake, a real job beside a stubbed one asleep included (the
+runner tells the loop which of its work runs side by side), so each lands at the same virtual minute however slow the
+Mac is, and a run of the same code follows the same timeline.
 
 **Toolchain moves.** mise downloads nothing. `mise exec <tool>@<version>` runs the world's shim for a tool the world
 answers for (pnpm, Helm…), whatever the version, and for any other tool (Node, k3d) the Mac's own install of that
@@ -131,7 +133,10 @@ handler is refused with a 599 that names it.
 **Time.** One `SimClock` (`orchestrator/clock.ts`): `now(): number`, moved only by the event loop. Every fake is given it
 and never reads `Date.now()` itself; in the simulation's own process `Date` reads it too (`fakeDate`), so the real time
 is taken from `performance` where a part needs it. A child process gets `SIM_CLOCK_OFFSET_MS`, the virtual time less
-the real time as it starts, and the preload moves its `Date` by that. A commit the fakes make is dated by the clock.
+the real time as it starts, and the preload moves its `Date` by that; as the clock stands still while the process runs,
+its `Date` runs on from the virtual time it started at by the real time it takes. A commit the fakes make is dated by
+the clock. A request through the gateway is never given up on a timeout its caller set in real time, as the fakes
+answer at the virtual time it was asked, and a link to an artifact's storage is good for a minute of the clock's.
 npm's answers are the world's own, in virtual time, never moved: pnpm is given the clock's time as its
 `--config.reference-time`, so it reads each release's age as the simulation says it is.
 

@@ -32,7 +32,6 @@ import {
   issueOfMove,
   type LokiStream,
   leftAloneFault,
-  lineTooEarly,
   listingScans,
   lokiPage,
   majorBranch,
@@ -82,9 +81,7 @@ import {
   storeBack,
   summaryLine,
   summaryRuns,
-  type TicketFacts,
   targetOf,
-  ticketFault,
   unlisted,
   unreadMoves,
   upToFirstMerge,
@@ -871,45 +868,6 @@ describe("Dependabot's pull request for a pin the App moved", () => {
       "Dependabot's #3, whose lines main lacks, was closed by the App",
     );
     expect(leftAloneFault([], app)).toContain("set-up's");
-  });
-});
-
-describe('a ticket that must close with no change of its own', () => {
-  const app = 'scratch[bot]';
-  const wants = { closes: 'no-change', reason: /^Main already has its move/ };
-  const ticket: TicketFacts = {
-    workItem: '1201',
-    takenAt: '2026-11-25T10:00:00Z',
-    closed: { outcome: 'no-change', reason: 'Main already has its move, at 1a2b3c4: ghcr.io/anchore/syft at v1.57.2' },
-    failures: 0,
-    events: ['issue.opened', 'work-item.closed'],
-    issue: { number: 44, state: 'closed', reason: 'completed', by: app },
-  };
-
-  it('passes when it closed so, no step failed, and the App closed its issue as completed', () => {
-    expect(ticketFault(ticket, wants, app)).toBeUndefined();
-  });
-
-  it('fails when never taken, held, or not closed', () => {
-    expect(ticketFault({ ...ticket, takenAt: undefined }, wants, app)).toBe('#1201 never taken');
-    expect(ticketFault({ ...ticket, held: 'the gates failed' }, wants, app)).toContain('held for Martin');
-    expect(ticketFault({ ...ticket, closed: undefined }, wants, app)).toContain('not closed');
-  });
-
-  it('fails another outcome or reason, and a close after failed steps', () => {
-    const verified = { outcome: 'verified', reason: 'The scan no longer lists it' };
-    expect(ticketFault({ ...ticket, closed: verified }, wants, app)).toContain('closed verified');
-    const other = { outcome: 'no-change', reason: 'Nothing to do' };
-    expect(ticketFault({ ...ticket, closed: other }, wants, app)).toContain('Nothing to do');
-    expect(ticketFault({ ...ticket, failures: 2 }, wants, app)).toContain('2 failed steps');
-  });
-
-  it('fails with no issue, or one not closed as completed by the App', () => {
-    expect(ticketFault({ ...ticket, issue: undefined }, wants, app)).toContain('no issue');
-    const open = { number: 44, state: 'open' };
-    expect(ticketFault({ ...ticket, issue: open }, wants, app)).toContain('is open');
-    const byMartin = { number: 44, state: 'closed', reason: 'completed', by: 'mrogan' };
-    expect(ticketFault({ ...ticket, issue: byMartin }, wants, app)).toContain('by mrogan');
   });
 });
 
@@ -1849,14 +1807,6 @@ describe('a move within the major, and then the major', () => {
     expect(
       majorNextFault(first, [{ id: 2, moves: [{ ...major, major: false, to: 'chart prometheus 29.50.0' }] }]),
     ).toMatch(/which is no major/);
-  });
-});
-
-describe('the line under an app’s test, before the scan the run stands on', () => {
-  it('must be stopped where the store was saved with it running, and is left where it is stopped or never started', () => {
-    expect(lineTooEarly('line.started')).toMatch(/running before the scan the run stands on is in/);
-    expect(lineTooEarly('line.stopped')).toBeUndefined();
-    expect(lineTooEarly(undefined)).toBeUndefined();
   });
 });
 

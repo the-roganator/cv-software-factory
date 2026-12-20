@@ -5,7 +5,7 @@
  * its own; the verdict (`verdict.ts`) reads it alone. Its shape is every recorded run's, so a run kept months ago is
  * judged again as it was.
  */
-import type { Baseline, DuplicateFacts, MovesFile, TicketFacts } from '../bin/decide.ts';
+import type { Baseline, DuplicateFacts, MovesFile } from '../bin/decide.ts';
 import { WAITING_KEY } from '../bin/decide.ts';
 import { FACTORY, simulationAlone, type Test } from './catalogue.ts';
 
@@ -135,22 +135,7 @@ export interface State {
   test?: string | undefined;
   /** An app run's forgeries beside its test (`app <test> --with X1a,X1b`): judged from the same scan, by the gate alone. */
   with?: string[] | undefined;
-  workItem?: string | undefined;
   startedAt?: string;
-  stoppedAt?: string;
-  /** What the store says of the work item: its hold, its end, and steps the line started for any other. */
-  line?: {
-    held?: string | undefined;
-    closed?: string | undefined;
-    stalled?: string | undefined;
-    strays: string[];
-    events: string[];
-    /** The heads the line added to the merge queue, and each removal it recorded. */
-    enqueued?: string[];
-    dequeued?: { reason: string; commit: string; failed: string }[];
-  };
-  /** W3b: when the run put the move on main, and the ticket the line then took. */
-  made?: { at: string; said: string; ticket: TicketFacts };
   /** W5: the report, the store's restart, and what came of them. */
   restart?: {
     at: string;

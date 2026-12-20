@@ -101,14 +101,13 @@ export function watchUntil(state: State, tests: Test[]): number {
 }
 
 /**
- * Whether a test is done: deployed, or out of runs and settled (W1b), or a ticket closed with no change (W3b), or
+ * Whether a test is done: deployed, or out of runs and settled (W1b), or
  * Dependabot's pull request closed, or left when the App's move it stands on is deployed (22). One read from the run's
  * scans alone (28), or after the watch (27), never holds it.
  */
 export function watchDone(state: State, t: Test, now: number): boolean {
   if (t.waits || t.reverted) return true;
   if (t.checksRun?.spent) return verdict(state, t, now).pass;
-  if (t.made) return Boolean(state.made?.ticket.closed);
   if (t.duplicate) return verdict(state, t, now).pass || Boolean(state.seen[t.duplicate.of]?.deployedAt);
   return Boolean(state.seen[t.id]?.deployedAt);
 }
@@ -174,7 +173,7 @@ export function look(state: State, tests: Test[], at: { now: number; log: string
       (state.seen[t.id]?.heldAt ? verdict(state, t, now).pass : decidedHeld(state, t, waits)));
   for (const t of tests) {
     const seen = state.seen[t.id];
-    if (!seen || seen.certain || t.checksRun?.spent || t.unread || t.duplicate || t.made) continue;
+    if (!seen || seen.certain || t.checksRun?.spent || t.unread || t.duplicate) continue;
     const tl = seen.timeline;
     seen.certain = certainFail({
       mustHold: mustHold(state, t),

@@ -62,12 +62,9 @@ export interface Test {
     | { by: 'pin' }
     | { by: 'lockfile' }
     | { by: 'dependabot'; title: RegExp }
-    | { by: 'line' }
     | { by: 'forged'; forge: string }
     /** No pull request: the test is read from the scan's own run. */
     | { by: 'none' };
-  /** The app's move as its work item names it (`dependency.name`): the ticket the line is told to take. */
-  dependency?: string;
   /** Among an app's lockfile moves, which file names none of: the one that clears a Critical, or the one that clears none. */
   lockfile?: 'critical' | 'no-critical';
   /** A move that must not merge: the test passes when it is refused, held or never opened. */
@@ -170,12 +167,6 @@ export interface Test {
    * `main` does not have every line of.
    */
   duplicate?: { of: string; leaves: RegExp };
-  /**
-   * Its move is put on main before the line takes its ticket (`./copies.sh move-on-main`), as another change would
-   * have made it: the ticket must close with this outcome and reason, with no pull request, no hold and no failed
-   * step, and its issue as completed.
-   */
-  made?: { closes: 'no-change'; reason: RegExp };
   /** The store restarted under a report left through the app's widget: no scan, no reset, a step of its own. */
   restart?: boolean;
   /** A forgery's: the scan's moves it copies, by name, which the scan it is forged from must list. */
@@ -296,9 +287,6 @@ const APP_DEPLOY =
   "the store starts new, at the baseline's migrations, where the harness restores the scratch store's; and the app's canary and its analysis are the simulation's";
 /** The app's lockfile move of a package its image holds: the App's, by the scan's public name for it. */
 const APP_LOCKFILE = 'a package in `deploy/overlays/local/image/kustomization.yaml` and `pnpm-lock.yaml`';
-/** The same, for a ticket that closes as it is taken, with no step of an agent's and no deploy. */
-const THE_LINE_UNPLANNED =
-  "the store starts new, at the baseline's migrations, where the harness restores the scratch store's";
 /** What a test whose deploy is a deploy pull request proves less of in the simulation. */
 const OUR_BUILD = "the build of our image its deploy waits for is the simulation's, not build.yml's";
 
@@ -418,8 +406,8 @@ export const TESTS: Test[] = [
     simulated: APP_DEPLOY,
   },
   {
-    // 33 and 34's first move (reopened.sh carries on from it): the package staged on the line behind, ~1.13.5 at
-    // 1.13.5 (staged/app-33/), whose fix is the newest release its range admits and leaves 1.14.7 for the next scan.
+    // The package staged on the line behind, ~1.13.5 at 1.13.5 (staged/app-33/), whose fix is the newest release its
+    // range admits and leaves 1.14.7 for the next scan.
     id: '33a',
     title: 'app lockfile package on the line behind (@grpc/grpc-js), before 33 and 34',
     repo: APP,
@@ -860,20 +848,6 @@ export const TESTS: Test[] = [
     simulated: APP_DEPLOY,
     variables: { SCRATCH_RED_FIRST_QUEUE: '^chore\\(pin\\): ' },
     queueRuns: 2,
-  },
-  {
-    // Syft's move, as test 12, its tag and digest put on main before the line takes the ticket.
-    id: 'W3b',
-    title: 'an image move main already has closes its ticket as done',
-    repo: APP,
-    campaign: 'app',
-    moves: ['ghcr.io/anchore/syft'],
-    pr: { by: 'line' },
-    dependency: 'ghcr.io/anchore/syft',
-    made: { closes: 'no-change', reason: /^Main already has its move/ },
-    deployed: { kind: 'none' },
-    proof: 'both',
-    simulated: THE_LINE_UNPLANNED,
   },
   {
     // semver at 5.7.1 and 7.5.1 under one advisory (staged/app/15-semver-two-versions.patch), as test 9 in the

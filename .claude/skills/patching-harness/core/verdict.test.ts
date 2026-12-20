@@ -61,12 +61,6 @@ describe('the verdict on recorded runs', () => {
     ]);
   });
 
-  it('fails an app test the line held', () => {
-    expect(line(run('20261213T0245Z-app-33a'), '33a')).toBe(
-      '33a FAIL no pull request; held on the line: The coder failed 2 times: The prepare pod failed.',
-    );
-  });
-
   it('judges a check run again once, and one out of runs', () => {
     const state = run('20261204T2343Z-factory');
     expect(['W1a', 'W1b'].map((id) => line(state, id))).toEqual([

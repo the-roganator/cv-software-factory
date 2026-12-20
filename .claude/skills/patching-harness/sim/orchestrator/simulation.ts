@@ -379,11 +379,6 @@ export class Simulation {
     return this.acts.revertOnMain(repo, merge);
   }
 
-  /** An image's move put on `main` as another change would make it (W3b). */
-  moveOnMain(repo: string, file: string, image: string, from: string, to: string): Promise<string> {
-    return this.acts.moveOnMain(repo, file, image, from, to);
-  }
-
   /** The daily scan run now on a copy's `main`, as the harness dispatches it. */
   dispatchScan(repo: string): Promise<void> {
     return this.acts.dispatch(repo, 'vulnerabilities.yml');

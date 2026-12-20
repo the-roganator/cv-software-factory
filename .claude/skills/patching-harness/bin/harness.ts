@@ -7,11 +7,9 @@
  * cluster's GitHub worker and dependency sense so their passes come now and not on the hour, asking Argo CD to look at
  * git now once a watched pull request has merged (a refresh, which hastens its poll and changes nothing in the
  * cluster), `./copies.sh summon-dependabot` for the tests of Dependabot's own pull requests (20, and 22 on the
- * factory copy, between its reset and the worker's start), and, for an app test,
- * telling the line which ticket it takes. Two tests stage what they stand on as the run goes: W3b puts its image's
- * move on the app copy's main before the line takes the ticket (`./copies.sh move-on-main`), and W5 leaves a report
- * through the app's widget and deletes the store's pod. An app run with 24 tells the pin watch that test's move by name (the ConfigMap
- * `scratch-pin-watch`), as the worker opens an issue only for a move it was told. Four more are a run's own: a factory
+ * factory copy, between its reset and the worker's start). W5 stages what it stands on as the run goes: it leaves a
+ * report through the app's widget and deletes the store's pod. An app run tells the pin watch its tests' moves by name
+ * (the ConfigMap `scratch-pin-watch`, `issueWatch`). Four more are a run's own: a factory
  * run's reset holds the pin watch at no move until the scan the run stands on is in, and then gives it the batch's
  * (`./copies.sh pin-watch`); a run whose pull requests the worker queues has the scratch line running, with new work
  * off (`./stop.sh running`), as a stopped line queues no move; test 25 asks for changes on its pull request, as
@@ -50,7 +48,6 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { APP, APP_BOT, EITHER, FACTORY, simulationAlone, TESTS, type Test, testIds } from '../core/catalogue.ts';
-import { lineFacts, ticketFacts, ticketOfScan } from '../core/line.ts';
 import { observer, type Reader } from '../core/observe.ts';
 import { readWaits, waitsSaid } from '../core/phases.ts';
 import {
@@ -96,7 +93,6 @@ import {
   freshDayStep,
   type KeptDay,
   LOKI_PAGE,
-  lineTooEarly,
   listingScans,
   lokiPage,
   markOf,
@@ -484,30 +480,6 @@ function preflight(state: State, appJustReset: boolean) {
 }
 function kubectl(args: string[], timeout = 120_000): string {
   return sh('kubectl', ['--context', CONTEXT, ...args], { timeout });
-}
-/** A make target of the factory copy's, which names the scratch cluster, without the real cluster's keys. */
-function make(args: string[]): string {
-  if (!/^CLUSTER := software-factory-scratch$/m.test(readFileSync(join(WORK, 'Makefile'), 'utf8')))
-    throw new Error('work/factory does not name the scratch cluster');
-  const env = { ...process.env };
-  // As copies.sh's in_copy: nothing that names the real App's key, Pushover, a private checkout or other repositories.
-  for (const key of [
-    'GITHUB_APP_PRIVATE_KEY',
-    'PUSHOVER_APP_TOKEN',
-    'PUSHOVER_USER_KEY',
-    'PRIVATE_DIR',
-    'KUBECONFIG',
-    'FACTORY_REPOSITORY',
-    'APP_REPOSITORY',
-  ])
-    delete env[key];
-  return execFileSync('make', args, {
-    cwd: WORK,
-    env,
-    encoding: 'utf8',
-    timeout: 300_000,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
 }
 /** A read of the scratch store, as rows of text. The query holds no double quote, dollar or backtick. */
 function store(query: string): string[][] {
@@ -964,9 +936,7 @@ function lokiLogs(state: State, until: Date) {
 
 function report(state: State) {
   const t0 = state.scan1?.createdAt;
-  console.log(
-    `\nrun ${state.id}  ${state.done ? 'finished' : 'not finished'}  limit ${state.limitMin} min${state.workItem ? `  work item #${state.workItem}` : ''}`,
-  );
+  console.log(`\nrun ${state.id}  ${state.done ? 'finished' : 'not finished'}  limit ${state.limitMin} min`);
   console.log(
     `scan ${state.scan1?.id ?? '-'} at ${t0 ?? '-'} (${state.scan1?.conclusion ?? 'running'}); next scan ${state.scan2?.id ?? 'not run'}\n`,
   );
@@ -981,11 +951,6 @@ function report(state: State) {
     return { id: test.id, mark, title: test.title, why };
   });
   for (const line of folded(lines)) console.log(printed(line));
-  if (state.line?.events.length) console.log(`\nthe work item's events: ${state.line.events.join(' ')}`);
-  if (state.line?.dequeued?.length)
-    console.log(
-      `the merge queue took it out: ${state.line.dequeued.map((d) => `${d.reason} at ${d.commit.slice(0, 7)} ${d.failed}`).join('; ')}`,
-    );
   if (state.scan0)
     console.log(
       `the first scan after the reset, with no state: ${state.scan0.id} (${state.scan0.conclusion}), ${state.scan0.moves?.length ?? 'no'} moves; the run stands on ${state.scan1?.id}, which read its state`,
@@ -998,7 +963,6 @@ function report(state: State) {
     console.log(
       `the revert: ${state.reverted.merge.slice(0, 7)} put back at ${state.reverted.commit?.slice(0, 7) ?? 'no commit'} (${state.reverted.at ?? 'never'}); scan ${state.scan3?.id ?? 'none'} after it; the worker restarted ${state.reverted.restartedAt ?? 'never'}; the pin watch read ${state.reverted.read ? `scan ${state.reverted.read.run} at ${state.reverted.read.at}` : 'no scan since, by its log'}; watched until ${state.reverted.watchedUntil ?? 'never'}`,
     );
-  if (state.made) console.log(`the move on main: ${state.made.said} (${state.made.at})`);
   if (state.restart) {
     const r = state.restart;
     console.log(
@@ -1387,8 +1351,7 @@ async function run(state: State) {
   const only = state.test ? tests.find((t) => t.id === state.test) : undefined;
   if (state.campaign === 'app' && !only) throw new Error(`no app test ${state.test}`);
   const repo = state.campaign === 'app' ? APP : FACTORY;
-  const reset =
-    state.campaign === 'app' ? ['reset', 'app', ...(only?.dependency ? ['--store'] : [])] : ['reset', 'factory'];
+  const reset = state.campaign === 'app' ? ['reset', 'app'] : ['reset', 'factory'];
   const has = (flag: string) => state.flags.includes(flag);
   if (!kubectl(['config', 'get-contexts', '-o', 'name']).split('\n').includes(CONTEXT))
     throw new Error(`no kube context ${CONTEXT}`);
@@ -1481,18 +1444,6 @@ async function run(state: State) {
     state.contentSeenDaysAgo = /^\d+$/.test(backdated ?? '') ? Number(backdated) : undefined;
     appJustReset = reset.includes('app');
     save(state);
-  }
-  // An app test's ticket is restored with the store, and the line's look as it takes a ticket, or after a release,
-  // reads the app's newest scan: the first after a reset has no state and lists no image's move, so its findings are
-  // in no move and the look would close the ticket as cleared. The line therefore stays stopped from the restore
-  // until the scan the run stands on is in, when the run starts it (below); a store saved with it running is stopped.
-  if (only?.dependency && !state.scan1 && !state.startedAt) {
-    const early = lineTooEarly(
-      store("select type from events where type in ('line.started', 'line.stopped') order by seq desc limit 1")[0]?.[0],
-    );
-    if (early) {
-      say(state, `${early}: ${make(['stop-the-line', 'REASON=a patching test waits for its scan']).trim()}`);
-    }
   }
   if (!state.scan1) issueWatch(state, tests);
   if (!state.scan1) preflight(state, appJustReset);
@@ -1628,7 +1579,7 @@ async function run(state: State) {
   // A stopped line queues no move and no workflow pin of Dependabot's: a run whose pull requests the worker queues,
   // and which gives the line no ticket of its own, has the line running with new work off, so it takes nothing.
   const queues = tests.some((t) => (t.repo === FACTORY && t.pr.by !== 'none') || t.queuedBy === 'app' || byWorker(t));
-  if (queues && !only?.dependency && !state.idledAt) {
+  if (queues && !state.idledAt) {
     const line = sh(join(BIN, 'stop.sh'), ['running'], { cwd: BIN }).trim().split('\n').at(-1);
     state.idledAt = new Date().toISOString();
     say(state, `the line is ${line}, with new work off: a stopped line queues no move`);
@@ -1692,93 +1643,6 @@ async function run(state: State) {
     save(state);
   }
 
-  // An app test's move is the line's. The restored line is stopped: it is parked first (a take of Just one started
-  // afresh, on a ticket then closed, takes nothing), started so triage opens the scan's tickets, and then told the
-  // test's alone.
-  if (only?.dependency && !state.startedAt) {
-    const spare = store(
-      `select o.work_item from events o where o.type = 'work-item.opened' and o.payload->>'kind' = 'defect-fix' and exists (select 1 from events t where t.work_item = o.work_item and t.type = 'ticket.opened') and not exists (select 1 from events c where c.work_item = o.work_item and c.type = 'work-item.closed') and not exists (select 1 from line l where l.work_item = o.work_item) order by o.seq limit 1`,
-    )[0]?.[0];
-    if (!spare) throw new Error('the store has no untaken defect ticket to park the line on');
-    say(state, make(['take-the-line', 'EVERY=1']).trim());
-    say(state, make(['take-the-line', `ONLY=${spare}`]).trim());
-    say(state, make(['close-work-item', `ONLY=${spare}`, 'REASON=parks the line for a patching test']).trim());
-    say(state, make(['start-the-line', 'REASON=a patching test']).trim());
-    kubectl(['-n', 'factory', 'rollout', 'restart', 'deployment/patching']);
-    // The ticket the scan's send made or joined (core/line.ts's `ticketOfScan`). With none in four minutes (an inbox
-    // that cannot be read), the open ticket for the dependency is taken as it stands.
-    for (let i = 0; !state.workItem; i++) {
-      if (i === 25)
-        say(
-          state,
-          `no new signal on a ticket for ${only.dependency} in four minutes: taking the open ticket as it stands`,
-        );
-      state.workItem = await ticketOfScan({
-        store,
-        dependency: only.dependency,
-        scan: state.scan1,
-        moves: only.moves,
-        fresh: i <= 24,
-        say: (line) => say(state, line),
-      });
-      if (state.workItem) break;
-      if (i > 120) {
-        say(state, make(['stop-the-line', 'REASON=the patching test found no ticket']).trim());
-        throw new Error(`triage opened no ticket for ${only.dependency} from this scan within 20 minutes`);
-      }
-      sleep(10_000);
-    }
-    // W3b: the move goes onto main now, as another change would have made it, before the line takes its ticket.
-    if (only.made && !state.made) {
-      const move = (state.scan1.moves ?? []).find((m) => only.moves.includes(m.name));
-      const to = /^image (\S+)$/.exec(move?.to ?? '')?.[1];
-      const file = move?.pins[0]?.file;
-      if (!move || !to || !file) {
-        say(state, make(['stop-the-line', 'REASON=the patching test has no move to put on main']).trim());
-        throw new Error(`the scan lists no image move of ${only.moves.join(', ')} to put on main`);
-      }
-      const out = sh(join(BIN, 'copies.sh'), ['move-on-main', file, move.name, move.from, to], {
-        cwd: BIN,
-        timeout: 10 * 60_000,
-      });
-      const said = out.trim().split('\n').at(-1)?.replace(/^== /, '') ?? '';
-      state.made = { at: new Date().toISOString(), said, ticket: { workItem: state.workItem, events: [] } };
-      say(state, `put the move on main: ${said}`);
-    }
-    state.startedAt = new Date().toISOString();
-    if (state.made) state.made.ticket.takenAt = state.startedAt;
-    say(state, make(['take-the-line', `ONLY=${state.workItem}`]).trim());
-    save(state);
-  }
-  // What the store says of the work item the line was given (core/line.ts's `lineFacts`). Stuck: nothing new for ten
-  // minutes, and no step running, with the line's own log saying on what.
-  const lineNow = async () => {
-    if (!state.workItem || !state.startedAt) return;
-    state.line = await lineFacts({
-      store,
-      workItem: state.workItem,
-      startedAt: state.startedAt,
-      now: Date.now(),
-      stalled: (idleS) => {
-        if (kubectl(['-n', 'runners', 'get', 'pods', '--no-headers', '--field-selector=status.phase=Running']).trim())
-          return undefined;
-        const errors = kubectl(['-n', 'factory', 'logs', 'deployment/line', '--since=10m'], 300_000)
-          .split('\n')
-          .filter((line) => /"level":(5|6)\d\b/.test(line));
-        let why = 'its log has no error';
-        try {
-          const parsed = JSON.parse(errors.at(-1) ?? '');
-          why = `${parsed.msg}: ${parsed.err?.message ?? parsed.reason ?? ''}`.slice(0, 300);
-        } catch {}
-        return `no event for ${Math.round(idleS / 60)} minutes and no step running (the line: ${why})`;
-      },
-    });
-  };
-  // A ticket that must close with no change (W3b's), once taken: its end, its hold, its failed steps and its issue.
-  const madeNow = async () => {
-    const ticket = state.made?.ticket;
-    if (ticket?.takenAt) await ticketFacts(store, async (n) => api<any>(APP, `issues/${n}`), ticket);
-  };
   // Test 25: Martin's review, asking for changes, posted as his login the first time the watch sees the move's pull
   // request, with what its required checks were doing then: one still running means no pass of the worker could have
   // queued the head before the review, as it queues only a head whose checks are all in.
@@ -1799,8 +1663,6 @@ async function run(state: State) {
   let said = '';
   let saidAt = 0;
   while (!state.watchedUntil) {
-    await lineNow();
-    await madeNow();
     await observe(state, tests);
     dayOr(state, mergeDay);
     askChanges();
@@ -1816,24 +1678,14 @@ async function run(state: State) {
     const looked = look(state, tests, { now, log: readsWorkerLog(state, tests) ? workerLog(state) : '', only });
     for (const { id, head } of looked.held) say(state, `${id} is held: decided at ${head.slice(0, 7)}`);
     for (const { id, why } of looked.certain) say(state, `${id} has failed, whatever comes: ${why}`);
-    const all = looked.over;
-    const stopped =
-      Boolean(state.line?.held || state.line?.closed || state.line?.stalled || state.line?.strays.length) && !all;
-    if (all || stopped || Date.now() >= deadline || has('--once')) state.watchedUntil = new Date().toISOString();
+    if (looked.over || Date.now() >= deadline || has('--once')) state.watchedUntil = new Date().toISOString();
     else sleep(Math.min(watch.probeFailed ? SLOW_POLL_MS : POLL_MS, Math.max(1_000, deadline - Date.now())));
   }
   save(state);
   // Before the confirming scan, and before test 27 restarts the worker, whose door then answers nothing for a while.
   dayOr(state, endDay);
 
-  if (state.startedAt && !state.stoppedAt) {
-    say(state, make(['stop-the-line', 'REASON=the patching test is over']).trim());
-    state.stoppedAt = new Date().toISOString();
-    save(state);
-  }
   if (!state.scan2 && !has('--once') && confirms(state, tests)) confirmingScan(state, repo, tests);
-  await lineNow();
-  await madeNow();
   await observe(state, tests, true);
   // After every other test is read for the last time, so nothing here changes what they are judged on.
   if (!has('--once')) {

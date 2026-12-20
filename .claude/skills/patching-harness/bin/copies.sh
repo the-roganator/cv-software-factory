@@ -29,10 +29,8 @@
 #                            factory copy's own `make` in work/factory, as Martin's commands (stop.sh calls it)
 #   ./copies.sh summon-dependabot [factory|app]  have Dependabot look at a copy now, the app's by default (test 20,
 #                            and test 22 on the factory copy; the harness calls it)
-#   ./copies.sh move-on-main <file> <image> <tag> <tag@digest>  an image's move put on the app copy's main, as another
-#                            change would have made it (W3b; the harness calls it)
 #   ./copies.sh revert-move <merge> [factory|app]  a merged move's pins put back on a copy's main, as Martin
-#                            reverting its merge commit (test 27, the harness's; test 34, reopened.sh's, on the app's)
+#                            reverting its merge commit (test 27, the harness's)
 #   ./copies.sh pin-watch    the moves the scratch pin watch takes, from batch.env, written where the worker reads them
 #                            as it starts (the harness calls it, once the scan its run stands on is in)
 #   ./copies.sh down         delete the scratch cluster and its state
@@ -844,17 +842,7 @@ commit_on_main() { # <copy> <dir> <subject> <edit command…>
   say "on $copy's main at $(git -C "$dir" rev-parse --short HEAD): $subject"
 }
 
-# W3b: an image's move put on the app copy's main before the line takes its ticket, as another change would have made
-# it: the pin's tag, and its digest if it has one, written to the scan's target in the file that pins it.
-move_on_main() { # <file> <image> <tag> <tag@digest>
-  local file=${1:?the file that pins it} image=${2:?the image} from=${3:?its tag} to=${4:?the target, tag@digest}
-  [[ $to =~ ^[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$ ]] || die "move-on-main: $to is not a tag and a digest"
-  # shellcheck disable=SC2016
-  IMAGE=$image FROM=$from TO=$to commit_on_main "$APP_COPY" "$WORK/app" "chore(scratch): move $image to ${to%%@*}" \
-    perl -pi -e 's{\Q$ENV{IMAGE}\E:\Q$ENV{FROM}\E(\@sha256:[0-9a-f]{64})?(?!\S)}{$ENV{IMAGE}:$ENV{TO}}' "$file"
-}
-
-# Tests 27 and 34: a merged move's pins put back on a copy's main, as Martin reverting its merge: `git revert` of
+# Test 27: a merged move's pins put back on a copy's main, as Martin reverting its merge: `git revert` of
 # the merge's one commit, signed, pushed with the ruleset off for the push alone. `[skip ci]` in the subject, so no
 # build and no deploy pin follow it, which would roll the factory, or the app, mid-test; the run dispatches the scan
 # that reads it.
@@ -1045,7 +1033,6 @@ case "${1:-}" in
       '') dependabot_reopen "$FACTORY_COPY"; dependabot_reopen "$APP_COPY" ;;
       *) die "reopen-dependabot takes factory or app, not $2" ;;
     esac ;;
-  move-on-main) shift; move_on_main "$@" ;;
   revert-move) revert_move "${2:-}" "${3:-factory}" ;;
   pin-watch) pin_watch ;;
   *) sed -n '2,44p' "$0"; exit 2 ;;

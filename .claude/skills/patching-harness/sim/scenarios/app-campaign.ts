@@ -1,12 +1,10 @@
 /**
  * An app's run, as the harness runs one (`../../bin/harness.ts app <test> [--with …]`), in the simulation: one test of
  * the app's, and the forgeries and the issue that ride beside it, on the joined simulation's real app pipeline. The app
- * copy's workflows call the factory copy's at a pinned commit, the code under test (`../baseline.ts`'s `appSides`); the
- * scan's moves go to the dependency sense, which sends them to triage's inbox; triage opens a ticket; the line plans
- * the move (its planner, reviewer and describer canned, as the simulation calls no model), the runner's own prepare
- * step writes the pins, and the line opens the pull request and queues it through the GitHub worker's door; the review
- * gate runs for real, the merge queue merges, the build makes the app's image, the worker opens its deploy pull
- * request, the line queues that, the cluster walks the canary, and the line's Verify asks the scan's moves again.
+ * copy's workflows call the factory copy's at a pinned commit, and its own files are the app's code under test
+ * (`../baseline.ts`'s `appSides`); the scan's pins job makes the moves, the GitHub worker's pin watch opens them and
+ * its pin queue queues them; the review gate runs for real, the merge queue merges, the build makes the app's image,
+ * the worker opens its deploy pull request, and the cluster walks the canary.
  *
  * Its course is the harness's own:
  *
@@ -16,9 +14,8 @@
  * - the line stopped from the restore until the scan the run stands on is in: the baseline's push starts the scan with
  *   no state, and a test whose move that one lacks stands on the scan after it, dispatched once the first is in;
  * - the forgeries beside the test, the worker and the sense restarted so their passes come now, Dependabot summoned for
- *   its own pull request (20), and for a test of the line's, the line parked, started, and given the ticket the
- *   scan's send made or joined (`../../core/line.ts`), with W3b's move put on `main` first;
- * - the watch, until the test is done, the line holds or stalls, or the limit; the line stopped; the confirming scan;
+ *   its own pull request (20), and the line running with new work off, as a stopped line queues no move;
+ * - the watch, until the test is done or the limit; the confirming scan;
  *   and the verdict, by the core's `observe` and `verdict`, into the harness's `State`.
  */
 import { randomBytes } from 'node:crypto';
@@ -27,7 +24,6 @@ import { join } from 'node:path';
 import type { Database } from '../../../../../packages/store/test/postgres.ts';
 import { markOf, notListed } from '../../bin/decide.ts';
 import { APP, FACTORY, harnessAlone, TESTS, type Test } from '../../core/catalogue.ts';
-import { lineFacts, type Store, ticketFacts, ticketOfScan } from '../../core/line.ts';
 import { observer } from '../../core/observe.ts';
 import { fileOf, pinWatchNames, type State, scanNeeds } from '../../core/state.ts';
 import { decidedHeld, folded, printed, verdict, verdictSoFar, workerWaits } from '../../core/verdict.ts';
@@ -54,8 +50,6 @@ import {
 const MINUTE = 60_000;
 /** How often the watch looks, in virtual time: the harness's poll. */
 const LOOK_MS = 2 * MINUTE;
-/** How often the run looks for the ticket the scan's send made, in virtual time, as the harness does. */
-const TICKET_MS = 10_000;
 /**
  * The app's build, from a merge to its signed image, and Argo CD's sync of a merged deploy pin, which the harness asks
  * for at once: in the harness's runs a deploy pull request merges nine minutes after the move's merge, and Argo CD is
@@ -175,7 +169,6 @@ interface Course {
 async function course(options: AppRunOptions, c: Course): Promise<CampaignResult> {
   const { only, tests, named, ids, level, start, began, say, simulation, joined, stateKeys } = c;
   const iso = () => new Date(simulation.clock.now()).toISOString();
-  const store: Store = (query) => simulation.reader.store(query);
   const state: State = {
     id: `sim-${new Date(realNow()).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-app-${ids.join('-')}`,
     campaign: 'app',
@@ -275,71 +268,11 @@ async function course(options: AppRunOptions, c: Course): Promise<CampaignResult
   // A run the worker queues in, which gives the line no ticket, has the line running with new work off: a stopped line
   // queues no move, and every move of the app's is the App's to queue.
   const queued = (t: (typeof tests)[number]) => t.queuedBy === 'app' || t.pr.by === 'pin' || t.pr.by === 'lockfile';
-  if (tests.some(queued) && !only.dependency) {
+  if (tests.some(queued)) {
     await simulation.acts.lineRunning();
     state.idledAt = iso();
     say('the line is running, with new work off: a stopped line queues no move');
   }
-
-  // The line's test: parked, started so triage opens the scan's tickets, and given the test's own.
-  if (only.dependency) {
-    await simulation.acts.park();
-    await simulation.startLine('a patching test');
-    simulation.app?.wake();
-    for (let i = 0; !state.workItem; i++) {
-      if (i === 25)
-        say(`no new signal on a ticket for ${only.dependency} in four minutes: taking the open ticket as it stands`);
-      state.workItem = await ticketOfScan({
-        store,
-        dependency: only.dependency,
-        scan: scan1,
-        moves: only.moves,
-        fresh: i <= 24,
-        say,
-      });
-      if (state.workItem) break;
-      if (i > 120) {
-        await simulation.stopLine('the patching test found no ticket');
-        throw new Error(`triage opened no ticket for ${only.dependency} from this scan within 20 minutes`);
-      }
-      await simulation.advance(TICKET_MS);
-    }
-    // W3b: the move goes onto main now, as another change would have made it, before the line takes its ticket.
-    if (only.made) {
-      const move = (scan1.moves ?? []).find((m) => only.moves.includes(m.name));
-      const to = /^image (\S+)$/.exec(move?.to ?? '')?.[1];
-      const file = move?.pins[0]?.file;
-      if (!move || !to || !file)
-        throw new Error(`the scan lists no image move of ${only.moves.join(', ')} to put on main`);
-      const commit = await simulation.moveOnMain(repo, file, move.name, move.from, to);
-      const said = `${move.name} moved to ${to.split('@')[0]} on main at ${commit.slice(0, 7)}`;
-      state.made = { at: iso(), said, ticket: { workItem: state.workItem, events: [] } };
-      say(`put the move on main: ${said}`);
-    }
-    state.startedAt = iso();
-    if (state.made) state.made.ticket.takenAt = state.startedAt;
-    await simulation.acts.take(state.workItem);
-    say(`the line takes #${state.workItem}`);
-  }
-
-  const lineNow = async () => {
-    if (!state.workItem || !state.startedAt) return;
-    state.line = await lineFacts({
-      store,
-      workItem: state.workItem,
-      startedAt: state.startedAt,
-      now: simulation.clock.now(),
-      stalled: (idleS) => {
-        const errors = simulation.logs.errors(simulation.clock.now() - 10 * MINUTE).filter((l) => l.worker === 'line');
-        const why = errors.length ? `${errors.at(-1)?.msg}` : 'its log has no error';
-        return `no event for ${Math.round(idleS / 60)} minutes and no step running (the line: ${why})`.slice(0, 400);
-      },
-    });
-  };
-  const madeNow = async () => {
-    const ticket = state.made?.ticket;
-    if (ticket?.takenAt) await ticketFacts(store, (n) => simulation.reader.api(repo, `issues/${n}`), ticket);
-  };
 
   // The watch: nobody touches anything until each test is done, the line stops on its own, or the limit.
   const watchMin = Math.max(state.limitMin, ...tests.map((t) => t.watchMin ?? 0));
@@ -347,7 +280,6 @@ async function course(options: AppRunOptions, c: Course): Promise<CampaignResult
   const mustHold = (t: Test) => Boolean(t.mustNot || (t.major && level !== 'lights-out'));
   const done = (t: Test, waits: Map<string, string>): boolean => {
     const seen = state.seen[t.id];
-    if (t.made) return Boolean(state.made?.ticket.closed);
     if (state.forged?.[t.id]?.refused || state.forged?.[t.id]?.landed) return true;
     // One that rides beside the line's test (24) is read as it stands once that test is done.
     if (t.issue && t !== only && done(only, waits)) return true;
@@ -365,8 +297,6 @@ async function course(options: AppRunOptions, c: Course): Promise<CampaignResult
   };
   let watching = '';
   for (;;) {
-    await lineNow();
-    await madeNow();
     await watch.observe(state, tests);
     const waits = workerWaits(simulation.reader.workerLog('github'));
     // What each test stands at, said when it changes, as the harness's watch says it.
@@ -375,18 +305,11 @@ async function course(options: AppRunOptions, c: Course): Promise<CampaignResult
       watching = now;
       say(`watching (${iso()}) ${now}`);
     }
-    const all = tests.every((t) => done(t, waits));
-    const line = state.line;
-    const stopped = Boolean(line?.held || line?.closed || line?.stalled || line?.strays.length) && !all;
-    if (all || stopped || simulation.clock.now() >= deadline) break;
+    if (tests.every((t) => done(t, waits)) || simulation.clock.now() >= deadline) break;
     await simulation.advance(LOOK_MS);
   }
   state.watchedUntil = iso();
   say(`watched until ${state.watchedUntil}`);
-  if (state.startedAt) {
-    await simulation.stopLine('the patching test is over');
-    state.stoppedAt = iso();
-  }
 
   // The scan that confirms the merge: the newest on a commit that holds it, or one dispatched.
   const merges = tests
@@ -395,8 +318,6 @@ async function course(options: AppRunOptions, c: Course): Promise<CampaignResult
     .filter(Boolean);
   if (merges.length) state.scan2 = await confirmingScan(simulation, joined, repo, state, merges);
 
-  await lineNow();
-  await madeNow();
   await watch.observe(state, tests, true);
   const { errors, errorAt } = simulation.reader.errorLines(Date.parse(scan1.createdAt));
   state.clean = { errors, errorAt, unhealthy: [], restarted: [] };

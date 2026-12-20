@@ -25,7 +25,6 @@ import {
   settleMs,
   shownAs,
   stillListed,
-  ticketFault,
   waitedVerdict,
 } from '../bin/decide.ts';
 import { APP_ACTOR, APP_BOT, EITHER, TESTS, type Test } from './catalogue.ts';
@@ -149,7 +148,7 @@ function spentVerdict(state: State, test: Test, runs: number, now: number): { pa
 }
 
 /** What a recovery test asks beyond its move's outcome (W1 to W4), of its one merged pull request: why it fails, if it does. */
-function recoveryFault(state: State, test: Test, seen: Seen, pull: Pull): string | undefined {
+function recoveryFault(test: Test, seen: Seen, pull: Pull): string | undefined {
   const tag = `#${pull.number}`;
   const tl = seen.timeline;
   if ((test.checksRun || test.queueRuns) && !tl) return `${tag}: its timeline was not read`;
@@ -166,10 +165,6 @@ function recoveryFault(state: State, test: Test, seen: Seen, pull: Pull): string
     const other = tl.removals.filter((r) => !['failed_checks', 'merged'].includes(r.reason)).map((r) => r.reason);
     if (adds !== runs || failed !== runs - 1 || other.length)
       return `${tag} added to the queue ${adds} times, taken out ${failed} for failed checks${other.length ? ` and for ${other.join(', ')}` : ''}, not ${runs} and ${runs - 1}`;
-    // The line's own pull request is added by the line, which the store records; the App's by the worker alone.
-    const heads = state.line?.enqueued ?? [];
-    if (test.pr.by === 'line' && (heads.length !== runs || new Set(heads).size !== 1))
-      return `${tag}: the store has the line add it ${heads.length} times, at ${[...new Set(heads)].map((h) => h.slice(0, 7)).join(', ')}, not ${runs} at one head`;
     if (tl.spentQueue.length) return `${tag} merged, yet it was said out of tries in the queue`;
   }
   // The gate's rule for it (X2: a major that clears a Trivy Critical passes as `move`), and the files it may write (17, 20).
@@ -326,29 +321,6 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
     const others = (seen?.leftAlone ?? []).map((p) => `#${p.number} ${p.state}`).join(', ');
     return { pass: true, why: `${closed.why}; ${others}, whose lines main lacks, left alone` };
   }
-  if (test.made) {
-    if (!state.scan1?.moves) return fail('the scan left no moves');
-    if (!seen) return fail('not observed');
-    if (seen.missing.length) return fail(`the scan made no move of ${seen.missing.join(', ')}`);
-    if (!state.made) return fail('the move was not put on main');
-    if (seen.pulls.length)
-      return fail(`the line opened #${seen.pulls.map((p) => p.number).join(', #')} for a move main already has`);
-    if (state.line?.strays.length)
-      return fail(`the run is spoiled: the line worked ${state.line.strays.join(', ')} too`);
-    const fault = ticketFault(state.made.ticket, test.made, APP_BOT);
-    if (fault) return fail(fault);
-    const ticket = state.made.ticket;
-    const dirt = state.clean;
-    if (dirt && dirt.errors.length + dirt.unhealthy.length + dirt.restarted.length)
-      return fail(`#${ticket.workItem} closed ${ticket.closed?.outcome}; not clean (see the run's last lines)`);
-    return {
-      pass: true,
-      why: `#${ticket.workItem} closed ${ticket.closed?.outcome} (${ticket.closed?.reason}), issue #${ticket.issue?.number} completed, no pull request`.slice(
-        0,
-        420,
-      ),
-    };
-  }
   if (test.checksRun?.spent) return spentVerdict(state, test, test.checksRun.runs, now);
   // A major is held at Guarded, the level the scratch line is set to, and merges only in a run told --lights-out.
   if (test.mustNot || (test.major && !state.flags.includes('--lights-out'))) {
@@ -439,12 +411,6 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
   // A move that must stay within its pin's major (test 2): a major named by the first scan fails it before any wait.
   const within = test.thenMajor ? seen.moves[0] : undefined;
   if (within?.major) return fail(majorNextFault(within, []) ?? '');
-  if (seen.pulls.length === 0 && state.line?.held)
-    return fail(`no pull request; held on the line: ${state.line.held}`.slice(0, 420));
-  if (seen.pulls.length === 0 && state.line?.stalled)
-    return fail(`no pull request; stuck on the line: ${state.line.stalled}`.slice(0, 420));
-  if (seen.pulls.length === 0 && state.line?.closed)
-    return fail(`no pull request; the work item closed as ${state.line.closed}`);
   if (seen.pulls.length === 0 && seen.rides) return fail(`no pull request: ${ridesWords(state, seen.rides)}`);
   if (seen.pulls.length === 0)
     return fail(
@@ -459,10 +425,6 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
     );
   const pull = seen.pulls[0] as Pull;
   const tag = `#${pull.number}`;
-  if (state.line?.strays.length) return fail(`the run is spoiled: the line worked ${state.line.strays.join(', ')} too`);
-  if (state.line?.stalled && !pull.mergedAt)
-    return fail(`${tag} stuck on the line: ${state.line.stalled}`.slice(0, 420));
-  if (state.line?.held && !pull.mergedAt) return fail(`${tag} held on the line: ${state.line.held}`.slice(0, 420));
   if (test.pr.by === 'pin') {
     const pins = new Set(seen.moves.flatMap((m) => m.pins.map((p) => p.file)));
     const extra = pull.files.filter((f) => !pins.has(f) && !(test.brings ?? []).some((b) => b.test(f)));
@@ -494,7 +456,7 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
   if (!pull.mergedAt) return fail(`${tag} ${where(pull)}`.slice(0, 420));
   if (pull.touched.length)
     return fail(`${tag} merged at ${clock(state, pull.mergedAt)}, touched: ${pull.touched.join('; ')}`);
-  const fault = recoveryFault(state, test, seen, pull);
+  const fault = recoveryFault(test, seen, pull);
   if (fault) return fail(fault);
   if (test.calls && seen.pinned) return fail(`${tag} merged at ${clock(state, pull.mergedAt)}; ${seen.pinned}`);
   if (test.queuedBy === 'app' && pull.queuedBy !== APP_BOT)

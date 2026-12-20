@@ -636,40 +636,6 @@ export function besideWords(pull: DuplicateFacts | undefined, app: string, merge
   return `${tag} closed by ${pull.closedBy ?? 'nobody known'}${after}`;
 }
 
-// ── A ticket that must close with no change of its own ──────────────────────────────────────────────────────────────
-
-export interface TicketFacts {
-  workItem: string;
-  takenAt?: string | undefined;
-  held?: string | undefined;
-  closed?: { outcome: string; reason: string } | undefined;
-  failures?: number | undefined;
-  events: string[];
-  issue?: { number: number; state?: string; reason?: string; by?: string } | undefined;
-}
-/**
- * Why a ticket for a move `main` already has did not end as it must (W3b's): taken, never held,
- * closed with the outcome and the reason asked, no step failed, and its issue closed as completed by the App.
- */
-export function ticketFault(
-  ticket: TicketFacts,
-  wants: { closes: string; reason: RegExp },
-  app: string,
-): string | undefined {
-  const tag = `#${ticket.workItem}`;
-  if (!ticket.takenAt) return `${tag} never taken`;
-  if (ticket.held) return `${tag} held for Martin: ${ticket.held}`.slice(0, 420);
-  if (!ticket.closed) return `${tag} not closed: ${ticket.events.join(' ') || 'no event'}`.slice(0, 420);
-  if (ticket.closed.outcome !== wants.closes || !wants.reason.test(ticket.closed.reason))
-    return `${tag} closed ${ticket.closed.outcome}: ${ticket.closed.reason}`.slice(0, 420);
-  if (ticket.failures) return `${tag} closed ${ticket.closed.outcome} after ${ticket.failures} failed steps`;
-  const issue = ticket.issue;
-  if (!issue) return `${tag} closed ${ticket.closed.outcome} with no issue of its own`;
-  if (issue.state !== 'closed' || issue.reason !== 'completed' || issue.by !== app)
-    return `${tag}'s issue #${issue.number} is ${issue.state} (${issue.reason ?? 'no reason'}, by ${issue.by ?? 'nobody'}), not closed as completed by the App`;
-  return undefined;
-}
-
 // ── The store restarting under a report ─────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -1454,18 +1420,6 @@ export function sendOfScan(sent: string | undefined, scanTo: string | undefined)
 }
 
 // ── The line under an app's test, before its scan ───────────────────────────────────────────────────────────────────
-
-/**
- * Why the line must be stopped before an app test's scans, from the store's last start or stop, or nothing when it is
- * stopped or was never started: a running line looks again at a ticket as it takes it, and after each release, by
- * the app's newest scan, and the first scan after a reset, which has no state, lists no image's move. The findings of
- * a move not listed are in no move, which that look reads as cleared where the scan does not say what waits (the
- * app's, at a commit of the workflow from before it did), and the restored ticket would close unworked.
- */
-export const lineTooEarly = (last: string | undefined): string | undefined =>
-  last === 'line.started'
-    ? 'the restored line is running before the scan the run stands on is in, and would read the first, stateless scan'
-    : undefined;
 
 // ── A test that stands on young.ts's set-up ─────────────────────────────────────────────────────────────────────────
 

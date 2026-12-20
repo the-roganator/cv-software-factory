@@ -76,22 +76,6 @@ describe('the acts on main', () => {
     return { acts, bare, enforcement, pushed, work };
   }
 
-  it('moves an image on main as Martin, with the branch rulesets off for the push alone', async () => {
-    const { acts, bare, enforcement, pushed } = world();
-    const digest = `sha256:${'a'.repeat(64)}`;
-    const head = await acts.moveOnMain(REPO, 'values.yaml', 'ghcr.io/x/syft', 'v1.54.0', `v1.57.1@${digest}`);
-    expect(git(bare, 'show', 'main:values.yaml')).toBe(`image: ghcr.io/x/syft:v1.57.1@${digest}`);
-    expect(git(bare, 'rev-parse', 'main')).toBe(head);
-    expect(git(bare, 'log', '-1', '--format=%s%n%an', 'main')).toBe(
-      'chore(scratch): move ghcr.io/x/syft to v1.57.1\nMartin Rogan',
-    );
-    expect(enforcement).toEqual(['1 disabled', '1 active']);
-    expect(pushed).toEqual(['martin HEAD:refs/heads/main with rulesets 1 disabled']);
-    await expect(acts.moveOnMain(REPO, 'values.yaml', 'ghcr.io/x/syft', 'v1', 'v2')).rejects.toThrow(
-      /tag and a digest/,
-    );
-  });
-
   it('puts back what a merge moved, and puts the rulesets back on when the push fails', async () => {
     const { acts, bare, enforcement, work } = world();
     writeFileSync(join(work, 'values.yaml'), 'image: ghcr.io/x/syft:v1.57.1\n');

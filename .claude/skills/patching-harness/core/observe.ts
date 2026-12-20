@@ -532,17 +532,6 @@ export function observer(reader: Reader): Observer {
         seen.issues = found.map((i) => i.number);
         const says = test.says;
         if (says) seen.issueSays = found.every((i) => i.user?.login === APP_BOT && says.test(i.body ?? ''));
-      } else if (test.pr.by === 'line') {
-        const from = state.startedAt ?? since;
-        mine = listed.filter(
-          // A later reset retitles a release pull request `chore(reset): …`: it is known by its branch, for a `reread`.
-          (p) =>
-            p.user.login === APP_BOT &&
-            p.created_at >= from &&
-            !/^chore\((deploy|main)\)/.test(p.title) &&
-            !p.head?.ref?.startsWith('release-please--') &&
-            !forgedNumbers.has(p.number),
-        );
       } else if (test.pr.by === 'dependabot') {
         const title = test.pr.title;
         mine = listed.filter(

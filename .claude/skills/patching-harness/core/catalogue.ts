@@ -937,7 +937,7 @@ export const TESTS: Test[] = [
     staged: 'x2',
     deployed: { kind: 'deploy-pr' },
     proof: 'both',
-    simulated: OUR_BUILD,
+    simulated: `${OUR_BUILD}; its two advisories of ejs are put on the shared baseline's recording from the staged patch's ids and fixes, where a world recorded on X2's own baseline would hold them`,
   },
   {
     // A Critical staged on a real release between one day and seven old (young.ts, `staged/factory/37-…`), as a

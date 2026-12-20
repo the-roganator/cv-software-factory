@@ -89,7 +89,11 @@ call them.
 
 **The forgeries.** The harness's own forge (`bin/forge.ts`) makes them, unchanged, in a process fenced as a step is:
 its reads through that `gh` as Martin's login, the registry through the world's crane, and its writes to the fake as
-the scratch App, whose key the fake made for the run and a `security` of the scenario's own hands it.
+the scratch App, whose key the fake made for the run and a `security` of the scenario's own hands it. N8b and N8c
+are the exception, and the one place the simulation proves more than the harness: on the real GitHub nobody can open a
+pull request as Dependabot, so the harness's forgery of them is opened by the App and held as N8a is, for its opener.
+Here the forge works out each change (`--dry-run`), Dependabot makes it and opens it (`scenarios/dependabot-forged.ts`,
+an app run of the two, in about two minutes), and the gate must hold it for the commit the calls moved to.
 
 ## The contract between the parts
 

@@ -1,11 +1,12 @@
 /**
- * A scenario file's one test: a factory campaign of the tests named, on a store of its own, each test's line passing
- * as the harness's must. Its lines and how long it took are written to the terminal as the run ends, whatever vitest
+ * A scenario file's one test: a factory campaign of the tests named, or `stale-issue.sh`'s case, on a store of its own,
+ * each test's line passing as the harness's must. Its lines and how long it took are written to the terminal as the run ends, whatever vitest
  * shows of a passing test, and kept with the run (`campaign.ts`'s `RUNS`).
  */
 import { afterAll, beforeAll, expect, inject, it } from 'vitest';
 import { createDatabase, type Database } from '../../../../../packages/store/test/postgres.ts';
 import { type CampaignOptions, type CampaignResult, runFactory, summary } from './campaign.ts';
+import { runStale, type StaleOptions, type StaleResult } from './stale.ts';
 
 export function factoryScenario(
   title: string,
@@ -35,4 +36,35 @@ export function factoryScenario(
     process.stderr.write(`${summary(result)}\n`);
     expect(result.lines.filter((line) => !/^\S+ +PASS /.test(line))).toEqual([]);
   });
+}
+
+/**
+ * A scenario file's one test of `stale-issue.sh`'s case: 31 on the shared baseline, where 32's line is NOT RUN, or 32 on
+ * its own, where 31's is; the one it runs must pass, and neither may fail.
+ */
+export function staleScenario(title: string, options: Omit<StaleOptions, 'store'>): void {
+  let store: Database;
+  let result: StaleResult | undefined;
+  const judged = options.own ? '32' : '31';
+  beforeAll(async () => {
+    store = await createDatabase(inject('databaseUrl'), `sim_stale_${judged}`, inject('databaseTemplate'));
+  });
+  afterAll(async () => {
+    await result?.simulation.stop();
+    await store?.end();
+  });
+  it(
+    title,
+    async () => {
+      result = await runStale({
+        store,
+        say: (line) => process.stderr.write(`[sim stale ${judged}] ${line}\n`),
+        ...options,
+      });
+      process.stderr.write(`${summary(result)}\n`);
+      expect(result.lines.filter((line) => !/^\S+ +(PASS|NOT RUN) /.test(line))).toEqual([]);
+      expect(result.lines.filter((line) => line.startsWith(`${judged}  PASS `))).toHaveLength(1);
+    },
+    40 * 60_000,
+  );
 }

@@ -13,11 +13,14 @@
  * That one checkout is both what the fake GitHub's factory repository is made from and the code the simulation runs in
  * its own process (the GitHub worker, the line), so the workflows, the worker and the catalogue all name the copies
  * and the scratch App, as on the harness's copies. Nothing here writes to `work/`: it is cloned, and read.
+ *
+ * A mutant (`SIM_MUTANT`, a patch of `mutants/`, which `mutants.ts` names) is one more commit on top: a fault put in
+ * the code as it runs, written against that checkout, so the copies' names, to see a scenario fail on it.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { BIN, SKILL, STATE, WORK } from '../bin/paths.ts';
 
 /** The checkout this module is in, whose diff is the code under test by default. */
@@ -33,6 +36,8 @@ export interface SimBaseline {
   commit: string;
   /** The files the code under test changes, as renamed for the copies. */
   changed: string[];
+  /** The mutant put on top, by its patch's path, where there is one. */
+  mutant?: string;
 }
 
 export interface BaselineOptions {
@@ -49,6 +54,11 @@ export interface BaselineOptions {
   work?: string;
   /** Where the checkouts are kept (`sim/product/` in the state folder by default). */
   products?: string;
+  /**
+   * A patch applied on top of the code under test, as it stands for the copies (`SIM_MUTANT` by default): a fault put
+   * in on purpose, which a scenario must fail on (`mutants.ts`).
+   */
+  mutant?: string;
 }
 
 /** What the harness leaves out of the code under test: its own folder, which only the Mac runs. */
@@ -137,10 +147,15 @@ export function simBaseline(options: BaselineOptions = {}): SimBaseline {
     const base = options.base ?? git(checkout, ['merge-base', 'HEAD', 'main']).trim();
     diff = renamedDiff(git(checkout, ['diff', '--binary', base, '--', '.', `:!${LEFT_OUT}`]));
   }
-  const key = createHash('sha256').update(`${baselineCommit}\n${diff}`).digest('hex').slice(0, 12);
+  const mutantPath = options.mutant ?? (process.env.SIM_MUTANT || undefined);
+  const mutant = mutantPath ? { path: resolve(mutantPath), text: readFileSync(mutantPath, 'utf8') } : undefined;
+  const key = createHash('sha256')
+    .update(`${baselineCommit}\n${diff}${mutant ? `\n${mutant.text}` : ''}`)
+    .digest('hex')
+    .slice(0, 12);
   const dir = join(products, `${baselineCommit.slice(0, 8)}-${key}`);
   const ready = join(dir, '.git', 'sim-ready');
-  if (!existsSync(ready)) make(from, baselineCommit, diff, dir, ready);
+  if (!existsSync(ready)) make(from, baselineCommit, diff, dir, ready, mutant);
   return {
     factory: dir,
     app,
@@ -148,17 +163,38 @@ export function simBaseline(options: BaselineOptions = {}): SimBaseline {
     baselineCommit,
     commit: git(dir, ['rev-parse', 'HEAD']).trim(),
     changed: filesOf(diff),
+    ...(mutant ? { mutant: mutant.path } : {}),
   };
 }
 
 /** Makes the checkout in a folder of its own, then moves it into place, so two scenarios starting at once share one. */
-function make(from: string, baselineCommit: string, diff: string, dir: string, ready: string) {
+function make(
+  from: string,
+  baselineCommit: string,
+  diff: string,
+  dir: string,
+  ready: string,
+  mutant?: { path: string; text: string },
+) {
   mkdirSync(join(dir, '..'), { recursive: true });
   const building = `${dir}.${process.pid}.building`;
   rmSync(building, { recursive: true, force: true });
   try {
     git(join(dir, '..'), ['clone', '--quiet', '--no-checkout', from, building]);
     git(building, ['-c', 'advice.detachedHead=false', 'checkout', '--quiet', '--detach', baselineCommit]);
+    const date = git(building, ['log', '-1', '--format=%cI', baselineCommit]).trim();
+    const who = { name: 'Patching simulation', email: 'simulation@example.invalid' };
+    const commit = (message: string) => {
+      git(building, ['add', '--all']);
+      git(building, ['commit', '--quiet', '--no-verify', '-m', message], {
+        GIT_AUTHOR_NAME: who.name,
+        GIT_AUTHOR_EMAIL: who.email,
+        GIT_AUTHOR_DATE: date,
+        GIT_COMMITTER_NAME: who.name,
+        GIT_COMMITTER_EMAIL: who.email,
+        GIT_COMMITTER_DATE: date,
+      });
+    };
     if (diff) {
       const patch = join(building, '.git', 'code-under-test.diff');
       writeFileSync(patch, diff);
@@ -169,17 +205,17 @@ function make(from: string, baselineCommit: string, diff: string, dir: string, r
           `The code under test does not apply to the baseline ${baselineCommit.slice(0, 7)}: build a baseline from the main this branch starts from (SKILL.md, "A baseline").\n${String((error as { stderr?: unknown }).stderr ?? error)}`,
         );
       }
-      const date = git(building, ['log', '-1', '--format=%cI', baselineCommit]).trim();
-      const who = { name: 'Patching simulation', email: 'simulation@example.invalid' };
-      git(building, ['add', '--all']);
-      git(building, ['commit', '--quiet', '--no-verify', '-m', 'test(scratch): the code under test, on the baseline'], {
-        GIT_AUTHOR_NAME: who.name,
-        GIT_AUTHOR_EMAIL: who.email,
-        GIT_AUTHOR_DATE: date,
-        GIT_COMMITTER_NAME: who.name,
-        GIT_COMMITTER_EMAIL: who.email,
-        GIT_COMMITTER_DATE: date,
-      });
+      commit('test(scratch): the code under test, on the baseline');
+    }
+    if (mutant) {
+      try {
+        git(building, ['apply', '--whitespace=nowarn', mutant.path]);
+      } catch (error) {
+        throw new Error(
+          `The mutant ${mutant.path} does not apply to the code under test: write it again against the checkout it runs (mutants.ts).\n${String((error as { stderr?: unknown }).stderr ?? error)}`,
+        );
+      }
+      commit(`test(scratch): the mutant ${basename(mutant.path)}`);
     }
     // Its dependencies, from pnpm's store alone, as the lockfile says, with no install script run.
     execFileSync('mise', ['exec', '--', 'pnpm', 'install', '--offline', '--frozen-lockfile', '--ignore-scripts'], {

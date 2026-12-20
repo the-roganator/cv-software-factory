@@ -1,0 +1,161 @@
+#!/usr/bin/env node
+/**
+ * Whether the simulation fails on a fault it should catch. Each mutant under `mutants/` is a fault put in the patching
+ * code on purpose (a past fix put back, or a guard taken out), as a patch against the checkout the simulation runs (the
+ * baseline with the code under test on it, so the copies' names), with a header that says what it breaks and which
+ * tests must fail on it:
+ *
+ *     Fault: <what the code then does wrong>
+ *     Tests: <the tests the run is of, as SIM_ONLY takes them>
+ *     Catches: <the tests whose line must read FAIL, as the run prints them>
+ *
+ * For each mutant named, or every one, it puts the patch on top of the code under test (`baseline.ts`'s `SIM_MUTANT`),
+ * runs the scenario of those tests (`scenarios/only.test.ts`), and reads each test's line. A mutant is caught when every
+ * test it names under `Catches` fails, and missed when one of them passes: a filter that passes broken code. It is run
+ * by hand, minutes a mutant, not by `make check`:
+ *
+ *     node .claude/skills/patching-harness/sim/mutants.ts [--jobs <n>] [<mutant>...]
+ *     node .claude/skills/patching-harness/sim/mutants.ts --list
+ *
+ * It exits non-zero unless every mutant run was caught. Each mutant's checkout is removed once its run ends.
+ */
+import { execFile } from 'node:child_process';
+import { readdirSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { CHECKOUT, simBaseline } from './baseline.ts';
+
+const MUTANTS = join(import.meta.dirname, 'mutants');
+const SCENARIO = join(import.meta.dirname, 'scenarios', 'only.test.ts');
+/** The longest a mutant's run may take, in real time: a campaign of a few tests takes minutes. */
+const RUN_LIMIT_MS = 30 * 60_000;
+
+export interface Mutant {
+  name: string;
+  path: string;
+  fault: string;
+  tests: string[];
+  catches: string[];
+}
+
+export interface Outcome {
+  mutant: Mutant;
+  /** `caught`: every test under `Catches` failed; `missed`: one passed; `no verdict`: the run gave no line for one. */
+  result: 'caught' | 'missed' | 'no verdict';
+  /** Each test's line, as the run printed it. */
+  lines: string[];
+  realMs: number;
+  /** The end of the run's output, where it gave no line for a test it should have. */
+  tail?: string;
+}
+
+const list = (text: string | undefined) =>
+  (text ?? '')
+    .split(',')
+    .map((each) => each.trim())
+    .filter(Boolean);
+
+/** A mutant's header, read from the lines before its diff. */
+export function readMutant(path: string, text: string): Mutant {
+  const header = text.slice(0, Math.max(0, text.indexOf('diff --git ')));
+  const field = (name: string) => new RegExp(`^${name}: *(.+)$`, 'm').exec(header)?.[1]?.trim();
+  const name = path.replace(/^.*\//, '').replace(/\.patch$/, '');
+  const fault = field('Fault');
+  const tests = list(field('Tests'));
+  const catches = list(field('Catches'));
+  if (!fault || !tests.length || !catches.length || !text.includes('diff --git '))
+    throw new Error(`The mutant ${name} needs a Fault, Tests and Catches line, then its diff.`);
+  return { name, path, fault, tests, catches };
+}
+
+/** Each test's line in a run's output (`core/verdict.ts`'s `printed`), by its id. */
+export function linesOf(output: string): Map<string, { mark: string; line: string }> {
+  const lines = new Map<string, { mark: string; line: string }>();
+  for (const line of output.split('\n')) {
+    const found = /^(\S+) +(PASS|FAIL|NOT RUN|NO VERDICT) +/.exec(line);
+    if (found) lines.set(found[1] as string, { mark: found[2] as string, line: line.trimEnd() });
+  }
+  return lines;
+}
+
+/** Whether a mutant was caught, from its run's lines. */
+export function judged(mutant: Mutant, lines: Map<string, { mark: string }>): Outcome['result'] {
+  const marks = mutant.catches.map((id) => lines.get(id)?.mark);
+  if (marks.some((mark) => mark === 'PASS')) return 'missed';
+  if (marks.every((mark) => mark === 'FAIL')) return 'caught';
+  return 'no verdict';
+}
+
+function run(mutant: Mutant): Promise<Outcome> {
+  const began = performance.now();
+  // The checkout made here, once, so a patch that does not apply says so before vitest starts.
+  const baseline = simBaseline({ mutant: mutant.path });
+  return new Promise((done) => {
+    execFile(
+      'pnpm',
+      ['exec', 'vitest', 'run', '--project', 'simulation', SCENARIO],
+      {
+        cwd: CHECKOUT,
+        env: { ...process.env, SIM_MUTANT: mutant.path, SIM_ONLY: mutant.tests.join(',') },
+        timeout: RUN_LIMIT_MS,
+        maxBuffer: 256 * 1024 * 1024,
+      },
+      (_error, stdout, stderr) => {
+        const output = `${stdout}\n${stderr}`;
+        const lines = linesOf(output);
+        const result = judged(mutant, lines);
+        rmSync(baseline.productRoot, { recursive: true, force: true });
+        done({
+          mutant,
+          result,
+          lines: [...lines.values()].map((each) => each.line),
+          realMs: performance.now() - began,
+          ...(result === 'no verdict' ? { tail: output.trim().split('\n').slice(-40).join('\n') } : {}),
+        });
+      },
+    );
+  });
+}
+
+function mutants(): Mutant[] {
+  return readdirSync(MUTANTS)
+    .filter((file) => file.endsWith('.patch'))
+    .sort()
+    .map((file) => readMutant(join(MUTANTS, file), readFileSync(join(MUTANTS, file), 'utf8')));
+}
+
+async function main(args: string[]) {
+  const all = mutants();
+  if (args.includes('--list')) {
+    for (const m of all) console.log(`${m.name.padEnd(24)} ${m.tests.join(', ').padEnd(14)} ${m.fault}`);
+    return 0;
+  }
+  const jobsAt = args.indexOf('--jobs');
+  const jobs = jobsAt >= 0 ? Number(args[jobsAt + 1]) : 1;
+  if (!Number.isInteger(jobs) || jobs < 1) throw new Error('--jobs takes a whole number, one or more.');
+  const named = args.filter((arg, i) => !arg.startsWith('--') && (jobsAt < 0 || i !== jobsAt + 1));
+  const unknown = named.filter((name) => !all.some((m) => m.name === name));
+  if (unknown.length) throw new Error(`No mutant ${unknown.join(', ')}: --list names them.`);
+  const chosen = named.length ? all.filter((m) => named.includes(m.name)) : all;
+
+  const outcomes: Outcome[] = [];
+  const queue = [...chosen];
+  const worker = async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      console.log(`${next.name}: tests ${next.tests.join(', ')}, must fail ${next.catches.join(', ')}`);
+      const outcome = await run(next);
+      outcomes.push(outcome);
+      console.log(`${next.name}: ${outcome.result}, ${(outcome.realMs / 60_000).toFixed(1)} min`);
+      for (const line of outcome.lines) console.log(`  ${line}`);
+      if (outcome.tail) console.log(outcome.tail.replace(/^/gm, '  | '));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(jobs, chosen.length) }, worker));
+  const notCaught = outcomes.filter((o) => o.result !== 'caught');
+  console.log(
+    `\n${outcomes.length - notCaught.length} of ${outcomes.length} caught${notCaught.length ? `; not caught: ${notCaught.map((o) => `${o.mutant.name} (${o.result})`).join(', ')}` : ''}`,
+  );
+  return notCaught.length ? 1 : 0;
+}
+
+if (import.meta.main) process.exit(await main(process.argv.slice(2)));

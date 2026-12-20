@@ -1,0 +1,17 @@
+Fault: the pin step moves only the older copy of a package at two versions, and leaves the newer one at its vulnerable version.
+Tests: 6, 7a, 9
+Catches: 9
+
+diff --git a/apps/runner/src/pins.ts b/apps/runner/src/pins.ts
+index 33f241e2..05c9bc5e 100644
+--- a/apps/runner/src/pins.ts
++++ b/apps/runner/src/pins.ts
+@@ -570,7 +570,7 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm, get?: Get
+     const unmet = copies.find((each) => each.from === undefined);
+     if (unmet && copies.every((each) => each.from === undefined))
+       throw new PinsRefused(`${move.name} is at no version on the line of ${unmet.to}: ${move.from}.`, 'other');
+-    for (const { to, from } of copies)
++    for (const { to, from } of copies.slice(0, 1))
+       if (from !== undefined) await movePackage(dir, { ...move, from, to }, pnpm, get, now);
+     return;
+   }

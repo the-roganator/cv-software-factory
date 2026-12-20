@@ -1,9 +1,13 @@
 /**
- * The join's reads of the world for the simulation's build: the Node a base image runs where its configuration names
- * none, read from its layers as the scan reads it, so an image of ours built on a newer distroless runs that one's Node.
+ * What the join stands in for beside the parts: the Node a base image runs where its configuration names none, read
+ * from its layers as the scan reads it, so an image of ours built on a newer distroless runs that one's Node; and the
+ * commits of the third-party actions the copies pin, which the forge reads.
  */
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { nodeInLayers } from './join.ts';
+import { actionCommit, actionPins, nodeInLayers } from './join.ts';
 import { World } from './world/world.ts';
 
 describe("the Node in a base image's layers", () => {
@@ -17,5 +21,34 @@ describe("the Node in a base image's layers", () => {
     world.publishImage('docker.io/library/debian:13', { contents: { results: [] } });
     expect(nodeInLayers(world, 'gcr.io/distroless/nodejs24-debian13:nonroot')).toBe('24.24.0');
     expect(nodeInLayers(world, 'docker.io/library/debian:13')).toBeUndefined();
+  });
+});
+
+describe("the third-party actions' commits", () => {
+  it('stands in each commit the copies pin an action at, with a parent of its own, and nothing of the factory', () => {
+    const clone = mkdtempSync(join(tmpdir(), 'sim-actions-'));
+    mkdirSync(join(clone, '.github', 'workflows'), { recursive: true });
+    const checkout = 'a'.repeat(40);
+    writeFileSync(
+      join(clone, '.github', 'workflows', 'ci.yml'),
+      [
+        'jobs:',
+        '  one:',
+        '    steps:',
+        `      - uses: actions/checkout@${checkout} # v6`,
+        `      - uses: github/codeql-action/upload-sarif@${'b'.repeat(40)}`,
+        `  two:\n    uses: the-roganator/cv-software-factory-scratch/.github/workflows/x.yml@${'c'.repeat(40)}`,
+        '      - uses: actions/setup-node@v6',
+        '',
+      ].join('\n'),
+    );
+    const pins = actionPins([clone]);
+    expect([...pins.keys()].sort()).toEqual(['actions/checkout', 'github/codeql-action']);
+    expect([...(pins.get('actions/checkout') ?? [])]).toEqual([checkout]);
+    const commit = actionCommit('actions/checkout', checkout) as { sha: string; parents: { sha: string }[] };
+    expect(commit.sha).toBe(checkout);
+    expect(commit.parents[0]?.sha).toMatch(/^[0-9a-f]{40}$/);
+    expect(commit.parents[0]?.sha).not.toBe(checkout);
+    expect(actionCommit('actions/checkout', checkout)).toEqual(commit);
   });
 });

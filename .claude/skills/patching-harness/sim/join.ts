@@ -16,7 +16,8 @@
  * through the gateway, with the pusher's token, as a push to GitHub meets its rules.
  */
 import { execFile } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -94,7 +95,11 @@ export function joinParts(options: JoinOptions): {
     const ownRoot = options.root === undefined;
     const root = options.root ?? mkdtempSync(join(tmpdir(), 'sim-run-'));
     const world = options.world(clock);
-    const github = new FakeGitHub({ clock, root, foreign: foreignOf(world) });
+    const github = new FakeGitHub({
+      clock,
+      root,
+      foreign: foreignOf(world, actionPins([baseline.factory, baseline.app])),
+    });
 
     // The copies, as copies.sh sets them up.
     github.seed(repos.factory, baseline.factory);
@@ -236,11 +241,59 @@ export function joinParts(options: JoinOptions): {
   };
 }
 
-/** What answers for a repository the fake GitHub does not hold: the world's releases, and its downloads on github.com. */
-function foreignOf(world: World): HostHandler {
+/** A third-party action's `uses:` at a commit, in a workflow: its repository and the commit. */
+const ACTION_PIN = /^\s*(?:-\s*)?uses:\s*([\w.-]+\/[\w.-]+)(?:\/[\w./-]+)?@([0-9a-f]{40})\b/gm;
+
+/**
+ * Each third-party action the copies' workflows pin by commit, as `owner/name` and the commit, from the clones the
+ * repositories are made from. The factory's own workflows are the fake's, and not among them.
+ */
+export function actionPins(clones: readonly string[]): Map<string, Set<string>> {
+  const pins = new Map<string, Set<string>>();
+  for (const clone of clones) {
+    const folder = join(clone, '.github', 'workflows');
+    if (!existsSync(folder)) continue;
+    for (const file of readdirSync(folder).filter((f) => /\.ya?ml$/.test(f)))
+      for (const [, action = '', commit = ''] of readFileSync(join(folder, file), 'utf8').matchAll(ACTION_PIN)) {
+        if (action.startsWith('the-roganator/')) continue;
+        const key = action.toLowerCase();
+        pins.set(key, (pins.get(key) ?? new Set()).add(commit));
+      }
+  }
+  return pins;
+}
+
+/**
+ * A third-party action's commit, as GitHub's API gives one, for a commit the copies pin: the commit, and a parent of
+ * the simulation's making, named from it. The world records no action's history, and the one reader of it is the
+ * harness's forge, which moves an action's pin to its commit's parent (N8a): a parent no real action has is no less a
+ * change of a third-party action's line, which the gate holds for whoever opened it.
+ */
+export function actionCommit(action: string, commit: string): Record<string, unknown> {
+  const parent = createHash('sha1').update(`the parent of ${action}@${commit}`).digest('hex');
+  const url = `https://api.github.com/repos/${action}/commits`;
+  return {
+    sha: commit,
+    url: `${url}/${commit}`,
+    commit: { message: `A commit of ${action}, as the simulation stands it in` },
+    parents: [{ sha: parent, url: `${url}/${parent}` }],
+  };
+}
+
+/**
+ * What answers for a repository the fake GitHub does not hold: the world's releases, its downloads on github.com, and
+ * the commits of third-party actions the copies pin (`actionCommit`).
+ */
+function foreignOf(world: World, actions: Map<string, Set<string>>): HostHandler {
   return async (request) => {
     const url = new URL(request.url);
     if (url.host === 'api.github.com' && RELEASE_PATH.test(url.pathname)) return releasesApi(world)(request);
+    const commit = /^\/repos\/([\w.-]+\/[\w.-]+)\/commits\/([0-9a-f]{40})$/.exec(url.pathname);
+    if (url.host === 'api.github.com' && commit && actions.get((commit[1] ?? '').toLowerCase())?.has(commit[2] ?? ''))
+      return new Response(JSON.stringify(actionCommit(commit[1] ?? '', commit[2] ?? '')), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
     const handler = url.host === 'api.github.com' ? undefined : world.handlers().get(url.host);
     if (handler) return handler(request);
     return new Response(JSON.stringify({ message: 'Not Found', status: '404' }), {

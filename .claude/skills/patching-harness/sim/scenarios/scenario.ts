@@ -17,7 +17,7 @@ export function factoryScenario(
   beforeAll(async () => {
     store = await createDatabase(
       inject('databaseUrl'),
-      `sim_factory_${only.join('_').toLowerCase()}`,
+      `sim_factory_${only.length > 4 ? 'campaign' : only.join('_').toLowerCase()}`,
       inject('databaseTemplate'),
     );
   });

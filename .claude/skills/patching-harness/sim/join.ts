@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { FakeGitHub, MARTIN } from './github/index.ts';
+import { checkMs } from './orchestrator/checks.ts';
 import type { BuiltImage, OrchestratorGitHub, OrchestratorRunner, OrchestratorWorld } from './orchestrator/needs.ts';
 import type { Wiring } from './orchestrator/simulation.ts';
 import type { GitHubEvent, HostHandler, SimClock } from './ports.ts';
@@ -104,7 +105,12 @@ export function joinParts(options: JoinOptions): {
       clock,
       root,
       hosts: github.handlers(),
-      stubs: (job) => ({ conclusion: wiring.checks.verdict({ repo: job.repo, check: job.name, event: job.event }) }),
+      // A stubbed job's verdict is the scenario's, given as it starts, and it takes the time it takes in CI.
+      stubs: async (job) => {
+        const conclusion = wiring.checks.verdict({ repo: job.repo, check: job.name, event: job.event });
+        await wiring.loop.sleep(checkMs(job.name), `${job.name} on ${job.repo} ${job.headSha.slice(0, 7)}`);
+        return { conclusion };
+      },
       ...(options.log ? { log: options.log } : {}),
     });
     await runner.start();
@@ -285,7 +291,7 @@ function worldPort(world: World): OrchestratorWorld {
     },
     publishImage: (image: BuiltImage) => {
       const base = image.base ? contentsOf(image.base) : undefined;
-      const node = (image.base && nodeOf(world, image.base)) || '';
+      const node = (image.base && nodeOf(world, image.base)) || attestedNode(world, image.image) || '';
       const contents: Contents = {
         ...(base?.os ? { os: base.os } : {}),
         results: [
@@ -319,15 +325,38 @@ function worldPort(world: World): OrchestratorWorld {
   };
 }
 
-/** The Node an image runs, as its configuration's `NODE_VERSION` says, on linux/amd64. */
+/**
+ * The Node a recorded image of ours runs, as the SBOM its build attested lists it: an image built again on the same
+ * base runs the same Node, where the base says none of its own (distroless's, whose Node is in a layer).
+ */
+function attestedNode(world: World, image: string): string | undefined {
+  const ref = parseReference(`${image}:latest`);
+  const served = world.repository(ref.host, ref.repository)?.manifests ?? [];
+  for (const digest of served) {
+    for (const attestation of world.data.signed[digest]?.attestations ?? []) {
+      const sbom = world.blobs.json<{ packages?: { name?: string; versionInfo?: string }[] }>(attestation.predicate);
+      const node = sbom?.packages?.find((p) => p.name === 'node')?.versionInfo;
+      if (node) return node.replace(/^v/, '');
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The Node an image runs, as its configuration's `NODE_VERSION` says on linux/amd64, or, for Node's own image, as its
+ * tag names it.
+ */
 function nodeOf(world: World, reference: string): string | undefined {
   const digest = world.digestOf(reference);
   const manifest = digest && world.platformManifest(digest);
   const json = manifest ? world.manifest(manifest)?.json : undefined;
   const config = (json?.config as { digest?: string } | undefined)?.digest;
   const env = config ? (world.blobs.json<{ config?: { Env?: string[] } }>(config)?.config?.Env ?? []) : [];
-  return env
+  const named = env
     .find((e) => e.startsWith('NODE_VERSION='))
     ?.slice('NODE_VERSION='.length)
     .replace(/^v/, '');
+  if (named) return named;
+  const ref = parseReference(reference);
+  return ref.repository === 'library/node' ? /^(\d+\.\d+\.\d+)\b/.exec(ref.tag ?? '')?.[1] : undefined;
 }

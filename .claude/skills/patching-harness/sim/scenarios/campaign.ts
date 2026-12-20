@@ -18,12 +18,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Database } from '../../../../../packages/store/test/postgres.ts';
-import { markOf, notListed, pickScan, type ScanRun } from '../../bin/decide.ts';
+import { majorNotFirst, markOf, moveFits, notListed, pickScan, type ScanRun } from '../../bin/decide.ts';
 import { BIN, STATE } from '../../bin/paths.ts';
 import { TESTS, type Test } from '../../core/catalogue.ts';
 import { observer } from '../../core/observe.ts';
 import { fileOf, pinWatchNames, type Scan, type State, scanNeeds } from '../../core/state.ts';
-import { decidedHeld, printed, verdict, verdictSoFar, workerWaits } from '../../core/verdict.ts';
+import { decidedHeld, folded, printed, verdict, verdictSoFar, workerWaits } from '../../core/verdict.ts';
 import { type SimBaseline, simBaseline } from '../baseline.ts';
 import { type Joined, joinParts } from '../join.ts';
 import type { CheckRule } from '../orchestrator/checks.ts';
@@ -58,6 +58,8 @@ export interface CampaignOptions {
   world?: string;
   /** Each line the run says, as it says it. */
   say?: (line: string) => void;
+  /** The run's folder, its bare repositories and every job's files, kept after it; a temporary one, removed, by default. */
+  root?: string;
 }
 
 export interface CampaignResult {
@@ -90,13 +92,15 @@ const execGit = (cwd: string, args: string[]) => execFileSync('git', args, { cwd
 /** Runs a factory campaign of the tests named, to their verdicts. The caller stops `simulation` after. */
 export async function runFactory(options: CampaignOptions): Promise<CampaignResult> {
   const began = realNow();
-  const tests = options.only.map((id) => {
+  const named = options.only.map((id) => {
     const test = TESTS.find((t) => t.id === id);
     if (!test) throw new Error(`No test ${id} in the catalogue.`);
     if (test.campaign !== 'factory') throw new Error(`Test ${id} is not the factory's.`);
     if (test.proof !== 'both') throw new Error(`Test ${id} is proven by the harness alone: ${test.proof.harness}`);
     return test;
   });
+  // The tests still watched: a test dropped with no verdict leaves this, and is reported as the harness reports it.
+  const tests = [...named];
   const say = options.say ?? (() => {});
   const baseline = options.baseline ?? simBaseline();
   const worldDir = options.world ?? worldFor(baseline);
@@ -108,6 +112,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     world: (clock) => World.load(worldDir, clock),
     stateKeys,
     contentSeenDaysAgo: 14,
+    ...(options.root ? { root: options.root } : {}),
   });
   const start = World.load(worldDir, { now: () => 0 }).data.recordedAt;
   const simulation = await Simulation.start({
@@ -127,7 +132,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   const iso = () => new Date(simulation.clock.now()).toISOString();
   const state: State = {
     // The harness's own form, `<start>-factory`, with the real time it began and the tests, as runs share a world's start.
-    id: `sim-${new Date(realNow()).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-factory-${options.only.join('-')}`,
+    id: `sim-${new Date(realNow()).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-factory-${options.only.length > 4 ? 'campaign' : options.only.join('-')}`,
     campaign: 'factory',
     only: options.only,
     limitMin: options.limitMin ?? 120,
@@ -163,6 +168,16 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   } else state.scan1 = first;
   const lacking = notListed(needed, fileOf(state.scan1));
   if (lacking.length) say(`scan ${state.scan1.id} lacks the move of ${lacking.join(', ')}`);
+
+  // A test of a pin's major whose scan lists a move within the major first has no major to judge: it is dropped, with
+  // why, as the harness drops it, and the move within the major still opens and merges.
+  for (const t of tests.filter((t) => t.major && !t.routine && !t.mustNot)) {
+    const why = majorNotFirst((state.scan1.moves ?? []).find((m) => t.moves.includes(m.name) && moveFits(m, t)));
+    if (!why) continue;
+    state.dropped = { ...state.dropped, [t.id]: why };
+    tests.splice(tests.indexOf(t), 1);
+    say(`pre-flight, no verdict for ${t.id}, which is dropped from this run: ${why}`);
+  }
 
   // The forgeries, once the scan they copy is in, each by the harness's own forge, told that scan.
   for (const test of tests) {
@@ -233,11 +248,15 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   state.clean = { errors, errorAt, unhealthy: [], restarted: [] };
   state.done = true;
 
-  const verdicts = tests.map((t) => ({ id: t.id, ...verdict(state, t, simulation.clock.now()) }));
-  const lines = tests.map((t, i) => {
-    const v = verdicts[i] as { pass: boolean; why: string; mark?: string };
-    return printed({ id: t.id, mark: markOf(v), title: t.title, why: v.why });
-  });
+  // As the harness reports a run: every test named, one dropped marked so, and the pins of a test judged on either of
+  // them (4) folded into that test's one line.
+  const verdicts = named.map((t) => ({ id: t.id, ...verdict(state, t, simulation.clock.now()) }));
+  const lines = folded(
+    named.map((t, i) => {
+      const v = verdicts[i] as { pass: boolean; why: string; mark?: string };
+      return { id: t.id, title: t.title, why: v.why, mark: markOf({ ...v, dropped: Boolean(state.dropped?.[t.id]) }) };
+    }),
+  ).map(printed);
   const result: CampaignResult = {
     state,
     folder: join(RUNS, state.id),

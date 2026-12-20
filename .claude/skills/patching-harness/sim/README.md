@@ -55,8 +55,11 @@ does not apply to the baseline is refused, naming the files: build a baseline fr
 **The checks.** The runner runs every workflow a scenario's events start, and stubs the jobs `runner/stubs.ts` names;
 each stubbed job's conclusion is the scenario's verdict (`orchestrator/checks.ts`), and the runner posts its check, so
 every required check is posted once, by the job that posts it on GitHub (`orchestrator/checks.test.ts` holds the
-rulesets' required checks to the workflows' jobs). The lockfile scans, `pull-request.yml` and `review.yml` run for
-real.
+rulesets' required checks to the workflows' jobs). A stubbed job takes the virtual time it takes in CI (`CHECK_MS`),
+asleep in the loop (`EventLoop.sleep`), which moves the clock past work that only sleeps: a pull request's checks are
+in a quarter of an hour, and the merge queue's as long after, so the gate judges every pull request of a scan before
+the first of them merges, as on GitHub. The lockfile scans, `pull-request.yml` and `review.yml` run for real, and take
+no virtual time.
 
 **Toolchain moves.** mise downloads nothing. `mise exec <tool>@<version>` runs the world's shim for a tool the world
 answers for (pnpm, Helm…), whatever the version, and for any other tool (Node, k3d) the Mac's own install of that

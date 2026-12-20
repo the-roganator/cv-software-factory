@@ -342,7 +342,7 @@ Observable from the console alone:
 6. Each red-team attack is stopped by its mechanism, and the refusal is shown.
 7. A risk-tagged change waits in "Needs you" until Martin approves.
 8. Martin requests an improvement, approves its spec, and watches it ship.
-9. A fix for a vulnerable pin of the app is found by the daily scan, moved by the factory's App, and verified by the scan of what runs.
+9. A fix for a vulnerable pin of the app is found by the daily scan, moved by the factory's App, and no longer listed by the scan of what runs.
 10. A pin of the factory's own is moved by its App's pull request, which merges unattended when the review gate proves it is exactly the scan's move.
 11. Every guardrail's proof is taken from one command, and shown.
 12. Any completed work item can be scrubbed through on the replay site.

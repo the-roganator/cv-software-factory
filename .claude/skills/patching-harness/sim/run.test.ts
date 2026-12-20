@@ -2,8 +2,10 @@
  * The groups a pick of tests runs in (`run.ts`), as the harness runs them: tests that share a pull request together,
  * test 4 as both its pins, a test that stands on another with it, and one the harness runs only by name alone.
  */
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { groupsOf } from './run.ts';
+import { groupsOf, OWN, pickOf } from './run.ts';
 
 it('runs each test named with the tests the harness runs beside it', () => {
   expect(groupsOf(['1', '7a'])).toEqual([['1'], ['6', '7a', '9']]);
@@ -28,4 +30,14 @@ it('refuses a test it cannot run, saying why', () => {
   expect(() => groupsOf(['99'])).toThrow(/No test 99/);
   expect(() => groupsOf(['N7'])).toThrow(/harness alone/);
   expect(() => groupsOf(['13'])).toThrow(/the app's/);
+});
+
+it('runs a test with a scenario of its own as that file, once, beside the groups', () => {
+  expect(pickOf(['1', '31', '32', 'N8b', 'N8c'])).toEqual({
+    groups: [['1']],
+    files: ['factory-31.test.ts', 'factory-32.test.ts', 'app-N8.test.ts'],
+  });
+  expect(pickOf(['26'])).toEqual({ groups: [], files: ['factory-D.test.ts'] });
+  for (const file of Object.values(OWN))
+    expect(existsSync(join(import.meta.dirname, 'scenarios', file)), file).toBe(true);
 });

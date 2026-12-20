@@ -43,7 +43,8 @@ share a pull request (6, 7a and 9; 14b, 29 and 30; 15 and 18), test 4 as both it
 merge or move with that test, and one the harness runs only by name (it turns a check red, asks for changes, or needs
 a baseline of its own) apart. Each group is a campaign of its own, in a process of its own, side by side; `--together`
 (`node .claude/skills/patching-harness/sim/run.ts --together 1 7a`) runs them as one campaign, as `harness.ts factory
---only` does. A scenario needs the harness's built baseline (`bin/copies.sh build`, the state folder's `work/`) and a
+--only` does. A test with a scenario of its own (`run.ts`'s `OWN`: a script's flow, or a world, baseline or opener a
+campaign as it is does not give) runs as that file, beside the groups. A scenario needs the harness's built baseline (`bin/copies.sh build`, the state folder's `work/`) and a
 world recorded for it (`world/record.ts`, into the state folder's `sim/worlds/<factory>-<app>/`). Each run is kept in
 the state folder's `sim/runs/<id>/`: its verdict lines, its `state.json` (the harness's shape), every workflow run's
 log and the workers' logs; a campaign given a `root` keeps its bare repositories and every job's files there too.

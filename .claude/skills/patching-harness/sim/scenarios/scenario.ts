@@ -1,10 +1,11 @@
 /**
- * A scenario file's one test: a factory campaign of the tests named, on a store of its own, each test's line passing
+ * A scenario file's one test: a factory campaign, or an app's run (`appScenario`), of the tests named, on a store of its own, each test's line passing
  * as the harness's must. Its lines and how long it took are written to the terminal as the run ends, whatever vitest
  * shows of a passing test, and kept with the run (`campaign.ts`'s `RUNS`).
  */
 import { afterAll, beforeAll, expect, inject, it } from 'vitest';
 import { createDatabase, type Database } from '../../../../../packages/store/test/postgres.ts';
+import { type AppRunOptions, runApp } from './app-campaign.ts';
 import { type CampaignOptions, type CampaignResult, runFactory, summary } from './campaign.ts';
 
 export function factoryScenario(
@@ -30,6 +31,37 @@ export function factoryScenario(
       only,
       store,
       say: (line) => process.stderr.write(`[sim ${only.join(',')}] ${line}\n`),
+      ...options,
+    });
+    process.stderr.write(`${summary(result)}\n`);
+    expect(result.lines.filter((line) => !/^\S+ +PASS /.test(line))).toEqual([]);
+  });
+}
+
+/**
+ * A scenario file's one test of the app: an app's run of `test`, with the tests beside it, on a store of its own, each
+ * test's line passing as the harness's must, printed and kept as `factoryScenario`'s are.
+ */
+export function appScenario(title: string, test: string, options: Omit<AppRunOptions, 'test' | 'store'> = {}): void {
+  const ids = [test, ...(options.with ?? [])];
+  let store: Database;
+  let result: CampaignResult | undefined;
+  beforeAll(async () => {
+    store = await createDatabase(
+      inject('databaseUrl'),
+      `sim_app_${ids.join('_').toLowerCase()}`,
+      inject('databaseTemplate'),
+    );
+  });
+  afterAll(async () => {
+    await result?.simulation.stop();
+    await store?.end();
+  });
+  it(title, async () => {
+    result = await runApp({
+      test,
+      store,
+      say: (line) => process.stderr.write(`[sim app ${ids.join(',')}] ${line}\n`),
       ...options,
     });
     process.stderr.write(`${summary(result)}\n`);

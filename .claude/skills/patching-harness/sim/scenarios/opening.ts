@@ -46,8 +46,8 @@ import { World, type WorldState } from '../world/world.ts';
 
 /** Where openings are kept. */
 export const OPENINGS = join(STATE, 'sim', 'openings');
-/** How many are kept: the newest, by when each was last taken up. */
-const KEEP = 4;
+/** How many are kept, the newest by when each was last taken up: each is some 450 MB, most of it the bare repositories. */
+const KEEP = 3;
 /** How long a campaign waits for another's opening before it runs its own: longer than an opening takes, loaded. */
 const WAIT_MS = 15 * 60_000;
 /** How often it looks while it waits. */

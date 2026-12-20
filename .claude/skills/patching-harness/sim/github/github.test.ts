@@ -167,6 +167,34 @@ describe('pull requests', () => {
   });
 });
 
+describe("a job's token", () => {
+  it('reads what a public repository shows anyone, whatever its workflow names, and writes only what it names', async () => {
+    const head = branch('public', { 'README.md': 'four\n' });
+    const pull = await openPull('public');
+    const job = w.as(w.gh.jobToken(FACTORY, { contents: 'read' }, 1));
+    expect((await job(`/repos/${FACTORY}/commits/${head}/check-runs`)).status).toBe(200);
+    expect((await job(`/repos/${FACTORY}/issues/${pull.number}/events`)).status).toBe(200);
+    expect((await job(`/repos/${FACTORY}/code-scanning/alerts`)).status).toBe(403);
+    expect(
+      (await job(`/repos/${FACTORY}/issues/${pull.number}/comments`, { method: 'POST', body: { body: 'x' } })).status,
+    ).toBe(403);
+  });
+
+  it('reads a pull request of a private repository through the issues API with pull requests alone', async () => {
+    branch('private', { 'README.md': 'five\n' });
+    const pull = await openPull('private');
+    const issue = (await w.gh.as('mrogan')('POST', `/repos/${FACTORY}/issues`, { title: 'an issue' })).body as {
+      number: number;
+    };
+    w.gh.repo(FACTORY).private = true;
+    // As the review gate's job names them: pull requests, and not issues.
+    const gate = w.as(w.gh.jobToken(FACTORY, { contents: 'read', 'pull-requests': 'read' }, 1));
+    for (const path of ['', '/events', '/comments', '/timeline'])
+      expect((await gate(`/repos/${FACTORY}/issues/${pull.number}${path}`)).status, path).toBe(200);
+    expect((await gate(`/repos/${FACTORY}/issues/${issue.number}`)).status).toBe(404);
+  });
+});
+
 describe('the merge queue', () => {
   it('builds each entry on the one ahead, and builds the rest again when one fails', async () => {
     const a = branch('a', { 'a.md': 'a\n' });

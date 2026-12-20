@@ -4,10 +4,13 @@
  * every stub names a job that is there. A change to a workflow the runner cannot follow fails here, on the Mac, naming
  * the file, the line and what it lacks, before any scenario runs it.
  */
-import { accessSync, constants, readdirSync, readFileSync } from 'node:fs';
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: bash's own `${…}`, as a step's script writes it
+import { accessSync, constants, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { WORK } from '../../bin/paths.ts';
+import { bashFourOnly } from './bash.ts';
 import { SHIMS } from './environment.ts';
 import { PROGRAMS, programs } from './programs.ts';
 import { STUBBED, stubRule } from './stubs.ts';
@@ -82,6 +85,27 @@ describe('the runner against the repository’s workflows', () => {
     }
   });
 
+  it('runs no step for real that needs a bash later than the Mac’s 3.2, here or in the app’s baseline', () => {
+    const app = join(WORK, 'app', '.github/workflows');
+    const theirs: Workflow[] = existsSync(app)
+      ? readdirSync(app)
+          .filter((name) => /\.ya?ml$/.test(name))
+          .map((name) => readWorkflow(`.github/workflows/${name}`, readFileSync(join(app, name), 'utf8')))
+      : [];
+    const later: string[] = [];
+    for (const workflow of [...workflows, ...theirs]) {
+      for (const job of workflow.jobs) {
+        if (job.uses || stubRule(workflow.file, job.id)) continue;
+        for (const step of job.steps) {
+          if (!step.run || (step.shell && !/bash/.test(step.shell.value))) continue;
+          for (const what of bashFourOnly(step.run.value))
+            later.push(`${step.run.where.file}:${step.run.where.line}: job \`${job.id}\` uses ${what}`);
+        }
+      }
+    }
+    expect(later).toEqual([]);
+  });
+
   it('has the shims the steps call', () => {
     for (const [program, from] of Object.entries(PROGRAMS)) {
       if (from.startsWith('runner shim')) expect(() => accessSync(join(SHIMS, program), constants.X_OK)).not.toThrow();
@@ -99,9 +123,33 @@ describe('reading the programs a step calls', () => {
     ['cat <<EOF\nnot a command\nEOF\nrm x', ['cat', 'rm']],
     ['echo "today $(date -u +%F)"', ['echo', 'date']],
     ['scripts/check.sh\n# a comment\n./x', []],
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: a workflow's expression, as a step's script holds it.
     ['echo ${{ inputs.word }} | gh api x', ['echo', 'gh']],
   ])('reads %j', (script, expected) => {
     expect([...programs(script)].sort()).toEqual([...expected].sort());
+  });
+});
+
+describe('reading what a script needs of bash 4 or later', () => {
+  it.each([
+    ['declare -A seen=()', 'an associative array'],
+    ['mapfile -t lines < file', '`mapfile`'],
+    ['echo "${name,,}"', 'a case change'],
+    ['echo "${name@Q}"', 'a transformation'],
+    ['make 2>&1 |& tee log', '`|&`'],
+    ['echo "${parts[-1]}"', 'a negative subscript'],
+    ['[[ -v GITHUB_TOKEN ]] && echo yes', '`-v`'],
+    ['shopt -s globstar', 'globstar'],
+  ])('refuses %j', (script, what) => {
+    expect(bashFourOnly(script).join(' ')).toContain(what);
+  });
+
+  it.each([
+    ['[[ "$QUEUE_BRANCH" =~ ^gh-readonly-queue/main/pr-([0-9]+)- ]] && echo "${BASH_REMATCH[1]}"'],
+    ['any_length=()\nnode x.ts "${any_length[@]}"'],
+    ['echo "${HOST//./\\\\.}" "${GITHUB_REPOSITORY%/*}" "${said#* }" "${#list[@]}"'],
+    ['# declare -A in a comment\necho fine'],
+    ['for i in {1..3}; do echo "$i"; done'],
+  ])('lets %j through, as bash 3.2 runs it', (script) => {
+    expect(bashFourOnly(script)).toEqual([]);
   });
 });

@@ -23,7 +23,7 @@ import { WORK } from '../../bin/paths.ts';
 import { Acts, type Level } from './acts.ts';
 import { type AppWorkers, loadAppProduct, startAppWorkers } from './app-workers.ts';
 import { Build } from './build.ts';
-import { type CheckRule, Checks, stubbedWorkflows } from './checks.ts';
+import { type CheckRule, Checks } from './checks.ts';
 import { fakeDate, VirtualClock } from './clock.ts';
 import { Cluster, inventoryReader } from './cluster.ts';
 import { Dependabot, type DependabotPull } from './dependabot.ts';
@@ -54,8 +54,8 @@ export interface Wiring {
   baseline: Repos;
   /** Each workflow run the runner starts, handed to the loop, which moves the clock on only once it has ended. */
   track: <T>(name: string, work: Promise<T>) => Promise<T>;
-  /** The workflows the runner leaves alone, by repository: their checks are `checks.ts`'s, their builds `build.ts`'s. */
-  stubbed: Record<string, string[]>;
+  /** The verdicts of the jobs the runner stubs (`checks.ts`), which a scenario sets. */
+  checks: Checks;
 }
 
 /** The parts, joined. */
@@ -185,6 +185,8 @@ export class Simulation {
       stops.push(fakeDate(clock));
       const root = options.productRoot ?? WORKTREE;
       const product = await loadProduct({ root, names: repos });
+      const checks = new Checks();
+      for (const rule of options.checks ?? []) checks.set(rule);
       const parts = await options.parts({
         clock,
         loop,
@@ -192,7 +194,7 @@ export class Simulation {
         repos,
         baseline: options.baseline ?? HARNESS_BASELINE,
         track: (name, work) => loop.track(name, work),
-        stubbed: { [repos.factory]: stubbedWorkflows('factory'), [repos.app]: stubbedWorkflows('app') },
+        checks,
       });
       const { github, world, runner } = parts;
       stops.push(fenceFetch(runner.fetch));
@@ -200,9 +202,6 @@ export class Simulation {
 
       const build = new Build({ github, world, loop, repos, ...(options.buildMs ? { buildMs: options.buildMs } : {}) });
       stops.push(build.start());
-      const checks = new Checks({ github, loop, repos });
-      for (const rule of options.checks ?? []) checks.set(rule);
-      stops.push(checks.start());
       const cluster = new Cluster({
         github,
         loop,

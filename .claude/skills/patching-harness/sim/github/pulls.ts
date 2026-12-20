@@ -654,6 +654,21 @@ export class Pulls {
       gh.demand(call.caller, repo, issue.pull ? 'pull_requests' : 'issues', 'write');
       return { repo, issue, actor: gh.actorOf(call.caller) };
     };
+    /**
+     * A read of one issue or pull request, or what is on it (comments, events, timeline): `issues` reads either, and
+     * `pull_requests` a pull request, as GitHub lets a token with either read a pull request through the issues API.
+     */
+    const readIssue = (call: Call) => {
+      const repo = repoOf(call);
+      const issue = this.issue(repo, call.params.issue_number as string);
+      try {
+        gh.demand(call.caller, repo, 'issues', 'read');
+      } catch (refusal) {
+        if (!issue.pull) throw refusal;
+        gh.demand(call.caller, repo, 'pull_requests', 'read');
+      }
+      return { repo, issue };
+    };
     const direction = (call: Call, fallback: 'asc' | 'desc') =>
       (call.query.get('direction') ?? fallback) === 'asc' ? 1 : -1;
     const sortBy = <T>(items: T[], key: (t: T) => number, sign: number) =>
@@ -944,8 +959,8 @@ export class Pulls {
         path: '/repos/{owner}/{repo}/issues/{issue_number}',
         about: 'one issue or pull request',
         handler: (call) => {
-          const repo = read(call, 'issues');
-          return conditional(call, shapes.issue(repo, this.issue(repo, call.params.issue_number as string)));
+          const { repo, issue } = readIssue(call);
+          return conditional(call, shapes.issue(repo, issue));
         },
       },
       {
@@ -1006,8 +1021,7 @@ export class Pulls {
         path: '/repos/{owner}/{repo}/issues/{issue_number}/comments',
         about: "an issue's comments",
         handler: (call) => {
-          const repo = read(call, 'issues');
-          const issue = this.issue(repo, call.params.issue_number as string);
+          const { repo, issue } = readIssue(call);
           const since = call.query.get('since');
           const comments = repo.comments.filter(
             (c) => c.issue === issue.number && (!since || c.updatedAt >= Date.parse(since)),
@@ -1033,8 +1047,7 @@ export class Pulls {
         path: '/repos/{owner}/{repo}/issues/{issue_number}/events',
         about: "an issue's events",
         handler: (call) => {
-          const repo = read(call, 'issues');
-          const issue = this.issue(repo, call.params.issue_number as string);
+          const { repo, issue } = readIssue(call);
           return paged(
             call,
             repo.events.filter((e) => e.issue === issue.number).map((e) => shapes.event(repo, e)),
@@ -1046,8 +1059,8 @@ export class Pulls {
         path: '/repos/{owner}/{repo}/issues/{issue_number}/timeline',
         about: "an issue's timeline",
         handler: (call) => {
-          const repo = read(call, 'issues');
-          return paged(call, this.timeline(repo, this.issue(repo, call.params.issue_number as string)));
+          const { repo, issue } = readIssue(call);
+          return paged(call, this.timeline(repo, issue));
         },
       },
       // Labels.

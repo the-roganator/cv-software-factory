@@ -111,6 +111,12 @@ const DEPENDABOT_EVENTS = new Set(['push', 'pull_request', 'pull_request_review'
 /** GitHub's limit on workflows calling workflows. */
 const CALL_DEPTH = 10;
 
+/**
+ * The real time, from the process's monotonic clock and its start: the simulation's own process puts its virtual
+ * clock behind `Date`, and a step's offset is the virtual time less this.
+ */
+const realNow = () => performance.timeOrigin + performance.now();
+
 /** The Mac's mise tools, as the simulation's own checkout resolves them. */
 export function macTools(cwd = ROOT): string[] {
   const out = execFileSync(findMise(), ['bin-paths'], {
@@ -283,12 +289,12 @@ export class Runner {
     return Promise.all(runs);
   }
 
-  private get gitRoot(): string {
+  /** The folder holding every `owner/name.git`, from where the fake GitHub keeps a repository it holds. */
+  private gitRoot(repo: string): string {
     if (this.gitRootCache) return this.gitRootCache;
-    const probe = 'owner/name';
-    const dir = this.github.gitDir(probe);
-    const suffix = `/${probe}.git`;
-    if (!dir.endsWith(suffix)) throw new Error(`the fake GitHub keeps ${probe} at ${dir}, not <root>${suffix}`);
+    const dir = this.github.gitDir(repo);
+    const suffix = `/${repo}.git`;
+    if (!dir.endsWith(suffix)) throw new Error(`the fake GitHub keeps ${repo} at ${dir}, not <root>${suffix}`);
     this.gitRootCache = dir.slice(0, -suffix.length);
     return this.gitRootCache;
   }
@@ -1180,9 +1186,9 @@ export class Runner {
             gateway: this.gateway.url,
             token: this.gateway.token,
             proxy: this.proxy.url,
-            clockOffsetMs: this.clock.now() - Date.now(),
+            clockOffsetMs: this.clock.now() - realNow(),
             preload: PRELOAD,
-            gitRoot: this.gitRoot,
+            gitRoot: this.gitRoot(repo),
           },
           { ...stepEnv, ...defaults },
         );
@@ -1270,7 +1276,7 @@ export class Runner {
               token,
               inputs,
               path: processEnv.PATH ?? '',
-              gitRoot: this.gitRoot,
+              gitRoot: this.gitRoot(repo),
               fetch: this.gateway.fetch,
               log: (line) => onLine(line),
               warn: (message) => onLine(`::warning::${message}`),

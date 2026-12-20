@@ -2,7 +2,8 @@
  * mise, as the workflows' steps and the pin step run it: `which` (the derivation's pnpm, scripts/derive.ts's
  * `pinnedPnpm`), `exec` (each step that runs a checkout's own pnpm), `lock` (the pin step's move of a tool,
  * apps/runner/src/pins.ts's `moveTool`) and `trust`. Nothing is installed: every tool a job runs is on the Mac
- * already, behind the shims where the world answers for it.
+ * already, behind the shims where the world answers for it, and `exec` of a version the world does not shim (Node or
+ * k3d moved by a pull request) runs the Mac's own install of that version, or fails naming it.
  *
  * `mise lock <tool>` is the world's: as `moveTool` leaves `mise.lock`, the tool's `version` moved and its downloads
  * still the old release's, each platform's download is written again from the new release's assets, read from GitHub's
@@ -10,8 +11,19 @@
  * byte. A release or an asset it cannot find fails as mise fails, in mise's own form, which `toolRefused` reads.
  */
 import { createHash } from 'node:crypto';
-import { accessSync, constants, existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import {
+  accessSync,
+  constants,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
+import { compareSemver } from '../versions.ts';
 import type { World } from '../world.ts';
 import { worldFetch } from './fetch.ts';
 import { encode, failed, SHIMMED, succeeded, type ToolAnswer, type ToolCall, type ToolResult } from './protocol.ts';
@@ -39,8 +51,7 @@ export async function mise(world: World, call: ToolCall): Promise<ToolAnswer> {
       const at = rest.indexOf('--');
       const [file, ...argv] = at < 0 ? [] : rest.slice(at + 1);
       if (!file) return encode(failed(1, "mise ERROR the simulation's mise runs `exec <tools> -- <command>` alone"));
-      // The tools asked for are the ones already on PATH: the shims, or the Mac's own.
-      return { exec: { file, args: argv } };
+      return execOf(call, file, argv, at < 0 ? [] : rest.slice(0, at));
     }
     case 'lock':
       return encode(
@@ -53,6 +64,63 @@ export async function mise(world: World, call: ToolCall): Promise<ToolAnswer> {
     default:
       return encode(failed(1, `mise ERROR the simulation's mise does not run \`${call.args.join(' ')}\``));
   }
+}
+
+/** Where the Mac's mise keeps what it installed, as mise finds it. */
+export const installsDir = () =>
+  join(
+    process.env.MISE_DATA_DIR ?? join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'mise'),
+    'installs',
+  );
+
+/**
+ * `mise exec <tool>@<version>… -- <command>`, downloading nothing. A tool the world shims (pnpm, Helm…) is its shim,
+ * already first on `PATH`, whatever version is asked. Any other is the Mac's own install of that version (the newest
+ * that matches a prefix, as `node@24`), put first on `PATH` for the command; one the Mac lacks fails as mise offline
+ * fails, naming it, rather than running another version of the tool in its place. A tool named with no version is the
+ * one on `PATH`.
+ */
+function execOf(call: ToolCall, file: string, args: string[], tools: string[], installs = installsDir()): ToolAnswer {
+  const dirs: string[] = [];
+  for (const spec of tools.filter((arg) => !arg.startsWith('-'))) {
+    const at = spec.lastIndexOf('@');
+    if (at <= 0) continue;
+    const name = spec
+      .slice(0, at)
+      .replace(/^[a-z]+:/, '')
+      .split('/')
+      .pop() as string;
+    const version = spec.slice(at + 1);
+    if ((SHIMMED as readonly string[]).includes(name) || version === 'latest') continue;
+    const installed = installedVersion(join(installs, name), version);
+    if (!installed)
+      return encode(
+        failed(
+          1,
+          `mise ERROR ${name}@${version} is not installed on the Mac, and the simulation's mise installs nothing: \`mise install ${name}@${version}\` there first`,
+        ),
+      );
+    const home = join(installs, name, installed);
+    dirs.push(existsSync(join(home, 'bin')) ? join(home, 'bin') : home);
+  }
+  if (!dirs.length) return { exec: { file, args } };
+  const path = [...dirs, call.env.PATH ?? ''].filter(Boolean).join(delimiter);
+  // The command found on that PATH, so the version asked for runs and not the one the caller's PATH has first.
+  const found = file.includes('/') ? file : dirs.map((dir) => join(dir, file)).find(executable);
+  return { exec: { file: found ?? file, args, env: { PATH: path } } };
+}
+
+/** The installed version a request names: itself, or the newest installed that it is a prefix of. */
+function installedVersion(dir: string, version: string): string | undefined {
+  let names: string[];
+  try {
+    names = readdirSync(dir).filter((name) => statSync(join(dir, name)).isDirectory());
+  } catch {
+    return undefined;
+  }
+  if (names.includes(version)) return version;
+  const matching = names.filter((name) => name.startsWith(`${version}.`));
+  return matching.sort((a, b) => compareSemver(b, a))[0];
 }
 
 /** Whether a file is one a process could run. */

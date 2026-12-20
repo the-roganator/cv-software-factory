@@ -35,9 +35,9 @@ export const PROGRAMS: Record<string, string> = {
   // The runner's shims.
   date: 'runner shim, moved to the simulation’s time',
   sudo: 'runner shim, which runs the command as the runner’s user',
+  gh: 'runner shim, `gh api` in Node, answered by the fake GitHub',
   // The world's fake tools, first on PATH.
   docker: 'world shim',
-  gh: 'world shim',
 };
 
 const KEYWORDS = new Set([

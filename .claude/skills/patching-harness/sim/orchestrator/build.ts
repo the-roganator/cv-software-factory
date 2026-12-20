@@ -177,9 +177,10 @@ export class Build {
       created: new Date(this.#options.loop.clock.now()).toISOString(),
       signedOnMain: true,
     };
+    // The registry's digest where the world makes its own, from the image's manifest, as a real build's is.
+    built.digest = this.#options.world.publishImage(built) ?? built.digest;
     this.built.push(built);
     this.#onMain.add(`${image}@${built.digest}`);
-    this.#options.world.publishImage(built);
     return built;
   }
 }

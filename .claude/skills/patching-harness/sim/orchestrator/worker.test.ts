@@ -160,6 +160,16 @@ describe('the GitHub worker in-process', () => {
     expect(github.seen.length).toBe(at);
   });
 
+  it('takes the moves it is told to from its next start, as a change to its Deployment starts its pod', async () => {
+    const w = await start({ pinWatchOnly: '' });
+    expect(w.config.pinWatchOnly).toEqual(product.pins.readPinScope(''));
+    w.watchOnly('postgres,prometheus');
+    expect(w.config.pinWatchOnly).toEqual(product.pins.readPinScope('postgres,prometheus'));
+    await w.restart();
+    expect(w.starts).toBe(2);
+    expect(w.config.pinWatchOnly).toEqual(product.pins.readPinScope('postgres,prometheus'));
+  });
+
   it('opens its door on 127.0.0.1 only when asked', async () => {
     const w = await start({ door: true });
     expect(w.doorUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);

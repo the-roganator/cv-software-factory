@@ -57,8 +57,11 @@ export interface BuiltImage {
 
 /** What the orchestrator asks of the world, beyond what it offers the runner. */
 export interface OrchestratorWorld extends WorldPort {
-  /** Puts an image of ours in the world's GHCR: its manifest, tags, config (with the revision label) and SBOM. */
-  publishImage(image: BuiltImage): void;
+  /**
+   * Puts an image of ours in the world's GHCR: its manifest, tags, config (with the revision label) and SBOM. Returns
+   * the digest the registry serves it at, where that is the world's own and not the one proposed in `image.digest`.
+   */
+  publishImage(image: BuiltImage): string | undefined;
   /**
    * What a third-party image holds, by its reference with its digest (a Dockerfile's `FROM`), as the SBOM of an image
    * built on it lists it (`build.ts`); undefined when the world has not recorded it.
@@ -111,8 +114,9 @@ export interface RunnerWiring {
    */
   track: <T>(name: string, work: Promise<T>) => Promise<T>;
   /**
-   * The workflows the runner leaves alone, by path: their checks are a scenario's verdicts, which the orchestrator
-   * posts (`checks.ts`), and their builds the orchestrator's (`build.ts`).
+   * The conclusion of each job the runner stubs (`../runner/stubs.ts`), by its check's name and the event it runs on:
+   * a scenario's verdict (`checks.ts`). The runner posts the check; the images the build jobs would push are
+   * `build.ts`'s.
    */
-  stubbed: readonly string[];
+  verdict: (asked: { repo: string; check: string; event: GitHubEvent }) => 'success' | 'failure';
 }

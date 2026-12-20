@@ -621,8 +621,13 @@ export class Actions {
     if (permission === 'variables' && caller.kind === 'job') {
       if (caller.repo.toLowerCase() !== repo.fullName.toLowerCase())
         throw new Refusal(403, 'Resource not accessible by integration');
-      this.#gh.demand(caller, repo, 'actions', need);
-      return;
+      const level = caller.permissions.actions ?? 'none';
+      if (level === 'write' || (need === 'read' && level === 'read')) return;
+      throw new Refusal(403, 'Resource not accessible by integration');
+    }
+    if (caller.kind === 'job' && caller.permissions[permission] === undefined) {
+      // Nothing of a repository's settings is public: a job's token reads them only where its workflow names them.
+      throw new Refusal(403, 'Resource not accessible by integration');
     }
     if (caller.kind === 'installation') {
       this.#gh.demand(caller, repo, 'metadata', 'read');

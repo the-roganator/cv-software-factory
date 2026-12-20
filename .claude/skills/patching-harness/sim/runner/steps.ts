@@ -3,7 +3,9 @@
  * the step's shell (`bash -e {0}` when the step names none, `bash --noprofile --norc -eo pipefail {0}` for `bash`,
  * `sh -e {0}` for `sh`, or a template of the step's own with `{0}`), in its working directory, with the environment
  * the runner made for it. Its output is read line by line, stdout and stderr together, as they come. A cancelled or
- * timed-out step is stopped as a group, so nothing it started outlives it.
+ * timed-out step is stopped as a group, so nothing it started outlives it. bash is the Mac's own `/bin/bash`, 3.2,
+ * where GitHub's runners have 5: `bash.ts` says why, and the drift test holds every step that runs for real to what
+ * both run alike.
  */
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';

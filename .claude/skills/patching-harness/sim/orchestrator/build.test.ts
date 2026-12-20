@@ -139,12 +139,15 @@ describe('the build on a push to main', () => {
   const BUILD_YML = `on:\n  push:\n    branches: [main]\n    paths:\n      - apps/**\n      - pnpm-lock.yaml\n`;
   const DOCKERFILE = 'FROM node:24@sha256:aaaa AS base\nFROM base\nRUN pnpm install --prod --filter x...\n';
 
-  async function setUp() {
+  async function setUp(registryDigest?: (image: BuiltImage) => string) {
     github = new FakeGitHub();
     const loop = new EventLoop(new VirtualClock('2026-12-19T00:00:00Z'));
     const published: BuiltImage[] = [];
     const world = {
-      publishImage: (image: BuiltImage) => void published.push(image),
+      publishImage: (image: BuiltImage) => {
+        published.push(image);
+        return registryDigest?.(image);
+      },
       imageContents: (reference: string) =>
         reference === 'node:24@sha256:aaaa'
           ? [{ name: 'node', version: '24.0.0', purl: 'pkg:generic/node@24.0.0' }]
@@ -210,5 +213,15 @@ describe('the build on a push to main', () => {
     const commit = await github.commit(APP, { 'src/a.ts': 'b' }, 'fix: a');
     await loop.advance(60 * MINUTE);
     expect(published.map((p) => [p.image, p.commit])).toEqual([[`ghcr.io/${APP}`, commit]]);
+  });
+
+  it('keeps the digest the registry serves the image at, where the world makes its own', async () => {
+    const { loop, build, published } = await setUp((image) => `sha256:${'e'.repeat(63)}${image.image.length % 10}`);
+    await github.commit(APP, { 'src/a.ts': 'b' }, 'fix: a');
+    await loop.advance(60 * MINUTE);
+    const [image] = published as [BuiltImage];
+    expect(image.digest).toBe(`sha256:${'e'.repeat(63)}${image.image.length % 10}`);
+    expect(build.builtOnMain(image.image, image.digest)).toBe(true);
+    expect(build.builtOnMain(image.image, imageDigest(image.image, image.commit))).toBe(false);
   });
 });

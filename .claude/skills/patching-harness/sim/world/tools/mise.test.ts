@@ -1,4 +1,4 @@
-import { copyFileSync, mkdtempSync, readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -100,6 +100,37 @@ describe("mise's other commands", () => {
     expect(await text(World.empty(clock), ['exec', 'pnpm@12.26.0', '--', 'node', 'coverage.ts', '--x'])).toEqual({
       exec: { file: 'node', args: ['coverage.ts', '--x'] },
     });
+  });
+
+  it('runs `exec` of a version the world does not shim on the Mac’s own install of it, and refuses one it lacks', async () => {
+    const data = mkdtempSync(join(tmpdir(), 'sim-mise-data-'));
+    for (const version of ['24.22.3', '24.23.0', '24.23.1']) {
+      mkdirSync(join(data, 'installs', 'node', version, 'bin'), { recursive: true });
+      writeFileSync(join(data, 'installs', 'node', version, 'bin', 'node'), '#!/bin/sh\n', { mode: 0o755 });
+    }
+    const was = process.env.MISE_DATA_DIR;
+    process.env.MISE_DATA_DIR = data;
+    try {
+      const world = World.empty(clock);
+      const bin = (version: string) => join(data, 'installs', 'node', version, 'bin');
+      expect(await text(world, ['exec', 'node@24.23.0', '--', 'node', '--version'])).toEqual({
+        exec: {
+          file: join(bin('24.23.0'), 'node'),
+          args: ['--version'],
+          env: { PATH: `${bin('24.23.0')}:/usr/bin:/bin` },
+        },
+      });
+      // A prefix is the newest it matches, as mise reads one.
+      expect(await text(world, ['exec', 'node@24.23', '--', 'node', 'x.js'])).toMatchObject({
+        exec: { file: join(bin('24.23.1'), 'node') },
+      });
+      expect(await text(world, ['exec', 'node@24.25.0', '--', 'node', 'x.js'])).toMatchObject({ code: 1 });
+      const refused = (await runTool(world, call(['exec', 'node@24.25.0', '--', 'node']))) as { stderr: string };
+      expect(Buffer.from(refused.stderr, 'base64').toString()).toContain('node@24.25.0 is not installed on the Mac');
+    } finally {
+      if (was === undefined) delete process.env.MISE_DATA_DIR;
+      else process.env.MISE_DATA_DIR = was;
+    }
   });
 
   it('trusts, says its version, and refuses what it does not do', async () => {

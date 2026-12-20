@@ -77,7 +77,7 @@ type SimVerify = (image: string, digest: string, signer: { identity: string; iss
 export type BuiltWorker = ReturnType<Product['service']['buildGitHubWorker']>;
 
 export class SimWorker {
-  readonly config: GitHubConfig;
+  #config: GitHubConfig;
   readonly #options: SimWorkerOptions;
   readonly #ownArtifacts: string | undefined;
   #built: BuiltWorker | undefined;
@@ -90,7 +90,7 @@ export class SimWorker {
     this.#options = options;
     this.#ownArtifacts = options.artifactsDir ? undefined : mkdtempSync(join(tmpdir(), 'sim-github-worker-'));
     const { product } = options;
-    this.config = {
+    this.#config = {
       credentials: { clientId: options.app.clientId, privateKey: options.app.privateKey },
       dryRun: false,
       artifactsDir: options.artifactsDir ?? this.#ownArtifacts,
@@ -109,6 +109,20 @@ export class SimWorker {
       port: 0,
       host: '127.0.0.1',
     };
+  }
+
+  /** The configuration it is built from, as the cluster's Deployment and secrets give it. */
+  get config(): GitHubConfig {
+    return this.#config;
+  }
+
+  /**
+   * The moves the pin watch takes from its next start, as `PIN_WATCH_ONLY` is changed on the cluster's Deployment, which
+   * starts its pod again: the harness holds the watch at no move through a reset, and gives it the batch's once the
+   * scan the run stands on is in. `restart()` then starts it with them.
+   */
+  watchOnly(pinWatchOnly: string): void {
+    this.#config = { ...this.#config, pinWatchOnly: this.#options.product.pins.readPinScope(pinWatchOnly) };
   }
 
   /** The worker as built: its client, actions, reads and poller. Started first. */

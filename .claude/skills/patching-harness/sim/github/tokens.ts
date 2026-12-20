@@ -184,9 +184,15 @@ export class Tokens {
     return { ...made, permissions: granted };
   }
 
-  /** A job's `GITHUB_TOKEN`: what its workflow and job name, on its repository, for six hours at most. */
+  /**
+   * A job's `GITHUB_TOKEN`: what its workflow and job name, on its repository, for six hours at most. A workflow names
+   * a permission as `security-events`, the API as `security_events`: either is read.
+   */
   jobToken(repo: string, permissions: Record<string, Permission>, runId: number): string {
-    return this.#issue({ kind: 'job', repo, runId, permissions: { metadata: 'read', ...permissions } }, 6 * HOUR, 'ghs')
+    const named = Object.fromEntries(
+      Object.entries(permissions).map(([name, level]) => [name.replace(/-/g, '_'), level]),
+    );
+    return this.#issue({ kind: 'job', repo, runId, permissions: { metadata: 'read', ...named } }, 6 * HOUR, 'ghs')
       .token;
   }
 
@@ -274,9 +280,14 @@ export function levelOf(caller: Caller, repo: string, permission: string, isPubl
       if (caller.repos && !caller.repos.includes(repo) && !caller.repos.includes(repo.split('/')[1] ?? ''))
         return 'none';
       return caller.permissions[permission] ?? (isPublic && permission !== 'security_events' ? 'read' : 'none');
-    case 'job':
+    case 'job': {
       if (caller.repo !== repo) return isPublic ? 'read' : 'none';
-      return caller.permissions[permission] ?? 'none';
+      // What a public repository shows anyone, a job's token reads whatever its workflow names: GitHub's real gate
+      // reads check runs with no `checks` permission (review.yml's `move` job).
+      const named = caller.permissions[permission];
+      if (named === 'write' || named === 'read') return named;
+      return isPublic && permission !== 'security_events' ? 'read' : 'none';
+    }
     case 'user':
       // Martin owns the repositories; anyone else's login is Dependabot's, which writes its own branches and pull
       // requests and reads the rest.

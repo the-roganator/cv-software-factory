@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GitHubEvent } from '../ports.ts';
 import { FakeGitHub, FakeWorld, FixedClock, Repository } from './doubles.ts';
 import { WorkflowError } from './errors.ts';
@@ -540,6 +540,67 @@ jobs:
       delete process.env.GH_TOKEN;
       delete process.env.NPM_TOKEN;
     }
+  });
+
+  it('keeps the simulation’s time in a step when the simulation’s own process has its clock behind Date', async () => {
+    const { runner, repo } = await setup();
+    // As the orchestrator's `fakeDate` does: this process's Date reads the virtual clock.
+    const now = vi.spyOn(Date, 'now').mockReturnValue(NOW);
+    try {
+      const sha = repo('acme/app').commit({
+        '.github/workflows/time.yml': `
+name: time
+on: push
+jobs:
+  time:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "at $(date -u +%Y-%m-%dT%H:%M)"
+`,
+      });
+      const [record] = await runner.handle(push('acme/app', sha));
+      expect(job(detail(runner, record?.id), 'time').log).toContain('at 2027-03-04T05:06');
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('answers a step’s `gh api` from the fake GitHub, as gh calls it', async () => {
+    const asked: string[] = [];
+    const api = async (request: Request) => {
+      const url = new URL(request.url);
+      asked.push(`${request.method} ${url.pathname}${url.search} ${request.headers.get('authorization') ?? ''}`);
+      if (url.pathname === '/graphql') {
+        const { variables } = (await request.json()) as { variables: { n: number; owner: string } };
+        return Response.json({ data: { n: variables.n + 1, owner: variables.owner } });
+      }
+      if (url.pathname.endsWith('/missing')) return Response.json({ message: 'Not Found' }, { status: 404 });
+      return Response.json({ title: 'chore(pin): move postgres', user: { login: 'someone' } });
+    };
+    const { runner, repo } = await setup({ hosts: new Map([['api.github.com', api]]) });
+    const sha = repo('acme/app').commit({
+      '.github/workflows/gh.yml': `
+name: gh
+on: push
+jobs:
+  gh:
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          echo "title: $(gh api repos/acme/app/pulls/1 --jq .title)"
+          echo "graphql: $(gh api graphql -f owner=acme -F n=3 -f query='query { x }' --jq '"\\(.data.n) \\(.data.owner)"')"
+          gh api repos/acme/app/missing > /dev/null 2> err.txt || echo "failed: $(cat err.txt)"
+`,
+    });
+    const [record] = await runner.handle(push('acme/app', sha));
+    const log = job(detail(runner, record?.id), 'gh').log;
+    expect(log).toContain('title: chore(pin): move postgres');
+    expect(log).toContain('graphql: 4 acme');
+    expect(log).toContain('failed: gh: Not Found (HTTP 404)');
+    expect(asked[0]).toMatch(/^GET \/repos\/acme\/app\/pulls\/1 token \S+/);
+    expect(asked[1]).toMatch(/^POST \/graphql /);
   });
 
   it('runs a cancelled job’s always() steps to their end', async () => {

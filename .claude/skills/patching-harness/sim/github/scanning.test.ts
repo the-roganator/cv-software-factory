@@ -200,7 +200,8 @@ it('takes a gzipped, Base64 upload by REST from a job with security-events: writ
   expect((await w.fetch(`https://api.github.com${path}`, { method: 'POST', body: '{}' })).status).toBe(401);
   const reader = w.as(w.gh.jobToken(FACTORY, { contents: 'read' }, 1));
   expect((await reader(path, { method: 'POST', body })).status).toBe(403);
-  const job = w.as(w.gh.jobToken(FACTORY, { security_events: 'write' }, 1));
+  // As a workflow names the permission: `security-events`.
+  const job = w.as(w.gh.jobToken(FACTORY, { 'security-events': 'write' }, 1));
   const posted = await job(path, { method: 'POST', body });
   expect(posted.status).toBe(202);
   const { id, url } = (await posted.json()) as { id: string; url: string };

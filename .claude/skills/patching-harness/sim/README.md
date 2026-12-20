@@ -54,8 +54,8 @@ with no state, the scan after it. The first to run that opening keeps it (`scena
 once the second scan was in, at the same virtual times; campaigns that start together run one opening between them,
 the rest waiting for it. So a factory test alone takes about two minutes once its opening is kept (the watch, then the
 scan that confirms the merge), and the first after a change to the code under test or the simulation about three more.
-An app's run takes five to ten minutes on a busy Mac, half an hour of virtual time, and 33a with 33 and 34 about
-eleven. `make sim` runs every scenario file side by side. `SIM_PROFILE=1` writes where a run's real time went
+An app's run takes three to six minutes on a busy Mac, half an hour of virtual time. `make sim` runs every scenario
+file side by side, the factory's sharing one opening: about twelve minutes in all. `SIM_PROFILE=1` writes where a run's real time went
 (`profile.ts`) beside its verdicts, as `profile.json`.
 
 Whether the simulation fails on a fault it should catch is `mutants.ts`'s, by hand: each patch of `mutants/` is a

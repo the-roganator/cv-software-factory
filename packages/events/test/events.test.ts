@@ -2564,3 +2564,19 @@ describe('a signal, a ticket and a work item at an earlier version', () => {
     }
   });
 });
+
+describe('a dependency update’s work item', () => {
+  const opened = (ecosystem: string, security: boolean) =>
+    PAYLOADS['work-item.opened'].safeParse({
+      kind: 'dependency-update',
+      title: 'A move',
+      sample: false,
+      dependency: { name: '@example/parser', ecosystem, from: '4.2.0', to: '4.2.3', security },
+    }).success;
+
+  it('never carries a lockfile package’s security fix, which its public view would name', () => {
+    expect(opened('npm', true)).toBe(false);
+    expect(opened('npm', false)).toBe(true);
+    expect(opened('docker', true)).toBe(true);
+  });
+});

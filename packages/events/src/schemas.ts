@@ -707,7 +707,8 @@ export const PAYLOADS = {
     visitor: z.strictObject({ key: z.string().regex(/^[a-z]+-[a-z]+$/) }).optional(),
     /**
      * A dependency update's pin: what moves, from what, to what, and whether a vulnerability is why. Free text, as
-     * version 2 had it, long enough for an image's tag with its digest.
+     * version 2 had it, long enough for an image's tag with its digest. Never a lockfile package's security fix, whose
+     * package and versions every public view would carry, as nothing withholds them.
      */
     dependency: z
       .strictObject({
@@ -716,6 +717,10 @@ export const PAYLOADS = {
         from: text(200),
         to: text(200),
         security: z.boolean(),
+      })
+      .refine((d) => !(d.security && d.ecosystem === 'npm'), {
+        message: 'no work item carries a lockfile package’s security fix',
+        path: ['security'],
       })
       .optional(),
   }),

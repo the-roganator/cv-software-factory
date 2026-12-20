@@ -83,6 +83,8 @@ export class EventLoop {
   readonly #failures: LoopError[] = [];
   #seq = 0;
   #work = 0;
+  /** Whether the last look found the loop idle, and nothing has been tracked, put to sleep or run since. */
+  #quiet = false;
   /** How many `sleep`s are waiting for the clock, and what wakes a look at the work in flight when that changes. */
   #sleeping = 0;
   #changed: () => void = () => {};
@@ -139,6 +141,7 @@ export class EventLoop {
    * handed back; its failure is the loop's to report, at the next run.
    */
   track<T>(name: string, work: Promise<T>): Promise<T> {
+    this.#quiet = false;
     const id = this.#work++;
     const kept = work.then(
       () => {},
@@ -201,10 +204,15 @@ export class EventLoop {
    * moves, as a runner's other jobs run while one waits).
    */
   async idle(): Promise<void> {
+    // Nothing tracked, put to sleep or run since the last look found the loop idle: it still is, with no turn to wait.
+    if (this.#quiet && this.#asleep()) return;
     for (;;) {
       // Let anything a settled promise starts be started, and tracked, before the look.
       await new Promise<void>((resolve) => setImmediate(resolve));
-      if (this.#asleep()) return;
+      if (this.#asleep()) {
+        this.#quiet = true;
+        return;
+      }
       const changed = new Promise<void>((resolve) => {
         this.#changed = resolve;
       });
@@ -230,6 +238,7 @@ export class EventLoop {
    * on past it, and it ends when the loop reaches its time. Within a piece of `trackRun`'s, the sleep is that piece's.
    */
   sleep(ms: number, name: string): Promise<void> {
+    this.#quiet = false;
     const piece = this.#piece.getStore();
     const own = piece !== undefined && this.#own.has(piece) ? piece : undefined;
     this.#sleeping++;
@@ -299,6 +308,7 @@ export class EventLoop {
     await this.#moveTo(entry.at);
     this.ran.push({ at: entry.at, name: entry.name });
     if (this.ran.length > 1000) this.ran.shift();
+    this.#quiet = false;
     try {
       await entry.act();
     } catch (error) {

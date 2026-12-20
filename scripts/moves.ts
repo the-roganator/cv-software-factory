@@ -8,10 +8,10 @@
  *     node scripts/moves.ts --moves                                  # in review.yml: the answers, as output
  *     node scripts/moves.ts --print [--as-app] <owner/name> <number> # by hand, with SCAN_STATE_KEY
  *
- * The moves are those the pull request's description names (github/made.ts's `namedMark`), of the run it names: a
- * finished run of `vulnerabilities.yml` on `main` in the repository itself (state.ts's `latest`), its `moves.json`
+ * The moves are those the pull request's description names (github/made.ts's `namedMark`), of the newest finished run
+ * of `vulnerabilities.yml` on `main` that kept them, whatever run it names (state.ts's `latest`): its `moves.json`
  * joined with the state it sealed (read-moves.ts's `joined`), so a lockfile's move has its package and its mark. The
- * description picks moves; what each is comes from the scan alone (`scanMoves`). The key comes from SCAN_STATE_KEY,
+ * description picks moves; what each is comes from that scan alone (`scanMoves`). The key comes from SCAN_STATE_KEY,
  * which review.yml takes from the `scan-state` environment only main may use; it is read once and taken out of the
  * environment before anything this imports is evaluated (scripts/scan-key.ts), and the job's token (GH_TOKEN) with it,
  * so no tool this runs has either: the token goes on this script's own requests of GitHub's API, and nowhere else.
@@ -139,24 +139,24 @@ export function derivationOf(
   return { workspace: repo !== APP_REPOSITORY, asked, asOf: day.judged };
 }
 
-/** The moves of a run of the scan of `main` in a repository: see the module's comment. */
+/** The moves of the newest scan of `main` in a repository: see the module's comment. */
 export async function scanMoves(
   repo: string,
-  run: number,
   token: string,
   keyText = SCAN_KEY,
   api: StateApi = realStateApi(token),
 ): Promise<ScanDay> {
   if (!keyText) throw new Error(`the move job holds no ${STATE_KEY} to read the scan's state with`);
   const key = readKey(keyText);
-  const kept = await latest(api, repo, 'main', String(BigInt(run) + 1n), 'moves');
-  if (kept?.run !== String(run)) throw new Error(`run ${run} is no scan of main in ${repo} that kept its moves`);
+  const kept = await latest(api, repo, 'main', undefined, 'moves');
+  if (!kept) throw new Error(`no finished scan of main in ${repo} kept its moves`);
   // The state that run sealed, and no other: the newest before the next run's id is that run's, if it kept one.
   const sealed = await latest(api, repo, 'main', String(BigInt(kept.run) + 1n), 'state');
   if (sealed?.run !== kept.run) throw new Error(`run ${kept.run} of the scan kept its moves and no state`);
   const bytes = zipEntry(kept.archive, readMoves.MOVES_FILE, MAX_MOVES_BYTES);
   if (!bytes) throw new Error(`run ${kept.run}'s moves hold no ${readMoves.MOVES_FILE}`);
-  const at: readMoves.ScanRun = { id: run, event: '', conclusion: null, headSha: '', updatedAt: '', url: '' };
+  const id = Number(kept.run);
+  const at: readMoves.ScanRun = { id, event: '', conclusion: null, headSha: '', updatedAt: '', url: '' };
   const file = readMoves.movesFileOf(repo, at, bytes);
   const { moves } = readMoves.joined(repo, at, file, openKept(sealed, key, repo));
   const marked = (move: ScanMove) =>
@@ -169,7 +169,7 @@ export async function scanMoves(
   };
 }
 
-/** Each run's moves, by repository and run, read once a run of this job. */
+/** Each repository's moves, read once a run of this job. */
 const read = new Map<string, Promise<ScanDay>>();
 
 /**
@@ -282,9 +282,8 @@ export async function readMove(each: Run, pr: PullRequest, github: GitHub): Prom
       (async (): Promise<MoveAnswer> => {
         const mark = namedBy(pr.body);
         if (!mark) return { none: 'its description names no run of the scan and no moves of it' };
-        const key = `${each.repo} ${mark.run}`;
-        if (!read.has(key)) read.set(key, scanMoves(each.repo, mark.run, each.read));
-        const day = (await read.get(key)) as ScanDay;
+        if (!read.has(each.repo)) read.set(each.repo, scanMoves(each.repo, each.read));
+        const day = (await read.get(each.repo)) as ScanDay;
         const named = namedMoves(day.moves, mark.names);
         if (!Array.isArray(named)) return named;
         const two = await sides(each.repo, await mergeOf(each, pr, github), work, day);

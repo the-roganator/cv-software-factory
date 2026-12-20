@@ -476,32 +476,36 @@ describe('the scan’s moves as the gate reads them', () => {
   const fixture = (name: string) => JSON.parse(readFileSync(join(FIXTURES, name), 'utf8'));
   const RUN = '42000000001';
   const text = newKey();
-  /** GitHub with one finished scan of main, its `moves.json` and the state sealed for that run. */
-  const github = (file: object, state: State): StateApi => ({
-    json: async (path) => {
-      if (path.includes('/actions/workflows/'))
-        return {
-          workflow_runs: path.includes('event=schedule')
-            ? [
-                {
-                  id: Number(RUN),
+  /** GitHub with finished scans of main, each its `moves.json` and the state sealed for that run, by run. */
+  const github = (file: object, state: State, newer: Record<string, [object, State]> = {}): StateApi => {
+    const runs: Record<string, [object, State]> = { [RUN]: [file, state], ...newer };
+    return {
+      json: async (path) => {
+        if (path.includes('/actions/workflows/'))
+          return {
+            workflow_runs: path.includes('event=schedule')
+              ? Object.keys(runs).map((id) => ({
+                  id: Number(id),
                   status: 'completed',
                   event: 'schedule',
                   head_branch: 'main',
                   head_repository: { full_name: APP },
-                },
-              ]
-            : [],
-        };
-      const name = /artifacts\?name=(\w+)/.exec(path)?.[1] ?? '';
-      const id = { moves: 1, state: 2 }[name];
-      return { artifacts: id ? [{ id, name, expired: false, size_in_bytes: 1 }] : [] };
-    },
-    bytes: async (path) =>
-      path.includes('/artifacts/1/')
-        ? zipOf({ 'moves.json': JSON.stringify(file) })
-        : zipOf({ 'state.sealed': seal(state, readKey(text)) }),
-  });
+                }))
+              : [],
+          };
+        const [, run = '', name = ''] = /runs\/(\d+)\/artifacts\?name=(\w+)/.exec(path) ?? [];
+        const id = { moves: 1, state: 2 }[name];
+        return { artifacts: id ? [{ id: Number(`${run}${id}`), name, expired: false, size_in_bytes: 1 }] : [] };
+      },
+      bytes: async (path) => {
+        const [, run = '', id] = /artifacts\/(\d+)(\d)\//.exec(path) ?? [];
+        const [moves, sealed] = runs[run] as [object, State];
+        return id === '1'
+          ? zipOf({ 'moves.json': JSON.stringify(moves) })
+          : zipOf({ 'state.sealed': seal(sealed, readKey(text)) });
+      },
+    };
+  };
   const held = {
     name: 'ghcr.io/example/held',
     pins: [{ file: 'deploy/held/Dockerfile', line: 1 }],
@@ -526,37 +530,35 @@ describe('the scan’s moves as the gate reads them', () => {
     return state;
   };
 
-  it('reads the run a description names, each lockfile move with its mark, and refuses any other run', async () => {
-    const api = github(fixture('moves.json'), fixture('state.json'));
-    const day = await scanMoves(APP, Number(RUN), 'token', text, api);
-    expect(day.moves.map((move) => [move.name, move.mark !== undefined])).toEqual([
-      ['ghcr.io/example/base', false],
-      ['a package in `pnpm-lock.yaml`', true],
+  it('reads the newest scan, each lockfile move with its mark, whichever run a description names', async () => {
+    const day = await scanMoves(APP, 'token', text, github(fixture('moves.json'), fixture('state.json')));
+    expect(day.moves.map((move) => [move.name, move.lane, move.mark !== undefined])).toEqual([
+      ['ghcr.io/example/base', 'line', false],
+      ['a package in `pnpm-lock.yaml`', 'line', true],
     ]);
-    for (const run of [Number(RUN) + 1, Number(RUN) - 1])
-      await expect(scanMoves(APP, run, 'token', text, api)).rejects.toThrow(
-        `run ${run} is no scan of main in ${APP} that kept its moves`,
-      );
+    // A newer scan gave the image's move to no one: the gate judges by it, not by the run a description names.
+    const NEWER = '42000000002';
+    const file = fixture('moves.json');
+    file.run = NEWER;
+    file.moves[0].lane = 'issue';
+    file.totals.lanes = { ...file.totals.lanes, line: 1, issue: 1 };
+    const newer = { [NEWER]: [file, { ...fixture('state.json'), run: NEWER }] as [object, State] };
+    const later = await scanMoves(APP, 'token', text, github(fixture('moves.json'), fixture('state.json'), newer));
+    expect(later.moves.map((move) => move.lane)).toEqual(['issue', 'line']);
   });
 
   it('refuses a list of what waits that the sealed state does not bear out', async () => {
     const forged = github({ ...fixture('moves.json'), waiting: [held] }, fixture('state.json'));
-    await expect(scanMoves(APP, Number(RUN), 'token', text, forged)).rejects.toThrow(
+    await expect(scanMoves(APP, 'token', text, forged)).rejects.toThrow(
       /the pin that waits at place 1 counts 1 results and the state gives it 0/,
     );
     // What it waits for, and until when, are the state's too: another target is no wait of that finding's.
     const moved = { ...held, to: `image 1.0.1@sha256:${'9'.repeat(64)}` };
     await expect(
-      scanMoves(
-        APP,
-        Number(RUN),
-        'token',
-        text,
-        github({ ...fixture('moves.json'), waiting: [moved] }, waitingState()),
-      ),
+      scanMoves(APP, 'token', text, github({ ...fixture('moves.json'), waiting: [moved] }, waitingState())),
     ).rejects.toThrow(/place 1 waits for a target, or until a day, the state records for none of its findings/);
     const dropped = github(fixture('moves.json'), waitingState());
-    await expect(scanMoves(APP, Number(RUN), 'token', text, dropped)).rejects.toThrow(
+    await expect(scanMoves(APP, 'token', text, dropped)).rejects.toThrow(
       /the state names a pin that waits and moves\.json lists none/,
     );
   });

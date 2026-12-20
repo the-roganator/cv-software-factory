@@ -948,7 +948,7 @@ describe('what is not a move, and says what differs', () => {
   it('refuses a name the scan’s run moves none of, saying which', async () => {
     const moved = change({ [POSTGRES]: swap(POSTGRES, `18.6-alpine3.24@${D_OLD}`, `18.7-alpine3.24@${D_NEW}`) });
     expect(await prove(moved, ['postgres', 'redis', 'mark-zod'])).toEqual({
-      reason: "its description names redis, mark-zod, which the scan's run moves none of",
+      reason: "its description names redis, mark-zod, which main's newest scan moves none of",
     });
     // A lockfile's move is named by its mark alone: its public name is every package's in that file.
     expect(namedMoves(APP_SCAN, [`a package in \`${LOCK}\``])).toEqual({

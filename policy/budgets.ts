@@ -65,7 +65,7 @@ export const BUDGETS: Record<string, Budget> = {
   'policy/vulnerabilities.ts': { lines: 299, function: 7, complexity: 5, comment: 13 },
   'scripts/derive.ts': { lines: 188, function: 42, complexity: 11, comment: 25 },
   'scripts/move.ts': { lines: 372, function: 30, complexity: 26, comment: 30 },
-  'scripts/moves.ts': { lines: 318, function: 50, complexity: 6, comment: 38 },
+  'scripts/moves.ts': { lines: 317, function: 50, complexity: 6, comment: 38 },
   'scripts/pins.ts': { lines: 205, function: 54, complexity: 13, comment: 24 },
   'scripts/review-gate.ts': { lines: 1206, function: 120, complexity: 46, comment: 43 },
 };

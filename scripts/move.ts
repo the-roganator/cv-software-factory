@@ -18,7 +18,7 @@
  *   what the scan ran to make the moves the pin watch commits, in the same order (github/made.ts).
  *
  * The moves are those the pull request's description names (github/made.ts's `namedMark`), which only the factory's
- * App's pull request is asked for (scripts/review-gate.ts): every name must be a move of that run (`namedMoves`).
+ * App's pull request is asked for (scripts/review-gate.ts): every name must be a move of main's newest scan (`namedMoves`).
  * Anything that differs is refused, and the reason says where: a line no move writes, a pin left unmoved, a version or
  * digest other than the scan's, a file added, removed, renamed or changed in mode, anything under `.github/`, and a
  * move the scan gave to no one to make (`unmade`: the lanes `issue` and `none`, a fix that waits for Martin's bench run
@@ -95,11 +95,11 @@ export function exactText(bytes: Uint8Array): string | null {
 /** The name a description gives a move: a lockfile's by its mark, as its public name is the same for every package. */
 const nameOf = (move: ScanMove) => move.mark ?? move.name;
 
-/** The moves of a run a description names, each name one or more of them, or which name is none of the run's. */
+/** The scan's moves a description names, each name one or more of them, or which name is none of the scan's. */
 export function namedMoves(scan: readonly ScanMove[], names: readonly string[]): ScanMove[] | { reason: string } {
   const unknown = names.filter((name) => !scan.some((move) => nameOf(move) === name));
   if (unknown.length)
-    return { reason: `its description names ${unknown.join(', ')}, which the scan's run moves none of` };
+    return { reason: `its description names ${unknown.join(', ')}, which main's newest scan moves none of` };
   return scan.filter((move) => names.includes(nameOf(move)));
 }
 

@@ -23,7 +23,7 @@ export const STUBBED: StubRule[] = [
     workflow: 'check.yml',
     jobs: ['static', 'tests', 'check', 'console-browser', 'senses-browser', 'zap', 'browser', 'image'],
     reason:
-      "the code's own checks (lint, types, tests, the browser tests, ZAP, the images' builds), which judge the code and not its pins: the orchestrator gives each the verdict a scenario sets. The lockfile scan, which judges a lockfile's move, runs, and so does `kind`, which says which of these a change skips, as on GitHub",
+      "the code's own checks (lint, types, tests, the browser tests, ZAP, the images' builds), which judge the code and not its pins: the orchestrator gives each the verdict a scenario sets, and a release's or a deploy's `lint, types, tests` stands on its base's run in the merge queue, as its script does (`../orchestrator/checks.ts`, `standsOnBase`). The lockfile scan, which judges a lockfile's move, runs, and so does `kind`, which says which of these a change skips, as on GitHub",
   },
   {
     workflow: 'app-gates.yml',

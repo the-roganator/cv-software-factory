@@ -117,6 +117,49 @@ export function checkMs(job: Timed | string, side: 'factory' | 'app' = 'factory'
   return CHECK_MS[name] ?? CHECK_MS[name.replace(/ \(.*\)$/, '')] ?? MINUTE;
 }
 
+/**
+ * The factory's `lint, types, tests` (`check.yml`'s `check`) for a release or a deploy, which runs no tests of its own
+ * and stands on its base's: it passes only once the merge queue's run of `check.yml` on that base has passed the same
+ * check, waiting while that run is under way, and fails on a base the queue never ran, one that reached `main` some
+ * other way. So the first deploy pull request after a reset, whose base is the baseline force-pushed, is red until the
+ * worker runs its checks again on a `main` the queue made (SKILL.md, "The first deploy pull request after a reset is
+ * red by design").
+ */
+export function standsOnBase(job: {
+  workflow: string;
+  job: string;
+  needs?: Record<string, { result: string; outputs: Record<string, string> }>;
+}): string | undefined {
+  const kind = job.needs?.kind;
+  if (!/(^|\/)check\.yml$/.test(job.workflow) || job.job !== 'check' || kind?.result !== 'success') return undefined;
+  if (!['release', 'deploy'].includes(kind.outputs.kind ?? '')) return undefined;
+  return kind.outputs.base ?? '';
+}
+
+/** A workflow run, as far as `baseInQueue` reads one. */
+export interface QueueRun {
+  id: number;
+  workflow: string;
+  event: string;
+  headSha: string;
+  conclusion?: string | undefined;
+  jobs: { name: string; conclusion: string }[];
+}
+
+/**
+ * What the check reads of its base: the latest merge-queue run of `check.yml` on it, and that run's `lint, types,
+ * tests`: `none` with no such run, `running` while the check has not ended, or how it ended.
+ */
+export function baseInQueue(base: string, runs: readonly QueueRun[]): 'none' | 'running' | 'success' | 'failure' {
+  const run = runs
+    .filter((r) => /(^|\/)check\.yml$/.test(r.workflow) && r.event === 'merge_group' && r.headSha === base)
+    .sort((a, b) => b.id - a.id)[0];
+  if (!base || !run) return 'none';
+  const check = run.jobs.find((job) => job.name === 'lint, types, tests');
+  if (check) return check.conclusion === 'success' ? 'success' : 'failure';
+  return run.conclusion ? 'failure' : 'running';
+}
+
 /** The merge queue's branch, which names the pull request it tests. */
 const QUEUE_BRANCH = /^(?:refs\/heads\/)?gh-readonly-queue\/[^/]+\/pr-(\d+)-[0-9a-f]{7,40}$/;
 

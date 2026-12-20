@@ -55,7 +55,7 @@ with no state, the scan after it. The first to run that opening keeps it (`scena
 once the second scan was in, at the same virtual times; campaigns that start together run one opening between them,
 the rest waiting for it. So a factory test alone takes about two minutes once its opening is kept (the watch, then the
 scan that confirms the merge), and the first after a change to the code under test or the simulation about three more.
-An app's run takes three to six minutes on a busy Mac, half an hour of virtual time. The flows of the harness's scripts each run an opening of their own and scan more: batch D about thirteen minutes, 31 about twelve and 32 twenty, 40 about ten, and 35 to 39 five to seventeen on a busy Mac. `make sim` runs every scenario
+An app's run takes three to six minutes on a busy Mac, half an hour of virtual time. The flows of the harness's scripts each run an opening of their own and scan more: batch D about thirteen minutes, 31 about three and 32 five, 40 about ten, and 35 to 39 five to seventeen on a busy Mac. `make sim` runs every scenario
 file side by side, the factory's sharing one opening: about twelve minutes in all. `SIM_PROFILE=1` writes where a run's real time went
 (`profile.ts`) beside its verdicts, as `profile.json`.
 
@@ -90,7 +90,10 @@ turn): the piece is asleep only once every strand of it sleeps, waits or has end
 gate's), or a real job beside a stubbed one asleep (`kind` before the checks that need it, the lockfile scan beside
 them), holds the clock however many jobs sleep, no virtual time passes inside it, and a link it is given good for a
 minute is good when it follows it. The lockfile scans, `pull-request.yml` and `review.yml` run for real, and take no
-virtual time, and a run of the same code follows the same timeline however slow the Mac is.
+virtual time, and a run of the same code follows the same timeline however slow the Mac is. One stubbed check is more
+than a verdict: a release's or a deploy's `lint, types, tests` stands on its base's run in the merge queue, as its
+script does (`standsOnBase`), so the first deploy pull request after a reset, on the baseline force-pushed, is red
+until the worker runs its checks again on a `main` the queue made, as on GitHub.
 
 **The opening kept.** A kept opening is the simulation as it stood once the second scan was in, everything the opening
 changed, each part giving its own as plain data (`snapshot`) and taking it up again (`restore`): the fake GitHub's

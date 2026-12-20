@@ -42,12 +42,6 @@ export const GROUP_WORDS: Record<PatchGroup, { mine: string; his: string; line: 
     line: 'Ready on GitHub, and waiting for a yes.',
     word: 'Approve',
   },
-  bench: {
-    mine: 'Waits for your bench run',
-    his: 'Waits for Martin’s bench run',
-    line: 'A move of the agent loop itself: it goes once a bench run on Claude passes on its branch.',
-    word: 'Run the bench',
-  },
   held: {
     mine: 'Held by you',
     his: 'Held by Martin',
@@ -77,7 +71,6 @@ export const GROUP_WORDS: Record<PatchGroup, { mine: string; his: string; line: 
 /** How the card counts each group: one and many. */
 export const GROUP_COUNTS: Record<PatchGroup, [one: string, many: string]> = {
   approve: ['to approve', 'to approve'],
-  bench: ['bench run', 'bench runs'],
   held: ['held by you', 'held by you'],
   stuck: ['tried and stopped', 'tried and stopped'],
   hand: ['to do by hand', 'to do by hand'],
@@ -104,7 +97,6 @@ export function routeWords(row: PatchingRow, who: Who): string {
   if (pull) {
     if (pull.kind === 'dependabot') return 'Dependabot';
     if (pull.kind === 'issue') {
-      if (pull.issue === 'bench') return `${Your(who)} bench run`;
       return pull.issue === 'cluster' || cluster ? `${Your(who)} cluster` : 'An issue';
     }
     if (cluster) return `${Your(who)} cluster`;
@@ -301,8 +293,6 @@ export function whyWords(row: PatchingRow, who: Who): string {
         return `The review gate held ${named(pull)} for ${your(who)} approval: it changes more than the scan’s move, or a file only ${you(who)} approve${who.martin ? '' : 's'}.`;
       case 'martin':
         return `${routine ? 'A routine update of a workflow’s pin: no finding asks for it. ' : ''}Dependabot opened ${named(pull)}, and a workflow’s pin is ${yours(who)} to merge at every level.`;
-      case 'bench':
-        return `The agent SDK is the loop every agent step runs in, and the tests replay cassettes, so a change in it shows only on a live step. A fix rated below Critical is an issue of the App’s, ${named(pull)}, with its target and deadline, until a bench run on Claude${row.to ? ` with ${row.to}` : ''} passes, which is ${yours(who)} to run. A Critical fix would move by itself.`;
       case 'reverted':
         return `Its merge was undone on main, so the factory leaves it unmade until its target changes. Issue ${named(pull)} says so.${row.held.length ? ` Its pull request makes ${row.held.length === 1 ? 'another move' : `${count(row.held.length)} other moves`} with it, so it holds ${row.held.length === 1 ? 'that one' : 'them'} with it.` : ''}`;
       case 'with-reverted':
@@ -430,8 +420,6 @@ export function wayOf(row: PatchingRow): Way | undefined {
         'Review',
         `Merge it there once its checks pass.${row.deadline === undefined ? ' Nothing is due: it can wait for a quiet moment.' : ''}`,
       );
-    case 'bench':
-      return at('Open', `Run the bench on Claude${row.to ? ` with ${row.to}` : ''}, then move it as the issue says.`);
     case 'reverted':
     case 'with-reverted':
       return at(

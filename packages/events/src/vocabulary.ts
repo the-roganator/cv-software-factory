@@ -655,15 +655,13 @@ export const PATCH_HOLDS = [
 export type PatchHold = (typeof PATCH_HOLDS)[number];
 
 /**
- * Why the App opened an issue for a move rather than a pull request, by what the issue asks of Martin: a bench run on
- * Claude (`bench`); a line no longer built (`none`); a workflow's pin, which the App never writes (`workflow`); the
- * cluster's own command (`cluster`); a move whose merge was undone on `main` (`reverted`), or one made with it
- * (`with-reverted`); a branch another's pull request stands on (`branch-held`); GitHub refused the pull request
+ * Why the App opened an issue for a move rather than a pull request, by what the issue asks of Martin: a line no longer
+ * built (`none`); a workflow's pin, which the App never writes (`workflow`); the cluster's own command (`cluster`); a
+ * move whose merge was undone on `main` (`reverted`), or one made with it (`with-reverted`); a branch another's pull request stands on (`branch-held`); GitHub refused the pull request
  * (`open-refused`); a branch whose closed pull requests the watch cannot all read (`history-unread`); the scan's pin
  * step refused it (`refused`, with its kind); or more than its pins' lines to write (`other`).
  */
 export const PATCH_ISSUES = [
-  'bench',
   'none',
   'workflow',
   'cluster',

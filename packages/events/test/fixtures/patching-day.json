@@ -205,7 +205,7 @@
           ],
           "opened": "2026-10-05T06:00:00Z",
           "state": "open",
-          "issue": "bench"
+          "issue": "reverted"
         },
         {
           "kind": "pin",

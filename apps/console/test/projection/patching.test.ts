@@ -48,9 +48,9 @@ describe('Patching, as a visitor reads the samples', () => {
       stuck: ['example/store-cache', 'example/sidecar', 'example/ingress'],
       hand: ['example-cd', 'k3s', 'example/scan-action', 'example/devcontainer-base', 'example/debug-shell:1.4'],
       // The factory's lockfile moves whose pull requests the public view withholds: nothing of why they wait.
-      martin: [1, 2, 3, 4, 5].map((n) => `(withheld) ${FACTORY} lockfile ${n}`),
+      martin: [1, 2, 3, 4].map((n) => `(withheld) ${FACTORY} lockfile ${n}`),
     });
-    expect(view.waiting).toBe(17);
+    expect(view.waiting).toBe(16);
   });
 
   it('then what moves by itself, by earliest deadline', () => {
@@ -125,8 +125,8 @@ describe('Patching, as a visitor reads the samples', () => {
     expect(view.clears).toEqual({ critical: 9, high: 260, medium: 1088, low: 406, unknown: 0 });
     expect(view.figures).toMatchObject({ cleared: 1763, clearingMoves: 14 });
     const martins = read(patchingView(FULL, END));
-    expect(martins.clears).toEqual({ critical: 10, high: 264, medium: 1089, low: 407, unknown: 0 });
-    expect(martins.figures).toMatchObject({ cleared: 1770, clearingMoves: 18 });
+    expect(martins.clears).toEqual({ critical: 10, high: 263, medium: 1089, low: 407, unknown: 0 });
+    expect(martins.figures).toMatchObject({ cleared: 1769, clearingMoves: 17 });
   });
 
   it('shortens each target to what a row has room for', () => {
@@ -182,8 +182,7 @@ describe('Patching, as Martin reads the samples', () => {
   const group = (name: string) => view.groups.find(({ rows }) => rows.some((row) => row.name === name))?.group;
 
   it('names each lockfile package, and groups it by what its pull request or issue asks of him', () => {
-    expect(view.groups.map(({ group }) => group)).toEqual(['approve', 'bench', 'held', 'stuck', 'hand']);
-    expect(group('@example/agent-sdk')).toBe('bench');
+    expect(view.groups.map(({ group }) => group)).toEqual(['approve', 'held', 'stuck', 'hand']);
     expect(group('@example/tokens')).toBe('held');
     expect(group('@example/hooks')).toBe('stuck');
     expect(view.rows.find((row) => row.name === '@example/hooks')?.pull).toMatchObject({ refusal: 'provenance' });
@@ -201,7 +200,7 @@ describe('Patching, as Martin reads the samples', () => {
     expect(tokens?.held.map((row) => row.name)).toEqual(['@example/ws']);
     expect(view.rows.find((row) => row.name === '@example/ws')).toBeUndefined();
     // Counted once among what waits, as the card counts it.
-    expect(view.waiting).toBe(15);
+    expect(view.waiting).toBe(14);
   });
 
   it('reads the app’s moves as the factory’s, the worker’s to open', () => {
@@ -264,7 +263,6 @@ describe('where a move stands, from its pull request or issue', () => {
   });
 
   it.each([
-    ['bench', 'bench'],
     ['reverted', 'held'],
     ['with-reverted', 'held'],
     ['refused', 'stuck'],
@@ -379,7 +377,7 @@ describe('where a move stands, from its pull request or issue', () => {
       lockfile: true,
       package: { name: '@example/a', from: '1.0.0', to: '1.0.1', pins: [{ file: 'pnpm-lock.yaml', line: 9 }] },
     };
-    const other = issue('bench', {
+    const other = issue('reverted', {
       moves: [{ name: 'a package in `pnpm-lock.yaml`', lockfile: true, package: '@example/b' }],
     });
     expect(only(oneMove(lockfile, [other])).row?.waits).toBe(false);

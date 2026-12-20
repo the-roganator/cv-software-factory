@@ -1664,6 +1664,7 @@ export async function main(args: string[]): Promise<number> {
     console.log(`::warning::${missedLine(each)}${write ? ' The run fails on it after the upload.' : ''}`);
   writeFileSync(join(dir, 'moves.json'), `${JSON.stringify(file, null, 2)}\n`);
   if (write) {
+    const exceptions = readExceptions(dir);
     const findings = judged.judged.map((each) => ({ ...each.finding, move: tags.get(fingerprint(each.finding)) }));
     // The state the next scan and the worker read, sealed before anything is written: `seal` refuses one none could open.
     if (keeps) {
@@ -1676,7 +1677,7 @@ export async function main(args: string[]): Promise<number> {
         `State kept for the next run: ${state.findings.length} findings, ${state.sighted.length} releases first seen and the day's ${list.length} moves, sealed.`,
       );
     }
-    if (!writeUpload(dir, judged, findings, pin[2])) return 1;
+    if (!writeUpload(dir, exceptions, judged, findings, pin[2])) return 1;
     writeFileSync(
       join(dir, 'verdict.json'),
       JSON.stringify({ passes, lines: lines.slice(3), unread: judged.unread, missed } satisfies Saved),
@@ -1688,19 +1689,27 @@ export async function main(args: string[]): Promise<number> {
   return 0;
 }
 
+/** The excepted alerts the upload carries, read before the state is sealed, so a run without them writes nothing. */
+interface Exceptions {
+  repository: string;
+  excepted: Record<string, string>;
+}
+const readExceptions = (dir: string) => JSON.parse(readFileSync(join(dir, 'exceptions.json'), 'utf-8')) as Exceptions;
+
 /**
  * The upload, each fix in it: the SARIF's messages, and the excepted alerts' keys, which name them. The scan's own
  * file, or, where an image was not read and it wrote none, the same file made of every finding, the carried among
  * them, with the comment each carried result an exception excepts is dismissed with. False where it is over code
  * scanning's limits, and nothing is written.
  */
-function writeUpload(dir: string, judged: Assessed, findings: Finding[], trivy: string | undefined): boolean {
+function writeUpload(
+  dir: string,
+  exceptions: Exceptions,
+  judged: Assessed,
+  findings: Finding[],
+  trivy: string | undefined,
+): boolean {
   const sarifPath = join(dir, 'vulnerabilities.sarif');
-  const exceptionsPath = join(dir, 'exceptions.json');
-  const exceptions = JSON.parse(readFileSync(exceptionsPath, 'utf-8')) as {
-    repository: string;
-    excepted: Record<string, string>;
-  };
   const results = judged.unread.length
     ? sarif(findings, trivy)
     : (JSON.parse(readFileSync(sarifPath, 'utf-8')) as Sarif);
@@ -1713,7 +1722,7 @@ function writeUpload(dir: string, judged: Assessed, findings: Finding[], trivy: 
     return false;
   }
   writeFileSync(sarifPath, JSON.stringify(rewritten.file));
-  writeFileSync(exceptionsPath, JSON.stringify({ ...exceptions, excepted: rewritten.excepted }));
+  writeFileSync(join(dir, 'exceptions.json'), JSON.stringify({ ...exceptions, excepted: rewritten.excepted }));
   return true;
 }
 

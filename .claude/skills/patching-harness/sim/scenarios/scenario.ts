@@ -25,14 +25,24 @@ export function factoryScenario(
     await result?.simulation.stop();
     await store?.end();
   });
-  it(title, async () => {
-    result = await runFactory({
-      only,
-      store,
-      say: (line) => process.stderr.write(`[sim ${only.join(',')}] ${line}\n`),
-      ...options,
-    });
-    process.stderr.write(`${summary(result)}\n`);
-    expect(result.lines.filter((line) => !/^\S+ +PASS /.test(line))).toEqual([]);
-  });
+  it(
+    title,
+    async () => {
+      result = await runFactory({
+        only,
+        store,
+        say: (line) => process.stderr.write(`[sim ${only.join(',')}] ${line}\n`),
+        ...options,
+      });
+      process.stderr.write(`${summary(result)}\n`);
+      expect(result.lines.filter((line) => !/^\S+ +PASS /.test(line))).toEqual([]);
+    },
+    REAL_LIMIT_MS,
+  );
 }
+
+/**
+ * How long a scenario may take in real time: an hour, four times the campaign's on a quiet Mac, as one run beside
+ * others shares the machine with them. Its virtual limit is the run's own.
+ */
+const REAL_LIMIT_MS = 60 * 60_000;

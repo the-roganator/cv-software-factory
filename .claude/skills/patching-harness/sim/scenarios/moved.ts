@@ -3,28 +3,29 @@
  * D reads it), in the simulation: test 1's move, Postgres's, which no real registry republishes on demand.
  *
  * The run is test 1's campaign (`campaign.ts`), nobody touching anything, with one thing the world does mid-run: once
- * the move's pull request is open, its checks and the gate's verdict still to come, the registry publishes the next
- * release on Postgres's line, holding what the target holds, so it is the newest that is better than the pin. Its
+ * the move's pull request is open and the day has turned (`movedOnStart`), its checks and the merge queue still to
+ * come, the registry publishes the next release on Postgres's line, holding what the target holds, so it is the newest that is better than the pin. Its
  * content waits its days from the scan that first sees it, and the copies' scan writes that sighting days back
  * (`SCRATCH_CONTENT_SEEN_DAYS_AGO`, staged/factory/28-…), so the scan that sees it lists it not, and the scan after it
  * does: both run at once, as the daily scan, on `main`. From then the run stands on that second scan, the one the gate
  * makes the move from, and test 1 is judged on it. At each look the watch reads why the worker says the pull request's
- * head waits, and decide.ts's `movedUnder` on it against that scan, until it reads the target moved under the head.
+ * head waits, and decide.ts's `movedUnder` on it against that scan, until it reads the target moved under the head;
+ * where the gate passed the head as it opened, the merge queue's run of the gate is what holds it.
  *
  * Judged by the core (`../../core/moved.ts`), with test 1's own verdict.
  */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { dayOf } from '../../../../../apps/factory/src/vulnerabilities/memo.ts';
 import type { Database } from '../../../../../packages/store/test/postgres.ts';
 import { movedUnder, queueWords, targetOf } from '../../bin/decide.ts';
 import { type MovedOnRun, movedOnVerdict } from '../../core/moved.ts';
 import type { Scan } from '../../core/state.ts';
 import { printed } from '../../core/verdict.ts';
-import type { Joined } from '../join.ts';
-import { realNow } from '../orchestrator/clock.ts';
+import { simBaseline } from '../baseline.ts';
 import { SCRATCH } from '../orchestrator/product.ts';
-import type { Simulation } from '../orchestrator/simulation.ts';
-import { awaitScan, type CampaignResult, keep, runFactory } from './campaign.ts';
+import { World } from '../world/world.ts';
+import { awaitScan, type CampaignResult, keep, runFactory, worldFor } from './campaign.ts';
 
 /** Its title, as its line prints it. */
 export const MOVED_ON_TITLE = 'a target that moves on after its pull request opened';
@@ -38,34 +39,16 @@ export function nextOnLine(tag: string): string {
   return `${parts[1]}.${Number(parts[2]) + 1}${parts[3]}`;
 }
 
-/** How long the clock is held, in real time, for a scan's own jobs at most. */
-const HELD_MS = 30 * 60_000;
-
 /**
- * The daily scan run now on `main`, its real jobs taking no virtual time, as the loop means a workflow's real work to
- * (`../orchestrator/loop.ts`): the clock is held, in real time, until its stubbed first job sleeps, the loop steps
- * until that job is done, and the clock is held again until the run ends. The loop counts every sleep against every
- * piece of work in flight, so a pull request's stubbed checks asleep beside it would let the clock run on through a
- * quarter of an hour of checks, the gate and the queue while the scan's own jobs ran: the pull request would merge
- * before the scan that moves its target is in.
+ * When the run starts: two minutes before the midnight (UTC) after the world was recorded, so the pull request opens
+ * on that day and the release is published on the next. The scan keeps the day's lookups of registries (memo.ts): a
+ * scan a push starts reads the answers the day's first one saved, so a release published later that day is unlisted to
+ * it even after a scan run by hand has listed it, and it drops the fix that scan kept. Published after midnight, the
+ * release is in the new day's answers from the first scan that asks, as the daily scan would see it.
  */
-async function heldScan(simulation: Simulation, joined: Joined, repo: string): Promise<Scan> {
-  const before = new Set(joined.runsOf(repo, 'vulnerabilities.yml').map((r) => r.id));
-  const mine = () =>
-    joined.runsOf(repo, 'vulnerabilities.yml').find((r) => r.event === 'workflow_dispatch' && !before.has(r.id));
-  await simulation.dispatchScan(repo);
-  // Its first job's sleep put in the loop before the loop steps: until then the clock would jump to whatever is due
-  // next, a check of the pull request's among them.
-  const until = realNow() + HELD_MS;
-  const asleep = () => simulation.loop.pending().some((entry) => entry.name.startsWith(`coverage on ${repo} `));
-  while (!asleep() && !mine()?.conclusion && realNow() < until)
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  await simulation.run(() => {
-    const run = mine();
-    return Boolean(run && (run.conclusion || run.jobs.some((job) => job.name === 'coverage')));
-  }, 10 * 60_000);
-  while (!mine()?.conclusion && realNow() < until) await new Promise((resolve) => setTimeout(resolve, 2_000));
-  return awaitScan(simulation, joined, repo, (r) => r.id === mine()?.id);
+export function movedOnStart(recordedAt: number): number {
+  const midnight = Date.parse(`${dayOf(recordedAt)}T00:00:00Z`) + 86_400_000;
+  return Math.max(recordedAt, midnight - 2 * 60_000);
 }
 
 export interface MovedOnResult extends CampaignResult {
@@ -78,6 +61,7 @@ export async function runMovedOn(options: {
   say?: (line: string) => void;
   root?: string;
 }): Promise<MovedOnResult> {
+  const baseline = simBaseline();
   const record: MovedOnRun = { test: TEST, pin: PIN, pulls: [] };
   let listing: Scan | undefined;
   let said = '';
@@ -85,6 +69,8 @@ export async function runMovedOn(options: {
     only: [TEST],
     store: options.store,
     label: '21',
+    baseline,
+    start: movedOnStart(World.recordedAt(worldFor(baseline))),
     ...(options.say ? { say: options.say } : {}),
     ...(options.root ? { root: options.root } : {}),
     during: async ({ simulation, joined, state, say }) => {
@@ -92,8 +78,9 @@ export async function runMovedOn(options: {
       const seen = state.seen[TEST]?.pulls[0];
       if (seen?.state !== 'open') return;
       if (!record.opened) {
-        // As soon as it is open, before its checks and the gate's verdict are in: a quarter of an hour on.
-        if (!state.scan1) return;
+        // Once it is open and the day has turned since the reset: before its checks and the merge queue are through.
+        if (!state.scan1 || !state.resetAt) return;
+        if (dayOf(simulation.clock.now()) === dayOf(Date.parse(state.resetAt))) return;
         const move = state.scan1.moves?.find((m) => m.name === PIN);
         const from = move && targetOf(move.to);
         if (!from) throw new Error(`scan ${state.scan1.id} lists no move of ${PIN} to a tag`);
@@ -108,7 +95,14 @@ export async function runMovedOn(options: {
         say(`#${seen.number} is open at ${seen.head.slice(0, 7)} for ${from}: ${PIN}:${record.published} published`);
         // The scan that first sees its content, and the scan after it, which lists it.
         for (let i = 0; i < 2; i++) {
-          listing = await heldScan(simulation, joined, repo);
+          const before = new Set(joined.runsOf(repo, 'vulnerabilities.yml').map((r) => r.id));
+          await simulation.dispatchScan(repo);
+          listing = await awaitScan(
+            simulation,
+            joined,
+            repo,
+            (r) => r.event === 'workflow_dispatch' && !before.has(r.id),
+          );
           const at = new Date(simulation.clock.now()).toISOString().slice(11, 16);
           const to = listing.moves?.find((m) => m.name === PIN)?.to;
           say(`scan ${listing.id}, in at ${at}, lists ${PIN} ${to ? `to ${to}` : 'not'}`);

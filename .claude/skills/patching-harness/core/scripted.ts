@@ -11,8 +11,8 @@ import type { Proof } from './catalogue.ts';
 export interface Scripted {
   id: string;
   title: string;
-  /** The harness's run of it, under `../bin/`. */
-  script: string;
+  /** The harness's run of it, under `../bin/`; none for a test the simulation alone proves. */
+  script?: string;
   /** The simulation's, under `../sim/scenarios/`. */
   scenario: string;
   /** Where its verdict's rules are: a module of the core's, or the harness's own whose functions both call. */
@@ -42,14 +42,16 @@ export const SCRIPTED: Scripted[] = [
     proof: 'both',
   },
   {
+    // Martin's word (20 Dec): proven by the simulation alone. It stands on Postgres's move put back on main, whose
+    // issue is its target's own (a workflow pin's issue the worker keeps open by design: pins.ts's `endedBy`).
     id: '32',
     title: 'an issue a later held target ends',
-    script: 'stale-issue.sh, on staged/factory-32/',
     scenario: 'factory-32.test.ts',
-    rules: 'core/stale.ts',
-    proof: 'both',
-    simulated:
-      "the scenario takes CVE-2026-137201 (semver below 7.8.6, in Playwright's own npm) out of the world recorded on 19 December: in that world the advisory makes Playwright's newer image the finding's fix, and leaves the watch no issue to open. The harness's world is the real one, which no switch changes",
+    rules: 'core/held.ts',
+    proof: {
+      simulation:
+        "it stands on a new advisory on an image's newer release and a release after it first seen that day, mid-run: the world stages both, where no real registry or advisory database can be made to on demand",
+    },
   },
   {
     id: '33',

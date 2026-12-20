@@ -49,7 +49,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { APP, APP_BOT, EITHER, FACTORY, TESTS, type Test, testIds } from '../core/catalogue.ts';
+import { APP, APP_BOT, EITHER, FACTORY, simulationAlone, TESTS, type Test, testIds } from '../core/catalogue.ts';
 import { lineFacts, ticketFacts, ticketOfScan } from '../core/line.ts';
 import { observer, type Reader } from '../core/observe.ts';
 import { readWaits, waitsSaid } from '../core/phases.ts';
@@ -1054,7 +1054,8 @@ function summary(pass: string | undefined) {
       pass,
       latest,
     );
-    if (test.notRun) return { id, mark: 'NOT RUN', title, why: test.notRun };
+    const alone = simulationAlone(test);
+    if (alone) return { id, mark: 'NOT RUN', title, why: `the simulation alone proves it: ${alone}` };
     if ('notRun' in from) return { id, mark: 'NOT RUN', title, why: from.notRun };
     return summaryLine(
       from.map(({ run, level, earlier }) => {
@@ -1101,7 +1102,7 @@ function listing() {
       throw new Error(
         `${repo}'s main is at ${main.slice(0, 7)}, not its baseline, ${baseline.slice(0, 7)}: the listing is read on a baseline just built, before any batch`,
       );
-    return { repo, main, tests: TESTS.filter((t) => t.repo === repo && !t.notRun && !t.staged && !t.young) };
+    return { repo, main, tests: TESTS.filter((t) => t.repo === repo && !simulationAlone(t) && !t.staged && !t.young) };
   });
   type Copy = (typeof copies)[number];
   // A copy's scan and what it lacks; with no `scan`, none of those it may read kept a `moves.json` (`listingScans`).
@@ -2160,6 +2161,10 @@ function onlyOf(args: string[]): string[] | undefined {
     throw new Error(
       `--only takes tests of the catalogue's, comma-separated${unknown.length ? `: not ${unknown.join(', ')}` : ''}`,
     );
+  for (const test of TESTS.filter((t) => ids.includes(t.id))) {
+    const alone = simulationAlone(test);
+    if (alone) throw new Error(`Test ${test.id} is proven by the simulation alone: ${alone}`);
+  }
   return ids;
 }
 const latestRun = () =>

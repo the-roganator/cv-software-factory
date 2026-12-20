@@ -31,7 +31,7 @@ import {
   youngStands,
 } from '../../bin/decide.ts';
 import { BIN, STATE } from '../../bin/paths.ts';
-import { TESTS, type Test } from '../../core/catalogue.ts';
+import { harnessAlone, TESTS, type Test } from '../../core/catalogue.ts';
 import { observer } from '../../core/observe.ts';
 import { fileOf, pinWatchNames, type Scan, type State, scanNeeds } from '../../core/state.ts';
 import { folded, printed, verdict } from '../../core/verdict.ts';
@@ -174,7 +174,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     const test = TESTS.find((t) => t.id === id);
     if (!test) throw new Error(`No test ${id} in the catalogue.`);
     if (test.campaign !== 'factory') throw new Error(`Test ${id} is not the factory's.`);
-    if (test.proof !== 'both') throw new Error(`Test ${id} is proven by the harness alone: ${test.proof.harness}`);
+    if (harnessAlone(test)) throw new Error(`Test ${id} is proven by the harness alone: ${harnessAlone(test)}`);
     if (!test.young) return test;
     const built = execGit(baseline.factory, ['log', '--format=%s', '-40']);
     const stands = youngStands({ id, young: test.young }, options.young, built, opened);

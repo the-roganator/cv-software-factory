@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { EITHER, TESTS, testIds } from '../core/catalogue.ts';
+import { EITHER, harnessAlone, TESTS, testIds } from '../core/catalogue.ts';
 import { judged, linesOf, readMutant } from './mutants.ts';
 
 const DIR = join(import.meta.dirname, 'mutants');
@@ -22,7 +22,7 @@ describe('the mutants', () => {
     for (const id of testIds(mutant.tests.join(','))) {
       const test = TESTS.find((t) => t.id === id);
       expect(test, `test ${id}`).toBeDefined();
-      expect(test?.proof, `test ${id} is proven in the simulation`).toBe('both');
+      expect(test && harnessAlone(test), `test ${id} is proven in the simulation`).toBeUndefined();
       expect(test?.campaign, `test ${id} is the factory's`).toBe('factory');
     }
     // Each test that must fail has a line of its own in the run: one it runs, or a test of `EITHER` whose pins it runs.

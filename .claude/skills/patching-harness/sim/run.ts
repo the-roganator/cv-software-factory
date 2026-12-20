@@ -21,7 +21,7 @@
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { createDatabase, createTemplate, startPostgres } from '../../../../packages/store/test/postgres.ts';
-import { EITHER, TESTS, type Test, testIds } from '../core/catalogue.ts';
+import { EITHER, harnessAlone, TESTS, type Test, testIds } from '../core/catalogue.ts';
 import { SCRIPTED } from '../core/scripted.ts';
 import { runFactory, summary } from './scenarios/campaign.ts';
 
@@ -96,11 +96,11 @@ export function groupsOf(named: readonly string[], catalogue: readonly Test[] = 
     const test = known.get(id);
     if (!test) throw new Error(`No test ${id} in the catalogue.`);
     if (test.campaign !== 'factory') throw new Error(`Test ${id} is the ${test.campaign}'s, which this does not run.`);
-    if (test.proof !== 'both') throw new Error(`Test ${id} is proven by the harness alone: ${test.proof.harness}`);
+    if (harnessAlone(test)) throw new Error(`Test ${id} is proven by the harness alone: ${harnessAlone(test)}`);
   }
   // Joined: a pull request shared, by a move's name or by the harness's word; a test of either pin with both; a test
   // with the test it stands on.
-  const campaign = catalogue.filter((test) => test.campaign === 'factory' && test.proof === 'both');
+  const campaign = catalogue.filter((test) => test.campaign === 'factory' && !harnessAlone(test));
   const parent = new Map(campaign.map((test) => [test.id, test.id]));
   const root = (id: string): string => {
     const up = parent.get(id) as string;

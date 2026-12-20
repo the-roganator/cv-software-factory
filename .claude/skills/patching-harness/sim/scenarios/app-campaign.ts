@@ -26,7 +26,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Database } from '../../../../../packages/store/test/postgres.ts';
 import { markOf, notListed } from '../../bin/decide.ts';
-import { APP, FACTORY, TESTS, type Test } from '../../core/catalogue.ts';
+import { APP, FACTORY, harnessAlone, TESTS, type Test } from '../../core/catalogue.ts';
 import { lineFacts, type Store, ticketFacts, ticketOfScan } from '../../core/line.ts';
 import { observer } from '../../core/observe.ts';
 import { fileOf, type State, scanNeeds } from '../../core/state.ts';
@@ -97,7 +97,7 @@ export async function runApp(options: AppRunOptions): Promise<CampaignResult> {
     const test = TESTS.find((t) => t.id === id);
     if (!test) throw new Error(`No test ${id} in the catalogue.`);
     if (test.campaign !== 'app') throw new Error(`Test ${id} is not the app's.`);
-    if (test.proof !== 'both') throw new Error(`Test ${id} is proven by the harness alone: ${test.proof.harness}`);
+    if (harnessAlone(test)) throw new Error(`Test ${id} is proven by the harness alone: ${harnessAlone(test)}`);
     return test;
   });
   const only = named[0] as Test;

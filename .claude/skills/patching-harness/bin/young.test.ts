@@ -6,7 +6,7 @@ import {
   type Sources,
   stateOf,
 } from '../../../../apps/factory/src/vulnerabilities/deadlines.ts';
-import { type Policy, routine } from '../../../../apps/factory/src/vulnerabilities/kinds/wait.ts';
+import { routine } from '../../../../apps/factory/src/vulnerabilities/kinds/wait.ts';
 import { moves, movesFile, pinsOf, waiting } from '../../../../apps/factory/src/vulnerabilities/moves.ts';
 import { movesOf, sealedDay } from '../../../../apps/factory/src/vulnerabilities/read-moves.ts';
 import type { Finding } from '../../../../apps/factory/src/vulnerabilities/sarif.ts';
@@ -14,7 +14,7 @@ import { fingerprint } from '../../../../apps/factory/src/vulnerabilities/sarif.
 import type { Handoff, ReadTarget } from '../../../../apps/factory/src/vulnerabilities/scan.ts';
 import { newKey, open, readKey, seal } from '../../../../apps/factory/src/vulnerabilities/state.ts';
 import * as POLICY from '../../../../policy/vulnerabilities.ts';
-import { ROUTINE, waitDays } from '../../../../policy/vulnerabilities.ts';
+import { waitDays } from '../../../../policy/vulnerabilities.ts';
 import {
   ADVISORIES,
   type Asked,
@@ -719,10 +719,7 @@ const LOCKFILE: ReadTarget = {
  * The scan's own listing of a copy whose root manifest pins one package (deadlines.ts's order: `assess`, `routine`,
  * `moves`, `recorded`), on npm's answer for it: its `moves.json` as it is written, and its state, sealed and opened.
  */
-/** The scan's policy: what it lists no routine move for. */
-const THREE: Policy = { leave: ROUTINE.leave };
-
-async function scanned(name: string, range: string, version: string, body: NpmAnswer, now: number, policy: Policy) {
+async function scanned(name: string, range: string, version: string, body: NpmAnswer, now: number) {
   const never = async (): Promise<never> => {
     throw new Error('asked of a registry no package needs');
   };
@@ -754,10 +751,8 @@ async function scanned(name: string, range: string, version: string, body: NpmAn
   const judged = await assess(handoff, sources, now, () => {});
   const context = { repository: REPOSITORY, app: false, now };
   const listing = await routine({
-    repository: REPOSITORY,
     targets: handoff.targets,
     kinds: judged.kinds,
-    policy,
     taken: pinsOf(moves(judged.judged, context)),
     now,
   });
@@ -788,7 +783,7 @@ const readOf = (pick: Pick, made: Awaited<ReturnType<typeof scanned>>): HeldRead
 
 describe('the verdict, on a state the scan’s own code wrote', () => {
   it('passes on today’s pick: the scan lists no move, counts the pin waiting, and its state keeps no record of it', async () => {
-    const made = await scanned(PICK.package, PICK.range, PICK.pin.version, ELECTRON, NOW + HOUR, THREE);
+    const made = await scanned(PICK.package, PICK.range, PICK.pin.version, ELECTRON, NOW + HOUR);
     expect(made.counts).toMatchObject({ pins: 1, listed: 0, waiting: 1 });
     expect(made.file.moves).toEqual([]);
     expect(packageMoves(made.state.day, PICK.package)).toEqual([]);
@@ -804,7 +799,7 @@ describe('the verdict, on a state the scan’s own code wrote', () => {
     const now = Date.parse('2026-12-10T12:00:00Z');
     const body = asOf(ELECTRON, now);
     const pick = picked('electron-to-chromium', body, { now });
-    const made = await scanned(pick.package, pick.range, pick.pin.version, body, now + HOUR, THREE);
+    const made = await scanned(pick.package, pick.range, pick.pin.version, body, now + HOUR);
     expect(made.file.moves).toEqual([]);
     expect(made.counts).toMatchObject({ listed: 0, waiting: 1 });
     expect(heldVerdict(readOf(pick, made))).toMatchObject({
@@ -817,14 +812,14 @@ describe('the verdict, on a state the scan’s own code wrote', () => {
 
   it('is written a move to the newest release that has waited, which the sealed day names and the verdict fails on', async () => {
     const pick = picked('electron-to-chromium', ELECTRON, { side: 'moves', waitDays });
-    const made = await scanned(pick.package, pick.range, pick.pin.version, ELECTRON, NOW + HOUR, THREE);
+    const made = await scanned(pick.package, pick.range, pick.pin.version, ELECTRON, NOW + HOUR);
     expect(made.file.moves).toHaveLength(1);
     expect(packageMoves(made.state.day, pick.package)).toEqual([{ place: 1, from: '1.5.501', to: pick.target }]);
   });
 
   it('lists the same move where the manifest names the pin alone: the range is no part of the target', async () => {
     const pick = picked('electron-to-chromium', ELECTRON, { side: 'moves', waitDays });
-    const exact = await scanned(pick.package, pick.pin.version, pick.pin.version, ELECTRON, NOW + HOUR, THREE);
+    const exact = await scanned(pick.package, pick.pin.version, pick.pin.version, ELECTRON, NOW + HOUR);
     expect(packageMoves(exact.state.day, pick.package)).toEqual([{ place: 1, from: '1.5.501', to: pick.target }]);
   });
 });
@@ -1146,14 +1141,11 @@ async function scannedFix(pick: FixPick, now: number) {
     excepted: [],
     targets: [LOCKFILE],
   };
-  const policy: Policy = { leave: ROUTINE.leave };
   const judged = await assess(handoff, sources, now, () => {}, POLICY);
   const context = { repository: REPOSITORY, app: false, now };
   const listing = await routine({
-    repository: REPOSITORY,
     targets: handoff.targets,
     kinds: judged.kinds,
-    policy,
     taken: pinsOf(moves(judged.judged, context)),
     now,
   });

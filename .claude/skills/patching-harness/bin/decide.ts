@@ -46,12 +46,19 @@ export const branchFits = (branch: string | undefined, test: { routine?: boolean
   test.routine ? pinBranch(branch) && majorBranch(branch) === Boolean(test.major) : test.major || !majorBranch(branch);
 /**
  * Whether a scan's move is the kind a test stands on. A routine update and a finding's move may share a name (a
- * lockfile's names no package), and so may a routine update across a major and one within it.
+ * lockfile's names no package), and so may a routine update across a major and one within it. A move within its
+ * major that a major is to follow (2, 4a, 4b) fits whatever it clears: where only the major clears the pin's
+ * findings, the move within it clears nothing and carries them as `forMajor`, with their deadline.
  */
 export const moveFits = (
   move: Pick<ListedMove, 'clears' | 'lane'> & { major?: boolean },
-  test: { routine?: boolean; major?: boolean },
-) => (test.routine ? isRoutine(move) && Boolean(move.major) === Boolean(test.major) : !isRoutine(move));
+  test: { routine?: boolean; major?: boolean; thenMajor?: boolean },
+) =>
+  test.thenMajor
+    ? true
+    : test.routine
+      ? isRoutine(move) && Boolean(move.major) === Boolean(test.major)
+      : !isRoutine(move);
 
 /**
  * Whether a lockfile's routine update rides only after the file's fixes have merged: what merges by itself carries a

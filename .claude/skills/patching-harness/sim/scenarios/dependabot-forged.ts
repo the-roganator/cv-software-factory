@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Database } from '../../../../../packages/store/test/postgres.ts';
 import { holdDecided, markOf } from '../../bin/decide.ts';
-import { APP, FACTORY, TESTS } from '../../core/catalogue.ts';
+import { APP, FACTORY, harnessAlone, TESTS } from '../../core/catalogue.ts';
 import { observer } from '../../core/observe.ts';
 import type { State } from '../../core/state.ts';
 import { folded, printed, verdict, workerWaits } from '../../core/verdict.ts';
@@ -66,7 +66,7 @@ export async function runDependabotForged(options: DependabotForgedOptions): Pro
     if (!test) throw new Error(`No test ${id} in the catalogue.`);
     if (!AS_DEPENDABOT.has(id) || test.pr.by !== 'forged' || test.repo !== APP)
       throw new Error(`Test ${id} is no forgery of the app's that Dependabot opens here.`);
-    if (test.proof !== 'both') throw new Error(`Test ${id} is proven by the harness alone: ${test.proof.harness}`);
+    if (harnessAlone(test)) throw new Error(`Test ${id} is proven by the harness alone: ${harnessAlone(test)}`);
     return test;
   });
   const say = options.say ?? (() => {});

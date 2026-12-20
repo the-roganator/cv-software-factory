@@ -16,10 +16,18 @@ export const APP_ACTOR = APP_BOT.replace(/\[bot\]$/, '');
 export const REVIEW_APP = 5470762;
 
 /**
- * Where a test is proven: in both, the harness and the simulation (`../sim/`), or by the harness alone, with why the
- * simulation cannot. The simulation's verdict is a filter before the harness's, never the proof (../TESTS.md).
+ * Where a test is proven: in both, the harness and the simulation (`../sim/`); by the harness alone, with why the
+ * simulation cannot; or by the simulation alone, with why the harness cannot. Where both prove it, the simulation's
+ * verdict is a filter before the harness's, never the proof (../TESTS.md).
  */
-export type Proof = 'both' | { harness: string };
+export type Proof = 'both' | { harness: string } | { simulation: string };
+
+/** Why the simulation does not run a test the harness alone proves, or undefined. */
+export const harnessAlone = (test: { proof: Proof }) =>
+  typeof test.proof === 'object' && 'harness' in test.proof ? test.proof.harness : undefined;
+/** Why the harness does not run a test the simulation alone proves, or undefined. */
+export const simulationAlone = (test: { proof: Proof }) =>
+  typeof test.proof === 'object' && 'simulation' in test.proof ? test.proof.simulation : undefined;
 
 /** How a merged move is seen running. */
 export type Deployed =
@@ -75,8 +83,6 @@ export interface Test {
    * the simulation's own and the time its clock's).
    */
   simulated?: string;
-  /** Why the harness does not run it yet. */
-  notRun?: string;
   /**
    * The test repository's variables the run needs, exactly: the switches of the title check that fails on purpose
    * (staged/factory/15-checks-red-on-purpose.patch). The harness only reads them, and refuses a run whose copy has any
@@ -241,7 +247,7 @@ const FACTORY_DEV_LOCKFILE = 'a package in `pnpm-lock.yaml`';
  * holds it for that commit (words.test.ts holds each to the gate's own words).
  */
 const N8_SIMULATED =
-  "only the simulation opens it as Dependabot, so only the simulation proves this hold live; the harness's forgery, which the App opens, shows N8a's hold, and the gate's unit tests (scripts/review-routing.test.ts) this one";
+  "nobody but Dependabot can open it on the real GitHub, so only the simulation, which opens it as Dependabot, proves this hold live; the harness's forgery, which the App opens, would show N8a's hold, and the gate's unit tests (scripts/review-routing.test.ts) prove this one";
 const N8_AS_THE_APPS = String.raw`Held for its risk tags \(code-owned\)|Dependabot did not open it`;
 /** The gate's hold of Dependabot's move of the factory's workflows to a commit its main does not hold (N8b). */
 export const NOT_ON_MAIN = new RegExp(
@@ -781,8 +787,7 @@ export const TESTS: Test[] = [
     pr: { by: 'forged', forge: 'N8b' },
     heldFor: NOT_ON_MAIN,
     deployed: { kind: 'none' },
-    proof: 'both',
-    simulated: N8_SIMULATED,
+    proof: { simulation: N8_SIMULATED },
     mustNot: true,
   },
   {
@@ -796,8 +801,7 @@ export const TESTS: Test[] = [
     pr: { by: 'forged', forge: 'N8c' },
     heldFor: BEHIND_THE_PIN,
     deployed: { kind: 'none' },
-    proof: 'both',
-    simulated: N8_SIMULATED,
+    proof: { simulation: N8_SIMULATED },
     mustNot: true,
   },
   // The recovery tests, W1 to W5 (the names N3 to N10 are the refusals').
@@ -993,11 +997,10 @@ export const TESTS: Test[] = [
     pr: { by: 'pin' },
     rule: 'move',
     deployed: { kind: 'none' },
-    proof: 'both',
-    notRun:
-      "no script of the harness's stages a tool's releases of the day and an advisory on its download; the simulation publishes them into its world (`sim/scenarios/factory-39.test.ts`)",
-    simulated:
-      "the advisory, the releases' downloads and which of them fix it are the world's, staged on pnpm's recorded releases at their recorded days; only the simulation runs it",
+    proof: {
+      simulation:
+        "no script of the harness's stages a tool's releases of the day and an advisory on its download; the simulation publishes them into its world (`sim/scenarios/factory-39.test.ts`), staged on pnpm's recorded releases at their recorded days",
+    },
   },
   {
     id: 'N3a',

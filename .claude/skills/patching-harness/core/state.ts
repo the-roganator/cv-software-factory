@@ -7,7 +7,7 @@
  */
 import type { Baseline, DuplicateFacts, MovesFile, TicketFacts } from '../bin/decide.ts';
 import { WAITING_KEY } from '../bin/decide.ts';
-import { FACTORY, type Test } from './catalogue.ts';
+import { FACTORY, simulationAlone, type Test } from './catalogue.ts';
 
 /** A lockfile's move's mark, as a pin pull request's description names it in place of the public name (made.ts). */
 export const MARK = /^[0-9a-f]{12}$/;
@@ -263,7 +263,7 @@ export interface Cluster {
  * test of the same move.
  */
 export function inRun(state: Pick<State, 'campaign' | 'test' | 'only' | 'with'>, test: Test): boolean {
-  if (test.campaign !== state.campaign || test.notRun) return false;
+  if (test.campaign !== state.campaign || simulationAlone(test)) return false;
   if (state.with?.includes(test.id)) return true;
   if (state.test && test.id !== state.test) return false;
   // One that turns a check red or stands on a baseline of its own is in a run only by name.

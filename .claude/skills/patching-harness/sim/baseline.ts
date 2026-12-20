@@ -377,7 +377,8 @@ function make(
       rmSync(building, { recursive: true, force: true });
     }
   } catch (error) {
-    rmSync(building, { recursive: true, force: true });
+    // A git still writing in it can leave a folder for a moment: tried again, so the cause is what is thrown.
+    rmSync(building, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     throw error;
   }
 }
@@ -511,7 +512,8 @@ function makeSides(baseline: SimBaseline, patches: string[], dir: string, ready:
       rmSync(building, { recursive: true, force: true });
     }
   } catch (error) {
-    rmSync(building, { recursive: true, force: true });
+    // A git still writing in it can leave a folder for a moment: tried again, so the cause is what is thrown.
+    rmSync(building, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     throw error;
   }
 }

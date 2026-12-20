@@ -1,0 +1,25 @@
+Fault: the GitHub worker queues the App's pull request the gate held, as if it had passed as a move.
+Tests: N3a, N4, N9
+Catches: N3a, N4, N9
+
+diff --git a/apps/factory/src/github/deploy-queue.ts b/apps/factory/src/github/deploy-queue.ts
+index 4e052964..42f7272c 100644
+--- a/apps/factory/src/github/deploy-queue.ts
++++ b/apps/factory/src/github/deploy-queue.ts
+@@ -707,14 +707,14 @@ async function queueOne(
+     const checks = await checksAt(github, repo, head, latestRequired(runs, required), names, of);
+     state.note(number, head, { ...(judged ? { rule: judged } : {}), ...(names.length ? { checks } : {}) }, true);
+   }
+-  const gate = verdictWait(verdict, head, rules);
++  const gate = verdictWait(verdict, head, [...rules, 'held' as QueueRule]);
+   if (gate) {
+     if (state.noting)
+       state.note(number, head, { hold: await gateHold(github, repo, number, verdict, head, theirs !== undefined) });
+     return state.wait(number, head, gate);
+   }
+   // The rule it passed by, one of `rules`: the verdict was read for this head.
+-  const rule = verdict.judged?.rule as QueueRule;
++  const rule = (verdict.judged?.rule === 'held' ? 'move' : verdict.judged?.rule) as QueueRule;
+   // A rule the level never queues (a major below Lights-out) waits on Martin whatever else it waits for: said first, as
+   // the waits below may return before the level is read for the enqueue. What the queue does is unchanged.
+   if (state.noting && level && !enqueues(await level(), rule)) state.levelHeld(number, head, 'level');

@@ -166,6 +166,11 @@ export interface State {
    * image or chart whose content it first saw that day, and `scan1` reads the state it left, its sightings put back.
    */
   scan0?: Scan | undefined;
+  /**
+   * The days the copy's scan puts each sighting back once it has judged (`SCRATCH_CONTENT_SEEN_DAYS_AGO`), the waits in
+   * its moves.json with them: with it, test 28 reads the day the first scan says a wait ends as days from its sighting.
+   */
+  contentSeenDaysAgo?: number | undefined;
   /** A scan after the confirming one: after test 27's revert, or for a major a move within it must be followed by. */
   scan3?: Scan | undefined;
   /** The reset held the pin watch at no move (`at`), and the run gave it the batch's once its scan was in (`released`). */

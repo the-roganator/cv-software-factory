@@ -8,6 +8,7 @@ import {
   appLockfileMove,
   besideWords,
   changesVerdict,
+  contentWaitOf,
   duplicateVerdict,
   eitherVerdict,
   holdBroken,
@@ -256,9 +257,17 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
       .map((p) => p.number);
     return waitedVerdict({
       move,
-      first: first?.moves ? { id: first.id, shown: shownAs(fileOf(first), move) } : undefined,
+      first: first?.moves
+        ? {
+            id: first.id,
+            shown: shownAs(fileOf(first), move),
+            createdAt: first.createdAt,
+            wait: contentWaitOf(fileOf(first), move),
+          }
+        : undefined,
       second: second?.moves ? { id: second.id, listed: shownAs(fileOf(second), move) === 'listed' } : undefined,
       early: [...new Set(early)],
+      seenDaysAgo: state.contentSeenDaysAgo,
     });
   }
   if (test.reverted) {

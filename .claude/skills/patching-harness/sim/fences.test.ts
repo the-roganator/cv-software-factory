@@ -41,7 +41,8 @@ const KNOWN: Record<string, string[]> = {
   ],
   'tsconfig.json': ['".claude/skills/*/sim/**/*.ts",'],
   Makefile: [
-    "sim: node_modules ## Run the patching simulation's scenarios (.claude/skills/patching-harness/sim), in minutes; ARGS goes to vitest",
+    'sim: node_modules ## Run the patching simulation\'s scenarios (.claude/skills/patching-harness/sim), in minutes; TESTS="1 7a" runs those tests alone; ARGS goes to vitest',
+    '$(if $(TESTS),node .claude/skills/patching-harness/sim/run.ts $(TESTS),pnpm exec vitest run --project simulation $(ARGS))',
   ],
 };
 

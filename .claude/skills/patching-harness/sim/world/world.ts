@@ -8,7 +8,16 @@
  * which it never reads but through `clock.now()`.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { HostHandler, SimClock, WorldPort } from '../ports.ts';
@@ -62,6 +71,14 @@ export interface Gateway {
   token: string;
 }
 
+/** A world as a run left it, beside its recording (`World.snapshot`). */
+export interface WorldState {
+  data: WorldData;
+  made: [string, Buffer][];
+  ids: number;
+  npm: { name: string; revision: number; pkg: NpmPackage | null }[];
+}
+
 export class World implements WorldPort {
   readonly clock: SimClock;
   readonly blobs: Blobs;
@@ -90,11 +107,54 @@ export class World implements WorldPort {
     return world;
   }
 
+  /**
+   * When a recorded world was recorded: its data's `recordedAt`, read from the head of `world.json`, where the recording
+   * writes it, without reading the rest.
+   */
+  static recordedAt(dir: string): number {
+    const file = join(dir, 'world.json');
+    const fd = openSync(file, 'r');
+    try {
+      const head = Buffer.alloc(4096);
+      const read = readSync(fd, head, 0, head.length, 0);
+      const found = /"recordedAt":(\d+)[,}]/.exec(head.subarray(0, read).toString('utf-8'));
+      if (found) return Number(found[1]);
+    } finally {
+      closeSync(fd);
+    }
+    return (JSON.parse(readFileSync(file, 'utf-8')) as WorldData).recordedAt;
+  }
+
   /** A recorded world, from the folder record.ts wrote: read, never written. */
   static load(dir: string, clock: SimClock): World {
     const data = JSON.parse(readFileSync(join(dir, 'world.json'), 'utf-8')) as WorldData;
     const world = new World(data, clock, { blobs: new Blobs(dir), npmDir: join(dir, 'npm') });
     world.ensureDatabases();
+    return world;
+  }
+
+  /**
+   * The world as it stands, for a world of another run to take up (`World.restored`): its data, the bytes made since
+   * it was loaded, the packages a scenario changed and its count of ids. What the recording holds on disk is not in it.
+   */
+  snapshot(): WorldState {
+    return {
+      data: this.data,
+      made: this.blobs.made(),
+      ids: this.#ids,
+      npm: [...this.#npmRevisions].map(([name, revision]) => ({ name, revision, pkg: this.#npm.get(name) ?? null })),
+    };
+  }
+
+  /** A recorded world as another run left it (`snapshot`), its recording's files read from `dir` as `load` reads them. */
+  static restored(dir: string, state: WorldState, clock: SimClock): World {
+    const world = new World(state.data, clock, { blobs: new Blobs(dir), npmDir: join(dir, 'npm') });
+    for (const [digest, bytes] of state.made) world.blobs.alias(digest, bytes);
+    world.#ids = state.ids;
+    for (const { name, revision, pkg } of state.npm) {
+      world.#npm.set(name, pkg);
+      world.#npmRevisions.set(name, revision);
+    }
     return world;
   }
 

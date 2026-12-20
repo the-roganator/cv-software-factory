@@ -242,6 +242,26 @@ export class Runner {
     await this.proxy.stop();
   }
 
+  /**
+   * Every run it ran, for a runner of another run to take up (`restore`), with the Actions caches its folder holds
+   * (`cacheFolder`), which the caller copies. Taken with nothing under way: a run still going has no ending to keep.
+   */
+  snapshot(): RunDetail[] {
+    if (this.active.size) throw new Error(`The runner is running ${[...this.active.keys()].join(', ')}.`);
+    return this.runs();
+  }
+
+  /** Takes up the runs another run's runner ran (`snapshot`), before this one has run any. */
+  restore(runs: RunDetail[]): void {
+    if (this.details.size) throw new Error('A runner takes up another run only before it runs anything.');
+    for (const run of runs) this.details.set(run.id, run);
+  }
+
+  /** Where Actions' caches are kept (`actions/cache`), by repository and scope. */
+  get cacheFolder(): string {
+    return join(this.root, 'caches');
+  }
+
   /** A run the runner ran, with its jobs, their steps, logs and outputs. */
   run(id: number): RunDetail | undefined {
     return this.details.get(id);

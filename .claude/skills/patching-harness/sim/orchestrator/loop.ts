@@ -23,6 +23,8 @@ export interface Scheduled {
   readonly name: string;
   /** The virtual time it runs at next. */
   readonly at: number;
+  /** Whether it runs again after (`every`, `cron`), or once. */
+  readonly repeats: boolean;
   cancel(): void;
 }
 
@@ -189,6 +191,38 @@ export class EventLoop {
   }
 
   /**
+   * Takes up where another loop of the same simulation stopped, whose entries were `beat` (its `pending()`, by name and
+   * time, soonest first): each entry here, put in by the parts as they took up their own, is moved to the time its
+   * namesake was to run, so a pass that runs every minute from the start keeps its minute and a build ends when it was
+   * to, and they are put in that order, so two due at once run as they would have. Refused, and nothing moved, unless
+   * the two have the same entries by name, each to run now or later.
+   */
+  resume(beat: readonly { name: string; at: number }[]): void {
+    const live = this.#queue.filter((e) => !e.cancelled);
+    const names = (list: readonly { name: string }[]) =>
+      list
+        .map((e) => e.name)
+        .sort()
+        .join('\n');
+    if (names(live) !== names(beat))
+      throw new Error(
+        `the loop's entries are not the other's: here ${live.map((e) => e.name).join(', ')}; there ${beat.map((e) => e.name).join(', ')}`,
+      );
+    const moved: Entry[] = [];
+    for (const { name, at } of beat) {
+      if (at < this.clock.now())
+        throw new Error(`${name} was to run at ${new Date(at).toISOString()}, before the loop's ${this.clock.iso()}`);
+      moved.push(live.find((e) => e.name === name && !moved.includes(e)) as Entry);
+    }
+    this.#queue.length = 0;
+    for (const [i, entry] of moved.entries()) {
+      entry.at = (beat[i] as { at: number }).at;
+      entry.seq = this.#seq++;
+      this.#put(entry);
+    }
+  }
+
+  /**
    * Runs the next act, if it is due by `limit`: waits for the work in flight, moves the clock to the act's time, runs
    * it, and waits for what it started. False when nothing is due by then.
    */
@@ -290,6 +324,7 @@ export class EventLoop {
       get at() {
         return latest().at;
       },
+      repeats: entry.next !== undefined,
       cancel: () => {
         latest().cancelled = true;
       },

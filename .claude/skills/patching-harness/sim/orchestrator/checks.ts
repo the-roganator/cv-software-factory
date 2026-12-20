@@ -73,6 +73,14 @@ export const checkMs = (check: string): number => CHECK_MS[check] ?? MINUTE;
 /** The merge queue's branch, which names the pull request it tests. */
 const QUEUE_BRANCH = /^(?:refs\/heads\/)?gh-readonly-queue\/[^/]+\/pr-(\d+)-[0-9a-f]{7,40}$/;
 
+/** What `Checks` has counted and given (`Checks.snapshot`). */
+export interface ChecksState {
+  pulls: [string, PullFacts][];
+  runs: [string, number][];
+  queued: [string, number][];
+  given: Given[];
+}
+
 export class Checks {
   readonly #rules: CheckRule[] = [];
   /** What each pull request was last seen as, by `<repo>#<number>`, for a merge group that names only its number. */
@@ -82,6 +90,20 @@ export class Checks {
   readonly #queued = new Map<string, number>();
   /** Every verdict given, in order. */
   readonly given: Given[] = [];
+
+  /** What it has counted and given, as plain data, for the checks of another run of the same simulation (`restore`). */
+  snapshot(): ChecksState {
+    return { pulls: [...this.#pulls], runs: [...this.#runs], queued: [...this.#queued], given: [...this.given] };
+  }
+
+  /** Takes up what another run's checks counted and gave (`snapshot`), before any check here has run. */
+  restore(state: ChecksState): void {
+    if (this.given.length) throw new Error('The checks take up another run only before any has run.');
+    for (const [key, pull] of state.pulls) this.#pulls.set(key, pull);
+    for (const [key, runs] of state.runs) this.#runs.set(key, runs);
+    for (const [key, queued] of state.queued) this.#queued.set(key, queued);
+    this.given.push(...state.given);
+  }
 
   /** A scenario's verdict; a later rule that matches wins over an earlier. */
   set(rule: CheckRule): void {

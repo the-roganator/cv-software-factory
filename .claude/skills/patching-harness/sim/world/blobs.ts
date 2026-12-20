@@ -45,6 +45,11 @@ export class Blobs {
     this.#memory.set(digest, Buffer.from(bytes));
   }
 
+  /** What is held in memory, by digest: what a scenario or the simulation made, beside a recording's files. */
+  made(): [string, Buffer][] {
+    return [...this.#memory];
+  }
+
   has(digest: string): boolean {
     return this.#memory.has(digest) || this.#file(digest) !== undefined;
   }

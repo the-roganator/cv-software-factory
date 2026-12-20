@@ -32,6 +32,7 @@ import { SCRATCH } from '../orchestrator/product.ts';
 import { Simulation } from '../orchestrator/simulation.ts';
 import { cpuProfile, mark, PROFILING, profile, profileTo } from '../profile.ts';
 import { World } from '../world/world.ts';
+import { findOpening, keep as keepOpening, Lock, openingKey, rulesText, storeCounts, unkeepable } from './opening.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -61,6 +62,8 @@ export interface CampaignOptions {
   say?: (line: string) => void;
   /** The run's folder, its bare repositories and every job's files, kept after it; a temporary one, removed, by default. */
   root?: string;
+  /** Whether the opening is taken up where one is kept, and kept where none is (`opening.ts`): yes, unless false. */
+  opening?: boolean;
 }
 
 export interface CampaignResult {
@@ -105,17 +108,27 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   const say = options.say ?? (() => {});
   const baseline = options.baseline ?? simBaseline();
   const worldDir = options.world ?? worldFor(baseline);
-  const stateKeys = new Map([
-    [SCRATCH.factory, randomBytes(32)],
-    [SCRATCH.app, randomBytes(32)],
-  ]);
+  // The opening kept by an earlier campaign on the same ground, where this one would run it alike (`opening.ts`).
+  const settings = { contentSeenDaysAgo: 14, level: 'guarded', line: 'running', checks: rulesText(options.checks) };
+  const key = openingKey(baseline, appCommit(baseline), worldDir, settings);
+  const found = options.opening === false ? new Lock(undefined) : await findOpening(key, say);
+  const taken =
+    found instanceof Lock || !notListed(scanNeeds(tests), fileOf(found.outcome.scan0)).length ? undefined : found;
+  const lock = found instanceof Lock ? found : undefined;
+  const stateKeys =
+    taken?.stateKeys ??
+    new Map([
+      [SCRATCH.factory, randomBytes(32)],
+      [SCRATCH.app, randomBytes(32)],
+    ]);
   const joining = joinParts({
-    world: (clock) => World.load(worldDir, clock),
+    world: taken?.world ?? ((clock) => World.load(worldDir, clock)),
     stateKeys,
     contentSeenDaysAgo: 14,
     ...(options.root ? { root: options.root } : {}),
+    resume: taken?.resume,
   });
-  const start = World.load(worldDir, { now: () => 0 }).data.recordedAt;
+  const start = taken?.start ?? World.recordedAt(worldDir);
   const simulation = await Simulation.start({
     parts: joining.parts,
     start,
@@ -127,6 +140,9 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     stateKeys,
     pinWatchOnly: '',
     ...(options.checks ? { checks: options.checks } : {}),
+  }).catch((error: unknown) => {
+    lock?.release();
+    throw error;
   });
   const joined = joining.joined();
   mark('the simulation started');
@@ -145,32 +161,62 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   const watch = observer(simulation.reader);
   profileTo(join(RUNS, state.id));
 
-  // The reset's push of the baseline, which starts the scan with no state.
-  const main = await simulation.reader.main(repo);
-  const parent = await simulation.reader.api<{ parents: { sha: string }[] }>(repo, `commits/${main}`);
-  state.resetAt = iso();
-  state.reset = { startedAt: iso(), before: parent.parents[0]?.sha ?? main, after: main };
-  joined.pushBaseline(repo);
-  const first = await awaitScan(simulation, joined, repo, (r) => r.event === 'push');
-  mark('the first scan in');
-  say(`scan ${first.id}, the baseline's push's, with no state: ${first.moves?.length ?? 'no'} moves`);
-  if (!first.moves) say(describeRun(joined, first.id));
-
   const needed = scanNeeds(tests);
-  if (notListed(needed, fileOf(first)).length) {
-    state.scan0 = first;
-    const before = new Set(joined.runsOf(repo, 'vulnerabilities.yml').map((r) => r.id));
-    await simulation.dispatchScan(repo);
-    state.scan1 = await awaitScan(
-      simulation,
-      joined,
-      repo,
-      (r) => r.event === 'workflow_dispatch' && !before.has(r.id),
-    );
-    mark('the dispatched scan in');
-    say(`scan ${state.scan1.id}, dispatched, reading the state the first left: ${state.scan1.moves?.length} moves`);
-    if (!state.scan1.moves) say(describeRun(joined, state.scan1.id));
-  } else state.scan1 = first;
+  if (taken) {
+    // The opening as the campaign that kept it ran it, and the simulation where it left it.
+    taken.into(simulation);
+    Object.assign(state, { resetAt: taken.outcome.resetAt, reset: taken.outcome.reset });
+    state.scan0 = taken.outcome.scan0;
+    state.scan1 = taken.outcome.scan1;
+    for (const line of taken.outcome.said) say(line);
+    say(`the opening taken up as kept (${taken.key}), at ${iso()}`);
+    mark('the opening taken up');
+  } else
+    try {
+      const said: string[] = [];
+      const saying = (line: string) => {
+        said.push(line);
+        say(line);
+      };
+      const storeBefore = lock ? await storeCounts(options.store) : '';
+      // The reset's push of the baseline, which starts the scan with no state.
+      const main = await simulation.reader.main(repo);
+      const parent = await simulation.reader.api<{ parents: { sha: string }[] }>(repo, `commits/${main}`);
+      state.resetAt = iso();
+      state.reset = { startedAt: iso(), before: parent.parents[0]?.sha ?? main, after: main };
+      joined.pushBaseline(repo);
+      const first = await awaitScan(simulation, joined, repo, (r) => r.event === 'push');
+      mark('the first scan in');
+      saying(`scan ${first.id}, the baseline's push's, with no state: ${first.moves?.length ?? 'no'} moves`);
+      if (!first.moves) saying(describeRun(joined, first.id));
+
+      if (notListed(needed, fileOf(first)).length) {
+        state.scan0 = first;
+        const before = new Set(joined.runsOf(repo, 'vulnerabilities.yml').map((r) => r.id));
+        await simulation.dispatchScan(repo);
+        state.scan1 = await awaitScan(
+          simulation,
+          joined,
+          repo,
+          (r) => r.event === 'workflow_dispatch' && !before.has(r.id),
+        );
+        mark('the dispatched scan in');
+        saying(
+          `scan ${state.scan1.id}, dispatched, reading the state the first left: ${state.scan1.moves?.length} moves`,
+        );
+        if (!state.scan1.moves) saying(describeRun(joined, state.scan1.id));
+        // Kept for the campaigns after, where nothing of it is still under way or outside what is kept.
+        const why = lock && unkeepable(simulation, storeBefore, await storeCounts(options.store));
+        if (lock && why) say(`the opening is not kept: ${why}`);
+        else if (lock) {
+          const outcome = { resetAt: state.resetAt, reset: state.reset, scan0: first, scan1: state.scan1, said };
+          keepOpening(key, simulation, joined, worldDir, start, stateKeys, outcome);
+          mark('the opening kept');
+        }
+      } else state.scan1 = first;
+    } finally {
+      lock?.release();
+    }
   const lacking = notListed(needed, fileOf(state.scan1));
   if (lacking.length) say(`scan ${state.scan1.id} lacks the move of ${lacking.join(', ')}`);
 

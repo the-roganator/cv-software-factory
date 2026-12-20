@@ -15,11 +15,12 @@
  * `fetch` follows them. A push from a clone goes by `git push` to the bare repository, whose hooks ask the fake
  * through the gateway, with the pusher's token, as a push to GitHub meets its rules.
  */
-import { execFile } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import type { GitHubState } from './github/github.ts';
 import { FakeGitHub, MARTIN } from './github/index.ts';
 import { checkMs } from './orchestrator/checks.ts';
 import type { BuiltImage, OrchestratorGitHub, OrchestratorRunner, OrchestratorWorld } from './orchestrator/needs.ts';
@@ -49,6 +50,20 @@ export interface JoinOptions {
   root?: string;
   /** Where the runner says what it does, a line at a time. */
   log?: (line: string) => void;
+  /**
+   * Another run of the same simulation to take up, as it was kept (`opening.ts`): the fake GitHub's records and its
+   * bare repositories, and the runner's runs and Actions' caches, in place of the copies set up afresh.
+   */
+  resume?: Resumed | undefined;
+}
+
+/** What the join takes up of a run kept (`JoinOptions.resume`). */
+export interface Resumed {
+  github: GitHubState;
+  runs: RunDetail[];
+  /** The kept run's `<root>/git`, every bare repository, and its runner's caches' folder. */
+  git: string;
+  caches: string;
 }
 
 /** What the join made, for a scenario that reads past the orchestrator's ports. */
@@ -85,18 +100,24 @@ export function joinParts(options: JoinOptions): {
     const world = options.world(clock);
     const github = new FakeGitHub({ clock, root, foreign: foreignOf(world) });
 
-    // The copies, as copies.sh sets them up.
-    github.seed(repos.factory, baseline.factory);
-    github.seed(repos.app, baseline.app);
-    github.applySettings(repos.factory, repos.app);
-    for (const repo of [repos.factory, repos.app]) {
-      github.setVariable(repo, 'FACTORY_REPOSITORY', repos.factory);
-      github.setVariable(repo, 'APP_REPOSITORY', repos.app);
-      if (options.contentSeenDaysAgo !== undefined)
-        github.setVariable(repo, 'SCRATCH_CONTENT_SEEN_DAYS_AGO', String(options.contentSeenDaysAgo));
-      github.setSecret(repo, 'REVIEW_APP_PRIVATE_KEY', github.apps.review.privateKey, 'review');
-      const key = options.stateKeys.get(repo);
-      if (key) github.setSecret(repo, 'SCAN_STATE_KEY', key.toString('base64'), 'scan-state');
+    if (options.resume) {
+      // The copies as the kept run left them.
+      cloneTree(options.resume.git, join(root, 'git'));
+      github.restore(options.resume.github);
+    } else {
+      // The copies, as copies.sh sets them up.
+      github.seed(repos.factory, baseline.factory);
+      github.seed(repos.app, baseline.app);
+      github.applySettings(repos.factory, repos.app);
+      for (const repo of [repos.factory, repos.app]) {
+        github.setVariable(repo, 'FACTORY_REPOSITORY', repos.factory);
+        github.setVariable(repo, 'APP_REPOSITORY', repos.app);
+        if (options.contentSeenDaysAgo !== undefined)
+          github.setVariable(repo, 'SCRATCH_CONTENT_SEEN_DAYS_AGO', String(options.contentSeenDaysAgo));
+        github.setSecret(repo, 'REVIEW_APP_PRIVATE_KEY', github.apps.review.privateKey, 'review');
+        const key = options.stateKeys.get(repo);
+        if (key) github.setSecret(repo, 'SCAN_STATE_KEY', key.toString('base64'), 'scan-state');
+      }
     }
 
     const runner = new Runner({
@@ -113,6 +134,10 @@ export function joinParts(options: JoinOptions): {
       },
       ...(options.log ? { log: options.log } : {}),
     });
+    if (options.resume) {
+      runner.restore(options.resume.runs);
+      cloneTree(options.resume.caches, runner.cacheFolder);
+    }
     await runner.start();
     world.setGateway({ url: runner.gateway.url, token: runner.gateway.token });
     const tick = wiring.loop.every(GITHUB_TICK_MS, "the fake GitHub's clock", () => github.tick());
@@ -200,6 +225,22 @@ export function joinParts(options: JoinOptions): {
       return made;
     },
   };
+}
+
+/**
+ * A folder copied whole, as APFS clones files (`cp -c`), each copy's blocks shared until one is written, where the disk
+ * allows it, and byte by byte where it does not. Nothing there yet is left: the copy is the folder.
+ */
+export function cloneTree(from: string, to: string): void {
+  if (!existsSync(from)) return;
+  rmSync(to, { recursive: true, force: true });
+  mkdirSync(dirname(to), { recursive: true });
+  try {
+    execFileSync('cp', ['-c', '-R', from, to], { stdio: 'ignore' });
+  } catch {
+    rmSync(to, { recursive: true, force: true });
+    cpSync(from, to, { recursive: true });
+  }
 }
 
 /** What answers for a repository the fake GitHub does not hold: the world's releases, and its downloads on github.com. */

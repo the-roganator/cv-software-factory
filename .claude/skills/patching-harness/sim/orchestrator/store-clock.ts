@@ -31,7 +31,7 @@ export interface StoreClock {
 
 /**
  * Puts the store's clock on the simulation's, at `at`, through `sql`, a connection that owns the database. Run before
- * any other session of the run's starts: one already open keeps the real clock for the calls its queries make.
+ * any other role's session of the run's starts, which it refuses: one already open would keep the real clock.
  */
 export async function storeOnClock(sql: Sql, database: string, at: number): Promise<StoreClock> {
   await sql.begin(async (tx) => {
@@ -62,6 +62,23 @@ export async function storeOnClock(sql: Sql, database: string, at: number): Prom
     );
   }
   await sql.unsafe(`alter database ${quote(database)} set search_path = sim, pg_catalog, "$user", public`);
+  // The database's setting reaches a session as it starts: one already open keeps the real clock. The owner's own
+  // other sessions are ended, for its pool to open again under the setting, and this one is set by hand; another
+  // role's open session cannot be put right from here, so it fails the run rather than leave it on the real clock.
+  const own = await sql.reserve();
+  try {
+    await own`select pg_terminate_backend(pid) from pg_stat_activity
+      where datname = ${database} and usename = current_user and pid <> pg_backend_pid()`;
+    await own.unsafe('set search_path = sim, pg_catalog, "$user", public');
+    const others = await own<{ role: string }[]>`select distinct usename as role from pg_stat_activity
+      where datname = ${database} and usename <> current_user and pid <> pg_backend_pid()`;
+    if (others.length)
+      throw new Error(
+        `the store's clock is put on the simulation's before any other session of ${database} opens, and ${others.map((o) => o.role).join(', ')} had one open`,
+      );
+  } finally {
+    own.release();
+  }
   let now = at;
   return {
     columns: defaults.map((d) => `${d.table}.${d.column}`),

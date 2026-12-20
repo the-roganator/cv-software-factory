@@ -61,16 +61,37 @@ describe.skipIf(!url)("the store on the simulation's clock", () => {
         join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' order by 1, 2`;
     await storeOnClock(database.owner, database.name, START);
-    const after = await database.owner<{ table: string; column: string; expression: string }[]>`
+    // Read as the product's tables were made, `sim` off the path, so each default names its function's schema.
+    const after = await database.owner.begin(async (tx) => {
+      await tx.unsafe('set local search_path = pg_catalog, public');
+      return tx<{ table: string; column: string; expression: string }[]>`
       select c.relname as table, a.attname as column, pg_get_expr(d.adbin, d.adrelid) as expression
       from pg_attrdef d join pg_class c on c.oid = d.adrelid
         join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
         join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' order by 1, 2`;
+    });
     expect(after.map((d) => `${d.table}.${d.column}`)).toEqual(before.map((d) => `${d.table}.${d.column}`));
     for (const [i, d] of after.entries()) {
       const was = before[i]?.expression ?? '';
       expect(d.expression).toBe(was.replace(/\b(clock_timestamp|now)\(\)/g, 'sim.$1()'));
+    }
+  });
+
+  it('puts a session the owner opened before it on the clock too, and refuses another role’s', async () => {
+    // The owner's pool has a session open already, as the store's creation leaves one.
+    await database.owner`select 1`;
+    const store = await storeOnClock(database.owner, database.name, START);
+    await store.set(START + HOUR);
+    const [owned] = await database.owner<{ at: Date }[]>`select clock_timestamp() as at`;
+    expect(owned?.at.toISOString()).toBe(new Date(START + HOUR).toISOString());
+
+    const other = await createDatabase(url, 'sim_clock_open', inject('databaseTemplate'));
+    try {
+      await other.as.line`select 1`;
+      await expect(storeOnClock(other.owner, other.name, START)).rejects.toThrow(/before any other session/);
+    } finally {
+      await other.end();
     }
   });
 });

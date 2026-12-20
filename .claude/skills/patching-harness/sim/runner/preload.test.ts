@@ -12,6 +12,11 @@ const run = promisify(execFile);
 const TEN_DAYS = 10 * 24 * 60 * 60 * 1000;
 
 const asked: string[] = [];
+/** The URL a fake was asked at, and the credential it was sent, where there was one. */
+const echo = (request: Request) => {
+  const authorization = request.headers.get('authorization');
+  return Response.json({ url: request.url, ...(authorization ? { authorization } : {}) });
+};
 const gateway = new Gateway({
   handlers: new Map([
     [
@@ -21,10 +26,14 @@ const gateway = new Gateway({
         if (request.url.endsWith('/moved')) {
           return new Response(null, { status: 302, headers: { location: 'https://registry.npmjs.org/there' } });
         }
+        if (request.url.endsWith('/to-storage')) {
+          return new Response(null, { status: 302, headers: { location: 'https://storage.example/blob' } });
+        }
         if (request.url.endsWith('/slow')) await new Promise((resolve) => setTimeout(resolve, 300));
-        return Response.json({ url: request.url });
+        return echo(request);
       },
     ],
+    ['storage.example', async (request: Request) => echo(request)],
   ]),
 });
 const proxy = new RefusingProxy();
@@ -105,6 +114,20 @@ describe('the preload', () => {
       url: 'https://registry.npmjs.org/there',
       redirected: true,
       body: { url: 'https://registry.npmjs.org/there' },
+    });
+  });
+
+  it('keeps a credential on a redirect within its origin, and takes none to another', async () => {
+    const out = await node(
+      `const headers = { authorization: 'Bearer secret' };
+       const same = await (await fetch('https://registry.npmjs.org/moved', { headers })).json();
+       const other = await (await fetch('https://registry.npmjs.org/to-storage', { headers })).json();
+       console.log(JSON.stringify({ same, other }));`,
+      environment(),
+    );
+    expect(JSON.parse(out)).toEqual({
+      same: { url: 'https://registry.npmjs.org/there', authorization: 'Bearer secret' },
+      other: { url: 'https://storage.example/blob' },
     });
   });
 

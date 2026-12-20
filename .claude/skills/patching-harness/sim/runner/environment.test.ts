@@ -132,7 +132,9 @@ describe("a step's environment", () => {
     const expected = new Date(Date.now() + TEN_DAYS).toISOString().slice(0, 10);
     const later = new Date(Date.now() + TEN_DAYS - 5000).toISOString().slice(0, 10);
     expect([expected, later]).toContain(out.trim());
-    expect((await step('date -u -r 0 +%Y-%m-%d', processEnvironment(options))).out.trim()).toBe('1970-01-01');
+    // A time the step names is its own: BSD's `date` takes it as `-r <seconds>`, GNU's as `-d @<seconds>`.
+    const own = process.platform === 'darwin' ? '-r 0' : '-d @0';
+    expect((await step(`date -u ${own} +%Y-%m-%d`, processEnvironment(options))).out.trim()).toBe('1970-01-01');
   });
 
   it('lets sudo run the command alone', async () => {

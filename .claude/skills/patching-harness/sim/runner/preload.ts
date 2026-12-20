@@ -114,7 +114,15 @@ async function simulatedFetch(input: string | URL | Request, init?: RequestInit)
     const url = new URL(location, asked.url).toString();
     const asGet =
       response.status === 303 || ((response.status === 301 || response.status === 302) && asked.method === 'POST');
-    asked = asGet ? { ...asked, url, method: 'GET', body: undefined } : { ...asked, url };
+    // As fetch does: a redirect to another origin takes no credentials there (GitHub's artifact link is one, to
+    // storage that must not see the token), and one turned into a GET leaves its body's headers with its body.
+    const headers = new Headers(asked.headers);
+    if (new URL(url).origin !== new URL(asked.url).origin)
+      for (const name of ['authorization', 'cookie', 'proxy-authorization']) headers.delete(name);
+    if (asGet)
+      for (const name of ['content-type', 'content-length', 'content-encoding', 'content-language', 'content-location'])
+        headers.delete(name);
+    asked = asGet ? { ...asked, url, headers, method: 'GET', body: undefined } : { ...asked, url, headers };
   }
 }
 

@@ -99,7 +99,9 @@ These are fixed; a part changes one only in step with the others.
 the host it stands for (`api.github.com`, `registry.npmjs.org`, `ghcr.io`, …). In the simulation's own process the
 router calls the handler; a child process reaches it through the gateway (`runner/gateway.ts`), an HTTP server on
 127.0.0.1, by the request's original URL in the header `x-sim-url` and the run's token in `x-sim-token`. A host with no
-handler is refused with a 599 that names it.
+handler is refused with a 599 that names it. A handler for a host that gives no answer at all throws `NoAnswer`
+(`ports.ts`'s `NO_ANSWER`), which nothing between it and the client answers for: the gateway drops the connection, and
+the in-process router fails as `fetch` does on a dropped one.
 
 **Time.** One `SimClock` (`orchestrator/clock.ts`): `now(): number`, moved only by the event loop. Every fake is given it
 and never reads `Date.now()` itself; in the simulation's own process `Date` reads it too (`fakeDate`), so the real time
@@ -115,7 +117,8 @@ npm's answers are the world's own, in virtual time, never moved: pnpm is given t
 **Events.** `github/` says what happened as GitHub's webhook events (the payload Actions puts in `GITHUB_EVENT_PATH`):
 `push`, `pull_request`, `pull_request_review`, `merge_group`, `workflow_run`, `workflow_dispatch`, `schedule`. `runner/`
 listens, and starts the workflows each triggers; it records each run, job and artifact in `github/` through its methods,
-so they are read back through the API as GitHub's are.
+so they are read back through the API as GitHub's are. `github/` also says each job as it starts and ends (`onJob`),
+which no webhook here does, for a scenario that changes the world for one job alone (40's silence, the pins job's).
 
 **Tokens.** `github/` makes every token: the App's installation tokens (the worker's), a job's `GITHUB_TOKEN` with the
 permissions its workflow and job name, and a login's (Martin's, Dependabot's) for a scenario's own acts. Each request

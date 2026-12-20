@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import type { HostHandler, SimClock, WorldPort } from '../ports.ts';
+import { type HostHandler, NO_ANSWER, type SimClock, type WorldPort } from '../ports.ts';
 import type { Advisory, Severity } from './advisories.ts';
 import { Blobs } from './blobs.ts';
 import { faulted } from './faults.ts';
@@ -52,7 +52,7 @@ export const DATABASES = ['ghcr.io/aquasecurity/trivy-db:2', 'ghcr.io/aquasecuri
 export class NoAnswer extends Error {
   constructor(host: string) {
     super(`${host} gives no answer`);
-    this.name = 'NoAnswer';
+    this.name = NO_ANSWER;
   }
 }
 

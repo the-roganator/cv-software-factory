@@ -16,14 +16,15 @@
  */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type {
-  ArtifactFile,
-  GitHubEvent,
-  HostHandler,
-  Permission,
-  RunnerGitHub,
-  RunRecord,
-  SimClock,
+import {
+  type ArtifactFile,
+  type GitHubEvent,
+  type HostHandler,
+  isNoAnswer,
+  type Permission,
+  type RunnerGitHub,
+  type RunRecord,
+  type SimClock,
 } from '../ports.ts';
 import { Actions } from './actions.ts';
 import { Checks } from './checks.ts';
@@ -93,6 +94,18 @@ export interface RefWrite {
 
 type Listener = (event: GitHubEvent) => void;
 
+/** A job of a workflow run as it starts and as it ends: what a scenario times a change of the world by. */
+export interface JobChange {
+  repo: string;
+  runId: number;
+  /** The workflow file the run is of, `.github/workflows/<file>`. */
+  workflow: string;
+  /** Its check run's name. */
+  name: string;
+  status: 'in_progress' | 'completed';
+  conclusion?: string;
+}
+
 export class FakeGitHub implements RunnerGitHub {
   readonly clock: SimClock;
   readonly root: string;
@@ -112,6 +125,7 @@ export class FakeGitHub implements RunnerGitHub {
   /** The commits GitHub made and signed itself: the API's, the merges', the queue's. */
   readonly signed = new Set<string>();
   readonly #listeners = new Set<Listener>();
+  readonly #jobListeners = new Set<(job: JobChange) => void>();
   readonly #martinEmails: Set<string>;
   #id = 1_000_000;
   #foreign: HostHandler | undefined;
@@ -745,7 +759,9 @@ export class FakeGitHub implements RunnerGitHub {
     this.actions.startRun(runId);
   }
   createJob(runId: number, name: string): { id: number } {
-    return this.actions.createJob(runId, name);
+    const created = this.actions.createJob(runId, name);
+    this.#jobChanged(runId, { name, status: 'in_progress' });
+    return created;
   }
   completeJob(
     jobId: number,
@@ -754,6 +770,30 @@ export class FakeGitHub implements RunnerGitHub {
     log: string,
   ): void {
     this.actions.completeJob(jobId, conclusion, steps, log);
+    for (const repo of this.repos.values()) {
+      const job = repo.jobs.find((each) => each.id === jobId);
+      if (job) this.#jobChanged(job.runId, { name: job.name, status: 'completed', conclusion });
+    }
+  }
+
+  /**
+   * Hears each job of every run as it starts and as it ends, which no webhook here says: a scenario that changes the
+   * world for one job alone (40: GitHub's API silent for the pin step, as the harness silences it for that job's
+   * runner alone) starts and ends the change by it. What it puts back.
+   */
+  onJob(listener: (job: JobChange) => void): () => void {
+    this.#jobListeners.add(listener);
+    return () => this.#jobListeners.delete(listener);
+  }
+
+  #jobChanged(runId: number, change: Pick<JobChange, 'name' | 'status' | 'conclusion'>): void {
+    if (!this.#jobListeners.size) return;
+    for (const repo of this.repos.values()) {
+      const run = repo.runs.find((each) => each.id === runId);
+      if (!run) continue;
+      for (const listener of [...this.#jobListeners])
+        listener({ repo: repo.fullName, runId, workflow: run.path, ...change });
+    }
   }
   completeRun(runId: number, conclusion: 'success' | 'failure' | 'cancelled'): void {
     this.actions.completeRun(runId, conclusion);
@@ -823,6 +863,8 @@ export class FakeGitHub implements RunnerGitHub {
         response = await this.#api(request, url, caller);
       } else response = errorResponse(404, `the fake GitHub does not stand for ${url.host}`);
     } catch (thrown) {
+      // A host it hands a request on to that gives no answer at all is no answer of GitHub's either: the connection drops.
+      if (isNoAnswer(thrown)) throw thrown;
       response = this.#failure(thrown);
     }
     this.requests.push({

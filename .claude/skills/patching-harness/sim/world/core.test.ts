@@ -4,11 +4,21 @@
  */
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { kindAt, PinsRefused, refusingNoAnswer } from '../../../../../apps/factory/src/vulnerabilities/registry.ts';
 import { newKey, open, type State, seal } from '../../../../../apps/factory/src/vulnerabilities/state.ts';
 import { advisoriesFromFindings, affects, ecosystemOf, findingsFor, osEcosystem } from './advisories.ts';
 import { Blobs, digestOf } from './blobs.ts';
 import { makeImage, nodeLayer, parseReference } from './oci.ts';
-import { ageSealedState, ageSightings, daysAgo, imageNotServed, npmReleaseAged } from './scenario.ts';
+import {
+  ageSealedState,
+  ageSightings,
+  daysAgo,
+  imageNotServed,
+  npmReleaseAged,
+  releasesAnswered,
+  releasesUnanswered,
+} from './scenario.ts';
+import { worldFetch } from './tools/fetch.ts';
 import { compareDpkg, compareSemver, inRange, rangesOfFixes } from './versions.ts';
 import { World } from './world.ts';
 
@@ -176,6 +186,33 @@ describe('edits', () => {
     const url = 'https://github.com/o/simtool/releases/download/v1.2.1/simtool_1.2.1_linux_amd64.tar.gz';
     expect(world.data.tools[url]).toEqual(contents);
     expect(world.releasesOf('o/simtool').map((r) => r.tag_name)).toEqual(['v1.2.1', 'v1.2.0']);
+  });
+
+  it("keeps GitHub's API from answering a tool's releases in each way, every one the pin step's `unanswered`", async () => {
+    const world = World.empty(clockAt(NOW));
+    world.publishRelease('k3d-io/k3d', 'v5.9.0', { at: daysAgo(world, 20) });
+    world.publishRelease('k3s-io/k3s', 'v1.37.4+k3s1', { at: daysAgo(world, 20) });
+    // The step's own way to a registry (scripts/derive.ts): a host that gives no answer at all is its refusal.
+    const get = refusingNoAnswer(worldFetch(world));
+    const releases = 'https://api.github.com/repos/k3d-io/k3d/releases?per_page=100';
+    for (const answer of ['rate-limited', 'server-error'] as const) {
+      releasesUnanswered(world, 'k3d-io/k3d', answer);
+      const response = await get(releases);
+      expect([answer, response.status, kindAt(response)]).toEqual([
+        answer,
+        answer === 'rate-limited' ? 403 : 503,
+        'unanswered',
+      ]);
+      releasesAnswered(world);
+    }
+    releasesUnanswered(world, 'k3d-io/k3d', 'none');
+    const silence = await get(releases).catch((error: unknown) => error);
+    expect(silence).toBeInstanceOf(PinsRefused);
+    expect(silence).toMatchObject({ kind: 'unanswered', message: 'api.github.com did not answer.' });
+    // Another repository's releases are still answered, and k3d's once the silence ends.
+    expect((await get('https://api.github.com/repos/k3s-io/k3s/releases')).status).toBe(200);
+    releasesAnswered(world);
+    expect((await get(releases)).status).toBe(200);
   });
 
   it('saves and loads a world whole', async () => {

@@ -22,6 +22,15 @@ export const TOKEN_HEADER = 'x-sim-token';
 /** What the gateway answers for a host no fake stands for: never a status a real host gives. */
 export const REFUSED_STATUS = 599;
 
+/**
+ * The name of what a handler throws for a host that gives no answer at all (the world's `NoAnswer`): no part answers
+ * for it, the fake GitHub that hands a request on included, so the gateway drops the connection and the in-process
+ * router fails as `fetch` fails on a dropped one. Any other throw is a fault in the fake, and a 500 that names it.
+ */
+export const NO_ANSWER = 'NoAnswer';
+/** Whether a handler threw for a host that gives no answer (`NO_ANSWER`). */
+export const isNoAnswer = (thrown: unknown): boolean => thrown instanceof Error && thrown.name === NO_ANSWER;
+
 /** The environment the simulation gives every process it starts, beside the job's own. */
 export const ENV = {
   /** The gateway's base URL, `http://127.0.0.1:<port>`. */

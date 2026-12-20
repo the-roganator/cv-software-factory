@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from 'vitest';
 import { GitHub } from '../../../../../apps/factory/src/github/client.ts';
 import { zipEntry } from '../../../../../apps/factory/src/vulnerabilities/zip.ts';
-import type { GitHubEvent } from '../ports.ts';
+import { type GitHubEvent, NO_ANSWER } from '../ports.ts';
 import { APP, FACTORY, type World, world } from './fixture.ts';
 import { ARTIFACT_HOST } from './github.ts';
 import type { Issue } from './state.ts';
@@ -483,4 +483,36 @@ it("answers the settings script's environments, secrets' names and Actions permi
   const job = w.as(w.gh.jobToken(FACTORY, { actions: 'write' }, 1));
   expect((await job(`${base}/actions/permissions`)).status).toBe(403);
   expect((await job(`${base}/actions/secrets`)).status).toBe(403);
+});
+
+it('says each job as it starts and as it ends, with its run and workflow, to whoever listens', () => {
+  w = world();
+  const heard: unknown[] = [];
+  const off = w.gh.onJob((job) => heard.push(job));
+  const run = scanRun(w);
+  w.gh.startRun(run.id);
+  const job = w.gh.createJob(run.id, 'pins');
+  w.gh.completeJob(job.id, 'success', [], '');
+  off();
+  w.gh.completeJob(w.gh.createJob(run.id, 'scan').id, 'success', [], '');
+  const said = { repo: FACTORY, runId: run.id, workflow: '.github/workflows/vulnerabilities.yml', name: 'pins' };
+  expect(heard).toEqual([
+    { ...said, status: 'in_progress' },
+    { ...said, status: 'completed', conclusion: 'success' },
+  ]);
+});
+
+it('gives no answer for a repository it does not hold whose host gives none, and fails for a fault of what answers', async () => {
+  w = world();
+  const silent = new Error('api.github.com gives no answer');
+  silent.name = NO_ANSWER;
+  w.gh.setForeign(async () => {
+    throw silent;
+  });
+  await expect(w.gh.handler()(new Request('https://api.github.com/repos/k3d-io/k3d/releases'))).rejects.toBe(silent);
+  w.gh.setForeign(async () => {
+    throw new Error('a fault in the world');
+  });
+  const failed = await w.gh.handler()(new Request('https://api.github.com/repos/k3d-io/k3d/releases'));
+  expect(failed.status).toBe(500);
 });

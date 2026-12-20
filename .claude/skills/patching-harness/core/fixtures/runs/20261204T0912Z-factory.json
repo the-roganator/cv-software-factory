@@ -1,0 +1,354 @@
+{
+  "id": "20261204T0912Z-factory",
+  "campaign": "factory",
+  "limitMin": 75,
+  "flags": [],
+  "resetAt": "2026-12-04T09:16:31.948Z",
+  "workerPollS": 60,
+  "watchedUntil": "2026-12-04T10:05:42.565Z",
+  "done": true,
+  "only": ["1", "22"],
+  "scan0": {
+    "id": 47305009457,
+    "createdAt": "2026-12-04T09:16:37Z",
+    "conclusion": "failure",
+    "moves": [],
+    "waiting": [
+      {
+        "name": "postgres",
+        "pins": [
+          {
+            "file": "deploy/base/postgres/statefulset.yaml",
+            "line": 21
+          }
+        ],
+        "from": "18.6-alpine3.24",
+        "lockfile": false,
+        "why": "content",
+        "to": "image 18.7-alpine3.24@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71",
+        "until": "2026-12-03T07:20:07Z",
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 19,
+          "MEDIUM": 8,
+          "LOW": 0,
+          "UNKNOWN": 0
+        }
+      }
+    ]
+  },
+  "scan1": {
+    "id": 47306376114,
+    "createdAt": "2026-12-04T09:25:26Z",
+    "conclusion": "failure",
+    "moves": [
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "postgres",
+        "pins": [
+          {
+            "file": "deploy/base/postgres/statefulset.yaml",
+            "line": 21
+          }
+        ],
+        "from": "18.6-alpine3.24",
+        "to": "image 18.7-alpine3.24@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 19,
+          "MEDIUM": 8,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 1,
+          "HIGH": 39,
+          "MEDIUM": 44,
+          "LOW": 16,
+          "UNKNOWN": 1
+        },
+        "deadline": "2026-12-11T09:20:07Z",
+        "newToday": 27,
+        "lane": "worker",
+        "lockfile": false
+      }
+    ],
+    "waiting": []
+  },
+  "scan2": {
+    "id": 47312510192,
+    "createdAt": "2026-12-04T10:04:50Z",
+    "conclusion": "failure",
+    "moves": [],
+    "waiting": []
+  },
+  "scan3": {
+    "id": 47314227757,
+    "createdAt": "2026-12-04T10:15:38Z",
+    "conclusion": "failure",
+    "moves": [],
+    "waiting": []
+  },
+  "seen": {
+    "1": {
+      "moves": [
+        {
+          "repository": "the-roganator/cv-software-factory-scratch",
+          "name": "postgres",
+          "pins": [
+            {
+              "file": "deploy/base/postgres/statefulset.yaml",
+              "line": 21
+            }
+          ],
+          "from": "18.6-alpine3.24",
+          "to": "image 18.7-alpine3.24@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71",
+          "major": false,
+          "clears": {
+            "CRITICAL": 0,
+            "HIGH": 19,
+            "MEDIUM": 8,
+            "LOW": 0,
+            "UNKNOWN": 0
+          },
+          "leaves": {
+            "CRITICAL": 1,
+            "HIGH": 39,
+            "MEDIUM": 44,
+            "LOW": 16,
+            "UNKNOWN": 1
+          },
+          "deadline": "2026-12-11T09:20:07Z",
+          "newToday": 27,
+          "lane": "worker",
+          "lockfile": false
+        }
+      ],
+      "missing": [],
+      "pulls": [
+        {
+          "number": 1223,
+          "state": "merged",
+          "author": "the-roganator-scratch-factory[bot]",
+          "title": "chore(pin): move postgres to 18.7-alpine3.24",
+          "createdAt": "2026-12-04T09:34:29Z",
+          "mergedAt": "2026-12-04T10:04:48Z",
+          "mergeCommit": "bd3539ea8b8fd2cee3f40b157228bbc57110d0f5",
+          "head": "013847f4fc523ce733b4bf4e3ea2a813a05e3c2a",
+          "branch": "factory/pin/deploy-base-postgres-statefulset.yaml-a3e5d9f8",
+          "carries": ["postgres"],
+          "files": ["deploy/base/postgres/statefulset.yaml"],
+          "red": [],
+          "pending": [],
+          "rule": "move",
+          "gateWords": "The scan\u2019s move of postgres to 18.7-alpine3.24, made by the gate on main and the same as the pull request Passes a pull request Martin opened, or whose head he approved; an exact pin of the factory's App's, of images build.yml signed on main, or of Dependabot'",
+          "touched": [],
+          "queuedBy": "the-roganator-scratch-factory[bot]",
+          "queuedAt": "2026-12-04T09:55:46Z"
+        }
+      ],
+      "issues": [],
+      "deployedAt": "2026-12-04T10:05:42.093Z"
+    },
+    "22": {
+      "moves": [],
+      "missing": [],
+      "pulls": [
+        {
+          "number": 1213,
+          "state": "closed",
+          "author": "dependabot[bot]",
+          "title": "chore(deps): Bump postgres in /deploy/base/postgres",
+          "createdAt": "2026-12-04T08:52:32Z",
+          "head": "734fc3c2e9205eb5967bea007efe158e1a6323c1",
+          "branch": "dependabot/docker/deploy/base/postgres/docker-f821c1472d",
+          "carries": [],
+          "files": ["deploy/base/postgres/statefulset.yaml"],
+          "red": ["cluster from the change"],
+          "pending": [],
+          "rule": "held",
+          "gateWords": "Not a move: the gate could not read what it proves a move by (run 47303554734 of the scan kept its moves and no state): waits for Martin to approve 734fc3c Passes a pull request Martin opened, or whose head he approved; an exact pin of the factory's App's, of ",
+          "touched": []
+        }
+      ],
+      "issues": [],
+      "timeline": {
+        "head": "734fc3c2e9205eb5967bea007efe158e1a6323c1",
+        "checksRun": 1,
+        "rewrites": [],
+        "spentRuns": [],
+        "spentQueue": [],
+        "adds": [],
+        "removals": []
+      },
+      "duplicate": {
+        "number": 1213,
+        "state": "closed",
+        "closedAt": "2026-12-04T10:06:00Z",
+        "closedBy": "the-roganator-scratch-factory[bot]",
+        "openedAt": "2026-12-04T09:16:22Z",
+        "comments": [
+          {
+            "author": "mrogan",
+            "body": "Closed for the patching tests: it conflicts with main or is from before the baseline, and a run that needs one has Dependabot open it afresh.",
+            "at": "2026-12-04T09:15:11Z"
+          },
+          {
+            "author": "the-roganator-scratch-factory[bot]",
+            "body": "`main` already has every version this moves: they came with #1223. Nothing is left for this pull request to move, so the factory closes it. Closing it tells Dependabot not to propose these versions again, which is right while `main` has them.",
+            "at": "2026-12-04T10:05:59Z"
+          }
+        ]
+      },
+      "leftAlone": [
+        {
+          "number": 1179,
+          "state": "open",
+          "openedAt": "2026-12-03T02:15:30Z",
+          "comments": []
+        },
+        {
+          "number": 3,
+          "state": "open",
+          "openedAt": "2026-11-25T21:31:17Z",
+          "comments": [
+            {
+              "author": "github-advanced-security[bot]",
+              "body": "You are seeing this message because GitHub Code Scanning has recently been set up for this repository, or this pull request contains the workflow file for the Code Scanning tool.\n\n### What Enabling Code Scanning Means:\n\n- The 'Security' tab will display more code scanning analysis results (e.g., for the default branch).\n- Depending on your configuration and choice of analysis tool, future pull requests will be annotated with code scanning analysis results.\n- You will be able to see the analysis results for the pull request's branch on this [overview](/the-roganator/cv-software-factory-scratch/security/code-scanning?query=pr%3A3+is%3Aopen) once the scans have completed and the checks have passed.\n\nFor more information about GitHub Code Scanning, check out [the documentation](https://docs.github.com/code-security/code-scanning/introduction-to-code-scanning/about-code-scanning).\n",
+              "at": "2026-11-15T19:00:38Z"
+            },
+            {
+              "author": "mrogan",
+              "body": "@dependabot recreate",
+              "at": "2026-11-17T01:14:14Z"
+            },
+            {
+              "author": "mrogan",
+              "body": "@dependabot recreate",
+              "at": "2026-11-17T08:27:29Z"
+            },
+            {
+              "author": "mrogan",
+              "body": "@dependabot recreate",
+              "at": "2026-11-17T08:58:47Z"
+            },
+            {
+              "author": "mrogan",
+              "body": "@dependabot rebase",
+              "at": "2026-11-17T12:39:31Z"
+            },
+            {
+              "author": "mrogan",
+              "body": "@dependabot recreate",
+              "at": "2026-11-17T19:02:09Z"
+            },
+            {
+              "author": "mrogan",
+              "body": "@dependabot recreate",
+              "at": "2026-11-17T19:09:08Z"
+            },
+            {
+              "author": "mrogan",
+              "body": "@dependabot recreate",
+              "at": "2026-11-17T20:24:49Z"
+            },
+            {
+              "author": "mrogan",
+              "body": "@dependabot recreate",
+              "at": "2026-11-17T20:43:28Z"
+            },
+            {
+              "author": "mrogan",
+              "body": "@dependabot recreate",
+              "at": "2026-11-17T21:04:25Z"
+            },
+            {
+              "author": "mrogan",
+              "body": "@dependabot recreate",
+              "at": "2026-11-18T00:58:39Z"
+            },
+            {
+              "author": "mrogan",
+              "body": "@dependabot recreate",
+              "at": "2026-11-18T03:29:35Z"
+            },
+            {
+              "author": "mrogan",
+              "body": "@dependabot recreate",
+              "at": "2026-11-18T03:50:42Z"
+            },
+            {
+              "author": "mrogan",
+              "body": "Closed for the patching tests: the copy keeps only the Dependabot pull requests they need.",
+              "at": "2026-11-18T19:05:41Z"
+            },
+            {
+              "author": "mrogan",
+              "body": "@dependabot reopen",
+              "at": "2026-11-25T21:26:05Z"
+            },
+            {
+              "author": "mrogan",
+              "body": "@dependabot recreate",
+              "at": "2026-11-25T21:31:46Z"
+            }
+          ]
+        }
+      ],
+      "duplicateLines": {
+        "theirs": [
+          "image: postgres:18.7-alpine3.24@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71"
+        ],
+        "ours": [
+          "image: postgres:18.7-alpine3.24@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71"
+        ]
+      }
+    }
+  },
+  "forged": {},
+  "review": {
+    "number": 1228,
+    "head": "9789a3255efc72a50973796482f19802b866e4b3",
+    "at": "2026-12-04T09:36:11.673Z",
+    "pending": [
+      "lint, types, tests",
+      "browser tests",
+      "image builds",
+      "lockfile scan",
+      "title",
+      "cluster from the change"
+    ]
+  },
+  "reverted": {
+    "merge": "6a2e55919a7023991aefe52bc1ec6f8e8689c6b9",
+    "pulls": [],
+    "issues": [
+      {
+        "number": 1231,
+        "author": "the-roganator-scratch-factory[bot]",
+        "body": "<!-- factory: pin-issue k3s -->\n<!-- factory: pin-target k3s%20v1.37.3%2Bk3s1 -->\nThe scan of run [47314227757](https://github.com/the-roganator/cv-software-factory-scratch/actions/runs/47314227757) lists a move the factory's pin watch leaves unmade: `k3s` from `v1.37.1+k3s1` to `k3s v1.37.3+k3s1`.\n\nThe factory made this move, and its merge was then undone on `main`: the pin is back at what it moved from. The watch leaves it unmade until its target changes. To have it made as it is, put its merge back on `main`, or move it in a pull request of your own.\n\n**Pins**\n\n- `deploy/k3d/cluster.yaml:9`, pinning `v1.37.1+k3s1`\n\n**Clears** 98 high, 126 medium, 22 low, 2 unknown; leaves 2 critical, 53 high, 59 medium, 15 low, 7 unknown on the same pins.\n\n**Deadline** 2026-12-11T10:17:57Z.\n\nThe watch keeps this issue to the scan: it updates it as the move changes, and closes it once the scan no longer lists the move.\n",
+        "at": "2026-12-04T10:22:19Z"
+      }
+    ],
+    "commit": "740c2d2d885dd9e70fe5a7c4cccc7d7a8eb8e633",
+    "at": "2026-12-04T10:15:37.032Z",
+    "scannedAt": "2026-12-04T10:21:22.068Z",
+    "before": {
+      "errors": [],
+      "errorAt": []
+    },
+    "restartedAt": "2026-12-04T10:21:22.337Z",
+    "read": {
+      "at": "2026-12-04T10:21:50.985Z",
+      "run": 47314227757
+    },
+    "watchedUntil": "2026-12-04T10:27:19.300Z"
+  },
+  "clean": {
+    "errors": [],
+    "unhealthy": [],
+    "restarted": [],
+    "errorAt": []
+  }
+}

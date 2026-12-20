@@ -1,0 +1,12 @@
+#!/bin/bash
+# The runner's `sudo`: the command alone, as the Mac's user that runs the simulation owns everything a step touches,
+# and a real sudo would ask for a password. Its own options are dropped.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -u | -g | -C | -h | -p | -U | -r | -t | -T | -D | -R) shift 2 ;;
+    --) shift; break ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+exec "$@"

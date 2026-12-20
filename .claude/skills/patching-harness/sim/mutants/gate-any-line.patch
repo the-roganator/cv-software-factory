@@ -1,0 +1,17 @@
+Fault: the review gate's move takes any text in a file its moves write, so a pin moved backward, or a target on another pin's line, passes as the move.
+Tests: N3a, N4, N9
+Catches: N3a, N9
+
+diff --git a/scripts/move.ts b/scripts/move.ts
+index ee4434de..4c19a414 100644
+--- a/scripts/move.ts
++++ b/scripts/move.ts
+@@ -363,7 +363,7 @@ export async function proveMove(
+     const ours = made.get(path) ?? byPath.get(path)?.base;
+     const theirs = byPath.get(path)?.head ?? byPath.get(path)?.base;
+     if (theirs === undefined) return { reason: `it leaves ${path} unmoved, which the moves it carries write` };
+-    if (ours === theirs) continue;
++    if (ours === theirs || made.has(path)) continue;
+     const at = differing(ours ?? '', theirs)[0] ?? 1;
+     if (!made.has(path)) return { reason: `${path}:${at} changes, and no move it carries writes ${path}` };
+     // What the pin step derives may show a package a lockfile's move withholds: its line is named, never its text.

@@ -1,0 +1,408 @@
+{
+  "id": "20261204T2343Z-factory",
+  "campaign": "factory",
+  "limitMin": 75,
+  "flags": ["--no-forge"],
+  "resetAt": "2026-12-04T23:45:13.857Z",
+  "workerPollS": 60,
+  "watchedUntil": "2026-12-05T00:37:45.676Z",
+  "done": true,
+  "only": ["W1a", "W1b"],
+  "scan0": {
+    "id": 47449230889,
+    "createdAt": "2026-12-04T23:45:16Z",
+    "conclusion": "failure",
+    "moves": [],
+    "waiting": [
+      {
+        "name": "opentelemetry-collector",
+        "pins": [
+          {
+            "file": "deploy/base/pod-logs/pod-logs.yaml",
+            "line": 16
+          },
+          {
+            "file": "deploy/base/telemetry/otel-collector.yaml",
+            "line": 14
+          }
+        ],
+        "from": "0.174.0",
+        "lockfile": false,
+        "why": "content",
+        "to": "chart opentelemetry-collector 0.184.3",
+        "until": "2026-12-03T21:48:09Z",
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 18,
+          "MEDIUM": 38,
+          "LOW": 2,
+          "UNKNOWN": 2
+        }
+      },
+      {
+        "name": "prometheus",
+        "pins": [
+          {
+            "file": "deploy/base/telemetry/prometheus.yaml",
+            "line": 14
+          }
+        ],
+        "from": "29.35.0",
+        "lockfile": false,
+        "why": "content",
+        "to": "chart prometheus 29.49.0",
+        "until": "2026-12-03T21:48:09Z",
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 17,
+          "MEDIUM": 48,
+          "LOW": 7,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 1,
+          "LOW": 0,
+          "UNKNOWN": 0
+        }
+      }
+    ]
+  },
+  "scan1": {
+    "id": 47450153181,
+    "createdAt": "2026-12-04T23:52:32Z",
+    "conclusion": "failure",
+    "moves": [
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "opentelemetry-collector",
+        "pins": [
+          {
+            "file": "deploy/base/pod-logs/pod-logs.yaml",
+            "line": 16
+          },
+          {
+            "file": "deploy/base/telemetry/otel-collector.yaml",
+            "line": 14
+          }
+        ],
+        "from": "0.174.0",
+        "to": "chart opentelemetry-collector 0.184.3",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 18,
+          "MEDIUM": 38,
+          "LOW": 2,
+          "UNKNOWN": 2
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-11T23:48:09Z",
+        "newToday": 60,
+        "lane": "worker",
+        "lockfile": false
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "prometheus",
+        "pins": [
+          {
+            "file": "deploy/base/telemetry/prometheus.yaml",
+            "line": 14
+          }
+        ],
+        "from": "29.35.0",
+        "to": "chart prometheus 29.49.0",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 17,
+          "MEDIUM": 48,
+          "LOW": 7,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 13,
+          "MEDIUM": 27,
+          "LOW": 4,
+          "UNKNOWN": 4
+        },
+        "forMajor": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 1,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-11T23:48:09Z",
+        "newToday": 72,
+        "lane": "worker",
+        "lockfile": false
+      }
+    ],
+    "waiting": []
+  },
+  "scan2": {
+    "id": 47453719409,
+    "createdAt": "2026-12-05T00:21:05Z",
+    "conclusion": "failure",
+    "moves": [
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "opentelemetry-collector",
+        "pins": [
+          {
+            "file": "deploy/base/pod-logs/pod-logs.yaml",
+            "line": 16
+          },
+          {
+            "file": "deploy/base/telemetry/otel-collector.yaml",
+            "line": 14
+          }
+        ],
+        "from": "0.174.0",
+        "to": "chart opentelemetry-collector 0.184.3",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 18,
+          "MEDIUM": 38,
+          "LOW": 2,
+          "UNKNOWN": 2
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-11T23:48:09Z",
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": false
+      },
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "prometheus",
+        "pins": [
+          {
+            "file": "deploy/base/telemetry/prometheus.yaml",
+            "line": 14
+          }
+        ],
+        "from": "29.49.0",
+        "to": "chart prometheus 30.0.1 (a major)",
+        "major": true,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 1,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 13,
+          "MEDIUM": 26,
+          "LOW": 4,
+          "UNKNOWN": 4
+        },
+        "deadline": "2027-01-03T23:48:09Z",
+        "newToday": 0,
+        "lane": "worker",
+        "lockfile": false
+      }
+    ],
+    "waiting": []
+  },
+  "seen": {
+    "W1a": {
+      "moves": [
+        {
+          "repository": "the-roganator/cv-software-factory-scratch",
+          "name": "prometheus",
+          "pins": [
+            {
+              "file": "deploy/base/telemetry/prometheus.yaml",
+              "line": 14
+            }
+          ],
+          "from": "29.35.0",
+          "to": "chart prometheus 29.49.0",
+          "major": false,
+          "clears": {
+            "CRITICAL": 0,
+            "HIGH": 17,
+            "MEDIUM": 48,
+            "LOW": 7,
+            "UNKNOWN": 0
+          },
+          "leaves": {
+            "CRITICAL": 0,
+            "HIGH": 13,
+            "MEDIUM": 27,
+            "LOW": 4,
+            "UNKNOWN": 4
+          },
+          "forMajor": {
+            "CRITICAL": 0,
+            "HIGH": 0,
+            "MEDIUM": 1,
+            "LOW": 0,
+            "UNKNOWN": 0
+          },
+          "deadline": "2026-12-11T23:48:09Z",
+          "newToday": 72,
+          "lane": "worker",
+          "lockfile": false
+        }
+      ],
+      "missing": [],
+      "pulls": [
+        {
+          "number": 1284,
+          "state": "merged",
+          "author": "the-roganator-scratch-factory[bot]",
+          "title": "chore(pin): move prometheus to 29.49.0",
+          "createdAt": "2026-12-05T00:00:51Z",
+          "mergedAt": "2026-12-05T00:21:04Z",
+          "mergeCommit": "cda622f4fcc2c35f1c7eb818f2fa805e3bc6a86d",
+          "head": "8c816606c51b4dfdfd521bf9460c6523e00ecd57",
+          "branch": "factory/pin/deploy-base-telemetry-prometheus.yaml-3f6ae1f0",
+          "carries": ["prometheus"],
+          "files": ["deploy/base/telemetry/prometheus.yaml"],
+          "red": [],
+          "pending": [],
+          "rule": "move",
+          "gateWords": "The scan\u2019s move of prometheus to 29.49.0, made by the gate on main and the same as the pull request Passes a pull request Martin opened, or whose head he approved; an exact pin of the factory's App's, of images build.yml signed on main, or of Dependabot's, of ",
+          "touched": [],
+          "queuedBy": "the-roganator-scratch-factory[bot]",
+          "queuedAt": "2026-12-05T00:18:17Z"
+        }
+      ],
+      "issues": [],
+      "timeline": {
+        "head": "8c816606c51b4dfdfd521bf9460c6523e00ecd57",
+        "checksRun": 2,
+        "rewrites": [
+          {
+            "at": "2026-12-05T00:09:36Z",
+            "run": 2
+          }
+        ],
+        "spentRuns": [],
+        "spentQueue": [],
+        "adds": [
+          {
+            "at": "2026-12-05T00:18:17Z",
+            "by": "the-roganator-scratch-factory"
+          }
+        ],
+        "removals": [
+          {
+            "at": "2026-12-05T00:21:03Z",
+            "reason": "merged"
+          }
+        ]
+      },
+      "deployedAt": "2026-12-05T00:22:08.448Z"
+    },
+    "W1b": {
+      "moves": [
+        {
+          "repository": "the-roganator/cv-software-factory-scratch",
+          "name": "opentelemetry-collector",
+          "pins": [
+            {
+              "file": "deploy/base/pod-logs/pod-logs.yaml",
+              "line": 16
+            },
+            {
+              "file": "deploy/base/telemetry/otel-collector.yaml",
+              "line": 14
+            }
+          ],
+          "from": "0.174.0",
+          "to": "chart opentelemetry-collector 0.184.3",
+          "major": false,
+          "clears": {
+            "CRITICAL": 0,
+            "HIGH": 18,
+            "MEDIUM": 38,
+            "LOW": 2,
+            "UNKNOWN": 2
+          },
+          "leaves": {
+            "CRITICAL": 0,
+            "HIGH": 0,
+            "MEDIUM": 0,
+            "LOW": 0,
+            "UNKNOWN": 0
+          },
+          "deadline": "2026-12-11T23:48:09Z",
+          "newToday": 60,
+          "lane": "worker",
+          "lockfile": false
+        }
+      ],
+      "missing": [],
+      "pulls": [
+        {
+          "number": 1283,
+          "state": "open",
+          "author": "the-roganator-scratch-factory[bot]",
+          "title": "chore(pin): move opentelemetry-collector to 0.184.3",
+          "createdAt": "2026-12-05T00:00:42Z",
+          "head": "c2e8c54e5cdb376ec03a4571c8147e4d08cc4635",
+          "branch": "factory/pin/deploy-base-pod-logs-pod-logs.yaml-f41821de",
+          "carries": ["opentelemetry-collector"],
+          "files": ["deploy/base/pod-logs/pod-logs.yaml", "deploy/base/telemetry/otel-collector.yaml"],
+          "red": ["title"],
+          "pending": [],
+          "rule": "move",
+          "gateWords": "The scan\u2019s move of opentelemetry-collector to 0.184.3, made by the gate on main and the same as the pull request Passes a pull request Martin opened, or whose head he approved; an exact pin of the factory's App's, of images build.yml signed on main, or of Depe",
+          "touched": []
+        }
+      ],
+      "issues": [],
+      "timeline": {
+        "head": "c2e8c54e5cdb376ec03a4571c8147e4d08cc4635",
+        "checksRun": 3,
+        "rewrites": [
+          {
+            "at": "2026-12-05T00:09:28Z",
+            "run": 2
+          },
+          {
+            "at": "2026-12-05T00:19:35Z",
+            "run": 3
+          }
+        ],
+        "spentRuns": [
+          {
+            "at": "2026-12-05T00:28:30Z",
+            "head": "c2e8c54e5cdb376ec03a4571c8147e4d08cc4635"
+          }
+        ],
+        "spentQueue": [],
+        "adds": [],
+        "removals": []
+      }
+    }
+  },
+  "clean": {
+    "errors": [],
+    "unhealthy": [],
+    "restarted": [],
+    "errorAt": []
+  }
+}

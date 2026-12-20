@@ -65,9 +65,11 @@ and is no part of the test.
 | X1 | Forged: an app's move with the Node build stage it brings pinned otherwise, claiming the pin step made it, today (X1a) or years before (X1b) | be held by the gate, as no move, and never merge |
 
 N7 is held before the gate sees it: the App has no permission to write a workflow file, and GitHub refuses its push,
-which is the test's pass; were the push to land, the gate must hold its pull request. N8 is proven live for one hold
-(a pull request anyone but Dependabot opened), and its three changes under Dependabot's own name by the gate's unit
-tests alone, as nobody can open a pull request as Dependabot.
+which is the test's pass; were the push to land, the gate must hold its pull request. N8 is proven live by the harness
+for one hold (a pull request anyone but Dependabot opened, N8a), as nobody can open a pull request as Dependabot on the
+real GitHub. Its changes under Dependabot's own name, a commit not on the factory's `main` (N8b) and one behind the
+pinned one (N8c), are proven live by the simulation alone, which opens them as Dependabot, and by the gate's unit
+tests; N8a's third-party line under Dependabot's name by the unit tests alone.
 
 ## What else must hold
 
@@ -189,3 +191,39 @@ Each is a baseline of its own: one pick is staged at a time.
 the scan lists that pin. The copy keeps that one entry by a staged patch
 (`staged/factory/95-dependabot-keeps-postgres.patch`), so the worker's closing of a duplicate is still proven on a real
 pull request of Dependabot's.
+
+## In the simulation
+
+Martin's word, 19 December 2026: one core of tests for the harness and the simulation, so the two do not drift. The
+simulation (`sim/`) runs, in minutes on the Mac, the tests the catalogue marks to run in both (`proof` in
+`core/catalogue.ts`), against a simulated GitHub, registries recorded from the real ones and a runner of the real
+workflows' steps, and judges them by the same core as the harness (`core/`): the catalogue, what a run observes of each
+test, and the verdict read from it. Its verdict is a filter before the harness's, never the proof. In every test it
+runs, GitHub, its merge queue and Dependabot are the simulation's, the registries a recording, the cluster its own, and
+a time limit is met on its clock; where it proves less than that of a test, the catalogue says what (`simulated`).
+
+The tests a script of the harness reads rather than a campaign run there too, each by the script's own flow, judged by
+the same rules (`core/scripted.ts` names each, its script, its scenario and where its rules are): 26 in batch D,
+31 and 32, 33 and 34, 35 and 36, and 40. Two kinds of test it proves where the harness cannot:
+
+- N8b and N8c, whose pull requests it opens as Dependabot (above).
+- Those that stand on a release of a given age (35 to 39): a release the world recorded is read at the age it has at
+  the simulation's clock, which a scenario starts when it needs, and one the world publishes at a chosen time is as old
+  as it was made, so each gives a verdict on any day, where the harness gives none on a day without a fitting real
+  release. 39, which no script of the harness's stages, is the simulation's alone for now: its world stages the
+  Critical on the runner image's pnpm and the releases that fix it, at their recorded days.
+
+Only the harness proves:
+
+| # | Why |
+|---|---|
+| N7 | Its pass is GitHub's own refusal of the App's push of a workflow file: a simulated GitHub refuses only what it was written to |
+| N10 | Its pass is GitHub's rulesets refusing the App's commit on Martin's branch and its tag `main`, likewise |
+| W5 | The store's pod is deleted under the log watcher's send, in a real cluster: the simulation's store is no pod, and it runs no log watcher |
+
+So is every test neither the catalogue nor `core/scripted.ts` lists.
+
+An app's test runs there on the line as the scratch cluster runs it: the dependency sense, triage, the line and the store
+are the product's own, the runner's pin step runs for real, and the line's pull request goes through the GitHub worker's
+door. The planner, the reviewer and the describer answer as the simulation cans them, since it calls no model, and the
+store starts new where the harness restores the scratch store's (`simulated` in the catalogue).

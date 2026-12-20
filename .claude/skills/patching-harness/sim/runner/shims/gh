@@ -1,0 +1,4 @@
+#!/bin/bash
+# The runner's `gh`: `gh api` in Node (gh-cli.ts), whose requests the preload sends to the gateway, so the fake GitHub
+# answers them. The real gh honours only the refusing proxy, and would reach nothing.
+exec node --no-warnings "$(dirname "$0")/../gh-cli.ts" "$@"

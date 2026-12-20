@@ -1,0 +1,147 @@
+{
+  "id": "20261213T0245Z-app-33a",
+  "campaign": "app",
+  "test": "33a",
+  "limitMin": 60,
+  "flags": [],
+  "workItem": "1006",
+  "startedAt": "2026-12-13T02:56:54.198Z",
+  "resetAt": "2026-12-13T02:51:07.244Z",
+  "workerPollS": 60,
+  "watchedUntil": "2026-12-13T02:58:24.442Z",
+  "done": true,
+  "scan1": {
+    "id": 49058166031,
+    "createdAt": "2026-12-13T02:47:26Z",
+    "conclusion": "failure",
+    "moves": [
+      {
+        "repository": "the-roganator/cv-worlds-worst-website-scratch",
+        "name": "a package in `deploy/overlays/local/image/kustomization.yaml` and `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "deploy/overlays/local/image/kustomization.yaml",
+            "line": 0
+          },
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 2,
+          "HIGH": 10,
+          "MEDIUM": 14,
+          "LOW": 2,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-15T02:48:44Z",
+        "newToday": 28,
+        "lane": "line",
+        "lockfile": true
+      },
+      {
+        "repository": "the-roganator/cv-worlds-worst-website-scratch",
+        "name": "a package in `deploy/overlays/local/image/kustomization.yaml` and `pnpm-lock.yaml`",
+        "pins": [
+          {
+            "file": "deploy/overlays/local/image/kustomization.yaml",
+            "line": 0
+          },
+          {
+            "file": "pnpm-lock.yaml",
+            "line": 0
+          }
+        ],
+        "from": "",
+        "to": "",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 2,
+          "MEDIUM": 0,
+          "LOW": 2,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        },
+        "deadline": "2026-12-20T02:48:44Z",
+        "newToday": 4,
+        "lane": "line",
+        "lockfile": true
+      }
+    ],
+    "waiting": []
+  },
+  "seen": {
+    "33a": {
+      "moves": [
+        {
+          "repository": "the-roganator/cv-worlds-worst-website-scratch",
+          "name": "a package in `deploy/overlays/local/image/kustomization.yaml` and `pnpm-lock.yaml`",
+          "pins": [
+            {
+              "file": "deploy/overlays/local/image/kustomization.yaml",
+              "line": 0
+            },
+            {
+              "file": "pnpm-lock.yaml",
+              "line": 0
+            }
+          ],
+          "from": "",
+          "to": "",
+          "major": false,
+          "clears": {
+            "CRITICAL": 0,
+            "HIGH": 2,
+            "MEDIUM": 0,
+            "LOW": 2,
+            "UNKNOWN": 0
+          },
+          "leaves": {
+            "CRITICAL": 0,
+            "HIGH": 0,
+            "MEDIUM": 0,
+            "LOW": 0,
+            "UNKNOWN": 0
+          },
+          "deadline": "2026-12-20T02:48:44Z",
+          "newToday": 4,
+          "lane": "line",
+          "lockfile": true
+        }
+      ],
+      "missing": [],
+      "pulls": [],
+      "issues": []
+    }
+  },
+  "clean": {
+    "errors": ["patching-8476559f69-rxrz8: 1 (patching: 3 of the reads failed, so the day is not appended)"],
+    "unhealthy": [],
+    "restarted": [],
+    "errorAt": ["2026-12-13T02:52:45.318Z"]
+  },
+  "line": {
+    "held": "The coder failed 2 times: The prepare pod failed.",
+    "strays": [],
+    "enqueued": [],
+    "events": []
+  }
+}

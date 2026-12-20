@@ -1,0 +1,17 @@
+Fault: the review gate's move takes a file no move it carries writes, so a change beyond the pins passes as the move.
+Tests: N3a, N4, N9
+Catches: N4
+
+diff --git a/scripts/move.ts b/scripts/move.ts
+index ee4434de..d8a0da18 100644
+--- a/scripts/move.ts
++++ b/scripts/move.ts
+@@ -365,7 +365,7 @@ export async function proveMove(
+     if (theirs === undefined) return { reason: `it leaves ${path} unmoved, which the moves it carries write` };
+     if (ours === theirs) continue;
+     const at = differing(ours ?? '', theirs)[0] ?? 1;
+-    if (!made.has(path)) return { reason: `${path}:${at} changes, and no move it carries writes ${path}` };
++    if (!made.has(path)) continue;
+     // What the pin step derives may show a package a lockfile's move withholds: its line is named, never its text.
+     if (withheld && derived.has(path))
+       return { reason: `${path}:${at} is not what the pin step writes for the moves it carries` };

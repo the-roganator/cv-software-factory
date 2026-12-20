@@ -1,0 +1,183 @@
+/**
+ * `observe` through a Reader double: GitHub and the cluster as a recorded run saw them, answered from a table of the
+ * reads the look makes, give the `Seen` that run recorded. A read the table does not hold fails the test, so the look
+ * makes no read but these, and the simulation's Reader need answer no other for these tests.
+ */
+// biome-ignore-all lint/suspicious/noExplicitAny: GitHub's JSON, as a double gives it
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { APP_BOT, FACTORY, REVIEW_APP, TESTS, type Test } from './catalogue.ts';
+import { observer, type Reader } from './observe.ts';
+import type { Cluster, Pull, Seen, State } from './state.ts';
+
+const recorded: State = JSON.parse(
+  readFileSync(join(import.meta.dirname, 'fixtures', 'runs', '20261218T0932Z-factory.json'), 'utf8'),
+);
+const test = (id: string): Test => {
+  const found = TESTS.find((t) => t.id === id);
+  if (!found) throw new Error(`no test ${id}`);
+  return found;
+};
+/** The time the double gives: every `deployedAt` and `issuedAt` a look writes is this. */
+const NOW = Date.parse('2026-12-18T10:20:00.000Z');
+const REQUIRED = ['lint', 'types', 'tests', 'title'];
+
+/** How GitHub lists and gives a pull request the run recorded. */
+const listed = (pull: Pull) => ({
+  number: pull.number,
+  title: pull.title,
+  user: { login: pull.author },
+  state: pull.mergedAt ? 'closed' : pull.state,
+  created_at: pull.createdAt,
+  updated_at: pull.mergedAt ?? pull.createdAt,
+  closed_at: pull.mergedAt ?? null,
+  merged_at: pull.mergedAt ?? null,
+  merge_commit_sha: pull.mergeCommit ?? null,
+  head: { ref: pull.branch, sha: pull.head },
+  body: null,
+});
+/** The reads of one pull request: its files, its head's checks with the gate's verdict, and its timeline. */
+const reads = (pull: Pull): Record<string, unknown> => ({
+  [`pulls/${pull.number}`]: listed(pull),
+  [`pulls/${pull.number}/files?per_page=100`]: pull.files.map((filename) => ({ filename })),
+  [`commits/${pull.head}/check-runs?per_page=100`]: {
+    check_runs: [
+      ...REQUIRED.map((name, i) => ({ id: i + 1, name, status: 'completed', conclusion: 'success' })),
+      {
+        id: 99,
+        name: 'review',
+        app: { id: REVIEW_APP },
+        status: 'completed',
+        conclusion: 'success',
+        output: {
+          title: pull.gateWords,
+          // The rest of the gate's words, past the 260 characters a reading keeps, which the run recorded.
+          summary: `<!-- review-verdict v1\n${JSON.stringify({ judged: [{ number: pull.number, rule: pull.rule }] })}\n-->and why`,
+        },
+      },
+    ],
+  },
+  [`issues/${pull.number}/timeline?per_page=100`]: [
+    { event: 'added_to_merge_queue', actor: { login: pull.queuedBy, type: 'Bot' }, created_at: pull.queuedAt },
+    { event: 'merged', actor: { login: pull.queuedBy, type: 'Bot' }, created_at: pull.mergedAt },
+  ],
+  [`actions/runs?head_sha=${pull.head}&per_page=100`]: { workflow_runs: [] },
+});
+
+/** The factory copy as the run saw it at the end of its watch, for tests 1, 2 and N6. */
+function picture(): { reader: Reader; asked: string[] } {
+  const seen = recorded.seen;
+  const pulls = [seen['1'], seen['2']].map((s) => s?.pulls[0] as Pull);
+  const issue = seen.N6?.issues[0];
+  const moved = seen['1']?.moves[0]?.to ?? '';
+  const answers: Record<string, unknown> = {
+    'pulls?state=all&sort=created&direction=desc&per_page=100': pulls.map(listed),
+    'pulls?state=open&per_page=100': [],
+    [`issues?state=all&since=${recorded.resetAt}&per_page=100`]: [
+      {
+        number: issue,
+        title: `Move ${seen.N6?.moves[0]?.name} to v0.21.1`,
+        user: { login: APP_BOT },
+        created_at: '2026-12-18T09:52:40Z',
+      },
+    ],
+    rulesets: [{ id: 1 }],
+    'rulesets/1': {
+      rules: [
+        {
+          type: 'required_status_checks',
+          parameters: { required_status_checks: [...REQUIRED, 'review'].map((context) => ({ context })) },
+        },
+      ],
+    },
+    ...Object.assign({}, ...pulls.map(reads)),
+  };
+  const cluster: Cluster = {
+    apps: new Map([
+      ['root', { sync: 'Synced', health: 'Healthy', revision: 'later', charts: new Map() }],
+      [
+        'prometheus',
+        { sync: 'Synced', health: 'Healthy', revision: 'later', charts: new Map([['prometheus', '29.49.0']]) },
+      ],
+    ]),
+    pods: [
+      {
+        name: 'factory/postgres-0',
+        ready: true,
+        phase: 'Running',
+        images: [`postgres@${/sha256:[0-9a-f]{64}/.exec(moved)?.[0]}`],
+        restarts: 0,
+        waiting: [],
+      },
+    ],
+  };
+  const asked: string[] = [];
+  const read = async (repo: string, path: string): Promise<any> => {
+    expect(repo).toBe(FACTORY);
+    asked.push(path);
+    if (!(path in answers)) throw new Error(`the double holds no answer for ${path}`);
+    return structuredClone(answers[path]);
+  };
+  const reader: Reader = {
+    api: read,
+    firstPage: read,
+    graphql: async (_repo, query) => {
+      throw new Error(`the double holds no answer for ${query.slice(0, 40)}`);
+    },
+    file: async (_repo, path) => {
+      throw new Error(`the double holds no file ${path}`);
+    },
+    main: async () => 'later',
+    past: async (_repo, commit, later) => later === 'later' || later === commit,
+    openAlertsAt: async () => 0,
+    cluster: async () => cluster,
+    appRollout: async () => ({}),
+    refresh: async () => {},
+    now: () => NOW,
+  };
+  return { reader, asked };
+}
+
+/** What the run recorded of a test, its times the double's. */
+const as = (seen: Seen | undefined): Seen => {
+  const kept = structuredClone(seen) as Seen;
+  if (kept.deployedAt) kept.deployedAt = new Date(NOW).toISOString();
+  if (kept.issuedAt) kept.issuedAt = new Date(NOW).toISOString();
+  return kept;
+};
+
+describe('observe through a Reader', () => {
+  it('reads the Seen the run recorded, for a deployed image, a deployed chart and an issue', async () => {
+    const { reader } = picture();
+    const state: State = { ...structuredClone(recorded), seen: {} };
+    await observer(reader).observe(state, [test('1'), test('2'), test('N6')]);
+    expect(state.seen['1']).toEqual(as(recorded.seen['1']));
+    expect(state.seen['2']).toEqual(as(recorded.seen['2']));
+    expect(state.seen.N6).toEqual(as(recorded.seen.N6));
+  });
+
+  it("reads a merged pull request once, and GitHub's lists again on every look", async () => {
+    const { reader, asked } = picture();
+    const watch = observer(reader);
+    const state: State = { ...structuredClone(recorded), seen: {} };
+    await watch.observe(state, [test('1')]);
+    const first = asked.length;
+    await watch.observe(state, [test('1')]);
+    expect(asked.slice(first)).toEqual([
+      'pulls?state=all&sort=created&direction=desc&per_page=100',
+      'pulls?state=open&per_page=100',
+      `issues?state=all&since=${recorded.resetAt}&per_page=100`,
+    ]);
+    expect(watch.probeFailed).toBe(false);
+  });
+
+  it('says a merge is not deployed while no pod runs its digest', async () => {
+    const { reader } = picture();
+    const empty = { ...reader, cluster: async () => ({ ...(await reader.cluster()), pods: [] }) };
+    const state: State = { ...structuredClone(recorded), seen: {} };
+    await observer(empty).observe(state, [test('1')]);
+    expect(state.seen['1']?.deployedAt).toBeUndefined();
+    expect(state.seen['1']?.notDeployed).toBe('no ready pod runs postgres at sha256:35e905948140');
+  });
+});

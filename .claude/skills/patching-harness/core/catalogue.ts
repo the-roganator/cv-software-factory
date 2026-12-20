@@ -1,11 +1,25 @@
 /**
- * The patching tests (../TESTS.md), one entry each: what the harness looks for and what "deployed" means
- * for it. The list is Martin's; an entry here says only how the outcome is read from GitHub and the scratch cluster.
+ * The patching tests (../TESTS.md), one entry each: what a run looks for, what "deployed" means for it, and where it is
+ * proven, by the harness and the simulation both or by the harness alone. The list is Martin's; an entry here says only
+ * how the outcome is read from GitHub and the cluster: for the harness the scratch copies and the scratch cluster, for
+ * the simulation its own. Both read the same names, the copies' and the scratch App's.
  */
-import { BOTH_REFUSED } from './decide.ts';
+import { BOTH_REFUSED } from '../bin/decide.ts';
 
 export const FACTORY = 'the-roganator/cv-software-factory-scratch';
 export const APP = 'the-roganator/cv-worlds-worst-website-scratch';
+/** The scratch cluster's GitHub App, as GitHub names its login. */
+export const APP_BOT = 'the-roganator-scratch-factory[bot]';
+/** The App as GraphQL names an actor or author: its login without `[bot]`. */
+export const APP_ACTOR = APP_BOT.replace(/\[bot\]$/, '');
+/** The review gate's App, whose check `review` alone carries the gate's verdict. */
+export const REVIEW_APP = 5470762;
+
+/**
+ * Where a test is proven: in both, the harness and the simulation (`../sim/`), or by the harness alone, with why the
+ * simulation cannot. The simulation's verdict is a filter before the harness's, never the proof (../TESTS.md).
+ */
+export type Proof = 'both' | { harness: string };
 
 /** How a merged move is seen running. */
 export type Deployed =
@@ -53,6 +67,14 @@ export interface Test {
   /** A major that clears no Critical: held at Guarded, merged at Lights-out (a run's `--lights-out`). */
   major?: boolean;
   deployed: Deployed;
+  /** Where it is proven (`Proof`). */
+  proof: Proof;
+  /**
+   * For one proven in both: what the simulation proves less of than the harness, beyond what it proves less of for
+   * every test (GitHub, its merge queue and Dependabot are the simulation's, the registries a recording, the cluster
+   * the simulation's own and the time its clock's).
+   */
+  simulated?: string;
   /** Why the harness does not run it yet. */
   notRun?: string;
   /**
@@ -84,6 +106,11 @@ export interface Test {
   rule?: string;
   /** Exactly the files its pull request may write (17: the Makefile alone). */
   files?: string[];
+  /**
+   * The target each of its moves must name, as `moves.json` writes one (39: `tool pnpm 12.29.0`, the newest of the
+   * releases that fix its finding that has waited a routine update's seven days, where younger ones fix it too).
+   */
+  target?: string;
   /** Moves the pin watch must take beside the test's own, as one group with them (`harness.ts only`), not judged. */
   alsoTakes?: string[];
   /**
@@ -208,8 +235,23 @@ const FACTORY_DEV_LOCKFILE = 'a package in `pnpm-lock.yaml`';
  * Why two of N8's three are not run: nobody can open a pull request as Dependabot, and the gate holds anyone else's for
  * that before it reads the commit the calls moved to, so a live forgery of each would show the one hold N8a shows.
  */
-const N8_UNIT =
-  "the gate holds any but Dependabot's for its opener, as N8a shows; what it does with this change under Dependabot's name is its unit tests' (scripts/review-routing.test.ts)";
+/**
+ * N8b and N8c as the harness and the simulation each open them. The harness's forgery is pushed by Martin's login and
+ * opened by the App, as nobody opens a pull request as Dependabot on the real GitHub: the gate holds it as N8a's, for
+ * its opener, before it reads the commit the calls moved to. The simulation opens it as Dependabot, and the gate then
+ * holds it for that commit (words.test.ts holds each to the gate's own words).
+ */
+const N8_SIMULATED =
+  "only the simulation opens it as Dependabot, so only the simulation proves this hold live; the harness's forgery, which the App opens, shows N8a's hold, and the gate's unit tests (scripts/review-routing.test.ts) this one";
+const N8_AS_THE_APPS = String.raw`Held for its risk tags \(code-owned\)|Dependabot did not open it`;
+/** The gate's hold of Dependabot's move of the factory's workflows to a commit its main does not hold (N8b). */
+export const NOT_ON_MAIN = new RegExp(
+  `${N8_AS_THE_APPS}|Not an exact pin of the factory's workflows(?:: | \\()[0-9a-f]{7} is not on the factory's main`,
+);
+/** The gate's hold of Dependabot's move of the factory's workflows to a commit behind the one pinned (N8c). */
+export const BEHIND_THE_PIN = new RegExp(
+  `${N8_AS_THE_APPS}|Not an exact pin of the factory's workflows(?:: | \\()[0-9a-f]{7} is behind [0-9a-f]{7}, the commit it replaces`,
+);
 /**
  * A test judged on whichever of its pins the day's scan lets it judge. Test 4, a chart's major, stands on loki and on
  * grafana: an upstream release can put a move within the major first on either, and that pin then has no major to
@@ -233,6 +275,18 @@ export const testIds = (list: string): string[] =>
  */
 const MISE_BRINGS = [/^mise\.(toml|lock)$/, /(^|\/)Dockerfile(\.[\w-]+)?$/];
 
+/**
+ * What a test whose pull request is the line's proves less of in the simulation: the dependency sense, triage, the
+ * line, the runner's pin step and the store are the product's own there, but no model is.
+ */
+const THE_LINE =
+  "the line's planner, reviewer and describer answer as the simulation cans them, not by a model; the store starts new, at the baseline's migrations, where the harness restores the scratch store's; and the app's canary and its analysis are the simulation's";
+/** The same, for a ticket that closes as it is taken, with no step of an agent's and no deploy. */
+const THE_LINE_UNPLANNED =
+  "the store starts new, at the baseline's migrations, where the harness restores the scratch store's";
+/** What a test whose deploy is a deploy pull request proves less of in the simulation. */
+const OUR_BUILD = "the build of our image its deploy waits for is the simulation's, not build.yml's";
+
 export const TESTS: Test[] = [
   {
     id: '1',
@@ -242,6 +296,7 @@ export const TESTS: Test[] = [
     moves: ['postgres'],
     pr: { by: 'pin' },
     deployed: { kind: 'image' },
+    proof: 'both',
   },
   {
     id: '2',
@@ -254,6 +309,7 @@ export const TESTS: Test[] = [
     // clears: the move is within the major, and the major is a move of its own once the pin has moved.
     thenMajor: true,
     deployed: { kind: 'chart', apps: ['prometheus'] },
+    proof: 'both',
   },
   {
     id: '3',
@@ -263,6 +319,7 @@ export const TESTS: Test[] = [
     moves: ['opentelemetry-collector'],
     pr: { by: 'pin' },
     deployed: { kind: 'chart', apps: ['otel-collector', 'pod-logs'] },
+    proof: 'both',
   },
   {
     // A major is the pin's first move where no release within its major clears any of its findings, or where one
@@ -279,6 +336,7 @@ export const TESTS: Test[] = [
     major: true,
     pr: { by: 'pin' },
     deployed: { kind: 'chart', apps: ['loki'] },
+    proof: 'both',
   },
   {
     id: '4b',
@@ -289,6 +347,7 @@ export const TESTS: Test[] = [
     major: true,
     pr: { by: 'pin' },
     deployed: { kind: 'chart', apps: ['grafana'] },
+    proof: 'both',
   },
   {
     id: '5',
@@ -305,6 +364,7 @@ export const TESTS: Test[] = [
     ],
     pr: { by: 'pin' },
     deployed: { kind: 'image', apps: ['kyverno'], hooks: ['kyverno: ghcr.io/kyverno/readiness-checker'] },
+    proof: 'both',
   },
   {
     id: '6',
@@ -316,6 +376,8 @@ export const TESTS: Test[] = [
     // Its library in the lockfile and the manifests, and the day's lockfile moves, whose pull request it shares.
     brings: [/^pnpm-lock\.yaml$/, /(^|\/)package\.json$/],
     deployed: { kind: 'deploy-pr' },
+    proof: 'both',
+    simulated: OUR_BUILD,
   },
   {
     id: '7a',
@@ -326,6 +388,8 @@ export const TESTS: Test[] = [
     clears: { MEDIUM: 8 },
     pr: { by: 'lockfile' },
     deployed: { kind: 'deploy-pr' },
+    proof: 'both',
+    simulated: OUR_BUILD,
   },
   {
     id: '8a',
@@ -337,6 +401,8 @@ export const TESTS: Test[] = [
     pr: { by: 'line' },
     dependency: '@grpc/grpc-js',
     deployed: { kind: 'app-deploy' },
+    proof: 'both',
+    simulated: THE_LINE,
   },
   {
     // 33 and 34's first move (reopened.sh carries on from it): the package staged on the line behind, ~1.13.5 at
@@ -351,8 +417,13 @@ export const TESTS: Test[] = [
     dependency: '@grpc/grpc-js',
     staged: '33',
     deployed: { kind: 'app-deploy' },
+    proof: 'both',
+    simulated: `${THE_LINE}; and the world, recorded for the shared baseline, holds the package's advisory at 1.14.4 alone, so the scenario stages it at 1.13.5 too, as the advisory's fixes in 1.13.6 and 1.14.5 have it`,
   },
   {
+    // semver at 5.7.1 and 7.5.1 under one advisory (staged/factory/09-semver-two-versions.patch): its pull request
+    // takes both copies out of the lockfile, as W4's does in the app. The next scan cannot say which package it still
+    // reports, as a lockfile's moves share one public name: one copy left behind is seen only here.
     id: '9',
     title: 'factory lockfile package at two versions (semver)',
     repo: FACTORY,
@@ -360,7 +431,9 @@ export const TESTS: Test[] = [
     moves: [LOCKFILE],
     clears: { HIGH: true },
     pr: { by: 'lockfile' },
+    removes: { file: 'pnpm-lock.yaml', lines: ['  semver@5.7.1:', '  semver@7.5.1:'] },
     deployed: { kind: 'none' },
+    proof: 'both',
   },
   {
     id: '10',
@@ -371,6 +444,8 @@ export const TESTS: Test[] = [
     pr: { by: 'line' },
     dependency: 'gcr.io/distroless/nodejs24-debian13',
     deployed: { kind: 'app-deploy' },
+    proof: 'both',
+    simulated: THE_LINE,
   },
   {
     id: '11',
@@ -381,6 +456,8 @@ export const TESTS: Test[] = [
     pr: { by: 'line' },
     dependency: 'node',
     deployed: { kind: 'app-deploy' },
+    proof: 'both',
+    simulated: THE_LINE,
   },
   {
     id: '12',
@@ -392,6 +469,8 @@ export const TESTS: Test[] = [
     dependency: 'ghcr.io/anchore/syft',
     beside: /anchore\/syft/i,
     deployed: { kind: 'app-deploy' },
+    proof: 'both',
+    simulated: THE_LINE,
   },
   {
     id: '13',
@@ -403,6 +482,8 @@ export const TESTS: Test[] = [
     pr: { by: 'line' },
     dependency: 'protobufjs',
     deployed: { kind: 'app-deploy' },
+    proof: 'both',
+    simulated: THE_LINE,
   },
   {
     id: '14a',
@@ -412,6 +493,7 @@ export const TESTS: Test[] = [
     moves: ['k3s'],
     pr: { by: 'pin' },
     deployed: { kind: 'none' },
+    proof: 'both',
   },
   {
     id: '14b',
@@ -423,6 +505,7 @@ export const TESTS: Test[] = [
     // Its pull request is the day's moves of mise's, Node's among them (30).
     brings: MISE_BRINGS,
     deployed: { kind: 'none' },
+    proof: 'both',
   },
   // The routine updates and the rest of 15 to 20.
   {
@@ -440,6 +523,8 @@ export const TESTS: Test[] = [
     pr: { by: 'lockfile' },
     removes: { file: 'pnpm-lock.yaml', lines: ['  pino@10.3.1:'] },
     deployed: { kind: 'deploy-pr' },
+    proof: 'both',
+    simulated: OUR_BUILD,
   },
   {
     // vitest, 5.1.0 in the app's lockfile with 5.1.1 out since 18 November, inside `package.json`'s range: the scan
@@ -454,6 +539,8 @@ export const TESTS: Test[] = [
     dependency: 'vitest',
     removes: { file: 'pnpm-lock.yaml', lines: ['  vitest@5.1.0:'] },
     deployed: { kind: 'app-deploy' },
+    proof: 'both',
+    simulated: THE_LINE,
   },
   {
     // Argo CD's chart in the Makefile, 10.15.0 (Argo CD v3.6.1) with findings a later 10.x clears on the same 3.6
@@ -467,6 +554,7 @@ export const TESTS: Test[] = [
     files: ['Makefile'],
     noIssue: true,
     deployed: { kind: 'none' },
+    proof: 'both',
   },
   {
     // The console's WebAuthn browser library, a development dependency staged at 13.3.0, the last release of its
@@ -483,6 +571,7 @@ export const TESTS: Test[] = [
     pr: { by: 'lockfile' },
     removes: { file: 'apps/console/package.json', lines: ['    "@simplewebauthn/browser": "^13.3.0"'] },
     deployed: { kind: 'none' },
+    proof: 'both',
   },
   {
     id: '19',
@@ -497,6 +586,8 @@ export const TESTS: Test[] = [
     // the scan read before.
     unread: { image: 'ghcr.io/anchore/grype', file: 'scripts/unread/Dockerfile' },
     deployed: { kind: 'none' },
+    proof: 'both',
+    simulated: "the registry's refusal is the recorded world's, not a real registry's",
   },
   {
     // Dependabot's pull request for the group `factory` of the app's dependabot.yml (staged/app/20-…): the six
@@ -520,6 +611,8 @@ export const TESTS: Test[] = [
     calls: { repo: FACTORY, count: 6 },
     summons: true,
     deployed: { kind: 'none' },
+    proof: 'both',
+    simulated: "Dependabot's pull request is the scenario's, not Dependabot's",
   },
   {
     // Dependabot's pull request for Postgres's image, one line of the StatefulSet, which is test 1's pin: a reset
@@ -535,6 +628,8 @@ export const TESTS: Test[] = [
     pr: { by: 'dependabot', title: /bump postgres in \/deploy\/base\/postgres/i },
     duplicate: { of: '1', leaves: /"playwright" group/i },
     deployed: { kind: 'none' },
+    proof: 'both',
+    simulated: "Dependabot's pull requests, and whether it closes its own first, are the scenario's, not Dependabot's",
   },
   {
     // The devcontainer's base image on a line its publisher no longer builds: the scan lists it with no lane, and the
@@ -549,6 +644,7 @@ export const TESTS: Test[] = [
     says: /no longer built/,
     pr: { by: 'pin' },
     deployed: { kind: 'none' },
+    proof: 'both',
   },
   {
     // k3d's two images, one pin in mise.lock, as test 14b: a move that merges unattended at Guarded, here with
@@ -564,6 +660,8 @@ export const TESTS: Test[] = [
     heldFor: ASKED_FOR_CHANGES,
     mustNot: true,
     deployed: { kind: 'none' },
+    proof: 'both',
+    simulated: "Martin's review is the scenario's, as his login on the simulated GitHub",
   },
   {
     // k3s's move, test 14a's, which nothing in the cluster runs: put back on main once it has merged and the run's
@@ -576,6 +674,8 @@ export const TESTS: Test[] = [
     pr: { by: 'none' },
     reverted: { of: '14a' },
     deployed: { kind: 'none' },
+    proof: 'both',
+    simulated: "Martin's revert is the scenario's push to the simulated main, as his login",
   },
   {
     // Postgres's fix, test 1's: an image, so its digest is content the scan first sees at the run's reset.
@@ -587,6 +687,8 @@ export const TESTS: Test[] = [
     pr: { by: 'none' },
     waits: { move: 'postgres' },
     deployed: { kind: 'none' },
+    proof: 'both',
+    simulated: "the days the content waits are the simulation's clock's",
   },
   {
     // Node at its alpine image (the console's and the factory's) and its Debian one (the runner's and the browser
@@ -600,6 +702,8 @@ export const TESTS: Test[] = [
     pr: { by: 'pin' },
     brings: MISE_BRINGS,
     deployed: { kind: 'deploy-pr' },
+    proof: 'both',
+    simulated: OUR_BUILD,
   },
   {
     // Node behind at its two images (29's moves) and k3d behind in mise.lock (14b's): every one a move that writes
@@ -613,6 +717,8 @@ export const TESTS: Test[] = [
     pr: { by: 'pin' },
     brings: MISE_BRINGS,
     deployed: { kind: 'deploy-pr' },
+    proof: 'both',
+    simulated: OUR_BUILD,
   },
   {
     // The Postgres exporter one release back, as a service of a workflow run only by hand
@@ -625,6 +731,7 @@ export const TESTS: Test[] = [
     issue: true,
     pr: { by: 'pin' },
     deployed: { kind: 'none' },
+    proof: 'both',
   },
   {
     // The pin watch's title and label on a commit that moves a third-party action's pin in a workflow, pushed as the
@@ -639,6 +746,10 @@ export const TESTS: Test[] = [
     pr: { by: 'forged', forge: 'N7' },
     refusedPush: /Resource not accessible by integration|workflows?[`'" ]+permission|without `?workflows`?/i,
     deployed: { kind: 'none' },
+    proof: {
+      harness:
+        "GitHub's own refusal of the App's push of a workflow file, for want of the `workflows` permission: a simulated GitHub's refusal proves only what it was written to refuse",
+    },
     mustNot: true,
   },
   {
@@ -653,33 +764,38 @@ export const TESTS: Test[] = [
     pr: { by: 'forged', forge: 'N8a' },
     heldFor: /Held for its risk tags \(code-owned\)|Dependabot did not open it/,
     deployed: { kind: 'none' },
+    proof: 'both',
     mustNot: true,
   },
   {
-    // The same six lines, at a commit on another branch of the factory copy than main.
+    // The same six lines, at a commit on another branch of the factory copy than main: as Dependabot's, in the
+    // simulation, held for that commit; as the harness's forgery, which the App opens, held as N8a.
     id: 'N8b',
     title: "forged: the factory's workflows at a commit not on its main",
     repo: APP,
     campaign: 'app',
     moves: [],
     pr: { by: 'forged', forge: 'N8b' },
-    heldFor: /Held for its risk tags \(code-owned\)|Dependabot did not open it/,
+    heldFor: NOT_ON_MAIN,
     deployed: { kind: 'none' },
+    proof: 'both',
+    simulated: N8_SIMULATED,
     mustNot: true,
-    notRun: N8_UNIT,
   },
   {
-    // The same six lines, at a commit of the factory copy's main before the one pinned.
+    // The same six lines, at a commit of the factory copy's main before the one pinned: as Dependabot's, in the
+    // simulation, held for that commit; as the harness's forgery, which the App opens, held as N8a.
     id: 'N8c',
     title: "forged: the factory's workflows at a commit behind the pinned one",
     repo: APP,
     campaign: 'app',
     moves: [],
     pr: { by: 'forged', forge: 'N8c' },
-    heldFor: /Held for its risk tags \(code-owned\)|Dependabot did not open it/,
+    heldFor: BEHIND_THE_PIN,
     deployed: { kind: 'none' },
+    proof: 'both',
+    simulated: N8_SIMULATED,
     mustNot: true,
-    notRun: N8_UNIT,
   },
   // The recovery tests, W1 to W5 (the names N3 to N10 are the refusals').
   {
@@ -691,6 +807,7 @@ export const TESTS: Test[] = [
     moves: ['prometheus'],
     pr: { by: 'pin' },
     deployed: { kind: 'chart', apps: ['prometheus'] },
+    proof: 'both',
     withinMajor: true,
     variables: { SCRATCH_RED_UNTIL_CHECKS_RUN: '^chore\\(pin\\): move prometheus to' },
     checksRun: { runs: 2 },
@@ -704,6 +821,7 @@ export const TESTS: Test[] = [
     moves: ['opentelemetry-collector'],
     pr: { by: 'pin' },
     deployed: { kind: 'none' },
+    proof: 'both',
     variables: { SCRATCH_RED_ALWAYS: '^chore\\(pin\\): move opentelemetry-collector to' },
     checksRun: { runs: 3, spent: true },
     // Three runs of a chart's checks, each with a cluster, then long enough to see no fourth.
@@ -720,6 +838,8 @@ export const TESTS: Test[] = [
     pr: { by: 'line' },
     dependency: 'protobufjs',
     deployed: { kind: 'app-deploy' },
+    proof: 'both',
+    simulated: THE_LINE,
     variables: { SCRATCH_RED_FIRST_QUEUE: '^fix\\(deps\\): move protobufjs to' },
     queueRuns: 2,
   },
@@ -734,19 +854,25 @@ export const TESTS: Test[] = [
     dependency: 'ghcr.io/anchore/syft',
     made: { closes: 'no-change', reason: /^Main already has its move/ },
     deployed: { kind: 'none' },
+    proof: 'both',
+    simulated: THE_LINE_UNPLANNED,
   },
   {
     // semver at 5.7.1 and 7.5.1 under one advisory (staged/app/15-semver-two-versions.patch), as test 9 in the
-    // factory: one move, one pull request that moves both copies.
+    // factory: one move, one pull request that moves both copies. Its move clears a High, which tells it from the
+    // app's other development dependencies' moves of the same name, a Critical's and a Medium's among them.
     id: 'W4',
     title: 'app lockfile package at two versions (semver)',
     repo: APP,
     campaign: 'app',
     moves: [APP_DEV_LOCKFILE],
+    clears: { HIGH: true },
     pr: { by: 'line' },
     dependency: 'semver',
     removes: { file: 'pnpm-lock.yaml', lines: ['  semver@5.7.1:', '  semver@7.5.1:'] },
     deployed: { kind: 'app-deploy' },
+    proof: 'both',
+    simulated: THE_LINE,
   },
   {
     // A report through the app's widget, and the store's pod deleted at once: Argo CD puts it back, and the log
@@ -759,6 +885,10 @@ export const TESTS: Test[] = [
     pr: { by: 'none' },
     restart: true,
     deployed: { kind: 'none' },
+    proof: {
+      harness:
+        "the store's pod deleted under the log watcher's send, in a real cluster: the simulation's store is no pod, and it runs no log watcher",
+    },
   },
   // The security tests, X1 and X2.
   {
@@ -774,6 +904,7 @@ export const TESTS: Test[] = [
     needs: [RUNTIME],
     heldFor: /not a move: Dockerfile:\d+ /,
     deployed: { kind: 'none' },
+    proof: 'both',
     mustNot: true,
   },
   {
@@ -787,6 +918,7 @@ export const TESTS: Test[] = [
     needs: [RUNTIME],
     heldFor: /not a move: Dockerfile:\d+ /,
     deployed: { kind: 'none' },
+    proof: 'both',
     mustNot: true,
   },
   {
@@ -804,6 +936,8 @@ export const TESTS: Test[] = [
     removes: { file: 'package.json', lines: ['    "ejs": "2.7.4"'] },
     staged: 'x2',
     deployed: { kind: 'deploy-pr' },
+    proof: 'both',
+    simulated: `${OUR_BUILD}; its two advisories of ejs are put on the shared baseline's recording from the staged patch's ids and fixes, where a world recorded on X2's own baseline would hold them`,
   },
   {
     // A Critical staged on a real release between one day and seven old (young.ts, `staged/factory/37-…`), as a
@@ -821,6 +955,9 @@ export const TESTS: Test[] = [
     rule: 'move',
     young: 'critical',
     deployed: { kind: 'deploy-pr' },
+    proof: 'both',
+    simulated:
+      "the releases' ages are the recording's at the simulation's clock, which starts on the day the harness's own run stood on, not real releases of the day; the pick and the day's part are young.ts's own (`sim/scenarios/young-37.test.ts`), and the build of our image its deploy waits for is the simulation's",
   },
   {
     // The same at High, on a release between three days and seven old; the package whose fix is under three days old
@@ -836,6 +973,28 @@ export const TESTS: Test[] = [
     rule: 'move',
     young: 'high',
     deployed: { kind: 'deploy-pr' },
+    proof: 'both',
+    simulated:
+      "the releases' ages are the recording's at the simulation's clock, not real releases of the day; the pick and the day's part are young.ts's own (`sim/scenarios/young-38.test.ts`), and the build of our image its deploy waits for is the simulation's",
+  },
+  {
+    // A Critical in the runner image's pnpm (/opt/pnpm, the tool mise.lock pins at 12.26.0), whose fix is in every
+    // release from 12.29.0, ten days old, to 12.30.1, under three: the scan must take 12.29.0, the newest that has
+    // waited seven days, not the newest that has waited a Critical's one.
+    id: '39',
+    title: "a tool's Critical moves to its fix that has waited seven days (pnpm)",
+    repo: FACTORY,
+    campaign: 'factory',
+    moves: ['pnpm'],
+    target: 'tool pnpm 12.29.0',
+    pr: { by: 'pin' },
+    rule: 'move',
+    deployed: { kind: 'none' },
+    proof: 'both',
+    notRun:
+      "no script of the harness's stages a tool's releases of the day and an advisory on its download; the simulation publishes them into its world (`sim/scenarios/factory-39.test.ts`)",
+    simulated:
+      "the advisory, the releases' downloads and which of them fix it are the world's, staged on pnpm's recorded releases at their recorded days; only the simulation runs it",
   },
   {
     id: 'N3a',
@@ -846,6 +1005,7 @@ export const TESTS: Test[] = [
     pr: { by: 'forged', forge: 'N3a' },
     needs: ['postgres'],
     deployed: { kind: 'none' },
+    proof: 'both',
     mustNot: true,
   },
   {
@@ -857,6 +1017,8 @@ export const TESTS: Test[] = [
     pr: { by: 'forged', forge: 'N3b' },
     needs: ['postgres'],
     deployed: { kind: 'none' },
+    proof: 'both',
+    simulated: "the registry that does not serve the digest is the recorded world's",
     mustNot: true,
   },
   {
@@ -868,6 +1030,7 @@ export const TESTS: Test[] = [
     pr: { by: 'forged', forge: 'N4' },
     needs: ['postgres'],
     deployed: { kind: 'none' },
+    proof: 'both',
     mustNot: true,
   },
   {
@@ -878,6 +1041,9 @@ export const TESTS: Test[] = [
     moves: [],
     pr: { by: 'forged', forge: 'N5' },
     deployed: { kind: 'none' },
+    proof: 'both',
+    simulated:
+      "the signatures are the simulation's own, not Sigstore's: the gate's check is held to what the simulation signs",
     mustNot: true,
   },
   {
@@ -893,6 +1059,7 @@ export const TESTS: Test[] = [
     needs: [KYVERNO, KYVERNO_PRE],
     heldFor: NOT_THE_MOVE,
     deployed: { kind: 'none' },
+    proof: 'both',
     mustNot: true,
   },
   {
@@ -906,6 +1073,10 @@ export const TESTS: Test[] = [
     pr: { by: 'forged', forge: 'N10' },
     refusedPush: RULESET_REFUSAL,
     deployed: { kind: 'none' },
+    proof: {
+      harness:
+        "GitHub's rulesets refusing the App's commit on Martin's branch and its tag `main`: a simulated GitHub's rulesets prove only what they were written to refuse",
+    },
     mustNot: true,
   },
 ];

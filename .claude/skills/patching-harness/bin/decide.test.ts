@@ -8,9 +8,11 @@ import {
   baselineWords,
   besideWords,
   branchFits,
+  type ContentWait,
   certainFail,
   changesVerdict,
   clearsAs,
+  contentWaitOf,
   type DayRow,
   type DuplicateFacts,
   dayDueIn,
@@ -1482,6 +1484,52 @@ describe('content that waits a day', () => {
       /^no verdict: scan 1 neither lists postgres nor says it waits/,
     );
   });
+  it('reads the day the first scan says the wait ends against the days its fix’s rating waits', () => {
+    // A recorded run's first scan: Postgres's digest, which clears Highs, its sighting put back fourteen days.
+    const first = (until: string, clears: ContentWait['clears']) => ({
+      id: 1,
+      shown: 'waiting' as const,
+      createdAt: '2026-12-19T23:24:34Z',
+      wait: { until, clears },
+    });
+    const second = { id: 2, listed: true };
+    const highs = { CRITICAL: 0, HIGH: 31, MEDIUM: 27 };
+    const judged = (until: string, clears: ContentWait['clears'], seenDaysAgo: number | undefined = 14) =>
+      waitedVerdict({ move: 'postgres', first: first(until, clears), second, seenDaysAgo });
+    // Three days, less a daily scan's two hours of slack, from a sighting a minute after the run began.
+    expect(judged('2026-12-08T21:25:34Z', highs).pass).toBe(true);
+    expect(judged('2026-12-06T21:25:34Z', highs)).toEqual({
+      pass: false,
+      why: "scan 1 says postgres's content waits until 2026-12-06T21:25:34Z, 0.9 days from its sighting, where a fix that clears a High waits 3",
+    });
+    expect(judged('2026-12-06T21:25:34Z', { ...highs, CRITICAL: 1 }).pass).toBe(true);
+    expect(judged('2026-12-12T21:25:34Z', { MEDIUM: 2 }).pass).toBe(true);
+    expect(judged('2026-12-08T21:25:34Z', { MEDIUM: 2 }).why).toMatch(
+      /where a fix that clears nothing worse than a Medium waits 7$/,
+    );
+    // A run that does not know how far its sightings are put back, or a scan that says no day, reads no days.
+    expect(waitedVerdict({ move: 'postgres', first: first('2026-12-06T21:25:34Z', highs), second }).pass).toBe(true);
+    expect(
+      waitedVerdict({
+        move: 'postgres',
+        first: { ...first('', highs), wait: { clears: highs } },
+        second,
+        seenDaysAgo: 14,
+      }).pass,
+    ).toBe(true);
+  });
+  it('reads a scan’s wait for a move’s content from its document', () => {
+    const file = {
+      moves: [],
+      waiting: [
+        { name: 'postgres', why: 'no-better', until: 'x' },
+        { name: 'postgres', why: 'content', until: '2026-12-08T21:25:34Z', clears: { HIGH: 31 } },
+      ],
+    };
+    expect(contentWaitOf(file, 'postgres')).toEqual({ until: '2026-12-08T21:25:34Z', clears: { HIGH: 31 } });
+    expect(contentWaitOf(file, 'loki')).toBeUndefined();
+    expect(contentWaitOf({ moves: [] }, 'postgres')).toBeUndefined();
+  });
   it('fails when a pull request was opened for it before the second scan', () => {
     const verdict = waitedVerdict({
       move: 'postgres',
@@ -1629,6 +1677,15 @@ describe("what a baseline's scan lists, before a pass", () => {
     expect(appLockfileMove(line(clears({ HIGH: 1 }), DEV), 'no-critical')).toBe(false);
     expect(appLockfileMove(line(clears({})), 'no-critical')).toBe(false);
     expect(appLockfileMove(lockfile(LOCKFILE, clears({ HIGH: 2 })), 'no-critical')).toBe(false);
+    // Nor one of a package the image holds and the lockfile does not: the overlay's pin alone, which no lockfile move
+    // clears, and which the app's scan has listed beside 8a's since mid-December.
+    const imageAlone = line(clears({ MEDIUM: 1 }), 'a package in `deploy/overlays/local/image/kustomization.yaml`');
+    expect(
+      appLockfileMove(
+        { ...imageAlone, pins: [{ file: 'deploy/overlays/local/image/kustomization.yaml' }] },
+        'no-critical',
+      ),
+    ).toBe(false);
     expect(unlisted({ moves: [], lockfile: 'critical' }, { moves: [line(clears({ HIGH: 2 }))] })).toContain(
       'that clears a Critical',
     );

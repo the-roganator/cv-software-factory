@@ -24,17 +24,6 @@ export { MERGE_WAITING } from '../test/projection/support.ts';
 
 export const END = Date.parse((JSON.parse(lines.at(-1) ?? '{}') as { ts: string }).ts);
 
-/** #1335, the samples' vulnerable lockfile move: ten seconds before its issue opened, its package withheld. */
-export const MOVE_WITHHELD =
-  Date.parse(
-    lines
-      .map((line) => JSON.parse(line) as { work_item: string | null; type: string; ts: string })
-      .find((event) => event.work_item === '1335' && event.type === 'issue.opened')?.ts ?? '',
-  ) - 10_000;
-if (!Number.isFinite(MOVE_WITHHELD)) throw new Error('The samples have no issue opened for #1335');
-/** And at the samples' end, named from its issue, its pull request waiting for Martin's merge. */
-export const MOVE_NAMED = END;
-
 const fixtureLog = fileURLToPath(new URL('../test/fixture/log/events.ndjson', import.meta.url));
 const fixtureLines = readFileSync(fixtureLog, 'utf-8').trim().split('\n');
 

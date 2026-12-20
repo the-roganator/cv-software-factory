@@ -91,7 +91,7 @@ test.describe('a screenshot at full size', () => {
   });
 
   test('each unchanged page in the strip opens whole', async ({ page }) => {
-    await page.goto(consoleUrl({ item: '1262', sheet: true }));
+    await page.goto(consoleUrl({ item: '1282', sheet: true }));
     const thumbs = sheetOf(page).locator('.unchanged .thumbs').getByRole('button');
     await expect(thumbs).toHaveCount(4);
     await thumbs.nth(1).click();

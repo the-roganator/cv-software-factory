@@ -66,6 +66,7 @@ import {
 } from '../core/state.ts';
 import { clock, folded, type Line, printed, verdict } from '../core/verdict.ts';
 import {
+  byWorker,
   changesToAsk,
   changesWords,
   confirmMerges,
@@ -203,13 +204,15 @@ function graphql<T = any>(repo: string, query: string, vars: Record<string, numb
  */
 
 /**
- * For an app run with a test that ends as an issue of the worker's (24): the pin watch is told that test's move by
- * name and nothing else, in the ConfigMap the worker reads as it starts, which the run's restart of the worker then
- * gives it. An issue rolls nothing, so the factory copy stays at rest; its own scan lists no move of that name. The
- * next reset writes the ConfigMap from batch.env again.
+ * For an app run: the pin watch is told the moves of its tests by name, those the App makes (`pinWatchNames`) and one
+ * that ends as an issue of the worker's (24), and nothing else, in the ConfigMap the worker reads as it starts, which
+ * the run's restart of the worker then gives it. The names are no repository's: a move of the same name on the
+ * factory copy's scan is taken too (`factoryBusy` holds the copy at rest before the run). The next reset writes the
+ * ConfigMap from batch.env again.
  */
 function issueWatch(state: State, tests: Test[]) {
-  const names = [...new Set(tests.filter((t) => t.campaign === 'app' && t.issue).flatMap((t) => t.moves))];
+  const app = tests.filter((t) => t.campaign === 'app');
+  const names = [...new Set([...app.filter((t) => t.issue).flatMap((t) => t.moves), ...pinWatchNames(app)])];
   if (state.campaign !== 'app' || !names.length) return;
   const only = names.join(',');
   try {
@@ -1624,7 +1627,7 @@ async function run(state: State) {
   }
   // A stopped line queues no move and no workflow pin of Dependabot's: a run whose pull requests the worker queues,
   // and which gives the line no ticket of its own, has the line running with new work off, so it takes nothing.
-  const queues = tests.some((t) => (t.repo === FACTORY && t.pr.by !== 'none') || t.queuedBy === 'app');
+  const queues = tests.some((t) => (t.repo === FACTORY && t.pr.by !== 'none') || t.queuedBy === 'app' || byWorker(t));
   if (queues && !only?.dependency && !state.idledAt) {
     const line = sh(join(BIN, 'stop.sh'), ['running'], { cwd: BIN }).trim().split('\n').at(-1);
     state.idledAt = new Date().toISOString();

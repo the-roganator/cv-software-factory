@@ -291,8 +291,11 @@ const TOOLCHAIN_BRINGS = [
  * What a test whose pull request is the line's proves less of in the simulation: the dependency sense, triage, the
  * line, the runner's pin step and the store are the product's own there, but no model is.
  */
-const THE_LINE =
-  "the line's planner, reviewer and describer answer as the simulation cans them, not by a model; the store starts new, at the baseline's migrations, where the harness restores the scratch store's; and the app's canary and its analysis are the simulation's";
+/** What an app test whose pull request is the App's proves less of in the simulation. */
+const APP_DEPLOY =
+  "the store starts new, at the baseline's migrations, where the harness restores the scratch store's; and the app's canary and its analysis are the simulation's";
+/** The app's lockfile move of a package its image holds: the App's, by the scan's public name for it. */
+const APP_LOCKFILE = 'a package in `deploy/overlays/local/image/kustomization.yaml` and `pnpm-lock.yaml`';
 /** The same, for a ticket that closes as it is taken, with no step of an agent's and no deploy. */
 const THE_LINE_UNPLANNED =
   "the store starts new, at the baseline's migrations, where the harness restores the scratch store's";
@@ -407,12 +410,12 @@ export const TESTS: Test[] = [
     repo: APP,
     campaign: 'app',
     moves: [],
+    alsoTakes: [APP_LOCKFILE],
     lockfile: 'no-critical',
-    pr: { by: 'line' },
-    dependency: '@grpc/grpc-js',
+    pr: { by: 'lockfile' },
     deployed: { kind: 'app-deploy' },
     proof: 'both',
-    simulated: THE_LINE,
+    simulated: APP_DEPLOY,
   },
   {
     // 33 and 34's first move (reopened.sh carries on from it): the package staged on the line behind, ~1.13.5 at
@@ -422,13 +425,13 @@ export const TESTS: Test[] = [
     repo: APP,
     campaign: 'app',
     moves: [],
+    alsoTakes: [APP_LOCKFILE],
     lockfile: 'no-critical',
-    pr: { by: 'line' },
-    dependency: '@grpc/grpc-js',
+    pr: { by: 'lockfile' },
     staged: '33',
     deployed: { kind: 'app-deploy' },
     proof: 'both',
-    simulated: `${THE_LINE}; and the world, recorded for the shared baseline, holds the package's advisory at 1.14.4 alone, so the scenario stages it at 1.13.5 too, as the advisory's fixes in 1.13.6 and 1.14.5 have it`,
+    simulated: `${APP_DEPLOY}; and the world, recorded for the shared baseline, holds the package's advisory at 1.14.4 alone, so the scenario stages it at 1.13.5 too, as the advisory's fixes in 1.13.6 and 1.14.5 have it`,
   },
   {
     // semver at 5.7.1 and 7.5.1 under one advisory (staged/factory/09-semver-two-versions.patch): its pull request
@@ -451,11 +454,11 @@ export const TESTS: Test[] = [
     repo: APP,
     campaign: 'app',
     moves: ['gcr.io/distroless/nodejs24-debian13'],
-    pr: { by: 'line' },
-    dependency: 'gcr.io/distroless/nodejs24-debian13',
+    pr: { by: 'pin' },
+    brings: TOOLCHAIN_BRINGS,
     deployed: { kind: 'app-deploy' },
     proof: 'both',
-    simulated: THE_LINE,
+    simulated: APP_DEPLOY,
   },
   {
     id: '11',
@@ -463,11 +466,11 @@ export const TESTS: Test[] = [
     repo: APP,
     campaign: 'app',
     moves: ['node'],
-    pr: { by: 'line' },
-    dependency: 'node',
+    pr: { by: 'pin' },
+    brings: TOOLCHAIN_BRINGS,
     deployed: { kind: 'app-deploy' },
     proof: 'both',
-    simulated: THE_LINE,
+    simulated: APP_DEPLOY,
   },
   {
     id: '12',
@@ -475,12 +478,11 @@ export const TESTS: Test[] = [
     repo: APP,
     campaign: 'app',
     moves: ['ghcr.io/anchore/syft'],
-    pr: { by: 'line' },
-    dependency: 'ghcr.io/anchore/syft',
+    pr: { by: 'pin' },
     beside: /anchore\/syft/i,
     deployed: { kind: 'app-deploy' },
     proof: 'both',
-    simulated: THE_LINE,
+    simulated: APP_DEPLOY,
   },
   {
     // protobufjs's fix has waited the seven days every release waits, whatever it clears: a move. A Critical's fix
@@ -490,12 +492,12 @@ export const TESTS: Test[] = [
     repo: APP,
     campaign: 'app',
     moves: [],
+    alsoTakes: [APP_LOCKFILE],
     lockfile: 'critical',
-    pr: { by: 'line' },
-    dependency: 'protobufjs',
+    pr: { by: 'lockfile' },
     deployed: { kind: 'app-deploy' },
     proof: 'both',
-    simulated: THE_LINE,
+    simulated: APP_DEPLOY,
   },
   {
     id: '14a',
@@ -553,12 +555,11 @@ export const TESTS: Test[] = [
     campaign: 'app',
     moves: [APP_DEV_LOCKFILE],
     routine: true,
-    pr: { by: 'line' },
-    dependency: 'vitest',
+    pr: { by: 'lockfile' },
     removes: { file: 'pnpm-lock.yaml', lines: ['  vitest@5.1.0:'] },
     deployed: { kind: 'app-deploy' },
     proof: 'both',
-    simulated: THE_LINE,
+    simulated: APP_DEPLOY,
   },
   {
     // Argo CD's chart in the Makefile, 10.15.0 (Argo CD v3.6.1) with findings a later 10.x clears on the same 3.6
@@ -845,19 +846,19 @@ export const TESTS: Test[] = [
     watchMin: 100,
   },
   {
-    // Test 13's move, with its title check red the first time the merge queue tests its head.
+    // Test 13's move, the App's, with its title check red the first time the merge queue tests its head.
     id: 'W2',
     title: "the line's own pull request queued again",
     repo: APP,
     campaign: 'app',
     moves: [],
+    alsoTakes: [APP_LOCKFILE],
     lockfile: 'critical',
-    pr: { by: 'line' },
-    dependency: 'protobufjs',
+    pr: { by: 'lockfile' },
     deployed: { kind: 'app-deploy' },
     proof: 'both',
-    simulated: THE_LINE,
-    variables: { SCRATCH_RED_FIRST_QUEUE: '^fix\\(deps\\): move protobufjs to' },
+    simulated: APP_DEPLOY,
+    variables: { SCRATCH_RED_FIRST_QUEUE: '^chore\\(pin\\): ' },
     queueRuns: 2,
   },
   {
@@ -884,12 +885,11 @@ export const TESTS: Test[] = [
     campaign: 'app',
     moves: [APP_DEV_LOCKFILE],
     clears: { HIGH: true },
-    pr: { by: 'line' },
-    dependency: 'semver',
+    pr: { by: 'lockfile' },
     removes: { file: 'pnpm-lock.yaml', lines: ['  semver@5.7.1:', '  semver@7.5.1:'] },
     deployed: { kind: 'app-deploy' },
     proof: 'both',
-    simulated: THE_LINE,
+    simulated: APP_DEPLOY,
   },
   {
     // A report through the app's widget, and the store's pod deleted at once: Argo CD puts it back, and the log

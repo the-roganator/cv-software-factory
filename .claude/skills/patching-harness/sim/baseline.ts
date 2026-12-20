@@ -86,7 +86,12 @@ const LEFT_OUT = '.claude/skills/patching-harness';
  * `runner/stubs.ts`) and which the built baseline has written again for the copies' names (a lockfile move's mark,
  * a sealed state's bytes), so a change to one would not apply there.
  */
-const TESTS_LEFT_OUT = [':(exclude,glob)**/test/**', ':(exclude,glob)**/*.test.ts'];
+const TESTS_LEFT_OUT = [
+  ':(exclude,glob)**/test/**',
+  ':(exclude,glob)**/*.test.ts',
+  // The console's sample logs, which no simulated step reads, and which the copies' renames write again.
+  ':(exclude,glob)packages/samples/log/**',
+];
 
 const git = (cwd: string, args: string[], env: Record<string, string> = {}) =>
   execFileSync('git', args, {

@@ -1530,7 +1530,7 @@ export const clearsAs = (
 export const appLockfileMove = (move: FullMove, kind: 'critical' | 'no-critical') =>
   Boolean(move.lockfile) &&
   !isRoutine(move) &&
-  move.lane === 'line' &&
+  move.lane === 'worker' &&
   (move.pins ?? []).some((pin) => pin.file !== 'pnpm-lock.yaml') &&
   (move.pins ?? []).some((pin) => pin.file === 'pnpm-lock.yaml') &&
   (move.clears?.CRITICAL ?? 0) > 0 === (kind === 'critical');

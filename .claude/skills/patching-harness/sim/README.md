@@ -142,22 +142,19 @@ another repository the documentation does not say; the runner reads the caller's
 (`runner/gh-cli.ts`) answers `gh api` and `gh run download` from the fake, as the workflows and the harness's forge
 call them.
 
-**The app's runs.** An app's test runs on the line as the scratch cluster runs it (`app-campaign.ts`): the dependency
-sense, triage and the line in the simulation's own process, each the product's own (`orchestrator/app-workers.ts`), on
-the run's store; the runner's own `runner prepare` as the line's prepare pod, a process fenced as a step is, so the pins
-are the real pin step's; and the line's pull requests, merges and issues through the GitHub worker's door. What the
-line reads of a release is the simulation's own: the image's revision from its label in the world's registry, `main`'s
-history and the scan's moves through the worker, the deploy pin pull request the worker opens for the build of the
-merge, and the cluster's Rollout and canary. The planner, the reviewer and the describer answer canned (`orchestrator/
-line.ts`), as no model is called. The app copy calls the factory copy's workflows at the commit the code under test is,
-its `main` one commit past it, the app's own code under test (`SIM_APP_CHECKOUT`: that checkout's diff against
-baseline.env's `APP_FROM`, renamed and its tests left out, as the factory's) and a test's own set-up
-(`staged/app-<name>/`) committed on the app (`baseline.ts`'s `appSides`). The factory copy, at rest, has its scan dispatched once, as the sense reads both repositories. The app's
-checks, its build and Argo CD's sync of it take the app's times, which the harness's runs show (`APP_CHECK_MS`).
-
-**The prepare pod's git.** The product's runner gives each git it runs a configuration of its own (`GIT_CONFIG_COUNT`),
-which takes off the `insteadOf` that reads GitHub's URLs as the bare repositories: the pod's own `git` (`runner/pod/`)
-puts it back on the command line.
+**The app's runs.** An app's move is the App's, as the factory's is (`app-campaign.ts`): the app's scan's pins job makes
+it, and the GitHub worker's pin watch opens it and its pin queue queues it, each taking the run's tests' moves by name
+(`PIN_WATCH_ONLY`, which names no repository: a factory move of the same name is taken too). The dependency sense,
+triage and the line run in the simulation's own process, each the product's own (`orchestrator/app-workers.ts`), on
+the run's store: the sense reads both repositories and sends nothing, and the line takes no move, so every step it
+might start would need a model and fails, saying so (`orchestrator/line.ts`). What the cluster deploys is the
+simulation's own: the image's revision from its label in the world's registry, the deploy pin pull request the
+worker opens for the build of the merge, and the cluster's Rollout and canary. The app copy calls the factory copy's
+workflows at the commit the code under test is, its `main` one commit past it, the app's own code under test
+(`SIM_APP_CHECKOUT`: that checkout's diff against baseline.env's `APP_FROM`, renamed and its tests left out, as the
+factory's) and a test's own set-up (`staged/app-<name>/`) committed on the app (`baseline.ts`'s `appSides`). The
+factory copy, at rest, has its scan dispatched once, as the sense reads both repositories. The app's checks, its build
+and Argo CD's sync of it take the app's times, which the harness's runs show (`APP_CHECK_MS`).
 
 **The forgeries.** The harness's own forge (`bin/forge.ts`) makes them, unchanged, in a process fenced as a step is:
 its reads through that `gh` as Martin's login, the registry through the world's crane, and its writes to the fake as

@@ -105,7 +105,7 @@ const none = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
 describe('a routine move', () => {
   it('clears nothing, in a lane that moves it', () => {
     expect(isRoutine({ lane: 'worker', clears: none })).toBe(true);
-    expect(isRoutine({ lane: 'line', clears: none })).toBe(true);
+    expect(isRoutine({ lane: 'cluster', clears: none })).toBe(true);
     expect(isRoutine({ lane: 'worker', clears: { ...none, MEDIUM: 1 } })).toBe(false);
     expect(isRoutine({ lane: 'none', clears: none })).toBe(false);
   });
@@ -1705,14 +1705,14 @@ describe("what a baseline's scan lists, before a pass", () => {
   });
 
   it("tells the app's lockfile move in its image by whether it clears a Critical", () => {
-    const line = (c: ReturnType<typeof clears>, name = LOCKFILE) => lockfile(name, c, { lane: 'line' });
+    const line = (c: ReturnType<typeof clears>, name = LOCKFILE) => lockfile(name, c, { lane: 'worker' });
     expect(appLockfileMove(line(clears({ CRITICAL: 2 })), 'critical')).toBe(true);
     expect(appLockfileMove(line(clears({ HIGH: 2 })), 'critical')).toBe(false);
     expect(appLockfileMove(line(clears({ HIGH: 2 })), 'no-critical')).toBe(true);
-    // A development dependency's, a routine update and the worker's are none of them.
+    // A development dependency's, a routine update and one left to an issue are none of them.
     expect(appLockfileMove(line(clears({ HIGH: 1 }), DEV), 'no-critical')).toBe(false);
     expect(appLockfileMove(line(clears({})), 'no-critical')).toBe(false);
-    expect(appLockfileMove(lockfile(LOCKFILE, clears({ HIGH: 2 })), 'no-critical')).toBe(false);
+    expect(appLockfileMove(lockfile(LOCKFILE, clears({ HIGH: 2 }), { lane: 'issue' }), 'no-critical')).toBe(false);
     // Nor one of a package the image holds and the lockfile does not: the overlay's pin alone, which no lockfile move
     // clears, and which the app's scan has listed beside 8a's since mid-December.
     const imageAlone = line(clears({ MEDIUM: 1 }), 'a package in `deploy/overlays/local/image/kustomization.yaml`');

@@ -166,8 +166,9 @@ function recoveryFault(state: State, test: Test, seen: Seen, pull: Pull): string
     const other = tl.removals.filter((r) => !['failed_checks', 'merged'].includes(r.reason)).map((r) => r.reason);
     if (adds !== runs || failed !== runs - 1 || other.length)
       return `${tag} added to the queue ${adds} times, taken out ${failed} for failed checks${other.length ? ` and for ${other.join(', ')}` : ''}, not ${runs} and ${runs - 1}`;
+    // The line's own pull request is added by the line, which the store records; the App's by the worker alone.
     const heads = state.line?.enqueued ?? [];
-    if (heads.length !== runs || new Set(heads).size !== 1)
+    if (test.pr.by === 'line' && (heads.length !== runs || new Set(heads).size !== 1))
       return `${tag}: the store has the line add it ${heads.length} times, at ${[...new Set(heads)].map((h) => h.slice(0, 7)).join(', ')}, not ${runs} at one head`;
     if (tl.spentQueue.length) return `${tag} merged, yet it was said out of tries in the queue`;
   }

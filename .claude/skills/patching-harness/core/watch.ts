@@ -17,7 +17,7 @@ import {
   unreadMoves,
   watchRead,
 } from '../bin/decide.ts';
-import { APP_BOT, FACTORY, type Test } from './catalogue.ts';
+import { APP_BOT, type Test } from './catalogue.ts';
 import { pinMoves } from './observe.ts';
 import { fileOf, type Move, type Pull, type State } from './state.ts';
 import { decidedHeld, revertSettleMs, standsOnMove, verdict, verdictSoFar, workerWaits } from './verdict.ts';
@@ -73,8 +73,8 @@ export const dependabotNeeds = (tests: Test[]): { test: string; title: RegExp; a
 export const mustHold = (state: State, t: Test): boolean =>
   Boolean(t.mustNot || (t.major && !state.flags.includes('--lights-out')));
 
-/** A move the GitHub worker makes in the factory's repository, whose word on why a head waits the watch reads. */
-export const byWorker = (t: Test): boolean => t.repo === FACTORY && (t.pr.by === 'pin' || t.pr.by === 'lockfile');
+/** A move the GitHub worker makes, in either repository, whose word on why a head waits the watch reads. */
+export const byWorker = (t: Test): boolean => t.pr.by === 'pin' || t.pr.by === 'lockfile';
 
 /** Whether the watch reads the worker's log for these tests: for a move of the worker's, or a hold that is no forgery. */
 export const readsWorkerLog = (state: State, tests: Test[]): boolean =>

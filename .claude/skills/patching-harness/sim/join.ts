@@ -19,15 +19,13 @@ import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import { factoryFrom } from './baseline.ts';
 import type { GitHubState } from './github/github.ts';
 import { FakeGitHub, MARTIN } from './github/index.ts';
 import { baseInQueue, checkMs, standsOnBase } from './orchestrator/checks.ts';
-import type { RunProcess } from './orchestrator/line.ts';
 import type { BuiltImage, OrchestratorGitHub, OrchestratorRunner, OrchestratorWorld } from './orchestrator/needs.ts';
 import type { Wiring } from './orchestrator/simulation.ts';
 import type { GitHubEvent, HostHandler, SimClock } from './ports.ts';
@@ -40,9 +38,6 @@ import { spdxOf } from './world/tools/trivy.ts';
 import type { World } from './world/world.ts';
 
 const run = promisify(execFile);
-
-/** The prepare pod's own tools, first on its `PATH`: its git, which keeps GitHub's URLs on the bare repositories. */
-const POD_SHIMS = fileURLToPath(new URL('./runner/pod', import.meta.url));
 
 /** How often the fake GitHub's own clock work runs (the merge queue's timeouts): every virtual minute. */
 const GITHUB_TICK_MS = 60_000;
@@ -89,11 +84,6 @@ export interface Joined {
   runsOf(repo: string, workflow: string): RunDetail[];
   /** A run's artifact's file, as text, or undefined. */
   artifactText(repo: string, runId: number, artifact: string, file: string): string | undefined;
-  /**
-   * Runs a process as the line's prepare pod, fenced as a step is (the runner's `toolEnvironment`): the gateway for
-   * every host, the world's tools first on `PATH`, git's `insteadOf` to the bare repositories. The app's workers' `run`.
-   */
-  prepare: RunProcess;
 }
 
 /** The join: the `parts` the simulation is started with, and what it made, once it has. */
@@ -253,28 +243,6 @@ export function joinParts(options: JoinOptions): {
       },
       runsOf: (repo, workflow) =>
         runner.runs().filter((r) => r.repo === repo && r.workflow === `.github/workflows/${workflow}`),
-      prepare: (command, args, { env, cwd, signal }) =>
-        new Promise((resolve) => {
-          execFile(
-            command,
-            [...args],
-            {
-              cwd,
-              env: runner.toolEnvironment(
-                `prepare-${basename(cwd)}`,
-                repos.app,
-                { ...env, SIM_GIT_ROOT: dirname(dirname(github.gitDir(repos.app))) },
-                [POD_SHIMS],
-              ),
-              signal,
-              maxBuffer: 256 * 1024 * 1024,
-            },
-            (error, stdout, stderr) => {
-              const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
-              resolve({ code, stdout: String(stdout), stderr: String(stderr) });
-            },
-          );
-        }),
       artifactText: (repo, runId, artifact, file) => {
         const found = github
           .artifact(repo, runId, artifact)

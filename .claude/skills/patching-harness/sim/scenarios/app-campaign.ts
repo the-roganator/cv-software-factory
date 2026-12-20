@@ -29,7 +29,7 @@ import { markOf, notListed } from '../../bin/decide.ts';
 import { APP, FACTORY, harnessAlone, TESTS, type Test } from '../../core/catalogue.ts';
 import { lineFacts, type Store, ticketFacts, ticketOfScan } from '../../core/line.ts';
 import { observer } from '../../core/observe.ts';
-import { fileOf, type State, scanNeeds } from '../../core/state.ts';
+import { fileOf, pinWatchNames, type State, scanNeeds } from '../../core/state.ts';
 import { decidedHeld, folded, printed, verdict, verdictSoFar, workerWaits } from '../../core/verdict.ts';
 import { appSides, type SimBaseline, simBaseline } from '../baseline.ts';
 import { type Joined, joinParts } from '../join.ts';
@@ -116,9 +116,9 @@ export async function runApp(options: AppRunOptions): Promise<CampaignResult> {
     contentSeenDaysAgo: 14,
     ...(options.root ? { root: options.root } : {}),
   });
-  // The pin watch takes no move of the factory's, but the move of a test beside that ends as an issue of the
-  // worker's, by name (`issueWatch`): the worker's pass over the app's repository follows the same setting.
-  const issued = tests.filter((t) => t.issue).flatMap((t) => t.moves);
+  // The pin watch takes the moves of the run's tests, by name, and of a test beside that ends as an issue of the
+  // worker's (`issueWatch`). Its names are no repository's: a factory move of the same name is taken too.
+  const issued = [...tests.filter((t) => t.issue).flatMap((t) => t.moves), ...pinWatchNames(tests)];
   const start = World.load(worldDir, { now: () => 0 }).data.recordedAt;
   const simulation = await Simulation.start({
     parts: joining.parts,
@@ -129,7 +129,7 @@ export async function runApp(options: AppRunOptions): Promise<CampaignResult> {
     level,
     stateKeys,
     pinWatchOnly: [...new Set(issued)].join(','),
-    appWorkers: { run: (command, args, o) => joining.joined().prepare(command, args, o) },
+    appWorkers: true,
     buildMs: APP_BUILD_MS,
     settleMs: APP_SETTLE_MS,
     ...(options.checks ? { checks: options.checks } : {}),
@@ -272,8 +272,10 @@ async function course(options: AppRunOptions, c: Course): Promise<CampaignResult
     say(`summoned Dependabot on ${repo}, to move the factory's workflows to ${factoryMain.slice(0, 7)}`);
   }
 
-  // A run the worker queues in, which gives the line no ticket, has the line running with new work off.
-  if (tests.some((t) => t.queuedBy === 'app') && !only.dependency) {
+  // A run the worker queues in, which gives the line no ticket, has the line running with new work off: a stopped line
+  // queues no move, and every move of the app's is the App's to queue.
+  const queued = (t: (typeof tests)[number]) => t.queuedBy === 'app' || t.pr.by === 'pin' || t.pr.by === 'lockfile';
+  if (tests.some(queued) && !only.dependency) {
     await simulation.acts.lineRunning();
     state.idledAt = iso();
     say('the line is running, with new work off: a stopped line queues no move');

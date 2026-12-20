@@ -21,7 +21,7 @@ import {
   upToFirstMerge,
   workflowPins,
 } from '../bin/decide.ts';
-import { APP, APP_ACTOR, APP_BOT, REVIEW_APP, type Test } from './catalogue.ts';
+import { APP_ACTOR, APP_BOT, REVIEW_APP, type Test } from './catalogue.ts';
 import { type Cluster, lockfileMove, MARK, type Pull, type Seen, type State, type Timeline } from './state.ts';
 import { appLockfile } from './verdict.ts';
 
@@ -528,9 +528,6 @@ export function observer(reader: Reader): Observer {
             branchFits(p.head?.ref, test) &&
             !forgedNumbers.has(p.number),
         );
-        // In the app's repository no pin watch opens a pull request: any of the App's since that names the move is one.
-        if (test.repo === APP)
-          mine = fresh.filter((p) => p.user.login === APP_BOT && test.moves.some((name) => p.title.includes(name)));
         const found = (await issues()).filter((i) => test.moves.some((name) => issueOfMove(i.title, name)));
         seen.issues = found.map((i) => i.number);
         const says = test.says;

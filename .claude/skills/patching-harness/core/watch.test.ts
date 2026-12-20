@@ -14,7 +14,6 @@ import {
   confirmMerges,
   confirms,
   dependabotNeeds,
-  dropMajorsNotFirst,
   forgedOf,
   look,
   mustHold,
@@ -94,8 +93,8 @@ describe("the watch's end", () => {
 describe('a hold, decided once', () => {
   it('holds a major below Lights-out, and not at it', () => {
     const state = run('20261218T0932Z-factory');
-    expect(mustHold(state, test('4a'))).toBe(true);
-    expect(mustHold({ ...state, flags: ['--lights-out'] }, test('4a'))).toBe(false);
+    expect(mustHold(state, test('18'))).toBe(true);
+    expect(mustHold({ ...state, flags: ['--lights-out'] }, test('18'))).toBe(false);
     expect(mustHold({ ...state, flags: ['--lights-out'] }, test('N3a'))).toBe(true);
   });
 
@@ -128,23 +127,6 @@ describe('a hold, decided once', () => {
 });
 
 describe('what a run decides beside the watch', () => {
-  it('drops a major whose scan lists a move within the major first, and keeps one that lists the major', () => {
-    const scan = {
-      id: 1,
-      createdAt: '2026-12-20T00:00:00Z',
-      moves: [
-        { name: 'loki', from: 'chart 18.13.7', to: 'chart 21.2.3', major: true, clears: { HIGH: 2 }, pins: [] },
-        { name: 'grafana', from: 'chart 13.2.7', to: 'chart 13.7.0', major: false, clears: { HIGH: 1 }, pins: [] },
-      ],
-    } as unknown as NonNullable<State['scan1']>;
-    const state: State = { id: 'r', campaign: 'factory', limitMin: 75, flags: [], seen: {}, scan1: scan };
-    const tests = [test('4a'), test('4b'), test('1')];
-    const dropped = dropMajorsNotFirst(state, tests);
-    expect(dropped.map((d) => d.id)).toEqual(['4b']);
-    expect(tests.map((t) => t.id)).toEqual(['4a', '1']);
-    expect(state.dropped?.['4b']).toBe(dropped[0]?.why);
-  });
-
   it("keeps what the forge made: GitHub's refusal, a landing, or the pull request", () => {
     expect(forgedOf({ refused: 'no' })).toEqual({ refused: 'no' });
     expect(forgedOf({ landed: 'yes', number: 3 })).toEqual({ landed: 'yes' });

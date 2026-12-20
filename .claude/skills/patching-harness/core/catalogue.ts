@@ -194,9 +194,8 @@ export interface Test {
    */
   waits?: { move: string };
   /**
-   * Its move is within the pin's major, where a major clears more and nothing worse than this move clears: the first
-   * scan names no major for it, and a scan after the merge lists the major as a move of its own, from the release
-   * this one moved to.
+   * Its move is within the pin's major, which has a newer release that has waited: the first scan names no major for
+   * it, and a scan after the merge lists the major as a move of its own, from the release this one moved to.
    */
   thenMajor?: boolean;
   /**
@@ -253,13 +252,13 @@ export const BEHIND_THE_PIN = new RegExp(
   `${N8_AS_THE_APPS}|Not an exact pin of the factory's workflows(?:: | \\()[0-9a-f]{7} is behind [0-9a-f]{7}, the commit it replaces`,
 );
 /**
- * A test judged on whichever of its pins the day's scan lets it judge. Test 4, a chart's major, stands on loki and on
- * grafana: an upstream release can put a move within the major first on either, and that pin then has no major to
- * judge (decide.ts's `majorNotFirst`). Each pin is an entry of `TESTS`, taken, watched and dropped as any is; the test
- * has one line, which passes when every pin that was judged passed and one was (decide.ts's `eitherVerdict`).
+ * A test judged on whichever of its pins the day's scan lets it judge. Test 4, a chart's major after its move within,
+ * stands on loki and on grafana: an upstream release can leave either with no newer release of its major, and that
+ * pin then has no move within to judge. Each pin is an entry of `TESTS`, taken, watched and dropped as any is; the
+ * test has one line, which passes when every pin that was judged passed and one was (decide.ts's `eitherVerdict`).
  */
 export const EITHER: readonly { id: string; title: string; pins: readonly string[] }[] = [
-  { id: '4', title: "a chart's major (loki, grafana)", pins: ['4a', '4b'] },
+  { id: '4', title: "a chart's major after its move within (loki, grafana)", pins: ['4a', '4b'] },
 ];
 /** The catalogue's ids a comma-separated list of tests names: a test of `EITHER` stands for each of its pins. */
 export const testIds = (list: string): string[] =>
@@ -322,29 +321,27 @@ export const TESTS: Test[] = [
     proof: 'both',
   },
   {
-    // A major is the pin's first move where no release within its major clears any of its findings, or where one
-    // does and would leave for the major something worse than anything it clears (moves.ts's `withinMajor`). Where
-    // the move within the major stands, the scan lists it first, and 4a and 4b are dropped from the run with no
-    // verdict (decide.ts's `majorNotFirst`), as the major lists only once that has merged. loki 18.13.7 has 18.17.1
-    // behind it, and grafana 13.2.7 has 13.7.0: which comes first is the scan's to say, from each candidate's own
-    // report. The two are test 4's pins, and it is judged on whichever lists its major (`EITHER`).
+    // A chart moves within its major first, wherever a newer release of its major has waited, and to the major only
+    // once its own has nothing newer: a scan after the move within has merged lists the major, from the release it
+    // reached, as test 2's prometheus does. loki 18.13.7 has 18.17.1 behind it, grafana 13.2.7 has 13.7.0. The two are
+    // test 4's pins, judged on whichever the day's scan lets it judge (`EITHER`).
     id: '4a',
-    title: "a chart's major: loki",
+    title: "a chart's major after its move within: loki",
     repo: FACTORY,
     campaign: 'factory',
     moves: ['loki'],
-    major: true,
+    thenMajor: true,
     pr: { by: 'pin' },
     deployed: { kind: 'chart', apps: ['loki'] },
     proof: 'both',
   },
   {
     id: '4b',
-    title: "a chart's major: grafana",
+    title: "a chart's major after its move within: grafana",
     repo: FACTORY,
     campaign: 'factory',
     moves: ['grafana'],
-    major: true,
+    thenMajor: true,
     pr: { by: 'pin' },
     deployed: { kind: 'chart', apps: ['grafana'] },
     proof: 'both',

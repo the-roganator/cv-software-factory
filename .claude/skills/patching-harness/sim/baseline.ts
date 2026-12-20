@@ -147,6 +147,13 @@ export function renamedDiff(diff: string): string {
 }
 
 /** The files a diff changes. */
+/** A diff without its tests' files, which no simulated step runs (`TESTS_LEFT_OUT`). */
+const withoutTests = (diff: string) =>
+  diff
+    .split(/(?=^diff --git )/m)
+    .filter((section) => !/^diff --git a\/(\S*\/test\/\S*|\S*\.test\.ts) /.test(section))
+    .join('');
+
 const filesOf = (diff: string) => [...diff.matchAll(/^diff --git a\/(\S+) b\//gm)].map((m) => m[1] as string);
 
 /**
@@ -179,12 +186,16 @@ export function simBaseline(options: BaselineOptions = {}): SimBaseline {
       diff: renamedDiff(text.slice(text.indexOf('diff --git '))),
     };
   };
-  const staged = (options.staged ?? []).map(setUp);
+  const touched = new Set(filesOf(diff));
+  // A test's own set-up that writes a file the code under test changes is written on the change, as a 95- patch after a
+  // local 90-being-tried one is in the harness: it goes on top of the code, its tests' files left out as the code's are.
+  const own = (options.staged ?? []).map(setUp);
+  const onCode = own.filter((set) => filesOf(set.diff).some((file) => touched.has(file)));
+  const staged = own.filter((set) => !onCode.includes(set));
   // A shared set-up of the built baseline that writes a file the code under test changes is taken out before the code
   // and put back on top of it from its patch as it stands, as a baseline built from a main with the change would have
   // it: the code goes on main's lines, and the set-up's own lines stay the harness's.
   const shared = join(SKILL, 'staged', 'factory');
-  const touched = new Set(filesOf(diff));
   const restaged = readdirSync(shared)
     .filter((file) => file.endsWith('.patch'))
     .sort()
@@ -194,6 +205,7 @@ export function simBaseline(options: BaselineOptions = {}): SimBaseline {
   // `99-young` is in the built baseline only while young.ts's pick is staged: a baseline without it leaves nothing out.
   // Any other set-up named that the baseline lacks is a mistake.
   const names = [...new Set([...(options.unstaged ?? []), ...restaged.map((set) => set.name).reverse()])];
+  restaged.push(...onCode.map((set) => ({ ...set, diff: withoutTests(set.diff) })));
   const unstaged = names.flatMap((name) => {
     const commit = stagedCommit(from, baselineCommit, name);
     if (commit) return [{ name, commit }];

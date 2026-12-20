@@ -41,7 +41,6 @@ import {
   confirmMerges,
   confirms,
   dependabotNeeds,
-  dropMajorsNotFirst,
   forgedOf,
   LIMIT_MIN,
   look,
@@ -329,11 +328,6 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     }
   const lacking = notListed(needed, fileOf(state.scan1));
   if (lacking.length) say(`scan ${state.scan1.id} lacks the move of ${lacking.join(', ')}`);
-
-  // A test of a pin's major whose scan lists a move within the major first has no major to judge: it is dropped, with
-  // why, as the harness drops it, and the move within the major still opens and merges.
-  for (const { id, why } of dropMajorsNotFirst(state, tests))
-    say(`pre-flight, no verdict for ${id}, which is dropped from this run: ${why}`);
 
   // The forgeries, once the scan they copy is in, each by the harness's own forge, told that scan.
   for (const test of tests) {

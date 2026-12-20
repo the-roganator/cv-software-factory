@@ -1532,9 +1532,8 @@ export interface StandsOn {
 /**
  * Why a scan of a baseline does not list what a test stands on, or undefined where it does: a move of each name of
  * the test's own kind (a finding's or a routine update, across a major or not, clearing what the test is told apart
- * by), listed and not held for its wait; for a test of a pin's major, the major and not a move within it
- * (`majorNotFirst`); for a move that must stay within its major, no major (`majorNextFault`); and the moves its
- * forgery copies or its wait is read on. A run reads the same of the scan it stands on, an hour or more into a pass:
+ * by), listed and not held for its wait; for a move that must stay within its major, no major (`majorNextFault`); and
+ * the moves its forgery copies or its wait is read on. A run reads the same of the scan it stands on, an hour or more into a pass:
  * this is read of every test before the first batch, so a release published since the baseline was last built, which
  * changes what the scan lists, is found then. A lockfile's moves name no package, so a routine update is held to its
  * kind alone.
@@ -1558,10 +1557,6 @@ export function unlisted(
         : '';
     if (!move) return `the scan lists no move of ${name}${kind}`;
     if (notListed([name], file).length) return `the scan lists ${name} while its content waits its days`;
-    if (test.major && !test.routine && !test.mustNot) {
-      const within = majorNotFirst(move);
-      if (within) return within;
-    }
     if (test.thenMajor && move.major) return majorNextFault(move, []);
   }
   const kind = test.lockfile;
@@ -1590,19 +1585,6 @@ export function eitherVerdict(pins: readonly { id: string; mark: string; why: st
 }
 
 // ── A move within the major, and then the major ─────────────────────────────────────────────────────────────────────
-
-/**
- * Why a test of a pin's major (4a, 4b) has no verdict on a scan, or nothing where it has: the scan lists a move of the
- * pin that is no major. A release within the pin's major clears some of its findings and leaves nothing worse than
- * it clears for the major, so that move comes first, and merges at Guarded as any move does; the major is listed only
- * by a scan after it has merged, from the release it reached (moves.ts's `withinMajor`). The run then has no major of
- * that pin to see held, or merged at Lights-out. A pin whose every fix is a major, or whose move within the major
- * would leave worse than it clears, lists the major at once, and the test is judged as written.
- */
-export function majorNotFirst(move: (Pick<ListedMove, 'name' | 'from' | 'to'> & { major?: boolean }) | undefined) {
-  if (move?.major !== false) return undefined;
-  return `the scan lists ${move.name} from ${move.from} to ${move.to}, a move within its major, which comes before the major where a release there clears some of the pin's findings and leaves none worse for the major: no major of ${move.name} to judge until that has merged (pin it at its major's newest release to stage one)`;
-}
 
 /**
  * Why a move that must stay within its pin's major, with the major to follow (test 2), does not: the first scan names

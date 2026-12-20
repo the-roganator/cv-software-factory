@@ -275,34 +275,20 @@ describe('sightings', () => {
         seen: '2026-12-18T00:00:00Z',
         item: 'postgres:18.6',
         label: 'postgres:18.6',
-        waits: [
-          {
-            target: 'image 18.7-alpine3.24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-            from: '18.6',
-            seen: '2026-12-18T00:00:00Z',
-            day: '2026-12-21T00:00:00Z',
-          },
-        ],
       },
     ],
-    routine: [
-      {
-        name: 'pino',
-        from: '10.3.1',
-        to: 'version 10.4.0',
-        pins: [{ file: 'package.json', line: 5 }],
-        seen: '2026-12-18T06:00:00Z',
-      },
+    sighted: [
+      { what: `sha256:${'a'.repeat(64)}`, seen: '2026-12-18T00:00:00Z' },
+      { what: 'chart grafana 13.7.0', seen: '2026-12-18T06:00:00Z' },
     ],
   };
 
   it('moves what the scan saw back by days, the finding itself only when asked', () => {
     const aged = ageSightings(state, 3);
-    expect(aged.findings[0]?.waits?.[0]).toMatchObject({ seen: '2026-12-15T00:00:00Z', day: '2026-12-18T00:00:00Z' });
+    expect(aged.sighted.map((each) => each.seen)).toEqual(['2026-12-15T00:00:00Z', '2026-12-15T06:00:00Z']);
     expect(aged.findings[0]?.seen).toBe('2026-12-18T00:00:00Z');
-    expect(aged.routine?.[0]?.seen).toBe('2026-12-15T06:00:00Z');
     expect(ageSightings(state, 1, { findings: true }).findings[0]?.seen).toBe('2026-12-17T00:00:00Z');
-    expect(ageSightings(state, 1, { which: (t) => t.startsWith('version') }).findings[0]?.waits?.[0]?.seen).toBe(
+    expect(ageSightings(state, 1, { which: (what) => what.startsWith('chart ') }).sighted[0]?.seen).toBe(
       '2026-12-18T00:00:00Z',
     );
   });
@@ -310,6 +296,6 @@ describe('sightings', () => {
   it('ages a sealed state, which opens again with the same key for the same run', () => {
     const key = Buffer.from(newKey(), 'base64');
     const aged = ageSealedState(seal(state, key), key, 'o/r', '42', 2);
-    expect(open(aged, key, 'o/r', '42').routine?.[0]?.seen).toBe('2026-12-16T06:00:00Z');
+    expect(open(aged, key, 'o/r', '42').sighted[1]?.seen).toBe('2026-12-16T06:00:00Z');
   });
 });

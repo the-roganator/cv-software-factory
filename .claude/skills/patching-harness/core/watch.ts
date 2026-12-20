@@ -13,8 +13,6 @@ import {
   holdDecided,
   issueOfMove,
   majorNextFault,
-  majorNotFirst,
-  moveFits,
   PIN_PASS_LIMIT_MS,
   unreadMoves,
   watchRead,
@@ -203,23 +201,6 @@ export function look(state: State, tests: Test[], at: { now: number; log: string
   return looked;
 }
 
-/**
- * A test of a pin's major whose scan lists a move within the major first has no major to judge: each is dropped from
- * the run's tests into `state.dropped`, with why, and the run's other tests go on. The move within the major still
- * opens and merges, as test 2's does. What was dropped, to be said.
- */
-export function dropMajorsNotFirst(state: State, tests: Test[]): { id: string; why: string }[] {
-  const dropped: { id: string; why: string }[] = [];
-  for (const t of tests.filter((t) => t.major && !t.routine && !t.mustNot && !state.dropped?.[t.id])) {
-    const why = majorNotFirst((state.scan1?.moves ?? []).find((m) => t.moves.includes(m.name) && moveFits(m, t)));
-    if (!why) continue;
-    state.dropped = { ...state.dropped, [t.id]: why };
-    tests.splice(tests.indexOf(t), 1);
-    dropped.push({ id: t.id, why });
-  }
-  return dropped;
-}
-
 /** What the forge said it made, as a run keeps it: its pull request and head, or GitHub's refusal of the push. */
 export function forgedOf(made: {
   number?: unknown;
@@ -328,13 +309,16 @@ export function revertWatchOver(state: State, now: number): boolean {
 }
 
 /**
- * Test 2's major, when it needs a later scan: the confirming scan does not list it (its content was first seen by that
- * scan, and waits), so one more scan reads the state that one left. A run that has scanned again already (test 27)
- * reads that scan. The move the major follows, or undefined.
+ * The major a move within its major is followed by (2, 4a, 4b), when it needs a later scan: the confirming scan does
+ * not list it (its content was first seen by that scan, and waits), so one more scan reads the state that one left,
+ * once every such move of the run has deployed. A run that has scanned again already (test 27) reads that scan. The
+ * first move with no major yet, or undefined.
  */
 export function majorToFollow(state: State, tests: Test[]): Move | undefined {
-  const test = tests.find((t) => t.thenMajor);
-  const first = test ? state.seen[test.id]?.moves[0] : undefined;
-  if (!test || !first || !state.scan2?.moves || state.scan3 || !state.seen[test.id]?.deployedAt) return undefined;
-  return majorNextFault(first, [fileOf(state.scan2)]) ? first : undefined;
+  if (!state.scan2?.moves || state.scan3) return undefined;
+  const firsts = tests.filter((t) => t.thenMajor).flatMap((t) => state.seen[t.id]?.moves[0] ?? []);
+  if (!firsts.length || tests.some((t) => t.thenMajor && state.seen[t.id]?.moves[0] && !state.seen[t.id]?.deployedAt))
+    return undefined;
+  const scan2 = fileOf(state.scan2);
+  return firsts.find((first) => majorNextFault(first, [scan2]) !== undefined);
 }

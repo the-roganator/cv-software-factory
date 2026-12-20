@@ -1,17 +1,16 @@
-Fault: the scan's move of a pin clears every result it has, a major's too, so a chart with a fix within its major moves to the major, which Guarded holds.
-Tests: 2
+Fault: a fix is looked for on another major's releases before the pin's own line, so a chart whose own major has a fix moves to the major first, which Guarded holds.
+Tests: 2, 4
 Catches: 2
 
-diff --git a/apps/factory/src/vulnerabilities/moves.ts b/apps/factory/src/vulnerabilities/moves.ts
-index 2feff251..32542786 100644
---- a/apps/factory/src/vulnerabilities/moves.ts
-+++ b/apps/factory/src/vulnerabilities/moves.ts
-@@ -234,7 +234,7 @@ export function withinMajor<T>(
-     return target?.kind === 'version' && each.kind === 'lockfile' && isMajor(target, each.from);
-   };
-   const within = group.filter((each) => !crosses(each));
--  if (!within.length) return group;
-+  if (within.length >= 0) return group;
-   const judged = (list: T[]) => list.map((one) => of(one).each);
-   const forChartsMajor = group.filter((one) => crosses(one) && of(one).target?.kind === 'chart');
-   return worst(judged(forChartsMajor)) < worst(judged(within)) ? group : within;
+diff --git a/apps/factory/src/vulnerabilities/kinds/wait.ts b/apps/factory/src/vulnerabilities/kinds/wait.ts
+--- a/apps/factory/src/vulnerabilities/kinds/wait.ts
++++ b/apps/factory/src/vulnerabilities/kinds/wait.ts
+@@ -49,7 +49,7 @@ export async function fixOf<R extends Newer>(
+   now: number,
+   clears: (release: R) => boolean | Promise<boolean>,
+ ): Promise<R | undefined> {
+-  for (const line of [newestFirst.filter((each) => !each.major), newestFirst.filter((each) => each.major)]) {
++  for (const line of [newestFirst.filter((each) => each.major), newestFirst.filter((each) => !each.major)]) {
+     const to = line.find((each) => hasWaited(each.day, now));
+     if (to && (await clears(to))) return to;
+     // A release with no day its registry gives never comes due.

@@ -38,7 +38,6 @@ import {
   majorBranch,
   majorNext,
   majorNextFault,
-  majorNotFirst,
   markOf,
   movedUnder,
   moveFits,
@@ -1686,8 +1685,7 @@ describe("what a baseline's scan lists, before a pass", () => {
     expect(unlisted({ moves: [], waits: { move: 'postgres' } }, waiting)).toBe('the scan lists no move of postgres');
   });
 
-  it("names a major's test whose pin lists a move within its major first, and a move within it that lists a major", () => {
-    expect(unlisted({ moves: ['loki'], major: true }, file)).toContain('a move within its major');
+  it('names a move that must stay within its major whose scan lists the major', () => {
     expect(unlisted({ moves: ['grafana'], thenMajor: true }, file)).toContain('names a major for grafana');
   });
 
@@ -1836,26 +1834,6 @@ describe('a move within the major, and then the major', () => {
     expect(
       majorNextFault(first, [{ id: 2, moves: [{ ...major, major: false, to: 'chart prometheus 29.50.0' }] }]),
     ).toMatch(/which is no major/);
-  });
-});
-
-describe('a test of a pin’s major, on a scan that lists a move within the major first', () => {
-  it('has a verdict where the scan lists the major: every fix of the pin is one, or the rest would leave worse', () => {
-    expect(majorNotFirst({ name: 'loki', from: '18.13.7', to: 'chart loki 21.6.0 (a major)', major: true })).toBe(
-      undefined,
-    );
-    expect(
-      majorNotFirst({ name: 'grafana', from: '13.2.7', to: 'chart grafana 14.6.0 (a major)', major: true }),
-    ).toBeUndefined();
-    // No move of the pin at all is another fault, and the verdict's to say.
-    expect(majorNotFirst(undefined)).toBeUndefined();
-  });
-
-  it('has none where a release within the major clears some of its findings and leaves none worse: that move comes first, and merges', () => {
-    const why = majorNotFirst({ name: 'loki', from: '18.13.7', to: 'chart loki 18.17.1', major: false });
-    expect(why).toContain('the scan lists loki from 18.13.7 to chart loki 18.17.1, a move within its major');
-    expect(why).toContain('leaves none worse for the major');
-    expect(why).toContain('no major of loki to judge until that has merged');
   });
 });
 

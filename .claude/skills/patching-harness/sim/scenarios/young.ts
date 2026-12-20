@@ -67,7 +67,7 @@ const HELD_LIMIT_MIN = 30;
 
 /** Which of young.ts's reads gives the test's line, and its title, as TESTS.md has it. */
 const READS = {
-  held: { test: '35', title: 'a routine update younger than the wait is held' },
+  held: { test: '35', title: 'a routine update younger than the wait is no move and no pull request' },
   exact: { test: '36', title: 'a routine update beside an entry younger than the wait' },
   fix: { test: '', title: 'the day’s part, as young.ts moved reads it' },
 } as const;

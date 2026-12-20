@@ -6,7 +6,7 @@ import {
   type Sources,
   stateOf,
 } from '../../../../apps/factory/src/vulnerabilities/deadlines.ts';
-import { type Policy, recorded, routine } from '../../../../apps/factory/src/vulnerabilities/kinds/wait.ts';
+import { type Policy, routine } from '../../../../apps/factory/src/vulnerabilities/kinds/wait.ts';
 import { moves, movesFile, pinsOf, waiting } from '../../../../apps/factory/src/vulnerabilities/moves.ts';
 import { movesOf, sealedDay } from '../../../../apps/factory/src/vulnerabilities/read-moves.ts';
 import type { Finding } from '../../../../apps/factory/src/vulnerabilities/sarif.ts';
@@ -758,7 +758,6 @@ async function scanned(name: string, range: string, version: string, body: NpmAn
     targets: handoff.targets,
     kinds: judged.kinds,
     policy,
-    last: undefined,
     taken: pinsOf(moves(judged.judged, context)),
     now,
   });
@@ -768,10 +767,7 @@ async function scanned(name: string, range: string, version: string, body: NpmAn
   );
   const key = readKey(newKey());
   const state = open(
-    seal(
-      stateOf(REPOSITORY, RUN, [], [], sealedDay(file, list, [], judged.judged), recorded(listing.records, list)),
-      key,
-    ),
+    seal(stateOf(REPOSITORY, RUN, [], [], sealedDay(file, list, [], judged.judged), judged.sightings.kept(false)), key),
     key,
     REPOSITORY,
     RUN,
@@ -795,7 +791,6 @@ describe('the verdict, on a state the scan’s own code wrote', () => {
     const made = await scanned(PICK.package, PICK.range, PICK.pin.version, ELECTRON, NOW + HOUR, THREE);
     expect(made.counts).toMatchObject({ pins: 1, listed: 0, waiting: 1 });
     expect(made.file.moves).toEqual([]);
-    expect(made.state.routine).toEqual([]);
     expect(packageMoves(made.state.day, PICK.package)).toEqual([]);
     expect(heldVerdict(readOf(PICK, made))).toMatchObject({
       word: 'PASS',
@@ -1159,12 +1154,11 @@ async function scannedFix(pick: FixPick, now: number) {
     targets: handoff.targets,
     kinds: judged.kinds,
     policy,
-    last: undefined,
     taken: pinsOf(moves(judged.judged, context)),
     now,
   });
   const list = moves(judged.judged, context, listing.behind);
-  const waits = waiting(judged.judged, judged.held, listing.waits);
+  const waits = waiting(judged.judged, judged.held);
   const file = JSON.parse(JSON.stringify(movesFile(list, context, RUN, [], undefined, undefined, undefined, waits)));
   const tags = new Map<string, { index: number; run: string }>();
   for (const [index, move] of list.entries())
@@ -1179,8 +1173,7 @@ async function scannedFix(pick: FixPick, now: number) {
         judged.rows,
         tagged,
         sealedDay(file, list, waits, judged.judged),
-        recorded(listing.records, list),
-        judged.waits,
+        judged.sightings.kept(false),
       ),
       key,
     ),

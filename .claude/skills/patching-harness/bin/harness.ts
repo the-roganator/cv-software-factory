@@ -71,7 +71,6 @@ import {
   confirmMerges,
   confirms,
   dependabotNeeds,
-  dropMajorsNotFirst,
   forgedOf,
   LIMIT_MIN,
   look,
@@ -1605,12 +1604,6 @@ async function run(state: State) {
       state,
       `scan ${state.scan1.id} lacks the move of ${absent.join(', ')}${said.length ? `; it warns: ${said.join(' | ')}` : ', and warns of none of them by name'}`,
     );
-  }
-  // A test of a pin's major whose scan lists a move within the major first has no major to judge: it is dropped,
-  // with why, and the run's other tests go on. The move within the major still opens and merges, as test 2's does.
-  for (const { id, why } of dropMajorsNotFirst(state, tests)) {
-    say(state, `pre-flight, no verdict for ${id}, which is dropped from this run: ${why}`);
-    save(state);
   }
   if (!state.pods0) {
     say(state, `the clock starts at scan ${state.scan1.id}, ${state.scan1.createdAt}`);

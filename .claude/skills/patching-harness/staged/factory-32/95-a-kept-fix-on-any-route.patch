@@ -1,18 +1,18 @@
-# Test 32, an issue a later held target ends: the scan keeps a fix the last run gave on whatever route this run takes, as it did before fitsRoute, so the scan after a lockfile's move puts the package's versions on Playwright's pin and the watch has an issue to open. Written on the scan as the kinds' homes left it (`fitsRoute` is `kinds/kinds.ts`'s), so it follows that change: named to sort after a local 90-being-tried.patch while the baseline's main has not got it.
+# Test 32, an issue a later held target ends: the scan keeps a fix the last run gave on whatever route this run takes, as it did before fitsRoute, so the scan after a lockfile's move puts the package's versions on Playwright's pin and the watch has an issue to open. Written on the change being tried (refactor/patching-simplify, the kinds' one list), so the simulation puts it on top of the code under test, and the harness after a local 90-being-tried.patch that brings it.
 diff --git a/apps/factory/src/vulnerabilities/deadlines.ts b/apps/factory/src/vulnerabilities/deadlines.ts
-index 974c6363..a3700946 100644
+index 724cbd6..cb511ab 100644
 --- a/apps/factory/src/vulnerabilities/deadlines.ts
 +++ b/apps/factory/src/vulnerabilities/deadlines.ts
-@@ -90,7 +90,7 @@ import {
+@@ -78,7 +78,7 @@ import {
    time,
    Unanswered,
  } from './kinds/answers.ts';
 -import { fitsRoute, kindsOf, type Route } from './kinds/kinds.ts';
 +import { kindsOf } from './kinds/kinds.ts';
  import type { Found, Where } from './kinds/release.ts';
- import { waited } from './kinds/wait.ts';
+ import { type Listing, routine, summary as routineSummary, type Sightings, sightings, waited } from './kinds/wait.ts';
  import { counted, dayOf, type MemoCount, memoised, readMemo, writeMemo } from './memo.ts';
-@@ -268,8 +268,6 @@ export async function installable(
+@@ -248,8 +248,6 @@ export async function installable(
    /** What each result's kind found for it: its release, those its fix is chosen among, or why it has none. */
    const found: (Found | undefined)[] = findings.map(() => undefined);
    const places: Where[] = [];
@@ -21,7 +21,7 @@ index 974c6363..a3700946 100644
    // A source that does not answer costs the results that asked it and no others: each is left with no fix of this
    // run's, so it keeps the one the last run gave it (`fixesOf`).
    await pool(
-@@ -277,7 +275,6 @@ export async function installable(
+@@ -257,7 +255,6 @@ export async function installable(
        try {
          const placed = kinds.placed(finding);
          places[index] = placed.where;
@@ -29,25 +29,24 @@ index 974c6363..a3700946 100644
          found[index] = await placed.fix();
        } catch (error) {
          if (!(error instanceof Unanswered)) throw error;
-@@ -356,7 +353,6 @@ export async function installable(
+@@ -327,7 +324,6 @@ export async function installable(
+     missed,
+     /** Each result whose pin's releases were refused as no better than the pin, by its index. */
      refused: found.map((each) => each !== undefined && 'refused' in each),
-     /** Each fix whose wait counts from the scan's first sight of it, which the state keeps (state.ts's `contentWaits`). */
-     sighted,
 -    routes,
      listed,
    };
  }
-@@ -949,13 +945,12 @@ export async function assess(
-       waits[index] = waits[index]?.filter((each) => each.target !== targetText(target));
-     }),
-   );
+@@ -874,12 +870,12 @@ export async function assess(
+   const seens = read.state
+     ? seenIn(findings, handoff.targets, read.state, now)
+     : seen(findings, handoff.targets, read.ours ?? [], now, time(handoff.started));
 -  // A fix the last run gave stands only where this run did not refuse the pin's releases as no better than the pin,
 -  // and where the route this run takes to the result's fix gives one of its kind (`fitsRoute`); and, where this run
--  // has no target of its own that is installable today, the content's wait counted, only while its registry still has
--  // its release: asked after the wait, which may put this run's own off.
+-  // has no target of its own that is installable today, only while its registry still has its release.
 +  // A fix the last run gave stands only where this run did not refuse the pin's releases as no better than the pin;
-+  // and, where this run has no target of its own that is installable today, the content's wait counted, only while
-+  // its registry still has its release: asked after the wait, which may put this run's own off.
++  // and, where this run has no target of its own that is installable today, only while its registry still has its
++  // release.
    const states = await Promise.all(
      stood.map(async (state, index) => {
 -      if (!state || found.refused[index] || !fitsRoute(found.routes[index], state.target)) return undefined;
@@ -56,10 +55,10 @@ index 974c6363..a3700946 100644
        const own = found.fixes[index] !== undefined && day !== undefined && day <= now;
        return own || (await found.listed(index, state.target)) ? state : undefined;
 diff --git a/apps/factory/src/vulnerabilities/kinds/kinds.ts b/apps/factory/src/vulnerabilities/kinds/kinds.ts
-index 5bbffcfb..74c6de4d 100644
+index 7dfb02e..0319e64 100644
 --- a/apps/factory/src/vulnerabilities/kinds/kinds.ts
 +++ b/apps/factory/src/vulnerabilities/kinds/kinds.ts
-@@ -27,25 +27,6 @@ export type Route = 'npm' | 'node' | 'image' | 'tool' | 'none';
+@@ -26,25 +26,6 @@ export type Route = 'npm' | 'node' | 'image' | 'tool' | 'none';
  /** Trivy's types of an npm package. */
  const NPM_TYPES = new Set(['pnpm', 'npm', 'yarn', 'node-pkg']);
  
@@ -86,11 +85,11 @@ index 5bbffcfb..74c6de4d 100644
  export interface Reading {
    /** The results the scan found, and the targets it read. */
 diff --git a/apps/factory/test/vulnerabilities/deadlines.test.ts b/apps/factory/test/vulnerabilities/deadlines.test.ts
-index 8f3d50d9..c64242ed 100644
+index a03f3fc..c806f51 100644
 --- a/apps/factory/test/vulnerabilities/deadlines.test.ts
 +++ b/apps/factory/test/vulnerabilities/deadlines.test.ts
-@@ -897,27 +897,6 @@ describe('an image’s fix', () => {
-       expect(asked).toEqual(['image gcr.io/distroless/nodejs24-debian13:nonroot']);
+@@ -872,27 +872,6 @@ describe('an image’s fix', () => {
+       ]);
      });
  
 -    it('drops the npm fix the last run kept once its lockfile no longer resolves the image’s copy: no base moves for it', async () => {

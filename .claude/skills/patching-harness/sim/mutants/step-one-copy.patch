@@ -1,4 +1,4 @@
-Fault: the pin step no longer holds a move whose copy stays below its own line's fix, so a copy a parent keeps vulnerable is made and merged (the override hold of 3a3cd153 taken out).
+Fault: the pin step no longer holds a move whose copy stays below its own line's fix, so a copy a parent keeps vulnerable is made and merged (the override hold of 3a3cd153 taken out). Missed by design: no test has a parent that holds a copy below its fix, and Martin ruled (20 Dec) the pin step's unit test (apps/runner/test/pins.test.ts) enough.
 Tests: 6, 7a, 9
 Catches: 9
 

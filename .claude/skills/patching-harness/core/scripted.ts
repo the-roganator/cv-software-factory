@@ -72,8 +72,11 @@ export const SCRIPTED: Scripted[] = [
       "the line's planner, reviewer and describer answer as the simulation cans them, and its store starts new",
   },
   {
+    // Martin's words (20 Dec): the scan keeps no record of a package's release that waits, so 35 is no move of the
+    // package that day, no pull request of the App's carrying it, the pin in the baseline's lockfile, and npm answered
+    // the scan for every pin.
     id: '35',
-    title: 'a routine update younger than the wait is held',
+    title: 'a routine update younger than the wait is no move and no pull request',
     script: '`young.ts held`',
     scenario: 'young-35.test.ts',
     rules: "bin/young.ts's pick and `heldVerdict`",

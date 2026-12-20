@@ -328,6 +328,21 @@ describe('a push through the gateway', () => {
   });
 });
 
+describe('the rulesets', () => {
+  it('updates a ruleset by the fields given, as `rulesets.sh` sends enforcement alone', async () => {
+    const martin = w.gh.as('mrogan');
+    const [first] = (await martin('GET', `/repos/${FACTORY}/rulesets`)).body as { id: number }[];
+    const path = `/repos/${FACTORY}/rulesets/${first?.id}`;
+    const before = (await martin('GET', path)).body as Record<string, unknown>;
+    expect(before.enforcement).toBe('active');
+    expect((await martin('PUT', path, { enforcement: 'disabled' })).status).toBe(200);
+    const after = (await martin('GET', path)).body as Record<string, unknown>;
+    expect(after).toMatchObject({ name: before.name, target: before.target, enforcement: 'disabled' });
+    expect(after.rules).toEqual(before.rules);
+    expect((await martin('PUT', path, { name: '' })).status).toBe(422);
+  });
+});
+
 describe('Dependabot', () => {
   it('opens a pull request from its branch, rebases it on main, and hears what is asked of it', async () => {
     const pull = w.gh.dependabot.open(APP, {

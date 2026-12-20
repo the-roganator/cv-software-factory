@@ -16,8 +16,8 @@
  *
  * The rule, the first that holds: `martin-opened`, `martin-approved-head`, `exact-pin` (the App's, of images signed on
  * main, `exactPin`; or Dependabot's, of the commit the factory's workflows are called at, `workflowPin`), `move` or
- * `major` (exactly the moves the scan of main asked for, made by the gate and compared with the pull request, whoever
- * opened it, scripts/move.ts), in the app's repository `low-risk` and `lights-out`, or `held` (`route`).
+ * `major` (the App's, exactly the moves of the scan's run its description names, made by the gate and compared with
+ * the pull request, scripts/move.ts), in the app's repository `low-risk` and `lights-out`, or `held` (`route`).
  */
 
 import { APP_REPOSITORY, FACTORY_REPOSITORY, repositoryOfImage } from '../apps/factory/src/repositories.ts';
@@ -72,6 +72,8 @@ export interface PullRequest {
   created_at?: string;
   /** How many files it changes, which the files API lists up to 3,000 of. */
   changed_files?: number;
+  /** Its description: the App's pin pull request's names the scan's run and the moves it carries (github/made.ts). */
+  body?: string | null;
 }
 
 /** The events that change a pull request's base: anyone's, and GitHub's own when the base branch goes. */
@@ -1118,8 +1120,8 @@ export interface Facts {
    */
   workflows?: { moved: WorkflowPin } | { reason: string } | { unchecked: string };
   /**
-   * Whether it is a move (scripts/move.ts), for a pull request from a branch here that Martin has not passed and is no
-   * exact pin: `move` or `major` with its verdict's title; why a change that touches the scan's moves is refused, a
+   * Whether it is a move (scripts/move.ts), for a pull request of the App's that Martin has not passed and is no exact
+   * pin: `move` or `major` with its verdict's title; why a change that touches the scan's moves is refused, a
    * fact not read among them; why it is no move at all; or, `pending`, why it is not judged yet: the move job judged
    * an earlier head, and the run the push started judges this one; or it would pass by a scan too old to judge by,
    * and waits for the next (scripts/moves.ts).
@@ -1198,25 +1200,21 @@ export function route(facts: Facts): Decision {
     }
     if (pin && 'unchecked' in pin) return unchecked(pin.unchecked);
   }
-  // A head the move job has not judged yet is no judgement: a wait, which the run its push started settles.
-  if (move && 'pending' in move) return { ...held(`Not judged yet: ${move.pending}`), pending: move.pending };
-  // A move is the scan's moves and nothing else, whoever opened it: its tags name the pins' own files, and the level
-  // decides who queues it (policy/line.ts).
-  if (move && 'rule' in move && fromHere(pr)) return { pass: true, title: move.title, rule: move.rule, tags };
-  // Why a change that touches the scan's moves is refused, for anyone's; for the App's, why any change is no move.
-  const refused = move && 'reason' in move ? move.reason : undefined;
   if (!appOpened(pr)) {
-    // A change that touches a call of the factory's workflows and is no exact pin of them says why, as a change of
-    // digests that is no exact pin does: a check that could not be made, of one that is not Dependabot's into main,
-    // is a reason too, as nothing would pass it.
+    // Only the App's pull request is a move. A change that touches a call of the factory's workflows and is no exact
+    // pin of them says why, as a change of digests that is no exact pin does: a check that could not be made, of one
+    // that is not Dependabot's into main, is a reason too, as nothing would pass it.
     const calls =
       !workflows || 'moved' in workflows ? undefined : 'reason' in workflows ? workflows.reason : workflows.unchecked;
-    const notPin = calls && `Not an exact pin of the factory's workflows${refused ? ` (${calls})` : `: ${calls}`}`;
-    const notMove = refused && (notPin ? `nor a move: ${refused}` : `Not a move: ${refused}`);
-    const why = [notPin, notMove].filter(Boolean).join(', ');
+    const why = calls && `Not an exact pin of the factory's workflows: ${calls}`;
     return { pass: false, title: why ? `${why}: ${lower(martin.title)}` : martin.title, rule: 'held', tags };
   }
-  const notMove = refused ?? (move && 'none' in move ? move.none : undefined);
+  // A head the move job has not judged yet is no judgement: a wait, which the run its push started settles.
+  if (move && 'pending' in move) return { ...held(`Not judged yet: ${move.pending}`), pending: move.pending };
+  // A move is exactly the scan's moves it names: its tags name the pins' own files, and the level decides who queues
+  // it (policy/line.ts).
+  if (move && 'rule' in move) return { pass: true, title: move.title, rule: move.rule, tags };
+  const notMove = move && 'reason' in move ? move.reason : move && 'none' in move ? move.none : undefined;
   if (repo !== APP_REPO) {
     const exact = pin && 'reason' in pin ? pin.reason : undefined;
     const why = notMove

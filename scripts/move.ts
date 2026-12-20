@@ -17,28 +17,26 @@
  *   with this repository's pnpm and mise (scripts/derive.ts): the derivation, in `MoveIO.derive`. In the factory it is
  *   what the scan ran to make the moves the pin watch commits, in the same order (github/made.ts).
  *
- * The pull request carries a move when it rewrites a line one of the move's pins is on (a lockfile's, where the scan
- * found its package, or for a routine update, whose old entry a parent may keep, where the lockfile resolves it for a
- * manifest and the change moves that copy); it may carry several of the day's moves, and must carry each whole. Anything that differs is refused, and the
- * reason says where: a line no move writes, a pin left unmoved, a version or digest other than the scan's, a file
- * added, removed, renamed or changed in mode, anything under `.github/`, and a move the scan gave to no one to make
- * (`unmade`: the lanes `issue` and `none`, a fix that waits for Martin's bench run among them), which waits for Martin
- * whoever opened it. What a lockfile's move withholds (its package
- * and versions) is never said: its name is the public list's, and a file the derivation writes is named by its line
- * alone.
+ * The moves are those the pull request's description names (github/made.ts's `namedMark`), which only the factory's
+ * App's pull request is asked for (scripts/review-gate.ts): every name must be a move of that run (`namedMoves`).
+ * Anything that differs is refused, and the reason says where: a line no move writes, a pin left unmoved, a version or
+ * digest other than the scan's, a file added, removed, renamed or changed in mode, anything under `.github/`, and a
+ * move the scan gave to no one to make (`unmade`: the lanes `issue` and `none`, a fix that waits for Martin's bench run
+ * among them), which waits for Martin. What a lockfile's move withholds (its package and versions) is never said: its
+ * name is the public list's, and a file the derivation writes is named by its line alone.
  *
  * Every fact the verdict names comes from the scan's move, never from the pull request: where its pins are, what it
- * moves to, whether it crosses a major, and what it clears. Who opened the pull request decides nothing here.
+ * moves to, whether it crosses a major, and what it clears. The description only picks which of the run's moves.
  */
 
 import { madeByLine, madeByStep, namedMajor, namedStep, stepOf } from '../apps/factory/src/github/made.ts';
 import { chartPinAt, ownEdit, spans, strayed } from '../apps/factory/src/github/pin-edit.ts';
 import { repositoryOfImage } from '../apps/factory/src/repositories.ts';
 import { readTarget, type Target } from '../apps/factory/src/vulnerabilities/fixes.ts';
-import { isRoutine, type ScannedImage, type Waiting } from '../apps/factory/src/vulnerabilities/moves.ts';
+import { isRoutine, type ScannedImage } from '../apps/factory/src/vulnerabilities/moves.ts';
 import type { ReadMove } from '../apps/factory/src/vulnerabilities/read-moves.ts';
 import { splitReference } from '../apps/factory/src/vulnerabilities/reference.ts';
-import { importedVersions, type Move as PinStepMove } from '../apps/runner/src/pins.ts';
+import type { Move as PinStepMove } from '../apps/runner/src/pins.ts';
 import type { MoveResult } from './review-routing.ts';
 
 export type { MoveResult } from './review-routing.ts';
@@ -75,18 +73,6 @@ export interface MoveIO {
    * them a pin that writes a tag alone is no one's, and its move is refused.
    */
   scanned?: readonly Pick<ScannedImage, 'image' | 'pin'>[] | undefined;
-  /**
-   * The pins the scan says wait (`moves.json`'s `waiting`): each has somewhere to go and no move today. None makes a
-   * change a move; a change at one that is no move says why the scan lists none there.
-   */
-  waiting?: readonly Pick<Waiting, 'name' | 'pins' | 'why' | 'until'>[] | undefined;
-}
-
-/** Why a pin the scan says waits has no move today, as a pull request that changes it is told. */
-export function waitsFor(each: Pick<Waiting, 'name' | 'why' | 'until'>): string {
-  return each.why === 'content'
-    ? `the scan of main holds the move of ${each.name} until ${each.until ?? 'a later scan'}: its release has not waited its days, and it is a move once the scan lists it`
-    : `the scan of main lists no move of ${each.name}: no release it read is better than the pin`;
 }
 
 const REGULAR = /^100(644|755)$/;
@@ -105,7 +91,17 @@ export function exactText(bytes: Uint8Array): string | null {
     return null;
   }
 }
-const LOCKFILE = /(^|\/)pnpm-lock\.yaml$/;
+
+/** The name a description gives a move: a lockfile's by its mark, as its public name is the same for every package. */
+const nameOf = (move: ScanMove) => move.mark ?? move.name;
+
+/** The moves of a run a description names, each name one or more of them, or which name is none of the run's. */
+export function namedMoves(scan: readonly ScanMove[], names: readonly string[]): ScanMove[] | { reason: string } {
+  const unknown = names.filter((name) => !scan.some((move) => nameOf(move) === name));
+  if (unknown.length)
+    return { reason: `its description names ${unknown.join(', ')}, which the scan's run moves none of` };
+  return scan.filter((move) => names.includes(nameOf(move)));
+}
 
 const short = (text: string) => (text.length > 120 ? `${text.slice(0, 117)}…` : text);
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -258,83 +254,80 @@ export function edit(
   return { files: new Map([...files].map(([path, lines]) => [path, lines.join('\n')])) };
 }
 
+/** Why a file the merge changes is no pin's line rewritten, or nothing when it may be. */
+function unmovable(file: Changed): string | undefined {
+  if (file.path.startsWith('.github/')) return `it changes ${file.path}, and no move is made under .github/`;
+  if (file.status !== 'M')
+    return `${file.path} is ${file.status === 'A' ? 'added' : file.status === 'D' ? 'deleted' : 'changed in type'}, and a move only rewrites a pin's line`;
+  if (file.modes[0] !== file.modes[1] || !REGULAR.test(file.modes[0]))
+    return `${file.path} changes its mode, or is not a regular file`;
+  if (file.base === null || file.head === null) return `${file.path} is not UTF-8 text, and a move writes text alone`;
+  if (file.base === undefined || file.head === undefined) return `the gate did not read ${file.path} on both sides`;
+  return undefined;
+}
+
 /**
- * Whether the change is the scan's moves and nothing else: the moves it carries, made by the gate on main, the same
- * bytes as the merge makes. `changed` is every file the merge changes against main's tip; `app` says the repository's
- * moves are its line's.
+ * Where the merge and the moves differ, or nothing when every file either writes is the same on both. `hidden` names
+ * the files whose text may show a package a lockfile's move withholds: their line is named, never their text.
+ */
+function differs(
+  changed: ReadonlyMap<string, { base: string; head: string }>,
+  made: ReadonlyMap<string, string>,
+  hidden: ReadonlySet<string>,
+): string | undefined {
+  for (const path of new Set([...changed.keys(), ...made.keys()])) {
+    const ours = made.get(path) ?? changed.get(path)?.base;
+    const theirs = changed.get(path)?.head;
+    if (theirs === undefined) return `it leaves ${path} unmoved, which the moves it carries write`;
+    if (ours === theirs) continue;
+    const at = differing(ours ?? '', theirs)[0] ?? 1;
+    if (!made.has(path)) return `${path}:${at} changes, and no move it carries writes ${path}`;
+    if (hidden.has(path)) return `${path}:${at} is not what the pin step writes for the moves it carries`;
+    const quote = (text: string | undefined, none: string) =>
+      text === undefined ? none : text.trim() === '' ? 'an empty line' : `\`${short(text.trim())}\``;
+    const [line, want] = [theirs.split('\n')[at - 1], (ours ?? '').split('\n')[at - 1]];
+    return `${path}:${at} is ${quote(line, 'missing')} where the scan's moves make ${quote(want, 'no line')}`;
+  }
+  return undefined;
+}
+
+/** The verdict on moves the gate made and found the same: `move`, or `major` with why. */
+function passed(moves: readonly ScanMove[]): MoveResult {
+  const major = moves.filter(namedMajor);
+  const names = moves.map((move) => (move.lockfile ? move.name : `${move.name} to ${shortTarget(move.to)}`));
+  const title = `${moves.length === 1 ? 'The scan’s move' : `The scan’s ${plural(moves.length, 'move')}`} of ${names.join(', ')}, made by the gate on main and the same as the pull request`;
+  if (!major.length) return { rule: 'move', title };
+  // A routine update clears nothing: its major has no finding behind it, which its title says in place of a rating.
+  const named = (list: ScanMove[]) => list.map((m) => m.name).join(', ');
+  const [routine, found] = [major.filter((m) => isRoutine(m)), major.filter((m) => !isRoutine(m))];
+  const why = [
+    ...(found.length ? [`a major that clears no Critical by Trivy’s rating: ${named(found)}`] : []),
+    ...(routine.length ? [`a routine update across a major, with no finding behind it: ${named(routine)}`] : []),
+  ];
+  return { rule: 'major', title: `${title}; ${why.join('; ')}` };
+}
+
+/**
+ * Whether the change is exactly these moves, those its description names (`namedMoves`), made by the gate on main: the
+ * same bytes as the merge makes. `changed` is every file the merge changes against main's tip; `app` says the
+ * repository's moves are its line's.
  */
 export async function proveMove(
   changed: readonly Changed[],
-  scan: readonly ScanMove[],
+  moves: readonly ScanMove[],
   io: MoveIO,
   app: boolean,
 ): Promise<MoveResult> {
   if (changed.length === 0) return { none: 'it changes no file' };
   for (const file of changed) {
-    if (file.path.startsWith('.github/'))
-      return { reason: `it changes ${file.path}, and no move is made under .github/` };
-    if (file.status !== 'M')
-      return {
-        reason: `${file.path} is ${file.status === 'A' ? 'added' : file.status === 'D' ? 'deleted' : 'changed in type'}, and a move only rewrites a pin's line`,
-      };
-    if (file.modes[0] !== file.modes[1] || !REGULAR.test(file.modes[0]))
-      return { reason: `${file.path} changes its mode, or is not a regular file` };
-    if (file.base === null || file.head === null)
-      return { reason: `${file.path} is not UTF-8 text, and a move writes text alone` };
-    if (file.base === undefined || file.head === undefined)
-      return { reason: `the gate did not read ${file.path} on both sides` };
+    const reason = unmovable(file);
+    if (reason) return { reason };
   }
   // Every file now has its text on both sides.
-  const byPath = new Map(changed.map((file) => [file.path, { ...file, base: file.base ?? '', head: file.head ?? '' }]));
-  // The moves it carries: each with a pin on a line the change rewrites, or in a lockfile it changes.
-  const touched = new Map(
-    changed.map((file) => [file.path, new Set(file.rewrites ?? differing(file.base ?? '', file.head ?? ''))]),
-  );
-  // A lockfile's move is pinned where the scan found its package in a lockfile, a line that moves with its version.
-  // The scan also pins it at an image of ours that carries the package, which a deploy moves after the merge: that pin
-  // carries no move, and nothing of the move writes it.
-  const pinsOf = (move: ScanMove) =>
-    move.lockfile ? (move.withheld?.pins ?? move.pins).filter((pin) => LOCKFILE.test(pin.file)) : move.pins;
-  // One the scan found at no line (0) is carried by none: any change to its file would carry it, and a pull request
-  // that makes another move there would have to make it too.
-  // A routine update of a package moves the copy its manifests resolve, and leaves a copy a parent's range keeps
-  // (apps/runner/src/pins.ts's `movePackage`): the entry the scan found the package at may be a line the lockfile
-  // still has. So it is carried, too, by a change that rewrites where main's lockfile resolves the package for a
-  // manifest, at the version the move is from, and resolves it there at other versions than main does. pnpm writes a
-  // package's peers on that line, beside its version: a change that rewrites the peer alone, as a fix of the peer
-  // does, moves no copy of the package and carries no update of it.
-  const resolved = (move: ScanMove) => {
-    const { withheld } = move;
-    if (!move.lockfile || !withheld || !isRoutine(move)) return [];
-    const from = new Set(withheld.from.split(', '));
-    const imported = (lock: string) => importedVersions(lock, withheld.package);
-    const versions = (lock: string) => imported(lock).map((each) => each.version);
-    return [...new Set(withheld.pins.map((pin) => pin.file))]
-      .filter((file) => LOCKFILE.test(file))
-      .flatMap((file) => {
-        const { base = '', head = '' } = byPath.get(file) ?? {};
-        if (versions(base).join() === versions(head).join()) return [];
-        return imported(base)
-          .filter((each) => from.has(each.version))
-          .map((each) => ({ file, line: each.line }));
-      });
-  };
-  const carried = scan.filter((move) =>
-    [...pinsOf(move), ...resolved(move)].some((pin) => pin.line >= 1 && touched.get(pin.file)?.has(pin.line)),
-  );
-  if (!carried.length) {
-    const first = changed[0] as Changed;
-    const line = touched.get(first.path)?.values().next().value;
-    const said = `${first.path}${line ? `:${line}` : ''} is no pin of a move the scan of main asked for`;
-    // A pin the scan says waits is no move either: the answer says what it waits for, or why there is none.
-    const held = (io.waiting ?? []).find((each) =>
-      each.pins.some((pin) => pin.line >= 1 && touched.get(pin.file)?.has(pin.line)),
-    );
-    return { none: held ? `${said}; ${waitsFor(held)}` : said };
-  }
+  const byPath = new Map(changed.map((file) => [file.path, { base: file.base ?? '', head: file.head ?? '' }]));
   const steps: PinStepMove[] = [];
   const edits: ScanMove[] = [];
-  for (const move of carried) {
+  for (const move of moves) {
     const waits = unmade(move);
     if (waits) return { reason: waits };
     const step = stepMove(move, app, io.base);
@@ -348,47 +341,17 @@ export async function proveMove(
       derived = await io.derive(steps);
     } catch {
       // The step's own words may name a package a lockfile's move withholds: the reason says only that it failed.
-      const names = carried.filter((move) => stepMove(move, app, io.base)).map((move) => move.name);
+      const names = moves.filter((move) => stepMove(move, app, io.base)).map((move) => move.name);
       return { reason: `the pin step could not make ${names.join(', ')} on main` };
     }
   }
   // The edits on what the pin step wrote, each on a line the pin step leaves as main has it.
   const edited = edit(edits, (path) => derived.get(path) ?? byPath.get(path)?.base ?? io.base(path), io.scanned);
   if ('reason' in edited) return edited;
-  const made = new Map([...derived, ...edited.files]);
   // What a lockfile's derivation writes may show the package its move withholds.
-  const withheld = steps.some((each) => each.ecosystem === 'npm');
-  // Every file the merge changes, and every file the moves write, is the same on both.
-  for (const path of new Set([...byPath.keys(), ...made.keys()])) {
-    const ours = made.get(path) ?? byPath.get(path)?.base;
-    const theirs = byPath.get(path)?.head ?? byPath.get(path)?.base;
-    if (theirs === undefined) return { reason: `it leaves ${path} unmoved, which the moves it carries write` };
-    if (ours === theirs) continue;
-    const at = differing(ours ?? '', theirs)[0] ?? 1;
-    if (!made.has(path)) return { reason: `${path}:${at} changes, and no move it carries writes ${path}` };
-    // What the pin step derives may show a package a lockfile's move withholds: its line is named, never its text.
-    if (withheld && derived.has(path))
-      return { reason: `${path}:${at} is not what the pin step writes for the moves it carries` };
-    const line = theirs.split('\n')[at - 1];
-    const want = (ours ?? '').split('\n')[at - 1];
-    const quote = (text: string | undefined, none: string) =>
-      text === undefined ? none : text.trim() === '' ? 'an empty line' : `\`${short(text.trim())}\``;
-    return {
-      reason: `${path}:${at} is ${quote(line, 'missing')} where the scan's moves make ${quote(want, 'no line')}`,
-    };
-  }
-  const major = carried.filter(namedMajor);
-  const names = carried.map((move) => (move.lockfile ? move.name : `${move.name} to ${shortTarget(move.to)}`));
-  const title = `${carried.length === 1 ? 'The scan’s move' : `The scan’s ${plural(carried.length, 'move')}`} of ${names.join(', ')}, made by the gate on main and the same as the pull request`;
-  if (!major.length) return { rule: 'move', title };
-  // A routine update clears nothing: its major has no finding behind it, which its title says in place of a rating.
-  const named = (moves: ScanMove[]) => moves.map((m) => m.name).join(', ');
-  const [routine, found] = [major.filter((m) => isRoutine(m)), major.filter((m) => !isRoutine(m))];
-  const why = [
-    ...(found.length ? [`a major that clears no Critical by Trivy’s rating: ${named(found)}`] : []),
-    ...(routine.length ? [`a routine update across a major, with no finding behind it: ${named(routine)}`] : []),
-  ];
-  return { rule: 'major', title: `${title}; ${why.join('; ')}` };
+  const hidden = new Set(steps.some((each) => each.ecosystem === 'npm') ? derived.keys() : []);
+  const reason = differs(byPath, new Map([...derived, ...edited.files]), hidden);
+  return reason ? { reason } : passed(moves);
 }
 
 /** A target as a title names it: a tag without its digest, a chart's or a package's version. */

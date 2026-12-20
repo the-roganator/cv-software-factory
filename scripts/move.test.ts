@@ -7,6 +7,7 @@ import {
   hunkLines,
   type MoveIO,
   type MoveResult,
+  namedMoves,
   proveMove,
   rawEntries,
   type ScanMove,
@@ -116,8 +117,12 @@ const packageMove = (name: string, from: string, to: string, line: number, criti
     lockfile: true,
     lane: 'line',
     clears: counts(critical),
+    mark: `mark-${name}`,
     withheld: { package: name, from, to: `version ${to}`, pins: [{ file: LOCK, line }] },
   });
+
+const KYVERNO_ADMISSION = 'reg.kyverno.io/kyverno/kyverno';
+const KYVERNO_BACKGROUND = 'reg.kyverno.io/kyverno/background-controller';
 
 const SCAN: ScanMove[] = [
   move({
@@ -197,9 +202,22 @@ const modified = (path: string, base: string, head: string): Changed => ({
   head,
 });
 const io = (derive = step()): MoveIO => ({ base: (path) => MAIN[path], derive });
-const prove = (changed: Changed[], scan: ScanMove[] = SCAN): Promise<MoveResult> =>
-  proveMove(changed, scan, io(), false);
-const proveApp = (changed: Changed[], derive = step(), scan = APP_SCAN) => proveMove(changed, scan, io(derive), true);
+/** The gate's proof of a change whose description names these of the scan's moves (`namedMoves`). */
+const proveNamed = async (changed: Changed[], names: string[], scan: ScanMove[], read: MoveIO, app: boolean) => {
+  const named = namedMoves(scan, names);
+  return Array.isArray(named) ? proveMove(changed, named, read, app) : named;
+};
+const prove = (changed: Changed[], names: string[], scan: ScanMove[] = SCAN): Promise<MoveResult> =>
+  proveNamed(changed, names, scan, io(), false);
+/** A lockfile's move is named by its mark, as its public name is every package's in that file. */
+const proveApp = (changed: Changed[], names: string[], derive = step(), scan = APP_SCAN) =>
+  proveNamed(
+    changed,
+    names.map((name) => `mark-${name}`),
+    scan,
+    io(derive),
+    true,
+  );
 const swap = (path: string, from: string, to: string) => (MAIN[path] as string).replace(from, to);
 const reasonOf = (result: MoveResult) =>
   'reason' in result ? result.reason : 'none' in result ? result.none : `passed as ${result.rule}`;
@@ -208,29 +226,32 @@ describe('a move: the scan’s moves, made by the gate on main, the same as the 
   it('passes a third-party image under deploy/ (test 1)', async () => {
     const result = await prove(
       change({ [POSTGRES]: swap(POSTGRES, `18.6-alpine3.24@${D_OLD}`, `18.7-alpine3.24@${D_NEW}`) }),
+      ['postgres'],
     );
     expect(result).toEqual({ rule: 'move', title: expect.stringContaining('postgres to 18.7-alpine3.24') });
   });
 
   it('passes a chart within its major, whatever its rendering (test 2)', async () => {
-    expect(await prove(change({ [PROMETHEUS]: swap(PROMETHEUS, '29.35.0', '29.47.2') }))).toMatchObject({
-      rule: 'move',
-    });
+    expect(await prove(change({ [PROMETHEUS]: swap(PROMETHEUS, '29.35.0', '29.47.2') }), ['prometheus'])).toMatchObject(
+      {
+        rule: 'move',
+      },
+    );
   });
 
   it('passes one chart at two Applications, both moved (test 3)', async () => {
     const moved = { [OTEL]: swap(OTEL, '0.174.0', '0.178.3'), [POD_LOGS]: swap(POD_LOGS, '0.174.0', '0.178.3') };
-    expect(await prove(change(moved))).toMatchObject({ rule: 'move' });
+    expect(await prove(change(moved), ['opentelemetry-collector'])).toMatchObject({ rule: 'move' });
   });
 
   it('names a major that clears no Critical `major` (test 4), and one that clears a Critical `move`', async () => {
     const moved = change({ [LOKI]: swap(LOKI, '18.13.7', '21.2.3') });
-    expect(await prove(moved)).toMatchObject({
+    expect(await prove(moved, ['loki'])).toMatchObject({
       rule: 'major',
       title: expect.stringContaining('a major that clears no Critical by Trivy’s rating: loki'),
     });
     const clearing = SCAN.map((m) => (m.name === 'loki' ? { ...m, clears: counts(1), findings: [critical()] } : m));
-    expect(await prove(moved, clearing)).toMatchObject({ rule: 'move' });
+    expect(await prove(moved, ['loki'], clearing)).toMatchObject({ rule: 'move' });
   });
 
   it('names a major `major` when its only Critical is its publisher’s, or Node’s own', async () => {
@@ -239,22 +260,24 @@ describe('a move: the scan’s moves, made by the gate on main, the same as the 
     const published = SCAN.map((m) =>
       m.name === 'loki' ? { ...m, clears: counts(1), findings: [critical('HIGH')] } : m,
     );
-    expect(await prove(moved, published)).toMatchObject({ rule: 'major' });
+    expect(await prove(moved, ['loki'], published)).toMatchObject({ rule: 'major' });
     const nodes = SCAN.map((m) =>
       m.name === 'loki' ? { ...m, clears: counts(1), findings: [critical('CRITICAL', 'node')] } : m,
     );
-    expect(await prove(moved, nodes)).toMatchObject({ rule: 'major' });
+    expect(await prove(moved, ['loki'], nodes)).toMatchObject({ rule: 'major' });
   });
 
   it('passes several of the day’s moves in one pull request, Kyverno’s own among them (test 5)', async () => {
     const kyverno = (MAIN[KYVERNO] as string).replaceAll(`v1.19.1@${D_OLD}`, `v1.20.0@${D_NEW}`);
-    const result = await prove(change({ [KYVERNO]: kyverno, [PROMETHEUS]: swap(PROMETHEUS, '29.35.0', '29.47.2') }));
+    const changed = change({ [KYVERNO]: kyverno, [PROMETHEUS]: swap(PROMETHEUS, '29.35.0', '29.47.2') });
+    const result = await prove(changed, [KYVERNO_ADMISSION, KYVERNO_BACKGROUND, 'prometheus']);
     expect(result).toMatchObject({ rule: 'move', title: expect.stringContaining('3 moves') });
   });
 
   it('is `major` when any move it carries is a major that clears no Critical', async () => {
     const result = await prove(
       change({ [LOKI]: swap(LOKI, '18.13.7', '21.2.3'), [PROMETHEUS]: swap(PROMETHEUS, '29.35.0', '29.47.2') }),
+      ['loki', 'prometheus'],
     );
     expect(result).toMatchObject({ rule: 'major' });
   });
@@ -274,13 +297,13 @@ describe('a routine update: a move no finding asks for, made and compared as any
   const kyverno = MAIN[KYVERNO] as string;
 
   it('passes the pull request of a file’s routine updates while its fix is in another, and the fix’s while they are', async () => {
-    const routine = await prove(change({ [KYVERNO]: line(kyverno, 4, `v1.20.0@${D_NEW}`) }), day);
+    const routine = await prove(change({ [KYVERNO]: line(kyverno, 4, `v1.20.0@${D_NEW}`) }), [KYVERNO_BACKGROUND], day);
     expect(routine).toEqual({
       rule: 'move',
       title:
         'The scan’s move of reg.kyverno.io/kyverno/background-controller to v1.20.0, made by the gate on main and the same as the pull request',
     });
-    const fix = await prove(change({ [KYVERNO]: line(kyverno, 2, `v1.20.0@${D_NEW}`) }), day);
+    const fix = await prove(change({ [KYVERNO]: line(kyverno, 2, `v1.20.0@${D_NEW}`) }), [KYVERNO_ADMISSION], day);
     expect(fix).toMatchObject({
       rule: 'move',
       title: expect.stringContaining('move of reg.kyverno.io/kyverno/kyverno'),
@@ -288,31 +311,34 @@ describe('a routine update: a move no finding asks for, made and compared as any
     // Once one has merged, the other is the same move on main as it is then.
     const merged = line(kyverno, 2, `v1.20.0@${D_NEW}`);
     const after = [modified(KYVERNO, merged, line(merged, 4, `v1.20.0@${D_NEW}`))];
-    expect(await proveMove(after, day, { ...io(), base: (path) => (path === KYVERNO ? merged : MAIN[path]) }, false))
-      // The fix's pin is no longer the line the scan read, and is carried by nothing: the routine update alone.
-      .toMatchObject({ rule: 'move', title: expect.stringContaining('move of reg.kyverno.io/kyverno/background') });
+    const named = day.filter((m) => m.name === KYVERNO_BACKGROUND);
+    expect(
+      await proveMove(after, named, { ...io(), base: (path) => (path === KYVERNO ? merged : MAIN[path]) }, false),
+    ).toMatchObject({ rule: 'move', title: expect.stringContaining('move of reg.kyverno.io/kyverno/background') });
   });
 
   it('holds a routine update to the scan’s target and to its pins, as it holds a fix', async () => {
-    expect(reasonOf(await prove(change({ [KYVERNO]: line(kyverno, 4, `v1.20.1@${D_NEW}`) }), day))).toMatch(
-      /deploy\/base\/kyverno\/values\.yaml:4 is .* where the scan's moves make/,
-    );
-    expect(reasonOf(await prove(change({ [KYVERNO]: line(kyverno, 4, `v1.20.0@${D_OTHER}`) }), day))).toMatch(
-      /where the scan's moves make/,
-    );
-    // A pull request that rewrites a pin of each carries both, and must make both as the scan does.
+    expect(
+      reasonOf(await prove(change({ [KYVERNO]: line(kyverno, 4, `v1.20.1@${D_NEW}`) }), [KYVERNO_BACKGROUND], day)),
+    ).toMatch(/deploy\/base\/kyverno\/values\.yaml:4 is .* where the scan's moves make/);
+    expect(
+      reasonOf(await prove(change({ [KYVERNO]: line(kyverno, 4, `v1.20.0@${D_OTHER}`) }), [KYVERNO_BACKGROUND], day)),
+    ).toMatch(/where the scan's moves make/);
+    // A pull request that names both must make both as the scan does.
     const both = kyverno.replaceAll(`v1.19.1@${D_OLD}`, `v1.20.0@${D_NEW}`);
-    expect(await prove(change({ [KYVERNO]: both }), day)).toMatchObject({
+    expect(await prove(change({ [KYVERNO]: both }), [KYVERNO_ADMISSION, KYVERNO_BACKGROUND], day)).toMatchObject({
       rule: 'move',
       title: expect.stringContaining('2 moves'),
     });
     const half = line(line(kyverno, 2, `v1.20.0@${D_NEW}`), 4, `v1.19.9@${D_NEW}`);
-    expect(reasonOf(await prove(change({ [KYVERNO]: half }), day))).toMatch(/values\.yaml:4 is/);
+    expect(reasonOf(await prove(change({ [KYVERNO]: half }), [KYVERNO_ADMISSION, KYVERNO_BACKGROUND], day))).toMatch(
+      /values\.yaml:4 is/,
+    );
   });
 
   it('names a routine update across a major `major`: it clears no Critical, as it clears nothing', async () => {
     const behind = SCAN.map((m) => (m.name === 'loki' ? { ...m, clears: NONE } : m));
-    const result = await prove(change({ [LOKI]: swap(LOKI, '18.13.7', '21.2.3') }), behind);
+    const result = await prove(change({ [LOKI]: swap(LOKI, '18.13.7', '21.2.3') }), ['loki'], behind);
     // Its title says what it is, in place of a rating of findings it does not have.
     expect(result).toEqual({
       rule: 'major',
@@ -332,6 +358,7 @@ describe('a routine update: a move no finding asks for, made and compared as any
     ].filter((m) => m.name !== 'prometheus');
     const both = await prove(
       change({ [LOKI]: swap(LOKI, '18.13.7', '21.2.3'), [PROMETHEUS]: swap(PROMETHEUS, '29.35.0', '30.0.0') }),
+      ['loki', 'tempo'],
       two,
     );
     expect(both).toMatchObject({
@@ -348,6 +375,7 @@ describe('a routine update: a move no finding asks for, made and compared as any
     const asked: PinStepMove[][] = [];
     const result = await proveApp(
       change({ [LOCK]: lockfile('1.14.7', '7.6.5'), 'package.json': swap('package.json', '1.14.5', '1.14.7') }),
+      ['@grpc/grpc-js'],
       step(asked),
       scan,
     );
@@ -362,7 +390,7 @@ describe('a routine update: a move no finding asks for, made and compared as any
     ]);
     // A fix of the same package is asked for with its target a floor, as it is made.
     const fixes: PinStepMove[][] = [];
-    await proveApp(change({ [LOCK]: lockfile('1.14.7', '7.6.5') }), step(fixes));
+    await proveApp(change({ [LOCK]: lockfile('1.14.7', '7.6.5') }), ['@grpc/grpc-js'], step(fixes));
     expect(fixes).toEqual([[{ ecosystem: 'npm', name: '@grpc/grpc-js', from: '1.14.5', to: '1.14.7', days: 7 }]]);
   });
 });
@@ -417,7 +445,7 @@ describe('a routine update of a package whose old entry a parent keeps', () => {
     },
   });
 
-  it('is carried by the change that rewrites where main’s lockfile resolves it for the manifest, and passes as made', async () => {
+  it('passes as the pin step makes it, the entry a parent keeps left where it is', async () => {
     expect(BASE.split('\n')[10]).toBe('  zod@4.2.0:');
     expect(MOVED.split('\n')[10]).toBe('  zod@4.2.0:');
     const asked: PinStepMove[][] = [];
@@ -429,14 +457,6 @@ describe('a routine update of a package whose old entry a parent keeps', () => {
     // Held to the step's bytes as any move: the manifest's copy at another version is refused, by its line alone.
     const other = await proveMove(changed(MOVED.replaceAll('5.1.0', '5.1.1')), [zod], made(), true);
     expect(other).toEqual({ reason: 'pnpm-lock.yaml:6 is not what the pin step writes for the moves it carries' });
-  });
-
-  it('carries no fix by that line: a fix’s entry always moves, and a change that leaves it is no move of it', async () => {
-    const fix: ScanMove = { ...zod, clears: counts() };
-    expect(await proveMove(changed(), [fix], made(), true)).toHaveProperty('none');
-    // A change that rewrites the importer of another package carries no move of this one.
-    const elsewhere: Changed[] = [{ ...modified(LOCK, BASE, BASE.replace('sha512-h', 'sha512-i')), rewrites: [10] }];
-    expect(await proveMove(elsewhere, [zod], made(), true)).toHaveProperty('none');
   });
 
   describe('beside a fix that rewrites the peer on its line', () => {
@@ -506,26 +526,26 @@ describe('a routine update of a package whose old entry a parent keeps', () => {
       days: 7,
     };
 
-    it('is not carried by the fix: the manifest’s copy stays, and the fix passes as its own move alone', async () => {
+    it('passes the fix named alone: the manifest’s copy stays, and the fix is its own move', async () => {
       expect(fixed(files[LOCK] as string).split('\n')[6]).toBe('        version: 4.14.0(playwright-core@1.65.1)');
       const asked: PinStepMove[][] = [];
-      expect(await proveMove(heads(fixed), [image, axe], read(asked), false)).toEqual({
+      expect(await proveMove(heads(fixed), [image], read(asked), false)).toEqual({
         rule: 'move',
         title: `The scan’s move of ${playwright} to v1.65.1-noble, made by the gate on main and the same as the pull request`,
       });
       expect(asked).toEqual([[docker]]);
     });
 
-    it('is carried by a change that moves the manifest’s copy, with the fix or alone', async () => {
+    it('passes the update of the manifest’s copy, named with the fix or alone', async () => {
       const asked: PinStepMove[][] = [];
       const both = heads((text) => updated(fixed(text)));
       expect(await proveMove(both, [image, axe], read(asked), false)).toMatchObject({ rule: 'move' });
-      expect(await proveMove(heads(updated), [image, axe], read(asked), false)).toMatchObject({ rule: 'move' });
+      expect(await proveMove(heads(updated), [axe], read(asked), false)).toMatchObject({ rule: 'move' });
       const routine = { ecosystem: 'npm', name: AXE, from: '4.14.0', to: '4.14.1', routine: true, days: 7 };
       expect(asked).toEqual([[docker, routine], [routine]]);
     });
 
-    it('holds a fix that moves the manifest’s copy where the scan lists no routine update of it', async () => {
+    it('holds a fix that moves the manifest’s copy where it names no routine update of it', async () => {
       const both = heads((text) => updated(fixed(text)));
       expect(reasonOf(await proveMove(both, [image], read(), false))).toBe(
         "pnpm-lock.yaml:6 is `specifier: ^4.14.1` where the scan's moves make `specifier: ^4.14.0`",
@@ -552,7 +572,7 @@ describe('the Makefile’s pin of Argo CD’s chart, which the App writes', () =
   const proveMakefile = (head: string) =>
     proveMove(
       [modified('Makefile', MAKEFILE, head)],
-      [...SCAN, chart],
+      [chart],
       { ...io(), base: (path) => (path === 'Makefile' ? MAKEFILE : MAIN[path]) },
       false,
     );
@@ -574,8 +594,6 @@ describe('the Makefile’s pin of Argo CD’s chart, which the App writes', () =
     expect(reasonOf(await proveMakefile(MAKEFILE.replace('10.15.0', '10.16.3')))).toBe(
       "Makefile:2 is `ARGOCD_CHART := 10.16.3` where the scan's moves make `ARGOCD_CHART := 10.16.2`",
     );
-    // A change to the Makefile that rewrites no pin is no move at all.
-    expect(await proveMakefile(MAKEFILE.replace('software-factory', 'another'))).toHaveProperty('none');
   });
 });
 
@@ -584,15 +602,17 @@ describe('a lockfile’s move, made by the line’s pin step on main (tests 8a a
 
   it('passes the pin step’s own bytes, a Critical’s fix among them, named as the public list names it', async () => {
     const asked: PinStepMove[][] = [];
-    const result = await proveApp(change(grpc), step(asked));
+    const result = await proveApp(change(grpc), ['@grpc/grpc-js'], step(asked));
     expect(result).toEqual({
       rule: 'move',
       title:
         'The scan’s move of a package in `pnpm-lock.yaml`, made by the gate on main and the same as the pull request',
     });
-    // Only the move whose line it rewrites: the other package's stays where it is.
+    // Only the move it names: the other package's stays where it is.
     expect(asked).toEqual([[{ ecosystem: 'npm', name: '@grpc/grpc-js', from: '1.14.5', to: '1.14.7', days: 7 }]]);
-    expect(await proveApp(change({ [LOCK]: lockfile('1.14.5', '7.6.6') }))).toMatchObject({ rule: 'move' });
+    expect(await proveApp(change({ [LOCK]: lockfile('1.14.5', '7.6.6') }), ['protobufjs'])).toMatchObject({
+      rule: 'move',
+    });
   });
 
   it('makes the app’s step with the days the scan gave its move, as the line’s pin step is given them', async () => {
@@ -603,7 +623,7 @@ describe('a lockfile’s move, made by the line’s pin step on main (tests 8a a
     for (const days of [1, 3, 7, 14]) {
       const asked: PinStepMove[][] = [];
       const scan = [{ ...(APP_SCAN[0] as ScanMove), findings: critical, days }, APP_SCAN[1] as ScanMove];
-      expect(await proveApp(change(grpc), step(asked), scan)).toMatchObject({ rule: 'move' });
+      expect(await proveApp(change(grpc), ['@grpc/grpc-js'], step(asked), scan)).toMatchObject({ rule: 'move' });
       expect(asked).toEqual([[{ ecosystem: 'npm', name: '@grpc/grpc-js', from: '1.14.5', to: '1.14.7', days }]]);
     }
   });
@@ -614,7 +634,7 @@ describe('a lockfile’s move, made by the line’s pin step on main (tests 8a a
       { [LOCK]: grpc[LOCK] },
       { ...grpc, 'package.json': '{ "dependencies": { "@grpc/grpc-js": "1.14.7" } }\n' },
     ]) {
-      const reason = reasonOf(await proveApp(change(forged)));
+      const reason = reasonOf(await proveApp(change(forged), ['@grpc/grpc-js']));
       expect(reason).toMatch(/is not what the pin step writes for the moves it carries|leaves package\.json unmoved/);
       expect(reason).not.toMatch(/grpc|protobuf|1\.14/);
     }
@@ -642,32 +662,15 @@ describe('a lockfile’s move, made by the line’s pin step on main (tests 8a a
     });
     const asked: PinStepMove[][] = [];
     const lock = change({ [LOCK]: lockfile('1.14.5', '7.6.6') });
-    expect(await proveApp(lock, step(asked), [both])).toMatchObject({ rule: 'move' });
+    expect(await proveApp(lock, ['protobufjs'], step(asked), [both])).toMatchObject({ rule: 'move' });
     expect(asked).toEqual([[{ ecosystem: 'npm', name: 'protobufjs', from: '7.6.5', to: '7.6.6', days: 7 }]]);
-    // A deploy pin of that image carries no lockfile's move: the pin step never runs for it.
-    asked.length = 0;
-    const deploy = [modified(image, `a\n- digest: ${D_OLD}\n`, `a\n- digest: ${D_NEW}\n`)];
-    expect(await proveApp(deploy, step(asked), [both])).toMatchObject({ none: expect.any(String) });
-    expect(asked).toEqual([]);
-  });
-
-  it('counts no move carried by a pin at no line: a major riding apart stays out of the others’ proof', async () => {
-    // The scan found the major's package at no line of the lockfile; the pull request makes the other move alone.
-    const major = move({ ...packageMove('protobufjs', '7.6.5', '8.0.0', 0), major: true });
-    const scan = [packageMove('@grpc/grpc-js', '1.14.5', '1.14.7', 3), major];
-    const asked: PinStepMove[][] = [];
-    expect(await proveApp(change(grpc), step(asked), scan)).toMatchObject({ rule: 'move' });
-    expect(asked).toEqual([[{ ecosystem: 'npm', name: '@grpc/grpc-js', from: '1.14.5', to: '1.14.7', days: 7 }]]);
-    // Nor is it carried alone: the pull request that makes it is no move the gate can place.
-    const alone = await proveApp(change({ [LOCK]: lockfile('1.14.5', '8.0.0') }), step(), [major]);
-    expect(alone).toMatchObject({ none: expect.any(String) });
   });
 
   it('says only that the pin step failed, never its words, which may name the package', async () => {
     const failing: MoveIO['derive'] = async () => {
       throw new Error('@grpc/grpc-js@1.14.7 is younger than minimumReleaseAge');
     };
-    expect(reasonOf(await proveApp(change(grpc), failing))).toBe(
+    expect(reasonOf(await proveApp(change(grpc), ['@grpc/grpc-js'], failing))).toBe(
       'the pin step could not make a package in `pnpm-lock.yaml` on main',
     );
   });
@@ -853,31 +856,31 @@ describe('an image that brings another pin, made by the pin step on main (tests 
 
 describe('what is not a move, and says what differs', () => {
   it('refuses a move backward, or to another version than the scan’s (N3)', async () => {
-    expect(reasonOf(await prove(change({ [PROMETHEUS]: swap(PROMETHEUS, '29.35.0', '29.30.0') })))).toBe(
-      `${PROMETHEUS}:6 is \`targetRevision: 29.30.0\` where the scan's moves make \`targetRevision: 29.47.2\``,
-    );
-    expect(reasonOf(await prove(change({ [PROMETHEUS]: swap(PROMETHEUS, '29.35.0', '29.48.0') })))).toContain(
-      '29.47.2',
-    );
+    expect(
+      reasonOf(await prove(change({ [PROMETHEUS]: swap(PROMETHEUS, '29.35.0', '29.30.0') }), ['prometheus'])),
+    ).toBe(`${PROMETHEUS}:6 is \`targetRevision: 29.30.0\` where the scan's moves make \`targetRevision: 29.47.2\``);
+    expect(
+      reasonOf(await prove(change({ [PROMETHEUS]: swap(PROMETHEUS, '29.35.0', '29.48.0') }), ['prometheus'])),
+    ).toContain('29.47.2');
   });
 
   it('refuses a digest the scan did not read from the registry, at the scan’s own tag too (N3)', async () => {
     const other = swap(POSTGRES, `18.6-alpine3.24@${D_OLD}`, `18.7-alpine3.24@${D_OTHER}`);
-    expect(reasonOf(await prove(change({ [POSTGRES]: other })))).toContain(
+    expect(reasonOf(await prove(change({ [POSTGRES]: other }), ['postgres']))).toContain(
       `where the scan's moves make \`image: postgres:18.7-alpine3.24@${D_NEW}\``,
     );
     const kept = swap(POSTGRES, `18.6-alpine3.24@${D_OLD}`, `18.6-alpine3.24@${D_NEW}`);
-    expect(reasonOf(await prove(change({ [POSTGRES]: kept })))).toContain(`${POSTGRES}:3 is`);
+    expect(reasonOf(await prove(change({ [POSTGRES]: kept }), ['postgres']))).toContain(`${POSTGRES}:3 is`);
   });
 
   it('refuses anything beyond its pins: another line, the pin’s line written otherwise, another file (N4)', async () => {
     const moved = swap(POSTGRES, `18.6-alpine3.24@${D_OLD}`, `18.7-alpine3.24@${D_NEW}`);
-    expect(reasonOf(await prove(change({ [POSTGRES]: moved.replace('name: postgres', 'name: postgres2') })))).toBe(
-      `${POSTGRES}:4 is \`name: postgres2\` where the scan's moves make \`name: postgres\``,
-    );
+    expect(
+      reasonOf(await prove(change({ [POSTGRES]: moved.replace('name: postgres', 'name: postgres2') }), ['postgres'])),
+    ).toBe(`${POSTGRES}:4 is \`name: postgres2\` where the scan's moves make \`name: postgres\``);
     const spaced = moved.replace('image: postgres', 'image:  postgres');
-    expect(reasonOf(await prove(change({ [POSTGRES]: spaced })))).toContain(`${POSTGRES}:3 is`);
-    expect(reasonOf(await prove(change({ [POSTGRES]: `${moved}# and a line\n` })))).toBe(
+    expect(reasonOf(await prove(change({ [POSTGRES]: spaced }), ['postgres']))).toContain(`${POSTGRES}:3 is`);
+    expect(reasonOf(await prove(change({ [POSTGRES]: `${moved}# and a line\n` }), ['postgres']))).toBe(
       `${POSTGRES}:5 is \`# and a line\` where the scan's moves make an empty line`,
     );
     // Another registry's copy of the image, at the scan's tag and digest.
@@ -886,31 +889,31 @@ describe('what is not a move, and says what differs', () => {
       `postgres:18.6-alpine3.24@${D_OLD}`,
       `ghcr.io/someone/postgres:18.7-alpine3.24@${D_NEW}`,
     );
-    expect(reasonOf(await prove(change({ [POSTGRES]: copy })))).toContain(`${POSTGRES}:3 is`);
+    expect(reasonOf(await prove(change({ [POSTGRES]: copy }), ['postgres']))).toContain(`${POSTGRES}:3 is`);
     const elsewhere = change({ [POSTGRES]: moved, 'apps/factory/src/main.ts': 'changed\n' });
-    expect(reasonOf(await prove(elsewhere))).toBe(
+    expect(reasonOf(await prove(elsewhere, ['postgres']))).toBe(
       'apps/factory/src/main.ts:1 changes, and no move it carries writes apps/factory/src/main.ts',
     );
   });
 
   it('refuses a move made in part: one Application of two left unmoved', async () => {
-    expect(reasonOf(await prove(change({ [OTEL]: swap(OTEL, '0.174.0', '0.178.3') })))).toBe(
-      `it leaves ${POD_LOGS} unmoved, which the moves it carries write`,
-    );
+    expect(
+      reasonOf(await prove(change({ [OTEL]: swap(OTEL, '0.174.0', '0.178.3') }), ['opentelemetry-collector'])),
+    ).toBe(`it leaves ${POD_LOGS} unmoved, which the moves it carries write`);
   });
 
   it('refuses a file added, deleted, renamed or changed in mode, and anything under .github/ (N4)', async () => {
     const moved = { [POSTGRES]: swap(POSTGRES, `18.6-alpine3.24@${D_OLD}`, `18.7-alpine3.24@${D_NEW}`) };
     const added = change(moved, [{ path: 'deploy/x.yaml', status: 'A', head: 'x' }]);
-    expect(reasonOf(await prove(added))).toContain('is added');
+    expect(reasonOf(await prove(added, ['postgres']))).toContain('is added');
     const deleted = change(moved, [{ path: 'deploy/x.yaml', status: 'D', base: 'x' }]);
-    expect(reasonOf(await prove(deleted))).toContain('is deleted');
+    expect(reasonOf(await prove(deleted, ['postgres']))).toContain('is deleted');
     const mode = change(moved).map((file) => ({ ...file, modes: ['100644', '100755'] as [string, string] }));
-    expect(reasonOf(await prove(mode))).toContain('changes its mode');
+    expect(reasonOf(await prove(mode, ['postgres']))).toContain('changes its mode');
     const link = change(moved).map((file) => ({ ...file, modes: ['120000', '120000'] as [string, string] }));
-    expect(reasonOf(await prove(link))).toContain('not a regular file');
+    expect(reasonOf(await prove(link, ['postgres']))).toContain('not a regular file');
     const workflow = change(moved, [{ path: '.github/workflows/check.yml', base: 'a', head: 'b' }]);
-    expect(reasonOf(await prove(workflow))).toContain('no move is made under .github/');
+    expect(reasonOf(await prove(workflow, ['postgres']))).toContain('no move is made under .github/');
   });
 
   it('refuses a file whose bytes are not UTF-8 on either side, whatever else it carries (S-M2)', async () => {
@@ -921,7 +924,7 @@ describe('what is not a move, and says what differs', () => {
       [null, 'png'],
     ] as const) {
       const binary = change(moved, [{ path: 'apps/console/public/icon.png', base, head }]);
-      expect(reasonOf(await prove(binary))).toBe(
+      expect(reasonOf(await prove(binary, ['postgres']))).toBe(
         'apps/console/public/icon.png is not UTF-8 text, and a move writes text alone',
       );
     }
@@ -938,11 +941,30 @@ describe('what is not a move, and says what differs', () => {
     expect(exactText(new TextEncoder().encode('image: postgres\n'))).toBe('image: postgres\n');
   });
 
-  it('is no move at all where it touches no pin of the scan’s, or changes nothing', async () => {
-    expect(await prove([modified('src/app.ts', 'a', 'b')])).toEqual({
-      none: 'src/app.ts:1 is no pin of a move the scan of main asked for',
+  it('is no move at all where it changes nothing', async () => {
+    expect(await prove([], ['postgres'])).toEqual({ none: 'it changes no file' });
+  });
+
+  it('refuses a name the scan’s run moves none of, saying which', async () => {
+    const moved = change({ [POSTGRES]: swap(POSTGRES, `18.6-alpine3.24@${D_OLD}`, `18.7-alpine3.24@${D_NEW}`) });
+    expect(await prove(moved, ['postgres', 'redis', 'mark-zod'])).toEqual({
+      reason: "its description names redis, mark-zod, which the scan's run moves none of",
     });
-    expect(await prove([])).toEqual({ none: 'it changes no file' });
+    // A lockfile's move is named by its mark alone: its public name is every package's in that file.
+    expect(namedMoves(APP_SCAN, [`a package in \`${LOCK}\``])).toEqual({
+      reason: expect.stringContaining('names a package'),
+    });
+  });
+
+  it('refuses a change that carries a move its description does not name, exact copy of the scan’s though it is', async () => {
+    const both = change({
+      [POSTGRES]: swap(POSTGRES, `18.6-alpine3.24@${D_OLD}`, `18.7-alpine3.24@${D_NEW}`),
+      [PROMETHEUS]: swap(PROMETHEUS, '29.35.0', '29.47.2'),
+    });
+    expect(await prove(both, ['postgres', 'prometheus'])).toMatchObject({ rule: 'move' });
+    expect(reasonOf(await prove(both, ['postgres']))).toBe(
+      `${PROMETHEUS}:6 changes, and no move it carries writes ${PROMETHEUS}`,
+    );
   });
 
   it('refuses an image of ours, which passes only as an exact pin (N5)', async () => {
@@ -964,8 +986,9 @@ describe('what is not a move, and says what differs', () => {
     const shifted: Record<string, string> = { ...MAIN, [PROMETHEUS]: `# a new first line\n${MAIN[PROMETHEUS]}` };
     const head = (shifted[PROMETHEUS] as string).replace('29.35.0', '29.47.2');
     const changed = [modified(PROMETHEUS, shifted[PROMETHEUS] as string, head)];
-    expect(reasonOf(await proveMove(changed, SCAN, { base: (path) => shifted[path], derive: step() }, false))).toBe(
-      `${PROMETHEUS}:7 is no pin of a move the scan of main asked for`,
+    const named = SCAN.filter((m) => m.name === 'prometheus');
+    expect(reasonOf(await proveMove(changed, named, { base: (path) => shifted[path], derive: step() }, false))).toBe(
+      `the gate cannot make prometheus on main: ${PROMETHEUS}:6 is not prometheus's pin at 29.35.0 now: main moved since the scan`,
     );
   });
 });
@@ -974,43 +997,27 @@ describe('a move the scan gave to no one to make', () => {
   const grpc = { [LOCK]: lockfile('1.14.7', '7.6.5'), 'package.json': swap('package.json', '1.14.5', '1.14.7') };
   const postgres = change({ [POSTGRES]: swap(POSTGRES, `18.6-alpine3.24@${D_OLD}`, `18.7-alpine3.24@${D_NEW}`) });
 
-  it('is no move while the scan holds it, and says what it waits for, or that none is better than the pin', async () => {
-    const listed = SCAN.find((m) => m.name === 'postgres') as ScanMove;
-    const rest = SCAN.filter((m) => m !== listed);
-    const held = { name: 'postgres', pins: listed.pins, why: 'content' as const, until: '2026-11-27T04:00:00Z' };
-    const said = (waiting: MoveIO['waiting']) => proveMove(postgres, rest, { ...io(), waiting }, false);
-    const none = `${POSTGRES}:${listed.pins[0]?.line} is no pin of a move the scan of main asked for`;
-    expect(await said([held])).toEqual({
-      none: `${none}; the scan of main holds the move of postgres until 2026-11-27T04:00:00Z: its release has not waited its days, and it is a move once the scan lists it`,
-    });
-    expect(await said([{ ...held, why: 'no-better', until: undefined }])).toEqual({
-      none: `${none}; the scan of main lists no move of postgres: no release it read is better than the pin`,
-    });
-    // A scan that does not say what waits, one with nothing waiting, and another pin's wait: as it was.
-    for (const waiting of [undefined, [], [{ ...held, pins: [{ file: PROMETHEUS, line: 7 }] }]])
-      expect(await said(waiting)).toEqual({ none });
-    // Listed, it is the move, whatever waits beside it.
-    expect(await proveMove(postgres, SCAN, { ...io(), waiting: [held] }, false)).toMatchObject({ rule: 'move' });
-  });
   const laned = (lane: ScanMove['lane']) => SCAN.map((m) => (m.name === 'postgres' ? { ...m, lane } : m));
 
   it('refuses a benched package’s fix, exactly the scan’s bump though it is: it waits for Martin’s bench run', async () => {
     const [first, ...rest] = APP_SCAN as [ScanMove, ...ScanMove[]];
     const benched: ScanMove[] = [{ ...first, lane: 'issue', bench: true }, ...rest];
     const asked: PinStepMove[][] = [];
-    const result = await proveApp(change(grpc), step(asked), benched);
+    const result = await proveApp(change(grpc), ['@grpc/grpc-js'], step(asked), benched);
     expect(result).toEqual({ reason: expect.stringContaining("waits for Martin's bench run") });
     expect(reasonOf(result)).not.toContain('grpc');
     // Refused before the pin step runs; the day's other move is made as ever.
     expect(asked).toEqual([]);
-    expect(await proveApp(change({ [LOCK]: lockfile('1.14.5', '7.6.6') }), step(), benched)).toMatchObject({
+    expect(
+      await proveApp(change({ [LOCK]: lockfile('1.14.5', '7.6.6') }), ['protobufjs'], step(), benched),
+    ).toMatchObject({
       rule: 'move',
     });
   });
 
   it('refuses a move in the lane `issue` or `none`, and whatever else the pull request carries with it', async () => {
     for (const lane of ['issue', 'none'] as const) {
-      const result = await prove(postgres, laned(lane));
+      const result = await prove(postgres, ['postgres'], laned(lane));
       expect(result).toEqual({
         reason: `postgres is in the scan's lane \`${lane}\`, which no one makes unattended: it waits for Martin`,
       });
@@ -1019,12 +1026,14 @@ describe('a move the scan gave to no one to make', () => {
       [POSTGRES]: swap(POSTGRES, `18.6-alpine3.24@${D_OLD}`, `18.7-alpine3.24@${D_NEW}`),
       [PROMETHEUS]: swap(PROMETHEUS, '29.35.0', '29.47.2'),
     });
-    expect(await prove(both, laned('issue'))).toMatchObject({ reason: expect.stringContaining('waits for Martin') });
+    expect(await prove(both, ['postgres', 'prometheus'], laned('issue'))).toMatchObject({
+      reason: expect.stringContaining('waits for Martin'),
+    });
   });
 
   it('makes the lanes the App and the line make: `worker`, `cluster` and `line`', async () => {
     for (const lane of ['worker', 'cluster', 'line'] as const)
-      expect(await prove(postgres, laned(lane))).toMatchObject({ rule: 'move' });
+      expect(await prove(postgres, ['postgres'], laned(lane))).toMatchObject({ rule: 'move' });
   });
 });
 

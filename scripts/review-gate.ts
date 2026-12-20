@@ -58,7 +58,6 @@ import {
   FACTORY_REPO,
   type Facts,
   type FileChange,
-  fromHere,
   type IssueEvent,
   MARTIN,
   type MoveResult,
@@ -824,14 +823,10 @@ export async function judge(each: Run, pr: PullRequest, withoutMartin = false): 
             definite(error) ? { reason: `the gate could not check it: ${cause(error)}` } : { unchecked: cause(error) },
           )
         : undefined;
-    // Anyone's pull request from a branch here that Martin has not passed and is no exact pin may be a move: the
-    // scan's moves, made by the gate on main and compared with it. Never tried when an exact pin's check could not
-    // be made, which is a wait of its own, nor for an exact pin of the factory's workflows, which is none.
-    const asked =
-      fromHere(judged) &&
-      !martin().pass &&
-      (work || pin === undefined || 'reason' in pin) &&
-      (workflows === undefined || 'reason' in workflows);
+    // The App's pull request that Martin has not passed and is no exact pin may be a move: the scan's moves its
+    // description names, made by the gate on main and compared with it. Never tried when an exact pin's check could
+    // not be made, which is a wait of its own. No one else's is a move.
+    const asked = appOpened(judged) && !martin().pass && (work || pin === undefined || 'reason' in pin);
     const move = asked ? await answerOf(each, judged) : undefined;
     return route({
       ...facts(),

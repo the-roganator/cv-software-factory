@@ -95,7 +95,7 @@ export function factoryMoves(scanned: ScannedImage[] = FACTORY_SCANNED): Moves {
       totals: {
         fixed: 3,
         moves: 2,
-        lanes: { line: 0, worker: 2, cluster: 0, issue: 0, none: 0 },
+        lanes: { worker: 2, cluster: 0, issue: 0, none: 0 },
         open: zero,
         routine: 0,
         ...FACTORY_COUNTS,
@@ -213,7 +213,7 @@ export function appMoves(scanned: ScannedImage[] = APP_SCANNED): Moves {
       totals: {
         fixed: 0,
         moves: 0,
-        lanes: { line: 0, worker: 0, cluster: 0, issue: 0, none: 0 },
+        lanes: { worker: 0, cluster: 0, issue: 0, none: 0 },
         open: zero,
         routine: 0,
         ...APP_COUNTS,

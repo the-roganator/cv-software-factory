@@ -1,7 +1,7 @@
 /**
- * The pin watch in the app's repository, where it keeps issues alone (`ISSUE_REPOS`): one for each move no ticket of
- * the line's is made for, and never a branch, a commit or a pull request, whatever the day lists. And the kind of a
- * refusal of the pin step's: the step's own word for it.
+ * The pin watch in the app's repository, which it watches as it watches the factory's (`PIN_REPOS`): a pull request of
+ * what the scan made, and an issue for each move the App cannot write. And the kind of a refusal of the pin step's: the
+ * step's own word for it.
  */
 import { PIN_REFUSALS } from '@software-factory/events';
 import { pino } from 'pino';
@@ -9,21 +9,13 @@ import { describe, expect, it } from 'vitest';
 import { LiveActions } from '../../src/github/actions.ts';
 import { IssueGuard, openedBy } from '../../src/github/issues.ts';
 import type { MadeGroup } from '../../src/github/made.ts';
-import {
-  ISSUE_REPOS,
-  kindOf,
-  PASS_MS,
-  PIN_LABEL,
-  PIN_REPOS,
-  type PinScope,
-  pastOf,
-  pinWatch,
-} from '../../src/github/pins.ts';
+import { namedBy } from '../../src/github/made.ts';
+import { kindOf, PASS_MS, PIN_LABEL, PIN_REPOS, type PinScope, pastOf, pinWatch } from '../../src/github/pins.ts';
 import type { Moves, ReadMove } from '../../src/github/scanning.ts';
 import { APP_REPOSITORY, FACTORY_REPOSITORY } from '../../src/repositories.ts';
 import { REFUSAL_KINDS } from '../../src/vulnerabilities/registry.ts';
-import { calls, client, quiet, type Sent } from './fake.ts';
-import { digest, FakeRepo, day as factoryDay, move, writes } from './pins-harness.ts';
+import { client, quiet, type Sent } from './fake.ts';
+import { FakeRepo, day as factoryDay, move, writes } from './pins-harness.ts';
 
 const APP = APP_REPOSITORY;
 const DOCKERFILE = 'FROM mcr.microsoft.com/devcontainers/base:1.0-bookworm\n';
@@ -62,22 +54,8 @@ const workflow = (): ReadMove =>
     to: 'version v5.0.1',
     lane: 'issue',
   });
-/** Moves the line makes from tickets, and two in lanes no scan of the app gives: none is the watch's to write. */
+/** A lockfile's move, which the scan's pin step makes. */
 const others = (): ReadMove[] => [
-  move({
-    name: 'node',
-    pins: [{ file: 'Dockerfile', line: 1 }],
-    from: '24.1.0',
-    to: `image 24.1.1@${digest('node')}`,
-    lane: 'line',
-  }),
-  move({
-    name: 'example/sidecar',
-    pins: [{ file: 'Dockerfile', line: 1 }],
-    from: '24.1.0',
-    to: `image 24.1.1@${digest('sidecar')}`,
-    lane: 'worker',
-  }),
   move({
     name: 'a package in `pnpm-lock.yaml`',
     pins: [{ file: 'pnpm-lock.yaml', line: 0 }],
@@ -87,13 +65,6 @@ const others = (): ReadMove[] => [
     lane: 'worker',
     mark: 'markapp00000',
     withheld: { package: 'example-a', from: '1.0.0', to: 'version 1.0.1', pins: [{ file: 'pnpm-lock.yaml', line: 5 }] },
-  }),
-  move({
-    name: 'k3s',
-    pins: [{ file: 'Dockerfile', line: 1 }],
-    from: '24.1.0',
-    to: 'k3s v1.35.0+k3s1',
-    lane: 'cluster',
   }),
 ];
 
@@ -115,13 +86,9 @@ function harness(repo: FakeRepo, today: () => Moves, only: PinScope = '*') {
   };
 }
 
-/** Every request about the repository that is not about its issues: none may be made where the watch keeps issues alone. */
-const beyondIssues = (sent: Sent[]) => calls(sent).filter((s) => !s.path.startsWith(`/repos/${APP}/issues`));
-
 describe('the pin watch in the app’s repository', () => {
-  it('keeps issues there and makes moves here: the two lists share no repository', () => {
-    expect(PIN_REPOS).toEqual([FACTORY_REPOSITORY]);
-    expect(ISSUE_REPOS).toEqual([APP_REPOSITORY]);
+  it('watches both repositories, and refuses any other', () => {
+    expect(PIN_REPOS).toEqual([FACTORY_REPOSITORY, APP_REPOSITORY]);
     expect(() =>
       pinWatch(
         {
@@ -132,7 +99,7 @@ describe('the pin watch in the app’s repository', () => {
         },
         'someone/else',
       ),
-    ).toThrow(/does not move someone\/else's pins, or keep its issues/);
+    ).toThrow(/does not move someone\/else's pins/);
   });
 
   it('opens one issue for a move on a line no longer built, in words an ordinary dependency’s issue has', async () => {
@@ -147,7 +114,7 @@ describe('the pin watch in the app’s repository', () => {
       [
         '<!-- factory: pin-issue mcr.microsoft.com-devcontainers-base -->',
         '<!-- factory: pin-target another%20line%20(this%20one%20last%20built%202026-05-04T08%3A00%3A00Z) -->',
-        `The scan of run [42000000101](https://github.com/${APP}/actions/runs/42000000101) lists a move the factory cannot make with a pull request of its own: \`mcr.microsoft.com/devcontainers/base\` from \`1.0-bookworm\` to \`another line (this one last built 2026-05-04T08:00:00Z)\`.`,
+        `The scan of run [42000000101](https://github.com/${APP}/actions/runs/42000000101) lists a move the factory's pin watch cannot make with a pull request of its own: \`mcr.microsoft.com/devcontainers/base\` from \`1.0-bookworm\` to \`another line (this one last built 2026-05-04T08:00:00Z)\`.`,
         '',
         'Its line is no longer built: nothing on this line will bring the fix. Move the pin to a line its publisher builds, and the scan reads it from there.',
         '',
@@ -166,34 +133,35 @@ describe('the pin watch in the app’s repository', () => {
     // No advisory's id, and nothing but counts of what the scan found.
     expect(issue?.body).not.toMatch(/CVE-|GHSA-/);
     expect(writes(w.sent).map((s) => `${s.method} ${s.path}`)).toEqual([`POST /repos/${APP}/issues`]);
-    expect(beyondIssues(w.sent)).toEqual([]);
   });
 
-  it('makes no branch, commit or pull request there, whatever lanes the day lists and whatever the scan made', async () => {
+  it('opens a pull request there of what the scan made, naming the run and the moves, as in the factory', async () => {
     const repo = new FakeRepo({ Dockerfile: 'FROM node:24.1.0\n', 'pnpm-lock.yaml': 'example-a@1.0.0\n' });
     const group: MadeGroup = {
       files: ['pnpm-lock.yaml'],
       major: false,
-      moves: [3],
+      moves: [1],
       refused: [],
       changed: [{ path: 'pnpm-lock.yaml', text: 'example-a@1.0.1\n' }],
-      steps: [{ move: 3, ecosystem: 'npm', name: 'example-a', before: ['1.0.0'], after: ['1.0.1'] }],
+      steps: [{ move: 1, ecosystem: 'npm', name: 'example-a', before: ['1.0.0'], after: ['1.0.1'] }],
     };
     const read = day(repo.main, others());
     const made = { version: 1 as const, repository: APP, run: '42000000101', commit: repo.main, groups: [group] };
     const w = harness(repo, () => ({ ...read, made }));
     await w.pass();
     await w.pass();
-    expect(writes(w.sent)).toEqual([]);
-    expect(beyondIssues(w.sent)).toEqual([]);
     expect(repo.issues).toEqual([]);
-    expect(repo.pulls).toEqual([]);
-    expect([...repo.refs.keys()]).toEqual(['main']);
+    expect(repo.pulls).toHaveLength(1);
+    const [pull] = repo.pulls;
+    expect(pull?.head).toMatch(/^factory\/pin\/pnpm-lock\.yaml-/);
+    expect(pull?.labels).toEqual([PIN_LABEL]);
+    expect(namedBy(pull?.body)).toEqual({ run: 42_000_000_101, names: ['markapp00000'] });
+    expect(repo.file(repo.refs.get(pull?.head ?? '') as string, 'pnpm-lock.yaml')).toBe('example-a@1.0.1\n');
   });
 
   it('keeps each issue to the scan: a workflow’s pin beside it, updated as the day changes, closed when its move is gone', async () => {
     const repo = new FakeRepo({ '.devcontainer/Dockerfile': DOCKERFILE });
-    let moves = [unbuilt(), workflow(), ...others()];
+    let moves = [unbuilt(), workflow()];
     let run = 42_000_000_101;
     const w = harness(repo, () => day(repo.main, moves, run));
     await w.pass();
@@ -214,7 +182,6 @@ describe('the pin watch in the app’s repository', () => {
     expect(repo.issues.find((i) => i.title.includes('devcontainers'))?.body).toContain('runs/42000000202');
     expect(pin?.state).toBe('closed');
     expect(pin?.comments.at(-1)).toContain('no longer lists this move as one the App cannot make');
-    expect(beyondIssues(w.sent)).toEqual([]);
     expect(repo.pulls).toEqual([]);
   });
 

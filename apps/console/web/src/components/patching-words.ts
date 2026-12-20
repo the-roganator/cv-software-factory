@@ -115,8 +115,6 @@ export function routeWords(row: PatchingRow, who: Who): string {
   // A wait names no lane, so nobody is named for it: the move's own row says who, once the scan lists it.
   if (source.kind === 'waiting') return source.why === 'content' ? 'After its wait' : 'None yet';
   switch (source.lane) {
-    case 'line':
-      return 'The line';
     case 'worker':
       return 'The worker';
     case 'cluster':
@@ -127,9 +125,6 @@ export function routeWords(row: PatchingRow, who: Who): string {
       return 'None yet';
   }
 }
-
-/** The number its pill names: its pull request's or issue's, or the line's work item's; none where it is withheld. */
-export const pillNumber = (row: PatchingRow): number | string | undefined => row.pull?.number ?? row.link?.number;
 
 /** A row's state, as a glyph and a word: a ring for waiting or in flight, a tick for done, a dash for nothing to do. */
 export function stateWords(row: PatchingRow, who: Who): [word: string, tone: string, glyph: Mark] {
@@ -143,8 +138,6 @@ export function stateWords(row: PatchingRow, who: Who): [word: string, tone: str
       return ['Checks running', 'signal', 'ring'];
     case 'queue':
       return ['In the merge queue', 'signal', 'ring'];
-    case 'stage':
-      return [`In ${state.stage}`, 'signal', 'ring'];
     case 'lane':
       return [routeWords(row, who), 'signal', 'ring'];
     case 'day':
@@ -371,12 +364,7 @@ export function whyWords(row: PatchingRow, who: Who): string {
       return row.leaves
         ? `Nobody publishes a version without its ${plural(countOf(row.leaves), 'finding')} yet (${severitiesWords(row.leaves)}), so they are counted under No fix yet. The scan looks again each day; a fix starts its deadline.`
         : 'Nobody publishes a version without its findings yet, so they are counted under No fix yet. The scan looks again each day; a fix starts its deadline.';
-    case 'stage':
     case 'lane':
-      if (source.kind === 'move' && source.lane === 'line')
-        return row.link
-          ? `The app’s move goes down the line as a work item, #${row.link.number}: its pins are written, then its gates and review, as any change.`
-          : 'The app’s moves are the line’s: it takes one as a work item, as it takes any ticket.';
       return `${source.kind === 'move' && source.major ? 'Its fix is a major one. ' : ''}The worker opens its pull request on its next pass, and the review gate judges it there.${leaves}`;
     case 'merged':
     case 'gone':
@@ -547,9 +535,6 @@ export function failedOf(
     })),
   };
 }
-
-/** A finding's severity, as a row lists it. */
-export const SEVERITY_WORD = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low', unknown: 'Unrated' };
 
 /** Whether the row is an app's, which its pin says. */
 export { isApp };

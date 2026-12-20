@@ -307,7 +307,7 @@ export const SEALED_DAY = held(
       open: COUNTS,
       routine: count,
       routineUnread: maybe(count),
-      lanes: strict<Record<Lane, number>>({ line: count, worker: count, cluster: count, issue: count, none: count }),
+      lanes: strict<Record<Lane, number>>({ worker: count, cluster: count, issue: count, none: count }),
     }),
     moves: list(MOVE),
     waiting: list(WAITING),

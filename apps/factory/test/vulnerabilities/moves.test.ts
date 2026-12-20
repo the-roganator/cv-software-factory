@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { APP_REPOSITORY } from '../../src/repositories.ts';
 import type { Target } from '../../src/vulnerabilities/fixes.ts';
 import {
-  APP,
   type Behind,
   type Context,
   furthest,
@@ -31,7 +31,6 @@ const REPOSITORY = 'the-roganator/cv-software-factory';
 const DIGEST = `sha256:${'e'.repeat(64)}`;
 const context = (over: Partial<Context> = {}): Context => ({
   repository: REPOSITORY,
-  app: false,
   now: NOW,
   ...over,
 });
@@ -163,15 +162,12 @@ describe('the day’s moves', () => {
     it('none: a line no longer built, which has nowhere to move to', () => {
       expect(laneOf(result({ target: { kind: 'unbuilt', built: NOW - 400 * DAY }, due: undefined }))).toBe('none');
     });
-    it('line: the app’s', () => {
-      expect(laneOf(result(), { repository: APP, app: true })).toBe('line');
-    });
-    it('line, in the app: an image under deploy/ as one at the root, on a deadline or not', () => {
-      const app = { repository: APP, app: true };
+    it('in the app as in the factory: an image under deploy/ as one at the root, on a deadline or not', () => {
+      const app = { repository: APP_REPOSITORY };
       const syft = { pin: { file: 'deploy/images/syft/Dockerfile', line: 5 } };
-      expect(laneOf(result(syft), app)).toBe('line');
-      expect(laneOf(result({ ...syft, severity: 'LOW', due: undefined }), app)).toBe('line');
-      expect(laneOf(result({ pin: { file: 'Dockerfile', line: 5 } }), app)).toBe('line');
+      expect(laneOf(result(syft), app)).toBe('worker');
+      expect(laneOf(result({ ...syft, severity: 'LOW', due: undefined }), app)).toBe('worker');
+      expect(laneOf(result({ pin: { file: 'Dockerfile', line: 5 } }), app)).toBe('worker');
     });
     it('worker: what judges a move (Kyverno, Trivy, Syft) is a move as any other', () => {
       const value = (name: string) => laneOf(result({ kind: 'chart', name }));
@@ -196,7 +192,7 @@ describe('the day’s moves', () => {
       expect(list[0]).toMatchObject({ name: 'opentelemetry-collector', lane: 'worker' });
       expect(list[0]?.pins).toHaveLength(2);
     });
-    it('worker: Playwright’s image, whose library the pin step moves with it; in the app, the line', () => {
+    it('worker: Playwright’s image, whose library the pin step moves with it, in either repository', () => {
       const image = (over: Partial<Judged> = {}) =>
         result({
           name: 'mcr.microsoft.com/playwright',
@@ -205,7 +201,7 @@ describe('the day’s moves', () => {
         });
       expect(laneOf(image())).toBe('worker');
       expect(laneOf(image({ severity: 'LOW', due: undefined }))).toBe('worker');
-      expect(laneOf(image(), { repository: APP, app: true })).toBe('line');
+      expect(laneOf(image(), { repository: APP_REPOSITORY })).toBe('worker');
     });
     it('cluster: k3s', () => {
       expect(
@@ -256,10 +252,9 @@ describe('the day’s moves', () => {
           }),
         ),
       ).toBe('worker');
-      // In the app, the line's, as every move there is.
       expect(
-        laneOf(result({ kind: 'k3d', pin: { file: 'mise.lock', line: 40 } }), { repository: APP, app: true }),
-      ).toBe('line');
+        laneOf(result({ kind: 'k3d', pin: { file: 'mise.lock', line: 40 } }), { repository: APP_REPOSITORY }),
+      ).toBe('worker');
     });
     it('a lockfile’s package: the worker’s, direct or not, and within a day of its fix', () => {
       const npm = (name: string, over: Partial<Judged> = {}) => {
@@ -697,13 +692,13 @@ describe('a pin that is merely behind', () => {
       'issue',
     );
     expect(laneOf(behind({ kind: 'k3s', name: 'k3s', to: { kind: 'k3s', release: 'v1.37.2+k3s1' } }))).toBe('cluster');
-    expect(laneOf(behind(), { repository: APP, app: true })).toBe('line');
+    // In the app as in the factory: a workflow's pin, which no pull request of the App's writes, is an issue.
+    expect(laneOf(behind(), { repository: APP_REPOSITORY })).toBe('worker');
     expect(
       laneOf(behind({ kind: 'workflow', pins: [{ file: '.github/workflows/check.yml', line: 30 }] }), {
-        repository: APP,
-        app: true,
+        repository: APP_REPOSITORY,
       }),
-    ).toBe('line');
+    ).toBe('issue');
   });
 
   it('is a major by the one rule, and whenever its manifest’s range does not admit it', () => {

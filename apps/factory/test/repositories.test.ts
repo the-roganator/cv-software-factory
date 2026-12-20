@@ -42,7 +42,6 @@ describe('the two repositories', () => {
       const { REPOSITORIES } = await import('./apps/factory/src/github/config.ts');
       const { APP_REPOSITORY } = await import('./apps/factory/src/line/worker.ts');
       const { SMOKE_REPOSITORY } = await import('./apps/factory/src/runners/smoke.ts');
-      const { APP } = await import('./apps/factory/src/vulnerabilities/moves.ts');
       const inventory = await import('./apps/factory/src/vulnerabilities/inventory.ts');
       const routing = await import('./scripts/review-routing.ts');
       const settings = await import('./scripts/github-settings.ts');
@@ -54,7 +53,6 @@ describe('the two repositories', () => {
         worker: REPOSITORIES,
         line: APP_REPOSITORY,
         smoke: SMOKE_REPOSITORY,
-        scanApp: APP,
         signers: ['factory', 'app'].map((r) => inventory.signerOf('ghcr.io/' + ${JSON.stringify(COPIES)}[r] + '/x')),
         realSigners: ['factory', 'app'].map((r) => inventory.signerOf('ghcr.io/' + ${JSON.stringify(REAL)}[r] + '/x')),
         gate: [routing.FACTORY_REPO, routing.APP_REPO],
@@ -76,11 +74,10 @@ describe('the two repositories', () => {
       [app, app],
     ],
     queuesDeploysIn: factory,
-    pinRepos: [factory],
+    pinRepos: [factory, app],
     worker: [factory, app],
     line: app,
     smoke: app,
-    scanApp: app,
     gate: [factory, app],
     settings: [factory, app],
     provedIn: factory,

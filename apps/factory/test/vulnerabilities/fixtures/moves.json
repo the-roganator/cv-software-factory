@@ -7,7 +7,6 @@
     "fixed": 5,
     "moves": 4,
     "lanes": {
-      "line": 0,
       "worker": 3,
       "cluster": 1,
       "issue": 0,

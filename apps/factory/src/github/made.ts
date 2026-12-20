@@ -4,12 +4,7 @@
  * Playwright's library), whose `FROM`s the step moves with what it brings. Each is the pin step's own move
  * (apps/runner/src/pins.ts), made by scripts/derive.ts on the commit the scan read, in the scan's run (scripts/pins.ts),
  * and sealed with the scan's key beside its state, since what it writes names a package the public list withholds: the
- * artifact `pins`.
- *
- * In the factory they are the pin watch's moves, which it commits (`madeByStep`). In the app they are the line's
- * (`madeByLine`), which its pin step makes again on main's tip and commits itself: what the scan made of them is the
- * time it made them as of and the digest it was given for each tag it asked (`askedIn`), which the line's pin step is
- * given, so the line makes them as the scan did.
+ * artifact `pins`. In either repository the pin watch commits them (`madeByStep`).
  *
  * The moves are made in groups, as the pin watch keeps its pull requests (`groupOf`, `riding`), each in the day's order
  * on what the ones before it wrote; a move the step refuses is undone and named with the step's words,
@@ -22,7 +17,7 @@
 import type { Move as PinStepMove } from '../../../runner/src/pins.ts';
 import { moveOf } from '../patching/move-of.ts';
 import { readTarget } from '../vulnerabilities/fixes.ts';
-import { APP, isRoutine } from '../vulnerabilities/moves.ts';
+import { isRoutine } from '../vulnerabilities/moves.ts';
 import type { MoveFinding, ReadMove } from '../vulnerabilities/read-moves.ts';
 import { bringsPins, libraryOf, REFUSAL_KINDS, type RefusalKind, runsNode } from '../vulnerabilities/registry.ts';
 import { openJson, StateError, sealJson } from '../vulnerabilities/state.ts';
@@ -156,8 +151,8 @@ export const groupOf = (move: ReadMove) => ({
 export const groupKey = (group: Pick<MadeGroup, 'files' | 'major'>) =>
   JSON.stringify([[...group.files].sort(), group.major]);
 
-/** The lanes whose moves are in a pull request: the factory's, which the pin watch commits, and the app's line's. */
-export const PULL_LANES: ReadonlySet<string> = new Set(['worker', 'cluster', 'line']);
+/** The lanes whose moves are in a pull request, which the pin watch commits. */
+export const PULL_LANES: ReadonlySet<string> = new Set(['worker', 'cluster']);
 
 /**
  * The day's moves that ride in a pull request, by which the scan's pins job and the pin watch both choose: of each group,
@@ -171,32 +166,28 @@ export function riding(moves: readonly ReadMove[]): ReadMove[] {
 
 const MISE = /(^|\/)mise\.(toml|lock)$/;
 
-/** Whether a move of the factory's is made by the pin step: a lockfile's, mise's, or an image's that brings a pin. */
+/** Whether a move is made by the pin step: a lockfile's, Node's, mise's, or an image's that brings a pin. */
 export const madeByStep = (move: Pick<ReadMove, 'lockfile' | 'pins' | 'name' | 'to'>): boolean =>
   move.lockfile ||
+  move.name === 'node' ||
   move.pins.some((pin) => MISE.test(pin.file)) ||
   (readTarget(move.to)?.kind === 'image' && bringsPins(move.name));
 
-/** Whether a move of the app's is made by its line's pin step: a lockfile's, or an image's that brings a pin. */
-export const madeByLine = (move: Pick<ReadMove, 'lockfile' | 'name'>): boolean =>
-  move.lockfile || bringsPins(move.name);
-
 /**
- * The files every factory move of the toolchain is grouped by: a lockfile's package, an image that brings its library
- * or runs Node, and any tool mise pins. The step writes `mise.lock` whole, and pnpm's move writes the lockfile and the
+ * The files every move of the toolchain is grouped by: a lockfile's package, an image that brings its library or
+ * runs Node, and any tool mise pins. The step writes `mise.lock` whole, and pnpm's move writes the lockfile and the
  * manifests too, so one group holds them all and no file is in two groups of a day (rule 8).
  */
 export const TOOLCHAIN_FILES: readonly string[] = ['mise.lock', 'mise.toml', 'pnpm-lock.yaml'];
 
 /**
- * The files a move the step makes writes, by which it is grouped: in the factory the toolchain's (`TOOLCHAIN_FILES`);
- * in the app the lockfile, whatever its pins, and by an image with a library; any other image's, its Dockerfiles.
+ * The files a move the step makes writes, by which it is grouped: the toolchain's (`TOOLCHAIN_FILES`), or any other
+ * image's Dockerfiles.
  */
-export function writtenBy(move: Pick<ReadMove, 'lockfile' | 'pins' | 'name' | 'repository'>): string[] {
+export function writtenBy(move: Pick<ReadMove, 'lockfile' | 'pins' | 'name'>): string[] {
   const lock = move.lockfile || libraryOf(move.name) !== undefined;
   const mise = runsNode(move.name) || move.pins.some((pin) => MISE.test(pin.file));
-  if (move.repository !== APP && (lock || mise)) return [...TOOLCHAIN_FILES];
-  return lock ? ['pnpm-lock.yaml'] : filesOf(move);
+  return lock || mise ? [...TOOLCHAIN_FILES] : filesOf(move);
 }
 
 /** A Dockerfile's `FROM` that pins an image by its tag and digest: the image, as the pin step reads one. */
@@ -283,7 +274,13 @@ export function toolAt(lock: string, line: number): string | undefined {
 export function stepOf(move: ReadMove, lock: string | undefined): PinStepMove | string {
   const image = readTarget(move.to)?.kind === 'image' && !move.pins.some((pin) => MISE.test(pin.file));
   if (move.lockfile || move.name === 'node' || (image && bringsPins(move.name))) {
-    return namedStep(move);
+    const made = moveOf(move);
+    if (typeof made === 'string') return made;
+    // A lockfile's copies are each held to their finding's fixed versions; a routine update's to none.
+    const fixed = move.findings.flatMap((each) =>
+      each.package === made.name && each.fixed ? [each.fixed.split(/,\s*/)] : [],
+    );
+    return { ...made, ...(move.lockfile && (fixed.length || !move.findings.length) ? { fixed } : {}) };
   }
   const pin = move.pins.find((each) => each.file === 'mise.lock');
   if (!pin) return `${move.name} is pinned in no entry of mise.lock`;
@@ -294,22 +291,6 @@ export function stepOf(move: ReadMove, lock: string | undefined): PinStepMove | 
     target?.kind === 'tool' ? target.version : target?.kind === 'image' ? target.tag.replace(/^v/, '') : undefined;
   if (!to) return `${move.name} moves to ${move.to || 'nothing'}, which is no release of ${tool}`;
   return { ecosystem: 'tool', name: tool, from: move.from.replace(/^v/, ''), to };
-}
-
-/**
- * The pin step's move for one of the scan's that a signal names (`moveOf`: a lockfile's package, Node, an image), or
- * why it cannot be: what moves, as the line's pin step is sent it, with a lockfile's fixed versions, one list for each
- * finding of its package. The app's moves are all made so, on its line and at its review gate (scripts/move.ts).
- */
-export function namedStep(move: ReadMove): PinStepMove | string {
-  const made = moveOf(move.repository, move);
-  if (typeof made === 'string') return made;
-  const { ecosystem, name, from, to } = made;
-  // Empty for a routine update, which holds no copy to a fix; none where a finding names no fixed version (`to` then).
-  const fixed = move.findings.flatMap((each) =>
-    each.package === name && each.fixed ? [each.fixed.split(/,\s*/)] : [],
-  );
-  return { ecosystem, name, from, to, ...(move.lockfile && (fixed.length || !move.findings.length) ? { fixed } : {}) };
 }
 
 /** A release as the step names one: a version, and nothing else. */

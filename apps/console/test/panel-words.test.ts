@@ -7,7 +7,6 @@ import {
   failedOf,
   leftWords,
   lockfileName,
-  pillNumber,
   routeWords,
   stateWords,
   wayOf,
@@ -16,7 +15,6 @@ import {
 } from '../web/src/components/patching-words.ts';
 import type { GuardrailRow, GuardrailsView } from '../web/src/projection/guardrails.ts';
 import { project } from '../web/src/projection/index.ts';
-import { foldItems } from '../web/src/projection/items.ts';
 import { dayView, type PatchingView, patchingView } from '../web/src/projection/patching.ts';
 import { ATTACKS, ATTACKS_END, END, SAMPLES } from './projection/support.ts';
 
@@ -128,8 +126,8 @@ describe('what Patching’s rows say', () => {
   const MARTIN = { martin: true };
   const VISITOR = { martin: false };
   const FULL = SAMPLES.map((e) => own(e as never) as PublicEvent);
-  const mine = read(patchingView(FULL, foldItems(FULL), END));
-  const theirs = read(patchingView(SAMPLES, foldItems(SAMPLES), END));
+  const mine = read(patchingView(FULL, END));
+  const theirs = read(patchingView(SAMPLES, END));
   const row = (view: Extract<PatchingView, { state: 'read' }>, name: string) => {
     const found = [...view.rows, ...view.done].find((r) => r.name === name);
     if (!found) throw new Error(`no row for ${name}`);
@@ -137,7 +135,7 @@ describe('what Patching’s rows say', () => {
   };
 
   it('says who moves each, with its number: Martin’s approval, Dependabot, the worker, an issue, his cluster', () => {
-    const pill = (name: string, who = MARTIN) => [routeWords(row(mine, name), who), pillNumber(row(mine, name))];
+    const pill = (name: string, who = MARTIN) => [routeWords(row(mine, name), who), row(mine, name).pull?.number];
     expect(pill('example-logs')).toEqual(['Your approval', 1344]);
     expect(pill('example-logs', VISITOR)).toEqual(['Martin’s approval', 1344]);
     expect(pill('example/setup-tool')).toEqual(['Dependabot', 1350]);
@@ -146,7 +144,8 @@ describe('what Patching’s rows say', () => {
     expect(pill('k3s')).toEqual(['Your cluster', 1345]);
     expect(pill('@example/agent-sdk')).toEqual(['Your bench run', 1352]);
     expect(pill('@example/agent-sdk', VISITOR)).toEqual(['Martin’s bench run', 1352]);
-    expect(pill('@example/parser')).toEqual(['The line', '1335']);
+    expect(pill('@example/parser')).toEqual(['The worker', undefined]);
+    expect(pill('example/node-base')).toEqual(['The worker', undefined]);
   });
 
   it('heads each row with its group’s word while it waits, and its own while it moves or is done', () => {
@@ -220,7 +219,7 @@ describe('what Patching’s rows say', () => {
         ...others.map((r) => ({ ...r, moves: [], waiting: [], pulls: [] })),
       ],
     };
-    const view = dayView(alone, END, []);
+    const view = dayView(alone, END);
     if (view.state !== 'read') throw new Error('the day was not read');
     const [visitors] = view.rows;
     if (!visitors) throw new Error('the day has no row');
@@ -278,7 +277,7 @@ describe('the words of a pull request the gate held, one that conflicts, and one
       rows: [],
       repositories: [{ ...factory, moves: [move], waiting: [], pulls: [pull] }],
     };
-    const view = read(dayView(day, END, []));
+    const view = read(dayView(day, END));
     const row = view.rows[0];
     if (!row) throw new Error('no row');
     return row;

@@ -115,31 +115,26 @@ describe('the scan’s making of the moves the pin step makes', () => {
       debian,
       runtime,
     ];
-    const groups = [...groupsOf(moves, FACTORY_REPOSITORY).values()];
+    const groups = [...groupsOf(moves).values()];
     // The lockfile's, Playwright's, mise's tools' and Node's are the toolchain's one group: no file is in two.
     expect(groups.map((group) => group.map((move) => move.index))).toEqual([[1, 2, 4, 5, 6, 7, 8]]);
-    // The app's are its line's, and only those its pin step makes: a lockfile's, or an image's that brings a pin,
-    // grouped by their pins, as its line makes each by its ticket.
-    const app = moves.map((move) => ({ ...move, repository: APP_REPOSITORY, lane: 'line' as const }));
-    expect([...groupsOf(app, APP_REPOSITORY).values()].map((group) => group.map((move) => move.index))).toEqual([
-      [1, 2, 5],
-      [6],
-      [7],
-      [8],
+    // The app's are grouped as the factory's are.
+    const app = moves.map((move) => ({ ...move, repository: APP_REPOSITORY }));
+    expect([...groupsOf(app).values()].map((group) => group.map((move) => move.index))).toEqual([
+      [1, 2, 4, 5, 6, 7, 8],
     ]);
-    expect(groupsOf(moves, APP_REPOSITORY).size).toBe(0);
     // An issue's lane is not the watch's.
-    expect(groupsOf([npm(1, 'example-a', '1.0.0', '1.0.1', 'issue')], FACTORY_REPOSITORY).size).toBe(0);
+    expect(groupsOf([npm(1, 'example-a', '1.0.0', '1.0.1', 'issue')]).size).toBe(0);
   });
 
   it('makes a package found only in an image of ours with the day’s lockfile moves, by the lockfile', async () => {
     const kustomization = 'deploy/overlays/local/image/kustomization.yaml';
     const inImage = (move: ReadMove): ReadMove => ({ ...move, pins: [{ file: kustomization, line: 0 }] });
-    const app = [
-      npm(1, 'example-a', '1.0.0', '1.0.1', 'line'),
-      inImage(npm(2, 'example-b', '2.0.0', '2.0.3', 'line')),
-    ].map((move) => ({ ...move, repository: APP_REPOSITORY }));
-    const groups = [...groupsOf(app, APP_REPOSITORY).values()];
+    const app = [npm(1, 'example-a', '1.0.0', '1.0.1'), inImage(npm(2, 'example-b', '2.0.0', '2.0.3'))].map((move) => ({
+      ...move,
+      repository: APP_REPOSITORY,
+    }));
+    const groups = [...groupsOf(app).values()];
     expect(groups.map((group) => group.map((move) => move.index))).toEqual([[1, 2]]);
     // Alone it is still the toolchain's group, and what pnpm writes there is its own, not a stray.
     const dir = checkout({ 'pnpm-lock.yaml': LOCK('1.0.0', '2.0.0') });
@@ -220,15 +215,14 @@ describe('the scan’s making of the moves the pin step makes', () => {
       behind(3, 'example-c', '3.0.0', '3.1.0'),
       behind(4, 'example-d', '4.0.0', '5.0.0', true),
     ];
-    const indices = (repository: string, day: readonly ReadMove[]) =>
-      [...groupsOf(day, repository).values()].map((group) => group.map((move) => move.index));
+    const indices = (day: readonly ReadMove[]) =>
+      [...groupsOf(day).values()].map((group) => group.map((move) => move.index));
     // The fix alone, the routine updates left for a day with no fix, and the routine major apart.
-    expect(indices(FACTORY_REPOSITORY, moves)).toEqual([[1], [4]]);
+    expect(indices(moves)).toEqual([[1], [4]]);
     // The next day, the fix merged: the routine updates together.
-    expect(indices(FACTORY_REPOSITORY, moves.slice(1))).toEqual([[2, 3], [4]]);
-    // The app's line's moves are chosen and grouped the same.
-    const app = moves.map((move) => ({ ...move, repository: APP_REPOSITORY, lane: 'line' as const }));
-    expect(indices(APP_REPOSITORY, app)).toEqual([[1], [4]]);
+    expect(indices(moves.slice(1))).toEqual([[2, 3], [4]]);
+    // The app's are chosen and grouped the same.
+    expect(indices(moves.map((move) => ({ ...move, repository: APP_REPOSITORY })))).toEqual([[1], [4]]);
 
     const dir = checkout({ 'pnpm-lock.yaml': LOCK('1.0.0', '2.0.0') });
     const made = [];
@@ -344,7 +338,7 @@ describe('the scan’s making of the moves the pin step makes', () => {
 
   it('makes the app’s on its checkout held to the registry, as its line and the gate do (S2-M1)', async () => {
     const dir = checkout({ 'pnpm-lock.yaml': LOCK('1.0.0', '2.0.0') });
-    const move = { ...npm(1, 'example-a', '1.0.0', '1.0.1', 'line'), repository: APP_REPOSITORY };
+    const move = { ...npm(1, 'example-a', '1.0.0', '1.0.1'), repository: APP_REPOSITORY };
     let workspace: boolean | undefined;
     await makeGroup(dir, [move], mkdtempSync(join(tmpdir(), 'scan-pins-work-')), async (_, __, derivation) => {
       workspace = derivation.workspace;

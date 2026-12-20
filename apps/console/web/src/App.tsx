@@ -244,15 +244,7 @@ function Console({ from, admin: signedIn, theme, onTheme: setTheme, motion, onMo
       const PatchingSheet = sheetCode('patching');
       return (
         PatchingSheet && (
-          <PatchingSheet
-            view={view}
-            admin={admin}
-            row={ask.row}
-            onOpen={setOpen}
-            motion={motion}
-            rise={rise}
-            onClose={onClose}
-          />
+          <PatchingSheet view={view} admin={admin} row={ask.row} motion={motion} rise={rise} onClose={onClose} />
         )
       );
     }

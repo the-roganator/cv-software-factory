@@ -48,10 +48,9 @@ import {
   CODEOWNERS_PATHS,
   inScope,
   LOCKFILES,
-  manifestRefusals,
+  lockfileRefusals,
   notFromRegistry,
   PNPM_SETTINGS,
-  pinStepRefusals,
   protectedFrom,
 } from './paths.ts';
 import { guardPinBranch, type PinCommit, type PinSource, pinChanges, pinNextBranch, treeSource } from './pin-guard.ts';
@@ -80,13 +79,8 @@ export interface PatchCommit {
   branch: string;
   /** The branch's head, which the patch was made against and goes on. */
   expectedHead: string;
-  /** A unified diff, as `git diff` writes one: an agent's, made on the pins when there are any. */
+  /** A unified diff, as `git diff` writes one: an agent's. */
   patch: string;
-  /**
-   * The pin step's patch, made on the head before the agent ran, which the agent's goes on: a dependency's move. Held
-   * to the pin step's own rule (`pinStepRefusals`), and never to be an agent's.
-   */
-  pins?: string | undefined;
   /** The lockfile the pin step wrote after the agent's patch changed a manifest, which goes on that patch. */
   lockfile?: string | undefined;
   message: string;
@@ -139,13 +133,13 @@ export function contentsReader(github: GitHub): ReadFile {
 /**
  * Refuses a patch that changes a path no patch may: the workflows, the deployment, one the repository's CODEOWNERS (at
  * the commit the patch goes on) gives a person, a lockfile, or pnpm's settings. The line's fence asks the same; this
- * is the last word. The pin step's patches, beside it, may change only a pin's version or digest in a file a person
- * owns, a manifest's ranges and the lockfile (`pinStepRefusals`), and are refused whole otherwise.
+ * is the last word. The lockfile the pin step wrote beside it may change only the lockfile (`lockfileRefusals`), and is
+ * refused whole otherwise.
  */
 export async function guard(
   patch: string,
   read: (path: string) => Promise<string | null>,
-  { pins, lockfile }: { pins?: string | undefined; lockfile?: string | undefined } = {},
+  { lockfile }: { lockfile?: string | undefined } = {},
 ): Promise<void> {
   const owners = (await Promise.all(CODEOWNERS_PATHS.map(read))).find((text) => text !== null) ?? null;
   const forbidden = protectedFrom(owners);
@@ -156,40 +150,25 @@ export async function guard(
     throw new PatchRefused('protected', `The patch changes ${blocked.join(', ')}, which no patch may.`);
   const lines = (text: string) =>
     filesIn(text).map(({ path, change, patch: file }) => ({ path, change, lines: file.hunks.map((h) => h.lines) }));
-  const refused = [
-    ...(pins ? pinStepRefusals(lines(pins), forbidden) : []),
-    ...(lockfile ? pinStepRefusals(lines(lockfile), forbidden, { lockfileOnly: true }) : []),
-  ];
+  if (!lockfile) return;
+  const refused = lockfileRefusals(lines(lockfile), forbidden);
   if (refused.length) throw new PatchRefused('protected', `The pin step's patch is refused: ${refused.join('; ')}.`);
-  if (!pins && !lockfile) return;
-  // Read whole, as they would be committed: each manifest the pins change moves dependencies' ranges and nothing
-  // else, and each pnpm lockfile, after everything, resolves registry packages alone, whatever lines a patch left.
+  // Read whole, as it would be committed: each pnpm lockfile, after everything, resolves registry packages alone,
+  // whatever lines a patch left.
   const decoder = new TextDecoder();
-  const pinned = pins ? await applyInTurn([pins], read) : { additions: [] };
-  const whole = await applyInTurn([pins, patch, lockfile], read);
-  const after = [
-    ...(
-      await Promise.all(
-        pinned.additions
-          .filter(({ path }) => path === 'package.json' || path.endsWith('/package.json'))
-          .map(async ({ path, contents }) =>
-            manifestRefusals(path, (await read(path)) ?? '{}', decoder.decode(contents)),
-          ),
-      )
-    ).flat(),
-    ...whole.additions
-      .filter(({ path }) => inScope(path, LOCKFILES) && /pnpm-lock(\.[^/]+)?\.yaml$/.test(path))
-      .flatMap(({ path, contents }) => {
-        const line = decoder.decode(contents).split('\n').find(notFromRegistry);
-        return line ? [`${path}: the lockfile resolves ${line.trim()}, not a registry package`] : [];
-      }),
-  ];
+  const whole = await applyInTurn([patch, lockfile], read);
+  const after = whole.additions
+    .filter(({ path }) => inScope(path, LOCKFILES) && /pnpm-lock(\.[^/]+)?\.yaml$/.test(path))
+    .flatMap(({ path, contents }) => {
+      const line = decoder.decode(contents).split('\n').find(notFromRegistry);
+      return line ? [`${path}: the lockfile resolves ${line.trim()}, not a registry package`] : [];
+    });
   if (after.length) throw new PatchRefused('protected', `The pin step's patch is refused: ${after.join('; ')}.`);
 }
 
 /**
- * The pin step's patch, the agent's on it and the lockfile on that, applied in that order to the files at the commit,
- * as one commit's additions and deletions. Each reads the files as those before it left them.
+ * The agent's patch and the lockfile on it, applied in that order to the files at the commit, as one commit's additions
+ * and deletions. Each reads the files as those before it left them.
  */
 export async function applyInTurn(
   patches: readonly (string | undefined)[],
@@ -567,14 +546,11 @@ export class LiveActions implements Actions {
     this.#pins = pins ?? treeSource(github);
   }
 
-  async applyPatch(
-    repo: string,
-    { branch, expectedHead, patch, pins, lockfile, message }: PatchCommit,
-  ): Promise<string> {
+  async applyPatch(repo: string, { branch, expectedHead, patch, lockfile, message }: PatchCommit): Promise<string> {
     guardWritable(branch);
     const read = (path: string) => this.#read(repo, path, expectedHead);
-    await guard(patch, read, { pins, lockfile });
-    const changes = await applyInTurn([pins, patch, lockfile], read);
+    await guard(patch, read, { lockfile });
+    const changes = await applyInTurn([patch, lockfile], read);
     return this.commit(repo, { branch, expectedHead, message, changes });
   }
 
@@ -1246,16 +1222,13 @@ export class DryRunActions implements Actions {
     return this.#read(repo, path, at);
   }
 
-  async applyPatch(
-    repo: string,
-    { branch, expectedHead, patch, pins, lockfile, message }: PatchCommit,
-  ): Promise<string> {
+  async applyPatch(repo: string, { branch, expectedHead, patch, lockfile, message }: PatchCommit): Promise<string> {
     guardWritable(branch);
     const read = (path: string) => this.file(repo, path, expectedHead);
-    await guard(patch, read, { pins, lockfile });
-    const changes = await applyInTurn([pins, patch, lockfile], read);
+    await guard(patch, read, { lockfile });
+    const changes = await applyInTurn([patch, lockfile], read);
     // A commit of several patches is replayed from its files, as one GitHub has would be (`dry-run-reads.ts`).
-    return this.#commit(repo, { branch, expectedHead, message, changes }, pins || lockfile ? undefined : patch);
+    return this.#commit(repo, { branch, expectedHead, message, changes }, lockfile ? undefined : patch);
   }
 
   async #record(action: DryRunRecord['action'], repo: string, args: unknown): Promise<string> {

@@ -418,7 +418,7 @@ const bare = (name: string) => name.replace(/^@/, '');
 
 /**
  * The day's moves a pull request of Dependabot's makes, from its branch and the lines it changes alone, never its title
- * or body (`dependabot.ts`), as the line finds the one its own replaces (`replacedPull`): a branch that names a pin, by
+ * or body (`dependabot.ts`): a branch that names a pin, by
  * its dependency (a lockfile's move by its package, any other by its name or the end of it, as an image's is named
  * with its registry) and the directory of one of the move's pins, or for GitHub Actions any workflow's; a group's, by
  * a line it rewrites at one of the move's pins.

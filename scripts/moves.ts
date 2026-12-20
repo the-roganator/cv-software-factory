@@ -23,13 +23,12 @@
  * pass by it is not judged yet, a wait for the next scan, in a pull request's run and the merge queue's alike. One that
  * would not pass by it is refused as it is, so a scan that has stopped holds up nothing but moves.
  *
- * The pin step's derivation (`derive`) is the line's own code (apps/runner/src/pins.ts) on a checkout of main's tip,
+ * The pin step's derivation (`derive`) is the pin step's own code (apps/runner/src/pins.ts) on a checkout of main's tip,
  * as scripts/derive.ts runs it for the scan too: with the pnpm the gate's mise.lock holds and the mise every workflow
  * installs, in an environment of its own (`PATH` and a home), no script and no pnpmfile: main's files alone, never the
  * pull request's. It is made as the scan made the moves: as of the scan's time, and with the digests the scan's step
  * was given (its artifact `pins`, github/made.ts), so a release or a tag pushed since changes nothing the gate makes
- * (`derivationOf`). The factory's pin watch commits what the scan made; the app's line makes its moves again from the
- * same time and answers. A tag the scan's step never asked is asked of its registry now, and an image's target is the
+ * (`derivationOf`). The pin watch commits what the scan made. A tag the scan's step never asked is asked of its registry now, and an image's target is the
  * digest the scan named for its tag, whatever its registry answers now. Nothing the pull request carries says how it
  * was made.
  *
@@ -278,12 +277,11 @@ export async function readMove(each: Run, pr: PullRequest, github: GitHub): Prom
         // Every file an edit pins, at main's tip: a pin the change leaves unmoved is read from there.
         const files = [...new Set(named.flatMap((move) => move.pins.map((pin) => pin.file)))];
         const texts = new Map(await Promise.all(files.map(async (path) => [path, await two.base(path)] as const)));
-        const said = await proveMove(
-          two.changed,
-          named,
-          { base: (path) => texts.get(path), derive: two.derive, scanned: day.scanned },
-          each.repo === APP_REPOSITORY,
-        );
+        const said = await proveMove(two.changed, named, {
+          base: (path) => texts.get(path),
+          derive: two.derive,
+          scanned: day.scanned,
+        });
         return byAge(said, day.judged);
       })(),
       expired,

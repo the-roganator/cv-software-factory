@@ -1,25 +1,28 @@
 /**
  * One scan's findings carried the whole way a move of the app's goes, each step given what the step before it made and
- * nothing written by hand between them: the scan's judgement and its moves (deadlines.ts, moves.ts), the state it seals,
- * with the day's moves whole, and the worker opens (state.ts, scanning.ts), the dependency sense's signal (sends.ts), the
- * runner's pin step on a checkout (apps/runner/src/pins.ts), the worker's guard on that step's patch (paths.ts), and the
- * review gate's tags of it (scripts/review-routing.ts). Only the ends are a test's: the findings and targets, in the
- * shapes the scan hands on (`deadlines.json`), and the registries' answers.
+ * nothing written by hand between them: the scan's judgement and its moves (deadlines.ts, moves.ts), the state it seals
+ * and the pins job opens (state.ts, read-moves.ts), the job's groups and its making of each (scripts/pins.ts's
+ * `groupsOf` and `makeGroup`: github/made.ts's `stepOf`, the runner's pin step on a checkout, apps/runner/src/pins.ts,
+ * and `strays` on what it wrote), or for a pin's line alone the pin watch's edit (scripts/move.ts's `edit`), and the
+ * review gate's making of the same moves again on main (`proveMove`).
+ * Only the ends are a test's: the findings and targets, in the shapes the scan hands on (`deadlines.json`), the
+ * registries' answers, and pnpm, which the derivation runs (scripts/derive.ts's `deriveOn`, done here as it does it).
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { codeOwners, type FileChange, tagsOf } from '../../../../scripts/review-routing.ts';
-import { PinsHeld, PinsRefused, writePins } from '../../../runner/src/pins.ts';
-import { filesIn } from '../../src/github/patches.ts';
-import { pinStepRefusals, protectedFrom } from '../../src/github/paths.ts';
-import { sendsOf } from '../../src/patching/sends.ts';
+import type { Derivation } from '../../../../scripts/derive.ts';
+import { edit, proveMove } from '../../../../scripts/move.ts';
+import { groupsOf, makeGroup } from '../../../../scripts/pins.ts';
+import { type Move as StepMove, writePins } from '../../../runner/src/pins.ts';
+import { groupKey, groupOf, madeByStep, PULL_LANES, riding } from '../../src/github/made.ts';
+import { APP_REPOSITORY as APP } from '../../src/repositories.ts';
 import { assess, type Sources, stateOf, verdict } from '../../src/vulnerabilities/deadlines.ts';
 import { targetText } from '../../src/vulnerabilities/fixes.ts';
-import { APP, type Context, type Move, moves, movesFile } from '../../src/vulnerabilities/moves.ts';
-import { movesOf, type ScanRun, sealedDay } from '../../src/vulnerabilities/read-moves.ts';
+import { type Context, type Move, moves, movesFile } from '../../src/vulnerabilities/moves.ts';
+import { movesOf, type ReadMove, type ScanRun, sealedDay } from '../../src/vulnerabilities/read-moves.ts';
 import type { Finding } from '../../src/vulnerabilities/sarif.ts';
 import type { Handoff, ReadTarget, TrivyReport } from '../../src/vulnerabilities/scan.ts';
 import { newKey, open, readKey, seal } from '../../src/vulnerabilities/state.ts';
@@ -183,40 +186,86 @@ function getOf(world: World) {
   };
 }
 
-/** The app's checkout in a folder of its own, committed, as the prepare pod has it. */
+/** The app's checkout in a folder of its own, committed, as the pins job checks out the commit the scan read. */
 function checkedOut(): string {
   const dir = mkdtempSync(join(tmpdir(), 'path-'));
   cpSync(CHECKOUT, dir, { recursive: true });
-  const git = (...args: string[]) =>
-    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', ...args], { cwd: dir });
+  const git = gitIn(dir);
   git('init', '--quiet');
   git('add', '--all');
   git('commit', '--quiet', '--message', 'base');
   return dir;
 }
 
+const gitIn =
+  (dir: string) =>
+  (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', ...args], { cwd: dir, encoding: 'utf8' });
+
+/**
+ * The derivation as scripts/derive.ts's `deriveOn` makes it, with the world's registries and pnpm: each move made on
+ * what the ones before it wrote and committed, a refused one undone alone, and every file that then differs given.
+ */
+const deriveIn =
+  (world: World) => async (dir: string, steps: readonly StepMove[], derivation?: Pick<Derivation, 'refused'>) => {
+    const git = gitIn(dir);
+    const base = git('rev-parse', 'HEAD').trim();
+    const tools = {
+      // `pnpm update <name>[@<to>]`: every copy of the package it was asked for, and no other package.
+      pnpm: async (at: string, args: string[]) => {
+        let lock = readFileSync(join(at, 'pnpm-lock.yaml'), 'utf8');
+        for (const [from, to] of Object.entries(world.pnpm ?? {})) {
+          const name = from.slice(0, from.lastIndexOf('@'));
+          if (!args.some((arg) => arg === name || arg.startsWith(`${name}@`))) continue;
+          const was = from.slice(name.length + 1);
+          lock = lock
+            .replaceAll(`${from}:`, `${name}@${to}:`)
+            .replaceAll(`${name}: ${was}`, `${name}: ${to}`)
+            // A manifest's copy, in its importer.
+            .replace(new RegExp(`(\\n {6}${name}:\\n {8}specifier: \\S+\\n {8}version: )${was}\\n`), `$1${to}\n`);
+        }
+        writeFileSync(join(at, 'pnpm-lock.yaml'), lock);
+      },
+      get: getOf(world),
+      aside: mkdtempSync(join(tmpdir(), 'aside-')),
+      now: NOW,
+    };
+    for (const step of steps) {
+      try {
+        await writePins(dir, step, tools);
+      } catch (error) {
+        if (!derivation?.refused) throw error;
+        git('reset', '--quiet', '--hard');
+        git('clean', '-fdq');
+        derivation.refused(step, error);
+        continue;
+      }
+      git('add', '--all');
+      git('commit', '--quiet', '--allow-empty', '--no-verify', '--message', 'move');
+    }
+    const paths = git('diff', '--name-only', base, 'HEAD').split('\n').filter(Boolean);
+    return new Map(paths.map((path) => [path, readFileSync(join(dir, path), 'utf8')]));
+  };
+
 /** How far one move got, and what each step made of it. */
 export interface Carried {
   /** The scan's move, as `moves.json` gives it to anyone. */
   move: { name: string; from: string; to: string; lane: string; pins: string[] };
-  /** The sense's signal's move, with the symptom it was sent as, or why it sent none. */
-  sent?: { ecosystem: string; name: string; from: string; to: string; symptom?: string | undefined };
-  notSent?: string;
-  /** The pin step: the files it wrote, or why it wrote none. */
+  /** The files its group wrote, by the pin step or the pin watch's edit, or why it was not made. */
   wrote?: string[];
   refused?: string;
-  heldForMartin?: string;
-  /** The worker's guard on the pin step's patch: its refusals, none when it passes. */
-  guard?: string[];
-  /** The review gate's tags of the patch. */
-  tags?: string[];
+  /** Why the review gate, making the group again on main, did not pass it. */
+  gate?: string;
   /**
    * Set when the pins the step wrote leave the build stage's Node and mise.toml's apart, which the app's own check
    * (its test/node-pins.test.ts) fails on: the pull request opens with a required check it cannot pass.
    */
   nodeApart?: string;
-  /** Where it ends. */
-  ends: 'not the line’s' | 'never sent' | 'pin step' | 'guard' | 'pull request';
+  /**
+   * Where it ends: an issue's or nothing's (its lane); not ridden today (a routine update in a group with a fix); refused
+   * by the pin step, by `strays` or by the pin watch's edit; refused by the review gate; or passed as `move` or `major`.
+   */
+  ends: 'issue' | 'rides later' | 'refused' | 'gate' | 'move' | 'major';
 }
 
 /**
@@ -232,7 +281,7 @@ export async function carry(
   world: World,
   routine: Move[] = [],
 ): Promise<Carried[]> {
-  // The scan: its judgement, its moves, `moves.json` and the state, sealed and opened as the worker opens it.
+  // The scan: its judgement, its moves, `moves.json` and the state, sealed and opened as the pins job opens it.
   const handoff: Handoff = {
     repository: APP,
     started: new Date(NOW - 600_000).toISOString(),
@@ -254,11 +303,7 @@ export async function carry(
   const sighted = stateOf(APP, 'before', [], [], empty, before.sightings.kept(false));
   const sources: Sources = { ...sourcesOf(world), state: async () => ({ state: sighted }) };
   const judged = await assess(handoff, sources, NOW);
-  const context: Context = {
-    repository: APP,
-    app: true,
-    now: NOW,
-  };
+  const context: Context = { repository: APP, now: NOW };
   const found = moves(judged.judged, context);
   const list = [...found, ...routine];
   const { counts, bySeverity } = verdict(judged.rows, false, found);
@@ -273,14 +318,11 @@ export async function carry(
     day,
   );
   const key = readKey(newKey());
-  const read = movesOf(RUN, open(seal(state, key), key, APP, run), key);
+  const opened = movesOf(RUN, open(seal(state, key), key, APP, run), key);
+  const read = opened.moves;
+  const scanned = opened.file?.scanned;
 
-  // The sense.
-  const { sends, skipped } = sendsOf(read, '2026-11-15T05:30:00Z');
-
-  const owners = fileOf('.github/CODEOWNERS') ?? '';
-  const out: Carried[] = [];
-  const carriedOf = (index: number): Carried => {
+  const out: Carried[] = read.map((each, index) => {
     const move = list[index];
     const shown = written.moves[index];
     if (!move || !shown) throw new Error(`no move ${index + 1}`);
@@ -292,93 +334,64 @@ export async function carry(
         lane: shown.lane,
         pins: shown.pins.map((pin) => pin.file),
       },
-      ends: 'never sent',
+      ends: PULL_LANES.has(each.lane) ? 'rides later' : 'issue',
     };
-  };
-  for (const index of list.keys()) out.push(carriedOf(index));
-  for (const [index, each] of out.entries()) {
-    if (each.move.lane !== 'line') each.ends = 'not the line’s';
-    const why = skipped.filter((line) => new RegExp(`^move (\\d+ and )*${index + 1}( and \\d+)*:`).test(line));
-    if (why.length) each.notSent = why.join('; ');
-  }
-
-  // The line hands the pin step the signal's move as it is (line/worker.ts): its ecosystem, name, from and to.
-  for (const send of sends) {
-    const sent = send.signal.move;
-    if (!sent) continue;
-    // Each of the scan's moves this signal carries: one, or the two of a name at two versions.
-    const pinned = new Set(sent.pins.map((pin) => `${pin.file}:${pin.line}`));
-    const own = out.filter(
-      (each, index) =>
-        each.move.lane === 'line' && (list[index]?.pins ?? []).some((pin) => pinned.has(`${pin.file}:${pin.line}`)),
+  });
+  const of = (index: number) => out[read.findIndex((each) => each.index === index)] as Carried;
+  const derive = deriveIn(world);
+  const prove = async (ridden: readonly ReadMove[], changed: ReadonlyMap<string, string>) => {
+    const text = (path: string) => changed.get(path) ?? fileOf(path) ?? '';
+    const built = /^FROM node:(\d+\.\d+\.\d+)-/m.exec(text('Dockerfile'))?.[1];
+    const pinned = /^node\s*=\s*"([^"]+)"/m.exec(text('mise.toml'))?.[1];
+    // The review gate makes the same moves again on main, and compares.
+    const proved = await proveMove(
+      [...changed].map(([path, head]) => ({
+        path,
+        status: 'M',
+        modes: ['100644', '100644'],
+        base: fileOf(path),
+        head,
+      })),
+      ridden,
+      { base: fileOf, derive: (steps) => derive(checkedOut(), steps), scanned },
     );
-    const step: Partial<Carried> & Pick<Carried, 'ends'> = {
-      sent: {
-        ecosystem: sent.ecosystem,
-        name: sent.name,
-        from: sent.from,
-        to: sent.to,
-        symptom: send.signal.symptom,
-      },
-      ends: 'pin step',
-    };
-    const dir = checkedOut();
-    try {
-      await writePins(dir, sent, {
-        // `pnpm update <name>[@<to>]`: every copy of the package it was asked for, and no other package.
-        pnpm: async (at, args) => {
-          let lock = readFileSync(join(at, 'pnpm-lock.yaml'), 'utf8');
-          for (const [from, to] of Object.entries(world.pnpm ?? {})) {
-            const name = from.slice(0, from.lastIndexOf('@'));
-            if (!args.some((arg) => arg === name || arg.startsWith(`${name}@`))) continue;
-            const was = from.slice(name.length + 1);
-            lock = lock
-              .replaceAll(`${from}:`, `${name}@${to}:`)
-              .replaceAll(`${name}: ${was}`, `${name}: ${to}`)
-              // A manifest's copy, in its importer.
-              .replace(new RegExp(`(\\n {6}${name}:\\n {8}specifier: \\S+\\n {8}version: )${was}\\n`), `$1${to}\n`);
-          }
-          writeFileSync(join(at, 'pnpm-lock.yaml'), lock);
-        },
-        get: getOf(world),
-        aside: mkdtempSync(join(tmpdir(), 'aside-')),
-        now: NOW,
+    for (const each of ridden)
+      Object.assign(of(each.index), {
+        wrote: [...changed.keys()],
+        ...(built !== pinned
+          ? { nodeApart: `the Dockerfile builds on Node ${built} and mise.toml pins ${pinned}` }
+          : {}),
+        ...('rule' in proved
+          ? { ends: proved.rule }
+          : { ends: 'gate', gate: 'reason' in proved ? proved.reason : proved.none }),
       });
-      const patch = execFileSync('git', ['-C', dir, 'diff'], { encoding: 'utf8' });
-      const files = filesIn(patch);
-      step.wrote = files.map((each) => each.path);
-      // The worker's guard, as `guard` asks it (github/actions.ts).
-      step.guard = pinStepRefusals(
-        files.map(({ path, change, patch: each }) => ({ path, change, lines: each.hunks.map((h) => h.lines) })),
-        protectedFrom(owners),
-      );
-      step.ends = step.guard.length ? 'guard' : 'pull request';
-      const built = /^FROM node:(\d+\.\d+\.\d+)-/m.exec(readFileSync(join(dir, 'Dockerfile'), 'utf8'))?.[1];
-      const pinned = /^node\s*=\s*"([^"]+)"/m.exec(readFileSync(join(dir, 'mise.toml'), 'utf8'))?.[1];
-      if (built !== pinned) step.nodeApart = `the Dockerfile builds on Node ${built} and mise.toml pins ${pinned}`;
-      if (!step.guard.length) {
-        // The review gate reads the pull request's files as GitHub lists them.
-        const changes: FileChange[] = files.map((each) => ({
-          filename: each.path,
-          status: 'modified',
-          patch: each.patch.hunks.flatMap((h) => h.lines).join('\n'),
-        }));
-        const found = tagsOf({
-          files: changes,
-          complete: true,
-          headRef: 'factory/1',
-          owners: codeOwners(owners),
-          excused: [],
-        });
-        step.tags = found.map((each) => each.tag);
-      }
+  };
+
+  // The pins job: each group the pin step makes, on the commit the scan read.
+  for (const group of groupsOf(read).values()) {
+    let made: Awaited<ReturnType<typeof makeGroup>>;
+    try {
+      made = await makeGroup(checkedOut(), group, mkdtempSync(join(tmpdir(), 'pins-')), derive, NOW);
     } catch (error) {
-      if (error instanceof PinsHeld) step.heldForMartin = error.message;
-      else if (error instanceof PinsRefused) step.refused = error.message;
-      else throw error;
+      // `strays`: the step wrote a file its moves do not, and nothing of the day is made.
+      for (const each of group) Object.assign(of(each.index), { ends: 'refused', refused: (error as Error).message });
+      continue;
     }
-    for (const each of own) Object.assign(each, step);
-    if (!own.length) throw new Error(`the signal for ${sent.name} is of no move the scan made`);
+    for (const each of made.refused) Object.assign(of(each.move), { ends: 'refused', refused: each.reason });
+    const ridden = group.filter((each) => made.moves.includes(each.index));
+    if (ridden.length) await prove(ridden, new Map(made.changed.map((each) => [each.path, each.text])));
+  }
+  // The pin watch's edits of a pin's line, each group by the watch's own edit (scripts/move.ts's `edit`).
+  const edits = new Map<string, ReadMove[]>();
+  for (const move of riding(read).filter((each) => !madeByStep(each))) {
+    const key = groupKey(groupOf(move));
+    edits.set(key, [...(edits.get(key) ?? []), move]);
+  }
+  for (const group of edits.values()) {
+    const edited = edit(group, fileOf, scanned);
+    if ('reason' in edited)
+      for (const each of group) Object.assign(of(each.index), { ends: 'refused', refused: edited.reason });
+    else await prove(group, edited.files);
   }
   return out;
 }

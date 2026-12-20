@@ -1,7 +1,7 @@
 /**
  * Patching, as a pure function of the events: the dependency sense's last `patching.read`, which only its role may
- * append (`PATCHING_ONLY_TYPES`), and Martin's command line's as a sample, the days it read in the 28 before it, and the line's work items, which carry an app's
- * move down the line. One row for each move, each pin that waits and each row the sense made of what the cluster runs:
+ * append (`PATCHING_ONLY_TYPES`), and Martin's command line's as a sample, and the days it read in the 28 before it. One
+ * row for each move, each pin that waits and each row the sense made of what the cluster runs:
  * what waits on Martin, grouped by what he does, each group by earliest deadline; then what moves by itself, by earliest
  * deadline; then what was done in the last 28 days, newest first. The day's scan in a line, and when each repository's
  * scan judged and the pull requests were read in another; every open finding and what the moves clear, by severity;
@@ -17,7 +17,6 @@
  */
 import type { MoveLane, PayloadOf, PublicEvent, ScanFailure } from '@software-factory/events';
 import { REPOSITORIES } from '../repositories.ts';
-import type { ItemState } from './items.ts';
 import {
   carriesMove,
   DAY,
@@ -87,7 +86,7 @@ export interface Earlier {
   day: Day;
 }
 
-/** The app's repository, whose moves go down the line and whose pins read "the app's". */
+/** The app's repository, whose pins read "the app's". */
 export const APP_REPOSITORY = REPOSITORIES.app;
 
 type Day = PayloadOf<'patching.read'>;
@@ -98,18 +97,13 @@ type Running = Day['rows'][number];
 
 /**
  * A row's state, each a glyph and a word in the design system: waiting on Martin, by why; moving by itself (its pull
- * request opened, its checks running, in the merge queue, its day to wait, a later scan to make it, nothing to move to, its lane while nothing
- * carries it, or its work item's stage on the line); or done (merged, no longer listed, or closed without a merge).
+ * request opened, its checks running, in the merge queue, its day to wait, a later scan to make it, nothing to move to,
+ * or the worker's next pass while nothing carries it); or done (merged, no longer listed, or closed without a merge).
  */
 export type MoveState =
   | { kind: 'waits'; why: WaitWhy; group: PatchGroup }
-  | { kind: 'opened' | 'checks' | 'queue' | 'day' | 'later' | 'none' }
-  | { kind: 'lane'; lane: Exclude<MoveLane, 'none'> }
-  | { kind: 'stage'; stage: 'plan' | 'build' | 'review' }
+  | { kind: 'opened' | 'checks' | 'queue' | 'day' | 'later' | 'none' | 'lane' }
   | { kind: 'merged' | 'gone' | 'closed' };
-
-/** Where a row points: the work item the line carries it on. */
-export type Link = { kind: 'item'; number: string };
 
 /** What a row moves: a pin of the scan's list, a pin that waits, or a row the sense made of what the cluster runs. */
 export type RowSource =
@@ -118,14 +112,6 @@ export type RowSource =
   | { kind: 'unlisted-image' }
   | { kind: 'unscanned-digest' }
   | { kind: 'not-running' };
-
-/** One of a line move's scan findings, as its work item's newest signal gives them: never an advisory. */
-export interface Finding {
-  /** Its package, which only Martin's events carry. */
-  package: string | undefined;
-  severity: 'critical' | 'high' | 'medium' | 'low' | 'unknown';
-  deadline: number | undefined;
-}
 
 export interface PatchingRow {
   /** Unique within the sheet: its repository and name, or the sense's row and where it runs. */
@@ -153,13 +139,10 @@ export interface PatchingRow {
   leaves: Counts | undefined;
   deadline: number | undefined;
   newToday: number;
-  link: Link | undefined;
   /** Every pin, with what changes there; or, for a row the sense made, where it runs and what. */
   pins: { at: string; change: string }[];
   /** The moves held with it, made together with it and waiting as it does. */
   held: PatchingRow[];
-  /** A line move's scan findings, from its work item's newest signal, and how many in all. */
-  findings: { listed: Finding[]; count: number } | undefined;
   /** When a fix waiting its day comes due. */
   until: number | undefined;
   /** The page of the scan's run that judged it. */
@@ -264,59 +247,21 @@ export type PatchingView =
 const SEVERITIES = ['critical', 'high', 'medium', 'low', 'unknown'] as const;
 export const total = (counts: Counts) => SEVERITIES.reduce((n, s) => n + counts[s], 0);
 
-/**
- * The line's work item that carries an app's move: open, and naming the same package or image. Only the app's moves go
- * down the line, and the line's work items are all the app's, so a move of the factory's is never matched; a lockfile's
- * move whose package the public view withholds has no name to match, and reads as its lane.
- */
-function carrying(items: readonly ItemState[], name: string): ItemState | undefined {
-  return items.find((item) => item.closedAt === undefined && item.dependency?.name === name);
-}
-
-const WORSE = ['critical', 'high', 'medium', 'low', 'unknown'] as const;
-
-/** A work item's scan findings, from its newest signal that carries them, and how many there are in all. */
-function findingsOf(item: ItemState): PatchingRow['findings'] {
-  for (let i = item.events.length - 1; i >= 0; i--) {
-    const event = item.events[i];
-    if (event?.type !== 'signal.received') continue;
-    const scan = event.payload.evidence?.find((evidence) => evidence.kind === 'scan');
-    if (scan?.kind !== 'scan') continue;
-    const listed = scan.findings.map(
-      (finding): Finding => ({
-        package: finding.package,
-        // The worse of the scanner's rating and the publisher's, which sets its deadline.
-        severity:
-          WORSE.find((s) => s === finding.severity.scanner || s === finding.severity.publisher) ??
-          finding.severity.scanner,
-        deadline: finding.deadline === undefined ? undefined : Date.parse(finding.deadline),
-      }),
-    );
-    const rest = Object.values(scan.rest).reduce((n, c) => n + c, 0);
-    return { listed, count: listed.length + rest };
-  }
-  return undefined;
-}
-
 /** Whether a move is a routine update: it clears nothing, and has no deadline. */
 const isRoutine = (move: { clears: Counts; deadline?: string | undefined }) =>
   total(move.clears) === 0 && move.deadline === undefined;
 
 const hasAny = (counts: Counts | undefined) => (counts && total(counts) > 0 ? counts : undefined);
 
-/** A row's state, from where it stands, and for the line's moves its work item's stage. */
-function stateOf(standing: Standing, lane: MoveLane, item: ItemState | undefined): MoveState {
+/** A row's state, from where it stands. */
+function stateOf(standing: Standing): MoveState {
   switch (standing.place) {
     case 'waits':
       return { kind: 'waits', why: standing.why, group: GROUP_OF[standing.why] };
     case 'done':
       return { kind: 'merged' };
-    case 'moves': {
-      if (standing.state !== 'lane') return { kind: standing.state };
-      const stage = item?.stage;
-      if (stage === 'plan' || stage === 'build' || stage === 'review') return { kind: 'stage', stage };
-      return { kind: 'lane', lane: lane === 'none' ? 'worker' : lane };
-    }
+    case 'moves':
+      return { kind: standing.state };
   }
 }
 
@@ -348,17 +293,9 @@ const NO_DONE = { on: undefined, goesOn: undefined };
  * A move's row. Its key is the same for Martin and a visitor, and while its pull request opens: a move's name, or, for a
  * lockfile's, whose name is the file's for every one of them, its place among the repository's lockfile moves.
  */
-function moveRow(
-  r: Repository,
-  move: ScanMove,
-  standing: Standing,
-  items: readonly ItemState[],
-  key: string,
-): PatchingRow {
+function moveRow(r: Repository, move: ScanMove, standing: Standing, key: string): PatchingRow {
   const shown = shownOf(move);
-  const item =
-    move.lane === 'line' && r.repository === APP_REPOSITORY && shown.name ? carrying(items, shown.name) : undefined;
-  const state = stateOf(standing, move.lane, item);
+  const state = stateOf(standing);
   const waits = state.kind === 'waits';
   return {
     key,
@@ -384,10 +321,8 @@ function moveRow(
     leaves: move.major ? undefined : hasAny(move.leaves),
     deadline: move.deadline === undefined ? undefined : Date.parse(move.deadline),
     newToday: move.newToday,
-    link: item ? { kind: 'item', number: item.number } : undefined,
     pins: shown.pins,
     held: [],
-    findings: item ? findingsOf(item) : undefined,
     until: undefined,
     run: runPage(r).url,
     ...NO_DONE,
@@ -396,7 +331,7 @@ function moveRow(
 
 /** A pin that waits: its wait, or no release better than it. Never a lockfile's. */
 function waitingRow(r: Repository, waiting: Waiting, standing: Standing, key: string): PatchingRow {
-  const state = stateOf(standing, 'worker', undefined);
+  const state = stateOf(standing);
   const waits = state.kind === 'waits';
   const from = shortDigests(waiting.from).trim() || undefined;
   const to = waiting.to ? targetWords(waiting.to) : undefined;
@@ -417,10 +352,8 @@ function waitingRow(r: Repository, waiting: Waiting, standing: Standing, key: st
     leaves: hasAny(waiting.leaves),
     deadline: waiting.deadline === undefined ? undefined : Date.parse(waiting.deadline),
     newToday: 0,
-    link: undefined,
     pins: waiting.pins.map((pin) => ({ at: pinText(pin), change: changeWords(from, to) })),
     held: [],
-    findings: undefined,
     until: waiting.until === undefined ? undefined : Date.parse(waiting.until),
     run: runPage(r).url,
     ...NO_DONE,
@@ -446,9 +379,7 @@ function runningRow(row: Running, key: string, run: string): PatchingRow {
     leaves: undefined,
     deadline: undefined,
     newToday: 0,
-    link: undefined,
     held: [],
-    findings: undefined,
     until: undefined,
     run,
     ...NO_DONE,
@@ -593,10 +524,8 @@ function doneRow(
     leaves: undefined,
     deadline: undefined,
     newToday: 0,
-    link: undefined,
     pins: shown?.pins ?? [],
     held: [],
-    findings: undefined,
     until: undefined,
     run,
     on,
@@ -690,21 +619,15 @@ function doneOf(day: Day, at: number, earlier: readonly Earlier[]): PatchingRow[
   return rows.sort((a, b) => (b.on ?? 0) - (a.on ?? 0));
 }
 
-/** Patching at t, from the sense's last day, the days before it and the line's work items. */
-export function patchingView(events: readonly PublicEvent[], items: readonly ItemState[], t: number): PatchingView {
+/** Patching at t, from the sense's last day and the days before it. */
+export function patchingView(events: readonly PublicEvent[], t: number): PatchingView {
   const read = lastRead(events, t);
   if (!read) return { state: 'unread' };
-  return dayView(read.payload, Date.parse(read.ts), items, daysBefore(events, read), readAt(read));
+  return dayView(read.payload, Date.parse(read.ts), daysBefore(events, read), readAt(read));
 }
 
 /** One day's view, appended at `at` and its pull requests read at `read`: what it says holds whatever the time. */
-export function dayView(
-  day: Day,
-  at: number,
-  items: readonly ItemState[],
-  earlier: readonly Earlier[] = [],
-  read = at,
-): PatchingView {
+export function dayView(day: Day, at: number, earlier: readonly Earlier[] = [], read = at): PatchingView {
   const keys = rowKeys(day);
   const standings = day.repositories.map((r) => r.moves.map((move) => standingOf(r, move)));
   const folded = heldWith(day, standings);
@@ -716,7 +639,7 @@ export function dayView(
       judged,
       folded: folded[i]?.[j],
       i,
-      row: moveRow(r, move, standings[i]?.[j] as Standing, items, keys.moves[i]?.[j] ?? ''),
+      row: moveRow(r, move, standings[i]?.[j] as Standing, keys.moves[i]?.[j] ?? ''),
     }));
   });
   // A move held with another is in that one's row.

@@ -243,7 +243,7 @@ describe('the door’s guard, and the shapes a number can take', () => {
       ],
       [
         'applyPatch',
-        `{"repo":"${REPO}","branch":"factory/pin-next/zap","expectedHead":"${SHA}","patch":"","pins":"diff","message":"m"}`,
+        `{"repo":"${REPO}","branch":"factory/pin-next/zap","expectedHead":"${SHA}","patch":"diff","message":"m"}`,
       ],
       ['openPullRequest', `{"repo":"${REPO}","head":"factory/pin/zap","base":"main","title":"t","body":""}`],
       ['openPullRequest', `{"repo":"${REPO}","head":"refs/heads/factory/pin/zap","base":"main","title":"t","body":""}`],

@@ -1872,6 +1872,8 @@ describe('the line', () => {
       dryRun: made,
       dryRunReads: new DryRunReads(made, github, { checksAfterMs: 0, mergeAfterMs }, () => new Date(clock.now)),
       repositories: [APP_REPOSITORY],
+      // The app's pin watch has no branches in this run.
+      pinHeads: async () => [],
       health: () => ({}),
       log: quiet,
     });

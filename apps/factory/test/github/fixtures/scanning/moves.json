@@ -13,8 +13,7 @@
     "newHighWithFix": 1,
     "newHighWithoutFix": 0,
     "lanes": {
-      "line": 2,
-      "worker": 0,
+      "worker": 2,
       "cluster": 0,
       "issue": 0,
       "none": 0
@@ -57,7 +56,7 @@
       },
       "deadline": "2026-11-17T06:00:00Z",
       "newToday": 0,
-      "lane": "line",
+      "lane": "worker",
       "lockfile": false
     },
     {
@@ -88,7 +87,7 @@
       },
       "deadline": "2026-11-24T06:00:00Z",
       "newToday": 1,
-      "lane": "line",
+      "lane": "worker",
       "lockfile": true
     }
   ],

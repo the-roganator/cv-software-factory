@@ -51,10 +51,8 @@ import {
   isApp,
   leftWords,
   lockfileName,
-  pillNumber,
   repoUrl,
   routeWords,
-  SEVERITY_WORD,
   stateWords,
   type Who,
   wayOf,
@@ -165,12 +163,11 @@ const Part = ({ label, children }: { label: string; children: ReactNode }) => (
 );
 
 /** What an opened row says, under its line. */
-function More({ row, who, id, onOpen }: { row: PatchingRow; who: Who; id: string; onOpen: (item: string) => void }) {
+function More({ row, who, id }: { row: PatchingRow; who: Who; id: string }) {
   const shown = !withheld(row);
   const failed = shown ? failedOf(row) : undefined;
   const todo = whatToDo(row);
   const cleared = row.state.kind === 'merged' ? 'Cleared' : done(row) ? 'Would have cleared' : 'Clears';
-  const findings = row.findings;
   return (
     <div className="more" id={id}>
       <Part label={row.waits ? 'Why it waits' : 'Where it is'}>
@@ -198,30 +195,6 @@ function More({ row, who, id, onOpen }: { row: PatchingRow; who: Who; id: string
             </div>
           ) : (
             <p>{plural(row.held.length, 'other move')} in the same lockfile.</p>
-          )}
-        </Part>
-      )}
-      {findings && shown && (
-        <Part label={`Its findings · ${count(findings.count)}`}>
-          {who.martin && findings.listed.some((f) => f.package) ? (
-            <>
-              <div className="reflist pins">
-                {findings.listed
-                  .filter((f) => f.package)
-                  .map((f) => (
-                    <div key={`${f.package} ${f.severity} ${f.deadline}`}>
-                      <span className="mono">{f.package}</span>
-                      <span>
-                        {SEVERITY_WORD[f.severity]} ·{' '}
-                        {f.deadline === undefined ? 'no deadline' : `due ${when(f.deadline)}`}
-                      </span>
-                    </div>
-                  ))}
-              </div>
-              <p className="help">Each advisory is named on its issue and in code scanning, never here.</p>
-            </>
-          ) : (
-            <p>Martin sees each, signed in. Each advisory is named on its issue and in code scanning.</p>
           )}
         </Part>
       )}
@@ -274,16 +247,6 @@ function More({ row, who, id, onOpen }: { row: PatchingRow; who: Who; id: string
           </p>
         </Part>
       )}
-      {row.link && (
-        <Part label="Its work item">
-          <p>
-            {/* The work item's sheet, opened in place as Guardrails opens an attack's. */}
-            <button type="button" className="linkish" onClick={() => onOpen(String(row.link?.number))}>
-              #{row.link.number}
-            </button>
-          </p>
-        </Part>
-      )}
       {shown && row.pins.length > 0 && (
         <Part label={row.source.kind === 'move' || row.source.kind === 'waiting' ? 'Every pin' : 'Where it runs'}>
           <div className="reflist pins">
@@ -306,21 +269,19 @@ function Row({
   onToggle,
   who,
   t,
-  onOpen,
 }: {
   row: PatchingRow;
   open: boolean;
   onToggle: () => void;
   who: Who;
   t: number;
-  onOpen: (item: string) => void;
 }) {
   const id = useId();
   const [word, tone, glyph] = stateWords(row, who);
   const [name, where, app] = named(row);
   const hidden = withheld(row);
   // A row the public view withholds, which waits on Martin, names nothing of what it waits for: not its number.
-  const number = hidden && row.waits ? undefined : pillNumber(row);
+  const number = hidden && row.waits ? undefined : row.pull?.number;
   return (
     <div className={row.waits ? 'pm wait' : 'pm'}>
       <button type="button" aria-expanded={open} aria-controls={open ? id : undefined} onClick={onToggle}>
@@ -371,7 +332,7 @@ function Row({
         </span>
         <Glyph name="right" className="glyph chev" />
       </button>
-      {open && <More row={row} who={who} id={id} onOpen={onOpen} />}
+      {open && <More row={row} who={who} id={id} />}
     </div>
   );
 }
@@ -582,13 +543,11 @@ const Body = memo(function Body({
   t,
   martin,
   row: asked,
-  onOpen,
 }: {
   view: PatchingView;
   t: number;
   martin: boolean;
   row: string | undefined;
-  onOpen: (item: string) => void;
 }) {
   renders.patchingSheet = (renders.patchingSheet ?? 0) + 1;
   const who: Who = { martin };
@@ -626,7 +585,6 @@ const Body = memo(function Body({
       onToggle={() => setOpen(open === row.key ? undefined : row.key)}
       who={who}
       t={t}
-      onOpen={onOpen}
     />
   );
   return (
@@ -779,7 +737,6 @@ export function PatchingSheet({
   view: drawn,
   admin,
   row,
-  onOpen,
   motion,
   rise,
   onClose,
@@ -788,8 +745,6 @@ export function PatchingSheet({
   admin: Admin;
   /** The row it opens at, by its key, opened, scrolled to and focused; none opens it at its top. */
   row: string | undefined;
-  /** Opens a work item's sheet, in this one's place. */
-  onOpen: (item: string) => void;
   motion: boolean;
   rise: boolean;
   onClose: () => void;
@@ -805,7 +760,7 @@ export function PatchingSheet({
       onClose={onClose}
     >
       <div className="wrap sheet-whole">
-        <Body view={view} t={t} martin={martin} row={row} onOpen={onOpen} />
+        <Body view={view} t={t} martin={martin} row={row} />
       </div>
     </SheetFrame>
   );

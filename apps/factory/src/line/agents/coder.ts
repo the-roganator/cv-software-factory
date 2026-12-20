@@ -74,17 +74,6 @@ import { GitHubWorkerError } from '../../github/worker-client.ts';
 import { type Fenced, fence } from '../../runners/scope.ts';
 import type { Draft } from '../gates.ts';
 import { type GateFailure, needsHold, type Rebuild, unchangedHold, type WorkItemState } from '../machine.ts';
-import {
-  moveNote,
-  moveTitle,
-  type PinnedMove,
-  replacedFor,
-  replacesLine,
-  targetWords,
-  UnreadMove,
-  versionsWords,
-  writtenVersion,
-} from '../moves.ts';
 import { answerThreads, cites, type Finding, lineage, threadAnswers } from '../review.ts';
 import {
   answerOf,
@@ -99,7 +88,6 @@ import {
   need,
   oneLine,
   publicWords,
-  routineUpdate,
   StepFailed,
   StepStale,
   titleFor,
@@ -136,8 +124,6 @@ export interface CoderInput {
   dropped?: Criterion[] | undefined;
   /** Why the step's last attempt failed, if it did: a result its schema refused, say, which it is not to hand back again. */
   failure?: string | null | undefined;
-  /** The dependency's move the pin step writes before this step, on a first round: the commit the coder builds on. */
-  move?: PinnedMove | undefined;
 }
 
 type Criterion = PayloadOf<'spec.written'>['criteria'][number];
@@ -216,19 +202,14 @@ export function coderResult({
   alone = false,
   title = commitTitle,
   narrowed = false,
-  moved = false,
 }: {
   suggestions?: number;
   alone?: boolean;
   title?: z.ZodType<string>;
   narrowed?: boolean;
-  /** Whether the pin step moves a dependency before the step: then `{"moved": true}` says the move is the whole change. */
-  moved?: boolean;
 } = {}) {
   return z
     .union([
-      /** The move the pin step wrote is the whole change: the line titles and notes it, and the coder changes nothing. */
-      ...(moved ? [z.strictObject({ moved: z.literal(true) })] : []),
       z.strictObject({
         /** The pull request's title, and its commit's headline, as a Conventional Commit: a fix's, or an improvement's. */
         title,
@@ -255,7 +236,7 @@ export function coderResult({
       // The branch still holds the work of criteria the spec no longer has: a round that leaves it there is not done.
       if (narrowed && !('title' in result) && !('needs' in result && result.needs?.length)) {
         const message = `${NARROWED_REFUSAL}: take their work out, or name the files outside the scope it is in`;
-        const path = 'unchanged' in result ? 'unchanged' : 'moved' in result ? 'moved' : 'declined';
+        const path = 'unchanged' in result ? 'unchanged' : 'declined';
         ctx.addIssue({ code: 'custom', path: [path], message });
       }
       // The change is approved: the round is for its suggestions, and declining every one is how it changes nothing.
@@ -280,7 +261,7 @@ export function coderResult({
           ctx.addIssue({ code: 'custom', path, message: `suggestion ${suggestion} is declined twice` });
         }
       });
-      if ('title' in result || 'unchanged' in result || 'moved' in result) return;
+      if ('title' in result || 'unchanged' in result) return;
       if (!alone) {
         const message = 'only a round sent back for suggestions alone may change nothing by declining them';
         ctx.addIssue({ code: 'custom', path: ['declined'], message });
@@ -323,13 +304,6 @@ const RESULT = [
   '- `note`: the commit’s body, at most 1000 characters, in plain sentences for the reviewer: what was wrong, which test shows it, and what you changed. Add anything else you noticed and left alone.',
 ];
 
-/** A routine update's result: a chore's title, since no advisory asked for the move, and the same note. */
-const UPDATE_RESULT = [
-  RESULT[0] as string,
-  '- `title`: the pull request’s title as a Conventional Commit of type chore with the scope deps, at most 80 characters, such as "chore(deps): move pino to 10.4.2". The move is a routine update, which no advisory asked for: never a fix’s title.',
-  RESULT[2] as string,
-];
-
 /** When a fix's first step may change nothing, and how it says so. */
 const NOTHING_TO_FIX = `If the code already does what every criterion asks, so there is nothing to fix, change nothing and write {"unchanged"} instead: at most ${UNCHANGED_MAX} characters, in plain sentences for Martin, on what you found. He decides what happens next.`;
 
@@ -351,8 +325,7 @@ const needsLine = ({ protectedPaths }: CoderInput) =>
   `If a criterion cannot be met without changing a file outside the scope (an existing test your change rightly makes wrong, say), leave that file as it is and write {"needs":[{"path","reason"}]} instead: each such file, and why, in at most ${NEED_REASON_CHARS} characters, for Martin. Nothing of your round is pushed: the work item holds for him, and the planner may widen the scope to them. Never name a path no scope may name: ${protectedWords(protectedPaths).join(', ')}.`;
 
 /** What the work item's result is asked for: an improvement's, or a fix's. */
-const resultFor = ({ asked, signals }: CoderInput) =>
-  asked.kind === 'request' ? IMPROVEMENT_RESULT : routineUpdate(signals) ? UPDATE_RESULT : RESULT;
+const resultFor = ({ asked }: CoderInput) => (asked.kind === 'request' ? IMPROVEMENT_RESULT : RESULT);
 
 /** How a round with suggestions answers them. */
 const DECLINING =
@@ -543,12 +516,11 @@ function first(input: CoderInput): string[] {
     '',
     'Change only what the criteria need. The app is bad on purpose, so you may see other things wrong: leave them, even in a file the scope allows, and mention them in your note. The line refuses a patch that changes any file outside the scope, whole. Leave your changes in the checkout: the line takes them from there.',
     LOCKFILE,
-    ...movedLines(input),
     TEST_INTEGRITY,
     ...contradictedLines(input.spec),
     '',
     ...resultFor(input),
-    ...(input.move ? (mayMove(input) ? [MOVED] : []) : mayChangeNothingAbove(input) ? [] : [NOTHING_TO_FIX]),
+    ...(mayChangeNothingAbove(input) ? [] : [NOTHING_TO_FIX]),
     needsLine(input),
   ];
 }
@@ -593,42 +565,11 @@ function firstImprovement(input: CoderInput): string[] {
 }
 
 /**
- * Whether a coder on a dependency's move may say the move is the whole change: only while no criterion of its spec
- * asks for a test (a version 5 spec's said nothing, so none does), which the move alone could not meet.
- */
-const mayMove = ({ move, spec }: CoderInput) =>
-  Boolean(move) && !spec.criteria.some((criterion) => criterion.shownBy === 'test');
-
-/** Why a coder that titled a move it added nothing to is sent back: the line titles the move. */
-export const MOVED_TITLED =
-  'The coder handed back a title and a note for the move with no change of its own: write exactly {"moved": true}, and the line titles the move';
-
-/** Why a coder that added nothing to a move whose criteria ask for a test is sent back. */
-export const MOVED_UNTESTED =
-  'The coder handed back no change, but a criterion asks for a test the move alone does not give: write it';
-
-/** How a coder on a dependency's move says the move is the whole change: the line titles and notes it. */
-const MOVED =
-  'If the criteria need nothing of yours beyond the move, change nothing and write exactly {"moved": true} instead, and nothing else: the line titles the move and writes its note itself.';
-
-/** Why a coder that said it changed nothing on a dependency's move is sent back: the move is the change. */
-export const MOVED_UNCHANGED =
-  'The coder said it changed nothing, but the line moved a dependency before its step: if the criteria need nothing more, write exactly {"moved": true}';
-
-/**
  * The coder has no registry, and never writes a lockfile: the pin step does, after its step, from the manifests it
  * changed (`apps/runner/src/pins.ts`), and the fence refuses a patch that changes one.
  */
 const LOCKFILE =
   'Never change a lockfile (pnpm-lock.yaml) or pnpm’s settings (.npmrc, pnpm-workspace.yaml), and do not run pnpm install or pnpm update: there is no registry in reach. If the criteria need a dependency added or moved, change its range in package.json alone, to a version from the npm registry; after your step the line writes the lockfile for it. The line refuses a patch that changes a lockfile, whole.';
-
-/** What a coder on a dependency's move is told of it: the line's commit under its own, which it builds on. */
-const movedLines = ({ move }: CoderInput) =>
-  move
-    ? [
-        `The line moved ${move.name} (${move.ecosystem}) from ${versionsWords(move.from)} to ${targetWords(move)} before your step, in a commit of its own under the checkout: build on it, and never move it back or further.`,
-      ]
-    : [];
 
 /** A later step: why it came back, from review or the gates, from the fence, or both. */
 function again(input: CoderInput): string[] {
@@ -655,11 +596,7 @@ function again(input: CoderInput): string[] {
                 ),
               ]
             : []),
-          // A round the pin step writes the move for starts from main, as a first round does: before any push, or
-          // on a pull request built afresh for a newer target, whose head is not under it.
-          input.move
-            ? 'The checkout is main, with the line’s move made on it afresh: nothing of the rounds before is in it.'
-            : 'The checkout is the pull request’s head, with the change you pushed before in it.',
+          'The checkout is the pull request’s head, with the change you pushed before in it.',
         ]
       : [];
   // A round for suggestions alone that may decline them all is asked for one result or the other, never both at once.
@@ -675,9 +612,6 @@ function again(input: CoderInput): string[] {
         `Nothing of that patch was kept: the checkout is back where ${round > 1 ? 'this round' : 'you'} started. Make the ${asked.kind === 'ticket' ? 'fix' : 'change'} again, changing only files the scope allows. A test that will not fit in a test file the scope allows is one to leave out; say so in your note.`,
         ...recheck,
         ...needing,
-        // A move is written again under the checkout: a step that carries its session is reminded of it, and how to say
-        // it adds nothing; one without its session is told it all again below, as a first step is.
-        ...(resumed(input) && input.move ? [...movedLines(input), ...(mayMove(input) ? [MOVED] : [])] : []),
       ]
     : declineAll
       ? ['Take what you take inside the same scope.', ...recheck]
@@ -730,7 +664,7 @@ export const coder = defineAgent<CoderInput, CoderResult>({
   agent: 'coder',
   maxTurns: 50,
   deadlineSeconds: 30 * 60,
-  input: async ({ workItem, state, round, commit, session, failure, ticket, request, signals, read, move }) => ({
+  input: async ({ workItem, state, round, commit, session, failure, ticket, request, signals, read }) => ({
     workItem,
     asked: await askedOf({ state, ticket, request }),
     signals: await signals(),
@@ -743,19 +677,16 @@ export const coder = defineAgent<CoderInput, CoderResult>({
     suggestions: suggestionsFor(state),
     fenced: state.fenced,
     answer: answerOf(state),
-    // Built afresh for a move's new target, the branch holds nothing of the spec before: there is nothing to take out.
-    dropped: state.behind ? undefined : droppedCriteria(state.builtTo, state.spec),
+    dropped: droppedCriteria(state.builtTo, state.spec),
     failure,
-    move,
   }),
   resume: resumed,
   schema: (input) =>
     coderResult({
       suggestions: input.suggestions?.length ?? 0,
       alone: suggestionsAlone(input),
-      title: titleFor(input.asked, input.signals),
+      title: titleFor(input.asked),
       narrowed: pressed(input),
-      moved: mayMove(input),
     }),
   prompt: (input) => [...(later(input) ? again(input) : first(input)), ...failedLines(input)].join('\n'),
   apply: async (result, handback, input, context) => {
@@ -782,13 +713,11 @@ export const coder = defineAgent<CoderInput, CoderResult>({
       const paths = allowed.map(({ path }) => path).join(', ');
       throw new StepFailed(cutTo(`The coder said it needs ${paths}, which its scope already allows`, 300));
     }
-    if (!('title' in result || 'unchanged' in result || 'declined' in result || 'moved' in result)) {
+    if (!('title' in result || 'unchanged' in result || 'declined' in result)) {
       throw new StepFailed('The coder handed back neither a change nor why it made none');
     }
     if ('unchanged' in result) {
       if (patch) throw new StepFailed('The coder said it changed nothing, but handed back a change');
-      // The pin step's move is a change, which needs its commit's title and note: the next attempt is told so.
-      if (context.pinned?.pins) throw new StepFailed(MOVED_UNCHANGED);
       // Its next round, after Martin's answer, resumes the session that found nothing to change.
       await context.keepSession(handback.session);
       const hold = holdDraft('coder', unchangedHold(state, result.unchanged));
@@ -801,7 +730,7 @@ export const coder = defineAgent<CoderInput, CoderResult>({
     }
     // Declining every suggestion of a round for them alone changes nothing, whether or not it wrote a title and a note.
     if (
-      !('title' in result || 'moved' in result) ||
+      !('title' in result) ||
       (!patch && 'title' in result && suggestionsAlone(input) && (result.declined?.length ?? 0) === suggestions.length)
     ) {
       if (patch) throw new StepFailed('The coder declined every suggestion, but handed back a change');
@@ -811,37 +740,9 @@ export const coder = defineAgent<CoderInput, CoderResult>({
       await answerDeclined(context, pullRequest, suggestions, declined);
       return [answeredDraft(pullRequest, suggestions, declined)];
     }
-    // The move alone is the line's to title and note: the pin step's patch, with no change of a model's in it.
-    const pins = context.pinned?.pins;
-    let title: string;
-    let note: string;
-    let declined: Declined = [];
-    if ('moved' in result) {
-      const { move } = input;
-      if (patch) throw new StepFailed('The coder said the move is the whole change, but handed back a change');
-      if (!pins || !move) throw new StepFailed('The coder said the move is the whole change, but there is no move');
-      // The version the pin step wrote, from its patch: the newest its range admits, at or above the move's floor.
-      let version: string;
-      try {
-        version = writtenVersion(move, pins);
-      } catch (error) {
-        if (error instanceof UnreadMove) throw new StepFailed(error.message);
-        throw error;
-      }
-      // Held to the rule the coder's and the describer's are: a title that breaks it is the line's own failure.
-      title = titleFor(input.asked, input.signals).parse(moveTitle(move.name, version, routineUpdate(input.signals)));
-      note = moveNote(move, version, pins, !context.pinned?.alone);
-    } else {
-      ({ title, note } = result);
-      declined = result.declined ?? [];
-    }
-    // On a move, a change of nothing is the move alone, which the line titles: a coder's title for it is refused, and so
-    // is no change where a criterion asks for a test.
-    if (!patch && pins && !('moved' in result)) {
-      throw new StepFailed(mayMove(input) ? MOVED_TITLED : MOVED_UNTESTED);
-    }
-    // A move the pin step wrote is the change when the criteria need nothing more of the coder's.
-    if (!patch && !pins) {
+    const { title, note } = result;
+    const declined = result.declined ?? [];
+    if (!patch) {
       // A narrowed round's change that changes nothing is refused as its result would be, so the next attempt is told why.
       if (pressed(input)) throw new StepFailed(`The coder handed back no change, but ${NARROWED_REFUSAL}`);
       throw new StepFailed('The coder handed back no change, and did not say why');
@@ -871,31 +772,19 @@ export const coder = defineAgent<CoderInput, CoderResult>({
     const branch = state.pullRequest?.branch ?? branchFor(workItem, named);
     const message = cutTo(`${title}\n\n${note}`, 9_000);
     const contradicts = spec.contradicts ?? [];
-    // A draft's description, until the describer writes it: a first round's, and a pull request's built afresh for a
-    // newer target, which would else go on describing the older head until the new one is written up.
-    const draftBody = async () =>
-      pullRequestBody(
-        workItem,
-        issue,
-        spec,
-        state.request !== undefined ? 'improvement' : routineUpdate(input.signals) ? 'update' : 'fix',
-        await replacedFor(context, state.ticket),
-      );
+    // A draft's description, until the describer writes it.
+    const draftBody = pullRequestBody(workItem, issue, spec, state.request !== undefined ? 'improvement' : 'fix');
     const head = await context.once('push', async (again) => {
       // The tests the spec in force contradicts go into the description before the commit, since a gate's run reads
       // the description as it starts: the push starts it. A first round's pull request opens with them, below.
-      if (state.pullRequest) {
-        const afresh = state.behind ? { body: await draftBody() } : {};
-        await context.act('updatePullRequest', { number: state.pullRequest.number, ...afresh, contradicts });
-      }
+      if (state.pullRequest) await context.act('updatePullRequest', { number: state.pullRequest.number, contradicts });
       // A first round starts the branch at the commit; so does a push that was begun and may have been made, so
       // the patch is never applied on top of itself.
       if (!state.pullRequest || again) await context.act('setBranch', { branch, sha: commit, force: true });
-      // The pin step's patches go on either side of the coder's: the move's pins under it, the lockfile over it.
-      const { pins, lockfile } = context.pinned ?? {};
-      const pinned = { ...(pins ? { pins } : {}), ...(lockfile ? { lockfile } : {}) };
+      // The pin step's lockfile goes on the coder's patch.
+      const { lockfile } = context;
       return context
-        .act('applyPatch', { branch, expectedHead: commit, patch, ...pinned, message })
+        .act('applyPatch', { branch, expectedHead: commit, patch, ...(lockfile ? { lockfile } : {}), message })
         .catch((error: unknown) => {
           throw judged(error);
         });
@@ -912,7 +801,7 @@ export const coder = defineAgent<CoderInput, CoderResult>({
               head: branch,
               base: 'main',
               title,
-              body: await draftBody(),
+              body: draftBody,
               contradicts,
               draft: true,
             })
@@ -920,9 +809,8 @@ export const coder = defineAgent<CoderInput, CoderResult>({
       ));
     await context.keepSession(handback.session);
     await answerDeclined(context, number, suggestions, declined);
-    // The push's own files: the pin step's on either side of the coder's, which may have changed none.
-    const lockfile = context.pinned?.lockfile;
-    const files = refusing(() => changedFiles(patch, pins, lockfile));
+    // The push's own files: the coder's, and the pin step's lockfile on them.
+    const files = refusing(() => changedFiles(patch, context.lockfile));
     // What a merge would bring in, every round together: GitHub's comparison of the new head with main.
     const compared = await context.read('comparison', { base: 'main', head });
     // It may name a file the coder did not write, with a path longer than an event records: that one is cut, and marked.
@@ -930,11 +818,8 @@ export const coder = defineAgent<CoderInput, CoderResult>({
     return [
       {
         type: 'pull-request.pushed',
-        // No agent ran: the line made the move's commit from the pin step's patch.
-        actor: context.pinned?.alone ? 'factory' : 'coder',
-        summary: context.pinned?.alone
-          ? `The move pushed to PR #${number}, with no coder`
-          : `${round > 1 ? `Round ${round}` : 'A fix'} pushed to PR #${number}`,
+        actor: 'coder',
+        summary: `${round > 1 ? `Round ${round}` : 'A fix'} pushed to PR #${number}`,
         payload: {
           number,
           title,
@@ -1044,21 +929,19 @@ export const refersTo = (issue: number | null) => (issue ? `Refers to #${issue}.
 
 /**
  * A fix's pull request until the describer writes its description: the ticket's issue and the spec the fix is held
- * to. It stays a draft until then, so nobody reviews it before the gates and the reviewer have. A routine update's
- * claims no fix: no advisory asked for it.
+ * to. It stays a draft until then, so nobody reviews it before the gates and the reviewer have.
  */
 export function pullRequestBody(
   workItem: string,
   issue: number | null,
   spec: PayloadOf<'spec.written'>,
-  kind: 'fix' | 'update' | 'improvement',
-  replaces?: number,
+  kind: 'fix' | 'improvement',
 ): string {
   const improvement = kind === 'improvement';
   return [
     improvement
       ? `The factory’s improvement #${workItem}, behind the flag \`${spec.flag ?? 'its-flag'}\`, off until Martin turns it on. ${refersTo(issue)}`.trim()
-      : `The factory’s ${kind === 'update' ? 'routine update' : 'fix'} for ticket #${workItem}. ${refersTo(issue)}`.trim(),
+      : `The factory’s fix for ticket #${workItem}. ${refersTo(issue)}`.trim(),
     '',
     `**Outcome.** ${spec.outcome}`,
     ...(improvement && spec.pages ? ['', `**Pages.** ${spec.pages.map((page) => `\`${page}\``).join(', ')}`] : []),
@@ -1072,7 +955,6 @@ export function pullRequestBody(
     `**Risks.** ${spec.risks.length ? spec.risks.join(', ') : 'none tagged'}`,
     '',
     `**Rollout.** ${spec.rollout}`,
-    ...(replaces ? ['', replacesLine(replaces)] : []),
     '',
     '_A draft until its gates and review have passed and the factory has written its description._',
   ].join('\n');

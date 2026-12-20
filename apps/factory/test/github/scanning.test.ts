@@ -140,7 +140,7 @@ describe('the scan’s moves', () => {
     expect(moves.run).toMatchObject({ id: RUN, event: 'schedule', conclusion: 'success' });
     expect(moves.file).toMatchObject({ judged: '2026-11-10T06:15:00Z', run: '42000000001', totals: { fixed: 4 } });
     const [image, lockfile] = moves.moves;
-    expect(image).toMatchObject({ index: 1, name: 'ghcr.io/example/base', from: '1.2.0', lane: 'line' });
+    expect(image).toMatchObject({ index: 1, name: 'ghcr.io/example/base', from: '1.2.0', lane: 'worker' });
     expect(image?.withheld).toBeUndefined();
     expect(image?.findings.map((f) => [f.advisory, f.severity, f.file, f.line])).toEqual([
       ['CVE-2099-0001', 'HIGH', 'deploy/website.yaml', 12],

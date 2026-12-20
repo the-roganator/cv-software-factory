@@ -132,8 +132,8 @@ describe('the moves Martin hears of, on the sense’s day', () => {
   it('tells him of no routine update, whoever’s lane it is in: nothing is due, and it clears nothing', () => {
     const none = { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 };
     const tally = emptyPatchingTally();
-    // Every move of the day merely behind, in each lane in turn: his cluster's, an issue's, the worker's, the line's.
-    for (const [day, lane] of (['cluster', 'issue', 'worker', 'line'] as const).entries()) {
+    // Every move of the day merely behind, in each lane in turn: his cluster's, an issue's, the worker's.
+    for (const [day, lane] of (['cluster', 'issue', 'worker'] as const).entries()) {
       const routine = moved({ ...DAY, rows: [] }, ({ deadline: _, ...move }) => ({
         ...move,
         deadline: undefined,

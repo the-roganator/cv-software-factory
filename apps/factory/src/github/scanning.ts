@@ -9,8 +9,7 @@
  * view, is not read. Nor is any alert: code scanning is where findings are shown, not where the worker learns them.
  *
  * A second, `pins`, sealed the same way, holds the moves the run made with the pin step (github/made.ts), where it
- * made any: in the factory for the pin watch to commit, in the app for the line's pin step to make again as the scan
- * made them. Absent, there are none; there and not opening for that run and its commit, the read fails.
+ * made any, for the pin watch to commit. Absent, there are none; there and not opening for that run and its commit, the read fails.
  *
  * Both are the scan's by where they are, one run's: a state that does not open with the repository's key for that
  * run, or is not the shape this reads, fails the whole read, and nothing of it is returned. A successful run that kept

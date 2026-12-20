@@ -1,7 +1,6 @@
 import { asksNothing, type PayloadOf, PIN_REFUSALS, type PublicEvent } from '@software-factory/events';
 import { describe, expect, it } from 'vitest';
 import { own } from '../../e2e/full.ts';
-import { foldItems } from '../../web/src/projection/items.ts';
 import {
   byDeadline,
   dayView,
@@ -38,7 +37,7 @@ const names = (rows: readonly PatchingRow[]) => rows.map((row) => row.name ?? `(
 const FACTORY = 'the-roganator/cv-software-factory';
 
 describe('Patching, as a visitor reads the samples', () => {
-  const view = read(patchingView(SAMPLES, foldItems(SAMPLES), END));
+  const view = read(patchingView(SAMPLES, END));
   const groups = Object.fromEntries(view.groups.map(({ group, rows }) => [group, names(rows)]));
 
   it('groups what waits on Martin by what he does, each group by earliest deadline, in the sheet’s order', () => {
@@ -125,7 +124,7 @@ describe('Patching, as a visitor reads the samples', () => {
   it('leaves a withheld lockfile move out of every sum, so what it clears cannot be worked out from them', () => {
     expect(view.clears).toEqual({ critical: 9, high: 260, medium: 1088, low: 406, unknown: 0 });
     expect(view.figures).toMatchObject({ cleared: 1763, clearingMoves: 14 });
-    const martins = read(patchingView(FULL, foldItems(FULL), END));
+    const martins = read(patchingView(FULL, END));
     expect(martins.clears).toEqual({ critical: 10, high: 264, medium: 1089, low: 407, unknown: 0 });
     expect(martins.figures).toMatchObject({ cleared: 1770, clearingMoves: 18 });
   });
@@ -173,13 +172,13 @@ describe('Patching, as a visitor reads the samples', () => {
 
   it('reads only the sense’s own role, and nothing before its first day', () => {
     const forged = SAMPLES.map((e) => (e.type === 'patching.read' ? { ...e, appended_by: 'factory_line' } : e));
-    expect(patchingView(forged, [], END)).toEqual({ state: 'unread' });
-    expect(patchingView(SAMPLES, [], Date.parse('2026-10-05T05:00:00Z'))).toEqual({ state: 'unread' });
+    expect(patchingView(forged, END)).toEqual({ state: 'unread' });
+    expect(patchingView(SAMPLES, Date.parse('2026-10-05T05:00:00Z'))).toEqual({ state: 'unread' });
   });
 });
 
 describe('Patching, as Martin reads the samples', () => {
-  const view = read(patchingView(FULL, foldItems(FULL), END));
+  const view = read(patchingView(FULL, END));
   const group = (name: string) => view.groups.find(({ rows }) => rows.some((row) => row.name === name))?.group;
 
   it('names each lockfile package, and groups it by what its pull request or issue asks of him', () => {
@@ -205,17 +204,13 @@ describe('Patching, as Martin reads the samples', () => {
     expect(view.waiting).toBe(15);
   });
 
-  it('lists a line move’s scan findings from its work item’s newest signal, by package and severity, never an advisory', () => {
-    const parser = view.moving.find((row) => row.name === '@example/parser');
-    expect(parser).toMatchObject({ state: { kind: 'stage', stage: 'review' }, link: { number: '1335' } });
-    expect(parser?.findings).toEqual({
-      listed: [
-        { package: '@example/parser', severity: 'critical', deadline: Date.parse('2026-10-08T00:20:00.000Z') },
-        { package: '@example/parser', severity: 'low', deadline: Date.parse('2026-11-05T04:20:00.000Z') },
-      ],
-      count: 2,
-    });
-    expect(JSON.stringify(parser?.findings)).not.toMatch(/GHSA/);
+  it('reads the app’s moves as the factory’s, the worker’s to open', () => {
+    for (const name of ['@example/parser', 'example/node-base'])
+      expect(view.moving.find((row) => row.name === name)).toMatchObject({
+        state: { kind: 'lane' },
+        pull: undefined,
+        source: { lane: 'worker' },
+      });
   });
 
   it('names a lockfile’s merged move in Done, with what it cleared', () => {
@@ -249,7 +244,7 @@ const pin = (fields: Partial<Pull>): Pull => ({
 const issue = (why: NonNullable<Pull['issue']>, fields: Partial<Pull> = {}): Pull =>
   pin({ kind: 'issue', issue: why, ...fields });
 const only = (day: Day) => {
-  const view = read(dayView(day, END, []));
+  const view = read(dayView(day, END));
   return { row: view.rows[0], view };
 };
 
@@ -352,7 +347,7 @@ describe('where a move stands, from its pull request or issue', () => {
     const closed = (closedByPerson: boolean) =>
       pin({ state: 'closed', settled: '2026-10-06T04:50:00.000Z', closedByPerson });
     expect(only(oneMove({}, [closed(true)])).row).toMatchObject({ group: 'held', state: { why: 'closed' } });
-    expect(only(oneMove({}, [closed(false)])).row?.state).toEqual({ kind: 'lane', lane: 'worker' });
+    expect(only(oneMove({}, [closed(false)])).row?.state).toEqual({ kind: 'lane' });
   });
 
   it('is done once its pull request merged after its scan judged it, and listed again by a scan judged after', () => {
@@ -361,7 +356,7 @@ describe('where a move stands, from its pull request or issue', () => {
     expect(after.view.rows).toEqual([]);
     expect(after.view.done.map((row) => [row.name, row.state.kind])).toEqual([['example-traces', 'merged']]);
     const before = only(oneMove({}, [merged], { judged: '2026-10-06T06:00:00.000Z' }));
-    expect(before.row?.state).toEqual({ kind: 'lane', lane: 'worker' });
+    expect(before.row?.state).toEqual({ kind: 'lane' });
   });
 
   it('stands by an open one over a settled one, and an issue over a pull request', () => {
@@ -450,7 +445,7 @@ describe('a move undone on main', () => {
 
   it('holds what its issue carries with it, in one row', () => {
     const day = oneMove({}, [issue('reverted', { moves: carries('@example/a', '@example/b') })], { moves });
-    const view = read(dayView(day, END, []));
+    const view = read(dayView(day, END));
     expect(names(view.rows)).toEqual(['@example/a', '@example/c']);
     expect(view.rows[0]?.held.map((row) => row.name)).toEqual(['@example/b']);
   });
@@ -464,7 +459,7 @@ describe('a move undone on main', () => {
       ],
       { moves },
     );
-    const view = read(dayView(day, END, []));
+    const view = read(dayView(day, END));
     expect(names(view.rows)).toEqual(['@example/a', '@example/b']);
     expect(view.rows[0]?.held.map((row) => row.name)).toEqual(['@example/c']);
   });
@@ -476,29 +471,27 @@ describe('Done in the last 28 days', () => {
 
   it('is each move an earlier day listed and the last does not, from the first day without it', () => {
     const gone = oneMove({}, [], { moves: [] });
-    const view = read(
-      dayView(gone, END, [], [at('2026-10-04T05:00:00.000Z', base), at('2026-10-05T05:00:00.000Z', base)]),
-    );
+    const view = read(dayView(gone, END, [at('2026-10-04T05:00:00.000Z', base), at('2026-10-05T05:00:00.000Z', base)]));
     expect(view.done.map((row) => [row.name, row.state.kind, row.on])).toEqual([['example-traces', 'gone', END]]);
   });
 
   it('is not a move the last day still lists, nor one of a repository whose scan the last day did not judge', () => {
-    expect(read(dayView(base, END, [], [at('2026-10-05T05:00:00.000Z', base)])).done).toEqual([]);
+    expect(read(dayView(base, END, [at('2026-10-05T05:00:00.000Z', base)])).done).toEqual([]);
     const unjudged = oneMove({}, [], { moves: [], judged: null });
-    expect(read(dayView(unjudged, END, [], [at('2026-10-05T05:00:00.000Z', base)])).done).toEqual([]);
+    expect(read(dayView(unjudged, END, [at('2026-10-05T05:00:00.000Z', base)])).done).toEqual([]);
   });
 
   it('is no pull request settled more than 28 days before, nor one of Dependabot’s it closed for the factory’s', () => {
     const old = pin({ state: 'merged', settled: '2026-09-01T00:00:00.000Z' });
     const dependabot = pin({ kind: 'dependabot', state: 'closed', settled: '2026-10-06T00:00:00.000Z' });
-    expect(read(dayView(oneMove({}, [old, dependabot], { moves: [] }), END, [])).done).toEqual([]);
+    expect(read(dayView(oneMove({}, [old, dependabot], { moves: [] }), END)).done).toEqual([]);
   });
 
   it('names no number for a lockfile’s pull request the public view withholds, closed without a merge', () => {
     const moves = [{ name: 'a package in `pnpm-lock.yaml`', lockfile: true }];
     const closed = (day: string) =>
       ({ kind: 'pin', moves, opened: '2026-10-04', state: 'closed', settled: day, withheld: true }) as unknown as Pull;
-    const view = read(dayView(oneMove({}, [closed('2026-10-05'), closed('2026-10-06')], { moves: [] }), END, []));
+    const view = read(dayView(oneMove({}, [closed('2026-10-05'), closed('2026-10-06')], { moves: [] }), END));
     expect(view.done.map((row) => [row.name, row.pull?.number])).toEqual([
       [undefined, undefined],
       [undefined, undefined],
@@ -509,7 +502,7 @@ describe('Done in the last 28 days', () => {
   it('says a pull request a person closed as closed, and the App’s as no longer listed', () => {
     const closed = (closedByPerson: boolean, number: number) =>
       pin({ number, state: 'closed', settled: '2026-10-06T00:00:00.000Z', closedByPerson });
-    const view = read(dayView(oneMove({}, [closed(true, 1), closed(false, 2)], { moves: [] }), END, []));
+    const view = read(dayView(oneMove({}, [closed(true, 1), closed(false, 2)], { moves: [] }), END));
     expect(view.done.map((row) => [row.pull?.number, row.state.kind])).toEqual([
       [1, 'closed'],
       [2, 'gone'],
@@ -531,7 +524,7 @@ describe('a stale day', () => {
   it('reads a day appended before the sense read pull requests as read when it was appended', () => {
     const { read: _read, ...day } = last().payload;
     const event = { ...last(), payload: day } as PublicEvent<'patching.read'>;
-    expect(read(patchingView([event], [], END)).read).toBe(Date.parse(last().ts));
+    expect(read(patchingView([event], END)).read).toBe(Date.parse(last().ts));
   });
 });
 
@@ -547,7 +540,7 @@ describe('a day from a scan that did not count every open finding', () => {
         return { ...r, totals };
       }),
     };
-    const view = read(dayView(older, END, []));
+    const view = read(dayView(older, END));
     expect(view.open).toBeUndefined();
     expect(view.clears.high).toBeGreaterThan(0);
   });
@@ -557,7 +550,7 @@ describe('a day from a scan that did not count every open finding', () => {
       ...sample.payload,
       repositories: sample.payload.repositories.map((r, i) => (i === 0 ? { ...r, totals: null } : r)),
     };
-    expect(read(dayView(none, END, [])).open).toBeUndefined();
+    expect(read(dayView(none, END)).open).toBeUndefined();
   });
 });
 
@@ -592,7 +585,7 @@ describe('an empty day', () => {
     })),
     rows: [],
   };
-  const view = read(dayView(empty, END, []));
+  const view = read(dayView(empty, END));
 
   it('has no rows, nothing waiting, and a scan that passed, with what has no fix still counted', () => {
     expect(view.rows).toEqual([]);
@@ -610,7 +603,7 @@ describe('an empty day', () => {
       ),
       compared: false,
     };
-    const shown = read(dayView(failed, END, []));
+    const shown = read(dayView(failed, END));
     expect(shown.day.passed).toBe(false);
     expect(shown.day.failed).toEqual(['other']);
     expect(shown.day.unjudged).toEqual([
@@ -628,7 +621,7 @@ describe('an empty day', () => {
         i === 1 ? { ...r, run: { ...r.run, conclusion: 'failure', url: 'javascript:alert(1)' }, failed: ['other'] } : r,
       ),
     };
-    const shown = read(dayView(broken, END, []));
+    const shown = read(dayView(broken, END));
     expect(shown.day.broken).toEqual([
       {
         repository: 'the-roganator/cv-worlds-worst-website',
@@ -649,13 +642,13 @@ describe('row keys', () => {
       ...last().payload,
       repositories: [{ ...app, pulls: [], moves: [withheld, { ...withheld, deadline: '2026-10-09T00:00:00.000Z' }] }],
     };
-    const keys = read(dayView(twice, END, [])).rows.map((row) => row.key);
+    const keys = read(dayView(twice, END)).rows.map((row) => row.key);
     expect(new Set(keys).size).toBe(keys.length);
     const full: Day = {
       ...twice,
       repositories: [{ ...app, pulls: [], moves: [lockfile, { ...lockfile, deadline: '2026-10-09T00:00:00.000Z' }] }],
     };
-    expect(read(dayView(full, END, [])).rows.map((row) => row.key)).toEqual(keys);
+    expect(read(dayView(full, END)).rows.map((row) => row.key)).toEqual(keys);
   });
 
   it('are one to a row for two moves of one name from two pins, the first keeping its name alone', () => {
@@ -668,7 +661,7 @@ describe('row keys', () => {
         moves: [...r.moves, { ...(r.moves[0] as Move), from: '1.0' }],
       })),
     };
-    const keys = read(dayView(two, END, [])).rows.map((row) => row.key);
+    const keys = read(dayView(two, END)).rows.map((row) => row.key);
     expect(keys).toEqual([`${FACTORY} example-traces`, `${FACTORY} example-traces 2`]);
   });
 });
@@ -690,7 +683,7 @@ describe('a pin the cluster does not run yet', () => {
         },
       ],
     };
-    const row = read(dayView(withRow, END, [])).rows.find((r) => r.source.kind === 'not-running');
+    const row = read(dayView(withRow, END)).rows.find((r) => r.source.kind === 'not-running');
     expect(row).toMatchObject({ where: pinAt, from: 'example/db:17.5', to: 'example/db:17.6', waits: true });
     expect(row?.pins.map((p) => p.at)).toEqual([
       'deploy/base/postgres/statefulset.yaml:40',
@@ -698,26 +691,6 @@ describe('a pin the cluster does not run yet', () => {
       'factory/db-1',
       'factory/db-2',
     ]);
-  });
-});
-
-describe('the line’s move', () => {
-  it('reads where the line has the work item that carries it, and links it', () => {
-    const items = foldItems(SAMPLES).map((item) =>
-      item.number === '1262'
-        ? {
-            ...item,
-            closedAt: undefined,
-            stage: 'build' as const,
-            dependency: { ...item.dependency, name: 'example/node-base' },
-          }
-        : item,
-    ) as ReturnType<typeof foldItems>;
-    const view = read(dayView(last().payload, END, items));
-    expect(view.rows.find((row) => row.name === 'example/node-base')).toMatchObject({
-      state: { kind: 'stage', stage: 'build' },
-      link: { kind: 'item', number: '1262' },
-    });
   });
 });
 
@@ -765,7 +738,7 @@ describe('the sense’s rows', () => {
     const unlisted = sample.payload.rows.find((r) => r.row === 'unlisted-image');
     if (unlisted?.row !== 'unlisted-image') throw new Error('the samples have no unlisted image');
     const keysOf = (rows: Day['rows']) =>
-      read(dayView({ ...sample.payload, rows }, END, []))
+      read(dayView({ ...sample.payload, rows }, END))
         .rows.filter((r) => r.source.kind === 'unlisted-image')
         .map((r) => r.key);
     const before = keysOf([unlisted]);

@@ -21,7 +21,7 @@
  * schema refuses what would act from the App's account: a closing keyword, which would close the ticket's issue on
  * merge, before the fix is verified in production, and an @mention, which would notify someone, naming each it found
  * for the next attempt. A scoped package's name, such as `@grpc/grpc-js`, is a team's mention outside code: the line
- * puts it in code itself, since a move names its packages, and refuses only what is left. It refuses a folded
+ * puts it in code itself, since a change may name its packages, and refuses only what is left. It refuses a folded
  * section that would not render, too (`folds.ts`): the skill folds what supports the story into `<details>`, which a
  * missing blank line breaks, leaving its Markdown as text in the published description. The line adds the
  * line that refers to the issue itself, and the section that names the tests the spec contradicts, which test
@@ -32,9 +32,7 @@
 import type { PayloadOf, Stage } from '@software-factory/events';
 import { PAYLOADS } from '@software-factory/events/schemas';
 import { z } from 'zod';
-import { LOCKFILE_NAMES } from '../../github/paths.ts';
 import type { WorkItemState } from '../machine.ts';
-import { moveSection, pinChanges, replacedFor } from '../moves.ts';
 import { cites } from '../review.ts';
 import {
   answerOf,
@@ -42,11 +40,9 @@ import {
   closesAnIssue,
   commitTitle,
   defineAgent,
-  type EffectsContext,
   failedAttemptLines,
   need,
   refuseMentions,
-  routineUpdate,
   scopedNamesInCode,
   titleFor,
   words,
@@ -54,7 +50,6 @@ import {
 import { contradictedList, flagLine, refersTo, side } from './coder.ts';
 import { type Asked, askedLines, askedName, askedTitle, type Signal, seen } from './evidence.ts';
 import { unrenderedFolds } from './folds.ts';
-import { isMove } from './planner.ts';
 
 export type Review = PayloadOf<'review.submitted'>;
 
@@ -79,14 +74,12 @@ export interface DescriberInput {
    * is settled, by him.
    */
   accepted?: boolean | undefined;
-  /** For a dependency's move, the package or image that moves, as its signal names it: the summary names it. */
-  moved?: string | undefined;
   /** Why the step's last attempt failed, if it did. */
   failure?: string | null | undefined;
 }
 
 /** The describer's result, with the title its work item's pull request takes: a fix's, or an improvement's. */
-export const describerResultFor = (title: z.ZodType<string>, moved?: string) =>
+export const describerResultFor = (title: z.ZodType<string>) =>
   z.strictObject({
     /** The pull request's title, and so its squash commit's headline. */
     title,
@@ -103,16 +96,7 @@ export const describerResultFor = (title: z.ZodType<string>, moved?: string) =>
       .superRefine((body, ctx) => {
         for (const message of unrenderedFolds(body)) ctx.addIssue({ code: 'custom', message });
       }),
-    summary: PAYLOADS['work-item.summarised'].superRefine((summary, ctx) => {
-      // A move's summary names what moves, each part of it: the console shows the title and the card alone.
-      if (!moved) return;
-      for (const field of ['title', 'description', 'story'] as const) {
-        // As a sentence would write it: `node` in “Node.js”, an image’s name as its signal names it.
-        if (summary[field].toLowerCase().includes(moved.toLowerCase())) continue;
-        const message = `a move’s summary names ${moved}, the package that moves, as its signal does, in its ${field} too`;
-        ctx.addIssue({ code: 'custom', path: [field], message });
-      }
-    }),
+    summary: PAYLOADS['work-item.summarised'],
   });
 
 /** A fix's describer's result. */
@@ -132,10 +116,6 @@ const acceptedEscalation = (state: WorkItemState) =>
   state.answer?.cause === 'review' &&
   state.answer.decision === 'approved';
 
-/** The package or image a move moves, as its ticket's fingerprint names it, which is the signal's name. */
-const movedName = (asked: Asked) =>
-  asked.kind === 'ticket' && 'ecosystem' in asked.ticket.fingerprint ? asked.ticket.fingerprint.name : undefined;
-
 /** The review thread, as lines of the prompt: each review's verdict and note, then its findings. */
 function thread(reviews: Review[]): string[] {
   return reviews.flatMap((review, i) => [
@@ -148,8 +128,7 @@ function thread(reviews: Review[]): string[] {
 }
 
 function prompt(input: DescriberInput): string {
-  const { workItem, asked, signals, spec, pullRequest, title, reviews, returns, answer, accepted, moved, failure } =
-    input;
+  const { workItem, asked, signals, spec, pullRequest, title, reviews, returns, answer, accepted, failure } = input;
   const rounds = returns.length + 1;
   // A return from review is in the thread already, with its findings.
   const otherReturns = returns.filter((r) => r.from !== 'review');
@@ -194,7 +173,6 @@ function prompt(input: DescriberInput): string {
     'The gates and the reviewer have passed the change: do not run the tests, start the app, send it requests or change anything. Read what you need to explain it, and no more.',
     '',
     ...(asked.kind === 'request' ? improvementWriting(spec) : FIX_WRITING),
-    ...(asked.kind === 'ticket' && isMove(asked.ticket) ? moveWriting(moved, routineUpdate(signals)) : []),
   ].join('\n');
 }
 
@@ -212,22 +190,6 @@ const FIX_WRITING = [
   '- `story`: one paragraph, at most 1200 characters, in the past tense: what the senses saw, what the planner’s spec asked for, how the coder wrote a failing test and then the fix, and what the gates and the reviewer said in each round.',
   '',
   'Then write the result, {"title","summary":{"title","description","story"}}, and the description as its own file: the system prompt says where each goes.',
-];
-
-/** What the describer is told of a move's description, whose figures the line writes itself. */
-const moveWriting = (moved: string | undefined, routine = false) => [
-  '',
-  `This change is a dependency’s move. The line adds a section of its own after your description: the spec, each pin before and after, ${routine ? 'that it is a routine update' : 'and what the scan gates counted on `main` and on the change, from their own notices'}, and the Dependabot pull request it replaces, if there is one. So write no version, pin, digest, advisory or count of findings in the description or the summary: say what moves and why in words, naming the package or image that moves as the move’s signal names it, which the ticket’s issue, opened before the plan, made public, and what, if anything, the coder had to change beyond the pins.`,
-  ...(moved
-    ? [
-        `The summary’s \`title\`, \`description\` and \`story\` each name ${moved}, exactly so: the line refuses a summary of a move that leaves the package out of any of them. Still no version, advisory or count in any of them.`,
-      ]
-    : []),
-  ...(routine
-    ? [
-        'It is a routine update: a newer release, which no advisory asked for. Nothing was wrong, so say what moved, never that anything was fixed. The pull request’s title is of type chore with the scope deps, such as "chore(deps): move pino to 10.4.2": the line refuses any other.',
-      ]
-    : []),
 ];
 
 /**
@@ -271,22 +233,19 @@ export const describer = defineAgent<DescriberInput, DescriberResult>({
       returns: state.returns,
       answer: answerOf(state),
       ...(acceptedEscalation(state) ? { accepted: true } : {}),
-      ...(movedName(asked) ? { moved: movedName(asked) } : {}),
       failure,
     };
   },
-  schema: ({ asked, moved, signals }) => describerResultFor(titleFor(asked, signals), moved),
+  schema: ({ asked }) => describerResultFor(titleFor(asked)),
   prompt,
-  apply: async (described, _handback, { pullRequest: number, spec, asked }, context) => {
+  apply: async (described, _handback, { pullRequest: number, spec }, context) => {
     const pr = await context.read('pullRequest', { number });
-    // A move's description ends with the factory's own section, every figure in it the line's (`moves.ts`).
-    const move = asked.kind === 'ticket' && isMove(asked.ticket) ? await moveSectionFor(context, pr, spec) : '';
     // The description first: the pull request leaves draft with it, never with the draft's.
     await context.once('description', () =>
       context.act('updatePullRequest', {
         number,
         title: described.title,
-        body: [described.body, move, refersTo(context.issue)].filter(Boolean).join('\n\n').trim(),
+        body: [described.body, refersTo(context.issue)].filter(Boolean).join('\n\n').trim(),
         // The section test integrity reads, after the describer's words, which keep none of their own: the merge
         // queue's run reads it here.
         contradicts: spec.contradicts ?? [],
@@ -302,21 +261,3 @@ export const describer = defineAgent<DescriberInput, DescriberResult>({
     ];
   },
 });
-
-/**
- * The factory's section of a move's description: the spec, each pin before and after from the pull request's diff,
- * what the scan gates counted at its head, or that it is a routine update, and the Dependabot pull request it replaces.
- */
-async function moveSectionFor(
-  context: EffectsContext,
-  pr: { head: { sha: string }; base: { ref: string } },
-  spec: PayloadOf<'spec.written'>,
-): Promise<string> {
-  const signals = await context.signals();
-  const move = signals.findLast((signal) => signal.sense === 'dependency')?.move;
-  if (!move) return '';
-  const compared = await context.read('comparison', { base: pr.base.ref, head: pr.head.sha });
-  const pins = pinChanges(compared.files, move, LOCKFILE_NAMES);
-  const counts = await context.scanCounts(pr.head.sha);
-  return moveSection(spec, pins, counts, await replacedFor(context, context.state.ticket), routineUpdate(signals));
-}

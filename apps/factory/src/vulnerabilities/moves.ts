@@ -21,15 +21,14 @@
  * Its lane says who moves it, worked out, never chosen, in this order:
  *
  * - `none`: nothing to move to (a line no longer built);
- * - `line`: the app's, which its line moves, an image's under `deploy/` among them;
  * - `cluster`: k3s, which only the cluster's own command applies;
  * - `issue`: what no pull request of the App's can write: a workflow's pin, with a finding or none;
- * - `worker`: every other pin, which the GitHub worker moves: a chart among them, at one Application or several, or
+ * - `worker`: every other pin, in either repository, which the GitHub worker moves: a chart among them, at one Application or several, or
  *   at the Makefile (Argo CD's); and every package of the lockfile, what mise pins (k3d, a tool's release), and an image that brings another pin with
  *   it (Node, or Playwright's library: the pin step's `moveImage`), which the pin step makes in the scan's run for the
  *   worker to commit (github/made.ts).
  *
- * Every move with a fix is the App's, made by the line or the worker: none waits for Dependabot, whose pull request
+ * Every move with a fix is the App's: none waits for Dependabot, whose pull request
  * for the same pin closes itself once `main` has moved. No lane says a move waits for Martin. A major is in the lane it
  * would be in without its major: the review gate names it (`major`), and the autonomy level decides whether it is
  * queued (`ENQUEUES`, `policy/line.ts`).
@@ -48,20 +47,16 @@
  */
 
 import { createHash } from 'node:crypto';
-import { APP_REPOSITORY } from '../repositories.ts';
 import { dayText, type Target, targetText } from './fixes.ts';
 import type { Kind } from './inventory.ts';
 import { type Finding, fingerprint, SEVERITIES, type Severity } from './sarif.ts';
 import { compareTags, compareVersions, majorOf } from './versions.ts';
 
-/** The app's repository, whose moves its line makes. */
-export const APP = APP_REPOSITORY;
-
 /** The shape of `moves.json`: a reader refuses a version it does not know. */
 export const MOVES_VERSION = 2;
 
-export type Lane = 'line' | 'worker' | 'cluster' | 'issue' | 'none';
-export const LANES: Lane[] = ['line', 'worker', 'cluster', 'issue', 'none'];
+export type Lane = 'worker' | 'cluster' | 'issue' | 'none';
+export const LANES: Lane[] = ['worker', 'cluster', 'issue', 'none'];
 
 /** A pin a move writes: its file and line. */
 export interface Pin {
@@ -123,8 +118,6 @@ export interface Move {
 /** What the lanes are worked out from, besides the results. */
 export interface Context {
   repository: string;
-  /** Whether it is the app's repository, whose moves its line makes. */
-  app: boolean;
   now: number;
 }
 
@@ -138,10 +131,9 @@ export const pinKey = (each: Pick<Judged, 'name' | 'from' | 'kind'>) =>
   JSON.stringify([each.kind === 'lockfile' ? 'npm' : '', each.name, each.from]);
 
 /** A move's lane, worked out from what it is: see the module's comment for the order. */
-export function laneOf(move: Pick<Move, 'to' | 'pins'>, kinds: Set<Kind>, context: Context): Lane {
+export function laneOf(move: Pick<Move, 'to' | 'pins'>, kinds: Set<Kind>): Lane {
   const target = move.to;
   if (!target || target.kind === 'unbuilt') return 'none';
-  if (context.app) return 'line';
   if (target.kind === 'k3s' || kinds.has('k3s') || kinds.has('k3s-release')) return 'cluster';
   // A workflow's pin no pull request of the App's writes.
   if (move.pins.some((pin) => pin.file.startsWith('.github/workflows/'))) return 'issue';
@@ -326,7 +318,7 @@ export function moves(results: Judged[], context: Context, behind: Behind[] = []
       lockfile: first.kind === 'lockfile',
       results: members.map((each) => fingerprint(each.finding)),
     };
-    move.lane = laneOf(move, new Set(group.map((each) => each.kind)), context);
+    move.lane = laneOf(move, new Set(group.map((each) => each.kind)));
     out.push(move);
   }
   out.sort(
@@ -361,7 +353,7 @@ export function moves(results: Judged[], context: Context, behind: Behind[] = []
       lockfile: each.kind === 'lockfile',
       results: [],
     };
-    move.lane = laneOf(move, new Set([each.kind]), context);
+    move.lane = laneOf(move, new Set([each.kind]));
     if (move.lane !== 'none') routine.push(move);
   }
   // By name; then the lockfile's, whose names moves.json withholds, in an order that says nothing of them: by a
@@ -642,7 +634,7 @@ export function publicMove(move: Move): PublicMove {
 
 export function movesFile(
   list: Move[],
-  context: Pick<Context, 'repository' | 'now'>,
+  context: Context,
   run?: string,
   scanned: ScannedImage[] = [],
   day: DayCounts = NO_COUNTS,

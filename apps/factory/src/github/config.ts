@@ -31,13 +31,14 @@
  *                                     (level.ts). Without PGHOST it reads neither, and queues no move, as at
  *                                     Supervised
  *     PIN_WATCH_ONLY                  the moves the pin watch takes, by name, separated by commas, or * for every
- *                                     one; unset or blank, it takes none, and opens, updates and closes nothing
+ *                                     one; unset or blank, it takes none, and opens, updates and closes nothing. A
+ *                                     name is the factory's move, or `<owner/repo>:<name>` that repository's
  *     PORT                            default 8080
  *     HOST                            the address to listen on (default 127.0.0.1; the cluster's Deployment says
  *                                     0.0.0.0)
  */
 import type { KeyObject } from 'node:crypto';
-import { REPOSITORIES } from '../repositories.ts';
+import { FACTORY_REPOSITORY, REPOSITORIES } from '../repositories.ts';
 import { signingKey } from '../signed-refusals.ts';
 import { readKey } from '../vulnerabilities/state.ts';
 import type { AppCredentials } from './app.ts';
@@ -45,6 +46,18 @@ import { API } from './client.ts';
 import type { DryRunTimes } from './dry-run-reads.ts';
 import { type PinScope, readPinScope } from './pins.ts';
 import { GHCR } from './registry.ts';
+
+/**
+ * The moves `PIN_WATCH_ONLY` names in one repository: every one for `*`; otherwise each `<repo>:<name>` there by its
+ * name, and in the factory's each bare name too, so a move of the same name in the other is not taken with it.
+ */
+export function pinScopeIn(scope: PinScope, repo: string): PinScope {
+  if (scope === '*') return scope;
+  const of = (name: string) => REPOSITORIES.find((r) => name.startsWith(`${r}:`)) ?? FACTORY_REPOSITORY;
+  return scope
+    .filter((name) => of(name) === repo)
+    .map((name) => name.slice(name.startsWith(`${repo}:`) ? repo.length + 1 : 0));
+}
 
 /** The two repositories, the factory's own and the app it looks after: the real two unless the settings name copies. */
 export { REPOSITORIES } from '../repositories.ts';

@@ -11,14 +11,17 @@ import { connect, DiskArtifacts } from '@software-factory/store';
 import type { Logger } from 'pino';
 import type { Sql } from 'postgres';
 import { listenOn } from '../listen.ts';
+import { FACTORY_REPOSITORY } from '../repositories.ts';
 import { type Actions, contentsReader, DryRunActions, LiveActions, queueCandidate } from './actions.ts';
 import { createAttackServer } from './attacks.ts';
 import { WatchedHeads } from './branches.ts';
 import { GitHub } from './client.ts';
-import { type GitHubConfig, REPOSITORIES, stateKeyName } from './config.ts';
+import { type GitHubConfig, pinScopeIn, REPOSITORIES, stateKeyName } from './config.ts';
 import {
+  carriesOther,
   checksFailed,
   deployQueueWatch,
+  type Judgement,
   pinHeadsOf,
   pinQueueWatch,
   QUEUED_DEPLOYS,
@@ -120,18 +123,27 @@ export function buildGitHubWorker(config: GitHubConfig, log: Logger, parts: Work
     const recorded = config.dryRun ? {} : { heads };
     // The App opens the deploy pull requests, and keeps the release pull requests, in every repository it acts on.
     for (const target of DEPLOYS.filter((t) => config.repositories.includes(t.repo))) {
-      const queued = QUEUED_DEPLOYS.includes(target) ? recorded : {};
+      // The app's writes its commit again only over a deploy of the App's moves alone: any other is the line's.
+      const known = new Map<string, Judgement>();
+      const onlyMoves = async (pinned: string, commit: string) =>
+        (await carriesOther(github, target, pinned, commit, known)) === undefined;
+      const queued = !QUEUED_DEPLOYS.includes(target)
+        ? {}
+        : target.repo === FACTORY_REPOSITORY
+          ? recorded
+          : { ...recorded, onlyMoves };
       poller.watch(
         `deploy ${target.branch} in ${target.repo}`,
         deployWatch({ github, registry, signatures, actions, log, proposals, ...queued }, target),
       );
     }
-    // This repository's local deploy pull request is added to the merge queue once the gate passes it as an exact pin
-    // and its checks are green (ADR 0027), recorded instead in a dry run; the app's is the line's.
+    // Each repository's local deploy pull request is added to the merge queue once the gate passes it as an exact pin
+    // and its checks are green (ADR 0027), recorded instead in a dry run; the app's only when every commit it deploys
+    // is a move of the App's, and otherwise it is the line's, or Martin's.
     for (const target of QUEUED_DEPLOYS.filter((t) => config.repositories.includes(t.repo))) {
       poller.watch(
         `queue ${target.branch} in ${target.repo}`,
-        deployQueueWatch({ github, reads: liveReads, actions, recorder, heads, log }, target),
+        deployQueueWatch({ github, reads: liveReads, actions, recorder, heads, proposals, log }, target),
       );
     }
     // The autonomy level and the line's stop, which decide which moves the pin queue adds: read from the store as
@@ -141,7 +153,7 @@ export function buildGitHubWorker(config: GitHubConfig, log: Logger, parts: Work
     // Each repository's moves: one pull request of the App's for each it can write, one issue for each it cannot, each
     // recorded instead in a dry run. Its reads are the live ones: a dry run acts on the day as GitHub has it.
     for (const repo of PIN_REPOS.filter((r) => config.repositories.includes(r))) {
-      const only = config.pinWatchOnly;
+      const only = pinScopeIn(config.pinWatchOnly, repo);
       poller.watch(
         `pins in ${repo}`,
         pinWatch(

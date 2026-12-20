@@ -1,0 +1,268 @@
+/**
+ * The worker adds the app's local deploy pull request to the merge queue when every commit it deploys since the one
+ * deployed is a move of the App's (or the deploy watch's own deploy), merged and passed by the gate as a move, and the
+ * gate passed the deploy's head as an exact pin: anything else in it is the line's or Martin's. A fake GitHub for the
+ * pull request, its head's commit, the range and each commit's pull request; fake reads for the rest.
+ */
+import { describe, expect, it } from 'vitest';
+import { type Judged, verdictBlock } from '../../../../policy/review-verdict.ts';
+import { type DeployQueueDependencies, deployQueueWatch, type QueuePull } from '../../src/github/deploy-queue.ts';
+import { DEPLOYS, type DeployProposal, type DeployTarget, deployTitle } from '../../src/github/deploys.ts';
+import { APP_USER } from '../../src/github/issues.ts';
+import { namedMark } from '../../src/github/made.ts';
+import { type MergeQueue, REVIEW_APP, type ReviewVerdict, reviewRunsPath } from '../../src/github/merging.ts';
+import type { CheckRun } from '../../src/github/reads.ts';
+import { client, quiet } from './fake.ts';
+
+const APP = DEPLOYS.find((t) => t.repo !== DEPLOYS[0]?.repo) as DeployTarget;
+const REPO = APP.repo;
+const [PIN] = APP.pins as [DeployTarget['pins'][number]];
+const HEAD = 'a'.repeat(40);
+const PINNED = '1'.repeat(40);
+const BUILT = '2'.repeat(40);
+const NUMBER = 5;
+const REQUIRED = ['lint, types, tests', 'review'];
+
+const proposal: DeployProposal = { number: NUMBER, commit: BUILT, pinned: PINNED, digests: [] };
+const pull: QueuePull = {
+  number: NUMBER,
+  title: deployTitle(APP, [{ pin: PIN, commit: BUILT }]),
+  draft: false,
+  user: { id: APP_USER },
+  labels: [{ name: 'deploy: local' }],
+  head: { ref: APP.branch, sha: HEAD, repo: { full_name: REPO } },
+  base: { ref: 'main' },
+};
+
+/** A commit of main's, squash-merged from a pull request: an App move's, unless told otherwise. */
+interface Merged {
+  sha: string;
+  number: number;
+  user?: number;
+  ref?: string;
+  body?: string;
+  title?: string;
+  /** The gate's rule at its head. */
+  rule?: Judged['rule'];
+}
+
+const move = (sha: string, number: number, over: Partial<Merged> = {}): Merged => ({
+  sha,
+  number,
+  ref: 'factory/pin/package.json-pnpm-lock.yaml',
+  body: `The scan's moves.\n\n${namedMark(1234, ['vite'])}`,
+  title: 'chore(pin): move vite',
+  rule: 'move',
+  ...over,
+});
+
+const verdict = (rule: Judged['rule'] = 'exact-pin'): ReviewVerdict => ({
+  number: NUMBER,
+  head: HEAD,
+  check: null,
+  verdict: null,
+  judged: { number: NUMBER, head: HEAD, rule, tags: [] },
+  problem: null,
+});
+
+const green = (): CheckRun[] => [
+  {
+    id: 1,
+    name: 'lint, types, tests',
+    status: 'completed',
+    conclusion: 'success',
+    app: 'github-actions',
+    startedAt: null,
+    completedAt: null,
+    title: null,
+  },
+];
+
+const queue = (over: Partial<MergeQueue> = {}): MergeQueue => ({
+  number: NUMBER,
+  head: HEAD,
+  state: 'open',
+  queued: null,
+  added: null,
+  removed: null,
+  checks: [],
+  ...over,
+});
+
+/** The worker's queue of the app's deploy, against main's commits since the one deployed. */
+function harness(
+  commits: Merged[],
+  o: { verdict?: ReviewVerdict; queued?: MergeQueue; unlinked?: () => boolean } = {},
+) {
+  const pulls = (c: Merged) => [
+    {
+      number: c.number,
+      title: c.title ?? 'x',
+      draft: false,
+      user: { id: c.user ?? APP_USER },
+      labels: [{ name: c.ref === APP.branch ? 'deploy: local' : 'pin' }],
+      head: { ref: c.ref ?? 'fix/thing', sha: `${c.sha.slice(0, 39)}f`, repo: { full_name: REPO } },
+      base: { ref: 'main' },
+      body: c.body ?? null,
+      merged_at: '2026-12-20T10:00:00Z',
+      merge_commit_sha: c.sha,
+    },
+  ];
+  const review = (c: Merged) => {
+    const head = `${c.sha.slice(0, 39)}f`;
+    const rule = c.rule ?? 'held';
+    return {
+      check_runs: [
+        {
+          id: 1,
+          name: 'review',
+          head_sha: head,
+          status: 'completed',
+          conclusion: rule === 'held' ? 'failure' : 'success',
+          app: { id: REVIEW_APP },
+          output: {
+            title: 't',
+            summary: verdictBlock({ version: 1, commit: head, judged: [{ number: c.number, head, rule, tags: [] }] }),
+          },
+        },
+      ],
+    };
+  };
+  const { github } = client([
+    {
+      method: 'GET',
+      path: `/repos/${REPO}/pulls?state=open&per_page=10&head=${REPO.split('/')[0]}:deploy%2Flocal`,
+      answer: () => ({ body: [pull] }),
+    },
+    {
+      method: 'GET',
+      path: `/repos/${REPO}/git/commits/${HEAD}`,
+      answer: () => ({ body: { message: pull.title } }),
+    },
+    {
+      method: 'GET',
+      path: `/repos/${REPO}/compare/${PINNED}...${BUILT}?per_page=100&page=1`,
+      answer: () => ({
+        body: {
+          total_commits: commits.length,
+          commits: commits.map((c) => ({ sha: c.sha, commit: { message: `${c.title ?? 'x'} (#${c.number})` } })),
+        },
+      }),
+    },
+    ...commits.flatMap((c) => [
+      {
+        method: 'GET',
+        path: `/repos/${REPO}/commits/${c.sha}/pulls`,
+        answer: () => ({ body: o.unlinked?.() ? [] : pulls(c) }),
+      },
+      {
+        method: 'GET',
+        path: reviewRunsPath(REPO, `${c.sha.slice(0, 39)}f`),
+        answer: () => ({ body: review(c) }),
+      },
+    ]),
+  ]);
+  const enqueued: [number, string][] = [];
+  const deps: DeployQueueDependencies = {
+    github,
+    reads: {
+      reviewVerdict: async () => o.verdict ?? verdict(),
+      checkRuns: async () => green(),
+      requiredChecks: async () => REQUIRED,
+      mergeability: async (_repo, number) => ({ number, head: HEAD, conflicts: false, state: 'clean' }),
+      mergeQueue: async () => o.queued ?? queue(),
+    },
+    actions: {
+      enqueuePullRequest: async (_repo, number, head) => {
+        enqueued.push([number, head]);
+        return { position: 1, state: 'QUEUED' };
+      },
+    },
+    heads: { get: (_repo, branch) => (branch === APP.branch ? HEAD : undefined) },
+    proposals: { get: (repo, branch) => (repo === REPO && branch === APP.branch ? proposal : null) },
+    log: quiet,
+  };
+  return { pass: deployQueueWatch(deps, APP), enqueued };
+}
+
+const MOVES = [
+  move('3'.repeat(40), 11),
+  // The deploy watch's own deploy, merged between: it moves only the deploy's pin.
+  {
+    sha: '4'.repeat(40),
+    number: 12,
+    ref: APP.branch,
+    title: 'chore(deploy): run 1111111 on the local cluster',
+    rule: 'exact-pin',
+  } as Merged,
+  move('5'.repeat(40), 13, { rule: 'major' }),
+];
+
+describe("the worker's queue of the app's deploy", () => {
+  it('adds it when every commit it deploys is a move of the App’s, at every level: no level is read', async () => {
+    const { pass, enqueued } = harness(MOVES);
+    await pass();
+    expect(enqueued).toEqual([[NUMBER, HEAD]]);
+  });
+
+  it('waits when one commit it deploys is not a move of the App’s: the line’s fix, or a pull request the gate held', async () => {
+    for (const other of [
+      { sha: '6'.repeat(40), number: 14, user: 6206459, ref: 'fix/1335', title: 'fix(api): a fix' },
+      move('6'.repeat(40), 14, { rule: 'held' }),
+      move('6'.repeat(40), 14, { body: 'no mark' }),
+      move('6'.repeat(40), 14, { ref: 'fix/1335' }),
+    ]) {
+      const { pass, enqueued } = harness([...MOVES, other]);
+      await pass();
+      expect(enqueued, JSON.stringify(other)).toEqual([]);
+    }
+  });
+
+  it('waits when a merge from the deploy branch is not a deploy the gate passed as an exact pin', async () => {
+    const [first, deploy, last] = MOVES as [Merged, Merged, Merged];
+    for (const other of [
+      { ...deploy, rule: 'held' as const },
+      { ...deploy, title: 'feat(api): anything' },
+    ]) {
+      const { pass, enqueued } = harness([first, other, last]);
+      await pass();
+      expect(enqueued, JSON.stringify(other)).toEqual([]);
+    }
+  });
+
+  it('reads again a commit GitHub has not yet linked to its pull request, and adds it once it has', async () => {
+    let linked = false;
+    const { pass, enqueued } = harness(MOVES, { unlinked: () => !linked });
+    await pass();
+    expect(enqueued).toEqual([]);
+    linked = true;
+    await pass();
+    expect(enqueued).toEqual([[NUMBER, HEAD]]);
+  });
+
+  it('waits when the gate’s rule for its head is anything but exact-pin', async () => {
+    for (const rule of ['held', 'move', 'major', 'martin-approved-head'] as const) {
+      const { pass, enqueued } = harness(MOVES, { verdict: verdict(rule) });
+      await pass();
+      expect(enqueued, rule).toEqual([]);
+    }
+  });
+
+  it('does not add it again once Martin took it out at its head', async () => {
+    const out = queue({
+      removed: {
+        at: '2026-12-20T11:00:00Z',
+        by: 'the-roganator',
+        reason: 'manual',
+        commit: null,
+        failures: 0,
+        person: true,
+        atHead: true,
+      },
+    });
+    const { pass, enqueued } = harness(MOVES, { queued: out });
+    await pass();
+    await pass();
+    expect(enqueued).toEqual([]);
+  });
+});

@@ -90,7 +90,8 @@ function sourcesOf(world: World) {
     },
     async render(chart) {
       ask(`render ${chart.chart}@${chart.version}`);
-      const text = world.renders?.[`${chart.chart}@${chart.version}`];
+      // A world that gives no renderings renders every version, with no image.
+      const text = world.renders ? world.renders[`${chart.chart}@${chart.version}`] : '';
       if (text === undefined) throw new Error(`${chart.chart} ${chart.version}: does not render`);
       return text;
     },
@@ -468,7 +469,7 @@ const chartTarget = (over: Partial<ReadTarget> = {}): ReadTarget => ({
 });
 
 describe('a chart that is behind', () => {
-  it('moves to the newest version on its major that has waited, renders nothing, and keeps each first sight', async () => {
+  it('moves to the newest version on its major that has waited, and keeps each first sight', async () => {
     const index = (...versions: string[]) => ({
       // Every version says it was published long ago: the index's day is its publisher's, and is not taken.
       grafana: versions.map((version) => ({ version, created: ago(400) })),
@@ -499,7 +500,7 @@ describe('a chart that is behind', () => {
         lane: 'worker',
       }),
     ]);
-    expect(asked).toEqual(['chart grafana']);
+    expect(asked).toEqual(['chart grafana', 'render grafana@13.7.0']);
     expect(sighted.map((each) => [each.what, each.seen])).toEqual([
       ['chart grafana 13.6.0', '2026-11-10T04:30:00Z'],
       ['chart grafana 13.7.0', '2026-11-10T04:30:00Z'],

@@ -40,6 +40,12 @@ const LINE = (more: Record<string, string> = {}): World => ({
 });
 
 describe('an image', () => {
+  it('pinned by its digest alone has no line, and asks its registry nothing', async () => {
+    const bare = imageTarget(`postgres@${digest('a')}`);
+    const { kind, asked } = made(LINE(), [HIGH], [bare]);
+    expect([await kind.fix(HIGH, bare), asked]).toEqual([undefined, []]);
+  });
+
   it('is fixed by its target, the newest tag on its line that has waited, at the digest it serves, alone scanned', async () => {
     const { kind, asked } = made(
       { ...LINE(), images: { 'postgres:18.8': { created: ago(4), has: ['zlib CVE-2099-2 MEDIUM'] } } },

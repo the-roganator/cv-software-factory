@@ -156,7 +156,11 @@ describe('a chart', () => {
 });
 
 describe('a chart that is merely behind', () => {
-  const world = (...list: string[]): World => ({ charts: { example: versions(...list) } });
+  /** Each version renders with our values, but those given as not rendering. */
+  const world = (list: string[], not: string[] = []): World => ({
+    charts: { example: versions(...list) },
+    renders: Object.fromEntries(list.filter((v) => !not.includes(v)).map((v) => [`example@${v}`, 'quay.io/x:1'])),
+  });
   /** The chart's listing on two days, the second a week on with the first day's sightings. */
   const twice = async (given: World) => {
     const today = made(given);
@@ -166,29 +170,34 @@ describe('a chart that is merely behind', () => {
   };
 
   it('waits from the day the scan first saw the version, whatever its index says', async () => {
-    const { first, later } = await twice(world('1.0.0', '1.1.0'));
+    const { first, later } = await twice(world(['1.0.0', '1.1.0']));
     expect(first.outcomes).toEqual(['waiting']);
     expect(later.behind).toMatchObject([
       { name: 'example', from: '1.0.0', to: { kind: 'chart', version: '1.1.0', major: false } },
     ]);
   });
 
-  it('moves within its own major first, and renders nothing for it', async () => {
-    const { later } = await twice(world('1.0.0', '1.1.0', '1.2.0', '2.0.0'));
+  it('moves within its own major first', async () => {
+    const { later } = await twice(world(['1.0.0', '1.1.0', '1.2.0', '2.0.0']));
     expect(later.behind.map((each) => each.to)).toMatchObject([{ version: '1.2.0', major: false }]);
     // A newer version on its own major, however young, keeps another major out.
-    const young = made(world('1.0.0', '1.1.0', '2.0.0'), [TARGET], seenAgo(8, '2.0.0'));
+    const young = made(world(['1.0.0', '1.1.0', '2.0.0']), [TARGET], seenAgo(8, '2.0.0'));
     expect((await updated(young.kind.updates, [TARGET])).outcomes).toEqual(['waiting']);
   });
 
   it('moves to another major only where its own has nothing newer, at the newest that has waited', async () => {
-    const { later } = await twice(world('1.0.0', '2.0.0', '2.1.0', '3.0.0'));
+    const { later } = await twice(world(['1.0.0', '2.0.0', '2.1.0', '3.0.0']));
     expect(later.behind.map((each) => each.to)).toEqual([
       { kind: 'chart', chart: 'example', version: '3.0.0', major: true },
     ]);
   });
 
+  it('waits where its target does not render with our values, and tries no other', async () => {
+    const { later } = await twice(world(['1.0.0', '1.1.0', '1.2.0'], ['1.2.0']));
+    expect([later.behind, later.outcomes]).toEqual([[], ['waiting']]);
+  });
+
   it('is current where its index lists nothing newer', async () => {
-    expect((await updated(made(world('0.9.0', '1.0.0')).kind.updates, [TARGET])).outcomes).toEqual(['current']);
+    expect((await updated(made(world(['0.9.0', '1.0.0'])).kind.updates, [TARGET])).outcomes).toEqual(['current']);
   });
 });

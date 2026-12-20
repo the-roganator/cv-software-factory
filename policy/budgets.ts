@@ -36,8 +36,8 @@ export const BUDGETS: Record<string, Budget> = {
   'apps/factory/src/vulnerabilities/graph.ts': { lines: 404, function: 116, complexity: 47, comment: 21 },
   'apps/factory/src/vulnerabilities/inventory.ts': { lines: 685, function: 144, complexity: 73, comment: 36 },
   'apps/factory/src/vulnerabilities/kinds/answers.ts': { lines: 262, function: 73, complexity: 15, comment: 11 },
-  'apps/factory/src/vulnerabilities/kinds/chart.ts': { lines: 160, function: 95, complexity: 11, comment: 17 },
-  'apps/factory/src/vulnerabilities/kinds/image.ts': { lines: 349, function: 167, complexity: 35, comment: 27 },
+  'apps/factory/src/vulnerabilities/kinds/chart.ts': { lines: 168, function: 102, complexity: 11, comment: 17 },
+  'apps/factory/src/vulnerabilities/kinds/image.ts': { lines: 347, function: 168, complexity: 39, comment: 27 },
   'apps/factory/src/vulnerabilities/kinds/k3s.ts': { lines: 177, function: 98, complexity: 10, comment: 15 },
   'apps/factory/src/vulnerabilities/kinds/kinds.ts': { lines: 180, function: 86, complexity: 28, comment: 8 },
   'apps/factory/src/vulnerabilities/kinds/node.ts': { lines: 85, function: 39, complexity: 29, comment: 15 },
@@ -66,5 +66,5 @@ export const BUDGETS: Record<string, Budget> = {
   'scripts/moves.ts': { lines: 305, function: 50, complexity: 6, comment: 38 },
   'scripts/pins.ts': { lines: 204, function: 54, complexity: 13, comment: 24 },
   'scripts/review-gate.ts': { lines: 1206, function: 120, complexity: 46, comment: 43 },
-  // 51 files, 17868 lines, 69 functions over a complexity of 15, the worst 255
+  // 51 files, 17874 lines, 69 functions over a complexity of 15, the worst 255
 };

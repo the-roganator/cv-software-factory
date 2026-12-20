@@ -22,7 +22,7 @@ import type { ReadTarget } from '../scan.ts';
 import { compareVersions, majorOf } from '../versions.ts';
 import { type Answers, findingKey, time } from './answers.ts';
 import type { Found, Where } from './release.ts';
-import { fixOf, type Newer, type Sightings, type Updates } from './wait.ts';
+import { fixOf, hasWaited, type Newer, type Sightings, targetOf, type Updates } from './wait.ts';
 import type { Comparison } from './worth.ts';
 
 /** What a chart is made over: the day's answers, the comparison with the pin, the sightings, and the targets read. */
@@ -103,7 +103,15 @@ export function charts({ answers, compare, sightings, targets, now }: ChartReadi
       left: 0,
     }),
     source: (pin) => `the chart repository ${pin.parts[0]?.repo ?? ''}`,
-    releases: (pin) => (pin.parts[0] ? releasesOf(pin.parts[0]) : Promise.resolve([])),
+    async releases(pin) {
+      const [pinned] = pin.parts;
+      const all = pinned ? await releasesOf(pinned) : [];
+      // A target that does not render with our values is no move: the pin waits for a newer one.
+      const to = targetOf(all, now);
+      if (!pinned || to?.target.kind !== 'chart' || (await answers.rendered({ ...pinned, version: to.target.version })))
+        return all;
+      return all.map((each) => (hasWaited(each.day, now) ? { ...each, day: Number.POSITIVE_INFINITY } : each));
+    },
   };
   return {
     where,

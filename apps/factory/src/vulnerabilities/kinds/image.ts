@@ -5,7 +5,7 @@
  *   workflow names); for an image of ours, the `FROM` of its Dockerfile's runtime stage, which brings what the image
  *   has; for a chart's image one of its values files pins, that line.
  * - **Its releases**: the tags on its line above its own (the same first number, as many numbers, the same prefix and
- *   suffix: 24.21.0-alpine3.24 → 24.x.y-alpine3.24), the newest `TAGS`, and its own where the registry serves another
+ *   suffix: 24.21.0-alpine3.24 → 24.x.y-alpine3.24), and its own where the registry serves another
  *   digest than the pin holds; for a tag that is not a version, that tag alone. Each is dated by the scan's first sight
  *   of the digest its tag serves, asked with a request no registry counts as a pull: the day an image says it was made
  *   is its publisher's to write. A line keeps its first number, so an image has no major.
@@ -42,9 +42,6 @@ const DAY = 86_400_000;
 
 /** How old a non-version tag's image may be and still be a line someone builds. */
 export const UNBUILT_DAYS = 180;
-
-/** The most tags of one image's line read for a pin, newest first: each is a request of its registry. */
-export const TAGS = 8;
 
 /** A tag's line, or undefined for a tag that is not a version. */
 function tagLine(tag: string) {
@@ -231,12 +228,13 @@ export function images({ answers, compare, sightings, now, log }: ImageReading, 
     if (!once) {
       once = (async () => {
         const { repository, tag = '' } = splitReference(reference);
+        // A pin with no tag names no line to be behind on.
+        if (!tag) return [];
         const line = tagLine(tag);
         const tags = line
           ? (await answers.tags(repository))
               .filter((each) => line.pattern.test(each) && compareTags(each, tag) >= 0)
               .sort((a, b) => compareTags(b, a))
-              .slice(0, TAGS)
           : [tag];
         const out: Dated[] = [];
         for (const each of tags) {
@@ -325,7 +323,7 @@ export function images({ answers, compare, sightings, now, log }: ImageReading, 
       if (fix) return { release: fix };
       if (noBetter) return { refused: `${repositoryOf(pin)} ${pinned(pin)}` };
       // A tag that is not a version, whose image nobody has made for half a year: a line no longer built.
-      if (tagLine(tag)) return undefined;
+      if (!tag || tagLine(tag)) return undefined;
       const image = await answers.scanned(`${repository}:${tag}`);
       const old = image.has.has(key) && image.created !== undefined && now - image.created > UNBUILT_DAYS * DAY;
       return old ? { unbuilt: image.created ?? 0 } : undefined;

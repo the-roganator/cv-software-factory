@@ -21,6 +21,7 @@ import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { listenLocal } from '@software-factory/testing';
 import { GATEWAY_PREFIX, type HostHandler, REFUSED_STATUS, TOKEN_HEADER, URL_HEADER } from '../ports.ts';
+import { pattern, timed } from '../profile.ts';
 
 /** Headers that belong to one connection, or that the request's own URL and body decide, never passed on. */
 const HOP_BY_HOP = new Set([
@@ -141,8 +142,10 @@ export class Gateway {
   }
 
   /** The in-process router: the same routing as the server's, for the simulation's own process alone. */
-  fetch = (input: string | URL | Request, init?: RequestInit): Promise<Response> =>
-    route(this.#handlers, new Request(input, init));
+  fetch = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const request = new Request(input, init);
+    return timed('fetch in this process', pattern(request.method, request.url), () => route(this.#handlers, request));
+  };
 
   /** `http://127.0.0.1:<port>`, once started. */
   get url(): string {
@@ -221,7 +224,7 @@ export class Gateway {
     } catch (error) {
       return answer(response, 400, `simulation: no request can be made for ${url}: ${String(error)}`);
     }
-    await send(response, await route(this.#handlers, forwarded));
+    await timed('gateway', pattern(method, url), async () => send(response, await route(this.#handlers, forwarded)));
   }
 }
 

@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { timedSync } from '../profile.ts';
 
 /** Git's environment with nothing of the Mac's: no configuration, no signing, `file` alone. */
 export function gitEnv(who = { name: 'Simulation', email: 'simulation@sim.invalid' }): NodeJS.ProcessEnv {
@@ -32,12 +33,14 @@ export function gitEnv(who = { name: 'Simulation', email: 'simulation@sim.invali
 /** Runs git in a repository (`--git-dir` for a bare one, `-C` for a clone), and gives its output. */
 export function git(where: { gitDir: string } | { dir: string }, args: string[], env?: NodeJS.ProcessEnv): string {
   const at = 'gitDir' in where ? ['--git-dir', where.gitDir] : ['-C', where.dir];
-  return execFileSync('git', [...at, ...args], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-    maxBuffer: 256 * 1024 * 1024,
-    env: env ?? gitEnv(),
-  });
+  return timedSync('git (in this process)', `${args.find((a) => !a.startsWith('-')) ?? ''} (orchestrator)`, () =>
+    execFileSync('git', [...at, ...args], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 256 * 1024 * 1024,
+      env: env ?? gitEnv(),
+    }),
+  );
 }
 
 /** A file's text at a commit, or undefined where the commit has no such file. */

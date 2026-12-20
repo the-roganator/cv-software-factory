@@ -30,6 +30,7 @@ import type { CheckRule } from '../orchestrator/checks.ts';
 import { realNow } from '../orchestrator/clock.ts';
 import { SCRATCH } from '../orchestrator/product.ts';
 import { Simulation } from '../orchestrator/simulation.ts';
+import { cpuProfile, mark, PROFILING, profile, profileTo } from '../profile.ts';
 import { World } from '../world/world.ts';
 
 const MINUTE = 60_000;
@@ -128,6 +129,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     ...(options.checks ? { checks: options.checks } : {}),
   });
   const joined = joining.joined();
+  mark('the simulation started');
   const repo = SCRATCH.factory;
   const iso = () => new Date(simulation.clock.now()).toISOString();
   const state: State = {
@@ -141,6 +143,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     held: { at: iso() },
   };
   const watch = observer(simulation.reader);
+  profileTo(join(RUNS, state.id));
 
   // The reset's push of the baseline, which starts the scan with no state.
   const main = await simulation.reader.main(repo);
@@ -149,6 +152,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   state.reset = { startedAt: iso(), before: parent.parents[0]?.sha ?? main, after: main };
   joined.pushBaseline(repo);
   const first = await awaitScan(simulation, joined, repo, (r) => r.event === 'push');
+  mark('the first scan in');
   say(`scan ${first.id}, the baseline's push's, with no state: ${first.moves?.length ?? 'no'} moves`);
   if (!first.moves) say(describeRun(joined, first.id));
 
@@ -163,6 +167,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
       repo,
       (r) => r.event === 'workflow_dispatch' && !before.has(r.id),
     );
+    mark('the dispatched scan in');
     say(`scan ${state.scan1.id}, dispatched, reading the state the first left: ${state.scan1.moves?.length} moves`);
     if (!state.scan1.moves) say(describeRun(joined, state.scan1.id));
   } else state.scan1 = first;
@@ -198,6 +203,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     );
   }
 
+  mark('forged');
   // The pin watch given the run's moves, and started again so it reads the scan now.
   simulation.worker.watchOnly(pinWatchNames(tests).join(','));
   await simulation.kick();
@@ -233,6 +239,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     await simulation.advance(LOOK_MS);
   }
   state.watchedUntil = iso();
+  mark('watched');
   say(`watched until ${state.watchedUntil}`);
 
   // The scan that confirms the merges: the newest on a commit that holds them all, or one dispatched.
@@ -242,6 +249,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     .filter(Boolean);
   if (merges.length) state.scan2 = await confirmingScan(simulation, joined, repo, state, merges);
 
+  mark('the confirming scan in');
   await watch.observe(state, tests, true);
   const since = Date.parse(state.scan1.createdAt);
   const { errors, errorAt } = simulation.reader.errorLines(since);
@@ -298,6 +306,8 @@ function keep(result: CampaignResult): void {
     }
   }
   writeFileSync(join(result.folder, 'runs.log'), `${out.join('\n')}\n`);
+  if (PROFILING) writeFileSync(join(result.folder, 'profile.json'), `${JSON.stringify(profile(), null, 2)}\n`);
+  void cpuProfile().then((cpu) => cpu && writeFileSync(join(result.folder, 'cpu.cpuprofile'), cpu));
   writeFileSync(
     join(result.folder, 'workers.log'),
     `${result.simulation.logs.lines.map((l) => JSON.stringify(l)).join('\n')}\n`,

@@ -22,6 +22,7 @@ import { existsSync, globSync, mkdirSync, readFileSync, statSync, writeFileSync 
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { GitHubEvent, HostHandler, Permission, RunnerGitHub, RunRecord, SimClock, WorldPort } from '../ports.ts';
+import { timed } from '../profile.ts';
 import { ActionFailed } from './action.ts';
 import { ACTIONS, actionName } from './actions/index.ts';
 import { type Annotation, CommandReader, mask, readPairs, readPath } from './commands.ts';
@@ -403,7 +404,9 @@ export class Runner {
         cap: undefined,
         depth: 0,
       };
-      const results = await this.runJobs(run, level);
+      const results = await timed('workflow', `${workflow.file} (${occasion.event.name})`, () =>
+        this.runJobs(run, level),
+      );
       const all = [...results.values()].map((result) => result.result);
       detail.conclusion = run.cancelled
         ? 'cancelled'
@@ -703,7 +706,9 @@ export class Runner {
       const rule = stubRule(level.workflow.file, job.id, this.stubbed);
       if (rule) return await this.runStub(run, level, job, given, rule);
       if (job.uses) return await this.runCall(run, level, job, given, cancelJob.signal);
-      return await this.runSteps(run, level, job, given, cancelJob);
+      return await timed('job', `${level.workflow.file}: ${job.id}`, () =>
+        this.runSteps(run, level, job, given, cancelJob),
+      );
     } finally {
       release?.();
       run.controller.signal.removeEventListener('abort', onRunCancel);
@@ -1238,7 +1243,8 @@ export class Runner {
         };
         const stepSignal = cancelled() ? new AbortController().signal : cancelJob.signal;
         if (step.run) {
-          const script = interpolate(step.run.value, stepScope(step.run.where));
+          const where = step.run.where;
+          const script = interpolate(step.run.value, stepScope(where));
           const shell = step.shell?.value ?? job.defaults.shell?.value ?? workflow.defaults.shell?.value;
           const directory =
             step.workingDirectory ?? job.defaults.workingDirectory ?? workflow.defaults.workingDirectory;
@@ -1251,18 +1257,20 @@ export class Runner {
             annotate({ level: 'failure', message, properties: {} });
             write(`Error: ${message}`);
           } else {
-            const result = await runScript({
-              script,
-              shell,
-              where: step.run.where,
-              cwd,
-              env: processEnv,
-              temp,
-              timeoutMs: stepTimeout === undefined ? undefined : stepTimeout * 60_000,
-              // A step that runs once the job is cancelled (`always()`, `cancelled()`) runs to its end, as on GitHub.
-              signal: stepSignal,
-              onLine,
-            });
+            const result = await timed('step', `${workflow.file} ${job.id}: ${name}`, () =>
+              runScript({
+                script,
+                shell,
+                where,
+                cwd,
+                env: processEnv,
+                temp,
+                timeoutMs: stepTimeout === undefined ? undefined : stepTimeout * 60_000,
+                // A step that runs once the job is cancelled (`always()`, `cancelled()`) runs to its end, as on GitHub.
+                signal: stepSignal,
+                onLine,
+              }),
+            );
             if (result.cancelled) {
               outcome = 'cancelled';
               write('Error: The operation was canceled.');
@@ -1292,28 +1300,30 @@ export class Runner {
             inputs[key] = interpolate(raw.value, stepScope(raw.where));
           }
           try {
-            outputs = await action.run({
-              repo,
-              defaultBranch: occasion.defaultBranch,
-              runId: run.detail.id,
-              github: this.github,
-              clock: this.clock,
-              sha: occasion.sha,
-              ref: occasion.ref,
-              baseRef: occasion.baseRef,
-              workspace,
-              temp,
-              home,
-              state: this.root,
-              token,
-              inputs,
-              path: processEnv.PATH ?? '',
-              gitRoot: this.gitRoot(repo),
-              fetch: this.gateway.fetch,
-              log: (line) => onLine(line),
-              warn: (message) => onLine(`::warning::${message}`),
-              mask: (secret) => masks.add(secret),
-            });
+            outputs = await timed('action', actionName(uses.value), () =>
+              action.run({
+                repo,
+                defaultBranch: occasion.defaultBranch,
+                runId: run.detail.id,
+                github: this.github,
+                clock: this.clock,
+                sha: occasion.sha,
+                ref: occasion.ref,
+                baseRef: occasion.baseRef,
+                workspace,
+                temp,
+                home,
+                state: this.root,
+                token,
+                inputs,
+                path: processEnv.PATH ?? '',
+                gitRoot: this.gitRoot(repo),
+                fetch: this.gateway.fetch,
+                log: (line) => onLine(line),
+                warn: (message) => onLine(`::warning::${message}`),
+                mask: (secret) => masks.add(secret),
+              }),
+            );
           } catch (error) {
             if (!(error instanceof ActionFailed)) throw error;
             outcome = 'failure';

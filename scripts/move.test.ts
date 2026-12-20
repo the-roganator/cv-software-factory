@@ -342,7 +342,7 @@ describe('a routine update: a move no finding asks for, made and compared as any
     expect(result).toEqual({
       rule: 'major',
       title:
-        'The scan’s move of loki to 21.2.3, made by the gate on main and the same as the pull request; a routine update across a major, with no finding behind it: loki',
+        'The scan’s move of loki to 21.2.3, made by the gate on main and the same as the pull request; a major that clears no Critical by Trivy’s rating: loki',
     });
     // Beside a finding's major in one pull request, each is named for what it is.
     const two = [
@@ -362,9 +362,7 @@ describe('a routine update: a move no finding asks for, made and compared as any
     );
     expect(both).toMatchObject({
       rule: 'major',
-      title: expect.stringContaining(
-        '; a major that clears no Critical by Trivy’s rating: tempo; a routine update across a major, with no finding behind it: loki',
-      ),
+      title: expect.stringContaining('; a major that clears no Critical by Trivy’s rating: loki, tempo'),
     });
   });
 
@@ -443,7 +441,7 @@ describe('a routine update of a package whose old entry a parent keeps', () => {
     const asked: PinStepMove[][] = [];
     expect(await proveMove(changed(), [zod], made(asked), true)).toEqual({
       rule: 'major',
-      title: expect.stringContaining('a routine update across a major, with no finding behind it'),
+      title: expect.stringContaining('a major that clears no Critical by Trivy’s rating'),
     });
     expect(asked).toEqual([[{ ecosystem: 'npm', name: 'zod', from: '4.2.0', to: '5.1.0', fixed: [] }]]);
     // Held to the step's bytes as any move: the manifest's copy at another version is refused, by its line alone.

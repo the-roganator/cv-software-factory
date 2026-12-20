@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "repository": "the-roganator/cv-worlds-worst-website",
   "run": "42000000001",
   "findings": [
@@ -89,7 +89,7 @@
       "label": "ghcr.io/example/base"
     }
   ],
-  "routine": [],
+  "sighted": [],
   "day": {
     "judged": "2026-11-10T06:15:00Z",
     "totals": {

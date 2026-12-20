@@ -262,7 +262,7 @@ describe('the scan’s moves', () => {
       return { state: changed };
     };
     const shape = (places: string) => new RegExp(`the state is not the shape this reads \\(${places}\\)`);
-    await fails({ state: { ...state(), version: 1 } as unknown as State }, /the state is version 1, not 2/);
+    await fails({ state: { ...state(), version: 2 } as unknown as State }, /the state is version 2, not 3/);
     await fails({ state: { ...state(), findings: {} } as unknown as State }, shape('findings'));
     await fails(
       shaped((f) => (f.severity = 'SEVERE')),
@@ -343,10 +343,7 @@ describe('the scan’s moves', () => {
       );
   });
 
-  /**
-   * The day with two pins that wait: an image's fix held for its wait, with the one finding that waits there, and a
-   * routine update of another image, which waits for its content alone.
-   */
+  /** The day with a pin that waits: an image's fix held for its wait, with the one finding that waits there. */
   const waitingDay = () =>
     withDay((day) => {
       day.waiting = [
@@ -362,19 +359,6 @@ describe('the scan’s moves', () => {
           leaves: none,
           deadline: '2026-11-18T04:15:00Z',
           findings: [{ advisory: 'CVE-2099-40001', package: 'libwaits', severity: 'HIGH' }],
-        },
-        {
-          name: 'ghcr.io/example/behind',
-          pins: [{ file: 'deploy/behind/Dockerfile', line: 1 }],
-          from: '2.0.0',
-          lockfile: false,
-          why: 'content',
-          to: `image 2.1.0@sha256:${'4'.repeat(64)}`,
-          until: '2026-11-11T04:15:00Z',
-          clears: none,
-          leaves: none,
-          routine: true,
-          findings: [],
         },
       ];
     });

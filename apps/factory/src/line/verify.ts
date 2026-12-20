@@ -405,8 +405,6 @@ function stillListed(read: Moves, move: NonNullable<FirstSignal['move']>): boole
     });
     if (moved) return false;
   }
-  // A routine update the scan holds for its wait is as listed as one it lists: the pin is where it was.
-  if (read.waiting.some((each) => each.routine && each.name === move.name && from.has(each.from))) return true;
   return read.moves.some((each) => {
     const listed = moveOf(read.repository, each);
     // A move of the name the sense could not name as a signal does (no target, no ecosystem) cannot be told from

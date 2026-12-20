@@ -112,9 +112,7 @@ function stopped(repository: string, pull: Pull): string | null {
 
 /** A pin a finding with a deadline asks to move that no release is better than; never a routine update's. */
 const noBetter = (repository: string, wait: Waiting) =>
-  wait.why === 'no-better' && wait.deadline !== undefined && !wait.routine
-    ? `${repository} ${wait.name} no-better`
-    : null;
+  wait.why === 'no-better' && wait.deadline !== undefined ? `${repository} ${wait.name} no-better` : null;
 
 /**
  * How long without a day before Martin hears that the sense has stopped: it reads each hour, and appends a day at least

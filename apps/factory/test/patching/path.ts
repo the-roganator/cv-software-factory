@@ -22,7 +22,7 @@ import { APP, type Context, type Move, moves, movesFile } from '../../src/vulner
 import { movesOf, type ScanRun, sealedDay } from '../../src/vulnerabilities/read-moves.ts';
 import type { Finding } from '../../src/vulnerabilities/sarif.ts';
 import type { Handoff, ReadTarget, TrivyReport } from '../../src/vulnerabilities/scan.ts';
-import { newKey, open, readKey, SIGHTED_WAIT_MS, type StateRoutine, seal } from '../../src/vulnerabilities/state.ts';
+import { newKey, open, readKey, seal } from '../../src/vulnerabilities/state.ts';
 import { FILES } from './app-checkout.ts';
 
 /** The app's checkout the path runs on, written once to a folder of its own (app-checkout.ts). */
@@ -223,8 +223,8 @@ export interface Carried {
  * The scan's findings, carried: one entry for each move the scan makes of them, in `moves.json`'s order.
  *
  * `routine` is the day's routine updates, each a move written by hand to the scan's shape for one (no result, nothing
- * cleared, no deadline, a target): they are listed after the findings' moves, as the scan lists them, each with its
- * record in the state, and carried from there on by each step's own code as a finding's move is.
+ * cleared, no deadline, a target): they are listed after the findings' moves, as the scan lists them, and carried
+ * from there on by each step's own code as a finding's move is.
  */
 export async function carry(
   findings: Finding[],
@@ -244,24 +244,14 @@ export async function carry(
   // The scan a wait before, whose first sight of each image's digest this one reads, so content first seen then has
   // waited: no one scan can show the end of a wait, and the path is from a fix that is listed. Of it the state keeps
   // the sightings alone, so each finding is new today as with no state.
-  const earlier = NOW - SIGHTED_WAIT_MS;
+  const earlier = NOW - 7 * 86_400_000;
   const before = await assess(
     { ...handoff, started: new Date(earlier - 600_000).toISOString() },
     sourcesOf(world),
     earlier,
   );
-  const sightings: StateRoutine[] = before.judged.flatMap((each, i) =>
-    (before.waits[i] ?? []).map((wait) => ({
-      name: each.name,
-      from: wait.from,
-      to: wait.target,
-      pins: [each.pin],
-      seen: wait.seen,
-      content: [{ target: wait.target, seen: wait.seen }],
-    })),
-  );
   const empty = sealedDay(movesFile([], { repository: APP, now: earlier }), [], [], []);
-  const sighted = stateOf(APP, 'before', [], [], empty, sightings);
+  const sighted = stateOf(APP, 'before', [], [], empty, before.sightings.kept(false));
   const sources: Sources = { ...sourcesOf(world), state: async () => ({ state: sighted }) };
   const judged = await assess(handoff, sources, NOW);
   const context: Context = {
@@ -274,15 +264,6 @@ export async function carry(
   const { counts, bySeverity } = verdict(judged.rows, false, found);
   const run = String(RUN.id);
   const written = movesFile(list, context, run, [], counts, bySeverity);
-  // The state's record of each routine update, by its place in the list.
-  const records: StateRoutine[] = routine.map((move, i) => ({
-    move: found.length + i + 1,
-    name: move.name,
-    from: move.from,
-    to: move.to ? targetText(move.to) : '',
-    pins: move.pins,
-    seen: new Date(NOW - 4 * 24 * 3_600_000).toISOString().replace(/\.\d+Z$/, 'Z'),
-  }));
   const day = sealedDay(written, list, [], judged.judged);
   const state = stateOf(
     APP,
@@ -290,7 +271,6 @@ export async function carry(
     judged.rows,
     judged.judged.map((each) => each.finding),
     day,
-    records,
   );
   const key = readKey(newKey());
   const read = movesOf(RUN, open(seal(state, key), key, APP, run), key);

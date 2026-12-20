@@ -930,22 +930,6 @@ describe('Verify by the scan', () => {
     });
   });
 
-  it('persists while the scan holds the routine update inside its wait: its pin is where it was', async () => {
-    const image = { ...routine, move: { ...routine.move, ecosystem: 'docker' } } as FirstSignal;
-    const waits = held({ name: 'invented-pkg', from: '2.0.0', routine: true, findings: [] });
-    const day = (waiting: NonNullable<Moves['waiting']>) => scans({ ...whole(recorded(true)), waiting });
-    expect(await look(image, released, options({ scans: day([waits]) }))).toMatchObject({
-      verification: { outcome: 'persists' },
-    });
-    // Held from the version it moved to, it is a later update's wait; and with nothing held it has cleared.
-    expect(await look(image, released, options({ scans: day([{ ...waits, from: '2.0.3' }]) }))).toMatchObject({
-      verification: { outcome: 'cleared' },
-    });
-    expect(await look(image, released, options({ scans: day([]) }))).toMatchObject({
-      verification: { outcome: 'cleared' },
-    });
-  });
-
   it('tells an image whose digest alone moved by the digest the scan read, since its tag is the same before and after', async () => {
     // The recorded day lists `ghcr.io/example/base` from 1.2.0, and read it pinned at the digest of twos.
     const base = (digest: string): FirstSignal => ({

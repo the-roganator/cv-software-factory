@@ -17,7 +17,7 @@ import { node as nodeKind } from './node.ts';
 import { packages } from './package.ts';
 import type { Found, Where } from './release.ts';
 import { tools as toolKind } from './tool.ts';
-import { asking } from './wait.ts';
+import { asking, type Sightings, sightings } from './wait.ts';
 import { comparison } from './worth.ts';
 
 /** How a finding's fix reaches us: through npm, Node's releases, a newer image on its pin's line, or a tool's release. */
@@ -53,6 +53,7 @@ export interface Reading {
   answers: Answers;
   /** The alert key (sarif.ts) of each excepted result: left out of a pin's count, and of its candidates'. */
   excepted: ReadonlySet<string>;
+  sightings?: Sightings | undefined;
   now: number;
   log(line: string): void;
 }
@@ -67,14 +68,14 @@ export interface Placed {
 }
 
 export function kindsOf(reading: Reading) {
-  const { findings, targets, answers, excepted } = reading;
+  const { findings, targets, answers, excepted, sightings: seen = sightings([], reading.now) } = reading;
   const byKey = new Map(targets.map((target) => [target.key, target]));
   const compare = comparison(findings, targets, excepted);
   const pkg = packages(reading);
   const node = nodeKind(reading);
   const tool = toolKind(reading);
-  const image = images({ ...reading, compare }, node);
-  const chart = charts({ ...reading, compare });
+  const image = images({ ...reading, compare, sightings: seen }, node);
+  const chart = charts({ ...reading, compare, sightings: seen });
   const k3s = k3sKind({ ...reading, compare });
 
   /**
@@ -166,10 +167,7 @@ export function kindsOf(reading: Reading) {
       return { pins: each.flatMap((one) => one.pins), left: each.reduce((sum, one) => sum + one.left, 0) };
     },
 
-    /**
-     * What of a fix the last run kept for a target, or of a release the state's sightings stand in with, its registry
-     * no longer has, or nothing: an image's tag or digest, k3s's release, a chart's version. Any other is there.
-     */
+    /** What of a kept fix its registry no longer has: an image's tag or digest, k3s's release, a chart's version. */
     async gone(kept: Target, target: ReadTarget): Promise<{ name: string; what: string } | undefined> {
       if (kept.kind === 'image') return image.gone(kept, target);
       if (kept.kind === 'k3s') return k3s.gone(kept);

@@ -280,7 +280,6 @@ const WAITING = held(
     clears: COUNTS,
     leaves: COUNTS,
     deadline: maybe(DAY),
-    routine: maybe(only(true)),
     withheld: maybe(strict<Withheld>({ package: text(), from: text(), to: text(), pins: PINS })),
     findings: list(strict({ advisory: text(PLAIN), package: text(), severity: oneOf(SEVERITIES) })),
   }),
@@ -288,9 +287,9 @@ const WAITING = held(
     each.lockfile === (each.withheld !== undefined) &&
     // A wait for content names what it waits for (a lockfile's withheld) and until when; a refusal names neither.
     (each.why === 'content') === ((each.withheld ?? each).to !== undefined && each.until !== undefined) &&
-    // As many findings as it counts; a routine update's asks for none, and waits for its content alone.
+    // As many findings as it counts, and at least one it clears.
     each.findings.length === total(each.clears) + total(each.leaves) &&
-    (each.routine ? each.why === 'content' && total(each.clears) === 0 : total(each.clears) > 0),
+    total(each.clears) > 0,
 );
 
 /** The day in the state: its counts are its lists'. */

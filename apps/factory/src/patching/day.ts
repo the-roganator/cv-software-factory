@@ -85,7 +85,6 @@ function dayWaiting(wait: ReadWaiting): DayWaiting {
     clears: counts(wait.clears),
     ...(wait.leaves ? { leaves: counts(wait.leaves) } : {}),
     ...(wait.deadline === undefined ? {} : { deadline: wait.deadline }),
-    ...(wait.routine ? { routine: true as const } : {}),
   };
 }
 

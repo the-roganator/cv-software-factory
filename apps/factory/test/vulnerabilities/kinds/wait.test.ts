@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { Target } from '../../../src/vulnerabilities/fixes.ts';
-import type { Found, Release } from '../../../src/vulnerabilities/kinds/release.ts';
-import { asking, fixOf, type Newer, targetOf, type Updates, waited } from '../../../src/vulnerabilities/kinds/wait.ts';
+import type { Dated, Found } from '../../../src/vulnerabilities/kinds/release.ts';
+import {
+  asking,
+  fixOf,
+  type Newer,
+  SLACK,
+  sightings,
+  targetOf,
+  type Updates,
+  waited,
+} from '../../../src/vulnerabilities/kinds/wait.ts';
 import { imageTarget } from './reading.ts';
 
 /**
@@ -56,23 +65,8 @@ describe('a finding’s fix', () => {
 
 describe('a fix’s wait', () => {
   it('waits seven days from the release’s own day, whatever its major', () => {
-    const own: Release = { target: version('1.0.1'), day: ago(2) };
-    expect(judge([{ release: own }])).toMatchObject({ at: [ago(2) + 7 * DAY], began: [ago(2)], sighted: [false] });
-  });
-
-  it('gives a release counted from the scan’s first sight no day, which the state counts', () => {
-    const target: Target = { kind: 'image', tag: '18.7', digest: `sha256:${'a'.repeat(64)}` };
-    expect(judge([{ release: { target, sighted: true } }])).toMatchObject({
-      at: [undefined],
-      began: [undefined],
-      sighted: [true],
-    });
-  });
-
-  it('holds a release to the day what it brings has waited', () => {
-    const target: Target = { kind: 'image', tag: '24.22.2', digest: `sha256:${'a'.repeat(64)}` };
-    const judged = judge([{ release: { target, sighted: true, brings: ago(1) } }]);
-    expect(judged).toMatchObject({ at: [ago(1) + 7 * DAY], began: [ago(1)] });
+    const own: Dated = { target: version('1.0.1'), day: ago(2) };
+    expect(judge([{ release: own }])).toEqual({ fixes: [own.target], at: [ago(2) + 7 * DAY], began: [ago(2)] });
   });
 
   it('gives a line no longer built its target and no day, and a refusal nothing', () => {
@@ -99,7 +93,7 @@ describe('a kind’s pins, as the listing asks them', () => {
       }),
       held: (parts) => [`held by ${parts.length}`],
       source: (pin) => `the registry of ${pin.name}`,
-      behind: async (pin) => (pin.parts.length === 2 ? 'listed' : 'current'),
+      releases: async () => [],
     };
     const targets = [
       imageTarget('example/image:2.17.0', { file: 'b/Dockerfile', line: 3 }),
@@ -123,6 +117,36 @@ describe('a kind’s pins, as the listing asks them', () => {
         source: 'the registry of example/image',
         quiet: false,
       },
+    ]);
+  });
+});
+
+describe('the scan’s first sights', () => {
+  const DIGEST = `sha256:${'a'.repeat(64)}`;
+
+  it('dates a release by the first sight the last state kept, or now, less a daily scan’s slack', () => {
+    const book = sightings([{ what: DIGEST, seen: '2026-11-01T04:30:00Z' }], NOW);
+    expect(book.day(DIGEST)).toBe(Date.parse('2026-11-01T04:30:00Z') - SLACK);
+    expect(book.day('chart example 1.1.0')).toBe(NOW - SLACK);
+    expect(SLACK).toBe(2 * 3_600_000);
+  });
+
+  it('keeps what was read today, and after a day some source did not answer every sighting the last state had', () => {
+    const last = [
+      { what: DIGEST, seen: '2026-11-01T04:30:00Z' },
+      { what: 'chart example 1.0.0', seen: '2026-11-02T04:30:00Z' },
+    ];
+    const book = sightings(last, NOW);
+    book.day('chart example 1.1.0');
+    book.day(DIGEST);
+    expect(book.kept(false)).toEqual([
+      { what: 'chart example 1.1.0', seen: '2026-11-10T04:30:00Z' },
+      { what: DIGEST, seen: '2026-11-01T04:30:00Z' },
+    ]);
+    expect(book.kept(true)).toEqual([
+      { what: 'chart example 1.0.0', seen: '2026-11-02T04:30:00Z' },
+      { what: 'chart example 1.1.0', seen: '2026-11-10T04:30:00Z' },
+      { what: DIGEST, seen: '2026-11-01T04:30:00Z' },
     ]);
   });
 });

@@ -1,10 +1,9 @@
 import { createServer } from 'node:http';
 import { listenLocal } from '@software-factory/testing';
 import { describe, expect, it } from 'vitest';
-import type { Target } from '../../src/vulnerabilities/fixes.ts';
+import { sightings } from '../../src/vulnerabilities/kinds/wait.ts';
 import {
   bound,
-  contentWaits,
   latest,
   MAX_SEALED_BYTES,
   newKey,
@@ -12,16 +11,11 @@ import {
   openKept,
   readKey,
   realStateApi,
-  SIGHTED_WAIT_MS,
   type State,
   type StateApi,
   StateError,
-  type StateWait,
   seal,
   sealJson,
-  settle,
-  sightings,
-  WAITING,
 } from '../../src/vulnerabilities/state.ts';
 import { zipOf } from './zip-of.ts';
 
@@ -31,7 +25,7 @@ const KEY = readKey(newKey());
 
 const ZERO = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
 const STATE: State = {
-  version: 2,
+  version: 3,
   repository: REPOSITORY,
   run: '19234567890',
   findings: [
@@ -64,7 +58,7 @@ const STATE: State = {
       label: 'node:24.22.1-trixie-slim',
     },
   ],
-  routine: [],
+  sighted: [],
   // The day's one move: the lockfile's, which clears the first finding.
   day: {
     judged: '2026-11-10T04:30:00Z',
@@ -184,7 +178,7 @@ describe('the seal', () => {
 });
 
 describe('a state’s shape', () => {
-  it.each([3, 1])('refuses a state of version %s, sealed for its repository and run', (version) => {
+  it.each([2, 1])('refuses a state of version %s, sealed for its repository and run', (version) => {
     expect(() =>
       open(
         sealedWith((s) => Object.assign(s, { version })),
@@ -192,7 +186,7 @@ describe('a state’s shape', () => {
         REPOSITORY,
         STATE.run,
       ),
-    ).toThrow(`the state is version ${version}, not 2`);
+    ).toThrow(`the state is version ${version}, not 3`);
   });
 
   it.each<[string, (state: Record<string, unknown>) => void, string]>([
@@ -264,327 +258,71 @@ describe('a state the scan wrote', () => {
   });
 });
 
-describe('the day’s routine listing, in a state', () => {
-  const ROUTINE = [
-    {
-      move: 2,
-      name: 'example-b',
-      from: '1.2.0',
-      to: 'version 1.4.0',
-      pins: [{ file: 'pnpm-lock.yaml', line: 140 }],
-      seen: '2026-11-06T04:30:00Z',
-    },
-    // A release still inside its wait: seen, and no move yet.
-    {
-      name: 'node',
-      from: '24.22.1-trixie-slim',
-      to: `image 24.23.0-trixie-slim@sha256:${'b'.repeat(64)}`,
-      pins: [{ file: '.devcontainer/Dockerfile', line: 2 }],
-      seen: '2026-11-10T04:30:00Z',
-    },
+describe('the scan’s first sight of each release, in a state', () => {
+  const DIGEST = `sha256:${'b'.repeat(64)}`;
+  const SIGHTED = [
+    { what: DIGEST, seen: '2026-11-03T04:30:00Z' },
+    { what: 'chart cert-manager v1.19.2', seen: '2026-11-09T04:30:00Z' },
   ];
-  const routine = (state: Record<string, unknown>) => (state.routine as Record<string, unknown>[])[0] ?? {};
-  const withRoutine = (change: (state: Record<string, unknown>) => void = () => {}) =>
-    sealedWith((state) => {
-      state.routine = structuredClone(ROUTINE);
-      change(state);
-    });
 
-  it('opens with a move’s major, and the digests an image’s pins held', () => {
-    const sealed = withRoutine((s) => {
-      const records = s.routine as Record<string, unknown>[];
-      Object.assign(records[0] ?? {}, { major: true });
-      Object.assign(records[1] ?? {}, { held: [`sha256:${'a'.repeat(64)}`] });
-    });
-    expect(open(sealed, KEY, REPOSITORY, STATE.run).routine).toEqual([
-      { ...ROUTINE[0], major: true },
-      { ...ROUTINE[1], held: [`sha256:${'a'.repeat(64)}`] },
-    ]);
-  });
-
-  it('opens with it and with none listed, and never without one', () => {
-    expect(open(withRoutine(), KEY, REPOSITORY, STATE.run).routine).toEqual(ROUTINE);
-    expect(open(seal(STATE, KEY), KEY, REPOSITORY, STATE.run).routine).toEqual([]);
+  it('opens with what it saw and when, and never without the list', () => {
+    expect(
+      open(
+        sealedWith((s) => Object.assign(s, { sighted: SIGHTED })),
+        KEY,
+        REPOSITORY,
+        STATE.run,
+      ).sighted,
+    ).toEqual(SIGHTED);
     expect(() =>
       open(
-        withRoutine((s) => delete s.routine),
+        sealedWith((s) => delete s.sighted),
         KEY,
         REPOSITORY,
         STATE.run,
       ),
-    ).toThrow(wrongAt('routine'));
+    ).toThrow(wrongAt('sighted'));
   });
 
-  it.each<[string, (state: Record<string, unknown>) => void, string]>([
-    ['a listing that is no list', (s) => Object.assign(s, { routine: {} }), 'routine'],
-    ['a place that is none', (s) => Object.assign(routine(s), { move: 0 }), 'routine.0.move'],
-    ['no name', (s) => Object.assign(routine(s), { name: '' }), 'routine.0.name'],
-    ['no `from`', (s) => Object.assign(routine(s), { from: undefined }), 'routine.0.from'],
-    [
-      'a target the grammar does not read',
-      (s) => Object.assign(routine(s), { to: 'version 1.4.0; rm -rf' }),
-      'routine.0.to',
-    ],
-    ['no pins', (s) => Object.assign(routine(s), { pins: [] }), 'routine.0.pins'],
-    [
-      'a pin with no line',
-      (s) => Object.assign(routine(s), { pins: [{ file: 'pnpm-lock.yaml' }] }),
-      'routine.0.pins.0.line',
-    ],
-    ['no day', (s) => Object.assign(routine(s), { seen: '2026-11-06' }), 'routine.0.seen'],
-    ['a digest held that is none', (s) => Object.assign(routine(s), { held: ['sha256:abc'] }), 'routine.0.held.0'],
-    ['a major that is no answer', (s) => Object.assign(routine(s), { major: 'yes' }), 'routine.0.major'],
-  ])('refuses %s, naming the move by its place alone', (_name, change, place) => {
-    expect(() => open(withRoutine(change), KEY, REPOSITORY, STATE.run)).toThrow(wrongAt(place));
-  });
-});
-
-describe('the day the scan first saw content, in a state', () => {
-  const DAY = 86_400_000;
-  const NOW = Date.parse('2026-11-10T04:30:00Z');
-  const HOUR = 3_600_000;
-  /** The wait from the scan's first sight: seven days less two hours. */
-  const W = SIGHTED_WAIT_MS;
-  const iso = (ms: number) => new Date(ms).toISOString().replace('.000Z', 'Z');
-  const day = (days: number) => iso(NOW + days * DAY);
-  const digest = (letter: string) => `sha256:${letter.repeat(64)}`;
-  const tagged = (letter: string, tag = '24.23.0-trixie-slim'): Target => ({
-    kind: 'image',
-    tag,
-    digest: digest(letter),
-  });
-  const text = (letter: string, tag?: string) => `image ${tag ?? '24.23.0-trixie-slim'}@${digest(letter)}`;
-  const FROM = '24.22.1-trixie-slim';
-  const keyOf = (each: { advisory: string }) => each.advisory;
-  /** The state with the second finding's fixes that wait, and a routine record's digests. */
-  const kept = (waits: StateWait[] | undefined, routine: State['routine'] = []): State => ({
-    ...STATE,
-    findings: [STATE.findings[0] as State['findings'][0], { ...(STATE.findings[1] as State['findings'][0]), waits }],
-    routine,
-  });
-  /** One run over the image's finding: what the sources found, and what the content's wait makes of it. */
-  const judged = (target: Target | undefined, own: number | undefined, state: State | undefined, now: number) => {
-    const found = { at: [own], fixes: [target], places: [{ from: FROM }] };
-    const waits = contentWaits(found, ['CVE-2099-20002'], state && { state, keyOf }, now);
-    return { at: found.at[0], fix: found.fixes[0], waits: waits[0] };
-  };
-
-  it('round-trips sealed, a finding’s fixes that wait and the digests a waiting tag served', () => {
-    const waits = [{ from: FROM, target: text('b'), seen: day(0), day: day(1) }];
-    const routine = [
-      {
-        name: 'node',
-        from: FROM,
-        to: text('b'),
-        pins: [{ file: '.devcontainer/Dockerfile', line: 2 }],
-        seen: day(-2),
-        content: [
-          { target: text('b'), seen: day(-2) },
-          { target: text('c'), seen: day(0) },
-        ],
-      },
-    ];
-    const state = kept(waits, routine);
-    const opened = open(seal(state, KEY), KEY, REPOSITORY, STATE.run);
-    expect(opened).toEqual(state);
-    // Nothing of them shows in the sealed bytes.
-    expect(seal(state, KEY).toString('latin1')).not.toContain('24.23.0');
-    // A state written before them opens, and has seen nothing.
-    expect(sightings(open(seal(STATE, KEY), KEY, REPOSITORY, STATE.run))).toEqual(new Map());
+  it.each<[string, Record<string, unknown>, string]>([
+    ['nothing seen', { what: '', seen: '2026-11-03T04:30:00Z' }, 'sighted.0.what'],
+    ['a day that is no day', { what: DIGEST, seen: '2026-11-03' }, 'sighted.0.seen'],
+    ['a field it does not know', { what: DIGEST, seen: '2026-11-03T04:30:00Z', target: 'x' }, 'sighted.0'],
+  ])('refuses %s, naming its place alone', (_name, each, place) => {
+    expect(() =>
+      open(
+        sealedWith((s) => Object.assign(s, { sighted: [each] })),
+        KEY,
+        REPOSITORY,
+        STATE.run,
+      ),
+    ).toThrow(wrongAt(place));
   });
 
-  it.each<[string, (state: Record<string, unknown>) => void, string]>([
-    [
-      'a fix that waits with a target the grammar does not read',
-      (s) =>
-        Object.assign((s.findings as Record<string, unknown>[])[1] ?? {}, {
-          waits: [{ from: FROM, target: 'image x', seen: day(0), day: day(1) }],
-        }),
-      'findings.1.waits.0.target',
-    ],
-    [
-      'a fix that waits with no day',
-      (s) =>
-        Object.assign((s.findings as Record<string, unknown>[])[1] ?? {}, {
-          waits: [{ from: FROM, target: text('b'), seen: day(0) }],
-        }),
-      'findings.1.waits.0.day',
-    ],
-    [
-      'a fix that waits with no pin',
-      (s) =>
-        Object.assign((s.findings as Record<string, unknown>[])[1] ?? {}, {
-          waits: [{ target: text('b'), seen: day(0), day: day(1) }],
-        }),
-      'findings.1.waits.0.from',
-    ],
-    [
-      'a digest seen on no day',
-      (s) =>
-        Object.assign(s, {
-          routine: [
-            {
-              name: 'node',
-              from: FROM,
-              to: text('b'),
-              pins: [{ file: 'Dockerfile', line: 1 }],
-              seen: day(0),
-              content: [{ target: text('b'), seen: 'today' }],
-            },
-          ],
-        }),
-      'routine.0.content.0.seen',
-    ],
-  ])('refuses %s', (_name, change, place) => {
-    expect(() => open(sealedWith(change), KEY, REPOSITORY, STATE.run)).toThrow(wrongAt(place));
-  });
+  describe('as the next state keeps it', () => {
+    const NOW = Date.parse('2026-11-10T04:30:00Z');
+    const HOUR = 3_600_000;
 
-  it('is the earliest any record has: a routine record’s digests, a chart’s version, a fix that waits', () => {
-    const state = kept(
-      [{ from: FROM, target: text('b'), seen: day(-1), day: day(0) }],
-      [
-        {
-          name: 'node',
-          from: FROM,
-          to: text('b'),
-          pins: [{ file: 'Dockerfile', line: 1 }],
-          seen: day(-9),
-          content: [
-            { target: text('b', 'another-tag'), seen: day(-3) },
-            { target: text('c'), seen: day(-2) },
-          ],
-        },
-        // A record written before the digests were kept says when the tag was seen, not what it served.
-        {
-          name: 'redis',
-          from: '8.0.1',
-          to: `image 8.0.2@${digest('e')}`,
-          pins: [{ file: 'x.yaml', line: 1 }],
-          seen: day(-9),
-        },
-        {
-          name: 'example',
-          from: '13.2.7',
-          to: 'chart example 13.7.0',
-          pins: [{ file: 'y.yaml', line: 1 }],
-          seen: day(-4),
-        },
-        {
-          name: 'example-b',
-          from: '1.2.0',
-          to: 'version 1.4.0',
-          pins: [{ file: 'pnpm-lock.yaml', line: 1 }],
-          seen: day(-5),
-        },
-      ],
-    );
-    expect(sightings(state)).toEqual(
-      new Map([
-        [digest('b'), NOW - 3 * DAY],
-        [digest('c'), NOW - 2 * DAY],
-        ['chart example 13.7.0', NOW - 4 * DAY],
-      ]),
-    );
-  });
-
-  it('lists a fix’s image first seen today seven days on, less two hours, and counts its deadline from then', () => {
-    const created = NOW - 20 * DAY;
-    // No state to read: the wait starts today, whatever day the image says it was made.
-    const first = judged(tagged('b'), created, undefined, NOW);
-    expect(first).toEqual({
-      at: NOW + W,
-      fix: tagged('b'),
-      waits: [{ from: FROM, target: text('b'), seen: day(0), day: iso(NOW + W) }],
+    it('counts a release from its first sight less two hours, and one first seen today from today', () => {
+      const seen = sightings(SIGHTED, NOW);
+      expect(seen.day(DIGEST)).toBe(Date.parse('2026-11-03T04:30:00Z') - 2 * HOUR);
+      expect(seen.day('chart example 1.0.0')).toBe(NOW - 2 * HOUR);
     });
-    // An hour short of its wait it waits still; once it has waited it is installable, from the day it had waited.
-    expect(judged(tagged('b'), created, kept(first.waits), NOW + W - HOUR).at).toBe(NOW + W);
-    const next = judged(tagged('b'), created, kept(first.waits), NOW + W);
-    expect(next).toEqual({ at: NOW + W, fix: tagged('b'), waits: first.waits });
-    expect(judged(tagged('b'), created, kept(next.waits), NOW + 30 * DAY).at).toBe(NOW + W);
-    // Another wait the fix has (the Node it brings, which mise may not install yet) still counts.
-    expect(judged(tagged('b'), NOW + 9 * DAY, kept(first.waits), NOW + W).at).toBe(NOW + 9 * DAY);
-  });
 
-  it('lists a tag pushed again at the newest digest that has waited, so one rebuilt every day comes due', () => {
-    // A new digest every day for a week: the first few are kept, and nothing has waited.
-    let last = judged(tagged('b'), NOW, undefined, NOW);
-    for (const [i, letter] of [...'cef123'].entries()) {
-      last = judged(tagged(letter), NOW + (i + 1) * DAY, kept(last.waits), NOW + (i + 1) * DAY);
-      expect(last.at).toBeGreaterThan(NOW + (i + 1) * DAY);
-    }
-    expect(last.waits?.map((each) => each.target)).toEqual([text('b'), text('c'), text('e'), text('f')]);
-    // The seventh day's is minutes old: the fix is the first day's digest, which this finding's own record says fixes it.
-    const day7 = judged(tagged('4'), NOW + 7 * DAY, kept(last.waits), NOW + 7 * DAY);
-    expect(day7.fix).toEqual(tagged('b'));
-    expect(day7.at).toBe(NOW + W);
-    expect(day7.waits?.map((each) => each.target)).toEqual([text('b'), text('c'), text('e'), text('f'), text('4')]);
-    const day8 = judged(tagged('5'), NOW + 8 * DAY, kept(day7.waits), NOW + 8 * DAY);
-    expect(day8.fix).toEqual(tagged('c'));
-    // The tag left alone, what it serves lists once it has waited, and it alone is kept.
-    const day15 = judged(tagged('5'), NOW + 8 * DAY, kept(day8.waits), NOW + 15 * DAY);
-    expect(day15.fix).toEqual(tagged('5'));
-    expect(day15.waits).toEqual([{ from: FROM, target: text('5'), seen: day(8), day: iso(NOW + 8 * DAY + W) }]);
-  });
-
-  it('takes a digest’s day from a routine record of it, and no fix from a record of another pin or finding', () => {
-    const routine = [
-      {
-        name: 'node',
-        from: FROM,
-        to: text('b'),
-        pins: [{ file: 'Dockerfile', line: 1 }],
-        seen: day(-8),
-        content: [{ target: text('b'), seen: day(-8) }],
-      },
-    ];
-    // The routine update has known the digest eight days: the fix found today lists today, from the day it had waited.
-    expect(judged(tagged('b'), NOW - 9 * DAY, kept(undefined, routine), NOW)).toMatchObject({
-      at: NOW - 8 * DAY + W,
-      fix: tagged('b'),
+    it('keeps what was read today, and after a day a source did not answer what the last state kept too', () => {
+      const read = () => {
+        const seen = sightings(SIGHTED, NOW);
+        seen.day(DIGEST);
+        seen.day('chart example 1.0.0');
+        return seen;
+      };
+      const today = [
+        { what: 'chart example 1.0.0', seen: '2026-11-10T04:30:00Z' },
+        { what: DIGEST, seen: '2026-11-03T04:30:00Z' },
+      ];
+      expect(read().kept(false)).toEqual(today);
+      expect(read().kept(true)).toEqual([SIGHTED[1], ...today]);
     });
-    // A record of the pin before it moved, or of another finding's place, stands in for nothing.
-    const moved = kept([{ from: '24.21.0-trixie-slim', target: text('b'), seen: day(-3), day: day(-2) }]);
-    expect(judged(tagged('c'), NOW, moved, NOW)).toMatchObject({ at: NOW + W, fix: tagged('c') });
-    const found = { at: [NOW], fixes: [tagged('c')], places: [{ from: FROM }] };
-    const other = kept([{ from: FROM, target: text('b'), seen: day(-3), day: day(-2) }]);
-    contentWaits(found, ['CVE-2099-29999'], { state: other, keyOf }, NOW);
-    expect(found).toMatchObject({ at: [NOW + W], fixes: [tagged('c')] });
-  });
-
-  it('waits a chart’s fix from the first day its version was seen, and leaves every other kind of fix as it is', () => {
-    const chart: Target = { kind: 'chart', chart: 'example', version: '13.7.0', major: false };
-    const first = judged(chart, NOW - 30 * DAY, undefined, NOW);
-    expect(first.at).toBe(NOW + W);
-    expect(judged(chart, NOW - 30 * DAY, kept(first.waits), NOW + W).at).toBe(NOW + W);
-    for (const target of [
-      { kind: 'version', versions: ['1.0.1'] },
-      { kind: 'k3s', release: 'v1.37.2+k3s1' },
-      { kind: 'tool', tool: 'pnpm', version: '12.17.0' },
-      { kind: 'unbuilt', built: NOW - 200 * DAY },
-    ] satisfies Target[])
-      expect(judged(target, NOW - 5 * DAY, undefined, NOW)).toEqual({
-        at: NOW - 5 * DAY,
-        fix: target,
-        waits: undefined,
-      });
-    // No fix: nothing waits, and nothing is kept.
-    expect(judged(undefined, undefined, undefined, NOW)).toEqual({ at: undefined, fix: undefined, waits: undefined });
-  });
-
-  it('keeps few: content pushed faster than it waits takes no newer sighting up until one comes due', () => {
-    const seen = (letter: string, hours: number) => ({ target: text(letter), seen: day(hours / 24) });
-    const ready = (each: { seen: string }) => Date.parse(each.seen) + DAY <= NOW + DAY;
-    const waiting = ['1', '2', '3', '4'].map((letter, i) => seen(letter, i + 1));
-    expect(WAITING).toBe(4);
-    // Four wait: a fifth is not taken up, and nothing is due.
-    expect(settle(waiting, seen('5', 6), ready)).toEqual({ due: undefined, kept: waiting });
-    // The oldest has waited: it is due, kept with those that wait, and today's has the room it left.
-    const first = [seen('0', 0), ...waiting.slice(0, 3)];
-    expect(settle(first, seen('5', 6), ready)).toEqual({ due: first[0], kept: [...first, seen('5', 6)] });
-    // Two have waited: the newer is due, and the older is dropped. Today's, once it has waited, is all that is kept.
-    const two = [seen('0', -2), seen('9', 0), seen('1', 1)];
-    expect(settle(two, seen('5', 6), ready)).toEqual({ due: two[1], kept: [two[1], two[2], seen('5', 6)] });
-    expect(settle(two, seen('5', -1), ready)).toEqual({ due: seen('5', -1), kept: [seen('5', -1)] });
   });
 });
 

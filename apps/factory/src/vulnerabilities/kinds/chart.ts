@@ -4,14 +4,12 @@
  * - **Where its pin is**: that line, named by the chart where every Application that pins it pins one version (one
  *   chart two Applications run is one move of two pins), and by its Application where they differ. A chart's image
  *   one of its values files pins is an image's pin (`image.ts`), not the chart's.
- * - **What fixes a finding** of an image the chart runs: the newest version on the pinned major whose rendering, with
- *   our values, runs a copy of the image without the finding that is better than the pin's (`worth.ts`); else the
- *   first later major's newest that does, marked a major, `CHART_MAJORS` majors and `CANDIDATES` versions of each
- *   tried at most, a version its index dates in the future or not at all never. Its wait counts from the scan's first sight
- *   of the version alone: the day its index says it was made is its publisher's to write.
- * - **Which release it is behind** (a routine update): the newest version on the pinned major that renders with our
- *   values; only when that major has nothing newer, the newest of the next major there is, a major. It has no day
- *   but the scan's first sight of the version.
+ * - **Its releases**: the versions in its repository's index above the pin, each dated by the scan's first sight of
+ *   it: the day its index says it was made is its publisher's to write, and one it dates in the future or not at all
+ *   is passed over. One on another major than the pin's is a major.
+ * - **What fixes a finding** of an image the chart runs: the one target (wait.ts's `fixOf`), on the pinned major first,
+ *   whose rendering with our values runs a copy of the image without the finding that is better than the pin's
+ *   (`worth.ts`); one no better is refused, and the pin waits.
  * - **Whether a kept fix is still there**: its version among the chart's.
  * - **How its move is written**: by an edit of its line (github/pin-edit.ts), which Argo CD then deploys.
  *
@@ -23,17 +21,15 @@ import type { Finding } from '../sarif.ts';
 import type { ReadTarget } from '../scan.ts';
 import { compareVersions, majorOf } from '../versions.ts';
 import { type Answers, findingKey, time } from './answers.ts';
-import { CANDIDATES, type Found, type Release, type Where } from './release.ts';
-import type { Updates } from './wait.ts';
+import type { Found, Where } from './release.ts';
+import { fixOf, type Newer, type Sightings, type Updates } from './wait.ts';
 import type { Comparison } from './worth.ts';
 
-/** How many majors past a chart's pinned one are rendered for a fix, at most. */
-const CHART_MAJORS = 3;
-
-/** What a chart is made over: the day's answers, the comparison with the pin, and the targets the scan read. */
+/** What a chart is made over: the day's answers, the comparison with the pin, the sightings, and the targets read. */
 export interface ChartReading {
   answers: Pick<Answers, 'chartVersions' | 'rendered' | 'scanned'>;
   compare: Pick<Comparison, 'better'>;
+  sightings: Pick<Sightings, 'day'>;
   targets: readonly ReadTarget[];
   now: number;
 }
@@ -45,7 +41,7 @@ function misdatedAt(created: string, now: number): string | undefined {
   return made > now ? `is dated ${created} by its index` : undefined;
 }
 
-export function charts({ answers, compare, targets, now }: ChartReading) {
+export function charts({ answers, compare, sightings, targets, now }: ChartReading) {
   /** The versions passed over as a fix for the day their index gives, each once with why: for the log. */
   const misdated = new Map<string, string>();
   /** Where a chart is pinned, and the version it pins. `listed` is its item's name on the list, its Application's. */
@@ -58,6 +54,37 @@ export function charts({ answers, compare, targets, now }: ChartReading) {
       (each) => !each.chart || each.chart.repo !== repo || each.chart.chart !== chart || each.chart.version === version,
     );
     return { kind: 'chart', name: together ? chart : (listed ?? pinned.release), pin, from: version };
+  };
+  const releases = new Map<string, Promise<Newer[]>>();
+  /** A pinned chart's releases, newest first: a version on another major than the pin's is a major. */
+  const releasesOf = (pinned: Chart) => {
+    const key = JSON.stringify([pinned.repo, pinned.chart, pinned.version]);
+    let once = releases.get(key);
+    if (!once) {
+      once = (async () => {
+        const own = majorOf(pinned.version);
+        if (own === undefined) return [];
+        return (await answers.chartVersions(pinned))
+          .filter((each) => {
+            if (!/^\d+\.\d+\.\d+$/.test(each.version) || compareVersions(each.version, pinned.version) <= 0)
+              return false;
+            const why = misdatedAt(each.created, now);
+            if (why) misdated.set(`${pinned.chart} ${each.version}`, why);
+            return !why;
+          })
+          .sort((a, b) => compareVersions(b.version, a.version))
+          .map(({ version }) => {
+            const major = majorOf(version) !== own;
+            return {
+              target: { kind: 'chart', chart: pinned.chart, version, major },
+              day: sightings.day(`chart ${pinned.chart} ${version}`),
+              major,
+            };
+          });
+      })();
+      releases.set(key, once);
+    }
+    return once;
   };
   /** A chart's routine updates: each pin by the chart it holds. */
   const updates: Updates<Chart> = {
@@ -76,93 +103,32 @@ export function charts({ answers, compare, targets, now }: ChartReading) {
       left: 0,
     }),
     source: (pin) => `the chart repository ${pin.parts[0]?.repo ?? ''}`,
-    async behind(pin, page) {
-      const [pinned] = pin.parts;
-      // The pin read as a fix for it reads it (`fix`): by its major, a `v` before it or none.
-      const pinnedMajor = pinned ? majorOf(pinned.version) : undefined;
-      if (!pinned || pinnedMajor === undefined) return 'current';
-      const newer = (await answers.chartVersions(pinned)).filter(
-        (each) => /^\d+\.\d+\.\d+$/.test(each.version) && compareVersions(each.version, pinned.version) > 0,
-      );
-      if (!newer.length) return 'current';
-      // The pinned major while it has anything newer; only then the next major there is.
-      const same = newer.filter((each) => majorOf(each.version) === pinnedMajor);
-      const [next] = newer.map((each) => majorOf(each.version) ?? '').sort(compareVersions);
-      const major = !same.length;
-      // From the first day the scan saw the version.
-      const releases = (major ? newer.filter((each) => majorOf(each.version) === next) : same)
-        .sort((a, b) => compareVersions(b.version, a.version))
-        .map((each) => ({
-          target: { kind: 'chart', chart: pinned.chart, version: each.version, major } as const,
-          sighted: true,
-        })) satisfies Release[];
-      let tried = 0;
-      for (const release of page.due(releases)) {
-        // The newest that may be moved to and renders with our values, a few tried: one that does not is passed over.
-        if (++tried > CANDIDATES) break;
-        if (await answers.rendered({ ...pinned, version: release.target.version })) return page.list(release);
-      }
-      return 'waiting';
-    },
+    releases: (pin) => (pin.parts[0] ? releasesOf(pin.parts[0]) : Promise.resolve([])),
   };
   return {
     where,
     updates,
 
-    /**
-     * The version that fixes a finding of an image the chart runs, counted from the scan's first sight. Where a copy
-     * has not the finding and none is better, the releases are refused, and the log names the chart.
-     */
+    /** The version that fixes a finding of an image the chart runs, or why none does. */
     async fix(finding: Finding, target: ReadTarget): Promise<Found | undefined> {
-      const chart = target.chart;
+      const { chart, image: pin = '' } = target;
       if (!chart) return undefined;
-      const versions = (await answers.chartVersions(chart)).filter(
-        (each) => /^\d+\.\d+\.\d+$/.test(each.version) && compareVersions(each.version, chart.version) > 0,
-      );
-      // A major as a whole number of any size, since the next few are counted from it.
-      const whole = (version: string) => BigInt(majorOf(version) ?? '0');
-      const pinnedMajor = whole(chart.version);
-      // Each major from the pinned one, in order; within it, its versions newest first, a few at most: the newest
-      // clean one on the earliest major that has one.
-      // A version its index gives no day it was made, or a day after the scan's own time, is no fix: Helm's own
-      // tooling writes the time it packaged the chart, so neither was made the publisher's usual way. It is passed
-      // over before the few of its major are taken, so none of them is spent on it.
-      const byMajor = new Map<bigint, { version: string; created: string }[]>();
-      for (const each of versions) {
-        const its = whole(each.version);
-        if (its < pinnedMajor || its > pinnedMajor + BigInt(CHART_MAJORS)) continue;
-        const why = misdatedAt(each.created, now);
-        if (why) {
-          misdated.set(`${chart.chart} ${each.version}`, why);
-          continue;
-        }
-        byMajor.set(its, [...(byMajor.get(its) ?? []), each]);
-      }
+      const key = findingKey(finding.package, finding.advisory);
       let noBetter = false;
-      for (const major of [...byMajor.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
-        const newestFirst = (byMajor.get(major) ?? [])
-          .sort((a, b) => compareVersions(b.version, a.version))
-          .slice(0, CANDIDATES);
-        for (const candidate of newestFirst) {
-          const rendered = await answers.rendered({ ...chart, version: candidate.version });
-          const reference = rendered?.find((image) => sameRepository(image, target.image ?? ''));
-          // A chart that no longer runs the image is not taken for a fix: the image may only have moved registry.
-          if (!reference || sameImage(reference, target.image ?? '')) continue;
-          const image = await answers.scanned(reference);
-          if (image.has.has(findingKey(finding.package, finding.advisory))) continue;
-          if (!compare.better(target.image ?? '', image)) noBetter = true;
-          else
-            return {
-              release: {
-                target: { kind: 'chart', chart: chart.chart, version: candidate.version, major: major > pinnedMajor },
-                sighted: true,
-              },
-            };
-        }
-      }
-      return noBetter
-        ? { refused: `the chart ${chart.chart} ${chart.version}, for ${repositoryOf(target.image ?? '')}` }
-        : undefined;
+      const fix = await fixOf(await releasesOf(chart), now, async ({ target: to }) => {
+        if (to.kind !== 'chart') return false;
+        const rendered = await answers.rendered({ ...chart, version: to.version });
+        const reference = rendered?.find((image) => sameRepository(image, pin));
+        // A chart that no longer runs the image is not taken for a fix: the image may only have moved registry.
+        if (!reference || sameImage(reference, pin)) return false;
+        const image = await answers.scanned(reference);
+        if (image.has.has(key)) return false;
+        const better = compare.better(pin, image);
+        noBetter ||= !better;
+        return better;
+      });
+      if (fix) return { release: fix };
+      return noBetter ? { refused: `the chart ${chart.chart} ${chart.version}, for ${repositoryOf(pin)}` } : undefined;
     },
 
     /** What the fixes found that the log says once they are all read. */

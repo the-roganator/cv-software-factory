@@ -1,10 +1,10 @@
 import type { Left } from '../../../../../policy/vulnerabilities.ts';
 import type { Chart } from '../../../src/vulnerabilities/inventory.ts';
 import { type Answers, answering, type Registries } from '../../../src/vulnerabilities/kinds/answers.ts';
-import { asking, routine, type Updates } from '../../../src/vulnerabilities/kinds/wait.ts';
+import { asking, routine, sightings, type Updates } from '../../../src/vulnerabilities/kinds/wait.ts';
 import type { Finding, Severity } from '../../../src/vulnerabilities/sarif.ts';
 import type { ReadTarget, TrivyReport } from '../../../src/vulnerabilities/scan.ts';
-import type { StateRoutine } from '../../../src/vulnerabilities/state.ts';
+import type { StateSeen } from '../../../src/vulnerabilities/state.ts';
 
 /**
  * What a kind's own tests read: a handful of answers written out, and nothing of the scan. Anything a test did not
@@ -147,14 +147,17 @@ export const chartOf = (version: string, more: Partial<Chart> = {}): Chart => ({
   ...more,
 });
 
+/** The scan's first sights a last state kept (kinds/wait.ts's `sightings`), at a time: none, every one is then. */
+export const sighted = (last: StateSeen[] = [], now = NOW) => sightings(last, now);
+
 /**
  * A kind's routine updates over the targets given, listed as the scan lists them (kinds/wait.ts's `routine`): what
- * became of each pin, the day's listing, and the records to give the next day as `last`.
+ * became of each pin, and the day's listing.
  */
 export async function updated<Part>(
   updates: Updates<Part>,
   targets: readonly ReadTarget[],
-  kept: { last?: StateRoutine[]; now?: number; leave?: Left[] } = {},
+  kept: { now?: number; leave?: Left[] } = {},
 ) {
   const updating = (all: readonly ReadTarget[]) => asking(updates, all);
   const { pins, left } = updating(targets);
@@ -164,15 +167,10 @@ export async function updated<Part>(
     kinds: { updating },
     policy: { leave: kept.leave ?? [] },
     now: kept.now ?? NOW,
-    last: kept.last,
   });
   const { counts } = listing;
   const outcomes = (['listed', 'waiting', 'current', 'left', 'unread'] as const).flatMap((each) =>
     Array<typeof each>(counts[each] - (each === 'left' ? left : 0)).fill(each),
   );
-  // Each record as the state would keep it: its move's place where it was listed.
-  const records: StateRoutine[] = listing.records.map((record) =>
-    listing.behind.some((each) => each.name === record.name) ? { move: 1, ...record } : record,
-  );
-  return { outcomes, left, pins: pins.map((each) => each.pin), ...listing, records };
+  return { outcomes, left, pins: pins.map((each) => each.pin), ...listing };
 }

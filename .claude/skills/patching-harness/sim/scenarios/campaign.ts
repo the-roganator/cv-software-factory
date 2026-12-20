@@ -286,7 +286,7 @@ export function summary(result: CampaignResult): string {
 }
 
 /** Keeps a run: its lines, its state as the harness keeps one, and every workflow run's account and the workers' logs. */
-function keep(result: CampaignResult): void {
+export function keep(result: CampaignResult): void {
   mkdirSync(result.folder, { recursive: true });
   writeFileSync(join(result.folder, 'verdicts.txt'), `${summary(result)}\n`);
   writeFileSync(join(result.folder, 'state.json'), `${JSON.stringify(result.state, null, 2)}\n`);
@@ -308,7 +308,7 @@ function keep(result: CampaignResult): void {
 }
 
 /** What the forge says it made: its pull request and head, or GitHub's refusal of the push. */
-interface Forged {
+export interface Forged {
   number?: number;
   head?: string;
   refused?: string;
@@ -322,7 +322,7 @@ interface Forged {
  * `fetch` to the fake GitHub as the scratch App, whose key a `security` of the scenario's own hands it, as the
  * Keychain hands the harness the real scratch App's. The key is the fake GitHub's, made for the run.
  */
-async function forge(joined: Joined, repo: string, test: string, scan: number): Promise<Forged> {
+export async function forge(joined: Joined, repo: string, test: string, scan: number): Promise<Forged> {
   const shims = mkdtempSync(join(tmpdir(), 'sim-forge-'));
   try {
     const key = Buffer.from(joined.github.apps.factory.privateKey).toString('base64');
@@ -350,10 +350,10 @@ async function forge(joined: Joined, repo: string, test: string, scan: number): 
   }
 }
 
-type RunOf = ReturnType<Joined['runsOf']>[number];
+export type RunOf = ReturnType<Joined['runsOf']>[number];
 
 /** Waits for a scan of `main` the predicate picks to finish, and reads it as the harness's `awaitScan` does. */
-async function awaitScan(
+export async function awaitScan(
   simulation: Simulation,
   joined: Joined,
   repo: string,
@@ -386,7 +386,7 @@ async function scanOf(simulation: Simulation, joined: Joined, repo: string, id: 
  * The scan that confirms the run's merges (the harness's `confirmingScan`): the newest finished scan of `main` on a
  * commit that holds every merge and left a `moves.json`, waiting for one under way, dispatching one where none is.
  */
-async function confirmingScan(
+export async function confirmingScan(
   simulation: Simulation,
   joined: Joined,
   repo: string,

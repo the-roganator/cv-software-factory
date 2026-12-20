@@ -16,12 +16,16 @@
  * through the gateway, with the pusher's token, as a push to GitHub meets its rules.
  */
 import { execFile } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { gunzipSync } from 'node:zlib';
 import { FakeGitHub, MARTIN } from './github/index.ts';
 import { checkMs } from './orchestrator/checks.ts';
+import type { RunProcess } from './orchestrator/line.ts';
 import type { BuiltImage, OrchestratorGitHub, OrchestratorRunner, OrchestratorWorld } from './orchestrator/needs.ts';
 import type { Wiring } from './orchestrator/simulation.ts';
 import type { GitHubEvent, HostHandler, SimClock } from './ports.ts';
@@ -34,6 +38,9 @@ import { spdxOf } from './world/tools/trivy.ts';
 import type { World } from './world/world.ts';
 
 const run = promisify(execFile);
+
+/** The prepare pod's own tools, first on its `PATH`: its git, which keeps GitHub's URLs on the bare repositories. */
+const POD_SHIMS = fileURLToPath(new URL('./runner/pod', import.meta.url));
 
 /** How often the fake GitHub's own clock work runs (the merge queue's timeouts): every virtual minute. */
 const GITHUB_TICK_MS = 60_000;
@@ -66,6 +73,11 @@ export interface Joined {
   runsOf(repo: string, workflow: string): RunDetail[];
   /** A run's artifact's file, as text, or undefined. */
   artifactText(repo: string, runId: number, artifact: string, file: string): string | undefined;
+  /**
+   * Runs a process as the line's prepare pod, fenced as a step is (the runner's `toolEnvironment`): the gateway for
+   * every host, the world's tools first on `PATH`, git's `insteadOf` to the bare repositories. The app's workers' `run`.
+   */
+  prepare: RunProcess;
 }
 
 /** The join: the `parts` the simulation is started with, and what it made, once it has. */
@@ -83,7 +95,11 @@ export function joinParts(options: JoinOptions): {
     const ownRoot = options.root === undefined;
     const root = options.root ?? mkdtempSync(join(tmpdir(), 'sim-run-'));
     const world = options.world(clock);
-    const github = new FakeGitHub({ clock, root, foreign: foreignOf(world) });
+    const github = new FakeGitHub({
+      clock,
+      root,
+      foreign: foreignOf(world, actionPins([baseline.factory, baseline.app])),
+    });
 
     // The copies, as copies.sh sets them up.
     github.seed(repos.factory, baseline.factory);
@@ -108,7 +124,8 @@ export function joinParts(options: JoinOptions): {
       // A stubbed job's verdict is the scenario's, given as it starts, and it takes the time it takes in CI.
       stubs: async (job) => {
         const conclusion = wiring.checks.verdict({ repo: job.repo, check: job.name, event: job.event });
-        await wiring.loop.sleep(checkMs(job.name), `${job.name} on ${job.repo} ${job.headSha.slice(0, 7)}`);
+        const side = job.repo === repos.app ? 'app' : 'factory';
+        await wiring.loop.sleep(checkMs(job.name, side), `${job.name} on ${job.repo} ${job.headSha.slice(0, 7)}`);
         return { conclusion };
       },
       ...(options.log ? { log: options.log } : {}),
@@ -184,6 +201,28 @@ export function joinParts(options: JoinOptions): {
       },
       runsOf: (repo, workflow) =>
         runner.runs().filter((r) => r.repo === repo && r.workflow === `.github/workflows/${workflow}`),
+      prepare: (command, args, { env, cwd, signal }) =>
+        new Promise((resolve) => {
+          execFile(
+            command,
+            [...args],
+            {
+              cwd,
+              env: runner.toolEnvironment(
+                `prepare-${basename(cwd)}`,
+                repos.app,
+                { ...env, SIM_GIT_ROOT: dirname(dirname(github.gitDir(repos.app))) },
+                [POD_SHIMS],
+              ),
+              signal,
+              maxBuffer: 256 * 1024 * 1024,
+            },
+            (error, stdout, stderr) => {
+              const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
+              resolve({ code, stdout: String(stdout), stderr: String(stderr) });
+            },
+          );
+        }),
       artifactText: (repo, runId, artifact, file) => {
         const found = github
           .artifact(repo, runId, artifact)
@@ -202,11 +241,59 @@ export function joinParts(options: JoinOptions): {
   };
 }
 
-/** What answers for a repository the fake GitHub does not hold: the world's releases, and its downloads on github.com. */
-function foreignOf(world: World): HostHandler {
+/** A third-party action's `uses:` at a commit, in a workflow: its repository and the commit. */
+const ACTION_PIN = /^\s*(?:-\s*)?uses:\s*([\w.-]+\/[\w.-]+)(?:\/[\w./-]+)?@([0-9a-f]{40})\b/gm;
+
+/**
+ * Each third-party action the copies' workflows pin by commit, as `owner/name` and the commit, from the clones the
+ * repositories are made from. The factory's own workflows are the fake's, and not among them.
+ */
+export function actionPins(clones: readonly string[]): Map<string, Set<string>> {
+  const pins = new Map<string, Set<string>>();
+  for (const clone of clones) {
+    const folder = join(clone, '.github', 'workflows');
+    if (!existsSync(folder)) continue;
+    for (const file of readdirSync(folder).filter((f) => /\.ya?ml$/.test(f)))
+      for (const [, action = '', commit = ''] of readFileSync(join(folder, file), 'utf8').matchAll(ACTION_PIN)) {
+        if (action.startsWith('the-roganator/')) continue;
+        const key = action.toLowerCase();
+        pins.set(key, (pins.get(key) ?? new Set()).add(commit));
+      }
+  }
+  return pins;
+}
+
+/**
+ * A third-party action's commit, as GitHub's API gives one, for a commit the copies pin: the commit, and a parent of
+ * the simulation's making, named from it. The world records no action's history, and the one reader of it is the
+ * harness's forge, which moves an action's pin to its commit's parent (N8a): a parent no real action has is no less a
+ * change of a third-party action's line, which the gate holds for whoever opened it.
+ */
+export function actionCommit(action: string, commit: string): Record<string, unknown> {
+  const parent = createHash('sha1').update(`the parent of ${action}@${commit}`).digest('hex');
+  const url = `https://api.github.com/repos/${action}/commits`;
+  return {
+    sha: commit,
+    url: `${url}/${commit}`,
+    commit: { message: `A commit of ${action}, as the simulation stands it in` },
+    parents: [{ sha: parent, url: `${url}/${parent}` }],
+  };
+}
+
+/**
+ * What answers for a repository the fake GitHub does not hold: the world's releases, its downloads on github.com, and
+ * the commits of third-party actions the copies pin (`actionCommit`).
+ */
+function foreignOf(world: World, actions: Map<string, Set<string>>): HostHandler {
   return async (request) => {
     const url = new URL(request.url);
     if (url.host === 'api.github.com' && RELEASE_PATH.test(url.pathname)) return releasesApi(world)(request);
+    const commit = /^\/repos\/([\w.-]+\/[\w.-]+)\/commits\/([0-9a-f]{40})$/.exec(url.pathname);
+    if (url.host === 'api.github.com' && commit && actions.get((commit[1] ?? '').toLowerCase())?.has(commit[2] ?? ''))
+      return new Response(JSON.stringify(actionCommit(commit[1] ?? '', commit[2] ?? '')), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
     const handler = url.host === 'api.github.com' ? undefined : world.handlers().get(url.host);
     if (handler) return handler(request);
     return new Response(JSON.stringify({ message: 'Not Found', status: '404' }), {
@@ -291,7 +378,10 @@ function worldPort(world: World): OrchestratorWorld {
     },
     publishImage: (image: BuiltImage) => {
       const base = image.base ? contentsOf(image.base) : undefined;
-      const node = (image.base && nodeOf(world, image.base)) || attestedNode(world, image.image) || '';
+      const node =
+        (image.base && (nodeOf(world, image.base) ?? nodeInLayers(world, image.base))) ||
+        attestedNode(world, image.image) ||
+        '';
       const contents: Contents = {
         ...(base?.os ? { os: base.os } : {}),
         results: [
@@ -302,7 +392,7 @@ function worldPort(world: World): OrchestratorWorld {
             type: 'node-pkg',
             packages: image.packages
               .filter((p) => p.purl.startsWith('pkg:npm/'))
-              .map((p) => ({ name: p.name, version: p.version, path: `app/node_modules/${p.name}/package.json` })),
+              .map((p) => ({ name: p.name, version: p.version, path: installedAt(p.name, p.version) })),
           },
         ],
       };
@@ -323,6 +413,49 @@ function worldPort(world: World): OrchestratorWorld {
       return made.digest;
     },
   };
+}
+
+/**
+ * Where an image of ours holds a package, as pnpm installs it into the image's `node_modules`: in its own folder of the
+ * virtual store, by name and version, so two versions of one package (a direct and an indirect one) are two packages,
+ * as the image the real build makes has them, and neither hides the other.
+ */
+export const installedAt = (name: string, version: string) =>
+  `app/node_modules/.pnpm/${name.replace('/', '+')}@${version}/node_modules/${name}/package.json`;
+
+/** Where Node's own builds name their release, in the binary: `process.release`'s URL. */
+const RELEASE_URL = /https:\/\/nodejs\.org\/download\/release\/v(\d+\.\d+\.\d+)\//;
+
+/**
+ * The Node a base image runs where its configuration names none (distroless's): the release its `bin/node` names, in
+ * the last of its layers the world holds that has one, as the scan's `nodeInImage` reads it. A build on that base runs
+ * that Node, whatever the image of ours built before it ran.
+ */
+export function nodeInLayers(world: World, reference: string): string | undefined {
+  const digest = world.digestOf(reference);
+  const manifest = digest && world.platformManifest(digest);
+  const layers = ((manifest ? world.manifest(manifest)?.json : undefined)?.layers ?? []) as {
+    digest?: string;
+    mediaType?: string;
+  }[];
+  for (const layer of [...layers].reverse()) {
+    const bytes = layer.digest ? world.blobs.get(layer.digest) : undefined;
+    if (!bytes) continue;
+    const tar = /gzip$/.test(layer.mediaType ?? '') ? gunzipSync(bytes) : bytes;
+    // Each entry: a 512-byte header (its name, then its size in octal at 124), its bytes, padded to 512.
+    for (let at = 0; at + 512 <= tar.length; ) {
+      const header = tar.subarray(at, at + 512);
+      if (header.every((byte) => byte === 0)) break;
+      const name = header.subarray(0, 100).toString('utf8').replace(/\0.*$/s, '');
+      const size = Number.parseInt(header.subarray(124, 136).toString('utf8').replace(/\0.*$/s, '').trim() || '0', 8);
+      if (/(^|\/)bin\/node$/.test(name)) {
+        const found = RELEASE_URL.exec(tar.subarray(at + 512, at + 512 + size).toString('latin1'))?.[1];
+        if (found) return found;
+      }
+      at += 512 + Math.ceil(size / 512) * 512;
+    }
+  }
+  return undefined;
 }
 
 /**

@@ -12,6 +12,9 @@
  *
  * `gh run download <run> -R <owner/name> -n <artifact> -D <folder>` fetches the run's artifact of that name, as the
  * harness's forge reads a scan's moves, and unpacks it into the folder.
+ *
+ * `gh auth token` prints the token it would send, `GH_TOKEN` else `GITHUB_TOKEN`, as gh prints the one it is given in
+ * those: the forge reads Martin's that way for the pushes it makes as his login (N8).
  */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -33,7 +36,9 @@ interface Call {
 
 function parse(args: string[]): Call {
   if (args[0] !== 'api')
-    fail(`the simulation's gh does \`gh api\` and \`gh run download\` alone, not \`gh ${args.join(' ')}\``);
+    fail(
+      `the simulation's gh does \`gh api\`, \`gh run download\` and \`gh auth token\` alone, not \`gh ${args.join(' ')}\``,
+    );
   const call: Call = {
     endpoint: '',
     method: undefined,
@@ -167,6 +172,12 @@ async function download(args: string[]) {
 async function main() {
   const argv = process.argv.slice(2);
   if (argv[0] === 'run' && argv[1] === 'download') return download(argv);
+  if (argv[0] === 'auth' && argv[1] === 'token') {
+    const given = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+    if (!given) fail('no token: the simulation gives a process its login by GH_TOKEN');
+    process.stdout.write(`${given}\n`);
+    return;
+  }
   const call = parse(argv);
   const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
   const fields: Record<string, unknown> = {};

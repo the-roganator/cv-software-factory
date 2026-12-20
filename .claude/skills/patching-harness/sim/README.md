@@ -29,7 +29,7 @@ read from it. A test either runs in both, or says why only the harness can prove
 | `world/` | Everything outside GitHub the scan and the pin step ask: image registries, chart repositories, npm, Node's release index and vulnerability database, tools' releases, k3s's releases, and the advisories. A world is recorded once from the real thing for a baseline, and a scenario changes it (a release published, an advisory staged, a host that stops answering). The fake tools (Trivy, Syft, cosign, crane, Helm, mise's downloads) answer from it. |
 | `runner/` | GitHub Actions: the workflow files themselves, read and run (triggers, `needs`, `if`, outputs, `env`, permissions as token scopes, environments and their secrets, concurrency), each `run:` step by bash, and the few actions the workflows use, done natively. The gateway, the preload and the shims are here. |
 | `orchestrator/` | The virtual clock, the event loop, the GitHub worker in-process, the checks that are not the scan's or the gate's (verdicts a scenario sets), the build of our images, and the cluster: what is deployed is what `main`'s pins say once its deploy has merged. |
-| `scenarios/` | One for each test the simulation runs, from the core's catalogue: a factory campaign as the harness runs one (`campaign.ts`), judged by the core. |
+| `scenarios/` | One for each test the simulation runs, from the core's catalogue: a factory campaign as the harness runs one (`campaign.ts`), an app's run of one test and those beside it (`app-campaign.ts`), and 33 and 34 as `reopened.sh` runs them (`reopened.ts`), judged by the core. |
 | `join.ts` | The parts joined: it makes the fake GitHub, the world and the runner, and adapts each to what the orchestrator asks (`orchestrator/needs.ts`). No part names another's constructor. |
 | `baseline.ts` | The code a scenario runs: the harness's built baseline with the code under test on top. |
 
@@ -48,7 +48,8 @@ it; `node mutants.ts [--jobs <n>] [<mutant>...]` runs each on top of the code un
 
 A test alone takes four to six minutes of real time, the most of it the scans and pin steps, which run for real; the
 whole factory campaign (`factory-campaign.test.ts`, every factory test a harness run has by default that the
-simulation proves) about twelve, where the harness takes hours. `make sim` runs every scenario file side by side.
+simulation proves) about twelve, where the harness takes hours. An app's run takes five to ten minutes on a busy Mac, half an hour of virtual time, and
+33a with 33 and 34 about eleven. `make sim` runs every scenario file side by side.
 
 ## How it is joined, and what was decided
 
@@ -92,6 +93,22 @@ another repository the documentation does not say; the runner reads the caller's
 (`runner/gh-cli.ts`) answers `gh api` and `gh run download` from the fake, as the workflows and the harness's forge
 call them.
 
+**The app's runs.** An app's test runs on the line as the scratch cluster runs it (`app-campaign.ts`): the dependency
+sense, triage and the line in the simulation's own process, each the product's own (`orchestrator/app-workers.ts`), on
+the run's store; the runner's own `runner prepare` as the line's prepare pod, a process fenced as a step is, so the pins
+are the real pin step's; and the line's pull requests, merges and issues through the GitHub worker's door. What the
+line reads of a release is the simulation's own: the image's revision from its label in the world's registry, `main`'s
+history and the scan's moves through the worker, the deploy pin pull request the worker opens for the build of the
+merge, and the cluster's Rollout and canary. The planner, the reviewer and the describer answer canned (`orchestrator/
+line.ts`), as no model is called. The app copy calls the factory copy's workflows at the commit the code under test is,
+its `main` one commit past it, and a test's own set-up (`staged/app-<name>/`) committed on the app (`baseline.ts`'s
+`appSides`). The factory copy, at rest, has its scan dispatched once, as the sense reads both repositories. The app's
+checks, its build and Argo CD's sync of it take the app's times, which the harness's runs show (`APP_CHECK_MS`).
+
+**The prepare pod's git.** The product's runner gives each git it runs a configuration of its own (`GIT_CONFIG_COUNT`),
+which takes off the `insteadOf` that reads GitHub's URLs as the bare repositories: the pod's own `git` (`runner/pod/`)
+puts it back on the command line.
+
 **The forgeries.** The harness's own forge (`bin/forge.ts`) makes them, unchanged, in a process fenced as a step is:
 its reads through that `gh` as Martin's login, the registry through the world's crane, and its writes to the fake as
 the scratch App, whose key the fake made for the run and a `security` of the scenario's own hands it.
@@ -112,6 +129,11 @@ is taken from `performance` where a part needs it. A child process gets `SIM_CLO
 the real time as it starts, and the preload moves its `Date` by that. A commit the fakes make is dated by the clock.
 npm's answers are the world's own, in virtual time, never moved: pnpm is given the clock's time as its
 `--config.reference-time`, so it reads each release's age as the simulation says it is.
+The run's store reads it too (`orchestrator/store-clock.ts`): its database's `search_path` puts a schema of the
+simulation's with its own `clock_timestamp()` and `now()` before `pg_catalog`, each default that stamps the time calls
+them, and the loop moves their time with the clock (`EventLoop.onMove`), so what Postgres stamps and what the product's
+queries ask it are the virtual time, as `Date` is. Without it a signal reached the inbox in real time and was triaged
+in virtual time, and the harness's reads of the store, which compare its stamps with a scan's time, read nonsense.
 
 **Git.** `github/` keeps repository `owner/name` at `<run>/git/owner/name.git`. A child process reaches it by
 `https://github.com/owner/name` through `GIT_CONFIG_COUNT`'s `url.file://<run>/git/.insteadOf=https://github.com/`, and

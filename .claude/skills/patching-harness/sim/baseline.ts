@@ -19,7 +19,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { BIN, SKILL, STATE, WORK } from '../bin/paths.ts';
 
@@ -228,6 +228,140 @@ function make(
       renameSync(building, dir);
     } catch (error) {
       // Another scenario made the same one first: it is the same commit, and kept.
+      if (!existsSync(ready)) throw error;
+      rmSync(building, { recursive: true, force: true });
+    }
+  } catch (error) {
+    rmSync(building, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+/** The two clones an app's run makes its repositories from (`appSides`). */
+export interface AppSides {
+  factory: string;
+  app: string;
+  /** The factory's commit the app's workflows call, which is the code under test. */
+  called: string;
+}
+
+/**
+ * The two clones an app's run makes its repositories from, as the harness's copies stand under an app's test:
+ *
+ * - the app's calls of the factory's workflows moved to the commit the code under test is, as copies.sh pins the
+ *   factory's baseline commit, which holds a change being tried, so the app's scan and gates run the code under test;
+ * - the test's own set-up beyond the shared baseline committed on the app's (`staged/app-<name>/`, copies.sh's
+ *   `STAGED_EXTRA`), as copies.sh applies it;
+ * - the factory's `main` one commit past the commit the app calls, as the copy's is past its baseline by the pins of
+ *   its images, so Dependabot has the factory's workflows to move to a later commit (test 20). The commit changes no
+ *   file.
+ *
+ * Each commit is dated as the commit it goes on, so the same code and set-up make the same clones, kept beside the
+ * product's checkout and made once.
+ */
+export function appSides(baseline: SimBaseline, options: { staged?: string; products?: string } = {}): AppSides {
+  const products = options.products ?? join(STATE, 'sim', 'product');
+  const patches = options.staged ? stagedPatches(options.staged) : [];
+  const key = createHash('sha256')
+    .update(`${SIDES_FORM}\n${baseline.commit}\n${git(baseline.app, ['rev-parse', 'HEAD']).trim()}\n`)
+    .update(patches.map((p) => readFileSync(p, 'utf8')).join('\n'))
+    .digest('hex')
+    .slice(0, 12);
+  const dir = join(products, `${baseline.baselineCommit.slice(0, 8)}-app-${key}`);
+  const ready = join(dir, 'sim-ready');
+  if (!existsSync(ready)) makeSides(baseline, patches, dir, ready);
+  return { factory: join(dir, 'factory'), app: join(dir, 'app'), called: baseline.commit };
+}
+
+/** The form the clones are made in: a change to how `makeSides` makes them makes them again. */
+const SIDES_FORM = 2;
+
+/** The patches of a test's own set-up on the app (`staged/app-<name>/`), in the order copies.sh applies them. */
+function stagedPatches(name: string): string[] {
+  const folder = join(SKILL, 'staged', `app-${name}`);
+  if (!existsSync(folder)) throw new Error(`No staged set-up ${name} for the app: ${folder} does not exist.`);
+  return readdirSync(folder)
+    .filter((f) => f.endsWith('.patch'))
+    .sort()
+    .map((f) => join(folder, f));
+}
+
+function makeSides(baseline: SimBaseline, patches: string[], dir: string, ready: string): void {
+  mkdirSync(join(dir, '..'), { recursive: true });
+  const building = `${dir}.${process.pid}.building`;
+  rmSync(building, { recursive: true, force: true });
+  const as = (date: string) => ({
+    GIT_AUTHOR_NAME: 'Patching simulation',
+    GIT_AUTHOR_EMAIL: 'simulation@example.invalid',
+    GIT_AUTHOR_DATE: date,
+    GIT_COMMITTER_NAME: 'Patching simulation',
+    GIT_COMMITTER_EMAIL: 'simulation@example.invalid',
+    GIT_COMMITTER_DATE: date,
+  });
+  try {
+    mkdirSync(building, { recursive: true });
+    // The factory: the product's commit, and one that changes nothing on it.
+    const factory = join(building, 'factory');
+    git(building, ['clone', '--quiet', '--no-checkout', baseline.productRoot, factory]);
+    const dated = git(factory, ['log', '-1', '--format=%cI', baseline.commit]).trim();
+    const past = git(
+      factory,
+      [
+        'commit-tree',
+        `${baseline.commit}^{tree}`,
+        '-p',
+        baseline.commit,
+        '-m',
+        "chore(scratch): the factory's main past the commit the app calls",
+      ],
+      as(dated),
+    ).trim();
+    git(factory, ['update-ref', '--no-deref', 'HEAD', past]);
+
+    // The app: the test's own set-up, and its calls moved to the code under test, last, so the push of its main that
+    // a run starts with changes the workflows alone, as a reset's push of the copy's baseline builds no image.
+    const app = join(building, 'app');
+    git(building, ['clone', '--quiet', baseline.app, app]);
+    const appDate = git(app, ['log', '-1', '--format=%cI']).trim();
+    for (const patch of patches) {
+      try {
+        git(app, ['apply', '--whitespace=nowarn', patch]);
+      } catch (error) {
+        throw new Error(
+          `${patch} does not apply to the app's baseline: ${String((error as { stderr?: unknown }).stderr ?? error)}`,
+        );
+      }
+      const name =
+        patch
+          .split('/')
+          .at(-1)
+          ?.replace(/\.patch$/, '') ?? patch;
+      git(app, ['add', '--all']);
+      git(app, ['commit', '--quiet', '--no-verify', '-m', `chore(scratch): staged, ${name}`], as(appDate));
+    }
+    const copy = settings().FACTORY_COPY ?? '';
+    const calls = new RegExp(
+      `(uses: ${copy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/\\.github/workflows/[^@\\s]+)@[0-9a-f]{40}`,
+      'g',
+    );
+    const workflows = join(app, '.github', 'workflows');
+    for (const file of readdirSync(workflows).filter((f) => /\.ya?ml$/.test(f))) {
+      const path = join(workflows, file);
+      const was = readFileSync(path, 'utf8');
+      const now = was.replace(calls, `$1@${baseline.commit}`);
+      if (now !== was) writeFileSync(path, now);
+    }
+    if (git(app, ['status', '--porcelain']).trim()) {
+      git(
+        app,
+        ['commit', '--quiet', '--no-verify', '-am', "chore(scratch): the app calls the factory's code under test"],
+        as(appDate),
+      );
+    }
+    writeFileSync(join(building, 'sim-ready'), `${new Date().toISOString()}\n`);
+    try {
+      renameSync(building, dir);
+    } catch (error) {
       if (!existsSync(ready)) throw error;
       rmSync(building, { recursive: true, force: true });
     }

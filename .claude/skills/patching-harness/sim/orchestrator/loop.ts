@@ -78,6 +78,8 @@ export class EventLoop {
   #changed: () => void = () => {};
   /** Acts run, in order, for a scenario's account of a run: the last thousand. */
   readonly ran: { at: number; name: string }[] = [];
+  /** What is told each time the clock moves, and waited for before anything runs at the new time. */
+  readonly #moves: ((at: number) => Promise<void>)[] = [];
 
   constructor(clock: VirtualClock) {
     this.clock = clock;
@@ -139,6 +141,24 @@ export class EventLoop {
     return work;
   }
 
+  /**
+   * Tells `listener` the time each time the clock moves, before anything runs at it, and waits for it: what keeps a
+   * clock of its own in step with this one (the store's, `store-clock.ts`). Returns what stops it.
+   */
+  onMove(listener: (at: number) => Promise<void>): () => void {
+    this.#moves.push(listener);
+    return () => {
+      const at = this.#moves.indexOf(listener);
+      if (at >= 0) this.#moves.splice(at, 1);
+    };
+  }
+
+  async #moveTo(at: number): Promise<void> {
+    if (at === this.clock.now()) return;
+    this.clock.advanceTo(at);
+    for (const listener of this.#moves) await listener(at);
+  }
+
   /** The names of the work in flight. */
   get busy(): string[] {
     return [...this.#inFlight.values()].map((w) => w.name);
@@ -197,7 +217,7 @@ export class EventLoop {
     this.#throwFailure();
     const entry = this.#take(limit);
     if (!entry) return false;
-    this.clock.advanceTo(entry.at);
+    await this.#moveTo(entry.at);
     this.ran.push({ at: entry.at, name: entry.name });
     if (this.ran.length > 1000) this.ran.shift();
     try {
@@ -229,7 +249,7 @@ export class EventLoop {
             .join(', ')}`,
         );
       if (!(await this.step(limit))) {
-        if (this.next()) this.clock.advanceTo(limit);
+        if (this.next()) await this.#moveTo(limit);
         return { reached: false, at: this.clock.now(), steps };
       }
       steps++;

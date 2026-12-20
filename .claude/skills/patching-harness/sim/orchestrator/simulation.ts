@@ -54,6 +54,8 @@ export interface Wiring {
   baseline: Repos;
   /** Each workflow run the runner starts, handed to the loop, which moves the clock on only once it has ended. */
   track: <T>(name: string, work: Promise<T>) => Promise<T>;
+  /** `track`, for work started here, whose sleeps are its own (`EventLoop.trackRun`): an event's runs. */
+  trackRun: <T>(name: string, start: () => Promise<T>) => Promise<T>;
   /** The verdicts of the jobs the runner stubs (`checks.ts`), which a scenario sets. */
   checks: Checks;
 }
@@ -194,6 +196,7 @@ export class Simulation {
         repos,
         baseline: options.baseline ?? HARNESS_BASELINE,
         track: (name, work) => loop.track(name, work),
+        trackRun: (name, start) => loop.trackRun(name, start),
         checks,
       });
       const { github, world, runner } = parts;

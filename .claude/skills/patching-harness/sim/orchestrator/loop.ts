@@ -8,11 +8,15 @@
  * workflow that takes three real minutes therefore ends at the same virtual minute it began, as if GitHub's runners
  * were instant; a check's own time, where a test needs one, is a delay the stand-in puts in the loop. Work that waits
  * on that delay (a stubbed job, `sleep`) does nothing real meanwhile: once every piece of work in flight is either
- * ended or so asleep, the clock moves on, as it would while GitHub's runners ran those jobs.
+ * ended or so asleep, the clock moves on, as it would while GitHub's runners ran those jobs. A piece started by
+ * `trackRun` is asleep only while a sleep of its own is: one doing real work alone (a gate's run) holds the clock
+ * however many sleep in other pieces. A piece given as a promise (`track`), whose sleeps the loop cannot tell from
+ * another's, is asleep while there are as many sleeps as such pieces.
  *
  * Two things at one time run in the order they were put in. An act that throws is a fault of the simulation, not of
  * the code under test (a watch that fails is the poller's to log, as in the cluster): the loop stops and says which.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { VirtualClock } from './clock.ts';
 import { nextCron } from './cron.ts';
 
@@ -72,6 +76,10 @@ export class EventLoop {
   readonly clock: VirtualClock;
   readonly #queue: Entry[] = [];
   readonly #inFlight = new Map<number, { name: string; work: Promise<unknown> }>();
+  /** The pieces started by `trackRun`, by id, each with how many of its own sleeps wait for the clock. */
+  readonly #own = new Map<number, number>();
+  /** Which piece the work running now belongs to, for a sleep to count against it. */
+  readonly #piece = new AsyncLocalStorage<number>();
   readonly #failures: LoopError[] = [];
   #seq = 0;
   #work = 0;
@@ -141,6 +149,19 @@ export class EventLoop {
     return work;
   }
 
+  /**
+   * `track`, for work this starts itself (`start`), in a piece of its own: a sleep anywhere within it is the piece's
+   * own, so the piece is asleep only while one of its own sleeps is, and holds the clock while it does real work alone.
+   */
+  trackRun<T>(name: string, start: () => Promise<T>): Promise<T> {
+    const id = this.#work;
+    this.#own.set(id, 0);
+    const work = this.#piece.run(id, start);
+    const tracked = this.track(name, work);
+    void this.#inFlight.get(id)?.work.finally(() => this.#own.delete(id));
+    return tracked;
+  }
+
   /** The names of the work in flight. */
   get busy(): string[] {
     return [...this.#inFlight.values()].map((w) => w.name);
@@ -155,7 +176,7 @@ export class EventLoop {
     for (;;) {
       // Let anything a settled promise starts be started, and tracked, before the look.
       await new Promise<void>((resolve) => setImmediate(resolve));
-      if (!this.#inFlight.size || this.#sleeping >= this.#inFlight.size) return;
+      if (this.#asleep()) return;
       const changed = new Promise<void>((resolve) => {
         this.#changed = resolve;
       });
@@ -165,15 +186,31 @@ export class EventLoop {
   }
 
   /**
+   * Whether nothing in flight is doing real work: no piece at all, or each piece of `trackRun`'s with a sleep of its own
+   * waiting, and as many sleeps in all as pieces given as promises.
+   */
+  #asleep(): boolean {
+    if (!this.#inFlight.size) return true;
+    for (const [id] of this.#inFlight) if (this.#own.get(id) === 0) return false;
+    let given = 0;
+    for (const [id] of this.#inFlight) if (!this.#own.has(id)) given++;
+    return this.#sleeping >= given;
+  }
+
+  /**
    * Work in flight waiting `ms` of virtual time, doing nothing real meanwhile (a stubbed job's run): the clock may move
-   * on past it, and it ends when the loop reaches its time.
+   * on past it, and it ends when the loop reaches its time. Within a piece of `trackRun`'s, the sleep is that piece's.
    */
   sleep(ms: number, name: string): Promise<void> {
+    const piece = this.#piece.getStore();
+    const own = piece !== undefined && this.#own.has(piece) ? piece : undefined;
     this.#sleeping++;
+    if (own !== undefined) this.#own.set(own, (this.#own.get(own) ?? 0) + 1);
     this.#changed();
     return new Promise<void>((resolve) => {
       this.after(ms, name, () => {
         this.#sleeping--;
+        if (own !== undefined && this.#own.has(own)) this.#own.set(own, (this.#own.get(own) ?? 1) - 1);
         resolve();
       });
     });

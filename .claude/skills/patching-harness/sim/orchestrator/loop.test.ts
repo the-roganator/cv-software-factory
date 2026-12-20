@@ -205,6 +205,56 @@ describe('the event loop', () => {
     expect(seen).toEqual(['real work ends 1', 'later 2']);
   });
 
+  it('holds the clock for a run doing real work alone, however many jobs sleep in other runs', async () => {
+    const loop = loopAt();
+    const seen: string[] = [];
+    loop.after(MINUTE, 'three runs', () => {
+      // A push's runs with two stubbed jobs asleep, a pull request's with one, and a gate's run doing real work alone.
+      void loop.trackRun('a push', () =>
+        Promise.all([loop.sleep(5 * MINUTE, 'a stubbed job'), loop.sleep(5 * MINUTE, 'another')]),
+      );
+      void loop.trackRun('a pull request', () => loop.sleep(5 * MINUTE, 'a stubbed job'));
+      void loop.trackRun(
+        'the gate',
+        () =>
+          new Promise<void>((resolve) =>
+            setTimeout(() => {
+              seen.push(`the gate ends ${(loop.clock.now() - T0) / MINUTE}`);
+              resolve();
+            }, 30),
+          ),
+      );
+    });
+    loop.every(
+      MINUTE,
+      'the worker',
+      () => void seen.push(`worker ${(loop.clock.now() - T0) / MINUTE}`),
+      T0 + 2 * MINUTE,
+    );
+    await loop.advance(3 * MINUTE);
+    expect(seen).toEqual(['the gate ends 1', 'worker 2', 'worker 3']);
+  });
+
+  it('moves the clock while a run’s real job runs beside its own stubbed job asleep', async () => {
+    const loop = loopAt();
+    const seen: string[] = [];
+    let done = false;
+    loop.after(MINUTE, 'a pull request', () => {
+      void loop.trackRun('its runs', async () => {
+        const real = new Promise<void>((resolve) =>
+          setTimeout(() => {
+            done = true;
+            resolve();
+          }, 200),
+        );
+        await Promise.all([loop.sleep(5 * MINUTE, 'a stubbed job'), real]);
+      });
+    });
+    loop.every(MINUTE, 'the worker', () => void seen.push(`worker ${done ? 'after' : 'during'}`), T0 + 2 * MINUTE);
+    await loop.advance(2 * MINUTE);
+    expect(seen).toEqual(['worker during']);
+  });
+
   it('stops on an act that throws, or work that fails, naming it', async () => {
     const loop = loopAt();
     loop.after(MINUTE, 'a broken act', () => {

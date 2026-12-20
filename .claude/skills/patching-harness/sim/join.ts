@@ -181,9 +181,10 @@ export function joinParts(options: JoinOptions): {
     const orchestratorRunner: OrchestratorRunner = {
       fetch: routed,
       start: () => {
-        // Every event the fake says, handed to the runner; each run it starts is work the loop waits for.
+        // Every event the fake says, handed to the runner; each run it starts is work the loop waits for, a piece of
+        // its own, asleep only while one of its own stubbed jobs is.
         const off = github.onEvent((event) => {
-          void wiring.track(`${event.name} on ${event.repo}`, runner.handle(event));
+          void wiring.trackRun(`${event.name} on ${event.repo}`, () => runner.handle(event));
         });
         return () => {
           off();

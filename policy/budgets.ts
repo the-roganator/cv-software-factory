@@ -44,7 +44,7 @@ export const BUDGETS: Record<string, Budget> = {
   'apps/factory/src/vulnerabilities/kinds/package.ts': { lines: 191, function: 94, complexity: 23, comment: 17 },
   'apps/factory/src/vulnerabilities/kinds/release.ts': { lines: 38, function: 0, complexity: 0, comment: 10 },
   'apps/factory/src/vulnerabilities/kinds/tool.ts': { lines: 102, function: 29, complexity: 7, comment: 13 },
-  'apps/factory/src/vulnerabilities/kinds/wait.ts': { lines: 269, function: 31, complexity: 15, comment: 16 },
+  'apps/factory/src/vulnerabilities/kinds/wait.ts': { lines: 267, function: 30, complexity: 15, comment: 16 },
   'apps/factory/src/vulnerabilities/kinds/worth.ts': { lines: 77, function: 30, complexity: 10, comment: 7 },
   'apps/factory/src/vulnerabilities/memo.ts': { lines: 154, function: 37, complexity: 9, comment: 13 },
   'apps/factory/src/vulnerabilities/moves.ts': { lines: 723, function: 102, complexity: 45, comment: 48 },

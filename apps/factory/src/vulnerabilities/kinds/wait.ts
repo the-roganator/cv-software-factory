@@ -211,8 +211,8 @@ export interface Asked {
   targets: ReadTarget[];
   /** The kinds of pin, made over the run's answers (kinds.ts's `updating`). */
   kinds: { updating(all: readonly ReadTarget[]): { pins: Asking[]; left: number } };
-  /** The pins a finding's move has (moves.ts's `pinsOf`): none of them is looked up. */
-  taken?: Set<string> | undefined;
+  /** The pins the findings have (deadlines.ts's `leftToFindings`), each with what it counts as: none is looked up. */
+  taken?: Map<string, Outcome> | undefined;
   log?: ((line: string) => void) | undefined;
 }
 
@@ -232,6 +232,9 @@ export async function routine(asked: Asked): Promise<Listing> {
   counts.pins = pins.length + left;
   const behind: Behind[] = [];
   const listed = async ({ pin, releases }: Asking): Promise<Outcome> => {
+    // A pin a finding's move has, or that waits for a release, is not looked up: it has no routine move.
+    const taken = asked.taken?.get(pinKey(pin));
+    if (taken) return taken;
     const newer = await releases();
     const to = targetOf(newer, now);
     if (!to) return newer.length ? 'waiting' : 'current';
@@ -241,11 +244,6 @@ export async function routine(asked: Asked): Promise<Listing> {
   const faults = new Map<string, { pins: number; why: string }>();
   await pool(
     pins.map((asking) => async () => {
-      // A pin a finding's move has is not looked up.
-      if (asked.taken?.has(pinKey(asking.pin))) {
-        counts.current++;
-        return;
-      }
       try {
         counts[await listed(asking)]++;
       } catch (error) {

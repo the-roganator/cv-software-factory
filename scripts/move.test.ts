@@ -384,7 +384,7 @@ describe('a routine update: a move no finding asks for, made and compared as any
         'The scan’s move of a package in `pnpm-lock.yaml`, made by the gate on main and the same as the pull request',
     });
     // Asked as the line's pin step is.
-    expect(asked).toEqual([[{ ecosystem: 'npm', name: '@grpc/grpc-js', from: '1.14.5', to: '1.14.7' }]]);
+    expect(asked).toEqual([[{ ecosystem: 'npm', name: '@grpc/grpc-js', from: '1.14.5', to: '1.14.7', fixed: [] }]]);
   });
 });
 
@@ -445,7 +445,7 @@ describe('a routine update of a package whose old entry a parent keeps', () => {
       rule: 'major',
       title: expect.stringContaining('a routine update across a major, with no finding behind it'),
     });
-    expect(asked).toEqual([[{ ecosystem: 'npm', name: 'zod', from: '4.2.0', to: '5.1.0' }]]);
+    expect(asked).toEqual([[{ ecosystem: 'npm', name: 'zod', from: '4.2.0', to: '5.1.0', fixed: [] }]]);
     // Held to the step's bytes as any move: the manifest's copy at another version is refused, by its line alone.
     const other = await proveMove(changed(MOVED.replaceAll('5.1.0', '5.1.1')), [zod], made(), true);
     expect(other).toEqual({ reason: 'pnpm-lock.yaml:6 is not what the pin step writes for the moves it carries' });
@@ -532,7 +532,7 @@ describe('a routine update of a package whose old entry a parent keeps', () => {
       const both = heads((text) => updated(fixed(text)));
       expect(await proveMove(both, [image, axe], read(asked), false)).toMatchObject({ rule: 'move' });
       expect(await proveMove(heads(updated), [axe], read(asked), false)).toMatchObject({ rule: 'move' });
-      const routine = { ecosystem: 'npm', name: AXE, from: '4.14.0', to: '4.14.1' };
+      const routine = { ecosystem: 'npm', name: AXE, from: '4.14.0', to: '4.14.1', fixed: [] };
       expect(asked).toEqual([[docker, routine], [routine]]);
     });
 
@@ -600,7 +600,7 @@ describe('a lockfile’s move, made by the line’s pin step on main (tests 8a a
         'The scan’s move of a package in `pnpm-lock.yaml`, made by the gate on main and the same as the pull request',
     });
     // Only the move it names: the other package's stays where it is.
-    expect(asked).toEqual([[{ ecosystem: 'npm', name: '@grpc/grpc-js', from: '1.14.5', to: '1.14.7' }]]);
+    expect(asked).toEqual([[{ ecosystem: 'npm', name: '@grpc/grpc-js', from: '1.14.5', to: '1.14.7', fixed: [] }]]);
     expect(await proveApp(change({ [LOCK]: lockfile('1.14.5', '7.6.6') }), ['protobufjs'])).toMatchObject({
       rule: 'move',
     });
@@ -641,7 +641,7 @@ describe('a lockfile’s move, made by the line’s pin step on main (tests 8a a
     const asked: PinStepMove[][] = [];
     const lock = change({ [LOCK]: lockfile('1.14.5', '7.6.6') });
     expect(await proveApp(lock, ['protobufjs'], step(asked), [both])).toMatchObject({ rule: 'move' });
-    expect(asked).toEqual([[{ ecosystem: 'npm', name: 'protobufjs', from: '7.6.5', to: '7.6.6' }]]);
+    expect(asked).toEqual([[{ ecosystem: 'npm', name: 'protobufjs', from: '7.6.5', to: '7.6.6', fixed: [] }]]);
   });
 
   it('says only that the pin step failed, never its words, which may name the package', async () => {

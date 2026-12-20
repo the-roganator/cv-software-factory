@@ -310,11 +310,11 @@ export function namedStep(move: ReadMove): PinStepMove | string {
   const made = moveOf(move.repository, move);
   if (typeof made === 'string') return made;
   const { ecosystem, name, from, to } = made;
-  // None for a routine update, nor for a finding that names no fixed version: `to` stands in.
+  // Empty for a routine update, which holds no copy to a fix; none where a finding names no fixed version (`to` then).
   const fixed = move.findings.flatMap((each) =>
     each.package === name && each.fixed ? [each.fixed.split(/,\s*/)] : [],
   );
-  return { ecosystem, name, from, to, ...(move.lockfile && fixed.length ? { fixed } : {}) };
+  return { ecosystem, name, from, to, ...(move.lockfile && (fixed.length || !move.findings.length) ? { fixed } : {}) };
 }
 
 /** A release as the step names one: a version, and nothing else. */

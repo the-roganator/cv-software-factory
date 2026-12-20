@@ -464,21 +464,21 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<
   const versions = lockedVersions(before, move.name);
   if (!versions.length) throw new PinsRefused(`The lockfile resolves no ${move.name}.`, 'other');
   const fixed = move.fixed ?? [[move.to]];
-  const manifests = await manifestsOf(dir);
-  const named = manifests.some(({ json }) =>
-    PINNED_FIELDS.some((field) => typeof json[field]?.[move.name] === 'string'),
-  );
-  const own = (lock: string) =>
-    lockedVersions(lock, move.name).filter((v) => v === move.from || lineOf(v) === lineOf(move.to));
-  const imported = (lock: string) => [...new Set(importedVersions(lock, move.name).map((each) => each.version))];
-  // Already made: every copy is at or past the target, or the manifests' at it, or a parent's own each at its fix.
+  const isOwn = (v: string) => v === move.from || lineOf(v) === lineOf(move.to);
+  const own = (lock: string) => lockedVersions(lock, move.name).filter(isOwn);
+  const imported = (lock: string) =>
+    [...new Set(importedVersions(lock, move.name).map((each) => each.version))].filter(isOwn);
+  // Named where the manifests' own copy is on the move's line: a copy only a parent brings is pnpm's to place.
+  const named = imported(before).length > 0;
+  const fixedAll = (lock: string) => own(lock).length > 0 && !unfixed(own(lock), fixed).length;
+  // Already made: every copy is at or past the target, or each copy on the move's line at its fix (the manifests' at
+  // the target).
   if (versions.every((v) => compareVersions(v, move.to) >= 0)) return;
-  if (named ? imported(before).join() === move.to : own(before).length > 0 && !unfixed(own(before), fixed).length)
-    return;
+  if (fixedAll(before) && (!named || imported(before).join() === move.to)) return;
   if (!versions.includes(move.from)) {
     throw new PinsRefused(`The lockfile has ${move.name} at ${versions.join(', ')}, not at ${move.from}.`, 'other');
   }
-  for (const { path, json } of manifests) {
+  for (const { path, json } of named ? await manifestsOf(dir) : []) {
     let moved = false;
     // A peer's range says what the package works with, and pins nothing: it is never moved.
     for (const field of PINNED_FIELDS) {
@@ -512,7 +512,6 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<
         'other',
       );
     }
-    return;
   }
   // The whole move waits for an override where a copy falls short: a parent's range keeps it there.
   const short = unfixed(own(after), fixed);

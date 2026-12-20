@@ -166,12 +166,9 @@ const rangeIn = (dir: string, path = 'package.json') => JSON.parse(read(dir, pat
 const lockedIn = (dir: string) => lockedVersions(read(dir, 'pnpm-lock.yaml'), 'demo-pkg');
 
 const SHOP = { 'package.json': manifest('shop', { 'demo-parent': '^1.0.0', 'demo-pkg': '^1.0.0' }) };
-const update = (to: string): Move => ({
-  ecosystem: 'npm',
-  name: 'demo-pkg',
-  from: '1.0.0',
-  to,
-});
+// A move given no fixed versions holds each copy on its line to `to`; a routine update, given none, holds none.
+const update = (to: string): Move => ({ ecosystem: 'npm', name: 'demo-pkg', from: '1.0.0', to });
+const routine = (to: string): Move => ({ ...update(to), fixed: [] });
 
 describe('a package’s move, made by pnpm itself', { timeout: 120_000 }, () => {
   it('moves to exactly its target, every copy with it, and takes no younger release inside the range', async () => {
@@ -228,7 +225,7 @@ describe('a package’s move, made by pnpm itself', { timeout: 120_000 }, () => 
   it('leaves the copy a parent pins exactly where that parent wants it: the manifest’s copy at the target is the move made', async () => {
     const dir = await checkout(HELD);
     const before = read(dir, 'pnpm-lock.yaml');
-    await movePackage(dir, update('1.0.1'), pnpm());
+    await movePackage(dir, routine('1.0.1'), pnpm());
     expect(importedVersions(read(dir, 'pnpm-lock.yaml'), 'demo-pkg').map((each) => each.version)).toEqual(['1.0.1']);
     expect(rangeIn(dir)).toBe('^1.0.1');
     // The parent's copy is as it was, beside the manifest's: the package at two versions, and no younger one.
@@ -243,17 +240,17 @@ describe('a package’s move, made by pnpm itself', { timeout: 120_000 }, () => 
     expect(madeRefusal('pnpm-lock.yaml', before, after)).toBeUndefined();
     // Made, it is made: again writes nothing, though a copy is still at the version it moved from.
     const made = read(dir, 'pnpm-lock.yaml');
-    await movePackage(dir, update('1.0.1'), pnpm());
+    await movePackage(dir, routine('1.0.1'), pnpm());
     expect(read(dir, 'pnpm-lock.yaml')).toBe(made);
     // The same bytes on another checkout, as the review gate makes it.
     const again = await checkout(HELD);
-    await movePackage(again, update('1.0.1'), pnpm());
+    await movePackage(again, routine('1.0.1'), pnpm());
     for (const path of ['package.json', 'pnpm-lock.yaml']) expect(read(again, path)).toBe(read(dir, path));
   });
 
   it('makes a major where a parent stays on the old major: no override is asked of Martin', async () => {
     const dir = await checkout(SHOP);
-    await movePackage(dir, update('2.0.0'), pnpm());
+    await movePackage(dir, routine('2.0.0'), pnpm());
     expect(importedVersions(read(dir, 'pnpm-lock.yaml'), 'demo-pkg').map((each) => each.version)).toEqual(['2.0.0']);
     expect(rangeIn(dir)).toBe('^2.0.0');
     // `demo-parent` asks for `^1.0.0`, which admits no 2.0.0: its copy is on the old major still.

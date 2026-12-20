@@ -231,6 +231,25 @@ describe('a package’s move', () => {
     }
   });
 
+  // vitest twice: the manifest's copy, and pino's beside it.
+  const TWICE = (named: string, parents: string) => LOCK(named, parents).replaceAll('sonic-boom', 'vitest');
+
+  it('holds a manifest’s package at its target for an override where a parent keeps a copy on its line below the fix', async () => {
+    const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': TWICE('5.1.0', '5.0.5') });
+    const { pnpm } = fakePnpm(() => {});
+    const move = { ecosystem: 'npm' as const, name: 'vitest', from: '5.0.5', to: '5.1.0', fixed: [['5.0.9']] };
+    await expect(writePins(dir, move, tools(pnpm))).rejects.toMatchObject({ kind: 'override' });
+  });
+
+  it('moves a parent’s copy on another line than the manifest’s as pnpm will, the manifest left as it is', async () => {
+    const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': TWICE('5.0.5', '4.2.1') });
+    const { pnpm, runs } = fakePnpm((d) => writeFileSync(join(d, 'pnpm-lock.yaml'), TWICE('5.0.5', '4.2.2')));
+    const move = { ecosystem: 'npm' as const, name: 'vitest', from: '4.2.1', to: '4.2.2', fixed: [['4.2.2']] };
+    await writePins(dir, move, tools(pnpm));
+    expect(runs).toEqual([['update', 'vitest', '--depth', 'Infinity']]);
+    expect(JSON.parse(read(dir, 'package.json')).devDependencies.vitest).toBe('^5.0.5');
+  });
+
   /** pnpm's failure as the scan's run had it: the command line, then its report, drawn as a tree and wrapped. */
   const TRUST = Object.assign(
     new Error(

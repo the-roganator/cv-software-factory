@@ -217,7 +217,13 @@ describe('the moves the scan made with the pin step', () => {
     expect(groupKey(groupOf(behind))).toBe(groupKey(groupOf(tools)));
     expect(toolAt(MISE_LOCK, 2)).toBe('k3d');
     expect(toolAt('[settings]\nx = 1\n', 2)).toBeUndefined();
-    expect(stepOf(a, undefined)).toEqual({ ecosystem: 'npm', name: 'example-a', from: '1.0.0', to: '1.0.1' });
+    expect(stepOf(a, undefined)).toEqual({
+      ecosystem: 'npm',
+      name: 'example-a',
+      from: '1.0.0',
+      to: '1.0.1',
+      fixed: [],
+    });
     expect(stepOf(tools, MISE_LOCK)).toEqual({ ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0' });
     // A package at two versions is one move to two.
     const twice = npm(5, 'semver', '5.7.1, 7.5.1', '5.7.2, 7.5.2', 9);
@@ -226,6 +232,7 @@ describe('the moves the scan made with the pin step', () => {
       name: 'semver',
       from: '5.7.1,7.5.1',
       to: '5.7.2,7.5.2',
+      fixed: [],
     });
   });
 
@@ -241,7 +248,7 @@ describe('the moves the scan made with the pin step', () => {
       to: '1.0.1',
       fixed: [['1.0.1', '2.0.4'], ['1.0.1']],
     });
-    expect(namedStep({ ...a, clears: NONE, deadline: undefined, findings: [] })).not.toHaveProperty('fixed');
+    expect(namedStep({ ...a, clears: NONE, deadline: undefined, findings: [] })).toHaveProperty('fixed', []);
   });
 
   it('opens one pull request for the day’s lockfile moves and one for k3d’s two, each as the scan made it', async () => {
@@ -355,8 +362,8 @@ describe('the moves the scan made with the pin step', () => {
     const lock = await gate(repo, LOCK_BRANCH, scan(), () => new Map([['pnpm-lock.yaml', MOVED]]));
     expect(lock.asked).toEqual([
       [
-        { ecosystem: 'npm', name: 'example-a', from: '1.0.0', to: '1.0.1' },
-        { ecosystem: 'npm', name: 'example-b', from: '2.0.0', to: '2.0.3' },
+        { ecosystem: 'npm', name: 'example-a', from: '1.0.0', to: '1.0.1', fixed: [] },
+        { ecosystem: 'npm', name: 'example-b', from: '2.0.0', to: '2.0.3', fixed: [] },
       ],
     ]);
     expect(lock.result).toMatchObject({ rule: 'move' });

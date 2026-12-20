@@ -27,6 +27,8 @@ import {
   type ScanRun,
   watchRead,
   withoutDependabot,
+  type YoungSetUp,
+  youngStands,
 } from '../../bin/decide.ts';
 import { BIN, STATE } from '../../bin/paths.ts';
 import { TESTS, type Test } from '../../core/catalogue.ts';
@@ -97,11 +99,17 @@ export interface CampaignOptions {
    * (`dependabot-kept.ts`). It looks as the simulation starts, so each is open before the baseline's push.
    */
   dependabot?: DependabotPull[];
+  /** The virtual time the run starts at: the world's recording's by default. */
+  start?: number;
+  /** What the run's folder is named for, after its time: its tests by default. */
+  label?: string;
+  /** What a scenario changes of the world before anything reads it (a release published, an advisory staged). */
+  edit?: (world: World) => void;
   /**
-   * The world's edits a test's own baseline needs beyond the recording, made before the first scan: what a recording
-   * on that baseline would have held (X2's advisories of ejs, a package the shared baseline has not).
+   * young.ts's set-up the baseline carries (its `young.json`), for a test that stands on it (37, 38): the pre-flight
+   * reads it as the harness's does (decide.ts's `youngStands`), and the entry its pull request must take out with it.
    */
-  stage?: (world: World) => void;
+  young?: YoungSetUp;
 }
 
 export interface CampaignResult {
@@ -117,6 +125,8 @@ export interface CampaignResult {
   virtualMs: number;
   simulation: Simulation;
   joined: Joined;
+  /** Each repository's key for its scan's state, as the scratch cluster's Secret holds it for the worker. */
+  stateKeys: Map<string, Buffer>;
 }
 
 /** The world for a baseline: its folder in the state folder's `sim/worlds/`, named for both commits. */
@@ -134,12 +144,23 @@ const execGit = (cwd: string, args: string[]) => execFileSync('git', args, { cwd
 /** Runs a factory campaign of the tests named, to their verdicts. The caller stops `simulation` after. */
 export async function runFactory(options: CampaignOptions): Promise<CampaignResult> {
   const began = realNow();
+  const baseline = options.baseline ?? simBaseline();
+  const worldDir = options.world ?? worldFor(baseline);
+  const start = options.start ?? World.load(worldDir, { now: () => 0 }).data.recordedAt;
+  // The pre-flight of a test that stands on young.ts's set-up, as the harness's: staged at its rating, inside its
+  // time, built into the baseline; the lockfile's entry its pull request must take out is the day's.
+  const young: NonNullable<State['young']> = {};
   const named = options.only.map((id) => {
     const test = TESTS.find((t) => t.id === id);
     if (!test) throw new Error(`No test ${id} in the catalogue.`);
     if (test.campaign !== 'factory') throw new Error(`Test ${id} is not the factory's.`);
     if (test.proof !== 'both') throw new Error(`Test ${id} is proven by the harness alone: ${test.proof.harness}`);
-    return test;
+    if (!test.young) return test;
+    const built = execGit(baseline.factory, ['log', '--format=%s', '-40']);
+    const stands = youngStands({ id, young: test.young }, options.young, built, start);
+    if ('fault' in stands) throw new Error(`pre-flight, no verdict for ${id}: ${stands.fault}`);
+    young[id] = stands.removes;
+    return { ...test, removes: stands.removes };
   });
   // As the harness refuses a run of these tests together, so does the simulation (`notTogether`).
   const apart = notTogether(named);
@@ -147,19 +168,20 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   // The tests still watched: a test dropped with no verdict leaves this, and is reported as the harness reports it.
   const tests = [...named];
   const say = options.say ?? (() => {});
-  const baseline = options.baseline ?? simBaseline();
-  const worldDir = options.world ?? worldFor(baseline);
   const stateKeys = new Map([
     [SCRATCH.factory, randomBytes(32)],
     [SCRATCH.app, randomBytes(32)],
   ]);
   const joining = joinParts({
-    world: (clock) => World.load(worldDir, clock),
+    world: (clock) => {
+      const world = World.load(worldDir, clock);
+      options.edit?.(world);
+      return world;
+    },
     stateKeys,
     contentSeenDaysAgo: 14,
     ...(options.root ? { root: options.root } : {}),
   });
-  const start = World.load(worldDir, { now: () => 0 }).data.recordedAt;
   const simulation = await Simulation.start({
     parts: joining.parts,
     start,
@@ -174,18 +196,18 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     ...(options.dependabot ? { dependabot: options.dependabot } : {}),
   });
   const joined = joining.joined();
-  options.stage?.(joined.world);
   const repo = SCRATCH.factory;
   const iso = () => new Date(simulation.clock.now()).toISOString();
   const state: State = {
     // The harness's own form, `<start>-factory`, with the real time it began and the tests, as runs share a world's start.
-    id: `sim-${new Date(realNow()).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-factory-${options.only.length > 4 ? 'campaign' : options.only.join('-')}`,
+    id: `sim-${new Date(realNow()).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-factory-${options.label ?? (options.only.length > 4 ? 'campaign' : options.only.join('-'))}`,
     campaign: 'factory',
     only: options.only,
     limitMin: options.limitMin ?? 120,
     flags: options.lightsOut ? ['--lights-out'] : [],
     seen: {},
     held: { at: iso() },
+    ...(Object.keys(young).length ? { young } : {}),
   };
   const watch = observer(simulation.reader);
 
@@ -319,6 +341,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     virtualMs: simulation.clock.now() - start,
     simulation,
     joined,
+    stateKeys,
   };
   keep(result);
   return result;

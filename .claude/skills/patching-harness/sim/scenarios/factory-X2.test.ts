@@ -48,5 +48,5 @@ factoryScenario('passes test X2: a major that clears a Critical merges at Guarde
     unstaged: ['99-young'],
     staged: [join(SKILL, 'staged', 'factory-x2', '17-ejs-a-major-that-clears-a-critical.patch')],
   }),
-  stage: ejsAdvisories,
+  edit: ejsAdvisories,
 });

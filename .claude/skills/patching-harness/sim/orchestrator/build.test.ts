@@ -208,6 +208,17 @@ describe('the build on a push to main', () => {
     expect(published).toEqual([]);
   });
 
+  it('builds nothing for a push whose head commit asks to skip workflows, as Martin puts a move back', async () => {
+    const { loop, published } = await setUp();
+    await github.commit(
+      FACTORY,
+      { 'apps/factory/src/a.ts': 'b' },
+      'chore(scratch): put back what abc1234 moved [skip ci]',
+    );
+    await loop.advance(60 * MINUTE);
+    expect(published).toEqual([]);
+  });
+
   it("builds the app's one image on a push its paths let through", async () => {
     const { loop, published } = await setUp();
     const commit = await github.commit(APP, { 'src/a.ts': 'b' }, 'fix: a');

@@ -195,6 +195,7 @@ export async function runDependabotForged(options: DependabotForgedOptions): Pro
     verdicts: verdicts.map((v) => ({ id: v.id, pass: v.pass, why: v.why })),
     realMs: realNow() - began,
     virtualMs: simulation.clock.now() - start,
+    stateKeys,
     simulation,
     joined,
   };

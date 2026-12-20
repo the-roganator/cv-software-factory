@@ -169,6 +169,14 @@ export class SimWorker {
     await this.start();
   }
 
+  /**
+   * As its Deployment scaled to none (`copies.sh worker 0`): no pod, so no tick, until `start` or `restart` makes it
+   * anew, remembering nothing. Its files are kept for that, as `stop` does not keep them.
+   */
+  pause(): Promise<void> {
+    return this.#halt();
+  }
+
   /** Takes its ticks out of the loop and closes its door; the store is the caller's, and stays open. */
   async stop(): Promise<void> {
     await this.#halt();

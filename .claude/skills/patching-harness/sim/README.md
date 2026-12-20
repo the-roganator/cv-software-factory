@@ -29,7 +29,7 @@ read from it. A test either runs in both, or says why only the harness can prove
 | `world/` | Everything outside GitHub the scan and the pin step ask: image registries, chart repositories, npm, Node's release index and vulnerability database, tools' releases, k3s's releases, and the advisories. A world is recorded once from the real thing for a baseline, and a scenario changes it (a release published, an advisory staged, a host that stops answering). The fake tools (Trivy, Syft, cosign, crane, Helm, mise's downloads) answer from it. |
 | `runner/` | GitHub Actions: the workflow files themselves, read and run (triggers, `needs`, `if`, outputs, `env`, permissions as token scopes, environments and their secrets, concurrency), each `run:` step by bash, and the few actions the workflows use, done natively. The gateway, the preload and the shims are here. |
 | `orchestrator/` | The virtual clock, the event loop, the GitHub worker in-process, the checks that are not the scan's or the gate's (verdicts a scenario sets), the build of our images, and the cluster: what is deployed is what `main`'s pins say once its deploy has merged. |
-| `scenarios/` | One for each test the simulation runs, from the core's catalogue: a factory campaign as the harness runs one (`campaign.ts`), judged by the core. |
+| `scenarios/` | One for each test the simulation runs, from the core's catalogue: a factory campaign as the harness runs one (`campaign.ts`), judged by the core; batch D's three phases on one reset, 26 among them (`batch-d.ts`), read and watched by the core's `phases.ts` as `confirm.sh` reads and watches them; and `stale-issue.sh`'s case for 31 and 32 (`stale.ts`), judged by the core's `stale.ts`. |
 | `join.ts` | The parts joined: it makes the fake GitHub, the world and the runner, and adapts each to what the orchestrator asks (`orchestrator/needs.ts`). No part names another's constructor. |
 | `baseline.ts` | The code a scenario runs: the harness's built baseline with the code under test on top. |
 
@@ -43,7 +43,10 @@ workers' logs; a campaign given a `root` keeps its bare repositories and every j
 
 A test alone takes four to six minutes of real time, the most of it the scans and pin steps, which run for real; the
 whole factory campaign (`factory-campaign.test.ts`, every factory test a harness run has by default that the
-simulation proves) about twelve, where the harness takes hours. `make sim` runs every scenario file side by side.
+simulation proves) about twelve, where the harness takes hours; batch D's three phases (`factory-D.test.ts`) about
+thirteen, the most of it its two scans. `stale-issue.sh`'s case, which the harness runs in about an hour, takes about
+twelve for 31 on the shared baseline (`factory-31.test.ts`) and twenty for 32 on its own (`factory-32.test.ts`), which
+puts the merge back and scans twice more. `make sim` runs every scenario file side by side.
 
 ## How it is joined, and what was decided
 
@@ -107,6 +110,21 @@ has every one of, and Dependabot answers nothing asked of it.
 harness's built baseline. Its world is the shared baseline's recording, which answers every npm request ejs's move
 makes, but whose advisories hold none of ejs's, as that baseline has no ejs: the two the staged patch names are put
 in, as Trivy's database has them (`scenarios/factory-X2.test.ts`).
+
+**Young releases (35 to 38).** The harness stands these on a real release of the day, which `bin/young.ts` picks and
+stages as a local patch. Here the pick is the same functions' over the world's npm at the clock (`young.ts`'s
+`pickOn`), and its set-up, `99-young`, is written against the built baseline with the built one's own left out
+(`simBaseline`'s `unstaged`), so a release is young by the world's word: a recorded one at its age at the clock, or one
+a scenario publishes at a chosen time (`world/scenario.ts`'s `npmReleaseAged`). The checkout installs offline from the
+Mac's pnpm store, so a pin is a release the store holds, and its lockfile entry is written from the world's record of
+it, as pnpm writes one of a release with no dependency (`young.test.ts`). A test whose releases do not fit the
+recording's own time starts its clock on an earlier day of the recording: 36, whose pin must be the newest release and
+under seven days old, which none the store holds is at the recording's time, and 37, whose day a day earlier keeps
+Playwright's young release out of its pull request. Kyverno's chart index is served as recorded on such a day, as it
+dates every version at the day it was written again. Each line is young.ts's own verdict on what the simulation reads
+where young.ts reads the copy, the cluster and npm (`scenarios/young.ts`). 35 stands beside test 15's campaign,
+watched until the pin watch's pass has opened what it opens, and judges its own line alone, as the harness's `held`
+does; 36 is 15's line and `locked`'s; 37 and 38 are the core's line and `moved`'s.
 
 ## The contract between the parts
 

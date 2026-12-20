@@ -328,18 +328,28 @@ describe('a push through the gateway', () => {
   });
 });
 
-describe('the rulesets', () => {
-  it('updates a ruleset by the fields given, as `rulesets.sh` sends enforcement alone', async () => {
-    const martin = w.gh.as('mrogan');
-    const [first] = (await martin('GET', `/repos/${FACTORY}/rulesets`)).body as { id: number }[];
-    const path = `/repos/${FACTORY}/rulesets/${first?.id}`;
-    const before = (await martin('GET', path)).body as Record<string, unknown>;
-    expect(before.enforcement).toBe('active');
-    expect((await martin('PUT', path, { enforcement: 'disabled' })).status).toBe(200);
-    const after = (await martin('GET', path)).body as Record<string, unknown>;
-    expect(after).toMatchObject({ name: before.name, target: before.target, enforcement: 'disabled' });
-    expect(after.rules).toEqual(before.rules);
-    expect((await martin('PUT', path, { name: '' })).status).toBe(422);
+describe('a ruleset updated', () => {
+  it('takes the fields it is given and keeps the rest, as rulesets.sh turns a ruleset off and on', async () => {
+    const as = w.gh.as('mrogan');
+    const made = (
+      await as('POST', `/repos/${FACTORY}/rulesets`, {
+        name: 'main',
+        target: 'branch',
+        enforcement: 'active',
+        conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } },
+        rules: [{ type: 'deletion' }],
+      })
+    ).body as { id: number };
+    const off = await as('PUT', `/repos/${FACTORY}/rulesets/${made.id}`, { enforcement: 'disabled' });
+    expect(off.status).toBe(200);
+    expect(off.body).toMatchObject({
+      name: 'main',
+      target: 'branch',
+      enforcement: 'disabled',
+      rules: [{ type: 'deletion' }],
+    });
+    const named = await as('PUT', `/repos/${FACTORY}/rulesets/${made.id}`, { name: 7 });
+    expect(named.status).toBe(422);
   });
 });
 

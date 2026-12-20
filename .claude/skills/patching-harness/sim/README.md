@@ -23,13 +23,66 @@ read from it. A test either runs in both, or says why only the harness can prove
 
 ## The parts
 
-| Folder | What it is |
+| Part | What it is |
 |---|---|
 | `github/` | GitHub: repositories as real bare git repositories on disk, and around them pull requests, reviews, checks, labels, issues and comments, the merge queue, rulesets, Actions' runs, jobs and artifacts, code scanning (SARIF in, alerts out), installation tokens, and Dependabot as an actor a scenario drives. REST and GraphQL, as far as the code calls them, each answer in GitHub's own shape. |
 | `world/` | Everything outside GitHub the scan and the pin step ask: image registries, chart repositories, npm, Node's release index and vulnerability database, tools' releases, k3s's releases, and the advisories. A world is recorded once from the real thing for a baseline, and a scenario changes it (a release published, an advisory staged, a host that stops answering). The fake tools (Trivy, Syft, cosign, crane, Helm, mise's downloads) answer from it. |
 | `runner/` | GitHub Actions: the workflow files themselves, read and run (triggers, `needs`, `if`, outputs, `env`, permissions as token scopes, environments and their secrets, concurrency), each `run:` step by bash, and the few actions the workflows use, done natively. The gateway, the preload and the shims are here. |
 | `orchestrator/` | The virtual clock, the event loop, the GitHub worker in-process, the checks that are not the scan's or the gate's (verdicts a scenario sets), the build of our images, and the cluster: what is deployed is what `main`'s pins say once its deploy has merged. |
-| `scenarios/` | One for each test the simulation runs, from the core's catalogue. |
+| `scenarios/` | One for each test the simulation runs, from the core's catalogue: a factory campaign as the harness runs one (`campaign.ts`), judged by the core. |
+| `join.ts` | The parts joined: it makes the fake GitHub, the world and the runner, and adapts each to what the orchestrator asks (`orchestrator/needs.ts`). No part names another's constructor. |
+| `baseline.ts` | The code a scenario runs: the harness's built baseline with the code under test on top. |
+
+## Running it
+
+`make sim` runs every scenario (`ARGS=<file>` for one), against a Postgres of its own, as the store's tests do. A
+scenario needs the harness's built baseline (`bin/copies.sh build`, the state folder's `work/`) and a world recorded
+for it (`world/record.ts`, into the state folder's `sim/worlds/<factory>-<app>/`). Each run is kept in the state
+folder's `sim/runs/<id>/`: its verdict lines, its `state.json` (the harness's shape), every workflow run's log and the
+workers' logs.
+
+## How it is joined, and what was decided
+
+**Which code runs.** Every scenario runs the code under test with the copies' names, everywhere. `baseline.ts` takes
+this checkout's diff against the `main` it starts from (tracked files as they stand, the harness's own folder left out,
+as the copies never run it), renames it as `copies.sh` renames a baseline (`bin/rename.pl`, then `bin/cluster.pl`; the
+lockfile as it is), and commits it on the factory's built baseline, dated as the baseline is, so one diff is one commit.
+That checkout, its dependencies installed from pnpm's store alone, is kept in the state folder's `sim/product/`, and is
+both what the fake GitHub's factory repository is made from and what the simulation's own process loads (the GitHub
+worker, the line), so the workflows, the worker and the catalogue all name the copies and the scratch App. A diff that
+does not apply to the baseline is refused, naming the files: build a baseline from the `main` the branch starts from.
+
+**The checks.** The runner runs every workflow a scenario's events start, and stubs the jobs `runner/stubs.ts` names;
+each stubbed job's conclusion is the scenario's verdict (`orchestrator/checks.ts`), and the runner posts its check, so
+every required check is posted once, by the job that posts it on GitHub (`orchestrator/checks.test.ts` holds the
+rulesets' required checks to the workflows' jobs). The lockfile scans, `pull-request.yml` and `review.yml` run for
+real.
+
+**Toolchain moves.** mise downloads nothing. `mise exec <tool>@<version>` runs the world's shim for a tool the world
+answers for (pnpm, Helm…), whatever the version, and for any other tool (Node, k3d) the Mac's own install of that
+version, put first on `PATH`; a version the Mac lacks fails, naming it, rather than running another in its place
+(`world/tools/mise.ts`). The workflows' only `mise exec` of a version is pnpm's; a move of Node or k3d (14b, 29, 30) is
+made by `mise lock`, which the world answers from its releases, and the steps after it run the Mac's mise tools.
+
+**Bash.** GitHub's runners have bash 5; this Mac has only `/bin/bash` 3.2, and neither mise nor Homebrew gives it
+another. The runner runs every step on 3.2, and the drift test refuses any step that runs for real (here, or in the
+app's baseline) and uses what bash 4 or 5 added (`runner/bash.ts`), so the steps stay within what both run alike.
+
+**Environment secrets in a called workflow.** GitHub's documentation for reusable workflows: a job of a called
+workflow that names an `environment` gets that environment's secret only if the caller passes it, by name or with
+`secrets: inherit` ("The caller workflow must still pass the secret"); a secret the caller does not pass is empty, with
+no error; and where an environment's secret has a repository secret's name, the environment's wins. The runner does
+exactly that (`runner/runner.ts`, a called workflow's secrets), and the workflows pass `SCAN_STATE_KEY` and
+`REVIEW_APP_PRIVATE_KEY` by name for it. Which repository's environment a called job reads when the workflow is in
+another repository the documentation does not say; the runner reads the caller's, the repository the run is in.
+
+**GitHub's command line.** The real `gh` is a Go binary that honours only the refusing proxy, so the runner's own `gh`
+(`runner/gh-cli.ts`) answers `gh api` and `gh run download` from the fake, as the workflows and the harness's forge
+call them.
+
+**The forgeries.** The harness's own forge (`bin/forge.ts`) makes them, unchanged, in a process fenced as a step is:
+its reads through that `gh` as Martin's login, the registry through the world's crane, and its writes to the fake as
+the scratch App, whose key the fake made for the run and a `security` of the scenario's own hands it.
 
 ## The contract between the parts
 
@@ -42,9 +95,11 @@ router calls the handler; a child process reaches it through the gateway (`runne
 handler is refused with a 599 that names it.
 
 **Time.** One `SimClock` (`orchestrator/clock.ts`): `now(): number`, moved only by the event loop. Every fake is given it
-and never reads `Date.now()` itself. A child process gets `SIM_CLOCK_OFFSET_MS`, the virtual time less the real time as
-it starts, and the preload moves its `Date` by that. A commit the fakes make is dated by the clock. npm's answers are
-moved by the same offset, so pnpm, which reads the real clock, sees each release as old as the simulation says.
+and never reads `Date.now()` itself; in the simulation's own process `Date` reads it too (`fakeDate`), so the real time
+is taken from `performance` where a part needs it. A child process gets `SIM_CLOCK_OFFSET_MS`, the virtual time less
+the real time as it starts, and the preload moves its `Date` by that. A commit the fakes make is dated by the clock.
+npm's answers are the world's own, in virtual time, never moved: pnpm is given the clock's time as its
+`--config.reference-time`, so it reads each release's age as the simulation says it is.
 
 **Git.** `github/` keeps repository `owner/name` at `<run>/git/owner/name.git`. A child process reaches it by
 `https://github.com/owner/name` through `GIT_CONFIG_COUNT`'s `url.file://<run>/git/.insteadOf=https://github.com/`, and

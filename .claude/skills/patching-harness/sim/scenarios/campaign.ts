@@ -11,16 +11,18 @@
  * simulation's `Reader`, then `verdict`, into the same `State` and the same lines. The parts of the harness's run loop
  * a test here needs are written again below, from the same decisions (`../../bin/decide.ts`).
  */
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import type { Database } from '../../../../../packages/store/test/postgres.ts';
 import { markOf, notListed, pickScan, type ScanRun } from '../../bin/decide.ts';
-import { STATE } from '../../bin/paths.ts';
+import { BIN, STATE } from '../../bin/paths.ts';
 import { TESTS, type Test } from '../../core/catalogue.ts';
 import { observer } from '../../core/observe.ts';
-import { fileOf, type Scan, type State } from '../../core/state.ts';
+import { fileOf, pinWatchNames, type Scan, type State, scanNeeds } from '../../core/state.ts';
 import { decidedHeld, printed, verdict, verdictSoFar, workerWaits } from '../../core/verdict.ts';
 import { type SimBaseline, simBaseline } from '../baseline.ts';
 import { type Joined, joinParts } from '../join.ts';
@@ -82,6 +84,7 @@ function appCommit(baseline: SimBaseline): string {
   return execGit(baseline.app, ['rev-parse', 'HEAD']);
 }
 
+const run = promisify(execFile);
 const execGit = (cwd: string, args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 
 /** Runs a factory campaign of the tests named, to their verdicts. The caller stops `simulation` after. */
@@ -123,7 +126,8 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   const repo = SCRATCH.factory;
   const iso = () => new Date(simulation.clock.now()).toISOString();
   const state: State = {
-    id: `sim-${iso().replace(/[-:]/g, '').slice(0, 13)}Z-factory`,
+    // The harness's own form, `<start>-factory`, with the real time it began and the tests, as runs share a world's start.
+    id: `sim-${new Date(realNow()).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-factory-${options.only.join('-')}`,
     campaign: 'factory',
     only: options.only,
     limitMin: options.limitMin ?? 120,
@@ -143,7 +147,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   say(`scan ${first.id}, the baseline's push's, with no state: ${first.moves?.length ?? 'no'} moves`);
   if (!first.moves) say(describeRun(joined, first.id));
 
-  const needed = [...new Set(tests.flatMap((t) => [...t.moves, ...(t.needs ?? [])]))];
+  const needed = scanNeeds(tests);
   if (notListed(needed, fileOf(first)).length) {
     state.scan0 = first;
     const before = new Set(joined.runsOf(repo, 'vulnerabilities.yml').map((r) => r.id));
@@ -160,9 +164,30 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   const lacking = notListed(needed, fileOf(state.scan1));
   if (lacking.length) say(`scan ${state.scan1.id} lacks the move of ${lacking.join(', ')}`);
 
+  // The forgeries, once the scan they copy is in, each by the harness's own forge, told that scan.
+  for (const test of tests) {
+    if (test.pr.by !== 'forged') continue;
+    const made = await forge(joined, repo, test.pr.forge, state.scan1.id);
+    state.forged = {
+      ...state.forged,
+      [test.id]: made.landed
+        ? { landed: String(made.landed) }
+        : made.refused
+          ? { refused: String(made.refused) }
+          : { number: Number(made.number), head: String(made.head) },
+    };
+    say(
+      made.number
+        ? `forged ${test.id}: #${made.number} at ${String(made.head).slice(0, 7)} (${made.forged?.what ?? ''})`
+        : `forging ${test.id}: ${String(made.refused ?? made.landed).slice(0, 200)}`,
+    );
+  }
+
   // The pin watch given the run's moves, and started again so it reads the scan now.
   simulation.worker.watchOnly(pinWatchNames(tests).join(','));
   await simulation.kick();
+  state.kickedAt = iso();
+  state.workerPollS = simulation.worker.config.pollMs / 1000;
   state.held = { at: state.held?.at ?? iso(), released: iso() };
   state.startedAt = iso();
   say(`the clock starts at scan ${state.scan1.id}, ${state.scan1.createdAt}`);
@@ -170,8 +195,13 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   // The watch: nobody touches anything until each test is done, or the limit.
   const deadline = Date.parse(state.scan1.createdAt) + state.limitMin * MINUTE;
   const mustHold = (t: Test) => Boolean(t.mustNot || t.major);
+  // As the harness's watch: one read from the scans alone (28) holds nothing; one read from the scan's run (19) is done
+  // once it passes so far; a hold once it is decided; an issue five minutes after it stands alone; the rest deployed.
   const done = (t: Test, waits: Map<string, string>) => {
     const seen = state.seen[t.id];
+    if (t.waits) return true;
+    if (t.unread) return verdictSoFar(state, t);
+    if (state.forged?.[t.id]?.refused || state.forged?.[t.id]?.landed) return true;
     if (mustHold(t)) return decidedHeld(state, t, waits);
     if (t.issue)
       return (
@@ -255,9 +285,47 @@ function keep(result: CampaignResult): void {
   );
 }
 
-/** The names the pin watch is told, as the harness writes `PIN_WATCH_ONLY`: each test's moves and those it needs. */
-function pinWatchNames(tests: Test[]): string[] {
-  return [...new Set(tests.flatMap((t) => [...t.moves, ...(t.needs ?? []), ...(t.alsoTakes ?? [])]))];
+/** What the forge says it made: its pull request and head, or GitHub's refusal of the push. */
+interface Forged {
+  number?: number;
+  head?: string;
+  refused?: string;
+  landed?: string;
+  forged?: { what?: string };
+}
+
+/**
+ * The harness's forge (`../../bin/forge.ts`), run as the harness runs it, in a process the simulation fences as a step:
+ * its reads through the runner's `gh` as Martin's login, its registry through the world's crane, its writes through
+ * `fetch` to the fake GitHub as the scratch App, whose key a `security` of the scenario's own hands it, as the
+ * Keychain hands the harness the real scratch App's. The key is the fake GitHub's, made for the run.
+ */
+async function forge(joined: Joined, repo: string, test: string, scan: number): Promise<Forged> {
+  const shims = mkdtempSync(join(tmpdir(), 'sim-forge-'));
+  try {
+    const key = Buffer.from(joined.github.apps.factory.privateKey).toString('base64');
+    writeFileSync(
+      join(shims, 'security'),
+      `#!/bin/sh\n# The Keychain's scratch App key, as the fake GitHub made it.\nprintf '%s\\n' '${key}'\n`,
+      {
+        mode: 0o700,
+      },
+    );
+    const env = joined.runner.toolEnvironment(`forge-${test}`, repo, { GH_TOKEN: joined.github.tokenFor('mrogan') }, [
+      shims,
+    ]);
+    const { stdout } = await run('node', [join(BIN, 'forge.ts'), test, '--scan', String(scan)], {
+      cwd: BIN,
+      env,
+      timeout: 5 * MINUTE,
+      maxBuffer: 64 * 1024 * 1024,
+    }).catch((error: { stderr?: string; message: string }) => {
+      throw new Error(`The forge could not make ${test}: ${(error.stderr || error.message).trim().slice(-1500)}`);
+    });
+    return JSON.parse(stdout.slice(stdout.indexOf('{'))) as Forged;
+  } finally {
+    rmSync(shims, { recursive: true, force: true });
+  }
 }
 
 type RunOf = ReturnType<Joined['runsOf']>[number];

@@ -28,6 +28,7 @@ import { type RunDetail, Runner } from './runner/index.ts';
 import { RELEASE_PATH, releasesApi } from './world/hosts/releases.ts';
 import type { Contents } from './world/model.ts';
 import { parseReference } from './world/oci.ts';
+import { signerOnMain } from './world/tools/cosign.ts';
 import { spdxOf } from './world/tools/trivy.ts';
 import type { World } from './world/world.ts';
 
@@ -121,12 +122,14 @@ export function joinParts(options: JoinOptions): {
       token: (login) => github.tokenFor(login === 'martin' ? MARTIN.login : 'dependabot[bot]'),
       emit: (event) => emitOf(github, event),
       push: (login, repo, clone, refspec) =>
-        pushFrom(clone, repo, refspec, {
-          gitRoot: join(root, 'git'),
-          gateway: runner.gateway.url,
-          gatewayToken: runner.gateway.token,
-          token: github.tokenFor(login === 'martin' ? MARTIN.login : 'dependabot[bot]'),
-        }),
+        pushFrom(
+          clone,
+          repo,
+          refspec,
+          runner.toolEnvironment('push', repo, {
+            SIM_GIT_TOKEN: github.tokenFor(login === 'martin' ? MARTIN.login : 'dependabot[bot]'),
+          }),
+        ),
       gitDir: (repo) => github.gitDir(repo),
       onEvent: (listener) => github.onEvent(listener),
       jobToken: (repo, permissions, runId) => github.jobToken(repo, permissions, runId),
@@ -244,33 +247,14 @@ export function following(
 }
 
 /**
- * `git push https://github.com/<repo> <refspec>` from a clone, with a login's token: the bare repository read for
- * GitHub's URL, and its hooks reaching the fake through the gateway, so the push meets the rulesets as on GitHub and
- * is said as a `push` event. Run asynchronously: the hooks ask this process, which must be free to answer.
+ * `git push https://github.com/<repo> <refspec>` from a clone, with a login's token, in a process fenced as a step is
+ * (the runner's `toolEnvironment`): the bare repository read for GitHub's URL, and its hooks reaching the fake through
+ * the gateway, so the push meets the rulesets as on GitHub and is said as a `push` event. Run asynchronously: the
+ * hooks ask this process, which must be free to answer.
  */
-async function pushFrom(
-  clone: string,
-  repo: string,
-  refspec: string,
-  how: { gitRoot: string; gateway: string; gatewayToken: string; token: string },
-): Promise<void> {
+async function pushFrom(clone: string, repo: string, refspec: string, env: Record<string, string>): Promise<void> {
   try {
-    await run('git', ['-C', clone, 'push', '--quiet', `https://github.com/${repo}`, refspec], {
-      env: {
-        PATH: process.env.PATH ?? '/usr/bin:/bin',
-        HOME: process.env.HOME ?? '',
-        GIT_CONFIG_NOSYSTEM: '1',
-        GIT_CONFIG_GLOBAL: '/dev/null',
-        GIT_CONFIG_COUNT: '1',
-        GIT_CONFIG_KEY_0: `url.file://${how.gitRoot}/.insteadOf`,
-        GIT_CONFIG_VALUE_0: 'https://github.com/',
-        GIT_ALLOW_PROTOCOL: 'file',
-        GIT_TERMINAL_PROMPT: '0',
-        SIM_GATEWAY: how.gateway,
-        SIM_TOKEN: how.gatewayToken,
-        SIM_GIT_TOKEN: how.token,
-      },
-    });
+    await run('git', ['-C', clone, 'push', '--quiet', `https://github.com/${repo}`, refspec], { env });
   } catch (error) {
     const said = String((error as { stderr?: unknown }).stderr ?? error).trim();
     throw new Error(`git push ${refspec} to ${repo} was refused: ${said}`);
@@ -324,17 +308,11 @@ function worldPort(world: World): OrchestratorWorld {
         node,
         revision: image.commit,
         sboms: [spdxOf(contents, node, name, image.created)],
-        ...(image.signedOnMain
-          ? {
-              signer: {
-                identity: `https://github.com/${owner}/.github/workflows/build.yml@refs/heads/main`,
-                issuer: 'https://token.actions.githubusercontent.com',
-                workflowRepository: owner,
-                workflowRef: 'refs/heads/main',
-                workflowSha: image.commit,
-              },
-            }
-          : {}),
+        labels: {
+          'org.opencontainers.image.title': name,
+          'org.opencontainers.image.source': `https://github.com/${owner}`,
+        },
+        ...(image.signedOnMain ? { signer: signerOnMain(owner, image.commit) } : {}),
       });
       return made.digest;
     },

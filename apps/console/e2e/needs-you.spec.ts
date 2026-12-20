@@ -45,11 +45,9 @@ test('Martin answers a card, which moves to Answered today, and gives his passke
   await enrolThroughTheDoor(page, await harness.code());
   await page.goto('/?motion=off');
   await expect(panel(page).getByRole('heading', { level: 2 })).toHaveText('Needs you');
-  // Nine holds, #1294's flag and Patching's card. #1321's deploy moves by itself, its checks running: nothing of it is
-  // his, so it has no card here, and its row on the line and its sheet say where it stands.
-  await expect(panel(page).locator('.count-attn')).toHaveText('11 waiting');
-  await expect(panel(page).locator('.need')).toHaveCount(11);
-  await expect(card(page, '1321')).toHaveCount(0);
+  // Eight holds, #1294's flag and Patching's card.
+  await expect(panel(page).locator('.count-attn')).toHaveText('10 waiting');
+  await expect(panel(page).locator('.need')).toHaveCount(10);
 
   await test.step('Approving the planner’s question asks for nothing', async () => {
     const question = card(page, '1300');
@@ -141,30 +139,15 @@ test('Martin answers a card, which moves to Answered today, and gives his passke
 test('a visitor sees what waits on Martin, read only, and not his words on a visitor’s report', async ({ page }) => {
   await page.goto('/?motion=off');
   await expect(panel(page).getByRole('heading', { level: 2 })).toHaveText('Waiting on Martin');
-  // Three of the samples' nine holds that wait on him Martin answered above; #1294's flag and Patching's card wait too.
-  await expect(panel(page).locator('.count-attn')).toHaveText('8 waiting');
+  // Three of the samples' eight holds that wait on him Martin answered above; #1294's flag and Patching's card wait too.
+  await expect(panel(page).locator('.count-attn')).toHaveText('7 waiting');
   const review = card(page, '1323');
   await expect(review.locator('.kick b')).toHaveText('Held by review');
   await expect(review.locator('.ro')).toHaveText(['Approve', 'Answer in words', 'Back to the planner', 'Reject']);
   await expect(review).toContainText('Martin answers, signed in');
   // It speaks of Martin, where his own card speaks to him.
   await expect(review).toContainText('Sends it back to the coder, with Martin’s words as the reason.');
-  await expect(card(page, '1335').locator('.kick b')).toHaveText('Waiting for Martin’s merge');
   await expect(panel(page).getByRole('button', { name: 'Approve' })).toHaveCount(0);
-  // A deploy moving by itself waits on nobody: no card here, and its sheet has it, headed for what it is.
-  await expect(card(page, '1321')).toHaveCount(0);
-  await page.goto('/?motion=off&item=1321&sheet');
-  const deploy = page.getByRole('dialog').locator('.sheet-moving');
-  await expect(deploy.getByRole('heading', { level: 3 })).toHaveText('Waiting for its deploy');
-  await expect(deploy.locator('.need')).not.toHaveClass(/ruled/);
-  await expect(deploy.locator('.kick b')).toHaveText('Its deploy’s checks are running');
-  // It takes only his rejection: approving or words would leave it waiting just the same.
-  await expect(deploy.locator('.ro')).toHaveText(['Reject']);
-  // A sample's deploy pull request never existed: the card names it, and links nowhere.
-  await expect(deploy.locator('.way .way-words')).toHaveText('Deploy');
-  await expect(deploy.locator('.way .toolmark-github')).toBeVisible();
-  await expect(deploy.getByRole('link')).toHaveCount(0);
-  await page.goto('/?motion=off');
   // His words on the visitor's suggestion stay his; his approval of the planner's question is public.
   const today = panel(page).locator('.answered');
   await expect(today).toContainText(

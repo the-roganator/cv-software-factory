@@ -118,7 +118,7 @@ describe('the samples', () => {
     expect(new Set(dry.map((event) => event.work_item))).toEqual(new Set(['1310']));
   });
 
-  it('end with a canary in flight, and a merge waiting for Martin’s deploy', () => {
+  it('end with a canary in flight, and no merge waiting for Martin’s deploy', () => {
     const last = of('release.started').at(-1);
     const ended = published.filter(
       (event) =>
@@ -131,7 +131,7 @@ describe('the samples', () => {
       (hold) =>
         !published.some((e) => e.type === 'release.started' && e.work_item === hold.work_item && e.seq > hold.seq),
     );
-    expect(waiting.map((hold) => hold.work_item)).toEqual(['1321']);
+    expect(waiting.map((hold) => hold.work_item)).toEqual([]);
   });
 
   it('look at the canary in flight about once a minute, the journeys on their own, each recorded after it ended', () => {

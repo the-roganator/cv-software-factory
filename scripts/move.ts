@@ -1,32 +1,14 @@
 /**
- * A move (spec 4.3): whether a pull request is exactly the scan's moves and nothing else. The review gate passes one as
- * `move`, or as `major` when one of its moves crosses a major and clears no Critical by Trivy's own rating, whatever the
- * publisher's (`namedMajor`, scripts/review-routing.ts); a routine update across a major, which clears nothing, among
- * them.
+ * A move (spec 4.3): whether a pull request is exactly the scan's moves and nothing else, which the review gate passes
+ * as `move`, or as `major` when one crosses a major and clears no Critical by Trivy's own rating (`namedMajor`). The
+ * gate makes the moves the description names (github/made.ts's `namedMark`), each a move of main's newest scan
+ * (`namedMoves`), itself on the pull request's base, as the one who makes it makes it: a pin's line by the pin watch's
+ * own edit (`editAt`), anything else by the pin step (`MoveIO.derive`, scripts/derive.ts). It then compares the result
+ * with what the merge makes, file by file, byte for byte.
  *
- * The gate takes the moves the daily scan of `main` asked for (`ScanMove`: the day's moves in the state the scan
- * sealed, read by scripts/moves.ts), makes them itself on the pull request's base, main's tip (for the merge queue's
- * commit, the commit it was made on), and compares the result with what the merge makes, file by file, byte for byte.
- * Each move is made as the one who makes it makes it:
- *
- * - a pin's line, by the pin watch's own edit (`editAt`): an image's tag and digest, a chart's version, k3s's release.
- *   The line the scan named must be the move's own pin on main's tip still (`edit`), and one line is one move's: a
- *   line main has since given another pin, or that two moves name, is refused, never written;
- * - a lockfile's package, each image that brings another pin with it (the Node it runs, or its library: `bringsPins`),
- *   and anything mise pins, by the pin step (apps/runner/src/pins.ts's `writePins`), run on main's tip with this
- *   repository's pnpm and mise (scripts/derive.ts): the derivation, in `MoveIO.derive`. It is what the scan ran to make
- *   the moves the pin watch commits, in the same order (github/made.ts).
- *
- * The moves are those the pull request's description names (github/made.ts's `namedMark`), which only the factory's
- * App's pull request is asked for (scripts/review-gate.ts): every name must be a move of main's newest scan (`namedMoves`).
- * Anything that differs is refused, and the reason says where: a line no move writes, a pin left unmoved, a version or
- * digest other than the scan's, a file added, removed, renamed or changed in mode, anything under `.github/`, and a
- * move the scan gave to no one to make (`unmade`: the lanes `issue` and `none`), which waits for Martin. What a
- * lockfile's move withholds (its package and versions) is never said: its name is the public list's, and a file the
- * derivation writes is named by its line alone.
- *
- * Every fact the verdict names comes from the scan's move, never from the pull request: where its pins are, what it
- * moves to, whether it crosses a major, and what it clears. The description only picks which of the run's moves.
+ * Anything that differs is refused, saying where but never what a lockfile's move withholds; so is a line main has
+ * since given another pin, or two moves name, anything under `.github/`, and a move in the lanes `issue` or `none`.
+ * Every fact the verdict names is the scan's: the description only picks which of the run's moves.
  */
 
 import { madeByStep, namedMajor, stepOf } from '../apps/factory/src/github/made.ts';

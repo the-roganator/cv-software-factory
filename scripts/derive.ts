@@ -1,25 +1,14 @@
 /**
- * The pin step's derivation of moves (apps/runner/src/pins.ts's `writePins`), on a checkout of a commit, in GitHub's
- * runners: the one way a lockfile's package, a tool mise pins, and an image that brings another pin, are made, for the
- * two that make them there. The scan (scripts/pins.ts) makes them on the commit it scanned, and the pin watch commits
- * what it made. The review gate (scripts/moves.ts) makes them again on main's tip and compares.
+ * The pin step's derivation of moves (apps/runner/src/pins.ts's `writePins`) on a checkout of a commit: the scan
+ * (scripts/pins.ts) makes them on the commit it scanned, and the review gate (scripts/moves.ts) makes them again on
+ * main's tip and compares. Both run it with this repository's own pnpm and mise, each in an environment of its own with
+ * no token, key, script or pnpmfile, so the same move on the same files writes the same bytes in either; a read-only
+ * token, where given, goes only on the step's own requests to GitHub's API (`moveTool`).
  *
- * Both run it with this repository's own tools: the pnpm its mise.lock holds, found by mise from this checkout and
- * never from the one derived on, and the mise every workflow installs at one release (scripts/toolchain.test.ts), so
- * the same move on the same files writes the same bytes in either. Each runs in an environment of its own (`PATH`, a
- * home, and mise told to trust the checkout's own `mise.toml`): no token, no key, no script, no pnpmfile. The job's
- * read-only token, where it is given one, goes only on the step's own requests to GitHub's API (a tool's releases,
- * `moveTool`), so they are held to the token's rate rather than the runner's address's, and never to pnpm or mise.
- *
- * Both make it as of one time and with one set of the registries' answers, so a move made later is the same move:
- *
- * - **As of the scan** (`Derivation.asOf`, the day's `judged`): pnpm takes no release that had not waited the seven
- *   days by then, but what the lockfile already holds (`pnpmAsOf`), and the step's clock, by which a Node release or
- *   a tool's has waited (`moveNode`, `moveTool`), reads it too. A release out between the scan and the gate is one
- *   neither takes.
- * - **With the digests the scan was given** (`Derivation.asked`): each tag of an image the scan's step asked its
- *   registry for is answered as the registry answered it then, sealed with what the scan made (github/made.ts), so a
- *   tag the registry has pushed again since moves nothing the gate makes. A tag it never asked is asked now.
+ * Both make it as of one time and with one set of answers, so a move made later is the same move: as of the scan
+ * (`Derivation.asOf`), by which pnpm, Node's and a tool's releases must have waited their seven days, and with the
+ * digests the scan was given (`Derivation.asked`), each tag answered as its registry answered the scan, so a tag pushed
+ * again since moves nothing the gate makes.
  */
 import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';

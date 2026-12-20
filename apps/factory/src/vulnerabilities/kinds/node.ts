@@ -1,17 +1,14 @@
 /**
- * Node: the one release `mise.toml` pins for every image that runs it.
+ * Node: the one release `mise.toml` pins for every image that runs it. Node runs this with no dependencies, from a
+ * sparse checkout of this repository.
  *
- * - **Where its pin is**: Node's own advisories are found in an image, and named at that image's pin (`image.ts`):
- *   Node has no pin of its own on the scan's list.
- * - **Its releases**: Node's release index on the major installed, each dated by the index; moving to another major
- *   is not the fix. What fixes a finding is the one that satisfies its fixed range, by wait.ts's `fixOf`.
- * - **What an image brings**: an image that runs Node moves Node with it (`brought`), so its move waits for that
- *   Node's days as well.
+ * - **Where its pin is**: none of its own on the list; its advisories are found in an image, at that image's pin.
+ * - **Its releases**: Node's release index on the major installed, each dated by the index; another major is not the
+ *   fix. What fixes a finding is the one that satisfies its fixed range (wait.ts's `fixOf`).
+ * - **What an image brings**: an image that runs Node moves Node with it (`brought`), and waits for that Node too.
  * - **Never merely behind**: Node moves with the toolchain, when someone upgrades it, with an image, or for a finding.
  * - **How its move is written**: by the pin step (apps/runner/src/pins.ts's `moveNode`): `mise.toml`, `mise.lock`
  *   and each `FROM` of a Node image.
- *
- * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
 import { satisfies } from '../node.ts';
 import { repositoryOf } from '../reference.ts';

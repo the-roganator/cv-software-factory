@@ -1,16 +1,14 @@
 /**
  * The daily scan's `coverage` job: proves that Trivy reads the whole of each lockfile it scans, so a package it skips
- * cannot hide a vulnerability. For each lockfile on the scanned repository's list, the packages `pnpm list` names once
- * it is installed, development dependencies included, are each in Trivy's SBOM of the lockfile alone (CycloneDX, no
- * advisories). Trivy may name more: other platforms' optional builds, which the install leaves out.
+ * cannot hide a vulnerability. Every package `pnpm list` names once a listed lockfile is installed, development
+ * dependencies included, must be in Trivy's SBOM of that lockfile alone; Trivy may name more (other platforms' builds).
  *
  *     node apps/factory/src/vulnerabilities/coverage.ts --pnpm-version <checkout>   the pnpm its mise pins
  *     node apps/factory/src/vulnerabilities/coverage.ts <checkout> --trivy-pin <Dockerfile> --out <dir>
  *
- * The checkout is data. The pnpm that installs it is the one its mise.lock (or mise.toml) names, installed by this
- * repository's mise, never by mise in the checkout; it installs `--frozen-lockfile --ignore-scripts --ignore-pnpmfile`,
- * with the checkout's `.npmrc` files removed and an empty one of its own, so nothing in the checkout runs or chooses
- * where packages come from. Its only output is whether it passed.
+ * The checkout is data: the pnpm its mise names, installed by this repository's mise, installs it frozen with no
+ * scripts or pnpmfile, and with the checkout's `.npmrc` files replaced by an empty one, so nothing in it runs or
+ * chooses where packages come from. Its only output is whether it passed.
  */
 import { execFile } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

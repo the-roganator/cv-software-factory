@@ -1,19 +1,14 @@
 /**
- * A package: a lockfile's entry, which pnpm moves.
+ * A package: a lockfile's entry, which pnpm moves. Node runs this with no dependencies, from a sparse checkout.
  *
- * - **Where its pin is**: the lockfile's entry for it, where the scan found it; a package in an image of ours that a
- *   lockfile of ours resolves at that version is the lockfile's too.
- * - **Its releases**: npm's, each dated by its publish time; never a prerelease, or one past the registry's `latest`.
- *   Its line is its major, or below 1.0 its minor. `@types/node`'s are those of the Node major mise.toml pins.
+ * - **Where its pin is**: the lockfile's entry where the scan found it, and for one in an image of ours, the entry of a
+ *   lockfile of ours that resolves it at that version.
+ * - **Its releases**: npm's, dated by publish time; never a prerelease or one past `latest`. Its line is its major, or
+ *   below 1.0 its minor; `@types/node`'s are those of the Node major mise.toml pins.
  * - **What fixes a finding** (wait.ts's `fixOf`): for each copy installed, its target where that is at or past the fix
- *   on its own line (versions.ts's `fixFor`), from Trivy's fixed versions.
- * - **Which pin has routine updates**: a direct dependency alone (one an importer of a `pnpm-lock.yaml` outside
- *   fixtures names in `dependencies`, `devDependencies` or `optionalDependencies`) at one version, in a range of `^`, `~`
- *   or a version, as the pin step moves no other. A package only a parent brings, or an image's library
- *   (registry.ts's `LIBRARIES`), moves with its parent or its image, or for a finding.
- * - **How its move is written**: by the pin step (apps/runner/src/pins.ts's `movePackage`).
- *
- * Node runs this with no dependencies, from a sparse checkout of this repository.
+ *   on its own line (versions.ts's `fixFor`). **Its routine updates**: a direct dependency of a lockfile outside
+ *   fixtures, at one version, in a range of `^`, `~` or a version, as the pin step moves no other; one a parent brings,
+ *   or an image's library (`LIBRARIES`), moves with it, or for a finding. Its move is the pin step's `movePackage`.
  */
 import { isFixture } from '../inventory.ts';
 import { repositoryOf } from '../reference.ts';

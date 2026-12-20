@@ -960,13 +960,11 @@ describe('Needs you', () => {
       ['1300', 'question'],
       ['1334', 'spec'],
       ['1311', 'merge'],
-      ['1335', 'merge'],
       ['1315', 'scope'],
       ['1317', 'tests-first'],
       ['1319', 'spend'],
       ['1329', 'suggestion'],
       ['1323', 'review'],
-      ['1321', 'deploy'],
     ]);
     const merge = needs.holds.find((need) => need.cause === 'merge');
     expect(merge?.answers.map((a) => a.answer)).toEqual(['answered', 'replanned', 'rejected']);
@@ -979,9 +977,11 @@ describe('Needs you', () => {
     ]);
     // A sample's pull request never existed: the card's way names it, and links nowhere, as the sheet does.
     expect(merge?.way).toEqual({ verb: 'Merge', pullRequest: 1312, href: undefined, there: 'merge' });
-    expect(needs.holds.find((need) => need.cause === 'deploy')?.way).toEqual({
+    // Earlier, #1314's merge waited for its deploy, whose checks ran.
+    const deploying = project(SAMPLES, Date.parse('2026-10-06T10:07:00Z')).needs;
+    expect(deploying.holds.find((need) => need.cause === 'deploy')?.way).toEqual({
       verb: 'Deploy',
-      pullRequest: 1331,
+      pullRequest: 1330,
       href: undefined,
       there: 'checks',
     });

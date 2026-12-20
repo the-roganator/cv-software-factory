@@ -1,23 +1,14 @@
 /**
- * The dependency graph's snapshot (vulnerabilities.yml's `graph` job): every package each lockfile on the scanned repository's
- * list resolves, indirect ones included, for GitHub's dependency submission API, so the graph and Dependabot's alerts
- * hold what the lockfile holds and not only what a manifest names.
+ * The dependency graph's snapshot (vulnerabilities.yml's `graph` job): every package each lockfile on the scanned
+ * repository's list resolves, indirect ones included, for GitHub's dependency submission API.
  *
  *     node apps/factory/src/vulnerabilities/graph.ts <checkout> --syft-pin <Dockerfile> --out <dir> \
  *       --sha <commit> --ref <ref> --run <id> [--prove]
  *
- * Each lockfile alone is copied, at its path, into an empty directory, which Syft's image (by digest, from its one pin)
- * reads, read-only and with no network, for its `github-json` snapshot. Syft names every package, but marks every one
- * direct and at runtime, and gives as a package's dependencies the packages that depend on it, so this sets each
- * package's relationship, scope and dependencies from the lockfile: direct when an importer names it, at runtime when an
- * importer's dependencies or optional dependencies reach it, development when only development dependencies do, and
- * depending on what its entry in the lockfile's snapshots names. It writes `<dir>/snapshot.json`, with the commit, the
- * ref and the graph's correlator, so the next snapshot replaces it; the workflow submits it.
- *
- * With `--prove` it submits nothing and installs each lockfile as the scan's coverage does (`coverage.ts`), and fails
- * unless every package `pnpm list --depth Infinity` names is in the snapshot, each direct or indirect as pnpm lists it.
- *
- * The checkout is data: nothing in it runs, but for the proof's install, which runs no script of the checkout's.
+ * Syft's pinned image reads each lockfile alone, offline, but marks every package direct and at runtime, and gives a
+ * package's dependents as its dependencies, so this sets each package's relationship, scope and dependencies from the
+ * lockfile (`snapshot`). `--prove` submits nothing, and fails unless every package `pnpm list` names is in the snapshot,
+ * direct or indirect as pnpm lists it. The checkout is data: nothing in it runs.
  */
 import { execFile, execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -173,54 +164,12 @@ export function snapshot(
       throw new Error(
         `${file} is not a pnpm lockfile of version 9 (${lockfile.map((doc) => String(doc.lockfileVersion)).join(', ')}).`,
       );
-    // Every package the lockfile resolves is in the snapshot, or Syft did not read the whole lockfile: a registry's
-    // version exactly, any other (a tarball's or a git repository's) by name, as Syft may write its version another way.
-    const named = new Set(resolvedByName.map(([key, entry]) => fromPurl(entry.package_url ?? key)));
-    const namedNames = new Set([...named].map((id) => id?.slice(0, id.lastIndexOf('@'))));
-    const unread = [...known.known].filter((id) => {
-      const at = id.lastIndexOf('@');
-      return /^\d+\.\d+\.\d+/.test(id.slice(at + 1)) ? !named.has(id) : !namedNames.has(id.slice(0, at));
-    });
-    if (unread.length) throw new Error(`Syft did not read all of ${file}: ${unread.slice(0, 10).join(', ')}`);
-    const names = (set: Set<string>) => new Set([...set].map((id) => id.slice(0, id.lastIndexOf('@'))));
-    const directNames = names(known.direct);
-    const runtimeNames = names(known.runtime);
-    // Each package's key in the manifest, by its id, for its dependents' lists.
-    const keys = new Map<string, string>();
-    for (const [key, entry] of resolvedByName) {
-      const id = fromPurl(entry.package_url ?? key);
-      if (id) keys.set(id, key);
-    }
-    const resolved: Record<string, Resolved> = {};
-    for (const [key, entry] of resolvedByName) {
-      const id = fromPurl(entry.package_url ?? key);
-      const name = id?.slice(0, id.lastIndexOf('@'));
-      // A version that is not a registry's (a tarball's or a git repository's URL) is matched by name alone, as Syft may
-      // write it another way; a registry's version is matched exactly, so one version's place is never another's.
-      const exact = id !== undefined && known.known.has(id);
-      const byName = !exact && name !== undefined && !/^\d+\.\d+\.\d+/.test(id?.slice(name.length + 1) ?? '');
-      const direct = exact ? known.direct.has(id) : byName && directNames.has(name);
-      const runtime = exact ? known.runtime.has(id) : byName && runtimeNames.has(name);
-      const dependencies = [
-        ...new Set(
-          (exact ? (known.edges.get(id) ?? []) : [])
-            .map((dep) => keys.get(dep))
-            .filter((dep): dep is string => dep !== undefined),
-        ),
-      ];
-      const { dependencies: _dependents, ...rest } = entry;
-      resolved[key] = {
-        ...rest,
-        relationship: direct ? 'direct' : 'indirect',
-        scope: runtime ? 'runtime' : 'development',
-        ...(dependencies.length ? { dependencies } : {}),
-      };
-    }
+    allRead(file, resolvedByName, known.known);
     manifests[file] = {
       name: file,
       file: { source_location: file },
       ...(manifest.metadata ? { metadata: manifest.metadata } : {}),
-      resolved,
+      resolved: resolvedOf(resolvedByName, known),
     };
   }
   return {
@@ -232,6 +181,57 @@ export function snapshot(
     scanned: syft.scanned ?? new Date().toISOString(),
     manifests,
   };
+}
+
+const nameOf = (id: string) => id.slice(0, id.lastIndexOf('@'));
+
+/** Throws unless Syft read every package the lockfile resolves: a registry's version exactly, any other by name. */
+function allRead(file: string, resolvedByName: [string, Resolved][], known: Set<string>) {
+  const named = new Set(resolvedByName.map(([key, entry]) => fromPurl(entry.package_url ?? key)));
+  const namedNames = new Set([...named].map((id) => id?.slice(0, id.lastIndexOf('@'))));
+  const unread = [...known].filter((id) => {
+    const at = id.lastIndexOf('@');
+    return /^\d+\.\d+\.\d+/.test(id.slice(at + 1)) ? !named.has(id) : !namedNames.has(id.slice(0, at));
+  });
+  if (unread.length) throw new Error(`Syft did not read all of ${file}: ${unread.slice(0, 10).join(', ')}`);
+}
+
+/** Each package of a manifest with its relationship, scope and dependencies the lockfile's. */
+function resolvedOf(resolvedByName: [string, Resolved][], known: NonNullable<ReturnType<typeof relationships>>) {
+  const directNames = new Set([...known.direct].map(nameOf));
+  const runtimeNames = new Set([...known.runtime].map(nameOf));
+  // Each package's key in the manifest, by its id, for its dependents' lists.
+  const keys = new Map<string, string>();
+  for (const [key, entry] of resolvedByName) {
+    const id = fromPurl(entry.package_url ?? key);
+    if (id) keys.set(id, key);
+  }
+  const resolved: Record<string, Resolved> = {};
+  for (const [key, entry] of resolvedByName) {
+    const id = fromPurl(entry.package_url ?? key);
+    const name = id?.slice(0, id.lastIndexOf('@'));
+    // A version that is not a registry's (a tarball's or a git repository's URL) is matched by name alone, as Syft may
+    // write it another way; a registry's version is matched exactly, so one version's place is never another's.
+    const exact = id !== undefined && known.known.has(id);
+    const byName = !exact && name !== undefined && !/^\d+\.\d+\.\d+/.test(id?.slice(name.length + 1) ?? '');
+    const direct = exact ? known.direct.has(id) : byName && directNames.has(name);
+    const runtime = exact ? known.runtime.has(id) : byName && runtimeNames.has(name);
+    const dependencies = [
+      ...new Set(
+        (exact ? (known.edges.get(id) ?? []) : [])
+          .map((dep) => keys.get(dep))
+          .filter((dep): dep is string => dep !== undefined),
+      ),
+    ];
+    const { dependencies: _dependents, ...rest } = entry;
+    resolved[key] = {
+      ...rest,
+      relationship: direct ? 'direct' : 'indirect',
+      scope: runtime ? 'runtime' : 'development',
+      ...(dependencies.length ? { dependencies } : {}),
+    };
+  }
+  return resolved;
 }
 
 /** pnpm's top-level packages of each project, as `name@version`: what it lists as direct. */

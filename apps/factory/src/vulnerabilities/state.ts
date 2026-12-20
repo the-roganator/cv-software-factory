@@ -1,20 +1,10 @@
 /**
- * What the scan keeps between runs: each finding's first-seen day, its fix and the day that became installable, and the
- * day's moves whole (read-moves.ts's `SealedDay`), in one sealed file on the run, the artifact `state` (ADR 0026). The
- * next scan reads it for its clocks, and everyone who acts on a move reads the moves from it alone: `moves.json` is
- * their public view. It also keeps the day the scan first saw each image's digest and chart's version (`StateSeen`),
- * which only it can: their wait counts from it, and a run with no state to read starts it.
- *
- * The repository is public and so are its runs' artifacts, so the file is sealed with the repository's key (AES-256-GCM
- * over the gzipped JSON), which the scan's job takes from an environment only `main` may use, and the worker from its
- * own secret. The seal is for secrecy: what makes a state the scan's is where it is, on a run of the scan's workflow on
- * the default branch, which is how its readers find it. The seal also binds the repository and the run, so a file
- * moved from another run or repository does not open.
- *
- * Losing it resets no deadline: a scan that finds no state it can open reads the alerts, as a proving run always does
- * (deadlines.ts's `seen` and `stated`), and writes the next. The alerts hold every day; what they do not hold is a
- * finding whole, so only a state carries an image's findings into a run that could not read it (deadlines.ts's
- * `carried`).
+ * What the scan keeps between runs, sealed in one file on the run, the artifact `state` (ADR 0026): each finding's
+ * first-seen day, its fix and when that became installable, the day's moves whole (read-moves.ts's `SealedDay`), of
+ * which `moves.json` is the public view, and the day the scan first saw each image's digest and chart's version, which
+ * only it can keep. The artifacts are public, so it is sealed with the repository's key (AES-256-GCM over the gzipped
+ * JSON), which also binds the repository and the run; what makes a state the scan's is where it is. Losing it resets
+ * no deadline: a scan with no state it can open reads the alerts, and writes the next.
  *
  *     node apps/factory/src/vulnerabilities/state.ts new        a key, base64, for SCAN_STATE_KEY
  *

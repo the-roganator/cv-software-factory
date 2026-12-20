@@ -1,17 +1,14 @@
 /**
  * The scan's alerts held to the policy, once code scanning has the upload: each open alert of the scan's own categories
- * (`vulnerabilities/01` to `vulnerabilities/20`, never CodeQL's or Scorecard's) whose result an exception in force
- * excepts is dismissed as won't fix, its comment the entry's reason and expiry; each one dismissed with no exception in
- * force, by anyone, is reopened; and one dismissed for an exception whose comment has changed is reopened and dismissed
- * again with the new one. So those categories' state is policy/vulnerabilities.ts's and nothing else's.
+ * (`vulnerabilities/01` to `vulnerabilities/20`, never CodeQL's or Scorecard's) that an exception in force excepts is
+ * dismissed as won't fix, its comment the entry's reason and expiry; one dismissed with no exception in force, by
+ * anyone, is reopened; one whose exception's comment changed is reopened and dismissed again. So those categories'
+ * state is policy/vulnerabilities.ts's and nothing else's.
  *
  *     node apps/factory/src/vulnerabilities/alerts.ts <exceptions.json>
  *
- * The file is what scan.ts wrote beside the SARIF it uploaded: the repository, and the comment for each excepted
- * result's alert, by the key the API gives it back by (sarif.ts's `alertKey`). GH_TOKEN is the job's token, with
- * `security-events: write`. The log gives counts and alert numbers, never a package or an advisory.
- *
- * Node runs this with no dependencies, from a sparse checkout of this repository.
+ * The file is scan.ts's, beside its SARIF: each excepted result's comment by its alert's key (sarif.ts's `alertKey`).
+ * GH_TOKEN needs `security-events: write`. The log names counts and alert numbers, never a package or an advisory.
  */
 import { readFileSync } from 'node:fs';
 import { CATEGORY } from './sarif.ts';

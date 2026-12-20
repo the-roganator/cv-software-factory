@@ -47,7 +47,7 @@ const CATEGORY: Record<ReportCategory, string> = {
     'Nothing is wrong with the app: praise, chatter, noise, spam, a test, a question, a matter of taste, a complaint about a product itself, its price or an order, or a remark about something that works as it should',
 };
 
-/** A visitor reports a defect's symptom, never a dependency's: no page shows a pin. */
+/** The symptoms a visitor may report. */
 const SYMPTOM: Record<DefectSymptom, string> = {
   'broken-link': 'A link leads to a page that is not there',
   'broken-image': 'An image does not load',

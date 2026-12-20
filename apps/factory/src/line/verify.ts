@@ -34,7 +34,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { context, ROOT_CONTEXT } from '@opentelemetry/api';
 import type { Evidence, PayloadOf, RouteSense, SignalSource, SymptomClass } from '@software-factory/events';
 import { COLOR_SCHEMES, clearedOnWords, cutAt, ROUTE_SENSES, sameVersion } from '@software-factory/events';
-import { artifactRef, verifiedEvidence } from '@software-factory/events/schemas';
+import { artifactRef, evidence as evidenceSchema } from '@software-factory/events/schemas';
 import { CANARY_ANY_ROUTE } from '@software-factory/triage/events';
 import { z } from 'zod';
 import { objectives as OBJECTIVES, type Objectives } from '../../../../policy/objectives.ts';
@@ -149,7 +149,6 @@ const BY_SOURCE: Record<SignalSource, ByOne> = {
       : byPattern(signal, target, c),
   canary: byAnalysis,
   report: async () => ({ kind: 'hold', reason: NO_SENSE.report }),
-  dependency: async () => ({ kind: 'hold', reason: NO_SENSE.dependency }),
   planner: async () => ({ kind: 'hold', reason: NO_SENSE.planner }),
 };
 
@@ -158,7 +157,6 @@ const NO_SENSE = {
     'Only a visitor’s report saw this defect, and no sense can look at it again: Martin judges whether the fix cleared it',
   planner:
     'Only the planner noticed this defect, and no sense can look at it again: Martin judges whether the fix cleared it',
-  dependency: 'The dependency sense looks at no ticket again: the scan moves its pins itself. Martin judges it',
 };
 
 /** Looks once at the target by the sense that saw the defect. */
@@ -196,7 +194,7 @@ const senseOf = (signal: FirstSignal | undefined): RouteSense | undefined =>
 function finished(signal: FirstSignal, target: Target, outcome: 'cleared' | 'persists', evidence?: Evidence): Look {
   const sense = senseOf(signal);
   // A verification keeps the evidence any check gives.
-  const parsed = evidence && verifiedEvidence.safeParse(evidence);
+  const parsed = evidence && evidenceSchema.safeParse(evidence);
   const kept = parsed?.success ? parsed.data : undefined;
   return {
     kind: 'finished',
@@ -534,8 +532,7 @@ export function whatCleared(
 ): string {
   if (!verification) return `Martin judged it cleared${answer ? `, saying: ${answer}` : ''}`;
   if (verification.dryRun) return 'The dry run’s word: its release never shipped, so no sense looked';
-  const { evidence } = verification;
-  return clearedBy({ ...verification, evidence: evidence?.kind === 'scan' ? undefined : evidence }, undefined, policy);
+  return clearedBy(verification, undefined, policy);
 }
 
 /**

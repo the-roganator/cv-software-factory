@@ -1,13 +1,12 @@
 /**
- * The day's lookups, kept between runs: what deadlines.ts asked a registry or a publisher's releases (npm's publish
- * times and a package's releases, Node's release index, an image's tags, digest and manifests, a
- * chart repository's versions and a chart's rendering, a tool's releases, a k3s release), each answer asked once a day (UTC) and reused by every run that day.
- * A release published after the day's first lookup is seen the next day, as the daily scan sees it.
+ * The day's lookups, kept between runs: each answer deadlines.ts had from a registry or a publisher's releases (npm's
+ * publish times and releases, Node's index, an image's tags, digests and manifests, a chart repository's versions and
+ * renderings, a tool's releases, a k3s release) is asked once a UTC day and reused by every run that day, so a release
+ * published after the day's first lookup is seen the next day, as the daily scan sees it.
  *
- * Only answers are kept: a lookup that failed is asked again by the next run. Nothing that depends on the advisory
- * database (Trivy's reports of a newer image or a tool's release) or on code scanning (the alerts) is kept: the first
- * changes every few hours, the second is the scan's own state. A file from another day, of another shape, or that does
- * not parse is read as empty, and the run asks everything again.
+ * Only answers are kept, so a failed lookup is asked again. Nothing from the advisory database (Trivy's reports) or
+ * code scanning (the alerts) is kept: the first changes every few hours, the second is the scan's own state. A file
+ * from another day, of another shape, or that does not parse is read as empty.
  *
  *     deadlines.ts … --memo <file>
  */

@@ -1,45 +1,14 @@
 /**
- * The review gate (ADR 0014): whether a pull request has Martin's say, posted as the `review` check by the review App.
- * It passes when Martin opened the pull request from a branch here, or when his latest verdict on it approves the commit
- * at its head; otherwise by the rest of approval routing's rules (`review-routing.ts`): an exact pin, the App's of
- * images signed on main or Dependabot's of the commit the factory's workflows are called at, among them. A move's answer, which reads the
- * pull request's commits and the scan's moves, is worked out by review.yml's `move` job, with the scan's state key
- * alone (`scripts/moves.ts`), and taken here from `MOVES`: the gate itself, which holds the review App's key, imports
- * nothing that reads a head. Nothing else in the rule depends on the base, so a pull request into any branch is judged, a stacked one's into
- * the branch below it too.
+ * The review gate (ADR 0014): whether a pull request has Martin's say, posted as the `review` check by the review App:
+ * his own from a branch here, his approval of the head, or approval routing's other rules (`review-routing.ts`). A
+ * move's answer is worked out by review.yml's `move` job (`scripts/moves.ts`) and taken here from `MOVES`, so the gate,
+ * which holds the App's key, imports nothing that reads a head. A `workflow_run` names only a pull request to judge
+ * again, afresh: each open one with that head, or a merge group's commit with each below it in a stack.
  *
  *     node scripts/review-gate.ts                                 # in review.yml, which GitHub runs from main's copy only
  *     node scripts/review-gate.ts --print <owner/name> <number>   # by hand, posting nothing
  *
- * It reads the event GitHub hands the workflow, and the pull request and its reviews through the API, and never the
- * pull request's code. It runs on `workflow_run`, after `pull-request.yml` ran, which runs as the pull request or
- * the queue's commit has it and so holds nothing that can write:
- *
- * - for a pull request opened, pushed to, reopened, made ready or edited, and for a review of one: the check goes on the
- *   pull request's head as it is now, judged on every open pull request here whose head that commit is, since a check
- *   on a commit is each one's. It passes only when each passes, and otherwise names those that do not, so every run
- *   that judges a commit, whichever pull request asked, says the same of it from the same reviews;
- * - for the merge queue: the check goes on the merge group's commit, judged on the pull request it was made for, which
- *   the queue names in its branch. A queued stack has an entry for each of its pull requests, each with a branch of
- *   that ordinary name and built on the entry below it, so an upper one's commit carries the changes below it too: one
- *   into another branch is judged with every pull request below it, down to the one into main, and passes only when
- *   each does. A branch the gate does not know, or a stack it cannot follow down to main, fails the check there,
- *   saying why.
- *
- * A pull request it finds open always gets a verdict, passing or failing, so a missing check never hides why a pull
- * request waits. The verdict is in the check's title and the run's log; the gate writes no file. An exact pin's check
- * that could not be made is tried again, and if it still cannot be, holds the pull request as a wait, saying why,
- * unless the review App's pass on the commit, which checked the same pins, stands: then that is its verdict, and the
- * log says so.
- *
- * Anyone who can push a branch can make a run of a workflow named "pull request", so a `workflow_run` says only
- * which pull request to look at again. The verdict is always read afresh from GitHub, so a forged request reruns the
- * honest gate.
- *
- *     GH_TOKEN         the workflow's token, to read the pull request and its reviews
- *     CHECKS_TOKEN     the review App's installation token, to post the check. Without it, the verdict is said and not
- *                      posted: the App is not set up yet
- *     GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_REPOSITORY, GITHUB_API_URL   as Actions sets them
+ * GH_TOKEN reads; CHECKS_TOKEN, the review App's, posts the check, and without it the verdict is said and not posted.
  */
 import { execFile } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
@@ -561,39 +530,47 @@ function signedAt(repo: string, image: string, digest: string): Promise<string |
   let checked = signatures.get(key);
   if (!checked) {
     checked = (async () => {
-      let revision: string | { reason: string };
-      try {
-        revision = await revisionOf(image, digest);
-      } catch (error) {
-        if (error instanceof Answered) return { reason: error.message };
-        if (error instanceof SyntaxError) return { reason: `ghcr.io answered what is not JSON (${cause(error)})` };
-        throw new Error(`could not read ${image}@${short(digest.slice(7))} from ghcr.io (${cause(error)})`);
-      }
-      if (typeof revision !== 'string') return revision;
-      try {
-        await cosignVerify(repo, revision, `${image}@${digest}`);
-        return revision;
-      } catch (error) {
-        const said = error instanceof Error ? error.message : String(error);
-        const line = said
-          .split('\n')
-          .find((l) => /error/i.test(l))
-          ?.trim();
-        const killed = typeof error === 'object' && error !== null && 'killed' in error && error.killed === true;
-        if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT')
-          throw new Answered('cosign is not installed where the gate runs');
-        if (!killed && unsigned(said))
-          return { reason: `cosign does not verify it as signed by build.yml on main${line ? ` (${line})` : ''}` };
-        throw new Error(
-          `cosign could not verify ${image}@${short(digest.slice(7))}${killed ? `: no answer in ${COSIGN_TIMEOUT_MS / 1000}s` : line ? ` (${line})` : ''}`,
-        );
-      }
+      const revision = await namedRevision(image, digest);
+      return typeof revision === 'string' ? await verifiedAt(repo, revision, image, digest) : revision;
     })();
     signatures.set(key, checked);
     // A check that could not be made is asked again on the next try, never kept.
     checked.catch(() => signatures.delete(key));
   }
   return checked;
+}
+
+/** The commit an image names, from GHCR: a reason where GHCR answers that it names none. */
+async function namedRevision(image: string, digest: string): Promise<string | { reason: string }> {
+  try {
+    return await revisionOf(image, digest);
+  } catch (error) {
+    if (error instanceof Answered) return { reason: error.message };
+    if (error instanceof SyntaxError) return { reason: `ghcr.io answered what is not JSON (${cause(error)})` };
+    throw new Error(`could not read ${image}@${short(digest.slice(7))} from ghcr.io (${cause(error)})`);
+  }
+}
+
+/** The commit, once cosign verifies the image signed at it: a reason where cosign says it is not signed so. */
+async function verifiedAt(repo: string, revision: string, image: string, digest: string) {
+  try {
+    await cosignVerify(repo, revision, `${image}@${digest}`);
+    return revision;
+  } catch (error) {
+    const said = error instanceof Error ? error.message : String(error);
+    const line = said
+      .split('\n')
+      .find((l) => /error/i.test(l))
+      ?.trim();
+    const killed = typeof error === 'object' && error !== null && 'killed' in error && error.killed === true;
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT')
+      throw new Answered('cosign is not installed where the gate runs');
+    if (!killed && unsigned(said))
+      return { reason: `cosign does not verify it as signed by build.yml on main${line ? ` (${line})` : ''}` };
+    throw new Error(
+      `cosign could not verify ${image}@${short(digest.slice(7))}${killed ? `: no answer in ${COSIGN_TIMEOUT_MS / 1000}s` : line ? ` (${line})` : ''}`,
+    );
+  }
 }
 
 /** An error's first line, at most 200 characters: a cause, not a log. */

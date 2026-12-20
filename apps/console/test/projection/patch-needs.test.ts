@@ -42,9 +42,9 @@ describe('Needs you’s Patching card, from the samples', () => {
         ['held', 2],
         ['stuck', 3],
         ['hand', 5],
-        ['martin', 5],
+        ['martin', 4],
       ],
-      waiting: 17,
+      waiting: 16,
       stale: undefined,
       scanStale: [],
     });
@@ -55,12 +55,11 @@ describe('Needs you’s Patching card, from the samples', () => {
     const need = patchingNeed(patchingDay(FULL), END);
     expect(need?.groups).toEqual([
       ['approve', 2],
-      ['bench', 1],
       ['held', 3],
       ['stuck', 4],
       ['hand', 5],
     ]);
-    expect(need?.waiting).toBe(15);
+    expect(need?.waiting).toBe(14);
   });
 
   it('counts what the sheet shows waiting, group by group', () => {
@@ -93,7 +92,7 @@ describe('Needs you’s Patching card, from the samples', () => {
   });
 
   it('is in Needs you’s view, at the view’s time', () => {
-    expect(needsView(foldItems(SAMPLES), END, undefined, patchingDay(SAMPLES)).patching?.waiting).toBe(17);
+    expect(needsView(foldItems(SAMPLES), END, undefined, patchingDay(SAMPLES)).patching?.waiting).toBe(16);
     expect(needsView(foldItems(SAMPLES), END).patching).toBeUndefined();
   });
 });
@@ -126,7 +125,7 @@ describe('the card when nothing waits', () => {
 
 describe('the sense’s day, for the card', () => {
   it('is read from Martin’s command line’s role too, which the store lets append one only as a sample', () => {
-    expect(patchingDay([readAt('2026-10-06T04:20:00.000Z', last().payload, 'factory_operator')])?.rows.length).toBe(17);
+    expect(patchingDay([readAt('2026-10-06T04:20:00.000Z', last().payload, 'factory_operator')])?.rows.length).toBe(16);
   });
 
   it('is read only from the sense’s own role, and is none before its first day', () => {

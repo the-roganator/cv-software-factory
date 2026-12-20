@@ -54,7 +54,7 @@ export interface PageView {
 export type PageReader = (path: string) => Promise<PageView | null>;
 
 export type Judgement = PayloadOf<'judgement.made'>;
-/** A report's defect is fingerprinted by a route or a page, never a move. */
+/** A report's defect is fingerprinted by a route or a page. */
 export type Fingerprint = NonNullable<PayloadOf<'hold.started'>['defect']>['fingerprint'];
 
 export interface ReportDecision {

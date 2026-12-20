@@ -1,9 +1,9 @@
 /**
  * Patching's sheet: what must move, and who moves it, whole, for everyone (the design system's README, "Patching"),
  * opened from its summary in the bottom row (`Summaries.tsx`), from Needs you's Patching card, or at a row by the
- * address (`?move=`). What waits on Martin first, grouped by what he does (Yours to approve, Waits for your bench run,
- * Held by you, Tried and stopped, Yours to do by hand; a visitor's withheld rows in Waits on Martin), each group by
- * earliest deadline; then what moves by itself; then Done in the last 28 days, closed until opened. A row is Guardrails'
+ * address (`?move=`). What waits on Martin first, grouped by what he does (Yours to approve, Held by you, Tried and
+ * stopped, Yours to do by hand; a visitor's withheld rows in Waits on Martin), each group by earliest deadline; then
+ * what moves by itself; then Done in the last 28 days, closed until opened. A row is Guardrails'
  * row with more columns, opening in place, one at a time: its state as a glyph and a word, what moves and where its pin
  * is, from and to, what it clears by severity, its deadline and who moves it, with its pull request's or issue's number.
  * Opened, it says why it waits or where it is, what failed and its run (never its log), the one way forward on GitHub
@@ -220,15 +220,6 @@ function More({ row, who, id }: { row: PatchingRow; who: Who; id: string }) {
         <Part label="What to do">
           {shown && <Way row={row} who={who} />}
           {shown && todo && !wayOf(row) && <p>{who.martin ? todo : 'Martin does it, on GitHub or his cluster.'}</p>}
-          {who.martin && row.state.kind === 'waits' && row.state.why === 'bench' && (
-            <p className="help">
-              How to run it:{' '}
-              <a href={`${FACTORY}/blob/main/docs/ON-THE-HOST.md#the-bench`} target="_blank" rel="noopener">
-                the bench, on the host
-              </a>
-              .
-            </p>
-          )}
           {(row.source.kind === 'move' || row.source.kind === 'waiting') && <p className="help">{leftWords(row)}</p>}
         </Part>
       )}

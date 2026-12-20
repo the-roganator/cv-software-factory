@@ -144,7 +144,7 @@ describe("the day's moves", () => {
     expect(day.repositories[0]?.waiting[0]?.why).toBe('content');
     expect(day.repositories[0]?.pulls.map((p) => p.hold ?? p.issue ?? p.state)).toEqual([
       'checks-spent',
-      'bench',
+      'reverted',
       'merged',
     ]);
     const [factory] = DAY.repositories;
@@ -156,7 +156,7 @@ describe("the day's moves", () => {
     expect(refuse({ ...pull, checks: { ...pull.checks, log: 'npm ERR!' } })).toBe(false);
     // An issue says why, and only an issue; a refusal's kind only for one the step refused.
     expect(refuse({ ...factory.pulls[1], issue: undefined })).toBe(false);
-    expect(refuse({ ...pull, issue: 'bench' })).toBe(false);
+    expect(refuse({ ...pull, issue: 'reverted' })).toBe(false);
     expect(refuse({ ...factory.pulls[1], refusal: 'young' })).toBe(false);
     expect(refuse({ ...factory.pulls[1], issue: 'refused', refusal: 'resolved' })).toBe(true);
     // Settled exactly when merged or closed, and only an open one waits; a number but where the view withholds it.
@@ -170,7 +170,7 @@ describe("the day's moves", () => {
     const pulls = (view(DAY) as typeof DAY).repositories[0].pulls;
     // An image's pull request is public as GitHub shows it.
     expect(pulls[0]).toEqual(DAY.repositories[0].pulls[0]);
-    // The SDK's bench issue carries a lockfile's package: what it is and where it stands, nothing more.
+    // The issue of a lockfile's move undone on main carries its package: what it is and where it stands, nothing more.
     expect(pulls[1]).toEqual({
       kind: 'issue',
       moves: [{ name: 'a package in `pnpm-lock.yaml`', lockfile: true }],

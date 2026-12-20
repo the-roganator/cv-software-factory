@@ -1,38 +1,13 @@
 /**
- * The review gate's moves (scripts/move.ts), worked out where the gate's key is not: review.yml's `move` job runs this,
- * with read-only permissions and the scan's state key alone, from main's whole checkout, and hands the gate one answer
- * for each pull request it would judge. It judges the same pull requests the gate does, by the gate's own code
- * (`review-gate.ts`), in either repository, the factory's App's alone, fetching each one's two commits as data; it
- * posts nothing, and runs nothing of the pull request's.
+ * The review gate's moves (scripts/move.ts), worked out where the gate's key is not: review.yml's `move` job runs this
+ * with read-only permissions and the scan's state key alone, judges the pull requests the gate would, by the gate's own
+ * code, the factory's App's alone, and hands the gate one answer for each. It posts nothing, runs nothing of the pull
+ * request's, and imports no package. The key and the token leave the environment before anything else is evaluated.
  *
  *     node scripts/moves.ts --moves                                  # in review.yml: the answers, as output
  *     node scripts/moves.ts --print [--as-app] <owner/name> <number> # by hand, with SCAN_STATE_KEY
  *
- * The moves are those the pull request's description names (github/made.ts's `namedMark`), of the newest finished run
- * of `vulnerabilities.yml` on `main` that kept a state, whatever run it names (state.ts's `latest`): the day's moves
- * as that state seals them (read-moves.ts's `movesOf`), so a lockfile's move has its package and its mark. The
- * description picks moves; what each is comes from that scan alone (`scanMoves`). The key comes from SCAN_STATE_KEY,
- * which review.yml takes from the `scan-state` environment only main may use; it is read once and taken out of the
- * environment before anything this imports is evaluated (scripts/scan-key.ts), and the job's token (GH_TOKEN) with it,
- * so no tool this runs has either: the token goes on this script's own requests of GitHub's API, and nowhere else.
- *
- * It imports no package: Node's own modules and this repository's files, each by its path (scripts/imports.test.ts),
- * so it runs from main's checkout with nothing installed.
- *
- * A scan judged longer ago than `SCAN_MAX_AGE_HOURS` (policy/vulnerabilities.ts) is no judgement: a change that would
- * pass by it is not judged yet, a wait for the next scan, in a pull request's run and the merge queue's alike. One that
- * would not pass by it is refused as it is, so a scan that has stopped holds up nothing but moves.
- *
- * The pin step's derivation (`derive`) is the pin step's own code (apps/runner/src/pins.ts) on a checkout of main's tip,
- * as scripts/derive.ts runs it for the scan too: with the pnpm the gate's mise.lock holds and the mise every workflow
- * installs, in an environment of its own (`PATH` and a home), no script and no pnpmfile: main's files alone, never the
- * pull request's. It is made as the scan made the moves: as of the scan's time, and with the digests the scan's step
- * was given (its artifact `pins`, github/made.ts), so a release or a tag pushed since changes nothing the gate makes
- * (`derivationOf`). The pin watch commits what the scan made. A tag the scan's step never asked is asked of its registry now, and an image's target is the
- * digest the scan named for its tag, whatever its registry answers now. Nothing the pull request carries says how it
- * was made.
- *
- * A reader that fails, or runs past its time, is a refusal that says what it could not read, and never a package.
+ * The moves are the newest scan's of `main` that kept a state; one older than `SCAN_MAX_AGE_HOURS` waits for the next.
  */
 // First, before any other import, so it is evaluated first: it takes the key and the token out of the environment.
 import './scan-key.ts';
@@ -106,8 +81,7 @@ export function byAge(said: MoveAnswer, judged: number, now = Date.now()): MoveA
 
 /**
  * The digest each tag of an image was found at by a run's step, from what it made (github/made.ts's `askedIn`), by
- * `askedKey`. None where the run kept nothing (its step failed, or ran before it kept its answers): each tag is asked
- * again.
+ * `askedKey`. None where the run kept nothing, as its step failed: each tag is asked again.
  */
 export async function askedOf(api: StateApi, repo: string, run: string, key: Buffer): Promise<Map<string, string>> {
   const made = await keptBy(api, repo, run, MADE_ARTIFACT);

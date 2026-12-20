@@ -1,5 +1,6 @@
 /**
- * A tool mise pins: its entry in `mise.lock`, within the range `mise.toml` gives it.
+ * A tool mise pins: its entry in `mise.lock`, within the range `mise.toml` gives it. Node runs this with no
+ * dependencies, from a sparse checkout of this repository.
  *
  * - **Where its pin is**: the `version` line of its entry in `mise.lock`. A tool reaches the scan through an image of
  *   ours that carries it (`/opt/pnpm/…`): what it brings there is fixed by the tool's release, not the image's.
@@ -8,8 +9,6 @@
  * - **Which pin has routine updates**: each `moveTool` moves (a plain name, a range in mise.toml) but Node, its image's.
  * - **How its move is written**: by the pin step (apps/runner/src/pins.ts's `moveTool`), with mise, which only the
  *   factory's scan and review gate have.
- *
- * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
 import type { Kind } from '../inventory.ts';
 import type { Finding } from '../sarif.ts';

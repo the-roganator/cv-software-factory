@@ -3,11 +3,10 @@
  * and the lockfile gate let stand, for one item of one repository, because it cannot reach us there, until its expiry.
  *
  * The daily scan and the lockfile gate read this file from this repository's `main` alone, whatever commit their caller
- * pins, so it imports nothing: a sparse checkout of it is all they need. An entry is in force from the day it reaches
- * `main` to its expiry, and only while that expiry is at most `MAX_DAYS` away: one that has passed, or is further off,
- * excepts nothing, and the scan names it to be removed. The scan dismisses the alert of each finding an entry in force
- * excepts (won't fix, its comment the reason and the expiry) and reopens any alert of its own categories dismissed with
- * none, so their state is this file's and nothing else's.
+ * pins, so it imports nothing. An entry is in force from the day it reaches `main` to its expiry, and only while that
+ * expiry is at most `MAX_DAYS` away: one that has passed, or is further off, excepts nothing, and the scan names it to
+ * be removed. The scan dismisses the alert of each finding an entry in force excepts (won't fix, its comment the reason
+ * and the expiry) and reopens any alert of its own categories dismissed with none, so their state is this file's alone.
  *
  * `scripts/osv-scanner.ts <repository>` writes each repository's `osv-scanner.toml` from it, which Scorecard reads.
  */

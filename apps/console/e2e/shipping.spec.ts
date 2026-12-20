@@ -78,7 +78,7 @@ test.describe('the Canary panel', () => {
     await expect(row('Latency')).toContainText('128 ms');
     await expect(row('Latency')).toContainText('35 ms to spare');
     await expect(row('Journeys')).toContainText('none worse here');
-    await expect(page.getByRole('button', { name: /^Release: .*, 50% · 1 waiting[.,] / })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Release: .*, 50%[.,] / })).toBeVisible();
     await canary.getByRole('button', { name: '#1314' }).click();
     await expect(page.getByRole('dialog', { name: 'The contact form loses your message' })).toBeVisible();
   });
@@ -290,10 +290,11 @@ test.describe('the Canary panel', () => {
   test('leaves Release’s panel saying what a merge’s deploy waits for: its checks, before it is Martin’s', async ({
     page,
   }) => {
-    await page.goto(consoleUrl());
+    // #1314's, merged, as its deploy pull request's checks ran.
+    await page.goto(consoleUrl({ at: Date.parse('2026-10-06T10:07:00Z') }));
     await shown(page);
-    await page.getByRole('button', { name: /^Release: .*, 50% · 1 waiting[.,] / }).click();
-    await expect(page.getByRole('dialog', { name: 'Release' })).toContainText('Merged · deploy #1331’s checks running');
+    await page.getByRole('button', { name: /^Release: .*, 1 waiting[.,] / }).click();
+    await expect(page.getByRole('dialog', { name: 'Release' })).toContainText('Merged · deploy #1330’s checks running');
   });
 
   test('draws each abort and an analysis error, marks a dry run, and keeps the last release in full until the next', async ({
@@ -520,9 +521,10 @@ test.describe('a sheet’s releases', () => {
     // A sample's deploy pull request never existed: its fact names it, and links nowhere.
     await expect(page.locator('.facts-dl').getByRole('link', { name: '#1330 on GitHub' })).toHaveCount(0);
     await expect(page.locator('.facts-dl')).toContainText('#1330');
-    await page.goto(consoleUrl({ item: '1321', sheet: true }));
+    // Before that, its checks ran.
+    await page.goto(consoleUrl({ item: '1314', sheet: true, at: Date.parse('2026-10-06T10:07:00Z') }));
     await expect(page.getByRole('dialog').locator('.deploy-wait')).toContainText(
-      'Merged · deploy #1331’s checks running',
+      'Merged · deploy #1330’s checks running',
     );
     await page.goto(consoleUrl({ at: RETURNED }));
     await shown(page);
@@ -535,7 +537,7 @@ for (const [width, viewport] of Object.entries({ laptop: WIDTHS.laptop, phone: W
     test.describe(`a sheet’s releases, accessible, ${width}, ${theme}`, () => {
       test.use({ viewport });
       // #1304 and #1306 go round with a release they share: their scrubbers crowded on a phone (#210).
-      for (const item of ['1304', '1306', '1310', '1321', '1276']) {
+      for (const item of ['1304', '1306', '1310', '1314', '1276']) {
         test(`the sheet for #${item}`, async ({ page }) => {
           await page.goto(consoleUrl({ item, sheet: true, theme }));
           await page.getByRole('dialog').first().waitFor();

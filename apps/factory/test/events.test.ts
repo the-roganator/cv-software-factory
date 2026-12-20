@@ -64,14 +64,6 @@ describe('factory events', () => {
       const view = publicView(row.type, { summary: row.summary, payload: row.payload, artifacts: [] } as never);
       expect(row.public.payload).toEqual(view.payload);
     }
-    // A move withheld until its issue: the store holds #1335's package, and its public views name it only from then.
-    const move = await database.owner<{ type: string; payload: unknown; public: { payload: unknown } }[]>`
-      select type, payload, public from events where work_item = '1335' order by seq`;
-    const disclosed = move.findIndex((row) => row.type === 'issue.opened');
-    expect(disclosed).toBeGreaterThan(0);
-    expect(JSON.stringify(move[0]?.payload)).toContain('@example/parser');
-    for (const row of move.slice(0, disclosed)) expect(JSON.stringify(row.public)).not.toContain('@example/parser');
-    expect(JSON.stringify(move[disclosed]?.public)).toContain('@example/parser');
   });
 
   it('refuses events the store already holds', async () => {

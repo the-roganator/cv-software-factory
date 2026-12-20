@@ -41,7 +41,6 @@
 
 import { setTimeout as pause } from 'node:timers/promises';
 import type {
-  DefectCategory,
   DefectSymptom,
   Environment,
   InboxSignal,
@@ -76,7 +75,6 @@ import {
   idsFor,
   type ParkedDefect,
   reportEvents,
-  routeOf,
   type Seen,
   senseEvidence,
   senseReopened,
@@ -650,8 +648,8 @@ export class Triage {
       // The inbox refuses a report without its text; one that got in some other way is nothing to judge.
       if (!text) throw new Error(`A ${finding ? 'finding' : 'report'} reached triage without its text`);
       // The visitor may have typed the path, so anything private in it goes before anything is matched or asked.
-      const page = privatePath(signal.report?.page ?? routeOf(signal));
-      const route = privatePath(routeOf(signal));
+      const page = privatePath(signal.report?.page ?? signal.route);
+      const route = privatePath(signal.route);
       // A planner's finding is about something beyond the ticket it was planning, so it never joins that one.
       const others = tickets.filter((ticket) => ticket.workItem !== signal.planning);
       const candidates = others.filter((ticket) => onPage(ticket, route, page, signal.sense)).slice(0, 10);
@@ -737,10 +735,9 @@ export class Triage {
    * it through, may not.
    */
   async #sense(signal: Seen, seed: string, tickets: Ticket[], taken?: Taken): Promise<Made> {
-    if (signal.sense === 'dependency') throw new Error('Triage takes no signal from the dependency sense');
     const { sql } = this.#o;
     const now = this.#o.now();
-    const fingerprint = { route: routeOf(signal), class: signal.symptom as DefectSymptom };
+    const fingerprint = { route: signal.route, class: signal.symptom as DefectSymptom };
     const ticket = tickets.find((open) =>
       sameFingerprint(open.fingerprint, fingerprint, { open: open.sense, found: signal.sense }),
     );
@@ -1146,24 +1143,17 @@ export function sameFingerprint(
 export const everyRoute = (ticket: SignalSource | undefined, found: SignalSource) =>
   ticket !== 'canary' && found !== 'canary';
 
-function defectCategory(ticket: Ticket): DefectCategory {
-  if ('ecosystem' in ticket.fingerprint || ticket.category === 'dependency') {
-    throw new Error(`Ticket #${ticket.workItem} is a dependency's, on no page`);
-  }
-  return ticket.category;
-}
-
-/** Whether a report sent from a page could be about this ticket. A dependency's ticket is on no page. */
+/** Whether a report sent from a page could be about this ticket. */
 const onPage = (ticket: Ticket, route: string, page: string, source: SignalSource) =>
   'class' in ticket.fingerprint
     ? ticket.fingerprint.route === route || (everyRoute(ticket.sense, source) && ticket.fingerprint.route === '*')
-    : 'page' in ticket.fingerprint && ticket.fingerprint.page === page;
+    : ticket.fingerprint.page === page;
 
-/** An open ticket offered as one a report might repeat: a defect's, since only a defect's ticket is on a page (`onPage`). */
+/** An open ticket offered as one a report might repeat. */
 const candidateOf = (ticket: Ticket): Candidate => ({
   workItem: ticket.workItem,
   title: ticket.title,
-  category: defectCategory(ticket),
+  category: ticket.category,
   symptom: 'class' in ticket.fingerprint ? ticket.fingerprint.class : undefined,
 });
 

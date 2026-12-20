@@ -575,7 +575,6 @@ function ownRow(r: Release): PanelRow {
  * seeing an open ticket's problem again is counted by the inbox, which is not events, so not here.
  */
 function senseCounts(items: readonly ItemState[], events: readonly PublicEvent[]): SenseCount[] {
-  // The senses that see the app: the dependency sense's moves are counted on a panel of their own.
   const counts = new Map<Sense, SenseCount>(
     ROUTE_SENSES.map((sense) => [
       sense,

@@ -2439,16 +2439,6 @@ describe('an improvement Martin asked for', () => {
   });
 });
 
-describe("a ticket's severity, raised", () => {
-  it('reads as the worst of its opening and its ratings, and a rating never lowers it', () => {
-    const degraded: LineEvent = { ...ticket, payload: { ...ticket.payload, severity: 'degraded' } } as LineEvent;
-    const rated: LineEvent = { type: 'ticket.rated', payload: { severity: 'broken', was: 'degraded' } };
-    expect(fold([degraded, rated]).ticket?.severity).toBe('broken');
-    const lower: LineEvent = { type: 'ticket.rated', payload: { severity: 'degraded', was: 'cosmetic' } };
-    expect(fold([degraded, rated, lower]).ticket?.severity).toBe('broken');
-  });
-});
-
 describe('the record of a work item’s issue', () => {
   const planner = { do: 'step', agent: 'planner', round: 1 } as const;
   it('comes before the planner’s first step when the row names an issue none records', () => {

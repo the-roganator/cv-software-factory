@@ -107,9 +107,7 @@ import {
   pointWords,
   ROUTE_SENSES,
   returnWords,
-  type Severity,
   scopesOverlap,
-  ticketSeverity,
   upcast,
   WORDS_LEAVE_HELD,
   workItemsWords,
@@ -1482,11 +1480,7 @@ export class Line {
       case 'finished': {
         const { pages, artifacts } = await shown(true);
         const v = { ...found.verification, pages };
-        const said = v.dryRun
-          ? 'by the dry run’s word'
-          : v.evidence?.kind === 'scan'
-            ? 'by the scan of the release'
-            : `by the ${v.sense ?? 'sense'}`;
+        const said = v.dryRun ? 'by the dry run’s word' : `by the ${v.sense ?? 'sense'}`;
         await this.#append(workItem, [
           {
             type: 'verification.finished',
@@ -1613,9 +1607,7 @@ export class Line {
       case 'finished': {
         const { outcome, evidence } = found.verification;
         if (outcome === 'cleared' || outcome === 'persists') {
-          // A look again keeps a sense's evidence; the scan's counts are a verification's alone.
-          const kept = evidence && evidence.kind !== 'scan' ? { evidence } : {};
-          return this.#rechecked(workItem, { ...base, ...looked, outcome, ...kept });
+          return this.#rechecked(workItem, { ...base, ...looked, outcome, ...(evidence ? { evidence } : {}) });
         }
         return;
       }
@@ -2141,9 +2133,7 @@ export class Line {
     const where =
       'class' in ticket.fingerprint
         ? `\`${ticket.fingerprint.class}\` on \`${ticket.fingerprint.route}\``
-        : 'text' in ticket.fingerprint
-          ? `the words “${asText(ticket.fingerprint.text)}” on \`${ticket.fingerprint.page}\``
-          : `\`${ticket.fingerprint.name}\``;
+        : `the words “${asText(ticket.fingerprint.text)}” on \`${ticket.fingerprint.page}\``;
     const body = [
       `The factory’s ticket #${workItem}: ${where}.`,
       '',
@@ -2419,20 +2409,11 @@ export class Line {
     }
   }
 
-  /**
-   * The ticket as its public view has it: what anyone may read, and so what may reach GitHub or an agent. Its severity
-   * is the worst of its opening's and every rating's since (`ticket.rated`, public whole).
-   */
+  /** The ticket as its public view has it: what anyone may read, and so what may reach GitHub or an agent. */
   async #publicTicket(workItem: string, state: WorkItemState): Promise<PayloadOf<'ticket.opened'>> {
-    const rows = await this.#o.sql<
-      { type: string; public: { payload: PayloadOf<'ticket.opened'> | PayloadOf<'ticket.rated'> } }[]
-    >`
-      select type, public from events where work_item = ${workItem} and type in ('ticket.opened', 'ticket.rated')
-      order by seq`;
-    const opened = rows.find((row) => row.type === 'ticket.opened')?.public.payload as PayloadOf<'ticket.opened'>;
-    if (!opened) return need(state.ticket, 'a ticket');
-    const rated = rows.flatMap((row) => (row.type === 'ticket.rated' ? [row.public.payload.severity as Severity] : []));
-    return { ...opened, severity: ticketSeverity(opened.severity, rated) };
+    const [row] = await this.#o.sql<{ public: { payload: PayloadOf<'ticket.opened'> } }[]>`
+      select public from events where work_item = ${workItem} and type = 'ticket.opened' order by seq limit 1`;
+    return row?.public.payload ?? need(state.ticket, 'a ticket');
   }
 
   /**

@@ -1,7 +1,6 @@
-import type { AdvisorySeverity, Dependency } from '@software-factory/events';
+import type { Dependency } from '@software-factory/events';
 import { validate } from '@software-factory/events/schemas';
 import { describe, expect, it } from 'vitest';
-import { ENVIRONMENT, SYMPTOMS } from '../../../policy/triage.ts';
 import { environmentEvents, healthy, senseReopened } from '../src/events.ts';
 
 describe('a problem held while what its sense reads was not healthy', () => {
@@ -143,18 +142,5 @@ describe('a ticket a sense saw again', () => {
     expect(reason.length).toBeLessThanOrEqual(200);
     expect(reason.endsWith('…')).toBe(true);
     expect(reason.isWellFormed()).toBe(true);
-  });
-});
-
-describe('a dependency’s symptoms, by the policy', () => {
-  const _finding = (scanner: AdvisorySeverity, publisher?: AdvisorySeverity, fixed: string | undefined = '2.1.1') => ({
-    severity: { scanner, ...(publisher && { publisher }) },
-    ...(fixed && { fixed }),
-  });
-
-  it('opens a routine update as a dependency, cosmetic', () => {
-    expect(SYMPTOMS['outdated-dependency']).toEqual({ category: 'dependency', severity: 'cosmetic' });
-    // The dependency sense reads none of what triage looks at.
-    expect(ENVIRONMENT.reads.dependency).toEqual([]);
   });
 });

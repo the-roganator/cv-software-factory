@@ -32,8 +32,8 @@ export const DEFECT_CATEGORIES = [
 ] as const;
 export type DefectCategory = (typeof DEFECT_CATEGORIES)[number];
 
-/** A ticket's category: a defect's, or `dependency` for a routine update, which fixes no defect. */
-export const TICKET_CATEGORIES = [...DEFECT_CATEGORIES, 'dependency'] as const;
+/** A ticket's category: a defect's. */
+export const TICKET_CATEGORIES = DEFECT_CATEGORIES;
 export type TicketCategory = (typeof TICKET_CATEGORIES)[number];
 
 /** A card's category: a defect's, or the kind of work when there is no defect. */
@@ -64,21 +64,9 @@ export const DEFECT_SYMPTOMS = [
 ] as const;
 export type DefectSymptom = (typeof DEFECT_SYMPTOMS)[number];
 
-/**
- * How a dependency shows itself, to the dependency sense alone, which names a move for it where the others name a
- * route: a pin with a known vulnerability a move fixes, or one with a newer release and nothing to fix, a routine
- * update.
- */
-export const DEPENDENCY_SYMPTOMS = ['vulnerable-dependency', 'outdated-dependency'] as const;
-export type DependencySymptom = (typeof DEPENDENCY_SYMPTOMS)[number];
-
 /** Every symptom class a signal or a ticket names. */
-export const SYMPTOM_CLASSES = [...DEFECT_SYMPTOMS, ...DEPENDENCY_SYMPTOMS] as const;
+export const SYMPTOM_CLASSES = DEFECT_SYMPTOMS;
 export type SymptomClass = (typeof SYMPTOM_CLASSES)[number];
-
-/** Whether a symptom is a dependency's. */
-export const isDependencySymptom = (symptom: SymptomClass): symptom is DependencySymptom =>
-  (DEPENDENCY_SYMPTOMS as readonly string[]).includes(symptom);
 
 /**
  * The security headers the crawler asks every page for (`missing-header`). Strict-Transport-Security is asked for only
@@ -134,48 +122,13 @@ export const GIVEAWAY_WORDS: Record<Giveaway, string> = {
 export const DEPENDENCIES = ['prometheus', 'loki', 'tempo', 'disk'] as const;
 export type Dependency = (typeof DEPENDENCIES)[number];
 
-/**
- * What a dependency's move is in: a package of a lockfile, an image, or Node itself, whose pins are `mise.toml`'s and
- * each `FROM`'s.
- */
+/** What a dependency update's pin is in: a package of a lockfile, an image, or Node itself. */
 export const ECOSYSTEMS = ['npm', 'docker', 'node'] as const;
 export type Ecosystem = (typeof ECOSYSTEMS)[number];
-
-/**
- * What a public view says in place of a lockfile's package: a package of the app's lockfile is in the `npm` ecosystem,
- * and only it. The plan keeps a finding's package and advisory out of what is public until an issue or a pull request
- * moving it is open, which `patching.read`'s public view does by its file alone; a move's ticket and its events
- * (public.ts) withhold it always, and the issue the line opens from their private payloads is where they become public.
- */
-export const WITHHELD_PACKAGE = 'a package';
-
-/**
- * A move's fingerprint: its name and its ecosystem, and nothing that changes as it is chased. With no version and no
- * advisory in it, every finding the move clears, and every later target of the same move, is the one ticket's.
- */
-export const moveFingerprint = ({ name, ecosystem }: { name: string; ecosystem: Ecosystem }) => ({ name, ecosystem });
-
-/**
- * A finding's severity, as a scanner or an advisory's publisher rates it, worst first. `unknown` is a rating none gave,
- * which the scan's deadlines treat as `low`.
- */
-export const ADVISORY_SEVERITIES = ['critical', 'high', 'medium', 'low', 'unknown'] as const;
-export type AdvisorySeverity = (typeof ADVISORY_SEVERITIES)[number];
 
 /** A ticket's severity: how badly the problem hurts a visitor. */
 export const SEVERITIES = ['cosmetic', 'degraded', 'broken'] as const;
 export type Severity = (typeof SEVERITIES)[number];
-
-/** The worse of two severities: `SEVERITIES` runs from the least to the worst. */
-export const worseSeverity = (a: Severity, b: Severity): Severity =>
-  SEVERITIES.indexOf(a) >= SEVERITIES.indexOf(b) ? a : b;
-
-/**
- * A ticket's severity: the worst of its opening's (`ticket.opened`) and every rating since (`ticket.rated`), which only
- * ever raises it. Every reader of a ticket's severity reads it so.
- */
-export const ticketSeverity = (opened: Severity, rated: readonly Severity[] = []): Severity =>
-  rated.reduce(worseSeverity, opened);
 
 /** What triage's category question may answer for a report: a defect's category, or one of the two that are not. */
 export const REPORT_CATEGORIES = [...DEFECT_CATEGORIES, 'suggestion', 'not-a-defect'] as const;
@@ -195,11 +148,8 @@ export type TriageRoute = (typeof TRIAGE_ROUTES)[number];
 export const ROUTE_SENSES = ['probe', 'crawler', 'metrics', 'logs', 'canary', 'report'] as const;
 export type RouteSense = (typeof ROUTE_SENSES)[number];
 
-/**
- * The factory's senses: those that see the app, and the dependency sense, which reads the scan's moves, a pin to move
- * and what it fixes, and names a move where the others name a route.
- */
-export const SENSES = [...ROUTE_SENSES, 'dependency'] as const;
+/** The factory's senses, each of which sees the app and names a route. */
+export const SENSES = ROUTE_SENSES;
 export type Sense = (typeof SENSES)[number];
 
 /**
@@ -209,7 +159,7 @@ export type Sense = (typeof SENSES)[number];
 export const SIGNAL_SOURCES = [...SENSES, 'planner'] as const;
 export type SignalSource = (typeof SIGNAL_SOURCES)[number];
 
-/** The sources whose signal names a route: every one but the dependency sense. */
+/** The sources whose signal names a route: every one. */
 export const ROUTE_SOURCES = [...ROUTE_SENSES, 'planner'] as const;
 export type RouteSource = (typeof ROUTE_SOURCES)[number];
 
@@ -655,15 +605,13 @@ export const PATCH_HOLDS = [
 export type PatchHold = (typeof PATCH_HOLDS)[number];
 
 /**
- * Why the App opened an issue for a move rather than a pull request, by what the issue asks of Martin: a bench run on
- * Claude (`bench`); a line no longer built (`none`); a workflow's pin, which the App never writes (`workflow`); the
- * cluster's own command (`cluster`); a move whose merge was undone on `main` (`reverted`), or one made with it
- * (`with-reverted`); a branch another's pull request stands on (`branch-held`); GitHub refused the pull request
+ * Why the App opened an issue for a move rather than a pull request, by what the issue asks of Martin: a line no longer
+ * built (`none`); a workflow's pin, which the App never writes (`workflow`); the cluster's own command (`cluster`); a
+ * move whose merge was undone on `main` (`reverted`), or one made with it (`with-reverted`); a branch another's pull request stands on (`branch-held`); GitHub refused the pull request
  * (`open-refused`); a branch whose closed pull requests the watch cannot all read (`history-unread`); the scan's pin
  * step refused it (`refused`, with its kind); or more than its pins' lines to write (`other`).
  */
 export const PATCH_ISSUES = [
-  'bench',
   'none',
   'workflow',
   'cluster',

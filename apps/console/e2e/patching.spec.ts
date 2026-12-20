@@ -28,7 +28,7 @@ async function patching(page: Page, as: 'visitor' | 'martin' = 'visitor', at?: n
   await adminService(page, as);
   await page.goto(consoleUrl({ at }));
   await ready(page);
-  await summary(page).getByRole('button', { name: 'All 23 moves' }).click();
+  await summary(page).getByRole('button', { name: 'All 22 moves' }).click();
   await rows(page).first().waitFor();
 }
 
@@ -57,7 +57,7 @@ test('the summary counts every open finding and what the moves clear at a glance
   await ready(page);
   const shown = summary(page);
   await expect(shown.getByRole('heading', { level: 2 })).toHaveText('Patching');
-  await expect(shown.locator('.panel-head .label')).toHaveText('23 moves · 17 wait on Martin');
+  await expect(shown.locator('.panel-head .label')).toHaveText('22 moves · 16 wait on Martin');
   // Needs you's rule: moves wait on Martin, a deadline is within a day, and the scan failed.
   await expect(shown).toHaveClass(/\battn\b/);
   await expect(shown.locator('.clr-head span')).toHaveText(['C', 'H', 'M', 'L']);
@@ -82,7 +82,7 @@ test('the summary counts every open finding and what the moves clear at a glance
   expect(scan.violations).toEqual([]);
 
   // Its link opens the sheet, its title focused; Escape closes it, and focus is back on the link.
-  const link = shown.getByRole('button', { name: 'All 23 moves' });
+  const link = shown.getByRole('button', { name: 'All 22 moves' });
   await link.click();
   await expect(sheet(page)).toBeVisible();
   await expect(sheet(page).getByRole('heading', { level: 2, name: 'Patching' })).toBeFocused();
@@ -96,21 +96,21 @@ test('a visitor reads what waits on Martin by what he does, what moves by itself
 }) => {
   await patching(page);
   await expect(sheet(page).locator('.sheet-head .panel-count')).toHaveText(
-    '23 moves · 1 unscanned image running · 17 wait on Martin · Read only',
+    '22 moves · 1 unscanned image running · 16 wait on Martin · Read only',
   );
   await expect(panel(page).locator('.pm-group h3')).toHaveText([
     'Martin’s to approve · 2',
     'Held by Martin · 2',
     'Tried and stopped · 3',
     'Martin’s to do by hand · 5',
-    'Waits on Martin · 5',
+    'Waits on Martin · 4',
     'Moving by itself · 7',
   ]);
-  await expect(panel(page).locator('.pm.wait')).toHaveCount(17);
+  await expect(panel(page).locator('.pm.wait')).toHaveCount(16);
   await expect(panel(page).locator('.pm.wait .v').first()).toHaveText('Approve');
   // The factory's lockfile moves that wait on Martin: nothing of what they wait for, nor their numbers.
   const withheld = row(page, 'A package in the factory’s lockfile');
-  await expect(withheld).toHaveCount(5);
+  await expect(withheld).toHaveCount(4);
   for (const each of await withheld.all()) {
     await expect(each.locator('.v')).toHaveText('Waits on Martin');
     await expect(each.locator('.ft')).toHaveText('versions withheld');
@@ -264,17 +264,15 @@ test('under the rows, each repository’s open findings; Martin’s counts link 
 test('Martin reads every lockfile move named, grouped by what it asks of him', async ({ page }) => {
   await patching(page, 'martin');
   await expect(sheet(page).locator('.sheet-head .panel-count')).toHaveText(
-    '23 moves · 1 unscanned image running · 15 wait on you',
+    '22 moves · 1 unscanned image running · 14 wait on you',
   );
   await expect(panel(page).locator('.pm-group h3')).toHaveText([
     'Yours to approve · 2',
-    'Waits for your bench run · 1',
     'Held by you · 3',
     'Tried and stopped · 4',
     'Yours to do by hand · 5',
     'Moving by itself · 8',
   ]);
-  await expect(row(page, '@example/agent-sdk').locator('.route')).toHaveText('Your bench run · #1352');
   await expect(row(page, '@example/tokens')).toContainText('holds 1 more with it');
   await row(page, '@example/tokens').click();
   await expect(panel(page).locator('.more')).toContainText('Held with it');
@@ -321,7 +319,7 @@ test('Martin’s linked counts still say the unrated, which have no column and s
   await adminService(page, 'martin', [after(1, day, payload)]);
   await page.goto(consoleUrl({ at: END + 60_000 }));
   await ready(page);
-  await summary(page).getByRole('button', { name: 'All 23 moves' }).click();
+  await summary(page).getByRole('button', { name: 'All 22 moves' }).click();
   await rows(page).first().waitFor();
   await expect(panel(page).locator('.pm-total').nth(1).locator('.sr')).toHaveText(
     'Open in the app: 0 Critical, 3 unrated',
@@ -397,8 +395,8 @@ test('an event Patching does not read renders nothing in its summary or sheet, a
     }),
   };
   await send(after(2, day, payload));
-  await expect(sheet(page).locator('.sheet-head .panel-count')).toHaveText('23 moves · 16 wait on Martin · Read only');
-  await expect(summary(page).locator('.panel-head .label')).toHaveText('23 moves · 16 wait on Martin');
+  await expect(sheet(page).locator('.sheet-head .panel-count')).toHaveText('22 moves · 15 wait on Martin · Read only');
+  await expect(summary(page).locator('.panel-head .label')).toHaveText('22 moves · 15 wait on Martin');
   expect(await renders()).toEqual(before.map((n) => n + 1));
   await expect(summary(page).locator('.sum-clr > div').nth(1).locator('.clr > span[aria-hidden]')).toHaveText([
     'C—',
@@ -429,11 +427,10 @@ test('Needs you has one Patching card, counting what waits by what Martin does, 
   await page.goto(consoleUrl());
   await ready(page);
   await expect(card(page)).toHaveCount(1);
-  await expect(card(page).locator('h3')).toHaveText('15 patches wait on you');
+  await expect(card(page).locator('h3')).toHaveText('14 patches wait on you');
   await expect(card(page).locator('.kick span')).toHaveText('next due in 8 h');
   await expect(card(page).locator('.need-counts li')).toHaveText([
     '2 to approve',
-    '1 bench run',
     '3 held by you',
     '4 tried and stopped',
     '5 to do by hand',
@@ -454,13 +451,13 @@ test('a visitor’s card says what waits on Martin, the withheld apart', async (
   await adminService(page, 'visitor');
   await page.goto(consoleUrl());
   await ready(page);
-  await expect(card(page).locator('h3')).toHaveText('17 patches wait on Martin');
+  await expect(card(page).locator('h3')).toHaveText('16 patches wait on Martin');
   await expect(card(page).locator('.need-counts li')).toHaveText([
     '2 to approve',
     '2 held by Martin',
     '3 tried and stopped',
     '5 to do by hand',
-    '5 waiting on Martin',
+    '4 waiting on Martin',
   ]);
   await expect(card(page).locator('.need-foot')).toContainText('Martin answers each, on GitHub or his cluster');
 });

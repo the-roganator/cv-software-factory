@@ -1,6 +1,6 @@
 /**
  * The package the sample day's app lockfile move carries, which the public view withholds, as it withholds every
- * lockfile move's package (packages/events/src/public.ts): the line's work item #1335 moves it, and the day lists it.
+ * lockfile move's package (packages/events/src/public.ts): the day lists it.
  */
 export const WITHHELD = {
   name: '@example/parser',

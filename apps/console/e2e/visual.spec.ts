@@ -43,8 +43,6 @@ import {
   expect,
   fixtureUrl,
   MERGE_WAITING,
-  MOVE_NAMED,
-  MOVE_WITHHELD,
   picturesDecodeAsDrawn,
   picturesShown,
   ready,
@@ -57,8 +55,8 @@ import {
   WIDTHS,
 } from './support.ts';
 
-/** A time in the samples when nothing waits on Martin: the first work item is open, and its hold has not started. */
-const NOTHING_WAITS = Date.parse('2026-09-29T08:32:00Z');
+/** A time in the samples when nothing waits on Martin: the first work item is open, and the coder is at it. */
+const NOTHING_WAITS = Date.parse('2026-09-29T13:15:00Z');
 
 /** A time in the samples just after triage closed a report (#1268) with no ticket. */
 const CLOSED_AT_TRIAGE = Date.parse('2026-09-30T10:20:02Z');
@@ -150,16 +148,16 @@ test.describe('stations', () => {
   });
 });
 
-/** One card for each kind of picture the design system draws. */
-const PICTURES = {
-  wipe: '1296',
-  metric: '1288',
-  logs: '1265',
-  package: '1262',
-  scan: '1282',
-  rollback: '1276',
-  judgement: '1268',
-  spec: '1300',
+/** One card for each kind of picture the design system draws: #1276's package picture is before its rollback. */
+const PICTURES: Record<string, readonly [string, number?]> = {
+  wipe: ['1296'],
+  metric: ['1288'],
+  logs: ['1265'],
+  package: ['1276', Date.parse('2026-10-02T07:19:10Z')],
+  scan: ['1282'],
+  rollback: ['1276'],
+  judgement: ['1268'],
+  spec: ['1300'],
 };
 
 for (const [width, viewport] of Object.entries(WIDTHS)) {
@@ -172,9 +170,9 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
       await expect(page.getByRole('region', { name: 'The line' })).toHaveScreenshot(`line-${width}.png`);
     });
 
-    for (const [picture, item] of Object.entries(PICTURES)) {
+    for (const [picture, [item, at]] of Object.entries(PICTURES)) {
       test(`a card with a ${picture} picture`, async ({ page }) => {
-        await page.goto(consoleUrl({ item }));
+        await page.goto(consoleUrl({ item, at }));
         await ready(page);
         const card = page.locator('.card[data-place="centre"]');
         await card.scrollIntoViewIfNeeded();
@@ -415,11 +413,19 @@ test.describe('a fix’s sheet in Ink', () => {
 /** Milestone 6's Canary panel, from the samples: in flight, and each way a release ends, at every width. */
 const PANEL = { 'in-flight': undefined, ...CANARY };
 
-/** Milestone 6's cards: a ticket open again, and a merge waiting for Martin's deploy. */
-const SHIPPED_CARDS = { reopened: '1306', 'deploy-wait': '1321' };
+/** #1314's merge waiting for its deploy, whose checks run. */
+const DEPLOY_WAIT = ['1314', Date.parse('2026-10-06T10:07:00Z')] as const;
 
-/** A sheet's releases: twice round and verified, a rollback, a dry run, and the wait for Martin's deploy. */
-const SHIPPED = { 'twice-round': '1306', 'rolled-back': '1276', 'dry-run': '1310', 'deploy-wait': '1321' };
+/** Milestone 6's cards: a ticket open again, and a merge waiting for its deploy. */
+const SHIPPED_CARDS = { reopened: ['1306'], 'deploy-wait': DEPLOY_WAIT } as const;
+
+/** A sheet's releases: twice round and verified, a rollback, a dry run, and the wait for a deploy. */
+const SHIPPED = {
+  'twice-round': ['1306'],
+  'rolled-back': ['1276'],
+  'dry-run': ['1310'],
+  'deploy-wait': DEPLOY_WAIT,
+} as const;
 
 for (const [width, viewport] of Object.entries(WIDTHS)) {
   test.describe(`${width}, shipping`, () => {
@@ -453,9 +459,9 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
       });
     }
 
-    for (const [state, item] of Object.entries(SHIPPED_CARDS)) {
+    for (const [state, [item, at]] of Object.entries(SHIPPED_CARDS)) {
       test(`a card: ${state}`, async ({ page }) => {
-        await page.goto(consoleUrl({ item }));
+        await page.goto(consoleUrl({ item, at }));
         await ready(page);
         const card = page.locator('.card[data-place="centre"]');
         await picturesShown(card);
@@ -463,11 +469,11 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
       });
     }
 
-    for (const [state, item] of Object.entries(SHIPPED)) {
+    for (const [state, [item, at]] of Object.entries(SHIPPED)) {
       test(`a sheet’s Release and Verify: ${state}`, async ({ page }) => {
         // Tall enough that the section is in the sheet whole, at every width.
         await page.setViewportSize({ ...viewport, height: 2400 });
-        const { section } = await sheetParts(page, item);
+        const { section } = await sheetParts(page, item, 'paper', at);
         const part = section('Release and Verify');
         await picturesShown(part);
         await expect(part).toHaveScreenshot(`m06-sheet-release-${state}-${width}.png`);
@@ -1732,35 +1738,6 @@ for (const width of ['laptop', 'phone'] as const) {
     }
   });
 }
-
-/**
- * Part D's disclosure: the samples' vulnerable lockfile move, #1335, its card and sheet before its
- * issue opened, the package withheld, and after, named with its versions and its issue in the facts, in Paper and Ink.
- */
-test.describe('desktop, a move’s disclosure', () => {
-  test.use({ viewport: WIDTHS.desktop });
-
-  for (const theme of THEMES) {
-    for (const [moment, at] of [
-      ['withheld', MOVE_WITHHELD],
-      ['named', MOVE_NAMED],
-    ] as const) {
-      test(`its card and sheet, ${moment}, in ${theme}`, async ({ page }) => {
-        await page.goto(consoleUrl({ theme, item: '1335', at }));
-        await ready(page);
-        const card = page.locator('.card[data-place="centre"]');
-        await card.scrollIntoViewIfNeeded();
-        await picturesShown(card);
-        await expect(card).toHaveScreenshot(`part-d-move-card-${moment}-${theme}.png`);
-        await page.goto(consoleUrl({ theme, item: '1335', sheet: true, at }));
-        await page.getByRole('dialog').locator('.facts-dl').waitFor();
-        await page.evaluate(() => document.fonts.ready);
-        await page.waitForLoadState('networkidle');
-        await expect(page).toHaveScreenshot(`part-d-move-sheet-${moment}-${theme}.png`);
-      });
-    }
-  }
-});
 
 test.describe('desktop, a work item closed in its stage', () => {
   test.use({ viewport: WIDTHS.desktop });

@@ -19,7 +19,6 @@ export const VERSIONS = {
   'signal.received': 7,
   'judgement.made': 2,
   'ticket.opened': 3,
-  'ticket.rated': 1,
   // Plan and build
   'issue.opened': 1,
   'spec.written': 6,
@@ -134,8 +133,7 @@ export const RELEASE_TYPES: readonly EventType[] = [
  * `0039_release-events-the-lines.sql`), save samples from Martin's command line. The rollback proof, the line's
  * security count and the console's Canary panel trust them for that: row security is what holds them to the line. A
  * release's start is not among them: the line records it, and nothing trusts it but beside these. With them, the record
- * of a work item's issue (`0052_issue-opened-the-lines.sql`), whose public view is the event whole: for a move, the
- * moment its package and advisories become public. And the record of a session's pull request
+ * of a work item's issue (`0052_issue-opened-the-lines.sql`), and the record of a session's pull request
  * (`0057_session-changed-the-lines.sql`), which carries a link Martin's sheet draws for him to follow.
  */
 export const LINE_ONLY_TYPES: readonly EventType[] = [

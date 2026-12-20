@@ -47,7 +47,7 @@ export const READ_STALE_HOURS = 26;
 export const SCAN_MAX_AGE_HOURS = 36;
 
 /** What Martin does about a row that waits on him, in the order the sheet groups them. */
-export const PATCH_GROUPS = ['approve', 'bench', 'held', 'stuck', 'hand', 'martin'] as const;
+export const PATCH_GROUPS = ['approve', 'held', 'stuck', 'hand', 'martin'] as const;
 export type PatchGroup = (typeof PATCH_GROUPS)[number];
 
 /**
@@ -59,7 +59,6 @@ export type WaitWhy =
   | 'level'
   | 'held'
   | 'martin'
-  | 'bench'
   | 'reverted'
   | 'with-reverted'
   | 'changes-requested'
@@ -86,7 +85,6 @@ export const GROUP_OF: Record<WaitWhy, PatchGroup> = {
   level: 'approve',
   held: 'approve',
   martin: 'approve',
-  bench: 'bench',
   reverted: 'held',
   'with-reverted': 'held',
   'changes-requested': 'held',

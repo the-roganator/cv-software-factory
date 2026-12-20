@@ -81,7 +81,6 @@ describe('the files a release changes', () => {
       // A package.json of its own, written for a scratch copy.
       'apps/runner/test/prepare.test.ts',
       // Invented work items, whose changed files are named and whose releases have versions.
-      'packages/samples/src/items/1262-pino.ts',
       'packages/samples/src/items/1276-otel-rollback.ts',
       // The kind job, which tells a release by the version line of package.json's change, and a package.json of its
       // own, written for a scratch repository to try it on.

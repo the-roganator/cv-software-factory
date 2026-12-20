@@ -46,7 +46,7 @@
  *   says it could not see to its end. An attack refused as it should be, like a refusal, is the guardrail working.
  *
  * And every hold started, by its cause, whoever started it; and the moves Martin hears of, from the dependency sense's
- * days and the line's merges (`patching-alerts.ts`), each once, its deadlines judged by the clock.
+ * days (`patching-alerts.ts`), each once, its deadlines judged by the clock.
  *
  * Both are counts of what the store holds, read each time the SDK collects, as the line's stages are: a line that
  * restarts, or a second replica, reports the same figure, so a count never falls and a reader takes the `max`. Every
@@ -78,7 +78,6 @@ import {
 } from './attacks.ts';
 import {
   addDay,
-  addMerge,
   copyPatchingTally,
   emptyPatchingTally,
   judgeDeadlines,
@@ -151,7 +150,6 @@ const TYPES = [
   'attack.finished',
   'hold.started',
   'patching.read',
-  'pull-request.merged',
 ] as const;
 
 /** One stored event, as far as counting it goes. */
@@ -375,9 +373,6 @@ export async function readOn(
       hold_version: number | null;
       hold_payload: Record<string, unknown> | null;
       day: PayloadOf<'patching.read'> | null;
-      merged_by: string | null;
-      security_fix: boolean | null;
-      merge_held: boolean | null;
     }[]
   >`
     with upto as (select max(seq) as last from events)
@@ -391,17 +386,7 @@ export async function readOn(
            end as staged,
            case when e.type = 'hold.answered' then ${openedAsImprovement(sql, 'e.work_item')} end as improvement,
            h.version as hold_version, h.payload as hold_payload,
-           case when e.type = 'patching.read' then e.payload end as day,
-           case when e.type = 'pull-request.merged' then e.payload->>'by' end as merged_by,
-           case when e.type = 'pull-request.merged' then (
-             select (o.payload->'dependency'->>'security')::boolean from events o
-             where o.work_item = e.work_item and o.type = 'work-item.opened' order by o.seq limit 1
-           ) end as security_fix,
-           case when e.type = 'pull-request.merged' then exists (
-             select 1 from events h
-             where h.work_item = e.work_item and h.type = 'hold.started' and h.seq < e.seq
-               and h.payload->>'cause' = 'merge'
-           ) end as merge_held
+           case when e.type = 'patching.read' then e.payload end as day
     from upto
     left join events e
       on e.seq > ${tally.seq}::bigint and e.seq <= upto.last and e.type in ${sql([...TYPES])} and not e.sample
@@ -446,18 +431,6 @@ export async function readOn(
     if (row.type === 'patching.read') {
       if (row.day && row.appended_by === PATCHING_ROLE && row.appended_at) {
         addDay(next.patching, row.day, row.appended_at.getTime());
-      }
-      continue;
-    }
-    if (row.type === 'pull-request.merged') {
-      if (row.work_item) {
-        addMerge(next.patching, {
-          workItem: row.work_item,
-          by: row.merged_by,
-          appendedBy: row.appended_by,
-          securityFix: row.security_fix,
-          held: row.merge_held,
-        });
       }
       continue;
     }

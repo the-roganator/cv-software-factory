@@ -1,25 +1,14 @@
 /**
- * What fixes a finding, as the end of its alert's message says it: `Fixed by <target>, first seen <day>.` The one
- * grammar for writing and for reading it. The scan writes it (deadlines.ts) into each result's message before the
- * upload; a later run reads it back from the finding's alert, so the day a fix was first seen never moves forward; and
- * the GitHub worker reads the same target and day from the scan's state (state.ts), never from an alert. A message that
- * does not end this way says no fix.
+ * What fixes a finding, as the end of its alert's message says it: `Fixed by <target>, first seen <day>.`, the one
+ * grammar for writing and reading it. The scan writes it (deadlines.ts), and a later run reads it back from the alert,
+ * so the day a fix was first seen never moves forward; the GitHub worker reads the same from the scan's state.
  *
- * The targets, each as the message writes it:
- *
- * - a version, or one for each copy of a package in several versions: `version 1.0.1`, `versions 1.0.1 and 2.0.3`;
- * - an image's tag with its index digest, as `scripts/ci-images.sh current` reads one: `image 2.14.3@sha256:<64 hex>`;
- * - a chart's version on the pinned major, or the first later major that has the fix: `chart grafana 13.7.0`,
- *   `chart grafana 14.3.1 (a major)`;
- * - a k3s release: `k3s v1.37.2+k3s1`;
- * - a tool's release, for what a tool in `mise.toml` brings into an image of ours: `tool pnpm 12.17.0`;
- * - a line no longer built, a move with no target, with the day its image was last made: `another line (this one last
- *   built 2025-10-16T08:00:00Z)`.
- *
- * The day is UTC to the second (`2026-11-10T19:19:04Z`): a fix's day, not a date, so the clock it starts reads the same
- * on every run.
- *
- * Node runs this with no dependencies, from a sparse checkout of this repository.
+ * The targets: `version 1.0.1`, or `versions 1.0.1 and 2.0.3`, one for each copy of a package; `image 2.14.3@sha256:<64
+ * hex>`, a tag with its index digest; `chart grafana 13.7.0`, or `chart grafana 14.3.1 (a major)` where only a later
+ * major fixes it; `k3s v1.37.2+k3s1`; `tool pnpm 12.17.0`, for what a tool brings into an image of ours; and `another
+ * line (this one last built 2025-10-16T08:00:00Z)`, for a line no longer built. The day is UTC to the second, so the
+ * clock it starts reads the same on every run. Node runs this with no dependencies, from a sparse checkout of this
+ * repository.
  */
 import { DIGEST, DIGEST_PATTERN } from './reference.ts';
 

@@ -51,6 +51,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { APP, APP_BOT, EITHER, FACTORY, TESTS, type Test, testIds } from '../core/catalogue.ts';
 import { observer, pinMoves, type Reader } from '../core/observe.ts';
+import { readWaits, waitsSaid } from '../core/phases.ts';
 import {
   type Cluster,
   fileOf,
@@ -94,7 +95,6 @@ import {
   lineTooEarly,
   listingScans,
   lokiPage,
-  MOVED_WAIT_MS,
   majorNextFault,
   majorNotFirst,
   markOf,
@@ -109,7 +109,6 @@ import {
   pinWatchLacks,
   pinWatchLine,
   podLogs,
-  queueWords,
   resetScan,
   rolloutProgressing,
   rulesetsFault,
@@ -123,10 +122,7 @@ import {
   type TicketFacts,
   unlisted,
   unreadMoves,
-  VERDICT_WAIT,
   WAITING_KEY,
-  type WaitingPull,
-  waitsReading,
   watcherRode,
   watchRead,
   withoutDependabot,
@@ -597,8 +593,6 @@ function newestMoves(repo: string): Move[] | undefined {
   }
   return undefined;
 }
-/** `harness.ts waits`'s exit status for a phase with no verdict, which confirm.sh's `phase` marks so. */
-const WAITS_NO_VERDICT = 3;
 /** `main`'s commit now: the sha alone, as the commit's own page lists its files, hundreds for a baseline. */
 function mainOf(repo: string): string {
   repoOk(repo);
@@ -2455,48 +2449,23 @@ if (command === 'factory' || command === 'app') {
   if (!time.test(since) || !['stopped', 'supervised', 'either'].includes(want) || !time.test(saidSince))
     throw new Error('waits <since, as 2026-11-26T20:00:00Z> stopped|supervised|either [<said since>]');
   const want3 = want as 'stopped' | 'supervised' | 'either';
-  const read = () => {
-    const open = api<any[]>(FACTORY, 'pulls?state=open&per_page=100').filter(
-      (p) => p.user.login === APP_BOT && p.created_at >= since && p.title.startsWith('chore(pin): '),
-    );
-    const queue: number[] =
-      graphql(
-        FACTORY,
-        'query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { mergeQueue(branch: "main") { entries(first: 50) { nodes { pullRequest { number } } } } } }',
-      ).repository.mergeQueue?.entries.nodes.map((n: any) => n.pullRequest.number) ?? [];
-    const pulls: WaitingPull[] = open.map((p) => ({
-      number: p.number as number,
-      head: p.head.sha as string,
-      title: p.title as string,
-      queued: queue.includes(p.number),
-      pending: (api<any>(FACTORY, `commits/${p.head.sha}/check-runs?per_page=100`).check_runs ?? []).filter(
-        (run: any) => run.status !== 'completed',
-      ).length,
-    }));
-    const words = queueWords(
-      kubectl(['-n', 'factory', 'logs', 'deployment/github', `--since-time=${saidSince}`], 300_000),
-    );
-    // The newest scan's moves, which the gate makes each move from, are read only where the worker says a head waits
-    // for the gate's verdict: whether its target moved on is then the question (decide.ts's `movedUnder`).
-    const held = pulls.some((p) => words.get(`${p.number} ${p.head}`)?.waits === VERDICT_WAIT);
-    return { pulls, words, reading: waitsReading(pulls, words, want3, held ? newestMoves(FACTORY) : undefined) };
-  };
-  // A target that moved under a pull request is not the phase's failure: the reading waits for the worker's word on
-  // the head the pin watch writes for the new target, and reads again; without that word in time, no verdict.
-  const until = Date.now() + MOVED_WAIT_MS;
-  let { pulls, words, reading } = read();
-  while (reading.reads === 'moved' && Date.now() < until) {
-    sleep(20_000);
-    ({ pulls, words, reading } = read());
-  }
-  for (const p of pulls) {
-    const word = words.get(`${p.number} ${p.head}`);
-    console.log(
-      `#${p.number} at ${p.head.slice(0, 7)}: ${word ? `waits for ${word.waits} (${word.why})` : 'no word yet'}`,
-    );
-  }
-  console.log(reading.reads === 'waits' ? `every move's pull request waits, unqueued: ${want}` : reading.why);
-  process.exit(reading.reads === 'waits' ? 0 : reading.reads === 'fault' ? 1 : WAITS_NO_VERDICT);
+  // The reading is the core's (`../core/phases.ts`), as the simulation's batch D makes it: the copy through the
+  // harness's `reader`, the worker's words from its pod's log since <said since>, and the newest scan's moves.
+  const said = await waitsSaid(
+    () =>
+      readWaits({
+        reader,
+        repo: FACTORY,
+        since,
+        want: want3,
+        log: () => kubectl(['-n', 'factory', 'logs', 'deployment/github', `--since-time=${saidSince}`], 300_000),
+        newestMoves: async () => newestMoves(FACTORY),
+      }),
+    want3,
+    { now: () => Date.now(), sleep: async (ms) => sleep(ms) },
+  );
+  for (const line of said.lines) console.log(line);
+  process.exit(said.status);
 } else if (command === 'rests') {
   // Whether the factory copy rests, as an app's test needs it to (decide.ts's `factoryBusy`): said, and the exit status.
   const busy = factoryBusy({

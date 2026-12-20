@@ -396,6 +396,9 @@ export const TESTS: Test[] = [
     proof: { harness: THE_LINE },
   },
   {
+    // semver at 5.7.1 and 7.5.1 under one advisory (staged/factory/09-semver-two-versions.patch): its pull request
+    // takes both copies out of the lockfile, as W4's does in the app. The next scan cannot say which package it still
+    // reports, as a lockfile's moves share one public name: one copy left behind is seen only here.
     id: '9',
     title: 'factory lockfile package at two versions (semver)',
     repo: FACTORY,
@@ -403,6 +406,7 @@ export const TESTS: Test[] = [
     moves: [LOCKFILE],
     clears: { HIGH: true },
     pr: { by: 'lockfile' },
+    removes: { file: 'pnpm-lock.yaml', lines: ['  semver@5.7.1:', '  semver@7.5.1:'] },
     deployed: { kind: 'none' },
     proof: 'both',
   },

@@ -43,8 +43,14 @@ describe('the verdict on recorded runs', () => {
     expect(['6', '7a', '9'].map((id) => line(state, id))).toEqual([
       '6 FAIL #1319 merged at 0:19, not deployed: no deploy pull request for a build of it has merged',
       '7a FAIL #1319 merged at 0:19, not deployed: no deploy pull request for a build of it has merged',
-      '9 FAIL #1319 merged 0:19, deployed 0:19; the next scan has not run',
+      // Not the line the harness printed: test 9 now reads that its pull request takes out both copies of semver,
+      // which this run, kept before it did, never read.
+      '9 FAIL #1319 leaves semver@5.7.1:, semver@7.5.1: in pnpm-lock.yaml (not read)',
     ]);
+    // With both copies read as taken out, it is judged as the harness judged it.
+    const seen = state.seen['9'];
+    const read = { ...state, seen: { ...state.seen, 9: seen && { ...seen, removed: ['moved', 'moved'] } } } as State;
+    expect(line(read, '9')).toBe('9 FAIL #1319 merged 0:19, deployed 0:19; the next scan has not run');
   });
 
   it("judges an app run's line and the forgery beside it", () => {

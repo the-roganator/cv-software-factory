@@ -1611,25 +1611,19 @@ export async function main(args: string[]): Promise<number> {
     repository: handoff.repository,
     app: handoff.repository === APP,
     now,
-    // The policy is `main`'s, whatever commit runs this: one from before it listed any has none.
-    benched: ((POLICY as { BENCHED?: typeof POLICY.BENCHED }).BENCHED ?? []).map((each) => each.package),
   };
   // The pins that are merely behind, each a routine move after the findings' (kinds/wait.ts): a pin a finding's move has
   // is not looked up. Nothing here fails the run, or changes what it judged.
-  const leave = (POLICY as { ROUTINE?: typeof POLICY.ROUTINE }).ROUTINE?.leave;
-  const policy = leave && { leave };
   const lookedBefore = { made: made.made, kept: asked.kept };
-  let listed = policy !== undefined;
+  let listed = true;
   let listing: Listing = {
     behind: [],
     counts: { pins: 0, listed: 0, waiting: 0, current: 0, left: 0, unread: 0 },
   };
   try {
     listing = await routine({
-      repository: handoff.repository,
       targets: handoff.targets,
       kinds: judged.kinds,
-      policy,
       taken: pinsOf(moves(judged.judged, context)),
       now,
       log: (line) => console.log(line),
@@ -1640,7 +1634,7 @@ export async function main(args: string[]): Promise<number> {
       `::warning::The pins that are behind could not be listed (${firstLine(error)}): no routine move today.`,
     );
   }
-  const routineLine = routineSummary(listing, policy, {
+  const routineLine = routineSummary(listing, {
     made: made.made - lookedBefore.made,
     kept: asked.kept - lookedBefore.kept,
   });

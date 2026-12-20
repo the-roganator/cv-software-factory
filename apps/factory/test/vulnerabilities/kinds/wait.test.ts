@@ -149,4 +149,36 @@ describe('the scan’s first sights', () => {
       { what: DIGEST, seen: '2026-11-01T04:30:00Z' },
     ]);
   });
+
+  it('keeps a tag’s eight newest digests, the one it serves first on a tie and what the pin holds last', () => {
+    const tag = 'example:1.0';
+    const on = (day: number) => ({ what: `${tag}@d${day}`, seen: new Date(ago(day)).toISOString() });
+    const book = sightings(
+      [
+        ...Array.from({ length: 10 }, (_, day) => on(day + 1)),
+        { what: `${tag}@held`, seen: new Date(ago(11)).toISOString() },
+      ],
+      NOW,
+    );
+    expect(book.digests(tag, 'd1').map((each) => each.digest)).toEqual([
+      'd1',
+      'd2',
+      'd3',
+      'd4',
+      'd5',
+      'd6',
+      'd7',
+      'd8',
+    ]);
+    expect(book.kept(false).map((each) => each.what)).toHaveLength(8);
+    // First seen the same day as what the pin holds: the tag's digest comes first, and the cut is at the pin's.
+    const tied = sightings([], NOW);
+    expect(tied.digests(tag, 'new', ['held']).map((each) => each.digest)).toEqual(['new']);
+    tied.digests(tag, 'newer', ['held']);
+    expect(
+      sightings(tied.kept(false), NOW + DAY)
+        .digests(tag, 'newer', ['held'])
+        .map((each) => each.digest),
+    ).toEqual(['newer', 'new']);
+  });
 });

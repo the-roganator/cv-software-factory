@@ -576,54 +576,6 @@ describe('a chart with fixes within its major and on the next', () => {
   });
 });
 
-describe('a package whose bump waits for a bench run', () => {
-  const SDK = '@anthropic-ai/claude-agent-sdk';
-  const benched = context({ benched: [SDK] });
-  const sdk = (severity: Severity = 'HIGH') =>
-    result({
-      kind: 'lockfile',
-      name: SDK,
-      from: '0.2.10',
-      severity,
-      pin: { file: 'pnpm-lock.yaml', line: 40 },
-      target: { kind: 'version', versions: ['0.2.11'] },
-    });
-
-  it('is an issue of its own, marked for the bench, where its fix clears no Critical', () => {
-    const other = result({
-      kind: 'lockfile',
-      name: 'example-a',
-      from: '1.0.0',
-      pin: { file: 'pnpm-lock.yaml', line: 120 },
-      target: { kind: 'version', versions: ['1.0.1'] },
-    });
-    const list = moves([sdk(), other], benched);
-    const its = list.find((move) => move.name === SDK);
-    expect(its).toMatchObject({ lane: 'issue', bench: true, lockfile: true, deadline: NOW + 4 * DAY });
-    expect(list.find((move) => move.name === 'example-a')).toMatchObject({ lane: 'worker' });
-    expect(list.find((move) => move.name === 'example-a')?.bench).toBeUndefined();
-    const file = movesFile(list, benched);
-    expect(file.totals.lanes).toMatchObject({ issue: 1, worker: 1 });
-    expect(file.moves.find((move) => move.lane === 'issue')).toMatchObject({
-      bench: true,
-      deadline: '2026-11-14T04:30:00Z',
-    });
-    // Any other move is written as it always was, with no key for it.
-    expect(Object.keys(file.moves.find((move) => move.lane === 'worker') ?? {})).not.toContain('bench');
-  });
-
-  it('is a move like any other where its fix clears a Critical, or the policy lists none', () => {
-    expect(moves([sdk('CRITICAL'), sdk()], benched)[0]).toMatchObject({ lane: 'worker' });
-    expect(moves([sdk('CRITICAL')], benched)[0]?.bench).toBeUndefined();
-    expect(moves([sdk()], context())[0]).toMatchObject({ lane: 'worker' });
-    expect(moves([sdk()], context())[0]?.bench).toBeUndefined();
-  });
-
-  it('is the line’s to hold too, in the app’s repository', () => {
-    expect(moves([sdk()], context({ app: true, benched: [SDK] }))[0]).toMatchObject({ lane: 'issue', bench: true });
-  });
-});
-
 describe('a pin’s target, joined', () => {
   it('keeps a fix for each copy of a package in two versions', () => {
     expect(

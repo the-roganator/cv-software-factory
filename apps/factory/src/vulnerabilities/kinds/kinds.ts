@@ -152,17 +152,14 @@ export function kindsOf(reading: Reading) {
       };
     },
 
-    /**
-     * Every pin that may be merely behind, each once, as the routine listing asks it (wait.ts), and how many are
-     * left as they are: k3s's, a chart's, an image's and a package's. Never Node's or a tool's: the toolchain moves
-     * only when someone upgrades it, or for a finding.
-     */
+    /** Every pin that may be merely behind, each once, as wait.ts's routine listing asks it, and how many are left. */
     updating(all: readonly ReadTarget[]) {
       const each = [
         asking(k3s.updates, all),
         asking(chart.updates, all),
         asking(image.updates, all),
         asking(pkg.updates, all),
+        asking(tool.updates, all),
       ];
       return { pins: each.flatMap((one) => one.pins), left: each.reduce((sum, one) => sum + one.left, 0) };
     },
@@ -171,8 +168,7 @@ export function kindsOf(reading: Reading) {
     async gone(kept: Target, target: ReadTarget): Promise<{ name: string; what: string } | undefined> {
       if (kept.kind === 'image') return image.gone(kept, target);
       if (kept.kind === 'k3s') return k3s.gone(kept);
-      if (kept.kind === 'chart') return chart.gone(kept, target);
-      return undefined;
+      return kept.kind === 'chart' ? chart.gone(kept, target) : undefined;
     },
   };
 }

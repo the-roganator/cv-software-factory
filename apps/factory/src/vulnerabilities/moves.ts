@@ -23,10 +23,7 @@
  * - `none`: nothing to move to (a line no longer built);
  * - `line`: the app's, which its line moves, an image's under `deploy/` among them;
  * - `cluster`: k3s, which only the cluster's own command applies;
- * - `issue`: what no pull request of the App's can write: a workflow's pin, with a finding or none; and a fix of a
- *   package whose bump waits for a bench run (`BENCHED`, policy/vulnerabilities.ts) that clears no Critical, marked
- *   `bench`: an issue of its own with its deadline, never a part of the lockfile's shared pull request. One that
- *   clears a Critical is a move like any other;
+ * - `issue`: what no pull request of the App's can write: a workflow's pin, with a finding or none;
  * - `worker`: every other pin, which the GitHub worker moves: a chart among them, at one Application or several, or
  *   at the Makefile (Argo CD's); and every package of the lockfile, what mise pins (k3d, a tool's release), and an image that brings another pin with
  *   it (Node, or Playwright's library: the pin step's `moveImage`), which the pin step makes in the scan's run for the
@@ -119,8 +116,6 @@ export interface Move {
   lane: Lane;
   /** Whether it is a lockfile's: printed as "a package in <file>". */
   lockfile: boolean;
-  /** Set for a fix that waits for Martin's bench run (`Context.benched`): its lane is `issue`. */
-  bench?: true | undefined;
   /** The results it clears, by their fingerprints (sarif.ts): never printed. */
   results: string[];
 }
@@ -131,11 +126,6 @@ export interface Context {
   /** Whether it is the app's repository, whose moves its line makes. */
   app: boolean;
   now: number;
-  /**
-   * The packages whose bump merges only after a bench run (`BENCHED`, policy/vulnerabilities.ts): a fix of one that
-   * clears no Critical is lane `issue`. Absent, none is.
-   */
-  benched?: readonly string[] | undefined;
 }
 
 const zero = (): Counts => Object.fromEntries(SEVERITIES.map((s) => [s, 0])) as Counts;
@@ -328,11 +318,6 @@ export function moves(results: Judged[], context: Context, behind: Behind[] = []
       results: members.map((each) => fingerprint(each.finding)),
     };
     move.lane = laneOf(move, new Set(members.map((each) => each.kind)), context);
-    // A benched package's fix waits for the bench run, as an issue of its own, unless it clears a Critical.
-    if (move.lockfile && context.benched?.includes(move.name) && move.lane !== 'none' && clears.CRITICAL === 0) {
-      move.lane = 'issue';
-      move.bench = true;
-    }
     out.push(move);
   }
   out.sort(
@@ -543,11 +528,6 @@ export interface PublicMove {
   lane: Lane;
   /** Whether it is a lockfile's, whose package, versions and lines are withheld: its name is "a package in <file>". */
   lockfile: boolean;
-  /**
-   * Set for a fix that waits for Martin's bench run (`factory line bench`): a package the policy lists as benched,
-   * clearing no Critical, in lane `issue`.
-   */
-  bench?: true | undefined;
 }
 
 /**
@@ -648,7 +628,6 @@ export function publicMove(move: Move): PublicMove {
     newToday: move.newToday,
     lane: move.lane,
     lockfile: move.lockfile,
-    ...(move.bench ? { bench: true as const } : {}),
   };
 }
 

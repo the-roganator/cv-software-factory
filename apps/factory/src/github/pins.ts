@@ -37,10 +37,11 @@
  *   and a pull request on its branch is left open, said once in the log.
  * - **It makes every move of its lanes, whoever else proposes one.** It never pushes to Dependabot's branch or closes
  *   its pull request; once `main` has the version, Dependabot closes it, or the worker's watch of duplicates does.
- * - **A move in the `issue` lane** (a workflow's pin, or a fix that waits for a bench run, marked `bench`), a line no longer built, a move the watch cannot write on its pins' lines, one the pin step refused, one undone on `main`, and one whose branch is held or whose pull request GitHub refused, is
- *   one issue, labelled `pin`, that a session can take as it stands: its pins, its target, its counts and its
- *   deadline. It is found again by the mark in its body, and updated, never opened twice; one Martin closed is opened
- *   again only for a later target.
+ * - **A move in the `issue` lane** (a workflow's pin), a line no longer built, a move the watch cannot write on its
+ *   pins' lines, one the pin step refused, one undone on `main`, and one whose branch is held or whose pull request
+ *   GitHub refused, is one issue, labelled `pin`, that a session can take as it stands: its pins, its target, its
+ *   counts and its deadline. It is found again by the mark in its body, and updated, never opened twice; one Martin
+ *   closed is opened again only for a later target.
  * - **A move whose merge was undone on `main`** is left unmade until its target changes: a merged pull request of the
  *   App's from the move's branch made this very move (its name, what it moved from and to, by the mark in its
  *   description), its merge is still in `main`'s history, and `main` again holds what it moved from, so someone put
@@ -53,12 +54,10 @@
  *   refused as no better than the pin is gone, and the close says so. A Critical's fix inside its wait is an issue
  *   that asks nothing (rule 4), closed once the scan lists it.
  * - **In the app's repository it keeps the issues alone** (`ISSUE_REPOS`): the app's moves are its line's, made from
- *   tickets, and no ticket is made for a move on a line no longer built (`none`), or for a fix of a package whose
- *   bump waits for a bench run (`issue`, marked `bench`: `BENCHED`, policy/vulnerabilities.ts), the two lanes but
- *   `line` the scan gives an app's move (`laneOf`, and `moves` for the bench), so each is one issue there, opened,
- *   updated and closed as here. The watch reads
- *   no branch, file or pull request there and writes none: its pass there has the four actions on issues and no
- *   other (`issuesOnly`).
+ *   tickets, and no ticket is made for a move on a line no longer built (`none`), the one lane but `line` the scan
+ *   gives an app's move (`laneOf`), so each is one issue there, opened, updated and closed as here. The watch reads no
+ *   branch, file or pull request there and writes none: its pass there has the four actions on issues and no other
+ *   (`issuesOnly`).
  *
  * What it writes names the move and its counts, never an advisory of an open finding, and never more of a lockfile's
  * move than its diff shows: its pull request names the package and the versions the lockfile resolves it at, before
@@ -578,8 +577,6 @@ const WAITS: Record<string, string> = {
     'The watch committed the move to its branch, and GitHub refused the pull request from it. The watch tries again each pass; what GitHub said is in the worker’s log and its refusal.',
 };
 
-const BENCHED =
-  'Its bump merges only after a bench run on Claude (`factory line bench`, docs/ON-THE-HOST.md#the-bench), which is yours to start: the App opens no pull request for it. Run the bench on the bumped package and move it in a pull request of your own, by the deadline below.';
 const NOT_BUILT =
   'Its line is no longer built: nothing on this line will bring the fix. Move the pin to a line its publisher builds, and the scan reads it from there.';
 const WORKFLOW = 'A workflow pins it, and the App writes no workflow: move it in a pull request of your own.';
@@ -597,7 +594,6 @@ function cannotWrite(move: ReadMove, why?: string, kind: RefusalKind = 'other', 
   const waits = why === undefined ? undefined : WAITS[why];
   if (waits) return waits;
   if (why) return `${NOT_ON_LINES}${why}): move it by hand, and the scan's next run sees it.`;
-  if (move.bench) return BENCHED;
   if (move.lane === 'none') return NOT_BUILT;
   if (move.pins.some((pin) => pin.file.startsWith('.github/'))) return WORKFLOW;
   return MORE_THAN_LINES;
@@ -615,7 +611,6 @@ export function issueWhy(move: ReadMove, why?: string, kind: RefusalKind = 'othe
   const named = why === undefined ? undefined : WAIT_ISSUES[why];
   if (named) return { issue: named };
   if (why) return { issue: 'other' };
-  if (move.bench) return { issue: 'bench' };
   if (move.lane === 'none') return { issue: 'none' };
   if (move.pins.some((pin) => pin.file.startsWith('.github/'))) return { issue: 'workflow' };
   return { issue: 'other' };
@@ -626,7 +621,7 @@ export function issueWhy(move: ReadMove, why?: string, kind: RefusalKind = 'othe
  * (`pin-target`), whose why was that target's alone. The watch could not write it on its pins' lines (a digest the
  * target does not name, several versions for a line that writes one, or a target no pin's line writes), the pin step
  * refused it, its merge was undone on `main`, alone or with another move, or its line is no longer built. A workflow's
- * pin, a bench run, a pin only a person writes, a branch someone else holds, a history the watch cannot read and
+ * pin, a pin only a person writes, a branch someone else holds, a history the watch cannot read and
  * GitHub's refusal hold whatever the target, and their issue stays for the scan that lists the move again.
  */
 export function endedBy(body: string | null | undefined, held: string | undefined): boolean {
@@ -656,7 +651,6 @@ export function issueWhyOf(body: string | null | undefined): IssueWhy | undefine
     const issue = WAIT_ISSUES[why];
     if (issue && text.includes(words)) return { issue };
   }
-  if (text.includes(BENCHED)) return { issue: 'bench' };
   if (text.includes(NOT_BUILT)) return { issue: 'none' };
   if (text.includes(WORKFLOW)) return { issue: 'workflow' };
   if (text.includes(MORE_THAN_LINES) || text.includes(NOT_ON_LINES)) return { issue: 'other' };

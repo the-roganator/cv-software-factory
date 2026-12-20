@@ -21,9 +21,9 @@
  * App's pull request is asked for (scripts/review-gate.ts): every name must be a move of main's newest scan (`namedMoves`).
  * Anything that differs is refused, and the reason says where: a line no move writes, a pin left unmoved, a version or
  * digest other than the scan's, a file added, removed, renamed or changed in mode, anything under `.github/`, and a
- * move the scan gave to no one to make (`unmade`: the lanes `issue` and `none`, a fix that waits for Martin's bench run
- * among them), which waits for Martin. What a lockfile's move withholds (its package and versions) is never said: its
- * name is the public list's, and a file the derivation writes is named by its line alone.
+ * move the scan gave to no one to make (`unmade`: the lanes `issue` and `none`), which waits for Martin. What a
+ * lockfile's move withholds (its package and versions) is never said: its name is the public list's, and a file the
+ * derivation writes is named by its line alone.
  *
  * Every fact the verdict names comes from the scan's move, never from the pull request: where its pins are, what it
  * moves to, whether it crosses a major, and what it clears. The description only picks which of the run's moves.
@@ -180,12 +180,9 @@ function strayedTool(move: ScanMove, step: PinStepMove, lock: string | undefined
 /**
  * Why a move is not the gate's to make, or nothing when it is. The gate makes what the App or the line makes
  * unattended, the lanes `worker`, `cluster` and `line` (vulnerabilities/moves.ts): a move in the lane `issue` (a
- * workflow's pin, or a benched package's fix, marked `bench`, that merges only after Martin's bench run) or `none`
- * (nothing to move to) is an issue for Martin, and a pull request that makes it is his to approve.
+ * workflow's pin) or `none` (nothing to move to) is an issue for Martin, and a pull request that makes it is his to approve.
  */
-export function unmade(move: Pick<ScanMove, 'name' | 'lane' | 'bench'>): string | undefined {
-  if (move.bench)
-    return `${move.name} waits for Martin's bench run: the scan gave it to no one to make, and it merges only with his approval`;
+export function unmade(move: Pick<ScanMove, 'name' | 'lane'>): string | undefined {
   if (move.lane === 'issue' || move.lane === 'none')
     return `${move.name} is in the scan's lane \`${move.lane}\`, which no one makes unattended: it waits for Martin`;
   return undefined;

@@ -1,4 +1,3 @@
-import type { Left } from '../../../../../policy/vulnerabilities.ts';
 import type { Chart } from '../../../src/vulnerabilities/inventory.ts';
 import { type Answers, answering, type Registries } from '../../../src/vulnerabilities/kinds/answers.ts';
 import { asking, routine, sightings, type Updates } from '../../../src/vulnerabilities/kinds/wait.ts';
@@ -19,7 +18,7 @@ export const digest = (letter: string) => `sha256:${letter.repeat(64)}`;
 export interface World {
   files?: Record<string, string>;
   tags?: Record<string, string[]>;
-  /** Each reference's index digest. */
+  /** Each reference's index digest; one asked for by a digest it does not name is one the registry no longer serves. */
   digests?: Record<string, string>;
   /** Each image as Trivy reads it: when it was made, and the findings it has, as `<package> <advisory> [severity]`. */
   images?: Record<string, { created?: string; has?: string[] }>;
@@ -73,7 +72,14 @@ export function registries(world: World): { sources: Registries; asked: string[]
     releases: async () => answer('releases', world.releases),
     tags: async (repository) => answer(`tags ${repository}`, world.tags?.[repository]),
     image: async (reference) => report(answer(`image ${reference}`, world.images?.[reference])),
-    digest: async (reference) => answer(`digest ${reference}`, world.digests?.[reference]),
+    digest: async (reference) => {
+      // Asked for by a digest it was not given, a registry answers that it has no such manifest.
+      if (reference.includes('@') && !world.digests?.[reference]) {
+        asked.push(`digest ${reference}`);
+        throw new Error(`HEAD ${reference}: MANIFEST_UNKNOWN: manifest unknown`);
+      }
+      return answer(`digest ${reference}`, world.digests?.[reference]);
+    },
     chartVersions: async (_repo, chart) => answer(`chart ${chart}`, world.charts?.[chart]),
     render: async (chart) =>
       `${answer(`render ${chart.chart}@${chart.version}`, world.renders?.[`${chart.chart}@${chart.version}`])
@@ -157,20 +163,18 @@ export const sighted = (last: StateSeen[] = [], now = NOW) => sightings(last, no
 export async function updated<Part>(
   updates: Updates<Part>,
   targets: readonly ReadTarget[],
-  kept: { now?: number; leave?: Left[] } = {},
+  kept: { now?: number } = {},
 ) {
   const updating = (all: readonly ReadTarget[]) => asking(updates, all);
   const { pins, left } = updating(targets);
   const listing = await routine({
-    repository: 'example/repository',
     targets: [...targets],
     kinds: { updating },
-    policy: { leave: kept.leave ?? [] },
     now: kept.now ?? NOW,
   });
   const { counts } = listing;
-  const outcomes = (['listed', 'waiting', 'current', 'left', 'unread'] as const).flatMap((each) =>
-    Array<typeof each>(counts[each] - (each === 'left' ? left : 0)).fill(each),
+  const outcomes = (['listed', 'waiting', 'current', 'unread'] as const).flatMap((each) =>
+    Array<typeof each>(counts[each]).fill(each),
   );
   return { outcomes, left, pins: pins.map((each) => each.pin), ...listing };
 }

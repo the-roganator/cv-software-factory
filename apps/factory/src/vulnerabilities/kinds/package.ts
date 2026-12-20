@@ -4,31 +4,34 @@
  * - **Where its pin is**: the lockfile's entry for it, where the scan found it; a package in an image of ours that a
  *   lockfile of ours resolves at that version is the lockfile's too.
  * - **Its releases**: npm's, each dated by its publish time; never a prerelease, or one past the registry's `latest`.
- *   Its line is its major, or below 1.0 its minor.
+ *   Its line is its major, or below 1.0 its minor. `@types/node`'s are those of the Node major mise.toml pins.
  * - **What fixes a finding** (wait.ts's `fixOf`): for each copy installed, its target where that is at or past the fix
  *   on its own line (versions.ts's `fixFor`), from Trivy's fixed versions.
  * - **Which pin has routine updates**: a direct dependency alone (one an importer of a `pnpm-lock.yaml` outside
  *   fixtures names in `dependencies`, `devDependencies` or `optionalDependencies`) at one version, in a range of `^`, `~`
- *   or a version, as the pin step moves no other. A package only a parent brings moves with its parent, or for a
- *   finding.
+ *   or a version, as the pin step moves no other. A package only a parent brings, or an image's library
+ *   (registry.ts's `LIBRARIES`), moves with its parent or its image, or for a finding.
  * - **How its move is written**: by the pin step (apps/runner/src/pins.ts's `movePackage`).
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
 import { isFixture } from '../inventory.ts';
+import { LIBRARIES } from '../registry.ts';
 import type { Finding } from '../sarif.ts';
 import { lockfileLine, type ReadTarget } from '../scan.ts';
-import { compareVersions, fixFor, lineOf } from '../versions.ts';
+import { compareVersions, fixFor, lineOf, majorOf } from '../versions.ts';
 import { type Answers, time } from './answers.ts';
 import type { Found, Where } from './release.ts';
+import { miseRange } from './tool.ts';
 import { fixOf, type Newer, type Updates } from './wait.ts';
 
 /** A version with no prerelease, and a manifest's range the pin step moves: `^`, `~` or a version. */
 const PLAIN = /^\d+\.\d+\.\d+$/;
 const RANGE = /^[\^~]?\d+\.\d+\.\d+$/;
 
-/** The sections of a lockfile's importer that name its direct dependencies. */
+/** The sections of a lockfile's importer that name its direct dependencies; the libraries images bring. */
 const DIRECT = new Set(['dependencies', 'devDependencies', 'optionalDependencies']);
+const LIBRARY = new Set(Object.values(LIBRARIES).flat());
 
 /** A lockfile's direct dependencies: each one an importer names, with its manifest's range and where it resolves. */
 export function directs(lockfile: string) {
@@ -77,15 +80,16 @@ export interface PackageReading {
 
 export function packages({ answers, targets, now }: PackageReading) {
   /** A package's releases newer than a version, newest first, each marked where it is on another line. */
+  const node = majorOf(miseRange(answers.file('mise.toml'), 'node') ?? '');
   const releases = async (name: string, from: string): Promise<Newer[]> => {
     const read = await answers.versions(name);
-    const latest = read?.latest;
     return (read?.versions ?? [])
       .filter(
         (each) =>
           PLAIN.test(each.version) &&
           compareVersions(each.version, from) > 0 &&
-          (!latest || compareVersions(each.version, latest) <= 0),
+          (!read?.latest || compareVersions(each.version, read.latest) <= 0) &&
+          (name !== '@types/node' || !node || majorOf(each.version) === node),
       )
       .sort((a, b) => compareVersions(b.version, a.version))
       .map((each) => ({
@@ -108,8 +112,7 @@ export function packages({ answers, targets, now }: PackageReading) {
       for (const target of all) {
         if (target.kind !== 'lockfile' || !/(^|\/)pnpm-lock\.yaml$/.test(target.file) || isFixture(target.file))
           continue;
-        const text = answers.file(target.file);
-        if (text === undefined) continue;
+        const text = answers.file(target.file) ?? '';
         const lines = text.split('\n');
         for (const direct of directs(text))
           places.set(direct.name, [...(places.get(direct.name) ?? []), { file: target.file, lines, ...direct }]);
@@ -118,9 +121,10 @@ export function packages({ answers, targets, now }: PackageReading) {
       let left = 0;
       for (const [name, its] of places) {
         const version = its[0]?.version ?? '';
-        // One version across the importers, from the registry, in a range the pin step moves: anything else is left
-        // as it is. A copy a parent brings at another version is not counted.
+        // One version across the importers, from the registry, in a range the pin step moves, and no image's library:
+        // anything else is left as it is. A copy a parent brings at another version is not counted.
         if (
+          LIBRARY.has(name) ||
           its.some((place) => place.version !== version) ||
           !PLAIN.test(version) ||
           its.some((place) => !RANGE.test(place.specifier))
@@ -165,26 +169,21 @@ export function packages({ answers, targets, now }: PackageReading) {
     async fix(finding: Finding): Promise<Found | undefined> {
       const fixed = (finding.fixed ?? '').split(/,\s*/).filter((each) => PLAIN.test(each));
       if (!fixed.length) return undefined;
-      const reaches = (version: string) => {
-        const fix = fixFor(version, fixed);
-        return fix === undefined || compareVersions(version, fix) >= 0;
-      };
+      const reaches = (version: string) => compareVersions(version, fixFor(version, fixed) ?? version) >= 0;
       const each: Newer[] = [];
       for (const installed of finding.installed.split(', ').filter(Boolean)) {
-        const fix = await fixOf(await releases(finding.package, installed), now, (release) =>
-          release.target.kind === 'version' ? release.target.versions.every(reaches) : false,
+        const fix = await fixOf(
+          await releases(finding.package, installed),
+          now,
+          (release) => release.target.kind === 'version' && release.target.versions.every(reaches),
         );
         if (!fix) return undefined;
         each.push(fix);
       }
       if (!each.length) return undefined;
       const versions = [...new Set(each.flatMap((one) => (one.target.kind === 'version' ? one.target.versions : [])))];
-      return {
-        release: {
-          target: { kind: 'version', versions: versions.sort(compareVersions) },
-          day: Math.max(...each.map((one) => one.day)),
-        },
-      };
+      const target = { kind: 'version' as const, versions: versions.sort(compareVersions) };
+      return { release: { target, day: Math.max(...each.map((one) => one.day)) } };
     },
   };
 }

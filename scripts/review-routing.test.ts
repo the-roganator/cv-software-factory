@@ -1622,6 +1622,22 @@ jobs:
       );
     });
 
+    it('says the scan missed something on Dependabot’s security update, which no entry of dependabot.yml proposes', () => {
+      const ref = 'dependabot/npm_and_yarn/example-1.2.3';
+      for (const repo of [APP_REPO, FACTORY_REPO]) {
+        const security = pr(DEPENDABOT, repo, { head: { sha: HEAD, ref, repo: { full_name: repo } } });
+        expect(route({ ...theirs, repo, pr: security })).toMatchObject({
+          pass: false,
+          rule: 'held',
+          title:
+            "Dependabot's security update: unless the scan's moves or waits name it, the scan missed something: waits for Martin to approve aaaaaaa",
+        });
+      }
+      // Anyone else's branch of that name is no such update.
+      const stranger = pr(42, APP_REPO, { head: { sha: HEAD, ref, repo: { full_name: APP_REPO } } });
+      expect(route({ ...theirs, pr: stranger }).title).not.toContain('missed');
+    });
+
     it('waits, never judging, when the check could not be made, and an earlier pass at its head stands', () => {
       const unchecked = route({ ...theirs, workflows: { unchecked: 'GET /compare: 503' } });
       expect(unchecked).toMatchObject({

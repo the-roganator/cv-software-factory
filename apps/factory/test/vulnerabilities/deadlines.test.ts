@@ -1258,8 +1258,11 @@ describe('an image’s fix, while the scan has known its digest less than seven 
         until: new Date(DUE).toISOString().replace('.000Z', 'Z'),
       }),
     ]);
+    // Each digest by its tag: what the pin holds on its own, and the fix's.
+    const seen = new Date(NOW).toISOString().replace('.000Z', 'Z');
     expect(first.kept().sighted).toEqual([
-      { what: digest('c'), seen: new Date(NOW).toISOString().replace('.000Z', 'Z') },
+      { what: `node:24.22.1-trixie-slim@${digest('b')}`, seen },
+      { what: `node:24.23.0-trixie-slim@${digest('c')}`, seen },
     ]);
     // A Critical first seen long ago with its fix days off fails nothing: no move could be made today.
     expect(first.verdict.passes).toBe(true);
@@ -1277,13 +1280,19 @@ describe('an image’s fix, while the scan has known its digest less than seven 
     expect(lost.fixes).toEqual([undefined]);
   });
 
-  it('waits again where the tag is pushed again: a digest seen before never stands in for today’s', async () => {
+  it('is the digest the tag served a week ago where it is pushed again, while its registry still serves it', async () => {
     const day0 = await judge(serving('c'));
     const week1 = await judge(serving('d', day0.kept()), NOW + WEEK);
-    expect(week1.fixes).toEqual([undefined]);
-    expect(week1.held).toEqual([{ why: 'content', to: tagAt('d'), until: DUE + WEEK }]);
-    // The digest no longer read is forgotten, on a day every source answered.
-    expect(week1.kept().sighted.map((each) => each.what)).toEqual([digest('d')]);
+    expect(week1.held).toEqual([undefined]);
+    expect(week1.fixes).toEqual([{ target: tagAt('c'), day: DUE }]);
+    // Both of the tag's digests are kept, each with its own first sight.
+    expect(week1.kept().sighted.map((each) => each.what)).toEqual(
+      ['c', 'd'].map((letter) => `node:24.23.0-trixie-slim@${digest(letter)}`),
+    );
+    // The earlier digest no longer served is no fix: the wait is today's digest's own.
+    const gone = await judge({ ...serving('d', day0.kept()), gone: [digest('c')] }, NOW + WEEK);
+    expect(gone.fixes).toEqual([undefined]);
+    expect(gone.held).toEqual([{ why: 'content', to: tagAt('d'), until: DUE + WEEK }]);
   });
 
   it('is a fix seven days on though that day’s scan starts a few minutes earlier than the first did', async () => {

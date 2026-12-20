@@ -969,26 +969,9 @@ describe('what is not a move, and says what differs', () => {
 });
 
 describe('a move the scan gave to no one to make', () => {
-  const grpc = { [LOCK]: lockfile('1.14.7', '7.6.5'), 'package.json': swap('package.json', '1.14.5', '1.14.7') };
   const postgres = change({ [POSTGRES]: swap(POSTGRES, `18.6-alpine3.24@${D_OLD}`, `18.7-alpine3.24@${D_NEW}`) });
 
   const laned = (lane: ScanMove['lane']) => SCAN.map((m) => (m.name === 'postgres' ? { ...m, lane } : m));
-
-  it('refuses a benched package’s fix, exactly the scan’s bump though it is: it waits for Martin’s bench run', async () => {
-    const [first, ...rest] = APP_SCAN as [ScanMove, ...ScanMove[]];
-    const benched: ScanMove[] = [{ ...first, lane: 'issue', bench: true }, ...rest];
-    const asked: PinStepMove[][] = [];
-    const result = await proveApp(change(grpc), ['@grpc/grpc-js'], step(asked), benched);
-    expect(result).toEqual({ reason: expect.stringContaining("waits for Martin's bench run") });
-    expect(reasonOf(result)).not.toContain('grpc');
-    // Refused before the pin step runs; the day's other move is made as ever.
-    expect(asked).toEqual([]);
-    expect(
-      await proveApp(change({ [LOCK]: lockfile('1.14.5', '7.6.6') }), ['protobufjs'], step(), benched),
-    ).toMatchObject({
-      rule: 'move',
-    });
-  });
 
   it('refuses a move in the lane `issue` or `none`, and whatever else the pull request carries with it', async () => {
     for (const lane of ['issue', 'none'] as const) {

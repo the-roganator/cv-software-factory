@@ -49,85 +49,27 @@ const KERNEL_HEADERS = {
     "Kernel headers only: a container runs its host's kernel, never the one this package describes, so a kernel advisory cannot reach the dev container.",
   expires: '2027-02-26',
   repositories: ['the-roganator/cv-software-factory', 'the-roganator/cv-worlds-worst-website'],
-  advisories: [
-    'CVE-2026-99287',
-    'CVE-2026-99306',
-    'CVE-2026-99310',
-    'CVE-2026-99343',
-    'CVE-2026-99344',
-    'CVE-2026-99355',
-    'CVE-2026-99362',
-    'CVE-2026-99366',
-    'CVE-2026-99441',
-    'CVE-2026-99460',
-    'CVE-2026-99540',
-    'CVE-2026-99590',
-    'CVE-2026-99676',
-    'CVE-2026-99852',
-    'CVE-2026-99890',
-    'CVE-2026-99896',
-    'CVE-2026-100026',
-    'CVE-2026-100100',
-    'CVE-2026-138814',
-    'CVE-2026-138816',
-    'CVE-2026-139096',
-    'CVE-2026-139103',
-    'CVE-2026-139112',
-    'CVE-2026-139113',
-    'CVE-2026-139115',
-    'CVE-2026-139150',
-    'CVE-2026-139159',
-    'CVE-2026-139316',
-    'CVE-2026-139565',
-    'CVE-2026-139590',
-    'CVE-2026-139801',
-    'CVE-2026-143099',
-    'CVE-2026-143136',
-    'CVE-2026-143137',
-    'CVE-2026-143201',
-    'CVE-2026-143205',
-    'CVE-2026-143234',
-    'CVE-2026-143253',
-    'CVE-2026-143290',
-    'CVE-2026-143346',
-  ],
+  advisories: `
+    CVE-2026-99287 CVE-2026-99306 CVE-2026-99310 CVE-2026-99343 CVE-2026-99344 CVE-2026-99355 CVE-2026-99362
+    CVE-2026-99366 CVE-2026-99441 CVE-2026-99460 CVE-2026-99540 CVE-2026-99590 CVE-2026-99676 CVE-2026-99852
+    CVE-2026-99890 CVE-2026-99896 CVE-2026-100026 CVE-2026-100100 CVE-2026-138814 CVE-2026-138816 CVE-2026-139096
+    CVE-2026-139103 CVE-2026-139112 CVE-2026-139113 CVE-2026-139115 CVE-2026-139150 CVE-2026-139159 CVE-2026-139316
+    CVE-2026-139565 CVE-2026-139590 CVE-2026-139801 CVE-2026-143099 CVE-2026-143136 CVE-2026-143137 CVE-2026-143201
+    CVE-2026-143205 CVE-2026-143234 CVE-2026-143253 CVE-2026-143290 CVE-2026-143346
+  `
+    .trim()
+    .split(/\s+/),
 };
 
-export const EXCEPTIONS: Exception[] = [
-  ...KERNEL_HEADERS.repositories.flatMap((repository) =>
-    KERNEL_HEADERS.advisories.map((advisory) => ({
-      repository,
-      item: KERNEL_HEADERS.item,
-      advisory,
-      package: KERNEL_HEADERS.package,
-      reason: KERNEL_HEADERS.reason,
-      expires: KERNEL_HEADERS.expires,
-    })),
-  ),
-];
-
-/**
- * A package or an image the scan lists no routine move for (apps/factory/src/vulnerabilities/kinds/wait.ts), and why: it
- * names one or the other. A finding's move of it is made as any other.
- */
-export type Left = {
-  /** The repository it is left alone in, `owner/name`, or `all` for both. */
-  repository: string;
-  /** Set, for a package, where only a move to another major is left, and one within its own is listed. */
-  major?: true;
-  /** Why the scan leaves it. */
-  reason: string;
-} & (
-  | {
-      /** The package, as its lockfile names it. */
-      package: string;
-      image?: never;
-    }
-  | {
-      /** The image's repository, as its pin writes it, with neither tag nor digest (`ghcr.io/open-feature/flagd`). */
-      image: string;
-      package?: never;
-    }
+export const EXCEPTIONS: Exception[] = KERNEL_HEADERS.repositories.flatMap((repository) =>
+  KERNEL_HEADERS.advisories.map((advisory) => ({
+    repository,
+    item: KERNEL_HEADERS.item,
+    advisory,
+    package: KERNEL_HEADERS.package,
+    reason: KERNEL_HEADERS.reason,
+    expires: KERNEL_HEADERS.expires,
+  })),
 );
 
 /**
@@ -137,60 +79,6 @@ export type Left = {
  * mise's `minimum_release_age` say the same in each repository.
  */
 export const waitDays = 7;
-
-/** What the scan lists no routine move for. */
-export interface Routine {
-  leave: Left[];
-}
-
-export const ROUTINE: Routine = {
-  leave: [
-    {
-      repository: 'all',
-      package: '@types/node',
-      major: true,
-      reason: "Node's own types follow the Node mise.toml pins, which moves only when someone upgrades the toolchain.",
-    },
-    // Playwright's library and its browsers' image are one release: the image's move brings the library in the
-    // lockfile (the pin step's `moveImage`), so the image's routine move is the one move.
-    { repository: 'all', package: 'playwright', reason: "It moves with Playwright's image, which brings it." },
-    { repository: 'all', package: 'playwright-core', reason: "It moves with Playwright's image, which brings it." },
-    { repository: 'all', package: '@playwright/test', reason: "It moves with Playwright's image, which brings it." },
-    {
-      repository: 'all',
-      image: 'ghcr.io/open-feature/flagd',
-      reason:
-        "The FeatureFlag kind's definition beside its Deployment is vendored at the version of OpenFeature's operator API flagd builds against, so a release that moves that moves the definition too, by hand, and Martin holds a bump until its release is two weeks old.",
-    },
-    {
-      repository: 'all',
-      package: '@anthropic-ai/claude-agent-sdk',
-      reason:
-        "The SDK is the agent loop every step runs in, and the tests replay cassettes: its bump merges only after a bench run on Claude, which is Martin's to start.",
-    },
-  ],
-};
-
-/** A package whose bump merges only after a bench run, and why. */
-export interface Benched {
-  /** The package, as its lockfile names it. */
-  package: string;
-  /** Why its bump waits for the bench. */
-  reason: string;
-}
-
-/**
- * The packages a fix of which waits for Martin's bench run (`factory line bench`, docs/ON-THE-HOST.md#the-bench): the
- * scan lists such a fix as an issue for him, with its deadline, and the App opens no pull request for it. A fix that
- * clears a Critical does not wait: it is a move like any other. Its routine update is left alone (`ROUTINE.leave`).
- */
-export const BENCHED: Benched[] = [
-  {
-    package: '@anthropic-ai/claude-agent-sdk',
-    reason:
-      'The SDK is the agent loop every step runs in, and the tests replay cassettes, so a change in it shows only on a live step.',
-  },
-];
 
 /** A day, `YYYY-MM-DD`, as a count of days, or undefined for anything else. */
 function day(text: string) {

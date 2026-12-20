@@ -14,11 +14,10 @@
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
-import { type Left, waitDays } from '../../../../../policy/vulnerabilities.ts';
+import { waitDays } from '../../../../../policy/vulnerabilities.ts';
 import { dayText, type Target } from '../fixes.ts';
 import type { Kind } from '../inventory.ts';
 import { type Behind, type Pin, pinKey } from '../moves.ts';
-import { repositoryOf } from '../reference.ts';
 import type { ReadTarget } from '../scan.ts';
 import type { StateSeen } from '../state.ts';
 import { firstLine, pool } from './answers.ts';
@@ -40,9 +39,12 @@ export function targetOf<R extends Newer>(newestFirst: readonly R[], now: number
   return (own.length ? own : newestFirst).find((each) => hasWaited(each.day, now));
 }
 
+/** The most younger releases of a line `fixOf` asks, oldest first: each may be an image to scan or a chart to render. */
+const YOUNG = 3;
+
 /**
  * What fixes a finding among the pin's newer releases, newest first: on the pin's own line first, the target where it
- * clears the finding, else the oldest younger release that does; and only then another line's, by the same rule.
+ * clears the finding, else the oldest younger release that does, of the `YOUNG` oldest; then another line's, alike.
  */
 export async function fixOf<R extends Newer>(
   newestFirst: readonly R[],
@@ -54,7 +56,7 @@ export async function fixOf<R extends Newer>(
     if (to && (await clears(to))) return to;
     // A release with no day its registry gives never comes due.
     const young = line.filter((one) => Number.isFinite(one.day) && !hasWaited(one.day, now));
-    for (const each of young.reverse()) if (await clears(each)) return each;
+    for (const each of young.reverse().slice(0, YOUNG)) if (await clears(each)) return each;
   }
   return undefined;
 }
@@ -86,18 +88,43 @@ export function waited(found: readonly (Found | undefined)[]): Waited {
 export const SLACK = 2 * 3_600_000;
 
 /**
- * The scan's first sight of each image digest and chart version, from the last state's (`State.sighted`): the day a
- * sighted release counts from, less the slack. The next state keeps what was read today, and after a day some source
- * did not answer every sighting the last kept, so a fault restarts no wait.
+ * The most digests kept for an image's tag, newest sight first: the one it serves and those it served before, enough
+ * for a tag pushed again each day to keep the one it served when the wait began.
+ */
+const DIGESTS = 8;
+
+/**
+ * The scan's first sight of each image tag's digest (`<repository>:<tag>@<digest>`) and chart version, from the last
+ * state's (`State.sighted`): the day a sighted release counts from, less the slack. The next state keeps what was read
+ * today, and after a day some source did not answer every sighting the last kept, so a fault restarts no wait.
  */
 export function sightings(last: readonly StateSeen[], now: number) {
   const before = new Map(last.map((each) => [each.what, Date.parse(each.seen)]));
   const today = new Map<string, number>();
+  const day = (what: string) => {
+    const first = Math.min(now, before.get(what) ?? now);
+    today.set(what, first);
+    return first - SLACK;
+  };
   return {
-    day(what: string) {
-      const first = Math.min(now, before.get(what) ?? now);
-      today.set(what, first);
-      return first - SLACK;
+    day,
+    /**
+     * The digests a tag serves today and served before, each dated by its own first sight, newest first, down to what
+     * the pin holds: a tag pushed again more often than the wait still has an earlier digest that has waited.
+     */
+    digests(tag: string, serves: string, held: readonly string[] = []) {
+      for (const what of [serves, ...held]) day(`${tag}@${what}`);
+      const first = (what: string) => today.get(what) ?? before.get(what) ?? now;
+      const rank = (digest: string) => (digest === serves ? 0 : held.includes(digest) ? 2 : 1);
+      const newest = [...new Set([...today.keys(), ...before.keys()])]
+        .filter((what) => what.startsWith(`${tag}@`))
+        .map((what) => what.slice(tag.length + 1))
+        // On a day's tie, what it serves first and what the pin holds last.
+        .sort((a, b) => first(`${tag}@${b}`) - first(`${tag}@${a}`) || rank(a) - rank(b));
+      const until = newest.findIndex((digest) => held.includes(digest));
+      return newest
+        .slice(0, Math.min(DIGESTS, until < 0 ? DIGESTS : until))
+        .map((digest) => ({ digest, day: day(`${tag}@${digest}`) }));
     },
     kept(faulted: boolean): StateSeen[] {
       const all = faulted ? new Map([...before, ...today]) : today;
@@ -122,8 +149,8 @@ export interface Pinned<Part = unknown> {
   held: string[];
 }
 
-/** What became of a pin: listed, waiting for a release's day, up to date, or left alone. */
-export type Outcome = 'listed' | 'waiting' | 'current' | 'left';
+/** What became of a pin: listed, waiting for a release's day, or up to date. */
+export type Outcome = 'listed' | 'waiting' | 'current';
 
 /** What a kind that has routine updates answers: its pins, and their releases. */
 export interface Updates<Part> {
@@ -178,66 +205,33 @@ export function asking<Part>(updates: Updates<Part>, targets: readonly ReadTarge
 
 /** What the listing is made from. */
 export interface Asked {
-  repository: string;
   now: number;
   targets: ReadTarget[];
   /** The kinds of pin, made over the run's answers (kinds.ts's `updating`). */
   kinds: { updating(all: readonly ReadTarget[]): { pins: Asking[]; left: number } };
-  /** What is left alone, or none, and then nothing is listed. */
-  policy: Policy | undefined;
   /** The pins a finding's move has (moves.ts's `pinsOf`): none of them is looked up. */
   taken?: Set<string> | undefined;
   log?: ((line: string) => void) | undefined;
-}
-
-/** What the listing reads of policy/vulnerabilities.ts: what is left alone (`ROUTINE.leave`). */
-export interface Policy {
-  leave: Left[];
 }
 
 export interface Listing {
   /** Each pin that is behind and whose release has waited. */
   behind: Behind[];
   /** The pins read, by what became of them. */
-  counts: Record<Outcome | 'pins' | 'unread', number>;
-}
-
-/** The entry that leaves a package, or an image by its repository, alone in a repository: every move, or its majors. */
-export function leftAlone(
-  policy: Pick<Policy, 'leave'>,
-  repository: string,
-  what: { package: string } | { image: string },
-  major: boolean,
-) {
-  return policy.leave.find(
-    (entry) =>
-      (entry.repository === 'all' || entry.repository === repository) &&
-      ('image' in what ? entry.image === what.image : entry.package === what.package) &&
-      (!entry.major || major),
-  );
+  counts: Record<Outcome | 'left' | 'pins' | 'unread', number>;
 }
 
 /** The day's pins that are behind, each with its target. A fault costs that pin's move, said once for its source. */
 export async function routine(asked: Asked): Promise<Listing> {
-  const { repository, policy, now } = asked;
+  const { now } = asked;
   const counts = { pins: 0, listed: 0, waiting: 0, current: 0, left: 0, unread: 0 };
-  if (!policy) return { behind: [], counts };
   const { pins, left } = asked.kinds.updating(asked.targets);
   counts.left = left;
   counts.pins = pins.length + left;
   const behind: Behind[] = [];
   const listed = async ({ pin, releases }: Asking): Promise<Outcome> => {
-    // What leaves it alone names a package, or an image by its repository: until stage 6 takes the list away.
-    const [part] = pin.parts;
-    const what =
-      pin.kind === 'lockfile'
-        ? { package: pin.name }
-        : { image: repositoryOf(typeof part === 'string' ? part : pin.name) };
-    const left = (major: boolean) => leftAlone(policy, repository, what, major) !== undefined;
-    if (left(false)) return 'left';
     const newer = await releases();
     const to = targetOf(newer, now);
-    if (to?.major && left(true)) return 'left';
     if (!to) return newer.length ? 'waiting' : 'current';
     behind.push({ kind: pin.kind, name: pin.name, pins: pin.pins, from: pin.from, to: to.target, outside: to.major });
     return 'listed';
@@ -268,9 +262,6 @@ export async function routine(asked: Asked): Promise<Listing> {
 }
 
 /** What the log says of the listing: counts alone. */
-export function summary(listing: Listing, policy: Policy | undefined, lookups: { made: number; kept: number }) {
-  if (!policy)
-    return "Routine moves: main's policy/vulnerabilities.ts leaves nothing alone by name, so none is listed.";
-  const { counts } = listing;
+export function summary({ counts }: Listing, lookups: { made: number; kept: number }) {
   return `Routine moves: ${counts.pins} pins read, ${counts.listed} behind and listed, ${counts.waiting} waiting for a release to be ${waitDays} days old, ${counts.left} left alone, ${counts.unread} not read. Lookups: ${lookups.made} made, ${lookups.kept} of them answered from the day's.`;
 }

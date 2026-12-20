@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { tools } from '../../../src/vulnerabilities/kinds/tool.ts';
-import { ago, finding, NOW, reading, type World } from './reading.ts';
+import { ago, finding, NOW, reading, updated, type World } from './reading.ts';
 
 /** A tool mise pins (kinds/tool.ts), on its publisher's releases and Trivy's reading of each download. */
 const FILES = {
@@ -50,6 +50,30 @@ describe('a tool mise pins', () => {
     });
     // Never a release outside the range, nor the one pinned.
     expect(asked).toEqual(['releases pnpm', 'tool pnpm@12.2.0', 'tool pnpm@12.3.0']);
+  });
+
+  it('is behind the newest release in mise.toml’s range that has waited, and Node never is', async () => {
+    const { kind } = made({
+      toolReleases: {
+        pnpm: [
+          { version: '13.0.0', published: ago(30) },
+          { version: '12.3.0', published: ago(2) },
+          { version: '12.2.0', published: ago(9) },
+        ],
+        node: [{ version: '24.23.0', published: ago(30) }],
+      },
+    });
+    const { behind, counts } = await updated(kind.updates, []);
+    expect(behind).toMatchObject([
+      {
+        kind: 'ours',
+        name: 'pnpm',
+        pins: [{ file: 'mise.lock', line: 5 }],
+        from: '12.1.0',
+        to: { kind: 'tool', tool: 'pnpm', version: '12.2.0' },
+      },
+    ]);
+    expect(counts).toMatchObject({ pins: 1, listed: 1 });
   });
 
   it('has no fix for a tool mise.lock does not hold', async () => {

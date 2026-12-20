@@ -95,4 +95,19 @@ describe('the verdict on recorded runs', () => {
       why: '#1283 out of runs at 0:36; watching for anything after',
     });
   });
+
+  it('holds a move to the target its test names, and fails one to another release (39)', () => {
+    const state = run('20261218T0932Z-factory');
+    const postgres = TESTS.find((t) => t.id === '1');
+    if (!postgres) throw new Error('no test 1');
+    const to = state.seen['1']?.moves[0]?.to ?? '';
+    expect(verdict(state, { ...postgres, target: to })).toEqual({
+      pass: true,
+      why: `#1452 merged 0:35, deployed 0:36, cleared, to ${to}, nobody touched it`,
+    });
+    expect(verdict(state, { ...postgres, target: 'image 18.8-alpine3.24@sha256:0' })).toEqual({
+      pass: false,
+      why: `the scan lists postgres to ${to}, not to image 18.8-alpine3.24@sha256:0`,
+    });
+  });
 });

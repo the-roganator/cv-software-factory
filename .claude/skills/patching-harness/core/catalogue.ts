@@ -106,6 +106,11 @@ export interface Test {
   rule?: string;
   /** Exactly the files its pull request may write (17: the Makefile alone). */
   files?: string[];
+  /**
+   * The target each of its moves must name, as `moves.json` writes one (39: `tool pnpm 12.29.0`, the newest of the
+   * releases that fix its finding that has waited a routine update's seven days, where younger ones fix it too).
+   */
+  target?: string;
   /** Moves the pin watch must take beside the test's own, as one group with them (`harness.ts only`), not judged. */
   alsoTakes?: string[];
   /**
@@ -952,6 +957,25 @@ export const TESTS: Test[] = [
     proof: 'both',
     simulated:
       "the releases' ages are the recording's at the simulation's clock, not real releases of the day; the pick and the day's part are young.ts's own (`sim/scenarios/young-38.test.ts`), and the build of our image its deploy waits for is the simulation's",
+  },
+  {
+    // A Critical in the runner image's pnpm (/opt/pnpm, the tool mise.lock pins at 12.26.0), whose fix is in every
+    // release from 12.29.0, ten days old, to 12.30.1, under three: the scan must take 12.29.0, the newest that has
+    // waited seven days, not the newest that has waited a Critical's one.
+    id: '39',
+    title: "a tool's Critical moves to its fix that has waited seven days (pnpm)",
+    repo: FACTORY,
+    campaign: 'factory',
+    moves: ['pnpm'],
+    target: 'tool pnpm 12.29.0',
+    pr: { by: 'pin' },
+    rule: 'move',
+    deployed: { kind: 'none' },
+    proof: 'both',
+    notRun:
+      "no script of the harness's stages a tool's releases of the day and an advisory on its download; the simulation publishes them into its world (`sim/scenarios/factory-39.test.ts`)",
+    simulated:
+      "the advisory, the releases' downloads and which of them fix it are the world's, staged on pnpm's recorded releases at their recorded days; only the simulation runs it",
   },
   {
     id: 'N3a',

@@ -56,6 +56,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { npmUrl, packageVersions } from '../../../../apps/factory/src/vulnerabilities/deadlines.ts';
 import { directs } from '../../../../apps/factory/src/vulnerabilities/kinds/package.ts';
+import type { SealedMove } from '../../../../apps/factory/src/vulnerabilities/read-moves.ts';
 import {
   open,
   readKey,
@@ -63,7 +64,6 @@ import {
   STATE_FILE,
   type State,
   type StateFinding,
-  type StateRoutine,
 } from '../../../../apps/factory/src/vulnerabilities/state.ts';
 import { compareVersions, majorOf } from '../../../../apps/factory/src/vulnerabilities/versions.ts';
 import { REGISTRY as NPM, OWN_PNPM, OWN_PNPM_FLAG, pnpmAge } from '../../../../apps/runner/src/pins.ts';
@@ -121,8 +121,8 @@ export interface Pick {
   side: 'held' | 'moves' | 'exact';
   package: string;
   /**
-   * The manifest's range. A caret at the pin admits every release after it, so each waits a routine update's days.
-   * `exact`: the pin's version alone, so a release published after the pick is outside it and waits a major's days.
+   * The manifest's range: a caret at the pin, or for `exact` the pin's version alone. The scan's target is the newest
+   * release on the pin's line that has waited, whatever the range, so the range changes only what pnpm writes.
    */
   range: string;
   pin: Release;
@@ -248,9 +248,9 @@ export function pickOf(name: string, body: NpmAnswer, asked: Asked): { pick: Pic
   const after = releases.slice(at + 1);
   const [next] = after;
   if (!next) return { none: `${pin.version} is its newest release, ${ageText(age(pin))} old: none after it waits` };
-  // A caret admits the pin's major alone, from 1: a release outside the range waits a major's days, not these.
+  // The pick keeps to the pin's major, from 1, so its every release is on the line the scan's target is read on.
   const other = after.find((each) => majorOf(each.version) !== majorOf(pin.version) || majorOf(pin.version) === '0');
-  if (other) return { none: `${other.version} is outside ^${pin.version}, so it waits as a major does` };
+  if (other) return { none: `${other.version} is outside ^${pin.version}, another line than the pin's` };
   for (const each of [pin, ...after]) {
     const why = unfit(body, each.version);
     if (why) return { none: `${each.version} ${why}` };
@@ -472,17 +472,46 @@ export interface WatchRead {
   lockfile: boolean;
 }
 
+/** A move of the sealed day's that moves a package: its place, from 1, and its versions. */
+export interface Moved {
+  place: number;
+  from: string;
+  to: string;
+}
+
+/**
+ * The sealed day's moves of a package, by what a lockfile's move withholds. The scan keeps no record of a package's
+ * release that waits (kinds/wait.ts's records are an image's and a chart's): a move, or none, is all there is to read.
+ */
+export function packageMoves(day: { moves: readonly SealedMove[] }, name: string): Moved[] {
+  return day.moves.flatMap((move, at) =>
+    move.withheld?.package === name
+      ? [{ place: at + 1, from: move.withheld.from, to: move.withheld.to.replace(/^version /, '') }]
+      : [],
+  );
+}
+
+/**
+ * The pins the scan's routine listing could not read of npm's registry, from its log's warning: the one sign left that
+ * a package's routine update was not looked up, as the state keeps no record of one that waits.
+ */
+export const npmUnread = (log: string): number =>
+  [...log.matchAll(/npm's registry could not be read for (\d+) pins?\b/g)].reduce((n, m) => n + Number(m[1]), 0);
+
 /** What `held` read, for the verdict. */
 export interface HeldRead {
   pick: Pick;
   scan: number;
   /** `moves.json`'s `judged`: when the scan judged. */
   judged: string;
-  /** How many moves `moves.json` lists, and how many pins its routine listing could not read. */
+  /** How many moves `moves.json` lists. */
   moves: number;
-  routineUnread?: number | undefined;
-  /** The opened state's `routine`. */
-  routine: StateRoutine[] | undefined;
+  /** How many pins the scan's log says npm's registry could not be read for (`npmUnread`); undefined, its log unread. */
+  npmUnread: number | undefined;
+  /** The sealed day's moves of the package (`packageMoves`). */
+  moved: Moved[];
+  /** Whether the baseline's lockfile holds the pin's entry; undefined where it was not read. */
+  locked: boolean | undefined;
   /** The App's pull requests on the copy since the baseline. */
   pulls: Pull[];
   watch: WatchRead | undefined;
@@ -525,10 +554,10 @@ export function watchTook(log: string, repo: string, scan: number): WatchRead | 
 }
 
 /**
- * The one line of a `held` pick. It passes only when the pick still held as the scan judged, the state has the
- * package's record from the pin with no move, and no pull request of the App's opened before the first release came
- * due carries the package, the pin watch having read the scan with a lockfile's moves its to take. It fails on a move
- * the state ties to the package, or such a pull request. Anything else is no verdict, with what was missing.
+ * The one line of a `held` pick. It passes only when the pick still held as the scan judged, the baseline's lockfile
+ * holds the pin, the sealed day has no move of the package, and no pull request of the App's opened before the first
+ * release came due carries it, the pin watch having read the scan with a lockfile's moves its to take. It fails on a
+ * move of the package in the day, or such a pull request. Anything else is no verdict, with what was missing.
  */
 export function heldVerdict(read: HeldRead): Verdict {
   const { pick, scan } = read;
@@ -546,19 +575,22 @@ export function heldVerdict(read: HeldRead): Verdict {
     return none(
       `the pick expired: ${pick.package} ${first.version} came due at ${iso(due(first))}, before scan ${scan} judged at ${read.judged}`,
     );
-  const of = (read.routine ?? []).filter((each) => each.name === pick.package);
-  const records = of.filter((each) => each.from === pick.pin.version);
-  if (!records.length) {
-    const unread = read.routineUnread ? `; its routine listing could not read ${read.routineUnread} pins` : '';
-    const others = of.length ? `: it has it from ${[...new Set(of.map((each) => each.from))].join(', ')}` : '';
+  if (read.locked !== true)
     return none(
-      `scan ${scan}'s state has no record of ${pick.package} from ${pick.pin.version}${others}${unread}: was the baseline built with the set-up?`,
+      read.locked === undefined
+        ? `the baseline's lockfile could not be read for ${pick.package}@${pick.pin.version}`
+        : `the baseline's lockfile has no ${pick.package}@${pick.pin.version}: was the baseline built with the set-up?`,
     );
-  }
-  const moved = records.find((each) => each.move !== undefined);
+  const [moved] = read.moved;
   if (moved)
     return fail(
-      `scan ${scan} lists ${pick.package} from ${pick.pin.version} to ${moved.to.replace(/^version /, '')} as move ${moved.move} of ${read.moves}, with ${first.version} ${ageText(judged - Date.parse(first.published))} old, under the ${daysText(pick.waitDays)} a routine update waits`,
+      `scan ${scan} lists ${pick.package} from ${moved.from} to ${moved.to} as move ${moved.place} of ${read.moves}, with ${first.version} ${ageText(judged - Date.parse(first.published))} old, under the ${daysText(pick.waitDays)} a routine update waits`,
+    );
+  if (read.npmUnread !== 0)
+    return none(
+      read.npmUnread === undefined
+        ? `scan ${scan}'s log could not be read, so whether npm answered it for ${pick.package} is not known`
+        : `scan ${scan} could not read npm's registry for ${read.npmUnread} pins, so no move is no wait`,
     );
   // A pull request opened once a release had come due is a later scan's, and no part of this.
   const early = read.pulls.filter((each) => Date.parse(each.opened) < due(first));
@@ -577,19 +609,10 @@ export function heldVerdict(read: HeldRead): Verdict {
     return none(
       `the pin watch is told no move of a lockfile's (\`node harness.ts batch 15\` names them), so no pull request of its shows nothing`,
     );
-  // The reason, from the state: the oldest release it records waiting, which the pick has the day of.
-  const waiting = pick.after
-    .filter((each) => records.some((record) => record.to === `version ${each.version}`))
-    .sort((a, b) => due(a) - due(b));
-  const [held] = waiting;
-  if (!held)
-    return none(
-      `scan ${scan}'s state records ${pick.package} waiting for ${records.map((each) => each.to.replace(/^version /, '')).join(', ')}, none of them a release the pick has`,
-    );
-  const more = records.length - 1;
+  const more = pick.after.length - 1;
   return {
     word: 'PASS',
-    why: `${pick.package} pinned at ${pick.pin.version}; ${held.version} was ${ageText(judged - Date.parse(held.published))} old when scan ${scan} judged, under the ${daysText(pick.waitDays)} a routine update waits: no move, the state records it waiting${more ? ` (and ${more} newer)` : ''}, and none of the ${early.length} pull requests the App opened carries it (the pin watch read scan ${read.watch.run} at ${read.watch.at})`,
+    why: `${pick.package} pinned at ${pick.pin.version}; ${first.version} was ${ageText(judged - Date.parse(first.published))} old when scan ${scan} judged, under the ${daysText(pick.waitDays)} a routine update waits${more ? ` (and ${more} newer)` : ''}: no move of it in the sealed day, and none of the ${early.length} pull requests the App opened carries it (the pin watch read scan ${read.watch.run} at ${read.watch.at})`,
   };
 }
 
@@ -608,7 +631,8 @@ export interface LockedRead {
   pick: Pick;
   scan: number;
   judged: string;
-  routine: StateRoutine[] | undefined;
+  /** The sealed day's moves of the package (`packageMoves`). */
+  moved: Moved[];
   /** How many of the state's findings name the package. */
   findings: number;
   merged: Merged[];
@@ -635,12 +659,11 @@ export function lockedVerdict(read: LockedRead): Verdict {
     return none(
       `the pick expired: ${entry} had waited ${waited} at ${iso(due)}, before scan ${scan} judged at ${read.judged}`,
     );
-  const records = (read.routine ?? []).filter((each) => each.name === pick.package);
-  const moved = records.find((each) => each.move !== undefined);
+  const [moved] = read.moved;
   if (moved || read.findings)
     return none(
       moved
-        ? `scan ${scan} lists a move of ${pick.package} to ${moved.to.replace(/^version /, '')}, so its entry is not one left as it was`
+        ? `scan ${scan} lists a move of ${pick.package} to ${moved.to}, so its entry is not one left as it was`
         : `scan ${scan} has ${read.findings} findings on ${pick.package}, so its entry is not one left as it was`,
     );
   if (!read.merged.length)
@@ -1337,6 +1360,15 @@ function scanOf(door: Opened, o: Options, until: string | undefined) {
   }
 }
 
+/** `npmUnread` of a scan's log, as GitHub gives it; undefined where it could not be read. */
+function npmUnreadOf(door: Opened, scan: number): number | undefined {
+  try {
+    return npmUnread(gh(['run', 'view', String(scan), '-R', door.copy, '--log']));
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The pin watch's pass on a scan. It reads a scan as the worker starts and then hourly, so where its log does not
  * name the scan yet the worker is started again, with the moves batch.env names (copies.sh's `worker 1`), and what
@@ -1425,11 +1457,21 @@ function held(o: Options): number {
   const read = scanOf(door, o, pick.until);
   if (typeof read === 'string') return none(read);
   const { base, scan, moves, state } = read;
-  const records = (state.routine ?? []).filter((each) => each.name === pick.package);
-  keep('routine.json', records);
+  const moved = packageMoves(state.day, pick.package);
+  keep('moved.json', moved);
   say(
-    `the state's records of ${pick.package}: ${records.map((each) => `${each.from} to ${each.to}${each.move === undefined ? ', waiting' : `, move ${each.move}`}`).join('; ') || 'none'}`,
+    `the sealed day's moves of ${pick.package}: ${moved.map((each) => `${each.from} to ${each.to}, move ${each.place}`).join('; ') || 'none'}`,
   );
+  let locked: boolean | undefined;
+  try {
+    const lockfile = gh([
+      'api',
+      '-H',
+      'Accept: application/vnd.github.raw',
+      `repos/${door.copy}/contents/pnpm-lock.yaml?ref=${base.sha}`,
+    ]);
+    locked = locks(lockfile, pick.package, pick.pin.version);
+  } catch {}
   const watch = watchOf(door, o, scan);
   let pulls: Pull[];
   try {
@@ -1451,8 +1493,9 @@ function held(o: Options): number {
       scan: scan.id,
       judged: moves.judged ?? '',
       moves: moves.moves?.length ?? 0,
-      routineUnread: moves.totals?.routineUnread,
-      routine: state.routine,
+      npmUnread: npmUnreadOf(door, scan.id),
+      moved,
+      locked,
       pulls,
       watch,
     }),
@@ -1508,7 +1551,7 @@ function locked(o: Options): number {
       pick,
       scan: scan.id,
       judged: moves.judged ?? '',
-      routine: state.routine,
+      moved: packageMoves(state.day, pick.package),
       findings: state.findings.filter((each) => each.package === pick.package).length,
       merged,
     }),

@@ -1,16 +1,16 @@
-Fault: the pin step moves a package at two versions on the older copy's line alone, so the newer copy stays at its vulnerable version.
+Fault: the pin step no longer holds a move whose copy stays below its own line's fix, so a copy a parent keeps vulnerable is made and merged (the override hold of 3a3cd153 taken out).
 Tests: 6, 7a, 9
 Catches: 9
 
 diff --git a/apps/runner/src/pins.ts b/apps/runner/src/pins.ts
 --- a/apps/runner/src/pins.ts
 +++ b/apps/runner/src/pins.ts
-@@ -456,7 +456,7 @@
-     const unmet = copies.find((each) => each.from === undefined);
-     if (unmet && copies.every((each) => each.from === undefined))
-       throw new PinsRefused(`${move.name} is at no version on the line of ${unmet.to}: ${move.from}.`, 'other');
--    for (const { to, from } of copies) if (from !== undefined) await movePackage(dir, { ...move, from, to }, pnpm);
-+    for (const { to, from } of copies.slice(0, 1)) if (from !== undefined) await movePackage(dir, { ...move, from, to }, pnpm);
-     return;
+@@ -514,7 +514,7 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<
+     }
    }
-   if (!VERSION.test(move.to))
+   // The whole move waits for an override where a copy falls short: a parent's range keeps it there.
+-  const short = unfixed(own(after), fixed);
++  const short = unfixed(own(after), fixed).filter(() => false);
+   if (short.length) {
+     const said = short.map(({ version, fix }) => {
+       const parents = parentsAt(after, move.name, version);

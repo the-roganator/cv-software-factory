@@ -31,7 +31,9 @@ import {
   movedVerdict,
   moveOfFinding,
   type NpmAnswer,
+  npmUnread,
   type Pull,
+  packageMoves,
   ROUTINE_BRANCH,
   type Staged,
   type StagedFinding,
@@ -203,8 +205,18 @@ export async function readYoung(run: CampaignResult, pick: Staged): Promise<Verd
       scan: scan.id,
       judged: moves.judged ?? '',
       moves: moves.moves?.length ?? 0,
-      routineUnread: moves.totals?.routineUnread,
-      routine: opened.routine,
+      npmUnread: npmUnread(
+        joined.runner
+          .runs()
+          .filter((each) => each.id === scan.id)
+          .flatMap((each) => each.jobs.map((job) => job.log ?? ''))
+          .join('\n'),
+      ),
+      moved: packageMoves(opened.day, pick.package),
+      locked: await reader
+        .file(repo, 'pnpm-lock.yaml', base ?? '')
+        .then((lockfile) => locks(lockfile, pick.package, pick.pin.version))
+        .catch(() => undefined),
       pulls,
       watch,
     });
@@ -229,7 +241,7 @@ export async function readYoung(run: CampaignResult, pick: Staged): Promise<Verd
       pick,
       scan: scan.id,
       judged: moves.judged ?? '',
-      routine: opened.routine,
+      moved: packageMoves(opened.day, pick.package),
       findings: opened.findings.filter((each) => each.package === pick.package).length,
       merged,
     });

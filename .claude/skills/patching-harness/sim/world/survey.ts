@@ -118,7 +118,6 @@ export const HOSTS: readonly HostEntry[] = [
     named: 'source',
     reachedBy: [
       "apps/factory/src/vulnerabilities/deadlines.ts realSources (npmUrl): a package's whole document, for its publish times and releases",
-      "apps/runner/src/pins.ts ownExclusions: /<name>/<version>, a release's own record; and /<name>, a package's document",
       "pnpm, through its shim, which runs the real pnpm with `--config.registry` in the gateway's path form",
     ],
     answeredBy: 'world',
@@ -433,7 +432,7 @@ export const TOOLS: Readonly<Record<string, ToolEntry>> = {
         file: 'apps/runner/src/pins.ts',
         where: "pnpmIn (through derive.ts and pnpmAsOf): the pin step's moves of a lockfile's packages",
         called: [
-          '--config.manage-package-manager-versions=false --config.registry=https://registry.npmjs.org/ --lockfile-only --ignore-scripts --ignore-pnpmfile --reporter=silent --config.minimum-release-age=<minutes> --config.reference-time=<ISO time> [--config.minimum-release-age-exclude=<name>@<version>]… [<ownExclusions>…] update [--recursive] <name>[@<version>] --depth Infinity',
+          '--config.manage-package-manager-versions=false --config.registry=https://registry.npmjs.org/ --lockfile-only --ignore-scripts --ignore-pnpmfile --reporter=silent --config.reference-time=<ISO time> [--config.minimum-release-age-exclude=<name>@<version>]… update [--recursive] <name>[@<version>] --depth Infinity',
           '… update [--recursive] <name>@<release>… (a library moved with its image)',
           "… install (the checkout's .npmrc moved aside)",
         ],

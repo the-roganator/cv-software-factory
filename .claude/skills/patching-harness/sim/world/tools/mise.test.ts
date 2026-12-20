@@ -35,7 +35,7 @@ const miseOf =
       });
   };
 
-const move = { ecosystem: 'tool' as const, name: 'argocd', from: '3.6.4', to: '3.6.5', days: 7 };
+const move = { ecosystem: 'tool' as const, name: 'argocd', from: '3.6.4', to: '3.6.5' };
 
 describe('mise lock', () => {
   it('writes each platform’s download of the moved release, and leaves the rest of mise.lock byte for byte', async () => {

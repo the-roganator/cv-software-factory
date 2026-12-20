@@ -145,12 +145,13 @@ describe('pickOn', () => {
     expect(pick?.side === 'held' && pick.after.map((each) => each.version)).toEqual(['1.0.3', '1.0.4']);
   });
 
-  it('stages a Critical on two packages: a fix a day old and more that moves, one hours old that waits', () => {
+  it('stages a Critical on two packages: a fix that has waited seven days moves, one under seven waits', () => {
     const { pick } = pickOn(world(), { side: 'fix', rating: 'critical' }, ['robot', 'other'], workspace);
     expect(pick?.side).toBe('fix');
     if (pick?.side !== 'fix') return;
-    expect(pick.moves).toMatchObject({ package: 'robot', target: { version: '1.0.4' }, advisory: 'SCRATCH-37-MOVES' });
-    expect(pick.waits).toMatchObject({ package: 'other', target: { version: '2.0.3' }, advisory: 'SCRATCH-37-WAITS' });
+    expect(pick.moves).toMatchObject({ package: 'robot', range: '^1.0.1', target: { version: '1.0.2' } });
+    expect(pick.waits).toMatchObject({ package: 'other', range: '^2.0.1', target: { version: '2.0.2' } });
+    expect([pick.moves.advisory, pick.waits.advisory]).toEqual(['SCRATCH-37-MOVES', 'SCRATCH-37-WAITS']);
   });
 
   it('gives no pick on a day with none, and says why', () => {

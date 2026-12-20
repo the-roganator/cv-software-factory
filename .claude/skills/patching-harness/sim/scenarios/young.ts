@@ -20,11 +20,11 @@ import { afterAll, beforeAll, expect, inject, it } from 'vitest';
 import { open, STATE_ARTIFACT, STATE_FILE } from '../../../../../apps/factory/src/vulnerabilities/state.ts';
 import { createDatabase, type Database } from '../../../../../packages/store/test/postgres.ts';
 import {
-  type Added,
   addedIn,
   carries,
   type FixPull,
   heldVerdict,
+  type Issue,
   lockedVerdict,
   locks,
   type Merged,
@@ -36,7 +36,6 @@ import {
   type Staged,
   type StagedFinding,
   type Verdict,
-  versionsOf,
   watchTook,
 } from '../../bin/young.ts';
 import { APP_BOT } from '../../core/catalogue.ts';
@@ -237,7 +236,7 @@ export async function readYoung(run: CampaignResult, pick: Staged): Promise<Verd
   }
 
   if (pick.side !== 'fix') return none(`the pick staged is a ${pick.side} one, which this does not read`);
-  const halves = [pick.moves, pick.waits].flatMap((half) => (half ? [half] : []));
+  const halves = [pick.moves, pick.waits];
   const findings: StagedFinding[] = opened.findings
     .filter((each) => halves.some((half) => half.advisory === each.advisory))
     .map((each) => ({
@@ -249,41 +248,25 @@ export async function readYoung(run: CampaignResult, pick: Staged): Promise<Verd
       move: moveOfFinding(opened, each),
     }));
   keepAs('young-findings.json', findings);
-  // What a listed move lets in beside the seven days: its own fix, and what that release names at an exact version.
-  const targets = new Map<string, 'target' | 'named'>();
-  const fixes = opened.findings.flatMap((each) =>
-    moveOfFinding(opened, each) !== undefined && each.fix
-      ? versionsOf(each.fix.target).map((version) => ({ name: each.package, version }))
-      : [],
-  );
-  for (const each of fixes) targets.set(`${each.name}@${each.version}`, 'target');
   // npm's answer for a package, as the world's registry serves it now.
   const answer = (name: string) => npmDocument(joined.world, name) as unknown as NpmAnswer | undefined;
-  const pulls: FixPull[] = [];
-  for (const { listed: l, files } of withFiles) {
-    const names = pick.moves && carries(files, pick.moves.package) ? addedIn(files) : [];
-    let adds: Added[] | undefined;
-    if (names) {
-      for (const each of fixes) {
-        if (!names.some((one) => one.name === each.name && one.version === each.version)) continue;
-        const release = answer(each.name)?.versions?.[each.version];
-        for (const [name, range] of Object.entries({ ...release?.dependencies, ...release?.optionalDependencies }))
-          if (/^\d+\.\d+\.\d+[-+\w.]*$/.test(range) && !targets.has(`${name}@${range}`))
-            targets.set(`${name}@${range}`, 'named');
-      }
-      adds = names.map((each) => ({
-        ...each,
-        published: answer(each.name)?.time[each.version],
-        let: targets.get(`${each.name}@${each.version}`),
-      }));
-    }
-    pulls.push({
+  const pulls: FixPull[] = withFiles.map(({ listed: l, files }) => {
+    const names = carries(files, pick.moves.package) ? addedIn(files) : [];
+    return {
       number: l.number,
       opened: l.created_at,
       carries: Object.fromEntries(halves.map((half) => [half.package, carries(files, half.package)])),
-      adds,
-    });
-  }
+      adds: names?.map((each) => ({ ...each, published: answer(each.name)?.time[each.version] })),
+    };
+  });
+  const issues: Issue[] = (
+    await reader.api<
+      { number: number; body: string | null; created_at: string; user: { login: string }; pull_request?: unknown }[]
+    >(repo, `issues?state=all&since=${since}&per_page=100`)
+  )
+    .filter((each) => !each.pull_request && each.user.login === APP_BOT && each.created_at >= since)
+    .map((each) => ({ number: each.number, body: each.body ?? '' }));
+  keepAs('young-issues.json', issues);
   keepAs('young-pulls.json', pulls);
   return movedVerdict({
     pick,
@@ -292,6 +275,7 @@ export async function readYoung(run: CampaignResult, pick: Staged): Promise<Verd
     moves: moves.moves?.length ?? 0,
     findings,
     pulls,
+    issues,
     watch,
   });
 }

@@ -138,7 +138,6 @@ describe('the synthetic world', () => {
         name: 'node',
         from: `24.22.3-alpine3.24@${synthetic.refs['node:24.22.3-alpine3.24']}`,
         to,
-        days: 3,
       },
       worldFetch(synthetic.world),
       clock.now(),

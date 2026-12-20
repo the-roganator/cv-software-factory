@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { directs } from '../../../../apps/factory/src/vulnerabilities/kinds/package.ts';
 import { pnpmAge } from '../../../../apps/runner/src/pins.ts';
-import { WAITS } from '../../../../policy/vulnerabilities.ts';
+import { waitDays as WAIT_DAYS } from '../../../../policy/vulnerabilities.ts';
 import { WORK } from '../bin/paths.ts';
 import {
   ADVISORIES,
@@ -29,6 +29,7 @@ import {
   type NpmAnswer,
   pickLine,
   type Rating,
+  SLACK_HOURS,
   type Staged,
   withDevDependency,
 } from '../bin/young.ts';
@@ -60,14 +61,14 @@ export function pickOn(
     return body ? { name, body: body as unknown as NpmAnswer } : { name, error: 'the world’s npm has no such package' };
   });
   const common = {
-    waitDays: WAITS.other,
+    waitDays: WAIT_DAYS,
     runHours: RUN_HOURS,
-    marginHours: WAITS.slackHours,
+    marginHours: SLACK_HOURS,
     pnpmMinutes: pnpmAge(workspace),
     now: world.clock.now(),
   };
   return form.side === 'fix'
-    ? fixOf(answers, { ...common, rating: form.rating, fixDays: WAITS[form.rating] })
+    ? fixOf(answers, { ...common, rating: form.rating })
     : chosen(answers, { ...common, side: form.side });
 }
 
@@ -77,7 +78,7 @@ export const lineOfPick = (pick: Staged, now: number) =>
 
 /** What a set-up pins, each package with the version locked and the manifest's range (young.ts's `pinsOf`). */
 export const pinsOfPick = (pick: Staged) =>
-  (pick.side === 'fix' ? [pick.moves, pick.waits].flatMap((half) => (half ? [half] : [])) : [pick]).map((each) => ({
+  (pick.side === 'fix' ? [pick.moves, pick.waits] : [pick]).map((each) => ({
     name: each.package,
     version: each.pin.version,
     range: each.range,

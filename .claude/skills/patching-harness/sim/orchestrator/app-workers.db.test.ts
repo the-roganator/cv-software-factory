@@ -46,7 +46,6 @@ const LEFT_PAD: ReadMove = {
   newToday: 0,
   lane: 'line',
   lockfile: true,
-  days: 3,
   withheld: { package: 'left-pad', from: '1.2.3', to: 'version 1.2.4', pins: [{ file: 'pnpm-lock.yaml', line: 812 }] },
   findings: [
     {

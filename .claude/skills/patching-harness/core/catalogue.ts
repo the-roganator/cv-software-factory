@@ -473,6 +473,8 @@ export const TESTS: Test[] = [
     simulated: THE_LINE,
   },
   {
+    // protobufjs's fix has waited the seven days every release waits, whatever it clears: a move. A Critical's fix
+    // that has not is an issue the day it is found (37).
     id: '13',
     title: 'app Critical fix (protobufjs)',
     repo: APP,
@@ -681,9 +683,10 @@ export const TESTS: Test[] = [
     simulated: "Martin's revert is the scenario's push to the simulated main, as his login",
   },
   {
-    // Postgres's fix, test 1's: an image, so its digest is content the scan first sees at the run's reset.
+    // Postgres's fix, test 1's: an image, so its digest is content the scan first sees at the run's reset, and waits
+    // seven days from then, whatever the rating.
     id: '28',
-    title: 'content first seen today waits a day',
+    title: 'content first seen today waits seven days',
     repo: FACTORY,
     campaign: 'factory',
     moves: [],
@@ -943,12 +946,12 @@ export const TESTS: Test[] = [
     simulated: `${OUR_BUILD}; its two advisories of ejs are put on the shared baseline's recording from the staged patch's ids and fixes, where a world recorded on X2's own baseline would hold them`,
   },
   {
-    // A Critical staged on a real release between one day and seven old (young.ts, `staged/factory/37-…`), as a
-    // development dependency of the root: the scan lists its fix at a day, the pin step lets that release alone in
-    // under pnpm's seven days, and the gate makes the same. `node young.ts moved` reads the day's part: the release's
-    // age as the scan judged, and what else the pull request's lockfile adds.
+    // A Critical staged on two real releases (young.ts, `staged/factory/37-…`), development dependencies of the root:
+    // one fix under seven days old, which the scan does not list and an issue of the App's says the day the App moves
+    // to; one of seven or more, which is listed and merges untouched. `node young.ts moved` reads the day's part: each
+    // release's age as the scan judged, the issue, and that every entry the pull request's lockfile adds has waited.
     id: '37',
-    title: 'a Critical’s fix a day old merges (a real young release, staged)',
+    title: 'a Critical’s fix a day old is an issue, then a move at seven days (real releases, staged)',
     repo: FACTORY,
     campaign: 'factory',
     moves: [FACTORY_DEV_LOCKFILE],
@@ -960,13 +963,13 @@ export const TESTS: Test[] = [
     deployed: { kind: 'deploy-pr' },
     proof: 'both',
     simulated:
-      "the releases' ages are the recording's at the simulation's clock, which starts on the day the harness's own run stood on, not real releases of the day; the pick and the day's part are young.ts's own (`sim/scenarios/young-37.test.ts`), and the build of our image its deploy waits for is the simulation's",
+      "the releases' ages are the recording's at the simulation's clock, which starts on a day whose pins pnpm's store holds, not real releases of the day; the pick, the day's part and the issue are young.ts's own (`sim/scenarios/young-37.test.ts`), and the build of our image its deploy waits for is the simulation's",
   },
   {
-    // The same at High, on a release between three days and seven old; the package whose fix is under three days old
-    // is `young.ts moved`'s alone to read, as a move that must not be there has no pull request.
+    // The same at High, either side of seven days, with no issue; the package whose fix is under seven days old is
+    // `young.ts moved`'s alone to read, as a move that must not be there has no pull request.
     id: '38',
-    title: 'a High’s fix three days old merges (a real young release, staged)',
+    title: 'two High fixes either side of seven days: the younger is no move, the older merges (real releases, staged)',
     repo: FACTORY,
     campaign: 'factory',
     moves: [FACTORY_DEV_LOCKFILE],
@@ -978,7 +981,7 @@ export const TESTS: Test[] = [
     deployed: { kind: 'deploy-pr' },
     proof: 'both',
     simulated:
-      "the releases' ages are the recording's at the simulation's clock, not real releases of the day; the pick and the day's part are young.ts's own (`sim/scenarios/young-38.test.ts`), and the build of our image its deploy waits for is the simulation's",
+      "the releases' ages are the recording's at the simulation's clock, which starts on a day whose pins pnpm's store holds, not real releases of the day; the pick and the day's part are young.ts's own (`sim/scenarios/young-38.test.ts`), and the build of our image its deploy waits for is the simulation's",
   },
   {
     // A Critical in the runner image's pnpm (/opt/pnpm, the tool mise.lock pins at 12.26.0), whose fix is in every

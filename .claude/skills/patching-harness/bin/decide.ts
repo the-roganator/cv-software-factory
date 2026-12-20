@@ -3,7 +3,7 @@
  * (decide.test.ts): whether a scan's move is a routine one, whether a pull request must be read again, when a test's
  * failure is certain before its limit, how long "nothing after" is, what the app's pins of the factory's workflows
  * say, whether a hold still stands, what an issue, a ticket or Dependabot's pull request must show, what Martin's
- * request for changes, a stopped line, a move put back on main and content that waits a day must each leave, and
+ * request for changes, a stopped line, a move put back on main and content that waits its days must each leave, and
  * whether a major follows a move within it. Nothing here reads GitHub, the cluster or a file.
  */
 import { createHash } from 'node:crypto';
@@ -1237,7 +1237,7 @@ export function revertedVerdict(o: {
     why: `${so}; ${lists}, ${read}, the App opened no pull request for it in the ${minutes} minutes after, and issue #${said.number} says its merge was undone on main`,
   };
 }
-// ── Content that waits a day ────────────────────────────────────────────────────────────────────────────────────────
+// ── Content that waits seven days ────────────────────────────────────────────────────────────────────────────────────────
 
 /** The scan's document, `moves.json`: its moves, and the pins it says wait (`WAITING_KEY`). */
 export interface MovesFile {
@@ -1324,11 +1324,10 @@ export function resetScan(
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.id;
 }
 /**
- * The days content waits by what its fix clears, as TESTS.md gives them for test 28: one where it clears a Critical,
- * three for a High, seven for anything else. Written here and never read from `WAITS` (policy/vulnerabilities.ts), so
- * the code's waits are judged against the test's, not against themselves.
+ * The days content waits, as test 28 gives them: seven, whatever its fix clears. Written here and never read from
+ * policy/vulnerabilities.ts's `waitDays`, so the code's wait is judged against the test's, not against itself.
  */
-export const CONTENT_WAIT_DAYS = { critical: 1, high: 3, other: 7 } as const;
+export const CONTENT_WAIT_DAYS = 7;
 
 /** What a scan's `waiting` says of a move's content: the day its wait ends, and what the move would clear. */
 export interface ContentWait {
@@ -1346,7 +1345,7 @@ export function contentWaitOf(file: MovesFile | undefined, name: string): Conten
 
 /**
  * Whether a wait the first scan said ends when TESTS.md says it does: its `until` is the day of the sighting, put back
- * `seenDaysAgo` days as the copy's scan writes it, and the days its fix's rating waits, less the slack of a daily scan,
+ * `seenDaysAgo` days as the copy's scan writes it, and the seven days every release waits, less a daily scan's slack,
  * so it is read to the nearest half day. Undefined where it holds, or where nothing says when it ends.
  */
 function waitDaysFault(
@@ -1354,21 +1353,16 @@ function waitDaysFault(
   first: { id: number; createdAt?: string | undefined; wait?: ContentWait | undefined },
   seenDaysAgo: number | undefined,
 ): string | undefined {
-  const { until, clears } = first.wait ?? {};
-  if (seenDaysAgo === undefined || !until || !clears || !first.createdAt) return undefined;
+  const { until } = first.wait ?? {};
+  if (seenDaysAgo === undefined || !until || !first.createdAt) return undefined;
   const seen = Date.parse(first.createdAt) - seenDaysAgo * 86_400_000;
   const days = (Date.parse(until) - seen) / 86_400_000;
-  const [want, rating] = clears.CRITICAL
-    ? [CONTENT_WAIT_DAYS.critical, 'a Critical']
-    : clears.HIGH
-      ? [CONTENT_WAIT_DAYS.high, 'a High']
-      : [CONTENT_WAIT_DAYS.other, 'nothing worse than a Medium'];
-  if (Number.isNaN(days) || Math.abs(days - want) < 0.5) return undefined;
-  return `scan ${first.id} says ${move}'s content waits until ${until}, ${days.toFixed(1)} days from its sighting, where a fix that clears ${rating} waits ${want}`;
+  if (Number.isNaN(days) || Math.abs(days - CONTENT_WAIT_DAYS) < 0.5) return undefined;
+  return `scan ${first.id} says ${move}'s content waits until ${until}, ${days.toFixed(1)} days from its sighting, where every release waits ${CONTENT_WAIT_DAYS}, whatever it clears`;
 }
 
 /**
- * Content first seen today waits a day (test 28): the first scan after the reset, with no state to read, lists no
+ * Content first seen today waits seven days (test 28): the first scan after the reset, with no state to read, lists no
  * move of it and says it waits its days, to the day its fix's rating gives where the run knows how far its sightings
  * are put back; no pull request of the App's is opened for it before the scan after, which, on the first's state with
  * its sightings put back, lists it. Listed by the first, or said to wait other days, the wait did not hold. Not said to

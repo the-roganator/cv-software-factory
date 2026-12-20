@@ -1,0 +1,16 @@
+Fault: a release waits no days, so Postgres's new digest, which clears Highs, is listed the day the scan first sees it.
+Tests: 28
+Catches: 28
+
+diff --git a/policy/vulnerabilities.ts b/policy/vulnerabilities.ts
+--- a/policy/vulnerabilities.ts
++++ b/policy/vulnerabilities.ts
+@@ -136,7 +136,7 @@
+  * worst, and seven covers those. A finding changes a move's urgency, never its wait. pnpm's `minimumReleaseAge` and
+  * mise's `minimum_release_age` say the same in each repository.
+  */
+-export const waitDays = 7;
++export const waitDays = 0;
+ 
+ /** What the scan lists no routine move for. */
+ export interface Routine {

@@ -1,18 +1,20 @@
 /**
- * Test 37, a Critical's fix a day old, as `young.ts stage --fix critical`, the harness's test 37 and then `moved` run
- * it: the core judges the move (listed, passed as `move`, merged and deployed, nobody touching it, the pinned entry
- * out of the lockfile), and young.ts's `movedVerdict` the day's part.
+ * Test 37, a Critical's fix either side of the seven days every release waits, as `young.ts stage --fix critical`,
+ * the harness's test 37 and then `moved` run it: the core judges the move of the fix that has waited (listed, passed
+ * as `move`, merged and deployed, nobody touching it), and young.ts's `movedVerdict` both halves, the younger fix no
+ * move and told in an issue of the App's that names the day the App moves to it.
  *
- * Its clock starts on the afternoon of 18 December 2026, the day the harness's built baseline and its own run of 37
- * stand on, after kyverno's chart index was written again: caniuse-lite's fix is then a day and some hours old and
- * electron-to-chromium's hours old, the two halves young.ts picks that day. At the recording's own time, a day later,
- * the lockfile's pull request also carries Playwright's image and the library it brings at 1.66.1, two days old,
- * which young.ts's read of what a listed move lets in does not count, so its half that moves fails there.
+ * The checkout installs offline from pnpm's store, which holds electron-to-chromium 1.5.501 and caniuse-lite
+ * 1.0.30001832, so the clock starts on 15 December 2026, when 1.5.502 has waited seven days and 1.0.30001833 has not.
+ * Kyverno's chart repository dates every version at the day it wrote its index again, after that, so it is served as
+ * recorded.
  */
+import { chartsAsRecorded } from '../world/scenario.ts';
 import { youngScenario } from './young.ts';
 
-youngScenario('passes test 37: a Critical’s fix a day old merges, and one hours old waits', {
+youngScenario('passes test 37: a Critical’s fix under seven days is an issue, and one of seven merges', {
   form: { side: 'fix', rating: 'critical' },
   only: ['37'],
-  start: Date.parse('2026-12-18T16:00:00Z'),
+  start: Date.parse('2026-12-15T06:00:00Z'),
+  edit: (world) => chartsAsRecorded(world, 'https://kyverno.github.io/kyverno'),
 });

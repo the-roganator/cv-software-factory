@@ -1575,7 +1575,7 @@ async function run(state: State) {
     }
   }
   // The first scan after a reset has no state, so every image's digest and chart's version it finds is first seen
-  // that day and waits a day: it lists none of them, and where the pin has a lesser move (an image's, to a bare version
+  // that day and waits its days: it lists none of them, and where the pin has a lesser move (an image's, to a bare version
   // of what it carries) it lists that and says the content waits. Where it lacks a move the run's tests stand on, or
   // one a forgery beside them copies (`needs`), the run stands on the scan after it, which reads the state the first
   // left, its sightings put days back by the copy's own scan (staged/factory/28-…, `SCRATCH_CONTENT_SEEN_DAYS_AGO`).
@@ -1587,7 +1587,7 @@ async function run(state: State) {
     state.scan0 = state.scan1;
     say(
       state,
-      `scan ${state.scan0.id}, the first after the reset, has no state and lacks the move of ${lacking.join(', ')}: content first seen today waits a day. The run stands on the scan after it, which reads the state it left`,
+      `scan ${state.scan0.id}, the first after the reset, has no state and lacks the move of ${lacking.join(', ')}: content first seen today waits seven days. The run stands on the scan after it, which reads the state it left`,
     );
     state.scan1 = dispatchScan(state, repo);
     save(state);

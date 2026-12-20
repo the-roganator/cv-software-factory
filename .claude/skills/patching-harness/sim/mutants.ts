@@ -17,7 +17,8 @@
  *     node .claude/skills/patching-harness/sim/mutants.ts [--jobs <n>] [<mutant>...]
  *     node .claude/skills/patching-harness/sim/mutants.ts --list
  *
- * It exits non-zero unless every mutant run was caught. Each mutant's checkout is removed once its run ends.
+ * It exits non-zero unless every mutant run was caught. A mutant's checkout is removed once its run ends, by the run
+ * that made it; one a run found made is another's, which may still be running on it, and is left.
  */
 import { execFile } from 'node:child_process';
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -92,8 +93,11 @@ export function judged(mutant: Mutant, lines: Map<string, { mark: string }>): Ou
 
 function run(mutant: Mutant): Promise<Outcome> {
   const began = performance.now();
+  const madeAfter = Date.now();
   // The checkout made here, once, so a patch that does not apply says so before vitest starts.
   const baseline = simBaseline({ mutant: mutant.path });
+  const ready = Date.parse(readFileSync(join(baseline.productRoot, '.git', 'sim-ready'), 'utf8').trim());
+  const ours = ready >= madeAfter;
   return new Promise((done) => {
     execFile(
       'pnpm',
@@ -117,7 +121,7 @@ function run(mutant: Mutant): Promise<Outcome> {
         const output = `${stdout}\n${stderr}`;
         const lines = linesOf(output);
         const result = judged(mutant, lines);
-        rmSync(baseline.productRoot, { recursive: true, force: true });
+        if (ours) rmSync(baseline.productRoot, { recursive: true, force: true });
         done({
           mutant,
           result,

@@ -88,6 +88,14 @@ const APPROVAL_POLICIES = [
 /** A run's status filter as GitHub reads it: one of these is a status, anything else a conclusion. */
 const STATUSES = ['queued', 'in_progress', 'completed', 'waiting', 'requested', 'pending', 'action_required'];
 
+/**
+ * How long GitHub's list of runs, asked for by a status or a conclusion, goes on reading a finished run as still in
+ * progress. Its filter is an index that lags: it left a finished scan out of `status=completed` for more than 45
+ * minutes while the unfiltered list had it first, and the worker read the scan before it (#1354). The fake lags every
+ * time, so code that leans on the filter fails here, and not only on a day GitHub is slow.
+ */
+export const STATUS_FILTER_LAG_MS = 50 * 60_000;
+
 export class Actions {
   readonly #gh: FakeGitHub;
   /** Each workflow's next run number, by its id, so a deleted run's number is never given again. */
@@ -690,7 +698,17 @@ export class Actions {
       const created = q.get('created');
       if (branch) out = out.filter((r) => r.headBranch === branch);
       if (event) out = out.filter((r) => r.event === event);
-      if (status) out = out.filter((r) => (STATUSES.includes(status) ? r.status === status : r.conclusion === status));
+      if (status) {
+        const now = this.#gh.now();
+        // A run finished within the lag is still in progress to the filter, with no conclusion.
+        const indexed = (r: Run) =>
+          r.status === 'completed' && now - r.updatedAt < STATUS_FILTER_LAG_MS
+            ? { status: 'in_progress', conclusion: null }
+            : r;
+        out = out.filter((r) =>
+          STATUSES.includes(status) ? indexed(r).status === status : indexed(r).conclusion === status,
+        );
+      }
       if (actor) out = out.filter((r) => r.actor.login === actor);
       if (headSha) out = out.filter((r) => r.headSha === headSha);
       if (suite) out = out.filter((r) => r.suiteId === Number(suite));

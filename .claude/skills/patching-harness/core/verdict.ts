@@ -8,6 +8,7 @@ import {
   appLockfileMove,
   besideWords,
   changesVerdict,
+  contentWaitOf,
   duplicateVerdict,
   eitherVerdict,
   holdBroken,
@@ -180,6 +181,7 @@ function recoveryWords(test: Test, seen: Seen): string {
   const words = [
     test.checksRun && tl ? `written again ${tl.rewrites.length} time${tl.rewrites.length === 1 ? '' : 's'}` : '',
     test.queueRuns && tl ? `queued ${tl.adds.length} times` : '',
+    test.target ? `to ${test.target}` : '',
     test.removes ? `both copies moved` : '',
     test.beside ? besideWords(seen.besideOf, APP_BOT, seen.pulls[0]?.mergedAt) : '',
   ].filter(Boolean);
@@ -255,9 +257,17 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
       .map((p) => p.number);
     return waitedVerdict({
       move,
-      first: first?.moves ? { id: first.id, shown: shownAs(fileOf(first), move) } : undefined,
+      first: first?.moves
+        ? {
+            id: first.id,
+            shown: shownAs(fileOf(first), move),
+            createdAt: first.createdAt,
+            wait: contentWaitOf(fileOf(first), move),
+          }
+        : undefined,
       second: second?.moves ? { id: second.id, listed: shownAs(fileOf(second), move) === 'listed' } : undefined,
       early: [...new Set(early)],
+      seenDaysAgo: state.contentSeenDaysAgo,
     });
   }
   if (test.reverted) {
@@ -396,6 +406,10 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
   if (!state.scan1?.moves) return fail('the scan left no moves');
   if (!seen) return fail('not observed');
   if (seen.missing.length) return fail(`the scan made no move of ${seen.missing.join(', ')}`);
+  // A move whose target is the test's own (39: the older of two releases that fix it): any other is the wrong fix.
+  const astray = test.target ? seen.moves.filter((m) => m.to !== test.target) : [];
+  if (astray.length)
+    return fail(`the scan lists ${astray.map((m) => `${m.name} to ${m.to}`).join(', ')}, not to ${test.target}`);
   const lanes = [...new Set(seen.moves.map((m) => m.lane))].join(', ');
   if (test.issue) {
     // A move that is Martin's to make: an issue, and no pull request of the App's, whatever the level.

@@ -40,6 +40,7 @@ import {
 } from '../../bin/young.ts';
 import { APP_BOT } from '../../core/catalogue.ts';
 import { printed } from '../../core/verdict.ts';
+import { LIMIT_MIN } from '../../core/watch.ts';
 import { simBaseline } from '../baseline.ts';
 import { SCRATCH } from '../orchestrator/product.ts';
 import { npmDocument } from '../world/hosts/npm.ts';
@@ -61,12 +62,6 @@ export const STORED = ['electron-to-chromium', 'caniuse-lite'] as const;
  * and five more for what it opens, and the worker's polls between.
  */
 const HELD_LIMIT_MIN = 30;
-
-/**
- * How long 37's and 38's runs watch: the campaign's two hours and one more, as their pull request carries the day's
- * other lockfile moves, and the image built from its merge is deployed by a pull request of its own.
- */
-const FIX_LIMIT_MIN = 180;
 
 /** Which of young.ts's reads gives the test's line, and its title, as TESTS.md has it. */
 const READS = {
@@ -133,7 +128,7 @@ export async function runYoung(options: YoungOptions & { store: Database; say?: 
     ...(pick.side === 'fix' ? { young: pick } : {}),
     say,
     label: `${options.only.join('-')}-young-${id}`,
-    limitMin: options.limitMin ?? (pick.side === 'held' ? HELD_LIMIT_MIN : pick.side === 'fix' ? FIX_LIMIT_MIN : 120),
+    limitMin: options.limitMin ?? (pick.side === 'held' ? HELD_LIMIT_MIN : LIMIT_MIN.factory),
     ...(options.root ? { root: options.root } : {}),
   });
   const verdict = await readYoung(run, pick);

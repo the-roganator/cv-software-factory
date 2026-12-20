@@ -33,6 +33,7 @@ import {
   unansweredVerdict,
   writesLockEntry,
 } from '../../core/unanswered.ts';
+import { LIMIT_MIN } from '../../core/watch.ts';
 import { type SimBaseline, simBaseline } from '../baseline.ts';
 import { joinParts } from '../join.ts';
 import { realNow } from '../orchestrator/clock.ts';
@@ -100,7 +101,7 @@ export async function runUnanswered(options: UnansweredOptions): Promise<Unanswe
     id: `sim-${new Date(realNow()).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-unanswered${answer === 'none' ? '' : `-${answer}`}`,
     campaign: 'factory',
     only: ['40'],
-    limitMin: 120,
+    limitMin: LIMIT_MIN.factory,
     flags: [],
     seen: {},
   };

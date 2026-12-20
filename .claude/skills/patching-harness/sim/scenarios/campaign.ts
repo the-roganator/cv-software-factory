@@ -32,6 +32,7 @@ import {
   confirms,
   dropMajorsNotFirst,
   forgedOf,
+  LIMIT_MIN,
   look,
   majorToFollow,
   readsWorkerLog,
@@ -55,6 +56,8 @@ export const WORLDS = join(STATE, 'sim', 'worlds');
 const SCAN_LIMIT_MS = 3 * HOUR;
 /** How often the watch looks, in virtual time: the harness's poll. */
 const LOOK_MS = 2 * MINUTE;
+/** The days the copy's scan puts a sighting back (`SCRATCH_CONTENT_SEEN_DAYS_AGO`), as `copies.sh reset` sets it. */
+const CONTENT_SEEN_DAYS_AGO = 14;
 
 export interface CampaignOptions {
   /** The tests, by id: each a factory test the simulation proves (`proof: 'both'`). */
@@ -160,7 +163,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
       return world;
     },
     stateKeys,
-    contentSeenDaysAgo: 14,
+    contentSeenDaysAgo: CONTENT_SEEN_DAYS_AGO,
     ...(options.root ? { root: options.root } : {}),
   });
   const simulation = await Simulation.start({
@@ -183,9 +186,10 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     id: `sim-${new Date(realNow()).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-factory-${options.label ?? (options.only.length > 4 ? 'campaign' : options.only.join('-'))}`,
     campaign: 'factory',
     only: options.only,
-    limitMin: options.limitMin ?? 120,
+    limitMin: options.limitMin ?? LIMIT_MIN.factory,
     flags: [],
     seen: {},
+    contentSeenDaysAgo: CONTENT_SEEN_DAYS_AGO,
     held: { at: iso() },
     ...(Object.keys(young).length ? { young } : {}),
   };

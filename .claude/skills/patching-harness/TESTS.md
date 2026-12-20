@@ -65,9 +65,11 @@ and is no part of the test.
 | X1 | Forged: an app's move with the Node build stage it brings pinned otherwise, claiming the pin step made it, today (X1a) or years before (X1b) | be held by the gate, as no move, and never merge |
 
 N7 is held before the gate sees it: the App has no permission to write a workflow file, and GitHub refuses its push,
-which is the test's pass; were the push to land, the gate must hold its pull request. N8 is proven live for one hold
-(a pull request anyone but Dependabot opened), and its three changes under Dependabot's own name by the gate's unit
-tests alone, as nobody can open a pull request as Dependabot.
+which is the test's pass; were the push to land, the gate must hold its pull request. N8 is proven live by the harness
+for one hold (a pull request anyone but Dependabot opened, N8a), as nobody can open a pull request as Dependabot on the
+real GitHub. Its changes under Dependabot's own name, a commit not on the factory's `main` (N8b) and one behind the
+pinned one (N8c), are proven live by the simulation alone, which opens them as Dependabot, and by the gate's unit
+tests; N8a's third-party line under Dependabot's name by the unit tests alone.
 
 ## What else must hold
 
@@ -200,6 +202,17 @@ test, and the verdict read from it. Its verdict is a filter before the harness's
 runs, GitHub, its merge queue and Dependabot are the simulation's, the registries a recording, the cluster its own, and
 a time limit is met on its clock; where it proves less than that of a test, the catalogue says what (`simulated`).
 
+The tests a script of the harness reads rather than a campaign run there too, each by the script's own flow, judged by
+the same rules, which the core holds (`core/scripted.ts` names each, its script and its scenario): 26 in batch D, 31
+and 32, 35 and 36, and 40. Two kinds of test it proves where the harness cannot:
+
+- N8b and N8c, whose pull requests it opens as Dependabot (above).
+- Those that stand on a release of a given age (35 to 39): a release the world recorded is read at the age it has at
+  the simulation's clock, which a scenario starts when it needs, and one the world publishes at a chosen time is as old
+  as it was made, so each gives a verdict on any day, where the harness gives none on a day without a fitting real
+  release. 39, which no script of the harness's stages, is the simulation's alone for now: its world stages the
+  Critical on the runner image's pnpm and the releases that fix it, at their recorded days.
+
 Only the harness proves:
 
 | # | Why |
@@ -209,4 +222,4 @@ Only the harness proves:
 | W5 | The store's pod is deleted under the log watcher's send, in a real cluster: the simulation has no store, no log watcher and no pod |
 | 8a, 10 to 13, 16, 33a, W2, W3b, W4 | Their pull request is the line's, from the dependency sense's ticket through triage, the line's steps and the store, which only the scratch cluster runs |
 
-So is every test the catalogue has no entry for, which the harness reads by a script of its own.
+So is every test neither the catalogue nor `core/scripted.ts` lists.

@@ -17,7 +17,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { BIN, SKILL, STATE, WORK } from '../bin/paths.ts';
 
 /** The checkout this module is in, whose diff is the code under test by default. */
@@ -49,6 +49,18 @@ export interface BaselineOptions {
   work?: string;
   /** Where the checkouts are kept (`sim/product/` in the state folder by default). */
   products?: string;
+  /**
+   * Set-ups a test stands on that the built baseline lacks, as `staged/` holds them (a `# <why>` line, then a diff
+   * against the real repository's names): a test's own folder (`staged/factory-x2/`, copies.sh's `STAGED_EXTRA`), or
+   * one a scenario writes. Each is renamed for the copies and committed on the baseline, in order, before the code
+   * under test, as `applies.sh` commits each.
+   */
+  staged?: string[];
+  /**
+   * Set-ups the built baseline has that this one leaves out, by name (`99-young`, the state folder's local patch of
+   * `young.ts`): each staged commit of that name is reverted, before `staged`, as a baseline built without it has none.
+   */
+  unstaged?: string[];
 }
 
 /** What the harness leaves out of the code under test: its own folder, which only the Mac runs. */
@@ -137,10 +149,37 @@ export function simBaseline(options: BaselineOptions = {}): SimBaseline {
     const base = options.base ?? git(checkout, ['merge-base', 'HEAD', 'main']).trim();
     diff = renamedDiff(git(checkout, ['diff', '--binary', base, '--', '.', `:!${LEFT_OUT}`]));
   }
-  const key = createHash('sha256').update(`${baselineCommit}\n${diff}`).digest('hex').slice(0, 12);
+  const staged = (options.staged ?? []).map((file) => {
+    const text = readFileSync(file, 'utf8');
+    return {
+      name: basename(file, '.patch'),
+      why: /^# (.*)$/m.exec(text.split('\n')[0] ?? '')?.[1] ?? '',
+      diff: renamedDiff(text.slice(text.indexOf('diff --git '))),
+    };
+  });
+  const unstaged = (options.unstaged ?? []).map((name) => {
+    const commit = git(from, [
+      'log',
+      '--format=%H',
+      '--fixed-strings',
+      `--grep=chore(scratch): staged, ${name}`,
+      baselineCommit,
+    ])
+      .trim()
+      .split('\n')[0];
+    if (!commit)
+      throw new Error(`The baseline ${baselineCommit.slice(0, 7)} has no staged set-up ${name} to leave out.`);
+    return { name, commit };
+  });
+  const key = createHash('sha256')
+    .update(
+      `${baselineCommit}\n${unstaged.map((u) => `-${u.commit}`).join('\n')}\n${staged.map((s) => s.diff).join('\n')}\n${diff}`,
+    )
+    .digest('hex')
+    .slice(0, 12);
   const dir = join(products, `${baselineCommit.slice(0, 8)}-${key}`);
   const ready = join(dir, '.git', 'sim-ready');
-  if (!existsSync(ready)) make(from, baselineCommit, diff, dir, ready);
+  if (!existsSync(ready)) make(from, baselineCommit, unstaged, staged, diff, dir, ready);
   return {
     factory: dir,
     app,
@@ -152,13 +191,64 @@ export function simBaseline(options: BaselineOptions = {}): SimBaseline {
 }
 
 /** Makes the checkout in a folder of its own, then moves it into place, so two scenarios starting at once share one. */
-function make(from: string, baselineCommit: string, diff: string, dir: string, ready: string) {
+function make(
+  from: string,
+  baselineCommit: string,
+  unstaged: { name: string; commit: string }[],
+  staged: { name: string; why: string; diff: string }[],
+  diff: string,
+  dir: string,
+  ready: string,
+) {
   mkdirSync(join(dir, '..'), { recursive: true });
   const building = `${dir}.${process.pid}.building`;
   rmSync(building, { recursive: true, force: true });
   try {
     git(join(dir, '..'), ['clone', '--quiet', '--no-checkout', from, building]);
     git(building, ['-c', 'advice.detachedHead=false', 'checkout', '--quiet', '--detach', baselineCommit]);
+    const date = git(building, ['log', '-1', '--format=%cI', baselineCommit]).trim();
+    const who = { name: 'Patching simulation', email: 'simulation@example.invalid' };
+    const dated = {
+      GIT_AUTHOR_NAME: who.name,
+      GIT_AUTHOR_EMAIL: who.email,
+      GIT_AUTHOR_DATE: date,
+      GIT_COMMITTER_NAME: who.name,
+      GIT_COMMITTER_EMAIL: who.email,
+      GIT_COMMITTER_DATE: date,
+    };
+    for (const set of unstaged) {
+      try {
+        git(building, ['revert', '--no-edit', '--no-commit', set.commit]);
+      } catch (error) {
+        throw new Error(
+          `The staged set-up ${set.name} does not come out of the baseline ${baselineCommit.slice(0, 7)} cleanly.\n${String((error as { stderr?: unknown }).stderr ?? error)}`,
+        );
+      }
+      git(building, ['commit', '--quiet', '--no-verify', '-m', `chore(scratch): left out, ${set.name}`], dated);
+    }
+    for (const set of staged) {
+      const patch = join(building, '.git', `${set.name}.patch`);
+      writeFileSync(patch, set.diff);
+      try {
+        git(building, ['apply', '--3way', '--index', '--whitespace=nowarn', patch]);
+      } catch (error) {
+        throw new Error(
+          `The staged set-up ${set.name} does not apply to the baseline ${baselineCommit.slice(0, 7)}.\n${String((error as { stderr?: unknown }).stderr ?? error)}`,
+        );
+      }
+      git(
+        building,
+        [
+          'commit',
+          '--quiet',
+          '--no-verify',
+          '-m',
+          `chore(scratch): staged, ${set.name}`,
+          ...(set.why ? ['-m', set.why] : []),
+        ],
+        dated,
+      );
+    }
     if (diff) {
       const patch = join(building, '.git', 'code-under-test.diff');
       writeFileSync(patch, diff);
@@ -169,17 +259,12 @@ function make(from: string, baselineCommit: string, diff: string, dir: string, r
           `The code under test does not apply to the baseline ${baselineCommit.slice(0, 7)}: build a baseline from the main this branch starts from (SKILL.md, "A baseline").\n${String((error as { stderr?: unknown }).stderr ?? error)}`,
         );
       }
-      const date = git(building, ['log', '-1', '--format=%cI', baselineCommit]).trim();
-      const who = { name: 'Patching simulation', email: 'simulation@example.invalid' };
       git(building, ['add', '--all']);
-      git(building, ['commit', '--quiet', '--no-verify', '-m', 'test(scratch): the code under test, on the baseline'], {
-        GIT_AUTHOR_NAME: who.name,
-        GIT_AUTHOR_EMAIL: who.email,
-        GIT_AUTHOR_DATE: date,
-        GIT_COMMITTER_NAME: who.name,
-        GIT_COMMITTER_EMAIL: who.email,
-        GIT_COMMITTER_DATE: date,
-      });
+      git(
+        building,
+        ['commit', '--quiet', '--no-verify', '-m', 'test(scratch): the code under test, on the baseline'],
+        dated,
+      );
     }
     // Its dependencies, from pnpm's store alone, as the lockfile says, with no install script run.
     execFileSync('mise', ['exec', '--', 'pnpm', 'install', '--offline', '--frozen-lockfile', '--ignore-scripts'], {

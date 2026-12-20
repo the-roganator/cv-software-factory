@@ -1,6 +1,6 @@
 /**
  * The tests the harness reads by a script of its own rather than by a campaign (../TESTS.md): batch D's phases in
- * `confirm.sh`, `stale-issue.sh`, `unanswered.sh` and `young.ts`'s readings. They have no entry in the catalogue
+ * `confirm.sh`, `stale-issue.sh`, `reopened.sh`, `unanswered.sh` and `young.ts`'s readings. They have no entry in the catalogue
  * (`catalogue.ts`), whose verdict a campaign reads, so they are listed here, each with the script that runs it on the
  * real thing, the scenario that runs it in the simulation, and the rules both judge it by: one core, so the two do not
  * drift. Where a script decides in bash, its rule is ported to the module named, which the simulation calls; the
@@ -50,6 +50,26 @@ export const SCRIPTED: Scripted[] = [
     proof: 'both',
     simulated:
       "the scenario takes CVE-2026-137201 (semver below 7.8.6, in Playwright's own npm) out of the world recorded on 19 December: in that world the advisory makes Playwright's newer image the finding's fix, and leaves the watch no issue to open. The harness's world is the real one, which no switch changes",
+  },
+  {
+    id: '33',
+    title: "a verified move's newer target opens a ticket of its own",
+    script: 'reopened.sh, after 33a',
+    scenario: 'app-33.test.ts',
+    rules: "sim/scenarios/reopened.ts, the script's reads and words written again",
+    proof: 'both',
+    simulated:
+      "the line's planner, reviewer and describer answer as the simulation cans them, and its store starts new",
+  },
+  {
+    id: '34',
+    title: 'a verified move put back opens the same ticket again',
+    script: 'reopened.sh, after 33',
+    scenario: 'app-33.test.ts',
+    rules: "sim/scenarios/reopened.ts, the script's reads and words written again",
+    proof: 'both',
+    simulated:
+      "the line's planner, reviewer and describer answer as the simulation cans them, and its store starts new",
   },
   {
     id: '35',

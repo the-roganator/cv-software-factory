@@ -1677,6 +1677,15 @@ describe("what a baseline's scan lists, before a pass", () => {
     expect(appLockfileMove(line(clears({ HIGH: 1 }), DEV), 'no-critical')).toBe(false);
     expect(appLockfileMove(line(clears({})), 'no-critical')).toBe(false);
     expect(appLockfileMove(lockfile(LOCKFILE, clears({ HIGH: 2 })), 'no-critical')).toBe(false);
+    // Nor one of a package the image holds and the lockfile does not: the overlay's pin alone, which no lockfile move
+    // clears, and which the app's scan has listed beside 8a's since mid-December.
+    const imageAlone = line(clears({ MEDIUM: 1 }), 'a package in `deploy/overlays/local/image/kustomization.yaml`');
+    expect(
+      appLockfileMove(
+        { ...imageAlone, pins: [{ file: 'deploy/overlays/local/image/kustomization.yaml' }] },
+        'no-critical',
+      ),
+    ).toBe(false);
     expect(unlisted({ moves: [], lockfile: 'critical' }, { moves: [line(clears({ HIGH: 2 }))] })).toContain(
       'that clears a Critical',
     );

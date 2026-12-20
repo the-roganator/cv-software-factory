@@ -44,7 +44,9 @@ import type { CheckRule } from '../orchestrator/checks.ts';
 import { realNow } from '../orchestrator/clock.ts';
 import { SCRATCH } from '../orchestrator/product.ts';
 import { Simulation } from '../orchestrator/simulation.ts';
+import { cpuProfile, mark, PROFILING, profile, profileTo } from '../profile.ts';
 import { World } from '../world/world.ts';
+import { findOpening, keep as keepOpening, Lock, openingKey, rulesText, storeCounts, unkeepable } from './opening.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -97,6 +99,11 @@ export interface CampaignOptions {
    * reads it as the harness's does (decide.ts's `youngStands`), and the entry its pull request must take out with it.
    */
   young?: YoungSetUp;
+  /**
+   * Whether the opening is taken up where one is kept, and kept where none is (`opening.ts`): yes, unless false, or
+   * unless the run changes its ground otherwise than the opening's key says (`start`, `edit`, `during`, `young`).
+   */
+  opening?: boolean;
 }
 
 export interface CampaignResult {
@@ -133,7 +140,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   const began = realNow();
   const baseline = options.baseline ?? simBaseline();
   const worldDir = options.world ?? worldFor(baseline);
-  const start = options.start ?? World.load(worldDir, { now: () => 0 }).data.recordedAt;
+  const opened = options.start ?? World.recordedAt(worldDir);
   // The pre-flight of a test that stands on young.ts's set-up, as the harness's: staged at its rating, inside its
   // time, built into the baseline; the lockfile's entry its pull request must take out is the day's.
   const young: NonNullable<State['young']> = {};
@@ -144,7 +151,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     if (test.proof !== 'both') throw new Error(`Test ${id} is proven by the harness alone: ${test.proof.harness}`);
     if (!test.young) return test;
     const built = execGit(baseline.factory, ['log', '--format=%s', '-40']);
-    const stands = youngStands({ id, young: test.young }, options.young, built, start);
+    const stands = youngStands({ id, young: test.young }, options.young, built, opened);
     if ('fault' in stands) throw new Error(`pre-flight, no verdict for ${id}: ${stands.fault}`);
     young[id] = stands.removes;
     return { ...test, removes: stands.removes };
@@ -152,20 +159,36 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   // The tests still watched: a test dropped with no verdict leaves this, and is reported as the harness reports it.
   const tests = [...named];
   const say = options.say ?? (() => {});
-  const stateKeys = new Map([
-    [SCRATCH.factory, randomBytes(32)],
-    [SCRATCH.app, randomBytes(32)],
-  ]);
+  // The opening kept by an earlier campaign on the same ground, where this one would run it alike (`opening.ts`): never
+  // for a run that starts at another time or changes its world, which the opening's key does not hold.
+  const opens =
+    options.opening !== false && options.start === undefined && !options.edit && !options.during && !options.young;
+  const settings = { contentSeenDaysAgo: 14, level: 'guarded', line: 'running', checks: rulesText(options.checks) };
+  const key = openingKey(baseline, appCommit(baseline), worldDir, settings);
+  const found = opens ? await findOpening(key, say) : new Lock(undefined);
+  const taken =
+    found instanceof Lock || !notListed(scanNeeds(tests), fileOf(found.outcome.scan0)).length ? undefined : found;
+  const lock = found instanceof Lock && opens ? found : undefined;
+  const stateKeys =
+    taken?.stateKeys ??
+    new Map([
+      [SCRATCH.factory, randomBytes(32)],
+      [SCRATCH.app, randomBytes(32)],
+    ]);
   const joining = joinParts({
-    world: (clock) => {
-      const world = World.load(worldDir, clock);
-      options.edit?.(world);
-      return world;
-    },
+    world:
+      taken?.world ??
+      ((clock) => {
+        const world = World.load(worldDir, clock);
+        options.edit?.(world);
+        return world;
+      }),
     stateKeys,
     contentSeenDaysAgo: CONTENT_SEEN_DAYS_AGO,
     ...(options.root ? { root: options.root } : {}),
+    resume: taken?.resume,
   });
+  const start = taken?.start ?? opened;
   const simulation = await Simulation.start({
     parts: joining.parts,
     start,
@@ -177,8 +200,12 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     stateKeys,
     pinWatchOnly: '',
     ...(options.checks ? { checks: options.checks } : {}),
+  }).catch((error: unknown) => {
+    lock?.release();
+    throw error;
   });
   const joined = joining.joined();
+  mark('the simulation started');
   const repo = SCRATCH.factory;
   const iso = () => new Date(simulation.clock.now()).toISOString();
   const state: State = {
@@ -194,31 +221,64 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     ...(Object.keys(young).length ? { young } : {}),
   };
   const watch = observer(simulation.reader);
-
-  // The reset's push of the baseline, which starts the scan with no state.
-  const main = await simulation.reader.main(repo);
-  const parent = await simulation.reader.api<{ parents: { sha: string }[] }>(repo, `commits/${main}`);
-  state.resetAt = iso();
-  state.reset = { startedAt: iso(), before: parent.parents[0]?.sha ?? main, after: main };
-  joined.pushBaseline(repo);
-  const first = await awaitScan(simulation, joined, repo, (r) => r.event === 'push');
-  say(`scan ${first.id}, the baseline's push's, with no state: ${first.moves?.length ?? 'no'} moves`);
-  if (!first.moves) say(describeRun(joined, first.id));
+  profileTo(join(RUNS, state.id));
 
   const needed = scanNeeds(tests);
-  if (notListed(needed, fileOf(first)).length) {
-    state.scan0 = first;
-    const before = new Set(joined.runsOf(repo, 'vulnerabilities.yml').map((r) => r.id));
-    await simulation.dispatchScan(repo);
-    state.scan1 = await awaitScan(
-      simulation,
-      joined,
-      repo,
-      (r) => r.event === 'workflow_dispatch' && !before.has(r.id),
-    );
-    say(`scan ${state.scan1.id}, dispatched, reading the state the first left: ${state.scan1.moves?.length} moves`);
-    if (!state.scan1.moves) say(describeRun(joined, state.scan1.id));
-  } else state.scan1 = first;
+  if (taken) {
+    // The opening as the campaign that kept it ran it, and the simulation where it left it.
+    await taken.into(simulation);
+    Object.assign(state, { resetAt: taken.outcome.resetAt, reset: taken.outcome.reset });
+    state.scan0 = taken.outcome.scan0;
+    state.scan1 = taken.outcome.scan1;
+    for (const line of taken.outcome.said) say(line);
+    say(`the opening taken up as kept (${taken.key}), at ${iso()}`);
+    mark('the opening taken up');
+  } else
+    try {
+      const said: string[] = [];
+      const saying = (line: string) => {
+        said.push(line);
+        say(line);
+      };
+      const storeBefore = lock ? await storeCounts(options.store) : '';
+      // The reset's push of the baseline, which starts the scan with no state.
+      const main = await simulation.reader.main(repo);
+      const parent = await simulation.reader.api<{ parents: { sha: string }[] }>(repo, `commits/${main}`);
+      state.resetAt = iso();
+      state.reset = { startedAt: iso(), before: parent.parents[0]?.sha ?? main, after: main };
+      joined.pushBaseline(repo);
+      const first = await awaitScan(simulation, joined, repo, (r) => r.event === 'push');
+      mark('the first scan in');
+      saying(`scan ${first.id}, the baseline's push's, with no state: ${first.moves?.length ?? 'no'} moves`);
+      if (!first.moves) saying(describeRun(joined, first.id));
+
+      if (notListed(needed, fileOf(first)).length) {
+        state.scan0 = first;
+        const before = new Set(joined.runsOf(repo, 'vulnerabilities.yml').map((r) => r.id));
+        await simulation.dispatchScan(repo);
+        state.scan1 = await awaitScan(
+          simulation,
+          joined,
+          repo,
+          (r) => r.event === 'workflow_dispatch' && !before.has(r.id),
+        );
+        mark('the dispatched scan in');
+        saying(
+          `scan ${state.scan1.id}, dispatched, reading the state the first left: ${state.scan1.moves?.length} moves`,
+        );
+        if (!state.scan1.moves) saying(describeRun(joined, state.scan1.id));
+        // Kept for the campaigns after, where nothing of it is still under way or outside what is kept.
+        const why = lock && unkeepable(simulation, storeBefore, await storeCounts(options.store));
+        if (lock && why) say(`the opening is not kept: ${why}`);
+        else if (lock) {
+          const outcome = { resetAt: state.resetAt, reset: state.reset, scan0: first, scan1: state.scan1, said };
+          keepOpening(key, simulation, joined, worldDir, start, stateKeys, outcome);
+          mark('the opening kept');
+        }
+      } else state.scan1 = first;
+    } finally {
+      lock?.release();
+    }
   const lacking = notListed(needed, fileOf(state.scan1));
   if (lacking.length) say(`scan ${state.scan1.id} lacks the move of ${lacking.join(', ')}`);
 
@@ -239,6 +299,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     );
   }
 
+  mark('forged');
   // The pin watch given the run's moves, and started again so it reads the scan now.
   simulation.worker.watchOnly(pinWatchNames(tests).join(','));
   await simulation.kick();
@@ -271,12 +332,14 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     await simulation.advance(Math.min(LOOK_MS, Math.max(1_000, deadline - now)));
   }
   state.watchedUntil = iso();
+  mark('watched');
   say(`watched until ${state.watchedUntil}`);
 
   // The scan that confirms the merges: the newest on a commit that holds them all, or one dispatched.
   if (confirms(state, tests))
     state.scan2 = await confirmingScan(simulation, joined, repo, state, confirmMerges(state, tests));
 
+  mark('the confirming scan in');
   await watch.observe(state, tests, true);
   // Test 2's major, where the confirming scan does not list it yet: one more scan, which reads the state that one left.
   const major = majorToFollow(state, tests);
@@ -349,6 +412,8 @@ export function keep(result: CampaignResult): void {
     }
   }
   writeFileSync(join(result.folder, 'runs.log'), `${out.join('\n')}\n`);
+  if (PROFILING) writeFileSync(join(result.folder, 'profile.json'), `${JSON.stringify(profile(), null, 2)}\n`);
+  void cpuProfile().then((cpu) => cpu && writeFileSync(join(result.folder, 'cpu.cpuprofile'), cpu));
   writeFileSync(
     join(result.folder, 'workers.log'),
     `${result.simulation.logs.lines.map((l) => JSON.stringify(l)).join('\n')}\n`,

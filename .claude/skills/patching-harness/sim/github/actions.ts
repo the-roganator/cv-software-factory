@@ -79,6 +79,14 @@ interface Permissions {
   forks: { approval_policy: string };
 }
 
+/** What `Actions` keeps of its own, as plain data (`Actions.snapshot`). */
+export interface ActionsState {
+  numbers: [number, number][];
+  grants: [string, Grant][];
+  permissions: [string, Permissions][];
+  secretTimes: [string, { createdAt: number; updatedAt: number }][];
+}
+
 const APPROVAL_POLICIES = [
   'first_time_contributors_new_to_github',
   'first_time_contributors',
@@ -108,6 +116,29 @@ export class Actions {
 
   constructor(gh: FakeGitHub) {
     this.#gh = gh;
+  }
+
+  /** What this part keeps of its own, as plain data: each repository's settings by its name. */
+  snapshot(): ActionsState {
+    const permissions: [string, Permissions][] = [];
+    for (const repo of this.#gh.repos.values()) {
+      const held = this.#permissions.get(repo);
+      if (held) permissions.push([repo.fullName, held]);
+    }
+    return {
+      numbers: [...this.#numbers],
+      grants: [...this.#grants],
+      permissions,
+      secretTimes: [...this.#secretTimes],
+    };
+  }
+
+  /** Puts back what `snapshot` gave, once the repositories it names are back. */
+  restore(state: ActionsState): void {
+    for (const [id, number] of state.numbers) this.#numbers.set(id, number);
+    for (const [link, grant] of state.grants) this.#grants.set(link, grant);
+    for (const [name, held] of state.permissions) this.#permissions.set(this.#gh.repo(name), held);
+    for (const [key, times] of state.secretTimes) this.#secretTimes.set(key, times);
   }
 
   // ─── Workflows ─────────────────────────────────────────────────────────────────────────────────────────────────

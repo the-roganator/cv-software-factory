@@ -55,7 +55,7 @@ export interface Given {
 
 const MINUTE = 60_000;
 
-/** How long each stubbed check takes in CI, by its name, in either repository; any other stubbed job a minute. */
+/** How long each stubbed check takes in the factory's CI, by its name; any other stubbed job a minute. */
 export const CHECK_MS: Record<string, number> = {
   'lint, types, tests': 9 * MINUTE,
   'browser tests': 12 * MINUTE,
@@ -67,11 +67,33 @@ export const CHECK_MS: Record<string, number> = {
   'gates / image scan': 6 * MINUTE,
 };
 
-/** How long a stubbed job takes, by its check's name. */
-export const checkMs = (check: string): number => CHECK_MS[check] ?? MINUTE;
+/**
+ * How long each stubbed check takes in the app's CI, by its name; any other a minute. The app's checks are the factory's
+ * by name, on a far smaller repository: in the harness's runs a pull request of the line's is green three minutes after
+ * it opens, and merged three and a half after it is queued (`runs/20261212T1212Z-app-8a`, `20261218T0854Z-app-13`).
+ */
+export const APP_CHECK_MS: Record<string, number> = {
+  'lint, types, tests': 2 * MINUTE,
+  'image builds': 3 * MINUTE,
+  'gates / journeys': 3 * MINUTE,
+  'gates / test integrity': 2 * MINUTE,
+  'gates / image scan': 2 * MINUTE,
+};
+
+/** How long a stubbed job takes, by its check's name, in the factory's repository or the app's. */
+export const checkMs = (check: string, side: 'factory' | 'app' = 'factory'): number =>
+  (side === 'app' ? APP_CHECK_MS : CHECK_MS)[check] ?? MINUTE;
 
 /** The merge queue's branch, which names the pull request it tests. */
 const QUEUE_BRANCH = /^(?:refs\/heads\/)?gh-readonly-queue\/[^/]+\/pr-(\d+)-[0-9a-f]{7,40}$/;
+
+/** What `Checks` has counted and given (`Checks.snapshot`). */
+export interface ChecksState {
+  pulls: [string, PullFacts][];
+  runs: [string, number][];
+  queued: [string, number][];
+  given: Given[];
+}
 
 export class Checks {
   readonly #rules: CheckRule[] = [];
@@ -82,6 +104,20 @@ export class Checks {
   readonly #queued = new Map<string, number>();
   /** Every verdict given, in order. */
   readonly given: Given[] = [];
+
+  /** What it has counted and given, as plain data, for the checks of another run of the same simulation (`restore`). */
+  snapshot(): ChecksState {
+    return { pulls: [...this.#pulls], runs: [...this.#runs], queued: [...this.#queued], given: [...this.given] };
+  }
+
+  /** Takes up what another run's checks counted and gave (`snapshot`), before any check here has run. */
+  restore(state: ChecksState): void {
+    if (this.given.length) throw new Error('The checks take up another run only before any has run.');
+    for (const [key, pull] of state.pulls) this.#pulls.set(key, pull);
+    for (const [key, runs] of state.runs) this.#runs.set(key, runs);
+    for (const [key, queued] of state.queued) this.#queued.set(key, queued);
+    this.given.push(...state.given);
+  }
 
   /** A scenario's verdict; a later rule that matches wins over an earlier. */
   set(rule: CheckRule): void {

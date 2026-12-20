@@ -276,11 +276,14 @@ export const testIds = (list: string): string[] =>
 const MISE_BRINGS = [/^mise\.(toml|lock)$/, /(^|\/)Dockerfile(\.[\w-]+)?$/];
 
 /**
- * Why a test whose pull request is the line's is the harness's alone: the dependency sense's ticket, triage, the
- * line's steps and the store are the scratch cluster's, and the simulation runs none of them.
+ * What a test whose pull request is the line's proves less of in the simulation: the dependency sense, triage, the
+ * line, the runner's pin step and the store are the product's own there, but no model is.
  */
 const THE_LINE =
-  "its pull request is the line's, from the dependency sense's ticket through triage, the line's steps and the store, which only the scratch cluster runs";
+  "the line's planner, reviewer and describer answer as the simulation cans them, not by a model; the store starts new, at the baseline's migrations, where the harness restores the scratch store's; and the app's canary and its analysis are the simulation's";
+/** The same, for a ticket that closes as it is taken, with no step of an agent's and no deploy. */
+const THE_LINE_UNPLANNED =
+  "the store starts new, at the baseline's migrations, where the harness restores the scratch store's";
 /** What a test whose deploy is a deploy pull request proves less of in the simulation. */
 const OUR_BUILD = "the build of our image its deploy waits for is the simulation's, not build.yml's";
 
@@ -398,7 +401,8 @@ export const TESTS: Test[] = [
     pr: { by: 'line' },
     dependency: '@grpc/grpc-js',
     deployed: { kind: 'app-deploy' },
-    proof: { harness: THE_LINE },
+    proof: 'both',
+    simulated: THE_LINE,
   },
   {
     // 33 and 34's first move (reopened.sh carries on from it): the package staged on the line behind, ~1.13.5 at
@@ -413,7 +417,8 @@ export const TESTS: Test[] = [
     dependency: '@grpc/grpc-js',
     staged: '33',
     deployed: { kind: 'app-deploy' },
-    proof: { harness: THE_LINE },
+    proof: 'both',
+    simulated: `${THE_LINE}; and the world, recorded for the shared baseline, holds the package's advisory at 1.14.4 alone, so the scenario stages it at 1.13.5 too, as the advisory's fixes in 1.13.6 and 1.14.5 have it`,
   },
   {
     // semver at 5.7.1 and 7.5.1 under one advisory (staged/factory/09-semver-two-versions.patch): its pull request
@@ -439,7 +444,8 @@ export const TESTS: Test[] = [
     pr: { by: 'line' },
     dependency: 'gcr.io/distroless/nodejs24-debian13',
     deployed: { kind: 'app-deploy' },
-    proof: { harness: THE_LINE },
+    proof: 'both',
+    simulated: THE_LINE,
   },
   {
     id: '11',
@@ -450,7 +456,8 @@ export const TESTS: Test[] = [
     pr: { by: 'line' },
     dependency: 'node',
     deployed: { kind: 'app-deploy' },
-    proof: { harness: THE_LINE },
+    proof: 'both',
+    simulated: THE_LINE,
   },
   {
     id: '12',
@@ -462,7 +469,8 @@ export const TESTS: Test[] = [
     dependency: 'ghcr.io/anchore/syft',
     beside: /anchore\/syft/i,
     deployed: { kind: 'app-deploy' },
-    proof: { harness: THE_LINE },
+    proof: 'both',
+    simulated: THE_LINE,
   },
   {
     id: '13',
@@ -474,7 +482,8 @@ export const TESTS: Test[] = [
     pr: { by: 'line' },
     dependency: 'protobufjs',
     deployed: { kind: 'app-deploy' },
-    proof: { harness: THE_LINE },
+    proof: 'both',
+    simulated: THE_LINE,
   },
   {
     id: '14a',
@@ -530,7 +539,8 @@ export const TESTS: Test[] = [
     dependency: 'vitest',
     removes: { file: 'pnpm-lock.yaml', lines: ['  vitest@5.1.0:'] },
     deployed: { kind: 'app-deploy' },
-    proof: { harness: THE_LINE },
+    proof: 'both',
+    simulated: THE_LINE,
   },
   {
     // Argo CD's chart in the Makefile, 10.15.0 (Argo CD v3.6.1) with findings a later 10.x clears on the same 3.6
@@ -828,7 +838,8 @@ export const TESTS: Test[] = [
     pr: { by: 'line' },
     dependency: 'protobufjs',
     deployed: { kind: 'app-deploy' },
-    proof: { harness: THE_LINE },
+    proof: 'both',
+    simulated: THE_LINE,
     variables: { SCRATCH_RED_FIRST_QUEUE: '^fix\\(deps\\): move protobufjs to' },
     queueRuns: 2,
   },
@@ -843,21 +854,25 @@ export const TESTS: Test[] = [
     dependency: 'ghcr.io/anchore/syft',
     made: { closes: 'no-change', reason: /^Main already has its move/ },
     deployed: { kind: 'none' },
-    proof: { harness: THE_LINE },
+    proof: 'both',
+    simulated: THE_LINE_UNPLANNED,
   },
   {
     // semver at 5.7.1 and 7.5.1 under one advisory (staged/app/15-semver-two-versions.patch), as test 9 in the
-    // factory: one move, one pull request that moves both copies.
+    // factory: one move, one pull request that moves both copies. Its move clears a High, which tells it from the
+    // app's other development dependencies' moves of the same name, a Critical's and a Medium's among them.
     id: 'W4',
     title: 'app lockfile package at two versions (semver)',
     repo: APP,
     campaign: 'app',
     moves: [APP_DEV_LOCKFILE],
+    clears: { HIGH: true },
     pr: { by: 'line' },
     dependency: 'semver',
     removes: { file: 'pnpm-lock.yaml', lines: ['  semver@5.7.1:', '  semver@7.5.1:'] },
     deployed: { kind: 'app-deploy' },
-    proof: { harness: THE_LINE },
+    proof: 'both',
+    simulated: THE_LINE,
   },
   {
     // A report through the app's widget, and the store's pod deleted at once: Argo CD puts it back, and the log
@@ -872,7 +887,7 @@ export const TESTS: Test[] = [
     deployed: { kind: 'none' },
     proof: {
       harness:
-        "the store's pod deleted under the log watcher's send, in a real cluster: the simulation has no store, no log watcher and no pod to delete",
+        "the store's pod deleted under the log watcher's send, in a real cluster: the simulation's store is no pod, and it runs no log watcher",
     },
   },
   // The security tests, X1 and X2.

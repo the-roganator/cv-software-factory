@@ -132,6 +132,23 @@ describe("the simulation's agents, which call no model", () => {
     );
   });
 
+  it('writes a criterion the shipped spec has not when the move it shipped came back, as the prompt asks', () => {
+    expect(planner).toContain(
+      `This is a replan: you planned this \${kind} before, the change built to your last spec was merged`,
+    );
+    const ask = 'Plan the move for ticket #1040: Move left-pad, in npm.';
+    const first = CANNED.planner(request({ agent: 'planner', prompt: ask })) as {
+      result: { spec: { criteria: { given: string }[] } };
+    };
+    const shipped = [
+      ask,
+      '',
+      'This is a replan: you planned this ticket before, the change built to your last spec was merged, and the work came back to you.',
+    ].join('\n');
+    const again = CANNED.planner(request({ agent: 'planner', prompt: shipped })) as typeof first;
+    expect(again.result.spec.criteria[0]?.given).not.toBe(first.result.spec.criteria[0]?.given);
+  });
+
   it('describes the pull request by its own title, naming what moves in each part of the summary', () => {
     const prompt = [
       'Describe pull request #12, the factory’s fix for ticket #1040: “fix(deps): move left-pad to 1.2.4”. Its gates and its review have passed it.',

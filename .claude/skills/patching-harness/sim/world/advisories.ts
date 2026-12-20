@@ -119,6 +119,32 @@ export interface TrivyVulnerability {
   CVSS?: Advisory['cvss'];
 }
 
+/**
+ * The advisories of a list that name a package in an ecosystem, in the list's order: the only ones that can affect it
+ * (`affects` asks both first). Each list is indexed once, by its identity: the world puts a new list in place of its
+ * advisories whenever one is staged or taken away, and never changes one it holds.
+ */
+function naming(advisories: readonly Advisory[], ecosystem: string, name: string): readonly Advisory[] {
+  let index = INDEXES.get(advisories);
+  if (!index) {
+    index = new Map();
+    for (const advisory of advisories)
+      for (const each of advisory.affected) {
+        const key = `${each.ecosystem}\0${each.package}`;
+        let list = index.get(key);
+        if (!list) {
+          list = [];
+          index.set(key, list);
+        }
+        if (list.at(-1) !== advisory) list.push(advisory);
+      }
+    INDEXES.set(advisories, index);
+  }
+  return index.get(`${ecosystem}\0${name}`) ?? [];
+}
+
+const INDEXES = new WeakMap<readonly Advisory[], Map<string, Advisory[]>>();
+
 /** Every advisory a package at a version has, as Trivy reports each. */
 export function findingsFor(
   advisories: readonly Advisory[],
@@ -127,7 +153,7 @@ export function findingsFor(
 ): TrivyVulnerability[] {
   const found: TrivyVulnerability[] = [];
   const seen = new Set<string>();
-  for (const advisory of advisories) {
+  for (const advisory of naming(advisories, ecosystem, pkg.name)) {
     if (seen.has(advisory.id)) continue;
     const affected = advisory.affected.find((each) => affects(each, ecosystem, pkg.name, pkg.version));
     if (!affected) continue;

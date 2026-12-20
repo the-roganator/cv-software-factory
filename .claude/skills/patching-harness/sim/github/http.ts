@@ -153,9 +153,23 @@ export function pageOf(call: Call): { perPage: number; page: number } {
  * One page of a list, with GitHub's `Link` header naming the next and the last; `wrap` puts it in an object, as the
  * Actions and check run lists are (`{ total_count, workflow_runs }`).
  */
-export function paged<T>(call: Call, items: T[], wrap?: (page: T[], total: number) => unknown): Response {
+export function paged<T>(call: Call, items: readonly T[], wrap?: (page: T[], total: number) => unknown): Response {
+  return pagedAs(call, items, (item) => item, wrap);
+}
+
+/**
+ * `paged`, each item of the page put in its shape as the page is made: a long list (every alert, every commit) is
+ * shaped a page at a time, not whole for each page asked. `shape` reads and changes nothing, so the answer is the one
+ * shaping the whole list first gives.
+ */
+export function pagedAs<T, U>(
+  call: Call,
+  items: readonly T[],
+  shape: (item: T) => U,
+  wrap?: (page: U[], total: number) => unknown,
+): Response {
   const { perPage, page } = pageOf(call);
-  const slice = items.slice((page - 1) * perPage, page * perPage);
+  const slice = items.slice((page - 1) * perPage, page * perPage).map(shape);
   const last = Math.max(1, Math.ceil(items.length / perPage));
   const links: string[] = [];
   const at = (n: number) => {

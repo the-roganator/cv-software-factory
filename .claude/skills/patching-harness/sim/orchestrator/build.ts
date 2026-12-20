@@ -82,6 +82,15 @@ export interface BuildOptions {
 
 const ZERO = /^0+$/;
 
+/** A push's build under way: its entry's name in the loop, the push, and when it ends. */
+export interface PendingBuild {
+  name: string;
+  repo: string;
+  after: string;
+  before: string | undefined;
+  at: number;
+}
+
 /** The simulation's `build.yml`. */
 export class Build {
   readonly #options: BuildOptions;
@@ -89,6 +98,8 @@ export class Build {
   /** Every image built, in order. */
   readonly built: BuiltImage[] = [];
   readonly #onMain = new Set<string>();
+  /** The builds a push started that have not ended, each by its entry in the loop. */
+  readonly #pending: PendingBuild[] = [];
 
   constructor(options: BuildOptions) {
     this.#options = options;
@@ -98,6 +109,14 @@ export class Build {
   /** Listens for pushes to `main`; returns what stops it. */
   start(): () => void {
     return this.#options.github.onEvent((event) => this.#onEvent(event));
+  }
+
+  /** Takes up the images another run of the same simulation built (its `built`), each as `build.yml` on `main` made it. */
+  remember(built: readonly BuiltImage[]): void {
+    for (const image of built) {
+      this.built.push(image);
+      this.#onMain.add(`${image.image}@${image.digest}`);
+    }
   }
 
   /** Whether `build.yml` on `main` made and signed this image at this digest. */
@@ -128,11 +147,38 @@ export class Build {
     if (!after || ZERO.test(after)) return;
     const gitDir = this.#options.github.gitDir(repo);
     if (skipsWorkflows(git({ gitDir }, ['log', '-1', '--format=%B', after]))) return;
-    const specs = this.#which(repo, after, before && !ZERO.test(before) ? before : undefined, false);
-    if (!specs.length) return;
-    this.#options.loop.after(this.#buildMs, `build ${repo} ${after.slice(0, 7)}`, () => {
-      for (const spec of specs) this.#make(repo, after, spec);
+    this.#schedule({
+      name: `build ${repo} ${after.slice(0, 7)}`,
+      repo,
+      after,
+      before: before && !ZERO.test(before) ? before : undefined,
+      at: this.#options.loop.clock.now() + this.#buildMs,
     });
+  }
+
+  /** A push's build, put in the loop at its time, if the push builds anything. */
+  #schedule(build: PendingBuild): void {
+    const specs = this.#which(build.repo, build.after, build.before, false);
+    if (!specs.length) return;
+    this.#pending.push(build);
+    this.#options.loop.at(build.at, build.name, () => {
+      this.#pending.splice(this.#pending.indexOf(build), 1);
+      for (const spec of specs) this.#make(build.repo, build.after, spec);
+    });
+  }
+
+  /** The builds under way, each with the push that started it and when it ends, for another run to take up. */
+  pending(): PendingBuild[] {
+    return this.#pending.map((build) => ({ ...build }));
+  }
+
+  /**
+   * Takes up another run's builds (`built` and `pending`): each image it built, as if built here, and each build still
+   * under way, ending when it was to, its images worked out again from the push, as they were.
+   */
+  takeUp(built: readonly BuiltImage[], pending: readonly PendingBuild[]): void {
+    this.remember(built);
+    for (const build of pending) this.#schedule({ ...build });
   }
 
   /** The images a push from `before` to `commit` builds, by `build.yml`'s paths and the `changes` job's rule. */

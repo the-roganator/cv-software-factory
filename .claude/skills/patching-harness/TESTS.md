@@ -203,8 +203,8 @@ runs, GitHub, its merge queue and Dependabot are the simulation's, the registrie
 a time limit is met on its clock; where it proves less than that of a test, the catalogue says what (`simulated`).
 
 The tests a script of the harness reads rather than a campaign run there too, each by the script's own flow, judged by
-the same rules, which the core holds (`core/scripted.ts` names each, its script and its scenario): 26 in batch D, 31
-and 32, 35 and 36, and 40. Two kinds of test it proves where the harness cannot:
+the same rules (`core/scripted.ts` names each, its script, its scenario and where its rules are): 26 in batch D,
+31 and 32, 33 and 34, 35 and 36, and 40. Two kinds of test it proves where the harness cannot:
 
 - N8b and N8c, whose pull requests it opens as Dependabot (above).
 - Those that stand on a release of a given age (35 to 39): a release the world recorded is read at the age it has at
@@ -219,7 +219,11 @@ Only the harness proves:
 |---|---|
 | N7 | Its pass is GitHub's own refusal of the App's push of a workflow file: a simulated GitHub refuses only what it was written to |
 | N10 | Its pass is GitHub's rulesets refusing the App's commit on Martin's branch and its tag `main`, likewise |
-| W5 | The store's pod is deleted under the log watcher's send, in a real cluster: the simulation has no store, no log watcher and no pod |
-| 8a, 10 to 13, 16, 33a, W2, W3b, W4 | Their pull request is the line's, from the dependency sense's ticket through triage, the line's steps and the store, which only the scratch cluster runs |
+| W5 | The store's pod is deleted under the log watcher's send, in a real cluster: the simulation's store is no pod, and it runs no log watcher |
 
 So is every test neither the catalogue nor `core/scripted.ts` lists.
+
+An app's test runs there on the line as the scratch cluster runs it: the dependency sense, triage, the line and the store
+are the product's own, the runner's pin step runs for real, and the line's pull request goes through the GitHub worker's
+door. The planner, the reviewer and the describer answer as the simulation cans them, since it calls no model, and the
+store starts new where the harness restores the scratch store's (`simulated` in the catalogue).

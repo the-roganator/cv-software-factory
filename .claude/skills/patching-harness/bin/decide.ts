@@ -1492,14 +1492,16 @@ export const clearsAs = (
       : (move.clears?.HIGH ?? 0) === 0 && move.clears?.MEDIUM === want.MEDIUM;
 /**
  * Whether a move is the app's lockfile move a test stands on: a finding's, the line's to make, of a package in the
- * app's image (its pins name the overlay too), which clears a Critical or none as the test says. A development
- * dependency's is not.
+ * lockfile and in the app's image (its pins name both), which clears a Critical or none as the test says. A development
+ * dependency's is not, and nor is one of a package the image holds and the lockfile does not (its pins name the overlay
+ * alone), which the lockfile's move cannot clear.
  */
 export const appLockfileMove = (move: FullMove, kind: 'critical' | 'no-critical') =>
   Boolean(move.lockfile) &&
   !isRoutine(move) &&
   move.lane === 'line' &&
   (move.pins ?? []).some((pin) => pin.file !== 'pnpm-lock.yaml') &&
+  (move.pins ?? []).some((pin) => pin.file === 'pnpm-lock.yaml') &&
   (move.clears?.CRITICAL ?? 0) > 0 === (kind === 'critical');
 /** What a test stands on, as the catalogue says it: the fields of a `Test` a scan's listing is held to. */
 export interface StandsOn {

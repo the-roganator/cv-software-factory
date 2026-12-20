@@ -1,3 +1,6 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 /**
  * The contract between the simulation's parts (README.md, "The contract between the parts"): what each offers the
  * others. A part changes one of these only in step with every part that uses it.
@@ -39,7 +42,18 @@ export const ENV = {
   token: 'SIM_TOKEN',
   /** The virtual time less the real time when the process starts, in milliseconds. */
   clockOffset: 'SIM_CLOCK_OFFSET_MS',
+  /**
+   * Where Node keeps the code it compiled, for the next process that loads the same file (`module.enableCompileCache`):
+   * a speed alone, as Node checks each entry against the file's own bytes.
+   */
+  compileCache: 'SIM_COMPILE_CACHE',
 } as const;
+
+/**
+ * The folder of Node's compile cache every process the simulation starts shares (`ENV.compileCache`), across runs: the
+ * product's modules are loaded again by every step, and by every run.
+ */
+export const COMPILE_CACHE = join(tmpdir(), 'sim-compile-cache');
 
 /** GitHub's webhook events, as Actions hands one to a workflow in `GITHUB_EVENT_PATH`. */
 export interface GitHubEvent {

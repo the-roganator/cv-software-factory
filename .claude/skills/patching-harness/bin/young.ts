@@ -60,6 +60,8 @@ import {
   readKey,
   STATE_ARTIFACT,
   STATE_FILE,
+  type State,
+  type StateFinding,
   type StateRoutine,
 } from '../../../../apps/factory/src/vulnerabilities/state.ts';
 import { compareVersions, majorOf } from '../../../../apps/factory/src/vulnerabilities/versions.ts';
@@ -676,6 +678,17 @@ export function lockedVerdict(read: LockedRead): Verdict {
 }
 
 /** A finding of the state's, as `moved` reads it. */
+/** A finding's move in the sealed day, found by its advisory and package: its place, from 1, or none that clears it. */
+export function moveOfFinding(
+  state: { day: State['day'] },
+  finding: { advisory: StateFinding['advisory']; package: StateFinding['package'] },
+): number | undefined {
+  const at = state.day.moves.findIndex((move) =>
+    move.findings.some((each) => each.advisory === finding.advisory && each.package === finding.package),
+  );
+  return at < 0 ? undefined : at + 1;
+}
+
 export interface StagedFinding {
   advisory: string;
   package: string;
@@ -1532,7 +1545,7 @@ async function moved(o: Options): Promise<number> {
       installed: each.installed,
       severity: each.severity,
       fix: each.fix?.target,
-      move: each.move,
+      move: moveOfFinding(state, each),
     }));
   keep('findings.json', findings);
   say(
@@ -1542,7 +1555,7 @@ async function moved(o: Options): Promise<number> {
   // What a listed move lets in beside the seven days: its own fix, and what that release names at an exact version.
   const targets = new Map<string, 'target' | 'named'>();
   const fixes = state.findings.flatMap((each) =>
-    each.move !== undefined && each.fix
+    moveOfFinding(state, each) !== undefined && each.fix
       ? versionsOf(each.fix.target).map((version) => ({ name: each.package, version }))
       : [],
   );

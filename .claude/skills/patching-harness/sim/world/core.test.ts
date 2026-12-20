@@ -4,8 +4,16 @@
  */
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { movesFile } from '../../../../../apps/factory/src/vulnerabilities/moves.ts';
+import { sealedDay } from '../../../../../apps/factory/src/vulnerabilities/read-moves.ts';
 import { kindAt, PinsRefused, refusingNoAnswer } from '../../../../../apps/factory/src/vulnerabilities/registry.ts';
-import { newKey, open, type State, seal } from '../../../../../apps/factory/src/vulnerabilities/state.ts';
+import {
+  newKey,
+  open,
+  STATE_VERSION,
+  type State,
+  seal,
+} from '../../../../../apps/factory/src/vulnerabilities/state.ts';
 import { advisoriesFromFindings, affects, ecosystemOf, findingsFor, osEcosystem } from './advisories.ts';
 import { Blobs, digestOf } from './blobs.ts';
 import { chartIndex } from './hosts/charts.ts';
@@ -250,9 +258,10 @@ describe('edits', () => {
 
 describe('sightings', () => {
   const state: State = {
-    version: 1,
+    version: STATE_VERSION,
     repository: 'o/r',
     run: '42',
+    day: sealedDay(movesFile([], { repository: 'o/r', now: Date.parse('2026-12-18T06:00:00Z') }, '42'), [], [], []),
     findings: [
       {
         advisory: 'CVE-1',
@@ -264,6 +273,8 @@ describe('sightings', () => {
         type: 'alpine',
         severity: 'HIGH',
         seen: '2026-12-18T00:00:00Z',
+        item: 'postgres:18.6',
+        label: 'postgres:18.6',
         waits: [
           {
             target: 'image 18.7-alpine3.24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',

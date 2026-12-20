@@ -288,13 +288,12 @@ describe('the scan’s document, as the harness reads it', () => {
     expect(shownAs(held, 'postgres')).toBe('waiting');
     expect(shownAs(file('no-better'), 'postgres')).toBe('absent');
   });
-  it('writes the key with nothing waiting, and none from a scan that does not say', () => {
-    const none = movesFile([], context, undefined, [], undefined, undefined, undefined, []);
+  it('writes the key with nothing waiting, and reads a file without it as one that does not say', () => {
+    const none = movesFile([], context);
     expect(none[WAITING_KEY]).toEqual([]);
     expect(shownAs({ ...none }, 'postgres')).toBe('absent');
-    const before = movesFile([], context);
-    expect(Object.keys(before)).not.toContain(WAITING_KEY);
-    expect(shownAs({ ...before }, 'postgres')).toBe('unsaid');
+    const { [WAITING_KEY]: _, ...before } = none;
+    expect(shownAs(before, 'postgres')).toBe('unsaid');
   });
 });
 

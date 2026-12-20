@@ -81,6 +81,12 @@ export const factoryFrom = (): string | undefined => settings().FACTORY_FROM || 
 
 /** What the harness leaves out of the code under test: its own folder, which only the Mac runs. */
 const LEFT_OUT = '.claude/skills/patching-harness';
+/**
+ * And the product's own tests and their fixtures, which no step of a simulation runs (the checks that would are stubbed,
+ * `runner/stubs.ts`) and which the built baseline has written again for the copies' names (a lockfile move's mark,
+ * a sealed state's bytes), so a change to one would not apply there.
+ */
+const TESTS_LEFT_OUT = [':(exclude,glob)**/test/**', ':(exclude,glob)**/*.test.ts'];
 
 const git = (cwd: string, args: string[], env: Record<string, string> = {}) =>
   execFileSync('git', args, {
@@ -163,28 +169,33 @@ export function simBaseline(options: BaselineOptions = {}): SimBaseline {
   if ((options.code ?? 'branch') === 'branch') {
     const checkout = options.checkout ?? CHECKOUT;
     const base = options.base ?? git(checkout, ['merge-base', 'HEAD', 'main']).trim();
-    diff = renamedDiff(git(checkout, ['diff', '--binary', base, '--', '.', `:!${LEFT_OUT}`]));
+    diff = renamedDiff(git(checkout, ['diff', '--binary', base, '--', '.', `:!${LEFT_OUT}`, ...TESTS_LEFT_OUT]));
   }
-  const staged = (options.staged ?? []).map((file) => {
+  const setUp = (file: string) => {
     const text = readFileSync(file, 'utf8');
     return {
       name: basename(file, '.patch'),
       why: /^# (.*)$/m.exec(text.split('\n')[0] ?? '')?.[1] ?? '',
       diff: renamedDiff(text.slice(text.indexOf('diff --git '))),
     };
-  });
+  };
+  const staged = (options.staged ?? []).map(setUp);
+  // A shared set-up of the built baseline that writes a file the code under test changes is taken out before the code
+  // and put back on top of it from its patch as it stands, as a baseline built from a main with the change would have
+  // it: the code goes on main's lines, and the set-up's own lines stay the harness's.
+  const shared = join(SKILL, 'staged', 'factory');
+  const touched = new Set(filesOf(diff));
+  const restaged = readdirSync(shared)
+    .filter((file) => file.endsWith('.patch'))
+    .sort()
+    .map((file) => setUp(join(shared, file)))
+    .filter((set) => filesOf(set.diff).some((file) => touched.has(file)))
+    .filter((set) => stagedCommit(from, baselineCommit, set.name));
   // `99-young` is in the built baseline only while young.ts's pick is staged: a baseline without it leaves nothing out.
   // Any other set-up named that the baseline lacks is a mistake.
-  const unstaged = (options.unstaged ?? []).flatMap((name) => {
-    const commit = git(from, [
-      'log',
-      '--format=%H',
-      '--fixed-strings',
-      `--grep=chore(scratch): staged, ${name}`,
-      baselineCommit,
-    ])
-      .trim()
-      .split('\n')[0];
+  const names = [...new Set([...(options.unstaged ?? []), ...restaged.map((set) => set.name).reverse()])];
+  const unstaged = names.flatMap((name) => {
+    const commit = stagedCommit(from, baselineCommit, name);
     if (commit) return [{ name, commit }];
     if (name === OPTIONAL_UNSTAGED) return [];
     throw new Error(`The baseline ${baselineCommit.slice(0, 7)} has no staged set-up ${name} to leave out.`);
@@ -193,13 +204,13 @@ export function simBaseline(options: BaselineOptions = {}): SimBaseline {
   const mutant = mutantPath ? { path: resolve(mutantPath), text: readFileSync(mutantPath, 'utf8') } : undefined;
   const key = createHash('sha256')
     .update(
-      `${baselineCommit}\n${unstaged.map((u) => `-${u.commit}`).join('\n')}\n${staged.map((s) => s.diff).join('\n')}\n${diff}${mutant ? `\n${mutant.text}` : ''}`,
+      `${baselineCommit}\n${unstaged.map((u) => `-${u.commit}`).join('\n')}\n${staged.map((s) => s.diff).join('\n')}\n${diff}\n${restaged.map((s) => s.diff).join('\n')}${mutant ? `\n${mutant.text}` : ''}`,
     )
     .digest('hex')
     .slice(0, 12);
   const dir = join(products, `${baselineCommit.slice(0, 8)}-${key}`);
   const ready = join(dir, '.git', 'sim-ready');
-  if (!existsSync(ready)) make(from, baselineCommit, unstaged, staged, diff, dir, ready, mutant);
+  if (!existsSync(ready)) make(from, baselineCommit, unstaged, staged, diff, dir, ready, mutant, restaged);
   return {
     factory: dir,
     app,
@@ -211,6 +222,12 @@ export function simBaseline(options: BaselineOptions = {}): SimBaseline {
   };
 }
 
+/** The commit of the built baseline that staged a set-up, by its name, or '' where it has none. */
+const stagedCommit = (from: string, baselineCommit: string, name: string): string =>
+  git(from, ['log', '--format=%H', '--fixed-strings', `--grep=chore(scratch): staged, ${name}`, baselineCommit])
+    .trim()
+    .split('\n')[0] ?? '';
+
 /** Makes the checkout in a folder of its own, then moves it into place, so two scenarios starting at once share one. */
 function make(
   from: string,
@@ -221,6 +238,7 @@ function make(
   dir: string,
   ready: string,
   mutant?: { path: string; text: string },
+  restaged: { name: string; why: string; diff: string }[] = [],
 ) {
   mkdirSync(join(dir, '..'), { recursive: true });
   const building = `${dir}.${process.pid}.building`;
@@ -285,6 +303,35 @@ function make(
       git(
         building,
         ['commit', '--quiet', '--no-verify', '-m', 'test(scratch): the code under test, on the baseline'],
+        dated,
+      );
+    }
+    for (const set of restaged) {
+      const patch = join(building, '.git', `${set.name}.patch`);
+      writeFileSync(patch, set.diff);
+      try {
+        // By its context first: its index lines name main's file before the code, which a three-way merge would hold
+        // against the code's lines beside it.
+        try {
+          git(building, ['apply', '--index', '--whitespace=nowarn', patch]);
+        } catch {
+          git(building, ['apply', '--3way', '--index', '--whitespace=nowarn', patch]);
+        }
+      } catch (error) {
+        throw new Error(
+          `The staged set-up ${set.name} does not apply on top of the code under test: write it on lines the code leaves.\n${String((error as { stderr?: unknown }).stderr ?? error)}`,
+        );
+      }
+      git(
+        building,
+        [
+          'commit',
+          '--quiet',
+          '--no-verify',
+          '-m',
+          `chore(scratch): staged, ${set.name}`,
+          ...(set.why ? ['-m', set.why] : []),
+        ],
         dated,
       );
     }

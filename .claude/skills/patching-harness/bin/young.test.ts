@@ -6,6 +6,7 @@ import {
   stateOf,
 } from '../../../../apps/factory/src/vulnerabilities/deadlines.ts';
 import { moves, movesFile, pinsOf } from '../../../../apps/factory/src/vulnerabilities/moves.ts';
+import { sealedDay } from '../../../../apps/factory/src/vulnerabilities/read-moves.ts';
 import { type Policy, recorded, routine } from '../../../../apps/factory/src/vulnerabilities/routine.ts';
 import type { Finding } from '../../../../apps/factory/src/vulnerabilities/sarif.ts';
 import { fingerprint } from '../../../../apps/factory/src/vulnerabilities/sarif.ts';
@@ -31,6 +32,7 @@ import {
   locks,
   type MovedRead,
   movedVerdict,
+  moveOfFinding,
   type NpmAnswer,
   type Pick,
   pickLine,
@@ -766,7 +768,10 @@ async function scanned(name: string, range: string, version: string, body: NpmAn
   );
   const key = readKey(newKey());
   const state = open(
-    seal(stateOf(REPOSITORY, RUN, [], [], recorded(listing.records, list)), key),
+    seal(
+      stateOf(REPOSITORY, RUN, [], [], sealedDay(file, list, [], judged.judged), recorded(listing.records, list)),
+      key,
+    ),
     key,
     REPOSITORY,
     RUN,
@@ -1188,7 +1193,18 @@ async function scannedFix(pick: FixPick, now: number, waits = WAITS) {
   const tagged = judged.judged.map((each) => ({ ...each.finding, move: tags.get(fingerprint(each.finding)) }));
   const key = readKey(newKey());
   const state = open(
-    seal(stateOf(REPOSITORY, RUN, judged.rows, tagged, recorded(listing.records, list), judged.waits), key),
+    seal(
+      stateOf(
+        REPOSITORY,
+        RUN,
+        judged.rows,
+        tagged,
+        sealedDay(file, list, [], judged.judged),
+        recorded(listing.records, list),
+        judged.waits,
+      ),
+      key,
+    ),
     key,
     REPOSITORY,
     RUN,
@@ -1210,7 +1226,7 @@ const movedOf = (
     installed: each.installed,
     severity: each.severity,
     fix: each.fix?.target,
-    move: each.move,
+    move: moveOfFinding(made.state, each),
   })),
   pulls,
   watch: { ...WATCH, run: Number(RUN) },
@@ -1234,7 +1250,9 @@ describe('a fix’s verdict, on a state the scan’s own code wrote', () => {
       clears: { HIGH: 1 },
       major: false,
     });
-    expect(made.state.findings.map((each) => [each.advisory, each.fix?.target, each.move])).toEqual([
+    expect(
+      made.state.findings.map((each) => [each.advisory, each.fix?.target, moveOfFinding(made.state, each)]),
+    ).toEqual([
       ['SCRATCH-38-MOVES', 'version 1.5.506', 1],
       // A fix that is not installable yet is no fix of the state's: the finding is there, with neither.
       ['SCRATCH-38-WAITS', undefined, undefined],
@@ -1253,7 +1271,7 @@ describe('a fix’s verdict, on a state the scan’s own code wrote', () => {
     const made = await scannedFix(pick, NOW + HOUR);
     expect(made.file.moves).toHaveLength(1);
     expect(made.file.moves[0]).toMatchObject({ clears: { CRITICAL: 1 } });
-    expect(made.state.findings.map((each) => [each.package, each.severity, each.move])).toEqual([
+    expect(made.state.findings.map((each) => [each.package, each.severity, moveOfFinding(made.state, each)])).toEqual([
       ['caniuse-lite', 'CRITICAL', 1],
       ['electron-to-chromium', 'CRITICAL', undefined],
     ]);

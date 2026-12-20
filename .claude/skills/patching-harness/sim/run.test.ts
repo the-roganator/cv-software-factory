@@ -18,6 +18,7 @@ it('runs each test named with the tests the harness runs beside it', () => {
 it('runs a test that stands on another with it, and that one alone without it', () => {
   expect(groupsOf(['22'])).toEqual([['1', '22']]);
   expect(groupsOf(['27'])).toEqual([['14a', '27']]);
+  expect(groupsOf(['19'])).toEqual([['1', '19']]);
   expect(groupsOf(['1'])).toEqual([['1']]);
 });
 

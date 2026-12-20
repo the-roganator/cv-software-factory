@@ -29,6 +29,7 @@ import {
   locks,
   type Merged,
   movedVerdict,
+  moveOfFinding,
   type NpmAnswer,
   type Pull,
   ROUTINE_BRANCH,
@@ -245,13 +246,13 @@ export async function readYoung(run: CampaignResult, pick: Staged): Promise<Verd
       installed: each.installed,
       severity: each.severity,
       fix: each.fix?.target,
-      move: each.move,
+      move: moveOfFinding(opened, each),
     }));
   keepAs('young-findings.json', findings);
   // What a listed move lets in beside the seven days: its own fix, and what that release names at an exact version.
   const targets = new Map<string, 'target' | 'named'>();
   const fixes = opened.findings.flatMap((each) =>
-    each.move !== undefined && each.fix
+    moveOfFinding(opened, each) !== undefined && each.fix
       ? versionsOf(each.fix.target).map((version) => ({ name: each.package, version }))
       : [],
   );

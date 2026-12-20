@@ -114,10 +114,11 @@ export function groupsOf(named: readonly string[], catalogue: readonly Test[] = 
       if (a !== b && a.moves.some((move) => b.moves.includes(move))) join(a.id, b.id);
   for (const together of [...TOGETHER, ...EITHER.map((either) => either.pins)])
     for (const id of together) join(together[0] as string, id);
-  // A test that stands on another's merge or move is run with it; that one, named alone, runs without it.
+  // A test that stands on another's merge or move is run with it; that one, named alone, runs without it. 19 is judged
+  // on any move of its scan merging, and pins none of its own: it runs beside 1.
   for (const id of ids) {
     const test = known.get(id) as Test;
-    const of = test.duplicate?.of ?? test.reverted?.of;
+    const of = test.duplicate?.of ?? test.reverted?.of ?? (test.unread ? '1' : undefined);
     if (of) join(id, of);
   }
   // Each group whole but for tests that stand on another and were not named, in the catalogue's order.

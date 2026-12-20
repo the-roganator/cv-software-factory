@@ -55,7 +55,7 @@ export interface Given {
 
 const MINUTE = 60_000;
 
-/** How long each stubbed check takes in CI, by its name, in either repository; any other stubbed job a minute. */
+/** How long each stubbed check takes in the factory's CI, by its name; any other stubbed job a minute. */
 export const CHECK_MS: Record<string, number> = {
   'lint, types, tests': 9 * MINUTE,
   'browser tests': 12 * MINUTE,
@@ -67,8 +67,22 @@ export const CHECK_MS: Record<string, number> = {
   'gates / image scan': 6 * MINUTE,
 };
 
-/** How long a stubbed job takes, by its check's name. */
-export const checkMs = (check: string): number => CHECK_MS[check] ?? MINUTE;
+/**
+ * How long each stubbed check takes in the app's CI, by its name; any other a minute. The app's checks are the factory's
+ * by name, on a far smaller repository: in the harness's runs a pull request of the line's is green three minutes after
+ * it opens, and merged three and a half after it is queued (`runs/20261212T1212Z-app-8a`, `20261218T0854Z-app-13`).
+ */
+export const APP_CHECK_MS: Record<string, number> = {
+  'lint, types, tests': 2 * MINUTE,
+  'image builds': 3 * MINUTE,
+  'gates / journeys': 3 * MINUTE,
+  'gates / test integrity': 2 * MINUTE,
+  'gates / image scan': 2 * MINUTE,
+};
+
+/** How long a stubbed job takes, by its check's name, in the factory's repository or the app's. */
+export const checkMs = (check: string, side: 'factory' | 'app' = 'factory'): number =>
+  (side === 'app' ? APP_CHECK_MS : CHECK_MS)[check] ?? MINUTE;
 
 /** The merge queue's branch, which names the pull request it tests. */
 const QUEUE_BRANCH = /^(?:refs\/heads\/)?gh-readonly-queue\/[^/]+\/pr-(\d+)-[0-9a-f]{7,40}$/;

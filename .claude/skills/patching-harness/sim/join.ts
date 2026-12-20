@@ -18,10 +18,12 @@
 import { execFile } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { FakeGitHub, MARTIN } from './github/index.ts';
 import { checkMs } from './orchestrator/checks.ts';
+import type { RunProcess } from './orchestrator/line.ts';
 import type { BuiltImage, OrchestratorGitHub, OrchestratorRunner, OrchestratorWorld } from './orchestrator/needs.ts';
 import type { Wiring } from './orchestrator/simulation.ts';
 import type { GitHubEvent, HostHandler, SimClock } from './ports.ts';
@@ -34,6 +36,9 @@ import { spdxOf } from './world/tools/trivy.ts';
 import type { World } from './world/world.ts';
 
 const run = promisify(execFile);
+
+/** The prepare pod's own tools, first on its `PATH`: its git, which keeps GitHub's URLs on the bare repositories. */
+const POD_SHIMS = fileURLToPath(new URL('./runner/pod', import.meta.url));
 
 /** How often the fake GitHub's own clock work runs (the merge queue's timeouts): every virtual minute. */
 const GITHUB_TICK_MS = 60_000;
@@ -66,6 +71,11 @@ export interface Joined {
   runsOf(repo: string, workflow: string): RunDetail[];
   /** A run's artifact's file, as text, or undefined. */
   artifactText(repo: string, runId: number, artifact: string, file: string): string | undefined;
+  /**
+   * Runs a process as the line's prepare pod, fenced as a step is (the runner's `toolEnvironment`): the gateway for
+   * every host, the world's tools first on `PATH`, git's `insteadOf` to the bare repositories. The app's workers' `run`.
+   */
+  prepare: RunProcess;
 }
 
 /** The join: the `parts` the simulation is started with, and what it made, once it has. */
@@ -108,7 +118,8 @@ export function joinParts(options: JoinOptions): {
       // A stubbed job's verdict is the scenario's, given as it starts, and it takes the time it takes in CI.
       stubs: async (job) => {
         const conclusion = wiring.checks.verdict({ repo: job.repo, check: job.name, event: job.event });
-        await wiring.loop.sleep(checkMs(job.name), `${job.name} on ${job.repo} ${job.headSha.slice(0, 7)}`);
+        const side = job.repo === repos.app ? 'app' : 'factory';
+        await wiring.loop.sleep(checkMs(job.name, side), `${job.name} on ${job.repo} ${job.headSha.slice(0, 7)}`);
         return { conclusion };
       },
       ...(options.log ? { log: options.log } : {}),
@@ -184,6 +195,28 @@ export function joinParts(options: JoinOptions): {
       },
       runsOf: (repo, workflow) =>
         runner.runs().filter((r) => r.repo === repo && r.workflow === `.github/workflows/${workflow}`),
+      prepare: (command, args, { env, cwd, signal }) =>
+        new Promise((resolve) => {
+          execFile(
+            command,
+            [...args],
+            {
+              cwd,
+              env: runner.toolEnvironment(
+                `prepare-${basename(cwd)}`,
+                repos.app,
+                { ...env, SIM_GIT_ROOT: dirname(dirname(github.gitDir(repos.app))) },
+                [POD_SHIMS],
+              ),
+              signal,
+              maxBuffer: 256 * 1024 * 1024,
+            },
+            (error, stdout, stderr) => {
+              const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
+              resolve({ code, stdout: String(stdout), stderr: String(stderr) });
+            },
+          );
+        }),
       artifactText: (repo, runId, artifact, file) => {
         const found = github
           .artifact(repo, runId, artifact)

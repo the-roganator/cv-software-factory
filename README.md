@@ -18,7 +18,7 @@ The factory looks after [The World's Worst Website](https://github.com/the-rogan
 
 **Sense → Triage → Plan → Build → Gates → Review → Release → Verify**
 
-Probes and telemetry notice a defect. Triage turns it into a ticket with evidence. A planner writes a testable spec, a coder agent writes a failing test and then the fix, and deterministic checks decide whether it can merge. Argo Rollouts ships it to a small share of traffic, compares it with the running version, and promotes or rolls back on its own. A daily scan reads everything both repositories run or pin and decides each move: the line patches the app as a work item, and the factory's App moves its own pins, merging without me when a gate proves the change is exactly that move. A console shows all of it, live or as a replay you can scrub through.
+Probes and telemetry notice a defect. Triage turns it into a ticket with evidence. A planner writes a testable spec, a coder agent writes a failing test and then the fix, and deterministic checks decide whether it can merge. Argo Rollouts ships it to a small share of traffic, compares it with the running version, and promotes or rolls back on its own. A daily scan reads everything both repositories run or pin and decides each move, which the factory's App makes in either repository, merging without me when a gate proves the change is exactly that move. A console shows all of it, live or as a replay you can scrub through.
 
 It is safe because of mechanisms, not because the prompts ask nicely: agents can't change the rules, can't build what ships, and can't touch production. The [guardrails](docs/SPECIFICATION.md#6-guardrails) list each one and what enforces it.
 

@@ -8,13 +8,13 @@ A reset publishes a new repository, with no history, under the app's name, `the-
 
 The new repository's first commit is built in the private repository, as the first one was (ADR 0006), from:
 
-- the correct app, with the owner's and Dependabot's changes to the public app brought into it (the private repository's `baseline-sync` skill);
+- the correct app, with the owner's and Dependabot's changes to the public app, and the App's moves, brought into it (the private repository's `baseline-sync` skill);
 - every defect patch, applied again;
 - any new seeds, each a patch with its answer-key entry and its detector, like the rest. A vulnerable pin has no answer-key entry (see below).
 
-The line's fixes are left out: they are what the reset undoes. So is any change of Dependabot's that moved a seeded pin, since it fixed a defect as the line's fixes do. The line's improvements are left out too, and are run again on the line after the reset, from the same requests.
+The line's fixes are left out: they are what the reset undoes. So is any move of the App's or change of Dependabot's that moved a seeded pin, since it fixed a defect as the line's fixes do. The line's improvements are left out too, and are run again on the line after the reset, from the same requests.
 
-So the seeded baseline moves with the owner's and Dependabot's changes, and the patches are applied again to it. The private repository's CI proves the set on the moved baseline: each patch alone trips its own detector, and the tree trips them all and gives nothing away.
+So the seeded baseline moves with the owner's and Dependabot's changes and the App's moves, and the patches are applied again to it. The private repository's CI proves the set on the moved baseline: each patch alone trips its own detector, and the tree trips them all and gives nothing away.
 
 Creating, renaming, moving and publishing repositories is the owner's, by hand.
 
@@ -43,6 +43,6 @@ A seed may pin a dependency of the app at a version with a known vulnerability t
 - **An image the old repository signed still verifies.** The signer is named by repository name, and the images and their signatures stay in the organisation's GHCR package, which a repository's move does not take with it. Once moved, anything the old repository signs names the owner's account, which no policy admits. Until the first deploy pin of the new repository, the cluster may run the old app's last image.
 - **The first deploy after a reset waits for the owner.** An exact pin needs the new image's commit to descend from the old pin's (ADR 0014), and the new first commit descends from nothing in the old repository. A pin back to an old image is no exact pin either.
 - **The local cluster is rebuilt with the new repository,** so the event store, the scoreboard's key and the app's history all start again together. A store that kept the old app's tickets would count them against the new key.
-- **A seeded Critical's deadline starts at the first scan,** two days later (ADR 0013), since no finding counts from before the day it is first seen. A reset is timed for when the line can take it.
-- **Dependabot sees a seeded dependency** as it sees any other. Its pull request for one is left open until the line's fix merges, then closed by Dependabot or by the GitHub worker ([ADR 0027](0027-what-merges-without-the-owner.md)).
+- **A seeded Critical's deadline starts at the first scan,** two days later (ADR 0013), since no finding counts from before the day it is first seen.
+- **Dependabot sees a seeded dependency** as it sees any other. A security update of its for one is left open until the App's move of it merges, then closed by Dependabot or by the GitHub worker ([ADR 0027](0027-what-merges-without-the-owner.md)).
 - **The injector** applies one of the same patches to the app as it then stands, as an ordinary pull request.

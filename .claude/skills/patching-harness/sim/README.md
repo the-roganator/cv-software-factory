@@ -39,7 +39,11 @@ read from it. A test either runs in both, or says why only the harness can prove
 scenario needs the harness's built baseline (`bin/copies.sh build`, the state folder's `work/`) and a world recorded
 for it (`world/record.ts`, into the state folder's `sim/worlds/<factory>-<app>/`). Each run is kept in the state
 folder's `sim/runs/<id>/`: its verdict lines, its `state.json` (the harness's shape), every workflow run's log and the
-workers' logs.
+workers' logs; a campaign given a `root` keeps its bare repositories and every job's files there too.
+
+A test alone takes four to six minutes of real time, the most of it the scans and pin steps, which run for real; the
+whole factory campaign (`factory-campaign.test.ts`, every factory test a harness run has by default that the
+simulation proves) about twelve, where the harness takes hours. `make sim` runs every scenario file side by side.
 
 ## How it is joined, and what was decided
 

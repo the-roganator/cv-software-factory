@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { GitHub } from '../../../../../apps/factory/src/github/client.ts';
 import { zipEntry } from '../../../../../apps/factory/src/vulnerabilities/zip.ts';
 import type { GitHubEvent } from '../ports.ts';
@@ -305,9 +305,16 @@ it('keeps an artifact, lists it, and hands it out by a link to storage the facto
   const downloaded = await client.download(FACTORY, `/repos/${FACTORY}/actions/artifacts/${artifact.id}/zip`, 4096);
   expect(zipEntry(downloaded, 'state.json', 1024)?.toString()).toBe('{"sealed":true}');
 
-  // The link is good for a minute; the artifact for ninety days.
+  // The link is good for a minute of real time, however far the clock moves meanwhile; the artifact for ninety days.
   w.clock.advance(2 * 60_000);
-  expect((await w.fetch(location)).status).toBe(403);
+  expect((await w.fetch(location)).status).toBe(200);
+  const real = performance.now();
+  const later = vi.spyOn(performance, 'now').mockReturnValue(real + 61_000);
+  try {
+    expect((await w.fetch(location)).status).toBe(403);
+  } finally {
+    later.mockRestore();
+  }
   w.clock.advance(90 * 86_400_000);
   const expired = await as(`/repos/${FACTORY}/actions/artifacts/${artifact.id}`);
   expect((await read(expired)).expired).toBe(true);

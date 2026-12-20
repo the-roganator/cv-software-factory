@@ -4,7 +4,7 @@ import { assess, leftToFindings, packageVersions, type Sources, verdict } from '
 import type { PackageVersions } from '../../src/vulnerabilities/kinds/answers.ts';
 import { directs } from '../../src/vulnerabilities/kinds/package.ts';
 import { routine, summary } from '../../src/vulnerabilities/kinds/wait.ts';
-import { isRoutine, moves, movesFile, pinsOf, table } from '../../src/vulnerabilities/moves.ts';
+import { isRoutine, moves, movesFile, table } from '../../src/vulnerabilities/moves.ts';
 import type { Finding } from '../../src/vulnerabilities/sarif.ts';
 import type { Handoff, ReadTarget } from '../../src/vulnerabilities/scan.ts';
 import { STATE_VERSION, type State, type StateSeen } from '../../src/vulnerabilities/state.ts';

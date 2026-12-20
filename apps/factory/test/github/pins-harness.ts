@@ -593,7 +593,6 @@ export function move(over: Partial<ReadMove> & Pick<ReadMove, 'name' | 'pins' | 
     lockfile: false,
     index: 1,
     findings: [],
-    days: 7,
     ...over,
   };
 }

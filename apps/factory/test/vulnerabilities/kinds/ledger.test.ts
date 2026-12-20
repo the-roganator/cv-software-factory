@@ -8,7 +8,6 @@ import { DAY, digest, imageTarget, NOW } from './reading.ts';
  * A routine update's wait (kinds/ledger.ts), on releases written out and the records a last state kept: no registry,
  * no scan and no kind of pin.
  */
-const WAITS = { critical: 1, high: 3, other: 3, major: 7, slackHours: 2 };
 const day = (ago: number) => new Date(NOW - ago * DAY).toISOString().replace('.000Z', 'Z');
 const PIN: Pinned = {
   kind: 'third-party',
@@ -34,13 +33,13 @@ const record = (to: string, seen: string, more: Partial<StateRoutine> = {}): Sta
   ...more,
 });
 const book = (last: StateRoutine[] = [], seen?: Map<string, number>) =>
-  ledger({ waits: WAITS, now: NOW, last, seen, left: () => false });
+  ledger({ now: NOW, last, seen, left: () => false });
 
 describe('a routine update’s wait', () => {
   it('counts a release from the day its registry gives, in whole days', () => {
     const page = book().page(PIN);
-    expect(page.waited({ target: version('1.0.1'), day: NOW - 3 * DAY })).toBe(true);
-    expect(page.waited({ target: version('1.0.2'), day: NOW - 3 * DAY + 1 })).toBe(false);
+    expect(page.waited({ target: version('1.0.1'), day: NOW - 7 * DAY })).toBe(true);
+    expect(page.waited({ target: version('1.0.2'), day: NOW - 7 * DAY + 1 })).toBe(false);
   });
 
   it('counts a release with no day of its own from the scan’s first sight, less the slack of an early scan', () => {
@@ -58,15 +57,16 @@ describe('a routine update’s wait', () => {
       seen: day(0),
     });
     const seen = (ago: number) => book([record(`image 2.18.1@${digest('b')}`, day(ago))]).page(PIN);
-    expect(seen(2).waited({ target, sighted: true })).toBe(false);
-    // Three days less two hours is three days, by a scan that started a little early.
-    expect(seen(3 - 1 / 24).waited({ target, sighted: true })).toBe(true);
+    expect(seen(6).waited({ target, sighted: true })).toBe(false);
+    // Seven days less two hours is seven days, by a scan that started a little early.
+    expect(seen(7 - 1 / 24).waited({ target, sighted: true })).toBe(true);
+    expect(seen(7 - 3 / 24).waited({ target, sighted: true })).toBe(false);
   });
 
   it('never takes a release’s own day to be later than its first sight, nor one before any image could be made', () => {
     const target = version('1.0.1');
-    const page = book([record('version 1.0.1', day(5), { held: undefined })]).page({ ...PIN, held: [] });
-    // First seen five days ago, though its registry now says yesterday: it has waited.
+    const page = book([record('version 1.0.1', day(8), { held: undefined })]).page({ ...PIN, held: [] });
+    // First seen eight days ago, though its registry now says yesterday: it has waited.
     expect(page.waited({ target, day: NOW - DAY })).toBe(true);
     expect(book().page(PIN).waited({ target, day: 0 })).toBe(false);
   });
@@ -99,13 +99,19 @@ describe('a routine update’s wait', () => {
     expect(stood.waited({ target: version('1.0.1'), day: NOW - DAY })).toBe(true);
   });
 
-  it('opens a major once its first release has waited a major’s days, at its newest release that has waited', () => {
+  it('gives a major’s releases that have waited, newest first, as any other’s', () => {
     const release = (each: string, ago: number) => ({ target: version(each), day: NOW - ago * DAY });
-    const releases = [release('2.0.2', 1), release('2.0.1', 4), release('2.0.0', 8)];
-    const due = (first: number) => [...book().page(PIN).due(releases, release('2.0.0', first))];
-    expect(due(8).map((each) => each.target)).toEqual([version('2.0.1'), version('2.0.0')]);
-    // The first release six days old: nothing of the major is due, however long its fixes have waited.
-    expect(due(6)).toEqual([]);
+    const releases = [release('2.0.2', 1), release('2.0.1', 8), release('2.0.0', 9)];
+    expect([...book().page(PIN).due(releases)].map((each) => each.target)).toEqual([
+      version('2.0.1'),
+      version('2.0.0'),
+    ]);
+    // No release of the major has waited seven days: none is due, however young the pin's own.
+    expect([
+      ...book()
+        .page(PIN)
+        .due([release('2.0.1', 6), release('2.0.0', 6)]),
+    ]).toEqual([]);
   });
 
   it('lists a release only once what it brings has waited its own days, and says until then that it waits', () => {
@@ -120,29 +126,29 @@ describe('a routine update’s wait', () => {
         pins: PIN.pins,
         from: '2.17.0',
         to: tag('2.18.1'),
-        until: NOW + 2 * DAY,
+        until: NOW + 6 * DAY,
       },
     ]);
-    expect(page.list({ target: tag('2.18.1'), sighted: true, brings: NOW - 3 * DAY })).toBe('listed');
+    expect(page.list({ target: tag('2.18.1'), sighted: true, brings: NOW - 7 * DAY })).toBe('listed');
     expect(page.list({ target: tag('2.18.2'), sighted: true, brings: 0 })).toBe('listed');
     expect(made.listing().waits).toHaveLength(1);
   });
 
   it('lists a tag at the digest it serves once that has waited, or at the newest it has seen that has', () => {
     const [b, c] = [`image 2.18.1@${digest('b')}`, `image 2.18.1@${digest('c')}`];
-    // The tag served b five days ago, and serves c today: the move lists at b, and c waits its own days.
-    const last = [record(b, day(5), { content: [{ target: b, seen: day(5) }] })];
+    // The tag served b eight days ago, and serves c today: the move lists at b, and c waits its own days.
+    const last = [record(b, day(8), { content: [{ target: b, seen: day(8) }] })];
     const content = book(last).page(PIN).content(tag('2.18.1', 'c'));
-    expect(content.due).toEqual({ target: b, seen: day(5) });
+    expect(content.due).toEqual({ target: b, seen: day(8) });
     expect(content.kept).toEqual([
-      { target: b, seen: day(5) },
+      { target: b, seen: day(8) },
       { target: c, seen: day(0) },
     ]);
     // A digest the scan saw elsewhere keeps the day it was first seen.
-    const known = book([], new Map([[digest('c'), NOW - 4 * DAY]]))
+    const known = book([], new Map([[digest('c'), NOW - 8 * DAY]]))
       .page(PIN)
       .content(tag('2.18.1', 'c'));
-    expect(known.due).toEqual({ target: c, seen: day(4) });
+    expect(known.due).toEqual({ target: c, seen: day(8) });
   });
 
   it('says a pin whose tag has waited and whose content has not waits, with the first digest to come due', () => {
@@ -156,7 +162,7 @@ describe('a routine update’s wait', () => {
         pins: PIN.pins,
         from: '2.17.0',
         to: tag('2.18.1'),
-        until: NOW - DAY + 3 * DAY - 2 * 3_600_000,
+        until: NOW - DAY + 7 * DAY - 2 * 3_600_000,
       },
     ]);
   });

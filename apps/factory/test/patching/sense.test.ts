@@ -935,7 +935,6 @@ describe("the sense's sends to triage", () => {
         firstSeen: '2026-11-10T04:59:00Z',
       },
     ],
-    days: 3,
   };
   const withLine = senses({
     moves: async (repo) => (repo === FACTORY ? factoryMoves() : { ...appMoves(), moves: [line] }),

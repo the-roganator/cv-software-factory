@@ -112,9 +112,6 @@ const PINNED = z
   )
   .max(200);
 
-/** The days a move waited before the scan listed it: the table's, a whole number. */
-const DAYS = z.number().int().min(1).max(60);
-
 const STEP = z
   .strictObject({
     agent: z.string().min(1),
@@ -153,12 +150,6 @@ const STEP = z
         to: PINNED,
         // A routine update, which moves a package to exactly its target (pins.ts's `movePackage`).
         routine: z.boolean().optional(),
-        // The days the scan held the move before it listed it (pins.ts's `Move.days`): the table's, a whole number;
-        // for a package at two versions whose targets waited different days, each target's, in `to`'s order.
-        days: z.union([DAYS, z.array(DAYS).min(2).max(20)]).optional(),
-      })
-      .refine((move) => !Array.isArray(move.days) || move.days.length === move.to.split(',').length, {
-        message: 'a move gives days for each of its targets, or one for all',
       })
       // A package at two versions under one advisory is one move of both (`5.7.1,7.5.1`), which the pin step makes
       // copy by copy: Node and an image move from one pin to one.

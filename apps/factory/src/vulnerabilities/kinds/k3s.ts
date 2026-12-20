@@ -15,7 +15,6 @@
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
-import type { Waits } from '../../../../../policy/vulnerabilities.ts';
 import { nameAndTag, pinned, repositoryOf, sameImage, sameRepository } from '../reference.ts';
 import type { Finding } from '../sarif.ts';
 import type { ReadTarget } from '../scan.ts';
@@ -50,16 +49,15 @@ export function k3sReleaseOf(list: string) {
   return version ? decodeURIComponent(version) : undefined;
 }
 
-/** What k3s is made over: the day's answers, the comparison with the pin, the table of waits, the time and the log. */
+/** What k3s is made over: the day's answers, the comparison with the pin, the time and the log. */
 export interface K3sReading {
   answers: Pick<Answers, 'tags' | 'k3s' | 'scanned'>;
   compare: Pick<Comparison, 'better'>;
-  waits: Waits;
   now: number;
   log(line: string): void;
 }
 
-export function k3s({ answers, compare, waits, now, log }: K3sReading) {
+export function k3s({ answers, compare, now, log }: K3sReading) {
   /** How many results of an image a release brings a later release fixes, and how many none does yet: for the log. */
   const looked = { fixed: 0, none: 0 };
   const unpublished = new Set<string>();
@@ -78,7 +76,7 @@ export function k3s({ answers, compare, waits, now, log }: K3sReading) {
           if (!read) unpublished.add(release);
           else if (!Number.isNaN(day)) published.push({ release, day, images: read.images });
         }
-        return byAge(published, TRIED, waits, now);
+        return byAge(published, TRIED, now);
       })();
       lines.set(pinnedRelease, once);
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { tools } from '../../../src/vulnerabilities/kinds/tool.ts';
-import { ago, finding, NOW, reading, WAITS, type World } from './reading.ts';
+import { ago, finding, NOW, reading, type World } from './reading.ts';
 
 /** A tool mise pins (kinds/tool.ts), on its publisher's releases and Trivy's reading of each download. */
 const FILES = {
@@ -10,7 +10,7 @@ const FILES = {
 };
 const made = (world: World) => {
   const read = reading({ files: FILES, ...world });
-  return { ...read, kind: tools({ answers: read.answers, waits: WAITS, now: NOW }) };
+  return { ...read, kind: tools({ answers: read.answers, now: NOW }) };
 };
 const brought = finding('factory', 'CVE-2099-1', 'HIGH', { package: 'tar', path: 'opt/pnpm/dist/node_modules/tar' });
 

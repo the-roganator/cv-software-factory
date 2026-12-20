@@ -283,7 +283,7 @@ export function toolAt(lock: string, line: number): string | undefined {
  * what the state withholds; Node, where mise pins it, or Node's image to a tag of another release; an image that brings
  * another pin, to the scan's tag and digest; any other tool mise pins, at the entry its pin is in, moved to the scan's
  * target (a tool's release, or the image's tag for an image mise's tool pins, k3d's), read from `mise.lock` as it is
- * where the move is made. Each with what the scan holds it to (`heldTo`).
+ * where the move is made. A routine update is marked, which the step holds to exactly its target.
  */
 export function stepOf(move: ReadMove, lock: string | undefined): PinStepMove | string {
   const image = readTarget(move.to)?.kind === 'image' && !move.pins.some((pin) => MISE.test(pin.file));
@@ -298,66 +298,30 @@ export function stepOf(move: ReadMove, lock: string | undefined): PinStepMove | 
   const to =
     target?.kind === 'tool' ? target.version : target?.kind === 'image' ? target.tag.replace(/^v/, '') : undefined;
   if (!to) return `${move.name} moves to ${move.to || 'nothing'}, which is no release of ${tool}`;
-  return { ecosystem: 'tool', name: tool, from: move.from.replace(/^v/, ''), to, ...heldTo(move) };
+  return {
+    ecosystem: 'tool',
+    name: tool,
+    from: move.from.replace(/^v/, ''),
+    to,
+    ...(isRoutine(move) ? { routine: true } : {}),
+  };
 }
 
 /**
  * The pin step's move for one of the scan's that a signal names (`moveOf`: a lockfile's package, Node, an image), or
- * why it cannot be: what moves, as the line's pin step is sent it, with what the scan holds it to (`heldTo`). The
+ * why it cannot be: what moves, as the line's pin step is sent it, a routine update marked. The
  * app's moves are all made so, on its line and at its review gate (scripts/move.ts).
  */
 export function namedStep(move: ReadMove): PinStepMove | string {
   const made = moveOf(move.repository, move);
   if (typeof made === 'string') return made;
-  return { ecosystem: made.ecosystem, name: made.name, from: made.from, to: made.to, ...heldTo(move) };
-}
-
-/**
- * What the scan holds a move to, as the pin step takes it: exactly its target, for a routine update (`isRoutine`),
- * where a finding's fix takes its target as a floor; and the days it waited before the scan listed it (`ReadMove.days`,
- * the scan's word, which nothing here works out). The step holds Node's release and a tool's to those days, and lets a
- * package's fixed release in sooner than the rest of what pnpm resolves where they are fewer than a routine update's
- * (apps/runner/src/pins.ts). Every step made from a move of the scan's is given this, here alone: the scan's pins
- * job's and the review gate's, in either repository, so each asks pnpm the same; the line's has its days from the
- * same read (`daysFor`). Whatever else the scan says of a move that the step must hold it to is added here.
- */
-export const heldTo = (move: Pick<ReadMove, 'clears' | 'lane' | 'days'>): Pick<PinStepMove, 'routine' | 'days'> => ({
-  ...(isRoutine(move) ? { routine: true } : {}),
-  days: move.days,
-});
-
-/**
- * The days of the scan's move that a move sent to the line is (`ReadMove.days`): the one whose reading as a signal
- * (`moveOf`) has its ecosystem, its name and its target. The longest where two are; none where the scan lists no such
- * move, and the step then holds it a routine update's days. The line's move is its ticket's, which triage joined from
- * the signals of earlier scans, and its days are the newest scan's, as its time and its answers are (`askedIn`) and
- * as the review gate's will be: so it is found in that scan's list, not carried on the signal. A line's move of a
- * package at two versions joins two of the scan's (`sendsOf`): each of its targets is found so, and the move has each
- * target's days, in `to`'s order, where they differ, since the review gate makes each of the scan's moves with its
- * own: the fewest for both would let in, beside the target that waited fewer, what the gate holds out of the other.
- */
-export function daysFor(
-  sent: Pick<PinStepMove, 'ecosystem' | 'name' | 'to'>,
-  moves: readonly ReadMove[],
-): number | number[] | undefined {
-  const days: number[] = [];
-  // A package at two versions is two of the scan's moves and one of the line's, its targets joined: each by its own.
-  for (const target of sent.to.split(',')) {
-    const own = moves.flatMap((move) => {
-      const made = moveOf(move.repository, move);
-      return typeof made !== 'string' &&
-        made.ecosystem === sent.ecosystem &&
-        made.name === sent.name &&
-        made.to.split(',').includes(target) &&
-        // A read from a GitHub worker that gave a move no days is as one that lists no such move.
-        Number.isInteger(move.days)
-        ? [move.days]
-        : [];
-    });
-    if (!own.length) return undefined;
-    days.push(Math.max(...own));
-  }
-  return days.every((each) => each === days[0]) ? days[0] : days;
+  return {
+    ecosystem: made.ecosystem,
+    name: made.name,
+    from: made.from,
+    to: made.to,
+    ...(isRoutine(move) ? { routine: true } : {}),
+  };
 }
 
 /** A release as the step names one: a version, and nothing else. */

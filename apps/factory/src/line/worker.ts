@@ -143,7 +143,7 @@ import { DRY_RUN_NUMBERS_FROM } from '../github/actions.ts';
 import { spentComment } from '../github/deploy-queue.ts';
 import { type Carry, DEPLOYS, type DeployProposal, MAX_CARRIES } from '../github/deploys.ts';
 import { workItemMark } from '../github/issue-mark.ts';
-import { askedIn, daysFor } from '../github/made.ts';
+import { askedIn } from '../github/made.ts';
 import { failedChecks } from '../github/merging.ts';
 import { finished, outcomeOf } from '../github/reads.ts';
 import type {
@@ -1986,23 +1986,12 @@ export class Line {
    * review gate makes the move again from (scripts/moves.ts), read through the GitHub worker as the gate reads it from
    * GitHub. None where that run wrote no moves, or the read failed: the pin step then makes the move as of now and asks
    * each registry, and the gate holds it if a release or a tag moved between the two, never passes it.
-   *
-   * And the days that scan's move waited (`daysFor`), which the pin step holds the move to as the gate does. None
-   * where that scan lists no such move: the step then holds it a routine update's days, the longest a move that
-   * crosses no major waits, and lets nothing in sooner.
    */
-  async #madeAs(
-    repo: string,
-    sent: NonNullable<Step['move']>,
-  ): Promise<{ made: Step['made']; days?: number | number[] } | undefined> {
+  async #madeAs(repo: string): Promise<Step['made'] | undefined> {
     try {
       const moves = await this.#o.github.read('moves', repo, {});
       if (!moves.file) return undefined;
-      const days = daysFor(sent, moves.moves);
-      return {
-        made: { at: moves.file.judged, asked: moves.made ? askedIn(moves.made) : [] },
-        ...(days !== undefined ? { days } : {}),
-      };
+      return { at: moves.file.judged, asked: moves.made ? askedIn(moves.made) : [] };
     } catch (error) {
       this.#o.log.warn({ repo, err: error }, 'could not read the scan’s moves: the pin step makes the move as of now');
       return undefined;
@@ -2102,12 +2091,9 @@ export class Line {
       const checkout = pr ? await github.read('checkout', repo, { sha: commit }) : { commit, commits: [] };
       // A dependency's move is the pin step's to write, before the coder's first round, and before each round that
       // builds its pull request afresh: any other round starts from the pull request's head, which has the pins.
-      const sent = agent === 'coder' && !pr ? await this.#moveOf(workItem, toldUpTo(item)) : undefined;
-      // Made as the scan made it, as the review gate makes it again: as of its time, with its answers, and with the
-      // days its move waited.
-      const scan = sent ? await this.#madeAs(repo, sent) : undefined;
-      const made = scan?.made;
-      const move = sent && scan?.days !== undefined ? { ...sent, days: scan.days } : sent;
+      const move = agent === 'coder' && !pr ? await this.#moveOf(workItem, toldUpTo(item)) : undefined;
+      // Made as the scan made it, as the review gate makes it again: as of its time, and with its answers.
+      const made = move ? await this.#madeAs(repo) : undefined;
       // A move whose spec asks for nothing but the move is the pin step's alone: no agent runs, and the line makes the
       // commit from its patch. The coder runs on a move only for a criterion a test shows, or when the work comes back.
       const alone = move !== undefined && state.spec !== undefined && movesAlone(state.spec);

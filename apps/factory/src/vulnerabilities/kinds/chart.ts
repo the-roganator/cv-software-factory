@@ -97,7 +97,7 @@ export function charts({ answers, compare, targets, now }: ChartReading) {
           sighted: true,
         })) satisfies Release[];
       let tried = 0;
-      for (const release of page.due(releases, major ? releases.at(-1) : undefined)) {
+      for (const release of page.due(releases)) {
         // The newest that may be moved to and renders with our values, a few tried: one that does not is passed over.
         if (++tried > CANDIDATES) break;
         if (await answers.rendered({ ...pinned, version: release.target.version })) return page.list(release);

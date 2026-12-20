@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { waitDays } from '../../../../policy/vulnerabilities.ts';
 import type { Target } from '../../src/vulnerabilities/fixes.ts';
 import {
   APP,
   type Behind,
   type Context,
   furthest,
-  heldFor,
   isMajor,
   isRoutine,
   type Judged,
@@ -74,8 +72,6 @@ const result = (
     name: 'example/image',
     pin: { file: 'deploy/x.yaml', line: 3 },
     from: '2.17.0',
-    // A High's fix, held its three days.
-    days: 3,
     ...rest,
   };
 };
@@ -358,42 +354,6 @@ describe('one pin with several targets', () => {
       pin: { file: 'pnpm-lock.yaml', line: 120 },
       target: { kind: 'version', versions },
     });
-
-  it('has the days the scan held its target for: those of the results the target is the fix of, never a nearer fix’s', () => {
-    const fix = (versions: string[], severity: Severity, days: number, from = '1.0.0') => ({
-      ...npm(versions, from),
-      severity,
-      days,
-    });
-    const days = (...results: Judged[]) => moves(results, context()).map((move) => move.days);
-    // A Critical an older version fixes, held a day, and a Medium only a newer one fixes, held seven: the move is to
-    // the newer version, which the scan held seven days, whatever else it clears on the way.
-    expect(days(fix(['1.0.1'], 'CRITICAL', 1), fix(['1.0.5'], 'MEDIUM', 7))).toEqual([7]);
-    // The other way about, the newer version is the Critical's own fix, and was held a day.
-    expect(days(fix(['1.0.1'], 'MEDIUM', 7), fix(['1.0.5'], 'CRITICAL', 1))).toEqual([1]);
-    // A result that came in with a further release has that release's days, as the scan gives them: nothing to work out.
-    expect(days(fix(['1.0.1'], 'CRITICAL', 7), fix(['1.0.5'], 'MEDIUM', 7))).toEqual([7]);
-    // Two results the one version fixes: the fewest, the days after which the move was first listed at it.
-    expect(days(fix(['1.0.5'], 'HIGH', 3), fix(['1.0.5'], 'MEDIUM', 7))).toEqual([3]);
-    // A package at two versions is one move with a target for each copy: the fewest of the two, so the copy whose fix
-    // waited a day is not refused for the other's seven.
-    const two = '1.0.0, 2.0.0';
-    expect(days(fix(['1.0.1'], 'CRITICAL', 1, two), fix(['2.0.3'], 'MEDIUM', 7, two))).toEqual([1]);
-    expect(
-      heldFor([fix(['1.0.1', '2.0.3'], 'MEDIUM', 7, two)], { kind: 'version', versions: ['1.0.1', '2.0.3'] }),
-    ).toBe(7);
-    // An image's move brings Node's own fix, a bare version, with it: the image's days, the target's.
-    const image = result({ days: 7 });
-    const node = result({ target: { kind: 'version', versions: ['24.22.2'] }, severity: 'CRITICAL', days: 1 });
-    expect(days(image, node)).toEqual([7]);
-    // A fix kept from an earlier scan, which today's lookup did not find, has no days of this scan's: the move takes
-    // the table's by its findings, a Critical's day included.
-    const base = npm(['1.0.1'], '1.0.0');
-    const critical = 'CRITICAL' as Severity;
-    const kept = { ...base, finding: { ...base.finding, severity: critical }, severity: critical, days: undefined };
-    expect(days(kept)).toEqual([waitDays(['CRITICAL'], false)]);
-    expect(days(kept, fix(['1.0.1'], 'MEDIUM', 7))).toEqual([waitDays(['CRITICAL', 'MEDIUM'], false)]);
-  });
 
   it('is one move, to the furthest target within the pin’s major, and leaves what only a major clears', () => {
     const list = moves([chart('13.6.0', false), chart('13.7.0', false), chart('14.4.1', true)], context());
@@ -748,7 +708,6 @@ describe('a pin that is merely behind', () => {
     pins: [{ file: 'deploy/y.yaml', line: 8 }],
     from: '3.1.0',
     to: { kind: 'image', tag: '3.2.0', digest: DIGEST },
-    days: 7,
     ...over,
   });
 
@@ -772,7 +731,6 @@ describe('a pin that is merely behind', () => {
       newToday: 0,
       lane: 'worker',
       lockfile: false,
-      days: 7,
       results: [],
     });
     expect(list.map(isRoutine)).toEqual([false, false, true, true]);
@@ -1035,8 +993,8 @@ describe('the pins that wait', () => {
       until: NOW,
     };
     const list = waiting(
-      [waits(), waits({ kind: 'lockfile', name: 'left-pad' })],
-      [content, content],
+      [waits()],
+      [content],
       [
         { ...routine, name: 'example/zeta', from: '1.0.0' },
         { ...routine, name: 'example/alpha', from: '1.0.0' },
@@ -1060,6 +1018,37 @@ describe('the pins that wait', () => {
       leaves: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
       routine: true,
     });
+  });
+
+  it('has a lockfile’s fix that waits, named by its file alone as its move would be, and leaves it out of moves.json', () => {
+    const until = NOW + 7 * DAY;
+    const fix = { why: 'content' as const, to: { kind: 'version', versions: ['1.0.1'] } as Target, until };
+    const lockfile = waits({
+      kind: 'lockfile',
+      name: 'left-pad',
+      from: '1.0.0',
+      severity: 'CRITICAL',
+      pin: { file: 'pnpm-lock.yaml', line: 40 },
+    });
+    const held = waiting([lockfile, waits()], [fix, content]);
+    expect(held.map((each) => [each.name, each.lockfile])).toEqual([
+      ['left-pad', true],
+      ['example/image', false],
+    ]);
+    expect(publicWaiting(held[0] as Wait)).toEqual({
+      name: 'a package in `pnpm-lock.yaml`',
+      pins: [{ file: 'pnpm-lock.yaml', line: 0 }],
+      from: '',
+      lockfile: true,
+      why: 'content',
+      until: '2026-11-17T04:30:00Z',
+      clears: { CRITICAL: 1, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
+      leaves: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
+    });
+    expect(JSON.stringify(publicWaiting(held[0] as Wait))).not.toMatch(/left-pad|1\.0\.[01]|"line":40/);
+    // moves.json has the image's wait alone: the lockfile's is in the sealed day.
+    const file = movesFile([], context(), '1', [], undefined, undefined, undefined, held);
+    expect(file.waiting.map((each) => each.name)).toEqual(['example/image']);
   });
 
   it('is written whole, an empty list included, and changes nothing else of the file', () => {

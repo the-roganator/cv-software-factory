@@ -1,4 +1,3 @@
-import type { Waits } from '../../../../../policy/vulnerabilities.ts';
 import type { Chart } from '../../../src/vulnerabilities/inventory.ts';
 import { type Answers, answering, type Registries } from '../../../src/vulnerabilities/kinds/answers.ts';
 import { asking, ledger, type Updates } from '../../../src/vulnerabilities/kinds/ledger.ts';
@@ -14,8 +13,6 @@ export const DAY = 86_400_000;
 export const NOW = Date.parse('2026-11-10T04:30:00Z');
 export const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
 export const digest = (letter: string) => `sha256:${letter.repeat(64)}`;
-/** The tests' own table: a Critical's fix waits 1 day, a High's 3, any other 7, a major 14. */
-export const WAITS: Waits = { critical: 1, high: 3, other: 7, major: 14, slackHours: 0 };
 
 /** The registries' answers, each by what is asked. */
 export interface World {
@@ -159,7 +156,7 @@ export async function updated<Part>(
     left?: (what: { package: string } | { image: string }, major: boolean) => boolean;
   } = {},
 ) {
-  const book = ledger({ waits: WAITS, now: kept.now ?? NOW, last: kept.last, left: kept.left ?? (() => false) });
+  const book = ledger({ now: kept.now ?? NOW, last: kept.last, left: kept.left ?? (() => false) });
   const { pins, left } = asking(updates, targets);
   const outcomes = [];
   for (const each of pins) outcomes.push(await each.behind(book.page(each.pin)));

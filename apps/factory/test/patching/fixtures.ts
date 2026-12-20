@@ -118,7 +118,6 @@ export function factoryMoves(scanned: ScannedImage[] = FACTORY_SCANNED): Moves {
         lane: 'worker',
         lockfile: false,
         findings: [],
-        days: 3,
       },
       {
         index: 2,
@@ -141,7 +140,6 @@ export function factoryMoves(scanned: ScannedImage[] = FACTORY_SCANNED): Moves {
           pins: [{ file: 'pnpm-lock.yaml', line: 120 }],
         },
         findings: [],
-        days: 7,
       },
     ],
     waiting: [

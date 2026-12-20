@@ -131,51 +131,12 @@ export type Left = {
 );
 
 /**
- * The waits (docs/COMPONENTS/SECURITY-SCANNING.md#waits): how many days a release waits before a move lists at it,
- * by why the pin moves. One table, read for every kind of pin: a package, an image and its content, a chart, k3s, Node
- * and a tool differ only in the day the count starts from.
+ * The days a release waits before any move lists it (docs/COMPONENTS/SECURITY-SCANNING.md#waits), whatever it clears
+ * and whatever its major: nearly every release published from a stolen account was pulled within hours, a few days at
+ * worst, and seven covers those. A finding changes a move's urgency, never its wait. pnpm's `minimumReleaseAge` and
+ * mise's `minimum_release_age` say the same in each repository.
  */
-export interface Waits {
-  /** A fix that clears a Critical. */
-  critical: number;
-  /** A fix that clears a High, and no Critical. */
-  high: number;
-  /** Anything else: a fix that clears a Medium or a Low, and a routine update. */
-  other: number;
-  /**
-   * A move across a major that clears no Critical. For a fix, the fixed release's own days; for a routine update,
-   * the days the major's first release waits, and the move is then to its newest release that has waited `other`.
-   */
-  major: number;
-  /**
-   * How much less than its days a wait may be, in hours, where it counts from the scan's own first sight (an image's
-   * tag and digest, a chart's version): for a daily scan that starts a little early. GitHub starts a scheduled run
-   * minutes either side of its time, so content first seen at 06:05 has waited 23 hours 58 minutes at 06:03 the next
-   * day, and without the slack would wait a second day.
-   */
-  slackHours: number;
-}
-
-/**
- * Every release is as likely to be malicious as any other, and nearly every one published from a stolen account was
- * pulled within hours, a few days at worst: seven days covers those, and the ones it misses lasted weeks or months,
- * which no wait answers. What differs is what waiting costs: a Critical left open costs the most, so its fix waits
- * least. The first releases of a major are the ones most often followed by a fix (postgres.js 4.0.0 lost LISTEN after
- * a failed reconnect, and 4.1.0 fixed it a week later), so a major waits longest. A wait costs no deadline: a
- * finding's counts from the day its fix is installable, which is after its wait.
- */
-export const WAITS: Waits = { critical: 1, high: 3, other: 7, major: 14, slackHours: 2 };
-
-/**
- * The days a move waits, from the rating the scan reports for each finding it clears (`CRITICAL`, `HIGH`…; none for a
- * routine update) and whether it crosses a major. That rating is the advisory source's own: GitHub's advisory for a
- * package, the distribution's for an operating system's, Node's for Node's.
- */
-export function waitDays(ratings: readonly string[], major: boolean, waits: Waits = WAITS): number {
-  if (ratings.includes('CRITICAL')) return waits.critical;
-  if (major) return waits.major;
-  return ratings.includes('HIGH') ? waits.high : waits.other;
-}
+export const waitDays = 7;
 
 /** What the scan lists no routine move for. */
 export interface Routine {

@@ -1265,6 +1265,60 @@ describe('one pull request for the day’s moves at one file', () => {
     expect(said).not.toContain('`main` has moved its pins');
   });
 
+  it('opens an issue the day a Critical’s fix is found inside its wait, with the day the App moves, and closes it once listed', async () => {
+    const repo = new FakeRepo(files());
+    const scanned = repo.main;
+    const critical = { ...NONE, CRITICAL: 1 };
+    const young = waits({ routine: undefined, clears: critical, deadline: '2026-11-14T04:15:00Z' });
+    let read: Moves = { ...day(scanned, [], 42_000_000_102), waiting: [young] };
+    const w = harness(repo, () => read);
+    await w.pass();
+    // Not listed: no pull request; an issue says the release and the day the App moves to it, and asks nothing.
+    expect(openPins(repo)).toEqual([]);
+    const [issue] = repo.issues;
+    expect(issue?.title).toBe('Move kyverno to chart kyverno 3.6.2');
+    expect(issue?.body).toContain('`kyverno` from `3.5.0` to `chart kyverno 3.6.2`.');
+    expect(issue?.body).toContain('**The App moves to it** from 2026-11-12.');
+    expect(issue?.body).toContain('**Clears** 1 critical');
+    expect(issue?.body).toContain('younger than the seven days every release waits');
+    expect(issue?.body).toContain('Nothing is asked of you');
+    // A High's or a routine update's wait opens none.
+    const quiet = new FakeRepo(files());
+    read = { ...day(quiet.main, [], 42_000_000_102), waiting: [waits(), { ...young, clears: { ...NONE, HIGH: 1 } }] };
+    await harness(quiet, () => read).pass();
+    expect(quiet.issues).toEqual([]);
+    // Seven days on the scan lists the move: the issue closes, and the pull request opens.
+    read = day(scanned, [{ ...behind('chart kyverno 3.6.2'), clears: critical }], 42_000_000_103);
+    await w.pass();
+    expect(issue?.state).toBe('closed');
+    expect(openPins(repo)).toHaveLength(1);
+  });
+
+  it('withholds a lockfile’s package and release in the issue of its Critical’s fix inside its wait', async () => {
+    const repo = new FakeRepo(files());
+    const read: Moves = {
+      ...day(repo.main, [], 42_000_000_102),
+      waiting: [
+        waits({
+          name: 'a package in `pnpm-lock.yaml`',
+          pins: [{ file: 'pnpm-lock.yaml', line: 0 }],
+          from: '',
+          lockfile: true,
+          to: undefined,
+          routine: undefined,
+          clears: { ...NONE, CRITICAL: 1 },
+          withheld: { package: 'secret-pkg', from: '1.0.0', to: 'version 1.0.1', pins: [] },
+          mark: 'abcdef012345',
+        }),
+      ],
+    };
+    await harness(repo, () => read).pass();
+    const [issue] = repo.issues;
+    expect(issue?.title).toBe('Move a package in pnpm-lock.yaml (abcdef012345) to the version its alerts name');
+    expect(issue?.body).toContain('**The App moves to it** from 2026-11-12.');
+    expect(`${issue?.title}${issue?.body}`).not.toMatch(/secret-pkg|1\.0\.1/);
+  });
+
   it('makes the Makefile’s pin of Argo CD’s chart, its version alone, as any pin of the worker’s lane', async () => {
     const MAKEFILE = ['CLUSTER := software-factory', 'ARGOCD_CHART := 10.15.0', 'up:', '\thelm upgrade argocd', ''];
     const owners = '/.github/ @mrogan\n/deploy/ @mrogan\n/Makefile @mrogan\n';

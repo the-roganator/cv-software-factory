@@ -51,7 +51,6 @@ const npm = (index: number, name: string, from: string, to: string, lane: ReadMo
   lockfile: true,
   withheld: { package: name, from, to: `version ${to}`, pins: [{ file: 'pnpm-lock.yaml', line: 5 }] },
   findings: [],
-  days: 7,
 });
 
 describe('the scan’s making of the moves the pin step makes', () => {

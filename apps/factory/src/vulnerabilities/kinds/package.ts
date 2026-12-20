@@ -21,11 +21,10 @@
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
 import { isFixture } from '../inventory.ts';
-import { isMajor } from '../moves.ts';
 import { satisfies } from '../node.ts';
 import type { Finding } from '../sarif.ts';
 import { lockfileLine, type ReadTarget } from '../scan.ts';
-import { compareVersions, isPrerelease, majorOf } from '../versions.ts';
+import { compareVersions, isPrerelease } from '../versions.ts';
 import { type Answers, time } from './answers.ts';
 import type { Updates } from './ledger.ts';
 import type { Found, Release, Where } from './release.ts';
@@ -174,31 +173,8 @@ export function packages({ answers, targets, minimumReleaseAge }: PackageReading
           notBefore: day + minimumReleaseAge * 60_000,
         };
       };
-      // Newest first, in runs of one major: a release the range admits waits its days. One of a major no copy pinned
-      // has, or outside the range on the major pinned (a major whatever its numbers), waits as a major does
-      // (`Page.due`), from the first release of that major, or of its caret line outside the range.
-      const lineOf = (version: string) => {
-        const [major = '0', minor = '0'] = version.split('.');
-        return major !== '0' ? major : minor !== '0' ? `0.${minor}` : version;
-      };
-      const majorOfRelease = (version: string) =>
-        isMajor({ kind: 'version', versions: [version] }, pin.from)
-          ? `major ${majorOf(version)}`
-          : outside
-            ? `line ${lineOf(version)}`
-            : undefined;
-      const runs: { major: string | undefined; releases: Release[] }[] = [];
-      for (const candidate of outside ? newer : admitted) {
-        const major = majorOfRelease(candidate.version);
-        const last = runs.at(-1);
-        if (last && last.major === major) last.releases.push(release(candidate));
-        else runs.push({ major, releases: [release(candidate)] });
-      }
-      for (const run of runs) {
-        const oldest =
-          run.major === undefined ? undefined : newer.findLast((each) => majorOfRelease(each.version) === run.major);
-        for (const found of page.due(run.releases, oldest && release(oldest))) return page.list(found, outside);
-      }
+      // The newest that has waited, a major's as any other's.
+      for (const found of page.due((outside ? newer : admitted).map(release))) return page.list(found, outside);
       return 'waiting';
     },
   };

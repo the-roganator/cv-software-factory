@@ -12,6 +12,7 @@ import {
   openKept,
   readKey,
   realStateApi,
+  SIGHTED_WAIT_MS,
   type State,
   type StateApi,
   StateError,
@@ -94,7 +95,6 @@ const STATE: State = {
         newToday: 0,
         lane: 'line',
         lockfile: true,
-        days: 3,
         withheld: {
           package: 'example-a',
           from: '1.0.0',
@@ -342,7 +342,11 @@ describe('the day’s routine listing, in a state', () => {
 describe('the day the scan first saw content, in a state', () => {
   const DAY = 86_400_000;
   const NOW = Date.parse('2026-11-10T04:30:00Z');
-  const day = (days: number) => new Date(NOW + days * DAY).toISOString().replace('.000Z', 'Z');
+  const HOUR = 3_600_000;
+  /** The wait from the scan's first sight: seven days less two hours. */
+  const W = SIGHTED_WAIT_MS;
+  const iso = (ms: number) => new Date(ms).toISOString().replace('.000Z', 'Z');
+  const day = (days: number) => iso(NOW + days * DAY);
   const digest = (letter: string) => `sha256:${letter.repeat(64)}`;
   const tagged = (letter: string, tag = '24.23.0-trixie-slim'): Target => ({
     kind: 'image',
@@ -359,15 +363,9 @@ describe('the day the scan first saw content, in a state', () => {
     routine,
   });
   /** One run over the image's finding: what the sources found, and what the content's wait makes of it. */
-  const judged = (
-    target: Target | undefined,
-    own: number | undefined,
-    state: State | undefined,
-    now: number,
-    days = 1,
-  ) => {
+  const judged = (target: Target | undefined, own: number | undefined, state: State | undefined, now: number) => {
     const found = { at: [own], fixes: [target], places: [{ from: FROM }] };
-    const waits = contentWaits(found, ['CVE-2099-20002'], state && { state, keyOf }, () => days, now);
+    const waits = contentWaits(found, ['CVE-2099-20002'], state && { state, keyOf }, now);
     return { at: found.at[0], fix: found.fixes[0], waits: waits[0] };
   };
 
@@ -489,38 +487,43 @@ describe('the day the scan first saw content, in a state', () => {
     );
   });
 
-  it('lists a fix’s image first seen today tomorrow, and counts its deadline from then', () => {
+  it('lists a fix’s image first seen today seven days on, less two hours, and counts its deadline from then', () => {
     const created = NOW - 20 * DAY;
     // No state to read: the wait starts today, whatever day the image says it was made.
     const first = judged(tagged('b'), created, undefined, NOW);
     expect(first).toEqual({
-      at: NOW + DAY,
+      at: NOW + W,
       fix: tagged('b'),
-      waits: [{ from: FROM, target: text('b'), seen: day(0), day: day(1) }],
+      waits: [{ from: FROM, target: text('b'), seen: day(0), day: iso(NOW + W) }],
     });
-    // An hour short of its day it waits still; a day on it is installable, from the day it had waited.
-    expect(judged(tagged('b'), created, kept(first.waits), NOW + DAY - 3_600_000).at).toBe(NOW + DAY);
-    const next = judged(tagged('b'), created, kept(first.waits), NOW + DAY);
-    expect(next).toEqual({ at: NOW + DAY, fix: tagged('b'), waits: first.waits });
-    expect(judged(tagged('b'), created, kept(next.waits), NOW + 9 * DAY).at).toBe(NOW + DAY);
+    // An hour short of its wait it waits still; once it has waited it is installable, from the day it had waited.
+    expect(judged(tagged('b'), created, kept(first.waits), NOW + W - HOUR).at).toBe(NOW + W);
+    const next = judged(tagged('b'), created, kept(first.waits), NOW + W);
+    expect(next).toEqual({ at: NOW + W, fix: tagged('b'), waits: first.waits });
+    expect(judged(tagged('b'), created, kept(next.waits), NOW + 30 * DAY).at).toBe(NOW + W);
     // Another wait the fix has (the Node it brings, which mise may not install yet) still counts.
-    expect(judged(tagged('b'), NOW + 3 * DAY, kept(first.waits), NOW + DAY).at).toBe(NOW + 3 * DAY);
+    expect(judged(tagged('b'), NOW + 9 * DAY, kept(first.waits), NOW + W).at).toBe(NOW + 9 * DAY);
   });
 
   it('lists a tag pushed again at the newest digest that has waited, so one rebuilt every day comes due', () => {
-    const day0 = judged(tagged('b'), NOW, undefined, NOW);
-    const day1 = judged(tagged('c'), NOW + DAY, kept(day0.waits), NOW + DAY);
-    // Today's is minutes old: the fix is yesterday's digest, which this finding's own record says fixes it.
-    expect(day1.fix).toEqual(tagged('b'));
-    expect(day1.at).toBe(NOW + DAY);
-    expect(day1.waits?.map((each) => each.target)).toEqual([text('b'), text('c')]);
-    const day2 = judged(tagged('e'), NOW + 2 * DAY, kept(day1.waits), NOW + 2 * DAY);
-    expect(day2.fix).toEqual(tagged('c'));
-    expect(day2.waits?.map((each) => each.target)).toEqual([text('c'), text('e')]);
+    // A new digest every day for a week: the first few are kept, and nothing has waited.
+    let last = judged(tagged('b'), NOW, undefined, NOW);
+    for (const [i, letter] of [...'cef123'].entries()) {
+      last = judged(tagged(letter), NOW + (i + 1) * DAY, kept(last.waits), NOW + (i + 1) * DAY);
+      expect(last.at).toBeGreaterThan(NOW + (i + 1) * DAY);
+    }
+    expect(last.waits?.map((each) => each.target)).toEqual([text('b'), text('c'), text('e'), text('f')]);
+    // The seventh day's is minutes old: the fix is the first day's digest, which this finding's own record says fixes it.
+    const day7 = judged(tagged('4'), NOW + 7 * DAY, kept(last.waits), NOW + 7 * DAY);
+    expect(day7.fix).toEqual(tagged('b'));
+    expect(day7.at).toBe(NOW + W);
+    expect(day7.waits?.map((each) => each.target)).toEqual([text('b'), text('c'), text('e'), text('f'), text('4')]);
+    const day8 = judged(tagged('5'), NOW + 8 * DAY, kept(day7.waits), NOW + 8 * DAY);
+    expect(day8.fix).toEqual(tagged('c'));
     // The tag left alone, what it serves lists once it has waited, and it alone is kept.
-    const day3 = judged(tagged('e'), NOW + 2 * DAY, kept(day2.waits), NOW + 3 * DAY);
-    expect(day3.fix).toEqual(tagged('e'));
-    expect(day3.waits).toEqual([{ from: FROM, target: text('e'), seen: day(2), day: day(3) }]);
+    const day15 = judged(tagged('5'), NOW + 8 * DAY, kept(day8.waits), NOW + 15 * DAY);
+    expect(day15.fix).toEqual(tagged('5'));
+    expect(day15.waits).toEqual([{ from: FROM, target: text('5'), seen: day(8), day: iso(NOW + 8 * DAY + W) }]);
   });
 
   it('takes a digest’s day from a routine record of it, and no fix from a record of another pin or finding', () => {
@@ -530,29 +533,29 @@ describe('the day the scan first saw content, in a state', () => {
         from: FROM,
         to: text('b'),
         pins: [{ file: 'Dockerfile', line: 1 }],
-        seen: day(-2),
-        content: [{ target: text('b'), seen: day(-2) }],
+        seen: day(-8),
+        content: [{ target: text('b'), seen: day(-8) }],
       },
     ];
-    // The routine update has known the digest two days: the fix found today lists today, from the day it had waited.
-    expect(judged(tagged('b'), NOW - 5 * DAY, kept(undefined, routine), NOW)).toMatchObject({
-      at: NOW - DAY,
+    // The routine update has known the digest eight days: the fix found today lists today, from the day it had waited.
+    expect(judged(tagged('b'), NOW - 9 * DAY, kept(undefined, routine), NOW)).toMatchObject({
+      at: NOW - 8 * DAY + W,
       fix: tagged('b'),
     });
     // A record of the pin before it moved, or of another finding's place, stands in for nothing.
     const moved = kept([{ from: '24.21.0-trixie-slim', target: text('b'), seen: day(-3), day: day(-2) }]);
-    expect(judged(tagged('c'), NOW, moved, NOW)).toMatchObject({ at: NOW + DAY, fix: tagged('c') });
+    expect(judged(tagged('c'), NOW, moved, NOW)).toMatchObject({ at: NOW + W, fix: tagged('c') });
     const found = { at: [NOW], fixes: [tagged('c')], places: [{ from: FROM }] };
     const other = kept([{ from: FROM, target: text('b'), seen: day(-3), day: day(-2) }]);
-    contentWaits(found, ['CVE-2099-29999'], { state: other, keyOf }, () => 1, NOW);
-    expect(found).toMatchObject({ at: [NOW + DAY], fixes: [tagged('c')] });
+    contentWaits(found, ['CVE-2099-29999'], { state: other, keyOf }, NOW);
+    expect(found).toMatchObject({ at: [NOW + W], fixes: [tagged('c')] });
   });
 
   it('waits a chart’s fix from the first day its version was seen, and leaves every other kind of fix as it is', () => {
     const chart: Target = { kind: 'chart', chart: 'example', version: '13.7.0', major: false };
     const first = judged(chart, NOW - 30 * DAY, undefined, NOW);
-    expect(first.at).toBe(NOW + DAY);
-    expect(judged(chart, NOW - 30 * DAY, kept(first.waits), NOW + DAY).at).toBe(NOW + DAY);
+    expect(first.at).toBe(NOW + W);
+    expect(judged(chart, NOW - 30 * DAY, kept(first.waits), NOW + W).at).toBe(NOW + W);
     for (const target of [
       { kind: 'version', versions: ['1.0.1'] },
       { kind: 'k3s', release: 'v1.37.2+k3s1' },
@@ -564,13 +567,8 @@ describe('the day the scan first saw content, in a state', () => {
         fix: target,
         waits: undefined,
       });
-    // No fix, and a policy of no days: nothing waits, and nothing is kept; a fix is installable from first sight.
+    // No fix: nothing waits, and nothing is kept.
     expect(judged(undefined, undefined, undefined, NOW)).toEqual({ at: undefined, fix: undefined, waits: undefined });
-    expect(judged(tagged('b'), NOW - 5 * DAY, undefined, NOW, 0)).toEqual({
-      at: NOW,
-      fix: tagged('b'),
-      waits: undefined,
-    });
   });
 
   it('keeps few: content pushed faster than it waits takes no newer sighting up until one comes due', () => {

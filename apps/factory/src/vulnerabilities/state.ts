@@ -23,6 +23,7 @@
  */
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { waitDays } from '../../../../policy/vulnerabilities.ts';
 import { type Retry, retried } from '../gates/retry.ts';
 import { dayText, type Fix, readTarget, type Target, targetText } from './fixes.ts';
 import type { Pin } from './moves.ts';
@@ -316,11 +317,11 @@ export function readStateFix(fix: { target: string; day: string }): Fix {
 const DAY_MS = 86_400_000;
 
 /**
- * A wait of so many days counted from the scan's own first sight, in milliseconds: the days less the slack
- * (`WAITS.slackHours`), since a daily scan's runs are not exactly a day apart, and one that starts minutes earlier
- * than the day before would find a day's wait a day longer. The one place a first sight's wait is worked out.
+ * The wait counted from the scan's own first sight, in milliseconds: `waitDays` less two hours, since a daily scan's
+ * runs are not exactly a day apart, and one that starts minutes earlier than the day before would find the wait a day
+ * longer. The one place a first sight's wait is worked out.
  */
-export const waitMs = (days: number, slackHours = 0) => Math.max(0, days * DAY_MS - slackHours * 3_600_000);
+export const SIGHTED_WAIT_MS = waitDays * DAY_MS - 2 * 3_600_000;
 
 /** The most sightings kept still waiting, of one tag's digests or one finding's fixes. */
 export const WAITING = 4;
@@ -369,23 +370,18 @@ export function settle<T extends StateSeen>(last: T[], today: T, ready: (each: T
 
 /**
  * The wait from the scan's first sight, for each fix that is an image or a chart: a fix is installable only once the scan has known its
- * content for `days`, as an npm fix is only after its own wait, so its deadline counts from then and the wait makes
+ * content for the wait (`SIGHTED_WAIT_MS`), as an npm fix is only after its own, so its deadline counts from then and the wait makes
  * nothing overdue. Where today's target is too new, the newest target the last runs found for the same finding on
  * the same pin that has waited stands in for it; with none, the fix is not yet installable. `found` is changed in
  * place (deadlines.ts's `installable` made it), and each result's sightings are returned for the next state. `keys`
  * names each result's place, and `last` the state read with the same key of each of its findings; with none, every
- * such fix is first seen now. `days` gives each result's wait by its index (the days of the worst finding its release
- * clears, policy/vulnerabilities.ts's `waitDays`), less `slackHours` (`waitMs`). A sighting kept from an earlier run
- * keeps the day that run gave it where that is later: only today's own target takes today's days. A result of no days has
- * no wait, and nothing of it is changed or kept.
+ * such fix is first seen now. A sighting kept from an earlier run keeps the day that run gave it where that is later.
  */
 export function contentWaits(
   found: { at: (number | undefined)[]; fixes: (Target | undefined)[]; places: { from: string }[] },
   keys: string[],
   last: { state: State; keyOf(finding: StateFinding): string } | undefined,
-  days: (index: number) => number,
   now: number,
-  slackHours = 0,
 ): (StateWait[] | undefined)[] {
   const before = sightings(last?.state);
   // Each place's sightings, each target once, with the earliest day it has: two results may share a place.
@@ -404,12 +400,7 @@ export function contentWaits(
     if (!target || (target.kind !== 'image' && target.kind !== 'chart')) return undefined;
     // The day what it brings has waited, where it brings one: its publisher's own day counts for nothing.
     const own = found.at[index] ?? Number.NEGATIVE_INFINITY;
-    // No days is no wait: the fix is installable from the scan's first sight, and nothing is kept.
-    if (!(days(index) > 0)) {
-      found.at[index] = Math.max(own, Math.min(now, before.get(contentOf(target)) ?? now));
-      return undefined;
-    }
-    const wait = waitMs(days(index), slackHours);
+    const wait = SIGHTED_WAIT_MS;
     const dayOf = (each: StateWait) => Math.max(Date.parse(each.day), Date.parse(each.seen) + wait);
     const from = found.places[index]?.from ?? '';
     const text = targetText(target);

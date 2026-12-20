@@ -2,7 +2,7 @@
 # change, which waits for Martin.
 #
 # The scan lists every other pin when it is merely behind, as a routine update, and the factory's App makes each move
-# once its release has waited (`WAITS` in policy/vulnerabilities.ts: seven days, fourteen for a major;
+# once its release has waited (`waitDays` in policy/vulnerabilities.ts: seven days, whatever its major;
 # docs/COMPONENTS/SECURITY-SCANNING.md#routine-updates): the packages a manifest names, the images under `apps/` and
 # `deploy/`, the scanners' pins, the charts. Dependabot proposes none of those. What is left here is what the scan
 # leaves alone (`ROUTINE.leave`) or does not read: the agent SDK, the actions the workflows use, flagd's image, and the
@@ -12,8 +12,7 @@ version: 2
 
 updates:
   # The agent SDK alone: the scan lists no routine update of it, since its bump merges only after a bench run
-  # (`ROUTINE.leave`, AGENTS.md). Fourteen days for a major, whose first release is the one most often followed by a
-  # fix: npm is the one ecosystem here whose cooldown tells a major apart.
+  # (`ROUTINE.leave`, AGENTS.md).
   - package-ecosystem: npm
     directory: /
     schedule:
@@ -22,7 +21,6 @@ updates:
       - dependency-name: "@anthropic-ai/claude-agent-sdk"
     cooldown:
       default-days: 7
-      semver-major-days: 14
     commit-message:
       prefix: chore
       include: scope

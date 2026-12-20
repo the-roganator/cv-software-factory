@@ -14,11 +14,10 @@
  *
  * Both make it as of one time and with one set of the registries' answers, so a move made later is the same move:
  *
- * - **As of the scan** (`Derivation.asOf`, the day's `judged`): pnpm takes no release that had not waited a
- *   routine update's days by then, whenever it runs, but what the lockfile already holds and a fix's own release on a
- *   shorter lane (`pnpmAsOf`, `ownExclusions`); and the step's clock, by which a Node release or a tool's has waited
- *   its move's days (`moveNode`, `moveTool`), reads it too. `mise.toml`'s `minimum_release_age` is `mise upgrade`'s
- *   alone, and nothing here reads it. A release out between the scan and the gate is one neither takes.
+ * - **As of the scan** (`Derivation.asOf`, the day's `judged`): pnpm takes no release that had not waited the seven
+ *   days by then, but what the lockfile already holds (`pnpmAsOf`), and the step's clock, by which a Node release or
+ *   a tool's has waited (`moveNode`, `moveTool`), reads it too. A release out between the scan and the gate is one
+ *   neither takes.
  * - **With the digests the scan was given** (`Derivation.asked`): each tag of an image the scan's step asked its
  *   registry for is answered as the registry answered it then, sealed with what the scan made (github/made.ts), so a
  *   tag the registry has pushed again since moves nothing the gate makes. A tag it never asked is asked now.
@@ -146,7 +145,7 @@ export async function deriveOn(
   // pnpm's and mise's environment is their own: no token, no key, and a home of its own.
   const env = { PATH: `${dirname(pnpm)}:${process.env.PATH ?? ''}`, HOME: home };
   const { asked } = derivation;
-  // With no time given it is made as of now, and holds the same days.
+  // With no time given it is made as of now.
   const asOf = derivation.asOf ?? Date.now();
   // A registry that gives no answer at all is the step's refusal, of its own kind (`refusingNoAnswer`): here, where
   // the scan's pins job seals the kind and the gate makes the move again. The line's own step (apps/runner/src/

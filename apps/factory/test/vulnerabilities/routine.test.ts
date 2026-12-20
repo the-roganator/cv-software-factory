@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import type { Left } from '../../../../policy/vulnerabilities.ts';
 import * as policy from '../../../../policy/vulnerabilities.ts';
-import { type Left, WAITS } from '../../../../policy/vulnerabilities.ts';
 import { REPOSITORIES } from '../../src/github/config.ts';
 import { assess, packageVersions, type Sources, stateOf, verdict } from '../../src/vulnerabilities/deadlines.ts';
 import { readTarget } from '../../src/vulnerabilities/fixes.ts';
@@ -12,19 +12,28 @@ import { sealedDay } from '../../src/vulnerabilities/read-moves.ts';
 import { leftAlone, type Policy, recorded, routine, summary } from '../../src/vulnerabilities/routine.ts';
 import type { Finding } from '../../src/vulnerabilities/sarif.ts';
 import type { Handoff, ReadTarget } from '../../src/vulnerabilities/scan.ts';
-import { newKey, open, readKey, type StateRoutine, seal } from '../../src/vulnerabilities/state.ts';
+import {
+  newKey,
+  open,
+  readKey,
+  STATE_VERSION,
+  type State,
+  type StateRoutine,
+  seal,
+} from '../../src/vulnerabilities/state.ts';
 
 /**
  * The pins that are merely behind (routine.ts), on an invented list and the registries' recorded answers, read through
  * the scan's own judgement (`assess`), so each pin is named as a finding on it would be.
  */
 const DAY = 86_400_000;
+const HOUR = 3_600_000;
 const NOW = Date.parse('2026-11-10T04:30:00Z');
 const REPOSITORY = 'the-roganator/cv-software-factory';
 const ago = (days: number, now = NOW) => new Date(now - days * DAY).toISOString();
 const digest = (letter: string) => `sha256:${letter.repeat(64)}`;
-/** The tests' own table, shorter than the policy's: a routine update waits 3 days, a major's first release 7. */
-const POLICY: Policy = { waits: { critical: 1, high: 3, other: 3, major: 7, slackHours: 0 }, leave: [] };
+/** The policy's listing, leaving nothing alone: every release waits the policy's seven days. */
+const POLICY: Policy = { leave: [] };
 /** The tag a record's target names. */
 const readTag = (to: string) => {
   const target = readTarget(to);
@@ -189,7 +198,7 @@ const newer = (days: number): Partial<World> => ({
 
 describe('an image’s pin that is behind', () => {
   it('moves to the newest tag on its line, with the digest the registry serves, and scans nothing', async () => {
-    const { routine: found, asked } = await listed({ targets: [PINNED], ...newer(5) });
+    const { routine: found, asked } = await listed({ targets: [PINNED], ...newer(8) });
     expect(found).toEqual([
       expect.objectContaining({
         name: 'example/image',
@@ -229,19 +238,19 @@ describe('an image’s pin that is behind', () => {
     expect(first.records).toEqual([
       expect.objectContaining({ to: `image 2.17.0@${digest('c')}`, seen: '2026-11-10T04:30:00Z' }),
     ]);
-    const later = await listed({ targets: [PINNED], ...rebuilt, last: first.records }, NOW + 3 * DAY);
+    const later = await listed({ targets: [PINNED], ...rebuilt, last: first.records }, NOW + 7 * DAY);
     expect(later.routine[0]?.to).toEqual({ kind: 'image', tag: '2.17.0', digest: digest('c') });
     // The digest alone is asked, with the request no registry counts as a pull: no manifest, and no configuration.
     expect(later.asked).toEqual(['tags example/image', 'served example/image:2.17.0']);
     const named = image(`example/base:stable@${digest('a')}`);
     const seen = await listed({ targets: [named], ...rebuilt });
-    const { routine: found, asked } = await listed({ targets: [named], ...rebuilt, last: seen.records }, NOW + 3 * DAY);
+    const { routine: found, asked } = await listed({ targets: [named], ...rebuilt, last: seen.records }, NOW + 7 * DAY);
     expect(found[0]).toMatchObject({ from: 'stable', to: { kind: 'image', tag: 'stable', digest: digest('c') } });
     // A tag that is not a version has no line to list.
     expect(asked).toEqual(['served example/base:stable']);
   });
 
-  it('lists a tag rebuilt every day on the third day, at the newest digest it has known its days', async () => {
+  it('lists a tag rebuilt every day on the seventh day, at the newest digest it has known its days', async () => {
     const rolling = image(`gcr.io/distroless/static:nonroot@${digest('a')}`);
     const serving = (letter: string, last?: StateRoutine[]): World => ({
       targets: [rolling],
@@ -252,50 +261,55 @@ describe('an image’s pin that is behind', () => {
       target: `image nonroot@${digest(letter)}`,
       seen: new Date(NOW + day * DAY).toISOString().replace('.000Z', 'Z'),
     });
-    const day0 = await listed(serving('b'));
-    const day1 = await listed(serving('c', day0.records), NOW + DAY);
-    const day2 = await listed(serving('d', day1.records), NOW + 2 * DAY);
-    expect([day0, day1, day2].map((day) => day.routine.length)).toEqual([0, 0, 0]);
-    // One record, with the day the pin was first seen behind its tag, and each digest the tag served, all waiting.
-    expect(day2.records).toEqual([
+    // A new digest each day for the first seven days.
+    const days = [await listed(serving('b'))];
+    for (const [day, letter] of [...'cdef12'].entries())
+      days.push(await listed(serving(letter, days.at(-1)?.records), NOW + (day + 1) * DAY));
+    expect(days.map((day) => day.routine.length)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    // One record, with the day the pin was first seen behind its tag, and the first few digests the tag served, all
+    // waiting.
+    const day6 = days[6];
+    expect(day6?.records).toEqual([
       {
         name: 'gcr.io/distroless/static',
         from: 'nonroot',
-        to: `image nonroot@${digest('d')}`,
+        to: `image nonroot@${digest('2')}`,
         pins: [{ file: 'deploy/x.yaml', line: 12 }],
         held: [digest('a')],
         seen: '2026-11-10T04:30:00Z',
-        content: [seen('b', 0), seen('c', 1), seen('d', 2)],
-      },
-    ]);
-    // The third day's digest is minutes old: the move lists at the first day's, which has waited, asked for by itself.
-    const day3 = await listed(serving('e', day2.records), NOW + 3 * DAY);
-    expect(day3.routine[0]).toMatchObject({ to: { kind: 'image', tag: 'nonroot', digest: digest('b') } });
-    expect(day3.asked).toEqual([
-      'served gcr.io/distroless/static:nonroot',
-      `served gcr.io/distroless/static@${digest('b')}`,
-    ]);
-    expect(day3.records).toEqual([
-      {
-        move: 1,
-        ...day2.records[0],
-        to: `image nonroot@${digest('b')}`,
         content: [seen('b', 0), seen('c', 1), seen('d', 2), seen('e', 3)],
       },
     ]);
+    // The seventh day's digest is minutes old: the move lists at the first day's, which has waited, asked for by itself.
+    const day7 = await listed(serving('3', day6?.records), NOW + 7 * DAY);
+    expect(day7.routine[0]).toMatchObject({ to: { kind: 'image', tag: 'nonroot', digest: digest('b') } });
+    expect(day7.asked).toEqual([
+      'served gcr.io/distroless/static:nonroot',
+      `served gcr.io/distroless/static@${digest('b')}`,
+    ]);
+    expect(day7.records).toEqual([
+      {
+        move: 1,
+        ...day6?.records[0],
+        to: `image nonroot@${digest('b')}`,
+        content: [seen('b', 0), seen('c', 1), seen('d', 2), seen('e', 3), seen('3', 7)],
+      },
+    ]);
     // Still listed the next day, its days behind the tag, while the pin has not moved.
-    const day4 = await listed(serving('f', day3.records), NOW + 4 * DAY);
-    expect(day4.routine[0]?.to).toMatchObject({ digest: digest('c') });
+    const day8 = await listed(serving('4', day7.records), NOW + 8 * DAY);
+    expect(day8.routine[0]?.to).toMatchObject({ digest: digest('c') });
     // A tag that stops being rebuilt lists at what it serves once that has waited its days.
-    const day5 = await listed(serving('f', day4.records), NOW + 5 * DAY);
-    const day6 = await listed(serving('f', day5.records), NOW + 6 * DAY);
-    expect([day5, day6].map((day) => day.routine[0]?.to)).toMatchObject([
+    const day9 = await listed(serving('4', day8.records), NOW + 9 * DAY);
+    const day10 = await listed(serving('4', day9.records), NOW + 10 * DAY);
+    expect([day9, day10].map((day) => day.routine[0]?.to)).toMatchObject([
       { digest: digest('d') },
       { digest: digest('e') },
     ]);
-    const day7 = await listed(serving('f', day6.records), NOW + 7 * DAY);
-    expect(day7.routine[0]?.to).toMatchObject({ digest: digest('f') });
-    expect(day7.asked).toEqual(['served gcr.io/distroless/static:nonroot']);
+    const day14 = await listed(serving('4', day10.records), NOW + 14 * DAY);
+    expect(day14.routine[0]?.to).toMatchObject({ digest: digest('3') });
+    const day15 = await listed(serving('4', day14.records), NOW + 15 * DAY);
+    expect(day15.routine[0]?.to).toMatchObject({ digest: digest('4') });
+    expect(day15.asked).toEqual(['served gcr.io/distroless/static:nonroot']);
   });
 
   it('never lists at a digest pushed after the tag’s wait: at the one it has known a day, or not yet', async () => {
@@ -307,27 +321,27 @@ describe('an image’s pin that is behind', () => {
       ...over,
     });
     const day0 = await listed(world('b'));
-    const day3 = await listed(world('b', day0.records), NOW + 3 * DAY);
-    expect(day3.routine[0]?.to).toEqual({ kind: 'image', tag: '2.18.1', digest: digest('b') });
-    // The tag is pushed again, its three days served: the move stays at what waited them.
-    const pushed = await listed(world('c', day3.records), NOW + 3.5 * DAY);
+    const day7 = await listed(world('b', day0.records), NOW + 7 * DAY);
+    expect(day7.routine[0]?.to).toEqual({ kind: 'image', tag: '2.18.1', digest: digest('b') });
+    // The tag is pushed again, its seven days served: the move stays at what waited them.
+    const pushed = await listed(world('c', day7.records), NOW + 7.5 * DAY);
     expect(pushed.routine.map((move) => move.to)).toEqual([{ kind: 'image', tag: '2.18.1', digest: digest('b') }]);
     // Where the registry no longer has that digest there is no move that day, and the new one lists once it has
     // waited its own.
-    const dropped = await listed(world('c', day3.records, { gone: [digest('b')] }), NOW + 3.5 * DAY);
+    const dropped = await listed(world('c', day7.records, { gone: [digest('b')] }), NOW + 7.5 * DAY);
     expect(dropped.routine).toEqual([]);
     expect(dropped.listing.counts).toMatchObject({ waiting: 1, unread: 0 });
     // A registry that does not answer for it has not dropped it: the pin is unread that day, its record keeps the
     // digest, and the move lists at it once the registry is back.
     const silent = await listed(
-      world('c', day3.records, { down: [`served example/image@${digest('b')}`] }),
-      NOW + 3.5 * DAY,
+      world('c', day7.records, { down: [`served example/image@${digest('b')}`] }),
+      NOW + 7.5 * DAY,
     );
     expect(silent.routine).toEqual([]);
     expect(silent.listing.counts).toMatchObject({ waiting: 0, unread: 1 });
     expect(silent.listing.waits).toBeUndefined();
     expect(silent.records[0]?.content?.map((seen) => seen.target)).toContain(`image 2.18.1@${digest('b')}`);
-    const back = await listed(world('c', silent.records), NOW + 4 * DAY);
+    const back = await listed(world('c', silent.records), NOW + 8 * DAY);
     expect(back.routine.map((move) => move.to)).toEqual([{ kind: 'image', tag: '2.18.1', digest: digest('b') }]);
     // The listing says the pin waits for its content, by the digest that comes due first, and when.
     expect(dropped.listing.waits).toEqual([
@@ -337,28 +351,28 @@ describe('an image’s pin that is behind', () => {
         pins: [{ file: PINNED.file, line: PINNED.line }],
         from: '2.17.0',
         to: { kind: 'image', tag: '2.18.1', digest: digest('c') },
-        until: NOW + 6.5 * DAY,
+        until: NOW + 14.5 * DAY - 2 * HOUR,
       },
     ]);
     // A tag still inside its own days waits for those, not for its content; and a move listed waits for nothing.
     expect(day0.listing.waits).toBeUndefined();
-    expect(day3.listing.waits).toBeUndefined();
+    expect(day7.listing.waits).toBeUndefined();
     // A state written before it kept each digest's day has none: the tag has waited, and its content waits from now.
     const old = day0.records.map(({ content: _, ...record }) => record);
-    const first = await listed(world('b', old), NOW + 3 * DAY);
+    const first = await listed(world('b', old), NOW + 7 * DAY);
     expect(first.routine).toEqual([]);
     expect(first.listing.waits).toEqual([
       expect.objectContaining({
         name: 'example/image',
         to: { kind: 'image', tag: '2.18.1', digest: digest('b') },
-        until: NOW + 6 * DAY,
+        until: NOW + 14 * DAY - 2 * HOUR,
       }),
     ]);
     expect(dropped.records[0]?.content).toEqual([
-      { target: `image 2.18.1@${digest('c')}`, seen: '2026-11-13T16:30:00Z' },
+      { target: `image 2.18.1@${digest('c')}`, seen: '2026-11-17T16:30:00Z' },
     ]);
-    expect((await listed(world('c', dropped.records), NOW + 6 * DAY)).routine).toEqual([]);
-    const next = await listed(world('c', dropped.records), NOW + 6.5 * DAY);
+    expect((await listed(world('c', dropped.records), NOW + 14 * DAY)).routine).toEqual([]);
+    const next = await listed(world('c', dropped.records), NOW + 14.5 * DAY);
     expect(next.routine[0]?.to).toEqual({ kind: 'image', tag: '2.18.1', digest: digest('c') });
   });
 
@@ -370,7 +384,7 @@ describe('an image’s pin that is behind', () => {
         to: `image 2.18.1@${digest('b')}`,
         pins: [{ file: 'deploy/x.yaml', line: 12 }],
         held: [digest('a')],
-        seen: ago(5),
+        seen: ago(8),
       },
     ];
     const world: World = { targets: [PINNED], ...newer(0), waited: undefined, last: old };
@@ -378,11 +392,11 @@ describe('an image’s pin that is behind', () => {
     const first = await listed(world);
     expect(first.routine).toEqual([]);
     expect(first.records[0]).toMatchObject({
-      seen: '2026-11-05T04:30:00Z',
+      seen: '2026-11-02T04:30:00Z',
       content: [{ seen: '2026-11-10T04:30:00Z' }],
     });
-    expect((await listed({ ...world, last: first.records }, NOW + 2 * DAY)).routine).toEqual([]);
-    expect((await listed({ ...world, last: first.records }, NOW + 3 * DAY)).routine).toHaveLength(1);
+    expect((await listed({ ...world, last: first.records }, NOW + 6 * DAY)).routine).toEqual([]);
+    expect((await listed({ ...world, last: first.records }, NOW + 7 * DAY)).routine).toHaveLength(1);
     // A digest a finding's fix has waited on (state.ts's `sightings`) is no newer to the routine update.
     const { sources } = sourcesOf(world);
     const judged = await assess(
@@ -396,7 +410,7 @@ describe('an image’s pin that is behind', () => {
       kinds: judged.kinds,
       policy: POLICY,
       last: old,
-      seen: new Map([[digest('b'), NOW - 3 * DAY]]),
+      seen: new Map([[digest('b'), NOW - 7 * DAY]]),
       now: NOW,
     });
     expect(listing.behind.map((each) => each.to)).toEqual([{ kind: 'image', tag: '2.18.1', digest: digest('b') }]);
@@ -430,7 +444,7 @@ describe('an image’s pin that is behind', () => {
     const again = await listed(at('e', 'f', old));
     expect(again.routine).toEqual([]);
     expect(again.records[0]).toMatchObject({ to: `image nonroot@${digest('f')}`, seen: '2026-11-10T04:30:00Z' });
-    expect((await listed(at('e', '1', again.records), NOW + 3 * DAY)).routine).toHaveLength(1);
+    expect((await listed(at('e', '1', again.records), NOW + 7 * DAY)).routine).toHaveLength(1);
     // The pin merged at day 3's digest while the state's last record is day 4's: the record is of the pin as it
     // was, by the digest it held, so the move is not listed again the day after it was made.
     const dayFour = [{ ...old[0], to: `image nonroot@${digest('f')}` } as StateRoutine];
@@ -487,19 +501,18 @@ describe('an image’s pin that is behind', () => {
     expect(leftAlone({ ...POLICY, leave }, REPOSITORY, { package: 'example/image' }, false)).toBeUndefined();
   });
 
-  it('waits three days from the day the scan first saw the pin behind the tag', async () => {
-    const young = await listed({ targets: [PINNED], ...newer(3 - 1 / 1440) });
+  it('waits seven days from the day the scan first saw the pin behind the tag', async () => {
+    const young = await listed({ targets: [PINNED], ...newer(6) });
     expect(young.routine).toEqual([]);
     expect(young.listing.counts).toMatchObject({ waiting: 1, listed: 0 });
-    expect((await listed({ targets: [PINNED], ...newer(3) })).routine).toHaveLength(1);
+    expect((await listed({ targets: [PINNED], ...newer(7) })).routine).toHaveLength(1);
   });
 
-  it('counts the third day though that day’s scan starts minutes early, by the policy’s slack and no more', async () => {
-    const slack = { ...POLICY, waits: { ...POLICY.waits, slackHours: 2 } };
-    // First seen at 04:32 three days ago and read at 04:30 today: three of the daily scan's days.
-    const early = await listed({ targets: [PINNED], ...newer(3 - 2 / 1440), policy: slack });
+  it('counts the seventh day though that day’s scan starts minutes early, by two hours and no more', async () => {
+    // First seen at 04:32 seven days ago and read at 04:30 today: seven of the daily scan's days.
+    const early = await listed({ targets: [PINNED], ...newer(7 - 2 / 1440) });
     expect(early.routine).toHaveLength(1);
-    expect((await listed({ targets: [PINNED], ...newer(3 - 3 / 24), policy: slack })).routine).toEqual([]);
+    expect((await listed({ targets: [PINNED], ...newer(7 - 3 / 24) })).routine).toEqual([]);
   });
 
   it('keeps the day it first saw a tag in the state, and lists nothing with no state to read', async () => {
@@ -517,11 +530,11 @@ describe('an image’s pin that is behind', () => {
         content: [{ target: `image 2.18.1@${digest('b')}`, seen: '2026-11-10T04:30:00Z' }],
       },
     ]);
-    // The next days' runs read the record back: listed on the third day, never before, and the day never moves.
-    const second = await listed({ ...world, last: first.records }, NOW + 2 * DAY);
+    // The next days' runs read the record back: listed on the seventh day, never before, and the day never moves.
+    const second = await listed({ ...world, last: first.records }, NOW + 6 * DAY);
     expect(second.routine).toEqual([]);
     expect(second.records[0]?.seen).toBe('2026-11-10T04:30:00Z');
-    const third = await listed({ ...world, last: second.records }, NOW + 3 * DAY);
+    const third = await listed({ ...world, last: second.records }, NOW + 7 * DAY);
     expect(third.routine).toHaveLength(1);
     expect(third.records).toEqual([{ move: 1, ...first.records[0] }]);
     // With no state (a proving run, a state lost) the wait starts that day, however long the tag has been there.
@@ -545,28 +558,29 @@ describe('an image’s pin that is behind', () => {
     const day0 = await listed(serving('b'));
     const day1 = await listed(serving('c', day0.records), NOW + DAY);
     const day2 = await listed(serving('1', day1.records), NOW + 2 * DAY);
-    expect([day0, day1, day2].map((day) => day.routine.length)).toEqual([0, 0, 0]);
-    expect(day2.records).toEqual([
+    const day6 = await listed(serving('1', day2.records), NOW + 6 * DAY);
+    expect([day0, day1, day2, day6].map((day) => day.routine.length)).toEqual([0, 0, 0, 0]);
+    expect(day6.records).toEqual([
       expect.objectContaining({ to: `image 2.18.1@${digest('1')}`, seen: '2026-11-10T04:30:00Z' }),
     ]);
-    const day3 = await listed(serving('e', day2.records), NOW + 3 * DAY);
-    expect(day3.routine[0]?.to).toEqual({ kind: 'image', tag: '2.18.1', digest: digest('b') });
+    const day7 = await listed(serving('e', day6.records), NOW + 7 * DAY);
+    expect(day7.routine[0]?.to).toEqual({ kind: 'image', tag: '2.18.1', digest: digest('b') });
     // A tag newer still is another release, first seen the day it appears: the pin takes the newest that has waited.
-    const next = serving('e', day3.records);
+    const next = serving('e', day7.records);
     next.tags = { 'example/image': ['2.17.0', '2.18.1', '2.19.0'] };
-    const day4 = await listed(next, NOW + 4 * DAY);
-    expect(day4.routine.map((move) => move.to)).toEqual([{ kind: 'image', tag: '2.18.1', digest: digest('c') }]);
-    expect(day4.records.map((record) => [record.to, record.seen, record.move])).toEqual([
+    const day8 = await listed(next, NOW + 8 * DAY);
+    expect(day8.routine.map((move) => move.to)).toEqual([{ kind: 'image', tag: '2.18.1', digest: digest('c') }]);
+    expect(day8.records.map((record) => [record.to, record.seen, record.move])).toEqual([
       [`image 2.18.1@${digest('c')}`, '2026-11-10T04:30:00Z', 1],
-      [`image 2.19.0@${digest('d')}`, '2026-11-14T04:30:00Z', undefined],
+      [`image 2.19.0@${digest('d')}`, '2026-11-18T04:30:00Z', undefined],
     ]);
     // Once the newer tag has waited the pin takes it, and the older tag's record is dropped.
-    const day7 = await listed({ ...next, last: day4.records }, NOW + 7 * DAY);
-    expect(day7.routine.map((move) => move.to)).toEqual([{ kind: 'image', tag: '2.19.0', digest: digest('d') }]);
-    expect(day7.records.map((record) => record.to)).toEqual([`image 2.19.0@${digest('d')}`]);
+    const day15 = await listed({ ...next, last: day8.records }, NOW + 15 * DAY);
+    expect(day15.routine.map((move) => move.to)).toEqual([{ kind: 'image', tag: '2.19.0', digest: digest('d') }]);
+    expect(day15.records.map((record) => record.to)).toEqual([`image 2.19.0@${digest('d')}`]);
   });
 
-  it('moves a line that tags every day to the newest tag that has waited three days', async () => {
+  it('moves a line that tags every day to the newest tag that has waited seven days', async () => {
     const tagged = (count: number, last?: StateRoutine[]): World => ({
       targets: [PINNED],
       tags: { 'example/image': ['2.17.0', ...Array.from({ length: count }, (_, i) => `2.17.${i + 1}`)] },
@@ -574,21 +588,23 @@ describe('an image’s pin that is behind', () => {
     });
     let last: StateRoutine[] | undefined;
     const days: (string | undefined)[] = [];
-    for (let day = 0; day < 6; day++) {
+    for (let day = 0; day < 9; day++) {
       const found = await listed(tagged(day + 1, last), NOW + day * DAY);
       days.push(found.routine[0]?.to?.kind === 'image' ? found.routine[0].to.tag : undefined);
       last = found.records;
     }
-    // The first day's tag on the fourth day, and each day after the tag three days old: never the line's newest.
-    expect(days).toEqual([undefined, undefined, undefined, '2.17.1', '2.17.2', '2.17.3']);
+    // The first day's tag on the eighth day, and each day after the tag seven days old: never the line's newest.
+    expect(days).toEqual([...Array.from({ length: 7 }, () => undefined), '2.17.1', '2.17.2']);
     // The state has the tag listed and those that wait, and no tag older.
-    expect(last?.map((record) => readTag(record.to))).toEqual(['2.17.3', '2.17.4', '2.17.5', '2.17.6']);
+    expect(last?.map((record) => readTag(record.to))).toEqual(Array.from({ length: 7 }, (_, i) => `2.17.${i + 2}`));
     // A tag the registry no longer lists is waited on no longer.
-    const pulled = tagged(6, last);
-    pulled.tags = { 'example/image': ['2.17.0', '2.17.1', '2.17.2', '2.17.4', '2.17.5', '2.17.6'] };
-    const without = await listed(pulled, NOW + 5 * DAY);
+    const pulled = tagged(9, last);
+    pulled.tags = { 'example/image': (pulled.tags?.['example/image'] ?? []).filter((tag) => tag !== '2.17.2') };
+    const without = await listed(pulled, NOW + 8 * DAY);
     expect(without.routine).toEqual([]);
-    expect(without.records.map((record) => readTag(record.to))).toEqual(['2.17.4', '2.17.5', '2.17.6']);
+    expect(without.records.map((record) => readTag(record.to))).toEqual(
+      Array.from({ length: 7 }, (_, i) => `2.17.${i + 3}`),
+    );
   });
 
   it('keeps a pin no more tags than a few: a line that tags faster takes no newer one up until one comes due', async () => {
@@ -602,10 +618,10 @@ describe('an image’s pin that is behind', () => {
     for (let run = 0; run < 12; run++) last = (await listed(at(run + 1, last), NOW + (run / 6) * DAY)).records;
     expect(last?.map((record) => readTag(record.to))).toEqual(Array.from({ length: TAGS }, (_, i) => `2.17.${i + 1}`));
     // The newest of those that has waited lists, and the next run takes the line's newest up in the room it left.
-    const due = await listed(at(13, last), NOW + (3 + 3 / 6) * DAY);
+    const due = await listed(at(13, last), NOW + (7 + 3 / 6) * DAY);
     expect(due.routine.map((move) => move.to)).toMatchObject([{ tag: '2.17.4' }]);
     expect(due.records.map((record) => readTag(record.to))).toEqual(['2.17.4', '2.17.5', '2.17.6', '2.17.7', '2.17.8']);
-    const after = await listed(at(13, due.records), NOW + (3 + 4 / 6) * DAY);
+    const after = await listed(at(13, due.records), NOW + (7 + 4 / 6) * DAY);
     expect(after.records.map((record) => readTag(record.to))).toContain('2.17.13');
   });
 
@@ -613,15 +629,15 @@ describe('an image’s pin that is behind', () => {
     const node = image(`node:24.22.1-trixie-slim@${digest('a')}`, { kind: 'dockerfile', file: 'Dockerfile', line: 1 });
     const world = (released: string): World => ({
       targets: [node],
-      files: { 'mise.toml': 'minimum_release_age = "3d"\n[tools]\nnode = "24.22.1"\n' },
+      files: { 'mise.toml': 'minimum_release_age = "7d"\n[tools]\nnode = "24.22.1"\n' },
       tags: { node: ['24.22.1-trixie-slim', '24.23.0-trixie-slim', '24.23.0-alpine', '25.0.0-trixie-slim'] },
       digests: { 'node:24.23.0-trixie-slim': digest('b') },
-      waited: 5,
+      waited: 8,
       runs: { [`node@${digest('b')}`]: '24.23.0' },
       releases: [{ version: 'v24.23.0', date: released }],
     });
     expect((await listed(world('2026-11-08'))).routine).toEqual([]);
-    const { routine: found } = await listed(world('2026-11-05'));
+    const { routine: found } = await listed(world('2026-11-02'));
     expect(found[0]).toMatchObject({ name: 'node', from: '24.22.1-trixie-slim', lane: 'worker' });
     expect(found[0]?.to).toMatchObject({ tag: '24.23.0-trixie-slim' });
   });
@@ -668,7 +684,7 @@ describe('an image’s pin that is behind', () => {
       severity: 'HIGH',
     };
     // A finding with no fix: no move of its own, and the pin's routine move is named as its place.
-    const open = await listed({ targets: [PINNED], findings: [finding], ...newer(5) });
+    const open = await listed({ targets: [PINNED], findings: [finding], ...newer(8) });
     const [where] = open.judged.judged;
     expect(open.routine[0]).toMatchObject({ name: where?.name, from: where?.from, pins: [where?.pin] });
     expect(open.routine[0]?.leaves.HIGH).toBe(1);
@@ -676,8 +692,18 @@ describe('an image’s pin that is behind', () => {
     const fixed = { ...finding, fixed: '1.0-2' };
     const { sources } = sourcesOf({ targets: [PINNED] });
     const served: string[] = [];
+    // The digest the fix is at, first seen eight days ago: its content has waited, which this run alone could not show.
+    const target = `image 2.18.1@${digest('d')}`;
+    const state = {
+      version: STATE_VERSION,
+      repository: REPOSITORY,
+      run: '1',
+      findings: [],
+      routine: [{ ...where, to: target, pins: [where?.pin], seen: ago(8), content: [{ target, seen: ago(8) }] }],
+    } as unknown as State;
     const scanned: Sources = {
       ...sources,
+      state: async () => ({ state }),
       tags: async () => ['2.17.0', '2.18.1'],
       image: async () => ({ Metadata: { ImageConfig: { created: ago(9) } }, Results: [] }),
       served: async (reference) => {
@@ -693,9 +719,7 @@ describe('an image’s pin that is behind', () => {
       excepted: [],
       targets: [PINNED],
     };
-    // The fix judged with no day for its content to wait, which this run alone could not show.
-    const unwaited = { ...policy, WAITS: { critical: 0, high: 0, other: 0, major: 0, slackHours: 0 } };
-    const judged = await assess(handoff, scanned, NOW, undefined, unwaited);
+    const judged = await assess(handoff, scanned, NOW);
     const context = { repository: REPOSITORY, app: false, now: NOW };
     const taken = pinsOf(moves(judged.judged, context));
     const before = served.length;
@@ -719,7 +743,7 @@ describe('an image’s pin that is behind', () => {
       file: '.github/workflows/check.yml',
       line: 30,
     });
-    const both = await listed({ targets: [PINNED, workflow], ...newer(5) });
+    const both = await listed({ targets: [PINNED, workflow], ...newer(8) });
     expect(both.routine).toHaveLength(1);
     expect(both.routine[0]).toMatchObject({
       pins: [
@@ -728,8 +752,8 @@ describe('an image’s pin that is behind', () => {
       ],
       lane: 'issue',
     });
-    expect((await listed({ targets: [workflow], ...newer(5) })).routine[0]?.lane).toBe('issue');
-    expect((await listed({ targets: [PINNED], ...newer(5), repository: APP })).routine[0]?.lane).toBe('line');
+    expect((await listed({ targets: [workflow], ...newer(8) })).routine[0]?.lane).toBe('issue');
+    expect((await listed({ targets: [PINNED], ...newer(8), repository: APP })).routine[0]?.lane).toBe('line');
   });
 
   it('lists nothing mise pins: k3d’s images move with the toolchain', async () => {
@@ -781,7 +805,7 @@ describe('a chart that is behind', () => {
       asked,
       lines,
       records,
-    } = await listed({ targets, renders, charts: later, last: second.records }, NOW + 4 * DAY);
+    } = await listed({ targets, renders, charts: later, last: second.records }, NOW + 8 * DAY);
     expect(found).toEqual([
       expect.objectContaining({
         name: 'grafana',
@@ -790,8 +814,6 @@ describe('a chart that is behind', () => {
         to: { kind: 'chart', chart: 'grafana', version: '13.7.0', major: false },
         major: false,
         lane: 'worker',
-        // The days its release was held, a routine update's.
-        days: POLICY.waits.other,
       }),
     ]);
     expect(asked).toEqual(['chart grafana', 'render grafana@13.8.0', 'render grafana@13.7.0']);
@@ -800,7 +822,7 @@ describe('a chart that is behind', () => {
     expect(records.map((record) => [record.to, record.seen, record.move])).toEqual([
       ['chart grafana 13.7.0', '2026-11-10T04:30:00Z', 1],
       ['chart grafana 13.8.0', '2026-11-11T04:30:00Z', undefined],
-      ['chart grafana 13.9.0', '2026-11-14T04:30:00Z', undefined],
+      ['chart grafana 13.9.0', '2026-11-18T04:30:00Z', undefined],
     ]);
   });
 
@@ -816,8 +838,6 @@ describe('a chart that is behind', () => {
       to: { kind: 'chart', chart: 'grafana', version: '14.3.1', major: true },
       major: true,
       lane: 'worker',
-      // The major's days, which its first release was held for, though 14.3.1 is a routine update on that major.
-      days: POLICY.waits.major,
     });
     // Its record says so, sealed, for a reader to hold the public move to.
     expect(major.records.find((record) => record.move === 1)).toMatchObject({
@@ -831,46 +851,7 @@ describe('a chart that is behind', () => {
     expect(waiting.listing.counts.waiting).toBe(1);
   });
 
-  it('moves across a major at its newest release a week old once its first is a fortnight old, as #1338 should have', async () => {
-    // The prometheus chart at 30.0.1, its next major's releases as the daily scan first saw them, at 22:00.
-    const pin = chartTarget({
-      key: 'chart prometheus quay.io/prometheus/prometheus',
-      name: 'prometheus',
-      chart: { ...CHART, chart: 'prometheus', version: '30.0.1', release: 'prometheus' },
-    });
-    const published: Record<string, string> = {
-      '31.0.0': '2026-11-26T09:27:10Z',
-      '31.0.1': '2026-12-01T19:36:44Z',
-      '31.0.2': '2026-12-02T14:41:23Z',
-    };
-    const renders = Object.fromEntries(Object.keys(published).map((version) => [`prometheus@${version}`, RENDERED]));
-    const listings: [string, string | undefined][] = [];
-    let last: StateRoutine[] | undefined;
-    for (let day = Date.parse('2026-11-26T22:00:00Z'); day <= Date.parse('2026-12-11T22:00:00Z'); day += DAY) {
-      const versions = [
-        '30.0.1',
-        ...Object.keys(published).filter((version) => Date.parse(published[version] ?? '') < day),
-      ];
-      const charts = { prometheus: versions.map((version) => ({ version, created: ago(400, day) })) };
-      // By the policy's own table: a major's first release 14 days, then its newest that has waited 7.
-      const policy = { waits: WAITS, leave: [] };
-      const scan = await listed({ targets: [pin], charts, renders, policy, ...(last ? { last } : {}) }, day);
-      const [move] = scan.routine;
-      listings.push([
-        new Date(day).toISOString().slice(0, 10),
-        move?.to?.kind === 'chart' ? move.to.version : undefined,
-      ]);
-      last = scan.records;
-    }
-    // On 3 December, when #1338 opened at 31.0.0, the major's first release was a week old: nothing of it is listed
-    // until that is a fortnight old, and then the move is to 31.0.2, which fixed it and is a week old by then.
-    expect(listings.filter(([, version]) => version)).toEqual([
-      ['2026-12-10', '31.0.2'],
-      ['2026-12-11', '31.0.2'],
-    ]);
-  });
-
-  it('takes a major once its first release has waited a major’s days, at the newest that has waited its own', async () => {
+  it('takes a major at its newest release that has waited, as any release', async () => {
     const world = (waited: number[]): World => ({
       targets: [chartTarget()],
       charts: { grafana: ['13.2.7', '14.0.0', '14.0.1', '14.0.2'].map((version) => ({ version, created: ago(400) })) },
@@ -885,7 +866,7 @@ describe('a chart that is behind', () => {
       })),
     });
     expect((await listed(world([6.9, 5, 2]))).routine).toEqual([]);
-    expect((await listed(world([7, 5, 2]))).routine[0]?.to).toMatchObject({ version: '14.0.1', major: true });
+    expect((await listed(world([8, 7, 2]))).routine[0]?.to).toMatchObject({ version: '14.0.1', major: true });
     // A major that releases faster than the wait still comes due, at whichever release has waited.
     expect((await listed(world([7, 2, 1]))).routine[0]?.to).toMatchObject({ version: '14.0.0', major: true });
   });
@@ -896,7 +877,7 @@ describe('a chart that is behind', () => {
       targets: [pin],
       charts: { grafana: ['13.2.7', '13.3.0'].map((version) => ({ version, created: ago(9) })) },
       renders: { 'grafana@13.3.0': RENDERED },
-      waited: 3,
+      waited: 7,
     });
     expect(found[0]).toMatchObject({ from: 'v13.2.7', to: { kind: 'chart', version: '13.3.0', major: false } });
     const big = '90071992547409930';
@@ -907,7 +888,7 @@ describe('a chart that is behind', () => {
         grafana: [`${big}1.0.0`, `${big}2.0.0`, `${big}.0.1`].map((version) => ({ version, created: ago(9) })),
       },
       renders: { [`grafana@${big}.0.1`]: RENDERED },
-      waited: 3,
+      waited: 7,
     });
     expect(next.routine[0]?.to).toMatchObject({ version: `${big}.0.1`, major: false });
   });
@@ -931,7 +912,7 @@ describe('a chart that is behind', () => {
     const { routine: found } = await listed({
       targets: [argocd],
       charts: { 'argo-cd': [{ version: '10.9.6', created: ago(4) }] },
-      waited: 4,
+      waited: 7,
       renders: { 'argo-cd@10.9.6': 'image: quay.io/argoproj/argocd:v3.6.2\n' },
     });
     expect(found[0]).toMatchObject({
@@ -949,7 +930,7 @@ describe('a chart that is behind', () => {
       label: `example/image:2.17.0@${digest('a')}`,
       pin: { file: 'deploy/base/telemetry/values.yaml', line: 5 },
     });
-    const { routine: found } = await listed({ targets: [valued], ...newer(5) });
+    const { routine: found } = await listed({ targets: [valued], ...newer(8) });
     expect(found).toEqual([
       expect.objectContaining({
         name: 'grafana: example/image',
@@ -1002,11 +983,11 @@ describe('k3s behind', () => {
     const world: World = {
       targets: [node],
       tags: { 'rancher/k3s': ['v1.37.1-k3s1', ...line.map((each) => `${each}-k3s1`)] },
-      k3s: Object.fromEntries(line.map((each, at) => [`${each}+k3s1`, { published: ago(3 - at * 0.5), images: [] }])),
+      k3s: Object.fromEntries(line.map((each, at) => [`${each}+k3s1`, { published: ago(7 - at * 0.5), images: [] }])),
     };
     expect((await listed(world)).routine[0]?.to).toEqual({ kind: 'k3s', release: 'v1.37.2+k3s1' });
     expect((await listed(world, NOW - 0.1 * DAY)).routine).toEqual([]);
-    // The same line a day on: the next release has waited too, and is the move.
+    // The same line half a day on: the next release has waited too, and is the move.
     expect((await listed(world, NOW + 0.5 * DAY)).routine[0]?.to).toEqual({ kind: 'k3s', release: 'v1.37.3+k3s1' });
   });
 
@@ -1081,7 +1062,7 @@ const direct = (specifier: string, version: string, packages: World['packages'])
 describe('a lockfile’s package that is behind', () => {
   it('is a direct dependency alone, moved to the newest release its range admits that has waited', async () => {
     const world = direct('^1.2.0', '1.2.0', {
-      'example-a': releases({ '1.2.0': 90, '1.3.0': 20, '1.4.0': 4, '1.5.0': 2, '2.0.0': 40, '1.6.0-beta.1': 30 }),
+      'example-a': releases({ '1.2.0': 90, '1.3.0': 20, '1.4.0': 8, '1.5.0': 2, '2.0.0': 40, '1.6.0-beta.1': 30 }),
     });
     const { routine: found, asked } = await listed(world);
     expect(found).toEqual([
@@ -1093,27 +1074,23 @@ describe('a lockfile’s package that is behind', () => {
         major: false,
         lane: 'worker',
         lockfile: true,
-        // The days its release was held, as the listing gives them: nothing works them out from the move.
-        days: POLICY.waits.other,
       }),
     ]);
     // Neither pnpm itself, which mise pins, nor a package no importer names is asked for.
     expect(asked).toEqual(['versions example-a']);
   });
 
-  it('waits three days, and pnpm’s own wait where that is longer', async () => {
+  it('waits seven days, and pnpm’s own wait where that is longer', async () => {
     const world = (days: number, minimumReleaseAge?: number): World => ({
       ...direct('^1.2.0', '1.2.0', { 'example-a': releases({ '1.2.0': 90, '1.3.0': days }) }),
       ...(minimumReleaseAge === undefined ? {} : { minimumReleaseAge }),
     });
-    expect((await listed(world(2.99))).routine).toEqual([]);
-    expect((await listed(world(3))).routine).toHaveLength(1);
+    expect((await listed(world(6.99))).routine).toEqual([]);
+    expect((await listed(world(7))).routine).toHaveLength(1);
     // npm's day is the registry's, not the scan's first sight: the slack of a scan that starts early is not taken off.
-    expect(
-      (await listed({ ...world(2.99), policy: { ...POLICY, waits: { ...POLICY.waits, slackHours: 2 } } })).routine,
-    ).toEqual([]);
-    expect((await listed(world(4, 5 * 1440))).routine).toEqual([]);
-    expect((await listed(world(5, 5 * 1440))).routine).toHaveLength(1);
+    expect((await listed(world(7 - 1 / 24))).routine).toEqual([]);
+    expect((await listed(world(8, 10 * 1440))).routine).toEqual([]);
+    expect((await listed(world(10, 10 * 1440))).routine).toHaveLength(1);
   });
 
   it('takes a release outside its range only when the range admits nothing newer: a major, after a week', async () => {
@@ -1123,9 +1100,9 @@ describe('a lockfile’s package that is behind', () => {
       to: { kind: 'version', versions: ['2.1.0'] },
       major: true,
     });
-    // The major's first release has waited its week, and its newest its own three days: the newest is the move.
+    // The major's newest still inside its wait: the move is to the newest that has waited.
     expect((await listed(world(3))).routine[0]).toMatchObject({
-      to: { kind: 'version', versions: ['2.1.0'] },
+      to: { kind: 'version', versions: ['2.0.0'] },
       major: true,
     });
     // Below 1.0 a new minor is outside a caret range, and so is anything past a tilde's minor or an exact version.
@@ -1142,29 +1119,26 @@ describe('a lockfile’s package that is behind', () => {
     expect((await listed(exact)).routine[0]?.major).toBe(true);
   });
 
-  it('moves across a major only once its first release has waited a major’s days, at its newest that has waited', async () => {
+  it('moves across a major at its newest release that has waited, as any release', async () => {
     const world = (versions: Record<string, number>) =>
       direct('^1.2.0', '1.2.0', { 'example-a': releases({ '1.2.0': 90, ...versions }) });
-    // The first release's week has not passed: nothing of the major, however old a later one.
+    // No release of the major has waited: nothing of it.
     expect((await listed(world({ '2.0.0': 6.9 }))).routine).toEqual([]);
-    // It has: the move is to the newest release that has waited its own days, so a fix that followed in time is taken
-    // with the major, and one still inside its days is not waited for.
+    // The move is to the newest release that has waited, so a fix that followed in time is taken with the major, and
+    // one still inside its wait is not waited for.
     expect((await listed(world({ '2.0.0': 8, '2.0.1': 2 }))).routine[0]?.to).toEqual({
       kind: 'version',
       versions: ['2.0.0'],
     });
-    expect((await listed(world({ '2.0.0': 8, '2.0.1': 3 }))).routine[0]?.to).toEqual({
+    expect((await listed(world({ '2.0.0': 8, '2.0.1': 7 }))).routine[0]?.to).toEqual({
       kind: 'version',
       versions: ['2.0.1'],
     });
     // A major with one release, as @simplewebauthn/browser's 14.0.0, moves once it has waited its week.
     expect((await listed(world({ '2.0.0': 7 }))).routine[0]?.to).toEqual({ kind: 'version', versions: ['2.0.0'] });
-    // The move's days are the major's, which it was held for.
-    expect((await listed(world({ '2.0.0': 7 }))).routine[0]?.days).toBe(POLICY.waits.major);
     // A major that releases faster than the wait comes due all the same, at the newest that has waited.
     const busy = { '2.0.0': 14, '2.0.1': 11, '2.0.2': 8, '2.0.3': 5, '2.0.4': 2 };
-    expect((await listed(world({ ...busy, '2.0.0': 6.9 }))).routine).toEqual([]);
-    expect((await listed(world(busy))).routine[0]?.to).toEqual({ kind: 'version', versions: ['2.0.3'] });
+    expect((await listed(world(busy))).routine[0]?.to).toEqual({ kind: 'version', versions: ['2.0.2'] });
     // A newer major still settling leaves the move on the last major that has.
     expect((await listed(world({ '2.0.0': 30, '2.1.0': 10, '3.0.0': 2 }))).routine[0]?.to).toEqual({
       kind: 'version',
@@ -1278,11 +1252,11 @@ describe('a lockfile’s package that is behind', () => {
   });
 
   it('names nothing of it in moves.json, the table or the log, and keeps what is withheld in the state', async () => {
-    const world = direct('^1.2.0', '1.2.0', { 'example-a': releases({ '1.2.0': 90, '1.4.0': 4 }) });
+    const world = direct('^1.2.0', '1.2.0', { 'example-a': releases({ '1.2.0': 90, '1.4.0': 8 }) });
     world.files = {
       'pnpm-lock.yaml': (world.files?.['pnpm-lock.yaml'] ?? '').replaceAll('example-a', 'example-secret'),
     };
-    world.packages = { 'example-secret': releases({ '1.2.0': 90, '1.4.0': 4, '1.5.0': 1 }) };
+    world.packages = { 'example-secret': releases({ '1.2.0': 90, '1.4.0': 8, '1.5.0': 1 }) };
     const { list, records, lines, listing, context } = await listed(world);
     const file = movesFile(list, context, '19234567890');
     const said = [JSON.stringify(file), ...table(file), ...lines, summary(listing, POLICY, { made: 1, kept: 0 })].join(
@@ -1358,7 +1332,7 @@ describe('a lockfile’s package that is behind', () => {
 
 describe('the listing never fails the run', () => {
   const world = (): World => ({
-    ...direct('^1.2.0', '1.2.0', { 'example-a': releases({ '1.2.0': 90, '1.4.0': 4 }) }),
+    ...direct('^1.2.0', '1.2.0', { 'example-a': releases({ '1.2.0': 90, '1.4.0': 8 }) }),
     targets: [
       LOCKFILE,
       PINNED,
@@ -1366,7 +1340,7 @@ describe('the listing never fails the run', () => {
     ],
     tags: { 'example/image': ['2.17.0', '2.18.1'], 'example/other': ['1.0.0', '1.1.0'] },
     digests: { 'example/image:2.18.1': digest('b'), 'example/other:1.1.0': digest('c') },
-    waited: 5,
+    waited: 8,
   });
 
   it('costs a pin whose lookup fails its move alone, with one warning for its source and no package named', async () => {
@@ -1393,15 +1367,15 @@ describe('the listing never fails the run', () => {
     const faulty = await listed({ ...undated, last: first.records, down: ['tags example/image'] }, NOW + DAY);
     expect(faulty.routine).toEqual([]);
     expect(faulty.records).toEqual(first.records);
-    const third = await listed({ ...undated, last: faulty.records }, NOW + 3 * DAY);
-    expect(third.routine).toHaveLength(1);
+    const seventh = await listed({ ...undated, last: faulty.records }, NOW + 7 * DAY);
+    expect(seventh.routine).toHaveLength(1);
   });
 
-  it('lists nothing while the policy sets no wait, or the sources cannot date a release', async () => {
+  it('lists nothing without the policy’s listing, or where the sources cannot date a release', async () => {
     const none = await listed({ ...world(), policy: undefined });
     expect(none.routine).toEqual([]);
     expect(none.asked).toEqual([]);
-    expect(summary(none.listing, undefined, { made: 0, kept: 0 })).toContain('sets no wait');
+    expect(summary(none.listing, undefined, { made: 0, kept: 0 })).toContain('so none is listed');
     // Sources that list no package's releases: the scan's own, before it could.
     const { versions: _, ...undated } = sourcesOf(world()).sources;
     const judged = await assess(
@@ -1429,63 +1403,57 @@ describe('the listing never fails the run', () => {
   it('says what it read in counts alone', async () => {
     const { listing } = await listed(world());
     expect(summary(listing, POLICY, { made: 7, kept: 3 })).toBe(
-      "Routine moves: 3 pins read, 3 behind and listed, 0 waiting for a release to be 3 days old (a major's first 7), 0 left alone, 0 not read. Lookups: 7 made, 3 of them answered from the day's.",
+      "Routine moves: 3 pins read, 3 behind and listed, 0 waiting for a release to be 7 days old, 0 left alone, 0 not read. Lookups: 7 made, 3 of them answered from the day's.",
     );
   });
 });
 
 describe('a move once listed stands', () => {
-  // The day the policy's waits grow, a routine update the last run listed is younger than the new wait: it stays
-  // listed, so no pull request is taken back and opened again.
-  const longer: Policy = { waits: { ...POLICY.waits, other: 7, major: 14 }, leave: [] };
+  // A routine update the last run listed stays listed though today's count would not list it (a wait that grew, a
+  // registry's day that moved), so no pull request is taken back and opened again.
+  const listedBy = (records: StateRoutine[]) => records.map((record) => ({ ...record, move: 1 }));
 
-  it('keeps a package’s update the last run listed, though it has not waited the longer days', async () => {
+  it('keeps a package’s update the last run listed, though it has not waited', async () => {
     const world = direct('^1.2.0', '1.2.0', { 'example-a': releases({ '1.2.0': 90, '1.3.0': 4 }) });
     const before = await listed(world);
-    expect(before.routine).toHaveLength(1);
-    const last = recorded(before.records, before.routine);
-    expect(last.map((record) => record.move)).toEqual([1]);
-    expect((await listed({ ...world, policy: longer, last }, NOW + DAY)).routine[0]?.to).toEqual({
+    expect(before.routine).toEqual([]);
+    expect((await listed({ ...world, last: listedBy(before.records) }, NOW + DAY)).routine[0]?.to).toEqual({
       kind: 'version',
       versions: ['1.3.0'],
     });
-    // One the last run did not list waits the longer days, from that state or none.
-    const unlisted = before.records.map(({ move: _, ...record }) => record);
-    expect((await listed({ ...world, policy: longer, last: unlisted }, NOW + DAY)).routine).toEqual([]);
-    expect((await listed({ ...world, policy: longer }, NOW + DAY)).routine).toEqual([]);
+    // One the last run did not list waits, from that state or none.
+    expect((await listed({ ...world, last: before.records }, NOW + DAY)).routine).toEqual([]);
+    expect((await listed(world, NOW + DAY)).routine).toEqual([]);
   });
 
-  it('keeps an image’s update at the digest it was listed at, and a major’s inside its first release’s days', async () => {
+  it('keeps an image’s update at the digest it was listed at', async () => {
     const tagged = { targets: [PINNED], ...newer(4) };
     const before = await listed(tagged);
-    const [move] = before.routine;
-    expect(move?.to).toMatchObject({ kind: 'image', tag: '2.18.1' });
-    const last = recorded(before.records, before.routine);
-    const after = await listed({ ...tagged, waited: undefined, policy: longer, last }, NOW + DAY);
-    expect(after.routine[0]?.to).toEqual(move?.to);
+    expect(before.routine).toEqual([]);
+    const after = await listed(
+      {
+        ...tagged,
+        waited: undefined,
+        digests: { 'example/image:2.18.1': digest('c') },
+        last: listedBy(before.records),
+      },
+      NOW + DAY,
+    );
+    expect(after.routine[0]?.to).toEqual({ kind: 'image', tag: '2.18.1', digest: digest('b') });
     expect(after.listing.waits).toBeUndefined();
-    const major = direct('^1.2.0', '1.2.0', { 'example-a': releases({ '1.2.0': 90, '2.0.0': 8, '2.0.1': 4 }) });
-    const listedMajor = await listed(major);
-    expect(listedMajor.routine[0]?.to).toEqual({ kind: 'version', versions: ['2.0.1'] });
-    const kept = recorded(listedMajor.records, listedMajor.routine);
-    expect((await listed({ ...major, policy: longer, last: kept }, NOW + DAY)).routine[0]?.to).toEqual({
-      kind: 'version',
-      versions: ['2.0.1'],
-    });
   });
 
-  it('gives way to a newer release once that has waited its own days', async () => {
+  it('gives way to a newer release once that has waited', async () => {
     const world = direct('^1.2.0', '1.2.0', {
       'example-a': releases({ '1.2.0': 90, '1.3.0': 5, '1.4.0': 1 }),
     });
     const before = await listed(world);
-    expect(before.routine[0]?.to).toEqual({ kind: 'version', versions: ['1.3.0'] });
-    const last = recorded(before.records, before.routine);
-    expect((await listed({ ...world, policy: longer, last }, NOW + 5.9 * DAY)).routine[0]?.to).toEqual({
+    const last = listedBy(before.records.filter((record) => record.to === 'version 1.3.0'));
+    expect((await listed({ ...world, last }, NOW + 5.9 * DAY)).routine[0]?.to).toEqual({
       kind: 'version',
       versions: ['1.3.0'],
     });
-    expect((await listed({ ...world, policy: longer, last }, NOW + 6 * DAY)).routine[0]?.to).toEqual({
+    expect((await listed({ ...world, last }, NOW + 6 * DAY)).routine[0]?.to).toEqual({
       kind: 'version',
       versions: ['1.4.0'],
     });

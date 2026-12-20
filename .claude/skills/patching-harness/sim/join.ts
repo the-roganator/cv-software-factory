@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { gunzipSync } from 'node:zlib';
 import { FakeGitHub, MARTIN } from './github/index.ts';
 import { checkMs } from './orchestrator/checks.ts';
 import type { RunProcess } from './orchestrator/line.ts';
@@ -324,7 +325,10 @@ function worldPort(world: World): OrchestratorWorld {
     },
     publishImage: (image: BuiltImage) => {
       const base = image.base ? contentsOf(image.base) : undefined;
-      const node = (image.base && nodeOf(world, image.base)) || attestedNode(world, image.image) || '';
+      const node =
+        (image.base && (nodeOf(world, image.base) ?? nodeInLayers(world, image.base))) ||
+        attestedNode(world, image.image) ||
+        '';
       const contents: Contents = {
         ...(base?.os ? { os: base.os } : {}),
         results: [
@@ -356,6 +360,41 @@ function worldPort(world: World): OrchestratorWorld {
       return made.digest;
     },
   };
+}
+
+/** Where Node's own builds name their release, in the binary: `process.release`'s URL. */
+const RELEASE_URL = /https:\/\/nodejs\.org\/download\/release\/v(\d+\.\d+\.\d+)\//;
+
+/**
+ * The Node a base image runs where its configuration names none (distroless's): the release its `bin/node` names, in
+ * the last of its layers the world holds that has one, as the scan's `nodeInImage` reads it. A build on that base runs
+ * that Node, whatever the image of ours built before it ran.
+ */
+export function nodeInLayers(world: World, reference: string): string | undefined {
+  const digest = world.digestOf(reference);
+  const manifest = digest && world.platformManifest(digest);
+  const layers = ((manifest ? world.manifest(manifest)?.json : undefined)?.layers ?? []) as {
+    digest?: string;
+    mediaType?: string;
+  }[];
+  for (const layer of [...layers].reverse()) {
+    const bytes = layer.digest ? world.blobs.get(layer.digest) : undefined;
+    if (!bytes) continue;
+    const tar = /gzip$/.test(layer.mediaType ?? '') ? gunzipSync(bytes) : bytes;
+    // Each entry: a 512-byte header (its name, then its size in octal at 124), its bytes, padded to 512.
+    for (let at = 0; at + 512 <= tar.length; ) {
+      const header = tar.subarray(at, at + 512);
+      if (header.every((byte) => byte === 0)) break;
+      const name = header.subarray(0, 100).toString('utf8').replace(/\0.*$/s, '');
+      const size = Number.parseInt(header.subarray(124, 136).toString('utf8').replace(/\0.*$/s, '').trim() || '0', 8);
+      if (/(^|\/)bin\/node$/.test(name)) {
+        const found = RELEASE_URL.exec(tar.subarray(at + 512, at + 512 + size).toString('latin1'))?.[1];
+        if (found) return found;
+      }
+      at += 512 + Math.ceil(size / 512) * 512;
+    }
+  }
+  return undefined;
 }
 
 /**

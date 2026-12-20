@@ -62,6 +62,12 @@ export const STORED = ['electron-to-chromium', 'caniuse-lite'] as const;
  */
 const HELD_LIMIT_MIN = 30;
 
+/**
+ * How long 37's and 38's runs watch: the campaign's two hours and one more, as their pull request carries the day's
+ * other lockfile moves, and the image built from its merge is deployed by a pull request of its own.
+ */
+const FIX_LIMIT_MIN = 180;
+
 /** Which of young.ts's reads gives the test's line, and its title, as TESTS.md has it. */
 const READS = {
   held: { test: '35', title: 'a routine update younger than the wait is held' },
@@ -123,7 +129,7 @@ export async function runYoung(options: YoungOptions & { store: Database; say?: 
     ...(options.edit ? { edit: options.edit } : {}),
     ...(pick.side === 'fix' ? { young: pick } : {}),
     say,
-    limitMin: options.limitMin ?? (pick.side === 'held' ? HELD_LIMIT_MIN : 120),
+    limitMin: options.limitMin ?? (pick.side === 'held' ? HELD_LIMIT_MIN : pick.side === 'fix' ? FIX_LIMIT_MIN : 120),
     ...(options.root ? { root: options.root } : {}),
   });
   const verdict = await readYoung(run, pick);

@@ -95,6 +95,19 @@ pull request as Dependabot, so the harness's forgery of them is opened by the Ap
 Here the forge works out each change (`--dry-run`), Dependabot makes it and opens it (`scenarios/dependabot-forged.ts`,
 an app run of the two, in about two minutes), and the gate must hold it for the commit the calls moved to.
 
+**Dependabot's kept pull requests.** Test 22 stands on two pull requests a reset keeps on the factory copy
+(`DEPENDABOT_KEEP_FACTORY`), which the simulation's Dependabot keeps from the start (`scenarios/dependabot-kept.ts`):
+Postgres's image, one line of its StatefulSet, made on `main` to the newest release of the pin's line the world's
+registry holds, as the copy's `dependabot.yml` asks; and Playwright's group, kept as it is on a base from before the
+baseline, as the real one is: an older baseline of the copy's (the real commit under Dependabot's own merged change of
+that group, its names put through `rename.pl`), with that change on it. Its two hundred files are lines `main` never
+has every one of, and Dependabot answers nothing asked of it.
+
+**A test's own baseline.** X2 stands on `STAGED_EXTRA=x2`, which `simBaseline({ staged, unstaged })` builds from the
+harness's built baseline. Its world is the shared baseline's recording, which answers every npm request ejs's move
+makes, but whose advisories hold none of ejs's, as that baseline has no ejs: the two the staged patch names are put
+in, as Trivy's database has them (`scenarios/factory-X2.test.ts`).
+
 ## The contract between the parts
 
 These are fixed; a part changes one only in step with the others.

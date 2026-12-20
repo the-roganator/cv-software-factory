@@ -29,8 +29,7 @@ import {
   withoutDependabot,
 } from '../../bin/decide.ts';
 import { BIN, STATE } from '../../bin/paths.ts';
-import type { Test } from '../../core/catalogue.ts';
-import { TESTS } from '../../core/catalogue.ts';
+import { TESTS, type Test } from '../../core/catalogue.ts';
 import { observer } from '../../core/observe.ts';
 import { fileOf, pinWatchNames, type Scan, type State, scanNeeds } from '../../core/state.ts';
 import { folded, printed, verdict } from '../../core/verdict.ts';

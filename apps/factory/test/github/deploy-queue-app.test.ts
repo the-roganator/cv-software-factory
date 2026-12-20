@@ -90,14 +90,17 @@ const queue = (over: Partial<MergeQueue> = {}): MergeQueue => ({
 });
 
 /** The worker's queue of the app's deploy, against main's commits since the one deployed. */
-function harness(commits: Merged[], o: { verdict?: ReviewVerdict; queued?: MergeQueue } = {}) {
+function harness(
+  commits: Merged[],
+  o: { verdict?: ReviewVerdict; queued?: MergeQueue; unlinked?: () => boolean } = {},
+) {
   const pulls = (c: Merged) => [
     {
       number: c.number,
       title: c.title ?? 'x',
       draft: false,
       user: { id: c.user ?? APP_USER },
-      labels: [{ name: 'pin' }],
+      labels: [{ name: c.ref === APP.branch ? 'deploy: local' : 'pin' }],
       head: { ref: c.ref ?? 'fix/thing', sha: `${c.sha.slice(0, 39)}f`, repo: { full_name: REPO } },
       base: { ref: 'main' },
       body: c.body ?? null,
@@ -147,7 +150,11 @@ function harness(commits: Merged[], o: { verdict?: ReviewVerdict; queued?: Merge
       }),
     },
     ...commits.flatMap((c) => [
-      { method: 'GET', path: `/repos/${REPO}/commits/${c.sha}/pulls`, answer: () => ({ body: pulls(c) }) },
+      {
+        method: 'GET',
+        path: `/repos/${REPO}/commits/${c.sha}/pulls`,
+        answer: () => ({ body: o.unlinked?.() ? [] : pulls(c) }),
+      },
       {
         method: 'GET',
         path: reviewRunsPath(REPO, `${c.sha.slice(0, 39)}f`),
@@ -181,7 +188,13 @@ function harness(commits: Merged[], o: { verdict?: ReviewVerdict; queued?: Merge
 const MOVES = [
   move('3'.repeat(40), 11),
   // The deploy watch's own deploy, merged between: it moves only the deploy's pin.
-  { sha: '4'.repeat(40), number: 12, ref: APP.branch, title: 'chore(deploy): run 1111111 on the local cluster' },
+  {
+    sha: '4'.repeat(40),
+    number: 12,
+    ref: APP.branch,
+    title: 'chore(deploy): run 1111111 on the local cluster',
+    rule: 'exact-pin',
+  } as Merged,
   move('5'.repeat(40), 13, { rule: 'major' }),
 ];
 
@@ -203,6 +216,28 @@ describe("the worker's queue of the app's deploy", () => {
       await pass();
       expect(enqueued, JSON.stringify(other)).toEqual([]);
     }
+  });
+
+  it('waits when a merge from the deploy branch is not a deploy the gate passed as an exact pin', async () => {
+    const [first, deploy, last] = MOVES as [Merged, Merged, Merged];
+    for (const other of [
+      { ...deploy, rule: 'held' as const },
+      { ...deploy, title: 'feat(api): anything' },
+    ]) {
+      const { pass, enqueued } = harness([first, other, last]);
+      await pass();
+      expect(enqueued, JSON.stringify(other)).toEqual([]);
+    }
+  });
+
+  it('reads again a commit GitHub has not yet linked to its pull request, and adds it once it has', async () => {
+    let linked = false;
+    const { pass, enqueued } = harness(MOVES, { unlinked: () => !linked });
+    await pass();
+    expect(enqueued).toEqual([]);
+    linked = true;
+    await pass();
+    expect(enqueued).toEqual([[NUMBER, HEAD]]);
   });
 
   it('waits when the gate’s rule for its head is anything but exact-pin', async () => {

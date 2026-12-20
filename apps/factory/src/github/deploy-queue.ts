@@ -863,41 +863,47 @@ const MERGED_PULLS = z.array(
 );
 const COMMIT_MESSAGE = z.object({ message: z.string() });
 
+/** What a commit of main's is to the app's deploy: one the worker deploys by itself, or why not, and whether that is final. */
+type Judgement = { move: boolean } | { why: string; final: boolean };
+
 /**
- * Why a commit of a repository's main is not one the worker deploys by itself, or undefined when it is: the squash of
- * the deploy watch's own pull request, which moves only the deploy's pins, or of a move of the App's, as the pin queue
- * reads its own (`pinPullWait`), carrying the scan's mark of the moves it makes (`namedBy`), and passed by the gate as
- * a move at the head it merged at. Anything else, the line's fix, a release or Martin's own, is not.
+ * Whether a commit of a repository's main is one the worker deploys by itself: the squash of the deploy watch's own
+ * pull request, which the gate passed as an exact pin, or of a move of the App's, as the pin queue reads its own
+ * (`pinPullWait`), carrying the scan's mark of the moves it makes (`namedBy`), and passed by the gate as a move; each at
+ * the head it merged at. Anything else, the line's fix, a release or Martin's own, is not. A refusal is final only once
+ * GitHub has said whose merge it is and the gate's verdict there: until then it may yet be read otherwise.
  */
-async function notAMove(github: GitHub, target: DeployTarget, sha: string): Promise<string | undefined> {
+async function judgeCommit(github: GitHub, target: DeployTarget, sha: string, message: string): Promise<Judgement> {
   const { repo } = target;
   const short = sha.slice(0, 7);
   const pulls = await github.read(repo, `/repos/${repo}/commits/${sha}/pulls`, MERGED_PULLS);
   const pull = pulls.find((p) => p.merged_at && p.merge_commit_sha === sha && p.base.ref === 'main');
-  if (!pull) return `${short} is no pull request's merge`;
-  if (pull.user?.id === APP_USER && pull.head.repo?.full_name === repo && pull.head.ref === target.branch) return;
-  const notOne = pinPullWait(repo, pull);
-  if (notOne) return `${short} is #${pull.number}, not a move of the App's: ${notOne.why}`;
-  if (!namedBy(pull.body)) return `${short} is #${pull.number}, which names no move of the scan's`;
+  if (!pull) return { why: `${short} is no pull request's merge yet`, final: false };
+  const deploy = pull.head.ref === target.branch && deployPullWait(target, pull) === undefined && deployCommit(message);
+  const notOne = deploy ? undefined : pinPullWait(repo, pull);
+  if (notOne) return { why: `${short} is #${pull.number}, not a move of the App's: ${notOne.why}`, final: true };
+  if (!deploy && !namedBy(pull.body)) return { why: `${short} is #${pull.number}, which names no move`, final: true };
   const head = pull.head.sha;
   const runs = await github.read(repo, reviewRunsPath(repo, head), REVIEW_RUNS);
   const judged = { head, ...verdictOf(pull.number, head, reviewCheckOf(listedReviews(runs), head)) };
-  const gate = verdictWait(judged, head, MOVE_RULES);
-  return gate && `${short} is #${pull.number}, which the gate did not pass as a move: ${gate.why}`;
+  const gate = verdictWait(judged, head, deploy ? ['exact-pin'] : MOVE_RULES);
+  if (gate)
+    return { why: `${short} is #${pull.number}, which the gate did not pass: ${gate.why}`, final: !!judged.judged };
+  return { move: !deploy };
 }
 
 /**
- * Whether the app's deploy pull request deploys only moves of the App's (`notAMove`), at the head the queue would add:
+ * Whether the app's deploy pull request deploys only moves of the App's (`judgeCommit`), at the head the queue would add:
  * every commit from the one deployed to the one it runs, as the deploy watch last proposed them (`DeployProposals`),
  * and its head's own commit saying it runs that one. A range not read whole, or one whose ends are not known, waits;
- * so does one that deploys nothing but the watch's own deploys. What a merged commit is never changes, so each is read
- * once (`known`).
+ * so does one that deploys nothing but the watch's own deploys. What a merged commit is never changes, so each is kept
+ * once it is known (`known`).
  */
 export async function movesOnlyWait(
   deps: Pick<DeployQueueDependencies, 'github' | 'proposals'>,
   target: DeployTarget,
   pull: QueuePull,
-  known: Map<string, string | undefined>,
+  known: Map<string, Judgement>,
 ): Promise<QueueWait | undefined> {
   const { github, proposals } = deps;
   const { repo } = target;
@@ -915,10 +921,10 @@ export async function movesOnlyWait(
   if (commits.length < total) return wait(`it deploys ${total} commits, more than are read`);
   let moves = 0;
   for (const { sha, commit } of commits) {
-    if (!known.has(sha)) known.set(sha, await notAMove(github, target, sha));
-    const why = known.get(sha);
-    if (why) return wait(why);
-    if (!deployCommit(commit.message)) moves++;
+    const judged = known.get(sha) ?? (await judgeCommit(github, target, sha, commit.message));
+    if (!('why' in judged) || judged.final) known.set(sha, judged);
+    if ('why' in judged) return wait(judged.why);
+    if (judged.move) moves++;
   }
   return moves ? undefined : wait('it deploys no move');
 }
@@ -931,7 +937,7 @@ export function deployQueueWatch(deps: DeployQueueDependencies, target: DeployTa
   const state = queueState(deps, repo, 'deploy');
   // The app's carries only moves of the App's, or it is not the worker's to add: the factory's runs only what Martin
   // already merged, or what the worker merged within his level.
-  const known = new Map<string, string | undefined>();
+  const known = new Map<string, Judgement>();
   const carries =
     repo === FACTORY_REPOSITORY ? undefined : (pull: QueuePull) => movesOnlyWait(deps, target, pull, known);
 

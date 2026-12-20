@@ -76,6 +76,15 @@ export class Bare {
     }
   }
 
+  /** A commit's whole message, or undefined when there is no such commit. */
+  async message(commit: string): Promise<string | undefined> {
+    try {
+      return await this.git(['log', '-1', '--format=%B', commit]);
+    } catch {
+      return undefined;
+    }
+  }
+
   /** The workflow files at a commit, `.github/workflows/*.yml` and `*.yaml`, in GitHub's order. */
   async workflows(commit: string): Promise<string[]> {
     let listing: string;

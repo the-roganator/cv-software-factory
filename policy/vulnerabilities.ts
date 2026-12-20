@@ -107,13 +107,13 @@ export const EXCEPTIONS: Exception[] = [
 ];
 
 /**
- * A package or an image the scan lists no routine move for (apps/factory/src/vulnerabilities/routine.ts), and why: it
+ * A package or an image the scan lists no routine move for (apps/factory/src/vulnerabilities/kinds/wait.ts), and why: it
  * names one or the other. A finding's move of it is made as any other.
  */
 export type Left = {
   /** The repository it is left alone in, `owner/name`, or `all` for both. */
   repository: string;
-  /** Set, for a package, where only a move its manifest's range does not admit is left, and one within it is listed. */
+  /** Set, for a package, where only a move to another major is left, and one within its own is listed. */
   major?: true;
   /** Why the scan leaves it. */
   reason: string;

@@ -47,8 +47,7 @@
  *
  * Every run that passes writes `deadlines.json` beside it (`Handoff`): the results as uploaded, without their
  * descriptions (with them where an image was not read, since deadlines.ts then writes the SARIF), the list's targets, the excepted
- * results' keys and the repository's `minimumReleaseAge`, for deadlines.ts to give each open finding its deadline
- * before the upload.
+ * results' keys, for deadlines.ts to give each open finding its deadline before the upload.
  *
  * Trivy's cache is a new directory each run, or `--cache`'s, which the workflow keeps between runs for Trivy's analysis of
  * each layer, keyed by the layer's digest and Trivy's own analysers: a layer read once is not read and read again. The
@@ -1059,7 +1058,7 @@ export async function main(args: string[]): Promise<number> {
   // What deadlines.ts reads, before the upload: every run that passes, a proving run's too.
   writeFileSync(
     join(out, 'deadlines.json'),
-    JSON.stringify(handoff(repository ?? '', started, cache, checkout, outcome, exceptions.excepted)),
+    JSON.stringify(handoff(repository ?? '', started, cache, outcome, exceptions.excepted)),
   );
   if (upload) {
     // The file checked against the limits, as it was checked; none where an image was not read, since this run's
@@ -1081,8 +1080,6 @@ export interface Handoff {
   started: string;
   /** Trivy's cache, with the advisory database the scan checked. */
   cache: string;
-  /** pnpm's `minimumReleaseAge` in the scanned repository, in minutes, where it sets one. */
-  minimumReleaseAge?: number | undefined;
   /** Each result, merged, in the list's order, without its description, but where a target was not read. */
   findings: Finding[];
   /** The alert key (sarif.ts's `alertKey`) of each excepted result. */
@@ -1097,18 +1094,15 @@ export function handoff(
   repository: string,
   started: string,
   cache: string,
-  checkout: string,
   outcome: Outcome,
   excepted: Map<string, string>,
 ): Handoff {
-  const workspace = join(checkout, 'pnpm-workspace.yaml');
   // With an image not read, deadlines.ts writes the SARIF, rules and all, so the findings keep their descriptions.
   const whole = outcome.targets.some((target) => target.unread !== undefined);
   return {
     repository,
     started,
     cache,
-    minimumReleaseAge: existsSync(workspace) ? minimumReleaseAge(readFileSync(workspace, 'utf-8')) : undefined,
     findings: merge(outcome.findings).map(({ description, ...finding }) =>
       whole ? { ...finding, description } : finding,
     ),
@@ -1116,12 +1110,6 @@ export function handoff(
     targets: outcome.targets,
     kubeVersion: outcome.kubeVersion,
   };
-}
-
-/** pnpm's `minimumReleaseAge`, in minutes, from a `pnpm-workspace.yaml`, read as data. */
-export function minimumReleaseAge(workspace: string) {
-  const minutes = /^minimumReleaseAge:\s*['"]?(\d+)['"]?\s*(?:#.*)?$/m.exec(workspace)?.[1];
-  return minutes === undefined ? undefined : Number(minutes);
 }
 
 /**

@@ -177,45 +177,58 @@ describe('a package’s range', () => {
 describe('a package’s move', () => {
   const tools = (pnpm: Pnpm) => ({ pnpm, get: noRegistry, aside: mkdtempSync(join(tmpdir(), 'aside-')) });
 
-  it('runs pnpm update at every depth, with no scripts, when the range admits the target', async () => {
+  it('asks pnpm for exactly the target of a package a manifest names, a fix or not, and refuses one past it', async () => {
+    const move = { ecosystem: 'npm' as const, name: 'vitest', from: '5.0.5', to: '5.1.0', fixed: [['5.0.9']] };
     const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') });
     const { pnpm, runs } = fakePnpm((d) => writeFileSync(join(d, 'pnpm-lock.yaml'), LOCK('5.1.0', '4.2.1')));
-    await writePins(dir, { ecosystem: 'npm', name: 'vitest', from: '5.0.5', to: '5.1.0' }, tools(pnpm));
-    expect(runs).toEqual([['update', 'vitest', '--depth', 'Infinity']]);
-    // The range admitted it, so it is as it was: pnpm's own update moves it, as the app's own would.
-    expect(JSON.parse(read(dir, 'package.json')).devDependencies.vitest).toBe('^5.0.5');
-  });
-
-  it('asks pnpm for exactly the target of a routine update, and refuses one that ends past it or that no manifest names', async () => {
-    const routine = { ecosystem: 'npm' as const, name: 'vitest', from: '5.0.5', to: '5.1.0', routine: true };
-    const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') });
-    const { pnpm, runs } = fakePnpm((d) => writeFileSync(join(d, 'pnpm-lock.yaml'), LOCK('5.1.0', '4.2.1')));
-    await writePins(dir, routine, tools(pnpm));
+    await writePins(dir, move, tools(pnpm));
     expect(runs).toEqual([['update', 'vitest@5.1.0', '--depth', 'Infinity']]);
+    // The range admitted it, so it is as it was.
+    expect(JSON.parse(read(dir, 'package.json')).devDependencies.vitest).toBe('^5.0.5');
     // A pnpm that resolved a newer release all the same: the wait the scan gave the target is not that release's.
     const past = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') });
     const newer = fakePnpm((d) => writeFileSync(join(d, 'pnpm-lock.yaml'), LOCK('5.1.1', '4.2.1')));
-    await expect(writePins(past, routine, tools(newer.pnpm))).rejects.toThrow(
-      'pnpm resolved vitest to 5.1.1, past the 5.1.0 asked for: a routine update moves to the release the scan listed, and no further.',
-    );
-    // The same lockfile is a fix's move made: its target is a floor.
-    await writePins(
-      checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') }),
-      { ...routine, routine: false },
-      tools(newer.pnpm),
-    );
-    // sonic-boom is pino's, named by no manifest: pnpm takes no version for it, and the step does not ask.
-    const indirect = fakePnpm(() => {});
-    await expect(
-      writePins(
-        checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') }),
-        { ecosystem: 'npm', name: 'sonic-boom', from: '4.2.1', to: '4.2.2', routine: true },
-        tools(indirect.pnpm),
-      ),
-    ).rejects.toThrow(
-      /^No manifest names sonic-boom, and pnpm moves a package to an exact version only where one does/,
-    );
-    expect(indirect.runs).toEqual([]);
+    await expect(writePins(past, move, tools(newer.pnpm))).rejects.toMatchObject({
+      kind: 'resolved',
+      past: ['5.1.1'],
+      message:
+        'pnpm resolved vitest to 5.1.1, past the 5.1.0 asked for: a move goes to the release the scan listed, and no further.',
+    });
+  });
+
+  it('asks pnpm for no version of a package only a parent brings, and passes each copy at or past its own line’s fix', async () => {
+    const sonic = { ecosystem: 'npm' as const, name: 'sonic-boom', from: '4.2.1', to: '4.2.2' };
+    for (const [ends, fixed] of [
+      ['4.2.2', undefined],
+      ['4.3.1', [['4.2.2', '4.3.1']]],
+      ['4.4.0', [['4.2.2', '4.3.1']]],
+    ] as const) {
+      const { pnpm, runs } = fakePnpm((d) => writeFileSync(join(d, 'pnpm-lock.yaml'), LOCK('5.0.5', ends)));
+      const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') });
+      await writePins(dir, { ...sonic, ...(fixed ? { fixed } : {}) }, tools(pnpm));
+      expect(runs).toEqual([['update', 'sonic-boom', '--depth', 'Infinity']]);
+    }
+  });
+
+  it('holds the whole move for an override where a parent’s copy ends below its own line’s fix, of any advisory', async () => {
+    const sonic = { ecosystem: 'npm' as const, name: 'sonic-boom', from: '4.2.1', to: '4.2.2' };
+    for (const [ends, fixed, fix] of [
+      // Where pino admits nothing newer, short of the target, which stands for the fix where none is given.
+      ['4.2.1', undefined, '4.2.2'],
+      // Past the target, and short of the fix on the minor pnpm took.
+      ['4.3.0', [['4.2.2', '4.3.1']], '4.3.1'],
+      // A second advisory, fixed only later.
+      ['4.2.2', [['4.2.2'], ['4.2.3']], '4.2.3'],
+    ] as const) {
+      const { pnpm } = fakePnpm((d) => writeFileSync(join(d, 'pnpm-lock.yaml'), LOCK('5.0.5', ends)));
+      const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') });
+      const held = await writePins(dir, { ...sonic, ...(fixed ? { fixed } : {}) }, tools(pnpm)).catch((e) => e);
+      expect(held).toBeInstanceOf(PinsHeld);
+      expect(refusalOf(held)).toEqual({ kind: 'override' });
+      expect(held.message).toBe(
+        `sonic-boom stays at ${ends}, below its fix ${fix}: pino@10.4.0 admit no newer, so it needs an override in pnpm-workspace.yaml`,
+      );
+    }
   });
 
   /** pnpm's failure as the scan's run had it: the command line, then its report, drawn as a tree and wrapped. */
@@ -233,14 +246,14 @@ describe('a package’s move', () => {
     const lefthook = (lock: string) =>
       checkout({ 'package.json': MANIFEST('^5.0.5').replace('vitest', 'lefthook'), 'pnpm-lock.yaml': lock });
     const LEFTHOOK = LOCK('5.0.5', '4.2.1').replaceAll('vitest', 'lefthook');
-    const routine = { ecosystem: 'npm' as const, name: 'lefthook', from: '5.0.5', to: '6.0.0', routine: true };
-    const error = await writePins(lefthook(LEFTHOOK), routine, tools(failing)).catch((e) => e);
+    const move = { ecosystem: 'npm' as const, name: 'lefthook', from: '5.0.5', to: '6.0.0' };
+    const error = await writePins(lefthook(LEFTHOOK), move, tools(failing)).catch((e) => e);
     expect(error).toBeInstanceOf(PinsRefused);
     expect(error.message).toBe('pnpm refused lefthook@6.0.0: High-risk trust downgrade (possible package takeover)');
-    // A fix's move, whose target is a floor: the same guard of pnpm's, said the same way.
-    const fix = await writePins(lefthook(LEFTHOOK), { ...routine, routine: false }, tools(failing)).catch((e) => e);
-    expect(fix).toBeInstanceOf(PinsRefused);
-    expect(fix.message).toBe('pnpm refused lefthook: High-risk trust downgrade (possible package takeover)');
+    // A package only a parent brings: the same guard of pnpm's, said the same way.
+    const parents = { ...move, name: 'sonic-boom', from: '4.2.1', to: '4.2.2' };
+    const indirect = await writePins(lefthook(LEFTHOOK), parents, tools(failing)).catch((e) => e);
+    expect(indirect.message).toMatch(/^pnpm refused sonic-boom: High-risk trust downgrade/);
   });
 
   it('reads the last cause of any report of pnpm’s, joined where it was wrapped, and stops at its advice', () => {
@@ -277,7 +290,7 @@ describe('a package’s move', () => {
         'package.json': MANIFEST('^5.0.5').replace('vitest', 'lefthook'),
         'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1').replaceAll('vitest', 'lefthook'),
       });
-    const move = { ecosystem: 'npm' as const, name: 'lefthook', from: '5.0.5', to: '6.0.0', routine: true };
+    const move = { ecosystem: 'npm' as const, name: 'lefthook', from: '5.0.5', to: '6.0.0' };
     const pnpmSays = async (failure: unknown) => {
       const failing: Pnpm = async () => {
         throw failure;
@@ -364,21 +377,6 @@ describe('a package’s move', () => {
       tools(fakePnpm(() => {}).pnpm),
     );
     await expect(stale).rejects.toThrow('The lockfile has sonic-boom at 4.2.1, not at 5.0.1.');
-  });
-
-  it('holds for Martin when a parent’s range admits no fix: an override is his, in pnpm-workspace.yaml', async () => {
-    const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') });
-    // pnpm finds nothing pino admits: the lockfile is as it was.
-    const { pnpm } = fakePnpm(() => {});
-    // npm says the target came out long ago, so it is no young release that keeps the copy below it.
-    const get: Get = async () => Response.json({ time: { '5.0.2': '2024-01-01T00:00:00.000Z' } });
-    const move = { ecosystem: 'npm' as const, name: 'sonic-boom', from: '4.2.1', to: '5.0.2' };
-    const held = writePins(dir, move, { ...tools(pnpm), get });
-    await expect(held).rejects.toBeInstanceOf(PinsHeld);
-    await expect(held).rejects.toMatchObject({
-      path: 'pnpm-workspace.yaml',
-      message: 'sonic-boom stays at 4.2.1: pino@10.4.0 admit no 5.0.2, so it needs an override in pnpm-workspace.yaml',
-    });
   });
 
   it('writes nothing for a move already made, and refuses one the lockfile does not have', async () => {
@@ -1426,14 +1424,12 @@ ${LOCK('5.0.5', '4.2.1')}
     expect(runs).toEqual([]);
   });
 
-  it('gives a fix and a routine update no exclusion of their own', async () => {
-    for (const routine of [false, true]) {
-      const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') });
-      const { pnpm, runs } = fakePnpm((d) => writeFileSync(join(d, 'pnpm-lock.yaml'), LOCK('5.1.0', '4.2.1')));
-      // No registry: nothing is asked of npm.
-      await writePins(dir, { ...VITEST, ...(routine ? { routine } : {}) }, tools(pnpm));
-      expect(runs).toEqual([['update', routine ? 'vitest@5.1.0' : 'vitest', '--depth', 'Infinity']]);
-    }
+  it('gives a move no exclusion of its own', async () => {
+    const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') });
+    const { pnpm, runs } = fakePnpm((d) => writeFileSync(join(d, 'pnpm-lock.yaml'), LOCK('5.1.0', '4.2.1')));
+    // No registry: nothing is asked of npm.
+    await writePins(dir, VITEST, tools(pnpm));
+    expect(runs).toEqual([['update', 'vitest@5.1.0', '--depth', 'Infinity']]);
   });
 
   it('never tells pnpm a time to come: a scan’s time ahead of the clock is the clock’s', async () => {
@@ -1473,7 +1469,7 @@ ${LOCK('5.0.5', '4.2.1')}
       const lock = read(d, 'pnpm-lock.yaml');
       writeFileSync(
         join(d, 'pnpm-lock.yaml'),
-        args.includes('vitest') ? lock.replaceAll('5.0.5', '5.1.0') : lock.replaceAll('4.2.1', '4.3.0'),
+        args.includes('vitest@5.1.0') ? lock.replaceAll('5.0.5', '5.1.0') : lock.replaceAll('4.2.1', '4.3.0'),
       );
     }, Date.parse('2026-12-15T05:00:00Z'));
     await writePins(dir, VITEST, tools(pnpm));
@@ -1574,7 +1570,7 @@ describe('what the review sent back', () => {
     });
     const { pnpm, runs } = fakePnpm((d) => writeFileSync(join(d, 'pnpm-lock.yaml'), LOCK('5.1.0', '4.2.1')));
     await writePins(dir, { ecosystem: 'npm', name: 'vitest', from: '5.0.5', to: '5.1.0' }, tools(pnpm));
-    expect(runs).toEqual([['update', '--recursive', 'vitest', '--depth', 'Infinity']]);
+    expect(runs).toEqual([['update', '--recursive', 'vitest@5.1.0', '--depth', 'Infinity']]);
   });
 
   it('refuses a manifest the coder’s change adds that names a tarball, before pnpm runs', async () => {

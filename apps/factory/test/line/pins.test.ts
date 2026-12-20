@@ -334,8 +334,7 @@ describe('a dependency’s move on the line', () => {
     await justOne(workItem);
     await pass(); // the issue, and the planner
     await pass(); // Build: the pin step alone
-    // The pin step is told it is one, and holds the package to exactly its target.
-    expect(steps.requests[1]).toMatchObject({ agent: 'coder', move: { ...GRPC, routine: true }, pinsOnly: true });
+    expect(steps.requests[1]).toMatchObject({ agent: 'coder', move: GRPC, pinsOnly: true });
     const [applied] = github.acts.filter((a) => a.action === 'applyPatch');
     const { message } = (applied?.args ?? { message: '' }) as { message: string };
     expect(message.split('\n')[0]).toBe('chore(deps): move @grpc/grpc-js to 1.14.7');

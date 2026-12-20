@@ -5,11 +5,10 @@
  *
  * - **Before the coder** (`writePins`) it writes the move, commits it as the coder's starting point, and prints it as a
  *   patch for the line (`PatchCommit.pins`):
- *   - a package (`npm`): the range each manifest gives it moved to the target where it does not admit it, with the same
- *     operator, then `pnpm update <package>`, as of the scan's time and under the checkout's own seven days
- *     (`pnpmAsOf`). A copy its parents' ranges keep below the target needs an override in `pnpm-workspace.yaml`,
- *     Martin's file, so the work item waits for him (`PinsHeld`). A package at two versions (`1.0.0,2.0.0` to
- *     `1.0.1,2.0.3`) moves each copy to the target on its own line.
+ *   - a package (`npm`), as of the scan's time and under the checkout's own seven days (`pnpmAsOf`): one a manifest
+ *     names to exactly the target, its ranges moved to admit it; one only a parent brings by `pnpm update <package>`,
+ *     each copy then at its own line's fix or held for an override in `pnpm-workspace.yaml`, Martin's file
+ *     (`PinsHeld`). A package at two versions (`1.0.0,2.0.0` to `1.0.1,2.0.3`) moves copy by copy.
  *   - Node (`node`): `mise.toml`, `mise.lock`'s entry with each platform's checksum from Node's `SHASUMS256.txt`, and
  *     each `FROM` of a Node image. Not before the release is seven days old.
  *   - a base image (`docker`): each `FROM` of the image at `from`, given `to`, once the registry serves that digest
@@ -45,7 +44,7 @@ import {
   releasedAt,
   runsNode,
 } from '../../factory/src/vulnerabilities/registry.ts';
-import { compareVersions, numbersOf } from '../../factory/src/vulnerabilities/versions.ts';
+import { compareVersions, fixFor, lineOf, numbersOf } from '../../factory/src/vulnerabilities/versions.ts';
 import { git, gitInput } from './git.ts';
 
 export {
@@ -69,8 +68,8 @@ export interface Move {
   name: string;
   from: string;
   to: string;
-  /** A routine update, which no finding asks for: a package's moves to exactly `to`, where a fix takes it as a floor. */
-  routine?: boolean | undefined;
+  /** A package's fixed versions, one list for each advisory the move clears; absent, `to` stands for them. */
+  fixed?: readonly (readonly string[])[] | undefined;
 }
 
 const DAY_MS = 86_400_000;
@@ -187,7 +186,7 @@ export class PinsHeld extends Error {
   }
 }
 
-/** The kind of refusal the step gave, with the releases pnpm took past a routine update's target; else `other`. */
+/** The kind of refusal the step gave, with the releases pnpm took past a named package's target; else `other`. */
 export function refusalOf(error: unknown): { kind: RefusalKind; past?: readonly string[] } {
   if (error instanceof PinsHeld) return { kind: error.kind };
   if (!(error instanceof PinsRefused)) return { kind: 'other' };
@@ -395,12 +394,6 @@ export function admits(spec: string, version: string): boolean {
   return compareVersions(version, base) === 0;
 }
 
-/** The line a caret range keeps a version on: its major, or below 1.0 its minor. */
-const lineOf = (version: string) => {
-  const [major, minor] = numbersOf(version);
-  return major === '0' ? `0.${minor}` : major;
-};
-
 /** The same range, moved to a version: its operator kept, so it never admits a major the version does not need. */
 export const movedRange = (spec: string, version: string): string =>
   `${/^[\^~]?/.exec(spec.trim())?.[0] ?? ''}${version}`;
@@ -431,16 +424,21 @@ export function lockedEntries(lock: string): string[] {
   return [...entries].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
+/** The copies below the fix on their own line, each with that fix (`fixFor`), for every advisory. */
+const unfixed = (versions: readonly string[], fixed: readonly (readonly string[])[]) =>
+  versions.flatMap((version) =>
+    fixed.flatMap((each) => {
+      const fix = fixFor(version, each);
+      return fix !== undefined && compareVersions(version, fix) < 0 ? [{ version, fix }] : [];
+    }),
+  );
+
 /**
- * Moves a package: each manifest's range that does not admit the target first, then `pnpm update` at every depth. A
- * copy on the target's line (its major, or below 1.0 its minor), or the one the move names, that the parents' ranges
- * keep below the target holds the work item for an override; a copy on another line is no part of the move. Of
- * several targets, one on a line no copy is at is left while another has its copy to move.
- *
- * A fix's target is a floor: pnpm takes the newest release the range admits at or above it. A routine update's is
- * exact (`pnpm update <name>@<target>`), so a package no manifest names cannot have one, and one whose manifests'
- * copy (`importedVersions`) ends anywhere but the target is refused. A copy only a parent brings is no part of a
- * routine update; a fix holds for one, since every copy must leave the version its advisory names.
+ * Moves a package, as pnpm allows. One a manifest names moves to exactly the target (`pnpm update <name>@<to>`), each
+ * range that does not admit it moved first, and the manifests' copies (`importedVersions`) end there or the move is
+ * refused. One only a parent brings, pnpm moves to the newest release its parents admit (`pnpm update <name>`), and
+ * each copy on the move's own lines (the target's major, or below 1.0 its minor, or `from`) must reach its line's fix,
+ * or the work item waits for an override.
  */
 export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<void> {
   // A package at two versions: each copy to the target on its own line, the older line first.
@@ -465,26 +463,20 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<
   const before = await readFile(lockPath, 'utf8');
   const versions = lockedVersions(before, move.name);
   if (!versions.length) throw new PinsRefused(`The lockfile resolves no ${move.name}.`, 'other');
-  const itsOwn = (version: string) => version === move.from || lineOf(version) === lineOf(move.to);
-  const own = versions.filter(itsOwn);
-  // Already made: every copy is at the target or past it, or every copy of the move's own is, and there is one.
-  const there = (list: string[]) => list.every((v) => compareVersions(v, move.to) >= 0);
-  if (there(versions) || (own.length > 0 && there(own))) return;
-  // A routine update is made once each manifest that names the package resolves the target, whatever a parent keeps.
-  const imported = importedVersions(before, move.name);
-  if (move.routine && imported.length > 0 && imported.every((each) => each.version === move.to)) return;
-  if (!versions.includes(move.from)) {
-    throw new PinsRefused(`The lockfile has ${move.name} at ${versions.join(', ')}, not at ${move.from}.`, 'other');
-  }
+  const fixed = move.fixed ?? [[move.to]];
   const manifests = await manifestsOf(dir);
   const named = manifests.some(({ json }) =>
     PINNED_FIELDS.some((field) => typeof json[field]?.[move.name] === 'string'),
   );
-  if (move.routine && !named) {
-    throw new PinsRefused(
-      `No manifest names ${move.name}, and pnpm moves a package to an exact version only where one does: a routine update of it cannot be held to ${move.to}.`,
-      'other',
-    );
+  const own = (lock: string) =>
+    lockedVersions(lock, move.name).filter((v) => v === move.from || lineOf(v) === lineOf(move.to));
+  const imported = (lock: string) => [...new Set(importedVersions(lock, move.name).map((each) => each.version))];
+  // Already made: every copy is at or past the target, or the manifests' at it, or a parent's own each at its fix.
+  if (versions.every((v) => compareVersions(v, move.to) >= 0)) return;
+  if (named ? imported(before).join() === move.to : own(before).length > 0 && !unfixed(own(before), fixed).length)
+    return;
+  if (!versions.includes(move.from)) {
+    throw new PinsRefused(`The lockfile has ${move.name} at ${versions.join(', ')}, not at ${move.from}.`, 'other');
   }
   for (const { path, json } of manifests) {
     let moved = false;
@@ -497,39 +489,41 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<
     }
     if (moved) await writeJson(join(dir, path), json);
   }
-  const what = move.routine ? `${move.name}@${move.to}` : move.name;
+  const what = named ? `${move.name}@${move.to}` : move.name;
   // pnpm's own guards (a release younger than its age, a weaker provenance, a version it cannot record) refuse here.
   await pnpm(dir, ['update', ...(await recursive(dir)), what, '--depth', 'Infinity']).catch((error: unknown) => {
     throw toolRefused('pnpm', what, error);
   });
   const after = await readFile(lockPath, 'utf8');
-  if (move.routine) {
-    // The manifests' copy alone is the move's: exactly the target, and a parent's copy where its range puts it.
-    const got = [...new Set(importedVersions(after, move.name).map((each) => each.version))];
+  if (named) {
+    const got = imported(after);
     // A release past the target, given with the refusal for the move's issue to name.
     const past = got.filter((v) => compareVersions(v, move.to) > 0);
     if (past.length) {
       throw new PinsRefused(
-        `pnpm resolved ${move.name} to ${past.join(', ')}, past the ${move.to} asked for: a routine update moves to the release the scan listed, and no further.`,
+        `pnpm resolved ${move.name} to ${past.join(', ')}, past the ${move.to} asked for: a move goes to the release the scan listed, and no further.`,
         'resolved',
         past,
       );
     }
-    if (got.length !== 1 || got[0] !== move.to) {
+    if (got.join() !== move.to) {
       throw new PinsRefused(
-        `${move.name} resolves to ${got.join(', ') || 'no version'} where a manifest names it, not to ${move.to}: a routine update moves to exactly the release the scan listed.`,
+        `${move.name} resolves to ${got.join(', ') || 'no version'} where a manifest names it, not to ${move.to}: a move goes to exactly the release the scan listed.`,
         'other',
       );
     }
     return;
   }
-  // The scan lists a target only once it has waited, so a copy kept below it is its parents' doing.
-  const below = lockedVersions(after, move.name).filter((v) => itsOwn(v) && compareVersions(v, move.to) < 0);
-  if (below.length) {
-    const parents = below.flatMap((v) => parentsAt(after, move.name, v));
+  // The whole move waits for an override where a copy falls short: a parent's range keeps it there.
+  const short = unfixed(own(after), fixed);
+  if (short.length) {
+    const said = short.map(({ version, fix }) => {
+      const parents = parentsAt(after, move.name, version);
+      return `${version}, below its fix ${fix}: ${parents.length ? parents.join(', ') : 'its parents'} admit no newer`;
+    });
     throw new PinsHeld(
       'pnpm-workspace.yaml',
-      `${move.name} stays at ${below.join(', ')}: ${parents.length ? parents.join(', ') : 'its parents'} admit no ${move.to}, so it needs an override in pnpm-workspace.yaml`,
+      `${move.name} stays at ${said.join('; ')}, so it needs an override in pnpm-workspace.yaml`,
       'override',
     );
   }

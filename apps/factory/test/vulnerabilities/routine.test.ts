@@ -2,28 +2,19 @@ import { describe, expect, it } from 'vitest';
 import type { Left } from '../../../../policy/vulnerabilities.ts';
 import * as policy from '../../../../policy/vulnerabilities.ts';
 import { REPOSITORIES } from '../../src/github/config.ts';
-import { assess, packageVersions, type Sources, stateOf, verdict } from '../../src/vulnerabilities/deadlines.ts';
+import { assess, packageVersions, type Sources, verdict } from '../../src/vulnerabilities/deadlines.ts';
 import { readTarget } from '../../src/vulnerabilities/fixes.ts';
 import type { PackageVersions } from '../../src/vulnerabilities/kinds/answers.ts';
 import { TAGS } from '../../src/vulnerabilities/kinds/image.ts';
 import { directs } from '../../src/vulnerabilities/kinds/package.ts';
+import { leftAlone, type Policy, recorded, routine, summary } from '../../src/vulnerabilities/kinds/wait.ts';
 import { APP, isRoutine, moves, movesFile, pinsOf, table } from '../../src/vulnerabilities/moves.ts';
-import { sealedDay } from '../../src/vulnerabilities/read-moves.ts';
-import { leftAlone, type Policy, recorded, routine, summary } from '../../src/vulnerabilities/routine.ts';
 import type { Finding } from '../../src/vulnerabilities/sarif.ts';
 import type { Handoff, ReadTarget } from '../../src/vulnerabilities/scan.ts';
-import {
-  newKey,
-  open,
-  readKey,
-  STATE_VERSION,
-  type State,
-  type StateRoutine,
-  seal,
-} from '../../src/vulnerabilities/state.ts';
+import { STATE_VERSION, type State, type StateRoutine } from '../../src/vulnerabilities/state.ts';
 
 /**
- * The pins that are merely behind (routine.ts), on an invented list and the registries' recorded answers, read through
+ * The pins that are merely behind (kinds/wait.ts), on an invented list and the registries' recorded answers, read through
  * the scan's own judgement (`assess`), so each pin is named as a finding on it would be.
  */
 const DAY = 86_400_000;
@@ -64,7 +55,6 @@ interface World {
   policy?: Policy | undefined;
   last?: StateRoutine[];
   repository?: string;
-  minimumReleaseAge?: number;
 }
 
 function sourcesOf(world: World) {
@@ -80,7 +70,6 @@ function sourcesOf(world: World) {
     return own ?? world.digests?.[reference] ?? digest('d');
   };
   const sources: Sources = {
-    published: async () => undefined,
     async versions(name) {
       ask(`versions ${name}`);
       return world.packages?.[name];
@@ -144,7 +133,6 @@ async function run(world: World, now: number, last: StateRoutine[] | undefined) 
     repository,
     started: new Date(now - 600_000).toISOString(),
     cache: '/nowhere',
-    minimumReleaseAge: world.minimumReleaseAge,
     findings: world.findings ?? [],
     excepted: [],
     targets: world.targets,
@@ -991,13 +979,13 @@ describe('k3s behind', () => {
     expect((await listed(world, NOW + 0.5 * DAY)).routine[0]?.to).toEqual({ kind: 'k3s', release: 'v1.37.3+k3s1' });
   });
 
-  it('is not behind at its line’s newest, and waits for a tag with no published release', async () => {
+  it('is not behind at its line’s newest, nor at a tag with no published release', async () => {
     expect(
       (await listed({ targets: [node], tags: { 'rancher/k3s': ['v1.37.1-k3s1', 'v1.38.0-k3s1'] } })).routine,
     ).toEqual([]);
     const unpublished = await listed({ targets: [node], tags });
     expect(unpublished.routine).toEqual([]);
-    expect(unpublished.listing.counts.waiting).toBe(1);
+    expect(unpublished.listing.counts.current).toBe(1);
   });
 });
 
@@ -1060,7 +1048,7 @@ const direct = (specifier: string, version: string, packages: World['packages'])
 });
 
 describe('a lockfile’s package that is behind', () => {
-  it('is a direct dependency alone, moved to the newest release its range admits that has waited', async () => {
+  it('is a direct dependency alone, moved to the newest release on its major that has waited', async () => {
     const world = direct('^1.2.0', '1.2.0', {
       'example-a': releases({ '1.2.0': 90, '1.3.0': 20, '1.4.0': 8, '1.5.0': 2, '2.0.0': 40, '1.6.0-beta.1': 30 }),
     });
@@ -1080,32 +1068,17 @@ describe('a lockfile’s package that is behind', () => {
     expect(asked).toEqual(['versions example-a']);
   });
 
-  it('waits seven days, and pnpm’s own wait where that is longer', async () => {
-    const world = (days: number, minimumReleaseAge?: number): World => ({
-      ...direct('^1.2.0', '1.2.0', { 'example-a': releases({ '1.2.0': 90, '1.3.0': days }) }),
-      ...(minimumReleaseAge === undefined ? {} : { minimumReleaseAge }),
-    });
+  it('waits seven days', async () => {
+    const world = (days: number): World =>
+      direct('^1.2.0', '1.2.0', { 'example-a': releases({ '1.2.0': 90, '1.3.0': days }) });
     expect((await listed(world(6.99))).routine).toEqual([]);
     expect((await listed(world(7))).routine).toHaveLength(1);
     // npm's day is the registry's, not the scan's first sight: the slack of a scan that starts early is not taken off.
     expect((await listed(world(7 - 1 / 24))).routine).toEqual([]);
-    expect((await listed(world(8, 10 * 1440))).routine).toEqual([]);
-    expect((await listed(world(10, 10 * 1440))).routine).toHaveLength(1);
   });
 
-  it('takes a release outside its range only when the range admits nothing newer: a major, after a week', async () => {
-    const world = (days: number) =>
-      direct('^1.2.0', '1.2.0', { 'example-a': releases({ '1.2.0': 90, '2.0.0': 30, '2.1.0': days }) });
-    expect((await listed(world(7))).routine[0]).toMatchObject({
-      to: { kind: 'version', versions: ['2.1.0'] },
-      major: true,
-    });
-    // The major's newest still inside its wait: the move is to the newest that has waited.
-    expect((await listed(world(3))).routine[0]).toMatchObject({
-      to: { kind: 'version', versions: ['2.0.0'] },
-      major: true,
-    });
-    // Below 1.0 a new minor is outside a caret range, and so is anything past a tilde's minor or an exact version.
+  it('moves on its line, its major or below 1.0 its minor, whatever its manifest’s range', async () => {
+    // Below 1.0 a new minor is another line; a tilde's next minor or an exact version's next patch is not.
     const zero = direct('^0.5.3', '0.5.3', { 'example-a': releases({ '0.5.3': 90, '0.6.0': 6 }) });
     expect((await listed(zero)).routine).toEqual([]);
     zero.packages = { 'example-a': releases({ '0.5.3': 90, '0.6.0': 8 }) };
@@ -1114,9 +1087,9 @@ describe('a lockfile’s package that is behind', () => {
       major: true,
     });
     const tilde = direct('~1.2.0', '1.2.0', { 'example-a': releases({ '1.2.0': 90, '1.3.0': 8 }) });
-    expect((await listed(tilde)).routine[0]?.major).toBe(true);
+    expect((await listed(tilde)).routine[0]?.major).toBe(false);
     const exact = direct('1.2.0', '1.2.0', { 'example-a': releases({ '1.2.0': 90, '1.2.1': 8 }) });
-    expect((await listed(exact)).routine[0]?.major).toBe(true);
+    expect((await listed(exact)).routine[0]?.major).toBe(false);
   });
 
   it('moves across a major at its newest release that has waited, as any release', async () => {
@@ -1210,7 +1183,7 @@ describe('a lockfile’s package that is behind', () => {
     expect(listing.counts).toMatchObject({ pins: 7, listed: 1, left: 6 });
   });
 
-  it('is one move of a package two lockfiles resolve at one version, to what every range admits', async () => {
+  it('is one move of a package two lockfiles resolve at one version, whatever their ranges', async () => {
     const one = direct('^1.2.0', '1.2.0', {}).files?.['pnpm-lock.yaml'] ?? '';
     const other = direct('~1.2.0', '1.2.0', {}).files?.['pnpm-lock.yaml'] ?? '';
     const { routine: found } = await listed({
@@ -1224,7 +1197,7 @@ describe('a lockfile’s package that is behind', () => {
         { file: 'pnpm-lock.yaml', line: 30 },
         { file: 'site/pnpm-lock.yaml', line: 30 },
       ],
-      to: { kind: 'version', versions: ['1.2.4'] },
+      to: { kind: 'version', versions: ['1.3.0'] },
     });
   });
 
@@ -1244,14 +1217,13 @@ describe('a lockfile’s package that is behind', () => {
     };
     const never = await listed({ ...within, policy: whole });
     expect(never.routine).toEqual([]);
-    expect(never.asked).toEqual([]);
     // Another repository's entry leaves nothing here.
     expect((await listed({ ...within, policy: whole, repository: APP })).routine).toHaveLength(1);
     expect(leftAlone(whole, REPOSITORY, { package: 'example-b' }, true)).toBeUndefined();
     expect(leftAlone(whole, REPOSITORY, { image: 'example-a' }, true)).toBeUndefined();
   });
 
-  it('names nothing of it in moves.json, the table or the log, and keeps what is withheld in the state', async () => {
+  it('names nothing of it in moves.json, the table or the log, and keeps no record of it', async () => {
     const world = direct('^1.2.0', '1.2.0', { 'example-a': releases({ '1.2.0': 90, '1.4.0': 8 }) });
     world.files = {
       'pnpm-lock.yaml': (world.files?.['pnpm-lock.yaml'] ?? '').replaceAll('example-a', 'example-secret'),
@@ -1273,27 +1245,7 @@ describe('a lockfile’s package that is behind', () => {
       }),
     ]);
     expect(file.totals).toMatchObject({ fixed: 0, moves: 1, routine: 1 });
-    expect(records).toEqual([
-      {
-        move: 1,
-        name: 'example-secret',
-        from: '1.2.0',
-        to: 'version 1.4.0',
-        pins: [{ file: 'pnpm-lock.yaml', line: 30 }],
-        seen: '2026-11-10T04:30:00Z',
-      },
-      {
-        name: 'example-secret',
-        from: '1.2.0',
-        to: 'version 1.5.0',
-        pins: [{ file: 'pnpm-lock.yaml', line: 30 }],
-        seen: '2026-11-10T04:30:00Z',
-      },
-    ]);
-    // Sealed with the findings, and read back by the next run and the worker.
-    const key = readKey(newKey());
-    const state = stateOf(REPOSITORY, '19234567890', [], [], sealedDay(file, list, [], []), records);
-    expect(open(seal(state, key), key, REPOSITORY, '19234567890').routine).toEqual(records);
+    expect(records).toEqual([]);
   });
 
   it('reads an importer’s direct dependencies, each with its range and its version without its peers', () => {
@@ -1347,8 +1299,8 @@ describe('the listing never fails the run', () => {
     const whole = await listed(world());
     // The lockfile's move, whose name is withheld, comes after every move that is named.
     expect(whole.routine.map((move) => move.name)).toEqual(['example/image', 'example/other', 'example-a']);
-    // Every routine move listed has its record, with its place.
-    expect(whole.records.map((record) => record.move).sort()).toEqual([1, 2, 3]);
+    // Every image's routine move listed has its record, with its place; a package's has none.
+    expect(whole.records.map((record) => record.move).sort()).toEqual([1, 2]);
     const down = await listed({ ...world(), down: ['tags example/other', 'versions example-a'] });
     expect(down.routine.map((move) => move.name)).toEqual(['example/image']);
     expect(down.listing.counts).toMatchObject({ listed: 1, unread: 2 });
@@ -1371,33 +1323,11 @@ describe('the listing never fails the run', () => {
     expect(seventh.routine).toHaveLength(1);
   });
 
-  it('lists nothing without the policy’s listing, or where the sources cannot date a release', async () => {
+  it('lists nothing without the policy’s listing', async () => {
     const none = await listed({ ...world(), policy: undefined });
     expect(none.routine).toEqual([]);
     expect(none.asked).toEqual([]);
     expect(summary(none.listing, undefined, { made: 0, kept: 0 })).toContain('so none is listed');
-    // Sources that list no package's releases: the scan's own, before it could.
-    const { versions: _, ...undated } = sourcesOf(world()).sources;
-    const judged = await assess(
-      {
-        repository: REPOSITORY,
-        started: ago(0),
-        cache: '/nowhere',
-        findings: [],
-        excepted: [],
-        targets: world().targets,
-      },
-      undated,
-      NOW,
-    );
-    const listing = await routine({
-      repository: REPOSITORY,
-      targets: world().targets,
-      kinds: judged.kinds,
-      policy: POLICY,
-      now: NOW,
-    });
-    expect(listing.behind).toEqual([]);
   });
 
   it('says what it read in counts alone', async () => {
@@ -1409,22 +1339,9 @@ describe('the listing never fails the run', () => {
 });
 
 describe('a move once listed stands', () => {
-  // A routine update the last run listed stays listed though today's count would not list it (a wait that grew, a
-  // registry's day that moved), so no pull request is taken back and opened again.
+  // An image's routine update the last run listed stays listed though today's count would not list it (a digest the
+  // tag no longer serves), so no pull request is taken back and opened again.
   const listedBy = (records: StateRoutine[]) => records.map((record) => ({ ...record, move: 1 }));
-
-  it('keeps a package’s update the last run listed, though it has not waited', async () => {
-    const world = direct('^1.2.0', '1.2.0', { 'example-a': releases({ '1.2.0': 90, '1.3.0': 4 }) });
-    const before = await listed(world);
-    expect(before.routine).toEqual([]);
-    expect((await listed({ ...world, last: listedBy(before.records) }, NOW + DAY)).routine[0]?.to).toEqual({
-      kind: 'version',
-      versions: ['1.3.0'],
-    });
-    // One the last run did not list waits, from that state or none.
-    expect((await listed({ ...world, last: before.records }, NOW + DAY)).routine).toEqual([]);
-    expect((await listed(world, NOW + DAY)).routine).toEqual([]);
-  });
 
   it('keeps an image’s update at the digest it was listed at', async () => {
     const tagged = { targets: [PINNED], ...newer(4) };
@@ -1441,22 +1358,6 @@ describe('a move once listed stands', () => {
     );
     expect(after.routine[0]?.to).toEqual({ kind: 'image', tag: '2.18.1', digest: digest('b') });
     expect(after.listing.waits).toBeUndefined();
-  });
-
-  it('gives way to a newer release once that has waited', async () => {
-    const world = direct('^1.2.0', '1.2.0', {
-      'example-a': releases({ '1.2.0': 90, '1.3.0': 5, '1.4.0': 1 }),
-    });
-    const before = await listed(world);
-    const last = listedBy(before.records.filter((record) => record.to === 'version 1.3.0'));
-    expect((await listed({ ...world, last }, NOW + 5.9 * DAY)).routine[0]?.to).toEqual({
-      kind: 'version',
-      versions: ['1.3.0'],
-    });
-    expect((await listed({ ...world, last }, NOW + 6 * DAY)).routine[0]?.to).toEqual({
-      kind: 'version',
-      versions: ['1.4.0'],
-    });
   });
 });
 

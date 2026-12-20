@@ -3,31 +3,25 @@
  *
  * - **Where its pin is**: the lockfile's entry for it, where the scan found it; a package in an image of ours that a
  *   lockfile of ours resolves at that version is the lockfile's too.
- * - **What fixes a finding**: the first fixed version above each copy installed, from Trivy's list of fixed versions,
- *   once npm has published every one of them: a package in several versions is fixed by a version for each copy. Its
- *   day is npm's publish time, the latest of its versions', and it is never installable inside pnpm's own release age.
- * - **Which release it is behind** (a routine update): a direct dependency alone (one an importer of a
- *   `pnpm-lock.yaml` outside fixtures names in `dependencies`, `devDependencies` or `optionalDependencies`), from the
- *   version the lockfile resolves it at to the newest release its manifest's range admits; only when the range admits
- *   nothing newer, the newest release outside it, a major whatever its numbers, since the pin step writes the
- *   manifest for it. Never a prerelease, a deprecated release, or one past the registry's `latest`. A package the
- *   importers resolve at two versions, and a range that is not `^`, `~` or a version (a workspace's, a link, a file,
- *   git, an alias), is left as it is: the pin step moves no other. Nor is an indirect package ever listed: pnpm moves
- *   a package to an exact version only where a manifest names it, so its update could not be held to the release
- *   that waited; it moves with its parent, or for a finding.
- * - **How its move is written**: by the pin step (apps/runner/src/pins.ts's `movePackage`): `pnpm update`, a fix's
- *   target a floor and a routine update's exact.
+ * - **Its releases**: npm's, each dated by its publish time; never a prerelease, or one past the registry's `latest`.
+ *   Its line is its major, or below 1.0 its minor.
+ * - **What fixes a finding** (wait.ts's `fixOf`): for each copy installed, its target where that is at or past the fix
+ *   on its own line (versions.ts's `fixFor`), from Trivy's fixed versions.
+ * - **Which pin has routine updates**: a direct dependency alone (one an importer of a `pnpm-lock.yaml` outside
+ *   fixtures names in `dependencies`, `devDependencies` or `optionalDependencies`) at one version, in a range of `^`, `~`
+ *   or a version, as the pin step moves no other. A package only a parent brings moves with its parent, or for a
+ *   finding.
+ * - **How its move is written**: by the pin step (apps/runner/src/pins.ts's `movePackage`).
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
 import { isFixture } from '../inventory.ts';
-import { satisfies } from '../node.ts';
 import type { Finding } from '../sarif.ts';
 import { lockfileLine, type ReadTarget } from '../scan.ts';
-import { compareVersions, isPrerelease } from '../versions.ts';
+import { compareVersions, fixFor, lineOf } from '../versions.ts';
 import { type Answers, time } from './answers.ts';
-import type { Updates } from './ledger.ts';
-import type { Found, Release, Where } from './release.ts';
+import type { Found, Where } from './release.ts';
+import { fixOf, type Newer, type Updates } from './wait.ts';
 
 /** A version with no prerelease, and a manifest's range the pin step moves: `^`, `~` or a version. */
 const PLAIN = /^\d+\.\d+\.\d+$/;
@@ -74,30 +68,32 @@ export function directs(lockfile: string) {
   return found;
 }
 
-/**
- * The first fixed version above what is installed, from Trivy's list of fixed versions, or undefined. Never a
- * pre-release, as a routine update's target never is: a fix one alone has is none yet.
- */
-export function firstFixed(installed: string, fixed: string | undefined) {
-  if (!fixed) return undefined;
-  const [lowest] = installed.split(', ').filter(Boolean).sort(compareVersions);
-  return fixed
-    .split(/,\s*/)
-    .map((version) => version.trim())
-    .filter(
-      (version) => /^v?\d/.test(version) && !isPrerelease(version) && (!lowest || compareVersions(version, lowest) > 0),
-    )
-    .sort(compareVersions)[0];
-}
-
-/** What a package is made over: the day's answers, the targets the scan read, and pnpm's release age, in minutes. */
+/** What a package is made over: the day's answers, the targets the scan read, and the time. */
 export interface PackageReading {
-  answers: Pick<Answers, 'file' | 'published' | 'versions'>;
+  answers: Pick<Answers, 'file' | 'versions'>;
   targets: readonly ReadTarget[];
-  minimumReleaseAge: number;
+  now: number;
 }
 
-export function packages({ answers, targets, minimumReleaseAge }: PackageReading) {
+export function packages({ answers, targets, now }: PackageReading) {
+  /** A package's releases newer than a version, newest first, each marked where it is on another line. */
+  const releases = async (name: string, from: string): Promise<Newer[]> => {
+    const read = await answers.versions(name);
+    const latest = read?.latest;
+    return (read?.versions ?? [])
+      .filter(
+        (each) =>
+          PLAIN.test(each.version) &&
+          compareVersions(each.version, from) > 0 &&
+          (!latest || compareVersions(each.version, latest) <= 0),
+      )
+      .sort((a, b) => compareVersions(b.version, a.version))
+      .map((each) => ({
+        target: { kind: 'version', versions: [each.version] },
+        day: time(each.published),
+        major: lineOf(each.version) !== lineOf(from),
+      }));
+  };
   // The repository's lockfiles, read once.
   const lockfiles = targets
     .filter((target) => target.kind === 'lockfile')
@@ -145,38 +141,7 @@ export function packages({ answers, targets, minimumReleaseAge }: PackageReading
       }
       return { found, left };
     },
-    async behind(pin, page) {
-      if (!answers.versions) return 'current';
-      if (page.left({ package: pin.name }, false)) return 'left';
-      const read = await answers.versions(pin.name);
-      if (!read) throw new Error('no such package');
-      const latest = read.latest;
-      const newer = read.versions
-        .filter(
-          (each) =>
-            PLAIN.test(each.version) &&
-            compareVersions(each.version, pin.from) > 0 &&
-            (!latest || compareVersions(each.version, latest) <= 0),
-        )
-        .sort((a, b) => compareVersions(b.version, a.version));
-      if (!newer.length) return 'current';
-      const admitted = newer.filter((each) => pin.parts.every((range) => satisfies(each.version, range)));
-      // What the range admits; only when it admits nothing newer, the newest outside it, a major.
-      const outside = !admitted.length;
-      if (outside && page.left({ package: pin.name }, true)) return 'left';
-      const release = (each: { version: string; published?: string | undefined }): Release => {
-        const day = time(each.published);
-        // npm's publish time, and never inside pnpm's own release age.
-        return {
-          target: { kind: 'version', versions: [each.version] },
-          day,
-          notBefore: day + minimumReleaseAge * 60_000,
-        };
-      };
-      // The newest that has waited, a major's as any other's.
-      for (const found of page.due((outside ? newer : admitted).map(release))) return page.list(found, outside);
-      return 'waiting';
-    },
+    releases: (pin) => releases(pin.name, pin.from),
   };
   return {
     updates,
@@ -196,26 +161,28 @@ export function packages({ answers, targets, minimumReleaseAge }: PackageReading
       from: finding.installed,
     }),
 
-    /** The versions that fix a finding, one for each copy installed, and the day the last of them was published. */
+    /** What fixes a finding: each copy's fix among its releases (`fixOf`), and the day the last of them came out. */
     async fix(finding: Finding): Promise<Found | undefined> {
-      // Every copy of the package must be fixable: the clock runs from the last of their fixes.
-      const times: number[] = [];
-      const fixed: string[] = [];
+      const fixed = (finding.fixed ?? '').split(/,\s*/).filter((each) => PLAIN.test(each));
+      if (!fixed.length) return undefined;
+      const reaches = (version: string) => {
+        const fix = fixFor(version, fixed);
+        return fix === undefined || compareVersions(version, fix) >= 0;
+      };
+      const each: Newer[] = [];
       for (const installed of finding.installed.split(', ').filter(Boolean)) {
-        const version = firstFixed(installed, finding.fixed);
-        const when = version ? await answers.published(finding.package, version) : Number.NaN;
-        if (!version || Number.isNaN(when)) return undefined;
-        times.push(when);
-        if (!fixed.includes(version)) fixed.push(version);
+        const fix = await fixOf(await releases(finding.package, installed), now, (release) =>
+          release.target.kind === 'version' ? release.target.versions.every(reaches) : false,
+        );
+        if (!fix) return undefined;
+        each.push(fix);
       }
-      if (!times.length) return undefined;
-      const day = Math.max(...times);
+      if (!each.length) return undefined;
+      const versions = [...new Set(each.flatMap((one) => (one.target.kind === 'version' ? one.target.versions : [])))];
       return {
         release: {
-          target: { kind: 'version', versions: fixed.sort(compareVersions) },
-          day,
-          // A package is never installable inside pnpm's own age, whatever the table says.
-          notBefore: day + minimumReleaseAge * 60_000,
+          target: { kind: 'version', versions: versions.sort(compareVersions) },
+          day: Math.max(...each.map((one) => one.day)),
         },
       };
     },

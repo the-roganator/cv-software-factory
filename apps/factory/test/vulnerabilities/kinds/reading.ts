@@ -1,6 +1,7 @@
+import type { Left } from '../../../../../policy/vulnerabilities.ts';
 import type { Chart } from '../../../src/vulnerabilities/inventory.ts';
 import { type Answers, answering, type Registries } from '../../../src/vulnerabilities/kinds/answers.ts';
-import { asking, ledger, type Updates } from '../../../src/vulnerabilities/kinds/ledger.ts';
+import { asking, routine, type Updates } from '../../../src/vulnerabilities/kinds/wait.ts';
 import type { Finding, Severity } from '../../../src/vulnerabilities/sarif.ts';
 import type { ReadTarget, TrivyReport } from '../../../src/vulnerabilities/scan.ts';
 import type { StateRoutine } from '../../../src/vulnerabilities/state.ts';
@@ -61,10 +62,13 @@ export function registries(world: World): { sources: Registries; asked: string[]
     return found;
   };
   const sources: Registries = {
-    published: async (name, version) => {
-      asked.push(`published ${name}@${version}`);
+    versions: async (name) => {
+      asked.push(`versions ${name}`);
       if (world.npmDown) throw new Error("npm's registry answered 503");
-      return world.published?.[`${name}@${version}`];
+      const versions = Object.entries(world.published ?? {})
+        .filter(([key]) => key.startsWith(`${name}@`))
+        .map(([key, published]) => ({ version: key.slice(name.length + 1), published }));
+      return versions.length ? { versions } : undefined;
     },
     releases: async () => answer('releases', world.releases),
     tags: async (repository) => answer(`tags ${repository}`, world.tags?.[repository]),
@@ -144,23 +148,28 @@ export const chartOf = (version: string, more: Partial<Chart> = {}): Chart => ({
 });
 
 /**
- * A kind's routine updates over the targets given, each pin asked on a ledger of its own: what became of each pin,
- * the day's listing, and the records to give the next day as `last`.
+ * A kind's routine updates over the targets given, listed as the scan lists them (kinds/wait.ts's `routine`): what
+ * became of each pin, the day's listing, and the records to give the next day as `last`.
  */
 export async function updated<Part>(
   updates: Updates<Part>,
   targets: readonly ReadTarget[],
-  kept: {
-    last?: StateRoutine[];
-    now?: number;
-    left?: (what: { package: string } | { image: string }, major: boolean) => boolean;
-  } = {},
+  kept: { last?: StateRoutine[]; now?: number; leave?: Left[] } = {},
 ) {
-  const book = ledger({ now: kept.now ?? NOW, last: kept.last, left: kept.left ?? (() => false) });
-  const { pins, left } = asking(updates, targets);
-  const outcomes = [];
-  for (const each of pins) outcomes.push(await each.behind(book.page(each.pin)));
-  const listing = book.listing();
+  const updating = (all: readonly ReadTarget[]) => asking(updates, all);
+  const { pins, left } = updating(targets);
+  const listing = await routine({
+    repository: 'example/repository',
+    targets: [...targets],
+    kinds: { updating },
+    policy: { leave: kept.leave ?? [] },
+    now: kept.now ?? NOW,
+    last: kept.last,
+  });
+  const { counts } = listing;
+  const outcomes = (['listed', 'waiting', 'current', 'left', 'unread'] as const).flatMap((each) =>
+    Array<typeof each>(counts[each] - (each === 'left' ? left : 0)).fill(each),
+  );
   // Each record as the state would keep it: its move's place where it was listed.
   const records: StateRoutine[] = listing.records.map((record) =>
     listing.behind.some((each) => each.name === record.name) ? { move: 1, ...record } : record,

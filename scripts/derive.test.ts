@@ -144,7 +144,7 @@ describe('the derivation, made again with the answers the scan had (C-1)', () =>
       '--config.minimum-release-age-exclude=example@1.0.0',
       '--config.minimum-release-age-exclude=other@2.0.0',
       'update',
-      'example',
+      'example@1.0.1',
       'Infinity',
     ]);
   });

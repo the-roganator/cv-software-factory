@@ -383,12 +383,8 @@ describe('a routine update: a move no finding asks for, made and compared as any
       title:
         'The scan’s move of a package in `pnpm-lock.yaml`, made by the gate on main and the same as the pull request',
     });
-    // Asked as the line's pin step is: a routine update, held to exactly its target.
-    expect(asked).toEqual([[{ ecosystem: 'npm', name: '@grpc/grpc-js', from: '1.14.5', to: '1.14.7', routine: true }]]);
-    // A fix of the same package is asked for with its target a floor, as it is made.
-    const fixes: PinStepMove[][] = [];
-    await proveApp(change({ [LOCK]: lockfile('1.14.7', '7.6.5') }), ['@grpc/grpc-js'], step(fixes));
-    expect(fixes).toEqual([[{ ecosystem: 'npm', name: '@grpc/grpc-js', from: '1.14.5', to: '1.14.7' }]]);
+    // Asked as the line's pin step is.
+    expect(asked).toEqual([[{ ecosystem: 'npm', name: '@grpc/grpc-js', from: '1.14.5', to: '1.14.7' }]]);
   });
 });
 
@@ -449,7 +445,7 @@ describe('a routine update of a package whose old entry a parent keeps', () => {
       rule: 'major',
       title: expect.stringContaining('a routine update across a major, with no finding behind it'),
     });
-    expect(asked).toEqual([[{ ecosystem: 'npm', name: 'zod', from: '4.2.0', to: '5.1.0', routine: true }]]);
+    expect(asked).toEqual([[{ ecosystem: 'npm', name: 'zod', from: '4.2.0', to: '5.1.0' }]]);
     // Held to the step's bytes as any move: the manifest's copy at another version is refused, by its line alone.
     const other = await proveMove(changed(MOVED.replaceAll('5.1.0', '5.1.1')), [zod], made(), true);
     expect(other).toEqual({ reason: 'pnpm-lock.yaml:6 is not what the pin step writes for the moves it carries' });
@@ -536,7 +532,7 @@ describe('a routine update of a package whose old entry a parent keeps', () => {
       const both = heads((text) => updated(fixed(text)));
       expect(await proveMove(both, [image, axe], read(asked), false)).toMatchObject({ rule: 'move' });
       expect(await proveMove(heads(updated), [axe], read(asked), false)).toMatchObject({ rule: 'move' });
-      const routine = { ecosystem: 'npm', name: AXE, from: '4.14.0', to: '4.14.1', routine: true };
+      const routine = { ecosystem: 'npm', name: AXE, from: '4.14.0', to: '4.14.1' };
       expect(asked).toEqual([[docker, routine], [routine]]);
     });
 

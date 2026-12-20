@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { compareTags, compareVersions, isPrerelease, majorOf, numbersOf } from '../../src/vulnerabilities/versions.ts';
+import {
+  compareTags,
+  compareVersions,
+  fixFor,
+  isPrerelease,
+  majorOf,
+  numbersOf,
+} from '../../src/vulnerabilities/versions.ts';
 
 /**
  * Versions read by one rule (versions.ts): what the scan, the pin step and the line each order two versions by.
@@ -87,5 +94,21 @@ describe('a pre-release', () => {
     expect(isPrerelease('v2.0.0-beta')).toBe(true);
     expect(isPrerelease('1.5.0')).toBe(false);
     expect(isPrerelease('1.5.0+build-7')).toBe(false);
+  });
+});
+
+describe('the fix a version answers to', () => {
+  it('is its own minor’s where a major has several, else the major’s highest', () => {
+    expect(fixFor('6.16.2', ['6.16.3', '6.17.2'])).toBe('6.16.3');
+    expect(fixFor('6.17.1', ['6.16.3', '6.17.2'])).toBe('6.17.2');
+    expect(fixFor('6.18.0', ['6.16.3', '6.17.2'])).toBe('6.17.2');
+    expect(fixFor('6.15.0', ['6.16.3', '6.17.2'])).toBe('6.17.2');
+  });
+
+  it('is the major’s one fix whatever the minor, the lowest above on a major with none, and nothing past them all', () => {
+    expect(fixFor('5.3.0', ['5.2.1', '6.0.3'])).toBe('5.2.1');
+    expect(fixFor('6.0.1', ['5.2.1', '6.0.3'])).toBe('6.0.3');
+    expect(fixFor('4.9.9', ['5.2.1', '6.0.3'])).toBe('5.2.1');
+    expect(fixFor('7.0.0', ['5.2.1', '6.0.3'])).toBeUndefined();
   });
 });

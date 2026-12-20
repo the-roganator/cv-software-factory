@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Target } from '../../../src/vulnerabilities/fixes.ts';
-import { asking, ledger, type Pinned, type Updates } from '../../../src/vulnerabilities/kinds/ledger.ts';
+import { ledger } from '../../../src/vulnerabilities/kinds/ledger.ts';
+import type { Pinned } from '../../../src/vulnerabilities/kinds/wait.ts';
 import type { StateRoutine } from '../../../src/vulnerabilities/state.ts';
-import { DAY, digest, imageTarget, NOW } from './reading.ts';
+import { DAY, digest, NOW } from './reading.ts';
 
 /**
  * A routine update's wait (kinds/ledger.ts), on releases written out and the records a last state kept: no registry,
@@ -36,12 +37,6 @@ const book = (last: StateRoutine[] = [], seen?: Map<string, number>) =>
   ledger({ now: NOW, last, seen, left: () => false });
 
 describe('a routine update’s wait', () => {
-  it('counts a release from the day its registry gives, in whole days', () => {
-    const page = book().page(PIN);
-    expect(page.waited({ target: version('1.0.1'), day: NOW - 7 * DAY })).toBe(true);
-    expect(page.waited({ target: version('1.0.2'), day: NOW - 7 * DAY + 1 })).toBe(false);
-  });
-
   it('counts a release with no day of its own from the scan’s first sight, less the slack of an early scan', () => {
     const target = tag('2.18.1');
     const first = book();
@@ -63,14 +58,6 @@ describe('a routine update’s wait', () => {
     expect(seen(7 - 3 / 24).waited({ target, sighted: true })).toBe(false);
   });
 
-  it('never takes a release’s own day to be later than its first sight, nor one before any image could be made', () => {
-    const target = version('1.0.1');
-    const page = book([record('version 1.0.1', day(8), { held: undefined })]).page({ ...PIN, held: [] });
-    // First seen eight days ago, though its registry now says yesterday: it has waited.
-    expect(page.waited({ target, day: NOW - DAY })).toBe(true);
-    expect(book().page(PIN).waited({ target, day: 0 })).toBe(false);
-  });
-
   it('keeps a wait by the pin as it is: once the pin holds another digest, its records are another pin’s', () => {
     const last = [record(`image 2.18.1@${digest('b')}`, day(9))];
     expect(
@@ -85,33 +72,13 @@ describe('a routine update’s wait', () => {
     ).toBe(false);
   });
 
-  it('never has a release before the time it names', () => {
-    const page = book().page(PIN);
-    expect(page.waited({ target: version('1.0.1'), day: NOW - 9 * DAY, notBefore: NOW + 1 })).toBe(false);
-  });
-
   it('has a move once listed stand, whatever the wait has grown to', () => {
     const listed = record('version 1.0.1', day(1), { move: 1 });
     const page = book([listed]).page({ ...PIN, held: [] });
     expect(page.stands(version('1.0.1'))).toBe(false);
     const stood = book([{ ...listed, held: undefined }]).page({ ...PIN, held: [] });
     expect(stood.stands(version('1.0.1'))).toBe(true);
-    expect(stood.waited({ target: version('1.0.1'), day: NOW - DAY })).toBe(true);
-  });
-
-  it('gives a major’s releases that have waited, newest first, as any other’s', () => {
-    const release = (each: string, ago: number) => ({ target: version(each), day: NOW - ago * DAY });
-    const releases = [release('2.0.2', 1), release('2.0.1', 8), release('2.0.0', 9)];
-    expect([...book().page(PIN).due(releases)].map((each) => each.target)).toEqual([
-      version('2.0.1'),
-      version('2.0.0'),
-    ]);
-    // No release of the major has waited seven days: none is due, however young the pin's own.
-    expect([
-      ...book()
-        .page(PIN)
-        .due([release('2.0.1', 6), release('2.0.0', 6)]),
-    ]).toEqual([]);
+    expect(stood.waited({ target: version('1.0.1'), sighted: true })).toBe(true);
   });
 
   it('lists a release only once what it brings has waited its own days, and says until then that it waits', () => {
@@ -173,51 +140,5 @@ describe('a routine update’s wait', () => {
     made.unread(PIN);
     expect(made.listing().records).toEqual([record(`image 2.18.1@${digest('b')}`, day(2))]);
     expect(book(last).listing().records).toEqual([]);
-  });
-});
-
-describe('a kind’s pins, as the listing asks them', () => {
-  it('is one pin of every place it is written, named as a finding on it would be', async () => {
-    const updates: Updates<string> = {
-      pins: (targets) => ({
-        found: targets.map((target) => ({
-          where: {
-            kind: target.kind,
-            name: 'example/image',
-            pin: { file: target.file, line: target.line ?? 1 },
-            from: '2.17.0',
-          },
-          part: target.image ?? '',
-        })),
-        left: 2,
-      }),
-      held: (parts) => [`held by ${parts.length}`],
-      source: (pin) => `the registry of ${pin.name}`,
-      behind: async (pin) => (pin.parts.length === 2 ? 'listed' : 'current'),
-    };
-    const targets = [
-      imageTarget('example/image:2.17.0', { file: 'b/Dockerfile', line: 3 }),
-      imageTarget('example/image:2.17.0', { file: 'a/Dockerfile', line: 1 }),
-    ];
-    const { pins, left } = asking(updates, targets);
-    expect(left).toBe(2);
-    expect(pins.map(({ pin, source, quiet }) => ({ pin, source, quiet }))).toEqual([
-      {
-        pin: {
-          kind: 'third-party',
-          name: 'example/image',
-          from: '2.17.0',
-          pins: [
-            { file: 'a/Dockerfile', line: 1 },
-            { file: 'b/Dockerfile', line: 3 },
-          ],
-          parts: ['example/image:2.17.0', 'example/image:2.17.0'],
-          held: ['held by 2'],
-        },
-        source: 'the registry of example/image',
-        quiet: false,
-      },
-    ]);
-    expect(await pins[0]?.behind(book().page(PIN))).toBe('listed');
   });
 });

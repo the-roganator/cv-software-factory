@@ -1,6 +1,6 @@
 /**
  * The day's findings grouped into moves: a finding is evidence, a move is the unit of work, the pin that moves and
- * everything moving it clears. A pure function of the results deadlines.ts judged and the pins routine.ts found
+ * everything moving it clears. A pure function of the results deadlines.ts judged and the pins kinds/wait.ts found
  * behind, so the same results and pins always give the same moves, and anything that reads the alerts' messages
  * (fixes.ts) can group the findings' moves again the same way.
  *
@@ -14,7 +14,7 @@
  * has a fix within the major, the move is the major; and so it is for a chart where the move within the major would
  * leave for the major something worse than anything it clears (a High left where only Mediums and Lows are cleared).
  *
- * A pin that is merely behind, with no finding (routine.ts's `Behind`), is a routine move: it clears nothing, has no
+ * A pin that is merely behind, with no finding (kinds/wait.ts's `Behind`), is a routine move: it clears nothing, has no
  * deadline and no results, and is listed after the findings' moves, by name, a lockfile's last in an order that says
  * nothing of its package, so a finding's move keeps the place it would have with none listed. One pin is one move: a pin a finding's move has gets no routine move that day. Routine
  * is worked out (`isRoutine`), never a field.
@@ -261,7 +261,7 @@ export function furthest(targets: Target[]): Target | undefined {
   return { kind: 'version', versions: [...byMajor.values()].sort(later) };
 }
 
-/** A pin that is merely behind: what a routine move is made from (routine.ts finds them). */
+/** A pin that is merely behind: what a routine move is made from (kinds/wait.ts finds them). */
 export interface Behind {
   /** The kind of item the pin is, as a finding on it would have it. */
   kind: Kind;
@@ -269,10 +269,7 @@ export interface Behind {
   pins: Pin[];
   from: string;
   to: Target;
-  /**
-   * Set for a package's release its manifest's range does not admit: the move is a major whatever its numbers (below
-   * 1.0 a new minor is outside a caret range), since the pin step writes the manifest for it.
-   */
+  /** Set for a release on another line than the pin's: a major, or below 1.0 a minor. */
   outside?: boolean | undefined;
 }
 
@@ -411,7 +408,7 @@ export type WaitingWhy = 'content' | 'no-better';
 /** One result with no fix today, and why (deadlines.ts's `assess`), for `content` with the first target due, and when. */
 export type Held = { why: 'no-better' } | { why: 'content'; to: Target; until: number };
 
-/** A routine update of an image whose tag has waited its days and whose content has not (routine.ts). */
+/** A routine update of an image whose tag has waited its days and whose content has not (kinds/ledger.ts). */
 export interface RoutineWait {
   kind: Kind;
   name: string;

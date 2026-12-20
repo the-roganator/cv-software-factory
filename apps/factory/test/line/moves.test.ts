@@ -936,7 +936,7 @@ describe('a newer target for a move the line has open', () => {
     const { body } = (github.acts.find((a) => a.action === 'updateIssue')?.args ?? { body: '' }) as { body: string };
     expect(body).toContain('to `2.0.3`');
     expect(body).toContain('A routine update');
-    expect(steps.requests.at(-1)).toMatchObject({ move: { to: '2.0.3', routine: true }, pinsOnly: true, commit: MAIN });
+    expect(steps.requests.at(-1)).toMatchObject({ move: { to: '2.0.3' }, pinsOnly: true, commit: MAIN });
     expect((await payloads(workItem, 'pull-request.pushed'))[1]).toMatchObject({
       number: 12,
       title: 'chore(deps): move invented-pkg to 2.0.3',

@@ -84,11 +84,10 @@ export function memoised(
     }
     return pending;
   };
-  const { versions, served } = sources;
+  const { served } = sources;
   return {
     ...sources,
-    published: (name, version) => once(`published ${name} ${version}`, () => sources.published(name, version)),
-    ...(versions && { versions: (name) => once(`versions ${name}`, () => versions(name)) }),
+    versions: (name) => once(`versions ${name}`, () => sources.versions(name)),
     ...(served && { served: (reference) => once(`served ${reference}`, () => served(reference)) }),
     releases: () => once('releases', () => sources.releases()),
     tags: (repository) => once(`tags ${repository}`, () => sources.tags(repository)),
@@ -125,7 +124,6 @@ function renderKey(
 
 /** The lookups of registries and releases a run makes, each call counted: `file` and the scan's own state are not. */
 const LOOKUPS = [
-  'published',
   'versions',
   'releases',
   'tags',

@@ -377,7 +377,10 @@ describe('the prepare step, on a dependency’s work item', () => {
     const said = lines.map((line) => JSON.parse(line));
     expect(said.at(-1)).toMatchObject({
       msg: 'the pins wait for Martin',
-      held: { path: 'pnpm-workspace.yaml', reason: expect.stringContaining('pino@10.4.0 admit no 5.0.2') },
+      held: {
+        path: 'pnpm-workspace.yaml',
+        reason: expect.stringContaining('below its fix 5.0.2: pino@10.4.0 admit no newer'),
+      },
     });
     expect(said.some((line) => line.msg === 'installed the dependencies')).toBe(false);
   });

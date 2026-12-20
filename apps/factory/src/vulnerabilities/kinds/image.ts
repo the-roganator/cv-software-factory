@@ -19,12 +19,11 @@
  *   waiting for the pin, `TAGS` at most, and while they are that many no newer tag is taken up, so a line that tags
  *   faster than the wait still comes due. A digest the tag no longer serves is asked for by itself before it is
  *   listed: one the registry answers that it no longer has is forgotten, and the pin waits for the next.
- * - **What it brings**: a release of its own, which the pin step moves with it, and which a fix and a routine update
- *   alike wait their days for from its own day as well (`Release.brings`), the later where it brings two. One that
- *   runs Node brings its Node (`node.ts`'s `brought`). One that is one release with a library (registry.ts's
- *   `libraryOf`) brings that release of it, where the lockfile resolves a copy at another: its day is npm's publish
- *   time, the latest of the library's packages'. A tag that names no release of its library, and a release npm has
- *   not published, is never moved to.
+ * - **What it brings**: a release of its own, which the pin step moves with it, and which a move waits for from its
+ *   own day as well (`Sighted.brings`), the later of two. One that runs Node brings its Node (`node.ts`'s `brought`).
+ *   One that is one release with a library (registry.ts's `libraryOf`) brings that release of it, where the lockfile
+ *   resolves a copy at another, dated by npm's publish time. A tag that names no release of its library, and a release
+ *   npm has not published, is never moved to.
  * - **Whether a kept fix is still there**: its tag among its repository's tags, and its digest still served, asked
  *   for by the digest itself as the pin step asks (apps/runner/src/pins.ts's `servedAt`).
  * - **How its move is written**: by an edit of its line (github/pin-edit.ts), a tag and its digest; by the pin step
@@ -40,10 +39,10 @@ import { libraryOf } from '../registry.ts';
 import type { Finding } from '../sarif.ts';
 import { isAnswer, type ReadTarget } from '../scan.ts';
 import { compareTags } from '../versions.ts';
-import { type Answers, findingKey, firstLine, type Scanned } from './answers.ts';
-import type { Updates } from './ledger.ts';
+import { type Answers, findingKey, firstLine, type Scanned, time } from './answers.ts';
 import type { Node } from './node.ts';
 import { type Found, TRIED, type Where } from './release.ts';
+import type { Updates } from './wait.ts';
 import type { Comparison } from './worth.ts';
 
 const DAY = 86_400_000;
@@ -161,7 +160,7 @@ export interface Stage {
 
 /** What an image is made over: the day's answers, the comparison with the pin, the time and the log. */
 export interface ImageReading {
-  answers: Pick<Answers, 'file' | 'tags' | 'digest' | 'head' | 'scanned' | 'published'>;
+  answers: Pick<Answers, 'file' | 'tags' | 'digest' | 'head' | 'scanned' | 'versions'>;
   compare: Pick<Comparison, 'counted' | 'better'>;
   now: number;
   log(line: string): void;
@@ -277,9 +276,9 @@ export function images({ answers, compare, now, log }: ImageReading, node: Pick<
         }
         const lockfile = answers.file('pnpm-lock.yaml') ?? '';
         if (names.flatMap((name) => lockedAt(lockfile, name)).every((version) => version === release)) return 0;
-        // A time npm does not give is not a number, and the latest of any with it is none.
-        let day = 0;
-        for (const name of names) day = Math.max(day, await answers.published(name, release));
+        const published = async (name: string) =>
+          time((await answers.versions(name))?.versions.find((one) => one.version === release)?.published);
+        const day = Math.max(0, ...(await Promise.all(names.map(published))));
         if (Number.isNaN(day)) {
           log(
             `::warning::${image}:${tag} brings its library at ${release}, which npm has not published: no fix to count from.`,

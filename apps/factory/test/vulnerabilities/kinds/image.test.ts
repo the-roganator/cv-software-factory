@@ -240,8 +240,7 @@ describe('an image that is one release with a library', () => {
     made(given, [critical, medium], [target], brought);
   /** The day a fix found for the Critical is installable: seven days from what it brings. */
   const installable = (found: Found | undefined) => {
-    const place = { kind: target.kind, name: IMAGE, pin: { file: target.file, line: 1 }, from: 'v1.66.0-noble' };
-    return waited([found], [critical], [place], new Set(), NOW).at[0] ?? Number.NaN;
+    return waited([found]).at[0] ?? Number.NaN;
   };
   const hoursAgo = (hours: number) => new Date(NOW - hours * 3_600_000).toISOString();
   const brings = (day: string) => ({ release: { target: { tag: 'v1.66.1-noble' }, brings: Date.parse(day) } });
@@ -267,9 +266,7 @@ describe('an image that is one release with a library', () => {
     const { kind, asked } = fixed(world({ published: npm(ago(5), { 'playwright-core@1.66.1': ago(2) }) }));
     expect(await kind.fix(critical, target)).toMatchObject(brings(ago(2)));
     expect(await kind.fix(medium, target)).toMatchObject(brings(ago(2)));
-    expect(asked.filter((each) => each.startsWith('published'))).toEqual(
-      LIBRARY.map((name) => `published ${name}@1.66.1`),
-    );
+    expect(asked.filter((each) => each.startsWith('versions'))).toEqual(LIBRARY.map((name) => `versions ${name}`));
   });
 
   it('is not listed as merely behind until npm has had its library seven days', async () => {
@@ -292,14 +289,14 @@ describe('an image that is one release with a library', () => {
     // A Node mise may not install is no fix, whatever its library, and npm is not asked.
     const none = fixed(world({ published: npm(ago(5)) }), () => undefined);
     expect(await none.kind.fix(critical, target)).toBeUndefined();
-    expect(none.asked.filter((each) => each.startsWith('published'))).toEqual([]);
+    expect(none.asked.filter((each) => each.startsWith('versions'))).toEqual([]);
   });
 
   it('brings no library where the lockfile resolves none of it, or holds it at that release already', async () => {
     for (const files of [lockfile(), lockfile('1.66.1'), {}]) {
       const { kind, asked, said } = fixed(world({ files }));
       expect(await kind.fix(critical, target)).toMatchObject({ release: { brings: 0 } });
-      expect(asked.filter((each) => each.startsWith('published'))).toEqual([]);
+      expect(asked.filter((each) => each.startsWith('versions'))).toEqual([]);
       expect(said).toEqual([]);
     }
     expect((await behind(world({ files: lockfile() }))).outcomes).toEqual(['listed']);
@@ -334,6 +331,6 @@ describe('an image that is one release with a library', () => {
     await expect(kind.fix(medium, target)).rejects.toBeInstanceOf(Unanswered);
     expect([...answers.unanswered.keys()]).toEqual(["npm's registry"]);
     expect(said).toEqual([]);
-    await expect(behind(world({ npmDown: true }))).rejects.toThrow("npm's registry could not be read");
+    expect((await behind(world({ npmDown: true }))).outcomes).toEqual(['unread']);
   });
 });

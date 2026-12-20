@@ -283,7 +283,7 @@ export function toolAt(lock: string, line: number): string | undefined {
  * what the state withholds; Node, where mise pins it, or Node's image to a tag of another release; an image that brings
  * another pin, to the scan's tag and digest; any other tool mise pins, at the entry its pin is in, moved to the scan's
  * target (a tool's release, or the image's tag for an image mise's tool pins, k3d's), read from `mise.lock` as it is
- * where the move is made. A routine update is marked, which the step holds to exactly its target.
+ * where the move is made.
  */
 export function stepOf(move: ReadMove, lock: string | undefined): PinStepMove | string {
   const image = readTarget(move.to)?.kind === 'image' && !move.pins.some((pin) => MISE.test(pin.file));
@@ -298,30 +298,23 @@ export function stepOf(move: ReadMove, lock: string | undefined): PinStepMove | 
   const to =
     target?.kind === 'tool' ? target.version : target?.kind === 'image' ? target.tag.replace(/^v/, '') : undefined;
   if (!to) return `${move.name} moves to ${move.to || 'nothing'}, which is no release of ${tool}`;
-  return {
-    ecosystem: 'tool',
-    name: tool,
-    from: move.from.replace(/^v/, ''),
-    to,
-    ...(isRoutine(move) ? { routine: true } : {}),
-  };
+  return { ecosystem: 'tool', name: tool, from: move.from.replace(/^v/, ''), to };
 }
 
 /**
  * The pin step's move for one of the scan's that a signal names (`moveOf`: a lockfile's package, Node, an image), or
- * why it cannot be: what moves, as the line's pin step is sent it, a routine update marked. The
- * app's moves are all made so, on its line and at its review gate (scripts/move.ts).
+ * why it cannot be: what moves, as the line's pin step is sent it, with a lockfile's fixed versions, one list for each
+ * finding of its package. The app's moves are all made so, on its line and at its review gate (scripts/move.ts).
  */
 export function namedStep(move: ReadMove): PinStepMove | string {
   const made = moveOf(move.repository, move);
   if (typeof made === 'string') return made;
-  return {
-    ecosystem: made.ecosystem,
-    name: made.name,
-    from: made.from,
-    to: made.to,
-    ...(isRoutine(move) ? { routine: true } : {}),
-  };
+  const { ecosystem, name, from, to } = made;
+  // None for a routine update, nor for a finding that names no fixed version: `to` stands in.
+  const fixed = move.findings.flatMap((each) =>
+    each.package === name && each.fixed ? [each.fixed.split(/,\s*/)] : [],
+  );
+  return { ecosystem, name, from, to, ...(move.lockfile && fixed.length ? { fixed } : {}) };
 }
 
 /** A release as the step names one: a version, and nothing else. */
@@ -363,7 +356,7 @@ export function kindOf(refused: Refused): RefusalKind {
 }
 
 /**
- * The releases pnpm resolved past a routine update's target, for the move's issue: the step's own list. None of any
+ * The releases pnpm resolved past a named package's target, for the move's issue: the step's own list. None of any
  * other refusal, and none from a list that is anything but versions (`isPast`): the issue writes them where the public
  * reads, and this is the one way to them.
  */

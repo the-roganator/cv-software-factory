@@ -32,7 +32,7 @@ describe('a tool mise pins', () => {
     });
   });
 
-  it('is fixed by the releases in mise.toml’s range whose download has not the finding, newest first', async () => {
+  it('is fixed by a release in mise.toml’s range whose download has not the finding', async () => {
     const { kind, asked } = made({
       toolReleases: {
         pnpm: [
@@ -44,16 +44,17 @@ describe('a tool mise pins', () => {
       },
       tools: { 'pnpm@12.3.0': [], 'pnpm@12.2.0': ['tar CVE-2099-1'] },
     });
+    // The target, 12.2.0, has the finding: the younger 12.3.0 is the fix, due in five days.
     expect(await kind.fix('pnpm', brought)).toEqual({
-      among: [{ day: Date.parse(ago(2)), target: { kind: 'tool', tool: 'pnpm', version: '12.3.0' } }],
+      release: { day: Date.parse(ago(2)), target: { kind: 'tool', tool: 'pnpm', version: '12.3.0' } },
     });
     // Never a release outside the range, nor the one pinned.
-    expect(asked).toEqual(['releases pnpm', 'tool pnpm@12.3.0', 'tool pnpm@12.2.0']);
+    expect(asked).toEqual(['releases pnpm', 'tool pnpm@12.2.0', 'tool pnpm@12.3.0']);
   });
 
-  it('has no release to choose among for a tool mise.lock does not hold', async () => {
+  it('has no fix for a tool mise.lock does not hold', async () => {
     const { kind, asked } = made({});
-    expect(await kind.fix('helm', brought)).toEqual({ among: [] });
+    expect(await kind.fix('helm', brought)).toBeUndefined();
     expect(asked).toEqual([]);
   });
 });

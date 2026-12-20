@@ -241,7 +241,7 @@ describe('the kind of a refusal of the pin step’s', () => {
     );
     // A kind said, the line is never read for the releases either.
     const past =
-      'pnpm resolved lefthook to 2.2.3, past the 2.2.2 asked for: a routine update moves to the release the scan listed, and no further.';
+      'pnpm resolved lefthook to 2.2.3, past the 2.2.2 asked for: a move goes to the release the scan listed, and no further.';
     expect(pastOf({ move: 1, reason: past, kind: 'other' })).toBeUndefined();
     // A kind a later step says, which this reader does not know, claims nothing, and its line is not read for one.
     expect(kindOf({ move: 1, reason: young, kind: 'registry-away' })).toBe('other');

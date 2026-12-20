@@ -1,8 +1,8 @@
 /**
  * A package's move, made by the pin step with pnpm itself against a registry of the test's own: what `pnpm update`
  * resolves and writes is pnpm's to say, and no fake of it could. The registry has releases newer than the target
- * inside the range: one that has waited the seven days, which a fix's move takes, as a floor allows, and a routine
- * update's does not; and younger ones, which no move takes, but what the lockfile already holds.
+ * inside the range: one that has waited the seven days, which only a package no manifest names is taken to, and
+ * younger ones, which no move takes, but what the lockfile already holds.
  */
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -166,15 +166,14 @@ const rangeIn = (dir: string, path = 'package.json') => JSON.parse(read(dir, pat
 const lockedIn = (dir: string) => lockedVersions(read(dir, 'pnpm-lock.yaml'), 'demo-pkg');
 
 const SHOP = { 'package.json': manifest('shop', { 'demo-parent': '^1.0.0', 'demo-pkg': '^1.0.0' }) };
-const update = (to: string, routine = true): Move => ({
+const update = (to: string): Move => ({
   ecosystem: 'npm',
   name: 'demo-pkg',
   from: '1.0.0',
   to,
-  ...(routine ? { routine } : {}),
 });
 
-describe('a routine update of a package, made by pnpm itself', { timeout: 120_000 }, () => {
+describe('a package’s move, made by pnpm itself', { timeout: 120_000 }, () => {
   it('moves to exactly its target, every copy with it, and takes no younger release inside the range', async () => {
     const dir = await checkout(SHOP);
     expect(lockedIn(dir)).toEqual(['1.0.0']);
@@ -203,12 +202,6 @@ describe('a routine update of a package, made by pnpm itself', { timeout: 120_00
     expect(read(first, 'pnpm-lock.yaml')).toBe(made);
   });
 
-  it('leaves a fix’s move as it is: its target a floor, the newest release that has waited seven days taken', async () => {
-    const dir = await checkout(SHOP);
-    await movePackage(dir, update('1.0.1', false), pnpm());
-    expect(lockedIn(dir)).toEqual(['1.0.2']);
-  });
-
   it('moves the package in each importer of a workspace that names it, each range’s operator kept', async () => {
     const dir = await checkout({
       'pnpm-workspace.yaml': 'packages:\n  - apps/*\n',
@@ -223,7 +216,7 @@ describe('a routine update of a package, made by pnpm itself', { timeout: 120_00
     expect(read(dir, 'pnpm-workspace.yaml')).toBe(`packages:\n  - apps/*\n${WEEK}`);
   });
 
-  it('makes a routine update across a major by the same command: the range to the target, and no younger release of that major', async () => {
+  it('makes a move across a major by the same command: the range to the target, and no younger release of that major', async () => {
     const dir = await checkout({ 'package.json': manifest('shop', { 'demo-pkg': '^1.0.0' }) });
     await movePackage(dir, update('2.0.0'), pnpm());
     expect(lockedIn(dir)).toEqual(['2.0.0']);
@@ -258,7 +251,7 @@ describe('a routine update of a package, made by pnpm itself', { timeout: 120_00
     for (const path of ['package.json', 'pnpm-lock.yaml']) expect(read(again, path)).toBe(read(dir, path));
   });
 
-  it('makes a routine major where a parent stays on the old major: no override is asked of Martin', async () => {
+  it('makes a major where a parent stays on the old major: no override is asked of Martin', async () => {
     const dir = await checkout(SHOP);
     await movePackage(dir, update('2.0.0'), pnpm());
     expect(importedVersions(read(dir, 'pnpm-lock.yaml'), 'demo-pkg').map((each) => each.version)).toEqual(['2.0.0']);
@@ -295,12 +288,19 @@ describe('a routine update of a package, made by pnpm itself', { timeout: 120_00
     expect(rangeIn(dir)).toBe('^2.0.1');
   });
 
-  it('still holds a fix for an override where a parent keeps a copy at the version its advisory names', async () => {
-    const dir = await checkout(HELD);
-    const error = await movePackage(dir, update('1.0.1', false), pnpm()).catch((e) => e);
+  it('takes a package only a parent brings as far as pnpm will, and passes it at or past its fix', async () => {
+    const dir = await checkout({ 'package.json': manifest('shop', { 'demo-parent': '^1.0.0' }) });
+    await movePackage(dir, update('1.0.1'), pnpm());
+    expect(lockedIn(dir)).toEqual(['1.0.2']);
+  });
+
+  it('holds the whole move for an override where a parent keeps a copy below its fix', async () => {
+    const dir = await checkout({ 'package.json': manifest('shop', { 'demo-holder': '^1.0.0' }) });
+    const error = await movePackage(dir, update('1.0.1'), pnpm()).catch((e) => e);
     expect(error).toBeInstanceOf(PinsHeld);
+    expect(refusalOf(error)).toEqual({ kind: 'override' });
     expect(error.message).toBe(
-      'demo-pkg stays at 1.0.0: demo-holder@1.0.0 admit no 1.0.1, so it needs an override in pnpm-workspace.yaml',
+      'demo-pkg stays at 1.0.0, below its fix 1.0.1: demo-holder@1.0.0 admit no newer, so it needs an override in pnpm-workspace.yaml',
     );
   });
 
@@ -315,8 +315,7 @@ describe('a routine update of a package, made by pnpm itself', { timeout: 120_00
     const refusals = [
       // pnpm's own guard: a release that has not waited the seven days, asked for by its version.
       await refusal(SHOP, update('1.0.3')),
-      // The step's own: a package no manifest names, and a copy past the target.
-      await refusal({ 'package.json': manifest('shop', { 'demo-parent': '^1.0.0' }) }, update('1.0.1')),
+      // The step's own: a copy past the target.
       await refusal(SHOP, update('1.0.1'), async (dir, args) => {
         await pnpm()(
           dir,
@@ -332,16 +331,14 @@ describe('a routine update of a package, made by pnpm itself', { timeout: 120_00
     // Each says its kind as it is thrown, pnpm's from pnpm's own report: nothing reads the line for it.
     expect(refusals.map(refusalOf)).toEqual([
       { kind: 'young' },
-      { kind: 'other' },
       { kind: 'resolved', past: ['1.0.2'] },
       { kind: 'other' },
     ]);
     expect(reasons[0]).toMatch(/^pnpm refused demo-pkg@1\.0\.3: /);
-    expect(reasons[1]).toMatch(/^No manifest names demo-pkg/);
-    expect(reasons[2]).toBe(
-      'pnpm resolved demo-pkg to 1.0.2, past the 1.0.1 asked for: a routine update moves to the release the scan listed, and no further.',
+    expect(reasons[1]).toBe(
+      'pnpm resolved demo-pkg to 1.0.2, past the 1.0.1 asked for: a move goes to the release the scan listed, and no further.',
     );
-    expect(reasons[3]).toMatch(/^pnpm refused demo-pkg@1\.0\.1: /);
+    expect(reasons[2]).toMatch(/^pnpm refused demo-pkg@1\.0\.1: /);
     for (const reason of reasons) {
       // One line, no command line, none of the marks pnpm draws its report with.
       expect(reason, reason).not.toMatch(/[\n\r│├╰─▶×]|Command failed|--config|--depth/);
@@ -368,23 +365,6 @@ describe('a routine update of a package, made by pnpm itself', { timeout: 120_00
       ],
     };
     expect(openMade(sealMade(made, key), key, made.repository, '7')).toEqual(made);
-  });
-
-  it('refuses a routine update of a package no manifest names, before pnpm runs: pnpm holds only a direct one to a version', async () => {
-    const dir = await checkout({ 'package.json': manifest('shop', { 'demo-parent': '^1.0.0' }) });
-    const lock = read(dir, 'pnpm-lock.yaml');
-    const ran: string[][] = [];
-    const error = await movePackage(dir, update('1.0.1'), async (_, args) => void ran.push(args)).catch((e) => e);
-    expect(error).toBeInstanceOf(PinsRefused);
-    expect(error.message).toBe(
-      'No manifest names demo-pkg, and pnpm moves a package to an exact version only where one does: a routine update of it cannot be held to 1.0.1.',
-    );
-    expect(ran).toEqual([]);
-    // pnpm's own answer to the same request, which is why the step refuses it first.
-    await expect(
-      realPnpm(`cache-${++caches}`)(dir, ['update', 'demo-pkg@1.0.1', '--depth', 'Infinity']),
-    ).rejects.toThrow(/ERR_PNPM_UPDATE_VERSION_ON_INDIRECT_DEP/);
-    expect(read(dir, 'pnpm-lock.yaml')).toBe(lock);
   });
 });
 
@@ -419,9 +399,9 @@ describe('the one wait, held by pnpm itself', { timeout: 120_000 }, () => {
   });
 
   it('resolves as of the scan’s time, whenever it runs: a release that came of age since is not taken', async () => {
-    // 1.0.2 is nine days old: as of three days ago it had waited six, and the fix ends at its floor.
-    const dir = await checkout(SHOP);
-    await movePackage(dir, update('1.0.1', false), pnpm(Date.now() - 3 * DAY));
+    // 1.0.2 is nine days old: as of three days ago it had waited six, and a parent's copy ends at 1.0.1.
+    const dir = await checkout({ 'package.json': manifest('shop', { 'demo-parent': '^1.0.0' }) });
+    await movePackage(dir, update('1.0.1'), pnpm(Date.now() - 3 * DAY));
     expect(lockedIn(dir)).toEqual(['1.0.1']);
   });
 });

@@ -135,11 +135,11 @@ export interface StateWait extends StateSeen {
   day: string;
 }
 
-/** A release a pin with no finding is behind (routine.ts), listed as a move or still waiting to be. */
+/** A release an image or a chart is behind (kinds/ledger.ts), listed as a move or still waiting to be. */
 export interface StateRoutine {
   /** Its move's place in the day, from 1; absent while the release waits, and for one passed over. */
   move?: number | undefined;
-  /** What moves: a package, an image's repository, a chart's name, `k3s`. */
+  /** What moves: an image's repository, a chart's name. */
   name: string;
   from: string;
   /** Its target, as fixes.ts writes one (`targetText`). */
@@ -152,10 +152,7 @@ export interface StateRoutine {
   held?: string[] | undefined;
   /** Set on the record of a routine move that is a major (its `Move.major`); absent otherwise. */
   major?: boolean | undefined;
-  /**
-   * When the scan first saw this release for this pin, UTC to the second: an image's and a chart's wait counts from
-   * it, and a package's and k3s's from their registry's day, never taken to be later than it.
-   */
+  /** When the scan first saw this release for this pin, UTC to the second: its wait counts from it. */
   seen: string;
   /**
    * For an image, the digests its tag served while the pin was behind it: the newest that has waited its days, which

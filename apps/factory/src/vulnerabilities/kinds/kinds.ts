@@ -2,7 +2,7 @@
  * The six kinds of pin, made together over one run's answers, and the one place that says which of them a result is
  * for: by which kind a finding's fix reaches us (`placed`), which kind a target's own pin is (`where`), and which
  * kind's registry a kept fix is asked of (`gone`). Nothing else in the scan branches on a kind: deadlines.ts and
- * routine.ts ask what `kindsOf` gives them.
+ * wait.ts ask what `kindsOf` gives them.
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
@@ -13,11 +13,11 @@ import type { Answers } from './answers.ts';
 import { charts } from './chart.ts';
 import { images } from './image.ts';
 import { k3s as k3sKind } from './k3s.ts';
-import { asking } from './ledger.ts';
 import { node as nodeKind } from './node.ts';
 import { packages } from './package.ts';
 import type { Found, Where } from './release.ts';
 import { tools as toolKind } from './tool.ts';
+import { asking } from './wait.ts';
 import { comparison } from './worth.ts';
 
 /** How a finding's fix reaches us: through npm, Node's releases, a newer image on its pin's line, or a tool's release. */
@@ -53,8 +53,6 @@ export interface Reading {
   answers: Answers;
   /** The alert key (sarif.ts) of each excepted result: left out of a pin's count, and of its candidates'. */
   excepted: ReadonlySet<string>;
-  /** pnpm's `minimumReleaseAge` in the scanned repository, in minutes. */
-  minimumReleaseAge: number;
   now: number;
   log(line: string): void;
 }
@@ -80,7 +78,7 @@ export function kindsOf(reading: Reading) {
   const k3s = k3sKind({ ...reading, compare });
 
   /**
-   * Where a target's own pin is written, and what it pins now: a finding's on it, and a routine move's (routine.ts),
+   * Where a target's own pin is written, and what it pins now: a finding's on it, and a routine move's (wait.ts),
    * by one rule, so both have one name, one `from` and one branch. `pin` is the item's pin, and `listed` its name on
    * the list.
    */
@@ -154,7 +152,7 @@ export function kindsOf(reading: Reading) {
     },
 
     /**
-     * Every pin that may be merely behind, each once, as the routine listing asks it (routine.ts), and how many are
+     * Every pin that may be merely behind, each once, as the routine listing asks it (wait.ts), and how many are
      * left as they are: k3s's, a chart's, an image's and a package's. Never Node's or a tool's: the toolchain moves
      * only when someone upgrades it, or for a finding.
      */

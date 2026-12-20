@@ -511,11 +511,11 @@ const REFUSED_WORDS: Record<RefusalKind, [could: string, goes: string]> = {
     'it goes only with an entry for it in `pnpm-workspace.yaml`, with its reason, and that file is yours; or with a later release that needs none.',
   ],
   override: [
-    'The scan’s pin step could not make it on the commit it read: a copy of it stays below the target, because what depends on it admits nothing newer.',
+    'The scan’s pin step could not make it on the commit it read: a copy of it stays below its fix, because what depends on it admits nothing newer.',
     'it goes with a later release of what depends on it, which the watch then makes; or with an override for that copy in `pnpm-workspace.yaml`, with its reason, and that file is yours.',
   ],
   resolved: [
-    'The scan’s pin step could not make it on the commit it read: it asked pnpm for the release the scan listed, and pnpm resolved a newer one, which has not waited the days a routine update waits.',
+    'The scan’s pin step could not make it on the commit it read: it asked pnpm for the release the scan listed, and pnpm resolved a newer one, which has not waited seven days.',
     'the watch makes the move on a later day’s scan, once the scan lists that release.',
   ],
   unanswered: [
@@ -596,7 +596,7 @@ const NOT_ON_LINES = "The watch cannot write it on its pins' lines (";
 /** Why the App cannot write a move, and what to do instead, for its issue. */
 function cannotWrite(move: ReadMove, why?: string, kind: RefusalKind = 'other', resolved?: string): string {
   if (why === STEP_REFUSED) {
-    // The release pnpm resolved, named where the step gave it: only a routine update has this refusal.
+    // The release pnpm resolved, named where the step gave it: only a package a manifest names has it.
     const newer = kind === 'resolved' && resolved ? resolved.split(', ').map(code).join(' and ') : undefined;
     return newer ? REFUSED[kind].replace('a newer one,', `a newer one, ${newer},`) : REFUSED[kind];
   }

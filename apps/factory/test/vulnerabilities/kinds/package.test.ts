@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { packages } from '../../../src/vulnerabilities/kinds/package.ts';
-import { ago, finding, reading, updated, type World } from './reading.ts';
+import { ago, finding, NOW, reading, updated, type World } from './reading.ts';
 
 /** A package (kinds/package.ts), on npm's answers alone. */
 const LOCKFILE = { key: 'pnpm-lock.yaml', kind: 'lockfile' as const, file: 'pnpm-lock.yaml', label: 'pnpm-lock.yaml' };
-const made = (world: World, minimumReleaseAge = 1440) => {
+const made = (world: World) => {
   const read = reading(world);
-  return { ...read, kind: packages({ answers: read.answers, targets: [LOCKFILE], minimumReleaseAge }) };
+  return { ...read, kind: packages({ answers: read.answers, targets: [LOCKFILE], now: NOW }) };
 };
 const ofPackage = (installed: string, fixed: string) =>
   finding('pnpm-lock.yaml', 'CVE-2099-1', 'HIGH', {
@@ -19,26 +19,30 @@ const ofPackage = (installed: string, fixed: string) =>
   });
 
 describe('a package', () => {
-  it('is fixed by the first fixed version, from the day npm published it, and never inside pnpm’s own age', async () => {
-    const { kind, asked } = made({ published: { 'example@1.0.1': ago(3), 'example@1.1.0': ago(1) } }, 2880);
-    expect(await kind.fix(ofPackage('1.0.0', '1.0.1, 1.1.0'))).toEqual({
-      release: {
-        target: { kind: 'version', versions: ['1.0.1'] },
-        day: Date.parse(ago(3)),
-        notBefore: Date.parse(ago(3)) + 2 * 86_400_000,
-      },
+  it('is fixed by its target where that clears the finding, else by the first younger release that does', async () => {
+    const { kind, asked } = made({
+      published: { 'example@1.0.1': ago(9), 'example@1.0.2': ago(8), 'example@1.1.0': ago(1) },
     });
-    expect(asked).toEqual(['published example@1.0.1']);
+    expect(await kind.fix(ofPackage('1.0.0', '1.0.1'))).toEqual({
+      release: { target: { kind: 'version', versions: ['1.0.2'] }, day: Date.parse(ago(8)) },
+    });
+    // Where only a younger release clears it, that is the fix, due in six days.
+    expect(await kind.fix(ofPackage('1.0.0', '1.1.0'))).toEqual({
+      release: { target: { kind: 'version', versions: ['1.1.0'] }, day: Date.parse(ago(1)) },
+    });
+    expect(asked).toEqual(['versions example']);
   });
 
-  it('is fixed in several versions by a version for each copy, from the day the last was published', async () => {
-    const { kind } = made({ published: { 'example@1.0.1': ago(9), 'example@2.0.3': ago(2) } });
-    expect(await kind.fix(ofPackage('1.0.0, 2.0.0', '1.0.1, 2.0.3'))).toMatchObject({
-      release: { target: { kind: 'version', versions: ['1.0.1', '2.0.3'] }, day: Date.parse(ago(2)) },
+  it('is fixed in each copy on its own line, from the day the last of them was published', async () => {
+    const { kind } = made({
+      published: { 'example@1.0.1': ago(9), 'example@2.0.3': ago(9), 'example@2.0.4': ago(2) },
+    });
+    expect(await kind.fix(ofPackage('1.0.0, 2.0.0', '1.0.1, 2.0.4'))).toMatchObject({
+      release: { target: { kind: 'version', versions: ['1.0.1', '2.0.4'] }, day: Date.parse(ago(2)) },
     });
   });
 
-  it('has no fix while npm has not published one of its copies’ versions', async () => {
+  it('has no fix while one of its copies has no release that reaches it', async () => {
     const { kind } = made({ published: { 'example@1.0.1': ago(9) } });
     expect(await kind.fix(ofPackage('1.0.0, 2.0.0', '1.0.1, 2.0.3'))).toBeUndefined();
   });
@@ -74,9 +78,10 @@ describe('a package that is merely behind', () => {
   });
   const behind = async (specifier: string, versions: ReturnType<typeof releases> | undefined, left = false) => {
     const read = reading({ files: { 'pnpm-lock.yaml': lockfile(specifier, '1.2.0') } });
-    const answers = { ...read.answers, versions: versions && (async () => versions) };
-    const kind = packages({ answers, targets: [LOCKFILE], minimumReleaseAge: 1440 });
-    return updated(kind.updates, [LOCKFILE], { left: () => left });
+    const answers = { ...read.answers, versions: async () => versions };
+    const kind = packages({ answers, targets: [LOCKFILE], now: NOW });
+    const leave = left ? [{ repository: 'all', package: 'example', reason: 'a test' }] : [];
+    return updated(kind.updates, [LOCKFILE], { leave });
   };
 
   it('is pinned where an importer names it, by the range its manifest gives', async () => {
@@ -93,15 +98,15 @@ describe('a package that is merely behind', () => {
     ]);
   });
 
-  it('moves to the newest release its range admits that has waited, by npm’s publish time', async () => {
-    const { outcomes, behind: listed } = await behind('^1.2.0', releases(['2.0.0', 30], ['1.4.0', 2], ['1.3.0', 9]));
+  it('moves to the newest release on its major that has waited, by npm’s publish time, whatever its range', async () => {
+    const { outcomes, behind: listed } = await behind('~1.2.0', releases(['2.0.0', 30], ['1.4.0', 2], ['1.3.0', 9]));
     expect(outcomes).toEqual(['listed']);
     expect(listed).toMatchObject([{ to: { kind: 'version', versions: ['1.3.0'] }, outside: false }]);
   });
 
-  it('moves outside its range, as a major, only where the range admits nothing newer', async () => {
-    const { behind: listed } = await behind('~1.2.0', releases(['1.4.0', 20], ['1.3.0', 30]));
-    expect(listed).toMatchObject([{ to: { kind: 'version', versions: ['1.4.0'] }, outside: true }]);
+  it('moves to the next major only where its own has nothing newer', async () => {
+    const { behind: listed } = await behind('^1.2.0', releases(['2.0.0', 20]));
+    expect(listed).toMatchObject([{ to: { kind: 'version', versions: ['2.0.0'] }, outside: true }]);
   });
 
   it('waits while every newer release is too young, and is current where there is none', async () => {

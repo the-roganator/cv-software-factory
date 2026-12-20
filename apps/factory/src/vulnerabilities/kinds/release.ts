@@ -3,18 +3,13 @@
  *
  * The factory pins six kinds of thing, each with a home of its own in this folder: a package (`package.ts`), Node
  * (`node.ts`), a tool mise pins (`tool.ts`), an image (`image.ts`), a chart (`chart.ts`) and k3s (`k3s.ts`). A kind
- * says where its pin is, which release fixes a finding and which a pin is merely behind, and from what day each is
- * counted. It never says how long a release waits: that is one rule for every kind, written where the releases are
- * judged (`wait.ts` for a fix, `ledger.ts` for a routine update), which read what a release says of
- * itself here and name no kind.
+ * says where its pin is and which releases it could move to, each with a day its publisher did not write. It never
+ * says how long a release waits, or which it moves to: that is one rule for every kind (`wait.ts`).
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
-import { waitDays } from '../../../../../policy/vulnerabilities.ts';
 import type { Target } from '../fixes.ts';
 import type { Kind } from '../inventory.ts';
-
-const DAY = 86_400_000;
 
 /**
  * A release a pin could move to: dated by its registry (`Dated`), or counted from the scan's first sight of it
@@ -22,21 +17,11 @@ const DAY = 86_400_000;
  */
 export type Release = Dated | Sighted;
 
-interface Each {
+/** A release its registry dates: a package's, Node's, a tool's, k3s's. */
+export interface Dated {
   /** What it is, as a move names it (fixes.ts). */
   target: Target;
-  /** A time it is never moved to before, whatever it has waited: a package's publish time and pnpm's own release age. */
-  notBefore?: number | undefined;
-  /** Set where nothing holds it to a wait: Node's own fix where no `mise.toml` pins Node, and no pin step moves it. */
-  unheld?: true | undefined;
-}
-
-/** A release its registry dates: a package's, Node's, a tool's, k3s's. */
-export interface Dated extends Each {
-  /**
-   * The day it came out, in milliseconds: npm's publish time, GitHub's publication, the day of Node's release index.
-   * Not a number where the registry gives none it can read, which never comes due.
-   */
+  /** The day it came out, in milliseconds: npm's publish time, GitHub's publication, the day of Node's release index. */
   day: number;
   sighted?: undefined;
   brings?: undefined;
@@ -46,7 +31,8 @@ export interface Dated extends Each {
  * A release whose own day is its publisher's to write (an image's, a chart's): its wait counts from the day the scan
  * first saw it, which the state keeps, and from nothing its publisher says.
  */
-export interface Sighted extends Each {
+export interface Sighted {
+  target: Target;
   day?: undefined;
   sighted: true;
   /**
@@ -58,17 +44,11 @@ export interface Sighted extends Each {
 }
 
 /**
- * What a kind found for one result:
- *
- * - `release`: the release that fixes it;
- * - `among`: the releases that fix it, newest first, each dated, of which one is chosen by age once every result's
- *   are known (`wait.ts`);
- * - `unbuilt`: nothing to move to, on a line nobody has built since that day;
- * - `refused`: a release no longer has the finding and none is better than the pin, which is named for the log.
- *
- * Nothing where it has no fix.
+ * What a kind found for one result: the release that fixes it; nothing to move to, on a line nobody has built since
+ * that day (`unbuilt`); or, named for the log, a release that no longer has the finding where none is better than the
+ * pin (`refused`). Nothing where it has no fix.
  */
-export type Found = { release: Release } | { among: Dated[] } | { unbuilt: number } | { refused: string };
+export type Found = { release: Release } | { unbuilt: number } | { refused: string };
 
 /** What moving a result writes: the kind of item the pin is, its name, where it is, and what it pins now (moves.ts). */
 export interface Where {
@@ -78,19 +58,8 @@ export interface Where {
   from: string;
 }
 
-/**
- * Of a pin's releases, newest first, those its fix is looked for among, newest first: the newest few that have waited
- * and the oldest few that have not. Never the newest few alone: where a project releases faster than the wait, those
- * would all be too young every day, and the fix would never come due.
- */
-export function byAge<T extends { day: number }>(newestFirst: T[], few: number, now: number): T[] {
-  const old = newestFirst.filter((each) => each.day + waitDays * DAY <= now);
-  const young = newestFirst.filter((each) => each.day + waitDays * DAY > now);
-  return newestFirst.filter((each) => [...young.slice(-few), ...old.slice(0, few)].includes(each));
-}
-
-/** How many versions of one chart's major, or of a tool's range, are tried for a fix, newest first, at most. */
+/** How many versions of one chart's major are tried for a fix, newest first, at most. */
 export const CANDIDATES = 4;
 
-/** How many tags of an image's line, or of k3s's releases, are tried for a fix, newest first, at most: each is a scan. */
+/** How many tags of an image's line are tried for a fix, newest first, at most: each is a scan. */
 export const TRIED = 3;

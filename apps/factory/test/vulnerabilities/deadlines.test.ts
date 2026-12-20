@@ -31,20 +31,13 @@ import { type Target, targetText } from '../../src/vulnerabilities/fixes.ts';
 import { severityOf } from '../../src/vulnerabilities/kinds/answers.ts';
 import { dockerfileOf, newestOnLine, runtimeStage, UNBUILT_DAYS } from '../../src/vulnerabilities/kinds/image.ts';
 import { k3sLine, k3sReleaseOf } from '../../src/vulnerabilities/kinds/k3s.ts';
-import { firstFixed } from '../../src/vulnerabilities/kinds/package.ts';
 import { miseRange, miseTools, toolOf } from '../../src/vulnerabilities/kinds/tool.ts';
 import { fewer, type Worth } from '../../src/vulnerabilities/kinds/worth.ts';
 import { type Judged, moves, movesFile, publicWaiting, waiting } from '../../src/vulnerabilities/moves.ts';
 import { movesOf, type ScanRun, sealedDay } from '../../src/vulnerabilities/read-moves.ts';
 import { releasedAt } from '../../src/vulnerabilities/registry.ts';
 import { alertKey, type Finding, fingerprint, merge, messageOf, sarif } from '../../src/vulnerabilities/sarif.ts';
-import {
-  type Handoff,
-  minimumReleaseAge,
-  publisherOf,
-  type ReadTarget,
-  type TrivyReport,
-} from '../../src/vulnerabilities/scan.ts';
+import { type Handoff, publisherOf, type ReadTarget, type TrivyReport } from '../../src/vulnerabilities/scan.ts';
 import { open, SIGHTED_WAIT_MS, type State, seal } from '../../src/vulnerabilities/state.ts';
 
 /**
@@ -129,7 +122,6 @@ interface World {
   tags?: Record<string, string[]>;
   images?: Record<string, TrivyReport>;
   files?: Record<string, string>;
-  minimumReleaseAge?: number;
   k3s?: Record<string, { published: string; images: string[] }>;
   /** Each image's index digest, by reference; a digest made from the reference where none is given. */
   digests?: Record<string, string>;
@@ -155,7 +147,12 @@ interface World {
 function sourcesOf(world: World) {
   const asked: string[] = [];
   const sources: Sources = {
-    published: async (name, version) => world.published?.[`${name}@${version}`],
+    async versions(name) {
+      const versions = Object.entries(world.published ?? {})
+        .filter(([key]) => key.startsWith(`${name}@`))
+        .map(([key, published]) => ({ version: key.slice(name.length + 1), published }));
+      return versions.length ? { versions } : undefined;
+    },
     releases: async () => world.releases ?? [],
     async tags(repository) {
       asked.push(`tags ${repository}`);
@@ -228,7 +225,6 @@ async function judge(world: World, now = NOW) {
     repository: REPOSITORY,
     started: new Date(now - 600_000).toISOString(),
     cache: '/nowhere',
-    minimumReleaseAge: world.minimumReleaseAge,
     findings: world.findings,
     excepted: (world.excepted ?? []).map(alertKey),
     targets: world.targets ?? [LOCKFILE, IMAGE],
@@ -360,7 +356,7 @@ describe('a finding’s deadline', () => {
     expect(rows[0]?.bucket).toBe('week');
   });
 
-  it('holds a fix still inside its wait, or the repository’s own where that is longer, not yet installable', async () => {
+  it('holds a fix still inside its wait not yet installable', async () => {
     const finding = npm({ severity: 'CRITICAL' });
     const published = { 'example-a@1.0.1': '2026-11-09T12:00:00Z' };
     const alerts = [alertOf(finding, '2026-10-01T00:00:00Z')];
@@ -371,8 +367,6 @@ describe('a finding’s deadline', () => {
     expect(inside.rows[0]?.bucket).toBe('none');
     const after = await judge({ findings: [finding], published, alerts }, at('2026-11-16T13:00:00Z'));
     expect(after.rows[0]?.due).toBe(at('2026-11-18T12:00:00Z'));
-    const longer = await judge({ findings: [finding], published, alerts, minimumReleaseAge: 10 * 24 * 60 });
-    expect(longer.rows[0]?.installable).toBe(at('2026-11-19T12:00:00Z'));
   });
 
   it('keeps each copy’s fixed versions when two copies are one result', () => {
@@ -409,7 +403,7 @@ describe('a finding’s deadline', () => {
     expect(rows[0]?.installable).toBeUndefined();
   });
 
-  it('dates Node’s fix by its first patched release in Node’s index', async () => {
+  it('dates Node’s fix by its target where that is patched, from Node’s index, and waits seven days', async () => {
     const finding: Finding = {
       ...os(),
       type: 'node',
@@ -429,7 +423,7 @@ describe('a finding’s deadline', () => {
       ],
       alerts: [alertOf(finding, '2026-10-01T00:00:00Z')],
     });
-    expect(rows[0]?.installable).toBe(at('2026-10-20T00:00:00Z'));
+    expect(rows[0]?.installable).toBe(at('2026-11-10T00:00:00Z'));
   });
 
   it('dates Node’s fix, where mise.toml pins Node, from the day the release has waited seven days', async () => {
@@ -817,7 +811,6 @@ describe('an image’s fix', () => {
         repository: REPOSITORY,
         started: new Date(NOW).toISOString(),
         cache: '/nowhere',
-        minimumReleaseAge: undefined,
         findings: [finding],
         excepted: [],
         targets: [LOCKFILE, IMAGE],
@@ -1046,7 +1039,6 @@ describe('an image’s fix', () => {
         'k3s v1.37.2+k3s2',
         'k3s v1.37.2+k3s1',
         `image ${fixedCopy}`,
-        'image rancher/mirrored-metrics-server:v0.9.0',
       ]);
     });
 
@@ -1236,7 +1228,7 @@ describe('an image’s fix', () => {
     const unlisted = {
       ...sources,
       tags: async () => Promise.reject(new Error('TOOMANYREQUESTS')),
-      published: async () => Promise.reject(new Error("npm's registry answered 503")),
+      versions: async () => Promise.reject(new Error("npm's registry answered 503")),
     };
     const judged = await assess(handoff, unlisted, NOW, (line) => lines.push(line));
     expect(judged.fixes).toEqual([undefined, undefined, undefined]);
@@ -1994,27 +1986,11 @@ describe('what the scan starts', () => {
 });
 
 describe('the parts', () => {
-  it('reads the publisher’s rating from the advisory’s own source, and the repository’s wait from its workspace', () => {
+  it('reads the publisher’s rating from the advisory’s own source', () => {
     expect(publisherOf({ DataSource: { ID: 'ghsa' }, VendorSeverity: { ghsa: 4, nvd: 2 } })).toBe('CRITICAL');
     expect(publisherOf({ DataSource: { ID: 'debian' }, VendorSeverity: { nvd: 4, debian: 1 } })).toBe('LOW');
     expect(publisherOf({ DataSource: { ID: 'debian' }, VendorSeverity: { nvd: 4 } })).toBeUndefined();
     expect(publisherOf({ VendorSeverity: { nvd: 4 } })).toBeUndefined();
-    expect(minimumReleaseAge('packages:\n  - apps/*\nminimumReleaseAge: 4320 # three days\n')).toBe(4320);
-    expect(minimumReleaseAge('# pnpm already waits a day (minimumReleaseAge)\npackages: []\n')).toBeUndefined();
-  });
-
-  it('takes the first fixed version above what is installed', () => {
-    expect(firstFixed('1.2.0', '1.2.5, 2.0.1, 1.3.0')).toBe('1.2.5');
-    expect(firstFixed('2.0.0', '1.2.5, 2.0.1')).toBe('2.0.1');
-    expect(firstFixed('1.0.0', undefined)).toBeUndefined();
-  });
-
-  it('never takes a pre-release for the first fixed version', () => {
-    expect(firstFixed('1.4.0', '1.5.0-rc.1, 2.0.0')).toBe('2.0.0');
-    expect(firstFixed('1.4.0', '1.5.0-rc.1, 1.5.0')).toBe('1.5.0');
-    expect(firstFixed('1.4.0', '1.5.0-rc.1')).toBeUndefined();
-    // A build is no pre-release.
-    expect(firstFixed('1.4.0', '1.5.0+build.2')).toBe('1.5.0+build.2');
   });
 
   it('finds the newest tag on a line as ci-images.sh does', () => {
@@ -2178,7 +2154,7 @@ describe('what fixes it', () => {
       alerts: [alertOf(two, '2026-10-01T00:00:00Z'), alertOf(node, '2026-10-01T00:00:00Z')],
     });
     expect(fixes[0]?.target).toEqual({ kind: 'version', versions: ['1.2.5', '2.0.3'] });
-    expect(fixes[1]?.target).toEqual({ kind: 'version', versions: ['24.22.1'] });
+    expect(fixes[1]?.target).toEqual({ kind: 'version', versions: ['24.22.2'] });
   });
 
   it('names no fix still inside pnpm’s day', async () => {
@@ -3597,7 +3573,7 @@ describe('the wait: seven days, whatever a fix clears', () => {
     expect(run.kept().findings[0]).toMatchObject({ severity: 'HIGH', publisher: 'CRITICAL' });
   });
 
-  describe('for a package, whose findings each have a first fixed version', () => {
+  describe('for a package, whose findings are fixed in two versions', () => {
     const SECOND = '2026-11-03T00:00:00Z';
     const world = (older: Finding['severity'], newer: Finding['severity'], published = [RELEASED, SECOND]): World => {
       const findings = [
@@ -3612,14 +3588,14 @@ describe('the wait: seven days, whatever a fix clears', () => {
     };
     const day = (from: string) => at(from) + 7 * DAY;
 
-    it('lets a finding an older version fixes ride a newer one published before it, either side of that one’s day', async () => {
-      // 1.0.2 was published on the 1st, and 1.0.1, a release of an older line, on the 3rd: the newer comes due first.
+    it('fixes a finding an older version fixes by the one target, a newer one that has waited, either side of its day', async () => {
+      // 1.0.2 was published on the 1st, and 1.0.1 on the 3rd: the newer comes due first, and is the target.
       const ends = day(RELEASED);
       const before = await judge(world('MEDIUM', 'CRITICAL', [SECOND, RELEASED]), ends - MINUTE);
       expect(before.fixes).toEqual([undefined, undefined]);
       const after = await judge(world('MEDIUM', 'CRITICAL', [SECOND, RELEASED]), ends);
       expect(after.fixes).toEqual([
-        { target: { kind: 'version', versions: ['1.0.1'] }, day: ends },
+        { target: { kind: 'version', versions: ['1.0.2'] }, day: ends },
         { target: { kind: 'version', versions: ['1.0.2'] }, day: ends },
       ]);
     });

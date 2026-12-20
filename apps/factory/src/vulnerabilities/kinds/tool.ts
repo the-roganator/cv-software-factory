@@ -3,9 +3,8 @@
  *
  * - **Where its pin is**: the `version` line of its entry in `mise.lock`. A tool reaches the scan through an image of
  *   ours that carries it (`/opt/pnpm/…`): what it brings there is fixed by the tool's release, not the image's.
- * - **What fixes a finding**: a release in `mise.toml`'s range for it whose download for linux-x64 has not the
- *   finding, chosen by age among those read (`Found.among`), as the pin step moves no release younger than its wait.
- *   Its day is its publication on its publisher's repository.
+ * - **Its releases**: those in `mise.toml`'s range for it, each dated by its publication on its publisher's
+ *   repository. What fixes a finding is one whose download for linux-x64 has not the finding, by wait.ts's `fixOf`.
  * - **Never merely behind**: the toolchain moves only when someone upgrades it, or for a finding.
  * - **How its move is written**: by the pin step (apps/runner/src/pins.ts's `moveTool`), with mise, which only the
  *   factory's scan and review gate have.
@@ -16,7 +15,8 @@ import type { Kind } from '../inventory.ts';
 import type { Finding } from '../sarif.ts';
 import { compareVersions } from '../versions.ts';
 import { type Answers, findingKey, time } from './answers.ts';
-import { byAge, CANDIDATES, type Dated, type Found, type Where } from './release.ts';
+import type { Found, Where } from './release.ts';
+import { fixOf } from './wait.ts';
 
 /** A tool in mise.toml whose release brings a package into an image of ours, from where Trivy found it (`opt/pnpm/…`). */
 export function toolOf(path: string | undefined, tools: string[]) {
@@ -75,34 +75,26 @@ export function tools({ answers, now }: ToolReading) {
       return { kind, name: tool, pin: { file: 'mise.lock', line: header + 2 }, from: locked.get(tool) ?? '' };
     },
 
-    /**
-     * The releases of a tool that fix a finding, newest first, each with the day it was released: those in
-     * mise.toml's range for it whose download lacks the finding. Read: a few either side of each wait a fix may have
-     * (`byAge`), so a tool that releases faster than a wait still comes due.
-     */
-    async fix(tool: string, finding: Finding): Promise<Found> {
+    /** The release of a tool in mise.toml's range for it that fixes a finding (`fixOf`): its download lacks it. */
+    async fix(tool: string, finding: Finding): Promise<Found | undefined> {
       const pinned = locked.get(tool);
-      if (!pinned) return { among: [] };
-      const listed = await answers.toolReleases(tool);
+      if (!pinned) return undefined;
       // Within mise.toml's range for it (`pnpm = "12"`, `kubectl = "1.37"`), as `mise upgrade` moves it; the locked
       // major where mise.toml gives none.
       const range = miseRange(answers.file('mise.toml'), tool) ?? pinned.split('.')[0] ?? '';
-      const inRange = listed
+      const newer = (await answers.toolReleases(tool))
         .filter(
           (each) =>
             (each.version === range || each.version.startsWith(`${range}.`)) &&
             compareVersions(each.version, pinned) > 0,
         )
-        .map((each) => ({ ...each, day: time(each.published) }))
-        .filter((each) => !Number.isNaN(each.day))
-        .sort((a, b) => compareVersions(b.version, a.version));
-      const among: Dated[] = [];
-      for (const candidate of byAge(inRange, CANDIDATES, now)) {
-        const has = await answers.toolScanned(tool, candidate.version);
-        if (has && !has.has(findingKey(finding.package, finding.advisory)))
-          among.push({ day: candidate.day, target: { kind: 'tool', tool, version: candidate.version } });
-      }
-      return { among };
+        .sort((a, b) => compareVersions(b.version, a.version))
+        .map((each) => ({ target: { kind: 'tool' as const, tool, version: each.version }, day: time(each.published) }));
+      const fix = await fixOf(newer, now, async ({ target }) => {
+        const has = await answers.toolScanned(tool, target.version);
+        return has !== undefined && !has.has(findingKey(finding.package, finding.advisory));
+      });
+      return fix && { release: fix };
     },
   };
 }

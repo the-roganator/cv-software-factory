@@ -229,23 +229,19 @@ describe('the moves the scan made with the pin step', () => {
     });
   });
 
-  it('holds a routine update to its target, and marks no fix, whatever its findings', () => {
+  it('gives the step each of a lockfile’s findings of its package by its fixed versions, and none of a routine update', () => {
     const pin = { file: 'pnpm-lock.yaml', line: 5 };
     const a = npm(1, 'example-a', '1.0.0', '1.0.1', 5);
-    expect(stepOf({ ...a, findings: [trivyCritical(pin)] }, undefined)).not.toHaveProperty('routine');
-    expect(stepOf({ ...a, major: true }, undefined)).not.toHaveProperty('routine');
-    // For a package, as the line and the app's gate make it, and for a tool alike.
-    expect(namedStep({ ...a, clears: NONE, deadline: undefined })).toEqual({
+    const found = (fixed: string) => ({ ...trivyCritical(pin), package: 'example-a', fixed });
+    const findings = [found('1.0.1, 2.0.4'), found('1.0.1'), trivyCritical(pin)];
+    expect(namedStep({ ...a, findings })).toEqual({
       ecosystem: 'npm',
       name: 'example-a',
       from: '1.0.0',
       to: '1.0.1',
-      routine: true,
+      fixed: [['1.0.1', '2.0.4'], ['1.0.1']],
     });
-    expect(stepOf({ ...k3d(3, 'k3d-tools'), clears: NONE, deadline: undefined }, MISE_LOCK)).toMatchObject({
-      ecosystem: 'tool',
-      routine: true,
-    });
+    expect(namedStep({ ...a, clears: NONE, deadline: undefined, findings: [] })).not.toHaveProperty('fixed');
   });
 
   it('opens one pull request for the day’s lockfile moves and one for k3d’s two, each as the scan made it', async () => {
@@ -335,8 +331,7 @@ describe('the moves the scan made with the pin step', () => {
       'It is a routine update: a newer release, with no advisory behind it and no deadline.',
     );
     expect(pulls[0]?.body).not.toMatch(/Clears|\| Deadline|example-a/);
-    // The routine update is asked of the step as one, which holds it to exactly its target (apps/runner/src/pins.ts).
-    expect(stepOf(behind, undefined)).toMatchObject({ name: 'example-b', to: '2.0.3', routine: true });
+    expect(stepOf(behind, undefined)).toMatchObject({ name: 'example-b', to: '2.0.3' });
   });
 
   it('leaves the fix waiting when the scan made it with a routine update that does not ride today', async () => {
@@ -559,7 +554,7 @@ describe('the moves the scan made with the pin step', () => {
     const scanned = repo.main;
     // The step's own line (apps/runner/src/pins.ts, `movePackage`), as the scan sealed it.
     const reason =
-      'pnpm resolved example-b to 2.0.2, past the 2.0.1 asked for: a routine update moves to the release the scan listed, and no further.';
+      'pnpm resolved example-b to 2.0.2, past the 2.0.1 asked for: a move goes to the release the scan listed, and no further.';
     const update: ReadMove = {
       ...npm(1, 'example-b', '2.0.0', '2.0.1', 8),
       mark: 'markb0000000',
@@ -583,7 +578,7 @@ describe('the moves the scan made with the pin step', () => {
     expect(repo.issues).toHaveLength(1);
     const body = repo.issues[0]?.body ?? '';
     expect(body).toContain(
-      'The scan’s pin step could not make it on the commit it read: it asked pnpm for the release the scan listed, and pnpm resolved a newer one, `2.0.2`, which has not waited the days a routine update waits. Nothing is asked of you: the watch makes the move on a later day’s scan, once the scan lists that release.',
+      'The scan’s pin step could not make it on the commit it read: it asked pnpm for the release the scan listed, and pnpm resolved a newer one, `2.0.2`, which has not waited seven days. Nothing is asked of you: the watch makes the move on a later day’s scan, once the scan lists that release.',
     );
     expect(body).toContain('**A routine update** `example-b` to `2.0.1`');
     // The step's line is the worker's log's, never the issue's.

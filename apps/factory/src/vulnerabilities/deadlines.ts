@@ -24,8 +24,8 @@
  *   pin. A fix kept from the last run whose release its registry no longer lists, or whose digest it no longer
  *   serves, asked for by the digest, is dropped.
  * - **A fix waits** (kinds/wait.ts; policy/vulnerabilities.ts's `waitDays`): seven days, whatever it clears and
- *   whatever its major. A kind of pin differs only in the day the count starts from. **The fix is installable** once
- *   its release has waited, and while none is there is no deadline.
+ *   whatever its major. It is the pin's one target where that clears it, else the first younger release that does.
+ *   **The fix is installable** once its release has waited, and while none is there is no deadline.
  * - **An image's or a chart's fix waits from the scan's first sight**: it is installable only once the scan has known
  *   the image's digest, or the chart's version, for its days (state.ts's `contentWaits`), since both are whatever
  *   their publisher pushed last; where today's is too new, the newest the last runs found for the finding that has
@@ -34,7 +34,7 @@
  * - **A fix that exists and is no move today** is said in `moves.json`'s `waiting` (moves.ts), by its pin: one that
  *   has not waited (an image's, a chart's, a tool's, Node's or k3s's; a package's in the state alone, which the file
  *   withholds), with its target and when it comes due, and one whose releases are no better than the pin
- *   (`heldOf`); with each routine update of an image that waits for its content alone (routine.ts). The state names
+ *   (`heldOf`); with each routine update of an image that waits for its content alone (kinds/wait.ts). The state names
  *   each such result's place there, with the targets it waits for and their days (`waits`), and a routine update's
  *   release (`routine`), so a reader holds to it each place, each count, each wait for content's target and day, and
  *   each routine update's pin and target; the rest of an entry is the artifact's alone (scanning.ts's `waitingOf`).
@@ -60,7 +60,7 @@
  *   as that run judged them (`carried`), in the upload, the state and the moves; the run fails on it after the
  *   upload, naming it. Where they cannot be carried exactly, the run fails before anything is uploaded.
  *
- * After the findings' moves, the run lists each pin that is merely behind as a routine move (routine.ts), once its
+ * After the findings' moves, the run lists each pin that is merely behind as a routine move (kinds/wait.ts), once its
  * release has waited: no lookup for it fails the run, and none changes a deadline, the verdict or a finding's move.
  *
  * The log and the step summary give counts alone, never a package or an advisory: by severity, and by overdue, due
@@ -90,7 +90,7 @@ import {
 } from './kinds/answers.ts';
 import { fitsRoute, kindsOf, type Route } from './kinds/kinds.ts';
 import type { Found, Where } from './kinds/release.ts';
-import { waited } from './kinds/wait.ts';
+import { type Listing, recorded, routine, summary as routineSummary, waited } from './kinds/wait.ts';
 import { counted, dayOf, type MemoCount, memoised, readMemo, writeMemo } from './memo.ts';
 import {
   APP,
@@ -111,7 +111,6 @@ import {
 import { type SealedDay, sealedDay } from './read-moves.ts';
 import { DIGEST, hasRegistry, repositoryOf, splitReference } from './reference.ts';
 import { nodeInImage, PinsRefused, releasedAt } from './registry.ts';
-import { type Listing, recorded, routine, summary as routineSummary } from './routine.ts';
 import {
   alertKey,
   type Finding,
@@ -151,9 +150,6 @@ const DAY = 86_400_000;
 
 /** How long a finding has from its clock's start, in days, by its severity. */
 export const DAYS: Record<Severity, number> = { CRITICAL: 2, HIGH: 7, MEDIUM: 30, LOW: 90, UNKNOWN: 90 };
-
-/** pnpm's own `minimumReleaseAge`, in minutes, where the repository sets none. */
-const PNPM_DEFAULT_MINUTES = 24 * 60;
 
 const NODE_INDEX = 'https://nodejs.org/dist/index.json';
 
@@ -251,7 +247,6 @@ export async function installable(
   findings: Finding[],
   targets: ReadTarget[],
   sources: Sources,
-  minimumReleaseAge = PNPM_DEFAULT_MINUTES,
   log: (line: string) => void = () => {},
   now = Date.now(),
   kubeVersion?: string,
@@ -260,7 +255,7 @@ export async function installable(
 ) {
   const byKey = new Map(targets.map((target) => [target.key, target]));
   const answers = answering(sources, log, kubeVersion);
-  const kinds = kindsOf({ findings, targets, answers, excepted, minimumReleaseAge, now, log });
+  const kinds = kindsOf({ findings, targets, answers, excepted, now, log });
   /** What each result's kind found for it: its release, those its fix is chosen among, or why it has none. */
   const found: (Found | undefined)[] = findings.map(() => undefined);
   const places: Where[] = [];
@@ -283,7 +278,7 @@ export async function installable(
     }),
   );
   // Each fix's wait, now that every result's release is known (kinds/wait.ts).
-  const { at, fixes, began, sighted } = waited(found, findings, places, excepted, now);
+  const { at, fixes, began, sighted } = waited(found);
   const looked = Object.assign(answers.looked, {
     k3s: kinds.k3s.looked,
     unbuilt: found.filter((each) => each !== undefined && 'unbuilt' in each).length,
@@ -343,7 +338,7 @@ export async function installable(
     began,
     places,
     looked,
-    /** The kinds of pin, made over this run's answers: the routine listing asks the same (routine.ts). */
+    /** The kinds of pin, made over this run's answers: the routine listing asks the same (kinds/wait.ts). */
     kinds,
     missed,
     /** Each result whose pin's releases were refused as no better than the pin, by its index. */
@@ -884,16 +879,7 @@ export async function assess(
   const findings = carry.findings;
   const excepted = new Set([...handoff.excepted, ...carry.excepted.keys()]);
   const [found, read] = await Promise.all([
-    installable(
-      findings,
-      handoff.targets,
-      sources,
-      handoff.minimumReleaseAge ?? PNPM_DEFAULT_MINUTES,
-      log,
-      now,
-      handoff.kubeVersion,
-      excepted,
-    ),
+    installable(findings, handoff.targets, sources, log, now, handoff.kubeVersion, excepted),
     kept,
   ]);
   if (read.state)
@@ -1083,15 +1069,15 @@ export function realSources(
   const anonymous = anonymousEnv(work);
   // Read once, outside any retry: a record that cannot be read fails the run with its own cause.
   const apiVersions = apiVersionsOf(checkout);
-  // A package's document, asked once: its publish times, and its releases, with the rest of it let go.
-  const packuments = new Map<string, Promise<{ time: Record<string, string>; releases: PackageVersions }>>();
+  // A package's releases, from its document, asked once, with the rest of it let go.
+  const packuments = new Map<string, Promise<PackageVersions>>();
   const packument = (name: string) => {
     let once = packuments.get(name);
     if (!once) {
       once = transient(async () => {
         const body = (await get(npmUrl(name), "npm's registry")) as Packument | undefined;
         if (!body?.time || typeof body.time !== 'object') throw new Error("npm's registry gave no publish times");
-        return { time: body.time, releases: packageVersions(body) };
+        return packageVersions(body);
       });
       packuments.set(name, once);
     }
@@ -1126,12 +1112,7 @@ export function realSources(
     return json(text, source);
   };
   return {
-    async published(name, version) {
-      return (await packument(name)).time[version];
-    },
-    async versions(name) {
-      return (await packument(name)).releases;
-    },
+    versions: packument,
     async served(reference) {
       // crane's `digest` asks with a HEAD, and with a GET only where a registry answers a HEAD with no digest.
       const { stdout } = await tools.retry(() =>
@@ -1684,7 +1665,7 @@ export async function main(args: string[]): Promise<number> {
     // The policy is `main`'s, whatever commit runs this: one from before it listed any has none.
     benched: ((POLICY as { BENCHED?: typeof POLICY.BENCHED }).BENCHED ?? []).map((each) => each.package),
   };
-  // The pins that are merely behind, each a routine move after the findings' (routine.ts): a pin a finding's move has
+  // The pins that are merely behind, each a routine move after the findings' (kinds/wait.ts): a pin a finding's move has
   // is not looked up. Nothing here fails the run, or changes what it judged.
   const leave = (POLICY as { ROUTINE?: typeof POLICY.ROUTINE }).ROUTINE?.leave;
   const policy = leave && { leave };

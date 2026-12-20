@@ -94,7 +94,11 @@ function split(reference: string) {
 
 function sourcesOf(world: World): Sources {
   return {
-    published: async (name, version) => world.published?.[`${name}@${version}`],
+    versions: async (name) => ({
+      versions: Object.entries(world.published ?? {}).flatMap(([at, published]) =>
+        at.startsWith(`${name}@`) ? [{ version: at.slice(name.length + 1), published }] : [],
+      ),
+    }),
     releases: async () => world.node ?? [],
     tags: async (repository) => world.tags?.[repository] ?? [],
     async image(reference): Promise<TrivyReport> {
@@ -341,15 +345,18 @@ export async function carry(
     const dir = checkedOut();
     try {
       await writePins(dir, sent, {
-        // `pnpm update <name>`: every copy of the package it was asked for, and no other package.
+        // `pnpm update <name>[@<to>]`: every copy of the package it was asked for, and no other package.
         pnpm: async (at, args) => {
           let lock = readFileSync(join(at, 'pnpm-lock.yaml'), 'utf8');
           for (const [from, to] of Object.entries(world.pnpm ?? {})) {
             const name = from.slice(0, from.lastIndexOf('@'));
-            if (!args.includes(name)) continue;
+            if (!args.some((arg) => arg === name || arg.startsWith(`${name}@`))) continue;
+            const was = from.slice(name.length + 1);
             lock = lock
               .replaceAll(`${from}:`, `${name}@${to}:`)
-              .replaceAll(`${name}: ${from.slice(name.length + 1)}`, `${name}: ${to}`);
+              .replaceAll(`${name}: ${was}`, `${name}: ${to}`)
+              // A manifest's copy, in its importer.
+              .replace(new RegExp(`(\\n {6}${name}:\\n {8}specifier: \\S+\\n {8}version: )${was}\\n`), `$1${to}\n`);
           }
           writeFileSync(join(at, 'pnpm-lock.yaml'), lock);
         },

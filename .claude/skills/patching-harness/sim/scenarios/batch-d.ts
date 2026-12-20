@@ -230,6 +230,7 @@ export async function runBatchD(options: BatchDOptions): Promise<CampaignResult>
     })),
     realMs: realNow() - began,
     virtualMs: simulation.clock.now() - start,
+    stateKeys,
     simulation,
     joined,
   };

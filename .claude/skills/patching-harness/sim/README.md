@@ -96,6 +96,21 @@ pull request as Dependabot, so the harness's forgery of them is opened by the Ap
 Here the forge works out each change (`--dry-run`), Dependabot makes it and opens it (`scenarios/dependabot-forged.ts`,
 an app run of the two, in about two minutes), and the gate must hold it for the commit the calls moved to.
 
+**Young releases (35 to 38).** The harness stands these on a real release of the day, which `bin/young.ts` picks and
+stages as a local patch. Here the pick is the same functions' over the world's npm at the clock (`young.ts`'s
+`pickOn`), and its set-up, `99-young`, is written against the built baseline with the built one's own left out
+(`simBaseline`'s `unstaged`), so a release is young by the world's word: a recorded one at its age at the clock, or one
+a scenario publishes at a chosen time (`world/scenario.ts`'s `npmReleaseAged`). The checkout installs offline from the
+Mac's pnpm store, so a pin is a release the store holds, and its lockfile entry is written from the world's record of
+it, as pnpm writes one of a release with no dependency (`young.test.ts`). A test whose releases do not fit the
+recording's own time starts its clock on an earlier day of the recording: 36, whose pin must be the newest release and
+under seven days old, which none the store holds is at the recording's time, and 37, whose day a day earlier keeps
+Playwright's young release out of its pull request. Kyverno's chart index is served as recorded on such a day, as it
+dates every version at the day it was written again. Each line is young.ts's own verdict on what the simulation reads
+where young.ts reads the copy, the cluster and npm (`scenarios/young.ts`). 35 stands beside test 15's campaign,
+watched until the pin watch's pass has opened what it opens, and judges its own line alone, as the harness's `held`
+does; 36 is 15's line and `locked`'s; 37 and 38 are the core's line and `moved`'s.
+
 ## The contract between the parts
 
 These are fixed; a part changes one only in step with the others.

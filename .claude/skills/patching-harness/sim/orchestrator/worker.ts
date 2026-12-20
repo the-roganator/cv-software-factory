@@ -169,6 +169,14 @@ export class SimWorker {
     await this.start();
   }
 
+  /**
+   * As its Deployment scaled to nothing (`copies.sh worker 0`): no tick and no door, until `restart` starts it again,
+   * remembering nothing.
+   */
+  halt(): Promise<void> {
+    return this.#halt();
+  }
+
   /** Takes its ticks out of the loop and closes its door; the store is the caller's, and stays open. */
   async stop(): Promise<void> {
     await this.#halt();

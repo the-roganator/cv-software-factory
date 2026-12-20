@@ -31,7 +31,7 @@ export const SCRIPTED: Scripted[] = [
     rules: 'core/phases.ts, which `harness.ts waits` calls',
     proof: 'both',
     simulated:
-      "the first deploy pull request after a reset is green in the simulation, so D needs no queued base; the dependency sense's day (`harness.ts days --stopped`) is the harness's alone",
+      "the dependency sense's day (`harness.ts days --stopped`) is the harness's alone, as the simulation runs the sense only beside the app's workers",
   },
   {
     id: '31',

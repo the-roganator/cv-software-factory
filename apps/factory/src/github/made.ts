@@ -170,7 +170,6 @@ export function riding(moves: readonly ReadMove[]): ReadMove[] {
 }
 
 const MISE = /(^|\/)mise\.(toml|lock)$/;
-const LOCKFILE = /(^|\/)pnpm-lock\.yaml$/;
 
 /** Whether a move of the factory's is made by the pin step: a lockfile's, mise's, or an image's that brings a pin. */
 export const madeByStep = (move: Pick<ReadMove, 'lockfile' | 'pins' | 'name' | 'to'>): boolean =>
@@ -189,15 +188,15 @@ export const madeByLine = (move: Pick<ReadMove, 'lockfile' | 'name'>): boolean =
 export const MISE_FILES: readonly string[] = ['mise.lock', 'mise.toml'];
 
 /**
- * The files a move the step makes writes, by which it is grouped: the lockfile (an image with a library writes it
- * too), an image's Dockerfiles, or in the factory, for Node and anything mise pins, mise's own (`MISE_FILES`).
+ * The files a move the step makes writes, by which it is grouped: the lockfile, whatever its pins (a package found
+ * only in an image of ours is moved there too), and by an image with a library; an image's Dockerfiles; or in the
+ * factory, for Node and anything mise pins, mise's own (`MISE_FILES`).
  */
 export function writtenBy(move: Pick<ReadMove, 'lockfile' | 'pins' | 'name' | 'repository'>): string[] {
-  if (!move.lockfile && libraryOf(move.name)) return ['pnpm-lock.yaml'];
+  if (move.lockfile || libraryOf(move.name)) return ['pnpm-lock.yaml'];
   const mise = runsNode(move.name) || move.pins.some((pin) => MISE.test(pin.file));
-  if (!move.lockfile && move.repository !== APP && mise) return [...MISE_FILES];
-  const files = move.pins.map((pin) => pin.file).filter((file) => (move.lockfile ? LOCKFILE.test(file) : true));
-  return [...new Set(files)].sort();
+  if (move.repository !== APP && mise) return [...MISE_FILES];
+  return filesOf(move);
 }
 
 /** A Dockerfile's `FROM` that pins an image by its tag and digest: the image, as the pin step reads one. */
@@ -242,7 +241,7 @@ export function strays(moves: readonly Pick<ReadMove, 'lockfile' | 'pins' | 'nam
     node = true;
   };
   for (const move of moves) {
-    if (move.lockfile) locks(move.pins.map((pin) => pin.file).filter((file) => LOCKFILE.test(file)));
+    if (move.lockfile) locks(['pnpm-lock.yaml']);
     else if (move.name === 'node') nodes();
     else if (readTarget(move.to)?.kind === 'image' && !move.pins.some((pin) => MISE.test(pin.file))) {
       if (!bringsPins(move.name)) continue;

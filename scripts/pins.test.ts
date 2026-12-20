@@ -133,6 +133,27 @@ describe('the scan’s making of the moves the pin step makes', () => {
     expect(groupsOf([npm(1, 'example-a', '1.0.0', '1.0.1', 'issue')], FACTORY_REPOSITORY).size).toBe(0);
   });
 
+  it('makes a package found only in an image of ours with the day’s lockfile moves, by the lockfile', async () => {
+    const kustomization = 'deploy/overlays/local/image/kustomization.yaml';
+    const inImage = (move: ReadMove): ReadMove => ({ ...move, pins: [{ file: kustomization, line: 0 }] });
+    const app = [
+      npm(1, 'example-a', '1.0.0', '1.0.1', 'line'),
+      inImage(npm(2, 'example-b', '2.0.0', '2.0.3', 'line')),
+    ].map((move) => ({ ...move, repository: APP_REPOSITORY }));
+    const groups = [...groupsOf(app, APP_REPOSITORY).values()];
+    expect(groups.map((group) => group.map((move) => move.index))).toEqual([[1, 2]]);
+    // Alone it is still the lockfile's group, and what pnpm writes there is its own, not a stray.
+    const dir = checkout({ 'pnpm-lock.yaml': LOCK('1.0.0', '2.0.0') });
+    const group = await makeGroup(
+      dir,
+      [app[1] as ReadMove],
+      mkdtempSync(join(tmpdir(), 'scan-pins-work-')),
+      async () => new Map([['pnpm-lock.yaml', LOCK('1.0.0', '2.0.3')]]),
+      Date.parse('2026-11-20T05:00:00Z'),
+    );
+    expect([group.files, group.moves]).toEqual([['pnpm-lock.yaml'], [2]]);
+  });
+
   it('seals nothing of a group whose step wrote a file its moves do not', async () => {
     const dockerfile = `FROM node:1.0.0@sha256:${'a'.repeat(64)}\n`;
     const dir = checkout({ 'pnpm-lock.yaml': LOCK('1.0.0', '2.0.0'), Dockerfile: dockerfile });

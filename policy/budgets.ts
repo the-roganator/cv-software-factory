@@ -15,7 +15,7 @@ export interface Budget {
 }
 
 export const BUDGETS: Record<string, Budget> = {
-  'apps/factory/src/github/made.ts': { lines: 467, function: 43, complexity: 31, comment: 20 },
+  'apps/factory/src/github/made.ts': { lines: 466, function: 43, complexity: 31, comment: 20 },
   'apps/factory/src/github/pin-guard.ts': { lines: 511, function: 123, complexity: 97, comment: 42 },
   'apps/factory/src/github/pins.ts': { lines: 1872, function: 788, complexity: 255, comment: 77 },
   'apps/factory/src/line/moves.ts': { lines: 435, function: 40, complexity: 28, comment: 9 },

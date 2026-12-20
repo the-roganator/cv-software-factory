@@ -23,6 +23,7 @@ const NAMES = [
   'SIM_GATEWAY',
   'SIM_TOKEN',
   'SIM_CLOCK_OFFSET_MS',
+  'SIM_COMPILE_CACHE',
   'x-sim-token',
   'x-sim-url',
   '/_sim/',

@@ -74,6 +74,7 @@ describe('the preload', () => {
       GATEWAY_VARIABLE: ENV.gateway,
       TOKEN_VARIABLE: ENV.token,
       CLOCK_OFFSET_VARIABLE: ENV.clockOffset,
+      COMPILE_CACHE_VARIABLE: ENV.compileCache,
       URL_HEADER,
       TOKEN_HEADER,
     });

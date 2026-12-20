@@ -182,21 +182,21 @@ export const madeByLine = (move: Pick<ReadMove, 'lockfile' | 'name'>): boolean =
   move.lockfile || bringsPins(move.name);
 
 /**
- * The files every factory move of mise's is grouped by: Node at any image that runs it, and any tool mise pins. The
- * step writes `mise.lock` whole, so two groups would each wait on the other's merge: one pull request holds them all.
+ * The files every factory move of the toolchain is grouped by: a lockfile's package, an image that brings its library
+ * or runs Node, and any tool mise pins. The step writes `mise.lock` whole, and pnpm's move writes the lockfile and the
+ * manifests too, so one group holds them all and no file is in two groups of a day (rule 8).
  */
-export const MISE_FILES: readonly string[] = ['mise.lock', 'mise.toml'];
+export const TOOLCHAIN_FILES: readonly string[] = ['mise.lock', 'mise.toml', 'pnpm-lock.yaml'];
 
 /**
- * The files a move the step makes writes, by which it is grouped: the lockfile, whatever its pins (a package found
- * only in an image of ours is moved there too), and by an image with a library; an image's Dockerfiles; or in the
- * factory, for Node and anything mise pins, mise's own (`MISE_FILES`).
+ * The files a move the step makes writes, by which it is grouped: in the factory the toolchain's (`TOOLCHAIN_FILES`);
+ * in the app the lockfile, whatever its pins, and by an image with a library; any other image's, its Dockerfiles.
  */
 export function writtenBy(move: Pick<ReadMove, 'lockfile' | 'pins' | 'name' | 'repository'>): string[] {
-  if (move.lockfile || libraryOf(move.name)) return ['pnpm-lock.yaml'];
+  const lock = move.lockfile || libraryOf(move.name) !== undefined;
   const mise = runsNode(move.name) || move.pins.some((pin) => MISE.test(pin.file));
-  if (move.repository !== APP && mise) return [...MISE_FILES];
-  return filesOf(move);
+  if (move.repository !== APP && (lock || mise)) return [...TOOLCHAIN_FILES];
+  return lock ? ['pnpm-lock.yaml'] : filesOf(move);
 }
 
 /** A Dockerfile's `FROM` that pins an image by its tag and digest: the image, as the pin step reads one. */
@@ -232,7 +232,7 @@ export function strays(moves: readonly Pick<ReadMove, 'lockfile' | 'pins' | 'nam
   const images = new Set<string>();
   let node = false;
   const nodes = () => {
-    for (const path of MISE_FILES) files.add(path);
+    files.add('mise.lock').add('mise.toml');
     node = true;
   };
   for (const move of moves) {

@@ -249,9 +249,8 @@ export interface Behind {
 }
 
 /**
- * Whether a move is routine: it clears nothing and has somewhere to go. Every move made from findings clears at least
- * one result, a line no longer built among them, so the counts alone tell; the lane is asked too, and not `to`, because
- * `moves.json` writes a lockfile's `to` as empty: one test reads a `Move` and a `PublicMove` alike.
+ * Whether a move clears nothing and has somewhere to go: a routine update, or a move within its major that leaves its
+ * findings for the major (`forMajor`). The lane is asked, not `to`, which `moves.json` writes empty for a lockfile.
  */
 export const isRoutine = (move: Pick<Move | PublicMove, 'clears' | 'lane'>) =>
   total(move.clears) === 0 && move.lane !== 'none';

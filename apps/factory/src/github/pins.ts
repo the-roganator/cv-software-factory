@@ -786,18 +786,18 @@ const plain = (text: string) => text.replace(/[`\r\n]/g, '');
 
 /**
  * The title of a pull request of moves the pin step made, by what its diff shows and nothing the scan withholds: the
- * package or tool it moves, or how many, in which file. A lockfile's package's versions are left to the diff.
+ * package or tool it moves, or how many, in which file it wrote. A lockfile's package's versions are left to the diff.
  */
 export function madeTitle({ made }: Written): string {
   const names = [...new Set(made.steps.map((step) => step.name))];
-  const files = `${made.files[0] ?? ''}${made.files.length > 1 ? ` and ${made.files.length - 1} more` : ''}`;
+  // The group's own files first, then a Dockerfile or a manifest it wrote with them.
+  const paths = made.changed.map((f) => f.path).sort((a, b) => +!made.files.includes(a) - +!made.files.includes(b));
+  const files = `${paths[0] ?? ''}${paths.length > 1 ? ` and ${paths.length - 1} more` : ''}`;
   const [first] = made.steps;
   if (names.length === 1 && first) {
     if (first.ecosystem === 'npm') return `chore(pin): move ${plain(first.name)} in ${files}`.slice(0, 256);
     // An image's tag, without its digest, as an edit's title names it.
-    const to = [...new Set(made.steps.flatMap((step) => step.after.map((each) => each.split('@')[0] ?? each)))].join(
-      ' and ',
-    );
+    const to = [...new Set(made.steps.flatMap((step) => step.after.map((each) => each.split('@')[0])))].join(' and ');
     return pinTitle(first.name, to);
   }
   const what = made.steps.every((step) => step.ecosystem === 'npm') ? 'packages' : 'pins';
@@ -817,7 +817,7 @@ export function madeBody(carried: readonly Carried[], written: Written, moves: M
   const routine = allRoutine(carried);
   const kind = routine ? 'routine updates' : 'moves';
   const lines = [
-    `The factory's pin watch makes ${carried.length === 1 ? `one of the day’s ${kind}` : `${carried.length} of the day’s ${kind}`} in ${made.files.map((file) => code(file)).join(' and ')}, as ${runText(moves)} ${routine ? 'lists' : 'found'} (judged ${moves.file?.judged ?? 'then'}).${routine ? ` ${routineWords(carried.length)}` : ''} The scan made ${carried.length === 1 ? 'it' : 'them'} on the commit it read, with the pin step and the pnpm and mise this repository pins, and the review gate makes ${carried.length === 1 ? 'it' : 'them'} again on main and compares, byte for byte. It changes nothing but the files they write.`,
+    `The factory's pin watch makes ${carried.length === 1 ? `one of the day’s ${kind}` : `${carried.length} of the day’s ${kind}`} in ${made.changed.map((file) => code(file.path)).join(' and ')}, as ${runText(moves)} ${routine ? 'lists' : 'found'} (judged ${moves.file?.judged ?? 'then'}).${routine ? ` ${routineWords(carried.length)}` : ''} The scan made ${carried.length === 1 ? 'it' : 'them'} on the commit it read, with the pin step and the pnpm and mise this repository pins, and the review gate makes ${carried.length === 1 ? 'it' : 'them'} again on main and compares, byte for byte. It changes nothing but the files they write.`,
     '',
     '| Moves | Before | After |',
     '| --- | --- | --- |',

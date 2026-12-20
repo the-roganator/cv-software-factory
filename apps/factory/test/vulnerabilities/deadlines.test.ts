@@ -271,6 +271,7 @@ async function judge(world: World, now = NOW) {
     kept,
     ends,
     held,
+    sightings,
     verdict: judgement,
   };
 }
@@ -571,6 +572,36 @@ describe('an image’s fix', () => {
       expect(held).toEqual([{ why: 'no-better' }]);
     });
 
+    it('is not the last run’s target once that is no better than the pin: the pin waits for the newer release', async () => {
+      const first = await judgeWaited({
+        findings: [finding],
+        alerts,
+        tags,
+        images: { [NEWEST]: imageReport('2026-11-01T00:00:00Z') },
+      });
+      expect(first.fixes[0]?.target).toMatchObject({ kind: 'image', tag: '24.23.0-trixie-slim' });
+      // A day on, the target has a High the pin has not, and a newer tag first seen that day has neither.
+      const NEXT = 'node:24.23.1-trixie-slim';
+      const second = await judge(
+        {
+          findings: [finding],
+          state: first.kept(),
+          tags: { node: [...tags.node, '24.23.1-trixie-slim'] },
+          images: {
+            [NEWEST]: rated('2026-11-01T00:00:00Z', [other('CVE-2099-29020', 'HIGH')]),
+            [NEXT]: imageReport('2026-11-10T00:00:00Z'),
+          },
+        },
+        NOW + DAY,
+      );
+      expect(second.fixes).toEqual([undefined]);
+      expect(second.rows[0]?.bucket).toBe('none');
+      expect(second.held).toEqual([
+        { why: 'content', to: expect.objectContaining({ tag: '24.23.1-trixie-slim' }), until: expect.any(Number) },
+      ]);
+      expect(moves(second.judged, { repository: REPOSITORY, app: false, now: NOW + DAY })).toEqual([]);
+    });
+
     it('is none where a release has not the finding and none is better, said by the pin’s name', async () => {
       // As many Highs as the pin: another advisory in place of the one it clears.
       const world = {
@@ -726,15 +757,15 @@ describe('an image’s fix', () => {
     const first = () =>
       judgeWaited({ findings: [finding], alerts, tags, images: { [NEWEST]: imageReport('2026-11-03T00:00:00Z') } });
 
-    it('is dropped once its registry no longer lists its tag, and the log names it', async () => {
+    it('is dropped once its registry no longer lists its tag, though the image this run asked could not be read', async () => {
       const kept = (await first()).kept();
-      // The release was pulled: the pin's own tag is the line's newest again, and has the finding.
+      // The release was pulled, and the newer tag in its place cannot be scanned: the last run's fix is asked after.
       const second = await judge(
         {
           findings: [finding],
           state: kept,
-          tags: { node: ['24.22.1-trixie-slim'] },
-          images: { 'node:24.22.1-trixie-slim': imageReport('2026-10-01T00:00:00Z', [finding]) },
+          tags: { node: ['24.22.1-trixie-slim', '24.24.0-trixie-slim'] },
+          images: {},
         },
         NOW + DAY,
       );
@@ -744,7 +775,7 @@ describe('an image’s fix', () => {
       expect(moves(second.judged, { repository: REPOSITORY, app: false, now: NOW + DAY })).toEqual([]);
     });
 
-    it('stands while its tag is listed, and while its registry does not answer', async () => {
+    it('is no fix once its target has the finding again, and stands while its registry does not answer', async () => {
       const run = await first();
       const again = {
         findings: [finding],
@@ -752,7 +783,8 @@ describe('an image’s fix', () => {
         tags,
         images: { [NEWEST]: imageReport('2026-11-09T00:00:00Z', [finding]) },
       };
-      expect((await judge(again, NOW + DAY)).fixes[0]).toEqual(run.fixes[0]);
+      // Judged as any target is: it no longer clears the finding, so it is no fix, whatever the last run gave.
+      expect((await judge(again, NOW + DAY)).fixes).toEqual([undefined]);
       // The tags cannot be read: the result keeps what it had, and the source is named as any that did not answer.
       const { sources } = sourcesOf(again);
       const silent: Sources = {
@@ -1312,19 +1344,19 @@ describe('an image’s fix, while the scan has known its digest less than seven 
     expect(sameDay.fixes).toEqual([undefined]);
   });
 
-  it('keeps the fix the last state listed while the tag’s new digest waits, while its registry serves it', async () => {
+  it('stays at the digest that has waited while the tag’s new digest waits, while its registry serves it', async () => {
     const day0 = await judge(serving('c'));
     const week1 = await judge(serving('c', day0.kept()), NOW + WEEK);
     expect(week1.fixes[0]?.target).toEqual(tagAt('c'));
-    // The tag is pushed again a day on: the fix listed stands, and the move is to it, until the new digest has waited.
+    // The tag is pushed again a day on: the digest that has waited is still the target, until the new one has waited.
     const kept = await judge(serving('d', week1.kept()), NOW + WEEK + DAY);
     expect(kept.fixes[0]).toEqual(week1.fixes[0]);
     const waited = await judge(serving('d', kept.kept()), NOW + 2 * WEEK + DAY);
     expect(waited.fixes[0]?.target).toEqual(tagAt('d'));
-    // Its digest gone, the pin step would refuse the move every day: no fix, and the log says why.
+    // Its digest gone, the pin step would refuse the move every day: no fix, and the pin waits for the new one.
     const gone = await judge({ ...serving('d', week1.kept()), gone: [digest('c')] }, NOW + WEEK + DAY);
     expect(gone.fixes).toEqual([undefined]);
-    expect(gone.lines.join('\n')).toContain(`node@${digest('c')} is no longer served by its registry`);
+    expect(gone.held).toEqual([{ why: 'content', to: tagAt('d'), until: DUE + WEEK + DAY }]);
     // Unanswered is not gone: the fix stands, and the log says the registry was not read.
     const silent = await judge({ ...serving('d', week1.kept()), silent: [digest('c')] }, NOW + WEEK + DAY);
     expect(silent.fixes[0]).toEqual(week1.fixes[0]);
@@ -1575,27 +1607,33 @@ describe('the clock, from the state the last scan kept', () => {
 
   it('judges a day the same from the state as from the alerts', async () => {
     const old = npm();
-    const fresh = os({ severity: 'CRITICAL' });
+    // A Critical whose fix no first sight dates: an image's wait starts again with the state lost, as it should.
+    const fresh = npm({
+      package: 'example-c',
+      installed: '2.0.0',
+      fixed: '2.0.1',
+      advisory: 'CVE-2099-20008',
+      severity: 'CRITICAL',
+    });
     const none = npm({ package: 'example-n', advisory: 'CVE-2099-20007', fixed: undefined });
     const world = {
       findings: [old, fresh, none],
-      published,
-      tags: { node: ['24.22.1-trixie-slim', '24.23.0-trixie-slim'] },
-      images: { 'node:24.23.0-trixie-slim': imageReport('2026-11-08T00:00:00Z') },
+      published: { ...published, 'example-c@2.0.1': '2026-11-01T00:00:00Z' },
     };
     const alerts = [
       alertOf(old, '2026-10-01T00:00:00Z'),
       alertOf(fresh, '2026-11-09T04:30:00Z'),
       alertOf(none, '2026-09-01T00:00:00Z'),
     ];
-    // The image's fix first seen a wait before, so the first run lists it and its alert ends with it.
-    const first = await judgeWaited({ ...world, alerts }, NOW);
+    // The first run lists each fix, and each alert ends with it.
+    const first = await judge({ ...world, alerts }, NOW);
     // The alerts as the first run's upload left them: each message ends with its fix.
     const uploaded = first.judged.map((each, i) => alertOf(each.finding, alerts[i]?.created_at ?? ''));
     const fromAlerts = await judge({ ...world, alerts: uploaded }, NOW + DAY);
     const fromState = await judge({ ...world, state: first.kept() }, NOW + DAY);
     expect(fromState.rows).toEqual(fromAlerts.rows);
     expect(fromState.fixes).toEqual(fromAlerts.fixes);
+    expect(fromState.fixes.filter(Boolean)).toHaveLength(2);
     expect(fromState.verdict).toEqual(fromAlerts.verdict);
   });
 
@@ -1652,7 +1690,7 @@ describe('the clock, from the state the last scan kept', () => {
     expect(second.rows[0]).toMatchObject({ seen: NOW + DAY, firstSeenToday: true });
   });
 
-  it('keeps the fix the state has when this run finds none, and never moves its day forward', async () => {
+  it('drops the fix the state has once its target has the finding again, and never moves a fix’s day forward', async () => {
     const finding = os();
     const tags = { node: ['24.22.1-trixie-slim', '24.23.0-trixie-slim'] };
     const first = await judgeWaited({
@@ -1662,7 +1700,7 @@ describe('the clock, from the state the last scan kept', () => {
       images: { 'node:24.23.0-trixie-slim': imageReport('2026-11-03T00:00:00Z') },
     });
     expect(first.fixes[0]?.day).toBe(NOW - SLACK);
-    // The newest has the finding again: the fix once installable stands, with its day.
+    // The newest has the finding again: judged as any target is, it is no fix, and the pin has no deadline.
     const second = await judge(
       {
         findings: [finding],
@@ -1672,8 +1710,25 @@ describe('the clock, from the state the last scan kept', () => {
       },
       NOW + DAY,
     );
-    expect(second.fixes[0]).toEqual(first.fixes[0]);
-    expect(second.rows[0]?.due).toBe(first.rows[0]?.due);
+    expect(second.fixes).toEqual([undefined]);
+    expect(second.rows[0]?.due).toBeUndefined();
+    // A package's target moves on to a newer release that has waited: its fix keeps the day the last one had.
+    const old = npm();
+    const was = await judge({ findings: [old], published: { 'example-a@1.0.1': '2026-10-01T00:00:00Z' } });
+    expect(was.fixes[0]?.day).toBe(at('2026-10-08T00:00:00Z'));
+    const later = NOW + 20 * DAY;
+    const moved = await judge(
+      {
+        findings: [old],
+        state: was.kept(),
+        published: { 'example-a@1.0.1': '2026-10-01T00:00:00Z', 'example-a@1.0.2': '2026-11-20T00:00:00Z' },
+      },
+      later,
+    );
+    expect(moved.fixes[0]).toEqual({
+      target: { kind: 'version', versions: ['1.0.2'] },
+      day: at('2026-10-08T00:00:00Z'),
+    });
   });
 
   it('gives two results of one place the earlier day, and the later its own once the earlier is fixed, as the alerts do', async () => {
@@ -1976,7 +2031,7 @@ describe('what fixes it', () => {
     });
   });
 
-  it('keeps the first day a rebuilt tag was seen fixed, from the alert, open or dismissed', async () => {
+  it('keeps no target from the alert of a rebuilt tag whose new digest has not waited, open or dismissed', async () => {
     const finding = os();
     // The alert as the last run wrote it: fixed by the same tag's earlier image, first seen on 3 November.
     const said = {
@@ -1991,12 +2046,12 @@ describe('what fixes it', () => {
         findings: [finding],
         alerts: [alertOf(said, '2026-10-01T00:00:00Z', { state })],
         tags,
-        // Rebuilt since: its image is newer, and its digest another, first seen today: the alert's stands.
+        // Rebuilt since: its digest another, first seen today. With no state, the old digest's sighting is lost: the
+        // target is the new one, which has not waited.
         images: { [NEWEST]: imageReport('2026-11-08T00:00:00Z') },
       });
-      expect(fixes[0]?.day, state).toBe(at('2026-11-03T00:00:00Z'));
-      expect(fixes[0]?.target, state).toEqual({ kind: 'image', tag: '24.23.0-trixie-slim', digest: INDEX });
-      expect(rows[0]?.due, state).toBe(at('2026-11-10T00:00:00Z'));
+      expect(fixes, state).toEqual([undefined]);
+      expect(rows[0]?.due, state).toBeUndefined();
     }
   });
 
@@ -2195,12 +2250,12 @@ describe('what fixes it', () => {
       );
     });
 
-    it('keeps the last run’s chart only while the chart’s repository lists that version', async () => {
+    it('is no fix once its image has the finding again, and the last run’s only while its repository lists it', async () => {
       const finding = inChart();
       const base = world(finding, { 'quay.io/example/sidecar:2.14.1': imageReport('2026-10-01T00:00:00Z') });
       const first = await judgeWaited(base);
       expect(first.fixes[0]?.target).toMatchObject({ kind: 'chart', version: '13.7.0' });
-      // The image has the finding again: the fix stands while its version is listed, and not once it is gone.
+      // The image has the finding again: judged as any target is, it is no fix, whatever the last run gave.
       const again = {
         ...base,
         alerts: [],
@@ -2208,9 +2263,15 @@ describe('what fixes it', () => {
         images: { 'quay.io/example/sidecar:2.14.1': imageReport('2026-10-01T00:00:00Z', [finding]) },
         renders: { 'example@13.7.0': render('2.14.1') },
       };
-      expect((await judge(again, NOW + DAY)).fixes[0]).toEqual(first.fixes[0]);
+      expect((await judge(again, NOW + DAY)).fixes).toEqual([undefined]);
+      // The version pulled, and the image the next renders cannot be scanned: the last run's fix is asked after.
       const pulled = await judge(
-        { ...again, charts: { example: base.charts.example.filter((each) => each.version !== '13.7.0') } },
+        {
+          ...again,
+          images: {},
+          renders: base.renders,
+          charts: { example: base.charts.example.filter((each) => each.version !== '13.7.0') },
+        },
         NOW + DAY,
       );
       expect(pulled.fixes[0]).toBeUndefined();
@@ -2469,24 +2530,20 @@ describe('what fixes it', () => {
 describe('what fixes it, kept and checked', () => {
   const tags = { node: ['24.22.1-trixie-slim', '24.23.0-trixie-slim'] };
 
-  it('keeps the fix its alert states when this run finds none, so the deadline it started stands', async () => {
-    const finding = os();
+  it('keeps the day its alert states under this run’s own fix, so the deadline it started stands', async () => {
+    const finding = npm();
     const said = {
       ...finding,
-      fix: {
-        target: { kind: 'image', tag: '24.23.0-trixie-slim', digest: `sha256:${'c'.repeat(64)}` } as Target,
-        day: at('2026-11-03T00:00:00Z'),
-      },
+      fix: { target: { kind: 'version', versions: ['1.0.1'] } as Target, day: at('2026-10-08T00:00:00Z') },
     };
+    // A newer release has waited since: the target moves to it, and the day stays the alert's.
     const { fixes, rows } = await judge({
       findings: [finding],
       alerts: [alertOf(said, '2026-10-01T00:00:00Z')],
-      tags,
-      // The newest has the finding again.
-      images: { 'node:24.23.0-trixie-slim': imageReport('2026-11-08T00:00:00Z', [finding]) },
+      published: { 'example-a@1.0.1': '2026-10-01T00:00:00Z', 'example-a@1.0.2': '2026-10-20T00:00:00Z' },
     });
-    expect(fixes[0]).toEqual(said.fix);
-    expect(rows[0]?.due).toBe(at('2026-11-10T00:00:00Z'));
+    expect(fixes[0]).toEqual({ target: { kind: 'version', versions: ['1.0.2'] }, day: said.fix.day });
+    expect(rows[0]?.due).toBe(at('2026-10-15T00:00:00Z'));
   });
 
   it('names no fix the grammar cannot write', async () => {
@@ -2824,7 +2881,14 @@ describe('an image the registry did not serve', () => {
       keys: tagged.map(alertKey),
       moves: JSON.stringify(movesFile(list, context(now), '1'), null, 2),
       state: JSON.stringify(
-        stateOf(REPOSITORY, '1', day.rows, tagged, sealedDay(movesFile(list, context(now), '1'), list, [], day.judged)),
+        stateOf(
+          REPOSITORY,
+          '1',
+          day.rows,
+          tagged,
+          sealedDay(movesFile(list, context(now), '1'), list, [], day.judged),
+          day.sightings.kept(false),
+        ),
       ),
     };
   };

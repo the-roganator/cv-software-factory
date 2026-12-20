@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { assess, packageVersions, type Sources, verdict } from '../../src/vulnerabilities/deadlines.ts';
+import { assess, leftToFindings, packageVersions, type Sources, verdict } from '../../src/vulnerabilities/deadlines.ts';
 import type { PackageVersions } from '../../src/vulnerabilities/kinds/answers.ts';
 import { directs } from '../../src/vulnerabilities/kinds/package.ts';
 import { routine, summary } from '../../src/vulnerabilities/kinds/wait.ts';
-import { APP, isRoutine, moves, movesFile, pinsOf, table } from '../../src/vulnerabilities/moves.ts';
+import { APP, isRoutine, moves, movesFile, table } from '../../src/vulnerabilities/moves.ts';
 import type { Finding } from '../../src/vulnerabilities/sarif.ts';
 import type { Handoff, ReadTarget } from '../../src/vulnerabilities/scan.ts';
 import { STATE_VERSION, type State, type StateSeen } from '../../src/vulnerabilities/state.ts';
@@ -138,7 +138,7 @@ async function run(world: World, now: number, last: StateSeen[] | undefined) {
   const listing = await routine({
     targets: world.targets,
     kinds: judged.kinds,
-    taken: pinsOf(moves(judged.judged, context)),
+    taken: leftToFindings(judged, context),
     now,
     log: (line) => lines.push(line),
   });
@@ -387,13 +387,65 @@ describe('an image’s pin that is behind', () => {
     };
     const judged = await assess(handoff, scanned, NOW);
     const context = { repository: REPOSITORY, app: false, now: NOW };
-    const taken = pinsOf(moves(judged.judged, context));
+    const taken = leftToFindings(judged, context);
     const before = served.length;
     const listing = await routine({ targets: [PINNED], kinds: judged.kinds, taken, now: NOW });
     expect(taken.size).toBe(1);
     expect(listing.behind).toEqual([]);
     expect(served.slice(before)).toEqual([]);
     expect(moves(judged.judged, context, listing.behind)).toHaveLength(1);
+  });
+
+  it('has no routine move while it waits: its target no better than the pin, by a finding the pin has not', async () => {
+    const finding: Finding = {
+      item: PINNED.key,
+      listed: PINNED.name,
+      label: PINNED.label,
+      file: PINNED.file,
+      line: 12,
+      type: 'debian',
+      package: 'libexample',
+      installed: '1.0-1',
+      fixed: '1.0-2',
+      advisory: 'CVE-2099-20002',
+      severity: 'HIGH',
+    };
+    const { sources } = sourcesOf({ targets: [PINNED] });
+    // The target, first seen eight days ago, has not the finding but a High the pin has not: no better than the pin.
+    const scanned: Sources = {
+      ...sources,
+      state: async () => ({ state: stateOf([{ what: `example/image:2.18.1@${digest('d')}`, seen: ago(8) }]) }),
+      tags: async () => ['2.17.0', '2.18.1'],
+      image: async () => ({
+        Metadata: { ImageConfig: { created: ago(9) } },
+        Results: [
+          {
+            Type: 'debian',
+            Vulnerabilities: [{ PkgName: 'libother', VulnerabilityID: 'CVE-2099-20003', Severity: 'HIGH' }],
+          },
+        ],
+      }),
+    };
+    const handoff: Handoff = {
+      repository: REPOSITORY,
+      started: ago(0),
+      cache: '/nowhere',
+      findings: [finding],
+      excepted: [],
+      targets: [PINNED],
+    };
+    const judged = await assess(handoff, scanned, NOW);
+    const context = { repository: REPOSITORY, app: false, now: NOW };
+    expect(judged.held).toEqual([{ why: 'no-better' }]);
+    const listing = await routine({
+      targets: [PINNED],
+      kinds: judged.kinds,
+      taken: leftToFindings(judged, context),
+      now: NOW,
+    });
+    expect(listing.behind).toEqual([]);
+    expect(listing.counts).toMatchObject({ waiting: 1, listed: 0 });
+    expect(moves(judged.judged, context, listing.behind)).toEqual([]);
   });
 
   it('is one move of every pin of one image, an issue’s for a workflow’s pin, and the line’s in the app', async () => {

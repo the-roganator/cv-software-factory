@@ -20,8 +20,8 @@
  *   stage's image has comes with a newer one, an npm package a lockfile of ours resolves at that version comes through
  *   npm, and what a tool in `mise.toml` brings comes with the tool's release; anything else its Dockerfile adds has no
  *   fix to count from. Where an image's or a chart's target has not the finding and is no better than the pin, there
- *   is no fix that day, the last run's is not kept, and the log names the pin. A fix kept from the last run whose
- *   release its registry no longer lists, or whose digest it no longer serves, asked for by the digest, is dropped.
+ *   is no fix that day, and the log names the pin. The last run's fix stands only where this run's source did not
+ *   answer, while its registry lists its release and serves its digest, asked for by the digest.
  * - **A fix waits** (kinds/wait.ts; policy/vulnerabilities.ts's `waitDays`): seven days, whatever it clears and
  *   whatever its major. It is the pin's one target where that clears it, else the first younger release that does.
  *   **The fix is installable** once its release has waited, and while none is there is no deadline.
@@ -50,8 +50,8 @@
  *   as that run judged them (`carried`), in the upload, the state and the moves; the run fails on it after the
  *   upload, naming it. Where they cannot be carried exactly, the run fails before anything is uploaded.
  *
- * After the findings' moves, the run lists each pin that is merely behind as a routine move (kinds/wait.ts), once its
- * release has waited: no lookup for it fails the run, and none changes a deadline, the verdict or a finding's move.
+ * After the findings' moves, the run lists each pin merely behind, and not waiting, as a routine move (kinds/wait.ts),
+ * once its release has waited: no lookup for it fails the run, and none changes a deadline, the verdict or a move.
  *
  * The log and the step summary give counts alone, never a package or an advisory: by severity, and by overdue, due
  * within a day, within a week, later, and no fix. Node runs this with no dependencies, from a sparse checkout of this
@@ -93,6 +93,7 @@ import {
   moves,
   movesFile,
   table as movesTable,
+  pinKey,
   pinsOf,
   publicMove,
   type ScannedImage,
@@ -251,7 +252,8 @@ export async function installable(
   /** Each result's route to its fix; none for a result of no item on the list. */
   const routes: (Route | undefined)[] = findings.map(() => undefined);
   // A source that does not answer costs the results that asked it and no others: each is left with no fix of this
-  // run's, so it keeps the one the last run gave it (`fixesOf`).
+  // run's, so it keeps the one the last run gave it (`fixesOf`), and is the one result that does.
+  const unanswered = findings.map(() => false);
   await pool(
     findings.map((finding, index) => async () => {
       try {
@@ -261,6 +263,7 @@ export async function installable(
         found[index] = await placed.fix();
       } catch (error) {
         if (!(error instanceof Unanswered)) throw error;
+        unanswered[index] = true;
         const source = answers.unanswered.get(error.source);
         if (source) source.results++;
       }
@@ -327,6 +330,7 @@ export async function installable(
     missed,
     /** Each result whose pin's releases were refused as no better than the pin, by its index. */
     refused: found.map((each) => each !== undefined && 'refused' in each),
+    unanswered,
     routes,
     listed,
   };
@@ -664,34 +668,29 @@ function heldOf(
 }
 
 /**
- * Each result's fix: its target, and the earlier of the day the sources give and the day its alert states, so the day
- * never moves forward. Where this run finds no fix installable but the alert states one, that fix stands: once a fix
- * could be installed, the deadline it started stands, and the next message keeps its day; `assess` gives none stated
- * for a release its registry no longer lists, or one of a pin whose releases this run found no better than it. A fix not yet installable
- * (inside its wait) with none stated is none yet. A line no longer built is first seen on the first run that found
- * it so. A fix the grammar cannot write (fixes.ts) is none.
+ * Each result's fix: this run's target once it has waited, judged as any target is, with the earlier of its day and
+ * the day of the last run's fix (`fitsRoute`), so a day never moves forward. A target not yet waited, or none, is no
+ * fix, whatever the last run gave: the pin waits (`heldOf`). The last run's fix stands whole only where this run's
+ * source did not answer, while its registry still has its release. A line no longer built is first seen on the first
+ * run that found it so. A fix the grammar cannot write (fixes.ts) is none.
  */
-function fixesOf(
-  at: (number | undefined)[],
-  targets: (Target | undefined)[],
-  states: (Fix | undefined)[],
-  now: number,
-): (Fix | undefined)[] {
-  return targets.map((target, index) => {
-    const state = states[index];
-    const kept = state && state.target.kind !== 'unbuilt' && state.day <= now ? state : undefined;
-    let fix: Fix | undefined;
-    if (!target) fix = kept;
-    else if (target.kind === 'unbuilt')
-      fix = { target, day: state?.target.kind === 'unbuilt' ? Math.min(state.day, now) : now };
-    else {
-      const day = at[index];
-      if (day === undefined || day > now) fix = kept;
-      else fix = { target, day: kept ? Math.min(day, kept.day) : day };
-    }
-    // A fix the grammar cannot write is none: it would end no message the next run could read.
-    return fix && writable(fix) ? fix : undefined;
-  });
+function fixesOf(found: Awaited<ReturnType<typeof installable>>, stood: (Fix | undefined)[], now: number) {
+  return Promise.all(
+    found.fixes.map(async (target, index): Promise<Fix | undefined> => {
+      const its = stood[index];
+      const state = its && fitsRoute(found.routes[index], its.target) ? its : undefined;
+      const kept = state && state.target.kind !== 'unbuilt' && state.day <= now ? state : undefined;
+      const day = found.at[index];
+      let fix: Fix | undefined;
+      if (target?.kind === 'unbuilt')
+        fix = { target, day: state?.target.kind === 'unbuilt' ? Math.min(state.day, now) : now };
+      else if (target)
+        fix = day !== undefined && day <= now ? { target, day: Math.min(day, kept?.day ?? day) } : undefined;
+      else if (kept && found.unanswered[index] && (await found.listed(index, kept.target))) fix = kept;
+      // A fix the grammar cannot write is none: it would end no message the next run could read.
+      return fix && writable(fix) ? fix : undefined;
+    }),
+  );
 }
 
 /** Each result's row: its severity, its clock and its deadline, against the time given. */
@@ -874,18 +873,7 @@ export async function assess(
   const seens = read.state
     ? seenIn(findings, handoff.targets, read.state, now)
     : seen(findings, handoff.targets, read.ours ?? [], now, time(handoff.started));
-  // A fix the last run gave stands only where this run did not refuse the pin's releases as no better than the pin,
-  // and where the route this run takes to the result's fix gives one of its kind (`fitsRoute`); and, where this run
-  // has no target of its own that is installable today, only while its registry still has its release.
-  const states = await Promise.all(
-    stood.map(async (state, index) => {
-      if (!state || found.refused[index] || !fitsRoute(found.routes[index], state.target)) return undefined;
-      const day = found.at[index];
-      const own = found.fixes[index] !== undefined && day !== undefined && day <= now;
-      return own || (await found.listed(index, state.target)) ? state : undefined;
-    }),
-  );
-  const fixes = fixesOf(found.at, found.fixes, states, now);
+  const fixes = await fixesOf(found, stood, now);
   const held = fixes.map((fix, index) =>
     heldOf(fix, found.refused[index] === true, found.fixes[index], found.at[index], now),
   );
@@ -934,6 +922,19 @@ export async function assess(
     unread: carry.unread,
     excepted: carry.excepted,
   };
+}
+
+/**
+ * The pins the routine listing leaves to the findings (kinds/wait.ts's `taken`): each a finding's move has, but to
+ * another major, which moves within its own first; and each that waits (rule 5), which has no routine move either.
+ */
+export function leftToFindings(judged: { judged: Judged[]; held: (Held | undefined)[] }, context: Context) {
+  const waits = judged.judged.filter((each, index) => judged.held[index] && !each.excepted).map(pinKey);
+  const moved = pinsOf(moves(judged.judged, context).filter((move) => !move.major));
+  return new Map([
+    ...waits.map((key) => [key, 'waiting'] as const),
+    ...[...moved].map((key) => [key, 'current'] as const),
+  ]);
 }
 
 /** A package's document in npm's registry: its whole name encoded, the scope's `@` kept, as the registry writes it. */
@@ -1624,8 +1625,7 @@ export async function main(args: string[]): Promise<number> {
     listing = await routine({
       targets: handoff.targets,
       kinds: judged.kinds,
-      // A finding's move to another major leaves its pin to be read: it moves within its own first, if it can.
-      taken: pinsOf(moves(judged.judged, context).filter((move) => !move.major)),
+      taken: leftToFindings(judged, context),
       now,
       log: (line) => console.log(line),
     });

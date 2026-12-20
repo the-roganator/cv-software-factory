@@ -48,13 +48,14 @@ export const namedMark = (run: number, names: readonly string[]): string =>
 export function namedBy(body: string | null | undefined): { run: number; names: string[] } | undefined {
   const [, run, names] = NAMED.exec(body ?? '') ?? [];
   if (!run || names === undefined) return undefined;
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(decodeURIComponent(names));
-    if (!Array.isArray(parsed) || !parsed.every((name) => typeof name === 'string') || !parsed.length) return undefined;
-    return { run: Number(run), names: parsed };
+    parsed = JSON.parse(decodeURIComponent(names));
   } catch {
     return undefined;
   }
+  if (!Array.isArray(parsed) || !parsed.length || !parsed.every((name) => typeof name === 'string')) return undefined;
+  return { run: Number(run), names: parsed };
 }
 
 /** One group of moves the scan made: those that write the same files, and are named `major` or not alike. */
@@ -123,26 +124,15 @@ export interface Made {
   groups: MadeGroup[];
 }
 
-/**
- * A Critical by Trivy's own rating, as the state gives a finding (`severity`). A publisher's rating, which the move's
- * counts and deadline take where it is higher, may hold a major and never release one: the party that ships the major
- * cannot ask for its merge. Node's own advisories are rated by Node alone (scan.ts's `nodeFindingsOf`), so none of
- * them is one.
- */
+/** A Critical by Trivy's own rating: a publisher's may hold a major, never release one. Node rates its own alone. */
 export const trivysCritical = (finding: Pick<MoveFinding, 'severity' | 'type'>): boolean =>
   finding.severity === 'CRITICAL' && finding.type !== 'node';
 
-/**
- * Whether the review gate names a move `major` (scripts/move.ts): across a major, clearing no Critical by Trivy's own
- * rating (`trivysCritical`). A routine update across a major clears nothing, and is one.
- */
+/** Whether the gate names a move `major`: across a major, clearing no Critical by Trivy's rating. */
 export const namedMajor = (move: Pick<ReadMove, 'major' | 'findings'>): boolean =>
   move.major && !move.findings.some(trivysCritical);
 
-/**
- * The digest each tag of an image was found at by the scan's step, each tag once: the first group's answer where two
- * asked the same tag. None from a run before it kept them.
- */
+/** The digest the scan's step found each tag of an image at, each tag once: the first group's answer. */
 export function askedIn(made: Pick<Made, 'groups'>): Asked[] {
   const asked = new Map<string, Asked>();
   for (const group of made.groups)
@@ -182,40 +172,25 @@ export function riding(moves: readonly ReadMove[]): ReadMove[] {
 const MISE = /(^|\/)mise\.(toml|lock)$/;
 const LOCKFILE = /(^|\/)pnpm-lock\.yaml$/;
 
-/**
- * Whether a move of the factory's is made by the pin step, not by a pin's edit: a lockfile's, one mise pins, or an
- * image's that brings another pin with it (`bringsPins`), whose `FROM`s alone would leave what it brings behind.
- */
+/** Whether a move of the factory's is made by the pin step: a lockfile's, mise's, or an image's that brings a pin. */
 export const madeByStep = (move: Pick<ReadMove, 'lockfile' | 'pins' | 'name' | 'to'>): boolean =>
   move.lockfile ||
   move.pins.some((pin) => MISE.test(pin.file)) ||
   (readTarget(move.to)?.kind === 'image' && bringsPins(move.name));
 
-/**
- * Whether a move of the app's is made by its line's pin step, not by a pin's edit: a lockfile's, or an image's that
- * brings another pin with it (`bringsPins`), Node among them. The review gate makes the same moves so (scripts/move.ts).
- */
+/** Whether a move of the app's is made by its line's pin step: a lockfile's, or an image's that brings a pin. */
 export const madeByLine = (move: Pick<ReadMove, 'lockfile' | 'name'>): boolean =>
   move.lockfile || bringsPins(move.name);
 
 /**
- * The files the factory's moves of mise's are grouped by, whatever their own pins: a move of Node, at any image that
- * runs it, and a move of any other tool mise pins (k3d's two images, pinned in `mise.lock` alone). `mise.toml` pins
- * one release of Node for every image that runs it, so the step moves Node there, in `mise.lock` and at each of those
- * images' `FROM`s for any of them (apps/runner/src/pins.ts's `moveImage`), and a tool's move writes its entry of
- * `mise.lock`. Each group is made whole on the commit the scan read, so two groups would each write `mise.lock`
- * whole: once one merged, the other's file would differ from `main`'s and wait for the next scan. One group is one
- * pull request for the day's moves of mise's, as the lockfile's are one.
+ * The files every factory move of mise's is grouped by: Node at any image that runs it, and any tool mise pins. The
+ * step writes `mise.lock` whole, so two groups would each wait on the other's merge: one pull request holds them all.
  */
 export const MISE_FILES: readonly string[] = ['mise.lock', 'mise.toml'];
 
 /**
- * The files a move the step makes writes, by which it is grouped: a lockfile's, where the scan found its package (its
- * pin at an image of ours that carries the package is moved by a deploy, after the merge), an image's Dockerfiles,
- * beside which it writes the Node it brings, or in the factory, for an image that runs Node and for anything mise
- * pins, mise's own (`MISE_FILES`). An image with a library is grouped by the lockfile, as the day's lockfile moves
- * are: it writes the lockfile too, and one pull request for the lockfile's moves leaves none to wait for another's
- * merge. The app's line makes its moves itself, by its ticket, and its groups are as their pins are.
+ * The files a move the step makes writes, by which it is grouped: the lockfile (an image with a library writes it
+ * too), an image's Dockerfiles, or in the factory, for Node and anything mise pins, mise's own (`MISE_FILES`).
  */
 export function writtenBy(move: Pick<ReadMove, 'lockfile' | 'pins' | 'name' | 'repository'>): string[] {
   if (!move.lockfile && libraryOf(move.name)) return ['pnpm-lock.yaml'];

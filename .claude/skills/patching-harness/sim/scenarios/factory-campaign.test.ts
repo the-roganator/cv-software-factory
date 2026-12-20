@@ -17,5 +17,5 @@ const baseline = simBaseline();
 factoryScenario(
   'passes the factory campaign',
   campaign.map((t) => t.id),
-  { limitMin: 240, baseline, dependabot: keptFor22(worldFor(baseline)) },
+  { baseline, dependabot: keptFor22(worldFor(baseline)) },
 );

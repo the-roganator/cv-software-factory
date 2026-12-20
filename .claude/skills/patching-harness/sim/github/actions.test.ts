@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { GitHub } from '../../../../../apps/factory/src/github/client.ts';
 import { zipEntry } from '../../../../../apps/factory/src/vulnerabilities/zip.ts';
 import type { GitHubEvent } from '../ports.ts';
+import { STATUS_FILTER_LAG_MS } from './actions.ts';
 import { APP, FACTORY, type World, world } from './fixture.ts';
 import { ARTIFACT_HOST } from './github.ts';
 import type { Issue } from './state.ts';
@@ -223,6 +224,13 @@ it('lists runs newest first, filtered as the scan, the state and the gate ask', 
 
   expect(await ids('runs')).toEqual([queued.id, pulled.id, dispatched.id, push.id]);
   expect(await ids('workflows/vulnerabilities.yml/runs?branch=main&event=push&per_page=20')).toEqual([push.id]);
+  // GitHub's filter lags behind a run's end: the two just finished are still in progress to it, and have no conclusion.
+  expect(await ids('workflows/vulnerabilities.yml/runs?status=completed')).toEqual([]);
+  expect(await ids('workflows/vulnerabilities.yml/runs?status=in_progress')).toEqual([dispatched.id, push.id]);
+  expect(await ids('workflows/vulnerabilities.yml/runs?status=failure')).toEqual([]);
+  w.clock.advance(STATUS_FILTER_LAG_MS - 1);
+  expect(await ids('workflows/vulnerabilities.yml/runs?status=completed')).toEqual([]);
+  w.clock.advance(1);
   expect(await ids('workflows/vulnerabilities.yml/runs?status=completed')).toEqual([dispatched.id, push.id]);
   expect(await ids('workflows/vulnerabilities.yml/runs?status=failure')).toEqual([dispatched.id]);
   expect(await ids('workflows/vulnerabilities.yml/runs?status=queued')).toEqual([]);

@@ -1,0 +1,30 @@
+Fault: the worker and the scan's `latest` ask GitHub for finished runs by its `status=completed` filter, which has left a finished scan out for the better part of an hour (7169d201 put back).
+Tests: 1
+Catches: 1
+
+diff --git a/apps/factory/src/github/scanning.ts b/apps/factory/src/github/scanning.ts
+index 4eb7767b..75851b48 100644
+--- a/apps/factory/src/github/scanning.ts
++++ b/apps/factory/src/github/scanning.ts
+@@ -241,7 +241,7 @@ export class ScanReads {
+    */
+   async #run(repo: string, branch: string): Promise<ScanRun> {
+     for (let page = 1; page <= RUN_PAGES; page++) {
+-      const path = `/repos/${repo}/actions/workflows/${SCAN_WORKFLOW}/runs?branch=${encodeURIComponent(branch)}&exclude_pull_requests=true&per_page=${RUNS_PER_PAGE}&page=${page}`;
++      const path = `/repos/${repo}/actions/workflows/${SCAN_WORKFLOW}/runs?branch=${encodeURIComponent(branch)}&status=completed&exclude_pull_requests=true&per_page=${RUNS_PER_PAGE}&page=${page}`;
+       const { body } = await this.#github.poll(repo, path, RUNS);
+       const found = body.workflow_runs.find(
+         (run) =>
+diff --git a/apps/factory/src/vulnerabilities/state.ts b/apps/factory/src/vulnerabilities/state.ts
+index 958d3e93..732323e6 100644
+--- a/apps/factory/src/vulnerabilities/state.ts
++++ b/apps/factory/src/vulnerabilities/state.ts
+@@ -503,7 +503,7 @@ export async function latest(
+ ): Promise<Kept | undefined> {
+   const lists = await Promise.all(
+     SCAN_EVENTS.map(async (event) => {
+-      const path = `/repos/${repository}/actions/workflows/${SCAN_WORKFLOW}/runs?branch=${encodeURIComponent(branch)}&event=${event}&per_page=${RUNS_PER_EVENT}`;
++      const path = `/repos/${repository}/actions/workflows/${SCAN_WORKFLOW}/runs?branch=${encodeURIComponent(branch)}&event=${event}&status=completed&per_page=${RUNS_PER_EVENT}`;
+       return listOf(((await api.json(path)) as Runs | null)?.workflow_runs, 'runs');
+     }),
+   );

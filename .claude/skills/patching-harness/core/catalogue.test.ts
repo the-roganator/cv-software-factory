@@ -2,10 +2,11 @@
  * Where each test is proven, as the catalogue says it and as TESTS.md tells Martin: the tests its section "In the
  * simulation" names as the harness's alone are exactly those the catalogue gives the harness, so neither can drift.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { TESTS } from './catalogue.ts';
+import { SCRIPTED } from './scripted.ts';
 
 /** The ids TESTS.md's table of the harness's own tests names, a range (`10 to 13`) read as the catalogue's ids in it. */
 function harnessOnly(): string[] {
@@ -27,7 +28,7 @@ function harnessOnly(): string[] {
 
 describe('where each test is proven', () => {
   it("gives the harness alone exactly the tests TESTS.md names as the harness's", () => {
-    const harness = TESTS.filter((t) => t.proof !== 'both').map((t) => t.id);
+    const harness = [...TESTS, ...SCRIPTED].filter((t) => t.proof !== 'both').map((t) => t.id);
     expect(harnessOnly().sort()).toEqual(harness.sort());
   });
 
@@ -37,5 +38,18 @@ describe('where each test is proven', () => {
       expect(test.proof.harness, test.id).toMatch(/\S/);
       expect(test.simulated, test.id).toBeUndefined();
     }
+  });
+
+  it('lists each test a script of the harness reads once, beside the catalogue, with its row in TESTS.md and its scenario', () => {
+    const text = readFileSync(join(import.meta.dirname, '..', 'TESTS.md'), 'utf8');
+    for (const test of SCRIPTED) {
+      expect(
+        TESTS.map((t) => t.id),
+        test.id,
+      ).not.toContain(test.id);
+      expect(text, test.id).toMatch(new RegExp(`^\\| ${test.id} \\|`, 'm'));
+      expect(existsSync(join(import.meta.dirname, '..', 'sim', 'scenarios', test.scenario)), test.scenario).toBe(true);
+    }
+    expect(new Set(SCRIPTED.map((t) => t.id)).size).toBe(SCRIPTED.length);
   });
 });

@@ -26,6 +26,12 @@ import { decidedHeld, revertSettleMs, standsOnMove, verdict, verdictSoFar, worke
 const MINUTE = 60_000;
 
 /**
+ * A run's limit, in minutes from the scan it stands on, where none is given (TESTS.md, what every test asserts, 5): 75
+ * for a factory batch and 60 for an app's move. The harness's and the simulation's runs both take it from here.
+ */
+export const LIMIT_MIN = { factory: 75, app: 60 } as const;
+
+/**
  * Why these tests cannot be one run, or undefined when they can: a test judged on another's merge (22 on 1's) or
  * putting back another's move (27 on 14a's) without that test, or one that holds its move's pull request (25) or turns
  * its check red (W1a, W1b) beside a test that wants that move merged. The first reason, as the run refuses it.

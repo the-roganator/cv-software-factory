@@ -13,6 +13,9 @@
  * That one checkout is both what the fake GitHub's factory repository is made from and the code the simulation runs in
  * its own process (the GitHub worker, the line), so the workflows, the worker and the catalogue all name the copies
  * and the scratch App, as on the harness's copies. Nothing here writes to `work/`: it is cloned, and read.
+ *
+ * A mutant (`SIM_MUTANT`, a patch of `mutants/`, which `mutants.ts` names) is one more commit on top: a fault put in
+ * the code as it runs, written against that checkout, so the copies' names, to see a scenario fail on it.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -33,6 +36,8 @@ export interface SimBaseline {
   commit: string;
   /** The files the code under test changes, as renamed for the copies. */
   changed: string[];
+  /** The mutant put on top, by its patch's path, where there is one. */
+  mutant?: string;
 }
 
 export interface BaselineOptions {
@@ -61,6 +66,11 @@ export interface BaselineOptions {
    * `young.ts`): each staged commit of that name is reverted, before `staged`, as a baseline built without it has none.
    */
   unstaged?: string[];
+  /**
+   * A patch applied on top of the code under test, as it stands for the copies (`SIM_MUTANT` by default): a fault put
+   * in on purpose, which a scenario must fail on (`mutants.ts`).
+   */
+  mutant?: string;
 }
 
 /** What the harness leaves out of the code under test: its own folder, which only the Mac runs. */
@@ -171,15 +181,17 @@ export function simBaseline(options: BaselineOptions = {}): SimBaseline {
       throw new Error(`The baseline ${baselineCommit.slice(0, 7)} has no staged set-up ${name} to leave out.`);
     return { name, commit };
   });
+  const mutantPath = options.mutant ?? (process.env.SIM_MUTANT || undefined);
+  const mutant = mutantPath ? { path: resolve(mutantPath), text: readFileSync(mutantPath, 'utf8') } : undefined;
   const key = createHash('sha256')
     .update(
-      `${baselineCommit}\n${unstaged.map((u) => `-${u.commit}`).join('\n')}\n${staged.map((s) => s.diff).join('\n')}\n${diff}`,
+      `${baselineCommit}\n${unstaged.map((u) => `-${u.commit}`).join('\n')}\n${staged.map((s) => s.diff).join('\n')}\n${diff}${mutant ? `\n${mutant.text}` : ''}`,
     )
     .digest('hex')
     .slice(0, 12);
   const dir = join(products, `${baselineCommit.slice(0, 8)}-${key}`);
   const ready = join(dir, '.git', 'sim-ready');
-  if (!existsSync(ready)) make(from, baselineCommit, unstaged, staged, diff, dir, ready);
+  if (!existsSync(ready)) make(from, baselineCommit, unstaged, staged, diff, dir, ready, mutant);
   return {
     factory: dir,
     app,
@@ -187,6 +199,7 @@ export function simBaseline(options: BaselineOptions = {}): SimBaseline {
     baselineCommit,
     commit: git(dir, ['rev-parse', 'HEAD']).trim(),
     changed: filesOf(diff),
+    ...(mutant ? { mutant: mutant.path } : {}),
   };
 }
 
@@ -199,6 +212,7 @@ function make(
   diff: string,
   dir: string,
   ready: string,
+  mutant?: { path: string; text: string },
 ) {
   mkdirSync(join(dir, '..'), { recursive: true });
   const building = `${dir}.${process.pid}.building`;
@@ -263,6 +277,21 @@ function make(
       git(
         building,
         ['commit', '--quiet', '--no-verify', '-m', 'test(scratch): the code under test, on the baseline'],
+        dated,
+      );
+    }
+    if (mutant) {
+      try {
+        git(building, ['apply', '--whitespace=nowarn', mutant.path]);
+      } catch (error) {
+        throw new Error(
+          `The mutant ${mutant.path} does not apply to the code under test: write it again against the checkout it runs (mutants.ts).\n${String((error as { stderr?: unknown }).stderr ?? error)}`,
+        );
+      }
+      git(building, ['add', '--all']);
+      git(
+        building,
+        ['commit', '--quiet', '--no-verify', '-m', `test(scratch): the mutant ${basename(mutant.path)}`],
         dated,
       );
     }

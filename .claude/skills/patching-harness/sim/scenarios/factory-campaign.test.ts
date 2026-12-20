@@ -14,5 +14,4 @@ const campaign = TESTS.filter((t) => inRun({ campaign: 'factory' }, t) && t.proo
 factoryScenario(
   'passes the factory campaign',
   campaign.map((t) => t.id),
-  { limitMin: 240 },
 );

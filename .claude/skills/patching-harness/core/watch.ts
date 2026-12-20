@@ -25,6 +25,12 @@ import { decidedHeld, revertSettleMs, standsOnMove, verdict, verdictSoFar, worke
 
 const MINUTE = 60_000;
 
+/**
+ * A run's limit, in minutes from the scan it stands on, where none is given (TESTS.md, what every test asserts, 5): 75
+ * for a factory batch and 60 for an app's move. The harness's and the simulation's runs both take it from here.
+ */
+export const LIMIT_MIN = { factory: 75, app: 60 } as const;
+
 /** A move that must not merge in this run: a refusal or a forgery, or a major below Lights-out (`--lights-out`). */
 export const mustHold = (state: State, t: Test): boolean =>
   Boolean(t.mustNot || (t.major && !state.flags.includes('--lights-out')));

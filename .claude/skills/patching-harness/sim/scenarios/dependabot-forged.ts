@@ -29,6 +29,7 @@ import { APP, FACTORY, TESTS } from '../../core/catalogue.ts';
 import { observer } from '../../core/observe.ts';
 import type { State } from '../../core/state.ts';
 import { folded, printed, verdict, workerWaits } from '../../core/verdict.ts';
+import { LIMIT_MIN } from '../../core/watch.ts';
 import { type SimBaseline, simBaseline } from '../baseline.ts';
 import { joinParts } from '../join.ts';
 import { realNow } from '../orchestrator/clock.ts';
@@ -103,7 +104,7 @@ export async function runDependabotForged(options: DependabotForgedOptions): Pro
     campaign: 'app',
     test: first,
     ...(beside.length ? { with: beside } : {}),
-    limitMin: options.limitMin ?? 60,
+    limitMin: options.limitMin ?? LIMIT_MIN.app,
     flags: [],
     seen: {},
   };
@@ -158,7 +159,7 @@ export async function runDependabotForged(options: DependabotForgedOptions): Pro
   // The watch: until each is held at its forged head with every check in, and the worker has said, at that head, that
   // it waits for the gate's verdict. The worker queues Dependabot's pull request when the gate passes it, so its word
   // is waited for, as for any hold it could end (`holdDecided`, not as a forgery's, which nothing but a person queues).
-  const deadline = Date.parse(state.scan1.createdAt) + (state.limitMin ?? 60) * MINUTE;
+  const deadline = Date.parse(state.scan1.createdAt) + state.limitMin * MINUTE;
   for (;;) {
     await watch.observe(state, tests);
     const waits = workerWaits(simulation.reader.workerLog('github'));

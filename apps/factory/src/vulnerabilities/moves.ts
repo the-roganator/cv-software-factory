@@ -19,10 +19,6 @@
  * nothing of its package, so a finding's move keeps the place it would have with none listed. One pin is one move: a pin a finding's move has gets no routine move that day. Routine
  * is worked out (`isRoutine`), never a field.
  *
- * A move says how many days the scan held its target before it listed the move (`days`, `heldFor`): the days
- * deadlines.ts held the release that fixes its results, or routine.ts the release a pin is behind, carried here and
- * written in `moves.json`, so the pin step is given them wherever the move is made and nothing works them out again.
- *
  * Its lane says who moves it, worked out, never chosen, in this order:
  *
  * - `none`: nothing to move to (a line no longer built);
@@ -57,7 +53,6 @@
  */
 
 import { createHash } from 'node:crypto';
-import { waitDays } from '../../../../policy/vulnerabilities.ts';
 import { APP_REPOSITORY } from '../repositories.ts';
 import { dayText, type Target, targetText } from './fixes.ts';
 import type { Kind } from './inventory.ts';
@@ -95,13 +90,6 @@ export interface Judged {
   pin: Pin;
   /** What it pins now: a tag, a version, a chart's or k3s's release. */
   from: string;
-  /**
-   * The days the scan held its fix before it was one (deadlines.ts's `waited`): those of the release that fixes it,
-   * by the worst finding that release is the fix of, or of a further release it came in with. A routine update's
-   * days where it has no fix, which no move reads. None for a fix kept from an earlier scan that today's lookup did not
-   * find: this scan did not judge its wait, and its move takes the table's days by its findings (`moves`).
-   */
-  days: number | undefined;
 }
 
 export type Counts = Record<Severity, number>;
@@ -135,12 +123,6 @@ export interface Move {
   lockfile: boolean;
   /** Set for a fix that waits for Martin's bench run (`Context.benched`): its lane is `issue`. */
   bench?: true | undefined;
-  /**
-   * The days the scan held its target before it listed the move (`heldFor`): what deadlines.ts and routine.ts held
-   * the release for, taken from them and worked out nowhere else, and written with the move: whoever makes the move
-   * reads it. Where a result it clears has no days of this scan's (`Judged.days`), the table's by its findings.
-   */
-  days: number;
   /** The results it clears, by their fingerprints (sarif.ts): never printed. */
   results: string[];
 }
@@ -279,33 +261,6 @@ export function furthest(targets: Target[]): Target | undefined {
   return { kind: 'version', versions: [...byMajor.values()].sort(later) };
 }
 
-/**
- * The days the scan held a move's target before the move was listed, from the results it clears: those of the results
- * whose own fix the target is, since a result a nearer release fixes waited that release's days and not the target's.
- * So a Critical an older version fixes gives a move to a newer one, which a Medium needs, the Medium's days, and a
- * Critical only the newer version fixes gives it a Critical's. A package at two versions is one move with a target for
- * each copy, held apart: the fewest of them, as the pin step is given one number, and a copy's fix that waited fewer
- * must not be refused for the other's.
- */
-export function heldFor(members: Pick<Judged, 'finding' | 'days' | 'from'>[], target: Target): number {
-  const text = targetText(target);
-  const own = members.filter((each) => {
-    const fix = each.finding.fix?.target;
-    if (!fix) return false;
-    if (fix.kind === 'version' && target.kind === 'version')
-      return fix.versions.some((version) => target.versions.includes(version));
-    return targetText(fix) === text;
-  });
-  // The target is one of its results' fixes, or joined from them: there is always one.
-  const days = (own.length ? own : members).map((each) => each.days);
-  // A result whose fix this scan did not judge (one kept from an earlier scan): the table's days by the findings.
-  if (days.every((each) => each !== undefined)) return Math.min(...days);
-  return waitDays(
-    members.map((each) => each.finding.severity),
-    isMajor(target, members[0]?.from ?? ''),
-  );
-}
-
 /** A pin that is merely behind: what a routine move is made from (routine.ts finds them). */
 export interface Behind {
   /** The kind of item the pin is, as a finding on it would have it. */
@@ -319,11 +274,6 @@ export interface Behind {
    * 1.0 a new minor is outside a caret range), since the pin step writes the manifest for it.
    */
   outside?: boolean | undefined;
-  /**
-   * The days the scan held the release before it listed it (routine.ts): a routine update's, and a major's where the
-   * move waited for its major's first release.
-   */
-  days: number;
 }
 
 /**
@@ -393,7 +343,6 @@ export function moves(results: Judged[], context: Context, behind: Behind[] = []
       newToday: members.filter((each) => each.firstSeenToday).length,
       lane: 'none',
       lockfile: first.kind === 'lockfile',
-      days: heldFor(members, target),
       results: members.map((each) => fingerprint(each.finding)),
     };
     move.lane = laneOf(move, new Set(members.map((each) => each.kind)), context);
@@ -434,7 +383,6 @@ export function moves(results: Judged[], context: Context, behind: Behind[] = []
       newToday: 0,
       lane: 'none',
       lockfile: each.kind === 'lockfile',
-      days: each.days,
       results: [],
     };
     move.lane = laneOf(move, new Set([each.kind]), context);
@@ -478,6 +426,7 @@ export interface Wait {
   name: string;
   pins: Pin[];
   from: string;
+  lockfile: boolean;
   why: WaitingWhy;
   to?: Target | undefined;
   until?: number | undefined;
@@ -492,7 +441,7 @@ export interface Wait {
 /**
  * The day's pins that wait: each pin whose results have a fix that is no move today, once for each reason, the most
  * urgent first as the moves are; then each routine update that waits for its content, by name. The excepted are left
- * out, as of a move, and a lockfile's, which neither reason holds, is never named. `held` is by the results' index.
+ * out, as of a move. A lockfile's is sealed with the day alone, never in `moves.json`. `held` is by the results' index.
  *
  * One that waits for its content says the move the pin will have, by the rule a move is made by: the furthest target
  * of the results held within its major, where any is (`withinMajor`, `furthest`), when that target comes due, and
@@ -504,7 +453,7 @@ export function waiting(results: Judged[], held: (Held | undefined)[], routine: 
   const groups = new Map<string, { each: Judged; held: Held }[]>();
   for (const [index, each] of results.entries()) {
     const its = held[index];
-    if (!its || each.excepted || each.kind === 'lockfile') continue;
+    if (!its || each.excepted) continue;
     const key = JSON.stringify([pinKey(each), its.why]);
     const group = groups.get(key);
     if (group) group.push({ each, held: its });
@@ -534,6 +483,7 @@ export function waiting(results: Judged[], held: (Held | undefined)[], routine: 
       name: first.each.name,
       pins: [...pins.values()].sort((a, b) => order(a.file, b.file) || a.line - b.line),
       from: first.each.from,
+      lockfile: first.each.kind === 'lockfile',
       why: first.held.why,
       ...(first.held.why === 'content' ? { to, until } : {}),
       clears,
@@ -561,6 +511,7 @@ export function waiting(results: Judged[], held: (Held | undefined)[], routine: 
       name: each.name,
       pins: [...each.pins].sort((a, b) => order(a.file, b.file) || a.line - b.line),
       from: each.from,
+      lockfile: false,
       why: 'content',
       to: each.to,
       until: each.until,
@@ -576,16 +527,16 @@ export function waiting(results: Judged[], held: (Held | undefined)[], routine: 
 
 /**
  * A pin that has somewhere to go and no move today, as the log, the step summary and `moves.json` give it: a fix that
- * exists and is not listed, or a routine update that is not. Named as a move names its pin; never a lockfile's, whose
- * package would be withheld, and never a result's fingerprint, as of a move.
+ * exists and is not listed, or a routine update that is not. Named as a move names its pin, a lockfile's by its file
+ * alone and with no target, and never a result's fingerprint, as of a move.
  */
 export interface Waiting {
   name: string;
   pins: Pin[];
   from: string;
-  lockfile: false;
+  lockfile: boolean;
   /**
-   * `content`: its target has not waited its days (policy/vulnerabilities.ts's `WAITS`): an image's digest or a
+   * `content`: its target has not waited (policy/vulnerabilities.ts's `waitDays`): an image's digest or a
    * chart's version since the scan first saw it, a tool's, Node's or k3s's release since it was published.
    * `no-better`: no release read has fewer findings than the pin, worst severity first, though
    * one no longer has a finding of it.
@@ -594,7 +545,7 @@ export interface Waiting {
   /**
    * For `content`: fixes.ts's text of the target its move will take, the furthest within the pin's major where any
    * result that waits has a fix there and none worse waits for a chart's major (`withinMajor`), and when that target
-   * comes due, UTC to the second, the slack of a daily scan taken off (state.ts's `waitMs`). Content pushed again
+   * comes due, UTC to the second, the slack of a daily scan taken off (state.ts's `SIGHTED_WAIT_MS`). Content pushed again
    * before then waits its own day, and the move lists at the newest that has waited.
    */
   to?: string | undefined;
@@ -609,15 +560,16 @@ export interface Waiting {
   routine?: true | undefined;
 }
 
-/** A pin that waits with nothing in it the log may not print. */
+/** A pin that waits with nothing in it the log may not print: a lockfile's named as its move is (`publicMove`). */
 export function publicWaiting(wait: Wait): Waiting {
+  const hidden = wait.lockfile && lockfileView(wait.pins);
   return {
-    name: wait.name,
-    pins: wait.pins,
-    from: wait.from,
-    lockfile: false,
+    name: hidden ? hidden.name : wait.name,
+    pins: hidden ? hidden.pins : wait.pins,
+    from: hidden ? '' : wait.from,
+    lockfile: wait.lockfile,
     why: wait.why,
-    ...(wait.to ? { to: targetText(wait.to) } : {}),
+    ...(wait.to && !hidden ? { to: targetText(wait.to) } : {}),
     ...(wait.until === undefined ? {} : { until: dayText(wait.until) }),
     clears: wait.clears,
     leaves: wait.leaves,
@@ -650,12 +602,6 @@ export interface PublicMove {
    * clearing no Critical, in lane `issue`.
    */
   bench?: true | undefined;
-  /**
-   * The days the scan held its target before it listed the move (`Move.days`): the wait it judged the release by, from
-   * the table as `main` has it (policy/vulnerabilities.ts's `WAITS`). The one word for the move's wait: the pin step
-   * holds the move to it, in the scan's run, at the review gate and on the line, and none of them works it out.
-   */
-  days: number;
 }
 
 /**
@@ -730,14 +676,22 @@ export interface MovesFile {
   scanned: ScannedImage[];
 }
 
+/** A lockfile's pin as the log names it: "a package in <file>", by its files alone. */
+const lockfileView = (pins: Pin[]) => {
+  const files = [...new Set(pins.map((pin) => pin.file))];
+  return {
+    name: `a package in ${files.map((file) => `\`${file}\``).join(' and ')}`,
+    pins: files.map((file) => ({ file, line: 0 })),
+  };
+};
+
 /** A move with nothing in it the log may not print. */
 export function publicMove(move: Move): PublicMove {
-  const lockfiles = [...new Set(move.pins.map((pin) => pin.file))];
-  const hidden = move.lockfile;
+  const hidden = move.lockfile && lockfileView(move.pins);
   return {
     repository: move.repository,
-    name: hidden ? `a package in ${lockfiles.map((file) => `\`${file}\``).join(' and ')}` : move.name,
-    pins: hidden ? lockfiles.map((file) => ({ file, line: 0 })) : move.pins,
+    name: hidden ? hidden.name : move.name,
+    pins: hidden ? hidden.pins : move.pins,
     from: hidden ? '' : move.from,
     to: hidden || !move.to ? '' : targetText(move.to),
     major: move.major,
@@ -747,9 +701,8 @@ export function publicMove(move: Move): PublicMove {
     deadline: move.deadline === undefined ? undefined : dayText(move.deadline),
     newToday: move.newToday,
     lane: move.lane,
-    lockfile: hidden,
+    lockfile: move.lockfile,
     ...(move.bench ? { bench: true as const } : {}),
-    days: move.days,
   };
 }
 
@@ -786,7 +739,7 @@ export function movesFile(
       ...day,
     },
     moves: list.map(publicMove),
-    waiting: waits.map(publicWaiting),
+    waiting: waits.filter((each) => !each.lockfile).map(publicWaiting),
     scanned: [...scanned].sort(
       (a, b) => order(a.pin.file, b.pin.file) || a.pin.line - b.pin.line || order(a.image, b.image),
     ),

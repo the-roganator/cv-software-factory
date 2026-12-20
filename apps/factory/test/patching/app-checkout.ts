@@ -248,8 +248,8 @@ provenance = "github-attestations"
 lockfile = true
 # A Mac (Apple Silicon or Intel), CI's runners, and the dev container on either kind of host.
 lockfile_platforms = ["macos-arm64", "macos-x64", "linux-x64", "linux-arm64"]
-# \`mise upgrade\` takes a release only once it is three days old, as Dependabot's cooldown does.
-minimum_release_age = "3d"
+# \`mise upgrade\` takes a release only once it is seven days old, as pnpm does.
+minimum_release_age = "7d"
 
 [tools]
 # Exact: the Node both of the Dockerfile's stages run, which test/node-pins.test.ts and check.yml hold them to.
@@ -324,9 +324,9 @@ snapshots:
 `,
   'pnpm-workspace.yaml': `# Supply chain. pnpm runs no dependency's install scripts unless allowed here (allowBuilds).
 #
-# No release younger than a day is installed. That is pnpm's default, written out because the default alone is not
-# strict: where a range admits no release old enough, pnpm would fall back to a younger one. Set here, it fails.
-minimumReleaseAge: 1440
+# No release younger than seven days is installed, whatever it fixes: strict, so where a range admits no release old
+# enough pnpm fails rather than fall back to a younger one.
+minimumReleaseAge: 10080
 minimumReleaseAgeStrict: true
 # No dependency of a dependency from a git repository or a tarball's URL: pnpm's default, held here.
 blockExoticSubdeps: true

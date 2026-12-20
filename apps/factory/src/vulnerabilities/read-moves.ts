@@ -1,12 +1,9 @@
 /**
- * A day of the vulnerability scan as the scan seals it in its state (state.ts, ADR 0026), and as anyone who acts on it
- * reads it: the GitHub worker (github/scanning.ts), the scan's `pins` job (scripts/pins.ts) and the review gate's
- * `move` job (scripts/moves.ts). `moves.json` is the day's public view, which nothing that acts reads.
- *
- * The day's shape is checked by readers written out here, each a few lines, and the module imports nothing but Node's
- * own and the scan's: the scripts load it with nothing installed (scripts/imports.test.ts). Every object holds the
- * keys the scan writes and no other, a key it may leave out is the only kind that may be absent, and what is read is
- * made again key by key, so nothing the readers did not check is passed on.
+ * A day of the vulnerability scan as the scan seals it in its state (state.ts, ADR 0026), and as the GitHub worker,
+ * the scan's `pins` job and the review gate's `move` job read it; `moves.json` is its public view, which none reads.
+ * Its shape is checked by readers written out here, importing nothing but Node's own and the scan's (the scripts load
+ * it with nothing installed): every object holds the keys the scan writes and no other, and what is read is made
+ * again key by key, so nothing the readers did not check is passed on.
  */
 import { createHmac } from 'node:crypto';
 import { dayText, readTarget, targetText } from './fixes.ts';
@@ -78,6 +75,7 @@ export interface SealedMove extends PublicMove {
 
 /** A pin that waits as the state seals it, with the findings that wait with it: none for a routine update's. */
 export interface SealedWaiting extends Waiting {
+  withheld?: Withheld | undefined;
   findings: Pick<MoveFinding, 'advisory' | 'package' | 'severity'>[];
 }
 
@@ -97,10 +95,8 @@ export interface ReadMove extends SealedMove {
   mark?: string | undefined;
 }
 
-export interface ReadWaiting extends SealedWaiting {
-  /** Its place among those that wait, from 1. */
-  index: number;
-}
+/** A pin that waits as a reader acts on it: its place among those that wait, from 1, and a lockfile's mark. */
+export interface ReadWaiting extends SealedWaiting, Pick<ReadMove, 'index' | 'mark'> {}
 
 /** The day as a reader acts on it: the worker adds what the run made (github/scanning.ts's `Moves`). */
 export interface Day {
@@ -265,7 +261,6 @@ const MOVE = held(
     lane: oneOf(LANES),
     lockfile: flag,
     bench: maybe(only(true)),
-    days: count,
     withheld: maybe(strict<Withheld>({ package: text(), from: text(), to: text(), pins: PINS })),
     findings: list(FINDING),
   }),
@@ -278,7 +273,7 @@ const WAITING = held(
     name: text(),
     pins: PINS,
     from: text(),
-    lockfile: only(false),
+    lockfile: flag,
     why: oneOf(['content', 'no-better'] as const),
     to: maybe(TARGET),
     until: maybe(DAY),
@@ -286,11 +281,13 @@ const WAITING = held(
     leaves: COUNTS,
     deadline: maybe(DAY),
     routine: maybe(only(true)),
+    withheld: maybe(strict<Withheld>({ package: text(), from: text(), to: text(), pins: PINS })),
     findings: list(strict({ advisory: text(PLAIN), package: text(), severity: oneOf(SEVERITIES) })),
   }),
   (each) =>
-    // A wait for content names what it waits for and until when; a refusal names neither.
-    (each.why === 'content') === (each.to !== undefined && each.until !== undefined) &&
+    each.lockfile === (each.withheld !== undefined) &&
+    // A wait for content names what it waits for (a lockfile's withheld) and until when; a refusal names neither.
+    (each.why === 'content') === ((each.withheld ?? each).to !== undefined && each.until !== undefined) &&
     // As many findings as it counts; a routine update's asks for none, and waits for its content alone.
     each.findings.length === total(each.clears) + total(each.leaves) &&
     (each.routine ? each.why === 'content' && total(each.clears) === 0 : total(each.clears) > 0),
@@ -334,6 +331,10 @@ export function markOf(key: Buffer, repo: string, withheld: Withheld): string {
 
 const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
+/** What the public view of a lockfile's move or wait withholds, sealed beside it (`Withheld`, `markOf`). */
+const withheldOf = ({ lockfile, name, from, to, pins }: Pick<Move, 'lockfile' | 'name' | 'from' | 'to' | 'pins'>) =>
+  lockfile ? { withheld: { package: name, from, to: to ? targetText(to) : '', pins } } : {};
+
 /**
  * The day as the scan seals it (deadlines.ts): each move and each pin that waits, whole, with the findings it is made
  * of, in one order on every run: by where they are pinned, then advisory and package.
@@ -353,12 +354,11 @@ export function sealedDay(file: MovesFile, list: Move[], waits: Wait[], judged: 
       (a, b) =>
         order(a.file, b.file) || a.line - b.line || order(a.advisory, b.advisory) || order(a.package, b.package),
     );
-    const to = move.to ? targetText(move.to) : '';
-    const withheld = move.lockfile ? { withheld: { package: move.name, from: move.from, to, pins: move.pins } } : {};
-    return { ...publicMove(move), ...withheld, findings };
+    return { ...publicMove(move), ...withheldOf(move), findings };
   });
   const waiting = waits.map((wait) => ({
     ...publicWaiting(wait),
+    ...withheldOf(wait),
     findings: of(wait.results).map(({ advisory, package: name, severity }) => ({ advisory, package: name, severity })),
   }));
   return { judged: file.judged, totals: file.totals, scanned: file.scanned, moves, waiting };
@@ -368,15 +368,13 @@ export function sealedDay(file: MovesFile, list: Move[], waits: Wait[], judged: 
 export function movesOf(run: ScanRun, state: State, key: Buffer): Day {
   const { repository } = state;
   const { moves, waiting, ...rest } = state.day;
+  const placed = <T extends { withheld?: Withheld | undefined }>(each: T, i: number) =>
+    Object.assign({ ...each, index: i + 1 }, each.withheld ? { mark: markOf(key, repository, each.withheld) } : {});
   return {
     repository,
     run,
     file: { version: MOVES_VERSION, repository, run: state.run, ...rest },
-    moves: moves.map((move, i) => ({
-      ...move,
-      index: i + 1,
-      ...(move.withheld ? { mark: markOf(key, repository, move.withheld) } : {}),
-    })),
-    waiting: waiting.map((each, i) => ({ ...each, index: i + 1 })),
+    moves: moves.map(placed),
+    waiting: waiting.map(placed),
   };
 }

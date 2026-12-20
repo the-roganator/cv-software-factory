@@ -86,7 +86,6 @@ const packageMove = (index: number, name: string, line: number): ScanMove => ({
   lockfile: true,
   index,
   findings: [],
-  days: 7,
   withheld: { package: name, from: '1.0.0', to: 'version 2.0.0', pins: [{ file: LOCK, line }] },
 });
 const [MOVE_A, MOVE_B] = [[packageMove(1, 'a', 3)], [packageMove(2, 'b', 9)]];
@@ -384,7 +383,6 @@ describe('the app’s moves, made from what its scan sealed (S2-M1)', () => {
     lockfile: false,
     index: 1,
     findings: [],
-    days: 7,
   };
   /** The gate's proof of a pull request whose files are `head`, after both registries pushed their tags again. */
   const gate = (head: Map<string, string>) =>

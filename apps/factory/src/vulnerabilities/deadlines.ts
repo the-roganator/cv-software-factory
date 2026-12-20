@@ -23,17 +23,16 @@
  *   and none is better than the pin, there is no fix that day, the last run's is not kept, and the log names the
  *   pin. A fix kept from the last run whose release its registry no longer lists, or whose digest it no longer
  *   serves, asked for by the digest, is dropped.
- * - **A fix waits its days** (kinds/wait.ts; policy/vulnerabilities.ts's `WAITS`): those of the worst finding its
- *   release is the fix of on its pin, by the rating the scan reports for it, a Critical's 1, a High's 3, anything
- *   else 7, and 14 across a major that clears no Critical. A kind of pin differs only in the day the count starts
- *   from. **The fix is installable** once its release has waited them, and while none is there is no deadline.
+ * - **A fix waits** (kinds/wait.ts; policy/vulnerabilities.ts's `waitDays`): seven days, whatever it clears and
+ *   whatever its major. A kind of pin differs only in the day the count starts from. **The fix is installable** once
+ *   its release has waited, and while none is there is no deadline.
  * - **An image's or a chart's fix waits from the scan's first sight**: it is installable only once the scan has known
  *   the image's digest, or the chart's version, for its days (state.ts's `contentWaits`), since both are whatever
  *   their publisher pushed last; where today's is too new, the newest the last runs found for the finding that has
  *   waited stands in, while its registry still lists its tag and serves its digest, or today's waits; and with no
  *   state to read the wait starts that day.
  * - **A fix that exists and is no move today** is said in `moves.json`'s `waiting` (moves.ts), by its pin: one that
- *   has not waited its days (an image's, a chart's, a tool's, Node's or k3s's; never a lockfile's, which the file
+ *   has not waited (an image's, a chart's, a tool's, Node's or k3s's; a package's in the state alone, which the file
  *   withholds), with its target and when it comes due, and one whose releases are no better than the pin
  *   (`heldOf`); with each routine update of an image that waits for its content alone (routine.ts). The state names
  *   each such result's place there, with the targets it waits for and their days (`waits`), and a routine update's
@@ -73,7 +72,6 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import type { Waits } from '../../../../policy/vulnerabilities.ts';
 import * as POLICY from '../../../../policy/vulnerabilities.ts';
 import { retried } from '../gates/retry.ts';
 import { type Alert, alertsIn, isOurs, realApi } from './alerts.ts';
@@ -259,12 +257,10 @@ export async function installable(
   kubeVersion?: string,
   /** The alert key (sarif.ts) of each excepted result: left out of a pin's count, and of its candidates'. */
   excepted: ReadonlySet<string> = new Set(),
-  /** The table of waits (policy/vulnerabilities.ts), as `main` has it. */
-  waits: Waits = POLICY.WAITS,
 ) {
   const byKey = new Map(targets.map((target) => [target.key, target]));
   const answers = answering(sources, log, kubeVersion);
-  const kinds = kindsOf({ findings, targets, answers, excepted, waits, minimumReleaseAge, now, log });
+  const kinds = kindsOf({ findings, targets, answers, excepted, minimumReleaseAge, now, log });
   /** What each result's kind found for it: its release, those its fix is chosen among, or why it has none. */
   const found: (Found | undefined)[] = findings.map(() => undefined);
   const places: Where[] = [];
@@ -287,7 +283,7 @@ export async function installable(
     }),
   );
   // Each fix's wait, now that every result's release is known (kinds/wait.ts).
-  const { at, fixes, days, began, sighted } = waited(found, findings, places, excepted, waits, now);
+  const { at, fixes, began, sighted } = waited(found, findings, places, excepted, now);
   const looked = Object.assign(answers.looked, {
     k3s: kinds.k3s.looked,
     unbuilt: found.filter((each) => each !== undefined && 'unbuilt' in each).length,
@@ -339,8 +335,6 @@ export async function installable(
   return {
     at,
     fixes,
-    /** Each fix's wait in days, by its index: what an image's or a chart's content waits (state.ts's `contentWaits`). */
-    days,
     /**
      * The day each fix's wait began, by its index: its release's own day, or that of the release its move rides. None
      * for an image's or a chart's content, whose wait begins at the scan's first sight, which the state has; but the
@@ -899,7 +893,6 @@ export async function assess(
       now,
       handoff.kubeVersion,
       excepted,
-      policy.WAITS,
     ),
     kept,
   ]);
@@ -913,15 +906,13 @@ export async function assess(
   const keys = findings.map((finding) => placeKey(placeOf(finding)));
   const last = read.state && { state: read.state, keyOf: placeKey };
   const own = [...found.fixes];
-  const daysOf = (index: number) => found.days[index] ?? policy.WAITS.other;
-  const waits = contentWaits(found, keys, last, daysOf, now, policy.WAITS.slackHours);
-  // Any other fix inside its days (a tool's, k3s's, the Node an image runs) is recorded the same way, by its place:
-  // the release it waits for, the day its wait began and the day it ends, so `waiting` names its pin too. Never a
-  // lockfile's, whose package `moves.json` withholds.
+  const waits = contentWaits(found, keys, last, now);
+  // Any other fix inside its wait (a package's, a tool's, k3s's, the Node an image runs) is recorded the same way, by
+  // its place: the release it waits for, the day its wait began and the day it ends, so `waiting` names its pin too.
   for (const [index, target] of found.fixes.entries()) {
     const day = found.at[index];
     const place = found.places[index];
-    if (!target || day === undefined || day <= now || waits[index] || !place || place.kind === 'lockfile') continue;
+    if (!target || day === undefined || day <= now || waits[index] || !place) continue;
     if (found.sighted[index] || target.kind === 'unbuilt') continue;
     const began = found.began[index];
     if (began === undefined) continue;
@@ -995,8 +986,6 @@ export async function assess(
       due: row.due,
       firstSeenToday: row.firstSeenToday || row.fixNew === true,
       ...where,
-      // What its fix was held for, which its move's days are taken from (moves.ts's `heldFor`).
-      days: found.days[index],
     };
   });
   return {
@@ -1602,11 +1591,9 @@ const USAGE =
   '       deadlines.ts --verdict <scan out dir>';
 
 export async function main(args: string[]): Promise<number> {
-  // The policy is `main`'s, whatever commit runs this: with no table of waits there is nothing to judge a fix by.
-  if (!(POLICY as { WAITS?: unknown }).WAITS) {
-    console.log(
-      "::error::main's policy/vulnerabilities.ts has no table of waits (WAITS): nothing is read or uploaded.",
-    );
+  // The policy is `main`'s, whatever commit runs this: with no wait there is nothing to judge a fix by.
+  if (typeof (POLICY as { waitDays?: unknown }).waitDays !== 'number') {
+    console.log("::error::main's policy/vulnerabilities.ts has no wait (waitDays): nothing is read or uploaded.");
     return 1;
   }
   const option = (name: string) => {
@@ -1700,7 +1687,7 @@ export async function main(args: string[]): Promise<number> {
   // The pins that are merely behind, each a routine move after the findings' (routine.ts): a pin a finding's move has
   // is not looked up. Nothing here fails the run, or changes what it judged.
   const leave = (POLICY as { ROUTINE?: typeof POLICY.ROUTINE }).ROUTINE?.leave;
-  const policy = leave && { waits: POLICY.WAITS, leave };
+  const policy = leave && { leave };
   const lookedBefore = { made: made.made, kept: asked.kept };
   let listed = policy !== undefined;
   let listing: Listing = {

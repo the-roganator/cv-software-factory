@@ -11,7 +11,6 @@ import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import * as POLICY from '../../../../policy/vulnerabilities.ts';
 import { codeOwners, type FileChange, tagsOf } from '../../../../scripts/review-routing.ts';
 import { PinsHeld, PinsRefused, writePins } from '../../../runner/src/pins.ts';
 import { filesIn } from '../../src/github/patches.ts';
@@ -23,7 +22,7 @@ import { APP, type Context, type Move, moves, movesFile } from '../../src/vulner
 import { movesOf, type ScanRun, sealedDay } from '../../src/vulnerabilities/read-moves.ts';
 import type { Finding } from '../../src/vulnerabilities/sarif.ts';
 import type { Handoff, ReadTarget, TrivyReport } from '../../src/vulnerabilities/scan.ts';
-import { newKey, open, readKey, type StateRoutine, seal } from '../../src/vulnerabilities/state.ts';
+import { newKey, open, readKey, SIGHTED_WAIT_MS, type StateRoutine, seal } from '../../src/vulnerabilities/state.ts';
 import { FILES } from './app-checkout.ts';
 
 /** The app's checkout the path runs on, written once to a folder of its own (app-checkout.ts). */
@@ -228,8 +227,6 @@ export async function carry(
   targets: ReadTarget[],
   world: World,
   routine: Move[] = [],
-  /** The table of waits the scan judges by: none, but for a case of a wait. */
-  waits: POLICY.Waits = { critical: 0, high: 0, other: 0, major: 0, slackHours: 0 },
 ): Promise<Carried[]> {
   // The scan: its judgement, its moves, `moves.json` and the state, sealed and opened as the worker opens it.
   const handoff: Handoff = {
@@ -240,9 +237,29 @@ export async function carry(
     excepted: [],
     targets,
   };
-  const sources = sourcesOf(world);
-  // With no waits, which no one scan can show the end of: the path is from a fix that is listed.
-  const judged = await assess(handoff, sources, NOW, undefined, { ...POLICY, WAITS: waits });
+  // The scan a wait before, whose first sight of each image's digest this one reads, so content first seen then has
+  // waited: no one scan can show the end of a wait, and the path is from a fix that is listed. Of it the state keeps
+  // the sightings alone, so each finding is new today as with no state.
+  const earlier = NOW - SIGHTED_WAIT_MS;
+  const before = await assess(
+    { ...handoff, started: new Date(earlier - 600_000).toISOString() },
+    sourcesOf(world),
+    earlier,
+  );
+  const sightings: StateRoutine[] = before.judged.flatMap((each, i) =>
+    (before.waits[i] ?? []).map((wait) => ({
+      name: each.name,
+      from: wait.from,
+      to: wait.target,
+      pins: [each.pin],
+      seen: wait.seen,
+      content: [{ target: wait.target, seen: wait.seen }],
+    })),
+  );
+  const empty = sealedDay(movesFile([], { repository: APP, now: earlier }), [], [], []);
+  const sighted = stateOf(APP, 'before', [], [], empty, sightings);
+  const sources: Sources = { ...sourcesOf(world), state: async () => ({ state: sighted }) };
+  const judged = await assess(handoff, sources, NOW);
   const context: Context = {
     repository: APP,
     app: true,

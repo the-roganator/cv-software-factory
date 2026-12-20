@@ -1,18 +1,15 @@
 /**
  * A routine update's wait: one rule for every kind of pin, from what each release says of itself (release.ts), the
- * table of waits (policy/vulnerabilities.ts's `WAITS`) and the records the last state kept.
+ * one wait (policy/vulnerabilities.ts's `waitDays`) and the records the last state kept.
  *
  * A kind says which releases a pin is behind (`Updates.behind`) and asks the ledger, on that pin's page (`Page`),
  * whether one has waited; the ledger keeps the day's listing, and the record of each release considered for the next
  * state.
  *
- * - **The wait.** A release is listed once it has waited `WAITS.other` days. A major is one sentence (`due`): once
- *   the major's first release has waited `WAITS.major`, the move is to its newest release that has waited
- *   `WAITS.other`, so a fix that follows the first release is the move, not the release it fixed. A release's day is
+ * - **The wait.** A release is listed once it has waited `waitDays`, a major's as any other's. A release's day is
  *   the one its registry gives (`Release.day`), never taken to be later than the day the scan first saw the pin
  *   behind it; one with none waits from that first sight, which the state keeps (`StateRoutine.seen`), and with no
- *   state to read the wait starts that day. A wait counted from first sight may be `WAITS.slackHours` less than its
- *   days (state.ts's `waitMs`): the daily scan starts minutes either side of its time.
+ *   state to read the wait starts that day, less a slack (state.ts's `SIGHTED_WAIT_MS`).
  * - **What a wait is kept by**: the pin as it is (its name, what it pins, and the digests an image's pins hold) and
  *   the release, never a digest of the release: a tag built again while it waits, or after, is the release it was,
  *   and once the pin moves its records are dropped and the wait starts again.
@@ -21,7 +18,7 @@
  *   wait grows takes no pull request back.
  * - **The content's days** (`content`). A tag is a name its publisher can push again: the state keeps the digests
  *   each waiting tag served, with the day each was first seen (`StateRoutine.content`), and a move lists at the
- *   digest the tag serves that day where that has waited `WAITS.other`, or else at the newest it has seen that has.
+ *   digest the tag serves that day where that has waited, or else at the newest it has seen that has.
  *   A pin whose tag has waited and whose content has not is in the listing's `waits` (`waitsForContent`).
  * - **What a release brings** (`Release.brings`: the Node an image runs, or its library) waits its days from its own
  *   day.
@@ -29,12 +26,12 @@
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
-import type { Waits } from '../../../../../policy/vulnerabilities.ts';
+import { waitDays } from '../../../../../policy/vulnerabilities.ts';
 import { dayText, readTarget, type Target, targetText, writable } from '../fixes.ts';
 import type { Kind } from '../inventory.ts';
 import { type Behind, pinKey as moveKey, type Pin, type RoutineWait } from '../moves.ts';
 import type { ReadTarget } from '../scan.ts';
-import { type StateRoutine, type StateSeen, settle, waitMs } from '../state.ts';
+import { SIGHTED_WAIT_MS, type StateRoutine, type StateSeen, settle } from '../state.ts';
 import { EARLIEST } from './answers.ts';
 import type { Release, Where } from './release.ts';
 
@@ -116,12 +113,6 @@ export function asking<Part>(updates: Updates<Part>, targets: readonly ReadTarge
   return { pins, left };
 }
 
-/**
- * A release `due` gave, with the days it was held (`held`): a major's where it waited for its major's first release,
- * else a routine update's. Carried on the release, never remembered beside it, so a copy keeps them.
- */
-export type Due<R extends Release = Release> = R & { held: number };
-
 /** A release a pin is behind, as the state keeps it, before its move has a place. */
 export type Seen = Omit<StateRoutine, 'move'>;
 
@@ -132,26 +123,22 @@ export interface Page {
   /** Whether a target is one a move can name (fixes.ts's `writable`). */
   usable(target: Target): boolean;
   /**
-   * Whether a release has waited its days, a routine update's where none are given, and is past the time it names
-   * (`Release.notBefore`); or stands. Its record is kept either way, with the day the scan first saw the pin behind
-   * it, and with `content`, the digests its tag has served, where given.
+   * Whether a release has waited and is past the time it names (`Release.notBefore`); or stands. Its record is kept
+   * either way, with the day the scan first saw the pin behind it, and with `content`, the digests its tag has served.
    */
-  waited(release: Release, days?: number, content?: StateSeen[]): boolean;
+  waited(release: Release, content?: StateSeen[]): boolean;
   /** Whether the last run listed a move of the pin at this target, an image's at this digest. */
   stands(target: Target): boolean;
   /**
-   * The releases the pin may move to today, of those given newest first, newest first: each that has waited its
-   * days. With `first`, they are a major's, and `first` its first release: none is due until that has waited a
-   * major's days, but one the last run listed, which stands. Each is recorded down to the first that has waited, so a
-   * newer one's wait runs meanwhile. Each is given with the days it was held (`Due`), which `list` writes.
+   * The releases the pin may move to today, of those given newest first, newest first: each that has waited. Each is
+   * recorded down to the first that has waited, so a newer one's wait runs meanwhile.
    */
-  due<R extends Release>(releases: R[], first?: Release): Generator<Due<R>>;
+  due<R extends Release>(releases: R[]): Generator<R>;
   /**
-   * Lists the pin's move to a release that has waited, once what it brings has waited its own days from its own day,
-   * with the days it was held (`Behind.days`): those `due` gave it with (`Due.held`), else a routine update's.
-   * `outside` marks a package's release its manifest's range does not admit: a major whatever its numbers.
+   * Lists the pin's move to a release that has waited, once what it brings has waited from its own day. `outside`
+   * marks a package's release its manifest's range does not admit: a major whatever its numbers.
    */
-  list(release: Release | Due, outside?: boolean): Outcome;
+  list(release: Release, outside?: boolean): Outcome;
   /** The tags the state has waiting for the pin. */
   tags(): string[];
   /**
@@ -163,9 +150,8 @@ export interface Page {
   waitsForContent(seen: StateSeen[]): Outcome;
 }
 
-/** What the ledger is made from: the table of waits, the time, and what the last state kept. */
+/** What the ledger is made from: the time, and what the last state kept. */
 export interface Kept {
-  waits: Waits;
   now: number;
   /** The records the last state kept (`State.routine`): when each release was first seen for its pin. */
   last?: StateRoutine[] | undefined;
@@ -177,7 +163,7 @@ export interface Kept {
 
 type Waiter = { name: string; from: string; held?: string[] | undefined };
 
-export function ledger({ waits, now, last = [], seen, left }: Kept) {
+export function ledger({ now, last = [], seen, left }: Kept) {
   const behind: Behind[] = [];
   const waiting: RoutineWait[] = [];
   const records = new Map<string, Seen>();
@@ -218,7 +204,7 @@ export function ledger({ waits, now, last = [], seen, left }: Kept) {
   const page = (pin: Pinned): Page => {
     const usable = (target: Target) => writable({ target, day: now });
     const stands = (target: Target) => listedAt.get(waitKey(pin, target))?.has(targetText(target)) ?? false;
-    const waited = (release: Release, days = waits.other, content?: StateSeen[]) => {
+    const waited = (release: Release, content?: StateSeen[]) => {
       const { target } = release;
       const key = waitKey(pin, target);
       const had = before.get(key);
@@ -235,8 +221,8 @@ export function ledger({ waits, now, last = [], seen, left }: Kept) {
         seen: dayText(first),
         ...(content?.length ? { content } : {}),
       });
-      // Counted from the scan's own first sight, the days are less the slack of a scan that starts a little early.
-      const wait = day === first ? waitMs(days, waits.slackHours) : days * DAY;
+      // Counted from the scan's own first sight, less the slack of a scan that starts a little early.
+      const wait = day === first ? SIGHTED_WAIT_MS : waitDays * DAY;
       return stands(target) || (day + wait <= now && (release.notBefore ?? 0) <= now);
     };
     return {
@@ -244,40 +230,18 @@ export function ledger({ waits, now, last = [], seen, left }: Kept) {
       usable,
       stands,
       waited,
-      *due(releases, first) {
-        let open = first ? undefined : true;
-        for (const release of releases) {
-          if (!usable(release.target)) continue;
-          const ready = waited(release);
-          // The major's first release waits a major's days from its own day, and nothing else.
-          if (first && open === undefined)
-            open = waited(
-              first.sighted ? { target: first.target, sighted: true } : { target: first.target, day: first.day },
-              waits.major,
-            );
-          if (!ready) continue;
-          if (!open && !stands(release.target)) return;
-          yield { ...release, held: first ? waits.major : waits.other };
-        }
+      *due(releases) {
+        for (const release of releases) if (usable(release.target) && waited(release)) yield release;
       },
       list(release, outside = false) {
         // What it brings is a release of its own, which waits its days from its own day: until then the pin waits,
         // and says so with the day it comes due, as a pin whose content has not waited does.
-        const until = release.brings ? release.brings + waits.other * DAY : 0;
+        const until = release.brings ? release.brings + waitDays * DAY : 0;
         if (until > now && !stands(release.target)) {
           waiting.push({ kind: pin.kind, name: pin.name, pins: pin.pins, from: pin.from, to: release.target, until });
           return 'waiting';
         }
-        const days = 'held' in release ? release.held : waits.other;
-        behind.push({
-          kind: pin.kind,
-          name: pin.name,
-          pins: pin.pins,
-          from: pin.from,
-          to: release.target,
-          outside,
-          days,
-        });
+        behind.push({ kind: pin.kind, name: pin.name, pins: pin.pins, from: pin.from, to: release.target, outside });
         return 'listed';
       },
       tags: () => [...(known.get(pinKey(pin)) ?? [])],
@@ -294,15 +258,12 @@ export function ledger({ waits, now, last = [], seen, left }: Kept) {
         return settle(
           had,
           { target: text, seen: dayText(first) },
-          (each) =>
-            Date.parse(each.seen) + waitMs(waits.other, waits.slackHours) <= now ||
-            (listedAt.get(key)?.has(each.target) ?? false),
+          (each) => Date.parse(each.seen) + SIGHTED_WAIT_MS <= now || (listedAt.get(key)?.has(each.target) ?? false),
         );
       },
       waitsForContent(served) {
-        const wait = waitMs(waits.other, waits.slackHours);
         const [first] = served
-          .map((each) => ({ to: readTarget(each.target), until: Date.parse(each.seen) + wait }))
+          .map((each) => ({ to: readTarget(each.target), until: Date.parse(each.seen) + SIGHTED_WAIT_MS }))
           .filter((each) => each.to && !Number.isNaN(each.until))
           .sort((a, b) => a.until - b.until);
         if (first?.to)

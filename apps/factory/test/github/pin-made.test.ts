@@ -15,10 +15,8 @@ import { LiveActions } from '../../src/github/actions.ts';
 import { WatchedHeads } from '../../src/github/branches.ts';
 import { IssueGuard, openedBy } from '../../src/github/issues.ts';
 import {
-  daysFor,
   groupKey,
   groupOf,
-  heldTo,
   type Made,
   type MadeGroup,
   MISE_FILES,
@@ -219,8 +217,8 @@ describe('the moves the scan made with the pin step', () => {
     expect(groupKey(groupOf(behind))).toBe(groupKey(groupOf(tools)));
     expect(toolAt(MISE_LOCK, 2)).toBe('k3d');
     expect(toolAt('[settings]\nx = 1\n', 2)).toBeUndefined();
-    expect(stepOf(a, undefined)).toEqual({ ecosystem: 'npm', name: 'example-a', from: '1.0.0', to: '1.0.1', days: 7 });
-    expect(stepOf(tools, MISE_LOCK)).toEqual({ ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0', days: 7 });
+    expect(stepOf(a, undefined)).toEqual({ ecosystem: 'npm', name: 'example-a', from: '1.0.0', to: '1.0.1' });
+    expect(stepOf(tools, MISE_LOCK)).toEqual({ ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0' });
     // A package at two versions is one move to two.
     const twice = npm(5, 'semver', '5.7.1, 7.5.1', '5.7.2, 7.5.2', 9);
     expect(stepOf(twice, undefined)).toEqual({
@@ -228,57 +226,26 @@ describe('the moves the scan made with the pin step', () => {
       name: 'semver',
       from: '5.7.1,7.5.1',
       to: '5.7.2,7.5.2',
-      days: 7,
     });
   });
 
-  it('gives a step the days the scan gave its move, whatever its findings, and holds a routine update to its target', () => {
+  it('holds a routine update to its target, and marks no fix, whatever its findings', () => {
     const pin = { file: 'pnpm-lock.yaml', line: 5 };
     const a = npm(1, 'example-a', '1.0.0', '1.0.1', 5);
-    // The scan's word, never worked out from what the move clears: a move the scan gave one day has one.
-    expect(stepOf({ ...a, days: 1 }, undefined)).toMatchObject({ name: 'example-a', days: 1 });
-    expect(stepOf({ ...a, findings: [trivyCritical(pin)] }, undefined)).toMatchObject({ days: 7 });
-    expect(stepOf({ ...a, major: true }, undefined)).toMatchObject({ days: 7 });
+    expect(stepOf({ ...a, findings: [trivyCritical(pin)] }, undefined)).not.toHaveProperty('routine');
+    expect(stepOf({ ...a, major: true }, undefined)).not.toHaveProperty('routine');
     // For a package, as the line and the app's gate make it, and for a tool alike.
-    expect(namedStep({ ...a, days: 3 })).toEqual({
+    expect(namedStep({ ...a, clears: NONE, deadline: undefined })).toEqual({
       ecosystem: 'npm',
       name: 'example-a',
       from: '1.0.0',
       to: '1.0.1',
-      days: 3,
+      routine: true,
     });
-    expect(stepOf({ ...k3d(3, 'k3d-tools'), days: 3 }, MISE_LOCK)).toMatchObject({ ecosystem: 'tool', days: 3 });
-    // What the scan holds a move to is one reading: a routine update's is exactly its target, with its days.
-    expect(heldTo({ ...a, days: 14 })).toEqual({ days: 14 });
-    expect(heldTo({ ...a, clears: NONE, days: 14 })).toEqual({ routine: true, days: 14 });
-    expect(namedStep({ ...a, clears: NONE, deadline: undefined })).toMatchObject({ routine: true, days: 7 });
-  });
-
-  it('finds a line’s move among the scan’s by what moveOf reads, and none where the scan lists none', () => {
-    const critical = { ...npm(1, 'example-a', '1.0.0', '1.0.1', 5), days: 1 };
-    const routine = npm(2, 'example-b', '2.0.0', '2.0.3', 8);
-    const moves = [critical, routine];
-    expect(daysFor({ ecosystem: 'npm', name: 'example-a', to: '1.0.1' }, moves)).toBe(1);
-    expect(daysFor({ ecosystem: 'npm', name: 'example-b', to: '2.0.3' }, moves)).toBe(7);
-    // Another target, another ecosystem, or a package the scan does not list: none, and the step holds seven days.
-    expect(daysFor({ ecosystem: 'npm', name: 'example-a', to: '1.0.2' }, moves)).toBeUndefined();
-    expect(daysFor({ ecosystem: 'docker', name: 'example-a', to: '1.0.1' }, moves)).toBeUndefined();
-    expect(daysFor({ ecosystem: 'npm', name: 'example-c', to: '1.0.1' }, moves)).toBeUndefined();
-    // A package at two versions is two of the scan's moves and one of the line's, its targets joined: each target's
-    // days, in its order, as the review gate makes each of the scan's moves; one where they agree; and none where the
-    // scan lists no move for one of them.
-    const other = npm(3, 'example-a', '2.0.0', '2.0.3', 6);
-    expect(daysFor({ ecosystem: 'npm', name: 'example-a', to: '1.0.1,2.0.3' }, [critical, other])).toEqual([1, 7]);
-    expect(daysFor({ ecosystem: 'npm', name: 'example-a', to: '2.0.3,1.0.1' }, [critical, other])).toEqual([7, 1]);
-    expect(daysFor({ ecosystem: 'npm', name: 'example-a', to: '1.0.1,2.0.3' }, [critical, { ...other, days: 1 }])).toBe(
-      1,
-    );
-    expect(daysFor({ ecosystem: 'npm', name: 'example-a', to: '1.0.1,3.0.0' }, [critical, other])).toBeUndefined();
-    // Two of the scan's that read as the one move: the longer wait.
-    expect(daysFor({ ecosystem: 'npm', name: 'example-a', to: '1.0.1' }, [critical, { ...critical, days: 7 }])).toBe(7);
-    // A read from a GitHub worker that gave its moves no days: as no such move, and the step holds seven days.
-    const dayless = { ...critical, days: undefined } as unknown as ReadMove;
-    expect(daysFor({ ecosystem: 'npm', name: 'example-a', to: '1.0.1' }, [dayless])).toBeUndefined();
+    expect(stepOf({ ...k3d(3, 'k3d-tools'), clears: NONE, deadline: undefined }, MISE_LOCK)).toMatchObject({
+      ecosystem: 'tool',
+      routine: true,
+    });
   });
 
   it('opens one pull request for the day’s lockfile moves and one for k3d’s two, each as the scan made it', async () => {
@@ -393,8 +360,8 @@ describe('the moves the scan made with the pin step', () => {
     const lock = await gate(repo, LOCK_BRANCH, scan(), () => new Map([['pnpm-lock.yaml', MOVED]]));
     expect(lock.asked).toEqual([
       [
-        { ecosystem: 'npm', name: 'example-a', from: '1.0.0', to: '1.0.1', days: 7 },
-        { ecosystem: 'npm', name: 'example-b', from: '2.0.0', to: '2.0.3', days: 7 },
+        { ecosystem: 'npm', name: 'example-a', from: '1.0.0', to: '1.0.1' },
+        { ecosystem: 'npm', name: 'example-b', from: '2.0.0', to: '2.0.3' },
       ],
     ]);
     expect(lock.result).toMatchObject({ rule: 'move' });
@@ -403,8 +370,8 @@ describe('the moves the scan made with the pin step', () => {
     const tools = await gate(repo, MISE_BRANCH, scan(), () => new Map([['mise.lock', MISE_MOVED]]));
     expect(tools.asked).toEqual([
       [
-        { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0', days: 7 },
-        { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0', days: 7 },
+        { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0' },
+        { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0' },
       ],
     ]);
     expect(tools.result).toMatchObject({ rule: 'move' });
@@ -1027,7 +994,6 @@ describe('the moves the scan made with the pin step', () => {
         name: PLAYWRIGHT,
         from: 'v1.65.0-noble',
         to: `v1.65.1-noble@${digest('playwright/new')}`,
-        days: 7,
       });
       // An image that brings nothing is a pin's edit, as it was.
       expect(madeByStep({ ...image(3), name: 'postgres' })).toBe(false);

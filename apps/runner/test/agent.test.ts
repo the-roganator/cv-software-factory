@@ -312,19 +312,6 @@ describe('reading a result', () => {
   });
 });
 
-describe('a step’s move', () => {
-  const step = { agent: 'coder', repository: 'https://github.com/o/r.git', commit: 'c'.repeat(40) };
-  const move = { ecosystem: 'npm', name: 'vitest', from: '5.0.5', to: '5.1.0' };
-  const of = (days: unknown) => () =>
-    stepFrom({ RUNNER_STEP: JSON.stringify({ ...step, prompt: 'Go.', maxTurns: 1, move: { ...move, days } }) });
-
-  it('takes a move’s days, and refuses one that is no whole number of days', () => {
-    expect(of(undefined)().move).toEqual(move);
-    for (const days of [1, 3, 7, 14]) expect(of(days)().move).toEqual({ ...move, days });
-    for (const days of [0, -1, 1.5, 61, '7', null]) expect(of(days), String(days)).toThrow();
-  });
-});
-
 describe('a step’s result files', () => {
   const step = { agent: 'describer', repository: 'https://github.com/o/r.git', commit: 'c'.repeat(40) };
   const of = (fields: object) => () =>

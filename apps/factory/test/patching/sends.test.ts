@@ -37,7 +37,6 @@ const base: Omit<ReadMove, 'index' | 'name' | 'pins' | 'from' | 'to' | 'lockfile
   leaves: zero,
   newToday: 0,
   lane: 'line',
-  days: 3,
 };
 
 const lockfile: ReadMove = {

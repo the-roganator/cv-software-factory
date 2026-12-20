@@ -12,7 +12,6 @@
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
-import type { Waits } from '../../../../../policy/vulnerabilities.ts';
 import type { Kind } from '../inventory.ts';
 import type { Finding } from '../sarif.ts';
 import { compareVersions } from '../versions.ts';
@@ -56,14 +55,13 @@ export function miseRange(toml: string | undefined, tool: string) {
   return undefined;
 }
 
-/** What a tool is made over: the day's answers, the table of waits and the time. */
+/** What a tool is made over: the day's answers and the time. */
 export interface ToolReading {
   answers: Pick<Answers, 'file' | 'toolReleases' | 'toolScanned'>;
-  waits: Waits;
   now: number;
 }
 
-export function tools({ answers, waits, now }: ToolReading) {
+export function tools({ answers, now }: ToolReading) {
   const locked = miseTools(answers.file('mise.lock'));
   return {
     /** The tool that brings a finding into an image of ours, from where Trivy found its package, or none. */
@@ -99,7 +97,7 @@ export function tools({ answers, waits, now }: ToolReading) {
         .filter((each) => !Number.isNaN(each.day))
         .sort((a, b) => compareVersions(b.version, a.version));
       const among: Dated[] = [];
-      for (const candidate of byAge(inRange, CANDIDATES, waits, now)) {
+      for (const candidate of byAge(inRange, CANDIDATES, now)) {
         const has = await answers.toolScanned(tool, candidate.version);
         if (has && !has.has(findingKey(finding.package, finding.advisory)))
           among.push({ day: candidate.day, target: { kind: 'tool', tool, version: candidate.version } });

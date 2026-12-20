@@ -7,7 +7,7 @@ import { type Made, sealMade } from '../../src/github/made.ts';
 import { LiveReads } from '../../src/github/reads.ts';
 import { ScanReads } from '../../src/github/scanning.ts';
 import { FACTORY_REPOSITORY } from '../../src/repositories.ts';
-import type { SealedDay } from '../../src/vulnerabilities/read-moves.ts';
+import type { SealedDay, Withheld } from '../../src/vulnerabilities/read-moves.ts';
 import { bound, newKey, readKey, type State, seal, sealJson } from '../../src/vulnerabilities/state.ts';
 import { zipEntry } from '../../src/vulnerabilities/zip.ts';
 import { zipOf } from '../vulnerabilities/zip-of.ts';
@@ -411,6 +411,32 @@ describe('the scan’s moves', () => {
     }
   });
 
+  it('give a lockfile’s pin that waits withheld as its move is, marked as its move would be', async () => {
+    const withLockfile = (change: (entry: Record<string, unknown>) => void = () => {}) =>
+      withDay((day) => {
+        const entry = {
+          name: 'a package in `pnpm-lock.yaml`',
+          pins: [{ file: 'pnpm-lock.yaml', line: 0 }],
+          from: '',
+          lockfile: true,
+          why: 'content' as const,
+          until: '2026-11-11T04:15:00Z',
+          clears: { ...none, CRITICAL: 1 },
+          leaves: none,
+          withheld: { ...(day.moves[1]?.withheld as Withheld), to: 'version 2.0.9' },
+          findings: [{ advisory: 'CVE-2099-40002', package: 'invented', severity: 'CRITICAL' as const }],
+        };
+        change(entry);
+        day.waiting = [entry];
+      });
+    const moves = await read({ state: withLockfile() });
+    expect(moves.waiting[0]?.mark).toBe(moves.moves[1]?.mark);
+    await fails(
+      { state: withLockfile((entry) => delete entry.withheld) },
+      /not the shape this reads \(day\.waiting\.0/,
+    );
+  });
+
   it('pass through every image the scan read, with its digests and pin', async () => {
     const moves = await read();
     expect(moves.file?.scanned).toEqual(state().day.scanned);
@@ -533,20 +559,6 @@ describe('the scan’s moves', () => {
       await fails(
         { state: withDay((day) => Object.assign(day.totals, { open: bad })) },
         /not the shape this reads \(day\.totals\.open/,
-      );
-  });
-
-  it('give each move the days the scan wrote for it, whatever its findings would give', async () => {
-    expect((await read()).moves.map((move) => move.days)).toEqual([3, 3]);
-    const written = withDay((day) => {
-      Object.assign(day.moves[0] ?? {}, { days: 14 });
-      Object.assign(day.moves[1] ?? {}, { days: 0 });
-    });
-    expect((await read({ state: written })).moves.map((move) => move.days)).toEqual([14, 0]);
-    for (const bad of [2.5, -3, '7', null, undefined])
-      await fails(
-        { state: withDay((day) => Object.assign(day.moves[0] ?? {}, { days: bad })) },
-        /not the shape this reads \(day\.moves\.0\.days\)/,
       );
   });
 

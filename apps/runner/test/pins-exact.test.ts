@@ -1,9 +1,8 @@
 /**
- * A routine update's move of a package, made by the pin step with pnpm itself against a registry of the test's own:
- * what `pnpm update <name>@<target>` resolves and writes is pnpm's to say, and no fake of it could. The registry has
- * releases newer than the target inside the range: one that has waited a routine update's seven days, which a fix's
- * move takes, as a floor allows, and a routine update's does not; and younger ones, past pnpm's own day and not the
- * seven, which no move takes but a fix on a shorter lane, by its name and version alone.
+ * A package's move, made by the pin step with pnpm itself against a registry of the test's own: what `pnpm update`
+ * resolves and writes is pnpm's to say, and no fake of it could. The registry has releases newer than the target
+ * inside the range: one that has waited the seven days, which a fix's move takes, as a floor allows, and a routine
+ * update's does not; and younger ones, which no move takes, but what the lockfile already holds.
  */
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -16,10 +15,8 @@ import { listenLocal } from '@software-factory/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { isReason, type Made, openMade, reasonOf, refusedOf, sealMade } from '../../factory/src/github/made.ts';
 import { madeRefusal } from '../../factory/src/github/pin-guard.ts';
-import { refusingNoAnswer } from '../../factory/src/vulnerabilities/registry.ts';
 import { newKey, readKey } from '../../factory/src/vulnerabilities/state.ts';
 import {
-  type Get,
   importedVersions,
   lockedVersions,
   type Move,
@@ -30,7 +27,6 @@ import {
   PinsRefused,
   type Pnpm,
   pnpmAsOf,
-  REGISTRY,
   refusalOf,
 } from '../src/pins.ts';
 
@@ -46,29 +42,16 @@ const RELEASES: Record<string, Record<string, { needs?: Record<string, string>; 
     '1.0.1': { days: 12 },
     // Newer, inside `^1.0.0`, and past the seven days too.
     '1.0.2': { days: 9 },
-    // Past pnpm's own day, and not the seven: a High's fix, at four days.
+    // Younger than the seven days.
     '1.0.3': { days: 4 },
-    // A Critical's fix, a day and a half old.
     '1.0.4': { days: 1.5 },
-    // Out this morning: younger than any lane.
-    '1.0.5': { days: 0.2 },
     '2.0.0': { days: 20 },
     '2.0.1': { days: 9 },
     '2.0.2': { days: 4 },
   },
-  // A fix a day and a half old that names a platform's build published beside it, at one exact version, and a range
-  // whose newest release is as young.
-  'demo-fix': {
-    '1.0.0': { days: 40 },
-    '1.0.1': { needs: { 'demo-built': '1.0.1', 'demo-ranged': '^1.0.0' }, days: 1.5 },
-  },
+  // A release a day and a half old, which a pull request of Martin's merged after the scan, with what it names.
+  'demo-fix': { '1.0.0': { days: 40 }, '1.0.1': { needs: { 'demo-built': '1.0.1' }, days: 1.5 } },
   'demo-built': { '1.0.0': { days: 40 }, '1.0.1': { days: 1.5 } },
-  'demo-ranged': { '1.0.0': { days: 40 }, '1.0.1': { days: 1.5 } },
-  // A fix as young that names, at one exact version, a release published a day after it: out this morning.
-  'demo-hasty': { '1.0.0': { days: 40 }, '1.0.1': { needs: { 'demo-fresh': '1.0.1' }, days: 1.5 } },
-  'demo-fresh': { '1.0.0': { days: 40 }, '1.0.1': { days: 0.2 } },
-  // A fix as young whose range only a release as young satisfies.
-  'demo-needy': { '1.0.0': { days: 40 }, '1.0.1': { needs: { 'demo-ranged': '^1.0.1' }, days: 1.5 } },
   'demo-parent': { '1.0.0': { needs: { 'demo-pkg': '^1.0.0' }, days: 40 } },
   // A parent that pins the package exactly, where it was: no release of the package moves its copy.
   'demo-holder': { '1.0.0': { needs: { 'demo-pkg': '1.0.0' }, days: 40 } },
@@ -150,19 +133,20 @@ const realPnpm =
       env: { ...process.env, ...OWN_PNPM, CI: 'true' },
     });
   };
-/** As the scan, the line and the gate each run it: as of a time, holding what it resolves to a routine update's days. */
+/** As the scan, the line and the gate each run it: as of a time, under the checkout's own seven days. */
 const pnpm = (asOf = Date.now()) => pnpmAsOf(realPnpm(`cache-${++caches}`), asOf);
 let caches = 0;
-/** npm's record of a release, from the test's registry. */
-const get: Get = (url, init) => fetch(url.replace(REGISTRY, registry), init);
-
 const manifest = (name: string, dependencies: Record<string, string>) =>
   `${JSON.stringify({ name, version: '1.0.0', private: true, dependencies }, null, 2)}\n`;
+
+/** pnpm's setting at the one wait, seven days in minutes, which the pin step requires of a checkout. */
+const WEEK = 'minimumReleaseAge: 10080\n';
 
 /** A checkout, installed and committed while the registry had only its releases of so many days ago and more. */
 async function checkout(files: Record<string, string>, days = 30): Promise<string> {
   const dir = mkdtempSync(join(WORK, 'checkout-'));
-  for (const [path, text] of Object.entries(files)) {
+  const workspace = `${files['pnpm-workspace.yaml'] ?? ''}${WEEK}`;
+  for (const [path, text] of Object.entries({ ...files, 'pnpm-workspace.yaml': workspace })) {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), text);
   }
@@ -236,7 +220,7 @@ describe('a routine update of a package, made by pnpm itself', { timeout: 120_00
     expect(lockedIn(dir)).toEqual(['1.0.1']);
     expect(rangeIn(dir, 'apps/a/package.json')).toBe('^1.0.1');
     expect(rangeIn(dir, 'apps/b/package.json')).toBe('~1.0.1');
-    expect(read(dir, 'pnpm-workspace.yaml')).toBe('packages:\n  - apps/*\n');
+    expect(read(dir, 'pnpm-workspace.yaml')).toBe(`packages:\n  - apps/*\n${WEEK}`);
   });
 
   it('makes a routine update across a major by the same command: the range to the target, and no younger release of that major', async () => {
@@ -404,108 +388,32 @@ describe('a routine update of a package, made by pnpm itself', { timeout: 120_00
   });
 });
 
-describe('the days a move waits, held by pnpm itself', { timeout: 120_000 }, () => {
-  const fix = (to: string, days?: number): Move => ({ ...update(to, false), ...(days ? { days } : {}) });
+describe('the one wait, held by pnpm itself', { timeout: 120_000 }, () => {
   const lockedOf = (dir: string, name: string) => lockedVersions(read(dir, 'pnpm-lock.yaml'), name);
   const FIXED = { 'package.json': manifest('shop', { 'demo-fix': '^1.0.0', 'demo-pkg': '^1.0.0' }) };
-  const fixed = (name: string, days?: number): Move => ({ ...fix('1.0.1', days), name });
-  /** What CI does with a lockfile: a frozen install under the checkout's own settings, pnpm's day. */
-  const frozen = (dir: string) =>
-    realPnpm(`cache-${++caches}`)(dir, ['install', '--frozen-lockfile', '--lockfile-only']);
-
-  it('lets a High’s fix in early, by its name and version alone, and nothing younger', async () => {
-    const dir = await checkout(SHOP);
-    await movePackage(dir, fix('1.0.3', 3), pnpm(), get);
-    expect(lockedIn(dir)).toEqual(['1.0.3']);
-  });
-
-  it('lets a Critical’s fix in early, and no release of this morning with it', async () => {
-    const dir = await checkout(SHOP);
-    await movePackage(dir, fix('1.0.4', 1), pnpm(), get);
-    expect(lockedIn(dir)).toEqual(['1.0.4']);
-  });
-
-  it('gives a fix that waits seven days no release younger: it ends below a target the scan would not have listed', async () => {
-    const dir = await checkout(SHOP);
-    await movePackage(dir, fix('1.0.1', 7), pnpm(), get);
-    expect(lockedIn(dir)).toEqual(['1.0.2']);
-    // Asked for a younger target with no shorter lane, pnpm passes over it: the step says it is young, which waits,
-    // and never that the copy needs an override.
-    const below = await movePackage(await checkout(SHOP), fix('1.0.3'), pnpm(), get).catch((e) => e);
-    expect(below).toBeInstanceOf(PinsRefused);
-    expect(below.message).toMatch(/^demo-pkg 1\.0\.3 came out on \S+, within the 7 days its move waits\.$/);
-    expect(refusalOf(below)).toEqual({ kind: 'young' });
-    // A copy a parent holds below a target that has waited is an override's to mend, as it was.
-    const held = await movePackage(
-      await checkout({ 'package.json': manifest('shop', { 'demo-holder': '^1.0.0', 'demo-pkg': '^1.0.0' }) }),
-      fix('1.0.1'),
-      pnpm(),
-      get,
-    ).catch((e) => e);
-    expect(held).toBeInstanceOf(PinsHeld);
-    expect(refusalOf(held)).toEqual({ kind: 'override' });
-    // Where npm does not say when it published the target, the step cannot tell the two apart, and asks for no
-    // override: unanswered, for the young target and for the held copy alike.
-    const silent: Get = (url, init) =>
-      url === `${REGISTRY}demo-pkg` ? Promise.resolve(new Response('{}', { status: 503 })) : get(url, init);
-    const unsaid = await movePackage(await checkout(SHOP), fix('1.0.3'), pnpm(), silent).catch((e) => e);
-    expect(unsaid).toBeInstanceOf(PinsRefused);
-    expect(unsaid.message).toMatch(
-      /^demo-pkg stays at \S+, and npm did not answer when asked when it published 1\.0\.3: /,
-    );
-    expect(refusalOf(unsaid)).toEqual({ kind: 'unanswered' });
-    // An answer with no such release in it is an answer: an override's, as it was.
-    const absent: Get = (url, init) =>
-      url === `${REGISTRY}demo-pkg` ? Promise.resolve(new Response('{}', { status: 404 })) : get(url, init);
-    expect(await movePackage(await checkout(SHOP), fix('1.0.3'), pnpm(), absent).catch((e) => e)).toBeInstanceOf(
-      PinsHeld,
-    );
-  });
-
-  it('lets in no exact dependency that has not itself waited the fix’s days: the move is refused as young', async () => {
-    const dir = await checkout({ 'package.json': manifest('shop', { 'demo-hasty': '^1.0.0' }) });
-    // The fix is a day and a half old, and what it names came out this morning: a Critical's one day holds it out.
-    const error = await movePackage(dir, fixed('demo-hasty', 1), pnpm(), get).catch((e) => e);
-    expect(error).toBeInstanceOf(PinsRefused);
-    expect(error.message).toMatch(/^pnpm refused demo-hasty: .*demo-fresh@1\.0\.1 was published/);
-    expect(refusalOf(error)).toEqual({ kind: 'young' });
-  });
-
-  it('lets in what the fixed release names at one exact version, and holds a range beside it to its seven days', async () => {
+  /** A checkout whose lockfile holds `demo-fix` 1.0.1, a day and a half old, merged after the scan. */
+  const merged = async () => {
     const dir = await checkout(FIXED);
-    await movePackage(dir, fixed('demo-fix', 1), pnpm(), get);
+    await realPnpm(`cache-${++caches}`)(dir, ['--config.minimum-release-age=0', 'update', 'demo-fix@1.0.1']);
     expect(lockedOf(dir, 'demo-fix')).toEqual(['1.0.1']);
-    // The platform's build, published beside the fix and named exactly: in. The range: its release of forty days ago.
-    expect(lockedOf(dir, 'demo-built')).toEqual(['1.0.1']);
-    expect(lockedOf(dir, 'demo-ranged')).toEqual(['1.0.0']);
-  });
+    return dir;
+  };
 
-  it('refuses a fix whose range only a release inside its seven days satisfies, as young', async () => {
-    const dir = await checkout({ 'package.json': manifest('shop', { 'demo-needy': '^1.0.0' }) });
-    const error = await movePackage(dir, fixed('demo-needy', 1), pnpm(), get).catch((e) => e);
-    expect(error).toBeInstanceOf(PinsRefused);
-    expect(error.message).toMatch(/^pnpm refused demo-needy: .*demo-ranged@1\.0\.1 was published/);
-    expect(refusalOf(error)).toEqual({ kind: 'young' });
-  });
-
-  it('makes a routine update on a lockfile that holds a fix a day old, the same bytes twice, and CI installs it', async () => {
+  it('makes a move on a lockfile that holds a release younger than seven days, the same bytes twice', async () => {
     const made = async () => {
-      const dir = await checkout(FIXED);
-      await movePackage(dir, fixed('demo-fix', 1), pnpm(), get);
-      await movePackage(dir, update('1.0.1'), pnpm(), get);
+      const dir = await merged();
+      await movePackage(dir, update('1.0.1'), pnpm());
       return dir;
     };
     const [first, again] = [await made(), await made()];
     expect(lockedIn(first)).toEqual(['1.0.1']);
     expect(lockedOf(first, 'demo-fix')).toEqual(['1.0.1']);
+    expect(lockedOf(first, 'demo-built')).toEqual(['1.0.1']);
     for (const path of ['package.json', 'pnpm-lock.yaml']) expect(read(again, path)).toBe(read(first, path));
-    await frozen(first);
-    // Without what the lockfile holds let in, pnpm holds the fix of a day ago to the seven days and makes no move.
+    // Without what the lockfile holds let in, pnpm holds the young entry to the seven days and makes no move.
     const bare: Pnpm = (dir, args) =>
-      realPnpm(`cache-${++caches}`)(dir, ['--config.minimum-release-age=10080', ...args]);
-    const held = await checkout(FIXED);
-    await movePackage(held, fixed('demo-fix', 1), pnpm(), get);
-    const error = await movePackage(held, update('1.0.1'), bare, get).catch((e) => e);
+      realPnpm(`cache-${++caches}`)(dir, [`--config.reference-time=${new Date().toISOString()}`, ...args]);
+    const error = await movePackage(await merged(), update('1.0.1'), bare).catch((e) => e);
     expect(error).toBeInstanceOf(PinsRefused);
     expect(refusalOf(error)).toEqual({ kind: 'young' });
   });
@@ -513,47 +421,7 @@ describe('the days a move waits, held by pnpm itself', { timeout: 120_000 }, () 
   it('resolves as of the scan’s time, whenever it runs: a release that came of age since is not taken', async () => {
     // 1.0.2 is nine days old: as of three days ago it had waited six, and the fix ends at its floor.
     const dir = await checkout(SHOP);
-    await movePackage(dir, fix('1.0.1'), pnpm(Date.now() - 3 * DAY), get);
+    await movePackage(dir, update('1.0.1', false), pnpm(Date.now() - 3 * DAY));
     expect(lockedIn(dir)).toEqual(['1.0.1']);
-  });
-
-  it('refuses the move where npm’s record of the fixed release cannot be read', async () => {
-    const dir = await checkout(SHOP);
-    const ran: string[][] = [];
-    const none: Get = async () => new Response('{}', { status: 503 });
-    const error = await movePackage(dir, fix('1.0.4', 1), async (_, args) => void ran.push(args), none).catch((e) => e);
-    expect(error).toBeInstanceOf(PinsRefused);
-    expect(error.message).toBe(
-      "npm's record of demo-pkg@1.0.4 could not be read (503), so what it brings cannot be let in with it: the move waits for a run that reads it.",
-    );
-    expect(ran).toEqual([]);
-    // A registry that did not answer, by its status or by no answer at all, is a refusal of its own kind; one that
-    // answered, with nothing there or with another release's record, is not.
-    const kind = async (get: Get) =>
-      refusalOf(await movePackage(await checkout(SHOP), fix('1.0.4', 1), async () => {}, get).catch((e) => e)).kind;
-    expect(refusalOf(error)).toEqual({ kind: 'unanswered' });
-    expect(await kind(async () => new Response('{}', { status: 429 }))).toBe('unanswered');
-    expect(
-      await kind(
-        refusingNoAnswer(async () => {
-          throw new TypeError('fetch failed');
-        }),
-      ),
-    ).toBe('unanswered');
-    expect(await kind(async () => new Response('{}', { status: 404 }))).toBe('other');
-    expect(await kind(async () => new Response('{}', { status: 403 }))).toBe('other');
-    expect(await kind(async () => Response.json({ name: 'demo-pkg', version: '9.9.9' }))).toBe('other');
-    expect(await kind(async () => new Response('not json'))).toBe('other');
-    // The same of the record of what the fixed release names: not answered is a later run's, not there is not.
-    const naming = async (status: number) => {
-      const partly: Get = (url, init) =>
-        url === `${REGISTRY}demo-fresh` ? Promise.resolve(new Response('{}', { status })) : get(url, init);
-      const dir = await checkout({ 'package.json': manifest('shop', { 'demo-hasty': '^1.0.0' }) });
-      const refused = await movePackage(dir, fixed('demo-hasty', 1), async () => {}, partly).catch((e) => e);
-      expect(refused.message).toMatch(/nor when npm published demo-fresh@1\.0\.1, which it names/);
-      return refusalOf(refused).kind;
-    };
-    expect(await naming(503)).toBe('unanswered');
-    expect(await naming(404)).toBe('other');
   });
 });

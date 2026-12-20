@@ -30,19 +30,13 @@
  * - **A move no pin's line writes**, a lockfile's package, what mise pins, or an image that brings another pin with it
  *   (the Node it runs, or Playwright's library in the lockfile), is made by the pin step in the scan's own run, on the
  *   commit it read (github/made.ts): the day's lockfile moves in one group, mise's in another, an image's with its
- *   Dockerfiles', each made on what the one before it wrote. The watch commits what the scan made, whole, once each file it wrote is the same at
- *   `main`'s head as there, through the same guard, which holds where it writes; the review gate makes the same moves
- *   again on main and compares. A move the step refused (pnpm's guards: a weaker provenance; a copy only an override
- *   would move; a routine update pnpm resolved past its target) waits, with an issue that says so by its mark and
- *   says which kind of refusal it was (`kindOf`), in the watch's own words for the kind, and the step's own
- *   words in the worker's log; the rest of its group go on. One refused as young, a release or something it brings
- *   still inside the days the step holds it to, waits with no issue: nothing is asked of anyone, a later day's scan
- *   makes it, and a pull request that stands on its branch is left open meanwhile, said once in the log.
- * - **It makes every move of its lanes, whoever else proposes one.** A pull request of Dependabot's for the same pin is
- *   left as it is: the watch never pushes to Dependabot's branch or closes its pull request (the actions refuse both,
- *   as a branch the factory does not own and a pull request the App did not open). Once `main` has the version,
- *   Dependabot closes it itself when it next looks at it, or the worker's watch of such duplicates does
- *   (`duplicates.ts`).
+ *   Dockerfiles', each on what the one before it wrote. The watch commits what the scan made, whole, once each file it
+ *   wrote is the same at `main`'s head, through the same guard; the review gate makes the same moves again and
+ *   compares. A move the step refused waits, with an issue that names its kind of refusal (`kindOf`) in the watch's
+ *   words, the step's own in the worker's log; the rest of its group go on. One refused as young waits with no issue,
+ *   and a pull request on its branch is left open, said once in the log.
+ * - **It makes every move of its lanes, whoever else proposes one.** It never pushes to Dependabot's branch or closes
+ *   its pull request; once `main` has the version, Dependabot closes it, or the worker's watch of duplicates does.
  * - **A move in the `issue` lane** (a workflow's pin, or a fix that waits for a bench run, marked `bench`), a line no longer built, a move the watch cannot write on its pins' lines, one the pin step refused, one undone on `main`, and one whose branch is held or whose pull request GitHub refused, is
  *   one issue, labelled `pin`, that a session can take as it stands: its pins, its target, its counts and its
  *   deadline. It is found again by the mark in its body, and updated, never opened twice; one Martin closed is opened
@@ -54,11 +48,10 @@
  *   its group, which the step makes whole. A `main` whose history no longer has the merge (one written again from an
  *   earlier commit) has had nothing undone on it, and the move is made.
  * - **A pull request with no move left** is closed, with a sentence, and so is the issue of a move that is gone. A
- *   move the scan holds for its wait (`Moves.waiting`, why `content`) is not gone: the pull request that
- *   carries it, and its issue, are left as they are for the scan that lists it again, said once in the log; but an
- *   issue whose why was the target it was written for alone, which the later target held ends, is closed (`endedBy`). One the
- *   scan refused as no better than the pin is gone, and the close says so. A scan that does not say what waits is
- *   read by its moves alone.
+ *   move the scan holds for its wait (`Moves.waiting`, why `content`) is not gone: its pull request and issue are left
+ *   for the scan that lists it again, but an issue the later target held ends is closed (`endedBy`). One the scan
+ *   refused as no better than the pin is gone, and the close says so. A Critical's fix inside its wait is an issue
+ *   that asks nothing (rule 4), closed once the scan lists it.
  * - **In the app's repository it keeps the issues alone** (`ISSUE_REPOS`): the app's moves are its line's, made from
  *   tickets, and no ticket is made for a move on a line no longer built (`none`), or for a fix of a package whose
  *   bump waits for a bench run (`issue`, marked `bench`: `BENCHED`, policy/vulnerabilities.ts), the two lanes but
@@ -74,8 +67,8 @@
  * names its package and the release too, as its pull request would have, and then none of what its pins have open.
  *
  * Nothing acts on a day it could not read whole: a moves read that fails, or a run that kept no state, opens and
- * closes nothing. A day that lists no move is a day with nothing to move, and closes what the watch has open. A pin whose line has changed since the scan read it waits
- * for the next scan, and its pull request stays.
+ * closes nothing. A day that lists no move closes what the watch has open. A pin whose line has changed since the
+ * scan read it waits for the next scan, and its pull request stays.
  *
  * Each pass that reads a day whole says what it saw for the read `pulls` (`pull-states.ts`): every pin pull request and
  * issue of the App's, open or settled in the last 28 days, with the moves each carries and why each issue was opened,
@@ -140,7 +133,7 @@ import {
 } from './pull-states.ts';
 import type { Reads } from './reads.ts';
 import type { RefusalRecorder } from './refusals.ts';
-import type { Moves, ReadMove } from './scanning.ts';
+import type { Moves, ReadMove, ReadWaiting } from './scanning.ts';
 
 /** The repositories whose pins the watch moves: this one. The app's moves are its line's. */
 export const PIN_REPOS: readonly string[] = [FACTORY_REPOSITORY];
@@ -368,17 +361,26 @@ const runText = (moves: Moves) => `the scan of run [${moves.run.id}](${moves.run
 const RunText = (moves: Moves) => `T${runText(moves).slice(1)}`;
 
 /**
- * The names of the pins the scan says wait (scanning.ts's `Moves.waiting`), by why: held inside their wait, or
- * refused as no better than the pin.
+ * The names of the pins the scan says wait (scanning.ts's `Moves.waiting`), a lockfile's by its mark, as a description
+ * carries it, by why: held inside their wait, or refused as no better than the pin.
  */
 export function heldBy(waiting: Moves['waiting']): { content: Set<string>; noBetter: Set<string> } {
-  const names = (why: string) => new Set(waiting.filter((each) => each.why === why).map((each) => each.name));
+  const names = (why: string) =>
+    new Set(waiting.filter((each) => each.why === why).map((each) => each.mark ?? each.name));
   return { content: names('content'), noBetter: names('no-better') };
 }
 
-/** Whether a name a description carries waits: a lockfile's mark by a lockfile's wait, named by its public name alone. */
-const heldIn = (content: ReadonlySet<string>, name: string) =>
-  content.has(name) || (isMark(name) && [...content].some(lockfileName));
+/** Whether a name a description carries is told: a lockfile's mark by a lockfile's public name. */
+const toldIn = (named: ReadonlySet<string>, name: string) =>
+  named.has(name) || (isMark(name) && [...named].some(lockfileName));
+
+/** A Critical's fix inside its wait (rule 4), and the issue's move of it: no pull request's, nothing asked. */
+const isCriticalWait = (wait: ReadWaiting) => wait.why === 'content' && wait.clears.CRITICAL > 0;
+const waitAsMove = (wait: ReadWaiting, repository: string): ReadMove =>
+  Object.assign(
+    { ...wait, to: wait.to ?? '', findings: [] },
+    { repository, major: false, newToday: 0, lane: 'issue' as const },
+  );
 
 /** One move a pull request carries, and the edits it makes at its pins. */
 export interface Carried {
@@ -494,14 +496,11 @@ export function pullBody(carried: readonly Carried[], moves: Moves): string {
 /** Why a move the pin step makes is an issue: the step refused it, in the scan's run. */
 export const STEP_REFUSED = 'the pin step could not make it on the commit the scan read';
 
-/**
- * What the scan's pin step could not do, and what will make the move go, by the kind of its refusal. A young one's
- * words are written in no issue now, which the watch opens none for: they are kept to read one opened before.
- */
+/** What the scan's pin step could not do, and what makes the move go, by its kind; young's, a Critical's inside its wait. */
 const REFUSED_WORDS: Record<RefusalKind, [could: string, goes: string]> = {
   young: [
-    'The scan’s pin step could not make it on the commit it read: the release is younger than the minimum age this repository gives a release before it takes one.',
-    'the watch makes the move on a later day’s scan, once the release is old enough.',
+    'A release that fixes it is younger than the seven days every release waits before the App moves to it, whatever it clears.',
+    'the scan lists the move once the release has waited, and the watch makes it then and closes this issue.',
   ],
   provenance: [
     'The scan’s pin step could not make it on the commit it read: pnpm refuses the release, which was published with weaker provenance than the release before it.',
@@ -689,7 +688,7 @@ export function issueMoveOf(body: string | null | undefined): PullMove | undefin
 }
 
 /** The key an issue is found again by: the move's name, or for a lockfile's, its mark, which names no package. */
-function issueKey(move: ReadMove): string {
+function issueKey(move: Pick<ReadMove, 'lockfile' | 'mark' | 'index' | 'name'>): string {
   if (move.lockfile) return `lockfile-${move.mark ?? move.index}`;
   return segmentOf(move.name);
 }
@@ -701,7 +700,7 @@ function issueKey(move: ReadMove): string {
  * (`pastOf`), which its issue names too.
  */
 export function issueOf(
-  move: ReadMove,
+  move: ReadMove & { until?: string | undefined },
   moves: Moves,
   why?: string,
   kind?: RefusalKind,
@@ -752,6 +751,7 @@ export function issueOf(
           `**Clears** ${counted(move.clears)}; leaves ${counted(move.leaves)} on the same pins.`,
           '',
           `**Deadline** ${move.deadline ?? 'none'}.${leavesForLater(move) ? ` ${LEAVES_FOR_A_MAJOR}` : ''}`,
+          ...(move.until ? ['', `**The App moves to it** from ${move.until.slice(0, 10)}.`] : []),
         ]),
     '',
     'The watch keeps this issue to the scan: it updates it as the move changes, and closes it once the scan no longer lists the move.',
@@ -1384,6 +1384,8 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
       });
     };
 
+    // A Critical's fix inside its wait is told the day it is found (rule 4); a move's own issue of the pin comes after.
+    for (const wait of read.waiting.filter(isCriticalWait)) want(waitAsMove(wait, repo), STEP_REFUSED, 'young');
     for (const move of day.moves) if (ISSUE_LANES.has(move.lane)) want(move);
 
     // Each move the watch can write today, with its edits, by the branch of the pull request it is in; and those the
@@ -1769,7 +1771,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     // every move it carries is among them, by the mark the watch wrote in its description.
     const own = (pull: Pull) => {
       const carries = carriedBy(pull.body);
-      return carries.length > 0 && carries.every((name) => heldIn(named, name));
+      return carries.length > 0 && carries.every((name) => toldIn(named, name));
     };
     // A move the scan holds for its wait is not gone: it lists again once the day has passed, so what stands
     // for it stays as it is, neither closed today nor opened again tomorrow. One the scan refused, since no release
@@ -1778,7 +1780,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     for (const pull of open) {
       if (keep.has(pull.head.ref) || !(every || own(pull))) continue;
       const carries = carriedBy(pull.body);
-      const waits = carries.filter((name) => heldIn(held.content, name));
+      const waits = carries.filter((name) => held.content.has(name));
       if (waits.length) {
         say(
           `held ${run} ${pull.number}`,
@@ -1838,10 +1840,8 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     }
     for (const [key, issue] of issues) {
       if (issue.state !== 'open' || wanted.has(key) || !(every || ownIssues.has(key))) continue;
-      // Its move held for its wait: the issue stays for the scan that lists it again, but for one that asks
-      // what only the target it was written for needed, which the later target held ends.
-      // Each target held for the pin, a fix's and a routine update's alike, must end it.
-      const waits = read.waiting.filter((each) => each.why === 'content' && segmentOf(each.name) === key);
+      // Held for its wait, it stays, unless every target held (`endedBy`) ends what it asks.
+      const waits = read.waiting.filter((each) => each.why === 'content' && issueKey(each) === key);
       const ended = waits.length > 0 && waits.every((each) => endedBy(issue.body, each.to));
       if (waits.length && !ended) continue;
       await actions.closeIssue(

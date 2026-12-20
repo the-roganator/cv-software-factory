@@ -6,7 +6,7 @@ import { waited } from '../../../src/vulnerabilities/kinds/wait.ts';
 import { comparison } from '../../../src/vulnerabilities/kinds/worth.ts';
 import type { Finding } from '../../../src/vulnerabilities/sarif.ts';
 import type { ReadTarget } from '../../../src/vulnerabilities/scan.ts';
-import { ago, DAY, digest, finding, imageTarget, NOW, reading, updated, WAITS, type World } from './reading.ts';
+import { ago, DAY, digest, finding, imageTarget, NOW, reading, updated, type World } from './reading.ts';
 
 /** An image (kinds/image.ts), on its registry's tags and Trivy's reading of each candidate. */
 const PIN = `postgres:18.6@${digest('a')}`;
@@ -238,10 +238,10 @@ describe('an image that is one release with a library', () => {
   });
   const fixed = (given: World, brought?: () => number | undefined) =>
     made(given, [critical, medium], [target], brought);
-  /** The day a fix found for the Critical is installable, by the table of waits: its one day, from what it brings. */
+  /** The day a fix found for the Critical is installable: seven days from what it brings. */
   const installable = (found: Found | undefined) => {
     const place = { kind: target.kind, name: IMAGE, pin: { file: target.file, line: 1 }, from: 'v1.66.0-noble' };
-    return waited([found], [critical], [place], new Set(), WAITS, NOW).at[0] ?? Number.NaN;
+    return waited([found], [critical], [place], new Set(), NOW).at[0] ?? Number.NaN;
   };
   const hoursAgo = (hours: number) => new Date(NOW - hours * 3_600_000).toISOString();
   const brings = (day: string) => ({ release: { target: { tag: 'v1.66.1-noble' }, brings: Date.parse(day) } });
@@ -252,14 +252,14 @@ describe('an image that is one release with a library', () => {
     return updated(made(given, [], [target], brought).kind.updates, [target], kept);
   };
 
-  it('brings that release of its library, and is no fix until npm has had it the fix’s days', async () => {
-    // Published eleven hours before the scan: a Critical's fix waits its one day from then, whatever the image's own.
+  it('brings that release of its library, and is no fix until npm has had it seven days', async () => {
+    // Published eleven hours before the scan: a Critical's fix waits seven days from then, whatever the image's own.
     const young = fixed(world({ published: npm(hoursAgo(11)) }));
     const found = await young.kind.fix(critical, target);
     expect(found).toMatchObject(brings(hoursAgo(11)));
-    expect(installable(found)).toBe(NOW + 13 * 3_600_000);
-    // Published two days before it: the library has waited the day.
-    const old = fixed(world({ published: npm(ago(2)) }));
+    expect(installable(found)).toBe(NOW + 7 * DAY - 11 * 3_600_000);
+    // Published eight days before it: the library has waited.
+    const old = fixed(world({ published: npm(ago(8)) }));
     expect(installable(await old.kind.fix(critical, target))).toBeLessThanOrEqual(NOW);
   });
 
@@ -272,7 +272,7 @@ describe('an image that is one release with a library', () => {
     );
   });
 
-  it('is not listed as merely behind until npm has had its library a routine update’s days', async () => {
+  it('is not listed as merely behind until npm has had its library seven days', async () => {
     // The tag and its content have waited their seven days; the library came out a day before the scan.
     const young = await behind(world({ published: npm(ago(-6)) }));
     expect(young.outcomes).toEqual(['waiting']);

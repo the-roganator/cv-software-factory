@@ -105,7 +105,6 @@ const move = (over: Partial<ScanMove>): ScanMove => ({
   lockfile: false,
   index: ++index,
   findings: [],
-  days: 7,
   ...over,
 });
 /** A lockfile's move: public by its file alone, its package and versions in what the state gives. */
@@ -385,13 +384,11 @@ describe('a routine update: a move no finding asks for, made and compared as any
         'The scan’s move of a package in `pnpm-lock.yaml`, made by the gate on main and the same as the pull request',
     });
     // Asked as the line's pin step is: a routine update, held to exactly its target.
-    expect(asked).toEqual([
-      [{ ecosystem: 'npm', name: '@grpc/grpc-js', from: '1.14.5', to: '1.14.7', routine: true, days: 7 }],
-    ]);
+    expect(asked).toEqual([[{ ecosystem: 'npm', name: '@grpc/grpc-js', from: '1.14.5', to: '1.14.7', routine: true }]]);
     // A fix of the same package is asked for with its target a floor, as it is made.
     const fixes: PinStepMove[][] = [];
     await proveApp(change({ [LOCK]: lockfile('1.14.7', '7.6.5') }), ['@grpc/grpc-js'], step(fixes));
-    expect(fixes).toEqual([[{ ecosystem: 'npm', name: '@grpc/grpc-js', from: '1.14.5', to: '1.14.7', days: 7 }]]);
+    expect(fixes).toEqual([[{ ecosystem: 'npm', name: '@grpc/grpc-js', from: '1.14.5', to: '1.14.7' }]]);
   });
 });
 
@@ -427,7 +424,6 @@ describe('a routine update of a package whose old entry a parent keeps', () => {
     major: true,
     clears: NONE,
     leaves: NONE,
-    days: 14,
   };
   /** The change as git gives it: the importer's two lines rewritten, and the new entry inserted after the old one's. */
   const changed = (head = MOVED): Changed[] => [
@@ -453,7 +449,7 @@ describe('a routine update of a package whose old entry a parent keeps', () => {
       rule: 'major',
       title: expect.stringContaining('a routine update across a major, with no finding behind it'),
     });
-    expect(asked).toEqual([[{ ecosystem: 'npm', name: 'zod', from: '4.2.0', to: '5.1.0', routine: true, days: 14 }]]);
+    expect(asked).toEqual([[{ ecosystem: 'npm', name: 'zod', from: '4.2.0', to: '5.1.0', routine: true }]]);
     // Held to the step's bytes as any move: the manifest's copy at another version is refused, by its line alone.
     const other = await proveMove(changed(MOVED.replaceAll('5.1.0', '5.1.1')), [zod], made(), true);
     expect(other).toEqual({ reason: 'pnpm-lock.yaml:6 is not what the pin step writes for the moves it carries' });
@@ -523,7 +519,6 @@ describe('a routine update of a package whose old entry a parent keeps', () => {
       name: playwright,
       from: 'v1.65.0-noble',
       to: `v1.65.1-noble@${D_NEW}`,
-      days: 7,
     };
 
     it('passes the fix named alone: the manifest’s copy stays, and the fix is its own move', async () => {
@@ -541,7 +536,7 @@ describe('a routine update of a package whose old entry a parent keeps', () => {
       const both = heads((text) => updated(fixed(text)));
       expect(await proveMove(both, [image, axe], read(asked), false)).toMatchObject({ rule: 'move' });
       expect(await proveMove(heads(updated), [axe], read(asked), false)).toMatchObject({ rule: 'move' });
-      const routine = { ecosystem: 'npm', name: AXE, from: '4.14.0', to: '4.14.1', routine: true, days: 7 };
+      const routine = { ecosystem: 'npm', name: AXE, from: '4.14.0', to: '4.14.1', routine: true };
       expect(asked).toEqual([[docker, routine], [routine]]);
     });
 
@@ -609,23 +604,10 @@ describe('a lockfile’s move, made by the line’s pin step on main (tests 8a a
         'The scan’s move of a package in `pnpm-lock.yaml`, made by the gate on main and the same as the pull request',
     });
     // Only the move it names: the other package's stays where it is.
-    expect(asked).toEqual([[{ ecosystem: 'npm', name: '@grpc/grpc-js', from: '1.14.5', to: '1.14.7', days: 7 }]]);
+    expect(asked).toEqual([[{ ecosystem: 'npm', name: '@grpc/grpc-js', from: '1.14.5', to: '1.14.7' }]]);
     expect(await proveApp(change({ [LOCK]: lockfile('1.14.5', '7.6.6') }), ['protobufjs'])).toMatchObject({
       rule: 'move',
     });
-  });
-
-  it('makes the app’s step with the days the scan gave its move, as the line’s pin step is given them', async () => {
-    // The scan's word, read with the move: a finding the state rates Critical gives the gate no other days.
-    const critical = [
-      { advisory: 'GHSA-xxxx-xxxx-xxxx', package: '@grpc/grpc-js', severity: 'CRITICAL', type: 'pnpm' },
-    ] as ScanMove['findings'];
-    for (const days of [1, 3, 7, 14]) {
-      const asked: PinStepMove[][] = [];
-      const scan = [{ ...(APP_SCAN[0] as ScanMove), findings: critical, days }, APP_SCAN[1] as ScanMove];
-      expect(await proveApp(change(grpc), ['@grpc/grpc-js'], step(asked), scan)).toMatchObject({ rule: 'move' });
-      expect(asked).toEqual([[{ ecosystem: 'npm', name: '@grpc/grpc-js', from: '1.14.5', to: '1.14.7', days }]]);
-    }
   });
 
   it('refuses any other bytes, and never says the package or version the scan withholds', async () => {
@@ -663,7 +645,7 @@ describe('a lockfile’s move, made by the line’s pin step on main (tests 8a a
     const asked: PinStepMove[][] = [];
     const lock = change({ [LOCK]: lockfile('1.14.5', '7.6.6') });
     expect(await proveApp(lock, ['protobufjs'], step(asked), [both])).toMatchObject({ rule: 'move' });
-    expect(asked).toEqual([[{ ecosystem: 'npm', name: 'protobufjs', from: '7.6.5', to: '7.6.6', days: 7 }]]);
+    expect(asked).toEqual([[{ ecosystem: 'npm', name: 'protobufjs', from: '7.6.5', to: '7.6.6' }]]);
   });
 
   it('says only that the pin step failed, never its words, which may name the package', async () => {
@@ -754,8 +736,8 @@ describe('a lockfile’s move, made by the line’s pin step on main (tests 8a a
       });
       expect(asked).toEqual([
         [
-          { ecosystem: 'node', name: 'node', from: '24.22.0', to: '24.22.3', days: 7 },
-          { ecosystem: 'docker', name: runtime, from: 'nonroot', to: `nonroot@${D_NEW}`, days: 7 },
+          { ecosystem: 'node', name: 'node', from: '24.22.0', to: '24.22.3' },
+          { ecosystem: 'docker', name: runtime, from: 'nonroot', to: `nonroot@${D_NEW}` },
         ],
       ]);
       // The runtime at the digest the scan read, whatever the registry's tag says now: its own move pins it.
@@ -784,7 +766,6 @@ describe('a lockfile’s move, made by the line’s pin step on main (tests 8a a
           name: runtime,
           from: 'nonroot',
           to: `nonroot@${D_NEW}`,
-          days: 7,
         });
       }
       // The runtime's line alone, its Node left behind, is what failed `image builds`: not the move.
@@ -827,7 +808,7 @@ describe('an image that brings another pin, made by the pin step on main (tests 
     const whole = Object.entries(moved).map(([path, head]) => modified(path, files[path] as string, head));
     expect(await proveMove(whole, [image], read, false)).toMatchObject({ rule: 'move' });
     expect(asked).toEqual([
-      [{ ecosystem: 'docker', name: playwright, from: 'v1.65.0-noble', to: `v1.65.1-noble@${D_NEW}`, days: 7 }],
+      [{ ecosystem: 'docker', name: playwright, from: 'v1.65.0-noble', to: `v1.65.1-noble@${D_NEW}` }],
     ]);
     // The image's FROM alone, as Dependabot's pull request moves it without its library: not the move.
     expect(reasonOf(await proveMove([whole[0] as Changed], [image], read, false))).toMatch(/^it leaves .* unmoved/);

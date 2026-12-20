@@ -173,8 +173,7 @@
             "fix": "image 1.2.1@sha256:1111111111111111111111111111111111111111111111111111111111111111",
             "firstSeen": "2026-11-02T06:00:00Z"
           }
-        ],
-        "days": 3
+        ]
       },
       {
         "repository": "the-roganator/cv-worlds-worst-website",
@@ -242,8 +241,7 @@
             "fix": "version 2.0.3",
             "firstSeen": "2026-11-03T06:00:00Z"
           }
-        ],
-        "days": 3
+        ]
       }
     ],
     "waiting": [],

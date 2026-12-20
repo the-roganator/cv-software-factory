@@ -58,8 +58,7 @@
       "deadline": "2026-11-17T04:30:00Z",
       "newToday": 2,
       "lane": "cluster",
-      "lockfile": false,
-      "days": 0
+      "lockfile": false
     },
     {
       "repository": "the-roganator/cv-software-factory",
@@ -90,8 +89,7 @@
       "deadline": "2026-11-17T04:30:00Z",
       "newToday": 1,
       "lane": "worker",
-      "lockfile": false,
-      "days": 0
+      "lockfile": false
     },
     {
       "repository": "the-roganator/cv-software-factory",
@@ -122,8 +120,7 @@
       "deadline": "2026-11-17T04:30:00Z",
       "newToday": 1,
       "lane": "worker",
-      "lockfile": true,
-      "days": 0
+      "lockfile": true
     },
     {
       "repository": "the-roganator/cv-software-factory",
@@ -154,8 +151,7 @@
       "deadline": "2026-11-17T04:30:00Z",
       "newToday": 1,
       "lane": "worker",
-      "lockfile": false,
-      "days": 0
+      "lockfile": false
     }
   ],
   "waiting": [],

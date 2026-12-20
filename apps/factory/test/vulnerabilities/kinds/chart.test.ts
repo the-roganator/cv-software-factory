@@ -178,13 +178,9 @@ describe('a chart that is merely behind', () => {
     expect(later.behind.map((each) => each.to)).toMatchObject([{ version: '1.1.0', major: false }]);
   });
 
-  it('moves to the next major only where its own has nothing newer, and not before a major’s days', async () => {
-    const given = world(['1.0.0', '2.0.0', '2.1.0', '3.0.0']);
-    const { first, later } = await twice(given);
-    // A week on is the routine days, not a major's.
-    expect(later.outcomes).toEqual(['waiting']);
-    const fortnight = await updated(made(given).kind.updates, [TARGET], { last: first.records, now: NOW + 14 * DAY });
-    expect(fortnight.behind.map((each) => each.to)).toEqual([
+  it('moves to the next major only where its own has nothing newer, a week on as any release', async () => {
+    const { later } = await twice(world(['1.0.0', '2.0.0', '2.1.0', '3.0.0']));
+    expect(later.behind.map((each) => each.to)).toEqual([
       { kind: 'chart', chart: 'example', version: '2.1.0', major: true },
     ]);
   });

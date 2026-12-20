@@ -373,7 +373,7 @@ export function images({ answers, compare, now, log }: ImageReading, node: Pick<
         // The wait is from the first day the scan saw the pin behind this tag, whatever digest the tag served then: the
         // day an image says it was made is its publisher's to write. A newer tag that waits still leaves the older ones.
         behindTag = true;
-        if (!page.waited({ target, sighted: true }, undefined, content.kept)) continue;
+        if (!page.waited({ target, sighted: true }, content.kept)) continue;
         // The newest tag that has waited: it lists at a digest that has waited its own day, or not yet.
         if (!due) return page.waitsForContent(content.kept);
         const at = target.digest === digest ? `${name}:${each}` : `${name}@${target.digest}`;
@@ -391,7 +391,7 @@ export function images({ answers, compare, now, log }: ImageReading, node: Pick<
         if (gone) {
           // A digest the tag has moved on from and the registry no longer has: forgotten, and the next is waited for.
           const left = content.kept.filter((seen) => seen !== content.due);
-          page.waited({ target: today, sighted: true }, undefined, left);
+          page.waited({ target: today, sighted: true }, left);
           return page.waitsForContent(left);
         }
         // What it brings is a release of its own, its Node or its library; one it is never moved to is never listed.

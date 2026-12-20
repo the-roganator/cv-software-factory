@@ -154,7 +154,7 @@ function stepMove(move: ScanMove, app: boolean, base: MoveIO['base']): PinStepMo
     return typeof step === 'string' ? step : (strayedTool(move, step, lock) ?? step);
   }
   if (!madeByLine(move)) return undefined;
-  // As the line's pin step makes it: a routine update to exactly its target, and any move with the scan's days.
+  // As the line's pin step makes it: a routine update to exactly its target.
   return namedStep(move);
 }
 

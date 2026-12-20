@@ -6,10 +6,17 @@ packages:
 
 # Supply chain. pnpm runs no dependency's install scripts unless allowed here (allowBuilds).
 #
-# No release younger than a day is installed. That is pnpm's default, written out because the default alone is not
-# strict: where a range admits no release old enough, pnpm would fall back to a younger one. Set here, it fails.
-minimumReleaseAge: 1440
+# No release younger than seven days is installed (policy/vulnerabilities.ts's `waitDays`), whatever it fixes: strict,
+# so where a range admits no release old enough pnpm fails rather than fall back to a younger one. A younger release
+# gets in only by name, below, with why.
+minimumReleaseAge: 10080
 minimumReleaseAgeStrict: true
+minimumReleaseAgeExclude:
+  # Playwright 1.66.1, published 17 December 2026, came with its image's move, a fix of two Highs, which waited
+  # three days then (#1470).
+  - "@playwright/test@1.66.1"
+  - playwright-core@1.66.1
+  - playwright@1.66.1
 # No dependency of a dependency from a git repository or a tarball's URL: pnpm's default, held here.
 blockExoticSubdeps: true
 trustPolicy: no-downgrade # refuse a release published with weaker provenance than the one before it

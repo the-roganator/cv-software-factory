@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { k3s } from '../../../src/vulnerabilities/kinds/k3s.ts';
 import { comparison } from '../../../src/vulnerabilities/kinds/worth.ts';
-import { ago, digest, finding, imageTarget, NOW, reading, updated, WAITS, type World } from './reading.ts';
+import { ago, digest, finding, imageTarget, NOW, reading, updated, type World } from './reading.ts';
 
 /** k3s (kinds/k3s.ts), on its node image's tags, its releases and Trivy's reading of each. */
 const NODE = `rancher/k3s:v1.37.1-k3s1@${digest('a')}`;
@@ -19,7 +19,7 @@ const TAGS = { 'rancher/k3s': ['v1.37.1-k3s1', 'v1.37.2-k3s1', 'v1.37.3-k3s1', '
 const made = (world: World) => {
   const read = reading({ tags: TAGS, ...world });
   const compare = comparison([HIGH, PAUSE], [TARGET, BROUGHT], new Set());
-  return { ...read, kind: k3s({ ...read, compare, waits: WAITS, now: NOW }) };
+  return { ...read, kind: k3s({ ...read, compare, now: NOW }) };
 };
 
 describe('k3s', () => {

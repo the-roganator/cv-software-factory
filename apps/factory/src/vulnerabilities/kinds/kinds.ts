@@ -6,7 +6,6 @@
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
-import type { Waits } from '../../../../../policy/vulnerabilities.ts';
 import type { Target } from '../fixes.ts';
 import type { Finding } from '../sarif.ts';
 import type { ReadTarget } from '../scan.ts';
@@ -54,8 +53,6 @@ export interface Reading {
   answers: Answers;
   /** The alert key (sarif.ts) of each excepted result: left out of a pin's count, and of its candidates'. */
   excepted: ReadonlySet<string>;
-  /** The table of waits (policy/vulnerabilities.ts), as `main` has it. */
-  waits: Waits;
   /** pnpm's `minimumReleaseAge` in the scanned repository, in minutes. */
   minimumReleaseAge: number;
   now: number;

@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { syftPin } from '../apps/factory/src/vulnerabilities/graph.ts';
 import { inventory } from '../apps/factory/src/vulnerabilities/inventory.ts';
-import { ROUTINE, WAITS } from '../policy/vulnerabilities.ts';
+import { ROUTINE, waitDays } from '../policy/vulnerabilities.ts';
 import { ENVIRONMENTS, KEY_BRANCH, SCAN_STATE_ENVIRONMENT } from './github-settings.ts';
 
 /**
@@ -531,7 +531,7 @@ function trivyPin(dockerfile: string) {
 
 /**
  * Dependabot proposes only what the daily scan does not list: the scan lists every other pin when it is behind, and
- * the App makes the move once its release has waited (`WAITS`). A pin both proposed would arrive twice, and
+ * the App makes the move once its release has waited (`waitDays`). A pin both proposed would arrive twice, and
  * Dependabot's the sooner.
  */
 describe('Dependabot', () => {
@@ -567,13 +567,11 @@ describe('Dependabot', () => {
     expect(readFileSync('deploy/base/flagd/flagd.yaml', 'utf-8')).toContain('ghcr.io/open-feature/flagd:');
   });
 
-  it('waits as long as a routine update does, and a major of a package as long as a major', () => {
-    for (const update of config.updates)
-      expect(update.cooldown?.['default-days'], update['package-ecosystem']).toBeGreaterThanOrEqual(WAITS.other);
-    expect(of('npm')[0]?.cooldown?.['semver-major-days']).toBe(WAITS.major);
-    // Only npm's cooldown tells a major apart: GitHub takes the option for no other ecosystem here.
-    for (const update of config.updates.filter((each) => each['package-ecosystem'] !== 'npm'))
+  it('waits at least as long as any release does, a major no differently', () => {
+    for (const update of config.updates) {
+      expect(update.cooldown?.['default-days'], update['package-ecosystem']).toBeGreaterThanOrEqual(waitDays);
       expect(update.cooldown?.['semver-major-days'], update['package-ecosystem']).toBeUndefined();
+    }
   });
 });
 

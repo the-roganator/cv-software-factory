@@ -24,7 +24,7 @@
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
-import type { Left, Waits } from '../../../../policy/vulnerabilities.ts';
+import { type Left, waitDays } from '../../../../policy/vulnerabilities.ts';
 import { targetText } from './fixes.ts';
 import { firstLine, pool } from './kinds/answers.ts';
 import type { Kinds } from './kinds/kinds.ts';
@@ -41,7 +41,7 @@ export interface Asked {
   targets: ReadTarget[];
   /** The kinds of pin, made over the run's answers, which the findings' fixes were read from (`installable`). */
   kinds: Pick<Kinds, 'updating'>;
-  /** The waits and what is left alone, or none, and then nothing is listed. */
+  /** What is left alone, or none, and then nothing is listed. */
   policy: Policy | undefined;
   /** The records the last state kept (`State.routine`): when each target was first seen. */
   last?: StateRoutine[] | undefined;
@@ -53,9 +53,8 @@ export interface Asked {
   log?: ((line: string) => void) | undefined;
 }
 
-/** What the listing reads of policy/vulnerabilities.ts: the table of waits, and what is left alone (`ROUTINE.leave`). */
+/** What the listing reads of policy/vulnerabilities.ts: what is left alone (`ROUTINE.leave`). */
 export interface Policy {
-  waits: Waits;
   leave: Left[];
 }
 
@@ -104,7 +103,6 @@ export async function routine(asked: Asked): Promise<Listing> {
   counts.left = left;
   counts.pins = pins.length + left;
   const book = ledger({
-    waits: policy.waits,
     now,
     last: asked.last,
     seen: asked.seen,
@@ -158,7 +156,8 @@ export function recorded(records: Seen[], list: Move[]): StateRoutine[] {
 
 /** What the log says of the listing: counts alone. */
 export function summary(listing: Listing, policy: Policy | undefined, lookups: { made: number; kept: number }) {
-  if (!policy) return "Routine moves: main's policy/vulnerabilities.ts sets no wait for them, so none is listed.";
+  if (!policy)
+    return "Routine moves: main's policy/vulnerabilities.ts leaves nothing alone by name, so none is listed.";
   const { counts } = listing;
-  return `Routine moves: ${counts.pins} pins read, ${counts.listed} behind and listed, ${counts.waiting} waiting for a release to be ${policy.waits.other} days old (a major's first ${policy.waits.major}), ${counts.left} left alone, ${counts.unread} not read. Lookups: ${lookups.made} made, ${lookups.kept} of them answered from the day's.`;
+  return `Routine moves: ${counts.pins} pins read, ${counts.listed} behind and listed, ${counts.waiting} waiting for a release to be ${waitDays} days old, ${counts.left} left alone, ${counts.unread} not read. Lookups: ${lookups.made} made, ${lookups.kept} of them answered from the day's.`;
 }

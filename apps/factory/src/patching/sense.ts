@@ -1,23 +1,14 @@
 /**
- * The dependency sense's pass: ask the GitHub worker for both repositories' moves and for the pull requests and issues
- * that carry them, list what the cluster's pods run, compare the two, and append the day as `patching.read` when it
- * differs from the last, or when the last is `KEEP_DAY_HOURS` old though nothing changed, so a quiet day reads apart
- * from a sense that stopped. It keeps nothing between passes: the last day is the store's, so a restart appends nothing
- * new unless something changed.
+ * The dependency sense's pass: read both repositories' moves, pull requests and issues from the GitHub worker and what
+ * the cluster's pods run, compare them, and append the day as `patching.read` when it differs from the store's last, or
+ * when that is `KEEP_DAY_HOURS` old, so a quiet day reads apart from a sense that stopped.
  *
- * A pass that finds a row of a rollout or a scan in flight that the store's last day does not have appends nothing and
- * reads again in five minutes, until the row has stood half an hour (`SETTLED_MS`), and then appends the day as it is.
- * Such a row is a pin the cluster does not run yet (`not-running`), or a pod that runs an image the list names at other
- * references only (`unlisted-image` of a listed repository), as the pods a rollout has already moved do while the scan
- * of the commit they came from has not ended: far more often than anything Martin must do, and gone within the half
- * hour. An image of a repository the list does not name at all waits for nothing. The row is known by the key the line
- * counts it by (`rowKey`), so what the sense holds back is what the line would count.
- *
- * A read that fails, of either repository's moves or pull requests or of the cluster, appends nothing and says so: a
- * day is never made from part of what it says. A pass the worker's door refused outright, as when a deploy restarts the sense and the worker
- * together and the sense reads first, or the store refused it, is taken again shortly, for about five minutes, before it
- * counts as failed. It
- * acts only on a store of real events, or one that holds none yet: samples are not the factory's work.
+ * A row of a rollout or a scan in flight (`not-running`, or `unlisted-image` of a listed repository) that the last day
+ * does not have is held back, and read again every five minutes, until it has stood half an hour (`SETTLED_MS`): such
+ * rows come far more often than anything Martin must do, and go within it. It is known by the line's own key
+ * (`rowKey`). A read that fails appends nothing, so a day is never made from part of what it says; one the worker's
+ * door or the store refused outright, as when a deploy restarts both, is taken again for about five minutes first. It
+ * acts only on a store of real events, or an empty one: samples are not the factory's work.
  */
 import { type NewEvent, upcast, VERSIONS } from '@software-factory/events';
 import { type EventWriter, storeKind } from '@software-factory/store';

@@ -1,29 +1,14 @@
 /**
- * An image: a tag and its digest, wherever one is pinned.
- *
- * - **Where its pin is**: its own line (a third-party image under `deploy/`, a Dockerfile's `FROM`, an image a
- *   workflow names); for an image of ours, the `FROM` of its Dockerfile's runtime stage, which brings what the image
- *   has; for a chart's image one of its values files pins, that line.
- * - **Its releases**: the tags on its line above its own (the same first number, as many numbers, the same prefix and
- *   suffix: 24.21.0-alpine3.24 → 24.x.y-alpine3.24), and its own; for a tag not a version, that tag alone. A tag's
- *   releases are the digests the scan sighted it serve, newest first, down to the pin's, each dated by its first sight
- *   with a request no registry counts as a pull (an image's own date is its publisher's to write), so a tag pushed
- *   again within the wait has an earlier digest that has waited. A line keeps its first number: an image has no major.
- * - **What fixes a finding**: the one target (wait.ts's `fixOf`), scanned, where it has not the finding and is better
- *   than the pin (`worth.ts`); one no better is refused, and the pin waits. A tag that is not a version, whose image
- *   was last made, by its own say, `UNBUILT_DAYS` ago, is a line no longer built: a move with no target.
- * - **What it brings**: a release of its own, which the pin step moves with it, and which a move waits for from its
- *   own day as well, the later of two. One that runs Node brings its Node (`node.ts`'s `brought`).
- *   One that is one release with a library (registry.ts's `libraryOf`) brings that release of it, where the lockfile
- *   resolves a copy at another, dated by npm's publish time. A tag that names no release of its library, and a release
- *   npm has not published, is never moved to.
- * - **Whether a kept fix is still there**: its tag among its repository's tags, and its digest still served, asked
- *   for by the digest itself as the pin step asks (apps/runner/src/pins.ts's `servedAt`).
- * - **How its move is written**: by an edit of its line (github/pin-edit.ts), a tag and its digest; by the pin step
- *   where it brings another pin with it (registry.ts's `bringsPins`: `moveImage`, with the Node it runs or its
- *   library); and an image of ours never, which `build.yml` pins.
- *
- * Node runs this with no dependencies, from a sparse checkout of this repository.
+ * An image: a tag and its digest, wherever one is pinned. Node runs this with no dependencies, from a sparse checkout.
+ * - **Where its pin is**: its own line; for one of ours, its runtime stage's `FROM`; for a chart's, its values line.
+ * - **Its releases**: the tags on its line above its own (24.21.0-alpine3.24 → 24.x.y-alpine3.24), and its own; for a
+ *   tag not a version, that tag alone. A tag's are the digests the scan sighted it serve, dated by first sight (by a
+ *   request no registry counts as a pull), so a tag pushed again within the wait has an earlier digest that has waited.
+ * - **What fixes a finding**: the one target (wait.ts's `fixOf`), scanned, without it and better than the pin
+ *   (`worth.ts`). A tag not a version whose image was last made `UNBUILT_DAYS` ago is a line no longer built.
+ * - **What it brings**: its Node (`node.ts`'s `brought`), or its library's release (`libraryOf`), whose day it waits
+ *   for too. A kept fix is still there while its tag is listed and its digest served (`servedAt`). Its move is an edit
+ *   of its line, or the pin step's where it brings a pin (`bringsPins`); an image of ours `build.yml` pins.
  */
 import { repositoryOfImage } from '../../repositories.ts';
 import { writable } from '../fixes.ts';

@@ -1,17 +1,14 @@
 /**
  * The moves no pin's line can write, made by the scan with the pin step: a lockfile's package, which pnpm moves, a tool
  * mise pins, which mise locks, and an image that brings another pin with it (`bringsPins`: the Node it runs, or
- * Playwright's library), whose `FROM`s the step moves with what it brings. Each is the pin step's own move
- * (apps/runner/src/pins.ts), made by scripts/derive.ts on the commit the scan read, in the scan's run (scripts/pins.ts),
- * and sealed with the scan's key beside its state, since what it writes names a package the public list withholds: the
- * artifact `pins`. In either repository the pin watch commits them (`madeByStep`).
+ * Playwright's library), whose `FROM`s the step moves with what it brings. scripts/derive.ts makes each as the pin
+ * step's own move (apps/runner/src/pins.ts), on the commit the scan read, in the scan's run, and seals them with the
+ * scan's key as the artifact `pins`, since they may name a package the public list withholds. In either repository the
+ * pin watch commits them (`madeByStep`).
  *
- * The moves are made in groups, as the pin watch keeps its pull requests (`groupOf`, `riding`), each in the day's order
- * on what the ones before it wrote; a move the step refuses is undone and named with the step's words,
- * which may name its package, and the rest go on. The review gate makes the moves a pull request names again on main's
- * tip (scripts/move.ts), as of the scan's time and with the digests its step was given (`MadeGroup.asked`), and compares.
- *
- * Nothing here runs anything: it says which move is made so and what it is, and seals and opens what the scan made.
+ * They are made in groups, as the pin watch keeps its pull requests (`groupOf`, `riding`), each on what the ones
+ * before it wrote; a move the step refuses is undone and named, and the rest go on. The review gate makes a pull
+ * request's moves again on main's tip (scripts/move.ts), with the digests the step was given (`MadeGroup.asked`).
  */
 
 import type { Move as PinStepMove } from '../../../runner/src/pins.ts';
@@ -203,20 +200,14 @@ export interface Wrote {
 }
 
 /**
- * Why a file the pin step wrote for a group is not one its moves write, or nothing: the first such file, in words.
- * What a group may write is worked out from the scan's own moves, never from what the step made of them:
- *
- * - the lockfile and the manifests, whose ranges a package's move moves, only where a move is a lockfile's, pnpm's
- *   (its `packageManager`, apps/runner/src/pins.ts's `movePnpm`) or an image's that brings a library (`libraryOf`);
- * - `mise.toml` and `mise.lock`, only where a move is Node's or an image's that runs Node, which brings its Node; and
- *   `mise.lock` alone for any other tool mise pins;
- * - any other file only where each line that changed is a `FROM`, as the commit the scan read has it, of an image the
- *   group moves: the move's own, or, where the group moves Node, any image that runs it, as the step moves Node at
- *   every `FROM` that does (apps/runner/src/pins.ts's `moveNode`).
- *
- * The scan's `scanned` list is no source for the last: it names each image once, at one of its pins, and two
- * Dockerfiles may pin one image. What a move writes inside a file it may write is the guard's to hold
- * (pin-guard.ts's `madeRefusal`), and the review gate's, which makes the group again and compares.
+ * Why a file the pin step wrote for a group is not one its moves write, or nothing: the first such file, in words,
+ * worked out from the scan's own moves, never from what the step made of them. The lockfile and manifests may change
+ * only where a move is a lockfile's, pnpm's (`movePnpm`) or an image's that brings a library (`libraryOf`); `mise.toml`
+ * and `mise.lock` only for Node or an image that runs it, and `mise.lock` alone for any other tool mise pins; any other
+ * file only at a `FROM`, as the commit the scan read has it, of an image the group moves or, where it moves Node, of
+ * any image that runs Node (`moveNode`). The scan's `scanned` list names each image at one pin alone, so it is no
+ * source for that last. What a move writes inside each file is the guard's to hold (pin-guard.ts's `madeRefusal`), and
+ * the review gate's, which makes the group again and compares.
  */
 export function strays(moves: readonly Pick<ReadMove, 'lockfile' | 'pins' | 'name' | 'to'>[], wrote: readonly Wrote[]) {
   const files = new Set<string>();

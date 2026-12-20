@@ -1,22 +1,14 @@
 /**
- * The images the cluster runs, compared with the scan's list: a pure function of the two, so the same pods and the same
- * lists always give the same rows. Each row says the list or the cluster is wrong:
+ * The images the cluster runs, compared with the scan's list, purely; each row says the list or the cluster is wrong:
  *
- * - `unscanned-digest`: a container runs a reference the list has, at a digest the scan never read. A tag rebuilt
- *   upstream since the scan, or since the pod pulled it, is one.
- * - `unlisted-image`: a container runs an image the list does not have: no item of either repository names its
- *   repository, or one does at another reference while every reference the list has of it is running, as a pod a
- *   rollout has moved does until the scan of its commit ends.
- * - `not-running`: a pin `main` holds that the cluster does not run yet, while it runs another reference of the same
- *   image instead: Argo CD after a merge, a k3s move not yet applied, or the scan's list a commit behind the cluster.
- *   A pin of an image no pod runs at all is no row, since an image may run only now and then (a runner's, a Job's).
- *   The sense appends a new one, and a new `unlisted-image` of a listed repository, only once it has stood half an hour
- *   (`settles` in `sense.ts`).
+ * - `unscanned-digest`: a container runs a reference the list has, at a digest the scan never read (a rebuilt tag).
+ * - `unlisted-image`: a container runs an image the list does not have, or a listed repository at another reference
+ *   while every reference the list has of it runs, as a pod a rollout moved does until the scan of its commit ends.
+ * - `not-running`: a pin `main` holds that the cluster does not run yet, while it runs another reference of the image.
+ *   A pin of an image no pod runs is no row, since some run only now and then (a runner's, a Job's).
  *
- * A reference is compared by its repository, normalised as Docker does (`postgres` is `docker.io/library/postgres`),
- * and
- * then by its digest when the pod names one, or else by its tag. A pod's digest may be its index's or a platform's
- * manifest's, so the list gives every digest the scan saw of each image.
+ * A reference is compared by its repository, normalised as Docker does, then by its digest when the pod names one (any
+ * the scan saw of the image: its index's, or a platform's), or else by its tag.
  */
 
 import type { Kind } from '../vulnerabilities/inventory.ts';

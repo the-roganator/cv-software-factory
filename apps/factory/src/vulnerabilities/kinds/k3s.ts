@@ -1,17 +1,14 @@
 /**
- * k3s: the release `deploy/k3d/cluster.yaml` pins, by its node image.
+ * k3s: the release `deploy/k3d/cluster.yaml` pins, by its node image. Node runs this with no dependencies, from a
+ * sparse checkout of this repository.
  *
- * - **Where its pin is**: the node image's line, named `k3s`, at its release (`v1.37.1+k3s1`, which the image's tag
- *   writes `v1.37.1-k3s1`). An image that arrives only with a k3s release (its `k3s-images.txt`) is pinned there too.
- * - **Its releases**: the published releases after the pin on its Kubernetes minor (`k3sLine`), never a tag, each
- *   dated by GitHub's publication. Moving to another minor is an upgrade of Kubernetes, not the fix. What fixes a
- *   finding (wait.ts's `fixOf`) is one whose copy of the image the finding is in (the node image, or one its list of
- *   images names) has not the finding and is better than the pin's (`worth.ts`).
+ * - **Where its pin is**: the node image's line, named `k3s`, at its release (`v1.37.1+k3s1`, tagged `v1.37.1-k3s1`),
+ *   which also pins each image that arrives only with it (its `k3s-images.txt`).
+ * - **Its releases**: those published after the pin on its Kubernetes minor (`k3sLine`), dated by GitHub; another minor
+ *   is an upgrade of Kubernetes, not a fix. A fix (wait.ts's `fixOf`) is one whose copy of the image has not the
+ *   finding and is better than the pin's (`worth.ts`).
  * - **Whether a kept fix is still there**: its release among the node image's tags.
- * - **How its move is written**: by an edit of its line (github/pin-edit.ts), in the lane `cluster`: only the
- *   cluster's own command applies it (`make upgrade-cluster`).
- *
- * Node runs this with no dependencies, from a sparse checkout of this repository.
+ * - **How its move is written**: an edit of its line, in the lane `cluster`, which only `make upgrade-cluster` applies.
  */
 import { nameAndTag, pinned, repositoryOf, sameImage, sameRepository } from '../reference.ts';
 import type { Finding } from '../sarif.ts';

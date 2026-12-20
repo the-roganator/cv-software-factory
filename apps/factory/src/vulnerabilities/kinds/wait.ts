@@ -1,18 +1,14 @@
 /**
- * The one wait and the one target, for every kind of pin. A release can be moved to once it has waited `waitDays`
- * (policy/vulnerabilities.ts), whatever it clears and whatever its major.
+ * The one wait and the one target, for every kind of pin: a release can be moved to once it has waited `waitDays`
+ * (policy/vulnerabilities.ts), whatever it clears and whatever its major. Node runs this with no dependencies.
  *
- * - **The target** (`targetOf`): the newest release that has waited on the line the pin is on, and the newest of
- *   another line once its own has nothing newer. A routine update moves to it; a fix is the same target where it
- *   clears the finding (`fixOf`), else the first younger release that does, which comes due first. A finding adds a
- *   deadline and a turn, never another target or another wait.
- * - **Every kind answers its releases**, newest first, each with a day its publisher did not write: a package's,
- *   Node's, a tool's and k3s's its registry's; an image's digest and a chart's version the scan's first sight of it,
- *   which the state keeps (`sightings`).
- * - **The routine listing** (`routine`) names each pin merely behind and its target. A lookup that fails costs that
- *   pin's routine move for the day, said once for its source, never naming a lockfile's package: the log is public.
- *
- * Node runs this with no dependencies, from a sparse checkout of this repository.
+ * - **The target** (`targetOf`): the newest release that has waited on the pin's line, or of another line once its own
+ *   has nothing newer. A fix is the same target where it clears the finding (`fixOf`), else the first younger release
+ *   that does, which comes due first. A finding adds a deadline and a turn, never another target or another wait.
+ * - **Every kind answers its releases**, newest first, each with a day its publisher did not write: its registry's, or
+ *   for an image's digest and a chart's version the scan's first sight of it, kept in the state (`sightings`).
+ * - **The routine listing** (`routine`) names each pin merely behind and its target. A failed lookup costs that pin's
+ *   routine move for the day, said once for its source, never naming a lockfile's package: the log is public.
  */
 import { waitDays } from '../../../../../policy/vulnerabilities.ts';
 import { dayText, type Target } from '../fixes.ts';

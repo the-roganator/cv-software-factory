@@ -1,19 +1,14 @@
 /**
- * A chart: the version an Application's `targetRevision` pins, or the Makefile's `ARGOCD_CHART`.
+ * A chart: the version an Application's `targetRevision` pins, or the Makefile's `ARGOCD_CHART`. Node runs this with no
+ * dependencies, from a sparse checkout of this repository.
  *
- * - **Where its pin is**: that line, named by the chart where every Application that pins it pins one version (one
- *   chart two Applications run is one move of two pins), and by its Application where they differ. A chart's image
- *   one of its values files pins is an image's pin (`image.ts`), not the chart's.
- * - **Its releases**: the versions in its repository's index above the pin, each dated by the scan's first sight of
- *   it: the day its index says it was made is its publisher's to write, and one it dates in the future or not at all
- *   is passed over. One on another major than the pin's is a major.
- * - **What fixes a finding** of an image the chart runs: the one target (wait.ts's `fixOf`), on the pinned major first,
- *   whose rendering with our values runs a copy of the image without the finding that is better than the pin's
- *   (`worth.ts`); one no better is refused, and the pin waits.
- * - **Whether a kept fix is still there**: its version among the chart's.
- * - **How its move is written**: by an edit of its line (github/pin-edit.ts), which Argo CD then deploys.
- *
- * Node runs this with no dependencies, from a sparse checkout of this repository.
+ * - **Where its pin is**: that line, named by the chart where every Application that pins it pins one version, and by
+ *   its Application where they differ. An image one of its values files pins is an image's pin (`image.ts`).
+ * - **Its releases**: the versions in its index above the pin, each dated by the scan's first sight of it, as the
+ *   index's date is its publisher's (one dated ahead or none is passed over); one on another major is a major.
+ * - **What fixes a finding** of an image it runs: the one target (wait.ts's `fixOf`), on the pinned major first, whose
+ *   rendering with our values runs a better copy of the image (`worth.ts`); else the pin waits. A kept fix is still
+ *   there while its version is among the chart's. Its move is an edit of its line (github/pin-edit.ts).
  */
 import type { Chart } from '../inventory.ts';
 import { repositoryOf, sameImage, sameRepository } from '../reference.ts';

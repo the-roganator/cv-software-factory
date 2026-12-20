@@ -1,6 +1,6 @@
 /**
- * The runner's `gh`: GitHub's command line as far as the workflows' steps call it, `gh api`, answered by the fake
- * GitHub. The real `gh` is a Go binary that honours the refusing proxy and nothing else, so it could reach no fake; this
+ * The runner's `gh`: GitHub's command line as far as the workflows' steps and the harness's own tools call it, `gh api`
+ * and `gh run download`, answered by the fake GitHub. The real `gh` is a Go binary that honours the refusing proxy and nothing else, so it could reach no fake; this
  * one is Node, which the preload sends to the gateway, so every request goes where any step's goes.
  *
  * It does what `gh api` does with what the steps give it: the endpoint (a path under `repos/`, or `graphql`), the
@@ -9,9 +9,14 @@
  * `--paginate` (each page in turn, by the `Link` header) and `--jq` (each page through jq, strings printed raw, as gh
  * prints them). Its token is `GH_TOKEN`, else `GITHUB_TOKEN`. A status of 400 or more is said on stderr as gh says it,
  * the body still printed, and the exit is 1.
+ *
+ * `gh run download <run> -R <owner/name> -n <artifact> -D <folder>` fetches the run's artifact of that name, as the
+ * harness's forge reads a scan's moves, and unpacks it into the folder.
  */
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const API = 'https://api.github.com';
 
@@ -27,7 +32,8 @@ interface Call {
 }
 
 function parse(args: string[]): Call {
-  if (args[0] !== 'api') fail(`the simulation's gh does \`gh api\` alone, not \`gh ${args.join(' ')}\``);
+  if (args[0] !== 'api')
+    fail(`the simulation's gh does \`gh api\` and \`gh run download\` alone, not \`gh ${args.join(' ')}\``);
   const call: Call = {
     endpoint: '',
     method: undefined,
@@ -124,8 +130,44 @@ function print(text: string, jq: string | undefined) {
   process.stdout.write(done.stdout);
 }
 
+/** `gh run download`: one artifact of a run, by name, unpacked into a folder. */
+async function download(args: string[]) {
+  const opt = (...names: string[]) => {
+    const at = args.findIndex((arg) => names.includes(arg));
+    return at >= 0 ? args[at + 1] : undefined;
+  };
+  const run = args[2];
+  const repo = opt('-R', '--repo') ?? process.env.GH_REPO;
+  const name = opt('-n', '--name');
+  const into = opt('-D', '--dir') ?? '.';
+  if (!run || !/^\d+$/.test(run) || !repo || !name)
+    fail("the simulation's gh downloads `run download <run> -R <owner/name> -n <artifact> [-D <folder>]` alone");
+  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+  const headers = { accept: 'application/vnd.github+json', ...(token ? { authorization: `token ${token}` } : {}) };
+  const listed = await fetch(`${API}/repos/${repo}/actions/runs/${run}/artifacts?per_page=100`, { headers });
+  if (!listed.ok) fail(`${listed.statusText} (HTTP ${listed.status})`);
+  const found = (
+    (await listed.json()) as { artifacts: { name: string; archive_download_url: string }[] }
+  ).artifacts.find((artifact) => artifact.name === name);
+  if (!found) fail(`no artifact matches any of the names or patterns provided`);
+  const zip = await fetch(found.archive_download_url, { headers });
+  if (!zip.ok) fail(`${zip.statusText} (HTTP ${zip.status})`);
+  const scratch = mkdtempSync(join(tmpdir(), 'gh-download-'));
+  try {
+    const file = join(scratch, 'artifact.zip');
+    writeFileSync(file, Buffer.from(await zip.arrayBuffer()));
+    mkdirSync(into, { recursive: true });
+    const unzipped = spawnSync('unzip', ['-q', '-o', file, '-d', into], { encoding: 'utf8' });
+    if (unzipped.status !== 0) fail(`the artifact did not unpack: ${unzipped.stderr.trim()}`);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 async function main() {
-  const call = parse(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  if (argv[0] === 'run' && argv[1] === 'download') return download(argv);
+  const call = parse(argv);
   const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
   const fields: Record<string, unknown> = {};
   for (const [name, value] of call.raw) fields[name] = value;

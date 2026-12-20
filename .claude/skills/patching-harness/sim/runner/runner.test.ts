@@ -1,10 +1,12 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: the workflows here are written with GitHub's `${{ }}`.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GitHubEvent } from '../ports.ts';
 import { FakeGitHub, FakeWorld, FixedClock, Repository } from './doubles.ts';
+import { SHIMS } from './environment.ts';
 import { WorkflowError } from './errors.ts';
 import { macTools, type RunDetail, Runner, type RunnerOptions } from './runner.ts';
 
@@ -601,6 +603,72 @@ jobs:
     expect(log).toContain('failed: gh: Not Found (HTTP 404)');
     expect(asked[0]).toMatch(/^GET \/repos\/acme\/app\/pulls\/1 token \S+/);
     expect(asked[1]).toMatch(/^POST \/graphql /);
+  });
+
+  it('downloads a run’s artifact for `gh run download`, through its storage’s redirect', async () => {
+    const made = mkdtempSync(join(tmpdir(), 'runner-zip-'));
+    writeFileSync(join(made, 'moves.json'), '{"moves":[]}\n');
+    execFileSync('zip', ['-q', join(made, 'moves.zip'), 'moves.json'], { cwd: made });
+    const zip = readFileSync(join(made, 'moves.zip'));
+    const api = async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/repos/acme/app/actions/runs/7/artifacts')
+        return Response.json({
+          total_count: 1,
+          artifacts: [
+            { name: 'moves', archive_download_url: 'https://api.github.com/repos/acme/app/actions/artifacts/9/zip' },
+          ],
+        });
+      if (path === '/repos/acme/app/actions/artifacts/9/zip')
+        return new Response(null, { status: 302, headers: { location: 'https://blob.example/9.zip?sig=x' } });
+      return Response.json({ message: 'Not Found' }, { status: 404 });
+    };
+    const blob = async () => new Response(zip, { headers: { 'content-type': 'application/zip' } });
+    const { runner, repo } = await setup({
+      hosts: new Map([
+        ['api.github.com', api],
+        ['blob.example', blob],
+      ]),
+    });
+    const sha = repo('acme/app').commit({
+      '.github/workflows/download.yml': `
+name: download
+on: push
+jobs:
+  download:
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          gh run download 7 -R acme/app -n moves -D got
+          echo "moves: $(cat got/moves.json)"
+          gh run download 7 -R acme/app -n state -D other 2> err.txt || echo "none: $(cat err.txt)"
+`,
+    });
+    const [record] = await runner.handle(push('acme/app', sha));
+    const log = job(detail(runner, record?.id), 'download').log;
+    expect(log).toContain('moves: {"moves":[]}');
+    expect(log).toContain('none: gh: no artifact matches');
+  });
+
+  it('fences a process the simulation starts outside any job as it fences a step', async () => {
+    const { runner, world, repo } = await setup();
+    repo('acme/app');
+    process.env.GH_TOKEN = 'a-token-of-the-macs';
+    try {
+      const env = runner.toolEnvironment('forge', 'acme/app', { GH_TOKEN: 'martins-in-the-fake' }, ['/scenario/bin']);
+      const path = env.PATH?.split(':') ?? [];
+      expect(path.slice(0, 3)).toEqual([world.shimDir(), SHIMS, '/scenario/bin']);
+      expect(env.GH_TOKEN).toBe('martins-in-the-fake');
+      expect(env.NODE_OPTIONS).toContain('preload.ts');
+      expect(env.SIM_GATEWAY).toBe(runner.gateway.url);
+      expect(env.HTTPS_PROXY).toBe(runner.proxy.url);
+      expect(env.GIT_ALLOW_PROTOCOL).toBe('file');
+      expect(env.HOME).toMatch(/\/tools\/forge\/home$/);
+    } finally {
+      delete process.env.GH_TOKEN;
+    }
   });
 
   it('runs a cancelled job’s always() steps to their end', async () => {

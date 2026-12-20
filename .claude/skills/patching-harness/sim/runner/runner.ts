@@ -251,6 +251,38 @@ export class Runner {
     return [...this.details.values()];
   }
 
+  /**
+   * The environment of a process the simulation starts outside any job (a scenario's own tool, as the harness's forge),
+   * fenced as a step's is: the shims first on `PATH` (then `extraPath`, then the Mac's mise tools), the preload, the
+   * gateway, the refusing proxy, git's rewrite to the bare repositories of `repo`'s fake, the simulation's time, and a
+   * `HOME` and `TMPDIR` of its own under the runner's folder. `env` goes on top, a secret among it kept only as given.
+   */
+  toolEnvironment(
+    name: string,
+    repo: string,
+    env: Record<string, string> = {},
+    extraPath: string[] = [],
+  ): Record<string, string> {
+    const dir = join(this.root, 'tools', name);
+    return processEnvironment(
+      {
+        root: this.root,
+        home: join(dir, 'home'),
+        tmp: join(dir, 'tmp'),
+        shimDirs: [this.world.shimDir(), SHIMS],
+        toolPaths: this.toolPaths,
+        extraPath,
+        gateway: this.gateway.url,
+        token: this.gateway.token,
+        proxy: this.proxy.url,
+        clockOffsetMs: this.clock.now() - realNow(),
+        preload: PRELOAD,
+        gitRoot: this.gitRoot(repo),
+      },
+      env,
+    );
+  }
+
   /** The crons the default branch's workflows run on, for whatever fires `schedule` events. */
   async schedules(repo: string): Promise<{ workflow: string; cron: string }[]> {
     const bare = new Bare(this.github.gitDir(repo));

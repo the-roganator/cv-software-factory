@@ -197,6 +197,16 @@ describe('the GitHub worker in-process', () => {
     await w.stop();
     expect(w.doorUrl).toBeUndefined();
   });
+
+  it('keeps its door’s address across a restart, as a pod’s Service does, so the line reaches the new worker', async () => {
+    const w = await start({ door: true });
+    const url = w.doorUrl;
+    await w.restart();
+    expect(w.doorUrl).toBe(url);
+    const health = (await (await fetch(`${url}/health`)).json()) as { mode: string };
+    expect(health.mode).toBe('live');
+    await w.stop();
+  });
 });
 
 describe('buildGitHubWorker with nothing handed in', () => {

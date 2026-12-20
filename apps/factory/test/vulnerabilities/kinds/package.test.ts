@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { packages } from '../../../src/vulnerabilities/kinds/package.ts';
-import { ago, finding, NOW, reading, updated, type World } from './reading.ts';
+import type { ReadTarget } from '../../../src/vulnerabilities/scan.ts';
+import { ago, finding, imageTarget, NOW, reading, updated, type World } from './reading.ts';
 
 /** A package (kinds/package.ts), on npm's answers alone. */
 const LOCKFILE = { key: 'pnpm-lock.yaml', kind: 'lockfile' as const, file: 'pnpm-lock.yaml', label: 'pnpm-lock.yaml' };
@@ -31,6 +32,16 @@ describe('a package', () => {
       release: { target: { kind: 'version', versions: ['1.1.0'] }, day: Date.parse(ago(1)) },
     });
     expect(asked).toEqual(['versions example']);
+  });
+
+  it('fixes `@types/node` only within the major of the Node mise.toml pins', async () => {
+    const { kind } = made({
+      files: { 'mise.toml': '[tools]\nnode = "24.24.0"\n' },
+      published: { '@types/node@24.20.1': ago(9), '@types/node@26.2.4': ago(9) },
+    });
+    const types = { ...ofPackage('24.19.5', '24.20.0, 26.0.0'), package: '@types/node' };
+    expect(await kind.fix(types)).toMatchObject({ release: { target: { versions: ['24.20.1'] } } });
+    expect(await kind.fix({ ...types, installed: '24.20.1', fixed: '26.0.0' })).toBeUndefined();
   });
 
   it('is fixed in each copy on its own line, from the day the last of them was published', async () => {
@@ -70,18 +81,22 @@ describe('a package', () => {
 });
 
 describe('a package that is merely behind', () => {
-  const lockfile = (specifier: string, version: string) =>
-    `importers:\n\n  .:\n    dependencies:\n      example:\n        specifier: ${specifier}\n        version: ${version}\n\npackages:\n\n  example@${version}:\n    resolution: {}\n`;
+  const lockfile = (specifier: string, version: string, name: string) =>
+    `importers:\n\n  .:\n    dependencies:\n      ${name}:\n        specifier: ${specifier}\n        version: ${version}\n\npackages:\n\n  ${name}@${version}:\n    resolution: {}\n`;
   const releases = (...each: [string, number][]) => ({
     latest: each[0]?.[0],
     versions: each.map(([version, days]) => ({ version, published: ago(days) })),
   });
-  const behind = async (specifier: string, versions: ReturnType<typeof releases> | undefined, left = false) => {
-    const read = reading({ files: { 'pnpm-lock.yaml': lockfile(specifier, '1.2.0') } });
+  const behind = async (
+    specifier: string,
+    versions: ReturnType<typeof releases> | undefined,
+    name = 'example',
+    targets: ReadTarget[] = [LOCKFILE],
+  ) => {
+    const read = reading({ files: { 'pnpm-lock.yaml': lockfile(specifier, '1.2.0', name) } });
     const answers = { ...read.answers, versions: async () => versions };
-    const kind = packages({ answers, targets: [LOCKFILE], now: NOW });
-    const leave = left ? [{ repository: 'all', package: 'example', reason: 'a test' }] : [];
-    return updated(kind.updates, [LOCKFILE], { leave });
+    const kind = packages({ answers, targets, now: NOW });
+    return updated(kind.updates, targets);
   };
 
   it('is pinned where an importer names it, by the range its manifest gives', async () => {
@@ -114,8 +129,12 @@ describe('a package that is merely behind', () => {
     expect((await behind('^1.2.0', releases(['1.2.0', 30]))).outcomes).toEqual(['current']);
   });
 
-  it('is left alone where the policy leaves it, and as it is where the pin step could not move it', async () => {
-    expect((await behind('^1.2.0', releases(['1.3.0', 9]), true)).outcomes).toEqual(['left']);
+  it('is left to its image where an image brings it, and as it is where the pin step could not move it', async () => {
+    const playwright = imageTarget('mcr.microsoft.com/playwright:v1.2.0-noble');
+    const pinned = await behind('^1.2.0', releases(['1.3.0', 9]), 'playwright-core', [LOCKFILE, playwright]);
+    expect(pinned).toMatchObject({ pins: [], left: 1 });
+    // Where the repository pins no image that brings it, it moves as any package does.
+    expect((await behind('^1.2.0', releases(['1.3.0', 9]), 'playwright-core')).outcomes).toEqual(['listed']);
     const workspace = await behind('workspace:*', releases(['1.3.0', 9]));
     expect(workspace).toMatchObject({ pins: [], left: 1 });
   });

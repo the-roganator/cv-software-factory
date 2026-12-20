@@ -591,14 +591,6 @@ describe('each reason the pin watch opens an issue for', () => {
       to: 'image 1.1.0',
       lane: 'issue',
     }),
-    bench: move({
-      name: 'example/sdk',
-      pins: [{ file: 'pnpm-lock.yaml', line: 9 }],
-      from: '0.4.2',
-      to: 'version 0.4.3',
-      lane: 'issue',
-      bench: true,
-    }),
     none: move({
       name: 'example/old-line',
       pins: [{ file: 'Dockerfile', line: 1 }],
@@ -616,7 +608,6 @@ describe('each reason the pin watch opens an issue for', () => {
   } satisfies Record<string, ReadMove>;
   const today = day('a'.repeat(40), Object.values(moves));
   const cases: [ReadMove, string | undefined, RefusalKind | undefined, object][] = [
-    [moves.bench, undefined, undefined, { issue: 'bench' }],
     [moves.none, undefined, undefined, { issue: 'none' }],
     [moves.workflow, undefined, undefined, { issue: 'workflow' }],
     [moves.plain, undefined, undefined, { issue: 'other' }],

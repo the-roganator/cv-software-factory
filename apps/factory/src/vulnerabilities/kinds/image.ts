@@ -5,10 +5,10 @@
  *   workflow names); for an image of ours, the `FROM` of its Dockerfile's runtime stage, which brings what the image
  *   has; for a chart's image one of its values files pins, that line.
  * - **Its releases**: the tags on its line above its own (the same first number, as many numbers, the same prefix and
- *   suffix: 24.21.0-alpine3.24 → 24.x.y-alpine3.24), and its own where the registry serves another
- *   digest than the pin holds; for a tag that is not a version, that tag alone. Each is dated by the scan's first sight
- *   of the digest its tag serves, asked with a request no registry counts as a pull: the day an image says it was made
- *   is its publisher's to write. A line keeps its first number, so an image has no major.
+ *   suffix: 24.21.0-alpine3.24 → 24.x.y-alpine3.24), and its own; for a tag not a version, that tag alone. A tag's
+ *   releases are the digests the scan sighted it serve, newest first, down to the pin's, each dated by its first sight
+ *   with a request no registry counts as a pull (an image's own date is its publisher's to write), so a tag pushed
+ *   again within the wait has an earlier digest that has waited. A line keeps its first number: an image has no major.
  * - **What fixes a finding**: the one target (wait.ts's `fixOf`), scanned, where it has not the finding and is better
  *   than the pin (`worth.ts`); one no better is refused, and the pin waits. A tag that is not a version, whose image
  *   was last made, by its own say, `UNBUILT_DAYS` ago, is a line no longer built: a move with no target.
@@ -43,6 +43,9 @@ const DAY = 86_400_000;
 /** How old a non-version tag's image may be and still be a line someone builds. */
 export const UNBUILT_DAYS = 180;
 
+/** Text as it stands, in a regular expression. */
+const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /** A tag's line, or undefined for a tag that is not a version. */
 function tagLine(tag: string) {
   const head = tag.split('-')[0] ?? '';
@@ -51,7 +54,6 @@ function tagLine(tag: string) {
   if (!/^v?$/.test(prefix) || !/^\d+(\.\d+)*$/.test(version)) return undefined;
   const suffix = tag.slice(prefix.length + version.length);
   const [major, ...rest] = version.split('.');
-  const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return {
     prefix,
     pattern: new RegExp(`^${prefix}${major}${rest.map(() => '\\.[0-9]+').join('')}${literal(suffix)}$`),
@@ -95,23 +97,16 @@ export function dockerfileOf(image: string, exists: (path: string) => boolean) {
 const fromLine = (dockerfile: string, image: string) =>
   dockerfile
     .split('\n')
-    .findIndex((line) =>
-      new RegExp(`^\\s*FROM\\s+(?:--\\S+\\s+)*${image.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s|$)`, 'i').test(line),
-    ) + 1;
+    .findIndex((line) => new RegExp(`^\\s*FROM\\s+(?:--\\S+\\s+)*${literal(image)}(\\s|$)`, 'i').test(line)) + 1;
 
 /** The release of its library a tag names (`v1.65.1-noble` is 1.65.1), as the pin step's `moveLibrary` reads it. */
 const libraryRelease = (tag: string) => /^v?(\d+\.\d+\.\d+)(?![\d.])/.exec(tag)?.[1];
 
 /** The versions a pnpm lockfile resolves a package at, as the pin step's `lockedVersions` reads them. */
 const lockedAt = (lockfile: string, name: string) =>
-  [
-    ...lockfile.matchAll(
-      new RegExp(
-        `^ {2}'?${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}@(\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?)'?:`,
-        'gm',
-      ),
-    ),
-  ].map((entry) => entry[1]);
+  [...lockfile.matchAll(new RegExp(`^ {2}'?${literal(name)}@(\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?)'?:`, 'gm'))].map(
+    (entry) => entry[1],
+  );
 
 /** The runtime stage of an image of ours: the image it is built on, and where its Dockerfile names it. */
 export interface Stage {
@@ -124,7 +119,7 @@ export interface Stage {
 export interface ImageReading {
   answers: Pick<Answers, 'file' | 'tags' | 'digest' | 'head' | 'scanned' | 'versions'>;
   compare: Pick<Comparison, 'better'>;
-  sightings: Pick<Sightings, 'day'>;
+  sightings: Pick<Sightings, 'digests'>;
   now: number;
   log(line: string): void;
 }
@@ -217,19 +212,24 @@ export function images({ answers, compare, sightings, now, log }: ImageReading, 
     const its = await library(reference, tag);
     return its === undefined ? undefined : Math.max(runs, its);
   };
+  /** A digest a tag serves, or served and its registry still serves, dated by its first sight and what it brings. */
+  const dated = async (repository: string, tag: string, current: string, seen: { digest: string; day: number }) => {
+    const target = { kind: 'image', tag, digest: seen.digest } as const;
+    const earlier = seen.digest !== current;
+    if (!writable({ target, day: seen.day }) || (earlier && !(await serves(repository, seen.digest)))) return undefined;
+    if (!hasWaited(seen.day, now)) return { target, day: seen.day };
+    const brings = await brought(earlier ? `${repository}@${seen.digest}` : `${repository}:${tag}`, tag);
+    return { target, day: brings === undefined ? Number.POSITIVE_INFINITY : Math.max(seen.day, brings) };
+  };
   const releases = new Map<string, Promise<Dated[]>>();
-  /**
-   * A pin's releases, newest first, read down to the first that has waited, which is its target: what that one brings
-   * waits from its own day too.
-   */
+  /** A pin's releases, newest first, read down to the first that has waited (what it brings too): its target. */
   const releasesOf = (reference: string, held: string[]) => {
     const key = JSON.stringify([reference, held]);
     let once = releases.get(key);
     if (!once) {
       once = (async () => {
         const { repository, tag = '' } = splitReference(reference);
-        // A pin with no tag names no line to be behind on.
-        if (!tag) return [];
+        if (!tag) return []; // A pin with no tag names no line to be behind on.
         const line = tagLine(tag);
         const tags = line
           ? (await answers.tags(repository))
@@ -238,19 +238,11 @@ export function images({ answers, compare, sightings, now, log }: ImageReading, 
           : [tag];
         const out: Dated[] = [];
         for (const each of tags) {
-          const digest = await answers.digest(`${repository}:${each}`);
-          // The pin's own tag, serving what the pin holds: nothing there, or older, to move to.
-          if (each === tag && held.every((one) => one === digest)) break;
-          const target = { kind: 'image', tag: each, digest } as const;
-          let day = sightings.day(digest);
-          if (!writable({ target, day })) continue;
-          if (hasWaited(day, now)) {
-            // One it is never moved to is newer and never comes due.
-            const brings = await brought(`${repository}:${each}`, each);
-            day = brings === undefined ? Number.POSITIVE_INFINITY : Math.max(day, brings);
+          const current = await answers.digest(`${repository}:${each}`);
+          for (const sighted of sightings.digests(`${repository}:${each}`, current, each === tag ? held : undefined)) {
+            const release = await dated(repository, each, current, sighted);
+            if (release && out.push(release) && hasWaited(release.day, now)) return out;
           }
-          out.push({ target, day });
-          if (hasWaited(day, now)) break;
         }
         return out;
       })();
@@ -314,7 +306,8 @@ export function images({ answers, compare, sightings, now, log }: ImageReading, 
       let noBetter = false;
       const fix = await fixOf(await releasesOf(pin, digest ? [digest] : []), now, async ({ target }) => {
         if (target.kind !== 'image') return false;
-        const image = await answers.scanned(`${repository}:${target.tag}`);
+        const current = (await answers.digest(`${repository}:${target.tag}`)) === target.digest;
+        const image = await answers.scanned(current ? `${repository}:${target.tag}` : `${repository}@${target.digest}`);
         if (image.has.has(key)) return false;
         const better = compare.better(pin, image);
         noBetter ||= !better;

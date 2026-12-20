@@ -1206,7 +1206,12 @@ export function route(facts: Facts): Decision {
     // that is not Dependabot's into main, is a reason too, as nothing would pass it.
     const calls =
       !workflows || 'moved' in workflows ? undefined : 'reason' in workflows ? workflows.reason : workflows.unchecked;
-    const why = calls && `Not an exact pin of the factory's workflows: ${calls}`;
+    // Dependabot proposes no package (.github/dependabot.yml): one of its npm branches is a security update, which a
+    // move or a wait of the scan's should already name, and none that does means the scan missed something.
+    const missed = dependabotOpened(pr) && pr.head.ref.startsWith('dependabot/npm_and_yarn/');
+    const why = calls
+      ? `Not an exact pin of the factory's workflows: ${calls}`
+      : missed && "Dependabot's security update: unless the scan's moves or waits name it, the scan missed something";
     return { pass: false, title: why ? `${why}: ${lower(martin.title)}` : martin.title, rule: 'held', tags };
   }
   // A head the move job has not judged yet is no judgement: a wait, which the run its push started settles.

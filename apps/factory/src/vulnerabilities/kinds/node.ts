@@ -43,7 +43,7 @@ export function node({ answers, now, log }: NodeReading) {
         .filter((each) => majorOf(each.version) === major && compareVersions(each.version, finding.installed) > 0)
         .sort((a, b) => compareVersions(b.version, a.version))
         .map((each) => ({ ...each, target: { kind: 'version' as const, versions: [each.version] } }));
-      const fix = await fixOf(newer, now, (each) => satisfies(each.version, finding.fixed ?? ''));
+      const fix = await fixOf(newer, now, (each) => satisfies(each.version, finding.fixed ?? ''), Infinity);
       return fix && { release: { target: fix.target, day: fix.day } };
     },
 

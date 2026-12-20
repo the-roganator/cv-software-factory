@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { syftPin } from '../apps/factory/src/vulnerabilities/graph.ts';
 import { inventory } from '../apps/factory/src/vulnerabilities/inventory.ts';
-import { ROUTINE, waitDays } from '../policy/vulnerabilities.ts';
+import { waitDays } from '../policy/vulnerabilities.ts';
 import { ENVIRONMENTS, KEY_BRANCH, SCAN_STATE_ENVIRONMENT } from './github-settings.ts';
 
 /**
@@ -539,32 +539,19 @@ describe('Dependabot', () => {
     'package-ecosystem': string;
     directory?: string;
     directories?: string[];
-    allow?: { 'dependency-name'?: string }[];
     cooldown?: { 'default-days'?: number; 'semver-major-days'?: number };
   }
   const config = parse(readFileSync('.github/dependabot.yml', 'utf-8')) as Record<string, unknown> & {
     updates: Update[];
   };
-  const of = (ecosystem: string) => config.updates.filter((update) => update['package-ecosystem'] === ecosystem);
-  /** The folders whose images Dependabot proposes: the dev container's base, and flagd, which the scan leaves. */
-  const DOCKER = ['/.devcontainer', '/deploy/base/flagd'];
 
-  it('keeps Dependabot to what the scan does not list', () => {
-    expect(config.updates.map((update) => update['package-ecosystem']).sort()).toEqual(
-      ['devcontainers', 'docker', 'docker', 'github-actions', 'npm'].sort(),
-    );
+  it('keeps Dependabot to what the scan does not list: the actions and the dev container', () => {
+    expect(config.updates.map((update) => [update['package-ecosystem'], update.directory])).toEqual([
+      ['github-actions', '/'],
+      ['docker', '/.devcontainer'],
+      ['devcontainers', '/'],
+    ]);
     expect(config['multi-ecosystem-groups']).toBeUndefined();
-    // Of the packages, those the scan leaves alone that anything proposes: named one by one, never a pattern.
-    const left = ROUTINE.leave.flatMap((each) => (each.package ? [each.package] : []));
-    const [npm] = of('npm');
-    const allowed = npm?.allow?.map((each) => each['dependency-name']) ?? [];
-    expect(allowed).toEqual(['@anthropic-ai/claude-agent-sdk']);
-    expect(allowed.filter((name) => !left.includes(name ?? ''))).toEqual([]);
-    // Of the images, the dev container's base and what the scan leaves alone.
-    const docker = of('docker').flatMap((update) => update.directories ?? (update.directory ? [update.directory] : []));
-    expect(docker.sort()).toEqual(DOCKER);
-    expect(ROUTINE.leave.map((each) => each.image)).toContain('ghcr.io/open-feature/flagd');
-    expect(readFileSync('deploy/base/flagd/flagd.yaml', 'utf-8')).toContain('ghcr.io/open-feature/flagd:');
   });
 
   it('waits at least as long as any release does, a major no differently', () => {

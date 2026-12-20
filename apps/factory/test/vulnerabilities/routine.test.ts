@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { Left } from '../../../../policy/vulnerabilities.ts';
-import * as policy from '../../../../policy/vulnerabilities.ts';
-import { REPOSITORIES } from '../../src/github/config.ts';
 import { assess, packageVersions, type Sources, verdict } from '../../src/vulnerabilities/deadlines.ts';
 import type { PackageVersions } from '../../src/vulnerabilities/kinds/answers.ts';
 import { directs } from '../../src/vulnerabilities/kinds/package.ts';
-import { leftAlone, type Policy, routine, summary } from '../../src/vulnerabilities/kinds/wait.ts';
+import { routine, summary } from '../../src/vulnerabilities/kinds/wait.ts';
 import { APP, isRoutine, moves, movesFile, pinsOf, table } from '../../src/vulnerabilities/moves.ts';
 import type { Finding } from '../../src/vulnerabilities/sarif.ts';
 import type { Handoff, ReadTarget } from '../../src/vulnerabilities/scan.ts';
@@ -20,8 +17,6 @@ const NOW = Date.parse('2026-11-10T04:30:00Z');
 const REPOSITORY = 'the-roganator/cv-software-factory';
 const ago = (days: number, now = NOW) => new Date(now - days * DAY).toISOString();
 const digest = (letter: string) => `sha256:${letter.repeat(64)}`;
-/** The policy's listing, leaving nothing alone: every release waits the policy's seven days. */
-const POLICY: Policy = { leave: [] };
 
 interface World {
   targets: ReadTarget[];
@@ -44,7 +39,6 @@ interface World {
   down?: string[];
   /** Digests the registry no longer has, asked for by themselves. */
   gone?: string[];
-  policy?: Policy | undefined;
   /** The first sights the last state kept. */
   last?: StateSeen[];
   repository?: string;
@@ -142,10 +136,8 @@ async function run(world: World, now: number, last: StateSeen[] | undefined) {
   const context = { repository, app: repository === APP, now };
   const before = asked.length;
   const listing = await routine({
-    repository,
     targets: world.targets,
     kinds: judged.kinds,
-    policy: 'policy' in world ? world.policy : POLICY,
     taken: pinsOf(moves(judged.judged, context)),
     now,
     log: (line) => lines.push(line),
@@ -221,7 +213,10 @@ describe('an image’s pin that is behind', () => {
     };
     const first = await listed({ targets: [PINNED], ...rebuilt });
     expect(first.routine).toEqual([]);
-    expect(first.sighted).toEqual([{ what: digest('c'), seen: '2026-11-10T04:30:00Z' }]);
+    // Each digest by its tag: what the pin holds, and what the tag serves now.
+    expect(first.sighted).toEqual(
+      ['a', 'c'].map((letter) => ({ what: `example/image:2.17.0@${digest(letter)}`, seen: '2026-11-10T04:30:00Z' })),
+    );
     const later = await listed({ targets: [PINNED], ...rebuilt, last: first.sighted }, NOW + 7 * DAY);
     expect(later.routine[0]?.to).toEqual({ kind: 'image', tag: '2.17.0', digest: digest('c') });
     // The digest alone is asked, with the request no registry counts as a pull: no manifest, and no configuration.
@@ -247,26 +242,6 @@ describe('an image’s pin that is behind', () => {
     expect(listing.counts).toMatchObject({ pins: 2, current: 2 });
   });
 
-  it('leaves an image the policy leaves, by its repository’s name, and asks nothing for it', async () => {
-    const leave: Left[] = [
-      { repository: 'all', image: 'example/image', reason: 'Its release moves a definition beside it, by hand.' },
-    ];
-    const {
-      routine: found,
-      asked,
-      listing,
-    } = await listed({
-      targets: [PINNED],
-      ...newer(9),
-      policy: { ...POLICY, leave },
-    });
-    expect(found).toEqual([]);
-    expect(asked).toEqual([]);
-    expect(listing.counts.left).toBe(1);
-    // A package of the same name is another thing.
-    expect(leftAlone({ ...POLICY, leave }, REPOSITORY, { package: 'example/image' }, false)).toBeUndefined();
-  });
-
   it('waits seven days from the day the scan first saw the pin behind the tag', async () => {
     const young = await listed({ targets: [PINNED], ...newer(6) });
     expect(young.routine).toEqual([]);
@@ -285,7 +260,10 @@ describe('an image’s pin that is behind', () => {
     const world = { targets: [PINNED], ...newer(0), waited: undefined };
     const first = await listed(world);
     expect(first.routine).toEqual([]);
-    expect(first.sighted).toEqual([{ what: digest('b'), seen: '2026-11-10T04:30:00Z' }]);
+    expect(first.sighted).toEqual([
+      { what: `example/image:2.17.0@${digest('a')}`, seen: '2026-11-10T04:30:00Z' },
+      { what: `example/image:2.18.1@${digest('b')}`, seen: '2026-11-10T04:30:00Z' },
+    ]);
     // The next days' runs read it back: listed on the seventh day, never before, and the day never moves.
     const second = await listed({ ...world, last: first.sighted }, NOW + 6 * DAY);
     expect(second.routine).toEqual([]);
@@ -391,7 +369,7 @@ describe('an image’s pin that is behind', () => {
     // The digest the fix is at, first seen eight days ago: it has waited, which this run alone could not show.
     const scanned: Sources = {
       ...sources,
-      state: async () => ({ state: stateOf([{ what: digest('d'), seen: ago(8) }]) }),
+      state: async () => ({ state: stateOf([{ what: `example/image:2.18.1@${digest('d')}`, seen: ago(8) }]) }),
       tags: async () => ['2.17.0', '2.18.1'],
       image: async () => ({ Metadata: { ImageConfig: { created: ago(9) } }, Results: [] }),
       served: async (reference) => {
@@ -411,14 +389,7 @@ describe('an image’s pin that is behind', () => {
     const context = { repository: REPOSITORY, app: false, now: NOW };
     const taken = pinsOf(moves(judged.judged, context));
     const before = served.length;
-    const listing = await routine({
-      repository: REPOSITORY,
-      targets: [PINNED],
-      kinds: judged.kinds,
-      policy: POLICY,
-      taken,
-      now: NOW,
-    });
+    const listing = await routine({ targets: [PINNED], kinds: judged.kinds, taken, now: NOW });
     expect(taken.size).toBe(1);
     expect(listing.behind).toEqual([]);
     expect(served.slice(before)).toEqual([]);
@@ -444,7 +415,7 @@ describe('an image’s pin that is behind', () => {
     expect((await listed({ targets: [PINNED], ...newer(8), repository: APP })).routine[0]?.lane).toBe('line');
   });
 
-  it('lists nothing mise pins: k3d’s images move with the toolchain', async () => {
+  it('lists no image k3d brings: its images move with the k3d mise pins', async () => {
     const k3d = image('ghcr.io/k3d-io/k3d-proxy:5.8.3', { kind: 'k3d', file: 'mise.lock', line: 40 });
     const { routine: found, asked } = await listed({
       targets: [k3d],
@@ -878,26 +849,47 @@ describe('a lockfile’s package that is behind', () => {
     });
   });
 
-  it('leaves what the policy leaves: every move of a package, or its majors alone, in a repository or in all', async () => {
-    const leave: Left[] = [
-      { repository: 'all', package: 'example-a', major: true, reason: 'It follows something else.' },
-    ];
-    const within = direct('^1.2.0', '1.2.0', { 'example-a': releases({ '1.2.0': 90, '1.3.0': 9, '2.0.0': 30 }) });
-    expect((await listed({ ...within, policy: { ...POLICY, leave } })).routine).toHaveLength(1);
-    const major = direct('^1.2.0', '1.2.0', { 'example-a': releases({ '1.2.0': 90, '2.0.0': 30 }) });
-    const held = await listed({ ...major, policy: { ...POLICY, leave } });
-    expect(held.routine).toEqual([]);
-    expect(held.listing.counts.left).toBe(1);
-    const whole = {
-      ...POLICY,
-      leave: [{ repository: REPOSITORY, package: 'example-a', reason: 'It moves with its image.' }],
+  it('leaves a library an image it pins brings to the image’s move, and asks nothing for it', async () => {
+    const world = direct('^1.2.0', '1.2.0', {});
+    world.targets = [LOCKFILE, image('mcr.microsoft.com/playwright:v1.2.0-noble')];
+    world.files = {
+      'pnpm-lock.yaml': (world.files?.['pnpm-lock.yaml'] ?? '').replaceAll('example-a', '@playwright/test'),
     };
-    const never = await listed({ ...within, policy: whole });
-    expect(never.routine).toEqual([]);
-    // Another repository's entry leaves nothing here.
-    expect((await listed({ ...within, policy: whole, repository: APP })).routine).toHaveLength(1);
-    expect(leftAlone(whole, REPOSITORY, { package: 'example-b' }, true)).toBeUndefined();
-    expect(leftAlone(whole, REPOSITORY, { image: 'example-a' }, true)).toBeUndefined();
+    world.packages = { '@playwright/test': releases({ '1.2.0': 90, '1.3.0': 9 }) };
+    const { routine: found, asked, listing } = await listed(world);
+    expect(found).toEqual([]);
+    // The image is read for its own move; nothing is asked of npm for the library.
+    expect(asked).toEqual(['tags mcr.microsoft.com/playwright']);
+    expect(listing.counts).toMatchObject({ left: 1 });
+  });
+
+  it('moves `@types/node` within the major of the Node mise.toml pins, and to the next once Node’s moves', async () => {
+    const types = (node: string, version: string): World => ({
+      targets: [LOCKFILE],
+      files: {
+        'mise.toml': `[tools]\nnode = "${node}"\n`,
+        'pnpm-lock.yaml': lockfile(
+          ['  .:', '    devDependencies:', dependency('@types/node', `^${version}`, version), ''].join('\n'),
+          [`@types/node@${version}`],
+        ),
+      },
+      packages: {
+        '@types/node': releases({ '24.19.5': 90, '24.20.1': 30, '25.3.0': 60, '26.1.0': 50, '26.2.4': 20 }),
+      },
+    });
+    // On Node's major, the newest of that major, and never a later one on its own.
+    expect((await listed(types('24.24.0', '24.19.5'))).routine[0]).toMatchObject({
+      to: { kind: 'version', versions: ['24.20.1'] },
+      major: false,
+    });
+    const current = await listed(types('24.24.0', '24.20.1'));
+    expect(current.routine).toEqual([]);
+    expect(current.listing.counts).toMatchObject({ listed: 0, current: 1 });
+    // Once mise.toml pins another major, the newest of that major, as a major, and none between.
+    expect((await listed(types('26.3.0', '24.20.1'))).routine[0]).toMatchObject({
+      to: { kind: 'version', versions: ['26.2.4'] },
+      major: true,
+    });
   });
 
   it('names nothing of it in moves.json, the table, the log or the state', async () => {
@@ -908,9 +900,7 @@ describe('a lockfile’s package that is behind', () => {
     world.packages = { 'example-secret': releases({ '1.2.0': 90, '1.4.0': 8, '1.5.0': 1 }) };
     const { list, sighted, lines, listing, context } = await listed(world);
     const file = movesFile(list, context, '19234567890');
-    const said = [JSON.stringify(file), ...table(file), ...lines, summary(listing, POLICY, { made: 1, kept: 0 })].join(
-      '\n',
-    );
+    const said = [JSON.stringify(file), ...table(file), ...lines, summary(listing, { made: 1, kept: 0 })].join('\n');
     for (const word of ['example-secret', '1.2.0', '1.4.0', '1.5.0', '"line":30']) expect(said).not.toContain(word);
     expect(file.moves).toEqual([
       expect.objectContaining({
@@ -996,48 +986,11 @@ describe('the listing never fails the run', () => {
     expect(faulty.sighted).toEqual(first.sighted);
     expect((await listed({ ...undated, last: faulty.sighted }, NOW + 7 * DAY)).routine).toHaveLength(1);
   });
-  it('lists nothing without the policy’s listing', async () => {
-    const none = await listed({ ...world(), policy: undefined });
-    expect(none.routine).toEqual([]);
-    expect(none.asked).toEqual([]);
-    expect(summary(none.listing, undefined, { made: 0, kept: 0 })).toContain('so none is listed');
-  });
 
   it('says what it read in counts alone', async () => {
     const { listing } = await listed(world());
-    expect(summary(listing, POLICY, { made: 7, kept: 3 })).toBe(
+    expect(summary(listing, { made: 7, kept: 3 })).toBe(
       "Routine moves: 3 pins read, 3 behind and listed, 0 waiting for a release to be 7 days old, 0 left alone, 0 not read. Lookups: 7 made, 3 of them answered from the day's.",
     );
-  });
-});
-
-describe('what the policy leaves alone', () => {
-  it('gives each thing left a repository and a reason', () => {
-    const { leave } = policy.ROUTINE;
-    for (const entry of leave) {
-      expect(['all', ...REPOSITORIES]).toContain(entry.repository);
-      // A package, or an image's repository with neither tag nor digest: one or the other.
-      expect([typeof entry.package, typeof entry.image].sort()).toEqual(['string', 'undefined']);
-      if (entry.package !== undefined) expect(entry.package).toMatch(/^(@[a-z0-9._-]+\/)?[a-z0-9._-]+$/);
-      else expect(entry.image).toMatch(/^[a-z0-9.-]+(\/[a-z0-9._-]+)+$/);
-      expect(entry.reason.trim().length).toBeGreaterThan(20);
-      expect(
-        Object.keys(entry).filter((key) => !['repository', 'package', 'image', 'major', 'reason'].includes(key)),
-      ).toEqual([]);
-      if ('major' in entry) expect(entry.major === true && entry.package !== undefined).toBe(true);
-    }
-    const keys = leave.map((entry) => `${entry.repository} ${entry.package ?? ''} ${entry.image ?? ''}`);
-    expect(new Set(keys).size).toBe(keys.length);
-  });
-
-  it('leaves Node’s types at a major, what Playwright’s image brings, flagd and the agent SDK', () => {
-    for (const repository of REPOSITORIES) {
-      expect(leftAlone(policy.ROUTINE, repository, { package: '@types/node' }, true)).toBeDefined();
-      expect(leftAlone(policy.ROUTINE, repository, { package: '@types/node' }, false)).toBeUndefined();
-      for (const library of ['playwright', 'playwright-core', '@playwright/test', '@anthropic-ai/claude-agent-sdk'])
-        expect(leftAlone(policy.ROUTINE, repository, { package: library }, false)).toBeDefined();
-      // flagd, whose FeatureFlag definition moves with it by hand.
-      expect(leftAlone(policy.ROUTINE, repository, { image: 'ghcr.io/open-feature/flagd' }, false)).toBeDefined();
-    }
   });
 });

@@ -260,7 +260,6 @@ const MOVE = held(
     newToday: count,
     lane: oneOf(LANES),
     lockfile: flag,
-    bench: maybe(only(true)),
     withheld: maybe(strict<Withheld>({ package: text(), from: text(), to: text(), pins: PINS })),
     findings: list(FINDING),
   }),

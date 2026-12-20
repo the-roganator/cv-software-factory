@@ -576,54 +576,6 @@ describe('a chart with fixes within its major and on the next', () => {
   });
 });
 
-describe('a package whose bump waits for a bench run', () => {
-  const SDK = '@anthropic-ai/claude-agent-sdk';
-  const benched = context({ benched: [SDK] });
-  const sdk = (severity: Severity = 'HIGH') =>
-    result({
-      kind: 'lockfile',
-      name: SDK,
-      from: '0.2.10',
-      severity,
-      pin: { file: 'pnpm-lock.yaml', line: 40 },
-      target: { kind: 'version', versions: ['0.2.11'] },
-    });
-
-  it('is an issue of its own, marked for the bench, where its fix clears no Critical', () => {
-    const other = result({
-      kind: 'lockfile',
-      name: 'example-a',
-      from: '1.0.0',
-      pin: { file: 'pnpm-lock.yaml', line: 120 },
-      target: { kind: 'version', versions: ['1.0.1'] },
-    });
-    const list = moves([sdk(), other], benched);
-    const its = list.find((move) => move.name === SDK);
-    expect(its).toMatchObject({ lane: 'issue', bench: true, lockfile: true, deadline: NOW + 4 * DAY });
-    expect(list.find((move) => move.name === 'example-a')).toMatchObject({ lane: 'worker' });
-    expect(list.find((move) => move.name === 'example-a')?.bench).toBeUndefined();
-    const file = movesFile(list, benched);
-    expect(file.totals.lanes).toMatchObject({ issue: 1, worker: 1 });
-    expect(file.moves.find((move) => move.lane === 'issue')).toMatchObject({
-      bench: true,
-      deadline: '2026-11-14T04:30:00Z',
-    });
-    // Any other move is written as it always was, with no key for it.
-    expect(Object.keys(file.moves.find((move) => move.lane === 'worker') ?? {})).not.toContain('bench');
-  });
-
-  it('is a move like any other where its fix clears a Critical, or the policy lists none', () => {
-    expect(moves([sdk('CRITICAL'), sdk()], benched)[0]).toMatchObject({ lane: 'worker' });
-    expect(moves([sdk('CRITICAL')], benched)[0]?.bench).toBeUndefined();
-    expect(moves([sdk()], context())[0]).toMatchObject({ lane: 'worker' });
-    expect(moves([sdk()], context())[0]?.bench).toBeUndefined();
-  });
-
-  it('is the line’s to hold too, in the app’s repository', () => {
-    expect(moves([sdk()], context({ app: true, benched: [SDK] }))[0]).toMatchObject({ lane: 'issue', bench: true });
-  });
-});
-
 describe('a pin’s target, joined', () => {
   it('keeps a fix for each copy of a package in two versions', () => {
     expect(
@@ -702,6 +654,21 @@ describe('a pin that is merely behind', () => {
     expect(moves([result()], context(), others)).toHaveLength(3);
     // Two of one pin are one move.
     expect(moves([], context(), [behind(), behind()])).toHaveLength(1);
+  });
+
+  it('moves within its major first where only the next major clears its results, their deadline on the move', () => {
+    const chart = (version: string, major: boolean) => ({ kind: 'chart' as const, chart: 'loki', version, major });
+    const loki = (severity: Severity) =>
+      result({ kind: 'chart', name: 'loki', from: '18.13.7', severity, due: NOW + DAY, target: chart('22.6.0', true) });
+    const own = behind({ kind: 'chart', name: 'loki', from: '18.13.7', to: chart('18.17.1', false) });
+    const [move, ...rest] = moves([loki('HIGH'), loki('CRITICAL')], context(), [own]);
+    expect(rest).toEqual([]);
+    expect(move).toMatchObject({ to: chart('18.17.1', false), major: false, deadline: NOW + DAY, results: [] });
+    const none = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
+    expect(move?.clears).toEqual(none);
+    expect(move?.forMajor).toEqual({ ...none, HIGH: 1, CRITICAL: 1 });
+    // With nothing newer on its own major, the next major is the move.
+    expect(moves([loki('HIGH')], context())[0]).toMatchObject({ to: chart('22.6.0', true), major: true });
   });
 
   it('says what the pin has that no fix clears, which the move is not known to clear', () => {

@@ -23,6 +23,8 @@ import {
   type MadeGroup,
   MISE_FILES,
   madeByStep,
+  namedBy,
+  namedMark,
   namedStep,
   stepOf,
   strays,
@@ -1229,5 +1231,19 @@ describe('a move the pin step made, whose merge was undone on main', () => {
     await w.pass();
     expect(openPins(repo).map((p) => p.head)).toEqual([LOCK_BRANCH]);
     expect(repo.issues.filter((i) => i.state === 'open')).toEqual([]);
+  });
+});
+
+describe('the mark that names a pull request’s run and moves', () => {
+  it('reads back what it wrote, its names sorted and once each', () => {
+    const body = `Moves.\n\n${namedMark(4021, ['vite', '@scope/pkg', 'vite'])}\n`;
+    expect(namedBy(body)).toEqual({ run: 4021, names: ['@scope/pkg', 'vite'] });
+  });
+
+  it('reads nothing from a description with no mark, a broken one, or one that names no move', () => {
+    expect(namedBy('a pull request of someone’s')).toBeUndefined();
+    expect(namedBy('<!-- factory: pin-moves 12 %5B -->')).toBeUndefined();
+    expect(namedBy(namedMark(12, []))).toBeUndefined();
+    expect(namedBy(undefined)).toBeUndefined();
   });
 });

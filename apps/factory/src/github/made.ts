@@ -39,6 +39,28 @@ export const MADE_FILE = 'pins.sealed';
 export const MADE_VERSION = 1;
 
 /**
+ * The mark in a pin pull request's description that names the scan's run and the moves it carries, by name, URI-encoded
+ * so nothing in a name can end the comment. The review gate makes exactly those moves of that run (scripts/moves.ts).
+ */
+const NAMED = /<!-- factory: pin-moves (\d+) ([A-Za-z0-9%._~!*'()-]*) -->/;
+
+export const namedMark = (run: number, names: readonly string[]): string =>
+  `<!-- factory: pin-moves ${run} ${encodeURIComponent(JSON.stringify([...new Set(names)].sort()))} -->`;
+
+/** The run and the moves a description names, or undefined where it has no mark the App wrote. */
+export function namedBy(body: string | null | undefined): { run: number; names: string[] } | undefined {
+  const [, run, names] = NAMED.exec(body ?? '') ?? [];
+  if (!run || names === undefined) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(decodeURIComponent(names));
+    if (!Array.isArray(parsed) || !parsed.every((name) => typeof name === 'string') || !parsed.length) return undefined;
+    return { run: Number(run), names: parsed };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * One group of moves the scan made: those that write the same files, are named `major` or not alike, and are routine
  * updates or not alike.
  */

@@ -367,6 +367,11 @@ export class Simulation {
     return this.acts.review(repo, number, event, body);
   }
 
+  /** A repository variable set as Martin (`gh variable set`): W1's switches of the title check that fails on purpose. */
+  setVariable(repo: string, name: string, value: string): Promise<void> {
+    return this.acts.setVariable(repo, name, value);
+  }
+
   /** A merged move put back on `main`, as Martin reverting its merge (27, 34). */
   revertOnMain(repo: string, merge: string): Promise<string> {
     return this.acts.revertOnMain(repo, merge);

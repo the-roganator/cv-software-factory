@@ -152,6 +152,24 @@ export class Acts {
     await this.api('martin', 'POST', `repos/${repo}/actions/workflows/${workflow}/dispatches`, { ref, inputs });
   }
 
+  /**
+   * A repository variable set as Martin, as `gh variable set` does: made, or changed where it is already set. The
+   * harness's `confirm.sh` sets W1's and W2's this way before their run (`harness.ts variables`).
+   */
+  async setVariable(repo: string, name: string, value: string): Promise<void> {
+    const listed = (await this.api('martin', 'GET', `repos/${repo}/actions/variables?per_page=100`)) as {
+      variables: { name: string }[];
+    };
+    if (listed.variables.some((v) => v.name === name))
+      await this.api('martin', 'PATCH', `repos/${repo}/actions/variables/${name}`, { name, value });
+    else await this.api('martin', 'POST', `repos/${repo}/actions/variables`, { name, value });
+  }
+
+  /** A repository variable deleted as Martin, as `gh variable delete`, and as `confirm.sh` clears W1's after its run. */
+  async deleteVariable(repo: string, name: string): Promise<void> {
+    await this.api('martin', 'DELETE', `repos/${repo}/actions/variables/${name}`);
+  }
+
   /** A comment on a pull request or an issue, as a login: `@dependabot recreate`, as the harness's reset asks. */
   async comment(login: Login, repo: string, number: number, body: string): Promise<void> {
     await this.api(login, 'POST', `repos/${repo}/issues/${number}/comments`, { body });

@@ -20,13 +20,13 @@ describe("Dependabot's edits", () => {
     list: (folder: string) => Object.keys(files).filter((f) => f.startsWith(`${folder}/`)),
   });
 
-  it('moves an image wherever a file names it, by its tag and digest', () => {
+  it('moves an image wherever a file names it by its tag and digest, and leaves its bare name', () => {
     const edit = imageEdit(['deploy/base/postgres/statefulset.yaml'], 'postgres', POSTGRES_NEXT);
     const files = {
-      'deploy/base/postgres/statefulset.yaml': `      - image: ${POSTGRES}\n        name: postgres-exporter\n`,
+      'deploy/base/postgres/statefulset.yaml': `  serviceName: postgres\n      - name: postgres\n        image: ${POSTGRES}\n        name: postgres-exporter\n`,
     };
     expect(edit(tree(files))).toEqual({
-      'deploy/base/postgres/statefulset.yaml': `      - image: ${POSTGRES_NEXT}\n        name: postgres-exporter\n`,
+      'deploy/base/postgres/statefulset.yaml': `  serviceName: postgres\n      - name: postgres\n        image: ${POSTGRES_NEXT}\n        name: postgres-exporter\n`,
     });
   });
 
@@ -182,5 +182,44 @@ describe('Dependabot', () => {
     await dependabot.look();
     expect(pull?.head.sha).not.toBe(first);
     expect(dependabot.did.map((d) => d.what)).toEqual(['opened', 'updated']);
+  });
+
+  it('keeps one on a base from before main as it is: opened once, never brought up to main, closed or remade', async () => {
+    github = new FakeGitHub();
+    const loop = new EventLoop(new VirtualClock('2026-12-19T00:00:00Z'));
+    const old = github.init(FACTORY, { 'Dockerfile.browser': 'FROM playwright:v1.64.0\n', 'README.md': 'factory' });
+    const main = await github.commit(FACTORY, { 'Dockerfile.browser': 'FROM playwright:v1.65.0\n' }, 'chore: a move');
+    const dependabot = new Dependabot({ github, loop });
+    let asked = 0;
+    dependabot.keep({
+      repo: FACTORY,
+      branch: 'dependabot/multi-ecosystem/playwright-abc',
+      title: 'chore(deps): bump the "playwright" group with 2 updates across multiple ecosystems',
+      base: () => {
+        asked += 1;
+        return old;
+      },
+      edit: (tree) => ({ 'Dockerfile.browser': (tree.read('Dockerfile.browser') ?? '').replace('v1.64.0', 'v1.64.1') }),
+    });
+    dependabot.start();
+    await loop.advance(MINUTE);
+    const [pull] = pullsBy(FACTORY);
+    const head = pull?.head.sha ?? '';
+    const gitDir = github.gitDir(FACTORY);
+    expect(refOf(gitDir, `${head}^`)).toBe(old);
+    expect(show(gitDir, head, 'Dockerfile.browser')).toBe('FROM playwright:v1.64.1\n');
+    // main moves on, and even comes to have its version: it is neither brought up to main nor closed.
+    await github.commit(FACTORY, { 'Dockerfile.browser': 'FROM playwright:v1.64.1\n' }, 'chore: back');
+    github.comment(FACTORY, pull?.number ?? 0, '@dependabot recreate');
+    await loop.advance(2 * MINUTE);
+    await dependabot.look();
+    expect(pull).toMatchObject({ state: 'open', head: { sha: head } });
+    expect(refOf(gitDir, 'refs/heads/main')).not.toBe(main);
+    // Closed by anyone, it is not opened again.
+    github.close(FACTORY, pull?.number ?? 0, 'martin');
+    await dependabot.look();
+    expect(pullsBy(FACTORY)).toHaveLength(1);
+    expect(asked).toBe(1);
+    expect(dependabot.did.map((d) => d.what)).toEqual(['opened']);
   });
 });

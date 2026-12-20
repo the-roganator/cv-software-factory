@@ -41,6 +41,11 @@ for it (`world/record.ts`, into the state folder's `sim/worlds/<factory>-<app>/`
 folder's `sim/runs/<id>/`: its verdict lines, its `state.json` (the harness's shape), every workflow run's log and the
 workers' logs; a campaign given a `root` keeps its bare repositories and every job's files there too.
 
+Whether the simulation fails on a fault it should catch is `mutants.ts`'s, by hand: each patch of `mutants/` is a
+fault put in the code under test on purpose (a past fix put back, a guard taken out), with the tests that must fail on
+it; `node mutants.ts [--jobs <n>] [<mutant>...]` runs each on top of the code under test (`SIM_MUTANT`) through
+`scenarios/only.test.ts` (`SIM_ONLY`, a few tests by id), and says whether each was caught. `--list` names them.
+
 A test alone takes four to six minutes of real time, the most of it the scans and pin steps, which run for real; the
 whole factory campaign (`factory-campaign.test.ts`, every factory test a harness run has by default that the
 simulation proves) about twelve, where the harness takes hours. `make sim` runs every scenario file side by side.

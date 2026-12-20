@@ -447,7 +447,7 @@ describe('one pin with several targets', () => {
   });
 });
 
-describe('a chart whose move within its major would leave worse than it clears', () => {
+describe('a chart with fixes within its major and on the next', () => {
   type Side = Partial<Record<Severity, number>>;
   const counts = (side: Side = {}) => ({ CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0, ...side });
   /** A chart's results: so many of each severity fixed at each release, the release a major or not. */
@@ -485,22 +485,7 @@ describe('a chart whose move within its major would leave worse than it clears',
     expect(wait.leaves).toEqual(move.forMajor ?? counts());
   };
 
-  it('is the major for grafana: Lows cleared, Highs left', () => {
-    const made = both(
-      pinned('grafana', '13.2.7', [
-        { version: '13.7.0', major: false, has: { LOW: 3 } },
-        { version: '14.6.0', major: true, has: { HIGH: 16, MEDIUM: 25, LOW: 1 } },
-      ]),
-    );
-    expect(made.move).toMatchObject({ to: { kind: 'chart', version: '14.6.0', major: true }, major: true });
-    expect(made.move.clears).toEqual(counts({ HIGH: 16, MEDIUM: 25, LOW: 4 }));
-    expect(made.move.leaves).toEqual(counts());
-    expect(made.move.forMajor).toBeUndefined();
-    expect(made.move.results).toHaveLength(45);
-    agree(made);
-  });
-
-  it('stays within the major for prometheus: Highs cleared, Highs left, however many', () => {
+  it('moves within its major first, whatever the major would clear', () => {
     const made = both(
       pinned('prometheus', '29.35.0', [
         { version: '29.49.0', major: false, has: { HIGH: 17, MEDIUM: 48, LOW: 7 } },
@@ -512,15 +497,6 @@ describe('a chart whose move within its major would leave worse than it clears',
     expect(made.move.leaves).toEqual(counts({ HIGH: 13, MEDIUM: 27, LOW: 4 }));
     expect(made.move.forMajor).toEqual(made.move.leaves);
     agree(made);
-    // One High cleared and a hundred left is the same: the worst of each side, never how many.
-    const few = both(
-      pinned('prometheus', '29.35.0', [
-        { version: '29.49.0', major: false, has: { HIGH: 1 } },
-        { version: '30.0.1', major: true, has: { HIGH: 100 } },
-      ]),
-    );
-    expect(few.move).toMatchObject({ to: { version: '29.49.0' }, major: false });
-    agree(few);
   });
 
   it('is the major for loki, which has no fix within its major', () => {
@@ -530,22 +506,10 @@ describe('a chart whose move within its major would leave worse than it clears',
     agree(made);
   });
 
-  it('is the major where a Critical is left and the worst cleared is a High', () => {
-    const made = both(
-      pinned('grafana', '13.2.7', [
-        { version: '13.7.0', major: false, has: { HIGH: 9, LOW: 2 } },
-        { version: '14.6.0', major: true, has: { CRITICAL: 1 } },
-      ]),
-    );
-    expect(made.move).toMatchObject({ to: { version: '14.6.0', major: true }, major: true });
-    expect(made.move.clears).toEqual(counts({ CRITICAL: 1, HIGH: 9, LOW: 2 }));
-    agree(made);
-  });
-
-  it('stays within the major where the worst of each side is the same, or the worse is cleared', () => {
+  it('stays within the major where the major alone clears worse', () => {
     for (const [cleared, left] of [
-      [{ CRITICAL: 1 }, { CRITICAL: 4 }],
-      [{ MEDIUM: 1 }, { MEDIUM: 2, LOW: 9 }],
+      [{ LOW: 3 }, { HIGH: 16, MEDIUM: 25 }],
+      [{ HIGH: 9, LOW: 2 }, { CRITICAL: 1 }],
       [{ HIGH: 1 }, { MEDIUM: 30 }],
       [{ LOW: 1 }, { UNKNOWN: 3 }],
     ] as [Side, Side][]) {
@@ -592,15 +556,6 @@ describe('a chart whose move within its major would leave worse than it clears',
     expect(made.move.clears).toEqual(counts({ LOW: 3 }));
     expect(made.move.forMajor).toEqual(counts({ LOW: 1 }));
     agree(made);
-    // An excepted Critical cleared within the major is no reason to stay there.
-    const cleared = pinned('grafana', '13.2.7', [
-      { version: '13.7.0', major: false, has: { CRITICAL: 1, LOW: 3 } },
-      { version: '14.6.0', major: true, has: { HIGH: 2 } },
-    ]).map((each) => ({ ...each, excepted: each.severity === 'CRITICAL' }));
-    const major = both(cleared);
-    expect(major.move).toMatchObject({ to: { version: '14.6.0', major: true }, major: true });
-    expect(major.move.clears).toEqual(counts({ HIGH: 2, LOW: 3 }));
-    agree(major);
   });
 
   it('leaves a package within its major, whatever its major would clear', () => {
@@ -983,41 +938,6 @@ describe('the pins that wait', () => {
     const major = waiting(results.slice(0, 1), held.slice(0, 1)).map(publicWaiting);
     expect(major[0]).toMatchObject({ to: 'chart prometheus 30.0.1 (a major)', clears: { CRITICAL: 0, HIGH: 1 } });
     expect(major[0]?.leaves).toEqual({ CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 });
-  });
-
-  it('names a routine update that waits for its content after the fixes, and never a lockfile’s', () => {
-    const routine = {
-      kind: 'third-party' as const,
-      pins: [{ file: 'deploy/z.yaml', line: 2 }],
-      to: TARGET,
-      until: NOW,
-    };
-    const list = waiting(
-      [waits()],
-      [content],
-      [
-        { ...routine, name: 'example/zeta', from: '1.0.0' },
-        { ...routine, name: 'example/alpha', from: '1.0.0' },
-        { ...routine, kind: 'lockfile', name: 'left-pad', from: '1.0.0' },
-      ],
-    ).map(publicWaiting);
-    expect(list.map((each) => [each.name, each.routine])).toEqual([
-      ['example/image', undefined],
-      ['example/alpha', true],
-      ['example/zeta', true],
-    ]);
-    expect(list[1]).toEqual({
-      name: 'example/alpha',
-      pins: [{ file: 'deploy/z.yaml', line: 2 }],
-      from: '1.0.0',
-      lockfile: false,
-      why: 'content',
-      to: `image 2.18.0@${DIGEST}`,
-      until: '2026-11-10T04:30:00Z',
-      clears: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
-      leaves: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
-      routine: true,
-    });
   });
 
   it('has a lockfile’s fix that waits, named by its file alone as its move would be, and leaves it out of moves.json', () => {

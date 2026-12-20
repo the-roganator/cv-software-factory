@@ -6,87 +6,89 @@ import { waited } from '../../../src/vulnerabilities/kinds/wait.ts';
 import { comparison } from '../../../src/vulnerabilities/kinds/worth.ts';
 import type { Finding } from '../../../src/vulnerabilities/sarif.ts';
 import type { ReadTarget } from '../../../src/vulnerabilities/scan.ts';
-import { ago, DAY, digest, finding, imageTarget, NOW, reading, updated, type World } from './reading.ts';
+import type { StateSeen } from '../../../src/vulnerabilities/state.ts';
+import { ago, DAY, digest, finding, imageTarget, NOW, reading, sighted, updated, type World } from './reading.ts';
 
-/** An image (kinds/image.ts), on its registry's tags and Trivy's reading of each candidate. */
+/** An image (kinds/image.ts), on its registry's tags and digests, the scan's first sights, and Trivy's reading. */
 const PIN = `postgres:18.6@${digest('a')}`;
 const TARGET = imageTarget(PIN);
 const HIGH = finding(PIN, 'CVE-2099-1');
 const MEDIUM = finding(PIN, 'CVE-2099-2', 'MEDIUM', { package: 'zlib' });
+const SLACK = 2 * 3_600_000;
 const made = (
   world: World,
   findings: Finding[] = [HIGH, MEDIUM],
   targets: ReadTarget[] = [TARGET],
   /** The day the Node the image runs was released: 0 where it brings none, nothing where mise may not install it. */
   brought: () => number | undefined = () => 0,
+  last: StateSeen[] = [],
+  now = NOW,
 ) => {
   const read = reading(world);
+  const seen = sighted(last, now);
   const compare = comparison(findings, targets, new Set());
   const node = { brought: async () => brought() };
-  return { ...read, kind: images({ ...read, compare, now: NOW }, node) };
+  return { ...read, seen, kind: images({ ...read, compare, sightings: seen, now }, node) };
 };
-const TAGS = { postgres: ['18.5', '18.6', '18.7', '18.8', '19.0'] };
+/** The scan's first sight of each digest, the days ago given. */
+const seenAgo = (days: number, ...letters: string[]) =>
+  letters.map((letter) => ({ what: digest(letter), seen: ago(days) }));
+/** Postgres's 18 line, the pin's own tag serving what it holds. */
+const LINE = (more: Record<string, string> = {}): World => ({
+  tags: { postgres: ['18.5', '18.6', '18.7', '18.8', '19.0'] },
+  digests: { 'postgres:18.6': digest('a'), 'postgres:18.7': digest('c'), 'postgres:18.8': digest('b'), ...more },
+});
 
 describe('an image', () => {
-  it('is fixed by the newest tag on its line that has not the finding, at the digest it serves', async () => {
-    const { kind, asked } = made({
-      tags: TAGS,
-      images: { 'postgres:18.8': { created: ago(4), has: ['zlib CVE-2099-2 MEDIUM'] } },
-      digests: { 'postgres:18.8': digest('b') },
-    });
-    expect(await kind.fix(HIGH, TARGET)).toEqual({
-      release: {
-        target: { kind: 'image', tag: '18.8', digest: digest('b') },
-        sighted: true,
-        brings: 0,
-      },
-    });
-    // What the newest still has is no fix of it there, and no other tag is scanned for it.
-    expect(await kind.fix(MEDIUM, TARGET)).toBeUndefined();
-    expect(asked).toEqual(['tags postgres', 'image postgres:18.8', 'digest postgres:18.8']);
+  it('pinned by its digest alone has no line, and asks its registry nothing', async () => {
+    const bare = imageTarget(`postgres@${digest('a')}`);
+    const { kind, asked } = made(LINE(), [HIGH], [bare]);
+    expect([await kind.fix(HIGH, bare), asked]).toEqual([undefined, []]);
   });
 
-  it('takes the newest below it on the line that is better than the pin, where the newest is no better', async () => {
-    const { kind } = made({
-      tags: TAGS,
-      images: {
-        'postgres:18.8': { created: ago(1), has: ['openssl CVE-2099-1', 'zlib CVE-2099-2 MEDIUM'] },
-        'postgres:18.7': { created: ago(9), has: ['zlib CVE-2099-2 MEDIUM'] },
-      },
-      digests: { 'postgres:18.7': digest('c') },
+  it('is fixed by its target, the newest tag on its line that has waited, at the digest it serves, alone scanned', async () => {
+    const { kind, asked } = made(
+      { ...LINE(), images: { 'postgres:18.8': { created: ago(4), has: ['zlib CVE-2099-2 MEDIUM'] } } },
+      [HIGH, MEDIUM],
+      [TARGET],
+      () => 0,
+      seenAgo(8, 'b', 'c'),
+    );
+    expect(await kind.fix(HIGH, TARGET)).toEqual({
+      release: { target: { kind: 'image', tag: '18.8', digest: digest('b') }, day: Date.parse(ago(8)) - SLACK },
     });
-    expect(await kind.fix(HIGH, TARGET)).toMatchObject({ release: { target: { kind: 'image', tag: '18.7' } } });
+    // What the target still has is no fix of it there, and no other tag is scanned for it.
+    expect(await kind.fix(MEDIUM, TARGET)).toBeUndefined();
+    expect(asked).toEqual(['tags postgres', 'digest postgres:18.8', 'image postgres:18.8']);
+  });
+
+  it('is fixed by the oldest younger tag that clears it, dated by first sight whatever the image says', async () => {
+    const { kind } = made({
+      ...LINE(),
+      images: {
+        'postgres:18.7': { created: ago(400), has: ['openssl CVE-2099-1'] },
+        'postgres:18.8': { created: ago(400), has: ['zlib CVE-2099-2 MEDIUM'] },
+      },
+    });
+    expect(await kind.fix(HIGH, TARGET)).toEqual({
+      release: { target: { kind: 'image', tag: '18.8', digest: digest('b') }, day: NOW - SLACK },
+    });
   });
 
   it('refuses releases that have not the finding and are no better than the pin, by the pin’s name', async () => {
     const { kind } = made({
+      ...LINE(),
       tags: { postgres: ['18.6', '18.7'] },
       images: { 'postgres:18.7': { created: ago(9), has: ['curl CVE-2099-9', 'zlib CVE-2099-2 MEDIUM'] } },
     });
     expect(await kind.fix(HIGH, TARGET)).toEqual({ refused: 'postgres 18.6' });
   });
 
-  it('counts an image that gives no time it was made from the scan’s first sight, as any other', async () => {
-    const { kind, said } = made({
-      tags: TAGS,
-      images: { 'postgres:18.8': {} },
-      digests: { 'postgres:18.8': digest('b') },
-    });
-    expect(await kind.fix(HIGH, TARGET)).toEqual({
-      release: { target: { kind: 'image', tag: '18.8', digest: digest('b') }, sighted: true, brings: 0 },
-    });
-    expect(said).toEqual([]);
-  });
-
-  it('brings the Node it runs, and is no fix while that Node is one mise may not install', async () => {
-    const world = {
-      tags: TAGS,
-      images: { 'postgres:18.8': { created: ago(4) } },
-      digests: { 'postgres:18.8': digest('b') },
-    };
-    const brings = made(world, [HIGH], [TARGET], () => Date.parse(ago(2)));
-    expect(await brings.kind.fix(HIGH, TARGET)).toMatchObject({ release: { brings: Date.parse(ago(2)) } });
-    const none = made(world, [HIGH], [TARGET], () => undefined);
+  it('waits for the Node it brings as well, and is never moved to one that runs a Node mise may not install', async () => {
+    const world = { ...LINE(), tags: { postgres: ['18.6', '18.8'] }, images: { 'postgres:18.8': { created: ago(4) } } };
+    const brings = made(world, [HIGH], [TARGET], () => Date.parse(ago(2)), seenAgo(8, 'b'));
+    expect(await brings.kind.fix(HIGH, TARGET)).toMatchObject({ release: { day: Date.parse(ago(2)) } });
+    const none = made(world, [HIGH], [TARGET], () => undefined, seenAgo(8, 'b'));
     expect(await none.kind.fix(HIGH, TARGET)).toBeUndefined();
   });
 
@@ -95,7 +97,10 @@ describe('an image', () => {
     const [target, found] = [imageTarget(pin), finding(pin, 'CVE-2099-1')];
     const built = ago(UNBUILT_DAYS + 30);
     const { kind } = made(
-      { images: { 'example/app:stable': { created: built, has: ['openssl CVE-2099-1'] } } },
+      {
+        digests: { 'example/app:stable': digest('a') },
+        images: { 'example/app:stable': { created: built, has: ['openssl CVE-2099-1'] } },
+      },
       [found],
       [target],
     );
@@ -144,7 +149,7 @@ describe('an image', () => {
   });
 
   it('says a kept fix is gone once its tag is no longer listed, or its digest no longer served', async () => {
-    const { kind } = made({ tags: TAGS, digests: { [`postgres@${digest('b')}`]: digest('b') } });
+    const { kind } = made({ ...LINE(), digests: { [`postgres@${digest('b')}`]: digest('b') } });
     expect(await kind.gone({ tag: '18.8', digest: digest('b') }, TARGET)).toBeUndefined();
     expect(await kind.gone({ tag: '18.9', digest: digest('b') }, TARGET)).toEqual({
       name: 'postgres:18.9',
@@ -154,28 +159,32 @@ describe('an image', () => {
 });
 
 describe('an image that is merely behind', () => {
-  const served = (letter: string): World => ({ tags: TAGS, digests: { 'postgres:18.8': digest(letter) } });
-  const on = (given: World, last?: Parameters<typeof updated>[2], brought?: () => number | undefined) =>
-    updated(made(given, [], [TARGET], brought).kind.updates, [TARGET], last);
+  const served = (letter: string): World => ({
+    tags: { postgres: ['18.6', '18.8'] },
+    digests: { 'postgres:18.6': digest('a'), 'postgres:18.8': digest(letter) },
+  });
+  /** The pin's listing at a time, over the first sights given. */
+  const on = (given: World, last: StateSeen[] = [], now = NOW, brought?: () => number | undefined) =>
+    updated(made(given, [], [TARGET], brought, last, now).kind.updates, [TARGET], { now });
+  /** The first sights a day's listing keeps for the next. */
+  const keeps = async (given: World) => {
+    const today = made(given, [], [TARGET]);
+    await updated(today.kind.updates, [TARGET]);
+    return today.seen.kept(false);
+  };
 
-  it('waits from the day the scan first saw the pin behind the tag, and lists at the digest that has waited', async () => {
+  it('waits from the day the scan first saw the digest its tag serves, and lists at it once that has waited', async () => {
     const first = await on(served('b'));
     expect(first.outcomes).toEqual(['waiting']);
     expect(first.pins).toMatchObject([{ name: 'postgres', from: '18.6', held: [digest('a')], parts: [PIN] }]);
-    const later = await on(served('b'), { last: first.records, now: NOW + 7 * DAY });
+    const later = await on(served('b'), await keeps(served('b')), NOW + 7 * DAY);
     expect(later.behind).toMatchObject([{ name: 'postgres', to: { kind: 'image', tag: '18.8', digest: digest('b') } }]);
   });
 
-  it('lists a tag pushed again at what waited, and says a pin waits where only its content has not', async () => {
-    const first = await on(served('b'));
-    // The tag has waited its days and serves another digest today: the move is to the one that waited them.
-    const pushed = await on(
-      { ...served('c'), digests: { 'postgres:18.8': digest('c'), [`postgres@${digest('b')}`]: digest('b') } },
-      { last: first.records, now: NOW + 7 * DAY },
-    );
-    expect(pushed.behind.map((each) => each.to)).toEqual([{ kind: 'image', tag: '18.8', digest: digest('b') }]);
-    // A tag seen today for the first time, though the scan has long known the pin: nothing has waited.
-    expect(first.waits).toBeUndefined();
+  it('starts a tag’s wait again where it is pushed again: its older digest stands in for nothing', async () => {
+    const pushed = await on(served('e'), await keeps(served('b')), NOW + 7 * DAY);
+    expect(pushed.outcomes).toEqual(['waiting']);
+    expect(pushed.behind).toEqual([]);
   });
 
   it('is current while its own tag serves what it holds, and behind once that tag is pushed again', async () => {
@@ -188,10 +197,7 @@ describe('an image that is merely behind', () => {
   });
 
   it('is never listed while the Node it brings is one mise may not install', async () => {
-    const first = await on(served('b'));
-    const later = await on(served('b'), { last: first.records, now: NOW + 7 * DAY }, () => undefined);
-    expect(later.outcomes).toEqual(['waiting']);
-    expect(later.behind).toEqual([]);
+    expect((await on(served('b'), seenAgo(8, 'b'), NOW, () => undefined)).behind).toEqual([]);
   });
 
   it('is no pin of an image’s where the image is ours, has no tag, or is k3s’s or mise’s', () => {
@@ -233,23 +239,21 @@ describe('an image that is one release with a library', () => {
     files: lockfile('1.66.0'),
     tags: { [IMAGE]: ['v1.66.0-noble', 'v1.66.1-noble'] },
     images: { [NEWER]: { created: ago(30) } },
-    digests: { [NEWER]: digest('b') },
+    digests: { [NEWER]: digest('b'), [`${IMAGE}:v1.66.0-noble`]: digest('a') },
     ...more,
   });
+  /** The scan first saw the newer tag's digest eight days ago: the image itself has waited. */
+  const SEEN = seenAgo(8, 'b');
   const fixed = (given: World, brought?: () => number | undefined) =>
-    made(given, [critical, medium], [target], brought);
+    made(given, [critical, medium], [target], brought, SEEN);
   /** The day a fix found for the Critical is installable: seven days from what it brings. */
   const installable = (found: Found | undefined) => {
     return waited([found]).at[0] ?? Number.NaN;
   };
   const hoursAgo = (hours: number) => new Date(NOW - hours * 3_600_000).toISOString();
-  const brings = (day: string) => ({ release: { target: { tag: 'v1.66.1-noble' }, brings: Date.parse(day) } });
-  /** The routine update of the pin the day its tag and its content have waited, the scan having seen both at `NOW`. */
-  const behind = async (given: World, brought?: () => number | undefined) => {
-    const first = await updated(made(given, [], [target]).kind.updates, [target]);
-    const kept = { last: first.records, now: NOW + 7 * DAY };
-    return updated(made(given, [], [target], brought).kind.updates, [target], kept);
-  };
+  const brings = (day: string) => ({ release: { target: { tag: 'v1.66.1-noble' }, day: Date.parse(day) } });
+  /** The routine update of the pin, the image itself having waited. */
+  const behind = (given: World) => updated(made(given, [], [target], undefined, SEEN).kind.updates, [target]);
 
   it('brings that release of its library, and is no fix until npm has had it seven days', async () => {
     // Published eleven hours before the scan: a Critical's fix waits seven days from then, whatever the image's own.
@@ -270,11 +274,11 @@ describe('an image that is one release with a library', () => {
   });
 
   it('is not listed as merely behind until npm has had its library seven days', async () => {
-    // The tag and its content have waited their seven days; the library came out a day before the scan.
-    const young = await behind(world({ published: npm(ago(-6)) }));
+    // The image has waited its seven days; the library came out eleven hours before the scan.
+    const young = await behind(world({ published: npm(hoursAgo(11)) }));
     expect(young.outcomes).toEqual(['waiting']);
     expect(young.behind).toEqual([]);
-    const old = await behind(world({ published: npm(ago(1)) }));
+    const old = await behind(world({ published: npm(ago(8)) }));
     expect(old.behind).toMatchObject([
       { name: IMAGE, to: { kind: 'image', tag: 'v1.66.1-noble', digest: digest('b') } },
     ]);
@@ -295,7 +299,7 @@ describe('an image that is one release with a library', () => {
   it('brings no library where the lockfile resolves none of it, or holds it at that release already', async () => {
     for (const files of [lockfile(), lockfile('1.66.1'), {}]) {
       const { kind, asked, said } = fixed(world({ files }));
-      expect(await kind.fix(critical, target)).toMatchObject({ release: { brings: 0 } });
+      expect(await kind.fix(critical, target)).toMatchObject({ release: { day: Date.parse(ago(8)) - SLACK } });
       expect(asked.filter((each) => each.startsWith('versions'))).toEqual([]);
       expect(said).toEqual([]);
     }
@@ -309,16 +313,18 @@ describe('an image that is one release with a library', () => {
     expect(await kind.fix(critical, target)).toBeUndefined();
     expect(await kind.fix(medium, target)).toBeUndefined();
     expect(said).toEqual([warning]);
-    const routine = await behind(world({ published: partly }));
-    expect(routine.outcomes).toEqual(['waiting']);
-    expect(routine.behind).toEqual([]);
+    expect((await behind(world({ published: partly }))).behind).toEqual([]);
   });
 
   it('is never moved to a tag that names no release of its library', async () => {
     const pin = `${IMAGE}:noble@${digest('a')}`;
     const [named, found] = [imageTarget(pin), finding(pin, 'CVE-2099-1')];
-    const given = { images: { [`${IMAGE}:noble`]: { created: ago(30) } }, published: npm(ago(9)) };
-    const { kind, said } = made(given, [found], [named]);
+    const given = {
+      digests: { [`${IMAGE}:noble`]: digest('b') },
+      images: { [`${IMAGE}:noble`]: { created: ago(30) } },
+      published: npm(ago(9)),
+    };
+    const { kind, said } = made(given, [found], [named], undefined, SEEN);
     expect(await kind.fix(found, named)).toBeUndefined();
     expect(said).toEqual([
       `::warning::${IMAGE}:noble names no release of its library the scan can read: no fix to count from.`,

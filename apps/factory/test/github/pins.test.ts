@@ -636,7 +636,7 @@ describe('the pin watch’s issues', () => {
     ]);
     const workflow = repo.issues.find((i) => i.title.startsWith('Move example-cd'));
     expect(workflow?.body).toContain(
-      'A workflow pins it, and the App writes no workflow: move it in a pull request of your own, when you choose to. Nothing is due.',
+      'A workflow pins it, and the App writes no workflow: move it in a pull request of your own.',
     );
     expect(workflow?.body).toContain(
       '**A routine update** A newer release, with no advisory behind it and no deadline.',
@@ -1184,10 +1184,9 @@ describe('one pull request for the day’s moves at one file', () => {
     const pull = openPins(repo).find((p) => p.head === held);
     expect(pull?.title).toBe('chore(pin): move kyverno to 4.0.0');
     expect(pull?.body).toContain(
-      'It crosses a major, with no advisory behind it, so the review gate passes it as `major` when it is exactly the scan’s moves.',
+      'It crosses a major and clears no Critical by Trivy’s own rating, so the review gate passes it as `major` when it is exactly the scan’s moves.',
     );
     expect(pull?.body).toContain('at Lights-out; at any other level it waits for you');
-    expect(pull?.body).not.toContain('clears no Critical');
     expect(await gate(repo, held, moves)).toMatchObject({ rule: 'major' });
     expect(await gate(repo, BRANCH, moves)).toMatchObject({ rule: 'move' });
   });
@@ -1204,7 +1203,6 @@ describe('one pull request for the day’s moves at one file', () => {
     until: '2026-11-12T04:15:00Z',
     clears: NONE,
     leaves: NONE,
-    routine: true,
     findings: [],
     ...over,
   });
@@ -1254,7 +1252,7 @@ describe('one pull request for the day’s moves at one file', () => {
     const w = harness(repo, () => read);
     await w.pass();
     const [pull] = openPins(repo);
-    const refused = waits({ why: 'no-better', to: undefined, until: undefined, routine: undefined });
+    const refused = waits({ why: 'no-better', to: undefined, until: undefined });
     read = { ...day(scanned, [], 42_000_000_102), waiting: [{ ...refused, clears: { ...NONE, HIGH: 1 } }] };
     await w.pass();
     expect(pull?.state).toBe('closed');
@@ -1269,7 +1267,7 @@ describe('one pull request for the day’s moves at one file', () => {
     const repo = new FakeRepo(files());
     const scanned = repo.main;
     const critical = { ...NONE, CRITICAL: 1 };
-    const young = waits({ routine: undefined, clears: critical, deadline: '2026-11-14T04:15:00Z' });
+    const young = waits({ clears: critical, deadline: '2026-11-14T04:15:00Z' });
     let read: Moves = { ...day(scanned, [], 42_000_000_102), waiting: [young] };
     const w = harness(repo, () => read);
     await w.pass();
@@ -1305,7 +1303,6 @@ describe('one pull request for the day’s moves at one file', () => {
           from: '',
           lockfile: true,
           to: undefined,
-          routine: undefined,
           clears: { ...NONE, CRITICAL: 1 },
           withheld: { package: 'secret-pkg', from: '1.0.0', to: 'version 1.0.1', pins: [] },
           mark: 'abcdef012345',

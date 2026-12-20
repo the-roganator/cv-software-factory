@@ -2,9 +2,8 @@
  * What the scan keeps between runs: each finding's first-seen day, its fix and the day that became installable, and the
  * day's moves whole (read-moves.ts's `SealedDay`), in one sealed file on the run, the artifact `state` (ADR 0026). The
  * next scan reads it for its clocks, and everyone who acts on a move reads the moves from it alone: `moves.json` is
- * their public view. It also keeps the day the scan first saw each image's digest and each chart's version a move
- * could list at (`StateSeen`), which only it can: no move lists at content the scan has known for less than
- * its days (`settle`, `contentWaits`), and a run with no state to read starts that wait.
+ * their public view. It also keeps the day the scan first saw each image's digest and chart's version (`StateSeen`),
+ * which only it can: their wait counts from it, and a run with no state to read starts it.
  *
  * The repository is public and so are its runs' artifacts, so the file is sealed with the repository's key (AES-256-GCM
  * over the gzipped JSON), which the scan's job takes from an environment only `main` may use, and the worker from its
@@ -23,15 +22,12 @@
  */
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { waitDays } from '../../../../policy/vulnerabilities.ts';
 import { type Retry, retried } from '../gates/retry.ts';
-import { dayText, type Fix, readTarget, type Target, targetText } from './fixes.ts';
-import type { Pin } from './moves.ts';
+import { dayText, type Fix, readTarget, targetText } from './fixes.ts';
 import {
   check,
   count,
   DAY,
-  flag,
   held,
   list,
   maybe,
@@ -43,15 +39,13 @@ import {
   strict,
   TARGET,
   text,
-  whole,
 } from './read-moves.ts';
-import { DIGEST } from './reference.ts';
 import { SEVERITIES, type Severity } from './sarif.ts';
 import { PULL_WAITS } from './scan.ts';
 import { ZipError, zipEntry } from './zip.ts';
 
 /** The state's shape: a reader refuses a version it does not know. */
-export const STATE_VERSION = 2;
+export const STATE_VERSION = 3;
 /** The artifact, and the file in it. */
 export const STATE_ARTIFACT = 'state';
 export const STATE_FILE = 'state.sealed';
@@ -85,11 +79,6 @@ export interface StateFinding {
   /** What fixes it, as fixes.ts writes a target, and the day that was first installable, UTC to the second. */
   fix?: { target: string; day: string } | undefined;
   /**
-   * For a fix that is an image or a chart: each target the scan found to fix it on this pin, the newest whose content
-   * has waited its days and those still waiting (`contentWaits`).
-   */
-  waits?: StateWait[] | undefined;
-  /**
    * The rest of the finding as the scan read it (sarif.ts's `Finding`), which makes the same result again on a run
    * that cannot pull its image (deadlines.ts's `carried`): its item's key and the item as the list names it, the label
    * its message names, with the digest read, the publisher's rating, the CVSS score, where in the image it is, and the
@@ -112,53 +101,16 @@ export interface State {
   /** The run that wrote it (GITHUB_RUN_ID), which its seal binds. */
   run: string;
   findings: StateFinding[];
-  /** Each release a pin with no finding is behind, listed as a move or still inside its wait, and its day. */
-  routine: StateRoutine[];
+  /** The scan's first sight of each image digest and chart version it read (kinds/wait.ts's `sightings`). */
+  sighted: StateSeen[];
   /** The day's moves, whole: what every reader that acts on a move reads. */
   day: SealedDay;
 }
 
-/**
- * Content the scan saw: an image's tag with the digest it served, or a chart's version, as fixes.ts writes a target,
- * and when the scan first saw it, UTC to the second.
- */
+/** A release the scan saw: an image's digest, or a chart's version (`chart <name> <version>`), and when it first did. */
 export interface StateSeen {
-  target: string;
+  what: string;
   seen: string;
-}
-
-/** A target the scan found to fix a finding, whose content waits its day or has waited it. */
-export interface StateWait extends StateSeen {
-  /** What the pin held when it was seen (moves.ts's `from`): a pin that holds another has moved, and the record is not its own. */
-  from: string;
-  /** The day it is installable, its wait over: what a fix's `day` is counted from. */
-  day: string;
-}
-
-/** A release an image or a chart is behind (kinds/ledger.ts), listed as a move or still waiting to be. */
-export interface StateRoutine {
-  /** Its move's place in the day, from 1; absent while the release waits, and for one passed over. */
-  move?: number | undefined;
-  /** What moves: an image's repository, a chart's name. */
-  name: string;
-  from: string;
-  /** Its target, as fixes.ts writes one (`targetText`). */
-  to: string;
-  pins: { file: string; line: number }[];
-  /**
-   * For an image, the digests its pins held when it was seen, in order: a pin that holds another has moved, and the
-   * record is no longer its own.
-   */
-  held?: string[] | undefined;
-  /** Set on the record of a routine move that is a major (its `Move.major`); absent otherwise. */
-  major?: boolean | undefined;
-  /** When the scan first saw this release for this pin, UTC to the second: its wait counts from it. */
-  seen: string;
-  /**
-   * For an image, the digests its tag served while the pin was behind it: the newest that has waited its days, which
-   * is the one a move lists at, and those still waiting (`settle`).
-   */
-  content?: StateSeen[] | undefined;
 }
 
 /** A state that cannot be read: sealed with another key, for another run or repository, or not a state at all. */
@@ -239,8 +191,6 @@ export function open(bytes: Buffer, key: Buffer, repository: string, run: string
 
 /** Text with no control character: every string is one the scan wrote of a package, a path or a version. */
 const LINE = text(PLAIN, 4096);
-/** Content seen, as the state lists it: each a target the grammar reads and the day it was first seen. */
-const SEEN = list(strict<StateSeen>({ target: TARGET, seen: DAY }));
 const SEVERITY = oneOf(SEVERITIES);
 const ANY = text();
 
@@ -265,7 +215,6 @@ const STATE = (repository: string, run: string) =>
         fixed: maybe(LINE),
         seen: DAY,
         fix: maybe(strict({ target: TARGET, day: DAY })),
-        waits: maybe(list(strict<StateWait>({ target: TARGET, seen: DAY, from: LINE, day: DAY }))),
         listed: maybe(LINE),
         // A path in an image and an advisory's own words, as Trivy gave them: any text the state's own size allows.
         path: maybe(ANY),
@@ -275,19 +224,7 @@ const STATE = (repository: string, run: string) =>
         score: maybe(check<number>((score) => typeof score === 'number' && Number.isFinite(score) && score >= 0)),
       }),
     ),
-    routine: list(
-      strict<StateRoutine>({
-        move: maybe(whole(1)),
-        name: LINE,
-        from: LINE,
-        to: TARGET,
-        pins: list(strict<Pin>({ file: LINE, line: count }), 1),
-        held: maybe(list(text(DIGEST))),
-        major: maybe(flag),
-        seen: DAY,
-        content: maybe(SEEN),
-      }),
-    ),
+    sighted: list(strict<StateSeen>({ what: LINE, seen: DAY })),
     day: SEALED_DAY,
   });
 
@@ -309,115 +246,6 @@ export function readStateFix(fix: { target: string; day: string }): Fix {
   const target = readTarget(fix.target);
   if (!target) throw new StateError('a fix the grammar does not read');
   return { target, day: Date.parse(fix.day) };
-}
-
-const DAY_MS = 86_400_000;
-
-/**
- * The wait counted from the scan's own first sight, in milliseconds: `waitDays` less two hours, since a daily scan's
- * runs are not exactly a day apart, and one that starts minutes earlier than the day before would find the wait a day
- * longer. The one place a first sight's wait is worked out.
- */
-export const SIGHTED_WAIT_MS = waitDays * DAY_MS - 2 * 3_600_000;
-
-/** The most sightings kept still waiting, of one tag's digests or one finding's fixes. */
-export const WAITING = 4;
-
-/** What a sighting is of: an image's digest, whatever tag or repository served it, or a chart's version. */
-export const contentOf = (target: Target) => (target.kind === 'image' ? target.digest : targetText(target));
-
-/**
- * When the scan first saw each content the state has a day for, by `contentOf`: the digests a routine record's tag
- * served, a chart's version a pin is behind, and each fix that waits. The day is the content's, whichever record has
- * it: a digest a routine update has waited on is no newer to a fix of the same pin.
- */
-export function sightings(state: Pick<State, 'findings' | 'routine'> | undefined): Map<string, number> {
-  const seen = new Map<string, number>();
-  const add = (each: StateSeen) => {
-    const target = readTarget(each.target);
-    const day = Date.parse(each.seen);
-    if (!target || Number.isNaN(day)) return;
-    const key = contentOf(target);
-    seen.set(key, Math.min(seen.get(key) ?? day, day));
-  };
-  for (const each of state?.routine ?? []) {
-    for (const content of each.content ?? []) add(content);
-    // A chart's version has no digest the scan reads: the day the pin was first seen behind it is its content's.
-    if (each.to.startsWith('chart ')) add({ target: each.to, seen: each.seen });
-  }
-  for (const each of state?.findings ?? []) for (const wait of each.waits ?? []) add(wait);
-  return seen;
-}
-
-/**
- * Of the sightings of one tag's digests, or of one finding's fixes, which a move lists at and which are kept: today's
- * where it has waited, and it alone is kept; otherwise the newest seen of the others that has waited, kept with those
- * still waiting, oldest first, and today's while they are fewer than `WAITING`. So content pushed again and again
- * comes due all the same, at the newest the scan has known a day, and the list stays short.
- */
-export function settle<T extends StateSeen>(last: T[], today: T, ready: (each: T) => boolean) {
-  if (ready(today)) return { due: today, kept: [today] };
-  const bySeen = (a: T, b: T) => Date.parse(a.seen) - Date.parse(b.seen);
-  const others = last.filter((each) => each.target !== today.target).sort(bySeen);
-  const due = others.filter(ready).at(-1);
-  const waiting = others.filter((each) => !ready(each)).slice(0, WAITING);
-  if (waiting.length < WAITING) waiting.push(today);
-  return { due, kept: due ? [due, ...waiting] : waiting };
-}
-
-/**
- * The wait from the scan's first sight, for each fix that is an image or a chart: a fix is installable only once the scan has known its
- * content for the wait (`SIGHTED_WAIT_MS`), as an npm fix is only after its own, so its deadline counts from then and the wait makes
- * nothing overdue. Where today's target is too new, the newest target the last runs found for the same finding on
- * the same pin that has waited stands in for it; with none, the fix is not yet installable. `found` is changed in
- * place (deadlines.ts's `installable` made it), and each result's sightings are returned for the next state. `keys`
- * names each result's place, and `last` the state read with the same key of each of its findings; with none, every
- * such fix is first seen now. A sighting kept from an earlier run keeps the day that run gave it where that is later.
- */
-export function contentWaits(
-  found: { at: (number | undefined)[]; fixes: (Target | undefined)[]; places: { from: string }[] },
-  keys: string[],
-  last: { state: State; keyOf(finding: StateFinding): string } | undefined,
-  now: number,
-): (StateWait[] | undefined)[] {
-  const before = sightings(last?.state);
-  // Each place's sightings, each target once, with the earliest day it has: two results may share a place.
-  const byKey = new Map<string, Map<string, StateWait>>();
-  for (const each of last?.state.findings ?? []) {
-    if (!each.waits?.length) continue;
-    const key = last?.keyOf(each) ?? '';
-    const waits = byKey.get(key) ?? new Map<string, StateWait>();
-    for (const wait of each.waits) {
-      const had = waits.get(wait.target);
-      if (!had || had.from !== wait.from || wait.seen < had.seen) waits.set(wait.target, wait);
-    }
-    byKey.set(key, waits);
-  }
-  return found.fixes.map((target, index) => {
-    if (!target || (target.kind !== 'image' && target.kind !== 'chart')) return undefined;
-    // The day what it brings has waited, where it brings one: its publisher's own day counts for nothing.
-    const own = found.at[index] ?? Number.NEGATIVE_INFINITY;
-    const wait = SIGHTED_WAIT_MS;
-    const dayOf = (each: StateWait) => Math.max(Date.parse(each.day), Date.parse(each.seen) + wait);
-    const from = found.places[index]?.from ?? '';
-    const text = targetText(target);
-    // The pin's own records: one of the pin as it was before it moved would move it back.
-    const kept = [...(byKey.get(keys[index] ?? '')?.values() ?? [])].filter((each) => each.from === from);
-    const first = Math.min(
-      now,
-      before.get(contentOf(target)) ?? now,
-      ...kept.filter((each) => each.target === text).map((each) => Date.parse(each.seen)),
-    );
-    const day = Math.max(own, first + wait);
-    const today: StateWait = { from, target: text, seen: dayText(first), day: dayText(day) };
-    const { due, kept: next } = settle(kept, today, (each) => (each === today ? day : dayOf(each)) <= now);
-    const stands = due && due !== today ? readTarget(due.target) : undefined;
-    if (due && stands) {
-      found.fixes[index] = stands;
-      found.at[index] = dayOf(due);
-    } else found.at[index] = day;
-    return next;
-  });
 }
 
 /** GitHub's REST API as the state is found through it, so the tests give it recorded answers. */

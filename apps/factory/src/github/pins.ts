@@ -395,12 +395,8 @@ const editsOf = (carried: readonly Carried[]): PinEdit[] =>
 /** How a pull request merges, in its description: by the gate's rule for it, and what is Martin's after. */
 function mergesBy(carried: readonly Carried[]): string {
   const majors = carried.filter(({ move }) => namedMajor(move));
-  // A routine update clears nothing: its major has no advisory behind it at all.
-  const why = majors.every(({ move }) => isRoutine(move))
-    ? 'It crosses a major, with no advisory behind it'
-    : 'It crosses a major and clears no Critical by Trivy’s own rating';
   const merges = majors.length
-    ? `${why}, so the review gate passes it as \`major\` when it is exactly the scan’s moves. The worker adds a \`major\` to the merge queue at Lights-out; at any other level it waits for you: read what the new major changes, then add it to the queue or close it.`
+    ? `It crosses a major and clears no Critical by Trivy’s own rating, so the review gate passes it as \`major\` when it is exactly the scan’s moves. The worker adds a \`major\` to the merge queue at Lights-out; at any other level it waits for you: read what the new major changes, then add it to the queue or close it.`
     : 'The review gate passes it as `move` when it is exactly the scan’s moves, which the gate makes itself on main and compares with this pull request, and the worker then adds it to the merge queue once its checks are green and the autonomy level queues a move. If anything differs, its `review` check says what: your approval of its head passes it, and adding it to the queue is yours.';
   // k3s merges as any move; only the cluster's own command applies it.
   const cluster = carried.some(({ move }) => move.lane === 'cluster')
@@ -586,8 +582,6 @@ const BENCHED =
   'Its bump merges only after a bench run on Claude (`factory line bench`, docs/ON-THE-HOST.md#the-bench), which is yours to start: the App opens no pull request for it. Run the bench on the bumped package and move it in a pull request of your own, by the deadline below.';
 const NOT_BUILT =
   'Its line is no longer built: nothing on this line will bring the fix. Move the pin to a line its publisher builds, and the scan reads it from there.';
-const WORKFLOW_ROUTINE =
-  'A workflow pins it, and the App writes no workflow: move it in a pull request of your own, when you choose to. Nothing is due.';
 const WORKFLOW = 'A workflow pins it, and the App writes no workflow: move it in a pull request of your own.';
 const MORE_THAN_LINES =
   'It needs more than its pins’ lines written, which no pull request of the App’s makes: move it in a pull request of your own.';
@@ -605,7 +599,6 @@ function cannotWrite(move: ReadMove, why?: string, kind: RefusalKind = 'other', 
   if (why) return `${NOT_ON_LINES}${why}): move it by hand, and the scan's next run sees it.`;
   if (move.bench) return BENCHED;
   if (move.lane === 'none') return NOT_BUILT;
-  if (isRoutine(move) && move.pins.some((pin) => pin.file.startsWith('.github/'))) return WORKFLOW_ROUTINE;
   if (move.pins.some((pin) => pin.file.startsWith('.github/'))) return WORKFLOW;
   return MORE_THAN_LINES;
 }
@@ -665,7 +658,7 @@ export function issueWhyOf(body: string | null | undefined): IssueWhy | undefine
   }
   if (text.includes(BENCHED)) return { issue: 'bench' };
   if (text.includes(NOT_BUILT)) return { issue: 'none' };
-  if (text.includes(WORKFLOW_ROUTINE) || text.includes(WORKFLOW)) return { issue: 'workflow' };
+  if (text.includes(WORKFLOW)) return { issue: 'workflow' };
   if (text.includes(MORE_THAN_LINES) || text.includes(NOT_ON_LINES)) return { issue: 'other' };
   return undefined;
 }

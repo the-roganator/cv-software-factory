@@ -14,30 +14,20 @@
  *
  * - **Severity** is the higher of Trivy's and the publisher's (`Finding.publisher`: Trivy's `VendorSeverity` for the
  *   advisory's own source, or Node's own rating for Node's).
- * - **What fixes a finding** is its kind's to say (kinds/kinds.ts), with the day that release came out: a package's
- *   first fixed version (kinds/package.ts), Node's first patched release (kinds/node.ts), a tool's release
- *   (kinds/tool.ts), an image's newer tag (kinds/image.ts), a chart's version (kinds/chart.ts) or k3s's release
- *   (kinds/k3s.ts). In an image of ours, what its runtime stage's image has comes with a newer one, an npm package a
- *   lockfile of ours resolves at that version comes through npm, and what a tool in `mise.toml` brings comes with the
- *   tool's release; anything else its Dockerfile adds has no fix to count from. Where a release has not the finding
- *   and none is better than the pin, there is no fix that day, the last run's is not kept, and the log names the
- *   pin. A fix kept from the last run whose release its registry no longer lists, or whose digest it no longer
- *   serves, asked for by the digest, is dropped.
+ * - **What fixes a finding** is its kind's to say (kinds/kinds.ts): its releases newer than the pin, each with a day
+ *   its publisher did not write (a package's, Node's, a tool's and k3s's its registry's; an image's digest and a
+ *   chart's version the scan's first sight of it, which the state keeps). In an image of ours, what its runtime
+ *   stage's image has comes with a newer one, an npm package a lockfile of ours resolves at that version comes through
+ *   npm, and what a tool in `mise.toml` brings comes with the tool's release; anything else its Dockerfile adds has no
+ *   fix to count from. Where an image's or a chart's target has not the finding and is no better than the pin, there
+ *   is no fix that day, the last run's is not kept, and the log names the pin. A fix kept from the last run whose
+ *   release its registry no longer lists, or whose digest it no longer serves, asked for by the digest, is dropped.
  * - **A fix waits** (kinds/wait.ts; policy/vulnerabilities.ts's `waitDays`): seven days, whatever it clears and
  *   whatever its major. It is the pin's one target where that clears it, else the first younger release that does.
  *   **The fix is installable** once its release has waited, and while none is there is no deadline.
- * - **An image's or a chart's fix waits from the scan's first sight**: it is installable only once the scan has known
- *   the image's digest, or the chart's version, for its days (state.ts's `contentWaits`), since both are whatever
- *   their publisher pushed last; where today's is too new, the newest the last runs found for the finding that has
- *   waited stands in, while its registry still lists its tag and serves its digest, or today's waits; and with no
- *   state to read the wait starts that day.
  * - **A fix that exists and is no move today** is said in `moves.json`'s `waiting` (moves.ts), by its pin: one that
- *   has not waited (an image's, a chart's, a tool's, Node's or k3s's; a package's in the state alone, which the file
- *   withholds), with its target and when it comes due, and one whose releases are no better than the pin
- *   (`heldOf`); with each routine update of an image that waits for its content alone (kinds/wait.ts). The state names
- *   each such result's place there, with the targets it waits for and their days (`waits`), and a routine update's
- *   release (`routine`), so a reader holds to it each place, each count, each wait for content's target and day, and
- *   each routine update's pin and target; the rest of an entry is the artifact's alone (scanning.ts's `waitingOf`).
+ *   has not waited, with its target and when it comes due (a package's in the state alone, which the file withholds),
+ *   and one whose releases are no better than the pin (`heldOf`).
  * - **The clock starts** on the later of the fix being installable and the day the finding was first seen: the day the
  *   state gives its place, or, read from the alerts, the creation of its alert; a finding with neither before today is
  *   first seen today. A rename keeps its clock: when an item is new to the list, and a finding of the same package and
@@ -76,7 +66,7 @@ import * as POLICY from '../../../../policy/vulnerabilities.ts';
 import { retried } from '../gates/retry.ts';
 import { type Alert, alertsIn, isOurs, realApi } from './alerts.ts';
 import { judge as excepting, type Policy } from './exceptions.ts';
-import { dayText, type Fix, type MoveTag, readFix, readTarget, type Target, targetText, writable } from './fixes.ts';
+import { dayText, type Fix, type MoveTag, readFix, type Target, writable } from './fixes.ts';
 import type { Kind } from './inventory.ts';
 import {
   answering,
@@ -90,7 +80,7 @@ import {
 } from './kinds/answers.ts';
 import { fitsRoute, kindsOf, type Route } from './kinds/kinds.ts';
 import type { Found, Where } from './kinds/release.ts';
-import { type Listing, recorded, routine, summary as routineSummary, waited } from './kinds/wait.ts';
+import { type Listing, routine, summary as routineSummary, type Sightings, sightings, waited } from './kinds/wait.ts';
 import { counted, dayOf, type MemoCount, memoised, readMemo, writeMemo } from './memo.ts';
 import {
   APP,
@@ -125,7 +115,6 @@ import {
 } from './sarif.ts';
 import { apiVersionsOf, type Handoff, PULL_WAITS, type ReadTarget, realTools, targetName, trivyPin } from './scan.ts';
 import {
-  contentWaits,
   fixOf,
   latest,
   openKept,
@@ -137,10 +126,8 @@ import {
   STATE_VERSION,
   type State,
   StateError,
-  type StateRoutine,
-  type StateWait,
+  type StateSeen,
   seal,
-  sightings,
 } from './state.ts';
 
 export { compareVersions } from './versions.ts';
@@ -252,10 +239,12 @@ export async function installable(
   kubeVersion?: string,
   /** The alert key (sarif.ts) of each excepted result: left out of a pin's count, and of its candidates'. */
   excepted: ReadonlySet<string> = new Set(),
+  /** The scan's first sight of each image digest and chart version, from the last state. */
+  seen: Sightings = sightings([], now),
 ) {
   const byKey = new Map(targets.map((target) => [target.key, target]));
   const answers = answering(sources, log, kubeVersion);
-  const kinds = kindsOf({ findings, targets, answers, excepted, now, log });
+  const kinds = kindsOf({ findings, targets, answers, excepted, sightings: seen, now, log });
   /** What each result's kind found for it: its release, those its fix is chosen among, or why it has none. */
   const found: (Found | undefined)[] = findings.map(() => undefined);
   const places: Where[] = [];
@@ -278,7 +267,7 @@ export async function installable(
     }),
   );
   // Each fix's wait, now that every result's release is known (kinds/wait.ts).
-  const { at, fixes, began, sighted } = waited(found);
+  const { at, fixes, began } = waited(found);
   const looked = Object.assign(answers.looked, {
     k3s: kinds.k3s.looked,
     unbuilt: found.filter((each) => each !== undefined && 'unbuilt' in each).length,
@@ -300,8 +289,7 @@ export async function installable(
       `::warning::No release read for ${name} is better than the pin, by its findings at each severity, worst first, though one no longer has a finding of it: its findings have no fix today.`,
     );
   /**
-   * Whether a fix the last run kept for a result, or a target the state's sightings stand in with, names a release its
-   * registry still has (`Kinds.gone`): asked of its kind, as the pin step refuses a move to one that is gone. One
+   * Whether a fix the last run kept for a result names a release its registry still has (`Kinds.gone`): asked of its kind, as the pin step refuses a move to one that is gone. One
    * whose registry does not answer is, which costs a result nothing it had. One that is gone is named in the log,
    * each once.
    */
@@ -330,11 +318,7 @@ export async function installable(
   return {
     at,
     fixes,
-    /**
-     * The day each fix's wait began, by its index: its release's own day, or that of the release its move rides. None
-     * for an image's or a chart's content, whose wait begins at the scan's first sight, which the state has; but the
-     * day what an image brings (the Node it runs, or its library) was released, where it brings one.
-     */
+    /** The day each fix's wait began, by its index: its release's own. */
     began,
     places,
     looked,
@@ -343,8 +327,6 @@ export async function installable(
     missed,
     /** Each result whose pin's releases were refused as no better than the pin, by its index. */
     refused: found.map((each) => each !== undefined && 'refused' in each),
-    /** Each fix whose wait counts from the scan's first sight of it, which the state keeps (state.ts's `contentWaits`). */
-    sighted,
     routes,
     listed,
   };
@@ -665,20 +647,20 @@ function statedIn(findings: Finding[], state: State) {
 
 /**
  * Why a result with no fix today has none though one exists (moves.ts's `waiting`), or nothing: its pin's releases
- * were refused as no better than the pin; or its targets' target has not waited its days (`contentWaits`), and then
- * the first of them to come due, and when. Each is due on the day its wait records (`StateWait.day`), which is no
- * earlier than its days from its first sight and may be later: a release dated by its registry waits all its days,
- * with no slack, and an image's content waits for the Node or the library it brings too. Any other result with no fix
- * (none yet, a source that did not answer, a Node mise may not install yet) waits for nothing the scan can name here.
+ * were refused as no better than the pin; or its target has not waited its days, and when it will have. Any other
+ * result with no fix (none yet, a source that did not answer) waits for nothing the scan can name here.
  */
-function heldOf(fix: Fix | undefined, refused: boolean, waits: StateWait[] | undefined, now: number): Held | undefined {
+function heldOf(
+  fix: Fix | undefined,
+  refused: boolean,
+  target: Target | undefined,
+  at: number | undefined,
+  now: number,
+): Held | undefined {
   if (fix) return undefined;
   if (refused) return { why: 'no-better' };
-  const [first] = (waits ?? [])
-    .map((each) => ({ to: readTarget(each.target), until: Date.parse(each.day) }))
-    .filter((each) => each.to && each.until > now)
-    .sort((a, b) => a.until - b.until);
-  return first?.to ? { why: 'content', to: first.to, until: first.until } : undefined;
+  if (!target || target.kind === 'unbuilt' || at === undefined || at <= now) return undefined;
+  return { why: 'content', to: target, until: at };
 }
 
 /**
@@ -866,61 +848,35 @@ export async function assess(
 ) {
   // The state the last scan kept, or, with none to read, the alerts, which hold the same days: losing the state
   // resets no clock.
-  const kept = (sources.state?.() ?? Promise.resolve({ none: 'this run reads none' })).then(async (answer) => {
+  const read: { state?: State; ours?: Alert[] } = await (
+    sources.state?.() ?? Promise.resolve({ none: 'this run reads none' })
+  ).then(async (answer) => {
     if ('state' in answer) return { state: answer.state };
     log(`No state to read (${answer.none}): each day is read from the alerts.`);
     return { ours: (await sources.alerts()).filter(isOurs) };
   });
   // With an image not read, the last run's findings of it, which only the state holds whole, before anything is
-  // judged; otherwise the scan's own, and the state is read while the sources are.
-  const carry = handoff.targets.some((target) => target.unread !== undefined)
-    ? carried(handoff, await kept, policy, log, now)
-    : carried(handoff, {}, policy);
+  // judged; otherwise the scan's own.
+  const carry = carried(
+    handoff,
+    handoff.targets.some((target) => target.unread !== undefined) ? read : {},
+    policy,
+    log,
+    now,
+  );
   const findings = carry.findings;
   const excepted = new Set([...handoff.excepted, ...carry.excepted.keys()]);
-  const [found, read] = await Promise.all([
-    installable(findings, handoff.targets, sources, log, now, handoff.kubeVersion, excepted),
-    kept,
-  ]);
+  const sighted = sightings(read.state?.sighted ?? [], now);
+  const found = await installable(findings, handoff.targets, sources, log, now, handoff.kubeVersion, excepted, sighted);
   if (read.state)
     log(`Each day read from the state run ${read.state.run} kept: ${read.state.findings.length} findings.`);
-  const stood = read.state ? statedIn(findings, read.state) : stated(findings, read.ours, log);
+  const stood = read.state ? statedIn(findings, read.state) : stated(findings, read.ours ?? [], log);
   const seens = read.state
     ? seenIn(findings, handoff.targets, read.state, now)
-    : seen(findings, handoff.targets, read.ours, now, time(handoff.started));
-  // An image's or a chart's fix is installable once its content has waited its days, which only the state can say.
-  const keys = findings.map((finding) => placeKey(placeOf(finding)));
-  const last = read.state && { state: read.state, keyOf: placeKey };
-  const own = [...found.fixes];
-  const waits = contentWaits(found, keys, last, now);
-  // Any other fix inside its wait (a package's, a tool's, k3s's, the Node an image runs) is recorded the same way, by
-  // its place: the release it waits for, the day its wait began and the day it ends, so `waiting` names its pin too.
-  for (const [index, target] of found.fixes.entries()) {
-    const day = found.at[index];
-    const place = found.places[index];
-    if (!target || day === undefined || day <= now || waits[index] || !place) continue;
-    if (found.sighted[index] || target.kind === 'unbuilt') continue;
-    const began = found.began[index];
-    if (began === undefined) continue;
-    waits[index] = [{ from: place.from, target: targetText(target), seen: dayText(began), day: dayText(day) }];
-  }
-  // A target that stands in from the state's sightings is held to its registry as a fix the state kept is (`listed`):
-  // one whose tag is no longer listed, or whose digest is no longer served, is no target and is forgotten, and the
-  // result is left with this run's own, on the day its content has waited.
-  await Promise.all(
-    found.fixes.map(async (target, index) => {
-      const today = own[index];
-      if (!target || !today || target === today || (await found.listed(index, target))) return;
-      const waiting = waits[index]?.find((each) => each.target === targetText(today));
-      found.fixes[index] = waiting ? today : undefined;
-      found.at[index] = waiting ? time(waiting.day) : undefined;
-      waits[index] = waits[index]?.filter((each) => each.target !== targetText(target));
-    }),
-  );
+    : seen(findings, handoff.targets, read.ours ?? [], now, time(handoff.started));
   // A fix the last run gave stands only where this run did not refuse the pin's releases as no better than the pin,
   // and where the route this run takes to the result's fix gives one of its kind (`fitsRoute`); and, where this run
-  // has no target of its own that is installable today, the content's wait counted, only while its registry still has
-  // its release: asked after the wait, which may put this run's own off.
+  // has no target of its own that is installable today, only while its registry still has its release.
   const states = await Promise.all(
     stood.map(async (state, index) => {
       if (!state || found.refused[index] || !fitsRoute(found.routes[index], state.target)) return undefined;
@@ -930,18 +886,9 @@ export async function assess(
     }),
   );
   const fixes = fixesOf(found.at, found.fixes, states, now);
-  const held = fixes.map((fix, index) => heldOf(fix, found.refused[index] === true, waits[index], now));
-  /**
-   * The day the wait of a result's fix began: a release's own day (`installable`), and for an image's or a chart's
-   * content the scan's first sight of it, or the release of what it brings (its Node, or its library) where that is
-   * later.
-   */
-  const beganOf = (index: number) => {
-    const target = found.fixes[index];
-    if (!target || !found.sighted[index]) return found.began[index];
-    const seen = waits[index]?.find((each) => each.target === targetText(target))?.seen;
-    return seen === undefined ? undefined : Math.max(Date.parse(seen), found.began[index] ?? 0);
-  };
+  const held = fixes.map((fix, index) =>
+    heldOf(fix, found.refused[index] === true, found.fixes[index], found.at[index], now),
+  );
   // A High or Critical first seen while its fix was inside its wait is new on the first run that finds the fix
   // installable (`rows`): the last run had none for it, and it was first seen on or after the day the wait began and
   // before the day it ended. One whose fix was out of its wait when it was first seen was new that day, and is not
@@ -949,7 +896,7 @@ export async function assess(
   const fixNew = fixes.map((fix, index) => {
     const day = found.at[index];
     const first = seens[index]?.seen;
-    const began = beganOf(index);
+    const began = found.began[index];
     if (!fix || stood[index] || day === undefined || day > now || first === undefined) return false;
     return began !== undefined && first >= began && first < day;
   });
@@ -978,8 +925,8 @@ export async function assess(
     rows: judgedRows,
     fixes,
     judged,
-    waits,
     held,
+    sightings: sighted,
     looked: found.looked,
     missed: found.missed,
     kinds: found.kinds,
@@ -1494,8 +1441,7 @@ export function stateOf(
   rows: Row[],
   findings: Finding[],
   day: SealedDay,
-  routine: StateRoutine[] = [],
-  waits: (StateWait[] | undefined)[] = [],
+  sighted: StateSeen[] = [],
 ): State {
   return {
     version: STATE_VERSION,
@@ -1514,7 +1460,6 @@ export function stateOf(
       // Its own day, where its place's is an older result's: the place's day is the earliest of those it still has.
       seen: dayText(rows[index]?.own ?? rows[index]?.seen ?? Number.NaN),
       ...(finding.fix ? { fix: fixOf(finding.fix) } : {}),
-      ...(waits[index]?.length ? { waits: waits[index] } : {}),
       // The rest of it, which makes the same result again on a run that cannot pull its image (`carried`).
       item: finding.item,
       ...(finding.listed === undefined ? {} : { listed: finding.listed }),
@@ -1525,7 +1470,7 @@ export function stateOf(
       ...(finding.title === undefined ? {} : { title: finding.title }),
       ...(finding.url === undefined ? {} : { url: finding.url }),
     })),
-    routine,
+    sighted,
     day,
   };
 }
@@ -1566,6 +1511,10 @@ export function ending(saved: Saved): { lines: string[]; code: number } {
 /** An image not read, as the log names it once its findings are settled. */
 const unreadLine = (each: Unread) =>
   `Image not read: ${each.name}: ${each.why}. ${each.carried ? `Its ${each.carried} ${each.carried === 1 ? 'finding is' : 'findings are'} the last run's.` : 'It has no finding to carry, so no alert of it closes.'}`;
+
+/** Whether the run read less than it asked: a source missed, or a pin the routine listing did not read. */
+const faulted = (missed: Missed[], listing: Listing, listed: boolean) =>
+  !listed || missed.length + listing.counts.unread > 0;
 
 const USAGE =
   'Usage: GH_TOKEN=<token> deadlines.ts <scan out dir> --checkout <dir> --trivy-pin <Dockerfile> (--write [--state <branch>] | --prove) [--memo <file> [--memo-day <YYYY-MM-DD>]]\n' +
@@ -1673,7 +1622,6 @@ export async function main(args: string[]): Promise<number> {
   let listed = policy !== undefined;
   let listing: Listing = {
     behind: [],
-    records: [],
     counts: { pins: 0, listed: 0, waiting: 0, current: 0, left: 0, unread: 0 },
   };
   try {
@@ -1682,8 +1630,6 @@ export async function main(args: string[]): Promise<number> {
       targets: handoff.targets,
       kinds: judged.kinds,
       policy,
-      last: judged.state?.routine,
-      seen: sightings(judged.state),
       taken: pinsOf(moves(judged.judged, context)),
       now,
       log: (line) => console.log(line),
@@ -1715,7 +1661,7 @@ export async function main(args: string[]): Promise<number> {
   }
   const { lines, bySeverity, passes, counts } = verdict(judged.rows, prove, list);
   // Each pin with a fix, or a routine update, that is no move today, and why: none is an empty list.
-  const waits = waiting(judged.judged, judged.held, listing.waits);
+  const waits = waiting(judged.judged, judged.held);
   const file = movesFile(
     list,
     context,
@@ -1756,11 +1702,12 @@ export async function main(args: string[]): Promise<number> {
     // The state the next scan and the worker read, sealed before anything is written: `seal` refuses one none could open.
     if (keeps) {
       const day = sealedDay(file, list, waits, judged.judged);
-      const routines = recorded(listing.records, list);
-      const state = stateOf(handoff.repository, keeps.run, judged.rows, findings, day, routines, judged.waits);
+      // A sighting not read today is kept after a day some source did not answer: a fault restarts no wait.
+      const sighted = judged.sightings.kept(faulted(missed, listing, listed));
+      const state = stateOf(handoff.repository, keeps.run, judged.rows, findings, day, sighted);
       writeFileSync(join(dir, STATE_FILE), seal(state, keeps.key));
       console.log(
-        `State kept for the next run: ${state.findings.length} findings, ${state.routine.length} releases a pin is behind and the day's ${list.length} moves, sealed.`,
+        `State kept for the next run: ${state.findings.length} findings, ${state.sighted.length} releases first seen and the day's ${list.length} moves, sealed.`,
       );
     }
     // The scan's own file, or, where an image was not read and it wrote none, the same file made of every finding,

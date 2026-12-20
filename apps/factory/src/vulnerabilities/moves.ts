@@ -11,8 +11,7 @@
  * The furthest target is one within the pin's major, where any result has a fix there (`withinMajor`): a result only
  * a major clears is then one the move leaves, and the major is listed on a later day, once the pin has moved; until
  * then the move's deadline is the earliest of both, so what waits for the major is still alerted on. Where no result
- * has a fix within the major, the move is the major; and so it is for a chart where the move within the major would
- * leave for the major something worse than anything it clears (a High left where only Mediums and Lows are cleared).
+ * has a fix within the major, the move is the major.
  *
  * A pin that is merely behind, with no finding (kinds/wait.ts's `Behind`), is a routine move: it clears nothing, has no
  * deadline and no results, and is listed after the findings' moves, by name, a lockfile's last in an order that says
@@ -42,11 +41,10 @@
  * `pnpm-lock.yaml`", with neither its versions nor its lines, which name the package in a public lockfile; the alerts
  * hold the rest.
  *
- * A fix that exists and is no move today is in `waiting` (`Waiting`), beside the moves, with why: its target's content
- * has not waited its days (`content`), or no release read is better than the pin (`no-better`); and so is a routine
- * update of an image whose tag has waited and whose content has not. One that waits for its content names the move
- * the pin will have, by the moves' own rule (`withinMajor`): the furthest target within its major, where any result
- * that waits has one there and none worse waits for a chart's major, and what only a major clears is what it leaves.
+ * A fix that exists and is no move today is in `waiting` (`Waiting`), beside the moves, with why: its target has not
+ * waited its days (`content`), or the target is no better than the pin (`no-better`). One that waits for its target
+ * names the move the pin will have, by the moves' own rule (`withinMajor`): the furthest target within its major,
+ * where any result that waits has one there, and what only a major clears is what it leaves.
  * A reader that takes "no move lists it" to mean "fixed" or "gone" reads `waiting` first.
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.
@@ -198,21 +196,11 @@ const further = (a: Target, b: Target) => {
   return compare(versionOf(a), versionOf(b)) || order(versionOf(a), versionOf(b));
 };
 
-/** A result's place among the severities, the worst first; and the worst place of a list, or none for an empty one. */
-const rank = (each: Judged) => SEVERITIES.indexOf(each.severity);
-const worst = (list: Judged[]) => Math.min(...list.map(rank));
-
 /**
  * The results of one pin that its move clears. Where any has a fix within the pin's major, those alone: one only a
  * major clears (a chart's next major, a package's version on a major no copy is at) is left, and its major is a later
- * day's move, once the pin has moved. Where none has, all of them, and the move is the major.
- *
- * A chart's move is the major, too, where the move within the major would leave something worse than it clears: the
- * worst severity among the results only the chart's major clears is strictly worse than the worst among those with a
- * fix within the major (a High left where Mediums and Lows are cleared, a Critical left where the worst cleared is a
- * High). The move then clears them all. Only the worst of each side is compared, never how many: a High cleared and
- * a High left is the move within the major. A result with no fix is on neither side, and an excepted one is none of
- * the group: both callers leave it out before they group.
+ * day's move, once the pin has moved. Where none has, all of them, and the move is the major. A result with no fix is
+ * on neither side, and an excepted one is none of the group: both callers leave it out before they group.
  *
  * A package's move is never preferred to its major so. Its target is a version for each line a copy is on
  * (`furthest`), and the pin step moves each copy to the target on its own line and leaves a target no copy is on the
@@ -234,10 +222,7 @@ export function withinMajor<T>(
     return target?.kind === 'version' && each.kind === 'lockfile' && isMajor(target, each.from);
   };
   const within = group.filter((each) => !crosses(each));
-  if (!within.length) return group;
-  const judged = (list: T[]) => list.map((one) => of(one).each);
-  const forChartsMajor = group.filter((one) => crosses(one) && of(one).target?.kind === 'chart');
-  return worst(judged(forChartsMajor)) < worst(judged(within)) ? group : within;
+  return within.length ? within : group;
 }
 
 /**
@@ -296,7 +281,7 @@ export function moves(results: Judged[], context: Context, behind: Behind[] = []
     const target = each.finding.fix?.target;
     if (!target) continue;
     // One pin is one move, to the furthest target any of its results needs within its major, or to the major where
-    // none has a fix within it or a chart's would leave worse than it clears; a line no longer built is a move apart.
+    // none has a fix within it; a line no longer built is a move apart.
     const key = JSON.stringify([pinKey(each), target.kind === 'unbuilt']);
     const group = groups.get(key);
     if (group) group.push(each);
@@ -408,16 +393,6 @@ export type WaitingWhy = 'content' | 'no-better';
 /** One result with no fix today, and why (deadlines.ts's `assess`), for `content` with the first target due, and when. */
 export type Held = { why: 'no-better' } | { why: 'content'; to: Target; until: number };
 
-/** A routine update of an image whose tag has waited its days and whose content has not (kinds/ledger.ts). */
-export interface RoutineWait {
-  kind: Kind;
-  name: string;
-  pins: Pin[];
-  from: string;
-  to: Target;
-  until: number;
-}
-
 /** A pin that waits, before it is printed: `Waiting`, with the results that wait, by their fingerprints. */
 export interface Wait {
   name: string;
@@ -430,23 +405,22 @@ export interface Wait {
   clears: Counts;
   leaves: Counts;
   deadline?: number | undefined;
-  routine: boolean;
   /** The results that wait, those its move would leave among them (sarif.ts's `fingerprint`): never printed. */
   results: string[];
 }
 
 /**
  * The day's pins that wait: each pin whose results have a fix that is no move today, once for each reason, the most
- * urgent first as the moves are; then each routine update that waits for its content, by name. The excepted are left
+ * urgent first as the moves are. The excepted are left
  * out, as of a move. A lockfile's is sealed with the day alone, never in `moves.json`. `held` is by the results' index.
  *
- * One that waits for its content says the move the pin will have, by the rule a move is made by: the furthest target
+ * One that waits for its target says the move the pin will have, by the rule a move is made by: the furthest target
  * of the results held within its major, where any is (`withinMajor`, `furthest`), when that target comes due, and
  * those results as what it clears. A result only a major clears waits with them, as what the move leaves: it keeps
- * its place in the entry and its deadline, and is counted apart. Where none is held within the major, or a chart's
- * major is held for something worse than anything held within it, the major, which clears them all.
+ * its place in the entry and its deadline, and is counted apart. Where none is held within the major, the major,
+ * which clears them all.
  */
-export function waiting(results: Judged[], held: (Held | undefined)[], routine: RoutineWait[] = []): Wait[] {
+export function waiting(results: Judged[], held: (Held | undefined)[]): Wait[] {
   const groups = new Map<string, { each: Judged; held: Held }[]>();
   for (const [index, each] of results.entries()) {
     const its = held[index];
@@ -486,7 +460,6 @@ export function waiting(results: Judged[], held: (Held | undefined)[], routine: 
       clears,
       leaves,
       deadline: dues.length ? Math.min(...dues) : undefined,
-      routine: false,
       results: group.map(({ each }) => fingerprint(each.finding)),
     });
   }
@@ -499,27 +472,7 @@ export function waiting(results: Judged[], held: (Held | undefined)[], routine: 
       order(a.from, b.from) ||
       order(a.why, b.why),
   );
-  const behind = new Map<string, Wait>();
-  for (const each of routine) {
-    if (each.kind === 'lockfile') continue;
-    const key = pinKey(each);
-    if (behind.has(key)) continue;
-    behind.set(key, {
-      name: each.name,
-      pins: [...each.pins].sort((a, b) => order(a.file, b.file) || a.line - b.line),
-      from: each.from,
-      lockfile: false,
-      why: 'content',
-      to: each.to,
-      until: each.until,
-      clears: zero(),
-      leaves: zero(),
-      deadline: undefined,
-      routine: true,
-      results: [],
-    });
-  }
-  return [...out, ...[...behind.values()].sort((a, b) => order(a.name, b.name) || order(a.from, b.from))];
+  return out;
 }
 
 /**
@@ -541,9 +494,8 @@ export interface Waiting {
   why: WaitingWhy;
   /**
    * For `content`: fixes.ts's text of the target its move will take, the furthest within the pin's major where any
-   * result that waits has a fix there and none worse waits for a chart's major (`withinMajor`), and when that target
-   * comes due, UTC to the second, the slack of a daily scan taken off (state.ts's `SIGHTED_WAIT_MS`). Content pushed again
-   * before then waits its own day, and the move lists at the newest that has waited.
+   * result that waits has a fix there (`withinMajor`), and when that target comes due, UTC to the second; for a first
+   * sight, the slack of a daily scan taken off (kinds/wait.ts's `SLACK`).
    */
   to?: string | undefined;
   until?: string | undefined;
@@ -553,8 +505,6 @@ export interface Waiting {
   leaves: Counts;
   /** Their earliest deadline, where any has one: UTC, to the second. */
   deadline?: string | undefined;
-  /** Set for a routine update's wait: no finding asks for it. */
-  routine?: true | undefined;
 }
 
 /** A pin that waits with nothing in it the log may not print: a lockfile's named as its move is (`publicMove`). */
@@ -571,7 +521,6 @@ export function publicWaiting(wait: Wait): Waiting {
     clears: wait.clears,
     leaves: wait.leaves,
     ...(wait.deadline === undefined ? {} : { deadline: dayText(wait.deadline) }),
-    ...(wait.routine ? { routine: true as const } : {}),
   };
 }
 
@@ -777,7 +726,7 @@ export function table(file: MovesFile): string[] {
 /** One pin that waits, in a line: what it is, why it has no move, and what waits with it. */
 export function waitingLine(each: Waiting): string {
   const left = total(each.leaves) ? `, leaving ${short(each.leaves)} for a major` : '';
-  const what = each.routine ? 'a routine update' : `a fix of ${short(each.clears)}${left}`;
+  const what = `a fix of ${short(each.clears)}${left}`;
   const due = each.deadline ? `, due ${each.deadline}` : '';
   return each.why === 'content'
     ? `${each.name} ${each.from}: ${what}${due}, to ${each.to ?? 'a release'}, has not waited its days: it lists from ${each.until ?? 'a later scan'}.`

@@ -28,11 +28,6 @@ export const fewer = (candidate: Worth, pin: Worth) => {
 export interface Comparison {
   /** Whether the scan found a finding in the image a reference names, whatever its tag. */
   found(image: string, finding: Pick<Finding, 'package' | 'advisory'>): boolean;
-  /**
-   * Whether a pin has anything counted: one whose findings are all excepted, or Node's own, has nothing a candidate
-   * could have fewer of.
-   */
-  counted(pin: string): boolean;
   /** Whether a candidate's image is better than the pin it would replace (`fewer`). */
   better(pin: string, candidate: Pick<Scanned, 'rated'>): boolean;
 }
@@ -77,10 +72,6 @@ export function comparison(
   return {
     found: (image, finding) =>
       byImage.get(identity(image))?.has(findingKey(finding.package, finding.advisory)) ?? false,
-    counted(pin) {
-      const own = worth(ratedByImage.get(identity(pin)), pin);
-      return SEVERITIES.some((severity) => own[severity]);
-    },
     better: (pin, candidate) => fewer(worth(candidate.rated, pin), worth(ratedByImage.get(identity(pin)), pin)),
   };
 }

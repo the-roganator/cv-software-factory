@@ -33,7 +33,7 @@ import { madeByLine, madeByStep, namedMajor, namedStep, stepOf } from '../apps/f
 import { chartPinAt, ownEdit, spans, strayed } from '../apps/factory/src/github/pin-edit.ts';
 import { repositoryOfImage } from '../apps/factory/src/repositories.ts';
 import { readTarget, type Target } from '../apps/factory/src/vulnerabilities/fixes.ts';
-import { isRoutine, type ScannedImage } from '../apps/factory/src/vulnerabilities/moves.ts';
+import type { ScannedImage } from '../apps/factory/src/vulnerabilities/moves.ts';
 import type { ReadMove } from '../apps/factory/src/vulnerabilities/read-moves.ts';
 import { splitReference } from '../apps/factory/src/vulnerabilities/reference.ts';
 import type { Move as PinStepMove } from '../apps/runner/src/pins.ts';
@@ -297,14 +297,10 @@ function passed(moves: readonly ScanMove[]): MoveResult {
   const names = moves.map((move) => (move.lockfile ? move.name : `${move.name} to ${shortTarget(move.to)}`));
   const title = `${moves.length === 1 ? 'The scan’s move' : `The scan’s ${plural(moves.length, 'move')}`} of ${names.join(', ')}, made by the gate on main and the same as the pull request`;
   if (!major.length) return { rule: 'move', title };
-  // A routine update clears nothing: its major has no finding behind it, which its title says in place of a rating.
-  const named = (list: ScanMove[]) => list.map((m) => m.name).join(', ');
-  const [routine, found] = [major.filter((m) => isRoutine(m)), major.filter((m) => !isRoutine(m))];
-  const why = [
-    ...(found.length ? [`a major that clears no Critical by Trivy’s rating: ${named(found)}`] : []),
-    ...(routine.length ? [`a routine update across a major, with no finding behind it: ${named(routine)}`] : []),
-  ];
-  return { rule: 'major', title: `${title}; ${why.join('; ')}` };
+  return {
+    rule: 'major',
+    title: `${title}; a major that clears no Critical by Trivy’s rating: ${major.map((m) => m.name).join(', ')}`,
+  };
 }
 
 /**

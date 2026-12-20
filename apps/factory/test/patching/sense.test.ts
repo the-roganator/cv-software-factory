@@ -146,17 +146,6 @@ describe('the dependency sense', () => {
         leaves: NONE,
         deadline: '2026-11-25T04:57:00Z',
       },
-      {
-        name: 'docker.io/example/queue',
-        pins: [{ file: 'deploy/base/queue/deployment.yaml', line: 9 }],
-        from: '7.4.0',
-        why: 'content',
-        to: `image 7.4.1@${digest(12)}`,
-        until: '2026-11-12T04:57:00Z',
-        clears: { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 },
-        leaves: NONE,
-        routine: true,
-      },
     ]);
     expect(factory?.pulls).toEqual(factoryPulls().pulls);
     expect(app).toMatchObject({ waiting: [], pulls: [] });

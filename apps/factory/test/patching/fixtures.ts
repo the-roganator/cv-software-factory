@@ -155,20 +155,6 @@ export function factoryMoves(scanned: ScannedImage[] = FACTORY_SCANNED): Moves {
         deadline: '2026-11-25T04:57:00Z',
         findings: [{ advisory: 'CVE-2026-2002', package: 'libexample', severity: 'HIGH' }],
       },
-      {
-        index: 2,
-        name: 'docker.io/example/queue',
-        pins: [{ file: 'deploy/base/queue/deployment.yaml', line: 9 }],
-        from: '7.4.0',
-        lockfile: false,
-        why: 'content',
-        to: `image 7.4.1@${digest(12)}`,
-        until: '2026-11-12T04:57:00Z',
-        clears: zero,
-        leaves: zero,
-        routine: true,
-        findings: [],
-      },
     ],
   };
 }

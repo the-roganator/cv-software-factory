@@ -3,33 +3,25 @@ import type { Left } from '../../../../policy/vulnerabilities.ts';
 import * as policy from '../../../../policy/vulnerabilities.ts';
 import { REPOSITORIES } from '../../src/github/config.ts';
 import { assess, packageVersions, type Sources, verdict } from '../../src/vulnerabilities/deadlines.ts';
-import { readTarget } from '../../src/vulnerabilities/fixes.ts';
 import type { PackageVersions } from '../../src/vulnerabilities/kinds/answers.ts';
-import { TAGS } from '../../src/vulnerabilities/kinds/image.ts';
 import { directs } from '../../src/vulnerabilities/kinds/package.ts';
-import { leftAlone, type Policy, recorded, routine, summary } from '../../src/vulnerabilities/kinds/wait.ts';
+import { leftAlone, type Policy, routine, summary } from '../../src/vulnerabilities/kinds/wait.ts';
 import { APP, isRoutine, moves, movesFile, pinsOf, table } from '../../src/vulnerabilities/moves.ts';
 import type { Finding } from '../../src/vulnerabilities/sarif.ts';
 import type { Handoff, ReadTarget } from '../../src/vulnerabilities/scan.ts';
-import { STATE_VERSION, type State, type StateRoutine } from '../../src/vulnerabilities/state.ts';
+import { STATE_VERSION, type State, type StateSeen } from '../../src/vulnerabilities/state.ts';
 
 /**
  * The pins that are merely behind (kinds/wait.ts), on an invented list and the registries' recorded answers, read through
  * the scan's own judgement (`assess`), so each pin is named as a finding on it would be.
  */
 const DAY = 86_400_000;
-const HOUR = 3_600_000;
 const NOW = Date.parse('2026-11-10T04:30:00Z');
 const REPOSITORY = 'the-roganator/cv-software-factory';
 const ago = (days: number, now = NOW) => new Date(now - days * DAY).toISOString();
 const digest = (letter: string) => `sha256:${letter.repeat(64)}`;
 /** The policy's listing, leaving nothing alone: every release waits the policy's seven days. */
 const POLICY: Policy = { leave: [] };
-/** The tag a record's target names. */
-const readTag = (to: string) => {
-  const target = readTarget(to);
-  return target?.kind === 'image' ? target.tag : undefined;
-};
 
 interface World {
   targets: ReadTarget[];
@@ -38,7 +30,7 @@ interface World {
   tags?: Record<string, string[]>;
   /** Each tag's index digest, by `<repository>:<tag>`. */
   digests?: Record<string, string>;
-  /** How many days ago the scan first ran over this world: that run's records are the last state's. */
+  /** How many days ago the scan first ran over this world: that run's sightings are the last state's. */
   waited?: number | undefined;
   /** Each package's releases, by its name. */
   packages?: Record<string, PackageVersions>;
@@ -53,7 +45,8 @@ interface World {
   /** Digests the registry no longer has, asked for by themselves. */
   gone?: string[];
   policy?: Policy | undefined;
-  last?: StateRoutine[];
+  /** The first sights the last state kept. */
+  last?: StateSeen[];
   repository?: string;
 }
 
@@ -97,7 +90,8 @@ function sourcesOf(world: World) {
     },
     async render(chart) {
       ask(`render ${chart.chart}@${chart.version}`);
-      const text = world.renders?.[`${chart.chart}@${chart.version}`];
+      // A world that gives no renderings renders every version, with no image.
+      const text = world.renders ? world.renders[`${chart.chart}@${chart.version}`] : '';
       if (text === undefined) throw new Error(`${chart.chart} ${chart.version}: does not render`);
       return text;
     },
@@ -119,15 +113,19 @@ function sourcesOf(world: World) {
 
 /**
  * The scan over the world: what it judged, the pins it found behind, and the day's moves. Where the world says how
- * long ago the scan first ran over it, that run comes first, and its records are the last state's.
+ * long ago the scan first ran over it, that run comes first, and its sightings are the last state's.
  */
 async function listed(world: World, now = NOW) {
   if (world.waited === undefined || world.last) return run(world, now, world.last);
   const first = await run(world, now - world.waited * DAY, undefined);
-  return run(world, now, first.records);
+  return run(world, now, first.sighted);
 }
 
-async function run(world: World, now: number, last: StateRoutine[] | undefined) {
+/** The last state, holding only its first sights. */
+const stateOf = (sighted: StateSeen[]) =>
+  ({ version: STATE_VERSION, repository: REPOSITORY, run: '1', findings: [], sighted }) as unknown as State;
+
+async function run(world: World, now: number, last: StateSeen[] | undefined) {
   const repository = world.repository ?? REPOSITORY;
   const handoff: Handoff = {
     repository,
@@ -137,7 +135,8 @@ async function run(world: World, now: number, last: StateRoutine[] | undefined) 
     excepted: [],
     targets: world.targets,
   };
-  const { sources, asked } = sourcesOf(world);
+  const { sources: read, asked } = sourcesOf(world);
+  const sources: Sources = last ? { ...read, state: async () => ({ state: stateOf(last) }) } : read;
   const lines: string[] = [];
   const judged = await assess(handoff, sources, now, (line) => lines.push(line));
   const context = { repository, app: repository === APP, now };
@@ -147,7 +146,6 @@ async function run(world: World, now: number, last: StateRoutine[] | undefined) 
     targets: world.targets,
     kinds: judged.kinds,
     policy: 'policy' in world ? world.policy : POLICY,
-    last,
     taken: pinsOf(moves(judged.judged, context)),
     now,
     log: (line) => lines.push(line),
@@ -158,7 +156,7 @@ async function run(world: World, now: number, last: StateRoutine[] | undefined) 
     listing,
     list,
     routine: list.filter(isRoutine),
-    records: recorded(listing.records, list),
+    sighted: judged.sightings.kept(listing.counts.unread > 0),
     asked: asked.slice(before),
     lines,
     context,
@@ -180,7 +178,7 @@ const PINNED = image(`example/image:2.17.0@${digest('a')}`);
 /** A registry with a newer tag on the line, which the scan first saw the days ago given. */
 const newer = (days: number): Partial<World> => ({
   tags: { 'example/image': ['2.16.9', '2.17.0', '2.18.1', '3.0.0', '2.19.0-rc1'] },
-  digests: { 'example/image:2.18.1': digest('b') },
+  digests: { 'example/image:2.17.0': digest('a'), 'example/image:2.18.1': digest('b') },
   waited: days,
 });
 
@@ -223,237 +221,17 @@ describe('an image’s pin that is behind', () => {
     };
     const first = await listed({ targets: [PINNED], ...rebuilt });
     expect(first.routine).toEqual([]);
-    expect(first.records).toEqual([
-      expect.objectContaining({ to: `image 2.17.0@${digest('c')}`, seen: '2026-11-10T04:30:00Z' }),
-    ]);
-    const later = await listed({ targets: [PINNED], ...rebuilt, last: first.records }, NOW + 7 * DAY);
+    expect(first.sighted).toEqual([{ what: digest('c'), seen: '2026-11-10T04:30:00Z' }]);
+    const later = await listed({ targets: [PINNED], ...rebuilt, last: first.sighted }, NOW + 7 * DAY);
     expect(later.routine[0]?.to).toEqual({ kind: 'image', tag: '2.17.0', digest: digest('c') });
     // The digest alone is asked, with the request no registry counts as a pull: no manifest, and no configuration.
     expect(later.asked).toEqual(['tags example/image', 'served example/image:2.17.0']);
     const named = image(`example/base:stable@${digest('a')}`);
-    const seen = await listed({ targets: [named], ...rebuilt });
-    const { routine: found, asked } = await listed({ targets: [named], ...rebuilt, last: seen.records }, NOW + 7 * DAY);
+    const { routine: found, asked } = await listed({ targets: [named], ...rebuilt, waited: 7 });
     expect(found[0]).toMatchObject({ from: 'stable', to: { kind: 'image', tag: 'stable', digest: digest('c') } });
     // A tag that is not a version has no line to list.
     expect(asked).toEqual(['served example/base:stable']);
   });
-
-  it('lists a tag rebuilt every day on the seventh day, at the newest digest it has known its days', async () => {
-    const rolling = image(`gcr.io/distroless/static:nonroot@${digest('a')}`);
-    const serving = (letter: string, last?: StateRoutine[]): World => ({
-      targets: [rolling],
-      digests: { 'gcr.io/distroless/static:nonroot': digest(letter) },
-      ...(last ? { last } : {}),
-    });
-    const seen = (letter: string, day: number) => ({
-      target: `image nonroot@${digest(letter)}`,
-      seen: new Date(NOW + day * DAY).toISOString().replace('.000Z', 'Z'),
-    });
-    // A new digest each day for the first seven days.
-    const days = [await listed(serving('b'))];
-    for (const [day, letter] of [...'cdef12'].entries())
-      days.push(await listed(serving(letter, days.at(-1)?.records), NOW + (day + 1) * DAY));
-    expect(days.map((day) => day.routine.length)).toEqual([0, 0, 0, 0, 0, 0, 0]);
-    // One record, with the day the pin was first seen behind its tag, and the first few digests the tag served, all
-    // waiting.
-    const day6 = days[6];
-    expect(day6?.records).toEqual([
-      {
-        name: 'gcr.io/distroless/static',
-        from: 'nonroot',
-        to: `image nonroot@${digest('2')}`,
-        pins: [{ file: 'deploy/x.yaml', line: 12 }],
-        held: [digest('a')],
-        seen: '2026-11-10T04:30:00Z',
-        content: [seen('b', 0), seen('c', 1), seen('d', 2), seen('e', 3)],
-      },
-    ]);
-    // The seventh day's digest is minutes old: the move lists at the first day's, which has waited, asked for by itself.
-    const day7 = await listed(serving('3', day6?.records), NOW + 7 * DAY);
-    expect(day7.routine[0]).toMatchObject({ to: { kind: 'image', tag: 'nonroot', digest: digest('b') } });
-    expect(day7.asked).toEqual([
-      'served gcr.io/distroless/static:nonroot',
-      `served gcr.io/distroless/static@${digest('b')}`,
-    ]);
-    expect(day7.records).toEqual([
-      {
-        move: 1,
-        ...day6?.records[0],
-        to: `image nonroot@${digest('b')}`,
-        content: [seen('b', 0), seen('c', 1), seen('d', 2), seen('e', 3), seen('3', 7)],
-      },
-    ]);
-    // Still listed the next day, its days behind the tag, while the pin has not moved.
-    const day8 = await listed(serving('4', day7.records), NOW + 8 * DAY);
-    expect(day8.routine[0]?.to).toMatchObject({ digest: digest('c') });
-    // A tag that stops being rebuilt lists at what it serves once that has waited its days.
-    const day9 = await listed(serving('4', day8.records), NOW + 9 * DAY);
-    const day10 = await listed(serving('4', day9.records), NOW + 10 * DAY);
-    expect([day9, day10].map((day) => day.routine[0]?.to)).toMatchObject([
-      { digest: digest('d') },
-      { digest: digest('e') },
-    ]);
-    const day14 = await listed(serving('4', day10.records), NOW + 14 * DAY);
-    expect(day14.routine[0]?.to).toMatchObject({ digest: digest('3') });
-    const day15 = await listed(serving('4', day14.records), NOW + 15 * DAY);
-    expect(day15.routine[0]?.to).toMatchObject({ digest: digest('4') });
-    expect(day15.asked).toEqual(['served gcr.io/distroless/static:nonroot']);
-  });
-
-  it('never lists at a digest pushed after the tag’s wait: at the one it has known a day, or not yet', async () => {
-    const world = (letter: string, last?: StateRoutine[], over: Partial<World> = {}): World => ({
-      targets: [PINNED],
-      tags: { 'example/image': ['2.17.0', '2.18.1'] },
-      digests: { 'example/image:2.18.1': digest(letter) },
-      ...(last ? { last } : {}),
-      ...over,
-    });
-    const day0 = await listed(world('b'));
-    const day7 = await listed(world('b', day0.records), NOW + 7 * DAY);
-    expect(day7.routine[0]?.to).toEqual({ kind: 'image', tag: '2.18.1', digest: digest('b') });
-    // The tag is pushed again, its seven days served: the move stays at what waited them.
-    const pushed = await listed(world('c', day7.records), NOW + 7.5 * DAY);
-    expect(pushed.routine.map((move) => move.to)).toEqual([{ kind: 'image', tag: '2.18.1', digest: digest('b') }]);
-    // Where the registry no longer has that digest there is no move that day, and the new one lists once it has
-    // waited its own.
-    const dropped = await listed(world('c', day7.records, { gone: [digest('b')] }), NOW + 7.5 * DAY);
-    expect(dropped.routine).toEqual([]);
-    expect(dropped.listing.counts).toMatchObject({ waiting: 1, unread: 0 });
-    // A registry that does not answer for it has not dropped it: the pin is unread that day, its record keeps the
-    // digest, and the move lists at it once the registry is back.
-    const silent = await listed(
-      world('c', day7.records, { down: [`served example/image@${digest('b')}`] }),
-      NOW + 7.5 * DAY,
-    );
-    expect(silent.routine).toEqual([]);
-    expect(silent.listing.counts).toMatchObject({ waiting: 0, unread: 1 });
-    expect(silent.listing.waits).toBeUndefined();
-    expect(silent.records[0]?.content?.map((seen) => seen.target)).toContain(`image 2.18.1@${digest('b')}`);
-    const back = await listed(world('c', silent.records), NOW + 8 * DAY);
-    expect(back.routine.map((move) => move.to)).toEqual([{ kind: 'image', tag: '2.18.1', digest: digest('b') }]);
-    // The listing says the pin waits for its content, by the digest that comes due first, and when.
-    expect(dropped.listing.waits).toEqual([
-      {
-        kind: 'third-party',
-        name: 'example/image',
-        pins: [{ file: PINNED.file, line: PINNED.line }],
-        from: '2.17.0',
-        to: { kind: 'image', tag: '2.18.1', digest: digest('c') },
-        until: NOW + 14.5 * DAY - 2 * HOUR,
-      },
-    ]);
-    // A tag still inside its own days waits for those, not for its content; and a move listed waits for nothing.
-    expect(day0.listing.waits).toBeUndefined();
-    expect(day7.listing.waits).toBeUndefined();
-    // A state written before it kept each digest's day has none: the tag has waited, and its content waits from now.
-    const old = day0.records.map(({ content: _, ...record }) => record);
-    const first = await listed(world('b', old), NOW + 7 * DAY);
-    expect(first.routine).toEqual([]);
-    expect(first.listing.waits).toEqual([
-      expect.objectContaining({
-        name: 'example/image',
-        to: { kind: 'image', tag: '2.18.1', digest: digest('b') },
-        until: NOW + 14 * DAY - 2 * HOUR,
-      }),
-    ]);
-    expect(dropped.records[0]?.content).toEqual([
-      { target: `image 2.18.1@${digest('c')}`, seen: '2026-11-17T16:30:00Z' },
-    ]);
-    expect((await listed(world('c', dropped.records), NOW + 14 * DAY)).routine).toEqual([]);
-    const next = await listed(world('c', dropped.records), NOW + 14.5 * DAY);
-    expect(next.routine[0]?.to).toEqual({ kind: 'image', tag: '2.18.1', digest: digest('c') });
-  });
-
-  it('counts a digest’s day from wherever the state first has it, and gives one from a state without them a day', async () => {
-    const old: StateRoutine[] = [
-      {
-        name: 'example/image',
-        from: '2.17.0',
-        to: `image 2.18.1@${digest('b')}`,
-        pins: [{ file: 'deploy/x.yaml', line: 12 }],
-        held: [digest('a')],
-        seen: ago(8),
-      },
-    ];
-    const world: World = { targets: [PINNED], ...newer(0), waited: undefined, last: old };
-    // A record written before the digests were kept: the tag has waited, and its digest is first seen today.
-    const first = await listed(world);
-    expect(first.routine).toEqual([]);
-    expect(first.records[0]).toMatchObject({
-      seen: '2026-11-02T04:30:00Z',
-      content: [{ seen: '2026-11-10T04:30:00Z' }],
-    });
-    expect((await listed({ ...world, last: first.records }, NOW + 6 * DAY)).routine).toEqual([]);
-    expect((await listed({ ...world, last: first.records }, NOW + 7 * DAY)).routine).toHaveLength(1);
-    // A digest a finding's fix has waited on (state.ts's `sightings`) is no newer to the routine update.
-    const { sources } = sourcesOf(world);
-    const judged = await assess(
-      { repository: REPOSITORY, started: ago(0), cache: '/nowhere', findings: [], excepted: [], targets: [PINNED] },
-      sources,
-      NOW,
-    );
-    const listing = await routine({
-      repository: REPOSITORY,
-      targets: [PINNED],
-      kinds: judged.kinds,
-      policy: POLICY,
-      last: old,
-      seen: new Map([[digest('b'), NOW - 7 * DAY]]),
-      now: NOW,
-    });
-    expect(listing.behind.map((each) => each.to)).toEqual([{ kind: 'image', tag: '2.18.1', digest: digest('b') }]);
-  });
-
-  it('starts a rebuilt tag’s wait again only once the pin has moved', async () => {
-    const at = (pin: string, serves: string, last: StateRoutine[] = []): World => ({
-      targets: [image(`gcr.io/distroless/static:nonroot@${digest(pin)}`)],
-      digests: { 'gcr.io/distroless/static:nonroot': digest(serves) },
-      last,
-    });
-    const old: StateRoutine[] = [
-      {
-        move: 1,
-        name: 'gcr.io/distroless/static',
-        from: 'nonroot',
-        to: `image nonroot@${digest('e')}`,
-        pins: [{ file: 'deploy/x.yaml', line: 12 }],
-        held: [digest('a')],
-        seen: ago(3),
-        content: [{ target: `image nonroot@${digest('e')}`, seen: ago(1) }],
-      },
-    ];
-    // While the pin holds what it held, the record is its own: listed still, at the digest that has waited its days.
-    expect((await listed(at('a', 'f', old))).routine[0]?.to).toMatchObject({ digest: digest('e') });
-    // The pin moved to what was listed, and the tag serves that: nothing behind, and no record kept.
-    const moved = await listed(at('e', 'e', old));
-    expect(moved.listing.counts.current).toBe(1);
-    expect(moved.records).toEqual([]);
-    // Built again the day it moved: the record of the move made gives the new digest no day, and the wait is whole.
-    const again = await listed(at('e', 'f', old));
-    expect(again.routine).toEqual([]);
-    expect(again.records[0]).toMatchObject({ to: `image nonroot@${digest('f')}`, seen: '2026-11-10T04:30:00Z' });
-    expect((await listed(at('e', '1', again.records), NOW + 7 * DAY)).routine).toHaveLength(1);
-    // The pin merged at day 3's digest while the state's last record is day 4's: the record is of the pin as it
-    // was, by the digest it held, so the move is not listed again the day after it was made.
-    const dayFour = [{ ...old[0], to: `image nonroot@${digest('f')}` } as StateRoutine];
-    const merged = await listed(at('e', '2', dayFour));
-    expect(merged.routine).toEqual([]);
-    expect(merged.records).toEqual([
-      expect.objectContaining({
-        to: `image nonroot@${digest('2')}`,
-        held: [digest('e')],
-        seen: '2026-11-10T04:30:00Z',
-      }),
-    ]);
-    // A newer tag is a release of its own, and takes no day from the tag it replaces.
-    const tagged = await listed({
-      targets: [PINNED],
-      ...newer(1),
-      last: [{ ...old[0], name: 'example/image', from: '2.17.0', to: `image 2.17.0@${digest('c')}` } as StateRoutine],
-    });
-    expect(tagged.routine).toEqual([]);
-  });
-
   it('never crosses a major: a line keeps its first number, so Node’s and Postgres’s majors are no routine move', async () => {
     const node = image(`node:24.22.3-alpine3.24@${digest('a')}`, { kind: 'dockerfile', file: 'Dockerfile', line: 1 });
     const postgres = image(`postgres:18.7-alpine3.24@${digest('a')}`, { key: 'deploy/x.yaml postgres', line: 30 });
@@ -503,116 +281,46 @@ describe('an image’s pin that is behind', () => {
     expect((await listed({ targets: [PINNED], ...newer(7 - 3 / 24) })).routine).toEqual([]);
   });
 
-  it('keeps the day it first saw a tag in the state, and lists nothing with no state to read', async () => {
+  it('keeps the day it first saw a digest in the state, and lists nothing with no state to read', async () => {
     const world = { targets: [PINNED], ...newer(0), waited: undefined };
     const first = await listed(world);
     expect(first.routine).toEqual([]);
-    expect(first.records).toEqual([
-      {
-        name: 'example/image',
-        from: '2.17.0',
-        to: `image 2.18.1@${digest('b')}`,
-        pins: [{ file: 'deploy/x.yaml', line: 12 }],
-        held: [digest('a')],
-        seen: '2026-11-10T04:30:00Z',
-        content: [{ target: `image 2.18.1@${digest('b')}`, seen: '2026-11-10T04:30:00Z' }],
-      },
-    ]);
-    // The next days' runs read the record back: listed on the seventh day, never before, and the day never moves.
-    const second = await listed({ ...world, last: first.records }, NOW + 6 * DAY);
+    expect(first.sighted).toEqual([{ what: digest('b'), seen: '2026-11-10T04:30:00Z' }]);
+    // The next days' runs read it back: listed on the seventh day, never before, and the day never moves.
+    const second = await listed({ ...world, last: first.sighted }, NOW + 6 * DAY);
     expect(second.routine).toEqual([]);
-    expect(second.records[0]?.seen).toBe('2026-11-10T04:30:00Z');
-    const third = await listed({ ...world, last: second.records }, NOW + 7 * DAY);
-    expect(third.routine).toHaveLength(1);
-    expect(third.records).toEqual([{ move: 1, ...first.records[0] }]);
+    expect(second.sighted).toEqual(first.sighted);
+    expect((await listed({ ...world, last: second.sighted }, NOW + 7 * DAY)).routine).toHaveLength(1);
     // With no state (a proving run, a state lost) the wait starts that day, however long the tag has been there.
     expect((await listed(world, NOW + 30 * DAY)).routine).toEqual([]);
   });
-
   it('never takes the day a publisher writes: an image that says it was made long ago waits from first sight', async () => {
     // Nothing of the image's configuration is asked, so a backdated one cannot list the day it appears.
     const { routine: found, asked } = await listed({ targets: [PINNED], ...newer(0) });
     expect(found).toEqual([]);
-    expect(asked).toEqual(['tags example/image', 'served example/image:2.18.1']);
-  });
-
-  it('lists a newer tag that is built again while it waits, at the newest digest it has known its days', async () => {
-    const serving = (letter: string, last?: StateRoutine[]): World => ({
-      targets: [PINNED],
-      tags: { 'example/image': ['2.17.0', '2.18.1'] },
-      digests: { 'example/image:2.18.1': digest(letter) },
-      ...(last ? { last } : {}),
-    });
-    const day0 = await listed(serving('b'));
-    const day1 = await listed(serving('c', day0.records), NOW + DAY);
-    const day2 = await listed(serving('1', day1.records), NOW + 2 * DAY);
-    const day6 = await listed(serving('1', day2.records), NOW + 6 * DAY);
-    expect([day0, day1, day2, day6].map((day) => day.routine.length)).toEqual([0, 0, 0, 0]);
-    expect(day6.records).toEqual([
-      expect.objectContaining({ to: `image 2.18.1@${digest('1')}`, seen: '2026-11-10T04:30:00Z' }),
-    ]);
-    const day7 = await listed(serving('e', day6.records), NOW + 7 * DAY);
-    expect(day7.routine[0]?.to).toEqual({ kind: 'image', tag: '2.18.1', digest: digest('b') });
-    // A tag newer still is another release, first seen the day it appears: the pin takes the newest that has waited.
-    const next = serving('e', day7.records);
-    next.tags = { 'example/image': ['2.17.0', '2.18.1', '2.19.0'] };
-    const day8 = await listed(next, NOW + 8 * DAY);
-    expect(day8.routine.map((move) => move.to)).toEqual([{ kind: 'image', tag: '2.18.1', digest: digest('c') }]);
-    expect(day8.records.map((record) => [record.to, record.seen, record.move])).toEqual([
-      [`image 2.18.1@${digest('c')}`, '2026-11-10T04:30:00Z', 1],
-      [`image 2.19.0@${digest('d')}`, '2026-11-18T04:30:00Z', undefined],
-    ]);
-    // Once the newer tag has waited the pin takes it, and the older tag's record is dropped.
-    const day15 = await listed({ ...next, last: day8.records }, NOW + 15 * DAY);
-    expect(day15.routine.map((move) => move.to)).toEqual([{ kind: 'image', tag: '2.19.0', digest: digest('d') }]);
-    expect(day15.records.map((record) => record.to)).toEqual([`image 2.19.0@${digest('d')}`]);
+    expect(asked).toEqual(['tags example/image', 'served example/image:2.18.1', 'served example/image:2.17.0']);
   });
 
   it('moves a line that tags every day to the newest tag that has waited seven days', async () => {
-    const tagged = (count: number, last?: StateRoutine[]): World => ({
-      targets: [PINNED],
-      tags: { 'example/image': ['2.17.0', ...Array.from({ length: count }, (_, i) => `2.17.${i + 1}`)] },
-      ...(last ? { last } : {}),
-    });
-    let last: StateRoutine[] | undefined;
+    const tagged = (count: number, last?: StateSeen[]): World => {
+      const tags = Array.from({ length: count }, (_, i) => `2.17.${i + 1}`);
+      return {
+        targets: [PINNED],
+        tags: { 'example/image': ['2.17.0', ...tags] },
+        digests: Object.fromEntries(tags.map((tag, i) => [`example/image:${tag}`, digest(`${i + 1}`)])),
+        ...(last ? { last } : {}),
+      };
+    };
+    let last: StateSeen[] | undefined;
     const days: (string | undefined)[] = [];
     for (let day = 0; day < 9; day++) {
       const found = await listed(tagged(day + 1, last), NOW + day * DAY);
       days.push(found.routine[0]?.to?.kind === 'image' ? found.routine[0].to.tag : undefined);
-      last = found.records;
+      last = found.sighted;
     }
     // The first day's tag on the eighth day, and each day after the tag seven days old: never the line's newest.
     expect(days).toEqual([...Array.from({ length: 7 }, () => undefined), '2.17.1', '2.17.2']);
-    // The state has the tag listed and those that wait, and no tag older.
-    expect(last?.map((record) => readTag(record.to))).toEqual(Array.from({ length: 7 }, (_, i) => `2.17.${i + 2}`));
-    // A tag the registry no longer lists is waited on no longer.
-    const pulled = tagged(9, last);
-    pulled.tags = { 'example/image': (pulled.tags?.['example/image'] ?? []).filter((tag) => tag !== '2.17.2') };
-    const without = await listed(pulled, NOW + 8 * DAY);
-    expect(without.routine).toEqual([]);
-    expect(without.records.map((record) => readTag(record.to))).toEqual(
-      Array.from({ length: 7 }, (_, i) => `2.17.${i + 3}`),
-    );
   });
-
-  it('keeps a pin no more tags than a few: a line that tags faster takes no newer one up until one comes due', async () => {
-    const at = (count: number, last?: StateRoutine[]): World => ({
-      targets: [PINNED],
-      tags: { 'example/image': ['2.17.0', ...Array.from({ length: count }, (_, i) => `2.17.${i + 1}`)] },
-      ...(last ? { last } : {}),
-    });
-    // A new tag every run, twelve runs in two days.
-    let last: StateRoutine[] | undefined;
-    for (let run = 0; run < 12; run++) last = (await listed(at(run + 1, last), NOW + (run / 6) * DAY)).records;
-    expect(last?.map((record) => readTag(record.to))).toEqual(Array.from({ length: TAGS }, (_, i) => `2.17.${i + 1}`));
-    // The newest of those that has waited lists, and the next run takes the line's newest up in the room it left.
-    const due = await listed(at(13, last), NOW + (7 + 3 / 6) * DAY);
-    expect(due.routine.map((move) => move.to)).toMatchObject([{ tag: '2.17.4' }]);
-    expect(due.records.map((record) => readTag(record.to))).toEqual(['2.17.4', '2.17.5', '2.17.6', '2.17.7', '2.17.8']);
-    const after = await listed(at(13, due.records), NOW + (7 + 4 / 6) * DAY);
-    expect(after.records.map((record) => readTag(record.to))).toContain('2.17.13');
-  });
-
   it('waits, for an image that runs another Node, until mise may install that Node, as its fix does', async () => {
     const node = image(`node:24.22.1-trixie-slim@${digest('a')}`, { kind: 'dockerfile', file: 'Dockerfile', line: 1 });
     const world = (released: string): World => ({
@@ -680,18 +388,10 @@ describe('an image’s pin that is behind', () => {
     const fixed = { ...finding, fixed: '1.0-2' };
     const { sources } = sourcesOf({ targets: [PINNED] });
     const served: string[] = [];
-    // The digest the fix is at, first seen eight days ago: its content has waited, which this run alone could not show.
-    const target = `image 2.18.1@${digest('d')}`;
-    const state = {
-      version: STATE_VERSION,
-      repository: REPOSITORY,
-      run: '1',
-      findings: [],
-      routine: [{ ...where, to: target, pins: [where?.pin], seen: ago(8), content: [{ target, seen: ago(8) }] }],
-    } as unknown as State;
+    // The digest the fix is at, first seen eight days ago: it has waited, which this run alone could not show.
     const scanned: Sources = {
       ...sources,
-      state: async () => ({ state }),
+      state: async () => ({ state: stateOf([{ what: digest('d'), seen: ago(8) }]) }),
       tags: async () => ['2.17.0', '2.18.1'],
       image: async () => ({ Metadata: { ImageConfig: { created: ago(9) } }, Results: [] }),
       served: async (reference) => {
@@ -767,33 +467,29 @@ const chartTarget = (over: Partial<ReadTarget> = {}): ReadTarget => ({
   chart: CHART,
   ...over,
 });
-const RENDERED = 'image: docker.io/grafana/grafana:12.1.0\n';
 
 describe('a chart that is behind', () => {
-  it('moves to the newest version on its major that has waited and renders with our values', async () => {
-    const targets = [
-      chartTarget(),
-      chartTarget({ key: 'chart grafana busybox', image: 'busybox:1.37', label: 'busybox:1.37' }),
-    ];
+  it('moves to the newest version on its major that has waited, and keeps each first sight', async () => {
     const index = (...versions: string[]) => ({
       // Every version says it was published long ago: the index's day is its publisher's, and is not taken.
       grafana: versions.map((version) => ({ version, created: ago(400) })),
     });
-    // 13.8.0 does not render with our values: passed over, and said.
-    const renders = { 'grafana@13.7.0': RENDERED, 'grafana@13.6.0': RENDERED };
-    const first = await listed({ targets, renders, charts: index('13.2.7', '13.6.0', '13.7.0', '14.0.0') });
+    const targets = [
+      chartTarget(),
+      chartTarget({ key: 'chart grafana busybox', image: 'busybox:1.37', label: 'busybox:1.37' }),
+    ];
+    const first = await listed({ targets, charts: index('13.2.7', '13.6.0', '13.7.0', '14.0.0') });
     expect(first.routine).toEqual([]);
     expect(first.listing.counts.waiting).toBe(1);
     expect(first.asked).toEqual(['chart grafana']);
     const later = index('13.2.7', '13.6.0', '13.7.0', '13.8.0', '13.9.1-beta.1', '14.0.0');
-    const second = await listed({ targets, renders, charts: later, last: first.records }, NOW + DAY);
+    const second = await listed({ targets, charts: later, last: first.sighted }, NOW + DAY);
     later.grafana.push({ version: '13.9.0', created: ago(400) });
     const {
       routine: found,
       asked,
-      lines,
-      records,
-    } = await listed({ targets, renders, charts: later, last: second.records }, NOW + 8 * DAY);
+      sighted,
+    } = await listed({ targets, charts: later, last: second.sighted }, NOW + 7 * DAY);
     expect(found).toEqual([
       expect.objectContaining({
         name: 'grafana',
@@ -804,54 +500,38 @@ describe('a chart that is behind', () => {
         lane: 'worker',
       }),
     ]);
-    expect(asked).toEqual(['chart grafana', 'render grafana@13.8.0', 'render grafana@13.7.0']);
-    expect(lines.filter((line) => line.includes('does not render'))).toHaveLength(1);
-    // Each release is kept with the day it was first seen; one still waiting, or passed over, has no move.
-    expect(records.map((record) => [record.to, record.seen, record.move])).toEqual([
-      ['chart grafana 13.7.0', '2026-11-10T04:30:00Z', 1],
-      ['chart grafana 13.8.0', '2026-11-11T04:30:00Z', undefined],
-      ['chart grafana 13.9.0', '2026-11-18T04:30:00Z', undefined],
+    expect(asked).toEqual(['chart grafana', 'render grafana@13.7.0']);
+    expect(sighted.map((each) => [each.what, each.seen])).toEqual([
+      ['chart grafana 13.6.0', '2026-11-10T04:30:00Z'],
+      ['chart grafana 13.7.0', '2026-11-10T04:30:00Z'],
+      ['chart grafana 13.8.0', '2026-11-11T04:30:00Z'],
+      ['chart grafana 13.9.0', '2026-11-17T04:30:00Z'],
+      ['chart grafana 14.0.0', '2026-11-10T04:30:00Z'],
     ]);
   });
-
-  it('takes the next major only when its own has nothing newer, once it has waited a week', async () => {
+  it('takes another major only when its own has nothing newer, at the newest that has waited a week', async () => {
     const world = (waited: number, ...more: string[]): World => ({
       targets: [chartTarget()],
       charts: { grafana: ['14.0.0', '14.3.1', '15.0.0', ...more].map((version) => ({ version, created: ago(400) })) },
-      renders: { 'grafana@14.3.1': RENDERED, 'grafana@14.0.0': RENDERED, 'grafana@15.0.0': RENDERED },
       waited,
     });
-    const major = await listed(world(7));
-    expect(major.routine[0]).toMatchObject({
-      to: { kind: 'chart', chart: 'grafana', version: '14.3.1', major: true },
+    expect((await listed(world(7))).routine[0]).toMatchObject({
+      to: { kind: 'chart', chart: 'grafana', version: '15.0.0', major: true },
       major: true,
       lane: 'worker',
     });
-    // Its record says so, sealed, for a reader to hold the public move to.
-    expect(major.records.find((record) => record.move === 1)).toMatchObject({
-      to: 'chart grafana 14.3.1 (a major)',
-      major: true,
-    });
     expect((await listed(world(6))).routine).toEqual([]);
     // A newer release on the pinned major, however young, keeps the major out.
-    const waiting = await listed(world(7, '13.3.0'));
+    const waiting = await listed({ ...world(0, '13.3.0'), last: (await listed(world(0))).sighted }, NOW + 7 * DAY);
     expect(waiting.routine).toEqual([]);
     expect(waiting.listing.counts.waiting).toBe(1);
   });
-
   it('takes a major at its newest release that has waited, as any release', async () => {
     const world = (waited: number[]): World => ({
       targets: [chartTarget()],
       charts: { grafana: ['13.2.7', '14.0.0', '14.0.1', '14.0.2'].map((version) => ({ version, created: ago(400) })) },
-      renders: { 'grafana@14.0.0': RENDERED, 'grafana@14.0.1': RENDERED, 'grafana@14.0.2': RENDERED },
       // The days ago the scan first saw each of 14.0.0, 14.0.1 and 14.0.2.
-      last: waited.map((days, at) => ({
-        name: 'grafana',
-        from: '13.2.7',
-        to: `chart grafana 14.0.${at} (a major)`,
-        pins: [{ file: 'deploy/base/telemetry/grafana.yaml', line: 14 }],
-        seen: ago(days),
-      })),
+      last: waited.map((days, at) => ({ what: `chart grafana 14.0.${at}`, seen: ago(days) })),
     });
     expect((await listed(world([6.9, 5, 2]))).routine).toEqual([]);
     expect((await listed(world([8, 7, 2]))).routine[0]?.to).toMatchObject({ version: '14.0.1', major: true });
@@ -864,7 +544,6 @@ describe('a chart that is behind', () => {
     const { routine: found } = await listed({
       targets: [pin],
       charts: { grafana: ['13.2.7', '13.3.0'].map((version) => ({ version, created: ago(9) })) },
-      renders: { 'grafana@13.3.0': RENDERED },
       waited: 7,
     });
     expect(found[0]).toMatchObject({ from: 'v13.2.7', to: { kind: 'chart', version: '13.3.0', major: false } });
@@ -875,7 +554,6 @@ describe('a chart that is behind', () => {
       charts: {
         grafana: [`${big}1.0.0`, `${big}2.0.0`, `${big}.0.1`].map((version) => ({ version, created: ago(9) })),
       },
-      renders: { [`grafana@${big}.0.1`]: RENDERED },
       waited: 7,
     });
     expect(next.routine[0]?.to).toMatchObject({ version: `${big}.0.1`, major: false });
@@ -899,9 +577,8 @@ describe('a chart that is behind', () => {
     });
     const { routine: found } = await listed({
       targets: [argocd],
-      charts: { 'argo-cd': [{ version: '10.9.6', created: ago(4) }] },
+      charts: { 'argo-cd': [{ version: '10.9.6', created: ago(9) }] },
       waited: 7,
-      renders: { 'argo-cd@10.9.6': 'image: quay.io/argoproj/argocd:v3.6.2\n' },
     });
     expect(found[0]).toMatchObject({
       name: 'argo-cd',
@@ -1223,13 +900,13 @@ describe('a lockfile’s package that is behind', () => {
     expect(leftAlone(whole, REPOSITORY, { image: 'example-a' }, true)).toBeUndefined();
   });
 
-  it('names nothing of it in moves.json, the table or the log, and keeps no record of it', async () => {
+  it('names nothing of it in moves.json, the table, the log or the state', async () => {
     const world = direct('^1.2.0', '1.2.0', { 'example-a': releases({ '1.2.0': 90, '1.4.0': 8 }) });
     world.files = {
       'pnpm-lock.yaml': (world.files?.['pnpm-lock.yaml'] ?? '').replaceAll('example-a', 'example-secret'),
     };
     world.packages = { 'example-secret': releases({ '1.2.0': 90, '1.4.0': 8, '1.5.0': 1 }) };
-    const { list, records, lines, listing, context } = await listed(world);
+    const { list, sighted, lines, listing, context } = await listed(world);
     const file = movesFile(list, context, '19234567890');
     const said = [JSON.stringify(file), ...table(file), ...lines, summary(listing, POLICY, { made: 1, kept: 0 })].join(
       '\n',
@@ -1245,7 +922,7 @@ describe('a lockfile’s package that is behind', () => {
       }),
     ]);
     expect(file.totals).toMatchObject({ fixed: 0, moves: 1, routine: 1 });
-    expect(records).toEqual([]);
+    expect(sighted).toEqual([]);
   });
 
   it('reads an importer’s direct dependencies, each with its range and its version without its peers', () => {
@@ -1299,8 +976,6 @@ describe('the listing never fails the run', () => {
     const whole = await listed(world());
     // The lockfile's move, whose name is withheld, comes after every move that is named.
     expect(whole.routine.map((move) => move.name)).toEqual(['example/image', 'example/other', 'example-a']);
-    // Every image's routine move listed has its record, with its place; a package's has none.
-    expect(whole.records.map((record) => record.move).sort()).toEqual([1, 2]);
     const down = await listed({ ...world(), down: ['tags example/other', 'versions example-a'] });
     expect(down.routine.map((move) => move.name)).toEqual(['example/image']);
     expect(down.listing.counts).toMatchObject({ listed: 1, unread: 2 });
@@ -1313,16 +988,14 @@ describe('the listing never fails the run', () => {
     expect(verdict(whole.judged.rows, false, whole.list).lines).toEqual(verdict(whole.judged.rows).lines);
   });
 
-  it('keeps a waiting release’s first day through a day its registry could not be read', async () => {
+  it('keeps a waiting release’s first sight through a day its registry could not be read', async () => {
     const undated: World = { targets: [PINNED], ...newer(0), last: [] };
     const first = await listed(undated);
-    const faulty = await listed({ ...undated, last: first.records, down: ['tags example/image'] }, NOW + DAY);
+    const faulty = await listed({ ...undated, last: first.sighted, down: ['tags example/image'] }, NOW + DAY);
     expect(faulty.routine).toEqual([]);
-    expect(faulty.records).toEqual(first.records);
-    const seventh = await listed({ ...undated, last: faulty.records }, NOW + 7 * DAY);
-    expect(seventh.routine).toHaveLength(1);
+    expect(faulty.sighted).toEqual(first.sighted);
+    expect((await listed({ ...undated, last: faulty.sighted }, NOW + 7 * DAY)).routine).toHaveLength(1);
   });
-
   it('lists nothing without the policy’s listing', async () => {
     const none = await listed({ ...world(), policy: undefined });
     expect(none.routine).toEqual([]);
@@ -1335,29 +1008,6 @@ describe('the listing never fails the run', () => {
     expect(summary(listing, POLICY, { made: 7, kept: 3 })).toBe(
       "Routine moves: 3 pins read, 3 behind and listed, 0 waiting for a release to be 7 days old, 0 left alone, 0 not read. Lookups: 7 made, 3 of them answered from the day's.",
     );
-  });
-});
-
-describe('a move once listed stands', () => {
-  // An image's routine update the last run listed stays listed though today's count would not list it (a digest the
-  // tag no longer serves), so no pull request is taken back and opened again.
-  const listedBy = (records: StateRoutine[]) => records.map((record) => ({ ...record, move: 1 }));
-
-  it('keeps an image’s update at the digest it was listed at', async () => {
-    const tagged = { targets: [PINNED], ...newer(4) };
-    const before = await listed(tagged);
-    expect(before.routine).toEqual([]);
-    const after = await listed(
-      {
-        ...tagged,
-        waited: undefined,
-        digests: { 'example/image:2.18.1': digest('c') },
-        last: listedBy(before.records),
-      },
-      NOW + DAY,
-    );
-    expect(after.routine[0]?.to).toEqual({ kind: 'image', tag: '2.18.1', digest: digest('b') });
-    expect(after.listing.waits).toBeUndefined();
   });
 });
 

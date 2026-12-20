@@ -4,8 +4,9 @@
  * keeps").
  *
  * - `fetch` sends every request to the gateway, with the URL it was meant for in `x-sim-url` and the run's token, and
- *   follows a redirect itself, so a fake's `Location` goes through the gateway too. With no gateway it refuses every
- *   call: there is no way to the network from here, ever.
+ *   follows a redirect itself, so a fake's `Location` goes through the gateway too. A request to the gateway itself
+ *   (a repository's hook, asking in the gateway's own form) goes as it is. With no gateway it refuses every call:
+ *   there is no way to the network from here, ever.
  * - `node:http` and `node:https` refuse a request to any host but this machine's loopback, as a fence for code that
  *   does not use `fetch`.
  * - `Date` reads the simulation's clock: the real time moved by `SIM_CLOCK_OFFSET_MS`, the virtual time less the real
@@ -58,6 +59,8 @@ function from(response: Response, url: string, redirected: boolean): Response {
 async function simulatedFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
   if (!gateway) throw new TypeError('simulation: no gateway, so no network');
   const request = new Request(input, init);
+  // The gateway itself, asked in its own form (a repository's hook, `x-sim-url` already set), is reached as it is.
+  if (new URL(request.url).origin === new URL(gateway).origin) return realFetch(request);
   const mode = request.redirect;
   let asked: Asked = {
     url: request.url,

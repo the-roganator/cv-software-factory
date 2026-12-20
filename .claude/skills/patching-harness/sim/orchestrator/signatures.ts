@@ -17,6 +17,23 @@ export interface SignedBy {
   (image: string, digest: string): { repo: string; ref: string } | undefined;
 }
 
+/**
+ * What the simulation's build signed, as `SignedBy`: an image `build.yml` made from a push to `main` of either
+ * repository. The worker names an image as GHCR's path (`<owner>/<repository>/console`), the build as its full
+ * reference (`ghcr.io/…`): either is read.
+ */
+export function signedByBuild(
+  build: { builtOnMain(image: string, digest: string): boolean },
+  repos: { factory: string; app: string },
+): SignedBy {
+  return (image, digest) => {
+    const named = image.startsWith('ghcr.io/') ? image : `ghcr.io/${image}`;
+    if (!build.builtOnMain(named, digest)) return undefined;
+    const repo = [repos.factory, repos.app].find((r) => named === `ghcr.io/${r}` || named.startsWith(`ghcr.io/${r}/`));
+    return repo ? { repo, ref: 'refs/heads/main' } : undefined;
+  };
+}
+
 export class SimSignatures {
   readonly #signedBy: SignedBy;
   readonly #unsigned: Product['signatures']['UnsignedError'];

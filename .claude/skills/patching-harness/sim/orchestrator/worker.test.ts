@@ -3,7 +3,7 @@ import { fakeDate, VirtualClock } from './clock.ts';
 import { Logs } from './logs.ts';
 import { EventLoop } from './loop.ts';
 import { loadProduct, type Product, SCRATCH } from './product.ts';
-import { SimSignatures } from './signatures.ts';
+import { SimSignatures, signedByBuild } from './signatures.ts';
 import { GitHubDouble, routed } from './testing/github-double.ts';
 import { SimWorker } from './worker.ts';
 
@@ -57,6 +57,25 @@ describe('the simulation’s signatures', () => {
       .verify(image, 'sha256:main', product.signatures.pipeline(SCRATCH.app))
       .catch((e: unknown) => e);
     expect(other).toMatchObject({ kind: 'refused' });
+  });
+
+  it('knows what the build signed by the name the worker gives an image, GHCR’s path without its host', async () => {
+    const built = new Set([`${image}/console@sha256:built`, `ghcr.io/${SCRATCH.app}@sha256:app`]);
+    const signedBy = signedByBuild({ builtOnMain: (i, d) => built.has(`${i}@${d}`) }, SCRATCH);
+    expect(signedBy(`${SCRATCH.factory}/console`, 'sha256:built')).toEqual({
+      repo: SCRATCH.factory,
+      ref: 'refs/heads/main',
+    });
+    expect(signedBy(`${image}/console`, 'sha256:built')).toEqual({ repo: SCRATCH.factory, ref: 'refs/heads/main' });
+    expect(signedBy(SCRATCH.app, 'sha256:app')).toEqual({ repo: SCRATCH.app, ref: 'refs/heads/main' });
+    expect(signedBy(`${SCRATCH.factory}/console`, 'sha256:other')).toBeUndefined();
+    await expect(
+      new SimSignatures(product, signedBy).verify(
+        `${SCRATCH.factory}/console`,
+        'sha256:built',
+        product.signatures.pipeline(SCRATCH.factory),
+      ),
+    ).resolves.toBeUndefined();
   });
 });
 

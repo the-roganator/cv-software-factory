@@ -106,6 +106,17 @@ describe('the preload', () => {
     });
   });
 
+  it('lets a request in the gateway’s own form reach it as it is, as a repository’s hook sends one', async () => {
+    const out = await node(
+      `const r = await fetch(process.env.${ENV.gateway}, { method: 'POST', body: 'hook', headers: {
+         '${URL_HEADER}': 'https://registry.npmjs.org/from-a-hook', '${TOKEN_HEADER}': process.env.${ENV.token} } });
+       console.log(JSON.stringify({ status: r.status, body: await r.json() }));`,
+      environment(),
+    );
+    expect(JSON.parse(out)).toEqual({ status: 200, body: { url: 'https://registry.npmjs.org/from-a-hook' } });
+    expect(asked).toContain('POST https://registry.npmjs.org/from-a-hook hook');
+  });
+
   it('gets a refusal naming a host no fake stands for', async () => {
     const out = await node(
       `const r = await fetch('https://example.com/');

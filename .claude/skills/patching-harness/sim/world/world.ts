@@ -284,12 +284,17 @@ export class World implements WorldPort {
       sboms: unknown[];
       signer?: Signature | undefined;
       platforms?: Platform[];
+      /**
+       * Labels beside the revision, as `build.yml`'s metadata gives each image (its title among them): two images built
+       * from one commit are two images, at two digests, as on GHCR.
+       */
+      labels?: Record<string, string> | undefined;
     },
   ): Made {
     const made = this.publishImage(reference, {
       contents: image.contents,
       node: image.node,
-      labels: { 'org.opencontainers.image.revision': image.revision },
+      labels: { ...image.labels, 'org.opencontainers.image.revision': image.revision },
       ...(image.platforms ? { platforms: image.platforms } : {}),
     });
     const ref = parseReference(reference);

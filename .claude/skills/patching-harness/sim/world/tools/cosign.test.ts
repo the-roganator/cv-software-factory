@@ -33,6 +33,21 @@ function world() {
   return { w, made, unsignedImage };
 }
 
+describe('an image of ours', () => {
+  it('is an image of its own, at a digest of its own, beside another built from the same commit', () => {
+    const w = World.empty(clock);
+    const build = (name: string) =>
+      w.buildOurs(`ghcr.io/${REPO}/${name}:${SHA}`, {
+        contents: { results: [] },
+        node: '24.22.3',
+        revision: SHA,
+        sboms: [],
+        labels: { 'org.opencontainers.image.title': name },
+      }).digest;
+    expect(build('factory')).not.toBe(build('factory-runner'));
+  });
+});
+
 describe('cosign', () => {
   it('gives each SBOM attested by the signer, one DSSE envelope a line', async () => {
     const { w, made } = world();

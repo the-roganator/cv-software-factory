@@ -36,7 +36,7 @@ import { loadProduct, type Product, SCRATCH, WORKTREE } from './product.ts';
 import { SimPrometheus } from './prometheus.ts';
 import { SimReader } from './reader.ts';
 import { Schedules } from './schedules.ts';
-import { SimSignatures } from './signatures.ts';
+import { SimSignatures, signedByBuild } from './signatures.ts';
 import { SimWorker } from './worker.ts';
 
 export interface Repos {
@@ -248,18 +248,11 @@ export class Simulation {
       if (store && options.line === 'running') await acts.lineRunning();
       if (store && options.line === 'stopped') await acts.stopLine();
 
-      const signedBy = (image: string, digest: string) => {
-        if (!build.builtOnMain(image, digest)) return undefined;
-        const repo = [repos.factory, repos.app].find(
-          (r) => image === `ghcr.io/${r}` || image.startsWith(`ghcr.io/${r}/`),
-        );
-        return repo ? { repo, ref: 'refs/heads/main' } : undefined;
-      };
       const worker = new SimWorker({
         product,
         app: github.app(),
         fetch: runner.fetch,
-        signatures: new SimSignatures(product, signedBy),
+        signatures: new SimSignatures(product, signedByBuild(build, repos)),
         loop,
         logs,
         stateKeys: options.stateKeys,

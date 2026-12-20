@@ -142,6 +142,9 @@ export interface Outage {
   tries: number;
 }
 
+/** How long `run` waits with nothing to take before it looks again, unless a new signal or event wakes it first. */
+export const IDLE_MS = 30_000;
+
 /**
  * A restart of Postgres or a short outage is waited out, 1 s, 2 s, 4 s and so on up to 30 s apart: a 45 s outage costs
  * at most 30 s more. Twelve failures in a row are three and a half minutes with nothing triaged, which is no blip: `run` throws,
@@ -385,8 +388,8 @@ export class Triage {
         const took = await this.takeOne();
         going();
         if (!settled && (took === 'idle' || took === 'stopped' || took === 'waiting')) {
-          const pause = took === 'waiting' ? Math.max(1000, this.#reportsWaitUntil - Date.now()) : 30_000;
-          await wake.after(Math.min(pause, 30_000));
+          const pause = took === 'waiting' ? Math.max(1000, this.#reportsWaitUntil - Date.now()) : IDLE_MS;
+          await wake.after(Math.min(pause, IDLE_MS));
         }
       }
     } finally {

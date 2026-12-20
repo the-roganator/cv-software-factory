@@ -47,22 +47,16 @@ export async function run(args: string[]): Promise<number> {
   const { everyHour } = await import('../patching/schedule.ts');
   const { shutdownTelemetry } = await import('../telemetry.ts');
   const { log } = await import('../log.ts');
-  const { connect, DiskArtifacts, EventWriter } = await import('@software-factory/store');
+  const { connect } = await import('@software-factory/store');
   const { kubeFrom } = await import('../runners/kube.ts');
   const { GitHubWorker } = await import('../github/worker-client.ts');
-  const { exitCode, nextAfter, PatchingSense } = await import('../patching/sense.ts');
-  const { inbox } = await import('../outbox.ts');
+  const { patchingWorker } = await import('../patching/worker.ts');
 
   const sql = connect(process.env.DATABASE_URL);
-  // The day carries no artifacts, so the writer never looks in the artifact store.
-  const events = new EventWriter(sql, { kind: 'real', artifacts: new DiskArtifacts('/nonexistent') });
   const kube = kubeFrom();
   const github = new GitHubWorker(GITHUB_URL);
-  const sense = new PatchingSense({
+  const { pass } = patchingWorker({
     sql,
-    events,
-    // The app's moves for the line, to triage (`patching/sends.ts`), as the sense's role.
-    outbox: inbox(sql, 'dependency'),
     repositories,
     log,
     senses: {
@@ -71,27 +65,6 @@ export async function run(args: string[]): Promise<number> {
       running: () => runningContainers(kube, namespaces),
     },
   });
-  const pass = async () => {
-    try {
-      const result = await sense.pass();
-      if (result.pass === 'appended' || result.pass === 'unchanged') {
-        const { day } = result;
-        log.info(
-          {
-            moves: Object.fromEntries(day.repositories.map((r) => [r.repository, r.moves.length])),
-            pulls: Object.fromEntries(day.repositories.map((r) => [r.repository, r.pulls.length])),
-            compared: day.compared,
-            rows: day.rows.length,
-          },
-          result.pass === 'appended' ? 'patching: the day appended' : 'patching: nothing changed, nothing appended',
-        );
-      } else if (result.pass === 'not-real') log.warn('patching: the store holds samples; nothing appended');
-      return { next: nextAfter(result).next, code: exitCode(result) };
-    } catch (error) {
-      log.error({ err: error }, 'patching: the pass failed, so the day is not appended');
-      return { next: 'hour' as const, code: 1 };
-    }
-  };
 
   try {
     if (once) return (await pass()).code;

@@ -351,6 +351,8 @@ export interface LineSettings {
 
 export { APP_REPOSITORY };
 
+/** How long `run` waits between passes when no append wakes it first. */
+export const WAKE_MS = 15_000;
 /** How long a work item stays leased for an action that is not a step. */
 const ACTION_LEASE_SECONDS = 300;
 /** A step's lease: its deadline, ten minutes to prepare, and some to spare. */
@@ -841,19 +843,13 @@ export class Line {
       for (const stop of unobserved) stop();
     };
     try {
-      // A store restarting, as patching Postgres restarts it, fails a pass or two: a warning, not a fault, for a minute.
-      const passes = new PassLog(this.#o.log, this.#o.now, {
-        away: 'a pass of the line could not reach the store: the next pass tries again',
-        stillAway: 'a pass of the line failed: the store has been away for over a minute',
-        failed: 'a pass of the line failed',
-        back: (seconds) => `the line reached the store again, after ${seconds} s`,
-      });
+      const passes = linePasses(this.#o.log, this.#o.now);
       while (!abort.aborted) {
         await this.tick().then(
           () => passes.passed(),
           (error: unknown) => passes.failed(error),
         );
-        const timer = setTimeout(nudge, 15_000);
+        const timer = setTimeout(nudge, WAKE_MS);
         await wake.promise;
         clearTimeout(timer);
         wake = Promise.withResolvers<void>();
@@ -3281,6 +3277,18 @@ function providerOfStep(called: readonly Draft[]): 'anthropic' | 'bedrock' | 'lo
   const calls = called.find((draft) => draft.type === 'model.called');
   return calls ? (calls.payload as PayloadOf<'model.called'>).provider : undefined;
 }
+
+/**
+ * How the line says each pass ended (`run`): a store restarting, as patching Postgres restarts it, fails a pass or two,
+ * which is a warning, not a fault, for a minute; any other failure is an error.
+ */
+export const linePasses = (log: Logger, now: () => Date) =>
+  new PassLog(log, now, {
+    away: 'a pass of the line could not reach the store: the next pass tries again',
+    stillAway: 'a pass of the line failed: the store has been away for over a minute',
+    failed: 'a pass of the line failed',
+    back: (seconds) => `the line reached the store again, after ${seconds} s`,
+  });
 
 /** The inbox id of a signal the line leaves for a work item: the same key always gives the same id. */
 export const signalId = (workItem: string, key: string) => uuidFrom(`line:${workItem}:${key}`);

@@ -1,11 +1,15 @@
 /**
  * Starts the GitHub worker: the client with the App's key, the actions (live or a dry run), the poller and the HTTP
  * server, wired from a `GitHubConfig`. `factory github` is the entry point, and loads `telemetry.ts` before this module.
+ *
+ * `buildGitHubWorker` makes all of it and starts nothing: no watch runs and no server listens until `startGitHubWorker`
+ * starts them. The patching simulation builds the worker so, and runs its watches by its own clock.
  */
 
 import type { Server } from 'node:http';
 import { connect, DiskArtifacts } from '@software-factory/store';
 import type { Logger } from 'pino';
+import type { Sql } from 'postgres';
 import { listenOn } from '../listen.ts';
 import { type Actions, contentsReader, DryRunActions, LiveActions, queueCandidate } from './actions.ts';
 import { createAttackServer } from './attacks.ts';
@@ -37,10 +41,25 @@ import { quietReleasePlease, releaseWatch } from './releases.ts';
 import { createWorkerServer, PATCHING_READS } from './server.ts';
 import { Signatures } from './signatures.ts';
 
-export async function startGitHubWorker(config: GitHubConfig, log: Logger) {
-  const github = new GitHub({ credentials: config.credentials, api: config.api, log });
-  const registry = new Registry({ base: config.ghcr });
-  const signatures = new Signatures({ registry, cachePath: config.tufCacheDir });
+/**
+ * What a caller may make itself and hand in, in place of what the worker makes from its settings: each is given to a
+ * constructor, and none is read from the environment. Left out, each is made as `startGitHubWorker` makes it.
+ */
+export interface WorkerParts {
+  /** What the GitHub client and the registry ask with. */
+  fetch?: typeof fetch;
+  /** What checks an image's signature. */
+  signatures?: Pick<Signatures, 'verify'>;
+  /** The store, as `factory_github`, read when `config.readsLevel` is set; the caller's to end. */
+  store?: Sql;
+}
+
+/** The worker, built from a `GitHubConfig` and not started: its watches are on the poller, and its servers unbound. */
+export function buildGitHubWorker(config: GitHubConfig, log: Logger, parts: WorkerParts = {}) {
+  const fetcher = parts.fetch ? { fetch: parts.fetch } : {};
+  const github = new GitHub({ credentials: config.credentials, api: config.api, log, ...fetcher });
+  const registry = new Registry({ base: config.ghcr, ...fetcher });
+  const signatures = parts.signatures ?? new Signatures({ registry, cachePath: config.tufCacheDir });
   // configFromEnv refuses a dry run with nowhere to record it; this holds even if it is called some other way.
   if (config.dryRun && !config.artifactsDir) throw new Error('A dry run needs ARTIFACTS_DIR to record to.');
   // A worker that can write keeps each refusal, its guard's and GitHub's, so it needs somewhere to keep it.
@@ -88,7 +107,7 @@ export async function startGitHubWorker(config: GitHubConfig, log: Logger) {
   );
   const dryRunReads = dryRun ? new DryRunReads(dryRun, liveReads, config.dryRunTimes) : undefined;
   const poller = new Poller({ intervalMs: config.pollMs, log });
-  const store = config.readsLevel ? connect(undefined, { max: 1 }) : undefined;
+  const store = config.readsLevel ? (parts.store ?? connect(undefined, { max: 1 })) : undefined;
 
   const mode = config.dryRun ? 'dry-run' : github.writable ? 'live' : 'read-only';
   if (mode === 'read-only') {
@@ -206,6 +225,37 @@ export async function startGitHubWorker(config: GitHubConfig, log: Logger) {
       log,
     });
   }
+  return {
+    github,
+    registry,
+    signatures,
+    actions,
+    guard,
+    recorder,
+    reads: liveReads,
+    dryRunReads,
+    poller,
+    server,
+    patchingDoor,
+    mode,
+    store,
+  };
+}
+
+export async function startGitHubWorker(config: GitHubConfig, log: Logger) {
+  const {
+    github,
+    registry,
+    actions,
+    guard,
+    recorder,
+    reads: liveReads,
+    poller,
+    server,
+    patchingDoor,
+    mode,
+    store,
+  } = buildGitHubWorker(config, log);
 
   // Each server closed whether or not it is listening, and the watches stopped once started: a port it cannot have
   // stops the worker whole, with nothing left running.

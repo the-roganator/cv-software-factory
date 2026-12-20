@@ -103,8 +103,8 @@ export interface Taken {
   world: (clock: { now(): number }) => World;
   resume: Resumed;
   outcome: OpeningOutcome;
-  /** Puts back what the simulation's own parts held, and moves its clock to the opening's end. */
-  into(simulation: Simulation): void;
+  /** Puts back what the simulation's own parts held, and moves its clock, and the store's, to the opening's end. */
+  into(simulation: Simulation): Promise<void>;
 }
 
 /** The key of an opening: every input its outcome could depend on, hashed (see the module's doc). */
@@ -215,12 +215,12 @@ function take(key: string, dir: string): Taken {
     world: (clock) => World.restored(worldDir, kept.world, clock),
     resume: { github: kept.github, runs: kept.runs, git: join(dir, 'git'), caches: join(dir, 'caches') },
     outcome: kept.outcome,
-    into: (simulation) => {
+    into: async (simulation) => {
       simulation.build.takeUp(kept.built, kept.builds);
       simulation.cluster.takeUp(kept.syncs);
       simulation.checks.restore(kept.checks);
       simulation.logs.lines.splice(0, simulation.logs.lines.length, ...kept.logs);
-      simulation.clock.advanceTo(kept.at);
+      await simulation.loop.moveTo(kept.at);
       simulation.loop.resume(kept.beat);
     },
   };

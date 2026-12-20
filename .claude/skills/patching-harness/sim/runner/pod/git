@@ -1,0 +1,16 @@
+#!/bin/bash
+# The line's prepare pod's git, in the simulation. The product's runner gives each git it runs a configuration of its
+# own (`GIT_CONFIG_COUNT`, apps/runner/src/git.ts), which takes off the runner's `insteadOf` that reads GitHub's URLs
+# as the simulation's bare repositories: so it is put back here, on the command line, which no setting of the
+# product's can take off, and git runs as the next one on `PATH` would. `SIM_GIT_ROOT` is the folder of bare
+# repositories, as the simulation's join gives it.
+self="$(cd "$(dirname "$0")" && pwd)"
+IFS=: read -ra dirs <<<"$PATH"
+for dir in "${dirs[@]}"; do
+  [[ $dir == "$self" ]] && continue
+  if [[ -x $dir/git ]]; then
+    exec "$dir/git" -c "url.file://${SIM_GIT_ROOT:?the simulation names its bare repositories}/.insteadOf=https://github.com/" "$@"
+  fi
+done
+echo "git: no git on PATH but the simulation's own" >&2
+exit 127

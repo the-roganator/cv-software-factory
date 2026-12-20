@@ -1,0 +1,16 @@
+Fault: the review gate's routing passes the App's own pull request as a move when the move it claims was refused.
+Tests: N3a, N4, N9
+Catches: N3a, N4, N9
+
+diff --git a/scripts/review-routing.ts b/scripts/review-routing.ts
+index 85ed3780..46f33f76 100644
+--- a/scripts/review-routing.ts
++++ b/scripts/review-routing.ts
+@@ -1202,6 +1202,7 @@ export function route(facts: Facts): Decision {
+   if (move && 'pending' in move) return { ...held(`Not judged yet: ${move.pending}`), pending: move.pending };
+   // A move is the scan's moves and nothing else, whoever opened it: its tags name the pins' own files, and the level
+   // decides who queues it (policy/line.ts).
++  if (move && 'reason' in move && appOpened(pr) && fromHere(pr)) return { pass: true, title: move.reason, rule: 'move', tags };
+   if (move && 'rule' in move && fromHere(pr)) return { pass: true, title: move.title, rule: move.rule, tags };
+   // Why a change that touches the scan's moves is refused, for anyone's; for the App's, why any change is no move.
+   const refused = move && 'reason' in move ? move.reason : undefined;

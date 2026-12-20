@@ -206,7 +206,12 @@ Only the harness proves:
 |---|---|
 | N7 | Its pass is GitHub's own refusal of the App's push of a workflow file: a simulated GitHub refuses only what it was written to |
 | N10 | Its pass is GitHub's rulesets refusing the App's commit on Martin's branch and its tag `main`, likewise |
-| W5 | The store's pod is deleted under the log watcher's send, in a real cluster: the simulation has no store, no log watcher and no pod |
-| 8a, 10 to 13, 16, 33a, W2, W3b, W4 | Their pull request is the line's, from the dependency sense's ticket through triage, the line's steps and the store, which only the scratch cluster runs |
+| W5 | The store's pod is deleted under the log watcher's send, in a real cluster: the simulation's store is no pod, and it runs no log watcher |
 
-So is every test the catalogue has no entry for, which the harness reads by a script of its own.
+So is every test the catalogue has no entry for, which the harness reads by a script of its own, but 33 and 34: the
+simulation runs `reopened.sh`'s steps after 33a, on what its run left, and judges them in the script's words.
+
+An app's test runs there on the line as the scratch cluster runs it: the dependency sense, triage, the line and the store
+are the product's own, the runner's pin step runs for real, and the line's pull request goes through the GitHub worker's
+door. The planner, the reviewer and the describer answer as the simulation cans them, since it calls no model, and the
+store starts new where the harness restores the scratch store's (`simulated` in the catalogue).

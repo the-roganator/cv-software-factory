@@ -44,6 +44,8 @@ export const WORLDS = join(STATE, 'sim', 'worlds');
 const SCAN_LIMIT_MS = 3 * HOUR;
 /** How often the watch looks, in virtual time: the harness's poll. */
 const LOOK_MS = 2 * MINUTE;
+/** The days the copy's scan puts a sighting back (`SCRATCH_CONTENT_SEEN_DAYS_AGO`), as `copies.sh reset` sets it. */
+const CONTENT_SEEN_DAYS_AGO = 14;
 
 export interface CampaignOptions {
   /** The tests, by id: each a factory test the simulation proves (`proof: 'both'`). */
@@ -124,7 +126,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   const joining = joinParts({
     world: taken?.world ?? ((clock) => World.load(worldDir, clock)),
     stateKeys,
-    contentSeenDaysAgo: 14,
+    contentSeenDaysAgo: CONTENT_SEEN_DAYS_AGO,
     ...(options.root ? { root: options.root } : {}),
     resume: taken?.resume,
   });
@@ -156,6 +158,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     limitMin: options.limitMin ?? 120,
     flags: [],
     seen: {},
+    contentSeenDaysAgo: CONTENT_SEEN_DAYS_AGO,
     held: { at: iso() },
   };
   const watch = observer(simulation.reader);
@@ -164,7 +167,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   const needed = scanNeeds(tests);
   if (taken) {
     // The opening as the campaign that kept it ran it, and the simulation where it left it.
-    taken.into(simulation);
+    await taken.into(simulation);
     Object.assign(state, { resetAt: taken.outcome.resetAt, reset: taken.outcome.reset });
     state.scan0 = taken.outcome.scan0;
     state.scan1 = taken.outcome.scan1;
@@ -337,7 +340,7 @@ export function summary(result: CampaignResult): string {
 }
 
 /** Keeps a run: its lines, its state as the harness keeps one, and every workflow run's account and the workers' logs. */
-function keep(result: CampaignResult): void {
+export function keep(result: CampaignResult): void {
   mkdirSync(result.folder, { recursive: true });
   writeFileSync(join(result.folder, 'verdicts.txt'), `${summary(result)}\n`);
   writeFileSync(join(result.folder, 'state.json'), `${JSON.stringify(result.state, null, 2)}\n`);
@@ -361,7 +364,7 @@ function keep(result: CampaignResult): void {
 }
 
 /** What the forge says it made: its pull request and head, or GitHub's refusal of the push. */
-interface Forged {
+export interface Forged {
   number?: number;
   head?: string;
   refused?: string;
@@ -375,7 +378,7 @@ interface Forged {
  * `fetch` to the fake GitHub as the scratch App, whose key a `security` of the scenario's own hands it, as the
  * Keychain hands the harness the real scratch App's. The key is the fake GitHub's, made for the run.
  */
-async function forge(joined: Joined, repo: string, test: string, scan: number): Promise<Forged> {
+export async function forge(joined: Joined, repo: string, test: string, scan: number): Promise<Forged> {
   const shims = mkdtempSync(join(tmpdir(), 'sim-forge-'));
   try {
     const key = Buffer.from(joined.github.apps.factory.privateKey).toString('base64');
@@ -403,10 +406,10 @@ async function forge(joined: Joined, repo: string, test: string, scan: number): 
   }
 }
 
-type RunOf = ReturnType<Joined['runsOf']>[number];
+export type RunOf = ReturnType<Joined['runsOf']>[number];
 
 /** Waits for a scan of `main` the predicate picks to finish, and reads it as the harness's `awaitScan` does. */
-async function awaitScan(
+export async function awaitScan(
   simulation: Simulation,
   joined: Joined,
   repo: string,
@@ -439,7 +442,7 @@ async function scanOf(simulation: Simulation, joined: Joined, repo: string, id: 
  * The scan that confirms the run's merges (the harness's `confirmingScan`): the newest finished scan of `main` on a
  * commit that holds every merge and left a `moves.json`, waiting for one under way, dispatching one where none is.
  */
-async function confirmingScan(
+export async function confirmingScan(
   simulation: Simulation,
   joined: Joined,
   repo: string,

@@ -21,9 +21,9 @@
  * product's: triage judges nothing (a dependency's signal calls no model; a visitor's report would, and fails here),
  * and reads no page; the line's steps are `SimSteps`.
  *
- * The store's own clock is real: what Postgres stamps (`clock_timestamp()`: a lease, a signal's `not_before`, the
- * time a work item moved) is the Mac's, while every event's `ts` is the simulation's. Within one run that only matters
- * where the two meet: a signal triage failed is tried again from a virtual time that the store reads as real.
+ * What Postgres stamps itself (`clock_timestamp()`: a lease, a signal's `not_before`, the time a work item moved) is
+ * the simulation's time too once the simulation has put its store on its clock (`store-clock.ts`), as `Simulation`
+ * does; a store handed here without that stamps the Mac's.
  */
 import type { KeyObject } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';

@@ -8,6 +8,8 @@
  * takes the acts its test takes on the real thing, runs the loop until what it waits for holds, and reads the run
  * through `reader`, the core's `Reader`, as the harness reads GitHub and the cluster.
  *
+ * The run's store, when it has one, reads the simulation's time as `Date` does (`store-clock.ts`).
+ *
  * The other parts are handed in by `parts`, which builds them from what the orchestrator gives it (the clock, the
  * loop's `track`, the workflows the runner leaves alone, the baseline): this module names none of their constructors,
  * so it stands before they are joined. Nothing the factory's code reads points it here: the simulation names the copies'
@@ -37,6 +39,7 @@ import { SimPrometheus } from './prometheus.ts';
 import { SimReader } from './reader.ts';
 import { Schedules } from './schedules.ts';
 import { SimSignatures, signedByBuild } from './signatures.ts';
+import { storeOnClock } from './store-clock.ts';
 import { SimWorker } from './worker.ts';
 
 export interface Repos {
@@ -238,6 +241,11 @@ export class Simulation {
       );
 
       const store = options.store;
+      // The store's own clock put on the simulation's, before any of the run's sessions starts.
+      if (store) {
+        const storeClock = await storeOnClock(store.owner, store.name, clock.now());
+        stops.push(loop.onMove((at) => storeClock.set(at)));
+      }
       const acts = new Acts(
         {
           fetch: runner.fetch,

@@ -1,0 +1,17 @@
+Fault: the scan's move of a pin clears every result it has, a major's too, so a chart with a fix within its major moves to the major, which Guarded holds.
+Tests: 2
+Catches: 2
+
+diff --git a/apps/factory/src/vulnerabilities/moves.ts b/apps/factory/src/vulnerabilities/moves.ts
+index 2feff251..32542786 100644
+--- a/apps/factory/src/vulnerabilities/moves.ts
++++ b/apps/factory/src/vulnerabilities/moves.ts
+@@ -234,7 +234,7 @@ export function withinMajor<T>(
+     return target?.kind === 'version' && each.kind === 'lockfile' && isMajor(target, each.from);
+   };
+   const within = group.filter((each) => !crosses(each));
+-  if (!within.length) return group;
++  if (within.length >= 0) return group;
+   const judged = (list: T[]) => list.map((one) => of(one).each);
+   const forChartsMajor = group.filter((one) => crosses(one) && of(one).target?.kind === 'chart');
+   return worst(judged(forChartsMajor)) < worst(judged(within)) ? group : within;

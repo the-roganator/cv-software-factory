@@ -83,6 +83,8 @@ export class SimWorker {
   #built: BuiltWorker | undefined;
   #tick: Scheduled | undefined;
   #doorUrl: string | undefined;
+  /** The door's port, once it has one: a restart listens on it again, as a pod's Service keeps its address. */
+  #doorPort: number | undefined;
   /** How many times it has been started: a restart counts. */
   starts = 0;
 
@@ -154,7 +156,12 @@ export class SimWorker {
     for (const name of built.poller.watching) if (OUTSIDE.test(name)) built.poller.unwatch(name);
     this.#built = built;
     this.starts++;
-    if (o.door) this.#doorUrl = (await listenLocal(built.server)).url;
+    if (o.door) {
+      const listening =
+        this.#doorPort === undefined ? await listenLocal(built.server) : await listenAt(built.server, this.#doorPort);
+      this.#doorPort = listening.port;
+      this.#doorUrl = listening.url;
+    }
     this.#tick = o.loop.every(this.config.pollMs, `${o.name ?? 'github'} worker's poll`, () => built.poller.tick());
   }
 
@@ -183,6 +190,17 @@ export class SimWorker {
     this.#doorUrl = undefined;
     if (built?.server.listening) await close(built.server);
   }
+}
+
+/** Listens on 127.0.0.1 at a port the door had before, so whoever was given its URL reaches the worker started again. */
+function listenAt(server: Server, port: number): Promise<{ url: string; port: number }> {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', () => {
+      server.off('error', reject);
+      resolve({ url: `http://127.0.0.1:${port}`, port });
+    });
+  });
 }
 
 function close(server: Server): Promise<void> {

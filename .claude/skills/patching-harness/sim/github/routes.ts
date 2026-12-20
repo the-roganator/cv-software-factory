@@ -286,7 +286,17 @@ function repoRoutes(gh: FakeGitHub): Route[] {
         const repo = admin(call, 'write');
         const found = repo.rulesets.find((r) => r.id === Number(call.params.ruleset_id));
         if (!found) throw notFound();
-        Object.assign(found, rulesetBody(call), { updatedAt: gh.now() });
+        // GitHub's update takes every field as optional, and changes only those given: `rulesets.sh` sends the
+        // enforcement alone, to turn a ruleset off for one push and on again.
+        const body = bodyOf(call);
+        const given = Object.fromEntries(
+          (['name', 'target', 'enforcement', 'conditions', 'bypass_actors', 'rules'] as const)
+            .filter((key) => body[key] !== undefined)
+            .map((key) => [key, body[key]]),
+        ) as Partial<RulesetRecord>;
+        if (given.name !== undefined && typeof given.name !== 'string')
+          throw new Refusal(422, 'Invalid request.\n\n"name" is not a string.');
+        Object.assign(found, given, { updatedAt: gh.now() });
         return json(rulesetShape(repo, found, true, call));
       },
     },

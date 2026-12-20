@@ -1,0 +1,17 @@
+Fault: Guarded queues a major, as Lights-out does, so a chart's major and a routine update across a major merge with nobody touching them.
+Tests: 4, 18
+Catches: 4, 18
+
+diff --git a/policy/line.ts b/policy/line.ts
+index e784f0d1..a8af4acd 100644
+--- a/policy/line.ts
++++ b/policy/line.ts
+@@ -33,7 +33,7 @@ import type { Rule } from './review-verdict.ts';
+  */
+ export const ENQUEUES: Readonly<Record<Autonomy, readonly Rule[]>> = {
+   supervised: [],
+-  guarded: ['low-risk', 'exact-pin', 'move', 'martin-approved-head'],
++  guarded: ['low-risk', 'exact-pin', 'move', 'major', 'martin-approved-head'],
+   'lights-out': ['low-risk', 'exact-pin', 'move', 'major', 'martin-approved-head', 'lights-out'],
+ };
+ 

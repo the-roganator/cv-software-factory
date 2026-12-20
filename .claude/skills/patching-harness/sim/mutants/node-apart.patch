@@ -1,0 +1,17 @@
+Fault: Node's move at each image is grouped by that image's Dockerfiles, so Node's two images open two pull requests of the same edits (1295a46a and fa37c412 put back).
+Tests: 29
+Catches: 29
+
+diff --git a/apps/factory/src/github/made.ts b/apps/factory/src/github/made.ts
+index 023a2501..baa3e025 100644
+--- a/apps/factory/src/github/made.ts
++++ b/apps/factory/src/github/made.ts
+@@ -197,8 +197,6 @@ export const MISE_FILES: readonly string[] = ['mise.lock', 'mise.toml'];
+  */
+ export function writtenBy(move: Pick<ReadMove, 'lockfile' | 'pins' | 'name' | 'repository'>): string[] {
+   if (!move.lockfile && libraryOf(move.name)) return ['pnpm-lock.yaml'];
+-  const mise = runsNode(move.name) || move.pins.some((pin) => MISE.test(pin.file));
+-  if (!move.lockfile && move.repository !== APP && mise) return [...MISE_FILES];
+   const files = move.pins.map((pin) => pin.file).filter((file) => (move.lockfile ? LOCKFILE.test(file) : true));
+   return [...new Set(files)].sort();
+ }

@@ -88,6 +88,8 @@ export class EventLoop {
   #changed: () => void = () => {};
   /** Acts run, in order, for a scenario's account of a run: the last thousand. */
   readonly ran: { at: number; name: string }[] = [];
+  /** What is told each time the clock moves, and waited for before anything runs at the new time. */
+  readonly #moves: ((at: number) => Promise<void>)[] = [];
 
   constructor(clock: VirtualClock) {
     this.clock = clock;
@@ -160,6 +162,32 @@ export class EventLoop {
     const tracked = this.track(name, work);
     void this.#inFlight.get(id)?.work.finally(() => this.#own.delete(id));
     return tracked;
+  }
+
+  /**
+   * Tells `listener` the time each time the clock moves, before anything runs at it, and waits for it: what keeps a
+   * clock of its own in step with this one (the store's, `store-clock.ts`). Returns what stops it.
+   */
+  onMove(listener: (at: number) => Promise<void>): () => void {
+    this.#moves.push(listener);
+    return () => {
+      const at = this.#moves.indexOf(listener);
+      if (at >= 0) this.#moves.splice(at, 1);
+    };
+  }
+
+  /**
+   * Moves the clock to `at`, now or later, running nothing, and tells each listener (`onMove`): what a run taken up
+   * from another's (`scenarios/opening.ts`) does to stand where that one stopped.
+   */
+  moveTo(at: number): Promise<void> {
+    return this.#moveTo(at);
+  }
+
+  async #moveTo(at: number): Promise<void> {
+    if (at === this.clock.now()) return;
+    this.clock.advanceTo(at);
+    for (const listener of this.#moves) await listener(at);
   }
 
   /** The names of the work in flight. */
@@ -268,7 +296,7 @@ export class EventLoop {
     this.#throwFailure();
     const entry = this.#take(limit);
     if (!entry) return false;
-    this.clock.advanceTo(entry.at);
+    await this.#moveTo(entry.at);
     this.ran.push({ at: entry.at, name: entry.name });
     if (this.ran.length > 1000) this.ran.shift();
     try {
@@ -300,7 +328,7 @@ export class EventLoop {
             .join(', ')}`,
         );
       if (!(await this.step(limit))) {
-        if (this.next()) this.clock.advanceTo(limit);
+        if (this.next()) await this.#moveTo(limit);
         return { reached: false, at: this.clock.now(), steps };
       }
       steps++;

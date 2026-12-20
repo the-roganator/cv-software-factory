@@ -11,13 +11,10 @@
  * time it made them as of and the digest it was given for each tag it asked (`askedIn`), which the line's pin step is
  * given, so the line makes them as the scan did.
  *
- * The moves are made in groups, by the files they write, as the pin watch keeps one pull request for a file's moves:
- * every lockfile move of the day in one, every move of mise's in another, a file's routine updates (`isRoutine`) apart
- * from the moves a finding asks for, so that none of them can hold up a fix. Each group's moves are made in the order of
- * `moves.json`, each on what the ones before it wrote, and a move the step refuses is undone and named with the step's
- * words, which may name its package; the rest of its group go on. The review gate makes the same moves in the same
- * order again on main's tip (scripts/move.ts), with the same step, as of the scan's time and with the digests the
- * scan's step was given for each tag it asked (`MadeGroup.asked`), and compares.
+ * The moves are made in groups, as the pin watch keeps its pull requests (`groupOf`, `riding`), each in the order of
+ * `moves.json` on what the ones before it wrote; a move the step refuses is undone and named with the step's words,
+ * which may name its package, and the rest go on. The review gate makes the moves a pull request names again on main's
+ * tip (scripts/move.ts), as of the scan's time and with the digests its step was given (`MadeGroup.asked`), and compares.
  *
  * Nothing here runs anything: it says which move is made so and what it is, and seals and opens what the scan made.
  */
@@ -60,17 +57,12 @@ export function namedBy(body: string | null | undefined): { run: number; names: 
   }
 }
 
-/**
- * One group of moves the scan made: those that write the same files, are named `major` or not alike, and are routine
- * updates or not alike.
- */
+/** One group of moves the scan made: those that write the same files, and are named `major` or not alike. */
 export interface MadeGroup {
   /** The files its moves write, sorted: the pin watch's branch is named for them. */
   files: string[];
   /** Whether its moves are those the review gate will name `major` (`namedMajor`), which ride apart. */
   major: boolean;
-  /** Whether its moves are routine updates (`isRoutine`), which ride apart from a finding's; absent where they are not. */
-  routine?: boolean | undefined;
   /** The moves made, by their place in `moves.json` (from 1), in the order they were made. */
   moves: number[];
   /** The moves the step refused, by their place. */
@@ -161,22 +153,31 @@ export function askedIn(made: Pick<Made, 'groups'>): Asked[] {
   return [...asked.values()];
 }
 
-/** What says which of its files' pull requests a move is in: whether it is named `major`, and whether it is routine. */
-export type Apart = Pick<ReadMove, 'major' | 'findings' | 'clears' | 'lane'>;
+/** The files a move pins, in order. */
+export const filesOf = (move: Pick<ReadMove, 'pins'>) => [...new Set(move.pins.map((pin) => pin.file))].sort();
 
-/**
- * The group a move the step makes is in: the files it writes, whether it is named `major`, and whether it is a routine
- * update.
- */
-export const groupOf = (move: Pick<ReadMove, 'lockfile' | 'pins' | 'name' | 'repository'> & Apart) => ({
-  files: writtenBy(move),
+/** A move's group, so its pull request: the files it writes, and whether it waits for Martin (`namedMajor`). */
+export const groupOf = (move: ReadMove) => ({
+  files: madeByStep(move) ? writtenBy(move) : filesOf(move),
   major: namedMajor(move),
-  routine: isRoutine(move),
 });
 
 /** One key for a group, the same for its moves and for what the scan made of them. */
-export const groupKey = (group: { files: readonly string[]; major: boolean; routine?: boolean | undefined }) =>
-  JSON.stringify([[...group.files].sort(), group.major, group.routine === true]);
+export const groupKey = (group: Pick<MadeGroup, 'files' | 'major'>) =>
+  JSON.stringify([[...group.files].sort(), group.major]);
+
+/** The lanes whose moves are in a pull request: the factory's, which the pin watch commits, and the app's line's. */
+export const PULL_LANES: ReadonlySet<string> = new Set(['worker', 'cluster', 'line']);
+
+/**
+ * The day's moves that ride in a pull request, by which the scan's pins job and the pin watch both choose: of each group,
+ * the moves that clear a finding, or on a day it has none its routine updates, so a failing one never holds a fix.
+ */
+export function riding(moves: readonly ReadMove[]): ReadMove[] {
+  const pulled = moves.filter((move) => PULL_LANES.has(move.lane));
+  const fixed = new Set(pulled.filter((move) => !isRoutine(move)).map((move) => groupKey(groupOf(move))));
+  return pulled.filter((move) => !isRoutine(move) || !fixed.has(groupKey(groupOf(move))));
+}
 
 const MISE = /(^|\/)mise\.(toml|lock)$/;
 const LOCKFILE = /(^|\/)pnpm-lock\.yaml$/;
@@ -500,7 +501,6 @@ function problemOf(made: unknown, repository: string, run: string): string | und
     if (!Array.isArray(g.files) || !g.files.length || !g.files.every((f) => isText(f, 512) && PATH.test(f)))
       return `give ${at} no files`;
     if (typeof g.major !== 'boolean') return `do not say whether ${at} is named major`;
-    if (g.routine !== undefined && typeof g.routine !== 'boolean') return `do not say whether ${at} is routine`;
     if (!Array.isArray(g.moves) || !g.moves.every(isPlace)) return `give ${at} no moves`;
     if (!Array.isArray(g.refused) || !g.refused.every(isRefused)) return `give ${at} a refusal that is not one`;
     if (

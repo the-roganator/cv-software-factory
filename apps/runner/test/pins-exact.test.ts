@@ -376,7 +376,6 @@ describe('a routine update of a package, made by pnpm itself', { timeout: 120_00
         {
           files: ['pnpm-lock.yaml'],
           major: false,
-          routine: true,
           moves: [],
           refused: refusals.map((each, i) => refusedOf(i + 1, each.message, refusalOf(each))),
           changed: [],

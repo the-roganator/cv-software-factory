@@ -6,11 +6,10 @@
  *     node scripts/pins.ts <moves.json> <state.sealed> <checkout> <out>
  *
  * It opens the run's state for what `moves.json` withholds, as the GitHub worker does (vulnerabilities/read-moves.ts's
- * `joined`), and makes each move the pin step makes, grouped by the files it writes, a major apart and the routine
- * updates apart (`groupOf`), each group on a worktree of its
- * own at that commit, in the order of `moves.json` (scripts/derive.ts), as of the scan's time (`judged`): in the
- * factory those of the worker's lanes, which the pin watch commits; in the app those of the line's, whose pin step makes
- * them again with the digests this step was given. The review gate makes them again on main's tip, as of the same
+ * `joined`), and makes each move the pin step makes of those that ride today, by group (`riding`, `groupOf`), each
+ * group on a worktree of its own at that commit, in the order of `moves.json` (scripts/derive.ts), as of the scan's
+ * time (`judged`): in the factory those of the worker's lanes, which the pin watch commits; in the app those of the
+ * line's, whose pin step makes them again with the digests this step was given. The review gate makes them again on main's tip, as of the same
  * time and with the same digests. What it made is sealed with the key, for this repository and run, and written to
  * `<out>`, the artifact `pins`: it names the packages a lockfile's moves withhold.
  *
@@ -37,7 +36,9 @@ import {
   type MadeStep,
   madeByLine,
   madeByStep,
+  PULL_LANES,
   refusedOf,
+  riding,
   sealMade,
   stepOf,
   strays,
@@ -49,9 +50,6 @@ import { askedList, lockedVersions, type Move as PinStepMove, refusalOf } from '
 import { type Derivation, deriveOn, gitIn } from './derive.ts';
 import { SCAN_KEY, SCAN_TOKEN } from './scan-key.ts';
 
-/** The lanes whose moves the pin watch commits (github/pins.ts). */
-const PULL_LANES = new Set(['worker', 'cluster']);
-
 /** Whether the pin step makes a move: in the factory one the pin watch commits, in the app one the line makes. */
 const stepMakes = (move: ReadMove, app: boolean) =>
   app ? move.lane === 'line' && madeByLine(move) : PULL_LANES.has(move.lane) && madeByStep(move);
@@ -59,10 +57,10 @@ const stepMakes = (move: ReadMove, app: boolean) =>
 /** The step's words for a refusal, whatever it threw: sealed as the file may hold a reason (github/made.ts's `refusedOf`). */
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** The moves to make, by group, in the order of `moves.json`. */
+/** The moves to make today, by group, in the order of `moves.json`. */
 export function groupsOf(moves: readonly ReadMove[], repository: string): Map<string, ReadMove[]> {
   const out = new Map<string, ReadMove[]>();
-  for (const move of moves) {
+  for (const move of riding(moves)) {
     if (!stepMakes(move, repository === APP_REPOSITORY)) continue;
     const key = groupKey(groupOf(move));
     out.set(key, [...(out.get(key) ?? []), move]);
@@ -102,7 +100,7 @@ export async function makeGroup(
   derive: (dir: string, steps: PinStepMove[], derivation: Derivation) => Promise<Map<string, string>> = deriveOn,
   asOf?: number,
 ): Promise<MadeGroup> {
-  const { files, major, routine } = groupOf(moves[0] as ReadMove);
+  const { files, major } = groupOf(moves[0] as ReadMove);
   const dir = join(work, 'checkout');
   await gitIn(checkout)('worktree', 'add', '--quiet', '--detach', dir, 'HEAD');
   try {
@@ -157,7 +155,6 @@ export async function makeGroup(
     return {
       files,
       major,
-      ...(routine ? { routine } : {}),
       moves: made.map(({ index }) => index),
       refused: refused.sort((a, b) => a.move - b.move),
       changed: [...changed].map(([path, text]) => ({ path, text })).sort((a, b) => (a.path < b.path ? -1 : 1)),
@@ -191,7 +188,7 @@ async function main(argv: string[]) {
       const group = await makeGroup(checkout, each, work, deriveOn, Date.parse(file.judged));
       groups.push(group);
       console.log(
-        `${group.files.join(', ')}${group.routine ? ' (routine)' : ''}${group.major ? ' (major)' : ''}: made ${group.moves.length} of ${each.length} moves, wrote ${group.changed.length} files${group.refused.length ? `; the step refused move ${group.refused.map((r) => r.move).join(', ')} of moves.json` : ''}.`,
+        `${group.files.join(', ')}${group.major ? ' (major)' : ''}: made ${group.moves.length} of ${each.length} moves, wrote ${group.changed.length} files${group.refused.length ? `; the step refused move ${group.refused.map((r) => r.move).join(', ')} of moves.json` : ''}.`,
       );
     } finally {
       rmSync(work, { recursive: true, force: true });

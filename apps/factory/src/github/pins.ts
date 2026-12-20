@@ -8,13 +8,12 @@
  *
  * - **The moves in the `worker` and `cluster` lanes** are grouped by the files they pin (`branchOf`): Kyverno's four
  *   images in one values file are one pull request, and so is one chart at two Applications, a move of two files. A
- *   move the review gate will name `major` (across a major, clearing no Critical) rides apart from the rest of its
- *   file, since the autonomy level may hold it and the others must not wait for it; and a file's routine updates, the
- *   moves no finding asks for (`isRoutine`), ride apart from those one does, so a routine update whose checks fail
- *   holds up no fix. Each group is committed on `main`'s
- *   head, signed by GitHub as every commit of the App's is, through `commitPins`, whose guard (`pin-guard.ts`) lets the
- *   commit replace the version or digest at each pin and nothing else, and refuses, with a signed record, anything it
- *   cannot prove is that; then one pull request is opened from the branch, labelled `pin`. Its description is the
+ *   file has two pull requests at most (made.ts's `riding`): what waits for Martin, the moves the review gate will name
+ *   `major`, and what merges by itself. Each carries the moves that clear a finding, or on a day it has none, the
+ *   routine updates. Each group is committed on `main`'s head, signed by GitHub as every commit of the App's is,
+ *   through `commitPins`, whose guard (`pin-guard.ts`) lets the commit replace the version or digest at each pin and
+ *   nothing else, and refuses, with a signed record, anything it cannot prove is that; then one pull request is
+ *   opened from the branch, labelled `pin`. Its description is the
  *   factory's own: each pin before and after, what each move clears in counts and its deadline, or that it is a
  *   routine update, with no advisory behind it and no deadline, and how it merges. As the
  *   day's moves at its files change (a target moves on, a move joins or goes), its branch moves, in one forced update,
@@ -99,18 +98,20 @@ import { type GitHub, GitHubError } from './client.ts';
 import { MARTIN } from './issues.ts';
 import type { LevelReader } from './level.ts';
 import {
-  type Apart,
+  filesOf,
   groupKey,
   groupOf,
   kindOf,
   type MadeGroup,
   madeByStep,
+  namedBy,
   namedMajor,
+  namedMark,
   pastOf,
   type RefusalKind,
+  riding,
   strays,
   type Wrote,
-  writtenBy,
 } from './made.ts';
 
 // The kind of a refusal is read beside the record that holds it (made.ts), and named here as it always was.
@@ -125,6 +126,8 @@ import {
   closedByPerson,
   dependabotCarries,
   dependabotHold,
+  isMark,
+  lockfileName,
   namedMove,
   type PatchIssue,
   type PinRefusal,
@@ -153,8 +156,7 @@ export const ISSUE_REPOS: readonly string[] = [APP_REPOSITORY];
 /** The label on every pull request and issue the watch opens. */
 export const PIN_LABEL = 'pin';
 
-/** The lanes whose moves are in a pull request of the watch's, and those that are an issue. */
-const PULL_LANES = new Set(['worker', 'cluster']);
+/** The lanes whose moves are an issue. */
 const ISSUE_LANES = new Set(['issue', 'none']);
 
 /** How often a pass reads the day: the scan runs daily, and a pass is idempotent. */
@@ -299,8 +301,6 @@ const NOT_WRITABLE = "is not a version or digest a pin's line writes";
  */
 const EDITS_MARK = /<!-- factory: pin-edits ([0-9a-f]{64}) -->/;
 const editsHash = (edits: readonly PinEdit[]) => createHash('sha256').update(JSON.stringify(edits)).digest('hex');
-/** The mark that names the moves a pull request carries, URI-encoded: what a watch told only some moves may close. */
-const MOVES_MARK = /<!-- factory: pin-moves ([A-Za-z0-9%._~!*'()-]*) -->/;
 
 /**
  * The mark that names each move a pull request makes, by a digest of the move's name, what it moves from and what it
@@ -323,32 +323,20 @@ function madeOf(carried: readonly Carried[], written?: Written): { mark: string;
 const madeLine = (made: readonly { mark: string }[]) =>
   made.length ? [`<!-- factory: pin-made ${[...new Set(made.map((each) => each.mark))].sort().join(',')} -->`] : [];
 
-/** The moves a pull request's description says it carries, by name; none when it has no mark the watch wrote. */
-export function carriedBy(body: string | null | undefined): string[] {
-  try {
-    const names: unknown = JSON.parse(decodeURIComponent(MOVES_MARK.exec(body ?? '')?.[1] ?? ''));
-    return Array.isArray(names) ? names.filter((name) => typeof name === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-export { namedMajor };
-
-/** The files a move pins, in order. */
-const filesOf = (move: Pick<ReadMove, 'pins'>) => [...new Set(move.pins.map((pin) => pin.file))].sort();
+/** The moves a pull request's description names (made.ts's `namedMark`); none when it has no mark the App wrote. */
+export const carriedBy = (body: string | null | undefined): string[] => namedBy(body)?.names ?? [];
+/** How a description names a move: a lockfile's by its mark, as their public name is one for all of them. */
+const nameOf = (move: Pick<ReadMove, 'name' | 'mark'>) => move.mark ?? move.name;
 
 /**
- * The branch of the pull request a move is in: that of the files it writes, so every move of the day at one file is in
- * one pull request, and a move at two files (one chart at two Applications) is whole in one. A move the gate will name
- * `major` is on its files' other branch: the level may hold it, and the rest of its file's moves do not wait for it. A
- * routine update is on a branch of its files' routine updates, so no fix waits for one. A
- * move the pin step makes is grouped by what it writes whole (`writtenBy`): the lockfile, with an image that brings
- * its library there; an image's Dockerfiles; in the factory, every image that runs Node and anything mise pins,
- * mise's files (`MISE_FILES`).
+ * The branch of the pull request a move is in, by its group (made.ts's `groupOf`): every move of the day at one file is
+ * in one pull request, a move at two files (one chart at two Applications) is whole in one, and what the gate will name
+ * `major` is on its files' other branch, so the rest do not wait for it.
  */
-export const branchOf = (move: Pick<ReadMove, 'pins' | 'lockfile' | 'name' | 'to' | 'repository'> & Apart): string =>
-  pinBranchFor(madeByStep(move) ? writtenBy(move) : filesOf(move), namedMajor(move), isRoutine(move));
+export const branchOf = (move: ReadMove): string => {
+  const { files, major } = groupOf(move);
+  return pinBranchFor(files, major);
+};
 
 /** A move's name as code in a description: no backtick, no line break. */
 const code = (text: string) => `\`${text.replace(/[`\r\n]/g, '')}\``;
@@ -389,6 +377,10 @@ export function heldBy(waiting: Moves['waiting']): { content: Set<string>; noBet
   const names = (why: string) => new Set((waiting ?? []).filter((each) => each.why === why).map((each) => each.name));
   return { content: names('content'), noBetter: names('no-better') };
 }
+
+/** Whether a name a description carries waits: a lockfile's mark by a lockfile's wait, named by its public name alone. */
+const heldIn = (content: ReadonlySet<string>, name: string) =>
+  content.has(name) || (isMark(name) && [...content].some(lockfileName));
 
 /** One move a pull request carries, and the edits it makes at its pins. */
 export interface Carried {
@@ -475,6 +467,7 @@ export function pullBody(carried: readonly Carried[], moves: Moves): string {
   const edits = editsOf(sorted);
   const one = sorted.length === 1 ? sorted[0]?.move : undefined;
   const routine = allRoutine(sorted);
+  const edited = sorted.map(({ move }) => nameOf(move));
   const what = one
     ? `moves ${code(one.name)} from ${code(one.from)} to ${code(one.to)}`
     : `makes ${sorted.length} of the day’s ${routine ? 'routine updates' : 'moves'}`;
@@ -494,7 +487,7 @@ export function pullBody(carried: readonly Carried[], moves: Moves): string {
     mergesBy(sorted),
     '',
     `<!-- factory: pin-edits ${editsHash(edits)} -->`,
-    `<!-- factory: pin-moves ${encodeURIComponent(JSON.stringify(sorted.map(({ move }) => move.name)))} -->`,
+    namedMark(moves.run.id, edited),
     ...madeLine(madeOf(sorted)),
   ];
   return `${lines.join('\n')}\n`;
@@ -850,7 +843,10 @@ export function madeBody(carried: readonly Carried[], written: Written, moves: M
     mergesBy(carried),
     '',
     `<!-- factory: pin-edits ${writtenHash(written.files)} -->`,
-    `<!-- factory: pin-moves ${encodeURIComponent(JSON.stringify(carried.map(({ move }) => move.name)))} -->`,
+    namedMark(
+      moves.run.id,
+      carried.map(({ move }) => nameOf(move)),
+    ),
     ...madeLine(madeOf(carried, written)),
   ];
   return `${lines.join('\n')}\n`;
@@ -1162,10 +1158,10 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
       const carried = seen.groups.get(branch);
       if (carried) return pullMoves(carried.map(({ move }) => pullMove(move)));
       const names = carriedBy(body);
-      const today = (read?.moves ?? []).filter((move) => names.includes(move.name) && branchOf(move) === branch);
+      const today = (read?.moves ?? []).filter((move) => names.includes(nameOf(move)) && branchOf(move) === branch);
       return pullMoves([
         ...today.map(pullMove),
-        ...named(names.filter((name) => !today.some((move) => move.name === name))),
+        ...named(names.filter((name) => !today.some((move) => nameOf(move) === name))),
       ]);
     };
     const whyByNumber = new Map<number, { move: ReadMove; why: IssueWhy }>();
@@ -1363,13 +1359,13 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     /** Whether the next poll reads the day again rather than wait the hour: main moved while a move was written. */
     let again = false;
 
-    // Two moves that name one line are both refused: neither is the one move of that pin. Read over every move of the
-    // day, taken or not: a move named alone is still refused beside a rival it was not told.
-    const writable = (m: ReadMove) => makes && PULL_LANES.has(m.lane);
+    const rides = new Set(makes ? riding(read.moves) : []);
+    // Two moves that name one line are both refused: neither is the one move of that pin. Read over every move that
+    // rides today (`riding`), taken or not: a move named alone is still refused beside a rival it was not told.
     // A move the pin step makes is made as one step on its files, whatever line its pin names (two of the scan's
     // moves at one tool's entry are one tool's move): it is never one of two edits at a line.
     const byPlace = new Map<string, ReadMove[]>();
-    for (const move of read.moves.filter((m) => writable(m) && !madeByStep(m)))
+    for (const move of read.moves.filter((m) => rides.has(m) && !madeByStep(m)))
       for (const pin of move.pins) {
         const key = `${pin.file}:${pin.line}`;
         byPlace.set(key, [...(byPlace.get(key) ?? []), move]);
@@ -1396,7 +1392,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     // pin step makes, which the scan made, by theirs.
     const groups = new Map<string, Carried[]>();
     const stepped = new Map<string, ReadMove[]>();
-    for (const move of day.moves.filter(writable)) {
+    for (const move of day.moves.filter((each) => rides.has(each))) {
       const branch = branchOf(move);
       if (madeByStep(move)) {
         stepped.set(branch, [...(stepped.get(branch) ?? []), move]);
@@ -1475,7 +1471,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     for (const [branch, told] of stepped) {
       const [first] = told;
       if (!first) continue;
-      const moves = read.moves.filter((move) => writable(move) && madeByStep(move) && branchOf(move) === branch);
+      const moves = read.moves.filter((move) => rides.has(move) && madeByStep(move) && branchOf(move) === branch);
       const made = day.made?.groups.find((group) => groupKey(group) === groupKey(groupOf(first)));
       if (!made) {
         keep.add(branch);
@@ -1775,7 +1771,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     // every move it carries is among them, by the mark the watch wrote in its description.
     const own = (pull: Pull) => {
       const carries = carriedBy(pull.body);
-      return carries.length > 0 && carries.every((name) => named.has(name));
+      return carries.length > 0 && carries.every((name) => named.has(name) || taken.some((m) => nameOf(m) === name));
     };
     // A move the scan holds for its wait is not gone: it lists again once the day has passed, so what stands
     // for it stays as it is, neither closed today nor opened again tomorrow. One the scan refused, since no release
@@ -1784,7 +1780,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     for (const pull of open) {
       if (keep.has(pull.head.ref) || !(every || own(pull))) continue;
       const carries = carriedBy(pull.body);
-      const waits = carries.filter((name) => held.content.has(name));
+      const waits = carries.filter((name) => heldIn(held.content, name));
       if (waits.length) {
         say(
           `held ${run} ${pull.number}`,

@@ -113,6 +113,9 @@ export async function runYoung(options: YoungOptions & { store: Database; say?: 
       `NO VERDICT young: no release to stand on at ${new Date(start).toISOString()}: ${passed.join('; ')}`,
     );
   say(`young: ${lineOfPick(pick, start)}`);
+  const test = READS[pick.side === 'moves' ? 'held' : pick.side];
+  // Its line's id: 35's and 36's own, or the test of the campaign, 37's and 38's.
+  const id = test.test || (options.only[0] as string);
   const dir = mkdtempSync(join(tmpdir(), 'sim-young-patch-'));
   let baseline: ReturnType<typeof simBaseline>;
   try {
@@ -129,12 +132,11 @@ export async function runYoung(options: YoungOptions & { store: Database; say?: 
     ...(options.edit ? { edit: options.edit } : {}),
     ...(pick.side === 'fix' ? { young: pick } : {}),
     say,
+    label: `${options.only.join('-')}-young-${id}`,
     limitMin: options.limitMin ?? (pick.side === 'held' ? HELD_LIMIT_MIN : pick.side === 'fix' ? FIX_LIMIT_MIN : 120),
     ...(options.root ? { root: options.root } : {}),
   });
   const verdict = await readYoung(run, pick);
-  const test = READS[pick.side === 'fix' ? 'fix' : pick.side === 'exact' ? 'exact' : 'held'];
-  const id = test.test || (options.only[0] as string);
   const line = printed({ id, mark: verdict.word, title: test.title, why: verdict.why });
   if (pick.side === 'held') {
     for (const each of run.lines) say(`not judged beside 35: ${each}`);

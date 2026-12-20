@@ -71,6 +71,8 @@ export interface CampaignOptions {
   root?: string;
   /** The virtual time the run starts at: the world's recording's by default. */
   start?: number;
+  /** What the run's folder is named for, after its time: its tests by default. */
+  label?: string;
   /** What a scenario changes of the world before anything reads it (a release published, an advisory staged). */
   edit?: (world: World) => void;
   /**
@@ -164,7 +166,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   const iso = () => new Date(simulation.clock.now()).toISOString();
   const state: State = {
     // The harness's own form, `<start>-factory`, with the real time it began and the tests, as runs share a world's start.
-    id: `sim-${new Date(realNow()).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-factory-${options.only.length > 4 ? 'campaign' : options.only.join('-')}`,
+    id: `sim-${new Date(realNow()).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-factory-${options.label ?? (options.only.length > 4 ? 'campaign' : options.only.join('-'))}`,
     campaign: 'factory',
     only: options.only,
     limitMin: options.limitMin ?? 120,

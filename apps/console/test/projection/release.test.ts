@@ -66,12 +66,14 @@ describe('the Canary panel, from the samples', () => {
     expect(canary.release.items.map((i) => i.number)).toEqual(['1314']);
     expect(canary.release.steps.map((s) => s.weight)).toEqual([25, 50, 100]);
     expect(canary.release.until).toBe(at('2026-10-06T14:24:00Z'));
-    // The station works on the canary while a merge waits for its deploy, whose checks run: not Martin's yet.
-    expect(station).toMatchObject({ status: 'working', beacon: undefined, figure: '50% · 1 waiting', queued: 1 });
-    expect(shown(END).view.panels.release.rows).toContainEqual(
+    expect(station).toMatchObject({ status: 'working', beacon: undefined, figure: '50%', queued: 0 });
+    // Earlier, a merge waited for its deploy, whose checks ran: not Martin's yet.
+    const waiting = shown(Date.parse('2026-10-06T10:07:00Z'));
+    expect(waiting.station).toMatchObject({ status: 'idle', figure: '1 waiting', queued: 1 });
+    expect(waiting.view.panels.release.rows).toContainEqual(
       expect.objectContaining({
-        item: '1321',
-        note: 'Merged · deploy #1331’s checks running',
+        item: '1314',
+        note: 'Merged · deploy #1330’s checks running',
         tone: 'faint',
         state: 'waiting',
       }),
@@ -197,7 +199,7 @@ describe('the timeline, from the samples', () => {
 
   it('marks every version the app was left on, in order, a rollback, an analysis error and a stop struck through', () => {
     expect(timeline.versions.map((v) => (v.rolledBack ? `~${v.version}~` : v.version))).toEqual([
-      ...['v0.8.4', 'v0.8.5', 'v0.9.0', '~v0.9.1~', 'v0.9.2', 'v0.9.3', 'v0.9.5', 'v0.9.7', 'v0.9.8'],
+      ...['v0.8.5', 'v0.9.0', '~v0.9.1~', 'v0.9.2', 'v0.9.3', 'v0.9.5', 'v0.9.7', 'v0.9.8'],
       ...['~v0.9.9~', 'v0.9.10', `~${EVENING}~`, `~${NIGHT}~`, '~v0.9.11~', 'v0.9.12'],
     ]);
     const places = timeline.versions.map((v) => v.at);

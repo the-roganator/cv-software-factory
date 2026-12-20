@@ -42,13 +42,13 @@ describe('Release and Verify on the sheet', () => {
   });
 
   it('shows the wait for a deploy as the merge and the deploy pull request, on the card and the sheet', () => {
-    const view = project(SAMPLES, END);
-    const picture = view.cards.find((c) => c.number === '1321')?.picture;
+    const view = project(SAMPLES, Date.parse('2026-10-06T10:07:00Z'));
+    const picture = view.cards.find((c) => c.number === '1314')?.picture;
     expect(picture).toMatchObject({
       type: 'deploy',
-      pullRequest: 1322,
+      pullRequest: 1316,
       merged: { byMartin: true },
-      deploy: { pullRequest: 1331, state: 'checking' },
+      deploy: { pullRequest: 1330, state: 'checking' },
       waitsForMartin: false,
     });
     // Earlier, #1314's build was not signed, so no deploy pull request carried it, and it was not Martin's to merge.
@@ -65,8 +65,9 @@ describe('Release and Verify on the sheet', () => {
     const before = project(SAMPLES, Date.parse('2026-10-06T10:30:00Z')).cards.find((c) => c.number === '1314');
     expect(before?.picture).toMatchObject({ type: 'deploy', deploy: { pullRequest: 1330, state: 'passed' } });
     expect(before).toMatchObject({ outcome: 'needs-you', picture: { waitsForMartin: true } });
-    expect(sheet('1321')?.deploy).toEqual(picture);
-    expect(sheet('1321')?.shipped).toEqual([]);
+    const waiting = projectSheet(view, '1314');
+    expect(waiting?.deploy).toEqual(picture);
+    expect(waiting?.shipped).toEqual([]);
   });
 
   it('marks a dry run’s release, and gives its chapters no tone', () => {
@@ -111,7 +112,7 @@ describe('a work item that goes round more than once', () => {
   });
 
   it('ends a fix waiting for Martin’s deploy at the waiting ring, after its merge', () => {
-    const chapters = sheet('1321')?.chapters ?? [];
+    const chapters = sheet('1314', Date.parse('2026-10-06T10:07:00Z'))?.chapters ?? [];
     expect(chapters.slice(-2).map((c) => c.label)).toEqual(['MERGED', 'WAITING']);
     expect(chapters.at(-1)?.waiting).toBe(true);
   });

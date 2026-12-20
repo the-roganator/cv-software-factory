@@ -5,14 +5,18 @@
  *
  * Every commit made here is dated by the simulation's clock, never the real one: its author's and committer's dates are
  * the clock's time, given to git as `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE`. A commit, a tree and a blob never
- * change once named, so what is read of one is kept; a ref is read from git each time, since a push by another process
- * moves it.
+ * change once named, so what is read of one is kept, and so is whatever is worked out from commits named by their sha
+ * alone (a merge base, an ancestry, a range, a log, a diff, a merge's tree): nothing can change it. A ref is read from
+ * git each time, since a push by another process moves it, and an answer asked by a ref's name is never kept. Git runs
+ * synchronously here, holding this process (and the gateway with it) while it runs, so the commits a listing names are
+ * read in one `cat-file --batch`, not a process each.
  */
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, type Dirent, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SimClock } from '../ports.ts';
+import { timedSync } from '../profile.ts';
 
 export interface Person {
   name: string;
@@ -80,13 +84,25 @@ export function git(
   args: string[],
   options: { cwd?: string; input?: string | Uint8Array; env?: Record<string, string> } = {},
 ) {
-  return execFileSync('git', args, {
-    cwd: options.cwd,
-    input: options.input,
-    env: cleanEnv(options.env),
-    maxBuffer: 256 * 1024 * 1024,
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
+  return timedSync('git (in this process)', commandOf(args), () =>
+    execFileSync('git', args, {
+      cwd: options.cwd,
+      input: options.input,
+      env: cleanEnv(options.env),
+      maxBuffer: 256 * 1024 * 1024,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    }),
+  );
+}
+
+/** Git's command in its arguments, past `--git-dir <dir>` and `-c <setting>`: what the profile counts it as. */
+function commandOf(args: string[]): string {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] as string;
+    if (arg === '--git-dir' || arg === '-c' || arg === '-C') i++;
+    else if (!arg.startsWith('-')) return arg;
+  }
+  return args[0] ?? '';
 }
 
 /** Git's date format for its environment: seconds since the epoch and a zone. */
@@ -99,6 +115,8 @@ export class GitRepo {
   readonly #trees = new Map<string, TreeEntry[]>();
   readonly #blobs = new Map<string, Buffer>();
   readonly #indexes = new Map<string, Map<string, TreeEntry>>();
+  /** What was worked out from commits named by sha alone, by the question and its shas: never different again. */
+  readonly #worked = new Map<string, unknown>();
 
   constructor(dir: string, clock: SimClock) {
     this.dir = dir;
@@ -227,34 +245,48 @@ export class GitRepo {
     } catch {
       return undefined;
     }
-    const split = raw.indexOf('\n\n');
-    const head = raw.slice(0, split);
-    const message = raw.slice(split + 2);
-    const parents: string[] = [];
-    let tree = '';
-    let author: Person | undefined;
-    let committer: Person | undefined;
-    let signature: string | undefined;
-    const lines = head.split('\n');
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i] as string;
-      const space = line.indexOf(' ');
-      const key = line.slice(0, space);
-      const value = line.slice(space + 1);
-      if (key === 'tree') tree = value;
-      else if (key === 'parent') parents.push(value);
-      else if (key === 'author') author = person(value);
-      else if (key === 'committer') committer = person(value);
-      else if (key === 'gpgsig') {
-        const armour = [value];
-        while (lines[i + 1]?.startsWith(' ')) armour.push((lines[++i] as string).slice(1));
-        signature = armour.join('\n');
-      }
-    }
-    if (!author || !committer) return undefined;
-    const commit: Commit = { sha, tree, parents, author, committer, message, signature };
-    this.#commits.set(sha, commit);
+    const commit = parseCommit(sha, raw);
+    if (commit) this.#commits.set(sha, commit);
     return commit;
+  }
+
+  /**
+   * Reads every commit named that is not kept yet in one `git cat-file --batch`, so a listing's commits cost one process
+   * and not one each. Only full shas are read so: anything else is read as `commit` is asked it.
+   */
+  prefetch(shas: readonly string[]): void {
+    const wanted = [...new Set(shas)].filter((sha) => SHA.test(sha) && !this.#commits.has(sha));
+    if (wanted.length < 2) return;
+    const out = this.run(['cat-file', '--batch'], { input: `${wanted.join('\n')}\n` });
+    let at = 0;
+    for (const sha of wanted) {
+      const end = out.indexOf(10, at);
+      if (end < 0) break;
+      const [name, type, size] = out.subarray(at, end).toString('utf-8').split(' ');
+      at = end + 1;
+      // `<sha> missing` has no size, and nothing after it.
+      if (size === undefined) continue;
+      const body = out.subarray(at, at + Number(size)).toString('utf-8');
+      at += Number(size) + 1;
+      if (type !== 'commit' || name !== sha) continue;
+      const commit = parseCommit(sha, body);
+      if (commit) this.#commits.set(sha, commit);
+    }
+  }
+
+  /**
+   * An answer worked out from commits named by their shas, kept once worked out. One asked by a ref's name is worked out
+   * again each time, and so is one that came of git failing (a commit not here yet, which a push may bring): `work`
+   * says so by calling `unsure`.
+   */
+  #once<T>(key: string, names: readonly (string | undefined)[], work: (unsure: () => void) => T): T {
+    if (this.#worked.has(key)) return this.#worked.get(key) as T;
+    let sure = names.every((name) => name === undefined || SHA.test(name));
+    const answer = work(() => {
+      sure = false;
+    });
+    if (sure) this.#worked.set(key, answer);
+    return answer;
   }
 
   /** A tree's entries: its own, or with `recursive` every blob and tree beneath it, by path. */
@@ -383,56 +415,88 @@ export class GitRepo {
 
   /** The best common ancestor of two commits, or undefined when they share none. */
   mergeBase(a: string, b: string): string | undefined {
-    try {
-      return this.text(['merge-base', a, b]).trim() || undefined;
-    } catch {
-      return undefined;
-    }
+    return this.#once(`merge-base ${a} ${b}`, [a, b], (unsure) => {
+      try {
+        return this.text(['merge-base', a, b]).trim() || undefined;
+      } catch (error) {
+        // 1: no common ancestor; anything else, git could not read them.
+        if (statusOf(error) !== 1) unsure();
+        return undefined;
+      }
+    });
   }
 
   isAncestor(ancestor: string, of: string): boolean {
-    try {
-      this.run(['merge-base', '--is-ancestor', ancestor, of]);
-      return true;
-    } catch {
-      return false;
-    }
+    return this.#once(`is-ancestor ${ancestor} ${of}`, [ancestor, of], (unsure) => {
+      try {
+        this.run(['merge-base', '--is-ancestor', ancestor, of]);
+        return true;
+      } catch (error) {
+        // 1: not an ancestor; anything else, git could not read them.
+        if (statusOf(error) !== 1) unsure();
+        return false;
+      }
+    });
   }
 
   /** The commits reachable from `head` and not from `base`, oldest first. */
-  between(base: string | undefined, head: string): string[] {
-    const range = base ? [`${base}..${head}`] : [head];
-    const text = this.text(['rev-list', '--reverse', ...range]);
-    return text.split('\n').filter(Boolean);
+  between(base: string | undefined, head: string): readonly string[] {
+    return this.#once(`between ${base} ${head}`, [base, head], () => {
+      const range = base ? [`${base}..${head}`] : [head];
+      const shas = Object.freeze(
+        this.text(['rev-list', '--reverse', ...range])
+          .split('\n')
+          .filter(Boolean),
+      );
+      this.prefetch(shas);
+      return shas;
+    });
   }
 
   /** The commits reachable from one, newest first, at most `limit`, those touching `path` alone when it is given. */
-  log(head: string, options: { limit?: number; path?: string; since?: number; until?: number } = {}): string[] {
+  log(
+    head: string,
+    options: { limit?: number; path?: string; since?: number; until?: number } = {},
+  ): readonly string[] {
     const args = ['rev-list', `--max-count=${options.limit ?? 1000}`];
     if (options.since !== undefined) args.push(`--since=${Math.floor(options.since / 1000)}`);
     if (options.until !== undefined) args.push(`--until=${Math.floor(options.until / 1000)}`);
     args.push(head);
     if (options.path) args.push('--', options.path);
-    return this.text(args).split('\n').filter(Boolean);
+    return this.#once(args.join(' '), [head], () => {
+      const shas = Object.freeze(this.text(args).split('\n').filter(Boolean));
+      this.prefetch(shas);
+      return shas;
+    });
   }
 
   /**
    * The three-way merge of `theirs` onto `ours` from their common ancestor, as a tree, or the paths in conflict. GitHub
    * squashes a pull request so: the change from the base it shares with main, applied to main as it is now.
    */
-  mergeTree(ours: string, theirs: string): { tree: string } | { conflicts: string[] } {
-    try {
-      const out = this.text(['merge-tree', '--write-tree', '--name-only', '--no-messages', ours, theirs]);
-      return { tree: out.split('\n')[0]?.trim() ?? '' };
-    } catch (error) {
-      const stdout = String((error as { stdout?: Buffer }).stdout ?? '');
-      const [, ...paths] = stdout.split('\n');
-      return { conflicts: paths.filter(Boolean) };
-    }
+  mergeTree(ours: string, theirs: string): { tree: string } | { conflicts: readonly string[] } {
+    return this.#once(`merge-tree ${ours} ${theirs}`, [ours, theirs], (unsure) => {
+      try {
+        const out = this.text(['merge-tree', '--write-tree', '--name-only', '--no-messages', ours, theirs]);
+        return Object.freeze({ tree: out.split('\n')[0]?.trim() ?? '' });
+      } catch (error) {
+        // 1: the merge conflicts; anything else, git could not read them.
+        if (statusOf(error) !== 1) unsure();
+        const stdout = String((error as { stdout?: Buffer }).stdout ?? '');
+        const [, ...paths] = stdout.split('\n');
+        return Object.freeze({ conflicts: Object.freeze(paths.filter(Boolean)) });
+      }
+    });
   }
 
   /** What changed from one commit to another, file by file, as GitHub's compare and pull request files list it. */
-  diff(base: string, head: string): FileChange[] {
+  diff(base: string, head: string): readonly Readonly<FileChange>[] {
+    return this.#once(`diff ${base} ${head}`, [base, head], () =>
+      Object.freeze(this.#diff(base, head).map((file) => Object.freeze(file))),
+    );
+  }
+
+  #diff(base: string, head: string): FileChange[] {
     const numstat = this.text(['diff-tree', '-r', '-M', '--numstat', '-z', base, head]);
     const raw = this.text(['diff-tree', '-r', '-M', '--raw', '-z', '--abbrev=40', base, head]);
     const counts = new Map<string, { additions: number; deletions: number; binary: boolean }>();
@@ -517,4 +581,40 @@ function person(value: string): Person {
   const match = /^(.*) <(.*)> (\d+) ([+-]\d{4})$/.exec(value);
   if (!match) return { name: value, email: '', date: 0 };
   return { name: match[1] as string, email: match[2] as string, date: Number(match[3]) * 1000 };
+}
+
+/** A failed git's exit status. */
+const statusOf = (error: unknown) => (error as { status?: number | null }).status;
+
+/** A full sha: a name of an object that never changes. */
+const SHA = /^[0-9a-f]{40}$/;
+
+/** A commit's own text read: its tree, parents, author, committer, signature and message. */
+function parseCommit(sha: string, raw: string): Commit | undefined {
+  const split = raw.indexOf('\n\n');
+  const head = raw.slice(0, split);
+  const message = raw.slice(split + 2);
+  const parents: string[] = [];
+  let tree = '';
+  let author: Person | undefined;
+  let committer: Person | undefined;
+  let signature: string | undefined;
+  const lines = head.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] as string;
+    const space = line.indexOf(' ');
+    const key = line.slice(0, space);
+    const value = line.slice(space + 1);
+    if (key === 'tree') tree = value;
+    else if (key === 'parent') parents.push(value);
+    else if (key === 'author') author = person(value);
+    else if (key === 'committer') committer = person(value);
+    else if (key === 'gpgsig') {
+      const armour = [value];
+      while (lines[i + 1]?.startsWith(' ')) armour.push((lines[++i] as string).slice(1));
+      signature = armour.join('\n');
+    }
+  }
+  if (!author || !committer) return undefined;
+  return { sha, tree, parents, author, committer, message, signature };
 }

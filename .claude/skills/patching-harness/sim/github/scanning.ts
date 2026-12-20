@@ -21,7 +21,7 @@
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import type { FakeGitHub } from './github.ts';
-import { bodyOf, type Call, conditional, iso, json, paged, Refusal, type Route } from './http.ts';
+import { bodyOf, type Call, conditional, iso, json, paged, pagedAs, Refusal, type Route } from './http.ts';
 import * as shapes from './shapes.ts';
 import type { Alert, AlertInstance, Analysis, Repository, SarifUpload } from './state.ts';
 
@@ -536,10 +536,7 @@ export class Scanning {
               (a, b) =>
                 order * ((updated ? a.updatedAt - b.updatedAt : a.createdAt - b.createdAt) || a.number - b.number),
             );
-          return paged(
-            call,
-            listed.map((alert) => this.#alert(repo, alert, ref)),
-          );
+          return pagedAs(call, listed, (alert) => this.#alert(repo, alert, ref));
         },
       },
       {

@@ -9,7 +9,19 @@
  */
 import { type Change, ZERO } from './git.ts';
 import type { FakeGitHub } from './github.ts';
-import { bodyOf, type Call, conditional, iso, json, noContent, notFound, paged, Refusal, type Route } from './http.ts';
+import {
+  bodyOf,
+  type Call,
+  conditional,
+  iso,
+  json,
+  noContent,
+  notFound,
+  paged,
+  pagedAs,
+  Refusal,
+  type Route,
+} from './http.ts';
 import { appliesTo } from './rulesets.ts';
 import * as shapes from './shapes.ts';
 import type { Repository, RulesetRecord } from './state.ts';
@@ -708,10 +720,7 @@ function gitRoutes(gh: FakeGitHub): Route[] {
           ...(since && { since: Date.parse(since) }),
           ...(until && { until: Date.parse(until) }),
         });
-        return paged(
-          call,
-          shas.map((sha) => commitShape(repo, sha)),
-        );
+        return pagedAs(call, shas, (sha) => commitShape(repo, sha));
       },
     },
     {

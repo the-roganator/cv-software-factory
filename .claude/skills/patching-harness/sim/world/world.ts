@@ -68,6 +68,8 @@ export class World implements WorldPort {
   readonly data: WorldData;
   /** Each package's document read so far, and those a scenario changed; the rest are in the recording's `npm/`. */
   readonly #npm = new Map<string, NpmPackage | null>();
+  /** How often each package's document has been changed here: what a served copy of it is kept by (hosts/npm.ts). */
+  readonly #npmRevisions = new Map<string, number>();
   readonly #npmDir: string | undefined;
   #gateway: Gateway | undefined;
   #shims: string | undefined;
@@ -339,6 +341,16 @@ export class World implements WorldPort {
   /** Puts a package's whole document in place of what the world had. */
   setNpmPackage(pkg: NpmPackage) {
     this.#npm.set(pkg.name, pkg);
+    this.#npmChanged(pkg.name);
+  }
+
+  /** A package's revision here: none until a scenario changes its document, one more at each change. */
+  npmRevision(name: string): number {
+    return this.#npmRevisions.get(name) ?? 0;
+  }
+
+  #npmChanged(name: string) {
+    this.#npmRevisions.set(name, this.npmRevision(name) + 1);
   }
 
   /**
@@ -403,6 +415,7 @@ export class World implements WorldPort {
     const latest = pkg['dist-tags'].latest;
     if (!/-/.test(version) && (!latest || compareSemver(version, latest) > 0)) pkg['dist-tags'].latest = version;
     this.#npm.set(name, pkg);
+    this.#npmChanged(name);
     this.data.downloads[tarball] = this.blobs.put(bytes);
   }
 

@@ -10,16 +10,14 @@
  * Each phase is read and watched by the core (`../../core/phases.ts`), as `harness.ts waits` and confirm.sh's `phase`
  * read and watch it: here through the simulation's `Reader` and the worker's log, on the virtual clock.
  *
- * Where the simulation is not GitHub, the run follows what the simulation does, not the harness's work-around for
- * GitHub. On GitHub the first deploy pull request after a reset is red (its base reached `main` by a force-push, and
- * the merge queue's check finds no queue run of it), so confirm.sh first puts `main` on a commit the queue ran, by a
- * docs pull request of Martin's, and keeps the worker stopped until then. Here that check is one the runner stubs, green
- * (`../runner/stubs.ts`), so the deploy pull request after a reset merges as it is: there is no queued base, the worker
- * runs from the reset with its pin watch held at no move, as a harness run's does, and the deploy pin is read from the
- * reset on. The scan D stands on is the one after the first, dispatched once the first is in, as a harness run does
- * where the first lists none of its moves; the queued base's merge starts that scan on GitHub. And the phases' watch
- * starts once the reset's images are built, as on GitHub, where the queued base and its scan take longer than the
- * build, so the deploy pull request opens as the worker starts and has the first phase's 35 minutes to merge.
+ * The first deploy pull request after a reset is red, on GitHub and here (its base reached `main` by a force-push, and
+ * `lint, types, tests` finds no merge-queue run of it: `../orchestrator/checks.ts`'s `standsOnBase`), so, as
+ * confirm.sh does, the worker is kept stopped from the reset, and once the first scan is in a docs pull request of
+ * Martin's goes through the queue (`queuedBase`): the scan of its merge's push is the one D stands on, and the worker
+ * starts once it is in, so the deploy watch writes its pull request on a base the queue ran. The deploy pin is read from
+ * the reset on. The phases' watch starts once the reset's images are built, as on GitHub, where the queued base and its
+ * scan take longer than the build, so the deploy pull request opens as the worker starts and has the first phase's 35
+ * minutes to merge.
  *
  * `harness.ts days --stopped`, which confirm.sh runs at Guarded, reads the dependency sense's day from the store; the
  * simulation runs the sense only beside the app's workers, which batch D does not start, so it is not read here.
@@ -98,6 +96,8 @@ export async function runBatchD(options: BatchDOptions): Promise<CampaignResult>
     pinWatchOnly: '',
   });
   await simulation.stopLine('Stopped for the patching harness’s batch D');
+  // KEEP_WORKER_DOWN: the worker stays stopped from the reset until the queued base's scan is in.
+  await simulation.worker.pause();
   const joined = joining.joined();
   const repo = SCRATCH.factory;
   const { reader } = simulation;
@@ -128,14 +128,19 @@ export async function runBatchD(options: BatchDOptions): Promise<CampaignResult>
   say(`scan ${first.id}, the baseline's push's, with no state: ${first.moves?.length ?? 'no'} moves`);
   if (!first.moves) say(describeRun(joined, first.id));
   let scan: Scan = first;
-  if (notListed(scanNeeds(tests), fileOf(first)).length) {
-    state.scan0 = first;
-    const before = new Set(joined.runsOf(repo, 'vulnerabilities.yml').map((r) => r.id));
-    await simulation.dispatchScan(repo);
-    scan = await awaitScan(simulation, joined, repo, (r) => r.event === 'workflow_dispatch' && !before.has(r.id));
-    say(`scan ${scan.id}, dispatched, reading the state the first left: ${scan.moves?.length} moves`);
-    if (!scan.moves) say(describeRun(joined, scan.id));
-  }
+  // confirm.sh's queued base, and the scan of its merge's push, which reads the state the first left.
+  const queued = await queuedBase(simulation, repo, since);
+  say(queued.said);
+  if (queued.merge) {
+    const merge = queued.merge;
+    const pushed = await awaitScan(simulation, joined, repo, (r) => r.event === 'push' && r.headSha === merge);
+    say(`scan ${pushed.id}, the queued base's push's: ${pushed.moves?.length ?? 'no'} moves`);
+    if (notListed(scanNeeds(tests), fileOf(first)).length) {
+      state.scan0 = first;
+      scan = pushed;
+      if (!scan.moves) say(describeRun(joined, scan.id));
+    }
+  } else say("D: the queued base; the deploy pin's verdict below is no verdict");
   state.scan1 = scan;
   const lacking = notListed(scanNeeds(tests), fileOf(scan));
   if (lacking.length) say(`scan ${scan.id} lacks the move of ${lacking.join(', ')}`);
@@ -236,4 +241,67 @@ export async function runBatchD(options: BatchDOptions): Promise<CampaignResult>
   };
   keep(result);
   return result;
+}
+
+/**
+ * confirm.sh's `queued_base`: a docs pull request of Martin's, a comment added to the README on a branch of his
+ * through `createCommitOnBranch` (which GitHub signs, as the copy's ruleset asks), added to the merge queue once its
+ * required checks let it in (`gh pr merge --auto`), so `main` is on a commit the queue ran. Its merge commit, or
+ * undefined where it did not merge in thirty minutes; and what to say of it.
+ */
+async function queuedBase(
+  simulation: Simulation,
+  repo: string,
+  since: string,
+): Promise<{ merge?: string; said: string }> {
+  const { acts, reader } = simulation;
+  const branch = 'scratch/queued-base';
+  const title = 'docs(scratch): put main on a commit the merge queue ran';
+  const main = await reader.main(repo);
+  await acts.api('martin', 'POST', `repos/${repo}/git/refs`, { ref: `refs/heads/${branch}`, sha: main });
+  const readme = await reader.file(repo, 'README.md', main);
+  const contents = Buffer.from(
+    `${readme}\n<!-- scratch: ${since}, a commit through the merge queue for the deploy pull request's base -->\n`,
+  ).toString('base64');
+  const made = await acts.api('martin', 'POST', 'graphql', {
+    query: `mutation($repo: String!, $branch: String!, $expected: GitObjectID!, $readme: Base64String!) {
+      createCommitOnBranch(input: {
+        branch: { repositoryNameWithOwner: $repo, branchName: $branch }, expectedHeadOid: $expected,
+        message: { headline: "${title}" },
+        fileChanges: { additions: [{ path: "README.md", contents: $readme }] } }) { commit { oid } } }`,
+    variables: { repo, branch, expected: main, readme: contents },
+  });
+  if (made?.errors?.length) return { said: `queued base: the commit was refused: ${JSON.stringify(made.errors)}` };
+  const pull = await acts.api('martin', 'POST', `repos/${repo}/pulls`, {
+    head: branch,
+    base: 'main',
+    title,
+    body: "The patching harness's batch D: a reset pushes main, so a deploy pull request's base has no merge-queue run.",
+  });
+  const MINUTE = 60_000;
+  const until = simulation.clock.now() + 30 * MINUTE;
+  let queued = false;
+  while (simulation.clock.now() < until) {
+    const read = await reader.firstPage<{
+      merged_at: string | null;
+      merge_commit_sha: string;
+      node_id: string;
+      head: { sha: string };
+    }>(repo, `pulls/${pull.number}`);
+    if (read.merged_at)
+      return { merge: read.merge_commit_sha, said: `queued base: #${pull.number} merged ${read.merged_at}` };
+    // As auto-merge: into the queue once its required checks let it in.
+    if (!queued) {
+      const asked = await acts
+        .api('martin', 'POST', 'graphql', {
+          query: `mutation($id: ID!, $head: GitObjectID!) {
+          enqueuePullRequest(input: { pullRequestId: $id, expectedHeadOid: $head }) { mergeQueueEntry { id } } }`,
+          variables: { id: read.node_id, head: read.head.sha },
+        })
+        .catch((error: unknown) => ({ errors: [String(error)] }));
+      queued = !asked?.errors?.length;
+    }
+    await simulation.advance(MINUTE);
+  }
+  return { said: `queued base: #${pull.number} did not merge in 30 minutes` };
 }

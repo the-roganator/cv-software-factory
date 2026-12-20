@@ -5,9 +5,10 @@
  *
  * A pull request's workflows run on its merge commit, `refs/pull/<n>/merge`, as GitHub's do: one with no merge commit
  * (a conflict) starts nothing, as GitHub runs no `pull_request` workflow on it. A `schedule` and a `workflow_run` run on
- * the default branch's tip, a `merge_group` on the queue's commit, a `workflow_dispatch` on the ref it names.
+ * the default branch's tip, a `merge_group` on the queue's commit, a `workflow_dispatch` on the ref it names. A push
+ * whose head commit says `[skip ci]`, or another of GitHub's words for it, starts nothing (`skipsWorkflows`).
  */
-import type { GitHubEvent } from '../ports.ts';
+import { type GitHubEvent, skipsWorkflows } from '../ports.ts';
 import { passes, pathsPass } from './filters.ts';
 import type { Bare } from './git.ts';
 import type { Trigger, Workflow } from './workflow.ts';
@@ -71,6 +72,8 @@ export async function occasion(event: GitHubEvent, bare: Bare): Promise<Occasion
       const before = text(payload, 'before');
       if (!ref || !after) return { nothing: 'a push names no ref or commit' };
       if (ZEROS.test(after)) return { nothing: `${ref} was deleted` };
+      const message = text(payload, 'head_commit', 'message') || ((await bare.message(after)) ?? '');
+      if (skipsWorkflows(message)) return { nothing: `its head commit ${after.slice(0, 7)} asks to skip workflows` };
       // A new branch is compared with nothing GitHub can list, so a `paths` filter lets it through.
       const changed = before && !ZEROS.test(before) ? await bare.changed(before, after) : undefined;
       return { ...base, ref, sha: after, headSha: after, headBranch: branchOf(ref), changed };

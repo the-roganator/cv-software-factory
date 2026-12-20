@@ -57,6 +57,15 @@ export interface GitHubEvent {
   payload: Record<string, unknown>;
 }
 
+/**
+ * Whether a commit's message keeps a push's workflows from starting, as GitHub reads it of a push's head commit
+ * ("Skipping workflow runs"): any of its five words. The runner starts no `push` workflow for it, and the build of our
+ * images, `build.yml`'s, makes none: `copies.sh revert-move` writes `[skip ci]`, so the merge it puts back is scanned only
+ * when the harness asks.
+ */
+export const skipsWorkflows = (message: string): boolean =>
+  /\[(skip ci|ci skip|no ci|skip actions|actions skip)\]/i.test(message);
+
 export type Permission = 'read' | 'write' | 'none';
 
 export interface RunRecord {

@@ -1,12 +1,14 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: the workflows here are written with GitHub's `${{ }}`.
 import { describe, expect, it } from 'vitest';
+import { skipsWorkflows } from '../ports.ts';
 import { CommandReader, mask, readPairs, readPath } from './commands.ts';
 import { Concurrency } from './concurrency.ts';
 import { WorkflowError } from './errors.ts';
 import { matches, pathsPass } from './filters.ts';
+import type { Bare } from './git.ts';
 import { combinationName, expand } from './matrix.ts';
 import type { Occasion } from './triggers.ts';
-import { starts } from './triggers.ts';
+import { occasion, starts } from './triggers.ts';
 import { narrowed, readWorkflow, scopes } from './workflow.ts';
 
 describe('filter patterns', () => {
@@ -97,6 +99,41 @@ jobs:
     expect(at('workflow_dispatch', { workflow: '.github/workflows/w.yml' })).toBe(true);
     expect(at('workflow_dispatch', { workflow: '.github/workflows/other.yml' })).toBe(false);
     expect(at('pull_request_review', { action: 'submitted' })).toBe(false);
+  });
+});
+
+describe('a push that asks to skip workflows', () => {
+  const bare = (message: string) =>
+    ({
+      defaultBranch: async () => 'main',
+      message: async () => message,
+      changed: async () => ['src/a.ts'],
+    }) as unknown as Bare;
+  const push = (message: string, payload: Record<string, unknown> = {}) =>
+    occasion(
+      {
+        name: 'push',
+        repo: 'o/r',
+        payload: { ref: 'refs/heads/main', before: 'b'.repeat(40), after: 'a'.repeat(40), ...payload },
+      },
+      bare(message),
+    );
+
+  it("reads GitHub's five words, in any case, and no other", () => {
+    for (const words of ['[skip ci]', '[ci skip]', '[no ci]', '[skip actions]', '[actions skip]', '[Skip CI]'])
+      expect(skipsWorkflows(`chore: a ${words}`)).toBe(true);
+    expect(skipsWorkflows('chore: skip ci')).toBe(false);
+    expect(skipsWorkflows('chore: [skip-ci]')).toBe(false);
+  });
+
+  it('starts nothing for a head commit that says so, by the payload or, without one, by the commit', async () => {
+    expect(await push('chore(scratch): put back what abc1234 moved [skip ci]')).toMatchObject({
+      nothing: expect.stringMatching(/asks to skip workflows/),
+    });
+    expect(await push('fix: a', { head_commit: { message: 'fix: a [ci skip]' } })).toMatchObject({
+      nothing: expect.any(String),
+    });
+    expect(await push('fix: a')).toMatchObject({ sha: 'a'.repeat(40), changed: ['src/a.ts'] });
   });
 });
 

@@ -63,6 +63,18 @@ export function toolReleasesAged(
 }
 
 /**
+ * A chart repository's index served as the recording has it, whatever the clock: each version the index dates after
+ * the clock's now is dated now. For a repository that writes its index again whole and dates every version then
+ * (kyverno's, recorded with every version made on 18 December 2026), which a clock started before that day would serve
+ * as having no version at all, the baseline's pin among them (36, whose young entry is of an earlier day).
+ */
+export function chartsAsRecorded(world: World, repo: string) {
+  const now = world.iso();
+  for (const versions of Object.values(world.chartRepository(repo) ?? {}))
+    for (const version of versions) if (Date.parse(version.created) > world.clock.now()) version.created = now;
+}
+
+/**
  * An image the registry will not serve (19): its pulls refused, as a registry's limit on pulls refuses them, until
  * cleared. `how` chooses the refusal: a 429, a 5xx, or a tag at a digest the repository does not serve.
  */

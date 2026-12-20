@@ -179,17 +179,19 @@ describe('the GitHub worker in-process', () => {
     expect(github.seen.length).toBe(at);
   });
 
-  it('stays down once halted, as a pod scaled to nothing, until it is started again', async () => {
+  it('asks nothing while scaled to none, and starts anew when scaled up again', async () => {
     const w = await start();
-    await loop.advance(0);
-    await w.halt();
-    const at = github.seen.length;
-    await loop.advance(5 * MINUTE);
-    expect(github.seen.length).toBe(at);
+    await w.pause();
+    // Something else in the loop, which moves the clock on past the polls it would have had.
+    loop.after(10 * MINUTE, 'another part', () => {});
+    await loop.advance(10 * MINUTE);
+    expect(github.seen).toEqual([]);
+    expect(w.watching).toEqual([]);
     await w.restart();
     await loop.advance(0);
     expect(w.starts).toBe(2);
-    expect(github.seen.length).toBeGreaterThan(at);
+    expect(github.seen.length).toBeGreaterThan(0);
+    expect(new Set(github.seen.map((s) => s.at))).toEqual(new Set([T0 + 10 * MINUTE]));
   });
 
   it('takes the moves it is told to from its next start, as a change to its Deployment starts its pod', async () => {

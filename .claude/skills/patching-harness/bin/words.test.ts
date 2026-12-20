@@ -8,14 +8,25 @@ import { day, FakeRepo, FILES, factoryMoves } from '../../../../apps/factory/tes
 import { rulesets } from '../../../../scripts/github-settings.ts';
 import {
   APP_REPO,
+  DEPENDABOT,
   FACTORY_APP,
   FACTORY_REPO,
   type Facts,
+  type FileChange,
   MARTIN,
   type PullRequest,
   route,
+  type WorkflowPinChecks,
+  workflowPin,
 } from '../../../../scripts/review-routing.ts';
-import { ASKED_FOR_CHANGES, FACTORY, NOT_THE_MOVE, RULESET_REFUSAL } from '../core/catalogue.ts';
+import {
+  ASKED_FOR_CHANGES,
+  BEHIND_THE_PIN,
+  FACTORY,
+  NOT_ON_MAIN,
+  NOT_THE_MOVE,
+  RULESET_REFUSAL,
+} from '../core/catalogue.ts';
 import {
   N10_RULESETS,
   OF_A_MOVE,
@@ -142,6 +153,96 @@ describe('the gate’s words, as the harness reads them', () => {
     expect(strayed({ file: 'deploy/x.yaml', line: 3 }, 'kyverno', 'v1.16.0')).toMatch(NOT_THE_MOVE);
     // A hold for anything else is not read as one.
     expect(route(facts(FACTORY_REPO, { pin })).title).not.toMatch(NOT_THE_MOVE);
+  });
+});
+
+describe('the gate’s words for Dependabot’s move of the factory’s workflows, as N8b and N8c read them', () => {
+  const PINNED = '1'.repeat(40);
+  const ON_MAIN = '2'.repeat(40);
+  const OFF_MAIN = '3'.repeat(40);
+  const BEFORE = '4'.repeat(40);
+  const CALLERS = ['codeql', 'pull-request', 'review'];
+  const call = (caller: string, commit: string) =>
+    `    uses: ${FACTORY_REPO}/.github/workflows/${caller}.yml@${commit} # main`;
+  /** Dependabot's pull request in the app's repository, each caller's one line moved to `to`. */
+  const bump = (to: string) => ({
+    pr: {
+      ...pull(APP_REPO),
+      user: { id: DEPENDABOT },
+      head: { sha: HEAD, ref: 'dependabot/github_actions/factory-0b5a7c9d1e', repo: { full_name: APP_REPO } },
+    },
+    files: CALLERS.map(
+      (caller): FileChange => ({
+        filename: `.github/workflows/${caller}.yml`,
+        status: 'modified',
+        patch: `@@ -24,3 +24,3 @@ jobs:\n   ${caller}:\n-${call(caller, PINNED)}\n+${call(caller, to)}\n     secrets:`,
+      }),
+    ),
+    checks: {
+      // The factory's commits: one on main ahead of the pinned one, one ahead of it on another branch, one behind it.
+      compare: async (base, head) => {
+        if (base === PINNED) return head === BEFORE ? 'behind' : 'ahead';
+        if (head === 'main') return base === OFF_MAIN ? 'diverged' : 'ahead';
+        return 'behind';
+      },
+      calls: async () =>
+        CALLERS.map((caller) => ({ file: `.github/workflows/${caller}.yml`, number: 25, line: call(caller, to) })),
+      declared: async () => 'on:\n  workflow_call:\n',
+    } satisfies WorkflowPinChecks,
+  });
+  /** The gate's title for Dependabot's pull request moving the calls to `to`, with the move job's answer or none. */
+  const held = async (to: string, move?: { reason: string }) => {
+    const { pr, files, checks } = bump(to);
+    const workflows = await workflowPin(APP_REPO, pr, files, checks, true);
+    if (!workflows) throw new Error('the gate read no call of the factory’s workflows');
+    const decision = route(facts(APP_REPO, { pr, workflows, ...(move ? { move } : {}) }));
+    expect(decision).toMatchObject({ pass: false, rule: 'held' });
+    return decision.title;
+  };
+  const notAMove = { reason: 'it changes .github/workflows/codeql.yml, and no move is made under .github/' };
+
+  it('reads a commit not on the factory’s main, with the move job’s answer or without (N8b)', async () => {
+    for (const title of [await held(OFF_MAIN), await held(OFF_MAIN, notAMove)]) {
+      expect(title).toMatch(NOT_ON_MAIN);
+      expect(title).not.toMatch(BEHIND_THE_PIN);
+    }
+  });
+
+  it('reads a commit behind the one pinned, with the move job’s answer or without (N8c)', async () => {
+    for (const title of [await held(BEFORE), await held(BEFORE, notAMove)]) {
+      expect(title).toMatch(BEHIND_THE_PIN);
+      expect(title).not.toMatch(NOT_ON_MAIN);
+    }
+  });
+
+  it('still reads the hold of the harness’s forgery, which the App opens, as each did (N8a)', async () => {
+    const { files, checks } = bump(OFF_MAIN);
+    const apps = pull(APP_REPO);
+    const workflows = await workflowPin(APP_REPO, apps, files, checks, true);
+    expect(workflows).toEqual({ reason: 'Dependabot did not open it' });
+    const tags = [{ tag: 'code-owned' as const, because: ['.github/workflows/review.yml'] }];
+    const title = route(facts(APP_REPO, { tags, ...(workflows ? { workflows } : {}) })).title;
+    expect(title).toMatch(NOT_ON_MAIN);
+    expect(title).toMatch(BEHIND_THE_PIN);
+  });
+
+  it('reads neither in an exact pin, or a hold for anything else', async () => {
+    const { pr, files, checks } = bump(ON_MAIN);
+    const workflows = await workflowPin(APP_REPO, pr, files, checks, true);
+    const passed = route(facts(APP_REPO, { pr, ...(workflows ? { workflows } : {}) }));
+    expect(passed).toMatchObject({ pass: true, rule: 'exact-pin' });
+    const other = route(
+      facts(APP_REPO, {
+        pr,
+        workflows: {
+          reason: `${OFF_MAIN.slice(0, 7)} does not descend from ${PINNED.slice(0, 7)}, the commit it replaces`,
+        },
+      }),
+    );
+    for (const title of [passed.title, other.title]) {
+      expect(title).not.toMatch(NOT_ON_MAIN);
+      expect(title).not.toMatch(BEHIND_THE_PIN);
+    }
   });
 });
 

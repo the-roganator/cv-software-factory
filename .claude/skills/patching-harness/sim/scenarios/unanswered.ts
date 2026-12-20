@@ -181,7 +181,7 @@ export async function runUnanswered(options: UnansweredOptions): Promise<Unanswe
   );
   // The worker stopped until the scan with the host answering is in, as the script stops it: a pull request this pass
   // opened for the day's other moves of mise.lock merges no sooner, so that scan reads the main they were made on.
-  await simulation.worker.halt();
+  await simulation.worker.pause();
 
   // 4. The host answers again, main is scanned, and the worker started on that scan.
   silencing = false;
@@ -223,6 +223,7 @@ export async function runUnanswered(options: UnansweredOptions): Promise<Unanswe
     virtualMs: simulation.clock.now() - start,
     simulation,
     joined,
+    stateKeys,
     run,
   };
   keep(result);

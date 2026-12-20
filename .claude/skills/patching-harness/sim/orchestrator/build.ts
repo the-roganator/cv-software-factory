@@ -10,13 +10,14 @@
  * inputs changed since the commit its last deploy pull request ran (its `changes` job). The images themselves, their
  * Dockerfiles and their workspace packages are `IMAGES`, which a test holds to `build.yml`.
  *
- * Only a push to `main` builds: `build.yml` runs on nothing else, so an image of ours made from any other commit does not
- * exist here, and `builtOnMain` is the signatures' double's word for which digests `build.yml` signed.
+ * Only a push to `main` builds, and not one whose head commit says `[skip ci]`: `build.yml` runs on nothing else, so
+ * an image of ours made from any other commit does not exist here, and `builtOnMain` is the signatures' double's word
+ * for which digests `build.yml` signed.
  */
 import { createHash } from 'node:crypto';
 import { parseAllDocuments } from 'yaml';
-import type { GitHubEvent } from '../ports.ts';
-import { changed, isCommit, show, subjects } from './git.ts';
+import { type GitHubEvent, skipsWorkflows } from '../ports.ts';
+import { changed, git, isCommit, show, subjects } from './git.ts';
 import type { EventLoop } from './loop.ts';
 import type { BuiltImage, OrchestratorGitHub, OrchestratorWorld } from './needs.ts';
 
@@ -125,6 +126,8 @@ export class Build {
     const after = String(event.payload.after ?? '');
     const before = String(event.payload.before ?? '');
     if (!after || ZERO.test(after)) return;
+    const gitDir = this.#options.github.gitDir(repo);
+    if (skipsWorkflows(git({ gitDir }, ['log', '-1', '--format=%B', after]))) return;
     const specs = this.#which(repo, after, before && !ZERO.test(before) ? before : undefined, false);
     if (!specs.length) return;
     this.#options.loop.after(this.#buildMs, `build ${repo} ${after.slice(0, 7)}`, () => {

@@ -8,10 +8,12 @@ import { kindAt, PinsRefused, refusingNoAnswer } from '../../../../../apps/facto
 import { newKey, open, type State, seal } from '../../../../../apps/factory/src/vulnerabilities/state.ts';
 import { advisoriesFromFindings, affects, ecosystemOf, findingsFor, osEcosystem } from './advisories.ts';
 import { Blobs, digestOf } from './blobs.ts';
+import { chartIndex } from './hosts/charts.ts';
 import { makeImage, nodeLayer, parseReference } from './oci.ts';
 import {
   ageSealedState,
   ageSightings,
+  chartsAsRecorded,
   daysAgo,
   imageNotServed,
   npmReleaseAged,
@@ -171,6 +173,20 @@ describe('edits', () => {
     expect(pkg?.versions['1.0.0']?._npmUser).toMatchObject({ trustedPublisher: { id: 'github' } });
     expect(pkg?.versions['1.1.0']?._npmUser).not.toHaveProperty('trustedPublisher');
     expect(world.data.downloads['https://registry.npmjs.org/left/-/left-1.1.0.tgz']).toBeDefined();
+  });
+
+  it('serves a chart index as recorded, whatever the clock, where the repository dates every version at once', () => {
+    const repo = 'https://charts.example/r';
+    const world = World.empty(clockAt(NOW));
+    world.publishChart(repo, 'kept', '3.9.1', { at: NOW + 3 * 86_400_000 });
+    world.publishChart(repo, 'kept', '3.9.0', { at: NOW - 86_400_000 });
+    expect(chartIndex(world, repo).entries.kept?.map((v) => v.version)).toEqual(['3.9.0']);
+    chartsAsRecorded(world, repo);
+    const served = chartIndex(world, repo).entries.kept ?? [];
+    expect(served.map((v) => [v.version, v.created])).toEqual([
+      ['3.9.1', new Date(NOW).toISOString()],
+      ['3.9.0', new Date(NOW - 86_400_000).toISOString()],
+    ]);
   });
 
   it("publishes a tool's release as its last one's downloads named for the new version", () => {

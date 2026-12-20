@@ -29,7 +29,7 @@ read from it. A test either runs in both, or says why only the harness can prove
 | `world/` | Everything outside GitHub the scan and the pin step ask: image registries, chart repositories, npm, Node's release index and vulnerability database, tools' releases, k3s's releases, and the advisories. A world is recorded once from the real thing for a baseline, and a scenario changes it (a release published, an advisory staged, a host that stops answering). The fake tools (Trivy, Syft, cosign, crane, Helm, mise's downloads) answer from it. |
 | `runner/` | GitHub Actions: the workflow files themselves, read and run (triggers, `needs`, `if`, outputs, `env`, permissions as token scopes, environments and their secrets, concurrency), each `run:` step by bash, and the few actions the workflows use, done natively. The gateway, the preload and the shims are here. |
 | `orchestrator/` | The virtual clock, the event loop, the GitHub worker in-process, the checks that are not the scan's or the gate's (verdicts a scenario sets), the build of our images, and the cluster: what is deployed is what `main`'s pins say once its deploy has merged. |
-| `scenarios/` | One for each test the simulation runs, from the core's catalogue: a factory campaign as the harness runs one (`campaign.ts`), judged by the core. A test the harness runs by a script of its own has a flow of its own here, judged by the same rules in the core: 40 (`unanswered.ts`, `bin/unanswered.sh`'s), and 21's factory side, a target that moves on under its pull request (`moved.ts`), which no real registry can stage. |
+| `scenarios/` | One for each test the simulation runs, from the core's catalogue: a factory campaign as the harness runs one (`campaign.ts`), judged by the core; batch D's three phases on one reset, 26 among them (`batch-d.ts`), read and watched by the core's `phases.ts` as `confirm.sh` reads and watches them; and `stale-issue.sh`'s case for 31 and 32 (`stale.ts`), judged by the core's `stale.ts`.; and two flows of their own, each judged by the same rules in the core: 40 (`unanswered.ts`, `bin/unanswered.sh`'s, by `unanswered.ts`), and 21's factory side, a target that moves on under its pull request (`moved.ts`, by `moved.ts`), which no real registry can stage. |
 | `join.ts` | The parts joined: it makes the fake GitHub, the world and the runner, and adapts each to what the orchestrator asks (`orchestrator/needs.ts`). No part names another's constructor. |
 | `baseline.ts` | The code a scenario runs: the harness's built baseline with the code under test on top. |
 
@@ -43,7 +43,10 @@ workers' logs; a campaign given a `root` keeps its bare repositories and every j
 
 A test alone takes four to six minutes of real time, the most of it the scans and pin steps, which run for real; the
 whole factory campaign (`factory-campaign.test.ts`, every factory test a harness run has by default that the
-simulation proves) about twelve, where the harness takes hours. `make sim` runs every scenario file side by side.
+simulation proves) about twelve, where the harness takes hours; batch D's three phases (`factory-D.test.ts`) about
+thirteen, the most of it its two scans. `stale-issue.sh`'s case, which the harness runs in about an hour, takes about
+twelve for 31 on the shared baseline (`factory-31.test.ts`) and twenty for 32 on its own (`factory-32.test.ts`), which
+puts the merge back and scans twice more. `make sim` runs every scenario file side by side.
 
 ## How it is joined, and what was decided
 
@@ -89,7 +92,26 @@ call them.
 
 **The forgeries.** The harness's own forge (`bin/forge.ts`) makes them, unchanged, in a process fenced as a step is:
 its reads through that `gh` as Martin's login, the registry through the world's crane, and its writes to the fake as
-the scratch App, whose key the fake made for the run and a `security` of the scenario's own hands it.
+the scratch App, whose key the fake made for the run and a `security` of the scenario's own hands it. N8b and N8c
+are the exception, and the one place the simulation proves more than the harness: on the real GitHub nobody can open a
+pull request as Dependabot, so the harness's forgery of them is opened by the App and held as N8a is, for its opener.
+Here the forge works out each change (`--dry-run`), Dependabot makes it and opens it (`scenarios/dependabot-forged.ts`,
+an app run of the two, in about two minutes), and the gate must hold it for the commit the calls moved to.
+
+**Young releases (35 to 38).** The harness stands these on a real release of the day, which `bin/young.ts` picks and
+stages as a local patch. Here the pick is the same functions' over the world's npm at the clock (`young.ts`'s
+`pickOn`), and its set-up, `99-young`, is written against the built baseline with the built one's own left out
+(`simBaseline`'s `unstaged`), so a release is young by the world's word: a recorded one at its age at the clock, or one
+a scenario publishes at a chosen time (`world/scenario.ts`'s `npmReleaseAged`). The checkout installs offline from the
+Mac's pnpm store, so a pin is a release the store holds, and its lockfile entry is written from the world's record of
+it, as pnpm writes one of a release with no dependency (`young.test.ts`). A test whose releases do not fit the
+recording's own time starts its clock on an earlier day of the recording: 36, whose pin must be the newest release and
+under seven days old, which none the store holds is at the recording's time, and 37, whose day a day earlier keeps
+Playwright's young release out of its pull request. Kyverno's chart index is served as recorded on such a day, as it
+dates every version at the day it was written again. Each line is young.ts's own verdict on what the simulation reads
+where young.ts reads the copy, the cluster and npm (`scenarios/young.ts`). 35 stands beside test 15's campaign,
+watched until the pin watch's pass has opened what it opens, and judges its own line alone, as the harness's `held`
+does; 36 is 15's line and `locked`'s; 37 and 38 are the core's line and `moved`'s.
 
 ## The contract between the parts
 

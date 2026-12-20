@@ -170,10 +170,10 @@ export class SimWorker {
   }
 
   /**
-   * As its Deployment scaled to nothing (`copies.sh worker 0`): no tick and no door, until `restart` starts it again,
-   * remembering nothing.
+   * As its Deployment scaled to none (`copies.sh worker 0`): no pod, so no tick, until `start` or `restart` makes it
+   * anew, remembering nothing. Its files are kept for that, as `stop` does not keep them.
    */
-  halt(): Promise<void> {
+  pause(): Promise<void> {
     return this.#halt();
   }
 

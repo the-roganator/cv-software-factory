@@ -1,6 +1,6 @@
 /**
  * What the fake GitHub must answer: every REST path and GraphQL document the factory's code, its workflows' steps, the
- * scripts they run and the harness send to GitHub, found in their source as `--unlisted` finds a pin, so a call added
+ * scripts they run and the harness (its scripts, and the core's reads through its `Reader`) send to GitHub, found in their source as `--unlisted` finds a pin, so a call added
  * there and not taught here fails `inventory.test.ts` rather than a scenario.
  *
  * A path is read wherever a source writes `repos/<owner>/<name>/…` (a template, a `gh api` argument, a shell
@@ -25,6 +25,7 @@ export const SOURCES = [
   'scripts/*.{ts,sh}',
   '.github/workflows/*.yml',
   '.claude/skills/patching-harness/bin/*.{ts,sh}',
+  '.claude/skills/patching-harness/core/*.ts',
 ];
 
 /** Sources that name GitHub's paths without calling them: tests, and this simulation. */

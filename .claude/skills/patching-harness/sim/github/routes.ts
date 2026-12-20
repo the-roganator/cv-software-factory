@@ -153,6 +153,7 @@ function repoRoutes(gh: FakeGitHub): Route[] {
       ...(isAdmin(call) && { bypass_actors: r.bypass_actors, current_user_can_bypass: 'never' }),
     }),
   });
+  const RULESET_FIELDS = ['name', 'target', 'enforcement', 'conditions', 'bypass_actors', 'rules'] as const;
   const rulesetBody = (call: Call): Omit<RulesetRecord, 'id' | 'createdAt' | 'updatedAt'> => {
     const body = bodyOf(call);
     if (typeof body.name !== 'string') throw new Refusal(422, 'Invalid request.\n\n"name" wasn\'t supplied.');
@@ -269,12 +270,18 @@ function repoRoutes(gh: FakeGitHub): Route[] {
     {
       method: 'PUT',
       path: '/repos/{owner}/{repo}/rulesets/{ruleset_id}',
-      about: 'replace a ruleset',
+      about: 'update a ruleset',
       handler: (call) => {
         const repo = admin(call, 'write');
         const found = repo.rulesets.find((r) => r.id === Number(call.params.ruleset_id));
         if (!found) throw notFound();
-        Object.assign(found, rulesetBody(call), { updatedAt: gh.now() });
+        // GitHub's update takes any of a ruleset's fields and keeps those it is not given: `rulesets.sh` sends
+        // `enforcement` alone.
+        const body = bodyOf(call);
+        if (body.name !== undefined && typeof body.name !== 'string')
+          throw new Refusal(422, 'Invalid request.\n\n"name" is not a string.');
+        const given = RULESET_FIELDS.filter((field) => body[field] !== undefined);
+        Object.assign(found, Object.fromEntries(given.map((field) => [field, body[field]])), { updatedAt: gh.now() });
         return json(rulesetShape(repo, found, true, call));
       },
     },

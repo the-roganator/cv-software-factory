@@ -7,9 +7,10 @@
  * touches anything: the run watches until each test is done (deployed, held for good, or an issue with no pull
  * request beside it), reads the next scan on a commit that holds every merge, and judges each test.
  *
- * What it observes and how it judges are the core's, the harness's own (`../../core/`): `observe` through the
- * simulation's `Reader`, then `verdict`, into the same `State` and the same lines. The parts of the harness's run loop
- * a test here needs are written again below, from the same decisions (`../../bin/decide.ts`).
+ * What it observes, how it watches and how it judges are the core's, the harness's own (`../../core/`): `observe`
+ * through the simulation's `Reader`, the watch's rules (`watch.ts`: when a test is decided, a hold decided once, a
+ * major dropped, the scans that confirm), then `verdict`, into the same `State` and the same lines. What it does on
+ * them (a scan dispatched, Martin's review posted, the clock moved on) is the simulation's.
  */
 import { execFile, execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -18,12 +19,24 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Database } from '../../../../../packages/store/test/postgres.ts';
-import { majorNotFirst, markOf, moveFits, notListed, pickScan, type ScanRun } from '../../bin/decide.ts';
+import { markOf, notListed, pickScan, type ScanRun, type YoungSetUp, youngStands } from '../../bin/decide.ts';
 import { BIN, STATE } from '../../bin/paths.ts';
-import { TESTS, type Test } from '../../core/catalogue.ts';
+import { TESTS } from '../../core/catalogue.ts';
 import { observer } from '../../core/observe.ts';
 import { fileOf, pinWatchNames, type Scan, type State, scanNeeds } from '../../core/state.ts';
-import { decidedHeld, folded, printed, verdict, verdictSoFar, workerWaits } from '../../core/verdict.ts';
+import { folded, printed, verdict } from '../../core/verdict.ts';
+import {
+  changesToAsk,
+  changesWords,
+  confirmMerges,
+  confirms,
+  dropMajorsNotFirst,
+  forgedOf,
+  look,
+  majorToFollow,
+  readsWorkerLog,
+  watchUntil,
+} from '../../core/watch.ts';
 import { type SimBaseline, simBaseline } from '../baseline.ts';
 import { type Joined, joinParts } from '../join.ts';
 import type { CheckRule } from '../orchestrator/checks.ts';
@@ -60,6 +73,17 @@ export interface CampaignOptions {
   say?: (line: string) => void;
   /** The run's folder, its bare repositories and every job's files, kept after it; a temporary one, removed, by default. */
   root?: string;
+  /** The virtual time the run starts at: the world's recording's by default. */
+  start?: number;
+  /** What the run's folder is named for, after its time: its tests by default. */
+  label?: string;
+  /** What a scenario changes of the world before anything reads it (a release published, an advisory staged). */
+  edit?: (world: World) => void;
+  /**
+   * young.ts's set-up the baseline carries (its `young.json`), for a test that stands on it (37, 38): the pre-flight
+   * reads it as the harness's does (decide.ts's `youngStands`), and the entry its pull request must take out with it.
+   */
+  young?: YoungSetUp;
 }
 
 export interface CampaignResult {
@@ -75,6 +99,8 @@ export interface CampaignResult {
   virtualMs: number;
   simulation: Simulation;
   joined: Joined;
+  /** Each repository's key for its scan's state, as the scratch cluster's Secret holds it for the worker. */
+  stateKeys: Map<string, Buffer>;
 }
 
 /** The world for a baseline: its folder in the state folder's `sim/worlds/`, named for both commits. */
@@ -92,29 +118,41 @@ const execGit = (cwd: string, args: string[]) => execFileSync('git', args, { cwd
 /** Runs a factory campaign of the tests named, to their verdicts. The caller stops `simulation` after. */
 export async function runFactory(options: CampaignOptions): Promise<CampaignResult> {
   const began = realNow();
+  const baseline = options.baseline ?? simBaseline();
+  const worldDir = options.world ?? worldFor(baseline);
+  const start = options.start ?? World.load(worldDir, { now: () => 0 }).data.recordedAt;
+  // The pre-flight of a test that stands on young.ts's set-up, as the harness's: staged at its rating, inside its
+  // time, built into the baseline; the lockfile's entry its pull request must take out is the day's.
+  const young: NonNullable<State['young']> = {};
   const named = options.only.map((id) => {
     const test = TESTS.find((t) => t.id === id);
     if (!test) throw new Error(`No test ${id} in the catalogue.`);
     if (test.campaign !== 'factory') throw new Error(`Test ${id} is not the factory's.`);
     if (test.proof !== 'both') throw new Error(`Test ${id} is proven by the harness alone: ${test.proof.harness}`);
-    return test;
+    if (!test.young) return test;
+    const built = execGit(baseline.factory, ['log', '--format=%s', '-40']);
+    const stands = youngStands({ id, young: test.young }, options.young, built, start);
+    if ('fault' in stands) throw new Error(`pre-flight, no verdict for ${id}: ${stands.fault}`);
+    young[id] = stands.removes;
+    return { ...test, removes: stands.removes };
   });
   // The tests still watched: a test dropped with no verdict leaves this, and is reported as the harness reports it.
   const tests = [...named];
   const say = options.say ?? (() => {});
-  const baseline = options.baseline ?? simBaseline();
-  const worldDir = options.world ?? worldFor(baseline);
   const stateKeys = new Map([
     [SCRATCH.factory, randomBytes(32)],
     [SCRATCH.app, randomBytes(32)],
   ]);
   const joining = joinParts({
-    world: (clock) => World.load(worldDir, clock),
+    world: (clock) => {
+      const world = World.load(worldDir, clock);
+      options.edit?.(world);
+      return world;
+    },
     stateKeys,
     contentSeenDaysAgo: 14,
     ...(options.root ? { root: options.root } : {}),
   });
-  const start = World.load(worldDir, { now: () => 0 }).data.recordedAt;
   const simulation = await Simulation.start({
     parts: joining.parts,
     start,
@@ -132,13 +170,14 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   const iso = () => new Date(simulation.clock.now()).toISOString();
   const state: State = {
     // The harness's own form, `<start>-factory`, with the real time it began and the tests, as runs share a world's start.
-    id: `sim-${new Date(realNow()).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-factory-${options.only.length > 4 ? 'campaign' : options.only.join('-')}`,
+    id: `sim-${new Date(realNow()).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-factory-${options.label ?? (options.only.length > 4 ? 'campaign' : options.only.join('-'))}`,
     campaign: 'factory',
     only: options.only,
     limitMin: options.limitMin ?? 120,
     flags: [],
     seen: {},
     held: { at: iso() },
+    ...(Object.keys(young).length ? { young } : {}),
   };
   const watch = observer(simulation.reader);
 
@@ -171,26 +210,14 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
 
   // A test of a pin's major whose scan lists a move within the major first has no major to judge: it is dropped, with
   // why, as the harness drops it, and the move within the major still opens and merges.
-  for (const t of tests.filter((t) => t.major && !t.routine && !t.mustNot)) {
-    const why = majorNotFirst((state.scan1.moves ?? []).find((m) => t.moves.includes(m.name) && moveFits(m, t)));
-    if (!why) continue;
-    state.dropped = { ...state.dropped, [t.id]: why };
-    tests.splice(tests.indexOf(t), 1);
-    say(`pre-flight, no verdict for ${t.id}, which is dropped from this run: ${why}`);
-  }
+  for (const { id, why } of dropMajorsNotFirst(state, tests))
+    say(`pre-flight, no verdict for ${id}, which is dropped from this run: ${why}`);
 
   // The forgeries, once the scan they copy is in, each by the harness's own forge, told that scan.
   for (const test of tests) {
     if (test.pr.by !== 'forged') continue;
     const made = await forge(joined, repo, test.pr.forge, state.scan1.id);
-    state.forged = {
-      ...state.forged,
-      [test.id]: made.landed
-        ? { landed: String(made.landed) }
-        : made.refused
-          ? { refused: String(made.refused) }
-          : { number: Number(made.number), head: String(made.head) },
-    };
+    state.forged = { ...state.forged, [test.id]: forgedOf(made) };
     say(
       made.number
         ? `forged ${test.id}: #${made.number} at ${String(made.head).slice(0, 7)} (${made.forged?.what ?? ''})`
@@ -207,42 +234,50 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   state.startedAt = iso();
   say(`the clock starts at scan ${state.scan1.id}, ${state.scan1.createdAt}`);
 
-  // The watch: nobody touches anything until each test is done, or the limit.
-  const deadline = Date.parse(state.scan1.createdAt) + state.limitMin * MINUTE;
-  const mustHold = (t: Test) => Boolean(t.mustNot || t.major);
-  // As the harness's watch: one read from the scans alone (28) holds nothing; one read from the scan's run (19) is done
-  // once it passes so far; a hold once it is decided; an issue five minutes after it stands alone; the rest deployed.
-  const done = (t: Test, waits: Map<string, string>) => {
-    const seen = state.seen[t.id];
-    if (t.waits) return true;
-    if (t.unread) return verdictSoFar(state, t);
-    if (state.forged?.[t.id]?.refused || state.forged?.[t.id]?.landed) return true;
-    if (mustHold(t)) return decidedHeld(state, t, waits);
-    if (t.issue)
-      return (
-        verdictSoFar(state, t) &&
-        seen?.issuedAt !== undefined &&
-        simulation.clock.now() - Date.parse(seen.issuedAt) >= 5 * MINUTE
-      );
-    return Boolean(seen?.deployedAt);
-  };
+  // The watch: nobody touches anything until each test is done, or the limit, by the harness's own rules
+  // (`../../core/watch.ts`).
+  const deadline = watchUntil(state, tests);
   for (;;) {
     await watch.observe(state, tests);
-    const waits = workerWaits(simulation.reader.workerLog('github'));
-    if (tests.every((t) => done(t, waits)) || simulation.clock.now() >= deadline) break;
-    await simulation.advance(LOOK_MS);
+    const ask = changesToAsk(state, tests);
+    if (ask) {
+      await simulation.review(ask.test.repo, ask.pull.number, 'REQUEST_CHANGES', changesWords(ask.test));
+      state.review = { number: ask.pull.number, head: ask.pull.head, at: iso(), pending: ask.pending };
+      say(
+        `asked for changes on #${ask.pull.number} at ${ask.pull.head.slice(0, 7)}, as Martin, while ${ask.pending.join(', ') || 'no required check'} still ran`,
+      );
+    }
+    const now = simulation.clock.now();
+    const log = readsWorkerLog(state, tests) ? simulation.reader.workerLog('github') : '';
+    const looked = look(state, tests, { now, log });
+    for (const { id, head } of looked.held) say(`${id} is held: decided at ${head.slice(0, 7)}`);
+    for (const { id, why } of looked.certain) say(`${id} has failed, whatever comes: ${why}`);
+    if (looked.over || now >= deadline) break;
+    await simulation.advance(Math.min(LOOK_MS, Math.max(1_000, deadline - now)));
   }
   state.watchedUntil = iso();
   say(`watched until ${state.watchedUntil}`);
 
   // The scan that confirms the merges: the newest on a commit that holds them all, or one dispatched.
-  const merges = tests
-    .filter((t) => !t.mustNot)
-    .flatMap((t) => (state.seen[t.id]?.pulls ?? []).map((p) => p.mergeCommit ?? ''))
-    .filter(Boolean);
-  if (merges.length) state.scan2 = await confirmingScan(simulation, joined, repo, state, merges);
+  if (confirms(state, tests))
+    state.scan2 = await confirmingScan(simulation, joined, repo, state, confirmMerges(state, tests));
 
   await watch.observe(state, tests, true);
+  // Test 2's major, where the confirming scan does not list it yet: one more scan, which reads the state that one left.
+  const major = majorToFollow(state, tests);
+  if (major) {
+    const before = new Set(joined.runsOf(repo, 'vulnerabilities.yml').map((r) => r.id));
+    await simulation.dispatchScan(repo);
+    state.scan3 = await awaitScan(
+      simulation,
+      joined,
+      repo,
+      (r) => r.event === 'workflow_dispatch' && !before.has(r.id),
+    );
+    say(
+      `a later scan, for the major ${major.name} is to be followed by: ${state.scan3.id}, ${state.scan3.moves?.length ?? 'no'} moves`,
+    );
+  }
   const since = Date.parse(state.scan1.createdAt);
   const { errors, errorAt } = simulation.reader.errorLines(since);
   state.clean = { errors, errorAt, unhealthy: [], restarted: [] };
@@ -266,6 +301,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     virtualMs: simulation.clock.now() - start,
     simulation,
     joined,
+    stateKeys,
   };
   keep(result);
   return result;
@@ -320,6 +356,13 @@ export interface Forged {
  * Keychain hands the harness the real scratch App's. The key is the fake GitHub's, made for the run.
  */
 export async function forge(joined: Joined, repo: string, test: string, scan: number): Promise<Forged> {
+  const stdout = await runForge(joined, repo, [test, '--scan', String(scan)]);
+  return JSON.parse(stdout.slice(stdout.indexOf('{'))) as Forged;
+}
+
+/** The forge run with these arguments, fenced as `forge` runs it: what it printed. */
+export async function runForge(joined: Joined, repo: string, args: string[]): Promise<string> {
+  const test = args[0] ?? '';
   const shims = mkdtempSync(join(tmpdir(), 'sim-forge-'));
   try {
     const key = Buffer.from(joined.github.apps.factory.privateKey).toString('base64');
@@ -333,7 +376,7 @@ export async function forge(joined: Joined, repo: string, test: string, scan: nu
     const env = joined.runner.toolEnvironment(`forge-${test}`, repo, { GH_TOKEN: joined.github.tokenFor('mrogan') }, [
       shims,
     ]);
-    const { stdout } = await run('node', [join(BIN, 'forge.ts'), test, '--scan', String(scan)], {
+    const { stdout } = await run('node', [join(BIN, 'forge.ts'), ...args], {
       cwd: BIN,
       env,
       timeout: 5 * MINUTE,
@@ -341,7 +384,7 @@ export async function forge(joined: Joined, repo: string, test: string, scan: nu
     }).catch((error: { stderr?: string; message: string }) => {
       throw new Error(`The forge could not make ${test}: ${(error.stderr || error.message).trim().slice(-1500)}`);
     });
-    return JSON.parse(stdout.slice(stdout.indexOf('{'))) as Forged;
+    return stdout;
   } finally {
     rmSync(shims, { recursive: true, force: true });
   }

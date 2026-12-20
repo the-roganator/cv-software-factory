@@ -328,6 +328,31 @@ describe('a push through the gateway', () => {
   });
 });
 
+describe('a ruleset updated', () => {
+  it('takes the fields it is given and keeps the rest, as rulesets.sh turns a ruleset off and on', async () => {
+    const as = w.gh.as('mrogan');
+    const made = (
+      await as('POST', `/repos/${FACTORY}/rulesets`, {
+        name: 'main',
+        target: 'branch',
+        enforcement: 'active',
+        conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } },
+        rules: [{ type: 'deletion' }],
+      })
+    ).body as { id: number };
+    const off = await as('PUT', `/repos/${FACTORY}/rulesets/${made.id}`, { enforcement: 'disabled' });
+    expect(off.status).toBe(200);
+    expect(off.body).toMatchObject({
+      name: 'main',
+      target: 'branch',
+      enforcement: 'disabled',
+      rules: [{ type: 'deletion' }],
+    });
+    const named = await as('PUT', `/repos/${FACTORY}/rulesets/${made.id}`, { name: 7 });
+    expect(named.status).toBe(422);
+  });
+});
+
 describe('Dependabot', () => {
   it('opens a pull request from its branch, rebases it on main, and hears what is asked of it', async () => {
     const pull = w.gh.dependabot.open(APP, {

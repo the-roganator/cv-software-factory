@@ -84,10 +84,13 @@ moves the clock past work that only sleeps; `check.yml`'s `kind` and `platform.y
 or a manifests change skips what it skips there. A factory pin pull request's checks are in five or six minutes, a
 deploy's in two, and the merge queue's as long after, and a build of our images takes five (`BUILD_MS`): a deploy comes
 some quarter of an hour after its move merges, as the harness records it, and the gate judges every pull request of a
-scan before the first of them merges. Each event's runs are one piece of work to the loop, asleep only while one of
-its own stubbed jobs is: a run doing real work alone (the gate's) holds the clock however many jobs sleep in others,
-so no virtual time passes inside it, and a link it is given good for a minute is good when it follows it. The lockfile scans, `pull-request.yml` and `review.yml` run for real, and take
-no virtual time.
+scan before the first of them merges. Each event's runs are one piece of work to the loop, and the runner says which of
+its work runs side by side (each run, job and matrix combination, and each wait on them or on a concurrency group's
+turn): the piece is asleep only once every strand of it sleeps, waits or has ended, so a run doing real work (the
+gate's), or a real job beside a stubbed one asleep (`kind` before the checks that need it, the lockfile scan beside
+them), holds the clock however many jobs sleep, no virtual time passes inside it, and a link it is given good for a
+minute is good when it follows it. The lockfile scans, `pull-request.yml` and `review.yml` run for real, and take no
+virtual time, and a run of the same code follows the same timeline however slow the Mac is.
 
 **The opening kept.** A kept opening is the simulation as it stood once the second scan was in, everything the opening
 changed, each part giving its own as plain data (`snapshot`) and taking it up again (`restore`): the fake GitHub's

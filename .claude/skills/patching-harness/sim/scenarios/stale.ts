@@ -108,11 +108,16 @@ export async function startCase(options: CaseOptions, name: string, only: string
   };
   const created = new Map<number, string>();
   /** The first finished scan of `main` made at or after a time, its id: the script's `scan_after`. */
-  const scanAfter = (since: number, minutes: number) =>
+  /**
+   * The first scan of `main` started at `since` or later that finished, past the run `past`: two dispatched at one
+   * virtual time are told apart by their ids, so a step's scan is never an earlier step's.
+   */
+  const scanAfter = (since: number, minutes: number, past = 0) =>
     within(minutes * MINUTE, async () => {
       const after: { id: number; at: string }[] = [];
       for (const run of joined.runsOf(repo, 'vulnerabilities.yml')) {
         if (run.event === 'pull_request' || !run.conclusion || run.conclusion === 'cancelled') continue;
+        if (run.id <= past) continue;
         if (!created.has(run.id))
           created.set(run.id, (await simulation.reader.firstPage(repo, `actions/runs/${run.id}`)).created_at);
         const at = created.get(run.id) ?? '';
@@ -175,7 +180,7 @@ export async function startCase(options: CaseOptions, name: string, only: string
     say(`scan ${s0}, the first after the reset, with no state`);
     const t1 = now();
     await simulation.dispatchScan(repo);
-    const s1 = await scanAfter(t1, 25);
+    const s1 = await scanAfter(t1, 25, s0);
     if (s1 === undefined) return { ranOut: `the scan after ${s0} did not finish in 25 minutes` };
     const moves = await movesOf(s1, 'scan1');
     if (!moves) return { ranOut: `scan ${s1} left no moves.json` };

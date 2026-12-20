@@ -405,22 +405,27 @@ export interface AppSides {
  * Each commit is dated as the commit it goes on, so the same code and set-up make the same clones, kept beside the
  * product's checkout and made once.
  */
-export function appSides(baseline: SimBaseline, options: { staged?: string; products?: string } = {}): AppSides {
+export function appSides(
+  baseline: SimBaseline,
+  options: { staged?: string; products?: string; appCheckout?: string } = {},
+): AppSides {
   const products = options.products ?? join(STATE, 'sim', 'product');
   const patches = options.staged ? stagedPatches(options.staged) : [];
+  const code = appCode(options.appCheckout ?? (process.env.SIM_APP_CHECKOUT || undefined));
   const key = createHash('sha256')
     .update(`${SIDES_FORM}\n${baseline.commit}\n${git(baseline.app, ['rev-parse', 'HEAD']).trim()}\n`)
+    .update(code)
     .update(patches.map((p) => readFileSync(p, 'utf8')).join('\n'))
     .digest('hex')
     .slice(0, 12);
   const dir = join(products, `${baseline.baselineCommit.slice(0, 8)}-app-${key}`);
   const ready = join(dir, 'sim-ready');
-  if (!existsSync(ready)) makeSides(baseline, patches, dir, ready);
+  if (!existsSync(ready)) makeSides(baseline, code, patches, dir, ready);
   return { factory: join(dir, 'factory'), app: join(dir, 'app'), called: baseline.commit };
 }
 
 /** The form the clones are made in: a change to how `makeSides` makes them makes them again. */
-const SIDES_FORM = 2;
+const SIDES_FORM = 3;
 
 /** The patches of a test's own set-up on the app (`staged/app-<name>/`), in the order copies.sh applies them. */
 function stagedPatches(name: string): string[] {
@@ -432,7 +437,19 @@ function stagedPatches(name: string): string[] {
     .map((f) => join(folder, f));
 }
 
-function makeSides(baseline: SimBaseline, patches: string[], dir: string, ready: string): void {
+/**
+ * The app's code under test: a checkout's diff against the real `main` the app's baseline starts from (baseline.env's
+ * `APP_FROM`), its tests left out as the factory's are, renamed for the copies; '' with no checkout, as the app's
+ * baseline then runs its own code.
+ */
+export function appCode(checkout: string | undefined): string {
+  if (!checkout) return '';
+  const base = settings().APP_FROM;
+  if (!base) throw new Error("baseline.env names no APP_FROM to take the app checkout's diff from.");
+  return renamedDiff(git(checkout, ['diff', '--binary', base, '--', '.', ...TESTS_LEFT_OUT]));
+}
+
+function makeSides(baseline: SimBaseline, code: string, patches: string[], dir: string, ready: string): void {
   mkdirSync(join(dir, '..'), { recursive: true });
   const building = `${dir}.${process.pid}.building`;
   rmSync(building, { recursive: true, force: true });
@@ -469,6 +486,19 @@ function makeSides(baseline: SimBaseline, patches: string[], dir: string, ready:
     const app = join(building, 'app');
     git(building, ['clone', '--quiet', baseline.app, app]);
     const appDate = git(app, ['log', '-1', '--format=%cI']).trim();
+    // The app's code under test first, as the factory's goes on its baseline before a test's own set-up on top.
+    if (code) {
+      const patch = join(building, 'app-code.patch');
+      writeFileSync(patch, code);
+      try {
+        git(app, ['apply', '--3way', '--index', '--whitespace=nowarn', patch]);
+      } catch (error) {
+        throw new Error(
+          `The app's code under test does not apply to the app's baseline (${filesOf(code).join(', ')}): ${String((error as { stderr?: unknown }).stderr ?? error)}`,
+        );
+      }
+      git(app, ['commit', '--quiet', '--no-verify', '-m', "chore(scratch): the app's code under test"], as(appDate));
+    }
     for (const patch of patches) {
       try {
         git(app, ['apply', '--whitespace=nowarn', patch]);

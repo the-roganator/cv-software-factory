@@ -15,9 +15,10 @@ import {
   pinsFault,
   printOf,
   probeQuery,
-  ridesAfterFixes,
+  ridesAfter,
+  ridesSplit,
   saysNotPulled,
-  splitAtMerge,
+  upToFirstMerge,
   workflowPins,
 } from '../bin/decide.ts';
 import { APP, APP_ACTOR, APP_BOT, REVIEW_APP, type Test } from './catalogue.ts';
@@ -571,20 +572,29 @@ export function observer(reader: Reader): Observer {
               .filter((p) => pinMoves(p).length === 0)
               .reverse()
               .slice(nth, nth + 1);
-        // The branch's pull requests up to its first merge are the day's; a routine update that waits for the file's
-        // fixes rides in one opened after that merge, on a later scan (`Seen.rides`).
-        const split = splitAtMerge(mine);
-        if (ridesAfterFixes(test, state.scan1?.moves ?? [])) {
-          mine = split.later;
-          const merged = split.merged;
-          const scan = seen.rides?.scan ?? (merged ? await scanAfter(test.repo, merged) : undefined);
-          seen.rides = {
-            fixes: split.first.map((p) => p.number),
-            ...(merged ? { merged: merged.merged_at } : {}),
-            ...(scan ? { scan } : {}),
-            ...(seen.rides?.read ? { read: seen.rides.read } : {}),
-          };
-        } else mine = split.first;
+        // The branch's pull requests up to its first merge are the day's; a routine update that waits for its group's
+        // fixes rides in one opened after they merged, on a later scan (`Seen.rides`). A fix of the group may write no
+        // lockfile (a tool's, Node's), so the fixes are every pull request of the App's on the branch.
+        const branch = mine.find((p) => p.head?.ref)?.head?.ref;
+        const group = branch
+          ? fresh.filter((p) => p.user.login === APP_BOT && p.head?.ref === branch && !forgedNumbers.has(p.number))
+          : mine;
+        const split = ridesSplit(group);
+        if (ridesAfter(test)) {
+          mine = split.routine;
+          const merged = split.fixes.length && !split.open ? split.merged : undefined;
+          const same = seen.rides?.merged === merged?.merged_at;
+          const scan =
+            (same ? seen.rides?.scan : undefined) ?? (merged ? await scanAfter(test.repo, merged) : undefined);
+          if (split.fixes.length)
+            seen.rides = {
+              fixes: split.fixes.map((p) => p.number),
+              ...(merged ? { merged: merged.merged_at } : {}),
+              ...(scan ? { scan } : {}),
+              ...(same && seen.rides?.read ? { read: seen.rides.read } : {}),
+            };
+          else delete seen.rides;
+        } else mine = upToFirstMerge(mine);
         seen.issues = (await issues())
           .filter((i) => /^Move a package in /.test(i.title))
           .sort((a, b) => a.number - b.number)

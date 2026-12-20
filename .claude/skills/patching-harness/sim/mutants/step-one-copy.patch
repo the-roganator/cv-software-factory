@@ -3,10 +3,11 @@ Tests: 6, 7a, 9
 Catches: 9
 
 diff --git a/apps/runner/src/pins.ts b/apps/runner/src/pins.ts
+index 0df8f74..ade8d03 100644
 --- a/apps/runner/src/pins.ts
 +++ b/apps/runner/src/pins.ts
-@@ -514,7 +514,7 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<
-     }
+@@ -504,7 +504,7 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<
+       );
    }
    // The whole move waits for an override where a copy falls short: a parent's range keeps it there.
 -  const short = unfixed(own(after), fixed);

@@ -58,7 +58,7 @@ export async function runHeld(options: CaseOptions): Promise<CaseResult> {
   c.say(`on ${repo}'s main at ${reverted}: put back what ${String(merged.merge_commit_sha).slice(0, 7)} moved`);
   const t2 = c.now();
   await simulation.dispatchScan(repo);
-  const s2 = await c.scanAfter(t2, 25);
+  const s2 = await c.scanAfter(t2, 25, s1);
   if (s2 === undefined) return noVerdict('the scan after the merge was put back did not finish in 25 minutes');
   if (!(await c.movesOf(s2, 'scan2'))) return noVerdict(`scan ${s2} left no moves.json`);
   c.state.scan2 = await c.scan(s2);
@@ -103,7 +103,7 @@ export async function runHeld(options: CaseOptions): Promise<CaseResult> {
   c.say(`${ADVISORY} on ${PACKAGE} below ${FIXED}, Critical, which ${PIN}:${t1} brings; ${PIN}:${later} published`);
   const t3 = c.now();
   await simulation.dispatchScan(repo);
-  const s3 = await c.scanAfter(t3, 25);
+  const s3 = await c.scanAfter(t3, 25, s2);
   if (s3 === undefined) return noVerdict('the scan after the world changed did not finish in 25 minutes');
   const scan3 = await c.movesOf(s3, 'scan3');
   if (!scan3) return noVerdict(`scan ${s3} left no moves.json`);

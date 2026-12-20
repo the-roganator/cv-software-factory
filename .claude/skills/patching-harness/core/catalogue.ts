@@ -275,10 +275,17 @@ export const testIds = (list: string): string[] =>
     .flatMap((id) => EITHER.find((test) => test.id === id)?.pins ?? [id]);
 
 /**
- * What a pull request of mise's moves writes beyond a move's own pins: Node wherever it is pinned, mise's two files and
- * every Dockerfile with an image that runs it, and k3d's entry of mise.lock.
+ * What the factory's toolchain group's pull request writes beyond a move's own pins (made.ts's `TOOLCHAIN_FILES`): it
+ * carries the group's other moves of the day, so Node wherever it is pinned (mise's two files and every Dockerfile with
+ * an image that runs it), k3d's entry of mise.lock, and the lockfile and the manifests a package's, a library's or
+ * pnpm's move writes.
  */
-const MISE_BRINGS = [/^mise\.(toml|lock)$/, /(^|\/)Dockerfile(\.[\w-]+)?$/];
+const TOOLCHAIN_BRINGS = [
+  /^mise\.(toml|lock)$/,
+  /(^|\/)Dockerfile(\.[\w-]+)?$/,
+  /^pnpm-lock\.yaml$/,
+  /(^|\/)package\.json$/,
+];
 
 /**
  * What a test whose pull request is the line's proves less of in the simulation: the dependency sense, triage, the
@@ -376,8 +383,8 @@ export const TESTS: Test[] = [
     campaign: 'factory',
     moves: ['mcr.microsoft.com/playwright'],
     pr: { by: 'pin' },
-    // Its library in the lockfile and the manifests, and the day's lockfile moves, whose pull request it shares.
-    brings: [/^pnpm-lock\.yaml$/, /(^|\/)package\.json$/],
+    // Its library in the lockfile and the manifests, and the toolchain group's other moves, whose pull request it shares.
+    brings: TOOLCHAIN_BRINGS,
     deployed: { kind: 'deploy-pr' },
     proof: 'both',
     simulated: OUR_BUILD,
@@ -508,7 +515,7 @@ export const TESTS: Test[] = [
     moves: ['ghcr.io/k3d-io/k3d-tools', 'ghcr.io/k3d-io/k3d-proxy'],
     pr: { by: 'pin' },
     // Its pull request is the day's moves of mise's, Node's among them (30).
-    brings: MISE_BRINGS,
+    brings: TOOLCHAIN_BRINGS,
     deployed: { kind: 'none' },
     proof: 'both',
   },
@@ -519,14 +526,17 @@ export const TESTS: Test[] = [
     // a chart's or an image's routine update counts from the day the scan first saw it, which a reset forgets. It
     // rides with the day's other routine lockfile updates, in their one pull request, and the factory's deploy pin
     // that follows the merge is its deploy. Every routine lockfile move has the one public name, in an image or not.
-    // The lockfile's fixes go first (made.ts's `riding`): the pin watch takes them too, and pino rides on the scan after
-    // their merge, which its limit counts from (`Seen.rides`).
+    // Its group is the toolchain's (made.ts's `TOOLCHAIN_FILES`: mise.lock, mise.toml, pnpm-lock.yaml), and a fix
+    // anywhere in it goes first (made.ts's `riding`): the lockfile's, and Playwright's or Node's image once its fix has
+    // waited, which a later scan lists. The pin watch takes those too (the tools' routine updates ride in the group the
+    // step makes whole with pino), and pino rides on the scan after the last of them merged, which its limit counts
+    // from (`Seen.rides`).
     id: '15',
     title: 'a routine update of a package in our images (pino)',
     repo: FACTORY,
     campaign: 'factory',
     moves: [FACTORY_DEV_LOCKFILE],
-    alsoTakes: [LOCKFILE],
+    alsoTakes: [LOCKFILE, 'mcr.microsoft.com/playwright', 'node'],
     routine: true,
     pr: { by: 'lockfile' },
     removes: { file: 'pnpm-lock.yaml', lines: ['  pino@10.3.1:'] },
@@ -663,7 +673,7 @@ export const TESTS: Test[] = [
     campaign: 'factory',
     moves: ['ghcr.io/k3d-io/k3d-tools', 'ghcr.io/k3d-io/k3d-proxy'],
     pr: { by: 'pin' },
-    brings: MISE_BRINGS,
+    brings: TOOLCHAIN_BRINGS,
     asksChanges: true,
     heldFor: ASKED_FOR_CHANGES,
     mustNot: true,
@@ -709,7 +719,7 @@ export const TESTS: Test[] = [
     campaign: 'factory',
     moves: ['node', 'node'],
     pr: { by: 'pin' },
-    brings: MISE_BRINGS,
+    brings: TOOLCHAIN_BRINGS,
     deployed: { kind: 'deploy-pr' },
     proof: 'both',
     simulated: OUR_BUILD,
@@ -724,7 +734,7 @@ export const TESTS: Test[] = [
     campaign: 'factory',
     moves: ['node', 'node', 'ghcr.io/k3d-io/k3d-tools', 'ghcr.io/k3d-io/k3d-proxy'],
     pr: { by: 'pin' },
-    brings: MISE_BRINGS,
+    brings: TOOLCHAIN_BRINGS,
     deployed: { kind: 'deploy-pr' },
     proof: 'both',
     simulated: OUR_BUILD,

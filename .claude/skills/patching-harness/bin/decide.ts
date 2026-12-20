@@ -61,33 +61,43 @@ export const moveFits = (
       : !isRoutine(move);
 
 /**
- * Whether a lockfile's routine update rides only after the file's fixes have merged: what merges by itself carries a
- * file's fixes, and its routine updates on a day it has none (made.ts's `riding`), so where the scan lists a lockfile
- * fix that is no major held for Martin, the routine update rides in a pull request opened on a scan after their merge.
+ * Whether a test is a routine update that rides only after its group's fixes have merged: what merges by itself carries
+ * a group's fixes, and its routine updates on a day it has none (made.ts's `riding`). In the factory the lockfile's
+ * group is the toolchain's (`mise.lock`, `mise.toml`, `pnpm-lock.yaml`), whose fixes may be an image's that brings a
+ * library or runs Node, or a tool's, and any scan may list one, so the fixes are read from the branch, not the scan.
  */
-export const ridesAfterFixes = (
-  test: { routine?: boolean; major?: boolean; pr: { by: string } },
-  moves: readonly (Pick<ListedMove, 'clears' | 'lane'> & { lockfile?: boolean; major?: boolean })[],
-) =>
-  test.pr.by === 'lockfile' &&
-  Boolean(test.routine && !test.major) &&
-  moves.some(
-    (m) => m.lockfile && ['worker', 'cluster'].includes(m.lane) && !isRoutine(m) && !(m.major && !m.clears?.CRITICAL),
-  );
+export const ridesAfter = (test: { routine?: boolean; major?: boolean; pr: { by: string } }) =>
+  test.pr.by === 'lockfile' && Boolean(test.routine && !test.major);
+
+/** A made pull request of routine updates alone, by its description's words (pins.ts's `madeBody`). */
+export const routinePull = (body: string | null | undefined) => /of the day’s routine updates /.test(body ?? '');
 
 /**
- * One branch's pull requests split at the first that merged: those opened up to that merge, the day's, and those opened
- * after it, which a later scan opened on the same branch (the routine updates that ride once the fixes have merged).
+ * A group branch's pull requests told apart: those of routine updates alone, and the fixes opened before the first of
+ * them, which they ride after; with the fix that merged last of those, and whether one is still open, as the routine
+ * updates ride only once none is.
  */
-export function splitAtMerge<P extends { created_at: string; merged_at?: string | null }>(
-  pulls: readonly P[],
-): { first: P[]; later: P[]; merged?: P } {
-  const merged = pulls
+export function ridesSplit<
+  P extends { created_at: string; merged_at?: string | null; state?: string; body?: string | null },
+>(pulls: readonly P[]): { routine: P[]; fixes: P[]; merged?: P; open: boolean } {
+  const routine = pulls.filter((p) => routinePull(p.body));
+  const since = routine.map((p) => p.created_at).sort()[0];
+  const fixes = pulls.filter((p) => !routine.includes(p) && (since === undefined || p.created_at <= since));
+  const merged = fixes
     .filter((p) => p.merged_at)
-    .sort((a, b) => String(a.merged_at).localeCompare(String(b.merged_at)))[0];
-  if (!merged) return { first: [...pulls], later: [] };
-  const at = String(merged.merged_at);
-  return { first: pulls.filter((p) => p.created_at <= at), later: pulls.filter((p) => p.created_at > at), merged };
+    .sort((a, b) => String(a.merged_at).localeCompare(String(b.merged_at)))
+    .at(-1);
+  const open = fixes.some((p) => !p.merged_at && p.state === 'open');
+  return { routine, fixes, ...(merged ? { merged } : {}), open };
+}
+
+/** One branch's pull requests opened up to the first of them that merged: the day's. */
+export function upToFirstMerge<P extends { created_at: string; merged_at?: string | null }>(pulls: readonly P[]): P[] {
+  const at = pulls
+    .map((p) => p.merged_at)
+    .filter((m): m is string => Boolean(m))
+    .sort()[0];
+  return at ? pulls.filter((p) => p.created_at <= at) : [...pulls];
 }
 
 /**

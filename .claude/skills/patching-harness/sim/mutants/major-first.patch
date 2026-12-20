@@ -3,11 +3,12 @@ Tests: 2, 4
 Catches: 2
 
 diff --git a/apps/factory/src/vulnerabilities/kinds/wait.ts b/apps/factory/src/vulnerabilities/kinds/wait.ts
+index ead34f8..9105fef 100644
 --- a/apps/factory/src/vulnerabilities/kinds/wait.ts
 +++ b/apps/factory/src/vulnerabilities/kinds/wait.ts
-@@ -49,7 +49,7 @@ export async function fixOf<R extends Newer>(
-   now: number,
+@@ -52,7 +52,7 @@ export async function fixOf<R extends Newer>(
    clears: (release: R) => boolean | Promise<boolean>,
+   young = YOUNG,
  ): Promise<R | undefined> {
 -  for (const line of [newestFirst.filter((each) => !each.major), newestFirst.filter((each) => each.major)]) {
 +  for (const line of [newestFirst.filter((each) => each.major), newestFirst.filter((each) => !each.major)]) {

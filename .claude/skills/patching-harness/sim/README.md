@@ -121,7 +121,10 @@ simulation starts shares Node's compile cache, which checks each entry against t
 answers for (pnpm, Helm…), whatever the version, and for any other tool (Node, k3d) the Mac's own install of that
 version, put first on `PATH`; a version the Mac lacks fails, naming it, rather than running another in its place
 (`world/tools/mise.ts`). The workflows' only `mise exec` of a version is pnpm's; a move of Node or k3d (14b, 29, 30) is
-made by `mise lock`, which the world answers from its releases, and the steps after it run the Mac's mise tools.
+made by `mise lock`, which the world answers from its releases, and the steps after it run the Mac's mise tools. pnpm's
+move runs `pnpm self-update`, which fetches the release's tarball from npm whatever the store holds: the world's npm
+serves pnpm's tarballs alone, which the recording keeps, each release of the major a checkout's `packageManager` names
+from it on (`world/record/tarballs.ts`, which adds them to a world already recorded too).
 
 **Bash.** GitHub's runners have bash 5; this Mac has only `/bin/bash` 3.2, and neither mise nor Homebrew gives it
 another. The runner runs every step on 3.2, and the drift test refuses any step that runs for real (here, or in the
@@ -147,8 +150,9 @@ line reads of a release is the simulation's own: the image's revision from its l
 history and the scan's moves through the worker, the deploy pin pull request the worker opens for the build of the
 merge, and the cluster's Rollout and canary. The planner, the reviewer and the describer answer canned (`orchestrator/
 line.ts`), as no model is called. The app copy calls the factory copy's workflows at the commit the code under test is,
-its `main` one commit past it, and a test's own set-up (`staged/app-<name>/`) committed on the app (`baseline.ts`'s
-`appSides`). The factory copy, at rest, has its scan dispatched once, as the sense reads both repositories. The app's
+its `main` one commit past it, the app's own code under test (`SIM_APP_CHECKOUT`: that checkout's diff against
+baseline.env's `APP_FROM`, renamed and its tests left out, as the factory's) and a test's own set-up
+(`staged/app-<name>/`) committed on the app (`baseline.ts`'s `appSides`). The factory copy, at rest, has its scan dispatched once, as the sense reads both repositories. The app's
 checks, its build and Argo CD's sync of it take the app's times, which the harness's runs show (`APP_CHECK_MS`).
 
 **The prepare pod's git.** The product's runner gives each git it runs a configuration of its own (`GIT_CONFIG_COUNT`),

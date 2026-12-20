@@ -63,7 +63,8 @@ import {
   resetScan,
   restartVerdict,
   revertedVerdict,
-  ridesAfterFixes,
+  ridesAfter,
+  ridesSplit,
   rolloutProgressing,
   rowFault,
   type ScanRun,
@@ -75,7 +76,6 @@ import {
   settleMs,
   shownAs,
   spentFault,
-  splitAtMerge,
   staleTarget,
   startingPods,
   stillListed,
@@ -87,6 +87,7 @@ import {
   ticketFault,
   unlisted,
   unreadMoves,
+  upToFirstMerge,
   waitedVerdict,
   waitsFault,
   waitsReading,
@@ -159,37 +160,51 @@ describe('the kind of move a test stands on', () => {
 });
 
 describe('a routine lockfile update that rides after the fixes', () => {
-  const fix = { lane: 'worker', lockfile: true, clears: { ...none, HIGH: 1 } };
-  const routine = { lane: 'worker', lockfile: true, clears: none };
-  const test = { routine: true, pr: { by: 'lockfile' } };
-
-  it("waits for its file's fixes where the scan lists one", () => {
-    expect(ridesAfterFixes(test, [routine, fix])).toBe(true);
-    expect(ridesAfterFixes(test, [routine])).toBe(false);
-    // A major that clears no Critical waits for Martin on the other branch: it holds nothing back.
-    expect(ridesAfterFixes(test, [routine, { ...fix, major: true }])).toBe(false);
-    expect(ridesAfterFixes(test, [routine, { ...fix, major: true, clears: { ...none, CRITICAL: 1 } }])).toBe(true);
-    // A finding nothing moves, or a fix of another file, holds nothing back either.
-    expect(
-      ridesAfterFixes(test, [
-        { ...fix, lane: 'issue' },
-        { ...fix, lockfile: false },
-      ]),
-    ).toBe(false);
-  });
+  const routineBody = 'The factory’s pin watch makes 3 of the day’s routine updates in `pnpm-lock.yaml`, as …';
+  const fixBody = 'The factory’s pin watch makes 2 of the day’s moves in `pnpm-lock.yaml` and `mise.lock`, as …';
 
   it('is a routine lockfile test within its major alone', () => {
-    expect(ridesAfterFixes({ ...test, major: true }, [fix])).toBe(false);
-    expect(ridesAfterFixes({ pr: { by: 'lockfile' } }, [fix])).toBe(false);
-    expect(ridesAfterFixes({ ...test, pr: { by: 'pin' } }, [fix])).toBe(false);
+    expect(ridesAfter({ routine: true, pr: { by: 'lockfile' } })).toBe(true);
+    expect(ridesAfter({ routine: true, major: true, pr: { by: 'lockfile' } })).toBe(false);
+    expect(ridesAfter({ pr: { by: 'lockfile' } })).toBe(false);
+    expect(ridesAfter({ routine: true, pr: { by: 'pin' } })).toBe(false);
+  });
+
+  it("rides after every fix of its group's branch, the last merged, once none is open", () => {
+    const lockfile = {
+      number: 1,
+      created_at: '2026-12-20T13:45:00Z',
+      merged_at: '2026-12-20T14:00:00Z',
+      body: fixBody,
+    };
+    // Playwright's fix, a later scan's, on the same branch: the routine updates wait for it too.
+    const image = { number: 2, created_at: '2026-12-20T15:01:00Z', merged_at: null, state: 'open', body: fixBody };
+    expect(ridesSplit([lockfile, image])).toEqual({
+      routine: [],
+      fixes: [lockfile, image],
+      merged: lockfile,
+      open: true,
+    });
+    const done = { ...image, merged_at: '2026-12-20T15:11:00Z', state: 'closed' };
+    const riding = { number: 3, created_at: '2026-12-20T16:01:00Z', merged_at: null, body: routineBody };
+    // A fix opened after the routine updates is not one they waited for.
+    const after = { number: 4, created_at: '2026-12-20T17:01:00Z', merged_at: null, state: 'open', body: fixBody };
+    expect(ridesSplit([riding, lockfile, done, after])).toEqual({
+      routine: [riding],
+      fixes: [lockfile, done],
+      merged: done,
+      open: false,
+    });
+    // No fix: the routine updates are the day's own.
+    expect(ridesSplit([riding])).toEqual({ routine: [riding], fixes: [], open: false });
   });
 
   it("splits a branch's pull requests at the first merge", () => {
     const fixes = { number: 1, created_at: '2026-12-20T13:45:00Z', merged_at: '2026-12-20T14:00:00Z' };
     const rival = { number: 2, created_at: '2026-12-20T13:50:00Z', merged_at: null };
     const riding = { number: 3, created_at: '2026-12-20T15:00:00Z', merged_at: '2026-12-20T15:20:00Z' };
-    expect(splitAtMerge([riding, fixes, rival])).toEqual({ first: [fixes, rival], later: [riding], merged: fixes });
-    expect(splitAtMerge([rival])).toEqual({ first: [rival], later: [] });
+    expect(upToFirstMerge([riding, fixes, rival])).toEqual([fixes, rival]);
+    expect(upToFirstMerge([rival])).toEqual([rival]);
   });
 });
 

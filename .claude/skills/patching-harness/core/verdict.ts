@@ -544,12 +544,12 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
   return { pass: true, why: `${so}, ${ended}${then}${recoveryWords(test, seen)}, nobody touched it` };
 }
 
-/** Where a routine update that rides after its file's fixes stands, with no pull request of its own yet. */
+/** Where a routine update that rides after its group's fixes stands, with no pull request of its own yet. */
 function ridesWords(state: State, rides: NonNullable<Seen['rides']>): string {
   const fixes = rides.fixes.length ? `#${rides.fixes.join(', #')}` : 'none opened';
-  if (!rides.merged) return `it rides after the lockfile's fixes, not merged (${fixes})`;
-  if (!rides.scan) return `no scan of main since the lockfile's fixes merged at ${clock(state, rides.merged)}`;
-  const scan = `scan ${rides.scan.id} (${clock(state, rides.scan.createdAt)}), after the lockfile's fixes merged`;
+  if (!rides.merged) return `it rides after its group's fixes, not all merged (${fixes})`;
+  if (!rides.scan) return `no scan of main since its group's fixes merged at ${clock(state, rides.merged)}`;
+  const scan = `scan ${rides.scan.id} (${clock(state, rides.scan.createdAt)}), after its group's fixes merged`;
   if (!rides.read) return `the pin watch has not read ${scan}`;
   return `none since the pin watch read ${scan}, at ${clock(state, rides.read.at)}`;
 }

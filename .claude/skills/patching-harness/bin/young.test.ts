@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { issueOf, STEP_REFUSED } from '../../../../apps/factory/src/github/pins.ts';
 import {
   assess,
+  leftToFindings,
   packageVersions,
   type Sources,
   stateOf,
 } from '../../../../apps/factory/src/vulnerabilities/deadlines.ts';
 import { routine } from '../../../../apps/factory/src/vulnerabilities/kinds/wait.ts';
-import { moves, movesFile, pinsOf, waiting } from '../../../../apps/factory/src/vulnerabilities/moves.ts';
+import { moves, movesFile, waiting } from '../../../../apps/factory/src/vulnerabilities/moves.ts';
 import { movesOf, sealedDay } from '../../../../apps/factory/src/vulnerabilities/read-moves.ts';
 import type { Finding } from '../../../../apps/factory/src/vulnerabilities/sarif.ts';
 import { fingerprint } from '../../../../apps/factory/src/vulnerabilities/sarif.ts';
@@ -753,7 +754,7 @@ async function scanned(name: string, range: string, version: string, body: NpmAn
   const listing = await routine({
     targets: handoff.targets,
     kinds: judged.kinds,
-    taken: pinsOf(moves(judged.judged, context)),
+    taken: leftToFindings(judged, context),
     now,
   });
   const list = moves(judged.judged, context, listing.behind);
@@ -1146,7 +1147,7 @@ async function scannedFix(pick: FixPick, now: number) {
   const listing = await routine({
     targets: handoff.targets,
     kinds: judged.kinds,
-    taken: pinsOf(moves(judged.judged, context)),
+    taken: leftToFindings(judged, context),
     now,
   });
   const list = moves(judged.judged, context, listing.behind);

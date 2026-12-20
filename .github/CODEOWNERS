@@ -49,6 +49,9 @@
 # The seal of the state the scan keeps, which the next scan and the GitHub worker read (ADR 0026)
 /apps/factory/src/vulnerabilities/state.ts      @mrogan
 /scripts/copilot-held-runs.ts @mrogan
+# Patching's budgets are policy/budgets.ts; the measure and the test that hold the code to them
+/scripts/budgets.ts          @mrogan
+/scripts/budgets.test.ts     @mrogan
 /AGENTS.md                   @mrogan
 
 # What ships, and what may be installed

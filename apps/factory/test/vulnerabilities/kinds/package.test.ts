@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { packages } from '../../../src/vulnerabilities/kinds/package.ts';
-import { ago, finding, NOW, reading, updated, type World } from './reading.ts';
+import type { ReadTarget } from '../../../src/vulnerabilities/scan.ts';
+import { ago, finding, imageTarget, NOW, reading, updated, type World } from './reading.ts';
 
 /** A package (kinds/package.ts), on npm's answers alone. */
 const LOCKFILE = { key: 'pnpm-lock.yaml', kind: 'lockfile' as const, file: 'pnpm-lock.yaml', label: 'pnpm-lock.yaml' };
@@ -86,11 +87,16 @@ describe('a package that is merely behind', () => {
     latest: each[0]?.[0],
     versions: each.map(([version, days]) => ({ version, published: ago(days) })),
   });
-  const behind = async (specifier: string, versions: ReturnType<typeof releases> | undefined, name = 'example') => {
+  const behind = async (
+    specifier: string,
+    versions: ReturnType<typeof releases> | undefined,
+    name = 'example',
+    targets: ReadTarget[] = [LOCKFILE],
+  ) => {
     const read = reading({ files: { 'pnpm-lock.yaml': lockfile(specifier, '1.2.0', name) } });
     const answers = { ...read.answers, versions: async () => versions };
-    const kind = packages({ answers, targets: [LOCKFILE], now: NOW });
-    return updated(kind.updates, [LOCKFILE]);
+    const kind = packages({ answers, targets, now: NOW });
+    return updated(kind.updates, targets);
   };
 
   it('is pinned where an importer names it, by the range its manifest gives', async () => {
@@ -124,7 +130,11 @@ describe('a package that is merely behind', () => {
   });
 
   it('is left to its image where an image brings it, and as it is where the pin step could not move it', async () => {
-    expect(await behind('^1.2.0', releases(['1.3.0', 9]), 'playwright-core')).toMatchObject({ pins: [], left: 1 });
+    const playwright = imageTarget('mcr.microsoft.com/playwright:v1.2.0-noble');
+    const pinned = await behind('^1.2.0', releases(['1.3.0', 9]), 'playwright-core', [LOCKFILE, playwright]);
+    expect(pinned).toMatchObject({ pins: [], left: 1 });
+    // Where the repository pins no image that brings it, it moves as any package does.
+    expect((await behind('^1.2.0', releases(['1.3.0', 9]), 'playwright-core')).outcomes).toEqual(['listed']);
     const workspace = await behind('workspace:*', releases(['1.3.0', 9]));
     expect(workspace).toMatchObject({ pins: [], left: 1 });
   });

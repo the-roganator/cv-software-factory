@@ -849,16 +849,18 @@ describe('a lockfile’s package that is behind', () => {
     });
   });
 
-  it('leaves a library an image brings to the image’s move, and asks nothing for it', async () => {
+  it('leaves a library an image it pins brings to the image’s move, and asks nothing for it', async () => {
     const world = direct('^1.2.0', '1.2.0', {});
+    world.targets = [LOCKFILE, image('mcr.microsoft.com/playwright:v1.2.0-noble')];
     world.files = {
       'pnpm-lock.yaml': (world.files?.['pnpm-lock.yaml'] ?? '').replaceAll('example-a', '@playwright/test'),
     };
     world.packages = { '@playwright/test': releases({ '1.2.0': 90, '1.3.0': 9 }) };
     const { routine: found, asked, listing } = await listed(world);
     expect(found).toEqual([]);
-    expect(asked).toEqual([]);
-    expect(listing.counts).toMatchObject({ pins: 1, left: 1 });
+    // The image is read for its own move; nothing is asked of npm for the library.
+    expect(asked).toEqual(['tags mcr.microsoft.com/playwright']);
+    expect(listing.counts).toMatchObject({ left: 1 });
   });
 
   it('moves `@types/node` within the major of the Node mise.toml pins, and to the next once Node’s moves', async () => {

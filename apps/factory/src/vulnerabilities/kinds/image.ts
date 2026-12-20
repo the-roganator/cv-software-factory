@@ -229,8 +229,7 @@ export function images({ answers, compare, sightings, now, log }: ImageReading, 
     if (!once) {
       once = (async () => {
         const { repository, tag = '' } = splitReference(reference);
-        // A pin with no tag names no line to be behind on.
-        if (!tag) return [];
+        if (!tag) return []; // A pin with no tag names no line to be behind on.
         const line = tagLine(tag);
         const tags = line
           ? (await answers.tags(repository))
@@ -240,7 +239,7 @@ export function images({ answers, compare, sightings, now, log }: ImageReading, 
         const out: Dated[] = [];
         for (const each of tags) {
           const current = await answers.digest(`${repository}:${each}`);
-          for (const sighted of sightings.digests(`${repository}:${each}`, current, each === tag ? held : [])) {
+          for (const sighted of sightings.digests(`${repository}:${each}`, current, each === tag ? held : undefined)) {
             const release = await dated(repository, each, current, sighted);
             if (release && out.push(release) && hasWaited(release.day, now)) return out;
           }
@@ -307,7 +306,8 @@ export function images({ answers, compare, sightings, now, log }: ImageReading, 
       let noBetter = false;
       const fix = await fixOf(await releasesOf(pin, digest ? [digest] : []), now, async ({ target }) => {
         if (target.kind !== 'image') return false;
-        const image = await answers.scanned(`${repository}:${target.tag}`);
+        const current = (await answers.digest(`${repository}:${target.tag}`)) === target.digest;
+        const image = await answers.scanned(current ? `${repository}:${target.tag}` : `${repository}@${target.digest}`);
         if (image.has.has(key)) return false;
         const better = compare.better(pin, image);
         noBetter ||= !better;

@@ -219,8 +219,8 @@ describe('an image that is merely behind', () => {
     }
     // Never what the pin holds, and from the seventh day the newest digest that has waited, though the tag serves another.
     expect(days).toEqual([...Array(7).fill(undefined), 'b', 'b', 'b', 'c', 'c', 'c', 'd']);
-    // Each digest the tag served is kept, up to eight, with what the pin holds.
-    expect(last.map((each) => each.what)).toEqual(['a', 'b', 'c', 'd', 'e', 'f'].map(own));
+    // The tag's digests are kept down to the newest that has waited, with what the pin holds: older ones drop out.
+    expect(last.map((each) => each.what)).toEqual(['a', 'd', 'e', 'f'].map(own));
   });
 
   it('never moves to a digest of its own tag the scan saw before what the pin holds, however long it has waited', async () => {

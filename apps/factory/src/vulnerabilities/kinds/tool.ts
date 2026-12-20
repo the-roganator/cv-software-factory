@@ -5,7 +5,7 @@
  *   ours that carries it (`/opt/pnpm/…`): what it brings there is fixed by the tool's release, not the image's.
  * - **Its releases**: those in `mise.toml`'s range for it, each dated by its publication on its publisher's
  *   repository. What fixes a finding is one whose download for linux-x64 has not the finding, by wait.ts's `fixOf`.
- * - **Which pin has routine updates**: every tool but Node, which moves with the `node:` image each repository pins.
+ * - **Which pin has routine updates**: each `moveTool` moves (a plain name, a range in mise.toml) but Node, its image's.
  * - **How its move is written**: by the pin step (apps/runner/src/pins.ts's `moveTool`), with mise, which only the
  *   factory's scan and review gate have.
  *
@@ -73,7 +73,7 @@ export function tools({ answers, now }: ToolReading) {
   const updates: Updates<null> = {
     pins: () => ({
       found: [...locked.keys()]
-        .filter((tool) => tool !== 'node')
+        .filter((tool) => /^(?!node$)[a-z0-9][a-z0-9_-]*$/.test(tool) && miseRange(answers.file('mise.toml'), tool))
         .map((tool) => ({ where: where(tool, 'ours'), part: null })),
       left: 0,
     }),

@@ -1624,7 +1624,8 @@ export async function main(args: string[]): Promise<number> {
     listing = await routine({
       targets: handoff.targets,
       kinds: judged.kinds,
-      taken: pinsOf(moves(judged.judged, context)),
+      // A finding's move to another major leaves its pin to be read: it moves within its own first, if it can.
+      taken: pinsOf(moves(judged.judged, context).filter((move) => !move.major)),
       now,
       log: (line) => console.log(line),
     });

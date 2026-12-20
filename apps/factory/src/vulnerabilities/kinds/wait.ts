@@ -39,24 +39,25 @@ export function targetOf<R extends Newer>(newestFirst: readonly R[], now: number
   return (own.length ? own : newestFirst).find((each) => hasWaited(each.day, now));
 }
 
-/** The most younger releases of a line `fixOf` asks, oldest first: each may be an image to scan or a chart to render. */
+/** The most younger releases of a line `fixOf` asks of, oldest first: an image to scan, a chart to render. */
 const YOUNG = 3;
 
 /**
  * What fixes a finding among the pin's newer releases, newest first: on the pin's own line first, the target where it
- * clears the finding, else the oldest younger release that does, of the `YOUNG` oldest; then another line's, alike.
+ * clears the finding, else the oldest younger release that does, of the `young` oldest; then another line's, alike.
  */
 export async function fixOf<R extends Newer>(
   newestFirst: readonly R[],
   now: number,
   clears: (release: R) => boolean | Promise<boolean>,
+  young = YOUNG,
 ): Promise<R | undefined> {
   for (const line of [newestFirst.filter((each) => !each.major), newestFirst.filter((each) => each.major)]) {
     const to = line.find((each) => hasWaited(each.day, now));
     if (to && (await clears(to))) return to;
     // A release with no day its registry gives never comes due.
-    const young = line.filter((one) => Number.isFinite(one.day) && !hasWaited(one.day, now));
-    for (const each of young.reverse().slice(0, YOUNG)) if (await clears(each)) return each;
+    const younger = line.filter((one) => Number.isFinite(one.day) && !hasWaited(one.day, now));
+    for (const each of younger.reverse().slice(0, young)) if (await clears(each)) return each;
   }
   return undefined;
 }
@@ -88,12 +89,6 @@ export function waited(found: readonly (Found | undefined)[]): Waited {
 export const SLACK = 2 * 3_600_000;
 
 /**
- * The most digests kept for an image's tag, newest sight first: the one it serves and those it served before, enough
- * for a tag pushed again each day to keep the one it served when the wait began.
- */
-const DIGESTS = 8;
-
-/**
  * The scan's first sight of each image tag's digest (`<repository>:<tag>@<digest>`) and chart version, from the last
  * state's (`State.sighted`): the day a sighted release counts from, less the slack. The next state keeps what was read
  * today, and after a day some source did not answer every sighting the last kept, so a fault restarts no wait.
@@ -109,22 +104,29 @@ export function sightings(last: readonly StateSeen[], now: number) {
   return {
     day,
     /**
-     * The digests a tag serves today and served before, each dated by its own first sight, newest first, down to what
-     * the pin holds: a tag pushed again more often than the wait still has an earlier digest that has waited.
+     * The digests a tag serves today and served before, each dated by its own first sight, newest first, down to the
+     * first that has waited or what the pin holds (on its own tag; one with no digest holds what the tag serves): a tag
+     * pushed again within the wait has an earlier digest that has waited.
      */
-    digests(tag: string, serves: string, held: readonly string[] = []) {
+    digests(tag: string, serves: string, pinned?: readonly string[]) {
+      const held = pinned ? (pinned.length ? pinned : [serves]) : [];
       for (const what of [serves, ...held]) day(`${tag}@${what}`);
-      const first = (what: string) => today.get(what) ?? before.get(what) ?? now;
-      const rank = (digest: string) => (digest === serves ? 0 : held.includes(digest) ? 2 : 1);
+      const first = (digest: string) => today.get(`${tag}@${digest}`) ?? before.get(`${tag}@${digest}`) ?? now;
+      // What the pin holds is never newer than what the tag serves, and on a day's tie what the tag serves is first.
+      const at = (digest: string) => (held.includes(digest) ? Math.min(first(digest), first(serves)) : first(digest));
+      const rank = (digest: string) => Number(digest !== serves) + Number(held.includes(digest));
       const newest = [...new Set([...today.keys(), ...before.keys()])]
         .filter((what) => what.startsWith(`${tag}@`))
         .map((what) => what.slice(tag.length + 1))
-        // On a day's tie, what it serves first and what the pin holds last.
-        .sort((a, b) => first(`${tag}@${b}`) - first(`${tag}@${a}`) || rank(a) - rank(b));
-      const until = newest.findIndex((digest) => held.includes(digest));
-      return newest
-        .slice(0, Math.min(DIGESTS, until < 0 ? DIGESTS : until))
-        .map((digest) => ({ digest, day: day(`${tag}@${digest}`) }));
+        .sort((a, b) => at(b) - at(a) || rank(a) - rank(b));
+      const out: { digest: string; day: number }[] = [];
+      for (const digest of newest) {
+        if (held.includes(digest)) break;
+        const when = day(`${tag}@${digest}`);
+        out.push({ digest, day: when });
+        if (hasWaited(when, now)) break;
+      }
+      return out;
     },
     kept(faulted: boolean): StateSeen[] {
       const all = faulted ? new Map([...before, ...today]) : today;

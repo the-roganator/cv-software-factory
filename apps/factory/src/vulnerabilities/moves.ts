@@ -261,6 +261,13 @@ export const pinsOf = (list: Move[]) =>
   new Set(list.map((move) => pinKey({ kind: move.lockfile ? 'lockfile' : 'third-party', ...move })));
 
 /**
+ * Where a pin whose results only another major clears moves first (rule 3): within its own major, to its routine
+ * target, where it has one; every result is then left for the major, with its deadline on the move.
+ */
+const ownFirst = (first: Judged, fix: Target, behind: Behind[]) =>
+  isMajor(fix, first.from) ? behind.find((each) => pinKey(each) === pinKey(first) && !each.outside) : undefined;
+
+/**
  * The day's moves, from the judged results: the most urgent first (earliest deadline, then most Critical, then name);
  * then a routine move for each pin that is behind and has none, by name.
  */
@@ -287,12 +294,15 @@ export function moves(results: Judged[], context: Context, behind: Behind[] = []
   }
   const out: Move[] = [];
   for (const group of groups.values()) {
-    const members = withinMajor(group);
-    const first = members[0];
-    const target = furthest(members.flatMap((each) => (each.finding.fix ? [each.finding.fix.target] : [])));
-    if (!first || !target) continue;
+    const within = withinMajor(group);
+    const first = group[0];
+    const fix = furthest(within.flatMap((each) => (each.finding.fix ? [each.finding.fix.target] : [])));
+    if (!first || !fix) continue;
+    const own = ownFirst(first, fix, behind);
+    const members = own ? [] : within;
+    const target = own?.to ?? fix;
     const pins = new Map<string, Pin>();
-    for (const each of members) pins.set(`${each.pin.file}:${each.pin.line}`, each.pin);
+    for (const each of group) pins.set(`${each.pin.file}:${each.pin.line}`, each.pin);
     const clears = zero();
     for (const each of members) clears[each.severity]++;
     const leaves = zero();
@@ -317,7 +327,7 @@ export function moves(results: Judged[], context: Context, behind: Behind[] = []
       lockfile: first.kind === 'lockfile',
       results: members.map((each) => fingerprint(each.finding)),
     };
-    move.lane = laneOf(move, new Set(members.map((each) => each.kind)), context);
+    move.lane = laneOf(move, new Set(group.map((each) => each.kind)), context);
     out.push(move);
   }
   out.sort(

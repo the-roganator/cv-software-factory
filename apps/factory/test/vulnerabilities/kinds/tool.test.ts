@@ -76,6 +76,14 @@ describe('a tool mise pins', () => {
     expect(counts).toMatchObject({ pins: 1, listed: 1 });
   });
 
+  it('lists only what the pin step moves: a tool by a plain name, with a range in mise.toml', async () => {
+    const lock = `${FILES['mise.lock']}\n[[tools.helm]]\nversion = "4.0.0"\n\n[[tools."npm:example"]]\nversion = "1.0.0"\n`;
+    const { kind } = made({
+      files: { ...FILES, 'mise.lock': lock, 'mise.toml': `${FILES['mise.toml']}"npm:example" = "1"\n` },
+    });
+    expect((await updated(kind.updates, [])).pins.map((pin) => pin.name)).toEqual(['pnpm']);
+  });
+
   it('has no fix for a tool mise.lock does not hold', async () => {
     const { kind, asked } = made({});
     expect(await kind.fix('helm', brought)).toBeUndefined();

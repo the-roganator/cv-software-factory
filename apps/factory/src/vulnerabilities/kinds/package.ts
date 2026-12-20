@@ -16,7 +16,8 @@
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
 import { isFixture } from '../inventory.ts';
-import { LIBRARIES } from '../registry.ts';
+import { repositoryOf } from '../reference.ts';
+import { libraryOf } from '../registry.ts';
 import type { Finding } from '../sarif.ts';
 import { lockfileLine, type ReadTarget } from '../scan.ts';
 import { compareVersions, fixFor, lineOf, majorOf } from '../versions.ts';
@@ -29,9 +30,8 @@ import { fixOf, type Newer, type Updates } from './wait.ts';
 const PLAIN = /^\d+\.\d+\.\d+$/;
 const RANGE = /^[\^~]?\d+\.\d+\.\d+$/;
 
-/** The sections of a lockfile's importer that name its direct dependencies; the libraries images bring. */
+/** The sections of a lockfile's importer that name its direct dependencies. */
 const DIRECT = new Set(['dependencies', 'devDependencies', 'optionalDependencies']);
-const LIBRARY = new Set(Object.values(LIBRARIES).flat());
 
 /** A lockfile's direct dependencies: each one an importer names, with its manifest's range and where it resolves. */
 export function directs(lockfile: string) {
@@ -89,7 +89,7 @@ export function packages({ answers, targets, now }: PackageReading) {
           PLAIN.test(each.version) &&
           compareVersions(each.version, from) > 0 &&
           (!read?.latest || compareVersions(each.version, read.latest) <= 0) &&
-          (name !== '@types/node' || !node || majorOf(each.version) === node),
+          (name !== '@types/node' || majorOf(each.version) === node),
       )
       .sort((a, b) => compareVersions(b.version, a.version))
       .map((each) => ({
@@ -112,36 +112,35 @@ export function packages({ answers, targets, now }: PackageReading) {
       for (const target of all) {
         if (target.kind !== 'lockfile' || !/(^|\/)pnpm-lock\.yaml$/.test(target.file) || isFixture(target.file))
           continue;
-        const text = answers.file(target.file) ?? '';
-        const lines = text.split('\n');
-        for (const direct of directs(text))
+        const lines = (answers.file(target.file) ?? '').split('\n');
+        for (const direct of directs(lines.join('\n')))
           places.set(direct.name, [...(places.get(direct.name) ?? []), { file: target.file, lines, ...direct }]);
       }
       const found: { where: Where; part: string }[] = [];
+      const brought = new Set(all.flatMap((target) => libraryOf(repositoryOf(target.image ?? '')) ?? []));
       let left = 0;
       for (const [name, its] of places) {
         const version = its[0]?.version ?? '';
-        // One version across the importers, from the registry, in a range the pin step moves, and no image's library:
+        // One version across the importers, in a range the pin step moves, and no library of an image pinned here:
         // anything else is left as it is. A copy a parent brings at another version is not counted.
         if (
-          LIBRARY.has(name) ||
+          brought.has(name) ||
           its.some((place) => place.version !== version) ||
           !PLAIN.test(version) ||
           its.some((place) => !RANGE.test(place.specifier))
-        ) {
+        )
           left++;
-          continue;
-        }
-        for (const place of its)
-          found.push({
-            where: {
-              kind: 'lockfile',
-              name,
-              pin: { file: place.file, line: lockfileLine(place.lines, name, version) },
-              from: version,
-            },
-            part: place.specifier,
-          });
+        else
+          for (const place of its)
+            found.push({
+              where: {
+                kind: 'lockfile',
+                name,
+                pin: { file: place.file, line: lockfileLine(place.lines, name, version) },
+                from: version,
+              },
+              part: place.specifier,
+            });
       }
       return { found, left };
     },
@@ -176,6 +175,7 @@ export function packages({ answers, targets, now }: PackageReading) {
           await releases(finding.package, installed),
           now,
           (release) => release.target.kind === 'version' && release.target.versions.every(reaches),
+          Infinity,
         );
         if (!fix) return undefined;
         each.push(fix);

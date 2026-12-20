@@ -656,6 +656,21 @@ describe('a pin that is merely behind', () => {
     expect(moves([], context(), [behind(), behind()])).toHaveLength(1);
   });
 
+  it('moves within its major first where only the next major clears its results, their deadline on the move', () => {
+    const chart = (version: string, major: boolean) => ({ kind: 'chart' as const, chart: 'loki', version, major });
+    const loki = (severity: Severity) =>
+      result({ kind: 'chart', name: 'loki', from: '18.13.7', severity, due: NOW + DAY, target: chart('22.6.0', true) });
+    const own = behind({ kind: 'chart', name: 'loki', from: '18.13.7', to: chart('18.17.1', false) });
+    const [move, ...rest] = moves([loki('HIGH'), loki('CRITICAL')], context(), [own]);
+    expect(rest).toEqual([]);
+    expect(move).toMatchObject({ to: chart('18.17.1', false), major: false, deadline: NOW + DAY, results: [] });
+    const none = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
+    expect(move?.clears).toEqual(none);
+    expect(move?.forMajor).toEqual({ ...none, HIGH: 1, CRITICAL: 1 });
+    // With nothing newer on its own major, the next major is the move.
+    expect(moves([loki('HIGH')], context())[0]).toMatchObject({ to: chart('22.6.0', true), major: true });
+  });
+
   it('says what the pin has that no fix clears, which the move is not known to clear', () => {
     const open = result({ target: undefined, severity: 'MEDIUM' });
     const [move] = moves([open, result({ target: undefined, excepted: true })], context(), [

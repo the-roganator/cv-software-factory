@@ -29,7 +29,7 @@ read from it. A test either runs in both, or says why only the harness can prove
 | `world/` | Everything outside GitHub the scan and the pin step ask: image registries, chart repositories, npm, Node's release index and vulnerability database, tools' releases, k3s's releases, and the advisories. A world is recorded once from the real thing for a baseline, and a scenario changes it (a release published, an advisory staged, a host that stops answering). The fake tools (Trivy, Syft, cosign, crane, Helm, mise's downloads) answer from it. |
 | `runner/` | GitHub Actions: the workflow files themselves, read and run (triggers, `needs`, `if`, outputs, `env`, permissions as token scopes, environments and their secrets, concurrency), each `run:` step by bash, and the few actions the workflows use, done natively. The gateway, the preload and the shims are here. |
 | `orchestrator/` | The virtual clock, the event loop, the GitHub worker in-process, the checks that are not the scan's or the gate's (verdicts a scenario sets), the build of our images, and the cluster: what is deployed is what `main`'s pins say once its deploy has merged. |
-| `scenarios/` | One for each test the simulation runs, from the core's catalogue: a factory campaign as the harness runs one (`campaign.ts`), judged by the core. |
+| `scenarios/` | One for each test the simulation runs, from the core's catalogue: a factory campaign as the harness runs one (`campaign.ts`), judged by the core; and batch D's three phases on one reset, 26 among them (`batch-d.ts`), read and watched by the core's `phases.ts` as `confirm.sh` reads and watches them. |
 | `join.ts` | The parts joined: it makes the fake GitHub, the world and the runner, and adapts each to what the orchestrator asks (`orchestrator/needs.ts`). No part names another's constructor. |
 | `baseline.ts` | The code a scenario runs: the harness's built baseline with the code under test on top. |
 
@@ -43,7 +43,8 @@ workers' logs; a campaign given a `root` keeps its bare repositories and every j
 
 A test alone takes four to six minutes of real time, the most of it the scans and pin steps, which run for real; the
 whole factory campaign (`factory-campaign.test.ts`, every factory test a harness run has by default that the
-simulation proves) about twelve, where the harness takes hours. `make sim` runs every scenario file side by side.
+simulation proves) about twelve, where the harness takes hours; batch D's three phases (`factory-D.test.ts`) about
+thirteen, the most of it its two scans. `make sim` runs every scenario file side by side.
 
 ## How it is joined, and what was decided
 

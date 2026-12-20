@@ -19,13 +19,13 @@ import {
   groupOf,
   type Made,
   type MadeGroup,
-  MISE_FILES,
   madeByStep,
   namedBy,
   namedMark,
   namedStep,
   stepOf,
   strays,
+  TOOLCHAIN_FILES,
   toolAt,
   writtenBy,
 } from '../../src/github/made.ts';
@@ -104,7 +104,7 @@ const scan = () => [
 ];
 
 const lockGroup = (over: Partial<MadeGroup> = {}): MadeGroup => ({
-  files: ['pnpm-lock.yaml'],
+  files: [...TOOLCHAIN_FILES],
   major: false,
   moves: [1, 2],
   refused: [],
@@ -116,7 +116,7 @@ const lockGroup = (over: Partial<MadeGroup> = {}): MadeGroup => ({
   ...over,
 });
 const miseGroup = (): MadeGroup => ({
-  files: [...MISE_FILES],
+  files: [...TOOLCHAIN_FILES],
   major: false,
   moves: [3, 4],
   refused: [],
@@ -125,6 +125,14 @@ const miseGroup = (): MadeGroup => ({
     { move: 3, ecosystem: 'tool', name: 'k3d', before: ['5.8.3'], after: ['5.9.0'] },
     { move: 4, ecosystem: 'tool', name: 'k3d', before: ['5.8.3'], after: ['5.9.0'] },
   ],
+});
+
+/** The day's lockfile moves and k3d's, one group: what pnpm and mise write is the toolchain's. */
+const toolGroup = (): MadeGroup => ({
+  ...lockGroup(),
+  moves: [1, 2, 3, 4],
+  changed: [...miseGroup().changed, ...lockGroup().changed],
+  steps: [...lockGroup().steps, ...miseGroup().steps],
 });
 
 /** The day, with what the scan made of it. */
@@ -158,8 +166,8 @@ function harness(repo: FakeRepo, today: () => Moves, only: PinScope = '*', heads
 }
 
 const openPins = (repo: FakeRepo) => repo.pulls.filter((p) => p.head.startsWith('factory/pin/') && p.state === 'open');
-const LOCK_BRANCH = pinBranchFor(['pnpm-lock.yaml']);
-const MISE_BRANCH = pinBranchFor(MISE_FILES);
+const LOCK_BRANCH = pinBranchFor(TOOLCHAIN_FILES);
+const MISE_BRANCH = pinBranchFor(TOOLCHAIN_FILES);
 
 /** What the review gate makes of a branch: the scan's moves made on main by the step, compared with its head. */
 /** The moves of the day a branch's pull request names, as the review gate takes them (scripts/move.ts's `namedMoves`). */
@@ -204,10 +212,28 @@ async function gate(
 }
 
 describe('the moves the scan made with the pin step', () => {
-  it('groups a lockfile’s moves by the lockfile, and mise’s by mise’s files, and names their tool from its entry', () => {
+  it('groups a lockfile’s moves and mise’s by the toolchain’s files, and names their tool from its entry', () => {
     const [a, , tools] = scan() as [ReadMove, ReadMove, ReadMove];
-    expect(writtenBy(a)).toEqual(['pnpm-lock.yaml']);
-    expect(groupOf(tools)).toEqual({ files: ['mise.lock', 'mise.toml'], major: false });
+    expect(writtenBy(a)).toEqual(TOOLCHAIN_FILES);
+    expect(groupOf(tools)).toEqual({ files: TOOLCHAIN_FILES, major: false });
+    // pnpm's move writes the lockfile and the manifests beside mise.lock: a lockfile's fix and pnpm's routine update
+    // are one group, and no file is in two groups of a day but a major's (rule 8).
+    const pnpm = move({
+      index: 9,
+      name: 'pnpm',
+      pins: [{ file: 'mise.lock', line: 7 }],
+      from: '12.26.0',
+      to: 'tool pnpm 12.29.0',
+      lane: 'worker',
+      clears: NONE,
+    });
+    expect(groupKey(groupOf(pnpm))).toBe(groupKey(groupOf(a)));
+    const day = [...scan(), pnpm];
+    const groups = new Map(day.map((m) => [groupKey(groupOf(m)), groupOf(m).files]));
+    const written = [...groups.values()].flat();
+    expect(written).toHaveLength(new Set(written).size);
+    // In the app, whose line makes its own moves, a lockfile's are grouped by the lockfile alone.
+    expect(writtenBy({ ...a, repository: 'the-roganator/cv-worlds-worst-website' })).toEqual(['pnpm-lock.yaml']);
     // Two groups for a file at most: a routine update is in its fixes' group, a major in what waits for Martin.
     const behind = { ...tools, clears: NONE, deadline: undefined };
     const keys = [tools, behind, { ...tools, major: true }, { ...behind, major: true }].map((m) =>
@@ -251,29 +277,32 @@ describe('the moves the scan made with the pin step', () => {
     expect(namedStep({ ...a, clears: NONE, deadline: undefined, findings: [] })).toHaveProperty('fixed', []);
   });
 
-  it('opens one pull request for the day’s lockfile moves and one for k3d’s two, each as the scan made it', async () => {
+  it('opens one pull request for the day’s lockfile moves and k3d’s two, as the scan made them', async () => {
     const repo = new FakeRepo(files());
     const scanned = repo.main;
-    const w = harness(repo, () => made(scanned, scan(), [lockGroup(), miseGroup()]));
+    const w = harness(repo, () => made(scanned, scan(), [toolGroup()]));
     await w.pass();
     const pulls = openPins(repo);
-    expect(pulls.map((p) => p.head).sort()).toEqual([LOCK_BRANCH, MISE_BRANCH].sort());
-    const lock = pulls.find((p) => p.head === LOCK_BRANCH);
-    const tools = pulls.find((p) => p.head === MISE_BRANCH);
-    expect(repo.file(repo.refs.get(LOCK_BRANCH) as string, 'pnpm-lock.yaml')).toBe(MOVED);
-    expect(repo.file(repo.refs.get(MISE_BRANCH) as string, 'mise.lock')).toBe(MISE_MOVED);
+    expect(pulls.map((p) => p.head)).toEqual([LOCK_BRANCH]);
+    const [pull] = pulls;
+    const head = repo.refs.get(LOCK_BRANCH) as string;
+    expect(repo.file(head, 'pnpm-lock.yaml')).toBe(MOVED);
+    expect(repo.file(head, 'mise.lock')).toBe(MISE_MOVED);
     for (const [path, text] of Object.entries(files()))
-      if (path !== 'pnpm-lock.yaml') expect(repo.file(repo.refs.get(LOCK_BRANCH) as string, path)).toBe(text);
-    expect(lock).toMatchObject({ title: 'chore(pin): move 2 packages in pnpm-lock.yaml', labels: [PIN_LABEL] });
-    expect(tools).toMatchObject({ title: 'chore(pin): move k3d to 5.9.0', labels: [PIN_LABEL] });
-    // What its diff shows, and nothing the scan found there.
-    expect(lock?.body).toContain('| `example-a` | `1.0.0` | `1.0.1` |');
-    expect(lock?.body).not.toMatch(/medium|Clears|Deadline|GHSA-|CVE-/);
-    // The mark names each lockfile move by its own mark, as their public name is one for all of them.
-    expect(namedBy(lock?.body)).toEqual({ run: 42_000_000_101, names: ['mark10000000', 'mark20000000'] });
-    // k3d's two images are the scan's two moves of one pin, and neither is refused as one of two at its line.
-    expect(carriedBy(tools?.body)).toEqual(['ghcr.io/k3d-io/k3d-proxy', 'ghcr.io/k3d-io/k3d-tools']);
-    expect(tools?.body).toContain('| `ghcr.io/k3d-io/k3d-tools` | 3 high, 5 medium | nothing |');
+      if (!['pnpm-lock.yaml', 'mise.lock'].includes(path)) expect(repo.file(head, path)).toBe(text);
+    expect(pull).toMatchObject({ title: 'chore(pin): move 3 pins in mise.lock and 1 more', labels: [PIN_LABEL] });
+    // What its diff shows, and nothing the scan found in a package.
+    expect(pull?.body).toContain('| `example-a` | `1.0.0` | `1.0.1` |');
+    expect(pull?.body).not.toMatch(/GHSA-|CVE-|example-a` \| \d/);
+    // The mark names each lockfile move by its own mark, as their public name is one for all of them; k3d's two images
+    // are the scan's two moves of one pin, and neither is refused as one of two at its line.
+    expect(carriedBy(pull?.body)).toEqual([
+      'ghcr.io/k3d-io/k3d-proxy',
+      'ghcr.io/k3d-io/k3d-tools',
+      'mark10000000',
+      'mark20000000',
+    ]);
+    expect(pull?.body).toContain('| `ghcr.io/k3d-io/k3d-tools` | 3 high, 5 medium | nothing |');
     expect(repo.issues).toEqual([]);
   });
 
@@ -282,10 +311,11 @@ describe('the moves the scan made with the pin step', () => {
     const scanned = repo.main;
     // Marks as the scan writes them, twelve hex digits.
     const marked = scan().map((m) => (m.mark ? { ...m, mark: String(m.index).repeat(12) } : m));
-    await harness(repo, () => made(scanned, marked, [lockGroup(), miseGroup()])).pass();
+    await harness(repo, () => made(scanned, marked.slice(0, 2), [lockGroup()])).pass();
+    expect(openPins(repo).map((p) => p.head)).toEqual([LOCK_BRANCH]);
     const told = [scan()[0]?.name as string];
-    await harness(repo, () => made(scanned, scan().slice(2), [miseGroup()]), told).pass();
-    expect(openPins(repo).map((p) => p.head)).toEqual([MISE_BRANCH]);
+    await harness(repo, () => made(scanned, [], []), told).pass();
+    expect(openPins(repo)).toEqual([]);
   });
 
   it('carries a file’s fix alone, and its routine update on the next day, each as the scan made it', async () => {
@@ -358,31 +388,30 @@ describe('the moves the scan made with the pin step', () => {
   it('is passed by the review gate, which asks the step for the same moves, in the same order', async () => {
     const repo = new FakeRepo(files());
     const scanned = repo.main;
-    await harness(repo, () => made(scanned, scan(), [lockGroup(), miseGroup()])).pass();
-    const lock = await gate(repo, LOCK_BRANCH, scan(), () => new Map([['pnpm-lock.yaml', MOVED]]));
+    await harness(repo, () => made(scanned, scan(), [toolGroup()])).pass();
+    const both = () =>
+      new Map([
+        ['pnpm-lock.yaml', MOVED],
+        ['mise.lock', MISE_MOVED],
+      ]);
+    const lock = await gate(repo, LOCK_BRANCH, scan(), both);
     expect(lock.asked).toEqual([
       [
         { ecosystem: 'npm', name: 'example-a', from: '1.0.0', to: '1.0.1', fixed: [] },
         { ecosystem: 'npm', name: 'example-b', from: '2.0.0', to: '2.0.3', fixed: [] },
+        { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0' },
+        { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0' },
       ],
     ]);
     expect(lock.result).toMatchObject({ rule: 'move' });
     // Its words name the public list's move alone, never the package.
     expect(JSON.stringify(lock.result)).not.toMatch(/example-a|example-b/);
-    const tools = await gate(repo, MISE_BRANCH, scan(), () => new Map([['mise.lock', MISE_MOVED]]));
-    expect(tools.asked).toEqual([
-      [
-        { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0' },
-        { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0' },
-      ],
-    ]);
-    expect(tools.result).toMatchObject({ rule: 'move' });
     // What the step writes on main differing from the pull request is refused, by its line alone.
     const other = await gate(
       repo,
       LOCK_BRANCH,
       scan(),
-      () => new Map([['pnpm-lock.yaml', LOCK.replace('1.0.0', '1.0.2')]]),
+      () => new Map([...both(), ['pnpm-lock.yaml', LOCK.replace('1.0.0', '1.0.2')]]),
     );
     expect(other.result).toEqual({
       reason: 'pnpm-lock.yaml:5 is not what the pin step writes for the moves it carries',
@@ -709,7 +738,7 @@ describe('the moves the scan made with the pin step', () => {
       },
     };
     await w.pass();
-    expect(openPins(repo).map((p) => p.head)).toEqual([pinBranchFor(['pnpm-lock.yaml'], true)]);
+    expect(openPins(repo).map((p) => p.head)).toEqual([pinBranchFor(TOOLCHAIN_FILES, true)]);
     expect(repo.issues[0]?.state).toBe('closed');
   });
 
@@ -826,7 +855,7 @@ describe('the moves the scan made with the pin step', () => {
       image(2, ALPINE, '24.22.3-alpine3.24', `24.23.0-alpine3.24@${digest('node/alpine')}`),
     ];
     const nodeGroup = (): MadeGroup => ({
-      files: [...MISE_FILES],
+      files: [...TOOLCHAIN_FILES],
       major: false,
       moves: [1, 2],
       refused: [],
@@ -847,7 +876,7 @@ describe('the moves the scan made with the pin step', () => {
       const runtime = { ...alpine, name: 'gcr.io/distroless/nodejs24-debian13', from: 'nonroot' };
       for (const m of [debian, alpine, runtime]) {
         expect(madeByStep(m)).toBe(true);
-        expect(writtenBy(m)).toEqual(['mise.lock', 'mise.toml']);
+        expect(writtenBy(m)).toEqual(TOOLCHAIN_FILES);
         expect(branchOf(m)).toBe(NODE_BRANCH);
       }
       expect(new Set([debian, alpine, runtime].map((m) => groupKey(groupOf(m)))).size).toBe(1);
@@ -914,7 +943,7 @@ describe('the moves the scan made with the pin step', () => {
     });
     const moves = () => [node(), tool(2, 'k3d-tools'), tool(3, 'k3d-proxy')];
     const group = (): MadeGroup => ({
-      files: [...MISE_FILES],
+      files: [...TOOLCHAIN_FILES],
       major: false,
       moves: [1, 2, 3],
       refused: [],
@@ -941,7 +970,7 @@ describe('the moves the scan made with the pin step', () => {
       await harness(repo, () => made(scanned, moves(), [group()])).pass();
       const pulls = openPins(repo);
       expect(pulls.map((p) => p.head)).toEqual([MISE_BRANCH]);
-      expect(pulls[0]?.title).toBe('chore(pin): move 2 pins in mise.lock and 1 more');
+      expect(pulls[0]?.title).toBe('chore(pin): move 2 pins in mise.lock and 2 more');
       expect(carriedBy(pulls[0]?.body)).toEqual(['ghcr.io/k3d-io/k3d-proxy', 'ghcr.io/k3d-io/k3d-tools', 'node']);
       const head = repo.refs.get(MISE_BRANCH) as string;
       for (const { path, text } of after) expect(repo.file(head, path)).toBe(text);
@@ -989,7 +1018,7 @@ describe('the moves the scan made with the pin step', () => {
 
     it('is made by the step, in the lockfile’s group, as the day’s lockfile moves are', () => {
       expect(madeByStep(image(3))).toBe(true);
-      expect(writtenBy(image(3))).toEqual(['pnpm-lock.yaml']);
+      expect(writtenBy(image(3))).toEqual(TOOLCHAIN_FILES);
       expect(groupOf(image(3))).toEqual(groupOf(scan()[0] as ReadMove));
       expect(stepOf(image(3), undefined)).toEqual({
         ecosystem: 'docker',
@@ -1020,7 +1049,7 @@ describe('the moves the scan made with the pin step', () => {
       expect(pulls.map((p) => p.head)).toEqual([LOCK_BRANCH]);
       const head = repo.refs.get(LOCK_BRANCH) as string;
       for (const { path, text } of group.changed) expect(repo.file(head, path)).toBe(text);
-      expect(pulls[0]?.title).toBe('chore(pin): move 3 pins in pnpm-lock.yaml');
+      expect(pulls[0]?.title).toBe('chore(pin): move 3 pins in pnpm-lock.yaml and 2 more');
       expect(carriedBy(pulls[0]?.body)).toEqual(['mark10000000', 'mark20000000', PLAYWRIGHT]);
       expect(pulls[0]?.body).toContain(
         '`mcr.microsoft.com/playwright` is one release with its library, `playwright`, `playwright-core`, `@playwright/test`',

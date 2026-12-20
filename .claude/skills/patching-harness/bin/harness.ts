@@ -68,10 +68,12 @@ import {
   changesWords,
   confirmMerges,
   confirms,
+  dependabotNeeds,
   dropMajorsNotFirst,
   forgedOf,
   look,
   majorToFollow,
+  notTogether,
   readsWorkerLog,
   revertedReads,
   revertOf,
@@ -367,10 +369,7 @@ function preflight(state: State, appJustReset: boolean) {
   // Nothing is asked of Dependabot for one that is open, so one that conflicts is not waited for. Without one its
   // test would pass or fail on nothing: it is dropped from the run with no verdict, and the run stops only when no
   // test is left (decide.ts's `withoutDependabot`). Test 20's is summoned later, by the run.
-  const kept = TESTS.filter((t) => inRun(state, t)).flatMap((t) => [
-    ...(t.pr.by === 'dependabot' && !t.summons ? [{ test: t.id, title: t.pr.title }] : []),
-    ...(t.duplicate ? [{ test: t.id, title: t.duplicate.leaves, asIs: true }] : []),
-  ]);
+  const kept = dependabotNeeds(TESTS.filter((t) => inRun(state, t)));
   if (kept.length) {
     const repo = state.campaign === 'app' ? APP : FACTORY;
     const lacking = () => {
@@ -1397,29 +1396,13 @@ async function run(state: State) {
   if (!kubectl(['config', 'get-contexts', '-o', 'name']).split('\n').includes(CONTEXT))
     throw new Error(`no kube context ${CONTEXT}`);
 
-  // A test of Dependabot's pull request for a pin the App moves is judged against that move's merge.
-  for (const test of tests.filter((t) => t.duplicate)) {
-    const of = test.duplicate?.of ?? '';
-    if (!tests.some((t) => t.id === of)) throw new Error(`${test.id} stands on test ${of}'s merge: run them together`);
-  }
-  // A move put back on main is another test's, merged in this run.
-  for (const test of tests.filter((t) => t.reverted)) {
-    const of = test.reverted?.of ?? '';
-    if (!tests.some((t) => t.id === of)) throw new Error(`${test.id} puts back test ${of}'s move: run them together`);
-  }
-  // Martin asks for changes on a move another test wants merged: never beside it.
-  for (const test of tests.filter((t) => t.asksChanges)) {
-    const beside = tests.filter((t) => t !== test && t.moves.some((m) => test.moves.includes(m)));
-    if (beside.length)
-      throw new Error(`${test.id} holds its move's pull request: run it without ${beside.map((t) => t.id).join(', ')}`);
-  }
+  // A test of Dependabot's pull request for a pin the App moves is judged against that move's merge, a move put back on
+  // main is another test's merged in this run, and Martin's ask for changes or a check red on purpose is never beside
+  // a test that wants that move merged (core/watch.ts's `notTogether`).
+  const apart = notTogether(tests);
+  if (apart) throw new Error(apart);
   // The switches of the title check that fails on purpose (staged/factory/15-…): exactly what these tests need, and
   // nothing left over from another run, which would make every pull request it names red. Read, never set.
-  for (const test of tests.filter((t) => t.variables)) {
-    const beside = tests.filter((t) => t !== test && t.moves.some((m) => test.moves.includes(m)));
-    if (beside.length)
-      throw new Error(`${test.id} turns its move's check red: run it without ${beside.map((t) => t.id).join(', ')}`);
-  }
   const wanted: Record<string, string> = Object.assign({}, ...tests.map((t) => t.variables ?? {}));
   const set: Record<string, string> = Object.fromEntries(
     (api<any>(repo, 'actions/variables?per_page=100').variables ?? [])

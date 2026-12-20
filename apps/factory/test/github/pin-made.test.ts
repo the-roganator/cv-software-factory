@@ -226,8 +226,6 @@ describe('the moves the scan made with the pin step', () => {
     const groups = new Map(day.map((m) => [groupKey(groupOf(m)), groupOf(m).files]));
     const written = [...groups.values()].flat();
     expect(written).toHaveLength(new Set(written).size);
-    // In the app, whose line makes its own moves, a lockfile's are grouped by the lockfile alone.
-    expect(writtenBy({ ...a, repository: 'the-roganator/cv-worlds-worst-website' })).toEqual(['pnpm-lock.yaml']);
     // Two groups for a file at most: a routine update is in its fixes' group, a major in what waits for Martin.
     const behind = { ...tools, clears: NONE, deadline: undefined };
     const keys = [tools, behind, { ...tools, major: true }, { ...behind, major: true }].map((m) =>

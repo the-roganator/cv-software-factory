@@ -599,7 +599,7 @@ describe('an image’s fix', () => {
       expect(second.held).toEqual([
         { why: 'content', to: expect.objectContaining({ tag: '24.23.1-trixie-slim' }), until: expect.any(Number) },
       ]);
-      expect(moves(second.judged, { repository: REPOSITORY, app: false, now: NOW + DAY })).toEqual([]);
+      expect(moves(second.judged, { repository: REPOSITORY, now: NOW + DAY })).toEqual([]);
     });
 
     it('is none where a release has not the finding and none is better, said by the pin’s name', async () => {

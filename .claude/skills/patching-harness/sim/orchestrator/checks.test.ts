@@ -101,19 +101,22 @@ describe('the required checks', () => {
 });
 
 describe('how long a stubbed check takes', () => {
-  it('names only checks a stubbed job posts, and gives any other stubbed job a minute', () => {
-    const stubbed = new Set<string>();
-    for (const dir of [ROOT, APP_CLONE]) {
-      if (!existsSync(dir)) continue;
-      for (const [check, by] of postedBy(dir)) {
-        if (by.some((b) => stubRule(b.split(' ')[0] as string, b.split(' ')[1] as string)))
-          stubbed.add(check.replace(/ \$\{\{.*$/, '').replace(/ \(.*\)$/, ''));
+  // The app's checks are named by its copy's workflows, which only a Mac that built the harness's baseline has.
+  it.skipIf(!existsSync(APP_CLONE))(
+    'names only checks a stubbed job posts, and gives any other stubbed job a minute',
+    () => {
+      const stubbed = new Set<string>();
+      for (const dir of [ROOT, APP_CLONE]) {
+        for (const [check, by] of postedBy(dir)) {
+          if (by.some((b) => stubRule(b.split(' ')[0] as string, b.split(' ')[1] as string)))
+            stubbed.add(check.replace(/ \$\{\{.*$/, '').replace(/ \(.*\)$/, ''));
+        }
       }
-    }
-    for (const check of Object.keys(CHECK_MS)) expect([...stubbed], check).toContain(check);
-    expect(checkMs('cluster from the change')).toBe(5 * 60_000);
-    expect(checkMs('scorecard')).toBe(60_000);
-  });
+      for (const check of Object.keys(CHECK_MS)) expect([...stubbed], check).toContain(check);
+      expect(checkMs('cluster from the change')).toBe(5 * 60_000);
+      expect(checkMs('scorecard')).toBe(60_000);
+    },
+  );
 
   it("reads a matrix's job by its check's name, and the images' job by the change's kind", () => {
     expect(checkMs('tests (2/3)')).toBe(checkMs('tests'));

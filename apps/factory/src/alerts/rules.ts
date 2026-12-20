@@ -280,11 +280,6 @@ const PATCHING_WORDS: Record<PatchingKind, { summary: string; description: strin
     description:
       'A move passed its deadline unmerged, so the scan fails until it moves or is excepted. Patching in the console says which.',
   },
-  'app-fix-merged': {
-    summary: 'A fix for the app’s vulnerable dependency merged without you',
-    description:
-      'The line merged a work item’s fix for a vulnerable dependency of the app, by the review gate’s rule, with nobody’s approval. The canary still guards it, and its sheet in the console says which.',
-  },
 };
 
 /** The alert that the scan has stopped, in either repository: its newest is too old to judge a move by. */

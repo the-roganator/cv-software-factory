@@ -25,7 +25,7 @@ import { promisify } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import type { GitHubState } from './github/github.ts';
 import { FakeGitHub, MARTIN } from './github/index.ts';
-import { checkMs } from './orchestrator/checks.ts';
+import { baseInQueue, checkMs, standsOnBase } from './orchestrator/checks.ts';
 import type { RunProcess } from './orchestrator/line.ts';
 import type { BuiltImage, OrchestratorGitHub, OrchestratorRunner, OrchestratorWorld } from './orchestrator/needs.ts';
 import type { Wiring } from './orchestrator/simulation.ts';
@@ -147,7 +147,25 @@ export function joinParts(options: JoinOptions): {
         const conclusion = wiring.checks.verdict({ repo: job.repo, check: job.name, event: job.event });
         const side = job.repo === repos.app ? 'app' : 'factory';
         await wiring.loop.sleep(checkMs(job, side), `${job.name} on ${job.repo} ${job.headSha.slice(0, 7)}`);
-        return { conclusion };
+        // A release's or a deploy's `lint, types, tests` in the factory stands on its base's run in the merge queue,
+        // as its script does: asked every fifteen seconds, it fails on the fifth that finds no run, and gives up after
+        // 168 looks.
+        const base =
+          job.repo === repos.factory && job.workflowRepository === repos.factory ? standsOnBase(job) : undefined;
+        if (conclusion !== 'success' || base === undefined) return { conclusion };
+        let missing = 0;
+        for (let look = 0; look < 168; look++) {
+          const state = baseInQueue(
+            base,
+            runner.runs().filter((run) => run.repo === job.repo),
+          );
+          if (state === 'success' || state === 'failure')
+            return { conclusion: state, log: `${base} in the merge queue: completed ${state}` };
+          if (state === 'none' && ++missing >= 5)
+            return { conclusion: 'failure', log: `${base} has no run in the merge queue` };
+          await wiring.loop.sleep(15_000, `${job.name} on ${job.repo} ${job.headSha.slice(0, 7)}, its base's run`);
+        }
+        return { conclusion: 'failure', log: `${base} in the merge queue: not done in 42 minutes` };
       },
       ...(options.log ? { log: options.log } : {}),
       // Its runs, jobs and waits, as the loop counts a piece's strands: one asleep beside one awake holds the clock.

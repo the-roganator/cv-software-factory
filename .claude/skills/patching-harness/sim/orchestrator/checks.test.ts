@@ -6,7 +6,16 @@ import { REPOSITORIES } from '../../../../../scripts/github-settings.ts';
 import { WORK } from '../../bin/paths.ts';
 import type { GitHubEvent } from '../ports.ts';
 import { stubRule } from '../runner/stubs.ts';
-import { APP_CHECK_MS, CHECK_MS, Checks, checkMs, IMAGE_CHECK_MS } from './checks.ts';
+import {
+  APP_CHECK_MS,
+  baseInQueue,
+  CHECK_MS,
+  Checks,
+  checkMs,
+  IMAGE_CHECK_MS,
+  type QueueRun,
+  standsOnBase,
+} from './checks.ts';
 
 const ROOT = new URL('../../../../../', import.meta.url).pathname;
 const APP_CLONE = join(WORK, 'app');
@@ -198,5 +207,46 @@ describe("a scenario's verdicts", () => {
     expect([at(opened(APP, 3)), at(queued(APP, 3)), at(queued(APP, 3))]).toEqual(['success', 'failure', 'success']);
     checks.clear();
     expect(at(queued(APP, 4))).toBe('success');
+  });
+});
+
+describe("a release's or a deploy's lint, types, tests", () => {
+  const kind = (k: string, base = 'b') => ({ kind: { result: 'success', outputs: { kind: k, base } } });
+  const queued = (id: number, headSha: string, jobs: QueueRun['jobs'], conclusion?: string): QueueRun => ({
+    id,
+    workflow: '.github/workflows/check.yml',
+    event: 'merge_group',
+    headSha,
+    conclusion,
+    jobs,
+  });
+
+  it('stands on its base for a release or a deploy, and on nothing for any other kind or job', () => {
+    expect(standsOnBase({ workflow: '.github/workflows/check.yml', job: 'check', needs: kind('deploy') })).toBe('b');
+    expect(standsOnBase({ workflow: '.github/workflows/check.yml', job: 'check', needs: kind('release') })).toBe('b');
+    expect(
+      standsOnBase({ workflow: '.github/workflows/check.yml', job: 'check', needs: kind('code') }),
+    ).toBeUndefined();
+    expect(
+      standsOnBase({ workflow: '.github/workflows/check.yml', job: 'static', needs: kind('deploy') }),
+    ).toBeUndefined();
+    expect(standsOnBase({ workflow: '.github/workflows/check.yml', job: 'check' })).toBeUndefined();
+  });
+
+  it("reads the queue's latest run on the base: none for a base force-pushed to main, running, or how it ended", () => {
+    const pull = { ...queued(1, 'b', []), event: 'pull_request' };
+    expect(baseInQueue('b', [pull])).toBe('none');
+    expect(baseInQueue('b', [queued(2, 'b', [])])).toBe('running');
+    expect(baseInQueue('b', [queued(2, 'b', [{ name: 'lint, types, tests', conclusion: 'success' }], 'success')])).toBe(
+      'success',
+    );
+    expect(
+      baseInQueue('b', [
+        queued(2, 'b', [{ name: 'lint, types, tests', conclusion: 'success' }], 'success'),
+        queued(3, 'b', [{ name: 'lint, types, tests', conclusion: 'failure' }], 'failure'),
+      ]),
+    ).toBe('failure');
+    expect(baseInQueue('b', [queued(2, 'b', [], 'cancelled')])).toBe('failure');
+    expect(baseInQueue('', [queued(2, '', [])])).toBe('none');
   });
 });

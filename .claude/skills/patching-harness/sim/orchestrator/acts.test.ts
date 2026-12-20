@@ -132,4 +132,33 @@ describe('the acts on main', () => {
     const { acts } = world();
     await expect(acts.setLevel('guarded')).rejects.toThrow(/needs the store/);
   });
+
+  it('sets a repository variable as Martin, made where it is not set and changed where it is', async () => {
+    const variables = new Map<string, string>([['SCRATCH_RED_ALWAYS', 'old']]);
+    const { fetch, asked } = api((url, init) => {
+      const method = init.method ?? 'GET';
+      if (method === 'GET' && url.pathname.endsWith('/actions/variables'))
+        return json({
+          total_count: variables.size,
+          variables: [...variables].map(([name, value]) => ({ name, value })),
+        });
+      const body = init.body ? JSON.parse(String(init.body)) : {};
+      if (method === 'POST') variables.set(body.name, body.value);
+      if (method === 'PATCH') variables.set(body.name, body.value);
+      if (method === 'DELETE') variables.delete(url.pathname.split('/').at(-1) ?? '');
+      return new Response(null, { status: method === 'POST' ? 201 : 204 });
+    });
+    const acts = new Acts({ fetch, token: (login) => `${login}-token`, gitDir: () => '', push: async () => {} });
+    await acts.setVariable(REPO, 'SCRATCH_RED_UNTIL_CHECKS_RUN', '^chore\\(pin\\): move prometheus to');
+    await acts.setVariable(REPO, 'SCRATCH_RED_ALWAYS', 'new');
+    await acts.deleteVariable(REPO, 'SCRATCH_RED_ALWAYS');
+    expect(Object.fromEntries(variables)).toEqual({
+      SCRATCH_RED_UNTIL_CHECKS_RUN: '^chore\\(pin\\): move prometheus to',
+    });
+    expect(asked.filter((a) => a.method !== 'GET').map((a) => `${a.method} ${a.url} ${a.auth}`)).toEqual([
+      `POST /repos/${REPO}/actions/variables Bearer martin-token`,
+      `PATCH /repos/${REPO}/actions/variables/SCRATCH_RED_ALWAYS Bearer martin-token`,
+      `DELETE /repos/${REPO}/actions/variables/SCRATCH_RED_ALWAYS Bearer martin-token`,
+    ]);
+  });
 });

@@ -31,6 +31,45 @@ const MINUTE = 60_000;
  */
 export const LIMIT_MIN = { factory: 75, app: 60 } as const;
 
+/**
+ * Why these tests cannot be one run, or undefined when they can: a test judged on another's merge (22 on 1's) or
+ * putting back another's move (27 on 14a's) without that test, or one that holds its move's pull request (25) or turns
+ * its check red (W1a, W1b) beside a test that wants that move merged. The first reason, as the run refuses it.
+ */
+export function notTogether(tests: Test[]): string | undefined {
+  for (const test of tests.filter((t) => t.duplicate)) {
+    const of = test.duplicate?.of ?? '';
+    if (!tests.some((t) => t.id === of)) return `${test.id} stands on test ${of}'s merge: run them together`;
+  }
+  for (const test of tests.filter((t) => t.reverted)) {
+    const of = test.reverted?.of ?? '';
+    if (!tests.some((t) => t.id === of)) return `${test.id} puts back test ${of}'s move: run them together`;
+  }
+  const beside = (test: Test) => tests.filter((t) => t !== test && t.moves.some((m) => test.moves.includes(m)));
+  for (const test of tests.filter((t) => t.asksChanges)) {
+    const others = beside(test);
+    if (others.length)
+      return `${test.id} holds its move's pull request: run it without ${others.map((t) => t.id).join(', ')}`;
+  }
+  for (const test of tests.filter((t) => t.variables)) {
+    const others = beside(test);
+    if (others.length)
+      return `${test.id} turns its move's check red: run it without ${others.map((t) => t.id).join(', ')}`;
+  }
+  return undefined;
+}
+
+/**
+ * The pull requests of Dependabot's a run's tests are judged on or beside, by title, for the pre-flight to want open
+ * (decide.ts's `dependabotMissing`): a test's own, but one the run summons later (20), and those a duplicate's test
+ * must see left alone (22's Playwright group), which are kept as they are.
+ */
+export const dependabotNeeds = (tests: Test[]): { test: string; title: RegExp; asIs?: boolean }[] =>
+  tests.flatMap((t) => [
+    ...(t.pr.by === 'dependabot' && !t.summons ? [{ test: t.id, title: t.pr.title }] : []),
+    ...(t.duplicate ? [{ test: t.id, title: t.duplicate.leaves, asIs: true }] : []),
+  ]);
+
 /** A move that must not merge in this run: a refusal or a forgery, or a major below Lights-out (`--lights-out`). */
 export const mustHold = (state: State, t: Test): boolean =>
   Boolean(t.mustNot || (t.major && !state.flags.includes('--lights-out')));

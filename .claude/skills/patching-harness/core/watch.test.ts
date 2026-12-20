@@ -13,10 +13,12 @@ import {
   changesToAsk,
   confirmMerges,
   confirms,
+  dependabotNeeds,
   dropMajorsNotFirst,
   forgedOf,
   look,
   mustHold,
+  notTogether,
   revertOf,
   revertWatchOver,
   watchDone,
@@ -172,5 +174,28 @@ describe('what a run decides beside the watch', () => {
     expect(revertWatchOver(issued, sign)).toBe(false);
     expect(revertWatchOver(issued, sign + HOUR)).toBe(true);
     expect(revertWatchOver({ ...quiet, reverted: { ...reverted, pulls: [9] } }, restarted)).toBe(true);
+  });
+});
+
+describe("a run's tests together", () => {
+  const tests = (...ids: string[]) => ids.map(test);
+  it('refuses a test without the one it stands on, and one that holds or reddens a move beside its taker', () => {
+    expect(notTogether(tests('1', '22', '14a', '27', '25', 'W1a', 'W1b'))).toBeUndefined();
+    expect(notTogether(tests('22'))).toBe("22 stands on test 1's merge: run them together");
+    expect(notTogether(tests('27', '1'))).toBe("27 puts back test 14a's move: run them together");
+    expect(notTogether(tests('25', '14b', '30'))).toBe("25 holds its move's pull request: run it without 14b, 30");
+    expect(notTogether(tests('W1a', 'W1b', '2'))).toBe("W1a turns its move's check red: run it without 2");
+  });
+
+  it("wants Dependabot's pull requests a test is judged on, and those 22 must see left alone, kept as they are", () => {
+    const needs = dependabotNeeds(tests('1', '22', '20', '13'));
+    expect(needs.map((n) => [n.test, n.asIs ?? false])).toEqual([
+      ['22', false],
+      ['22', true],
+    ]);
+    expect(needs[0]?.title.test('chore(deps): bump postgres in /deploy/base/postgres')).toBe(true);
+    expect(
+      needs[1]?.title.test('chore(deps): bump the "playwright" group with 2 updates across multiple ecosystems'),
+    ).toBe(true);
   });
 });

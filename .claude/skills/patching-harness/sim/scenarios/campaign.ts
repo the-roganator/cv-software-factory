@@ -19,9 +19,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Database } from '../../../../../packages/store/test/postgres.ts';
-import { markOf, notListed, pickScan, type ScanRun, type YoungSetUp, youngStands } from '../../bin/decide.ts';
+import {
+  dependabotMissing,
+  markOf,
+  notListed,
+  pickScan,
+  type ScanRun,
+  watchRead,
+  withoutDependabot,
+  type YoungSetUp,
+  youngStands,
+} from '../../bin/decide.ts';
 import { BIN, STATE } from '../../bin/paths.ts';
-import { TESTS } from '../../core/catalogue.ts';
+import { TESTS, type Test } from '../../core/catalogue.ts';
 import { observer } from '../../core/observe.ts';
 import { fileOf, pinWatchNames, type Scan, type State, scanNeeds } from '../../core/state.ts';
 import { folded, printed, verdict } from '../../core/verdict.ts';
@@ -30,18 +40,24 @@ import {
   changesWords,
   confirmMerges,
   confirms,
+  dependabotNeeds,
   dropMajorsNotFirst,
   forgedOf,
   LIMIT_MIN,
   look,
   majorToFollow,
+  notTogether,
   readsWorkerLog,
+  revertedReads,
+  revertOf,
+  revertWatchOver,
   watchUntil,
 } from '../../core/watch.ts';
 import { type SimBaseline, simBaseline } from '../baseline.ts';
 import { type Joined, joinParts } from '../join.ts';
 import type { CheckRule } from '../orchestrator/checks.ts';
 import { realNow } from '../orchestrator/clock.ts';
+import type { DependabotPull } from '../orchestrator/dependabot.ts';
 import { SCRATCH } from '../orchestrator/product.ts';
 import { Simulation } from '../orchestrator/simulation.ts';
 import { cpuProfile, mark, PROFILING, profile, profileTo } from '../profile.ts';
@@ -78,6 +94,16 @@ export interface CampaignOptions {
   say?: (line: string) => void;
   /** The run's folder, its bare repositories and every job's files, kept after it; a temporary one, removed, by default. */
   root?: string;
+  /**
+   * The level Lights-out and the run's flag `--lights-out`, as `confirm.sh`'s batch C sets `level.sh lights-out` and
+   * runs `campaign --lights-out`: the majors are then to merge. Guarded otherwise.
+   */
+  lightsOut?: boolean;
+  /**
+   * The pull requests Dependabot keeps, as a reset keeps them on the copy (`DEPENDABOT_KEEP_FACTORY`): 22's two
+   * (`dependabot-kept.ts`). It looks as the simulation starts, so each is open before the baseline's push.
+   */
+  dependabot?: DependabotPull[];
   /** The virtual time the run starts at: the world's recording's by default. */
   start?: number;
   /** What the run's folder is named for, after its time: its tests by default. */
@@ -101,7 +127,8 @@ export interface CampaignOptions {
   young?: YoungSetUp;
   /**
    * Whether the opening is taken up where one is kept, and kept where none is (`opening.ts`): yes, unless false, or
-   * unless the run changes its ground otherwise than the opening's key says (`start`, `edit`, `during`, `young`).
+   * unless the run changes its ground otherwise than the opening's key says (`start`, `edit`, `during`, `young`,
+   * `lightsOut`, `dependabot`, a test's `variables`).
    */
   opening?: boolean;
 }
@@ -156,13 +183,25 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     young[id] = stands.removes;
     return { ...test, removes: stands.removes };
   });
+  // As the harness refuses a run of these tests together, so does the simulation (`notTogether`).
+  const apart = notTogether(named);
+  if (apart) throw new Error(apart);
   // The tests still watched: a test dropped with no verdict leaves this, and is reported as the harness reports it.
   const tests = [...named];
   const say = options.say ?? (() => {});
   // The opening kept by an earlier campaign on the same ground, where this one would run it alike (`opening.ts`): never
   // for a run that starts at another time or changes its world, which the opening's key does not hold.
+  // Nor for one whose ground is other before its first scan: another level, Dependabot's pull requests kept, or a
+  // repository variable a test sets.
   const opens =
-    options.opening !== false && options.start === undefined && !options.edit && !options.during && !options.young;
+    options.opening !== false &&
+    options.start === undefined &&
+    !options.edit &&
+    !options.during &&
+    !options.young &&
+    !options.lightsOut &&
+    !options.dependabot?.length &&
+    !named.some((t) => t.variables);
   const settings = { contentSeenDaysAgo: 14, level: 'guarded', line: 'running', checks: rulesText(options.checks) };
   const key = openingKey(baseline, appCommit(baseline), worldDir, settings);
   const found = opens ? await findOpening(key, say) : new Lock(undefined);
@@ -195,11 +234,12 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     baseline: { factory: baseline.factory, app: baseline.app },
     productRoot: baseline.productRoot,
     store: options.store,
-    level: 'guarded',
+    level: options.lightsOut ? 'lights-out' : 'guarded',
     line: 'running',
     stateKeys,
     pinWatchOnly: '',
     ...(options.checks ? { checks: options.checks } : {}),
+    ...(options.dependabot ? { dependabot: options.dependabot } : {}),
   }).catch((error: unknown) => {
     lock?.release();
     throw error;
@@ -214,7 +254,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     campaign: 'factory',
     only: options.only,
     limitMin: options.limitMin ?? LIMIT_MIN.factory,
-    flags: [],
+    flags: options.lightsOut ? ['--lights-out'] : [],
     seen: {},
     contentSeenDaysAgo: CONTENT_SEEN_DAYS_AGO,
     held: { at: iso() },
@@ -222,6 +262,14 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   };
   const watch = observer(simulation.reader);
   profileTo(join(RUNS, state.id));
+
+  // The switches of the title check that fails on purpose (W1a, W1b), set as Martin before the reset, as confirm.sh
+  // sets what `harness.ts variables` prints, once the copy's title check is seen to read each.
+  await setVariables(simulation, repo, tests, say);
+
+  // The pull requests of Dependabot's the run's tests are judged on or beside, wanted open before the reset's push, as
+  // the harness's reset and pre-flight want them: a test whose one is not is dropped, with no verdict.
+  await preflightDependabot(simulation, repo, state, tests, say);
 
   const needed = scanNeeds(tests);
   if (taken) {
@@ -341,6 +389,8 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
 
   mark('the confirming scan in');
   await watch.observe(state, tests, true);
+  // Test 27, after every other test is read for the last time, so nothing it does changes what they are judged on.
+  await revertNow(simulation, joined, repo, state, tests, say);
   // Test 2's major, where the confirming scan does not list it yet: one more scan, which reads the state that one left.
   const major = majorToFollow(state, tests);
   if (major) {
@@ -383,6 +433,142 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   };
   keep(result);
   return result;
+}
+
+/**
+ * The repository variables these tests need (`Test.variables`), set as Martin, as `confirm.sh` sets them, once the
+ * copy's title check is seen to read each, as the harness's pre-flight refuses a baseline built without the patch that
+ * reads them (`staged/factory/15-…`).
+ */
+async function setVariables(simulation: Simulation, repo: string, tests: Test[], say: (line: string) => void) {
+  const wanted: Record<string, string> = Object.assign({}, ...tests.map((t) => t.variables ?? {}));
+  if (!Object.keys(wanted).length) return;
+  const main = await simulation.reader.main(repo);
+  const workflow = await simulation.reader.file(repo, '.github/workflows/pull-request.yml', main);
+  const missing = Object.keys(wanted).filter((name) => !workflow.includes(`vars.${name}`));
+  if (missing.length)
+    throw new Error(
+      `the factory copy's baseline has no check that reads ${missing.join(', ')}: build a baseline with staged/factory/15-checks-red-on-purpose.patch`,
+    );
+  for (const [name, value] of Object.entries(wanted)) {
+    await simulation.setVariable(repo, name, value);
+    say(`set ${name} on ${repo}, as Martin: ${value}`);
+  }
+}
+
+/**
+ * The harness's pre-flight of Dependabot's pull requests (`dependabotNeeds`): each open, and but for one kept as it
+ * is without a conflict. With one missing it summons Dependabot, as the run's reset does when it found none open for
+ * 22, and waits ten minutes at most; a test still without one is dropped from the run, with no verdict
+ * (`withoutDependabot`), and the run stops only when none would be left.
+ */
+async function preflightDependabot(
+  simulation: Simulation,
+  repo: string,
+  state: State,
+  tests: Test[],
+  say: (line: string) => void,
+) {
+  const needs = dependabotNeeds(tests);
+  if (!needs.length) return;
+  // Dependabot's first look, as the simulation starts, and what its pull requests start.
+  await simulation.advance(0);
+  const lacking = async () => {
+    const listed = await simulation.reader.api<{ number: number; title: string; user: { login: string } | null }[]>(
+      repo,
+      'pulls?state=open&per_page=100',
+    );
+    const open: { number: number; title: string; conflicting: boolean | undefined }[] = [];
+    for (const p of listed.filter(
+      (p) => p.user?.login === 'dependabot[bot]' && needs.some((need) => need.title.test(p.title)),
+    )) {
+      const { mergeable } = await simulation.reader.api<{ mergeable: boolean | null }>(repo, `pulls/${p.number}`);
+      open.push({ number: p.number, title: p.title, conflicting: mergeable === null ? undefined : !mergeable });
+    }
+    return needs.flatMap((need) => dependabotMissing([need], open).map((why) => ({ test: need.test, why })));
+  };
+  let missing = await lacking();
+  if (missing.length && !missing.every((m) => m.why.endsWith('conflicts with main'))) {
+    say(`pre-flight: ${missing.map((m) => m.why).join('; ')}: summoned Dependabot, waiting 10 minutes at most`);
+    simulation.summonDependabot(repo);
+    state.summonedAt = new Date(simulation.clock.now()).toISOString();
+    for (let i = 0; i < 30 && missing.length; i++) {
+      await simulation.advance(20_000);
+      missing = await lacking();
+    }
+    missing = missing.map((m) => ({ ...m, why: `${m.why}, 10 minutes on` }));
+  }
+  const without = withoutDependabot(
+    missing,
+    tests.map((t) => t.id),
+  );
+  if (without.stop.length) throw new Error(`pre-flight: ${without.stop.join('; ')}`);
+  for (const [id, why] of Object.entries(without.dropped)) {
+    state.dropped = { ...state.dropped, [id]: why };
+    tests.splice(
+      tests.findIndex((t) => t.id === id),
+      1,
+    );
+    say(`pre-flight, no verdict for ${id}, which is dropped from this run: ${why}. The run's other tests go on`);
+  }
+}
+
+/**
+ * Test 27, as the harness's `revertNow`: the merged move of the test it names put back on `main` as Martin
+ * (`revertOnMain`), a later scan into `scan3`, the GitHub worker restarted once that scan is in, as its pin watch reads
+ * a scan as it starts, and the watch until a sign that the pin watch made a pass on that scan and the settle after it
+ * (`revertWatchOver`): its log's word since the restart (`watchRead`), its issue, or a pull request for the move, which
+ * fails the test. The worker's log stays with the simulation across the restart, so no error line goes with it.
+ */
+async function revertNow(
+  simulation: Simulation,
+  joined: Joined,
+  repo: string,
+  state: State,
+  tests: Test[],
+  say: (line: string) => void,
+) {
+  const revert = revertOf(state, tests);
+  if (!revert) return;
+  const iso = () => new Date(simulation.clock.now()).toISOString();
+  const { move } = revert;
+  state.reverted ??= { merge: revert.merge, pulls: [], issues: [] };
+  const done = state.reverted;
+  done.commit = await simulation.revertOnMain(repo, revert.merge);
+  done.at = iso();
+  say(`put #${revert.number}'s move of ${move.name} back on main, as Martin, at ${done.commit.slice(0, 7)}`);
+  const before = new Set(joined.runsOf(repo, 'vulnerabilities.yml').map((r) => r.id));
+  await simulation.dispatchScan(repo);
+  state.scan3 = await awaitScan(simulation, joined, repo, (r) => r.event === 'workflow_dispatch' && !before.has(r.id));
+  done.scannedAt = iso();
+  say(
+    `a later scan, after ${move.name} was put back: ${state.scan3.id} (${state.scan3.conclusion}), ${state.scan3.moves?.length ?? 'no'} moves`,
+  );
+  const restarted = simulation.clock.now();
+  await simulation.kick();
+  done.restartedAt = new Date(restarted).toISOString();
+  say(`scan ${state.scan3.id} is in: restarted the GitHub worker, whose pin watch reads it as it starts`);
+  const since = done.at;
+  for (;;) {
+    const found = revertedReads(
+      await simulation.reader.api(repo, 'pulls?state=all&sort=created&direction=desc&per_page=30'),
+      await simulation.reader.api(repo, `issues?state=all&since=${since}&per_page=100`),
+      since,
+      move.name,
+    );
+    done.pulls = found.pulls;
+    done.issues = found.issues;
+    if (!done.read) {
+      const read = watchRead(simulation.reader.workerLog('github', restarted), repo, state.scan3.id);
+      if (read) {
+        done.read = read;
+        say(`the pin watch read scan ${read.run} at ${read.at}`);
+      }
+    }
+    if (revertWatchOver(state, simulation.clock.now())) break;
+    await simulation.advance(LOOK_MS);
+  }
+  done.watchedUntil = iso();
 }
 
 /** Where the simulation keeps its runs, beside the harness's: the state folder's `sim/runs/`. */

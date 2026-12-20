@@ -43,7 +43,8 @@ share a pull request (6, 7a and 9; 14b, 29 and 30; 15 and 18), test 4 as both it
 merge or move with that test, and one the harness runs only by name (it turns a check red, asks for changes, or needs
 a baseline of its own) apart. Each group is a campaign of its own, in a process of its own, side by side; `--together`
 (`node .claude/skills/patching-harness/sim/run.ts --together 1 7a`) runs them as one campaign, as `harness.ts factory
---only` does. A scenario needs the harness's built baseline (`bin/copies.sh build`, the state folder's `work/`) and a
+--only` does. A test with a scenario of its own (`run.ts`'s `OWN`: a script's flow, or a world, baseline or opener a
+campaign as it is does not give) runs as that file, beside the groups. A scenario needs the harness's built baseline (`bin/copies.sh build`, the state folder's `work/`) and a
 world recorded for it (`world/record.ts`, into the state folder's `sim/worlds/<factory>-<app>/`). Each run is kept in
 the state folder's `sim/runs/<id>/`: its verdict lines, its `state.json` (the harness's shape), every workflow run's
 log and the workers' logs; a campaign given a `root` keeps its bare repositories and every job's files there too.
@@ -154,6 +155,19 @@ are the exception, and the one place the simulation proves more than the harness
 pull request as Dependabot, so the harness's forgery of them is opened by the App and held as N8a is, for its opener.
 Here the forge works out each change (`--dry-run`), Dependabot makes it and opens it (`scenarios/dependabot-forged.ts`,
 an app run of the two, in about two minutes), and the gate must hold it for the commit the calls moved to.
+
+**Dependabot's kept pull requests.** Test 22 stands on two pull requests a reset keeps on the factory copy
+(`DEPENDABOT_KEEP_FACTORY`), which the simulation's Dependabot keeps from the start (`scenarios/dependabot-kept.ts`):
+Postgres's image, one line of its StatefulSet, made on `main` to the newest release of the pin's line the world's
+registry holds, as the copy's `dependabot.yml` asks; and Playwright's group, kept as it is on a base from before the
+baseline, as the real one is: an older baseline of the copy's (the real commit under Dependabot's own merged change of
+that group, its names put through `rename.pl`), with that change on it. Its two hundred files are lines `main` never
+has every one of, and Dependabot answers nothing asked of it.
+
+**A test's own baseline.** X2 stands on `STAGED_EXTRA=x2`, which `simBaseline({ staged, unstaged })` builds from the
+harness's built baseline. Its world is the shared baseline's recording, which answers every npm request ejs's move
+makes, but whose advisories hold none of ejs's, as that baseline has no ejs: the two the staged patch names are put
+in, as Trivy's database has them (`scenarios/factory-X2.test.ts`).
 
 **Young releases (35 to 38).** The harness stands these on a real release of the day, which `bin/young.ts` picks and
 stages as a local patch. Here the pick is the same functions' over the world's npm at the clock (`young.ts`'s

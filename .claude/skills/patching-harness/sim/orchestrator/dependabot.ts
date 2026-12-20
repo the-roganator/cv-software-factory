@@ -6,6 +6,10 @@
  * own words, once `main` has every version it moves. It does not open again a pull request someone else closed, as the
  * real one skips a version a person closed.
  *
+ * One kept as it is (`base`, the harness's `DEPENDABOT_AS_IS_FACTORY`) stands on a commit from before `main`: it is
+ * opened once, its edit made of that commit's files, and Dependabot then does nothing more with it, as the real one
+ * answers nothing asked of a pull request on a base it no longer knows.
+ *
  * It looks on its schedule (`LOOK_MS`), when a push to `main` changes `.github/dependabot.yml` (how the harness summons
  * it, `copies.sh summon-dependabot`), and when `summon()` asks; and it answers `@dependabot recreate` and
  * `@dependabot rebase` on an open pull request of its own by making the branch again on `main`, a minute later.
@@ -45,8 +49,16 @@ export interface DependabotPull {
   body?: string;
   /** What it moves, in its words when it closes: `postgres`; "these dependencies" when absent. */
   name?: string;
-  /** `main`'s files as the pull request has them, those it changes; a file whose text is the same is no change. */
+  /**
+   * `main`'s files as the pull request has them, those it changes; a file whose text is the same is no change. For one
+   * kept as it is, its base's files.
+   */
   edit(tree: Tree): Record<string, string>;
+  /**
+   * The commit a pull request kept as it is stands on, asked of the bare repository once, as it is first opened: one
+   * from before `main`, never brought up to it, never closed by Dependabot, and answering nothing asked of it.
+   */
+  base?: (gitDir: string) => string;
 }
 
 /** What Dependabot asks of the fake GitHub: its API, its login's token, a push as it, and the bare repositories. */
@@ -143,7 +155,7 @@ export class Dependabot {
     const pull = (await this.#pulls(repo)).find((p) => p.number === number);
     if (pull?.state !== 'open' || pull.user?.login !== DEPENDABOT) return;
     const spec = this.#specs.find((s) => s.repo === repo && s.branch === pull.head.ref);
-    if (!spec) return;
+    if (!spec || spec.base) return;
     const main = this.#main(repo);
     const wanted = this.#wanted(spec, main);
     if (!Object.keys(wanted).length) return this.#close(spec, pull);
@@ -152,11 +164,20 @@ export class Dependabot {
   }
 
   async #lookAt(spec: DependabotPull): Promise<void> {
-    const main = this.#main(spec.repo);
-    const wanted = this.#wanted(spec, main);
     const mine = (await this.#pulls(spec.repo))
       .filter((p) => p.head.ref === spec.branch && p.user?.login === DEPENDABOT)
       .sort((a, b) => b.number - a.number);
+    if (spec.base) {
+      // Opened once, and then left as it is, whatever becomes of it.
+      if (mine.length) return;
+      const base = spec.base(this.#options.github.gitDir(spec.repo));
+      const wanted = this.#wanted(spec, base);
+      if (!Object.keys(wanted).length) throw new Error(`Dependabot's ${spec.branch} changes nothing on ${base}.`);
+      await this.#open(spec, base, wanted);
+      return;
+    }
+    const main = this.#main(spec.repo);
+    const wanted = this.#wanted(spec, main);
     const open = mine.find((p) => p.state === 'open');
     if (open) {
       if (!Object.keys(wanted).length) return this.#close(spec, open);
@@ -176,7 +197,12 @@ export class Dependabot {
       this.#did(spec, 'left');
       return;
     }
-    await this.#write(spec, main, wanted);
+    await this.#open(spec, main, wanted);
+  }
+
+  /** Its branch written on `base`, and its pull request opened into `main`. */
+  async #open(spec: DependabotPull, base: string, wanted: Record<string, string>): Promise<void> {
+    await this.#write(spec, base, wanted);
     await this.#api('POST', `repos/${spec.repo}/pulls`, {
       title: spec.title,
       head: spec.branch,
@@ -204,14 +230,17 @@ export class Dependabot {
     return main;
   }
 
-  /** The files the spec's edit changes on `main`, with their new text: none when `main` has every version it moves. */
+  /**
+   * The files the spec's edit changes on `main` (or the commit given), with their new text: none when it has every
+   * version the edit moves.
+   */
   #wanted(spec: DependabotPull, main: string): Record<string, string> {
     const gitDir = this.#options.github.gitDir(spec.repo);
     const tree: Tree = { read: (path) => show(gitDir, main, path), list: (folder) => files(gitDir, main, folder) };
     return Object.fromEntries(Object.entries(spec.edit(tree)).filter(([path, text]) => tree.read(path) !== text));
   }
 
-  /** Its branch made again: one commit on `main` with the edit, pushed over whatever the branch held. */
+  /** Its branch made again: one commit on `main` (or the base given) with the edit, pushed over whatever it held. */
   async #write(spec: DependabotPull, main: string, wanted: Record<string, string>): Promise<void> {
     const dir = mkdtempSync(join(tmpdir(), 'sim-dependabot-'));
     const env = gitEnv({ name: 'dependabot[bot]', email: '49699333+dependabot[bot]@users.noreply.github.com' });
@@ -267,11 +296,15 @@ export class Dependabot {
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * An edit that moves an image in files: every reference to `image` (its repository, with any tag and digest) becomes
- * `to`, as Dependabot's Docker update writes a `FROM` or an `image:` line.
+ * An edit that moves an image in files: every reference to `image` (its repository, with a tag, a digest or both)
+ * becomes `to`, as Dependabot's Docker update writes a `FROM` or an `image:` line. The bare name is no reference: a
+ * file names its container or its service `postgres` too.
  */
 export function imageEdit(paths: string[], image: string, to: string): DependabotPull['edit'] {
-  const reference = new RegExp(`(?<![\\w./-])${escaped(image)}(?::[\\w.-]+)?(?:@sha256:[0-9a-f]{64})?(?![\\w.-])`, 'g');
+  const reference = new RegExp(
+    `(?<![\\w./-])${escaped(image)}(?::[\\w.-]+(?:@sha256:[0-9a-f]{64})?|@sha256:[0-9a-f]{64})(?![\\w.-])`,
+    'g',
+  );
   return (tree) =>
     Object.fromEntries(
       paths.flatMap((path) => {

@@ -11,13 +11,18 @@
  * that runs first keeping it for the rest. The store is a Postgres of the run's own, as `make sim`'s, or
  * `TEST_DATABASE_URL`'s. It prints each group's lines as it ends, and exits 0 only when every test passed.
  *
- * It runs the factory's tests that the simulation proves (`proof: 'both'`); any other it names, with why, and runs
- * none.
+ * A test that runs in a scenario of its own rather than a pick's campaign (`OWN`: the flows of the harness's scripts,
+ * and a test whose world, baseline or opener a campaign as it is does not give it) runs as that scenario file, under
+ * vitest, beside the groups, once however many of its tests are named.
+ *
+ * It runs the factory's tests that the simulation proves (`proof: 'both'`), and those with a scenario of their own; any
+ * other it names, with why, and runs none.
  */
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { createDatabase, createTemplate, startPostgres } from '../../../../packages/store/test/postgres.ts';
 import { EITHER, TESTS, type Test, testIds } from '../core/catalogue.ts';
+import { SCRIPTED } from '../core/scripted.ts';
 import { runFactory, summary } from './scenarios/campaign.ts';
 
 /**
@@ -25,6 +30,36 @@ import { runFactory, summary } from './scenarios/campaign.ts';
  * "Running tests"): Playwright's image moves with its library, in the lockfile's pull request.
  */
 const TOGETHER: readonly (readonly string[])[] = [['6', '7a', '9']];
+
+/**
+ * The tests that run in a scenario of their own, by its file in `scenarios/`: each a script's flow (`core/scripted.ts`),
+ * or a campaign with a world staged (39), a baseline of its own and young.ts's set-up (37, 38), a baseline of its own
+ * and its world's advisories (X2), Dependabot as the opener (N8b, N8c) or its pull requests kept (22, beside 1), the
+ * title check's variables set (W1a, W1b), or a release published under a pull request (21, which the catalogue does
+ * not hold). Batch C, by its name, is the majors' campaign at Lights-out, as `confirm.sh` runs it.
+ */
+export const OWN: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(SCRIPTED.map((test) => [test.id, test.scenario])),
+  '21': 'factory-21.test.ts',
+  '22': 'factory-22.test.ts',
+  '37': 'young-37.test.ts',
+  '38': 'young-38.test.ts',
+  '39': 'factory-39.test.ts',
+  C: 'factory-C.test.ts',
+  N8b: 'app-N8.test.ts',
+  N8c: 'app-N8.test.ts',
+  W1a: 'factory-W1.test.ts',
+  W1b: 'factory-W1.test.ts',
+  X2: 'factory-X2.test.ts',
+};
+
+/** The tests named split into the pick's campaigns and the scenario files of their own, each file once. */
+export function pickOf(named: readonly string[]): { groups: string[][]; files: string[] } {
+  const ids = named.flatMap((id) => testIds(id));
+  const files = [...new Set(ids.filter((id) => OWN[id]).map((id) => OWN[id] as string))];
+  const rest = ids.filter((id) => !OWN[id]);
+  return { groups: rest.length ? groupsOf(rest) : [], files };
+}
 
 /** How long a group may run before it is stopped and said to have: a campaign's own limit, and the opening's wait. */
 const GROUP_LIMIT_MS = 45 * 60_000;
@@ -102,16 +137,17 @@ async function main(args: string[]): Promise<number> {
     process.stderr.write('Name the tests: run.ts [--together] <test>… (make sim TESTS="1 7a")\n');
     return 2;
   }
-  const groups = groupsOf(named);
-  const runs = together ? [groups.flat()] : groups;
-  process.stderr.write(`Running ${runs.map((g) => g.join(',')).join(' · ')}\n`);
+  const { groups, files } = pickOf(named);
+  const runs = together && groups.length ? [groups.flat()] : groups;
+  process.stderr.write(`Running ${[...runs.map((g) => g.join(',')), ...files].join(' · ')}\n`);
   const given = process.env.TEST_DATABASE_URL;
   const server = given ? { url: given, stop: () => {} } : await startPostgres();
   try {
     const template = await createTemplate(server.url);
     try {
-      const ends = await Promise.all(
-        runs.map(
+      const ends = await Promise.all([
+        ...files.map((file) => scenarioFile(file, server.url)),
+        ...runs.map(
           (only) =>
             new Promise<{ only: string[]; code: number; out: string }>((resolve) => {
               const child = spawn(
@@ -133,7 +169,7 @@ async function main(args: string[]): Promise<number> {
               });
             }),
         ),
-      );
+      ]);
       for (const end of ends) {
         process.stdout.write(
           `\n── ${end.only.join(', ')}${end.code === 0 ? '' : ' (failed)'}\n${end.out || '(no verdict)\n'}`,
@@ -146,6 +182,26 @@ async function main(args: string[]): Promise<number> {
   } finally {
     server.stop();
   }
+}
+
+/** A scenario file of its own, run by vitest as `make sim ARGS=<file>` runs it, on the run's Postgres. */
+function scenarioFile(file: string, url: string): Promise<{ only: string[]; code: number; out: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(
+      'pnpm',
+      ['exec', 'vitest', 'run', '--project', 'simulation', join(import.meta.dirname, 'scenarios', file)],
+      {
+        cwd: join(import.meta.dirname, '../../../..'),
+        env: { ...process.env, TEST_DATABASE_URL: url },
+        stdio: ['ignore', 'pipe', 'inherit'],
+      },
+    );
+    let out = '';
+    child.stdout.on('data', (chunk) => {
+      out += String(chunk);
+    });
+    child.on('close', (code) => resolve({ only: [file], code: code ?? 1, out }));
+  });
 }
 
 if (import.meta.main) {

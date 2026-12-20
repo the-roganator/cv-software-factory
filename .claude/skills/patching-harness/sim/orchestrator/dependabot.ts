@@ -14,7 +14,7 @@
  * its reads of `main` are of the bare repository.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { GitHubEvent } from '../ports.ts';
@@ -300,5 +300,40 @@ export function workflowPinsEdit(called: string, commit: () => string): Dependab
           return moved === text ? [] : [[path, moved]];
         }),
     );
+  };
+}
+
+/**
+ * An edit that makes a unified diff of `main`'s files (`diff --git a/<path> b/<path>`, as `git diff` writes one), as
+ * `git apply` makes it: a change another tool worked out, such as the harness's forge's, made as Dependabot's. A diff
+ * that does not apply to `main` as it now stands throws, with git's words.
+ */
+export function patchEdit(diff: string): DependabotPull['edit'] {
+  const paths = [...diff.matchAll(/^diff --git a\/(\S+) b\//gm)].map((m) => m[1] as string);
+  return (tree) => {
+    const dir = mkdtempSync(join(tmpdir(), 'sim-dependabot-patch-'));
+    try {
+      for (const path of paths) {
+        const text = tree.read(path);
+        if (text === undefined) throw new Error(`The diff changes ${path}, which main does not have.`);
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        writeFileSync(join(dir, path), text);
+      }
+      try {
+        execFileSync('git', ['apply', '--whitespace=nowarn', '-'], {
+          cwd: dir,
+          input: diff,
+          stdio: 'pipe',
+          env: gitEnv(),
+        });
+      } catch (error) {
+        throw new Error(
+          `The diff does not apply to main: ${String((error as { stderr?: unknown }).stderr ?? error).trim()}`,
+        );
+      }
+      return Object.fromEntries(paths.map((path) => [path, readFileSync(join(dir, path), 'utf8')]));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   };
 }

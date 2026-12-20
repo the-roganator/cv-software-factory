@@ -54,6 +54,36 @@ export const moveFits = (
 ) => (test.routine ? isRoutine(move) && Boolean(move.major) === Boolean(test.major) : !isRoutine(move));
 
 /**
+ * Whether a lockfile's routine update rides only after the file's fixes have merged: what merges by itself carries a
+ * file's fixes, and its routine updates on a day it has none (made.ts's `riding`), so where the scan lists a lockfile
+ * fix that is no major held for Martin, the routine update rides in a pull request opened on a scan after their merge.
+ */
+export const ridesAfterFixes = (
+  test: { routine?: boolean; major?: boolean; pr: { by: string } },
+  moves: readonly (Pick<ListedMove, 'clears' | 'lane'> & { lockfile?: boolean; major?: boolean })[],
+) =>
+  test.pr.by === 'lockfile' &&
+  Boolean(test.routine && !test.major) &&
+  moves.some(
+    (m) => m.lockfile && ['worker', 'cluster'].includes(m.lane) && !isRoutine(m) && !(m.major && !m.clears?.CRITICAL),
+  );
+
+/**
+ * One branch's pull requests split at the first that merged: those opened up to that merge, the day's, and those opened
+ * after it, which a later scan opened on the same branch (the routine updates that ride once the fixes have merged).
+ */
+export function splitAtMerge<P extends { created_at: string; merged_at?: string | null }>(
+  pulls: readonly P[],
+): { first: P[]; later: P[]; merged?: P } {
+  const merged = pulls
+    .filter((p) => p.merged_at)
+    .sort((a, b) => String(a.merged_at).localeCompare(String(b.merged_at)))[0];
+  if (!merged) return { first: [...pulls], later: [] };
+  const at = String(merged.merged_at);
+  return { first: pulls.filter((p) => p.created_at <= at), later: pulls.filter((p) => p.created_at > at), merged };
+}
+
+/**
  * The moves of the next scan that a merged move should have ended: those with the name and the pinned version of a
  * move the first scan listed. A move of the same name from another version is a new one (a chart moved to 29.49.0,
  * then listed from 29.49.0 to its next release), and is not the first still there. A lockfile's moves withhold their

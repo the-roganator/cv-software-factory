@@ -64,6 +64,7 @@ import {
   resetScan,
   restartVerdict,
   revertedVerdict,
+  ridesAfterFixes,
   rolloutProgressing,
   rowFault,
   type ScanRun,
@@ -75,6 +76,7 @@ import {
   settleMs,
   shownAs,
   spentFault,
+  splitAtMerge,
   staleTarget,
   startingPods,
   stillListed,
@@ -154,6 +156,41 @@ describe('the kind of move a test stands on', () => {
     expect([plain, held].map((b) => branchFits(b, { routine: true, major: true }))).toEqual([false, true]);
     expect(branchFits('forged/n5', { routine: true })).toBe(false);
     expect(branchFits(undefined, {})).toBe(true);
+  });
+});
+
+describe('a routine lockfile update that rides after the fixes', () => {
+  const fix = { lane: 'worker', lockfile: true, clears: { ...none, HIGH: 1 } };
+  const routine = { lane: 'worker', lockfile: true, clears: none };
+  const test = { routine: true, pr: { by: 'lockfile' } };
+
+  it("waits for its file's fixes where the scan lists one", () => {
+    expect(ridesAfterFixes(test, [routine, fix])).toBe(true);
+    expect(ridesAfterFixes(test, [routine])).toBe(false);
+    // A major that clears no Critical waits for Martin on the other branch: it holds nothing back.
+    expect(ridesAfterFixes(test, [routine, { ...fix, major: true }])).toBe(false);
+    expect(ridesAfterFixes(test, [routine, { ...fix, major: true, clears: { ...none, CRITICAL: 1 } }])).toBe(true);
+    // A finding nothing moves, or a fix of another file, holds nothing back either.
+    expect(
+      ridesAfterFixes(test, [
+        { ...fix, lane: 'issue' },
+        { ...fix, lockfile: false },
+      ]),
+    ).toBe(false);
+  });
+
+  it('is a routine lockfile test within its major alone', () => {
+    expect(ridesAfterFixes({ ...test, major: true }, [fix])).toBe(false);
+    expect(ridesAfterFixes({ pr: { by: 'lockfile' } }, [fix])).toBe(false);
+    expect(ridesAfterFixes({ ...test, pr: { by: 'pin' } }, [fix])).toBe(false);
+  });
+
+  it("splits a branch's pull requests at the first merge", () => {
+    const fixes = { number: 1, created_at: '2026-12-20T13:45:00Z', merged_at: '2026-12-20T14:00:00Z' };
+    const rival = { number: 2, created_at: '2026-12-20T13:50:00Z', merged_at: null };
+    const riding = { number: 3, created_at: '2026-12-20T15:00:00Z', merged_at: '2026-12-20T15:20:00Z' };
+    expect(splitAtMerge([riding, fixes, rival])).toEqual({ first: [fixes, rival], later: [riding], merged: fixes });
+    expect(splitAtMerge([rival])).toEqual({ first: [rival], later: [] });
   });
 });
 

@@ -444,6 +444,7 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
     return fail(`no pull request; stuck on the line: ${state.line.stalled}`.slice(0, 420));
   if (seen.pulls.length === 0 && state.line?.closed)
     return fail(`no pull request; the work item closed as ${state.line.closed}`);
+  if (seen.pulls.length === 0 && seen.rides) return fail(`no pull request: ${ridesWords(state, seen.rides)}`);
   if (seen.pulls.length === 0)
     return fail(
       `no pull request (lane ${lanes}${seen.issues.length ? `; issue #${seen.issues.join(', #')} instead` : ''})`,
@@ -499,8 +500,12 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
     return fail(`${tag} queued by ${pull.queuedBy ?? 'nobody'}, not the worker`);
   if (!seen.deployedAt)
     return fail(`${tag} merged at ${clock(state, pull.mergedAt)}, not deployed: ${seen.notDeployed}`);
-  const took = (Date.parse(seen.deployedAt) - Date.parse(state.scan1.createdAt)) / 60_000;
-  const so = `${tag} merged ${clock(state, pull.mergedAt)}, deployed ${clock(state, seen.deployedAt)}`;
+  // A routine update that rode after its file's fixes is timed from the pin watch's read of the scan it rode on.
+  const read = seen.rides?.read;
+  const from = read?.at ?? state.scan1.createdAt;
+  const took = (Date.parse(seen.deployedAt) - Date.parse(from)) / 60_000;
+  const rode = read ? `, riding on scan ${read.run}, read ${clock(state, from)}` : '';
+  const so = `${tag} merged ${clock(state, pull.mergedAt)}, deployed ${clock(state, seen.deployedAt)}${rode}`;
   if (took > state.limitMin) return fail(`${so}, past the limit of ${state.limitMin} min`);
   // A test that stands on no move of the scan's (test 20) has nothing for the next scan to stop listing.
   const scanned = standsOnMove(test);
@@ -537,6 +542,16 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
   if (dirt && errors + dirt.unhealthy.length + dirt.restarted.length)
     return fail(`${so}, ${ended}; not clean (see the run's last lines)`);
   return { pass: true, why: `${so}, ${ended}${then}${recoveryWords(test, seen)}, nobody touched it` };
+}
+
+/** Where a routine update that rides after its file's fixes stands, with no pull request of its own yet. */
+function ridesWords(state: State, rides: NonNullable<Seen['rides']>): string {
+  const fixes = rides.fixes.length ? `#${rides.fixes.join(', #')}` : 'none opened';
+  if (!rides.merged) return `it rides after the lockfile's fixes, not merged (${fixes})`;
+  if (!rides.scan) return `no scan of main since the lockfile's fixes merged at ${clock(state, rides.merged)}`;
+  const scan = `scan ${rides.scan.id} (${clock(state, rides.scan.createdAt)}), after the lockfile's fixes merged`;
+  if (!rides.read) return `the pin watch has not read ${scan}`;
+  return `none since the pin watch read ${scan}, at ${clock(state, rides.read.at)}`;
 }
 
 /**

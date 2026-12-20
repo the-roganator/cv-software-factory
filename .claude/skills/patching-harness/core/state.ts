@@ -110,6 +110,18 @@ export interface Seen {
   /** For a test with `duplicate`: the lines Dependabot's diff adds and those the App's merged move added. */
   duplicateLines?: { theirs: string[]; ours: string[] };
   leftAlone?: DuplicateFacts[];
+  /**
+   * For a routine update that rides after its file's fixes (decide.ts's `ridesAfterFixes`): the fixes' pull requests,
+   * when the first of them merged, the first scan of `main` after that merge, and the pin watch's first read of it or a
+   * later scan, by its log (decide.ts's `watchRead`). Its clock counts from that read, as a run's from the scan the
+   * worker is started on: nobody starts the worker again for it, and the watch reads a new scan once an hour.
+   */
+  rides?: {
+    fixes: number[];
+    merged?: string;
+    scan?: { id: number; createdAt: string };
+    read?: { at: string; run: number };
+  };
 }
 export interface State {
   id: string;

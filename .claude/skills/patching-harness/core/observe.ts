@@ -15,7 +15,9 @@ import {
   pinsFault,
   printOf,
   probeQuery,
+  ridesAfterFixes,
   saysNotPulled,
+  splitAtMerge,
   workflowPins,
 } from '../bin/decide.ts';
 import { APP, APP_ACTOR, APP_BOT, REVIEW_APP, type Test } from './catalogue.ts';
@@ -443,6 +445,20 @@ export function observer(reader: Reader): Observer {
     return seen;
   }
 
+  /** The first finished scan of `main` on a commit that holds a merge, made after it: undefined while there is none. */
+  async function scanAfter(repo: string, merged: any): Promise<{ id: number; createdAt: string } | undefined> {
+    const runs: any[] =
+      (await reader.firstPage<any>(repo, 'actions/workflows/vulnerabilities.yml/runs?branch=main&per_page=30'))
+        .workflow_runs ?? [];
+    const after = runs
+      .filter((r) => r.event !== 'pull_request' && r.status === 'completed' && r.created_at >= merged.merged_at)
+      .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+    for (const run of after)
+      if (await reader.past(repo, merged.merge_commit_sha, run.head_sha))
+        return { id: run.id, createdAt: run.created_at };
+    return undefined;
+  }
+
   async function observe(state: State, tests: Test[], final = false) {
     if (final) cache.clear();
     if (final) duplicates.clear();
@@ -555,6 +571,20 @@ export function observer(reader: Reader): Observer {
               .filter((p) => pinMoves(p).length === 0)
               .reverse()
               .slice(nth, nth + 1);
+        // The branch's pull requests up to its first merge are the day's; a routine update that waits for the file's
+        // fixes rides in one opened after that merge, on a later scan (`Seen.rides`).
+        const split = splitAtMerge(mine);
+        if (ridesAfterFixes(test, state.scan1?.moves ?? [])) {
+          mine = split.later;
+          const merged = split.merged;
+          const scan = seen.rides?.scan ?? (merged ? await scanAfter(test.repo, merged) : undefined);
+          seen.rides = {
+            fixes: split.first.map((p) => p.number),
+            ...(merged ? { merged: merged.merged_at } : {}),
+            ...(scan ? { scan } : {}),
+            ...(seen.rides?.read ? { read: seen.rides.read } : {}),
+          };
+        } else mine = split.first;
         seen.issues = (await issues())
           .filter((i) => /^Move a package in /.test(i.title))
           .sort((a, b) => a.number - b.number)

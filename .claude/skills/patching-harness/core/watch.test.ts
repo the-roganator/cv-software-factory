@@ -60,6 +60,35 @@ describe("the watch's end", () => {
     expect(watchUntil(state, testsOf(state))).toBe(scan + 100 * 60_000);
     expect(watchUntil(state, [test('W1a')])).toBe(scan + state.limitMin * 60_000);
   });
+
+  it('watches a routine update that rides after the fixes until its own limit from the read of its scan', () => {
+    const state = run('20261218T0932Z-factory');
+    const scan = Date.parse(state.scan1?.createdAt ?? '');
+    const limit = state.limitMin * 60_000;
+    const at = (minutes: number) => new Date(scan + minutes * 60_000).toISOString();
+    const seen = { moves: [], missing: [], pulls: [], issues: [] };
+    const tests = [test('15')];
+    const riding = (rides: object): State => ({
+      ...state,
+      seen: { '15': { ...seen, rides: { fixes: [1], ...rides } } },
+    });
+    expect(watchUntil(riding({}), tests)).toBe(scan + limit);
+    expect(watchUntil(riding({ merged: at(10) }), tests)).toBe(scan + 10 * 60_000 + limit);
+    const scanned = riding({ merged: at(10), scan: { id: 7, createdAt: at(11) } });
+    expect(watchUntil(scanned, tests)).toBe(scan + 11 * 60_000 + PIN_PASS_LIMIT_MS);
+    // The pin watch's first read of that scan, or a later one, by its log: the limit counts from it.
+    const log = [6, 8].map((run, i) =>
+      JSON.stringify({
+        msg: 'the pin watch takes the moves it was told to (PIN_WATCH_ONLY), and leaves the rest alone',
+        repo: tests[0]?.repo,
+        run,
+        time: scan + (30 + i * 10) * 60_000,
+      }),
+    );
+    look(scanned, tests, { now: scan + 50 * 60_000, log: log.join('\n') });
+    expect(scanned.seen['15']?.rides?.read).toEqual({ at: at(40), run: 8 });
+    expect(watchUntil(scanned, tests)).toBe(scan + 40 * 60_000 + limit);
+  });
 });
 
 describe('a hold, decided once', () => {

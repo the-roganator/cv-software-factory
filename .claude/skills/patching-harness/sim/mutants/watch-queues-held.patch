@@ -1,6 +1,9 @@
 Fault: the GitHub worker queues the App's pull request the gate held, as if it had passed as a move.
-Tests: N3a, N4, N9
-Catches: N3a, N4, N9
+Tests: 25
+Catches: 25
+Why 25: the forgeries (N3a, N4, N9) are on branches of their own, which the worker refuses before it reads the gate
+("not a pin move's branch"), so this fault never reaches them; Martin's changes asked on a real pin move's pull
+request are the gate's hold the worker reads.
 
 diff --git a/apps/factory/src/github/deploy-queue.ts b/apps/factory/src/github/deploy-queue.ts
 index 4e052964..42f7272c 100644

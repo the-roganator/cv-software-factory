@@ -17,6 +17,7 @@ import {
   moveFits,
   PIN_PASS_LIMIT_MS,
   unreadMoves,
+  watchRead,
 } from '../bin/decide.ts';
 import { APP_BOT, FACTORY, type Test } from './catalogue.ts';
 import { pinMoves } from './observe.ts';
@@ -83,11 +84,22 @@ export const readsWorkerLog = (state: State, tests: Test[]): boolean =>
 
 /**
  * When the watch ends at the latest: the run's limit from the scan it stands on, or longer for a test that ends out
- * of tries (W1b), watched past the limit to see nothing comes after. The limit still judges every deploy.
+ * of tries (W1b), watched past the limit to see nothing comes after. The limit still judges every deploy. A routine
+ * update that rides after its file's fixes (`Seen.rides`) is watched the limit from the pin watch's read of the scan it
+ * rides on; while that is not known, the pin watch's period from the scan (`PIN_PASS_LIMIT_MS`), or the limit from the
+ * fixes' merge while there is no scan. Asked again at each look, as each is learnt; the fixes must merge within the
+ * run's own limit, so every wait is bounded.
  */
 export function watchUntil(state: State, tests: Test[]): number {
   const watchMin = Math.max(state.limitMin, ...tests.map((t) => t.watchMin ?? 0));
-  return Date.parse(state.scan1?.createdAt ?? '') + watchMin * MINUTE;
+  const limit = state.limitMin * MINUTE;
+  const rides = tests.flatMap((t) => {
+    const r = state.seen[t.id]?.rides;
+    if (r?.read) return [Date.parse(r.read.at) + limit];
+    if (r?.scan) return [Date.parse(r.scan.createdAt) + PIN_PASS_LIMIT_MS];
+    return r?.merged ? [Date.parse(r.merged) + limit] : [];
+  });
+  return Math.max(Date.parse(state.scan1?.createdAt ?? '') + watchMin * MINUTE, ...rides);
 }
 
 /**
@@ -135,6 +147,14 @@ export function look(state: State, tests: Test[], at: { now: number; log: string
   const hour = now >= Date.parse(state.scan1?.createdAt ?? '') + 60 * MINUTE;
   const waits = workerWaits(log);
   const unread = unreadMoves(log, now);
+  // The pin watch's first read of the scan a routine update rides on, or of a later one (`Seen.rides`).
+  for (const t of tests) {
+    const rides = state.seen[t.id]?.rides;
+    if (rides?.scan && !rides.read) {
+      const read = watchRead(log, t.repo, rides.scan.id);
+      if (read) rides.read = read;
+    }
+  }
   for (const t of tests) {
     const seen = state.seen[t.id];
     if (!seen || seen.heldAt || !mustHold(state, t) || t.pr.by === 'forged') continue;

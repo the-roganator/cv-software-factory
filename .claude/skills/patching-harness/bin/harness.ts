@@ -1799,7 +1799,6 @@ async function run(state: State) {
   };
 
   // The watch's rules are the core's (core/watch.ts), the simulation's too: when it ends, and what it decides.
-  const deadline = watchUntil(state, tests);
   let said = '';
   let saidAt = 0;
   while (!state.watchedUntil) {
@@ -1815,6 +1814,7 @@ async function run(state: State) {
       saidAt = Date.now();
     }
     const now = Date.now();
+    const deadline = watchUntil(state, tests);
     // The worker's log, for its word on why a head waits, and on a scan it cannot read.
     const looked = look(state, tests, { now, log: readsWorkerLog(state, tests) ? workerLog(state) : '', only });
     for (const { id, head } of looked.held) say(state, `${id} is held: decided at ${head.slice(0, 7)}`);

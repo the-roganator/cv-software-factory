@@ -358,8 +358,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   say(`the clock starts at scan ${state.scan1.id}, ${state.scan1.createdAt}`);
 
   // The watch: nobody touches anything until each test is done, or the limit, by the harness's own rules
-  // (`../../core/watch.ts`).
-  const deadline = watchUntil(state, tests);
+  // (`../../core/watch.ts`), its end asked again at each look.
   for (;;) {
     await options.during?.({ simulation, joined, state, say });
     await watch.observe(state, tests);
@@ -372,6 +371,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
       );
     }
     const now = simulation.clock.now();
+    const deadline = watchUntil(state, tests);
     const log = readsWorkerLog(state, tests) ? simulation.reader.workerLog('github') : '';
     const looked = look(state, tests, { now, log });
     for (const { id, head } of looked.held) say(`${id} is held: decided at ${head.slice(0, 7)}`);

@@ -514,11 +514,14 @@ export const TESTS: Test[] = [
     // a chart's or an image's routine update counts from the day the scan first saw it, which a reset forgets. It
     // rides with the day's other routine lockfile updates, in their one pull request, and the factory's deploy pin
     // that follows the merge is its deploy. Every routine lockfile move has the one public name, in an image or not.
+    // The lockfile's fixes go first (made.ts's `riding`): the pin watch takes them too, and pino rides on the scan after
+    // their merge, which its limit counts from (`Seen.rides`).
     id: '15',
     title: 'a routine update of a package in our images (pino)',
     repo: FACTORY,
     campaign: 'factory',
     moves: [FACTORY_DEV_LOCKFILE],
+    alsoTakes: [LOCKFILE],
     routine: true,
     pr: { by: 'lockfile' },
     removes: { file: 'pnpm-lock.yaml', lines: ['  pino@10.3.1:'] },

@@ -1,0 +1,371 @@
+/**
+ * A factory campaign, as the harness runs one (`../../bin/harness.ts factory`, a small run of `--only` tests), in the
+ * simulation: the copies at their baseline, the level Guarded and the line running with new work off, the pin watch
+ * held at no move. The baseline's push starts the scan with no state; the run stands on the scan after it, dispatched
+ * once the first is in, which reads the state it left with its sightings put back (`SCRATCH_CONTENT_SEEN_DAYS_AGO`),
+ * and gives the pin watch the run's moves then, its worker started again so it reads the scan at once. Then nobody
+ * touches anything: the run watches until each test is done (deployed, held for good, or an issue with no pull
+ * request beside it), reads the next scan on a commit that holds every merge, and judges each test.
+ *
+ * What it observes and how it judges are the core's, the harness's own (`../../core/`): `observe` through the
+ * simulation's `Reader`, then `verdict`, into the same `State` and the same lines. The parts of the harness's run loop
+ * a test here needs are written again below, from the same decisions (`../../bin/decide.ts`).
+ */
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Database } from '../../../../../packages/store/test/postgres.ts';
+import { markOf, notListed, pickScan, type ScanRun } from '../../bin/decide.ts';
+import { STATE } from '../../bin/paths.ts';
+import { TESTS, type Test } from '../../core/catalogue.ts';
+import { observer } from '../../core/observe.ts';
+import { fileOf, type Scan, type State } from '../../core/state.ts';
+import { decidedHeld, printed, verdict, verdictSoFar, workerWaits } from '../../core/verdict.ts';
+import { type SimBaseline, simBaseline } from '../baseline.ts';
+import { type Joined, joinParts } from '../join.ts';
+import type { CheckRule } from '../orchestrator/checks.ts';
+import { realNow } from '../orchestrator/clock.ts';
+import { SCRATCH } from '../orchestrator/product.ts';
+import { Simulation } from '../orchestrator/simulation.ts';
+import { World } from '../world/world.ts';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+/** The world recorded for the harness's baseline, by the two commits it is of: `<factory>-<app>`, short. */
+export const WORLDS = join(STATE, 'sim', 'worlds');
+
+/** How long a scan may take in virtual time before the run says it never finished: its job's own limit. */
+const SCAN_LIMIT_MS = 3 * HOUR;
+/** How often the watch looks, in virtual time: the harness's poll. */
+const LOOK_MS = 2 * MINUTE;
+
+export interface CampaignOptions {
+  /** The tests, by id: each a factory test the simulation proves (`proof: 'both'`). */
+  only: string[];
+  /** The run's store, `createDatabase`'s. */
+  store: Database;
+  /** The checks' verdicts: green unless a rule says otherwise. */
+  checks?: CheckRule[];
+  /** Minutes from the scan the run stands on to the last deploy: the harness's default. */
+  limitMin?: number;
+  /** The baseline (the harness's, with the code under test on it, by default). */
+  baseline?: SimBaseline;
+  /** Where the world is recorded: the one for the baseline's commits by default. */
+  world?: string;
+  /** Each line the run says, as it says it. */
+  say?: (line: string) => void;
+}
+
+export interface CampaignResult {
+  state: State;
+  /** Where the run is kept: its lines, its state and every run's log (the state folder's `sim/runs/<id>/`). */
+  folder: string;
+  /** One line a test, as the harness prints them. */
+  lines: string[];
+  /** Each test's verdict. */
+  verdicts: { id: string; pass: boolean; why: string }[];
+  /** The real time the run took, start to verdict, and the virtual time it spanned. */
+  realMs: number;
+  virtualMs: number;
+  simulation: Simulation;
+  joined: Joined;
+}
+
+/** The world for a baseline: its folder in the state folder's `sim/worlds/`, named for both commits. */
+export function worldFor(baseline: SimBaseline): string {
+  return join(WORLDS, `${baseline.baselineCommit.slice(0, 8)}-${appCommit(baseline).slice(0, 7)}`);
+}
+
+function appCommit(baseline: SimBaseline): string {
+  return execGit(baseline.app, ['rev-parse', 'HEAD']);
+}
+
+const execGit = (cwd: string, args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+
+/** Runs a factory campaign of the tests named, to their verdicts. The caller stops `simulation` after. */
+export async function runFactory(options: CampaignOptions): Promise<CampaignResult> {
+  const began = realNow();
+  const tests = options.only.map((id) => {
+    const test = TESTS.find((t) => t.id === id);
+    if (!test) throw new Error(`No test ${id} in the catalogue.`);
+    if (test.campaign !== 'factory') throw new Error(`Test ${id} is not the factory's.`);
+    if (test.proof !== 'both') throw new Error(`Test ${id} is proven by the harness alone: ${test.proof.harness}`);
+    return test;
+  });
+  const say = options.say ?? (() => {});
+  const baseline = options.baseline ?? simBaseline();
+  const worldDir = options.world ?? worldFor(baseline);
+  const stateKeys = new Map([
+    [SCRATCH.factory, randomBytes(32)],
+    [SCRATCH.app, randomBytes(32)],
+  ]);
+  const joining = joinParts({
+    world: (clock) => World.load(worldDir, clock),
+    stateKeys,
+    contentSeenDaysAgo: 14,
+  });
+  const start = World.load(worldDir, { now: () => 0 }).data.recordedAt;
+  const simulation = await Simulation.start({
+    parts: joining.parts,
+    start,
+    baseline: { factory: baseline.factory, app: baseline.app },
+    productRoot: baseline.productRoot,
+    store: options.store,
+    level: 'guarded',
+    line: 'running',
+    stateKeys,
+    pinWatchOnly: '',
+    ...(options.checks ? { checks: options.checks } : {}),
+  });
+  const joined = joining.joined();
+  const repo = SCRATCH.factory;
+  const iso = () => new Date(simulation.clock.now()).toISOString();
+  const state: State = {
+    id: `sim-${iso().replace(/[-:]/g, '').slice(0, 13)}Z-factory`,
+    campaign: 'factory',
+    only: options.only,
+    limitMin: options.limitMin ?? 120,
+    flags: [],
+    seen: {},
+    held: { at: iso() },
+  };
+  const watch = observer(simulation.reader);
+
+  // The reset's push of the baseline, which starts the scan with no state.
+  const main = await simulation.reader.main(repo);
+  const parent = await simulation.reader.api<{ parents: { sha: string }[] }>(repo, `commits/${main}`);
+  state.resetAt = iso();
+  state.reset = { startedAt: iso(), before: parent.parents[0]?.sha ?? main, after: main };
+  joined.pushBaseline(repo);
+  const first = await awaitScan(simulation, joined, repo, (r) => r.event === 'push');
+  say(`scan ${first.id}, the baseline's push's, with no state: ${first.moves?.length ?? 'no'} moves`);
+  if (!first.moves) say(describeRun(joined, first.id));
+
+  const needed = [...new Set(tests.flatMap((t) => [...t.moves, ...(t.needs ?? [])]))];
+  if (notListed(needed, fileOf(first)).length) {
+    state.scan0 = first;
+    const before = new Set(joined.runsOf(repo, 'vulnerabilities.yml').map((r) => r.id));
+    await simulation.dispatchScan(repo);
+    state.scan1 = await awaitScan(
+      simulation,
+      joined,
+      repo,
+      (r) => r.event === 'workflow_dispatch' && !before.has(r.id),
+    );
+    say(`scan ${state.scan1.id}, dispatched, reading the state the first left: ${state.scan1.moves?.length} moves`);
+    if (!state.scan1.moves) say(describeRun(joined, state.scan1.id));
+  } else state.scan1 = first;
+  const lacking = notListed(needed, fileOf(state.scan1));
+  if (lacking.length) say(`scan ${state.scan1.id} lacks the move of ${lacking.join(', ')}`);
+
+  // The pin watch given the run's moves, and started again so it reads the scan now.
+  simulation.worker.watchOnly(pinWatchNames(tests).join(','));
+  await simulation.kick();
+  state.held = { at: state.held?.at ?? iso(), released: iso() };
+  state.startedAt = iso();
+  say(`the clock starts at scan ${state.scan1.id}, ${state.scan1.createdAt}`);
+
+  // The watch: nobody touches anything until each test is done, or the limit.
+  const deadline = Date.parse(state.scan1.createdAt) + state.limitMin * MINUTE;
+  const mustHold = (t: Test) => Boolean(t.mustNot || t.major);
+  const done = (t: Test, waits: Map<string, string>) => {
+    const seen = state.seen[t.id];
+    if (mustHold(t)) return decidedHeld(state, t, waits);
+    if (t.issue)
+      return (
+        verdictSoFar(state, t) &&
+        seen?.issuedAt !== undefined &&
+        simulation.clock.now() - Date.parse(seen.issuedAt) >= 5 * MINUTE
+      );
+    return Boolean(seen?.deployedAt);
+  };
+  for (;;) {
+    await watch.observe(state, tests);
+    const waits = workerWaits(simulation.reader.workerLog('github'));
+    if (tests.every((t) => done(t, waits)) || simulation.clock.now() >= deadline) break;
+    await simulation.advance(LOOK_MS);
+  }
+  state.watchedUntil = iso();
+  say(`watched until ${state.watchedUntil}`);
+
+  // The scan that confirms the merges: the newest on a commit that holds them all, or one dispatched.
+  const merges = tests
+    .filter((t) => !t.mustNot)
+    .flatMap((t) => (state.seen[t.id]?.pulls ?? []).map((p) => p.mergeCommit ?? ''))
+    .filter(Boolean);
+  if (merges.length) state.scan2 = await confirmingScan(simulation, joined, repo, state, merges);
+
+  await watch.observe(state, tests, true);
+  const since = Date.parse(state.scan1.createdAt);
+  const { errors, errorAt } = simulation.reader.errorLines(since);
+  state.clean = { errors, errorAt, unhealthy: [], restarted: [] };
+  state.done = true;
+
+  const verdicts = tests.map((t) => ({ id: t.id, ...verdict(state, t, simulation.clock.now()) }));
+  const lines = tests.map((t, i) => {
+    const v = verdicts[i] as { pass: boolean; why: string; mark?: string };
+    return printed({ id: t.id, mark: markOf(v), title: t.title, why: v.why });
+  });
+  const result: CampaignResult = {
+    state,
+    folder: join(RUNS, state.id),
+    lines,
+    verdicts: verdicts.map((v) => ({ id: v.id, pass: v.pass, why: v.why })),
+    realMs: realNow() - began,
+    virtualMs: simulation.clock.now() - start,
+    simulation,
+    joined,
+  };
+  keep(result);
+  return result;
+}
+
+/** Where the simulation keeps its runs, beside the harness's: the state folder's `sim/runs/`. */
+export const RUNS = join(STATE, 'sim', 'runs');
+
+/** The run's lines with how long it took, as a scenario prints them. */
+export function summary(result: CampaignResult): string {
+  return [
+    ...result.lines,
+    `real time ${(result.realMs / 60_000).toFixed(1)} min, virtual ${(result.virtualMs / 3_600_000).toFixed(1)} h; kept in ${result.folder}`,
+  ].join('\n');
+}
+
+/** Keeps a run: its lines, its state as the harness keeps one, and every workflow run's account and the workers' logs. */
+function keep(result: CampaignResult): void {
+  mkdirSync(result.folder, { recursive: true });
+  writeFileSync(join(result.folder, 'verdicts.txt'), `${summary(result)}\n`);
+  writeFileSync(join(result.folder, 'state.json'), `${JSON.stringify(result.state, null, 2)}\n`);
+  const out: string[] = [];
+  for (const run of result.joined.runner.runs()) {
+    out.push(
+      `=== run ${run.id} ${run.workflow} ${run.event} ${run.headSha.slice(0, 7)}: ${run.conclusion ?? 'running'}`,
+    );
+    for (const job of run.jobs) {
+      out.push(`--- ${job.name}: ${job.conclusion}${job.stubbed ? ' (stubbed)' : ''}`);
+      if (!job.stubbed) out.push(job.log);
+    }
+  }
+  writeFileSync(join(result.folder, 'runs.log'), `${out.join('\n')}\n`);
+  writeFileSync(
+    join(result.folder, 'workers.log'),
+    `${result.simulation.logs.lines.map((l) => JSON.stringify(l)).join('\n')}\n`,
+  );
+}
+
+/** The names the pin watch is told, as the harness writes `PIN_WATCH_ONLY`: each test's moves and those it needs. */
+function pinWatchNames(tests: Test[]): string[] {
+  return [...new Set(tests.flatMap((t) => [...t.moves, ...(t.needs ?? []), ...(t.alsoTakes ?? [])]))];
+}
+
+type RunOf = ReturnType<Joined['runsOf']>[number];
+
+/** Waits for a scan of `main` the predicate picks to finish, and reads it as the harness's `awaitScan` does. */
+async function awaitScan(
+  simulation: Simulation,
+  joined: Joined,
+  repo: string,
+  pick: (run: RunOf) => boolean,
+): Promise<Scan> {
+  const found = () => joined.runsOf(repo, 'vulnerabilities.yml').find((r) => pick(r) && r.event !== 'pull_request');
+  const result = await simulation.run(() => Boolean(found()?.conclusion), SCAN_LIMIT_MS);
+  const run = found();
+  if (!result.reached || !run)
+    throw new Error(
+      `No scan of ${repo} finished within ${SCAN_LIMIT_MS / MINUTE} virtual minutes: ${run ? `run ${run.id} is still going` : 'none started'}`,
+    );
+  return scanOf(simulation, joined, repo, run.id);
+}
+
+/** A finished scan, with what its `moves.json` lists and says waits. */
+async function scanOf(simulation: Simulation, joined: Joined, repo: string, id: number): Promise<Scan> {
+  const run = await simulation.reader.firstPage<{ created_at: string; conclusion: string }>(repo, `actions/runs/${id}`);
+  const scan: Scan = { id, createdAt: run.created_at, conclusion: run.conclusion };
+  const text = joined.artifactText(repo, id, 'moves', 'moves.json');
+  if (text) {
+    const file = JSON.parse(text) as { moves?: Scan['moves']; waiting?: unknown };
+    if (file.moves) scan.moves = file.moves;
+    scan.waiting = file.waiting;
+  }
+  return scan;
+}
+
+/**
+ * The scan that confirms the run's merges (the harness's `confirmingScan`): the newest finished scan of `main` on a
+ * commit that holds every merge and left a `moves.json`, waiting for one under way, dispatching one where none is.
+ */
+async function confirmingScan(
+  simulation: Simulation,
+  joined: Joined,
+  repo: string,
+  state: State,
+  merges: string[],
+): Promise<Scan | undefined> {
+  const spent = new Set<number>();
+  const past = new Map<string, boolean>();
+  for (let tries = 0; tries < 6; tries++) {
+    const runs: (ScanRun & { holds: boolean })[] = [];
+    for (const r of joined.runsOf(repo, 'vulnerabilities.yml')) {
+      if (r.id === state.scan1?.id || r.id === state.scan0?.id || r.event === 'pull_request') continue;
+      const holds = await allPast(simulation, repo, merges, r.headSha, past);
+      runs.push({
+        id: r.id,
+        event: r.event,
+        status: r.conclusion ? 'completed' : 'in_progress',
+        conclusion: r.conclusion ?? null,
+        headSha: r.headSha,
+        // A run's id grows with the time it was made, which is all the pick orders by.
+        createdAt: String(r.id).padStart(12, '0'),
+        holds,
+      });
+    }
+    const pick = pickScan(runs, (sha) => runs.find((r) => r.headSha === sha)?.holds ?? false, spent);
+    if ('dispatch' in pick) {
+      await simulation.dispatchScan(repo);
+      await simulation.run(() => false, 0);
+      continue;
+    }
+    const id = 'wait' in pick ? pick.wait.id : pick.use.id;
+    const scan = await awaitScan(simulation, joined, repo, (r) => r.id === id);
+    if (scan.moves) return scan;
+    spent.add(id);
+  }
+  return undefined;
+}
+
+async function allPast(
+  simulation: Simulation,
+  repo: string,
+  merges: string[],
+  head: string,
+  known: Map<string, boolean>,
+): Promise<boolean> {
+  for (const merge of merges) {
+    const key = `${merge} ${head}`;
+    if (!known.has(key)) known.set(key, await simulation.reader.past(repo, merge, head));
+    if (!known.get(key)) return false;
+  }
+  return true;
+}
+
+/** What a run did, job by job, with the end of each failed job's log: what a scenario says of a scan that left no moves. */
+export function describeRun(joined: Joined, id: number): string {
+  const run = joined.runner.run(id);
+  if (!run) return `run ${id}: the runner has no such run`;
+  const lines = [`run ${id} (${run.workflow}, ${run.event}): ${run.conclusion ?? 'running'}`];
+  for (const job of run.jobs) {
+    lines.push(`  ${job.name}: ${job.conclusion}${job.stubbed ? ' (stubbed)' : ''}`);
+    if (job.conclusion !== 'failure') continue;
+    const failed = job.steps.find((step) => step.outcome === 'failure');
+    if (failed) lines.push(`    failed at: ${failed.name}`);
+    lines.push(
+      ...job.log
+        .split('\n')
+        .slice(-40)
+        .map((line) => `    | ${line}`),
+    );
+  }
+  return lines.join('\n');
+}

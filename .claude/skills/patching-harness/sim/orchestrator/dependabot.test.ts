@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { VirtualClock } from './clock.ts';
-import { Dependabot, type DependabotPull, imageEdit, LOOK_MS, workflowPinsEdit } from './dependabot.ts';
+import { Dependabot, type DependabotPull, imageEdit, LOOK_MS, patchEdit, workflowPinsEdit } from './dependabot.ts';
 import { refOf, show } from './git.ts';
 import { EventLoop } from './loop.ts';
 import { FakeGitHub } from './testing/fake-github.ts';
@@ -37,6 +37,29 @@ describe("Dependabot's edits", () => {
       '.github/workflows/check.yml': 'jobs:\n  x:\n    uses: actions/checkout@v7\n',
     };
     expect(edit(tree(files))).toEqual({ '.github/workflows/gates.yml': pinned(sha('b')) });
+  });
+
+  it('makes a diff of main’s files, as git applies it, and refuses one that no longer applies', () => {
+    const was = pinned(sha('a'));
+    const lines = was.split('\n');
+    const diff = [
+      'diff --git a/.github/workflows/gates.yml b/.github/workflows/gates.yml',
+      '--- a/.github/workflows/gates.yml',
+      '+++ b/.github/workflows/gates.yml',
+      '@@ -1,5 +1,5 @@',
+      ` ${lines[0]}`,
+      ` ${lines[1]}`,
+      `-${lines[2]}`,
+      `+${lines[2]?.replace(sha('a'), sha('c'))}`,
+      ` ${lines[3]}`,
+      ` ${lines[4]}`,
+      '',
+    ].join('\n');
+    const edit = patchEdit(diff);
+    const moved = was.replace(sha('a'), sha('c'));
+    expect(edit(tree({ '.github/workflows/gates.yml': was }))).toEqual({ '.github/workflows/gates.yml': moved });
+    expect(() => edit(tree({ '.github/workflows/gates.yml': pinned(sha('b')) }))).toThrow(/does not apply to main/);
+    expect(() => edit(tree({}))).toThrow(/which main does not have/);
   });
 });
 

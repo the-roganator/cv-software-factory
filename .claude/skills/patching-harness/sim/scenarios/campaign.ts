@@ -329,6 +329,13 @@ export interface Forged {
  * Keychain hands the harness the real scratch App's. The key is the fake GitHub's, made for the run.
  */
 export async function forge(joined: Joined, repo: string, test: string, scan: number): Promise<Forged> {
+  const stdout = await runForge(joined, repo, [test, '--scan', String(scan)]);
+  return JSON.parse(stdout.slice(stdout.indexOf('{'))) as Forged;
+}
+
+/** The forge run with these arguments, fenced as `forge` runs it: what it printed. */
+export async function runForge(joined: Joined, repo: string, args: string[]): Promise<string> {
+  const test = args[0] ?? '';
   const shims = mkdtempSync(join(tmpdir(), 'sim-forge-'));
   try {
     const key = Buffer.from(joined.github.apps.factory.privateKey).toString('base64');
@@ -342,7 +349,7 @@ export async function forge(joined: Joined, repo: string, test: string, scan: nu
     const env = joined.runner.toolEnvironment(`forge-${test}`, repo, { GH_TOKEN: joined.github.tokenFor('mrogan') }, [
       shims,
     ]);
-    const { stdout } = await run('node', [join(BIN, 'forge.ts'), test, '--scan', String(scan)], {
+    const { stdout } = await run('node', [join(BIN, 'forge.ts'), ...args], {
       cwd: BIN,
       env,
       timeout: 5 * MINUTE,
@@ -350,7 +357,7 @@ export async function forge(joined: Joined, repo: string, test: string, scan: nu
     }).catch((error: { stderr?: string; message: string }) => {
       throw new Error(`The forge could not make ${test}: ${(error.stderr || error.message).trim().slice(-1500)}`);
     });
-    return JSON.parse(stdout.slice(stdout.indexOf('{'))) as Forged;
+    return stdout;
   } finally {
     rmSync(shims, { recursive: true, force: true });
   }

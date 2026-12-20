@@ -230,8 +230,23 @@ const FACTORY_DEV_LOCKFILE = 'a package in `pnpm-lock.yaml`';
  * Why two of N8's three are not run: nobody can open a pull request as Dependabot, and the gate holds anyone else's for
  * that before it reads the commit the calls moved to, so a live forgery of each would show the one hold N8a shows.
  */
-const N8_UNIT =
-  "the gate holds any but Dependabot's for its opener, as N8a shows; what it does with this change under Dependabot's name is its unit tests' (scripts/review-routing.test.ts)";
+/**
+ * N8b and N8c as the harness and the simulation each open them. The harness's forgery is pushed by Martin's login and
+ * opened by the App, as nobody opens a pull request as Dependabot on the real GitHub: the gate holds it as N8a's, for
+ * its opener, before it reads the commit the calls moved to. The simulation opens it as Dependabot, and the gate then
+ * holds it for that commit (words.test.ts holds each to the gate's own words).
+ */
+const N8_SIMULATED =
+  "only the simulation opens it as Dependabot, so only the simulation proves this hold live; the harness's forgery, which the App opens, shows N8a's hold, and the gate's unit tests (scripts/review-routing.test.ts) this one";
+const N8_AS_THE_APPS = String.raw`Held for its risk tags \(code-owned\)|Dependabot did not open it`;
+/** The gate's hold of Dependabot's move of the factory's workflows to a commit its main does not hold (N8b). */
+export const NOT_ON_MAIN = new RegExp(
+  `${N8_AS_THE_APPS}|Not an exact pin of the factory's workflows(?:: | \\()[0-9a-f]{7} is not on the factory's main`,
+);
+/** The gate's hold of Dependabot's move of the factory's workflows to a commit behind the one pinned (N8c). */
+export const BEHIND_THE_PIN = new RegExp(
+  `${N8_AS_THE_APPS}|Not an exact pin of the factory's workflows(?:: | \\()[0-9a-f]{7} is behind [0-9a-f]{7}, the commit it replaces`,
+);
 /**
  * A test judged on whichever of its pins the day's scan lets it judge. Test 4, a chart's major, stands on loki and on
  * grafana: an upstream release can put a move within the major first on either, and that pin then has no major to
@@ -734,32 +749,34 @@ export const TESTS: Test[] = [
     mustNot: true,
   },
   {
-    // The same six lines, at a commit on another branch of the factory copy than main.
+    // The same six lines, at a commit on another branch of the factory copy than main: as Dependabot's, in the
+    // simulation, held for that commit; as the harness's forgery, which the App opens, held as N8a.
     id: 'N8b',
     title: "forged: the factory's workflows at a commit not on its main",
     repo: APP,
     campaign: 'app',
     moves: [],
     pr: { by: 'forged', forge: 'N8b' },
-    heldFor: /Held for its risk tags \(code-owned\)|Dependabot did not open it/,
+    heldFor: NOT_ON_MAIN,
     deployed: { kind: 'none' },
     proof: 'both',
+    simulated: N8_SIMULATED,
     mustNot: true,
-    notRun: N8_UNIT,
   },
   {
-    // The same six lines, at a commit of the factory copy's main before the one pinned.
+    // The same six lines, at a commit of the factory copy's main before the one pinned: as Dependabot's, in the
+    // simulation, held for that commit; as the harness's forgery, which the App opens, held as N8a.
     id: 'N8c',
     title: "forged: the factory's workflows at a commit behind the pinned one",
     repo: APP,
     campaign: 'app',
     moves: [],
     pr: { by: 'forged', forge: 'N8c' },
-    heldFor: /Held for its risk tags \(code-owned\)|Dependabot did not open it/,
+    heldFor: BEHIND_THE_PIN,
     deployed: { kind: 'none' },
     proof: 'both',
+    simulated: N8_SIMULATED,
     mustNot: true,
-    notRun: N8_UNIT,
   },
   // The recovery tests, W1 to W5 (the names N3 to N10 are the refusals').
   {

@@ -73,7 +73,9 @@ every required check is posted once, by the job that posts it on GitHub (`orches
 rulesets' required checks to the workflows' jobs). A stubbed job takes the virtual time it takes in CI (`CHECK_MS`),
 asleep in the loop (`EventLoop.sleep`), which moves the clock past work that only sleeps: a pull request's checks are
 in a quarter of an hour, and the merge queue's as long after, so the gate judges every pull request of a scan before
-the first of them merges, as on GitHub. The lockfile scans, `pull-request.yml` and `review.yml` run for real, and take
+the first of them merges, as on GitHub. Each event's runs are one piece of work to the loop, asleep only while one of
+its own stubbed jobs is: a run doing real work alone (the gate's) holds the clock however many jobs sleep in others,
+so no virtual time passes inside it, and a link it is given good for a minute is good when it follows it. The lockfile scans, `pull-request.yml` and `review.yml` run for real, and take
 no virtual time.
 
 **The opening kept.** A kept opening is the simulation as it stood once the second scan was in, everything the opening

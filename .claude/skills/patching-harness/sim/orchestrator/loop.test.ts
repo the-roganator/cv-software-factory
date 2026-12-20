@@ -235,7 +235,7 @@ describe('the event loop', () => {
     expect(seen).toEqual(['the gate ends 1', 'worker 2', 'worker 3']);
   });
 
-  it('moves the clock while a run’s real job runs beside its own stubbed job asleep', async () => {
+  it('moves the clock while a run’s real job runs beside its own stubbed job asleep, the two not forked', async () => {
     const loop = loopAt();
     const seen: string[] = [];
     let done = false;
@@ -253,6 +253,69 @@ describe('the event loop', () => {
     loop.every(MINUTE, 'the worker', () => void seen.push(`worker ${done ? 'after' : 'during'}`), T0 + 2 * MINUTE);
     await loop.advance(2 * MINUTE);
     expect(seen).toEqual(['worker during']);
+  });
+
+  /** A run as the runner makes one: two jobs forked side by side, one stubbed and asleep, one doing `realMs` of real work. */
+  const runWithTwoJobs = (loop: EventLoop, seen: string[], realMs: number) =>
+    loop.trackRun('a pull request', () =>
+      loop.wait(
+        Promise.all([
+          loop.fork(() => loop.sleep(9 * MINUTE, 'the stubbed job')),
+          loop.fork(
+            () =>
+              new Promise<void>((resolve) =>
+                setTimeout(() => {
+                  seen.push(`the real job ends ${(loop.clock.now() - T0) / MINUTE}`);
+                  resolve();
+                }, realMs),
+              ),
+          ),
+        ]),
+      ),
+    );
+
+  it('holds the clock while a forked real job runs beside a stubbed job of the same run asleep', async () => {
+    const loop = loopAt();
+    const seen: string[] = [];
+    loop.after(MINUTE, 'a push', () => void runWithTwoJobs(loop, seen, 50));
+    loop.every(
+      MINUTE,
+      'the worker',
+      () => void seen.push(`worker ${(loop.clock.now() - T0) / MINUTE}`),
+      T0 + 2 * MINUTE,
+    );
+    await loop.advance(3 * MINUTE);
+    expect(seen).toEqual(['the real job ends 1', 'worker 2', 'worker 3']);
+  });
+
+  it('gives the same timeline however long the real work beside a sleep takes', async () => {
+    const timeline = async (realMs: number) => {
+      const loop = loopAt();
+      const seen: string[] = [];
+      loop.after(MINUTE, 'a push', () => {
+        void runWithTwoJobs(loop, seen, realMs).then(() => seen.push(`run ends ${(loop.clock.now() - T0) / MINUTE}`));
+      });
+      loop.every(4 * MINUTE, 'the worker', () => void seen.push(`worker ${(loop.clock.now() - T0) / MINUTE}`));
+      await loop.advance(12 * MINUTE);
+      return seen;
+    };
+    const quick = await timeline(1);
+    expect(quick).toEqual(['worker 0', 'the real job ends 1', 'worker 4', 'worker 8', 'run ends 10', 'worker 12']);
+    expect(await timeline(150)).toEqual(quick);
+  });
+
+  it('moves the clock past a run waiting its turn behind one asleep', async () => {
+    const loop = loopAt();
+    const seen: string[] = [];
+    loop.after(MINUTE, 'two runs in one concurrency group', () => {
+      const first = loop.trackRun('the first', () => loop.sleep(5 * MINUTE, 'its stubbed job'));
+      void loop.trackRun('the second, waiting its turn', async () => {
+        await loop.wait(first);
+        seen.push(`the second starts ${(loop.clock.now() - T0) / MINUTE}`);
+      });
+    });
+    await loop.advance(HOUR);
+    expect(seen).toEqual(['the second starts 6']);
   });
 
   it('stops on an act that throws, or work that fails, naming it', async () => {

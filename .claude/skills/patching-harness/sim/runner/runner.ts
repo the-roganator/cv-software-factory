@@ -65,7 +65,21 @@ export interface RunnerOptions {
   toolPaths?: string[];
   /** Where the runner says what it does, a line at a time; nowhere when not given. */
   log?: (line: string) => void;
+  /**
+   * How it says which of its work runs side by side, for a clock that moves only while none of it is awake (the
+   * orchestrator's loop): each of an event's runs, each of a run's jobs and each combination of a matrix is forked,
+   * and each wait on them, or on a turn in a concurrency group, is a wait. Plain promises when not given.
+   */
+  strands?: Strands;
 }
+
+/** Work run side by side, as the runner tells its clock (`RunnerOptions.strands`). */
+export interface Strands {
+  fork<T>(work: () => Promise<T>): Promise<T>;
+  wait<T>(other: Promise<T>): Promise<T>;
+}
+
+const PLAIN: Strands = { fork: (work) => work(), wait: (other) => other };
 
 export type Conclusion = 'success' | 'failure' | 'cancelled' | 'skipped';
 
@@ -200,6 +214,7 @@ export class Runner {
   private readonly stubbed: StubRule[];
   private readonly toolPaths: string[];
   private readonly concurrency = new Concurrency();
+  private readonly strands: Strands;
   private readonly details = new Map<number, RunDetail>();
   private readonly active = new Map<number, Run>();
   private readonly calls = new Map<string, Promise<Resolved | string>>();
@@ -216,6 +231,7 @@ export class Runner {
     this.stubbed = options.stubbed ?? STUBBED;
     this.toolPaths = options.toolPaths ?? macTools();
     this.say = options.log ?? (() => {});
+    this.strands = options.strands ?? PLAIN;
     this.hosts = options.hosts ?? new Map();
     this.gateway = new Gateway();
     this.registerHosts();
@@ -337,9 +353,9 @@ export class Runner {
       const workflow = readWorkflow(file, text);
       if (!starts(workflow, found)) continue;
       assertSupported(workflow, this.stubbed);
-      runs.push(this.startRun(workflow, found));
+      runs.push(this.strands.fork(() => this.startRun(workflow, found)));
     }
-    return Promise.all(runs);
+    return this.strands.wait(Promise.all(runs));
   }
 
   /** The folder holding every `owner/name.git`, from where the fake GitHub keeps a repository it holds. */
@@ -402,7 +418,7 @@ export class Runner {
         workflow.concurrency.cancelInProgress,
         scope(workflow.concurrency.cancelInProgress.where),
       );
-      release = await this.concurrency.acquire(`${repo}\n${group}`, cancel, (why) => run.cancel(why), run.detail.id);
+      release = await this.acquire(`${repo}\n${group}`, cancel, (why) => run.cancel(why), run.detail.id);
       if (!release) {
         this.say(`${repo} ${workflow.file} #${record.id}: ${run.cancelledWhy ?? 'replaced'}`);
         detail.conclusion = 'cancelled';
@@ -521,6 +537,11 @@ export class Runner {
     return got === true || got === 'true';
   }
 
+  /** A turn in a concurrency group, which another run may hold meanwhile: a wait on it (`Concurrency.acquire`). */
+  private acquire(...args: Parameters<Concurrency['acquire']>): ReturnType<Concurrency['acquire']> {
+    return this.strands.wait(this.concurrency.acquire(...args));
+  }
+
   /** A level's jobs, each started once its needs are done, side by side as GitHub runs them. */
   private async runJobs(run: Run, level: Level): Promise<Map<string, Result>> {
     const results = new Map<string, Result>();
@@ -532,15 +553,17 @@ export class Runner {
           waiting.delete(id);
           running.set(
             id,
-            this.runJob(run, level, job, results).then((result) => {
-              results.set(id, result);
-              running.delete(id);
-            }),
+            this.strands
+              .fork(() => this.runJob(run, level, job, results))
+              .then((result) => {
+                results.set(id, result);
+                running.delete(id);
+              }),
           );
         }
       }
       if (running.size === 0) break;
-      await Promise.race(running.values());
+      await this.strands.wait(Promise.race(running.values()));
     }
     return results;
   }
@@ -614,7 +637,9 @@ export class Runner {
       if (failFast && result.result === 'failure' && combination) siblings.abort('a sibling of the matrix failed');
       return result;
     };
-    const all = await Promise.all(combinations.map((combination, index) => one(combination, index)));
+    const all = await this.strands.wait(
+      Promise.all(combinations.map((combination, index) => this.strands.fork(() => one(combination, index)))),
+    );
     const outputs = Object.assign({}, ...all.map((result) => result.outputs)) as Record<string, string>;
     const conclusions = all.map((result) => result.result);
     const result: Conclusion = conclusions.includes('failure')
@@ -700,12 +725,7 @@ export class Runner {
       if (job.concurrency) {
         const group = interpolate(job.concurrency.group.value, scope(job.concurrency.group.where));
         const cancel = this.truth(job.concurrency.cancelInProgress, scope(job.concurrency.cancelInProgress.where));
-        release = await this.concurrency.acquire(
-          `${repo}\n${group}`,
-          cancel,
-          (why) => cancelJob.abort(why),
-          run.detail.id,
-        );
+        release = await this.acquire(`${repo}\n${group}`, cancel, (why) => cancelJob.abort(why), run.detail.id);
         if (!release) {
           const created = this.github.createJob(run.detail.id, given.name);
           const why = String(cancelJob.signal.reason ?? 'replaced in its concurrency group');
@@ -996,7 +1016,7 @@ export class Runner {
       const innerScope: Scope = { contexts: { github, inputs, vars }, where: called.concurrency.group.where };
       const group = interpolate(called.concurrency.group.value, innerScope);
       const cancel = this.truth(called.concurrency.cancelInProgress, innerScope);
-      release = await this.concurrency.acquire(`${repo}\n${group}`, cancel, (why) => run.cancel(why), run.detail.id);
+      release = await this.acquire(`${repo}\n${group}`, cancel, (why) => run.cancel(why), run.detail.id);
       if (!release) return { result: 'cancelled', outputs: {} };
     }
     try {

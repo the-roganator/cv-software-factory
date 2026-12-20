@@ -10,7 +10,9 @@
  * on that delay (a stubbed job, `sleep`) does nothing real meanwhile: once every piece of work in flight is either
  * ended or so asleep, the clock moves on, as it would while GitHub's runners ran those jobs. A piece started by
  * `trackRun` is asleep only while a sleep of its own is: one doing real work alone (a gate's run) holds the clock
- * however many sleep in other pieces. A piece given as a promise (`track`), whose sleeps the loop cannot tell from
+ * however many sleep in other pieces. Where a piece runs work side by side (a run's jobs, as the runner says with
+ * `fork` and `wait`), it counts each strand of it awake until that strand sleeps, waits on others or ends, so a stubbed
+ * job asleep beside a real job of the same run (a pull request's checks beside its lockfile scan) holds the clock too. A piece given as a promise (`track`), whose sleeps the loop cannot tell from
  * another's, is asleep while there are as many sleeps as such pieces.
  *
  * Two things at one time run in the order they were put in. An act that throws is a fault of the simulation, not of
@@ -76,7 +78,10 @@ export class EventLoop {
   readonly clock: VirtualClock;
   readonly #queue: Entry[] = [];
   readonly #inFlight = new Map<number, { name: string; work: Promise<unknown> }>();
-  /** The pieces started by `trackRun`, by id, each with how many of its own sleeps wait for the clock. */
+  /**
+   * The pieces started by `trackRun`, by id, each with how many of its strands are awake: one as it starts, one more for
+   * each `fork`, one fewer for each of its sleeps and waits. It is asleep at none.
+   */
   readonly #own = new Map<number, number>();
   /** Which piece the work running now belongs to, for a sleep to count against it. */
   readonly #piece = new AsyncLocalStorage<number>();
@@ -160,7 +165,7 @@ export class EventLoop {
    */
   trackRun<T>(name: string, start: () => Promise<T>): Promise<T> {
     const id = this.#work;
-    this.#own.set(id, 0);
+    this.#own.set(id, 1);
     const work = this.#piece.run(id, start);
     const tracked = this.track(name, work);
     void this.#inFlight.get(id)?.work.finally(() => this.#own.delete(id));
@@ -227,7 +232,7 @@ export class EventLoop {
    */
   #asleep(): boolean {
     if (!this.#inFlight.size) return true;
-    for (const [id] of this.#inFlight) if (this.#own.get(id) === 0) return false;
+    for (const [id] of this.#inFlight) if ((this.#own.get(id) ?? 0) > 0) return false;
     let given = 0;
     for (const [id] of this.#inFlight) if (!this.#own.has(id)) given++;
     return this.#sleeping >= given;
@@ -242,15 +247,49 @@ export class EventLoop {
     const piece = this.#piece.getStore();
     const own = piece !== undefined && this.#own.has(piece) ? piece : undefined;
     this.#sleeping++;
-    if (own !== undefined) this.#own.set(own, (this.#own.get(own) ?? 0) + 1);
+    if (own !== undefined) this.#own.set(own, (this.#own.get(own) ?? 0) - 1);
     this.#changed();
     return new Promise<void>((resolve) => {
       this.after(ms, name, () => {
         this.#sleeping--;
-        if (own !== undefined && this.#own.has(own)) this.#own.set(own, (this.#own.get(own) ?? 1) - 1);
+        if (own !== undefined && this.#own.has(own)) this.#own.set(own, (this.#own.get(own) ?? 0) + 1);
         resolve();
       });
     });
+  }
+
+  /**
+   * Runs `work` beside other work of the same piece of `trackRun`'s (a run's job beside its others): a strand of its
+   * own, awake until it ends but while it sleeps or waits. Outside such a piece, `work` as it is.
+   */
+  async fork<T>(work: () => Promise<T>): Promise<T> {
+    const piece = this.#strand(1);
+    try {
+      return await work();
+    } finally {
+      if (piece !== undefined) this.#strand(-1, piece);
+    }
+  }
+
+  /** Waits on other work (strands `fork` started, a turn another run holds): the strand that waits is not awake meanwhile. */
+  async wait<T>(other: Promise<T>): Promise<T> {
+    const piece = this.#strand(-1);
+    try {
+      return await other;
+    } finally {
+      if (piece !== undefined) this.#strand(1, piece);
+    }
+  }
+
+  /** One strand more or fewer awake in a piece of `trackRun`'s (the one running now by default), and which. */
+  #strand(by: number, piece = this.#piece.getStore()): number | undefined {
+    if (piece === undefined || !this.#own.has(piece)) return undefined;
+    this.#own.set(piece, (this.#own.get(piece) ?? 0) + by);
+    if (by < 0) {
+      this.#quiet = false;
+      this.#changed();
+    }
+    return piece;
   }
 
   /** What is due next, and when: undefined with nothing left. */

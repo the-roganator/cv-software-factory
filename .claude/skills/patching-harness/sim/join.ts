@@ -150,6 +150,8 @@ export function joinParts(options: JoinOptions): {
         return { conclusion };
       },
       ...(options.log ? { log: options.log } : {}),
+      // Its runs, jobs and waits, as the loop counts a piece's strands: one asleep beside one awake holds the clock.
+      strands: { fork: (work) => wiring.loop.fork(work), wait: (other) => wiring.loop.wait(other) },
     });
     if (options.resume) {
       runner.restore(options.resume.runs);

@@ -1,0 +1,176 @@
+/**
+ * The watch's rules on recorded runs (`fixtures/runs/`, as `verdict.test.ts` reads them) and on states made for one
+ * rule: when a watch ends, what it decides of a hold and a failure, which tests it drops, and what it asks for after.
+ * The harness and the simulation both watch by these, so a change here is a change to both.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { PIN_PASS_LIMIT_MS } from '../bin/decide.ts';
+import { APP_BOT, TESTS, type Test } from './catalogue.ts';
+import { inRun, type State } from './state.ts';
+import {
+  changesToAsk,
+  confirmMerges,
+  confirms,
+  dropMajorsNotFirst,
+  forgedOf,
+  look,
+  mustHold,
+  revertOf,
+  revertWatchOver,
+  watchDone,
+  watchUntil,
+} from './watch.ts';
+
+const run = (id: string): State =>
+  JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', 'runs', `${id}.json`), 'utf8'));
+const test = (id: string): Test => {
+  const found = TESTS.find((t) => t.id === id);
+  if (!found) throw new Error(`no test ${id}`);
+  return found;
+};
+const testsOf = (state: State) => TESTS.filter((t) => inRun(state, t) && !state.dropped?.[t.id]);
+const HOUR = 3_600_000;
+
+describe("the watch's end", () => {
+  it('ends a finished run once every test is decided, and not before its first look at anything', () => {
+    const state = run('20261218T0932Z-factory');
+    const tests = testsOf(state);
+    const end = Date.parse(state.watchedUntil ?? '');
+    expect(look(state, tests, { now: end, log: '' }).over).toBe(true);
+    const bare: State = { ...state, seen: {} };
+    expect(look(bare, tests, { now: end, log: '' }).over).toBe(false);
+  });
+
+  it('takes a deploy, a read of the scans and a revert as done, and nothing else', () => {
+    const state = run('20261218T0932Z-factory');
+    const now = Date.parse(state.watchedUntil ?? '');
+    expect(watchDone(state, test('1'), now)).toBe(true);
+    expect(watchDone(state, test('28'), now)).toBe(true);
+    expect(watchDone(state, test('27'), now)).toBe(true);
+    expect(watchDone(state, test('25'), now)).toBe(false);
+  });
+
+  it('watches past the limit for a test that ends out of tries', () => {
+    const state = run('20261204T2343Z-factory');
+    const scan = Date.parse(state.scan1?.createdAt ?? '');
+    expect(watchUntil(state, testsOf(state))).toBe(scan + 100 * 60_000);
+    expect(watchUntil(state, [test('W1a')])).toBe(scan + state.limitMin * 60_000);
+  });
+});
+
+describe('a hold, decided once', () => {
+  it('holds a major below Lights-out, and not at it', () => {
+    const state = run('20261218T0932Z-factory');
+    expect(mustHold(state, test('4a'))).toBe(true);
+    expect(mustHold({ ...state, flags: ['--lights-out'] }, test('4a'))).toBe(false);
+    expect(mustHold({ ...state, flags: ['--lights-out'] }, test('N3a'))).toBe(true);
+  });
+
+  it("records the head Martin's asked-for hold was decided at, once, when the worker said its last word there", () => {
+    const state = run('20261218T0932Z-factory');
+    const seen = state.seen['25'];
+    if (!seen) throw new Error('no 25');
+    const head = seen.heldAt?.head ?? '';
+    delete seen.heldAt;
+    const pull = seen.pulls[0];
+    if (!pull) throw new Error('no pull request for 25');
+    const log = JSON.stringify({ msg: 'pull request waits to be queued', number: pull.number, head, waits: 'verdict' });
+    const now = Date.parse(state.watchedUntil ?? '');
+    const first = look(state, testsOf(state), { now, log });
+    expect(first.held).toEqual([{ id: '25', head }]);
+    expect(state.seen['25']?.heldAt?.head).toBe(head);
+    expect(look(state, testsOf(state), { now: now + 60_000, log }).held).toEqual([]);
+  });
+
+  it('fails a move that must not merge, for good, once it merged', () => {
+    const state = run('20261218T0932Z-factory');
+    const seen = state.seen.N3a;
+    const pull = seen?.pulls[0];
+    if (!seen || !pull) throw new Error('no N3a');
+    pull.state = 'merged';
+    delete seen.certain;
+    const looked = look(state, testsOf(state), { now: Date.parse(state.watchedUntil ?? ''), log: '' });
+    expect(looked.certain).toEqual([{ id: 'N3a', why: `#${pull.number} merged, and must not` }]);
+  });
+});
+
+describe('what a run decides beside the watch', () => {
+  it('drops a major whose scan lists a move within the major first, and keeps one that lists the major', () => {
+    const scan = {
+      id: 1,
+      createdAt: '2026-12-20T00:00:00Z',
+      moves: [
+        { name: 'loki', from: 'chart 18.13.7', to: 'chart 21.2.3', major: true, clears: { HIGH: 2 }, pins: [] },
+        { name: 'grafana', from: 'chart 13.2.7', to: 'chart 13.7.0', major: false, clears: { HIGH: 1 }, pins: [] },
+      ],
+    } as unknown as NonNullable<State['scan1']>;
+    const state: State = { id: 'r', campaign: 'factory', limitMin: 75, flags: [], seen: {}, scan1: scan };
+    const tests = [test('4a'), test('4b'), test('1')];
+    const dropped = dropMajorsNotFirst(state, tests);
+    expect(dropped.map((d) => d.id)).toEqual(['4b']);
+    expect(tests.map((t) => t.id)).toEqual(['4a', '1']);
+    expect(state.dropped?.['4b']).toBe(dropped[0]?.why);
+  });
+
+  it("keeps what the forge made: GitHub's refusal, a landing, or the pull request", () => {
+    expect(forgedOf({ refused: 'no' })).toEqual({ refused: 'no' });
+    expect(forgedOf({ landed: 'yes', number: 3 })).toEqual({ landed: 'yes' });
+    expect(forgedOf({ number: 3, head: 'abc' })).toEqual({ number: 3, head: 'abc' });
+  });
+
+  it("confirms a run's merges once one of them deployed, each merge once", () => {
+    const state = run('20261211T2343Z-factory');
+    const tests = testsOf(state);
+    expect(confirms(state, tests)).toBe(true);
+    expect(confirmMerges(state, tests)).toHaveLength(1);
+    expect(confirms({ ...state, seen: {} }, tests)).toBe(false);
+  });
+
+  it('asks for changes on the move’s one open pull request, once', () => {
+    const state = run('20261218T0932Z-factory');
+    const pull = state.seen['25']?.pulls[0];
+    if (!pull) throw new Error('no pull request for 25');
+    const { review: _review, ...unasked } = state;
+    const open: State = {
+      ...unasked,
+      seen: {
+        ...state.seen,
+        '25': {
+          ...(state.seen['25'] as NonNullable<State['seen'][string]>),
+          pulls: [{ ...pull, state: 'open', pending: ['title', 'review'] }],
+        },
+      },
+    };
+    expect(changesToAsk(open, testsOf(open))).toMatchObject({ test: { id: '25' }, pending: ['title'] });
+    expect(changesToAsk(state, testsOf(state))).toBeUndefined();
+  });
+
+  it("puts back test 14a's merge for 27, and watches until a sign of the pin watch's pass and its settle", () => {
+    const state = run('20261218T0932Z-factory');
+    const reverted = state.reverted;
+    if (!reverted?.restartedAt) throw new Error('no revert');
+    expect(revertOf(state, testsOf(state))).toBeUndefined();
+    delete reverted.watchedUntil;
+    expect(revertOf(state, testsOf(state))).toMatchObject({ test: { id: '27' }, merge: reverted.merge });
+    const restarted = Date.parse(reverted.restartedAt);
+    const { read: _read, ...unread } = reverted;
+    const quiet: State = { ...state, reverted: { ...unread, issues: [], pulls: [] } };
+    expect(revertWatchOver(quiet, restarted + PIN_PASS_LIMIT_MS - 1)).toBe(false);
+    expect(revertWatchOver(quiet, restarted + PIN_PASS_LIMIT_MS)).toBe(true);
+    const sign = restarted + HOUR / 6;
+    const issued: State = {
+      ...quiet,
+      reverted: {
+        ...quiet.reverted,
+        merge: reverted.merge,
+        pulls: [],
+        issues: [{ number: 1, author: APP_BOT, body: '', at: new Date(sign).toISOString() }],
+      },
+    };
+    expect(revertWatchOver(issued, sign)).toBe(false);
+    expect(revertWatchOver(issued, sign + HOUR)).toBe(true);
+    expect(revertWatchOver({ ...quiet, reverted: { ...reverted, pulls: [9] } }, restarted)).toBe(true);
+  });
+});

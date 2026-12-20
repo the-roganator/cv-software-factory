@@ -7,9 +7,10 @@
  * touches anything: the run watches until each test is done (deployed, held for good, or an issue with no pull
  * request beside it), reads the next scan on a commit that holds every merge, and judges each test.
  *
- * What it observes and how it judges are the core's, the harness's own (`../../core/`): `observe` through the
- * simulation's `Reader`, then `verdict`, into the same `State` and the same lines. The parts of the harness's run loop
- * a test here needs are written again below, from the same decisions (`../../bin/decide.ts`).
+ * What it observes, how it watches and how it judges are the core's, the harness's own (`../../core/`): `observe`
+ * through the simulation's `Reader`, the watch's rules (`watch.ts`: when a test is decided, a hold decided once, a
+ * major dropped, the scans that confirm), then `verdict`, into the same `State` and the same lines. What it does on
+ * them (a scan dispatched, Martin's review posted, the clock moved on) is the simulation's.
  */
 import { execFile, execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -18,12 +19,24 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Database } from '../../../../../packages/store/test/postgres.ts';
-import { majorNotFirst, markOf, moveFits, notListed, pickScan, type ScanRun } from '../../bin/decide.ts';
+import { markOf, notListed, pickScan, type ScanRun } from '../../bin/decide.ts';
 import { BIN, STATE } from '../../bin/paths.ts';
-import { TESTS, type Test } from '../../core/catalogue.ts';
+import { TESTS } from '../../core/catalogue.ts';
 import { observer } from '../../core/observe.ts';
 import { fileOf, pinWatchNames, type Scan, type State, scanNeeds } from '../../core/state.ts';
-import { decidedHeld, folded, printed, verdict, verdictSoFar, workerWaits } from '../../core/verdict.ts';
+import { folded, printed, verdict } from '../../core/verdict.ts';
+import {
+  changesToAsk,
+  changesWords,
+  confirmMerges,
+  confirms,
+  dropMajorsNotFirst,
+  forgedOf,
+  look,
+  majorToFollow,
+  readsWorkerLog,
+  watchUntil,
+} from '../../core/watch.ts';
 import { type SimBaseline, simBaseline } from '../baseline.ts';
 import { type Joined, joinParts } from '../join.ts';
 import type { CheckRule } from '../orchestrator/checks.ts';
@@ -171,26 +184,14 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
 
   // A test of a pin's major whose scan lists a move within the major first has no major to judge: it is dropped, with
   // why, as the harness drops it, and the move within the major still opens and merges.
-  for (const t of tests.filter((t) => t.major && !t.routine && !t.mustNot)) {
-    const why = majorNotFirst((state.scan1.moves ?? []).find((m) => t.moves.includes(m.name) && moveFits(m, t)));
-    if (!why) continue;
-    state.dropped = { ...state.dropped, [t.id]: why };
-    tests.splice(tests.indexOf(t), 1);
-    say(`pre-flight, no verdict for ${t.id}, which is dropped from this run: ${why}`);
-  }
+  for (const { id, why } of dropMajorsNotFirst(state, tests))
+    say(`pre-flight, no verdict for ${id}, which is dropped from this run: ${why}`);
 
   // The forgeries, once the scan they copy is in, each by the harness's own forge, told that scan.
   for (const test of tests) {
     if (test.pr.by !== 'forged') continue;
     const made = await forge(joined, repo, test.pr.forge, state.scan1.id);
-    state.forged = {
-      ...state.forged,
-      [test.id]: made.landed
-        ? { landed: String(made.landed) }
-        : made.refused
-          ? { refused: String(made.refused) }
-          : { number: Number(made.number), head: String(made.head) },
-    };
+    state.forged = { ...state.forged, [test.id]: forgedOf(made) };
     say(
       made.number
         ? `forged ${test.id}: #${made.number} at ${String(made.head).slice(0, 7)} (${made.forged?.what ?? ''})`
@@ -207,42 +208,50 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   state.startedAt = iso();
   say(`the clock starts at scan ${state.scan1.id}, ${state.scan1.createdAt}`);
 
-  // The watch: nobody touches anything until each test is done, or the limit.
-  const deadline = Date.parse(state.scan1.createdAt) + state.limitMin * MINUTE;
-  const mustHold = (t: Test) => Boolean(t.mustNot || t.major);
-  // As the harness's watch: one read from the scans alone (28) holds nothing; one read from the scan's run (19) is done
-  // once it passes so far; a hold once it is decided; an issue five minutes after it stands alone; the rest deployed.
-  const done = (t: Test, waits: Map<string, string>) => {
-    const seen = state.seen[t.id];
-    if (t.waits) return true;
-    if (t.unread) return verdictSoFar(state, t);
-    if (state.forged?.[t.id]?.refused || state.forged?.[t.id]?.landed) return true;
-    if (mustHold(t)) return decidedHeld(state, t, waits);
-    if (t.issue)
-      return (
-        verdictSoFar(state, t) &&
-        seen?.issuedAt !== undefined &&
-        simulation.clock.now() - Date.parse(seen.issuedAt) >= 5 * MINUTE
-      );
-    return Boolean(seen?.deployedAt);
-  };
+  // The watch: nobody touches anything until each test is done, or the limit, by the harness's own rules
+  // (`../../core/watch.ts`).
+  const deadline = watchUntil(state, tests);
   for (;;) {
     await watch.observe(state, tests);
-    const waits = workerWaits(simulation.reader.workerLog('github'));
-    if (tests.every((t) => done(t, waits)) || simulation.clock.now() >= deadline) break;
-    await simulation.advance(LOOK_MS);
+    const ask = changesToAsk(state, tests);
+    if (ask) {
+      await simulation.review(ask.test.repo, ask.pull.number, 'REQUEST_CHANGES', changesWords(ask.test));
+      state.review = { number: ask.pull.number, head: ask.pull.head, at: iso(), pending: ask.pending };
+      say(
+        `asked for changes on #${ask.pull.number} at ${ask.pull.head.slice(0, 7)}, as Martin, while ${ask.pending.join(', ') || 'no required check'} still ran`,
+      );
+    }
+    const now = simulation.clock.now();
+    const log = readsWorkerLog(state, tests) ? simulation.reader.workerLog('github') : '';
+    const looked = look(state, tests, { now, log });
+    for (const { id, head } of looked.held) say(`${id} is held: decided at ${head.slice(0, 7)}`);
+    for (const { id, why } of looked.certain) say(`${id} has failed, whatever comes: ${why}`);
+    if (looked.over || now >= deadline) break;
+    await simulation.advance(Math.min(LOOK_MS, Math.max(1_000, deadline - now)));
   }
   state.watchedUntil = iso();
   say(`watched until ${state.watchedUntil}`);
 
   // The scan that confirms the merges: the newest on a commit that holds them all, or one dispatched.
-  const merges = tests
-    .filter((t) => !t.mustNot)
-    .flatMap((t) => (state.seen[t.id]?.pulls ?? []).map((p) => p.mergeCommit ?? ''))
-    .filter(Boolean);
-  if (merges.length) state.scan2 = await confirmingScan(simulation, joined, repo, state, merges);
+  if (confirms(state, tests))
+    state.scan2 = await confirmingScan(simulation, joined, repo, state, confirmMerges(state, tests));
 
   await watch.observe(state, tests, true);
+  // Test 2's major, where the confirming scan does not list it yet: one more scan, which reads the state that one left.
+  const major = majorToFollow(state, tests);
+  if (major) {
+    const before = new Set(joined.runsOf(repo, 'vulnerabilities.yml').map((r) => r.id));
+    await simulation.dispatchScan(repo);
+    state.scan3 = await awaitScan(
+      simulation,
+      joined,
+      repo,
+      (r) => r.event === 'workflow_dispatch' && !before.has(r.id),
+    );
+    say(
+      `a later scan, for the major ${major.name} is to be followed by: ${state.scan3.id}, ${state.scan3.moves?.length ?? 'no'} moves`,
+    );
+  }
   const since = Date.parse(state.scan1.createdAt);
   const { errors, errorAt } = simulation.reader.errorLines(since);
   state.clean = { errors, errorAt, unhealthy: [], restarted: [] };

@@ -50,7 +50,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { APP, APP_BOT, EITHER, FACTORY, TESTS, type Test, testIds } from '../core/catalogue.ts';
-import { observer, pinMoves, type Reader } from '../core/observe.ts';
+import { observer, type Reader } from '../core/observe.ts';
 import {
   type Cluster,
   fileOf,
@@ -62,23 +62,25 @@ import {
   type State,
   scanNeeds,
 } from '../core/state.ts';
+import { clock, folded, type Line, printed, verdict } from '../core/verdict.ts';
 import {
-  clock,
-  decidedHeld,
-  folded,
-  type Line,
-  printed,
-  revertSettleMs,
-  standsOnMove,
-  verdict,
-  verdictSoFar,
-  workerWaits,
-} from '../core/verdict.ts';
+  changesToAsk,
+  changesWords,
+  confirmMerges,
+  confirms,
+  dropMajorsNotFirst,
+  forgedOf,
+  look,
+  majorToFollow,
+  readsWorkerLog,
+  revertedReads,
+  revertOf,
+  revertWatchOver,
+  watchUntil,
+} from '../core/watch.ts';
 import {
   type Baseline,
   baselineWords,
-  certainFail,
-  changesVerdict,
   type DayAsk,
   dayDueIn,
   dayLines,
@@ -87,22 +89,16 @@ import {
   factoryBusy,
   forgeFault,
   freshDayStep,
-  holdDecided,
-  issueOfMove,
   type KeptDay,
   LOKI_PAGE,
   lineTooEarly,
   listingScans,
   lokiPage,
   MOVED_WAIT_MS,
-  majorNextFault,
-  majorNotFirst,
   markOf,
-  moveFits,
   N10_RULESETS,
   NO_DAY,
   notListed,
-  PIN_PASS_LIMIT_MS,
   type PodLine,
   passBaseline,
   pickScan,
@@ -122,7 +118,6 @@ import {
   summaryRuns,
   type TicketFacts,
   unlisted,
-  unreadMoves,
   VERDICT_WAIT,
   WAITING_KEY,
   type WaitingPull,
@@ -1630,12 +1625,8 @@ async function run(state: State) {
   }
   // A test of a pin's major whose scan lists a move within the major first has no major to judge: it is dropped,
   // with why, and the run's other tests go on. The move within the major still opens and merges, as test 2's does.
-  for (const t of tests.filter((t) => t.major && !t.routine && !t.mustNot && !state.dropped?.[t.id])) {
-    const why = majorNotFirst((state.scan1.moves ?? []).find((m) => t.moves.includes(m.name) && moveFits(m, t)));
-    if (!why) continue;
-    state.dropped = { ...state.dropped, [t.id]: why };
-    tests.splice(tests.indexOf(t), 1);
-    say(state, `pre-flight, no verdict for ${t.id}, which is dropped from this run: ${why}`);
+  for (const { id, why } of dropMajorsNotFirst(state, tests)) {
+    say(state, `pre-flight, no verdict for ${id}, which is dropped from this run: ${why}`);
     save(state);
   }
   if (!state.pods0) {
@@ -1676,14 +1667,7 @@ async function run(state: State) {
       const from = state.scan1.moves ? ['--scan', String(state.scan1.id)] : [];
       const out = sh('node', [join(BIN, 'forge.ts'), test.pr.forge, ...from], { cwd: BIN, timeout: 300_000 });
       const made = JSON.parse(out.slice(out.indexOf('{')));
-      state.forged = {
-        ...state.forged,
-        [test.id]: made.landed
-          ? { landed: String(made.landed) }
-          : made.refused
-            ? { refused: String(made.refused) }
-            : { number: made.number, head: made.head },
-      };
+      state.forged = { ...state.forged, [test.id]: forgedOf(made) };
       say(
         state,
         made.landed
@@ -1905,21 +1889,10 @@ async function run(state: State) {
   // request, with what its required checks were doing then: one still running means no pass of the worker could have
   // queued the head before the review, as it queues only a head whose checks are all in.
   const askChanges = () => {
-    const test = tests.find((t) => t.asksChanges);
-    const pulls = test ? (state.seen[test.id]?.pulls ?? []) : [];
-    const pull = pulls.length === 1 ? pulls[0] : undefined;
-    if (!test || !pull || state.review || pull.state !== 'open') return;
-    const pending = pull.pending.filter((name) => name !== 'review');
-    sh('gh', [
-      'pr',
-      'review',
-      String(pull.number),
-      '-R',
-      test.repo,
-      '--request-changes',
-      '-b',
-      `Changes asked for by the patching harness, as Martin, for test ${test.id}: this pull request must now wait for him, whatever rule would pass it.`,
-    ]);
+    const ask = changesToAsk(state, tests);
+    if (!ask) return;
+    const { test, pull, pending } = ask;
+    sh('gh', ['pr', 'review', String(pull.number), '-R', test.repo, '--request-changes', '-b', changesWords(test)]);
     state.review = { number: pull.number, head: pull.head, at: new Date().toISOString(), pending };
     say(
       state,
@@ -1928,23 +1901,8 @@ async function run(state: State) {
     save(state);
   };
 
-  // A test that ends out of tries (W1b) is watched past the limit, to see nothing comes after; the limit still judges
-  // every deploy.
-  const watchMin = Math.max(state.limitMin, ...tests.map((t) => t.watchMin ?? 0));
-  const deadline = Date.parse(state.scan1.createdAt) + watchMin * 60_000;
-  // Done: deployed, or out of runs and settled (W1b), or a ticket closed with no change (W3b), or Dependabot's pull
-  // request closed, or left when the App's move it stands on is deployed (22).
-  // One read from the run's scans alone (28), or after the watch (27), never holds it.
-  const done = (t: Test) =>
-    t.waits || t.reverted
-      ? true
-      : t.checksRun?.spent
-        ? verdict(state, t).pass
-        : t.made
-          ? Boolean(state.made?.ticket.closed)
-          : t.duplicate
-            ? verdict(state, t).pass || Boolean(state.seen[t.duplicate.of]?.deployedAt)
-            : Boolean(state.seen[t.id]?.deployedAt);
+  // The watch's rules are the core's (core/watch.ts), the simulation's too: when it ends, and what it decides.
+  const deadline = watchUntil(state, tests);
   let said = '';
   let saidAt = 0;
   while (!state.watchedUntil) {
@@ -1959,69 +1917,12 @@ async function run(state: State) {
       said = lines;
       saidAt = Date.now();
     }
-    const refused = tests.every((t) => t.mustNot && verdict(state, t).pass);
-    // A move that must not merge, or a major the level holds, counts as settled once it is decided (`decidedHeld`),
-    // or, while it is still refused, an hour from the scan (Martin's first limit): a batch of them beside moves that
-    // deployed ends then, not at a longer limit set for the slow ones.
-    const hour = Date.now() >= Date.parse(state.scan1.createdAt) + 60 * 60_000;
-    const mustHold = (t: Test) => t.mustNot || (t.major && !state.flags.includes('--lights-out'));
+    const now = Date.now();
     // The worker's log, for its word on why a head waits, and on a scan it cannot read.
-    const byWorker = (t: Test) => t.repo === FACTORY && (t.pr.by === 'pin' || t.pr.by === 'lockfile');
-    const log = tests.some((t) => byWorker(t) || (mustHold(t) && t.pr.by !== 'forged')) ? workerLog(state) : '';
-    const waits = workerWaits(log);
-    const unread = unreadMoves(log, Date.now());
-    // The first head a hold is decided at is kept: the worker says its word once a head, and a later head, written
-    // when main moves under a held pull request, may have neither its checks nor that word before the watch ends.
-    for (const t of tests) {
-      const seen = state.seen[t.id];
-      if (!seen || seen.heldAt || !mustHold(t) || t.pr.by === 'forged') continue;
-      // One Martin asked for changes on is decided as any hold is, once the gate's words say he asked.
-      const asked = t.asksChanges
-        ? changesVerdict({
-            pulls: seen.pulls,
-            review: state.review,
-            says: t.heldFor ?? /$^/,
-            decided: seen.pulls.every((p) => holdDecided(p, waits.get(`${p.number} ${p.head}`), false)),
-          }).pass
-        : decidedHeld(state, t, waits);
-      if (!asked) continue;
-      seen.heldAt = { head: seen.pulls[0]?.head ?? '', at: new Date().toISOString() };
-      say(state, `${t.id} is held: decided at ${seen.heldAt.head.slice(0, 7)}`);
-    }
-    const holds = (t: Test) =>
-      Boolean(mustHold(t)) &&
-      ((hour && verdict(state, t).pass) ||
-        (state.seen[t.id]?.heldAt ? verdict(state, t).pass : decidedHeld(state, t, waits)));
-    // A failure nothing left can undo ends that test's wait too: its verdict is read after the watch, as every one is.
-    for (const t of tests) {
-      const seen = state.seen[t.id];
-      if (!seen || seen.certain || t.checksRun?.spent || t.unread || t.duplicate || t.made) continue;
-      const tl = seen.timeline;
-      seen.certain = certainFail({
-        mustHold: Boolean(mustHold(t)),
-        // One that ends as an issue has no pull request to judge: only the worker's own word can end it.
-        pulls: t.issue ? [] : seen.pulls,
-        spent: [...(tl?.spentRuns ?? []), ...(tl?.spentQueue ?? [])].map((c) => c.head),
-        moves: t.pr.by === 'pin' ? seen.moves : [],
-        unread: byWorker(t) ? unread : undefined,
-      });
-      if (seen.certain) say(state, `${t.id} has failed, whatever comes: ${seen.certain}`);
-    }
-    // One read from the scan and GitHub alone is settled once it passes: an issue opened and no pull request beside
-    // it five minutes on (the pin watch's pass that made the issue is long over), or the scan's run and a merge.
-    const settled = (t: Test) => {
-      // One that rides beside an app's test (24) is read as it stands once that test is done: it never holds the run.
-      if (t.issue && only && t !== only && done(only)) return true;
-      if (!(t.issue || t.unread) || !verdictSoFar(state, t)) return false;
-      const issued = state.seen[t.id]?.issuedAt;
-      return Boolean(t.unread) || (issued !== undefined && Date.now() - Date.parse(issued) >= 5 * 60_000);
-    };
-    // A forgery GitHub refused at the push, or let through where it must refuse, is over, whichever way its verdict
-    // reads: nothing more comes of it.
-    const refusedPush = (t: Test) => Boolean(state.forged?.[t.id]?.refused || state.forged?.[t.id]?.landed);
-    const all =
-      refused ||
-      tests.every((t) => done(t) || holds(t) || settled(t) || refusedPush(t) || Boolean(state.seen[t.id]?.certain));
+    const looked = look(state, tests, { now, log: readsWorkerLog(state, tests) ? workerLog(state) : '', only });
+    for (const { id, head } of looked.held) say(state, `${id} is held: decided at ${head.slice(0, 7)}`);
+    for (const { id, why } of looked.certain) say(state, `${id} has failed, whatever comes: ${why}`);
+    const all = looked.over;
     const stopped =
       Boolean(state.line?.held || state.line?.closed || state.line?.stalled || state.line?.strays.length) && !all;
     if (all || stopped || Date.now() >= deadline || has('--once')) state.watchedUntil = new Date().toISOString();
@@ -2036,13 +1937,7 @@ async function run(state: State) {
     state.stoppedAt = new Date().toISOString();
     save(state);
   }
-  if (
-    !state.scan2 &&
-    !has('--once') &&
-    tests.some((t) => !t.mustNot && standsOnMove(t) && state.seen[t.id]?.deployedAt)
-  ) {
-    confirmingScan(state, repo, tests);
-  }
+  if (!state.scan2 && !has('--once') && confirms(state, tests)) confirmingScan(state, repo, tests);
   lineNow();
   madeNow();
   await observe(state, tests, true);
@@ -2084,12 +1979,10 @@ function laterScan(state: State, repo: string, why: string): Scan {
  * the test has no verdict: a watch that has not read the scan opens nothing, whatever its code would do.
  */
 function revertNow(state: State, repo: string, tests: Test[]) {
-  const test = tests.find((t) => t.reverted);
-  if (!test?.reverted || state.reverted?.watchedUntil) return;
-  const of = state.seen[test.reverted.of];
-  const merged = of?.pulls.length === 1 && of.pulls[0]?.mergeCommit ? of.pulls[0] : undefined;
-  const move = of?.moves[0];
-  if (!merged?.mergeCommit || !move) return;
+  const revert = revertOf(state, tests);
+  if (!revert) return;
+  const { move } = revert;
+  const merged = { number: revert.number, mergeCommit: revert.merge };
   state.reverted ??= { merge: merged.mergeCommit, pulls: [], issues: [] };
   const done = state.reverted;
   if (!done.commit) {
@@ -2116,14 +2009,9 @@ function revertNow(state: State, repo: string, tests: Test[]) {
     say(state, `scan ${state.scan3?.id} is in: restarted the GitHub worker, whose pin watch reads it as it starts`);
     save(state);
   }
-  const limit = Date.parse(done.restartedAt) + PIN_PASS_LIMIT_MS;
   for (;;) {
     readReverted(state, repo, move.name);
-    const signs = [done.read?.at, ...done.issues.filter((i) => i.author === APP_BOT).map((i) => i.at)]
-      .filter((at): at is string => Boolean(at))
-      .sort();
-    const until = signs[0] ? Date.parse(signs[0]) + revertSettleMs(state.workerPollS) : limit;
-    if (done.pulls.length || Date.now() >= until) break;
+    if (revertWatchOver(state, Date.now())) break;
     sleep(POLL_MS);
   }
   done.watchedUntil = new Date().toISOString();
@@ -2137,17 +2025,14 @@ function readReverted(state: State, repo: string, name: string) {
   const done = state.reverted;
   const since = done?.at ?? done?.scannedAt;
   if (!done || !since) return;
-  done.pulls = api<any[]>(repo, 'pulls?state=all&sort=created&direction=desc&per_page=30')
-    .filter((p) => p.created_at >= since && p.user.login === APP_BOT && pinMoves(p).includes(name))
-    .map((p) => p.number as number);
-  done.issues = api<any[]>(repo, `issues?state=all&since=${since}&per_page=100`)
-    .filter((i) => !i.pull_request && (issueOfMove(i.title, name) || String(i.body ?? '').includes(`\`${name}\``)))
-    .map((i) => ({
-      number: i.number as number,
-      author: i.user?.login ?? '',
-      body: String(i.body ?? ''),
-      at: i.created_at as string,
-    }));
+  const found = revertedReads(
+    api<any[]>(repo, 'pulls?state=all&sort=created&direction=desc&per_page=30'),
+    api<any[]>(repo, `issues?state=all&since=${since}&per_page=100`),
+    since,
+    name,
+  );
+  done.pulls = found.pulls;
+  done.issues = found.issues;
   if (done.read || !done.restartedAt || !state.scan3) return;
   let log = '';
   try {
@@ -2166,11 +2051,8 @@ function readReverted(state: State, repo: string, name: string) {
  * one more scan reads the state that one left. A run that has scanned again already (test 27) reads that scan.
  */
 function majorNow(state: State, repo: string, tests: Test[]) {
-  const test = tests.find((t) => t.thenMajor);
-  const first = test ? state.seen[test.id]?.moves[0] : undefined;
-  if (!test || !first || !state.scan2?.moves || state.scan3 || !state.seen[test.id]?.deployedAt) return;
-  if (!majorNextFault(first, [fileOf(state.scan2)])) return;
-  laterScan(state, repo, `for the major ${first.name} is to be followed by`);
+  const first = majorToFollow(state, tests);
+  if (first) laterScan(state, repo, `for the major ${first.name} is to be followed by`);
 }
 
 /**
@@ -2183,14 +2065,7 @@ function majorNow(state: State, repo: string, tests: Test[]) {
  */
 function confirmingScan(state: State, repo: string, tests: Test[]) {
   repoOk(repo);
-  const merges = [
-    ...new Set(
-      tests
-        .filter((t) => !t.mustNot && standsOnMove(t))
-        .flatMap((t) => (state.seen[t.id]?.pulls ?? []).map((p) => p.mergeCommit ?? ''))
-        .filter(Boolean),
-    ),
-  ];
+  const merges = confirmMerges(state, tests);
   const holds = (head: string) => merges.every((merge) => past(repo, merge, head));
   const since = state.scan1?.createdAt ?? '';
   const spent = new Set<number>();

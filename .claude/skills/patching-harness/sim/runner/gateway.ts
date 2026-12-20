@@ -20,7 +20,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { listenLocal } from '@software-factory/testing';
-import { GATEWAY_PREFIX, type HostHandler, REFUSED_STATUS, TOKEN_HEADER, URL_HEADER } from '../ports.ts';
+import { GATEWAY_PREFIX, type HostHandler, isNoAnswer, REFUSED_STATUS, TOKEN_HEADER, URL_HEADER } from '../ports.ts';
+import { pattern, timed } from '../profile.ts';
 
 /** Headers that belong to one connection, or that the request's own URL and body decide, never passed on. */
 const HOP_BY_HOP = new Set([
@@ -49,7 +50,8 @@ export function refused(host: string): Response {
 /**
  * Answers a request from the fake registered for its host: `host:port` first when the URL names a port and a fake is
  * registered so, then the host name alone, both lower-case. A host no fake stands for is refused; a fake that throws is
- * a 500 naming the host and what it threw, so a fault in a fake is never taken for a host's answer.
+ * a 500 naming the host and what it threw, so a fault in a fake is never taken for a host's answer. A host that gives
+ * no answer at all (`NO_ANSWER`) is thrown on, for the caller to fail as a dropped connection does.
  */
 export async function route(handlers: Map<string, HostHandler>, request: Request): Promise<Response> {
   const url = new URL(request.url);
@@ -59,6 +61,7 @@ export async function route(handlers: Map<string, HostHandler>, request: Request
   try {
     return await handler(request);
   } catch (error) {
+    if (isNoAnswer(error)) throw error;
     return new Response(`simulation: the fake for ${host} failed: ${error instanceof Error ? error.stack : error}\n`, {
       status: 500,
       headers: { 'content-type': 'text/plain; charset=utf-8' },
@@ -140,9 +143,18 @@ export class Gateway {
     this.#handlers.set(host.toLowerCase(), handler);
   }
 
-  /** The in-process router: the same routing as the server's, for the simulation's own process alone. */
-  fetch = (input: string | URL | Request, init?: RequestInit): Promise<Response> =>
-    route(this.#handlers, new Request(input, init));
+  /**
+   * The in-process router: the same routing as the server's, for the simulation's own process alone. A host that gives
+   * no answer fails it as `fetch` fails on a dropped connection.
+   */
+  fetch = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const request = new Request(input, init);
+    return timed('fetch in this process', pattern(request.method, request.url), () =>
+      route(this.#handlers, request),
+    ).catch((error: unknown) => {
+      throw isNoAnswer(error) ? new TypeError('fetch failed', { cause: error }) : error;
+    });
+  };
 
   /** `http://127.0.0.1:<port>`, once started. */
   get url(): string {
@@ -160,7 +172,9 @@ export class Gateway {
     if (this.#server) return;
     const server = createServer((request, response) => {
       this.#serve(request, response).catch((error: unknown) => {
-        if (!response.headersSent) answer(response, 500, `simulation: the gateway failed: ${String(error)}`);
+        // A host that gives no answer: the connection drops with nothing said, as it does on a host that is down.
+        if (isNoAnswer(error)) response.socket?.destroy();
+        else if (!response.headersSent) answer(response, 500, `simulation: the gateway failed: ${String(error)}`);
         else response.destroy();
       });
     });
@@ -221,7 +235,7 @@ export class Gateway {
     } catch (error) {
       return answer(response, 400, `simulation: no request can be made for ${url}: ${String(error)}`);
     }
-    await send(response, await route(this.#handlers, forwarded));
+    await timed('gateway', pattern(method, url), async () => send(response, await route(this.#handlers, forwarded)));
   }
 }
 

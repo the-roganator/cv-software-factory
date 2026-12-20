@@ -16,17 +16,19 @@
  */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type {
-  ArtifactFile,
-  GitHubEvent,
-  HostHandler,
-  Permission,
-  RunnerGitHub,
-  RunRecord,
-  SimClock,
+import {
+  type ArtifactFile,
+  type GitHubEvent,
+  type HostHandler,
+  isNoAnswer,
+  type Permission,
+  type RunnerGitHub,
+  type RunRecord,
+  type SimClock,
 } from '../ports.ts';
-import { Actions } from './actions.ts';
+import { Actions, type ActionsState } from './actions.ts';
 import { Checks } from './checks.ts';
+import type { Files } from './dependabot.ts';
 import { Dependabot } from './dependabot.ts';
 import { type Commit, type Change as FileChangeIn, GitRepo, ZERO } from './git.ts';
 import { GraphQL } from './graphql.ts';
@@ -37,7 +39,7 @@ import { MergeQueue } from './queue.ts';
 import { releaseRoutes } from './releases.ts';
 import { routes } from './routes.ts';
 import { type Actor, appIdOf, judge, pushWords, readSettings, restWords, type Settings } from './rulesets.ts';
-import { Scanning } from './scanning.ts';
+import { Scanning, type ScanningState } from './scanning.ts';
 import * as shapes from './shapes.ts';
 import type { Repository, RulesetRecord } from './state.ts';
 import {
@@ -49,8 +51,29 @@ import {
   GITHUB_ACTIONS_BOT,
   MARTIN,
   Tokens,
+  type TokensState,
   WEB_FLOW,
 } from './tokens.ts';
+
+/**
+ * Everything the fake holds but its git objects, as plain data (`FakeGitHub.snapshot`): one object graph, so that what
+ * one part keeps of another's records (code scanning's sightings of the alerts' instances) is theirs again once read.
+ */
+export interface GitHubState {
+  id: number;
+  /** Each repository's records, its git left out: the bare repository is on disk, where the caller copies it. */
+  repos: Omit<Repository, 'git'>[];
+  /** Each App's key, by its name here, which the fake made for its run. */
+  keys: Record<'factory' | 'review' | 'driftCheck', { privateKey: string; publicKey: string }>;
+  tokens: TokensState;
+  signed: string[];
+  settings: Settings | undefined;
+  pushers: [string, Account][];
+  requests: FakeGitHub['requests'];
+  actions: ActionsState;
+  scanning: ScanningState;
+  dependabot: [string, Files][];
+}
 
 export interface FakeGitHubOptions {
   clock: SimClock;
@@ -93,6 +116,18 @@ export interface RefWrite {
 
 type Listener = (event: GitHubEvent) => void;
 
+/** A job of a workflow run as it starts and as it ends: what a scenario times a change of the world by. */
+export interface JobChange {
+  repo: string;
+  runId: number;
+  /** The workflow file the run is of, `.github/workflows/<file>`. */
+  workflow: string;
+  /** Its check run's name. */
+  name: string;
+  status: 'in_progress' | 'completed';
+  conclusion?: string;
+}
+
 export class FakeGitHub implements RunnerGitHub {
   readonly clock: SimClock;
   readonly root: string;
@@ -112,6 +147,7 @@ export class FakeGitHub implements RunnerGitHub {
   /** The commits GitHub made and signed itself: the API's, the merges', the queue's. */
   readonly signed = new Set<string>();
   readonly #listeners = new Set<Listener>();
+  readonly #jobListeners = new Set<(job: JobChange) => void>();
   readonly #martinEmails: Set<string>;
   #id = 1_000_000;
   #foreign: HostHandler | undefined;
@@ -160,6 +196,52 @@ export class FakeGitHub implements RunnerGitHub {
     this.graphql = new GraphQL(this);
     this.dependabot = new Dependabot(this);
     this.router.add(...routes(this), ...releaseRoutes(this), ...this.actions.routes(), ...this.scanning.routes());
+  }
+
+  /**
+   * Everything it holds but its git objects, as plain data, for a fake of another run to take up (`restore`): its
+   * repositories' records, every part's own, the tokens and the Apps' keys. Taken with nothing under way (no request
+   * being answered, no push being received), which the caller sees to.
+   */
+  snapshot(): GitHubState {
+    const key = (app: AppRecord) => ({ privateKey: app.privateKey, publicKey: app.publicKey });
+    return {
+      id: this.#id,
+      repos: [...this.repos.values()].map(({ git: _, ...records }) => records),
+      keys: { factory: key(this.apps.factory), review: key(this.apps.review), driftCheck: key(this.apps.driftCheck) },
+      tokens: this.tokens.snapshot(),
+      signed: [...this.signed],
+      settings: this.#settings,
+      pushers: [...this.#pushers],
+      requests: this.requests,
+      actions: this.actions.snapshot(),
+      scanning: this.scanning.snapshot(),
+      dependabot: this.dependabot.snapshot(),
+    };
+  }
+
+  /**
+   * Takes up what another run's fake held (`snapshot`), in place of anything here: a fake made as that one was, with
+   * nothing seeded, whose `<root>/git` holds copies of its bare repositories. Each is given this fake's hooks.
+   */
+  restore(state: GitHubState): void {
+    if (this.repos.size) throw new Error('A fake takes up another run only before anything is seeded in it.');
+    this.#id = state.id;
+    for (const [name, key] of Object.entries(state.keys))
+      Object.assign(this.apps[name as keyof GitHubState['keys']], key);
+    for (const records of state.repos) {
+      const dir = join(this.root, 'git', records.owner, `${records.name}.git`);
+      installHooks(dir);
+      this.repos.set(records.fullName.toLowerCase(), { ...records, git: new GitRepo(dir, this.clock) });
+    }
+    this.tokens.restore(state.tokens);
+    for (const sha of state.signed) this.signed.add(sha);
+    this.#settings = state.settings;
+    for (const [key, account] of state.pushers) this.#pushers.set(key, account);
+    this.requests.push(...state.requests);
+    this.actions.restore(state.actions);
+    this.scanning.restore(state.scanning);
+    this.dependabot.restore(state.dependabot);
   }
 
   /** Sets what answers for the repositories the fake does not hold (`FakeGitHubOptions.foreign`). */
@@ -745,7 +827,9 @@ export class FakeGitHub implements RunnerGitHub {
     this.actions.startRun(runId);
   }
   createJob(runId: number, name: string): { id: number } {
-    return this.actions.createJob(runId, name);
+    const created = this.actions.createJob(runId, name);
+    this.#jobChanged(runId, { name, status: 'in_progress' });
+    return created;
   }
   completeJob(
     jobId: number,
@@ -754,6 +838,30 @@ export class FakeGitHub implements RunnerGitHub {
     log: string,
   ): void {
     this.actions.completeJob(jobId, conclusion, steps, log);
+    for (const repo of this.repos.values()) {
+      const job = repo.jobs.find((each) => each.id === jobId);
+      if (job) this.#jobChanged(job.runId, { name: job.name, status: 'completed', conclusion });
+    }
+  }
+
+  /**
+   * Hears each job of every run as it starts and as it ends, which no webhook here says: a scenario that changes the
+   * world for one job alone (40: GitHub's API silent for the pin step, as the harness silences it for that job's
+   * runner alone) starts and ends the change by it. What it puts back.
+   */
+  onJob(listener: (job: JobChange) => void): () => void {
+    this.#jobListeners.add(listener);
+    return () => this.#jobListeners.delete(listener);
+  }
+
+  #jobChanged(runId: number, change: Pick<JobChange, 'name' | 'status' | 'conclusion'>): void {
+    if (!this.#jobListeners.size) return;
+    for (const repo of this.repos.values()) {
+      const run = repo.runs.find((each) => each.id === runId);
+      if (!run) continue;
+      for (const listener of [...this.#jobListeners])
+        listener({ repo: repo.fullName, runId, workflow: run.path, ...change });
+    }
   }
   completeRun(runId: number, conclusion: 'success' | 'failure' | 'cancelled'): void {
     this.actions.completeRun(runId, conclusion);
@@ -823,6 +931,8 @@ export class FakeGitHub implements RunnerGitHub {
         response = await this.#api(request, url, caller);
       } else response = errorResponse(404, `the fake GitHub does not stand for ${url.host}`);
     } catch (thrown) {
+      // A host it hands a request on to that gives no answer at all is no answer of GitHub's either: the connection drops.
+      if (isNoAnswer(thrown)) throw thrown;
       response = this.#failure(thrown);
     }
     this.requests.push({

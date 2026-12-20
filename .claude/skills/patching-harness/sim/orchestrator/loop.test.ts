@@ -205,30 +205,26 @@ describe('the event loop', () => {
     expect(seen).toEqual(['real work ends 1', 'later 2']);
   });
 
-  /** A run as the runner makes one: two jobs side by side, one stubbed and asleep, one doing `realMs` of real work. */
-  const runWithTwoJobs = (loop: EventLoop, seen: string[], realMs: number) =>
-    loop.track(
-      'a run',
-      loop.wait(
-        Promise.all([
-          loop.fork(() => loop.sleep(9 * MINUTE, 'the stubbed job')),
-          loop.fork(
-            () =>
-              new Promise<void>((resolve) =>
-                setTimeout(() => {
-                  seen.push(`the real job ends ${(loop.clock.now() - T0) / MINUTE}`);
-                  resolve();
-                }, realMs),
-              ),
-          ),
-        ]),
-      ),
-    );
-
-  it('never moves the clock under real work, though work beside it in the same piece sleeps', async () => {
+  it('holds the clock for a run doing real work alone, however many jobs sleep in other runs', async () => {
     const loop = loopAt();
     const seen: string[] = [];
-    loop.after(MINUTE, 'a push', () => void runWithTwoJobs(loop, seen, 50));
+    loop.after(MINUTE, 'three runs', () => {
+      // A push's runs with two stubbed jobs asleep, a pull request's with one, and a gate's run doing real work alone.
+      void loop.trackRun('a push', () =>
+        Promise.all([loop.sleep(5 * MINUTE, 'a stubbed job'), loop.sleep(5 * MINUTE, 'another')]),
+      );
+      void loop.trackRun('a pull request', () => loop.sleep(5 * MINUTE, 'a stubbed job'));
+      void loop.trackRun(
+        'the gate',
+        () =>
+          new Promise<void>((resolve) =>
+            setTimeout(() => {
+              seen.push(`the gate ends ${(loop.clock.now() - T0) / MINUTE}`);
+              resolve();
+            }, 30),
+          ),
+      );
+    });
     loop.every(
       MINUTE,
       'the worker',
@@ -236,87 +232,27 @@ describe('the event loop', () => {
       T0 + 2 * MINUTE,
     );
     await loop.advance(3 * MINUTE);
-    expect(seen).toEqual(['the real job ends 1', 'worker 2', 'worker 3']);
+    expect(seen).toEqual(['the gate ends 1', 'worker 2', 'worker 3']);
   });
 
-  it('gives the same timeline however long the real work takes', async () => {
-    const timeline = async (realMs: number) => {
-      const loop = loopAt();
-      const seen: string[] = [];
-      loop.after(MINUTE, 'a push', () => {
-        void runWithTwoJobs(loop, seen, realMs).then(() => seen.push(`run ends ${(loop.clock.now() - T0) / MINUTE}`));
-      });
-      loop.every(4 * MINUTE, 'the worker', () => void seen.push(`worker ${(loop.clock.now() - T0) / MINUTE}`));
-      await loop.advance(12 * MINUTE);
-      return seen;
-    };
-    const quick = await timeline(1);
-    expect(quick).toEqual(['worker 0', 'the real job ends 1', 'worker 4', 'worker 8', 'run ends 10', 'worker 12']);
-    expect(await timeline(120)).toEqual(quick);
-  });
-
-  it('moves the clock past work that waits on work asleep', async () => {
+  it('moves the clock while a run’s real job runs beside its own stubbed job asleep', async () => {
     const loop = loopAt();
     const seen: string[] = [];
-    loop.after(MINUTE, 'two runs in one concurrency group', () => {
-      const first = loop.track('the first', loop.sleep(5 * MINUTE, 'its stubbed job'));
-      void loop.track(
-        'the second, waiting its turn',
-        (async () => {
-          await loop.wait(first);
-          seen.push(`the second starts ${(loop.clock.now() - T0) / MINUTE}`);
-        })(),
-      );
-    });
-    await loop.advance(HOUR);
-    expect(seen).toEqual(['the second starts 6']);
-  });
-
-  it("starts what an act's events ask for once the act has ended, and at once outside an act", async () => {
-    const loop = loopAt();
-    const seen: string[] = [];
-    const run = (name: string) => () =>
-      new Promise<void>((resolve) =>
-        setImmediate(() => {
-          seen.push(`${name} runs`);
-          resolve();
-        }),
-      );
-    loop.after(MINUTE, 'the worker opens a pull request', async () => {
-      loop.start('its checks', run('its checks'));
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      seen.push('the worker reads its checks');
-    });
-    await loop.advance(HOUR);
-    loop.start('a push outside the loop', run('a push outside the loop'));
-    await loop.idle();
-    expect(seen).toEqual(['the worker reads its checks', 'its checks runs', 'a push outside the loop runs']);
-  });
-
-  it('says what it notices once the work in flight has ended, before the clock moves, and waits for what that starts', async () => {
-    const loop = loopAt();
-    const seen: string[] = [];
-    let pushed = false;
-    let said = false;
-    loop.onIdle(() => {
-      if (!pushed || said) return;
-      said = true;
-      loop.start('the push event', async () => void seen.push(`push said ${(loop.clock.now() - T0) / MINUTE}`));
-    });
-    loop.after(MINUTE, 'a step that pushes', () => {
-      void loop.track(
-        'the step',
-        new Promise<void>((resolve) =>
+    let done = false;
+    loop.after(MINUTE, 'a pull request', () => {
+      void loop.trackRun('its runs', async () => {
+        const real = new Promise<void>((resolve) =>
           setTimeout(() => {
-            pushed = true;
+            done = true;
             resolve();
-          }, 20),
-        ),
-      );
+          }, 200),
+        );
+        await Promise.all([loop.sleep(5 * MINUTE, 'a stubbed job'), real]);
+      });
     });
-    loop.after(2 * MINUTE, 'later', () => void seen.push(`later ${(loop.clock.now() - T0) / MINUTE}`));
-    await loop.advance(HOUR);
-    expect(seen).toEqual(['push said 1', 'later 2']);
+    loop.every(MINUTE, 'the worker', () => void seen.push(`worker ${done ? 'after' : 'during'}`), T0 + 2 * MINUTE);
+    await loop.advance(2 * MINUTE);
+    expect(seen).toEqual(['worker during']);
   });
 
   it('stops on an act that throws, or work that fails, naming it', async () => {

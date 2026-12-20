@@ -5,6 +5,7 @@
  * reads and writes the job's files by path, on the same machine.
  */
 import type { HostHandler } from '../../ports.ts';
+import { timed } from '../../profile.ts';
 import type { ToolCall } from '../tools/protocol.ts';
 import { runTool } from '../tools/run.ts';
 import type { World } from '../world.ts';
@@ -22,6 +23,7 @@ export function internalHost(world: World): HostHandler {
     if (typeof call?.tool !== 'string' || !Array.isArray(call.args) || typeof call.cwd !== 'string')
       return new Response('a call names its tool, its arguments and its folder\n', { status: 400 });
     call.env ??= {};
-    return Response.json(await runTool(world, call));
+    const name = `${call.tool} ${call.args.find((a) => !a.startsWith('-')) ?? ''}`.trim();
+    return Response.json(await timed('fake tool', name, () => runTool(world, call)));
   };
 }

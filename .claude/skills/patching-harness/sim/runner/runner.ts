@@ -22,6 +22,7 @@ import { existsSync, globSync, mkdirSync, readFileSync, statSync, writeFileSync 
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { GitHubEvent, HostHandler, Permission, RunnerGitHub, RunRecord, SimClock, WorldPort } from '../ports.ts';
+import { timed } from '../profile.ts';
 import { ActionFailed } from './action.ts';
 import { ACTIONS, actionName } from './actions/index.ts';
 import { type Annotation, CommandReader, mask, readPairs, readPath } from './commands.ts';
@@ -64,21 +65,7 @@ export interface RunnerOptions {
   toolPaths?: string[];
   /** Where the runner says what it does, a line at a time; nowhere when not given. */
   log?: (line: string) => void;
-  /**
-   * How it says which of its work runs side by side, for a clock that moves only while none of it is awake (the
-   * orchestrator's loop): each of an event's runs, each of a run's jobs and each combination of a matrix is forked,
-   * and each wait on them, or on a turn in a concurrency group, is a wait. Plain promises when not given.
-   */
-  strands?: Strands;
 }
-
-/** Work run side by side, as the runner tells its clock (`RunnerOptions.strands`). */
-export interface Strands {
-  fork<T>(work: () => Promise<T>): Promise<T>;
-  wait<T>(other: Promise<T>): Promise<T>;
-}
-
-const PLAIN: Strands = { fork: (work) => work(), wait: (other) => other };
 
 export type Conclusion = 'success' | 'failure' | 'cancelled' | 'skipped';
 
@@ -213,7 +200,6 @@ export class Runner {
   private readonly stubbed: StubRule[];
   private readonly toolPaths: string[];
   private readonly concurrency = new Concurrency();
-  private readonly strands: Strands;
   private readonly details = new Map<number, RunDetail>();
   private readonly active = new Map<number, Run>();
   private readonly calls = new Map<string, Promise<Resolved | string>>();
@@ -230,7 +216,6 @@ export class Runner {
     this.stubbed = options.stubbed ?? STUBBED;
     this.toolPaths = options.toolPaths ?? macTools();
     this.say = options.log ?? (() => {});
-    this.strands = options.strands ?? PLAIN;
     this.hosts = options.hosts ?? new Map();
     this.gateway = new Gateway();
     this.registerHosts();
@@ -255,6 +240,26 @@ export class Runner {
     killAll();
     await this.gateway.stop();
     await this.proxy.stop();
+  }
+
+  /**
+   * Every run it ran, for a runner of another run to take up (`restore`), with the Actions caches its folder holds
+   * (`cacheFolder`), which the caller copies. Taken with nothing under way: a run still going has no ending to keep.
+   */
+  snapshot(): RunDetail[] {
+    if (this.active.size) throw new Error(`The runner is running ${[...this.active.keys()].join(', ')}.`);
+    return this.runs();
+  }
+
+  /** Takes up the runs another run's runner ran (`snapshot`), before this one has run any. */
+  restore(runs: RunDetail[]): void {
+    if (this.details.size) throw new Error('A runner takes up another run only before it runs anything.');
+    for (const run of runs) this.details.set(run.id, run);
+  }
+
+  /** Where Actions' caches are kept (`actions/cache`), by repository and scope. */
+  get cacheFolder(): string {
+    return join(this.root, 'caches');
   }
 
   /** A run the runner ran, with its jobs, their steps, logs and outputs. */
@@ -332,9 +337,9 @@ export class Runner {
       const workflow = readWorkflow(file, text);
       if (!starts(workflow, found)) continue;
       assertSupported(workflow, this.stubbed);
-      runs.push(this.strands.fork(() => this.startRun(workflow, found)));
+      runs.push(this.startRun(workflow, found));
     }
-    return this.strands.wait(Promise.all(runs));
+    return Promise.all(runs);
   }
 
   /** The folder holding every `owner/name.git`, from where the fake GitHub keeps a repository it holds. */
@@ -397,7 +402,7 @@ export class Runner {
         workflow.concurrency.cancelInProgress,
         scope(workflow.concurrency.cancelInProgress.where),
       );
-      release = await this.acquire(`${repo}\n${group}`, cancel, (why) => run.cancel(why), run.detail.id);
+      release = await this.concurrency.acquire(`${repo}\n${group}`, cancel, (why) => run.cancel(why), run.detail.id);
       if (!release) {
         this.say(`${repo} ${workflow.file} #${record.id}: ${run.cancelledWhy ?? 'replaced'}`);
         detail.conclusion = 'cancelled';
@@ -419,7 +424,9 @@ export class Runner {
         cap: undefined,
         depth: 0,
       };
-      const results = await this.runJobs(run, level);
+      const results = await timed('workflow', `${workflow.file} (${occasion.event.name})`, () =>
+        this.runJobs(run, level),
+      );
       const all = [...results.values()].map((result) => result.result);
       detail.conclusion = run.cancelled
         ? 'cancelled'
@@ -514,11 +521,6 @@ export class Runner {
     return got === true || got === 'true';
   }
 
-  /** A turn in a concurrency group, which another run may hold meanwhile: a wait on it (`Concurrency.acquire`). */
-  private acquire(...args: Parameters<Concurrency['acquire']>): ReturnType<Concurrency['acquire']> {
-    return this.strands.wait(this.concurrency.acquire(...args));
-  }
-
   /** A level's jobs, each started once its needs are done, side by side as GitHub runs them. */
   private async runJobs(run: Run, level: Level): Promise<Map<string, Result>> {
     const results = new Map<string, Result>();
@@ -530,17 +532,15 @@ export class Runner {
           waiting.delete(id);
           running.set(
             id,
-            this.strands
-              .fork(() => this.runJob(run, level, job, results))
-              .then((result) => {
-                results.set(id, result);
-                running.delete(id);
-              }),
+            this.runJob(run, level, job, results).then((result) => {
+              results.set(id, result);
+              running.delete(id);
+            }),
           );
         }
       }
       if (running.size === 0) break;
-      await this.strands.wait(Promise.race(running.values()));
+      await Promise.race(running.values());
     }
     return results;
   }
@@ -614,9 +614,7 @@ export class Runner {
       if (failFast && result.result === 'failure' && combination) siblings.abort('a sibling of the matrix failed');
       return result;
     };
-    const all = await this.strands.wait(
-      Promise.all(combinations.map((combination, index) => this.strands.fork(() => one(combination, index)))),
-    );
+    const all = await Promise.all(combinations.map((combination, index) => one(combination, index)));
     const outputs = Object.assign({}, ...all.map((result) => result.outputs)) as Record<string, string>;
     const conclusions = all.map((result) => result.result);
     const result: Conclusion = conclusions.includes('failure')
@@ -702,7 +700,12 @@ export class Runner {
       if (job.concurrency) {
         const group = interpolate(job.concurrency.group.value, scope(job.concurrency.group.where));
         const cancel = this.truth(job.concurrency.cancelInProgress, scope(job.concurrency.cancelInProgress.where));
-        release = await this.acquire(`${repo}\n${group}`, cancel, (why) => cancelJob.abort(why), run.detail.id);
+        release = await this.concurrency.acquire(
+          `${repo}\n${group}`,
+          cancel,
+          (why) => cancelJob.abort(why),
+          run.detail.id,
+        );
         if (!release) {
           const created = this.github.createJob(run.detail.id, given.name);
           const why = String(cancelJob.signal.reason ?? 'replaced in its concurrency group');
@@ -723,7 +726,9 @@ export class Runner {
       const rule = stubRule(level.workflow.file, job.id, this.stubbed);
       if (rule) return await this.runStub(run, level, job, given, rule);
       if (job.uses) return await this.runCall(run, level, job, given, cancelJob.signal);
-      return await this.runSteps(run, level, job, given, cancelJob);
+      return await timed('job', `${level.workflow.file}: ${job.id}`, () =>
+        this.runSteps(run, level, job, given, cancelJob),
+      );
     } finally {
       release?.();
       run.controller.signal.removeEventListener('abort', onRunCancel);
@@ -991,7 +996,7 @@ export class Runner {
       const innerScope: Scope = { contexts: { github, inputs, vars }, where: called.concurrency.group.where };
       const group = interpolate(called.concurrency.group.value, innerScope);
       const cancel = this.truth(called.concurrency.cancelInProgress, innerScope);
-      release = await this.acquire(`${repo}\n${group}`, cancel, (why) => run.cancel(why), run.detail.id);
+      release = await this.concurrency.acquire(`${repo}\n${group}`, cancel, (why) => run.cancel(why), run.detail.id);
       if (!release) return { result: 'cancelled', outputs: {} };
     }
     try {
@@ -1259,7 +1264,8 @@ export class Runner {
         };
         const stepSignal = cancelled() ? new AbortController().signal : cancelJob.signal;
         if (step.run) {
-          const script = interpolate(step.run.value, stepScope(step.run.where));
+          const where = step.run.where;
+          const script = interpolate(step.run.value, stepScope(where));
           const shell = step.shell?.value ?? job.defaults.shell?.value ?? workflow.defaults.shell?.value;
           const directory =
             step.workingDirectory ?? job.defaults.workingDirectory ?? workflow.defaults.workingDirectory;
@@ -1272,18 +1278,20 @@ export class Runner {
             annotate({ level: 'failure', message, properties: {} });
             write(`Error: ${message}`);
           } else {
-            const result = await runScript({
-              script,
-              shell,
-              where: step.run.where,
-              cwd,
-              env: processEnv,
-              temp,
-              timeoutMs: stepTimeout === undefined ? undefined : stepTimeout * 60_000,
-              // A step that runs once the job is cancelled (`always()`, `cancelled()`) runs to its end, as on GitHub.
-              signal: stepSignal,
-              onLine,
-            });
+            const result = await timed('step', `${workflow.file} ${job.id}: ${name}`, () =>
+              runScript({
+                script,
+                shell,
+                where,
+                cwd,
+                env: processEnv,
+                temp,
+                timeoutMs: stepTimeout === undefined ? undefined : stepTimeout * 60_000,
+                // A step that runs once the job is cancelled (`always()`, `cancelled()`) runs to its end, as on GitHub.
+                signal: stepSignal,
+                onLine,
+              }),
+            );
             if (result.cancelled) {
               outcome = 'cancelled';
               write('Error: The operation was canceled.');
@@ -1313,28 +1321,30 @@ export class Runner {
             inputs[key] = interpolate(raw.value, stepScope(raw.where));
           }
           try {
-            outputs = await action.run({
-              repo,
-              defaultBranch: occasion.defaultBranch,
-              runId: run.detail.id,
-              github: this.github,
-              clock: this.clock,
-              sha: occasion.sha,
-              ref: occasion.ref,
-              baseRef: occasion.baseRef,
-              workspace,
-              temp,
-              home,
-              state: this.root,
-              token,
-              inputs,
-              path: processEnv.PATH ?? '',
-              gitRoot: this.gitRoot(repo),
-              fetch: this.gateway.fetch,
-              log: (line) => onLine(line),
-              warn: (message) => onLine(`::warning::${message}`),
-              mask: (secret) => masks.add(secret),
-            });
+            outputs = await timed('action', actionName(uses.value), () =>
+              action.run({
+                repo,
+                defaultBranch: occasion.defaultBranch,
+                runId: run.detail.id,
+                github: this.github,
+                clock: this.clock,
+                sha: occasion.sha,
+                ref: occasion.ref,
+                baseRef: occasion.baseRef,
+                workspace,
+                temp,
+                home,
+                state: this.root,
+                token,
+                inputs,
+                path: processEnv.PATH ?? '',
+                gitRoot: this.gitRoot(repo),
+                fetch: this.gateway.fetch,
+                log: (line) => onLine(line),
+                warn: (message) => onLine(`::warning::${message}`),
+                mask: (secret) => masks.add(secret),
+              }),
+            );
           } catch (error) {
             if (!(error instanceof ActionFailed)) throw error;
             outcome = 'failure';

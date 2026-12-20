@@ -9,7 +9,19 @@
  */
 import { type Change, ZERO } from './git.ts';
 import type { FakeGitHub } from './github.ts';
-import { bodyOf, type Call, conditional, iso, json, noContent, notFound, paged, Refusal, type Route } from './http.ts';
+import {
+  bodyOf,
+  type Call,
+  conditional,
+  iso,
+  json,
+  noContent,
+  notFound,
+  paged,
+  pagedAs,
+  Refusal,
+  type Route,
+} from './http.ts';
 import { appliesTo } from './rulesets.ts';
 import * as shapes from './shapes.ts';
 import type { Repository, RulesetRecord } from './state.ts';
@@ -153,7 +165,6 @@ function repoRoutes(gh: FakeGitHub): Route[] {
       ...(isAdmin(call) && { bypass_actors: r.bypass_actors, current_user_can_bypass: 'never' }),
     }),
   });
-  const RULESET_FIELDS = ['name', 'target', 'enforcement', 'conditions', 'bypass_actors', 'rules'] as const;
   const rulesetBody = (call: Call): Omit<RulesetRecord, 'id' | 'createdAt' | 'updatedAt'> => {
     const body = bodyOf(call);
     if (typeof body.name !== 'string') throw new Refusal(422, 'Invalid request.\n\n"name" wasn\'t supplied.');
@@ -275,13 +286,17 @@ function repoRoutes(gh: FakeGitHub): Route[] {
         const repo = admin(call, 'write');
         const found = repo.rulesets.find((r) => r.id === Number(call.params.ruleset_id));
         if (!found) throw notFound();
-        // GitHub's update takes any of a ruleset's fields and keeps those it is not given: `rulesets.sh` sends
-        // `enforcement` alone.
+        // GitHub's update takes every field as optional, and changes only those given: `rulesets.sh` sends the
+        // enforcement alone, to turn a ruleset off for one push and on again.
         const body = bodyOf(call);
-        if (body.name !== undefined && typeof body.name !== 'string')
+        const given = Object.fromEntries(
+          (['name', 'target', 'enforcement', 'conditions', 'bypass_actors', 'rules'] as const)
+            .filter((key) => body[key] !== undefined)
+            .map((key) => [key, body[key]]),
+        ) as Partial<RulesetRecord>;
+        if (given.name !== undefined && typeof given.name !== 'string')
           throw new Refusal(422, 'Invalid request.\n\n"name" is not a string.');
-        const given = RULESET_FIELDS.filter((field) => body[field] !== undefined);
-        Object.assign(found, Object.fromEntries(given.map((field) => [field, body[field]])), { updatedAt: gh.now() });
+        Object.assign(found, given, { updatedAt: gh.now() });
         return json(rulesetShape(repo, found, true, call));
       },
     },
@@ -715,10 +730,7 @@ function gitRoutes(gh: FakeGitHub): Route[] {
           ...(since && { since: Date.parse(since) }),
           ...(until && { until: Date.parse(until) }),
         });
-        return paged(
-          call,
-          shas.map((sha) => commitShape(repo, sha)),
-        );
+        return pagedAs(call, shas, (sha) => commitShape(repo, sha));
       },
     },
     {

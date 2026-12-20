@@ -9,10 +9,10 @@
  * and said as `workflow_dispatch`, for the runner to start.
  *
  * An artifact's or a log's download is answered as GitHub answers it, a 302 to its storage with a link that carries its
- * own grant for a minute, and the storage (`ARTIFACT_HOST`) is answered here too (`serveBlob`), so a reader that follows
- * the link without the token, as the factory's client does, reads the bytes.
+ * own grant for a minute of real time, and the storage (`ARTIFACT_HOST`) is answered here too (`serveBlob`), so a reader that
+ * follows the link without the token, as the factory's client does, reads the bytes.
  *
- * Time is the simulation clock's alone.
+ * Time is the simulation clock's alone, but for that link's minute.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { parse } from 'yaml';
@@ -41,9 +41,9 @@ const DAY = 86_400_000;
 /** How long an artifact is kept: GitHub's default retention. */
 const RETENTION = 90 * DAY;
 /**
- * How long a download's link to storage is good for, as GitHub's are, on the clock: a reader that follows it at once
- * reads at the same virtual time, as the clock never moves under work that is awake (`EventLoop.idle`), so how slow
- * the machine is never decides whether a link is good.
+ * How long a download's link to storage is good for, as GitHub's are, in real time: it is followed at once, and the
+ * virtual clock may move on minutes between the redirect and the read, while a job's real work runs beside another
+ * job asleep (`EventLoop.idle`).
  */
 const GRANT = 60_000;
 
@@ -66,7 +66,7 @@ export interface RunAnnotation {
 /** What a download's link stands for while it is good. */
 interface Grant {
   repo: string;
-  /** The clock's time it ends at. */
+  /** `performance.now()`'s time it ends at: real time, not the clock's. */
   expiresAt: number;
   artifact?: number;
   log?: number;
@@ -77,6 +77,14 @@ interface Permissions {
   actions: { enabled: boolean; allowed_actions: string; sha_pinning_required: boolean };
   workflow: { default_workflow_permissions: string; can_approve_pull_request_reviews: boolean };
   forks: { approval_policy: string };
+}
+
+/** What `Actions` keeps of its own, as plain data (`Actions.snapshot`). */
+export interface ActionsState {
+  numbers: [number, number][];
+  grants: [string, Grant][];
+  permissions: [string, Permissions][];
+  secretTimes: [string, { createdAt: number; updatedAt: number }][];
 }
 
 const APPROVAL_POLICIES = [
@@ -108,6 +116,29 @@ export class Actions {
 
   constructor(gh: FakeGitHub) {
     this.#gh = gh;
+  }
+
+  /** What this part keeps of its own, as plain data: each repository's settings by its name. */
+  snapshot(): ActionsState {
+    const permissions: [string, Permissions][] = [];
+    for (const repo of this.#gh.repos.values()) {
+      const held = this.#permissions.get(repo);
+      if (held) permissions.push([repo.fullName, held]);
+    }
+    return {
+      numbers: [...this.#numbers],
+      grants: [...this.#grants],
+      permissions,
+      secretTimes: [...this.#secretTimes],
+    };
+  }
+
+  /** Puts back what `snapshot` gave, once the repositories it names are back. */
+  restore(state: ActionsState): void {
+    for (const [id, number] of state.numbers) this.#numbers.set(id, number);
+    for (const [link, grant] of state.grants) this.#grants.set(link, grant);
+    for (const [name, held] of state.permissions) this.#permissions.set(this.#gh.repo(name), held);
+    for (const [key, times] of state.secretTimes) this.#secretTimes.set(key, times);
   }
 
   // ─── Workflows ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -390,8 +421,8 @@ export class Actions {
   /** A link to storage that stands for an artifact or a log, good for a minute. */
   #grant(repo: Repository, what: { artifact: number } | { log: number }): string {
     const token = randomBytes(24).toString('base64url');
-    this.#grants.set(token, { repo: repo.fullName, expiresAt: this.#gh.now() + GRANT, ...what });
-    for (const [key, grant] of this.#grants) if (grant.expiresAt <= this.#gh.now()) this.#grants.delete(key);
+    this.#grants.set(token, { repo: repo.fullName, expiresAt: performance.now() + GRANT, ...what });
+    for (const [key, grant] of this.#grants) if (grant.expiresAt <= performance.now()) this.#grants.delete(key);
     return `https://${ARTIFACT_HOST}/actions-results/${token}`;
   }
 
@@ -400,7 +431,7 @@ export class Actions {
     const token = /^\/actions-results\/([\w-]+)$/.exec(url.pathname)?.[1];
     const grant = token ? this.#grants.get(token) : undefined;
     if (!grant) return storageError(404, 'ResourceNotFound', 'The specified resource does not exist.');
-    if (grant.expiresAt <= this.#gh.now()) {
+    if (grant.expiresAt <= performance.now()) {
       return storageError(
         403,
         'AuthenticationFailed',

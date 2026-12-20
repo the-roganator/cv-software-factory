@@ -1,0 +1,162 @@
+/**
+ * Picks of the simulation's tests, run in a few minutes: `make sim TESTS="1 7a"`, or
+ *
+ *     node .claude/skills/patching-harness/sim/run.ts 1 7a          # each group a campaign of its own, side by side
+ *     node .claude/skills/patching-harness/sim/run.ts --together 1 7a   # one campaign of them all, as `harness.ts factory --only`
+ *
+ * Each test named is run with the tests the harness runs beside it (`groupsOf`): those that share a pull request (6,
+ * 7a and 9; 14b, 29 and 30; 15 and 18; any two whose moves have a name in common, but a test the harness runs only by
+ * name), test 4's two pins, and a test that stands on another's merge or move with that test. Each group is a factory campaign of its own (`campaign.ts`), in a process of its own,
+ * judged by the core as a scenario is; every group takes up one opening between them (`scenarios/opening.ts`), the one
+ * that runs first keeping it for the rest. The store is a Postgres of the run's own, as `make sim`'s, or
+ * `TEST_DATABASE_URL`'s. It prints each group's lines as it ends, and exits 0 only when every test passed.
+ *
+ * It runs the factory's tests that the simulation proves (`proof: 'both'`); any other it names, with why, and runs
+ * none.
+ */
+import { spawn } from 'node:child_process';
+import { join } from 'node:path';
+import { createDatabase, createTemplate, startPostgres } from '../../../../packages/store/test/postgres.ts';
+import { EITHER, TESTS, type Test, testIds } from '../core/catalogue.ts';
+import { runFactory, summary } from './scenarios/campaign.ts';
+
+/**
+ * Tests whose moves the harness's runs always put in one pull request though no move's name says so (SKILL.md,
+ * "Running tests"): Playwright's image moves with its library, in the lockfile's pull request.
+ */
+const TOGETHER: readonly (readonly string[])[] = [['6', '7a', '9']];
+
+/** How long a group may run before it is stopped and said to have: a campaign's own limit, and the opening's wait. */
+const GROUP_LIMIT_MS = 45 * 60_000;
+
+/**
+ * A test the harness runs only by name, never beside another of the same move: it turns a check red, asks for changes,
+ * stands on a baseline of its own, or on a release that has not waited (`core/state.ts`'s `inRun`).
+ */
+const apart = (test: Test) => Boolean(test.variables || test.staged || test.asksChanges || test.young);
+
+/** The groups the named tests are run in: each test with every test the harness runs beside it. */
+export function groupsOf(named: readonly string[], catalogue: readonly Test[] = TESTS): string[][] {
+  const ids = named.flatMap((id) => testIds(id));
+  const known = new Map(catalogue.map((test) => [test.id, test]));
+  for (const id of ids) {
+    const test = known.get(id);
+    if (!test) throw new Error(`No test ${id} in the catalogue.`);
+    if (test.campaign !== 'factory') throw new Error(`Test ${id} is the ${test.campaign}'s, which this does not run.`);
+    if (test.proof !== 'both') throw new Error(`Test ${id} is proven by the harness alone: ${test.proof.harness}`);
+  }
+  // Joined: a pull request shared, by a move's name or by the harness's word; a test of either pin with both; a test
+  // with the test it stands on.
+  const campaign = catalogue.filter((test) => test.campaign === 'factory' && test.proof === 'both');
+  const parent = new Map(campaign.map((test) => [test.id, test.id]));
+  const root = (id: string): string => {
+    const up = parent.get(id) as string;
+    return up === id ? id : root(up);
+  };
+  const join = (a: string, b: string) => {
+    if (parent.has(a) && parent.has(b)) parent.set(root(a), root(b));
+  };
+  for (const a of campaign.filter((test) => !apart(test)))
+    for (const b of campaign.filter((test) => !apart(test)))
+      if (a !== b && a.moves.some((move) => b.moves.includes(move))) join(a.id, b.id);
+  for (const together of [...TOGETHER, ...EITHER.map((either) => either.pins)])
+    for (const id of together) join(together[0] as string, id);
+  // A test that stands on another's merge or move is run with it; that one, named alone, runs without it.
+  for (const id of ids) {
+    const test = known.get(id) as Test;
+    const of = test.duplicate?.of ?? test.reverted?.of;
+    if (of) join(id, of);
+  }
+  // Each group whole but for tests that stand on another and were not named, in the catalogue's order.
+  const tops = [...new Set(ids.map(root))];
+  const standsOn = (test: Test) => Boolean(test.duplicate ?? test.reverted) && !ids.includes(test.id);
+  return tops.map((top) => campaign.filter((test) => root(test.id) === top && !standsOn(test)).map((test) => test.id));
+}
+
+/** One group's campaign, in this process: the store copied from the run's template, the lines written as they come. */
+async function group(only: string[]): Promise<number> {
+  const url = process.env.SIM_DATABASE_URL;
+  const template = process.env.SIM_DATABASE_TEMPLATE;
+  if (!url || !template) throw new Error('A group runs with the run’s SIM_DATABASE_URL and SIM_DATABASE_TEMPLATE.');
+  const store = await createDatabase(url, `sim_pick_${only.join('_').toLowerCase()}`, template);
+  let result: Awaited<ReturnType<typeof runFactory>> | undefined;
+  try {
+    result = await runFactory({
+      only,
+      store,
+      say: (line) => process.stderr.write(`[sim ${only.join(',')}] ${line}\n`),
+    });
+    process.stdout.write(`${summary(result)}\n`);
+    return result.lines.every((line) => /^\S+ +PASS /.test(line)) ? 0 : 1;
+  } finally {
+    await result?.simulation.stop();
+    await store.end();
+  }
+}
+
+/** Runs each group in a process of its own, side by side, and gives each one's output and whether it passed. */
+async function main(args: string[]): Promise<number> {
+  const together = args.includes('--together');
+  const named = args.filter((arg) => !arg.startsWith('--')).flatMap((arg) => arg.split(/[\s,]+/).filter(Boolean));
+  if (!named.length) {
+    process.stderr.write('Name the tests: run.ts [--together] <test>… (make sim TESTS="1 7a")\n');
+    return 2;
+  }
+  const groups = groupsOf(named);
+  const runs = together ? [groups.flat()] : groups;
+  process.stderr.write(`Running ${runs.map((g) => g.join(',')).join(' · ')}\n`);
+  const given = process.env.TEST_DATABASE_URL;
+  const server = given ? { url: given, stop: () => {} } : await startPostgres();
+  try {
+    const template = await createTemplate(server.url);
+    try {
+      const ends = await Promise.all(
+        runs.map(
+          (only) =>
+            new Promise<{ only: string[]; code: number; out: string }>((resolve) => {
+              const child = spawn(
+                process.execPath,
+                ['--no-warnings', join(import.meta.dirname, 'run.ts'), '--group', only.join(',')],
+                {
+                  env: { ...process.env, SIM_DATABASE_URL: server.url, SIM_DATABASE_TEMPLATE: template.name },
+                  stdio: ['ignore', 'pipe', 'inherit'],
+                },
+              );
+              let out = '';
+              child.stdout.on('data', (chunk) => {
+                out += String(chunk);
+              });
+              const limit = setTimeout(() => child.kill('SIGTERM'), GROUP_LIMIT_MS);
+              child.on('close', (code) => {
+                clearTimeout(limit);
+                resolve({ only, code: code ?? 1, out });
+              });
+            }),
+        ),
+      );
+      for (const end of ends) {
+        process.stdout.write(
+          `\n── ${end.only.join(', ')}${end.code === 0 ? '' : ' (failed)'}\n${end.out || '(no verdict)\n'}`,
+        );
+      }
+      return ends.every((end) => end.code === 0) ? 0 : 1;
+    } finally {
+      await template.drop().catch(() => {});
+    }
+  } finally {
+    server.stop();
+  }
+}
+
+if (import.meta.main) {
+  const args = process.argv.slice(2);
+  const at = args.indexOf('--group');
+  const work = at >= 0 ? group((args[at + 1] ?? '').split(',').filter(Boolean)) : main(args);
+  work.then(
+    (code) => process.exit(code),
+    (error: unknown) => {
+      process.stderr.write(`${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`);
+      process.exit(2);
+    },
+  );
+}

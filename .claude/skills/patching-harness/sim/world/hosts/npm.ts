@@ -96,6 +96,65 @@ export function npmDocument(world: World, name: string): (NpmPackage & { modifie
 const json = (request: Request, status: number, body: unknown) =>
   answer(request, JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
+/** A package's document as served, and what it was made of: the package's revision, the gateway, and its window. */
+interface Served {
+  revision: number;
+  gateway: string;
+  /** The clock's time from which it was made, and the time the next of its versions comes out: it holds between. */
+  from: number;
+  until: number;
+  document: ReturnType<typeof npmDocument>;
+  text: string;
+}
+
+/**
+ * Each package's document as last served, by world: a scan asks the same few hundred packages thousands of times, and
+ * making one (every version's manifest copied, the whole written as JSON) costs more than anything else the registry
+ * does. A kept one is served only while nothing it is made of has changed: the package as the world has it (its
+ * revision, which a scenario's publish or replacement moves), the gateway its tarballs' URLs name, and the versions out
+ * by now, which change only when the clock passes the next one's time, or goes back before the time it was made at.
+ */
+const SERVED = new WeakMap<World, Map<string, Served>>();
+
+/** The time the first version not out by `now` comes out, or never. */
+function nextRelease(world: World, name: string, now: number): number {
+  const pkg = world.npmPackage(name);
+  let next = Number.POSITIVE_INFINITY;
+  for (const version of Object.keys(pkg?.versions ?? {})) {
+    const at = pkg?.time[version];
+    if (at === undefined) continue;
+    const time = Date.parse(at);
+    if (time > now && time < next) next = time;
+  }
+  return next;
+}
+
+/** A package's document as of now, and its JSON, made again only when what it is made of has changed. */
+function servedDocument(world: World, name: string): Served {
+  let kept = SERVED.get(world);
+  if (!kept) {
+    kept = new Map();
+    SERVED.set(world, kept);
+  }
+  const now = world.clock.now();
+  const revision = world.npmRevision(name);
+  const gateway = world.gateway ? `${world.gateway.url} ${world.gateway.token}` : '';
+  const found = kept.get(name);
+  if (found && found.revision === revision && found.gateway === gateway && found.from <= now && now < found.until)
+    return found;
+  const document = npmDocument(world, name);
+  const served: Served = {
+    revision,
+    gateway,
+    from: now,
+    until: nextRelease(world, name, now),
+    document,
+    text: document ? JSON.stringify(document) : '',
+  };
+  kept.set(name, served);
+  return served;
+}
+
 const notFound = (request: Request) => json(request, 404, { error: 'Not found' });
 
 /** npm's registry, as of the world's clock. */
@@ -121,13 +180,14 @@ export function npmHosts(world: World): Map<string, HostHandler> {
       return serveDownload(world, new Request(key, { method: request.method })) ?? notFound(request);
     }
 
-    const document = npmDocument(world, name);
+    const { document, text } = servedDocument(world, name);
     if (!document) return notFound(request);
     // The whole document whatever `Accept` asks. pnpm may ask for the abbreviated one, which npm's registry gives with
     // no `time`, but pnpm reads each version's time for `minimumReleaseAge` and its `--config.reference-time`, and
     // the whole one is a superset it reads as well; one answer for every client keeps pnpm and the scan reading the
     // same times.
-    if (rest.length === 0) return json(request, 200, document);
+    if (rest.length === 0)
+      return answer(request, text, { status: 200, headers: { 'content-type': 'application/json' } });
     if (rest.length === 1) {
       const wanted = rest[0] as string;
       const version = document.versions[wanted] ? wanted : document['dist-tags'][wanted];

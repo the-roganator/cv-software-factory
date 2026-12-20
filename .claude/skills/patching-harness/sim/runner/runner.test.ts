@@ -594,6 +594,7 @@ jobs:
           echo "title: $(gh api repos/acme/app/pulls/1 --jq .title)"
           echo "graphql: $(gh api graphql -f owner=acme -F n=3 -f query='query { x }' --jq '"\\(.data.n) \\(.data.owner)"')"
           gh api repos/acme/app/missing > /dev/null 2> err.txt || echo "failed: $(cat err.txt)"
+          [ "$(gh auth token)" = "$GH_TOKEN" ] && echo "auth token: the one it sends"
 `,
     });
     const [record] = await runner.handle(push('acme/app', sha));
@@ -601,6 +602,7 @@ jobs:
     expect(log).toContain('title: chore(pin): move postgres');
     expect(log).toContain('graphql: 4 acme');
     expect(log).toContain('failed: gh: Not Found (HTTP 404)');
+    expect(log).toContain('auth token: the one it sends');
     expect(asked[0]).toMatch(/^GET \/repos\/acme\/app\/pulls\/1 token \S+/);
     expect(asked[1]).toMatch(/^POST \/graphql /);
   });

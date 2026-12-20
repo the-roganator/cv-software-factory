@@ -59,8 +59,8 @@ export interface Given {
 const MINUTE = 60_000;
 
 /**
- * How long each stubbed job takes on GitHub's runners, by its check's name without a matrix's values, in either
- * repository; any other a minute. The factory's are read from the GitHub worker's logs of the harness's runs, which say
+ * How long each stubbed job takes on GitHub's runners, by its check's name without a matrix's values, in the
+ * factory's repository; any other a minute. They are read from the GitHub worker's logs of the harness's runs, which say
  * when each required check of a pin or deploy pull request came in after it opened: the static half and the tests at
  * about two minutes, the browser tests and the images' builds at about five, the cluster at five or six, and a deploy's
  * image check at one. `lint, types, tests` and `browser tests` only gather the jobs they need, and end in seconds once
@@ -85,15 +85,32 @@ export const CHECK_MS: Record<string, number> = {
 /** How long the images' job takes when it builds nothing, only reading that the images a deploy or manifests pin are ours. */
 export const IMAGE_CHECK_MS = MINUTE;
 
+/**
+ * How long each stubbed check takes in the app's CI, by its name; any other a minute. The app's checks are the factory's
+ * by name, on a far smaller repository: in the harness's runs a pull request of the line's is green three minutes after
+ * it opens, and merged three and a half after it is queued (`runs/20261212T1212Z-app-8a`, `20261218T0854Z-app-13`).
+ */
+export const APP_CHECK_MS: Record<string, number> = {
+  'lint, types, tests': 2 * MINUTE,
+  'image builds': 3 * MINUTE,
+  'gates / journeys': 3 * MINUTE,
+  'gates / test integrity': 2 * MINUTE,
+  'gates / image scan': 2 * MINUTE,
+};
+
 /** A stubbed job, as its time is read: its check's name, and the jobs it needs, as its `needs` context has them. */
 export interface Timed {
   name: string;
   needs?: Record<string, { result: string; outputs: Record<string, string> }>;
 }
 
-/** How long a stubbed job takes, by its check's name, a matrix's values left out, and for the images' job its kind. */
-export function checkMs(job: Timed | string): number {
+/**
+ * How long a stubbed job takes, in the factory's repository or the app's: by its check's name, a matrix's values left
+ * out, and for the factory's images' job by its kind.
+ */
+export function checkMs(job: Timed | string, side: 'factory' | 'app' = 'factory'): number {
   const { name, needs } = typeof job === 'string' ? { name: job, needs: undefined } : job;
+  if (side === 'app') return APP_CHECK_MS[name] ?? MINUTE;
   // `image builds` builds only for a change of code: a deploy or manifests reads its pins (check.yml's `BUILD`).
   if (name === 'image builds' && ['deploy', 'manifests'].includes(needs?.kind?.outputs.kind ?? ''))
     return IMAGE_CHECK_MS;
@@ -102,6 +119,14 @@ export function checkMs(job: Timed | string): number {
 
 /** The merge queue's branch, which names the pull request it tests. */
 const QUEUE_BRANCH = /^(?:refs\/heads\/)?gh-readonly-queue\/[^/]+\/pr-(\d+)-[0-9a-f]{7,40}$/;
+
+/** What `Checks` has counted and given (`Checks.snapshot`). */
+export interface ChecksState {
+  pulls: [string, PullFacts][];
+  runs: [string, number][];
+  queued: [string, number][];
+  given: Given[];
+}
 
 export class Checks {
   readonly #rules: CheckRule[] = [];
@@ -112,6 +137,20 @@ export class Checks {
   readonly #queued = new Map<string, number>();
   /** Every verdict given, in order. */
   readonly given: Given[] = [];
+
+  /** What it has counted and given, as plain data, for the checks of another run of the same simulation (`restore`). */
+  snapshot(): ChecksState {
+    return { pulls: [...this.#pulls], runs: [...this.#runs], queued: [...this.#queued], given: [...this.given] };
+  }
+
+  /** Takes up what another run's checks counted and gave (`snapshot`), before any check here has run. */
+  restore(state: ChecksState): void {
+    if (this.given.length) throw new Error('The checks take up another run only before any has run.');
+    for (const [key, pull] of state.pulls) this.#pulls.set(key, pull);
+    for (const [key, runs] of state.runs) this.#runs.set(key, runs);
+    for (const [key, queued] of state.queued) this.#queued.set(key, queued);
+    this.given.push(...state.given);
+  }
 
   /** A scenario's verdict; a later rule that matches wins over an earlier. */
   set(rule: CheckRule): void {

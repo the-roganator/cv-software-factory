@@ -21,7 +21,7 @@
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import type { FakeGitHub } from './github.ts';
-import { bodyOf, type Call, conditional, iso, json, paged, Refusal, type Route } from './http.ts';
+import { bodyOf, type Call, conditional, iso, json, paged, pagedAs, Refusal, type Route } from './http.ts';
 import * as shapes from './shapes.ts';
 import type { Alert, AlertInstance, Analysis, Repository, SarifUpload } from './state.ts';
 
@@ -120,6 +120,13 @@ const text = (value: unknown): string | undefined => (typeof value === 'string' 
 const whole = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isInteger(value) ? value : undefined;
 
+/** What `Scanning` keeps of its own, as plain data (`Scanning.snapshot`). */
+export interface ScanningState {
+  results: [number, Map<string, Result>][];
+  numbers: [string, number][];
+  seen: [AlertInstance, Seen][];
+}
+
 export class Scanning {
   readonly #gh: FakeGitHub;
   /** Each analysis's results, by its id. */
@@ -130,6 +137,33 @@ export class Scanning {
 
   constructor(gh: FakeGitHub) {
     this.#gh = gh;
+  }
+
+  /**
+   * What this part keeps of its own, as plain data: each analysis's results, each alert number given by repository,
+   * and when each instance was last seen, by the instance itself, which the repositories' alerts hold: one object graph
+   * with them, so that putting both back keeps each instance's own.
+   */
+  snapshot(): ScanningState {
+    const numbers: [string, number][] = [];
+    const seen: [AlertInstance, Seen][] = [];
+    for (const repo of this.#gh.repos.values()) {
+      const number = this.#numbers.get(repo);
+      if (number !== undefined) numbers.push([repo.fullName, number]);
+      for (const alert of repo.alerts)
+        for (const instance of alert.instances.values()) {
+          const at = this.#seen.get(instance);
+          if (at) seen.push([instance, at]);
+        }
+    }
+    return { results: [...this.#results], numbers, seen };
+  }
+
+  /** Puts back what `snapshot` gave, once the repositories it names are back, from the same object graph. */
+  restore(state: ScanningState): void {
+    for (const [id, results] of state.results) this.#results.set(id, results);
+    for (const [name, number] of state.numbers) this.#numbers.set(this.#gh.repo(name), number);
+    for (const [instance, at] of state.seen) this.#seen.set(instance, at);
   }
 
   /**
@@ -536,10 +570,7 @@ export class Scanning {
               (a, b) =>
                 order * ((updated ? a.updatedAt - b.updatedAt : a.createdAt - b.createdAt) || a.number - b.number),
             );
-          return paged(
-            call,
-            listed.map((alert) => this.#alert(repo, alert, ref)),
-          );
+          return pagedAs(call, listed, (alert) => this.#alert(repo, alert, ref));
         },
       },
       {

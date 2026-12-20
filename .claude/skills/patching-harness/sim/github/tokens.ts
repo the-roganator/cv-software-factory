@@ -116,6 +116,13 @@ interface Held {
   expiresAt: number;
 }
 
+/** The tokens held, as plain data: an App's caller names its App by id. */
+export type TokensState = {
+  token: string;
+  expiresAt: number;
+  caller: Exclude<Caller, { app: AppRecord }> | (Omit<Extract<Caller, { app: AppRecord }>, 'app'> & { app: number });
+}[];
+
 export class Tokens {
   readonly #clock: SimClock;
   readonly #tokens = new Map<string, Held>();
@@ -199,6 +206,28 @@ export class Tokens {
   /** A login's token, for a scenario's own acts, good until the run ends. */
   userToken(account: Account): string {
     return this.#issue({ kind: 'user', account }, 365 * 24 * HOUR, account.type === 'Bot' ? 'ghs' : 'gho').token;
+  }
+
+  /**
+   * Every token held, an App named by its id where a caller has one, for `restore` in a fake whose Apps have the same
+   * ids and keys.
+   */
+  snapshot(): TokensState {
+    return [...this.#tokens].map(([token, held]) => ({
+      token,
+      expiresAt: held.expiresAt,
+      caller: 'app' in held.caller ? { ...held.caller, app: held.caller.app.id } : held.caller,
+    }));
+  }
+
+  /** Puts back the tokens `snapshot` gave, each App's caller its record here. */
+  restore(state: TokensState): void {
+    this.#tokens.clear();
+    for (const { token, expiresAt, caller } of state) {
+      const app = 'app' in caller ? this.apps.get(caller.app) : undefined;
+      if ('app' in caller && !app) throw new Error(`a token of App ${caller.app}, which this fake does not have`);
+      this.#tokens.set(token, { caller: (app ? { ...caller, app } : caller) as Caller, expiresAt });
+    }
   }
 
   /** Takes back one token, as `DELETE /installation/token` does. */

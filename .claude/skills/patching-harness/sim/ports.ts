@@ -1,3 +1,6 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 /**
  * The contract between the simulation's parts (README.md, "The contract between the parts"): what each offers the
  * others. A part changes one of these only in step with every part that uses it.
@@ -22,6 +25,15 @@ export const TOKEN_HEADER = 'x-sim-token';
 /** What the gateway answers for a host no fake stands for: never a status a real host gives. */
 export const REFUSED_STATUS = 599;
 
+/**
+ * The name of what a handler throws for a host that gives no answer at all (the world's `NoAnswer`): no part answers
+ * for it, the fake GitHub that hands a request on included, so the gateway drops the connection and the in-process
+ * router fails as `fetch` fails on a dropped one. Any other throw is a fault in the fake, and a 500 that names it.
+ */
+export const NO_ANSWER = 'NoAnswer';
+/** Whether a handler threw for a host that gives no answer (`NO_ANSWER`). */
+export const isNoAnswer = (thrown: unknown): boolean => thrown instanceof Error && thrown.name === NO_ANSWER;
+
 /** The environment the simulation gives every process it starts, beside the job's own. */
 export const ENV = {
   /** The gateway's base URL, `http://127.0.0.1:<port>`. */
@@ -30,7 +42,18 @@ export const ENV = {
   token: 'SIM_TOKEN',
   /** The virtual time less the real time when the process starts, in milliseconds. */
   clockOffset: 'SIM_CLOCK_OFFSET_MS',
+  /**
+   * Where Node keeps the code it compiled, for the next process that loads the same file (`module.enableCompileCache`):
+   * a speed alone, as Node checks each entry against the file's own bytes.
+   */
+  compileCache: 'SIM_COMPILE_CACHE',
 } as const;
+
+/**
+ * The folder of Node's compile cache every process the simulation starts shares (`ENV.compileCache`), across runs: the
+ * product's modules are loaded again by every step, and by every run.
+ */
+export const COMPILE_CACHE = join(tmpdir(), 'sim-compile-cache');
 
 /** GitHub's webhook events, as Actions hands one to a workflow in `GITHUB_EVENT_PATH`. */
 export interface GitHubEvent {

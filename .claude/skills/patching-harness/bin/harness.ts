@@ -50,6 +50,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { APP, APP_BOT, EITHER, FACTORY, TESTS, type Test, testIds } from '../core/catalogue.ts';
+import { lineFacts, ticketFacts, ticketOfScan } from '../core/line.ts';
 import { observer, type Reader } from '../core/observe.ts';
 import { readWaits, waitsSaid } from '../core/phases.ts';
 import {
@@ -110,13 +111,11 @@ import {
   rolloutProgressing,
   rulesetsFault,
   type StorePod,
-  sendOfScan,
   sensePass,
   startingPods,
   storeBack,
   summaryLine,
   summaryRuns,
-  type TicketFacts,
   unlisted,
   WAITING_KEY,
   watcherRode,
@@ -1720,52 +1719,22 @@ async function run(state: State) {
     say(state, make(['close-work-item', `ONLY=${spare}`, 'REASON=parks the line for a patching test']).trim());
     say(state, make(['start-the-line', 'REASON=a patching test']).trim());
     kubectl(['-n', 'factory', 'rollout', 'restart', 'deployment/patching']);
-    const name = only.dependency.replace(/'/g, '');
-    const scanned = state.scan1.createdAt;
-    const ticket = (dependency: string, fresh: boolean) =>
-      store(
-        `select o.work_item from events o where o.type = 'work-item.opened' and o.payload->'dependency'->>'name' = '${dependency}' and not exists (select 1 from events c where c.work_item = o.work_item and c.type = 'work-item.closed')${fresh ? ` and exists (select 1 from events g where g.work_item = o.work_item and g.type = 'signal.received' and g.ts >= '${scanned}')` : ''} order by o.seq desc limit 1`,
-      )[0]?.[0];
-    // What triage made of this scan's send for a dependency: the work item it put the signal on, whatever it made of
-    // it. A send that says what the ticket already holds is counted and appends no event (test 8a, whose restored
-    // ticket has the same findings), but the inbox's row says which ticket it counted on, and that it has.
-    const triaged = (dependency: string) => {
-      const row = store(
-        `select work_item, outcome from inbox where sense = 'dependency' and signal->'move'->>'name' = '${dependency}' and received_at >= '${scanned}' and triaged_at is not null and work_item is not null order by received_at desc limit 1`,
-      )[0];
-      const open = row?.[0] && row[0] === ticket(dependency, false) ? row[0] : undefined;
-      if (open) say(state, `triage put this scan's signal for ${dependency} on #${open} (${row?.[1]})`);
-      return open;
-    };
-    // The target of the test's own move in the scan the run stands on, where its document gives one (an image's):
-    // the first scan after the reset may list a lesser move of the same name, which the sense sends too, and a ticket
-    // taken on that send has the line plan for the wrong target (decide.ts's `sendOfScan`).
-    const stands = (state.scan1.moves ?? []).find((m) => only.moves.includes(m.name))?.to;
-    const bySend = sendOfScan(undefined, stands) !== undefined;
-    // The open ticket triage put a signal with that target on, since the scan started.
-    const sent = (dependency: string) => {
-      const row = store(
-        `select work_item, signal->'move'->>'to' from inbox where sense = 'dependency' and signal->'move'->>'name' = '${dependency}' and received_at >= '${scanned}' and triaged_at is not null and work_item is not null order by received_at desc`,
-      ).find(([, to]) => sendOfScan(to, stands));
-      const open = row?.[0] && row[0] === ticket(dependency, false) ? row[0] : undefined;
-      if (open) say(state, `triage put the signal for ${dependency} to ${row?.[1]}, this scan's target, on #${open}`);
-      return open;
-    };
+    // The ticket the scan's send made or joined (core/line.ts's `ticketOfScan`). With none in four minutes (an inbox
+    // that cannot be read), the open ticket for the dependency is taken as it stands.
     for (let i = 0; !state.workItem; i++) {
-      // The ticket the scan's send made or joined. Where the scan's document gives the move's target, the one the
-      // inbox says triage put a signal with that target on. Where it does not (a lockfile's move, which both scans
-      // list alike), one with a dependency signal since the scan started, or the one the inbox says triage counted
-      // the send on. With none in four minutes (an inbox that cannot be read), the open ticket for the dependency is
-      // taken as it stands.
-      const fresh = i <= 24;
       if (i === 25)
         say(
           state,
-          bySend
-            ? `no signal for ${name} with this scan's target on a ticket in four minutes: taking the open ticket as it stands`
-            : `no new signal on a ticket for ${name} in four minutes: taking the open ticket as it stands`,
+          `no new signal on a ticket for ${only.dependency} in four minutes: taking the open ticket as it stands`,
         );
-      state.workItem ??= !fresh ? ticket(name, false) : bySend ? sent(name) : (ticket(name, true) ?? triaged(name));
+      state.workItem = await ticketOfScan({
+        store,
+        dependency: only.dependency,
+        scan: state.scan1,
+        moves: only.moves,
+        fresh: i <= 24,
+        say: (line) => say(state, line),
+      });
       if (state.workItem) break;
       if (i > 120) {
         say(state, make(['stop-the-line', 'REASON=the patching test found no ticket']).trim());
@@ -1795,90 +1764,34 @@ async function run(state: State) {
     say(state, make(['take-the-line', `ONLY=${state.workItem}`]).trim());
     save(state);
   }
-  const lineNow = () => {
+  // What the store says of the work item the line was given (core/line.ts's `lineFacts`). Stuck: nothing new for ten
+  // minutes, and no step running, with the line's own log saying on what.
+  const lineNow = async () => {
     if (!state.workItem || !state.startedAt) return;
-    const events = store(
-      `select type, coalesce(payload->>'reason', payload->>'outcome', ''), coalesce(payload->>'cause', ''), coalesce(payload->>'commit', ''), coalesce((payload->'failed')::text, '') from events where work_item = '${state.workItem}' and ts >= '${state.startedAt}' order by seq`,
-    );
-    const types = events.map(([type]) => type ?? '');
-    // The line's adds to the merge queue and the removals it recorded (W2).
-    const enqueued = events.filter(([type]) => type === 'pull-request.enqueued').map(([, , , commit]) => commit ?? '');
-    const dequeued = events
-      .filter(([type]) => type === 'pull-request.dequeued')
-      .map(([, reason, , commit, failed]) => ({ reason: reason ?? '', commit: commit ?? '', failed: failed ?? '' }));
-    const lastHold = types.lastIndexOf('hold.started');
-    // A merged fix waits at Release for its deploy pull request (cause `deploy`), which the line queues itself: a wait,
-    // not a hold for Martin, and the run watches on.
-    const waitsForDeploy = lastHold >= 0 && events[lastHold]?.[2] === 'deploy';
-    const held =
-      lastHold >= 0 && !waitsForDeploy && !types.slice(lastHold).includes('hold.answered')
-        ? events[lastHold]?.[1] || 'no reason given'
-        : undefined;
-    const closed = events.find(([type]) => type === 'work-item.closed')?.[1];
-    const strays = store(
-      `select distinct work_item from events where ts >= '${state.startedAt}' and work_item is not null and work_item <> '${state.workItem}' and type in ('model.called', 'spec.written', 'pull-request.pushed', 'gates.started', 'issue.opened')`,
-    ).map(([n]) => `#${n}`);
-    // Nothing new for ten minutes, and no step running: the line is stuck, and its own log says on what.
-    let stalled: string | undefined;
-    const [last] = store(
-      `select extract(epoch from now() - greatest(max(ts), '${state.startedAt}'::timestamptz))::int from events where work_item = '${state.workItem}'`,
-    ); // from the take, for a ticket days old (test 8a)
-    if (
-      !held &&
-      !waitsForDeploy &&
-      !closed &&
-      Number(last?.[0] ?? 0) > 600 &&
-      !kubectl(['-n', 'runners', 'get', 'pods', '--no-headers', '--field-selector=status.phase=Running']).trim()
-    ) {
-      const errors = kubectl(['-n', 'factory', 'logs', 'deployment/line', '--since=10m'], 300_000)
-        .split('\n')
-        .filter((line) => /"level":(5|6)\d\b/.test(line));
-      let why = 'its log has no error';
-      try {
-        const parsed = JSON.parse(errors.at(-1) ?? '');
-        why = `${parsed.msg}: ${parsed.err?.message ?? parsed.reason ?? ''}`.slice(0, 300);
-      } catch {}
-      stalled = `no event for ${Math.round(Number(last?.[0]) / 60)} minutes and no step running (the line: ${why})`;
-    }
-    state.line = { held, closed, stalled, strays, events: types, enqueued, dequeued };
-    if (types.includes('hold.answered')) state.line.held = `a hold was answered: ${state.line.held ?? ''}`;
+    state.line = await lineFacts({
+      store,
+      workItem: state.workItem,
+      startedAt: state.startedAt,
+      now: Date.now(),
+      stalled: (idleS) => {
+        if (kubectl(['-n', 'runners', 'get', 'pods', '--no-headers', '--field-selector=status.phase=Running']).trim())
+          return undefined;
+        const errors = kubectl(['-n', 'factory', 'logs', 'deployment/line', '--since=10m'], 300_000)
+          .split('\n')
+          .filter((line) => /"level":(5|6)\d\b/.test(line));
+        let why = 'its log has no error';
+        try {
+          const parsed = JSON.parse(errors.at(-1) ?? '');
+          why = `${parsed.msg}: ${parsed.err?.message ?? parsed.reason ?? ''}`.slice(0, 300);
+        } catch {}
+        return `no event for ${Math.round(idleS / 60)} minutes and no step running (the line: ${why})`;
+      },
+    });
   };
   // A ticket that must close with no change (W3b's), once taken: its end, its hold, its failed steps and its issue.
-  const madeNow = () => {
+  const madeNow = async () => {
     const ticket = state.made?.ticket;
-    if (ticket?.takenAt) ticketNow(ticket);
-  };
-  const ticketNow = (then: TicketFacts) => {
-    const events = store(
-      `select type, coalesce(payload->>'outcome', ''), coalesce(payload->>'reason', ''), coalesce(payload->>'cause', ''), coalesce(payload->>'number', '') from events where work_item = '${then.workItem}' and ts >= '${then.takenAt}' order by seq`,
-    );
-    then.events = events.map(([type]) => type ?? '');
-    const end = events.find(([type]) => type === 'work-item.closed');
-    if (end) then.closed = { outcome: end[1] ?? '', reason: end[2] ?? '' };
-    const lastHold = then.events.lastIndexOf('hold.started');
-    then.held =
-      lastHold >= 0 && !then.events.slice(lastHold).includes('hold.answered')
-        ? events[lastHold]?.[2] || 'no reason given'
-        : undefined;
-    if (then.events.includes('hold.answered')) then.held = `a hold was answered: ${then.held ?? ''}`;
-    then.failures = Number(
-      store(`select coalesce(max(failures), 0) from line where work_item = '${then.workItem}'`)[0]?.[0] ?? 0,
-    );
-    // Its issue, the one the line opened for it (or holds from before), as GitHub has it.
-    const number = Number(
-      events.find(([type]) => type === 'issue.opened')?.[4] ||
-        store(`select coalesce(max(issue), 0) from line where work_item = '${then.workItem}'`)[0]?.[0] ||
-        0,
-    );
-    if (number) {
-      const issue = api<any>(APP, `issues/${number}`);
-      then.issue = {
-        number,
-        state: issue.state,
-        reason: issue.state_reason ?? undefined,
-        by: issue.closed_by?.login ?? undefined,
-      };
-    }
+    if (ticket?.takenAt) await ticketFacts(store, async (n) => api<any>(APP, `issues/${n}`), ticket);
   };
   // Test 25: Martin's review, asking for changes, posted as his login the first time the watch sees the move's pull
   // request, with what its required checks were doing then: one still running means no pass of the worker could have
@@ -1901,8 +1814,8 @@ async function run(state: State) {
   let said = '';
   let saidAt = 0;
   while (!state.watchedUntil) {
-    lineNow();
-    madeNow();
+    await lineNow();
+    await madeNow();
     await observe(state, tests);
     dayOr(state, mergeDay);
     askChanges();
@@ -1933,8 +1846,8 @@ async function run(state: State) {
     save(state);
   }
   if (!state.scan2 && !has('--once') && confirms(state, tests)) confirmingScan(state, repo, tests);
-  lineNow();
-  madeNow();
+  await lineNow();
+  await madeNow();
   await observe(state, tests, true);
   // After every other test is read for the last time, so nothing here changes what they are judged on.
   if (!has('--once')) {

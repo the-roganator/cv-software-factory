@@ -6,7 +6,7 @@ import { REPOSITORIES } from '../../../../../scripts/github-settings.ts';
 import { WORK } from '../../bin/paths.ts';
 import type { GitHubEvent } from '../ports.ts';
 import { stubRule } from '../runner/stubs.ts';
-import { CHECK_MS, Checks, checkMs, IMAGE_CHECK_MS } from './checks.ts';
+import { APP_CHECK_MS, CHECK_MS, Checks, checkMs, IMAGE_CHECK_MS } from './checks.ts';
 
 const ROOT = new URL('../../../../../', import.meta.url).pathname;
 const APP_CLONE = join(WORK, 'app');
@@ -130,6 +130,15 @@ describe('how long a stubbed check takes', () => {
     expect(deploy / 60_000).toBeLessThanOrEqual(2.5);
     expect(code / 60_000).toBeGreaterThanOrEqual(5);
     expect(code / 60_000).toBeLessThanOrEqual(6);
+  });
+
+  it("gives the app's checks the app's own times, the app's required checks alone, by the app's required checks' names alone", () => {
+    const required = (Object.values(REPOSITORIES) as string[][]).flat();
+    for (const check of Object.keys(APP_CHECK_MS)) {
+      expect(required, check).toContain(check);
+    }
+    expect(checkMs('gates / journeys', 'app')).toBe(3 * 60_000);
+    expect(checkMs('scorecard', 'app')).toBe(60_000);
   });
 });
 

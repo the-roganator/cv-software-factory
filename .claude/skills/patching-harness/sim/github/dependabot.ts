@@ -24,6 +24,16 @@ export class Dependabot {
     this.#gh = gh;
   }
 
+  /** The files each of its pull requests changes, as plain data. */
+  snapshot(): [string, Files][] {
+    return [...this.#files];
+  }
+
+  /** Puts back what `snapshot` gave. */
+  restore(state: [string, Files][]): void {
+    for (const [key, files] of state) this.#files.set(key, files);
+  }
+
   #commit(repo: Repository, base: string, files: Files, message: string): string {
     const sha = this.#gh.commitChanges(
       repo,

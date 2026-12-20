@@ -11,7 +11,7 @@
  * - A move whose spec asks for nothing but the move ends there (`pinsOnly`): no agent runs, as in the cluster.
  * - The planner, the reviewer and the describer answer as an agent that does what it is told would, in the fewest words
  *   their schemas take, read from the prompt the line wrote (`CANNED`): the planner a spec of a move whose every
- *   criterion the gates show, quoting the ticket's title; the reviewer an approval; the describer the pull request's
+ *   criterion the gates show, quoting the ticket's title, and one of its own after a shipped change came back; the reviewer an approval; the describer the pull request's
  *   own title and a summary naming what moves. No model is called and no call is recorded, so no step spends.
  * - The coder, on a move whose spec asks for a test, would write code, which needs a model: the step fails, saying so.
  *   No app test of `TESTS.md` the simulation runs stands on one.
@@ -57,6 +57,9 @@ const handback = (result: unknown): Handback => ({
 /** A move's ticket's title, as the planner's prompt opens with it (`agents/planner.ts`'s `movePrompt`). */
 const MOVE_PLAN = /^Plan the move for ticket #\d+: (.+)\.$/m;
 
+/** A replan after the change built to the last spec merged (`agents/planner.ts`'s `replanLines`): its spec is met on main. */
+const SHIPPED = /^This is a replan: you planned this \w+ before, the change built to your last spec was merged/m;
+
 /** The pull request's title and what moves, as the describer's prompt says them (`agents/describer.ts`). */
 const DESCRIBED = /^Describe pull request #\d+, the factory’s \w+ for .+?: “(.+)”\. Its gates/m;
 const MOVED = /each name (.+?), exactly so/;
@@ -73,7 +76,9 @@ export const CANNED: Record<'planner' | 'reviewer' | 'describer', CannedAgent> =
         outcome: 'The move is in, and every required check and scan gate passes on it.',
         criteria: [
           {
-            given: 'the change',
+            // After a shipped change came back (a move put back on main), a criterion of the last spec is met there,
+            // and the prompt asks for one that fails at this commit: the move made again.
+            given: SHIPPED.test(request.prompt ?? '') ? 'the move made again on main as it is now' : 'the change',
             when: 'its required checks and the scan gates run on it',
             expect: 'each passes',
             from: 'the ticket',

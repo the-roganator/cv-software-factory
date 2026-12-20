@@ -1470,6 +1470,12 @@ async function run(state: State) {
     writeFileSync(join(dirOf(state.id), 'reset.log'), out);
     state.resetAt = new Date().toISOString();
     state.reset = { startedAt, before, after: mainOf(repo) };
+    // The days the copy's scan puts each sighting back, which the reset set (staged/factory/28-…): test 28 reads the
+    // day its first scan says the wait ends against them (decide.ts's `waitedVerdict`).
+    const backdated = (api<any>(repo, 'actions/variables?per_page=100').variables ?? []).find(
+      (v: { name: string }) => v.name === 'SCRATCH_CONTENT_SEEN_DAYS_AGO',
+    )?.value;
+    state.contentSeenDaysAgo = /^\d+$/.test(backdated ?? '') ? Number(backdated) : undefined;
     appJustReset = reset.includes('app');
     save(state);
   }

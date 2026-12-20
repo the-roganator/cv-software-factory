@@ -3,6 +3,7 @@ import { listenLocal } from '@software-factory/testing';
 import { describe, expect, it } from 'vitest';
 import type { Target } from '../../src/vulnerabilities/fixes.ts';
 import {
+  bound,
   contentWaits,
   latest,
   MAX_SEALED_BYTES,
@@ -16,6 +17,7 @@ import {
   StateError,
   type StateWait,
   seal,
+  sealJson,
   settle,
   sightings,
   WAITING,
@@ -123,7 +125,7 @@ const STATE: State = {
 const sealedWith = (change: (state: Record<string, unknown>) => void) => {
   const state = structuredClone(STATE) as unknown as Record<string, unknown>;
   change(state);
-  return seal(state as unknown as State, KEY);
+  return sealJson(state, KEY, bound(String(state.repository), String(state.run)));
 };
 const finding = (state: Record<string, unknown>) => (state.findings as Record<string, unknown>[])[0] ?? {};
 const move = (state: Record<string, unknown>) =>
@@ -141,6 +143,17 @@ describe('the seal', () => {
     for (const word of ['example-a', 'CVE-2099-20001', 'pnpm-lock.yaml'])
       expect(sealed.includes(Buffer.from(word))).toBe(false);
     expect(seal(STATE, KEY).equals(sealed)).toBe(false);
+  });
+
+  it('seals no state the next open would refuse, which would start every clock it keeps again', () => {
+    expect(() => seal({ ...STATE, day: { ...STATE.day, judged: 'today' } }, KEY)).toThrow(
+      'the state to keep is not the shape this reads (day.judged)',
+    );
+    // A key the scan leaves undefined is written as none, as JSON writes it.
+    const moves = STATE.day.moves.map((each) => ({ ...each, deadline: undefined }));
+    expect(open(seal({ ...STATE, day: { ...STATE.day, moves } }, KEY), KEY, REPOSITORY, STATE.run).day.moves).toEqual(
+      moves.map(({ deadline: _, ...each }) => each),
+    );
   });
 
   it('opens with no other key, for no other run and no other repository', () => {

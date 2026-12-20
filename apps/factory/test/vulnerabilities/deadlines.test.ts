@@ -3942,5 +3942,20 @@ describe('the waits, on the table as it is', () => {
       const read = movesOf({ id: 19234567890 } as ScanRun, opened, key);
       expect(read.waiting.map((each) => [each.to, each.findings.length])).toEqual([['tool pnpm 12.17.0', 1]]);
     });
+
+    it('seals of a move only the findings with a fix, which are all a move clears', async () => {
+      const world = toolWorld({ severity: 'HIGH' }, [{ version: '12.17.0', published: '2026-11-01T00:00:00Z' }]);
+      const { judged } = await judge({ ...world, policy });
+      const context = { repository: REPOSITORY, app: false, now: NOW };
+      const [move] = moves(judged, context);
+      const [first] = judged;
+      if (!move || !first) throw new Error('the world gives no move');
+      const none = { ...first, finding: { ...first.finding, advisory: 'CVE-2099-20099', fix: undefined } };
+      const named = { ...move, results: [...move.results, fingerprint(none.finding)] };
+      const day = sealedDay(movesFile([named], context, '1'), [named], [], [...judged, none]);
+      expect(day.moves[0]?.findings.map((each) => [each.advisory, each.fix])).toEqual([
+        [first.finding.advisory, 'tool pnpm 12.17.0'],
+      ]);
+    });
   });
 });

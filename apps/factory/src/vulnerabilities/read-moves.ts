@@ -343,14 +343,11 @@ export function sealedDay(file: MovesFile, list: Move[], waits: Wait[], judged: 
   const of = (results: string[]) =>
     judged.filter((_, i) => results.includes(prints[i] as string)).map((j) => j.finding);
   const moves = list.map((move): SealedMove => {
-    // The finding as the scan read it, but what only carries it (state.ts's `StateFinding`) and its own words.
-    const findings = of(move.results).map(
-      ({ item, listed, label, publisher, title, description, url, score, path, move: _, fixed, fix, ...rest }) => ({
-        ...rest,
-        ...(fixed ? { fixed } : {}),
-        fix: fix ? targetText(fix.target) : '',
-        firstSeen: fix ? dayText(fix.day) : '',
-      }),
+    // The finding as the scan read it, but what only carries it (state.ts's `StateFinding`) and its own words. A move
+    // clears only results with a fix (moves.ts's `moves`), so one with none is in no move.
+    const findings = of(move.results).flatMap(
+      ({ item, listed, label, publisher, title, description, url, score, path, move: _, fixed, fix, ...rest }) =>
+        fix ? [{ ...rest, ...(fixed ? { fixed } : {}), fix: targetText(fix.target), firstSeen: dayText(fix.day) }] : [],
     );
     findings.sort(
       (a, b) =>

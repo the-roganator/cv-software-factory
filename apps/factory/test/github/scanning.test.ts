@@ -8,7 +8,7 @@ import { LiveReads } from '../../src/github/reads.ts';
 import { ScanReads } from '../../src/github/scanning.ts';
 import { FACTORY_REPOSITORY } from '../../src/repositories.ts';
 import type { SealedDay } from '../../src/vulnerabilities/read-moves.ts';
-import { newKey, readKey, type State, seal } from '../../src/vulnerabilities/state.ts';
+import { bound, newKey, readKey, type State, seal, sealJson } from '../../src/vulnerabilities/state.ts';
 import { zipEntry } from '../../src/vulnerabilities/zip.ts';
 import { zipOf } from '../vulnerabilities/zip-of.ts';
 import { CLIENT_ID, client, fakeGitHub, PRIVATE_KEY, quiet, REPO, type Route, type Sent } from './fake.ts';
@@ -91,7 +91,11 @@ function artifactRoutes(run: number, ids: { moves: number; state: number }, day:
     ...download(
       ids.state,
       'state',
-      () => day.archive ?? archived(seal(day.state ?? { ...state(), run: String(run) }, KEY)),
+      // Sealed as it is given: a test of a state the scan would not keep is of how the worker refuses one.
+      () => {
+        const given = day.state ?? { ...state(), run: String(run) };
+        return day.archive ?? archived(sealJson(given, KEY, bound(given.repository, given.run)));
+      },
     ),
     {
       method: 'GET',

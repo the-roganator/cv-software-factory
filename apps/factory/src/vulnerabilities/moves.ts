@@ -460,13 +460,8 @@ export function moves(results: Judged[], context: Context, behind: Behind[] = []
 /** Why a pin with somewhere to go has no move today: see `Waiting`. */
 export type WaitingWhy = 'content' | 'no-better';
 
-/** One result with no fix today, and why (deadlines.ts's `assess`): what `waiting` is made from. */
-export interface Held {
-  why: WaitingWhy;
-  /** For `content`: the first of its targets to come due, and when. */
-  to?: Target | undefined;
-  until?: number | undefined;
-}
+/** One result with no fix today, and why (deadlines.ts's `assess`), for `content` with the first target due, and when. */
+export type Held = { why: 'no-better' } | { why: 'content'; to: Target; until: number };
 
 /** A routine update of an image whose tag has waited its days and whose content has not (routine.ts). */
 export interface RoutineWait {
@@ -521,19 +516,20 @@ export function waiting(results: Judged[], held: (Held | undefined)[], routine: 
     if (!first) continue;
     const pins = new Map<string, Pin>();
     for (const { each } of group) pins.set(`${each.pin.file}:${each.pin.line}`, each.pin);
-    const members = withinMajor(group, (one) => ({ each: one.each, target: one.held.to }));
+    const members = withinMajor(group, (one) => ({
+      each: one.each,
+      target: 'to' in one.held ? one.held.to : undefined,
+    }));
     const clears = zero();
     const leaves = zero();
     for (const one of group) (members.includes(one) ? clears : leaves)[one.each.severity]++;
     // The whole group's, as a move's is: what waits for the major is due all the same.
     const dues = group.flatMap(({ each }) => (each.due === undefined ? [] : [each.due]));
     // The target its move takes, and when that one comes due: the latest of them all, where it is joined from several.
-    const to = furthest(members.flatMap((one) => (one.held.to ? [one.held.to] : [])));
-    const untilOf = (list: typeof members) =>
-      list.flatMap((one) => (one.held.until === undefined ? [] : [one.held.until]));
-    const its = to ? untilOf(members.filter((one) => one.held.to && targetText(one.held.to) === targetText(to))) : [];
-    const all = untilOf(members);
-    const until = its.length ? Math.min(...its) : all.length ? Math.max(...all) : undefined;
+    const content = members.flatMap(({ held }) => (held.why === 'content' ? [held] : []));
+    const to = furthest(content.map((one) => one.to));
+    const its = content.filter((one) => to && targetText(one.to) === targetText(to)).map((one) => one.until);
+    const until = its.length ? Math.min(...its) : Math.max(...content.map((one) => one.until));
     out.push({
       name: first.each.name,
       pins: [...pins.values()].sort((a, b) => order(a.file, b.file) || a.line - b.line),

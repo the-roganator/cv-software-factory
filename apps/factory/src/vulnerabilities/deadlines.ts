@@ -1785,6 +1785,16 @@ export async function main(args: string[]): Promise<number> {
       excepted: Record<string, string>;
     };
     const findings = judged.judged.map((each) => ({ ...each.finding, move: tags.get(fingerprint(each.finding)) }));
+    // The state the next scan and the worker read, sealed before anything is written: `seal` refuses one none could open.
+    if (keeps) {
+      const day = sealedDay(file, list, waits, judged.judged);
+      const routines = recorded(listing.records, list);
+      const state = stateOf(handoff.repository, keeps.run, judged.rows, findings, day, routines, judged.waits);
+      writeFileSync(join(dir, STATE_FILE), seal(state, keeps.key));
+      console.log(
+        `State kept for the next run: ${state.findings.length} findings, ${state.routine.length} releases a pin is behind and the day's ${list.length} moves, sealed.`,
+      );
+    }
     // The scan's own file, or, where an image was not read and it wrote none, the same file made of every finding,
     // the carried among them, with the comment each carried result an exception excepts is dismissed with.
     const results = judged.unread.length
@@ -1804,16 +1814,6 @@ export async function main(args: string[]): Promise<number> {
       join(dir, 'verdict.json'),
       JSON.stringify({ passes, lines: lines.slice(3), unread: judged.unread, missed } satisfies Saved),
     );
-    // The state the next scan and the worker read, sealed: what was judged, as it is uploaded.
-    if (keeps) {
-      const day = sealedDay(file, list, waits, judged.judged);
-      const routines = recorded(listing.records, list);
-      const state = stateOf(handoff.repository, keeps.run, judged.rows, findings, day, routines, judged.waits);
-      writeFileSync(join(dir, STATE_FILE), seal(state, keeps.key));
-      console.log(
-        `State kept for the next run: ${state.findings.length} findings, ${state.routine.length} releases a pin is behind and the day's ${list.length} moves, sealed.`,
-      );
-    }
   }
   if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(

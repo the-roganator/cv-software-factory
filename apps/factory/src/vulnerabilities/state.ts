@@ -187,7 +187,7 @@ export function readKey(text: string) {
 }
 
 /** What a seal binds besides its bytes: the repository and the run it is on. */
-const bound = (repository: string, run: string) => Buffer.from(`scan state ${STATE_VERSION}\n${repository}\n${run}`);
+export const bound = (repo: string, run: string) => Buffer.from(`scan state ${STATE_VERSION}\n${repo}\n${run}`);
 
 /**
  * JSON sealed with the key, bound to what `aad` names: a state, or another of the scan's sealed files (the moves it
@@ -224,8 +224,9 @@ export function openJson(bytes: Buffer, key: Buffer, aad: Buffer, what: string, 
   }
 }
 
-/** A state sealed for its repository and run. */
+/** A state sealed for its repository and run: never one `open` would refuse, which would restart every clock it keeps. */
 export function seal(state: State, key: Buffer): Buffer {
+  shaped(JSON.parse(JSON.stringify(state)), state.repository, state.run, 'the state to keep');
   return sealJson(state, key, bound(state.repository, state.run));
 }
 
@@ -235,9 +236,7 @@ export function seal(state: State, key: Buffer): Buffer {
  */
 export function open(bytes: Buffer, key: Buffer, repository: string, run: string): State {
   const state = openJson(bytes, key, bound(repository, run), 'state', `run ${run} of ${repository}`);
-  const problem = problemOf(state, repository, run);
-  if (problem) throw new StateError(`the state ${problem}`);
-  return state as State;
+  return shaped(state, repository, run, 'the state');
 }
 
 /** Text with no control character: every string is one the scan wrote of a package, a path or a version. */
@@ -294,13 +293,14 @@ const STATE = (repository: string, run: string) =>
     day: SEALED_DAY,
   });
 
-/** What is wrong with a state's shape, or undefined: its version first, then up to three places that are not right. */
-function problemOf(state: unknown, repository: string, run: string): string | undefined {
-  const version = (state as { version?: unknown } | null)?.version;
-  if (version !== STATE_VERSION) return `is version ${JSON.stringify(version)}, not ${STATE_VERSION}`;
+/** A state held to its shape, or a `StateError` that says what is wrong: its version, or up to three places. */
+function shaped(state: unknown, repository: string, run: string, what: string): State {
+  const was = (state as { version?: unknown } | null)?.version;
+  if (was !== STATE_VERSION) throw new StateError(`${what} is version ${JSON.stringify(was)}, not ${STATE_VERSION}`);
   const wrong: string[] = [];
   STATE(repository, run)(state, [], (at) => wrong.push(at.join('.') || '(the state)'));
-  return wrong.length ? `is not the shape this reads (${wrong.slice(0, 3).join(', ')})` : undefined;
+  if (wrong.length) throw new StateError(`${what} is not the shape this reads (${wrong.slice(0, 3).join(', ')})`);
+  return state as State;
 }
 
 /** A finding's fix as the state writes it. */

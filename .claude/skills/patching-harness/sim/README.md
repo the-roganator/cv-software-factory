@@ -43,7 +43,8 @@ workers' logs; a campaign given a `root` keeps its bare repositories and every j
 
 A test alone takes four to six minutes of real time, the most of it the scans and pin steps, which run for real; the
 whole factory campaign (`factory-campaign.test.ts`, every factory test a harness run has by default that the
-simulation proves) about twelve, where the harness takes hours. `make sim` runs every scenario file side by side.
+simulation proves) about twelve, where the harness takes hours. An app's run takes five to ten minutes on a busy Mac, half an hour of virtual time, and
+33a with 33 and 34 about eleven. `make sim` runs every scenario file side by side.
 
 ## How it is joined, and what was decided
 

@@ -1304,16 +1304,66 @@ export function resetScan(
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.id;
 }
 /**
+ * The days content waits by what its fix clears, as TESTS.md gives them for test 28: one where it clears a Critical,
+ * three for a High, seven for anything else. Written here and never read from `WAITS` (policy/vulnerabilities.ts), so
+ * the code's waits are judged against the test's, not against themselves.
+ */
+export const CONTENT_WAIT_DAYS = { critical: 1, high: 3, other: 7 } as const;
+
+/** What a scan's `waiting` says of a move's content: the day its wait ends, and what the move would clear. */
+export interface ContentWait {
+  until?: string | undefined;
+  /** By severity, as moves.json counts them: `CRITICAL`, `HIGH`… */
+  clears?: Partial<Record<string, number>> | undefined;
+}
+/** The wait a scan's document says a move's content has, where it says one. */
+export function contentWaitOf(file: MovesFile | undefined, name: string): ContentWait | undefined {
+  const waiting = file?.[WAITING_KEY];
+  if (!Array.isArray(waiting)) return undefined;
+  const each = waiting.find((w) => w?.name === name && w?.why === WAITS_FOR_CONTENT);
+  return each ? { until: each.until, clears: each.clears } : undefined;
+}
+
+/**
+ * Whether a wait the first scan said ends when TESTS.md says it does: its `until` is the day of the sighting, put back
+ * `seenDaysAgo` days as the copy's scan writes it, and the days its fix's rating waits, less the slack of a daily scan,
+ * so it is read to the nearest half day. Undefined where it holds, or where nothing says when it ends.
+ */
+function waitDaysFault(
+  move: string,
+  first: { id: number; createdAt?: string | undefined; wait?: ContentWait | undefined },
+  seenDaysAgo: number | undefined,
+): string | undefined {
+  const { until, clears } = first.wait ?? {};
+  if (seenDaysAgo === undefined || !until || !clears || !first.createdAt) return undefined;
+  const seen = Date.parse(first.createdAt) - seenDaysAgo * 86_400_000;
+  const days = (Date.parse(until) - seen) / 86_400_000;
+  const [want, rating] = clears.CRITICAL
+    ? [CONTENT_WAIT_DAYS.critical, 'a Critical']
+    : clears.HIGH
+      ? [CONTENT_WAIT_DAYS.high, 'a High']
+      : [CONTENT_WAIT_DAYS.other, 'nothing worse than a Medium'];
+  if (Number.isNaN(days) || Math.abs(days - want) < 0.5) return undefined;
+  return `scan ${first.id} says ${move}'s content waits until ${until}, ${days.toFixed(1)} days from its sighting, where a fix that clears ${rating} waits ${want}`;
+}
+
+/**
  * Content first seen today waits a day (test 28): the first scan after the reset, with no state to read, lists no
- * move of it and says it waits its days; no pull request of the App's is opened for it before the scan
- * after, which, on the first's state with its sightings put back, lists it. Listed by the first, the wait did not
- * hold. Not said to wait by the first (a scan that does not say what waits among them), or listed by neither, nothing
- * shows it was the wait that kept it out: no verdict.
+ * move of it and says it waits its days, to the day its fix's rating gives where the run knows how far its sightings
+ * are put back; no pull request of the App's is opened for it before the scan after, which, on the first's state with
+ * its sightings put back, lists it. Listed by the first, or said to wait other days, the wait did not hold. Not said to
+ * wait by the first (a scan that does not say what waits among them), or listed by neither, nothing shows it was the
+ * wait that kept it out: no verdict.
  */
 export function waitedVerdict(o: {
   move: string;
-  /** How the first scan after the reset shows it; undefined when the run made no reset, or read one scan alone. */
-  first: { id: number; shown: Shown } | undefined;
+  /**
+   * How the first scan after the reset shows it, when it began and the wait it says; undefined when the run made no
+   * reset, or read one scan alone.
+   */
+  first: { id: number; shown: Shown; createdAt?: string | undefined; wait?: ContentWait | undefined } | undefined;
+  /** The days the copy's scan puts a sighting back (`State.contentSeenDaysAgo`), where the run knows them. */
+  seenDaysAgo?: number | undefined;
   /** Whether the scan after it lists it. */
   second: { id: number; listed: boolean } | undefined;
   /** The App's pull requests that carry the move, opened before the second scan began. */
@@ -1341,6 +1391,8 @@ export function waitedVerdict(o: {
     return fail(
       `no verdict: scan ${o.first.id} neither lists ${o.move} nor says it waits its days: nothing shows the wait kept it out`,
     );
+  const days = waitDaysFault(o.move, o.first, o.seenDaysAgo);
+  if (days) return fail(days);
   if (!o.second.listed)
     return fail(
       `no verdict: scan ${o.first.id} says ${o.move} waits, and scan ${o.second.id} on its state does not list it (is SCRATCH_CONTENT_SEEN_DAYS_AGO set, and staged/factory/28-… on the baseline?)`,

@@ -12,7 +12,7 @@ import { observer, type Reader } from './observe.ts';
 import type { Cluster, Pull, Seen, State } from './state.ts';
 
 const recorded: State = JSON.parse(
-  readFileSync(join(import.meta.dirname, 'runs', '20261218T0932Z-factory.json'), 'utf8'),
+  readFileSync(join(import.meta.dirname, 'fixtures', 'runs', '20261218T0932Z-factory.json'), 'utf8'),
 );
 const test = (id: string): Test => {
   const found = TESTS.find((t) => t.id === id);

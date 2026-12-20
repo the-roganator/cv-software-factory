@@ -1,6 +1,7 @@
 /**
- * The verdict judges recorded runs as the harness judged them. Each file in `runs/` is a real run's `state.json`, cut to
- * what the verdict reads of the tests named here, and each line below is the one the harness printed for it, a pass
+ * The verdict judges recorded runs as the harness judged them. Each file in `fixtures/runs/` is a real run's
+ * `state.json`, cut to what the verdict reads of the tests named here (a fixture, whose pins the repository's list of
+ * what it runs leaves alone), and each line below is the one the harness printed for it, a pass
  * or a failure: a change to the verdict, or to the shape a run keeps, that would judge a kept run otherwise fails here.
  */
 import { readFileSync } from 'node:fs';
@@ -11,7 +12,8 @@ import { TESTS } from './catalogue.ts';
 import type { State } from './state.ts';
 import { verdict } from './verdict.ts';
 
-const run = (id: string): State => JSON.parse(readFileSync(join(import.meta.dirname, 'runs', `${id}.json`), 'utf8'));
+const run = (id: string): State =>
+  JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', 'runs', `${id}.json`), 'utf8'));
 /** A test's line as `harness.ts report` prints it, unpadded: its id, its mark and why. */
 const line = (state: State, id: string) => {
   const test = TESTS.find((t) => t.id === id);

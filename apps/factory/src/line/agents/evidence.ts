@@ -103,9 +103,7 @@ export function ticketLines(ticket: PayloadOf<'ticket.opened'>, signals: readonl
   const where =
     'class' in fingerprint
       ? `It is a ${fingerprint.class} on ${fingerprint.route === '*' ? anywhere : routeOf(fingerprint.route)}.`
-      : 'text' in fingerprint
-        ? `It is about the words "${fingerprint.text}" on ${routeOf(fingerprint.page)}, as the factory read the page.`
-        : `It is about ${fingerprint.name}.`;
+      : `It is about the words "${fingerprint.text}" on ${routeOf(fingerprint.page)}, as the factory read the page.`;
   return [
     `${where} Category ${ticket.category}, severity ${ticket.severity}.`,
     ...pointsLines(ticket),
@@ -120,7 +118,6 @@ const SENSE: Record<Signal['sense'], string> = {
   logs: 'The log watcher',
   canary: 'The canary',
   report: 'A report',
-  dependency: 'The dependency sense',
   planner: 'The planner',
 };
 
@@ -195,8 +192,6 @@ export function evidenceLines(evidence: Evidence): string[] {
         ) ?? []),
       ];
     }
-    case 'scan':
-      return [];
   }
 }
 
@@ -204,11 +199,7 @@ export function evidenceLines(evidence: Evidence): string[] {
 export function seen(signal: Signal): string[] {
   const symptom = signal.symptom ? `, ${signal.symptom}` : '';
   const where =
-    signal.route === undefined || signal.route === '*'
-      ? signal.sense === 'canary'
-        ? CANARY_ANY_ROUTE
-        : 'every page'
-      : routeOf(signal.route);
+    signal.route === '*' ? (signal.sense === 'canary' ? CANARY_ANY_ROUTE : 'every page') : routeOf(signal.route);
   return [
     `- ${SENSE[signal.sense]}'s check "${signal.check}" on ${where} in version ${signal.version}${symptom}`,
     ...(signal.evidence ?? []).flatMap(evidenceLines).map((line) => `  - ${line}`),

@@ -27,9 +27,6 @@ export const SYMPTOMS: Record<SymptomClass, { category: TicketCategory; severity
   'leaks-detail': { category: 'security', severity: 'degraded' },
   'missing-log': { category: 'observability', severity: 'degraded' },
   'wrong-metric': { category: 'observability', severity: 'cosmetic' },
-  'vulnerable-dependency': { category: 'security', severity: 'cosmetic' },
-  // A routine update fixes no defect: a newer release is not a visitor's harm.
-  'outdated-dependency': { category: 'dependency', severity: 'cosmetic' },
 };
 
 /** The thresholds that route a report, applied in this order (TYPESAFE.md, "Routing"). */
@@ -118,8 +115,6 @@ export const ENVIRONMENT = {
     logs: ['prometheus', 'loki', 'tempo', 'disk'],
     // The canary's analysis asks Prometheus.
     canary: ['prometheus', 'disk'],
-    // The dependency sense reads the scan's moves from GitHub, none of these.
-    dependency: [],
   } satisfies Record<Exclude<Sense, 'report'>, readonly Dependency[]>,
   /**
    * The targets Prometheus scrapes whose series the senses read, each by the labels of its `up` series. Prometheus is

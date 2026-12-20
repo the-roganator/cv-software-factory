@@ -857,7 +857,6 @@ const CATEGORY_WORDS: Record<TicketCategory, string> = {
   accessibility: 'an accessibility problem',
   security: 'a security problem',
   observability: 'an observability problem',
-  dependency: 'a dependency to move',
 };
 
 /** Why no model was called, said as a sentence, for work that called none. */
@@ -1181,9 +1180,7 @@ export function sheet(
         fingerprint:
           'class' in item.ticket.fingerprint
             ? `${where(item.ticket.fingerprint.route)} · ${item.ticket.fingerprint.class}`
-            : 'ecosystem' in item.ticket.fingerprint
-              ? `${item.ticket.fingerprint.name} · ${item.ticket.fingerprint.ecosystem}`
-              : `${item.ticket.fingerprint.page} · “${item.ticket.fingerprint.text}”`,
+            : `${item.ticket.fingerprint.page} · “${item.ticket.fingerprint.text}”`,
         reported: item.ticket.points && pointWords(item.ticket.points),
       },
       flag: flagFact(item),

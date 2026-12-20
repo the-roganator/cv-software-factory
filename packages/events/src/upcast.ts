@@ -132,8 +132,8 @@ export const UPCASTERS: Partial<Record<EventType, Record<number, Upcaster>>> = {
   // Version 2 of a judgement may offer a page's elements; a version 1 judgement offered passages at most.
   'judgement.made': { 1: (payload) => payload },
   // Version 2 of a ticket names what a visitor's report points at; a version 1 ticket never did.
-  // Version 3 adds a dependency's fingerprint, its move's name and ecosystem, and the category `dependency`; a version 2
-  // ticket was a defect's, and reads as it was.
+  // Version 3 added a dependency's fingerprint and the category `dependency`, both gone since; a version 2 ticket was a
+  // defect's, and reads as it was.
   'ticket.opened': { 1: (payload) => payload, 2: (payload) => payload },
   // Version 2 adds Martin's reason, and the console's start names no autonomy level; a version 1 start named one, and
   // gave no reason.
@@ -245,7 +245,8 @@ export const UPCASTERS: Partial<Record<EventType, Record<number, Upcaster>>> = {
   // Version 4 adds the other work item whose own page a page is; a version 3 verification never said.
   // Version 5 lets an HTTP exchange name what its check found wanting, as version 5 of a signal does; a version 4
   // verification's evidence named nothing.
-  // Version 6 adds the scan of the released commit, a dependency move's evidence; no version 5 verification was one's.
+  // Version 6 added the scan of the released commit, a dependency move's evidence, gone since; a version 5
+  // verification reads as it was.
   'verification.finished': {
     1: (payload) => ({ ...payload, dryRun: false }),
     2: (payload) => payload,
@@ -268,8 +269,8 @@ export const UPCASTERS: Partial<Record<EventType, Record<number, Upcaster>>> = {
   // Version 4 adds how what the sense reads stood, as triage looked; a version 3 signal never said.
   // Version 5 lets an HTTP exchange name what its check found wanting: the security headers a page did not send, and
   // what an error page gave away. A version 4 signal's evidence named nothing, and an agent is told what it has.
-  // Version 6 adds the dependency sense, whose signal names a move in place of a route, with the scan's findings as its
-  // evidence; every version 5 signal named a route, and reads as it was.
+  // Version 6 added the dependency sense, whose signal named a move in place of a route, gone since; every version 5
+  // signal named a route, and reads as it was.
   // Version 7 lets triage's look say a backend keeps nothing from when the sense saw it; a version 6 look never did.
   'signal.received': {
     1: (payload) => payload,
@@ -281,8 +282,8 @@ export const UPCASTERS: Partial<Record<EventType, Record<number, Upcaster>>> = {
   },
   // Version 2 lets the canary reopen a ticket as any sense may; a version 1 reopening reads as it was.
   // Version 3 adds the line's reopening of a ticket a dry run verified; a version 2 reopening was a sense's.
-  // Version 4 lets the dependency sense reopen a move's ticket, naming its move in place of a route; a version 3
-  // reopening named a route, and reads as it was.
+  // Version 4 let the dependency sense reopen a move's ticket, naming its move in place of a route, gone since; a
+  // version 3 reopening named a route, and reads as it was.
   'work-item.reopened': {
     1: (payload) => payload,
     2: (payload) => ({ ...payload, dryRun: false }),

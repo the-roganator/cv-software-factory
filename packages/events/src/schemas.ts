@@ -58,68 +58,8 @@ const word = (max: number) =>
     .string()
     .max(max)
     .regex(/^[^\s`\p{Cc}]+$/u, 'one word, with no space, control character or backtick');
-/**
- * What a dependency's pin names, and what it pins: a package's name, an image's repository, `node`; a version, or an
- * image's tag with its digest, which is long.
- */
+/** What a dependency's pin names: a package's name, an image's repository, `node`. */
 const dependencyName = word(200);
-const dependencyVersion = word(200);
-
-/**
- * A move: one pin's name in one repository, from what it pins now to what fixes it, written on every line that pins it.
- * It is the unit of a dependency's work, as the vulnerability scan groups its findings into moves, with the same
- * fields: one move clears every finding the old version had.
- */
-const move = z.strictObject({
-  repository,
-  name: dependencyName,
-  ecosystem: z.enum(V.ECOSYSTEMS),
-  from: dependencyVersion,
-  to: dependencyVersion,
-  /** Every line that pins it, in order of file and line. */
-  pins: z
-    .array(z.strictObject({ file: word(PATH_CHARS), line: z.number().int().positive() }))
-    .min(1)
-    .max(40),
-});
-
-/**
- * A scan's findings on a move's pins: at most eight, those the move fixes before those it does not, each worst first,
- * each with its advisory, its package, each rating it has, the version that fixes it and its deadline where it has
- * them; and how many more there are, by the worse of their ratings. So the move's worst finding with a fix, which sets
- * its ticket's severity (`policy/triage.ts`), is always among the eight.
- */
-const scanEvidence = z.strictObject({
-  kind: z.literal('scan'),
-  findings: z
-    .array(
-      z.strictObject({
-        /** The advisory's id, such as GHSA-…, CVE-… or a distribution's own. */
-        advisory: z.string().regex(/^[A-Za-z][A-Za-z0-9._:-]{2,63}$/, 'an advisory id, such as GHSA-xxxx-xxxx-xxxx'),
-        package: dependencyName,
-        /** The scanner's rating, and the advisory's publisher's where it gives one: the worse of them sets its deadline. */
-        severity: z.strictObject({
-          scanner: z.enum(V.ADVISORY_SEVERITIES),
-          publisher: z.enum(V.ADVISORY_SEVERITIES).optional(),
-        }),
-        /** The versions that fix it, as the advisory gives them, joined by `, `; absent when none does. */
-        fixed: z
-          .string()
-          .max(200)
-          .regex(/^[^\s`\p{Cc},]+(, [^\s`\p{Cc},]+)*$/u, 'versions, joined by ", "')
-          .optional(),
-        deadline: timestamp.optional(),
-      }),
-    )
-    .min(1)
-    .max(8),
-  rest: z.strictObject(
-    Object.fromEntries(V.ADVISORY_SEVERITIES.map((rating) => [rating, count])) as Record<
-      V.AdvisorySeverity,
-      typeof count
-    >,
-  ),
-});
 
 /**
  * What the line takes: every ticket; the next few, counted from when Martin chose it (`since`); or just one, the work
@@ -495,16 +435,6 @@ const defectFingerprint = z.union([
   z.strictObject({ page: route, text: text(200) }),
 ]);
 
-/** What identifies a ticket's problem: a defect's fingerprint, or a dependency's. */
-const fingerprint = z.union([
-  ...defectFingerprint.options,
-  /**
-   * A dependency's: its move's name and ecosystem, with no version and no advisory, so every finding of the move, and
-   * every later target of it, is the one ticket's (`moveFingerprint`).
-   */
-  z.strictObject({ name: dependencyName, ecosystem: z.enum(V.ECOSYSTEMS) }),
-]);
-
 /** A canary against its baseline, on the same measure. */
 const versus = <T extends z.ZodType>(value: T) => z.strictObject({ canary: value, baseline: value });
 
@@ -726,25 +656,20 @@ const runningRow = z.discriminatedUnion('row', [
   }),
 ]);
 
-/** A signal's evidence: any other event's, or a scan's, which only a dependency's signal carries. */
-export const signalEvidence = z.discriminatedUnion('kind', [...evidence.options, scanEvidence]);
-
 /**
  * What a sense found, what a visitor reported, or what the planner noticed outside its ticket. A sense's signal
  * names the symptom class it saw; a report's, or a planner's finding, is for triage to judge, and its words are in
  * `report`, which no public view and no generative agent ever reads. On an open ticket, the first signal from each
- * sense in each version of the app adds its evidence. The dependency sense's names its `move` in place of a route,
- * and its evidence is the scan's; `version` is the commit of the move's repository the scan read.
+ * sense in each version of the app adds its evidence.
  */
 const signal = z.strictObject({
   sense: z.enum(V.SIGNAL_SOURCES),
   check: text(80),
-  route: routeOrEvery.optional(),
-  move: move.optional(),
+  route: routeOrEvery,
   version: appVersion,
   symptom: z.enum(V.SYMPTOM_CLASSES).optional(),
   report: report.optional(),
-  evidence: z.array(signalEvidence).max(8).optional(),
+  evidence: z.array(evidence).max(8).optional(),
   /** For a planner's finding: the work item whose ticket it was planning, which the finding is not about. */
   planning: workItem.optional(),
   /**
@@ -769,48 +694,6 @@ const signal = z.strictObject({
     })
     .optional(),
 });
-
-/**
- * A dependency's signal names a move where every other names a route, and only it: the dependency sense's, with one of
- * the two dependency classes, and the scan's evidence on no other.
- */
-function routeOrMove(found: z.infer<typeof signal>, context: z.core.$RefinementCtx) {
-  const dependency = found.sense === 'dependency';
-  if (dependency !== (found.move !== undefined)) {
-    context.addIssue({
-      code: 'custom',
-      path: ['move'],
-      message: 'a dependency’s signal, and only one, names its move',
-    });
-  }
-  if (dependency === (found.route !== undefined)) {
-    context.addIssue({ code: 'custom', path: ['route'], message: 'every signal but a dependency’s names a route' });
-  }
-  if (found.symptom && dependency !== V.isDependencySymptom(found.symptom)) {
-    const message = dependency
-      ? 'a dependency’s signal is a vulnerable or an outdated dependency'
-      : 'only the dependency sense sees a dependency’s symptom';
-    context.addIssue({ code: 'custom', path: ['symptom'], message });
-  }
-  if (found.evidence?.some((each) => (each.kind === 'scan') !== dependency)) {
-    const message = dependency
-      ? 'a dependency’s signal carries a scan alone'
-      : 'only a dependency’s signal carries a scan';
-    context.addIssue({ code: 'custom', path: ['evidence'], message });
-  }
-}
-
-/**
- * What a verification keeps: any sense's evidence, or, for a dependency's move, the app's scan of the released commit:
- * the commit it scanned, and the move's findings by severity before (the signal's: those it listed and the rest it
- * counted) and after (every finding that scan still has open on the move's pins). Counts alone, never a package or an
- * advisory, so its public form is the event's. verification.finished version 6 adds it; no verification before was a
- * scan's.
- */
-export const verifiedEvidence = z.discriminatedUnion('kind', [
-  ...evidence.options,
-  z.strictObject({ kind: z.literal('scan'), commit, before: severities, after: severities }),
-]);
 
 /** The payload of each event type, at its current version. */
 export const PAYLOADS = {
@@ -865,34 +748,24 @@ export const PAYLOADS = {
   /**
    * A ticket closed as verified came back: a sense's signal on the same fingerprint, so the same defect, regressed.
    * The ticket and its work item open again, and the work goes back to Plan for a fresh pass. What came back is the
-   * signal's: the sense, its check, where it was seen and the version it was seen on. A route's sense names its route;
-   * the dependency sense names its move's name and ecosystem in its place, the ticket's fingerprint, with no version
-   * or advisory. The signal's own event follows, with its evidence.
+   * signal's: the sense, its check, where it was seen and the version it was seen on. The signal's own event follows,
+   * with its evidence.
    *
    * Or, with `dryRun`, the line running live reopened a ticket a dry run verified, whose fix never shipped: nothing came
-   * back, as the defect never left. Then it names the ticket's first signal, whatever its source (its move, for a
-   * move's ticket), and the version the dry run's fix would have replaced. A version 3 reopening always named a route.
+   * back, as the defect never left. Then it names the ticket's first signal, whatever its source, and the version the
+   * dry run's fix would have replaced. A version 3 reopening always named a route.
    */
   'work-item.reopened': z
     .strictObject({
       sense: z.enum(V.SIGNAL_SOURCES),
       check: text(80),
-      route: routeOrEvery.optional(),
-      move: z.strictObject({ name: dependencyName, ecosystem: z.enum(V.ECOSYSTEMS) }).optional(),
+      route: routeOrEvery,
       version: appVersion,
       reason: text(200),
       dryRun: z.boolean(),
     })
     .refine((r) => r.dryRun || (r.sense !== 'report' && r.sense !== 'planner'), {
       message: 'only a sense’s signal reopens a ticket, unless the reopening undoes a dry run’s verification',
-      path: ['sense'],
-    })
-    .refine((r) => (r.route === undefined) !== (r.move === undefined), {
-      message: 'a reopening names a route or a move, and not both',
-      path: ['move'],
-    })
-    .refine((r) => (r.sense === 'dependency') === (r.move !== undefined), {
-      message: 'the dependency sense, and only it, reopens on a move',
       path: ['sense'],
     }),
 
@@ -984,7 +857,7 @@ export const PAYLOADS = {
       path: ['control'],
     }),
 
-  'signal.received': signal.superRefine(routeOrMove),
+  'signal.received': signal,
   /**
    * One request to Jev about a report: what it was asked and answered. The request that routes the report records
    * where it went; one that only chooses the passage or the element of its page a report points at has no route. A
@@ -1017,38 +890,17 @@ export const PAYLOADS = {
    * report is about the whole page, Jev chose none or the page could not be read. A version 1 ticket never said, and
    * no other ticket does.
    */
-  'ticket.opened': z
-    .strictObject({
-      title: text(120),
-      category: z.enum(V.TICKET_CATEGORIES),
-      severity: z.enum(V.SEVERITIES),
-      fingerprint,
-      traces: z.array(traceId).max(10),
-      points: z
-        .strictObject({ page, passage: text(200).optional(), element: pageElement.optional() })
-        .refine((p) => !(p.passage && p.element), 'a ticket points at a passage or an element, not both')
-        .optional(),
-    })
-    // A move is a vulnerability's, security, or a routine update's, dependency; and only a move is a routine update.
-    .refine(
-      (t) =>
-        'ecosystem' in t.fingerprint
-          ? t.category === 'security' || t.category === 'dependency'
-          : t.category !== 'dependency',
-      { message: 'a move’s ticket is security or dependency, and only a move’s is dependency', path: ['category'] },
-    ),
-  /**
-   * A ticket's severity raised, by triage, on the ticket's work item: a move's worst finding with a fix is worse than
-   * it was. Never lowered: `was` is the severity it had, from its opening or its last rating, and `severity` is worse.
-   * Every reader of a ticket's severity takes the worst of its opening and its ratings (`ticketSeverity`).
-   */
-  'ticket.rated': z
-    .strictObject({ severity: z.enum(V.SEVERITIES), was: z.enum(V.SEVERITIES) })
-    .refine((r) => V.SEVERITIES.indexOf(r.severity) > V.SEVERITIES.indexOf(r.was), {
-      message: 'a rating raises a ticket’s severity, never lowers it',
-      path: ['severity'],
-    }),
-
+  'ticket.opened': z.strictObject({
+    title: text(120),
+    category: z.enum(V.TICKET_CATEGORIES),
+    severity: z.enum(V.SEVERITIES),
+    fingerprint: defectFingerprint,
+    traces: z.array(traceId).max(10),
+    points: z
+      .strictObject({ page, passage: text(200).optional(), element: pageElement.optional() })
+      .refine((p) => !(p.passage && p.element), 'a ticket points at a passage or an element, not both')
+      .optional(),
+  }),
   /**
    * The planner's spec. An improvement's names its title, which replaces the one made from Martin's words, the flag its
    * change goes behind, the pages it changes, which Verify pictures with the flag off and on, and on each criterion
@@ -1100,34 +952,9 @@ export const PAYLOADS = {
   }),
   /**
    * The work item's issue, once GitHub has it: the repository and its number, which the console links as it does a
-   * pull request. A move's names what the issue disclosed: the move's name and ecosystem, its versions and pins from
-   * its newest signal, and each of the scan's findings the issue lists, by its advisory, its package, its ratings and
-   * the versions that fix it. Until this event, every public view withholds them; its public view is the event whole,
-   * since it is the disclosure. A dry run's issue, which GitHub never had, has none.
+   * pull request. A dry run's issue, which GitHub never had, has none.
    */
-  'issue.opened': z.strictObject({
-    repository,
-    number: pullRequest,
-    move: z
-      .strictObject({
-        name: dependencyName,
-        ecosystem: z.enum(V.ECOSYSTEMS),
-        /** From the newest signal, which a ticket's issue opened before any lacks: then the fingerprint's alone. */
-        from: dependencyVersion.optional(),
-        to: dependencyVersion.optional(),
-        pins: move.shape.pins.optional(),
-        findings: z
-          .array(scanEvidence.shape.findings.element.omit({ deadline: true }))
-          .min(1)
-          .max(8)
-          .optional(),
-      })
-      .refine(
-        (m) => (m.from === undefined) === (m.to === undefined) && (m.from === undefined) === (m.pins === undefined),
-        'a move’s versions and pins come together, from its signal',
-      )
-      .optional(),
-  }),
+  'issue.opened': z.strictObject({ repository, number: pullRequest }),
   /** A change pushed for review: a new pull request, or another attempt on one that was sent back. */
   'pull-request.pushed': z.strictObject({
     number: pullRequest,
@@ -1636,7 +1463,7 @@ export const PAYLOADS = {
     version: appVersion.optional(),
     /** The version it was compared with: the one before the fix. */
     against: appVersion,
-    evidence: verifiedEvidence.optional(),
+    evidence: evidence.optional(),
     /** The pages compared, if any were: a sense that does not look at pages compares none. */
     pages: z
       .array(
@@ -2331,7 +2158,6 @@ export const inboxSignal = z
     }),
   )
   .superRefine((signal, context) => {
-    routeOrMove(signal, context);
     // A report is its text, as a planner's finding is: one without any is nothing to judge, and nothing to answer.
     const judged = signal.sense === 'report' || signal.sense === 'planner';
     if (judged && !signal.report?.text) {

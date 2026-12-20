@@ -71,4 +71,14 @@ export const SCRIPTED: Scripted[] = [
     simulated:
       "the entry's age is the recording's at a clock started on the day the harness's own 36 ran, not a real release of the day, so it gives a verdict on any day",
   },
+  {
+    id: '40',
+    title: 'a registry that did not answer the pin step',
+    script: 'unanswered.sh',
+    scenario: 'factory-40.test.ts',
+    rules: 'core/unanswered.ts',
+    proof: 'both',
+    simulated:
+      "the silence is the world's, GitHub's API giving no answer for k3d's releases while each scan's pins job runs, not the copy's staged step and its variable",
+  },
 ];

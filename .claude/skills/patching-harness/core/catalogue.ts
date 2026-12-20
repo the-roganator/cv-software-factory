@@ -916,7 +916,7 @@ export const TESTS: Test[] = [
     deployed: { kind: 'deploy-pr' },
     proof: 'both',
     simulated:
-      "the release's age is the simulation's clock against npm's recorded answers, not a real release of the day, and the build of our image its deploy waits for is the simulation's",
+      "the releases' ages are the recording's at the simulation's clock, which starts on the day the harness's own run stood on, not real releases of the day; the pick and the day's part are young.ts's own (`sim/scenarios/young-37.test.ts`), and the build of our image its deploy waits for is the simulation's",
   },
   {
     // The same at High, on a release between three days and seven old; the package whose fix is under three days old
@@ -934,7 +934,7 @@ export const TESTS: Test[] = [
     deployed: { kind: 'deploy-pr' },
     proof: 'both',
     simulated:
-      "the releases' ages are the simulation's clock against npm's recorded answers, not real releases of the day, and the build of our image its deploy waits for is the simulation's",
+      "the releases' ages are the recording's at the simulation's clock, not real releases of the day; the pick and the day's part are young.ts's own (`sim/scenarios/young-38.test.ts`), and the build of our image its deploy waits for is the simulation's",
   },
   {
     id: 'N3a',

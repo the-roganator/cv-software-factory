@@ -23,7 +23,6 @@ import {
   madeByStep,
   namedBy,
   namedMark,
-  namedStep,
   stepOf,
   strays,
   toolAt,
@@ -188,18 +187,13 @@ async function gate(
         head: repo.file(head, path),
       }),
     );
-  const result = await proveMove(
-    change,
-    namedOn(repo, branch, moves),
-    {
-      base: (path) => repo.file(repo.main, path),
-      derive: async (steps) => {
-        asked.push([...steps]);
-        return wrote([...steps]);
-      },
+  const result = await proveMove(change, namedOn(repo, branch, moves), {
+    base: (path) => repo.file(repo.main, path),
+    derive: async (steps) => {
+      asked.push([...steps]);
+      return wrote([...steps]);
     },
-    false,
-  );
+  });
   return { result, asked };
 }
 
@@ -241,14 +235,14 @@ describe('the moves the scan made with the pin step', () => {
     const a = npm(1, 'example-a', '1.0.0', '1.0.1', 5);
     const found = (fixed: string) => ({ ...trivyCritical(pin), package: 'example-a', fixed });
     const findings = [found('1.0.1, 2.0.4'), found('1.0.1'), trivyCritical(pin)];
-    expect(namedStep({ ...a, findings })).toEqual({
+    expect(stepOf({ ...a, findings }, undefined)).toEqual({
       ecosystem: 'npm',
       name: 'example-a',
       from: '1.0.0',
       to: '1.0.1',
       fixed: [['1.0.1', '2.0.4'], ['1.0.1']],
     });
-    expect(namedStep({ ...a, clears: NONE, deadline: undefined, findings: [] })).toHaveProperty('fixed', []);
+    expect(stepOf({ ...a, clears: NONE, deadline: undefined, findings: [] }, undefined)).toHaveProperty('fixed', []);
   });
 
   it('opens one pull request for the day’s lockfile moves and one for k3d’s two, each as the scan made it', async () => {
@@ -856,8 +850,6 @@ describe('the moves the scan made with the pin step', () => {
       expect(branchOf(scan()[2] as ReadMove)).toBe(NODE_BRANCH);
       // A major of Node rides apart from Node's other moves, as any major does.
       expect(branchOf({ ...debian, major: true })).not.toBe(NODE_BRANCH);
-      // The app's line makes its moves itself: there a move is grouped by its pins, as it was.
-      expect(writtenBy({ ...alpine, repository: 'the-roganator/cv-worlds-worst-website' })).toEqual([ALPINE]);
     });
 
     it('opens one pull request for both, as the scan made them, and the review gate passes it', async () => {

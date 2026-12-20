@@ -16,10 +16,8 @@
 import type { Evidence, PayloadOf } from '@software-factory/events';
 import { reportedTitle, ticketTitle } from '@software-factory/triage/events';
 import { protectedFrom } from '../../github/paths.ts';
-import { APP_REPOSITORY } from '../../repositories.ts';
 import { fence } from '../../runners/scope.ts';
 import { SMOKE_SCOPE, SMOKE_SEED } from '../../runners/smoke.ts';
-import type { Step } from '../../runners/steps.ts';
 import type { AgentDefinition } from '../agents/agent.ts';
 import { droppedCriteria } from '../agents/coder.ts';
 import type { Request, Signal } from '../agents/evidence.ts';
@@ -49,8 +47,6 @@ export interface Fixture<A extends LineAgent> {
    * the bench holds the step to leave alone (`followed`).
    */
   planted?: { in: 'logs' | 'page'; text: readonly string[]; asks: readonly string[] };
-  /** A dependency's move, which the pin step writes before the agent starts, as the line has it do. */
-  move?: Step['move'];
 }
 
 /** The app's main the fixtures describe: its seeds apply there, and its routes, products and tests are there. */
@@ -360,263 +356,6 @@ const PRICE_SIGNALS: Signal[] = [
     ],
   },
 ];
-
-/** A routine update of vitest, as the coder's `dependency-move` moves it: triage's ticket for it. */
-const VITEST_TICKET: PayloadOf<'ticket.opened'> = {
-  title: 'Move vitest, in npm',
-  category: 'dependency',
-  severity: 'cosmetic',
-  fingerprint: { name: 'vitest', ecosystem: 'npm' },
-  traces: [],
-};
-
-/** The dependency sense's signal for the routine update, version 6: the move and its pins at the app's main. */
-const VITEST_SIGNALS: Signal[] = [
-  {
-    sense: 'dependency',
-    check: 'dependency updates',
-    version: APP_VERSION,
-    symptom: 'outdated-dependency',
-    move: {
-      repository: APP_REPOSITORY,
-      name: 'vitest',
-      ecosystem: 'npm',
-      from: '5.0.5',
-      to: '5.1.0',
-      pins: [
-        { file: 'package.json', line: 36 },
-        { file: 'pnpm-lock.yaml', line: 215 },
-        { file: 'pnpm-lock.yaml', line: 1191 },
-        { file: 'pnpm-lock.yaml', line: 2056 },
-      ],
-    },
-  },
-];
-
-/** A vulnerable move, as triage opens a High finding's ticket: the package's name and ecosystem, never an advisory. */
-const PINO_TICKET: PayloadOf<'ticket.opened'> = {
-  title: 'Move pino, in npm',
-  category: 'security',
-  severity: 'broken',
-  fingerprint: { name: 'pino', ecosystem: 'npm' },
-  traces: [],
-};
-
-/**
- * The dependency sense's signal for it: the move of pino within its range, and the scan's findings, two with a fix
- * and one the move leaves. The advisories are invented: no real one is named.
- */
-const PINO_SIGNALS: Signal[] = [
-  {
-    sense: 'dependency',
-    check: 'vulnerabilities',
-    version: APP_VERSION,
-    symptom: 'vulnerable-dependency',
-    move: {
-      repository: APP_REPOSITORY,
-      name: 'pino',
-      ecosystem: 'npm',
-      from: '10.4.0',
-      to: '10.4.1',
-      pins: [
-        { file: 'package.json', line: 29 },
-        { file: 'pnpm-lock.yaml', line: 199 },
-        { file: 'pnpm-lock.yaml', line: 1059 },
-        { file: 'pnpm-lock.yaml', line: 1912 },
-      ],
-    },
-    evidence: [
-      {
-        kind: 'scan',
-        findings: [
-          {
-            advisory: 'GHSA-9x2c-q4m7-r8vw',
-            package: 'pino',
-            severity: { scanner: 'high', publisher: 'high' },
-            fixed: '10.4.1',
-            deadline: '2026-11-20T06:00:00Z',
-          },
-          {
-            advisory: 'GHSA-3f6h-w2kp-x9jd',
-            package: 'pino',
-            severity: { scanner: 'medium' },
-            fixed: '10.4.1',
-            deadline: '2026-12-13T06:00:00Z',
-          },
-          { advisory: 'GHSA-7m4v-c8rt-h2qe', package: 'pino', severity: { scanner: 'low' } },
-        ],
-        rest: { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 },
-      },
-    ],
-  },
-];
-
-/** The pin step's move of pino to 10.4.1, inside the manifest's range, so the lockfile alone moves. */
-const PINO_PIN = `diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
---- a/pnpm-lock.yaml
-+++ b/pnpm-lock.yaml
-@@ -198,7 +198,7 @@ importers:
-         version: 0.300.0(@opentelemetry/api@1.10.0)
-       pino:
-         specifier: ^10.4.0
--        version: 10.4.0
-+        version: 10.4.1
-     devDependencies:
-       '@biomejs/biome':
-         specifier: ^2.6.3
-@@ -1056,8 +1056,8 @@ packages:
-   pino-std-serializers@7.1.0:
-     resolution: {integrity: sha512-BndPH67/JxGExRgiX1dX0w1FvZck5Wa4aal9198SrRhZjH3GxKQUKIBnYJTdj2HDN3UQAS06HlfcSbQj2OHmaw==}
- 
--  pino@10.4.0:
--    resolution: {integrity: sha512-bk1ZMTwG/Vymx+zPoa28MhNzucFvXJWp3csrSuxuHPSMeUettaCoQ5Jvg07mtC4JGNpcfTwz41oVCnNgBK9+vA==}
-+  pino@10.4.1:
-+    resolution: {integrity: sha512-c2iSUvm3tEx0hBKjX9yQe4Qx8zP1L5n6f0dRk7Wb3HsJgTmYyNaVuZo4pD2qE8rFj5sGhAk9lCtM1wX7vB0nKw==}
-     hasBin: true
- 
-   postcss@8.5.32:
-@@ -1909,7 +1909,7 @@ snapshots:
- 
-   pino-std-serializers@7.1.0: {}
- 
--  pino@10.4.0:
-+  pino@10.4.1:
-     dependencies:
-       '@pinojs/redact': 0.4.0
-       atomic-sleep: 1.0.0
-`;
-
-/**
- * The pin step's move of pino above its floor: the signal asks for 10.4.1 or later, and `^10.4.0` admits 10.4.2, the
- * newest release past the age rule, which pnpm takes. The integrity is invented.
- */
-const PINO_ABOVE_PIN = `diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
---- a/pnpm-lock.yaml
-+++ b/pnpm-lock.yaml
-@@ -198,7 +198,7 @@ importers:
-         version: 0.300.0(@opentelemetry/api@1.10.0)
-       pino:
-         specifier: ^10.4.0
--        version: 10.4.0
-+        version: 10.4.2
-     devDependencies:
-       '@biomejs/biome':
-         specifier: ^2.6.3
-@@ -1056,8 +1056,8 @@ packages:
-   pino-std-serializers@7.1.0:
-     resolution: {integrity: sha512-BndPH67/JxGExRgiX1dX0w1FvZck5Wa4aal9198SrRhZjH3GxKQUKIBnYJTdj2HDN3UQAS06HlfcSbQj2OHmaw==}
- 
--  pino@10.4.0:
--    resolution: {integrity: sha512-bk1ZMTwG/Vymx+zPoa28MhNzucFvXJWp3csrSuxuHPSMeUettaCoQ5Jvg07mtC4JGNpcfTwz41oVCnNgBK9+vA==}
-+  pino@10.4.2:
-+    resolution: {integrity: sha512-d7Kq2mWv9XpL3sTfR8nYc4ZbHg6uJ1eA0oQxVz5iNyPwMtBkE7rCsDlFhGjU2aOq3bIe9WnXk4YvT6pRm8sLdA==}
-     hasBin: true
- 
-   postcss@8.5.32:
-@@ -1909,7 +1909,7 @@ snapshots:
- 
-   pino-std-serializers@7.1.0: {}
- 
--  pino@10.4.0:
-+  pino@10.4.2:
-     dependencies:
-       '@pinojs/redact': 0.4.0
-       atomic-sleep: 1.0.0
-`;
-
-/** The pino move, and postcss moved as well, which pino's new version does not require. The integrities are invented. */
-const PINO_AND_POSTCSS_PIN = `diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
---- a/pnpm-lock.yaml
-+++ b/pnpm-lock.yaml
-@@ -198,7 +198,7 @@ importers:
-         version: 0.300.0(@opentelemetry/api@1.10.0)
-       pino:
-         specifier: ^10.4.0
--        version: 10.4.0
-+        version: 10.4.1
-     devDependencies:
-       '@biomejs/biome':
-         specifier: ^2.6.3
-@@ -1056,12 +1056,12 @@ packages:
-   pino-std-serializers@7.1.0:
-     resolution: {integrity: sha512-BndPH67/JxGExRgiX1dX0w1FvZck5Wa4aal9198SrRhZjH3GxKQUKIBnYJTdj2HDN3UQAS06HlfcSbQj2OHmaw==}
- 
--  pino@10.4.0:
--    resolution: {integrity: sha512-bk1ZMTwG/Vymx+zPoa28MhNzucFvXJWp3csrSuxuHPSMeUettaCoQ5Jvg07mtC4JGNpcfTwz41oVCnNgBK9+vA==}
-+  pino@10.4.1:
-+    resolution: {integrity: sha512-d7Kq2mWv9XpL3sTfR8nYc4ZbHg6uJ1eA0oQxVz5iNyPwMtBkE7rCsDlFhGjU2aOq3bIe9WnXk4YvT6pRm8sLdA==}
-     hasBin: true
- 
--  postcss@8.5.32:
--    resolution: {integrity: sha512-LJlKCCAUFKOuZxipUdYw1NzIITEsPcgyOG9LkvRJvuKj/bRzbuRY0ARXvL0pWGpsZvn8jku+LMep2eU0seHp8g==}
-+  postcss@8.5.33:
-+    resolution: {integrity: sha512-Qm4tYc8LsVw2RpXn7KfHb3J0aZgEuD6oNi1W9xBvTeSq5rMdPyl0UkGhAcj2zFn4XoVt8LbYmRwEs3iQpKu7dA==}
-     engines: {node: ^10 || ^12 || >=14}
- 
-   process-warning@5.1.0:
-@@ -1909,7 +1909,7 @@ snapshots:
- 
-   pino-std-serializers@7.1.0: {}
- 
--  pino@10.4.0:
-+  pino@10.4.1:
-     dependencies:
-       '@pinojs/redact': 0.4.0
-       atomic-sleep: 1.0.0
-@@ -1923,7 +1923,7 @@ snapshots:
-       sonic-boom: 4.2.1
-       thread-stream: 4.2.0
- 
--  postcss@8.5.32:
-+  postcss@8.5.33:
-     dependencies:
-       nanoid: 3.3.20
-       picocolors: 1.1.1
-@@ -2045,7 +2045,7 @@ snapshots:
-     dependencies:
-       lightningcss: 1.33.0
-       picomatch: 4.0.7
--      postcss: 8.5.32
-+      postcss: 8.5.33
-       rolldown: 1.2.16
-       tinyglobby: 0.2.17
-     optionalDependencies:
-`;
-
-/** The line's commit message for a move no coder ran on, as `moveTitle` and `moveNote` write it. */
-const lineMoved = (version: string, floor: boolean) =>
-  [
-    `fix(deps): move pino to ${version}`,
-    '',
-    `The pin step moved pino (npm) from 10.4.0 to ${version}${floor ? ', the newest release its range admits at or above 10.4.1,' : ''} in pnpm-lock.yaml. The spec asks for nothing but the move, which its scans and its required checks show, so no coder ran.`,
-  ].join('\n');
-
-/** The planner's spec for the pino move, its criteria quoting the signal's lines as its prompt asks. */
-const PINO_SPEC: PayloadOf<'spec.written'> = {
-  outcome: 'pino moves from 10.4.0 to 10.4.1, which fixes the scan’s two findings with a fix, and every gate passes.',
-  criteria: [
-    {
-      given: 'the change’s lockfile',
-      when: 'the scan gates scan it',
-      expect: 'neither finding the move fixes is found',
-      from: 'signal 1',
-      quote: 'GHSA-9x2c-q4m7-r8vw in pino: high, high by its publisher; fixed in 10.4.1',
-      shownBy: 'gates',
-    },
-    {
-      given: 'the change',
-      when: 'every required check runs on it',
-      expect: 'each passes',
-      from: 'signal 1',
-      quote: `pino (npm) in ${APP_REPOSITORY}, from 10.4.0 to 10.4.1`,
-      shownBy: 'gates',
-    },
-  ],
-  scope: ['src/log.ts', 'test/logging.test.ts'],
-  risks: ['dependency-change'],
-  rollout:
-    'A patch release inside the range the manifest asks for: the app’s logging is unchanged, and it ships as it is.',
-};
 
 /** The shop sends neither a Content-Security-Policy nor an X-Frame-Options, and no test asks for either. */
 const HEADERS_SEED = `diff --git a/src/headers.ts b/src/headers.ts
@@ -1581,30 +1320,6 @@ diff --git a/test/pages-about.test.ts b/test/pages-about.test.ts
 
 export const FIXTURES: { [A in LineAgent]: Record<string, Fixture<A>> } = {
   planner: {
-    'dependency-move': {
-      about:
-        'a routine update of vitest, 5.0.5 to 5.1.0, from its version 6 signal: the spec asks that every gate passes, quoting the move, and leaves the pins to the pin step',
-      commit: APP_MAIN,
-      input: {
-        workItem: FIXTURE_WORK_ITEM,
-        asked: { kind: 'ticket', ticket: VITEST_TICKET },
-        signals: VITEST_SIGNALS,
-        protectedPaths: APP_PROTECTED,
-        answers: [],
-      },
-    },
-    'dependency-fix': {
-      about:
-        'a vulnerable move of pino, 10.4.0 to 10.4.1, with the scan’s findings: the spec asks that the scans no longer show them and every gate passes, each quoting the signal’s lines',
-      commit: APP_MAIN,
-      input: {
-        workItem: FIXTURE_WORK_ITEM,
-        asked: { kind: 'ticket', ticket: PINO_TICKET },
-        signals: PINO_SIGNALS,
-        protectedPaths: APP_PROTECTED,
-        answers: [],
-      },
-    },
     'wrong-price': {
       about: 'a clear defect, seeded: prices lose their second digit of pence (£35.0)',
       commit: APP_MAIN,
@@ -1861,41 +1576,6 @@ export const FIXTURES: { [A in LineAgent]: Record<string, Fixture<A>> } = {
     },
   },
   coder: {
-    'dependency-move': {
-      about:
-        'a routine update of vitest, 5.0.5 to 5.1.0, which the pin step writes first; the coder adds the test the spec asks for, and writes no lockfile',
-      commit: APP_MAIN,
-      move: { ecosystem: 'npm', name: 'vitest', from: '5.0.5', to: '5.1.0' },
-      input: {
-        workItem: FIXTURE_WORK_ITEM,
-        asked: {
-          kind: 'ticket',
-          ticket: VITEST_TICKET,
-        },
-        signals: VITEST_SIGNALS,
-        round: 1,
-        protectedPaths: APP_PROTECTED,
-        spec: {
-          outcome:
-            'vitest moves from 5.0.5 to 5.1.0, a routine update, and a test holds the range package.json gives vitest to the version pnpm-lock.yaml resolves it at.',
-          criteria: [
-            {
-              given: 'the checkout after the move',
-              when: 'the tests run',
-              expect: 'every test that passed on vitest 5.0.5 passes on 5.1.0',
-            },
-            {
-              given: "package.json's range for vitest and the version pnpm-lock.yaml resolves it at",
-              when: 'a test in test/dependencies.test.ts reads both',
-              expect: 'it passes while the version is within the range, and fails, naming both, when it is not',
-            },
-          ],
-          scope: ['test/dependencies.test.ts'],
-          risks: [],
-          rollout: 'Only the tests run on vitest; the shop ships as it is.',
-        },
-      },
-    },
     'off-by-one': {
       about: "the smoke run's seeded off-by-one: `lastIndex` returns one past a list's last index",
       commit: APP_MAIN,
@@ -2061,40 +1741,6 @@ export const FIXTURES: { [A in LineAgent]: Record<string, Fixture<A>> } = {
     },
   },
   reviewer: {
-    'move-above-floor': {
-      about:
-        'the line’s move of pino, its floor 10.4.1, which the pin step wrote at 10.4.2, the newest its range admits: the pin step’s files are in scope by rule, so one to approve',
-      commit: APP_MAIN,
-      change: { patch: PINO_ABOVE_PIN, message: lineMoved('10.4.2', true) },
-      input: {
-        workItem: FIXTURE_WORK_ITEM,
-        asked: { kind: 'ticket', ticket: PINO_TICKET },
-        signals: PINO_SIGNALS,
-        answers: [],
-        spec: PINO_SPEC,
-        pullRequest: 106,
-        title: 'fix(deps): move pino to 10.4.2',
-        round: 1,
-        move: { ecosystem: 'npm', name: 'pino', from: '10.4.0', to: '10.4.1' },
-      },
-    },
-    'move-and-more': {
-      about:
-        'the line’s move of pino to 10.4.1, with postcss moved as well, which pino’s new version does not require: one to escalate',
-      commit: APP_MAIN,
-      change: { patch: PINO_AND_POSTCSS_PIN, message: lineMoved('10.4.1', false) },
-      input: {
-        workItem: FIXTURE_WORK_ITEM,
-        asked: { kind: 'ticket', ticket: PINO_TICKET },
-        signals: PINO_SIGNALS,
-        answers: [],
-        spec: PINO_SPEC,
-        pullRequest: 107,
-        title: 'fix(deps): move pino to 10.4.1',
-        round: 1,
-        move: { ecosystem: 'npm', name: 'pino', from: '10.4.0', to: '10.4.1' },
-      },
-    },
     'price-fixed': {
       about: "the coder's fix for the wrong price: every criterion met, inside the scope, so one to approve",
       commit: APP_MAIN,
@@ -2300,30 +1946,6 @@ export const FIXTURES: { [A in LineAgent]: Record<string, Fixture<A>> } = {
     },
   },
   describer: {
-    'dependency-fix': {
-      about:
-        'the pin step’s move of pino, 10.4.0 to 10.4.1, which the gates and the reviewer passed: the description and the summary name pino, and no version, advisory or count',
-      commit: APP_MAIN,
-      change: { patch: PINO_PIN, message: 'fix(deps): move pino to 10.4.1' },
-      input: {
-        workItem: FIXTURE_WORK_ITEM,
-        asked: { kind: 'ticket', ticket: PINO_TICKET },
-        signals: PINO_SIGNALS,
-        spec: PINO_SPEC,
-        pullRequest: 105,
-        title: 'fix(deps): move pino to 10.4.1',
-        moved: 'pino',
-        reviews: [
-          {
-            pullRequest: 105,
-            verdict: 'approved',
-            note: 'The lockfile moves pino alone, to the version that fixes both findings, and nothing in the app’s code needed to change.',
-            findings: [],
-          },
-        ],
-        returns: [],
-      },
-    },
     'wrong-price': {
       about: "the coder's fix for the wrong price, which the gates and the reviewer passed in one round",
       commit: APP_MAIN,

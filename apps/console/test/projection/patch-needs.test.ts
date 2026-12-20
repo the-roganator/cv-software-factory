@@ -65,7 +65,7 @@ describe('Needs you’s Patching card, from the samples', () => {
 
   it('counts what the sheet shows waiting, group by group', () => {
     for (const events of [SAMPLES, FULL]) {
-      const view = patchingView(events, foldItems(events), END);
+      const view = patchingView(events, END);
       if (view.state !== 'read') throw new Error('no day read');
       const need = patchingNeed(patchingDay(events), END);
       expect(need?.waiting).toBe(view.waiting);

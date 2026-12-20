@@ -116,29 +116,21 @@ const ARGS = {
       deletions: z.array(path).max(200),
     }),
   }),
-  applyPatch: z
-    .strictObject({
-      branch,
-      expectedHead: sha,
-      // Empty only beside the pin step's pins, when the move is the whole change (refined below).
-      patch: z.string().max(2 * 1024 * 1024),
-      /** The pin step's, on either side of the agent's: the guard holds each to the pin step's own rule. */
-      pins: z
-        .string()
-        .min(1)
-        .max(2 * 1024 * 1024)
-        .optional(),
-      lockfile: z
-        .string()
-        .min(1)
-        .max(2 * 1024 * 1024)
-        .optional(),
-      message: text(10_000).min(1),
-    })
-    .refine((commit) => commit.patch !== '' || commit.pins !== undefined, {
-      message: 'a commit has an agent’s patch, or the pin step’s pins',
-      path: ['patch'],
-    }),
+  applyPatch: z.strictObject({
+    branch,
+    expectedHead: sha,
+    patch: z
+      .string()
+      .min(1)
+      .max(2 * 1024 * 1024),
+    /** The pin step's lockfile, on the agent's patch: the guard holds it to the pin step's own rule. */
+    lockfile: z
+      .string()
+      .min(1)
+      .max(2 * 1024 * 1024)
+      .optional(),
+    message: text(10_000).min(1),
+  }),
   openPullRequest: z.strictObject({
     head: branch,
     base: branch,
@@ -372,7 +364,7 @@ function guardDeployWatch(repo: string, args: Record<string, unknown>): void {
  * which can name no asker (`CALLS`, `QueueAsker` in `issues.ts`).
  */
 function guardEnqueue(repo: string): void {
-  if (repo === QUEUES_DEPLOYS_IN || PIN_REPOS.includes(repo)) {
+  if (repo === QUEUES_DEPLOYS_IN) {
     throw new BranchRefused(
       `In ${repo} only the worker's own watches add to the merge queue: no worker that asks adds a pull request there.`,
     );
@@ -409,7 +401,7 @@ async function guardCheckName(repo: string, name: string | undefined, reads?: Re
   if (asRead === REVIEW_CHECK) {
     throw new BranchRefused(`A check run named ${name} is the review gate's: no worker that asks posts one.`);
   }
-  if (repo !== QUEUES_DEPLOYS_IN && !PIN_REPOS.includes(repo)) return;
+  if (repo !== QUEUES_DEPLOYS_IN) return;
   if (!reads) throw new Error(`The door reads nothing, so it cannot tell whether ${name} is a check main requires.`);
   const required = await reads.requiredChecks(repo, 'main');
   if (required.some((r) => r.trim().toLowerCase() === asRead)) {

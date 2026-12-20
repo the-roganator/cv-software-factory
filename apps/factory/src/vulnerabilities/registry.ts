@@ -2,7 +2,7 @@
  * An image's registry, read as data by an anonymous reader: what a tag's digest is now, and which release of Node an
  * image at a digest runs; and which images run Node or are one release with a library, and how long mise waits for a
  * release. The daily scan reads it
- * (deadlines.ts), and the line's pin step (apps/runner/src/pins.ts, whose image copies this file alone), so the two
+ * (deadlines.ts), and the pin step (apps/runner/src/pins.ts, whose image copies this file alone), so the two
  * read one answer the same way. Node runs this with no dependencies, from a sparse checkout of this repository.
  */
 import { createHash } from 'node:crypto';

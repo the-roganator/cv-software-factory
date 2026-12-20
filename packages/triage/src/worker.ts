@@ -43,15 +43,13 @@ import { setTimeout as pause } from 'node:timers/promises';
 import type {
   DefectCategory,
   DefectSymptom,
-  DependencySymptom,
   Environment,
   InboxSignal,
   NewEvent,
   PayloadOf,
-  Severity,
   SignalSource,
 } from '@software-factory/events';
-import { moveFingerprint, samePoints, ticketPoints, ticketSeverity } from '@software-factory/events';
+import { samePoints, ticketPoints } from '@software-factory/events';
 import {
   type EventWriter,
   fingerprintOf,
@@ -76,11 +74,6 @@ import {
   healthy,
   heldAgain,
   idsFor,
-  moveEvidence,
-  moveReopened,
-  moveSays,
-  moveTicket,
-  moveTitle,
   type ParkedDefect,
   reportEvents,
   routeOf,
@@ -562,7 +555,7 @@ export class Triage {
    */
   async #seen(signal: InboxSignal): Promise<Seen> {
     const { look } = this.#o;
-    if (!look || judged(signal) || signal.sense === 'dependency') return signal;
+    if (!look || judged(signal)) return signal;
     const reads: readonly string[] = ENVIRONMENT.reads[signal.sense as keyof typeof ENVIRONMENT.reads] ?? [];
     const environment = await look(new Date(signal.observedAt));
     const dependencies = environment.dependencies.filter((dependency) => reads.includes(dependency.name));
@@ -744,7 +737,7 @@ export class Triage {
    * it through, may not.
    */
   async #sense(signal: Seen, seed: string, tickets: Ticket[], taken?: Taken): Promise<Made> {
-    if (signal.sense === 'dependency') return this.#move(signal, seed, tickets);
+    if (signal.sense === 'dependency') throw new Error('Triage takes no signal from the dependency sense');
     const { sql } = this.#o;
     const now = this.#o.now();
     const fingerprint = { route: routeOf(signal), class: signal.symptom as DefectSymptom };
@@ -800,67 +793,6 @@ export class Triage {
       outcome: 'evidence',
       workItem: ticket.workItem,
       events: senseEvidence(signal, seed, ticket.workItem, now),
-    };
-  }
-
-  /**
-   * What a move's signal makes. One move, one open ticket: with none open, it opens one, unless a ticket closed as
-   * verified has the move to this target, which reopens if the signal was seen after the close (one seen before is of
-   * the pin the fix replaced, and only counted). A target no verified ticket has is a newer release of what was moved,
-   * and opens a ticket of its own. On its open ticket, a signal that says what the ticket's last said (`moveSays`: the
-   * same target and findings, as the next day's scan or a restarted sense sends) is counted; one that says something new
-   * joins as evidence, and raises the ticket's severity when its worst finding with a fix is worse. A day's moves arrive
-   * together by design, so a move is never held in a burst, and the sense reads nothing triage looks at. No model
-   * judges a move: its severity is the policy's reading of the scan's ratings.
-   */
-  async #move(signal: Seen, seed: string, tickets: Ticket[]): Promise<Made> {
-    const { sql } = this.#o;
-    const now = this.#o.now();
-    // The inbox's own check lets a sense's signal leave out its symptom and its evidence: a move's needs both, or it
-    // would crash here, or open a security ticket at the least severity with nothing to show for it. It fails instead,
-    // and stays in the inbox with why.
-    if (!signal.move) throw new Error('A signal from the dependency sense names no move');
-    if (signal.symptom !== 'vulnerable-dependency' && signal.symptom !== 'outdated-dependency')
-      throw new Error('A signal from the dependency sense names no dependency’s symptom');
-    if (signal.symptom === 'vulnerable-dependency' && !signal.evidence?.some((e) => e.kind === 'scan'))
-      throw new Error('A vulnerable dependency’s signal carries no scan');
-    const fingerprint = moveFingerprint(signal.move);
-    const open = tickets.find((ticket) => sameFingerprint(ticket.fingerprint, fingerprint));
-    if (open) {
-      const last = await lastMoveSignal(sql, open.workItem);
-      if (last && moveSays(last) === moveSays(signal))
-        return { outcome: 'counted', workItem: open.workItem, events: [] };
-      const was = await severityOf(sql, open.workItem);
-      return {
-        outcome: 'evidence',
-        workItem: open.workItem,
-        events: moveEvidence(signal, seed, open.workItem, was, now),
-      };
-    }
-    // A verified ticket is its targets' alone: the move's next release is new work, not that fix come undone.
-    const verified = await verifiedMove(sql, fingerprint, signal.move.to);
-    if (verified) {
-      if (verified.dryRun || Date.parse(signal.observedAt) <= verified.closedAt.getTime())
-        return { outcome: 'counted', workItem: verified.workItem, events: [] };
-      const was = await severityOf(sql, verified.workItem);
-      return {
-        outcome: 'reopened',
-        workItem: verified.workItem,
-        events: moveReopened(signal, seed, verified.workItem, was, now),
-      };
-    }
-    const workItem = await nextWorkItem(sql);
-    return {
-      outcome: 'opened',
-      workItem,
-      events: moveTicket(signal, seed, workItem, now),
-      ticket: {
-        workItem,
-        title: moveTitle(signal.move),
-        category: SYMPTOMS[signal.symptom as DependencySymptom].category,
-        fingerprint,
-        sense: 'dependency',
-      },
     };
   }
 
@@ -957,60 +889,6 @@ export class Triage {
     const workItem = await nextWorkItem(sql);
     return { outcome: 'held', workItem, events: burstEvents(signal, taken.id, workItem, found, now) };
   }
-}
-
-/** The latest signal the dependency sense left on a move's ticket, as it was recorded. */
-async function lastMoveSignal(sql: Sql, workItem: string): Promise<InboxSignal | undefined> {
-  const [row] = await sql<{ payload: InboxSignal }[]>`
-    select payload from events where work_item = ${workItem} and type = 'signal.received'
-      and payload->>'sense' = 'dependency'
-    order by seq desc limit 1`;
-  return row?.payload;
-}
-
-/** A ticket's severity: the worst of its opening's and its ratings' (`ticketSeverity`). */
-async function severityOf(sql: Sql, workItem: string): Promise<Severity> {
-  const rows = await sql<{ type: string; severity: Severity }[]>`
-    select type, payload->>'severity' as severity from events
-    where work_item = ${workItem} and type in ('ticket.opened', 'ticket.rated') order by seq`;
-  const [opened, ...rated] = rows;
-  if (opened?.type !== 'ticket.opened') throw new Error(`Work item #${workItem} has no ticket to rate`);
-  return ticketSeverity(
-    opened.severity,
-    rated.map((r) => r.severity),
-  );
-}
-
-/**
- * The latest move's ticket whose last close or reopening is a close as verified, with this move's name and ecosystem
- * and a signal that named this target, when it closed, and whether its last verification was a dry run's
- * (`verifiedTicket`, for a move).
- */
-async function verifiedMove(sql: Sql, fingerprint: { name: string; ecosystem: string }, to: string) {
-  const [row] = await sql<{ work_item: string; closed_at: Date; dry_run: boolean }[]>`
-    select t.work_item, last_end.ts as closed_at, coalesce(last_check.dry_run, false) as dry_run from events t
-    cross join lateral (
-      select c.type, c.ts, c.payload->>'outcome' as outcome from events c
-      where c.work_item = t.work_item and c.type in ('work-item.closed', 'work-item.reopened')
-      order by c.seq desc limit 1
-    ) last_end
-    left join lateral (
-      select (v.payload->>'dryRun')::boolean as dry_run from events v
-      where v.work_item = t.work_item
-        and (v.type = 'verification.finished' or (v.type = 'signal.rechecked' and v.payload->>'outcome' = 'cleared'))
-      order by v.seq desc limit 1
-    ) last_check on true
-    where t.type = 'ticket.opened'
-      and t.payload->'fingerprint'->>'name' = ${fingerprint.name}
-      and t.payload->'fingerprint'->>'ecosystem' = ${fingerprint.ecosystem}
-      and last_end.type = 'work-item.closed' and last_end.outcome = 'verified'
-      and exists (
-        select 1 from events s
-        where s.work_item = t.work_item and s.type = 'signal.received'
-          and s.payload->>'sense' = 'dependency' and s.payload->'move'->>'to' = ${to}
-      )
-    order by t.seq desc limit 1`;
-  return row && { workItem: row.work_item, closedAt: new Date(row.closed_at), dryRun: row.dry_run };
 }
 
 /** Whether a sense has seen what an open ticket has in a version of the app: the ticket has its signal there. */
@@ -1238,8 +1116,7 @@ async function verifiedTicket(sql: Sql, fingerprint: { route: string; class: Def
 type Fingerprint = PayloadOf<'ticket.opened'>['fingerprint'];
 
 /**
- * The same problem: the same class on the same route, or on every route; the same passage of the same page; or the
- * same move, by its name and ecosystem, whatever its target. Given
+ * The same problem: the same class on the same route, or on every route; or the same passage of the same page. Given
  * where the open ticket's first signal and what was found came from, a route of `*` means what its source means by it
  * (`everyRoute`).
  */
@@ -1256,8 +1133,6 @@ export function sameFingerprint(
     return widens && open.route === '*';
   }
   if ('page' in open && 'page' in found) return open.page === found.page && open.text === found.text;
-  if ('ecosystem' in open && 'ecosystem' in found)
-    return open.name === found.name && open.ecosystem === found.ecosystem;
   return false;
 }
 

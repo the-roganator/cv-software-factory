@@ -114,9 +114,8 @@ export const GROUP_OF: Record<WaitWhy, PatchGroup> = {
 /**
  * Where a row stands. It waits on Martin, for a reason; or it moves by itself: its pull request opened and not judged
  * yet, its checks running, in the merge queue, its fix waiting its day, refused by the scan's pin step for a reason a
- * later scan ends (`later`), nothing to move to, or no pull request yet,
- * which its lane says (and, for the line's, its work item's stage); `stopped` when it would queue but the line is
- * stopped. Or it is done: the pull request that carried it merged since its scan judged it.
+ * later scan ends (`later`), nothing to move to, or no pull request yet, which its lane says; `stopped` when it would
+ * queue but the line is stopped. Or it is done: the pull request that carried it merged since its scan judged it.
  */
 export type Standing =
   | { place: 'waits'; why: WaitWhy; pull: Pull | undefined }
@@ -240,7 +239,6 @@ export function standingOf(repository: Repository, move: ScanMove): Standing {
       return waits('issue');
     case 'none':
       return unbuilt(move) ? waits('none') : moves('none');
-    case 'line':
     case 'worker':
       return moves('lane');
   }

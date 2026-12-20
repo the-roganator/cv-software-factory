@@ -283,7 +283,7 @@ const NOTHING: Sources = { kind: 'ticket', asked: '', signals: [], answers: '' }
 
 /**
  * Whether words are in a source as whole words: never the inside of a word, which would let a few letters pass. Code
- * marks count for nothing: a move's versions are told in code, and a quote of them may keep the marks or not.
+ * marks count for nothing: a quote may keep them or not.
  */
 const within = (words: string, source: string) => {
   const escaped = words.replaceAll('`', '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -393,7 +393,6 @@ const specWithin = (
   sources: Sources,
   improvement: Improvement | undefined,
   shipped: PayloadOf<'spec.written'> | undefined,
-  move: boolean,
 ) =>
   z.preprocess(
     (spec) => scopedInCode(noneContradicted(spec)),
@@ -412,8 +411,10 @@ const specWithin = (
       });
       contradictsProblems(spec, protectedPaths, ctx);
       spec.criteria.forEach((criterion, i) => {
-        const shown = shownProblem(criterion.shownBy, move);
-        if (shown) ctx.addIssue({ code: 'custom', path: ['criteria', i, 'shownBy'], message: shown });
+        if (criterion.shownBy === 'gates') {
+          const message = 'a test shows each criterion, not the gates';
+          ctx.addIssue({ code: 'custom', path: ['criteria', i, 'shownBy'], message });
+        }
         if (!criterion.from) {
           const message = 'a criterion names what in the ticket or the signals asks for it';
           ctx.addIssue({ code: 'custom', path: ['criteria', i, 'from'], message });
@@ -427,17 +428,6 @@ const specWithin = (
       });
     }),
   );
-
-/**
- * What is wrong with what a criterion says shows it, if anything. A move's criterion says, since the line reads it to
- * tell a move that needs a coder from one that needs only its pins (`movesAlone`): `gates`, for what the scans and
- * the required checks show, or `test`, for one the coder writes. Any other spec's criterion is a test's.
- */
-function shownProblem(shownBy: 'test' | 'gates' | undefined, move: boolean): string | undefined {
-  if (move && !shownBy) return 'a move’s criterion says what shows it: "gates", or "test" for one the coder writes';
-  if (!move && shownBy === 'gates') return 'only a move’s criterion is shown by the gates: a test shows this one';
-  return undefined;
-}
 
 /**
  * Refuses each criterion of a spec written after its last spec's change merged that repeats one of that spec's: those
@@ -486,17 +476,10 @@ function contradictsProblems(spec: PayloadOf<'spec.written'>, protectedPaths: re
  * A spec with the tag that says it changes an existing test's assertions, if it names a test it contradicts and the
  * planner did not tag it so. The line adds it: the tag follows from the list, whatever the planner wrote.
  */
-export function tagged(spec: PayloadOf<'spec.written'>, move = false): PayloadOf<'spec.written'> {
-  const risks = [
-    ...(spec.contradicts?.length && !spec.risks.includes('test-loosening') ? (['test-loosening'] as const) : []),
-    ...spec.risks,
-    ...(move && !spec.risks.includes('dependency-change') ? (['dependency-change'] as const) : []),
-  ];
-  return risks.length === spec.risks.length ? spec : { ...spec, risks };
+export function tagged(spec: PayloadOf<'spec.written'>): PayloadOf<'spec.written'> {
+  if (!spec.contradicts?.length || spec.risks.includes('test-loosening')) return spec;
+  return { ...spec, risks: ['test-loosening', ...spec.risks] };
 }
-
-/** Whether a ticket is a dependency's move, which triage fingerprints by its name and ecosystem. */
-export const isMove = (ticket: PayloadOf<'ticket.opened'>) => 'ecosystem' in ticket.fingerprint;
 
 /**
  * The tests a spec names that are not in their files at the commit, as test integrity will read the base: each file
@@ -657,13 +640,12 @@ export const plannerResult = (
   improvement?: Improvement,
   asks = true,
   shipped?: PayloadOf<'spec.written'>,
-  move = false,
 ) =>
   z
     .discriminatedUnion('verdict', [
       z.strictObject({
         verdict: z.literal('spec'),
-        spec: specWithin(protectedPaths, sources, improvement, shipped, move),
+        spec: specWithin(protectedPaths, sources, improvement, shipped),
         findings,
       }),
       /**
@@ -740,15 +722,6 @@ function heDid(replan: Extract<Replan, { approved: boolean }>, then?: string): s
   return [did, then, replan.answered ? CARRIED : undefined].filter(Boolean).join(' ');
 }
 
-/** Why a move's spec is written again for another target, and what to change for it. */
-const RETARGETED =
-  'Why it came back: the scan names another target for the move than the one your last spec was written for. The newest of what the dependency sense saw, above, is the move as it is now, and the line writes its pins. Build starts afresh on main for it: nothing built for the older target is kept.';
-const RETARGETED_SO =
-  'So write each criterion for that target, quoting the newest signal’s lines: a quote of the older target’s line no longer holds. Keep the scope and the rest of the spec unless the new target changes what the app needs.';
-
-const ALSO_RETARGETED =
-  'And since your last spec the scan names another target for the move: the newest of what the dependency sense saw, above, is the move as it is now. Write each criterion for that target, quoting the newest signal’s lines, and Build starts afresh on main for it.';
-
 /** Where a change was held that Martin sent back to the planner rather than the coder. */
 const HELD_AT = {
   gates: 'at the gates',
@@ -770,8 +743,6 @@ function whyBack(replan: Replan, asked: Asked['kind'], hisWords: boolean, shippe
       return [`Why it came back: the work returned from ${replan.from}: ${replan.reason.replace(/[.\s]+$/, '')}.`];
     case 'reopened':
       return ['Why it came back: the ticket reopened, as said above.'];
-    case 'retargeted':
-      return [RETARGETED, RETARGETED_SO];
     case 'failures':
       return [
         `Why it came back: a step kept failing on the work your spec asks for, and was held for Martin: ${replan.reason.replace(/[.\s]+$/, '')}.`,
@@ -867,8 +838,6 @@ function replanLines({ asked, lastSpec, shipped, replan, change, answers }: Plan
           shipped === true,
         )
       : []),
-    // Sent back by Martin while the move's issue had come to name another target: both are why.
-    ...(replan && 'retargeted' in replan && replan.retargeted ? [ALSO_RETARGETED] : []),
     ...(change
       ? [
           `Pull request #${change.pullRequest} holds the work so far, which is this ${kind}’s own: no other change’s. It changes ${change.files.length ? change.files.join(', ') : 'no file yet'}. Your checkout is not that work: it is ${change.commit}, where the pull request’s branch left main, which the coder’s tests are judged against, as your first plan was. Plan against this commit: what the pull request adds is not in it.`,
@@ -901,67 +870,6 @@ function reportQuotes(ticket: PayloadOf<'ticket.opened'>): string[] {
       : '   A visitor’s report opened this ticket, and it points at nothing narrower than its page: every criterion is about what Martin’s answer describes, from `Martin’s answer`, quoting his own words, after “He said:”, never what he was asked.',
     '   Never quote the ticket’s title, its kind of problem or its page, nor a signal: any defect of that kind on the page would fit them, and the line refuses a spec that quotes them. Another defect of its kind on the page goes in `findings`.',
   ];
-}
-
-/**
- * A move's plan: the ticket, the dependency sense's newest signal (the move, its pins and the scan's findings, each
- * line one a criterion can quote) and what came of moves before. The pin step writes every pin before the coder
- * starts, so the plan is what the move must show and what the coder may need to change if the move breaks the app:
- * the scans no longer show its findings, and every gate passes, each quoting the lines that ask for it.
- */
-function movePrompt(input: PlannerInput, ticket: PayloadOf<'ticket.opened'>): string {
-  const { workItem, signals, protectedPaths, answers, persisted = [], reopened = [], failure } = input;
-  const asks = asksMartin(input);
-  const findings = signals.some((signal) => signal.evidence?.some((each) => each.kind === 'scan'));
-  return [
-    `Plan the move for ticket #${workItem}: ${ticket.title}.`,
-    ...ticketLines(ticket, signals),
-    ...(signals.length ? ['', 'What the dependency sense saw, by number:', ...numbered(signals)] : []),
-    ...answerLines(answers),
-    ...(persisted.length
-      ? [
-          '',
-          'A move for this ticket was merged and released before, and the scan of the release still showed a finding:',
-          ...persisted.map((v) => `- “${v.check}” on ${v.version ?? 'the new version'}.`),
-          'Find out why that move did not clear it before you plan another.',
-        ]
-      : []),
-    ...(reopened.length
-      ? [
-          '',
-          'A move for this ticket was verified in production before, and the scan saw the move again:',
-          ...reopened.map((r) => `- “${r.check}” again on ${r.version}.`),
-        ]
-      : []),
-    ...replanLines(input),
-    ...(failure ? ['', ...failedAttemptLines(failure, 'plan')] : []),
-    '',
-    'The line writes every pin of the move itself, before the coder starts: the manifest’s range where it must move, the lockfile, `mise.toml` and `mise.lock` for Node, and each `FROM` for an image. Neither you nor the coder writes a pin, a lockfile or an image’s digest. Find where the app uses what moves, and its tests: they are the scope, which is never empty, since they are what the coder may change if the move breaks the app’s code or its tests (a dependency only the tooling uses is scoped to the tests). Most moves need nothing more from the coder.',
-    'Do not try the move: start no server, send no requests, install nothing and run no tests. Change nothing: no change of yours leaves this checkout.',
-    '',
-    'The spec’s criteria are these, each quoting the lines above that ask for it:',
-    ...(findings
-      ? [
-          '- “the scans no longer show them”: given the change’s lockfile and images, when the scan gates scan them, then none of the findings the move fixes is found; `from` the signal, `quote` a finding’s line, from the advisory’s id on, word for word (one criterion for each finding the move fixes, or one for all of them quoting the move’s line); `shownBy` "gates".',
-        ]
-      : []),
-    '- “every gate passes”: given the change, when every required check runs on it, then each passes; `from` the signal, `quote` the move’s words in its first line, such as its name and the versions it moves between; `shownBy` "gates".',
-    '- Only if the move breaks something the app’s tests must show (an API it uses that the new version changed): a criterion for that, which a test the coder writes shows, quoting the same move’s words; `shownBy` "test".',
-    'The scan gates and the required checks show the first two, not a test of the coder’s. `shownBy` says which shows each criterion: when the gates show every one, the line makes the move’s commit from its pins and no coder runs; a criterion shown by a test sends the move to the coder. If the gates fail on the move, the work comes back to the coder, told what failed.',
-    '',
-    `Then write the result, one of ${asks ? 'three' : 'two'}, each with its \`findings\`:`,
-    '1. {"verdict":"spec","spec":{"outcome","criteria":[{"given","when","expect","from","quote","shownBy"}],"scope":[],"contradicts":[],"risks":[],"rollout"},"findings":[{"page","route","text"}]}, the spec the move is held to:',
-    ...SPEC_TEMPLATE.map((line) => `   ${line}`),
-    '   Each criterion’s `shownBy` is "gates" or "test", as above.',
-    '   Tag `dependency-change` among the risks: the move updates a dependency.',
-    `2. {"verdict":"reject","reason"} when the move cannot be made: the target needs a change only Martin can make, such as ${protectedWords(protectedPaths).join(', ')}, or a major the app cannot take without a decision of his. The reason is one or two short sentences for Martin, at most 300 characters.`,
-    ...(asks
-      ? [
-          '3. {"verdict":"question","question"} when the move turns on what the app should do, which only Martin can say: one question he can answer in a line, at most 300 characters.',
-        ]
-      : [UNANSWERED]),
-    `\`findings\`: at most ${MAX_PLANNER_FINDINGS}, as for any plan, each with \`page\`, \`route\` and \`text\`; usually none for a move.`,
-  ].join('\n');
 }
 
 /** A fix's plan: the ticket, what the senses saw and what came of fixes before, to a diagnosis and a spec. */
@@ -1121,15 +1029,12 @@ export const planner = defineAgent<PlannerInput, PlannerResult>({
       input.asked.kind === 'request' ? { flagsTaken: input.flagsTaken ?? [], keeps: input.lastSpec?.flag } : undefined,
       asksMartin(input),
       input.shipped ? input.lastSpec : undefined,
-      input.asked.kind === 'ticket' && isMove(input.asked.ticket),
     ),
   prompt: (input) =>
     input.asked.kind === 'request'
       ? requestPrompt(input, input.asked.request)
-      : isMove(input.asked.ticket)
-        ? movePrompt(input, input.asked.ticket)
-        : ticketPrompt(input, input.asked.ticket),
-  apply: async (planned, _handback, input, context) => {
+      : ticketPrompt(input, input.asked.ticket),
+  apply: async (planned, _handback, _input, context) => {
     // A spec that names a test its file does not have is refused before it leaves anything, as one the schema refuses.
     if (planned.verdict === 'spec') await checkContradicted(planned.spec, context);
     // A finding is known by where it is and what it says, so the same one handed back by a later plan, after a
@@ -1153,7 +1058,7 @@ export const planner = defineAgent<PlannerInput, PlannerResult>({
       .join('');
     switch (planned.verdict) {
       case 'spec': {
-        const spec = tagged(planned.spec, input.asked.kind === 'ticket' && isMove(input.asked.ticket));
+        const spec = tagged(planned.spec);
         const summary = `Spec written: ${count(spec.criteria.length, 'criterion', 'criteria')}, ${count(spec.scope.length, 'path')} in scope${left}`;
         return [{ type: 'spec.written', actor: 'planner', summary, payload: spec }];
       }

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { APP_REPOSITORY } from '../../src/repositories.ts';
 import { assess, packageVersions, type Sources, verdict } from '../../src/vulnerabilities/deadlines.ts';
 import type { PackageVersions } from '../../src/vulnerabilities/kinds/answers.ts';
 import { directs } from '../../src/vulnerabilities/kinds/package.ts';
 import { routine, summary } from '../../src/vulnerabilities/kinds/wait.ts';
-import { APP, isRoutine, moves, movesFile, pinsOf, table } from '../../src/vulnerabilities/moves.ts';
+import { isRoutine, moves, movesFile, pinsOf, table } from '../../src/vulnerabilities/moves.ts';
 import type { Finding } from '../../src/vulnerabilities/sarif.ts';
 import type { Handoff, ReadTarget } from '../../src/vulnerabilities/scan.ts';
 import { STATE_VERSION, type State, type StateSeen } from '../../src/vulnerabilities/state.ts';
@@ -133,7 +134,7 @@ async function run(world: World, now: number, last: StateSeen[] | undefined) {
   const sources: Sources = last ? { ...read, state: async () => ({ state: stateOf(last) }) } : read;
   const lines: string[] = [];
   const judged = await assess(handoff, sources, now, (line) => lines.push(line));
-  const context = { repository, app: repository === APP, now };
+  const context = { repository, now };
   const before = asked.length;
   const listing = await routine({
     targets: world.targets,
@@ -412,7 +413,9 @@ describe('an image’s pin that is behind', () => {
       lane: 'issue',
     });
     expect((await listed({ targets: [workflow], ...newer(8) })).routine[0]?.lane).toBe('issue');
-    expect((await listed({ targets: [PINNED], ...newer(8), repository: APP })).routine[0]?.lane).toBe('line');
+    expect((await listed({ targets: [PINNED], ...newer(8), repository: APP_REPOSITORY })).routine[0]?.lane).toBe(
+      'worker',
+    );
   });
 
   it('lists no image k3d brings: its images move with the k3d mise pins', async () => {

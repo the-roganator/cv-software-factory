@@ -83,7 +83,6 @@ import type { Found, Where } from './kinds/release.ts';
 import { type Listing, routine, summary as routineSummary, type Sightings, sightings, waited } from './kinds/wait.ts';
 import { counted, dayOf, type MemoCount, memoised, readMemo, writeMemo } from './memo.ts';
 import {
-  APP,
   type Context,
   type Counts,
   type DayCounts,
@@ -1607,11 +1606,7 @@ export async function main(args: string[]): Promise<number> {
     );
     return 1;
   }
-  const context: Context = {
-    repository: handoff.repository,
-    app: handoff.repository === APP,
-    now,
-  };
+  const context: Context = { repository: handoff.repository, now };
   // The pins that are merely behind, each a routine move after the findings' (kinds/wait.ts): a pin a finding's move has
   // is not looked up. Nothing here fails the run, or changes what it judged.
   const lookedBefore = { made: made.made, kept: asked.kept };

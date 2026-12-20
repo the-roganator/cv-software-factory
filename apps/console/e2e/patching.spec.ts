@@ -261,9 +261,7 @@ test('under the rows, each repository’s open findings; Martin’s counts link 
   );
 });
 
-test('Martin reads every lockfile move named, grouped by what it asks of him, and a line move’s findings', async ({
-  page,
-}) => {
+test('Martin reads every lockfile move named, grouped by what it asks of him', async ({ page }) => {
   await patching(page, 'martin');
   await expect(sheet(page).locator('.sheet-head .panel-count')).toHaveText(
     '23 moves · 1 unscanned image running · 15 wait on you',
@@ -281,14 +279,11 @@ test('Martin reads every lockfile move named, grouped by what it asks of him, an
   await row(page, '@example/tokens').click();
   await expect(panel(page).locator('.more')).toContainText('Held with it');
   await expect(panel(page).locator('.more .pins').first()).toContainText('@example/ws');
-  // The line's move lists its findings by package, severity and deadline, never an advisory.
+  // The app's lockfile move reads as the factory's: the worker opens its pull request.
   const parser = row(page, '@example/parser');
   await expect(parser).toContainText('4.2.0 → 4.2.3');
   await parser.click();
-  const more = panel(page).locator('.more');
-  await expect(more).toContainText('Its findings · 2');
-  await expect(more).toContainText('Critical · due');
-  await expect(more).not.toContainText('GHSA');
+  await expect(panel(page).locator('.more')).toContainText('The worker opens its pull request on its next pass');
 });
 
 /** The samples' events, as the stream would have sent them, and one after them. */

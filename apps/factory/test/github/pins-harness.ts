@@ -649,7 +649,7 @@ export function day(
       totals: {
         fixed: 0,
         moves: moves.length,
-        lanes: { line: 0, worker: 0, cluster: 0, issue: 0, none: 0 },
+        lanes: { worker: 0, cluster: 0, issue: 0, none: 0 },
         noFix: 0,
         excepted: 0,
         overdue: 0,

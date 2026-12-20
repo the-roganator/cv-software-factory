@@ -45,19 +45,11 @@ describe('the files a release changes', () => {
       ':!.claude/skills/patching-harness/',
     ).filter((file) => /version/i.test(readFileSync(file, 'utf-8')));
     expect(readers).toEqual([
-      // The GitHub worker's guard, which reads a manifest the pin step changed for its dependencies' ranges alone.
-      'apps/factory/src/github/actions.ts',
       // The pin step's rule for a manifest's lines in the GitHub worker's guard: a dependency's range, and not its
       // version line, whose value is no pin.
       'apps/factory/src/github/paths.ts',
       // The coder's prompt, which tells it to move a dependency's range in package.json and never the lockfile.
       'apps/factory/src/line/agents/coder.ts',
-      // The reviewer's prompt for a move, which names the range package.json gives the package as the pin step's.
-      'apps/factory/src/line/agents/reviewer.ts',
-      // The bench's dependency move, whose spec names package.json's range for a package and its locked version.
-      'apps/factory/src/line/bench/fixtures.ts',
-      // A move's pins before and after, which take the package's range in package.json from the diff.
-      'apps/factory/src/line/moves.ts',
       // The duplicate watch's tests, whose pull requests of Dependabot's move a range in a manifest.
       'apps/factory/test/github/duplicates.test.ts',
       // The pin guard's tests, which give it a manifest the scan's pin step wrote, whole.
@@ -69,11 +61,6 @@ describe('the files a release changes', () => {
       'apps/factory/test/line/bench.test.ts',
       // flagd's evaluation library's own package.json, for the version the sides were recorded with.
       'apps/factory/test/line/compare.test.ts',
-      // The version the pin step wrote, read from its invented patches to package.json and the lockfile.
-      'apps/factory/test/line/moves.test.ts',
-      'apps/factory/test/line/pins.test.ts',
-      // The reviewer told that the pin step writes package.json's range for a move.
-      'apps/factory/test/line/reviewer.test.ts',
       // The app's pins' files as text, for the path's test: its Dockerfile copies package.json, and its pins have versions.
       'apps/factory/test/patching/app-checkout.ts',
       // A step's patch that changes a manifest, for the pin step's lockfile after it.

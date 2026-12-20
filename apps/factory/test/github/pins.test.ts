@@ -968,7 +968,7 @@ describe('one pull request for the day’s moves at one file', () => {
     // The moves its pull request names, as the review gate takes them (scripts/move.ts's `namedMoves`).
     const names = namedBy(repo.pulls.find((p) => p.head === branch && p.state === 'open')?.body)?.names;
     const named = names ? scan.filter((move) => names.includes(move.mark ?? move.name)) : scan;
-    return proveMove(change, named, { base: (path) => repo.file(repo.main, path), derive, scanned }, false);
+    return proveMove(change, named, { base: (path) => repo.file(repo.main, path), derive, scanned });
   };
 
   it('carries Kyverno’s four images in one, which the gate passes as the scan’s four moves', async () => {

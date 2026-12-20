@@ -19,10 +19,6 @@
  * - The canary: the release that carries the fix, or a later one that carries it too, was promoted with the measure
  *   that failed passing at its last step. A promoted release passed every step, so this clears at once, saying so; a
  *   release found live, which no analysis judged, holds for Martin.
- * - A dependency's move: the app's scan of the released commit, which read the image it runs, shows none of the
- *   findings the move's newest signal listed with a fix, and the canary's journeys passed at the release's last step
- *   (`byScan`). A finding still open and it persists. A routine update's, which no finding asked for, is verified by
- *   the same scan no longer listing the move from the version it was at; still listed there, it persists.
  * - A visitor's report, or the planner's finding, alone: no sense can look again. The work item holds for Martin.
  *
  * A look that cannot tell yet (too soon after the promotion, too little traffic, a check that could not finish, a
@@ -47,7 +43,6 @@ import { quoted, requests, type Scope, templatePattern } from '../alerts/queries
 import type { Loki } from '../clients/loki.ts';
 import type { Prometheus } from '../clients/prometheus.ts';
 import type { Tempo } from '../clients/tempo.ts';
-import type { Moves } from '../github/scanning.ts';
 import { measureOfCheck } from '../intake/alerts.ts';
 import {
   AGREEMENT_CHECK,
@@ -69,27 +64,19 @@ import {
 import { keptLine } from '../logs/errors.ts';
 import { sameError } from '../logs/patterns.ts';
 import { errorLogs, TIMING } from '../logs/watcher.ts';
-import { moveOf } from '../patching/move-of.ts';
 import type { FlagCheckAnswer, FlagCheckRequest } from '../probes/flag-check.ts';
 import type { VerifyAnswer, VerifyRequest } from '../probes/verify.ts';
 import { short } from '../release/recorded.ts';
 import { requestLogs, routeTemplates } from '../routes.ts';
-import { parseReference } from '../vulnerabilities/reference.ts';
 
 /** The ticket's first signal, as Verify reads it: never a report's words, which it has no use for. */
 export interface FirstSignal {
   sense: SignalSource;
   check: string;
-  /** `*` for a dependency's, which names a move and no route. */
   route: string;
   /** The class of defect the sense named, if it named one. */
   symptom?: SymptomClass;
   evidence: Evidence[];
-  /**
-   * A dependency's move, as its newest signal names it, with that signal's evidence above: its ecosystem and what it
-   * moves from and to are what a routine update's is looked for by in the scan of the release.
-   */
-  move?: { repository: string; name: string; ecosystem?: string; from?: string; to?: string };
 }
 
 /** The release to verify: the version the stable Service runs, which carries the fix, and when it was promoted. */
@@ -99,10 +86,6 @@ export interface Target {
   /** The version before the fix, which the release replaced. */
   against: string;
   dryRun: boolean;
-  /** The image the release runs, by digest, as its start recorded it: none for a dry run's. */
-  digest?: string;
-  /** The app's commit the release runs, as its start or promotion recorded it, where `version` is a tag. */
-  commit?: string;
   /**
    * The canary's analysis of that release: the version it was compared with, and each measure at its last step. None
    * for a release the line found live, or a dry run's, which no analysis judged.
@@ -112,15 +95,11 @@ export interface Target {
 
 type Measure = PayloadOf<'canary.stepped'>['analysis']['measures'][number];
 
-/**
- * What a look found: the verification, a hold for Martin when no sense can tell, or a reason to look again later.
- * A wait for a scan whose routine listing is whole says so (`listing`): its limit is the policy's longer one
- * (`listingWaitHours`), and every other wait's is `waitHours`.
- */
+/** What a look found: the verification, a hold for Martin when no sense can tell, or a reason to look again later. */
 export type Look =
   | { kind: 'finished'; verification: PayloadOf<'verification.finished'> }
   | { kind: 'hold'; reason: string }
-  | { kind: 'wait'; why: string; listing?: true };
+  | { kind: 'wait'; why: string };
 
 /** The probes worker, as Verify uses it: a ticket's check run again against the stable Service. */
 export interface ProbesPort {
@@ -142,15 +121,6 @@ export interface VerifyClients {
   loki?: Loki | null;
   /** Without it, an agreement check is judged on the metrics and the log alone, as the watcher does without traces. */
   tempo?: Pick<Tempo, 'requestsByRoute'> | null;
-  /** The scan's moves, through the GitHub worker (`github/scanning.ts`): a dependency's move is verified by them. */
-  scans?: ScansPort | null;
-}
-
-/** The scan's moves of a repository, as the GitHub worker reads them: the last finished run on its default branch. */
-export interface ScansPort {
-  moves(repo: string): Promise<Moves>;
-  /** Whether `head`, a later commit of the repository's main, has `base` in its history. */
-  carries(repo: string, base: string, head: string): Promise<boolean>;
 }
 
 export interface LookOptions extends VerifyClients {
@@ -179,7 +149,7 @@ const BY_SOURCE: Record<SignalSource, ByOne> = {
       : byPattern(signal, target, c),
   canary: byAnalysis,
   report: async () => ({ kind: 'hold', reason: NO_SENSE.report }),
-  dependency: byScan,
+  dependency: async () => ({ kind: 'hold', reason: NO_SENSE.dependency }),
   planner: async () => ({ kind: 'hold', reason: NO_SENSE.planner }),
 };
 
@@ -188,6 +158,7 @@ const NO_SENSE = {
     'Only a visitor’s report saw this defect, and no sense can look at it again: Martin judges whether the fix cleared it',
   planner:
     'Only the planner noticed this defect, and no sense can look at it again: Martin judges whether the fix cleared it',
+  dependency: 'The dependency sense looks at no ticket again: the scan moves its pins itself. Martin judges it',
 };
 
 /** Looks once at the target by the sense that saw the defect. */
@@ -222,14 +193,9 @@ const senseOf = (signal: FirstSignal | undefined): RouteSense | undefined =>
   ROUTE_SENSES.find((sense) => sense === signal?.sense);
 
 /** A verification of the target, by the signal's sense. */
-function finished(
-  signal: FirstSignal,
-  target: Target,
-  outcome: 'cleared' | 'persists',
-  evidence?: Evidence | Verified,
-): Look {
+function finished(signal: FirstSignal, target: Target, outcome: 'cleared' | 'persists', evidence?: Evidence): Look {
   const sense = senseOf(signal);
-  // A verification keeps the evidence any check gives, or the scan of the release, never a signal's scan.
+  // A verification keeps the evidence any check gives.
   const parsed = evidence && verifiedEvidence.safeParse(evidence);
   const kept = parsed?.success ? parsed.data : undefined;
   return {
@@ -245,177 +211,6 @@ function finished(
       dryRun: false,
     },
   };
-}
-
-/** What a verification keeps of the scan of the release. */
-type Verified = Extract<NonNullable<PayloadOf<'verification.finished'>['evidence']>, { kind: 'scan' }>;
-type ScanCounts = Verified['before'];
-type SignalScan = Extract<Evidence, { kind: 'scan' }>;
-
-const noCounts = (): Required<ScanCounts> => ({ critical: 0, high: 0, medium: 0, low: 0, unknown: 0 });
-
-/** The move's findings as its signal counted them: each it listed, by the scanner's rating, and the rest it counted. */
-function countedBefore(scan: SignalScan): Required<ScanCounts> {
-  const counts = noCounts();
-  for (const finding of scan.findings) counts[finding.severity.scanner] += 1;
-  for (const rating of Object.keys(counts) as (keyof ScanCounts)[]) counts[rating] += scan.rest[rating] ?? 0;
-  return counts;
-}
-
-/**
- * A dependency's move, by the app's scan of the released commit (the GitHub worker's `moves`: the last finished run of
- * the scan on the app's `main`). It waits for a run of the commit the stable Service runs that read the image it runs,
- * by digest; the line holds the work item for Martin once the policy's wait has passed without one (`waitHours`). Then
- * each finding the move's newest signal listed with a fix is looked for among the scan's open findings, by its advisory
- * and its package: one still open and the move persists, which sends it back to Plan as any sense's does. A finding
- * the scan names as waiting (the worker's `waiting`: its fix is no move today) is open as one in a move is. None, and the
- * canary's journeys passed at the release's last step, and it has cleared. Verify reads the scan's findings, never a
- * version's name, and never an advisory's words: the read gives its id alone. It keeps the counts before and after.
- *
- * A routine update's signal (`outdated-dependency`) lists no finding: no advisory asked for the move. Its proof is the
- * same scan, waited for the same way, no longer listing the move: no move of the signal's name and ecosystem from a
- * version the signal moved from (`stillListed`), with the journeys passed. Still listed there, it persists. Only a
- * whole routine listing shows a move gone: a scan that made none (`routineUnread` absent), or
- * could not read some pin for it (`routineUnread` above none), is waited past for the next scan: the wait says so
- * (`listing`), and the line holds for Martin, told why, only once the policy's longer wait has passed from the release
- * (`listingWaitHours`), so the scan of the day after has its turn. A
- * vulnerable dependency's signal that lists no finding with a fix has nothing for the scan to show closed, and holds
- * for Martin.
- */
-async function byScan(signal: FirstSignal, target: Target, c: Context): Promise<Look> {
-  const scan = signal.evidence.find((e): e is SignalScan => e.kind === 'scan');
-  const { move } = signal;
-  if (!move) return { kind: 'hold', reason: 'The ticket’s signal names no move for the scan to look for' };
-  // The findings the move fixes, by advisory and package: with none, the scan has nothing to show closed.
-  const fixed = (scan?.findings ?? []).filter((finding) => finding.fixed !== undefined);
-  // A routine update, which no finding asked for: the scan shows it made by no longer listing it.
-  const routine = !fixed.length && signal.symptom === 'outdated-dependency';
-  if (!fixed.length && !routine) {
-    return {
-      kind: 'hold',
-      reason: 'The move’s signal lists no finding with a fix for the scan to look for: Martin judges it',
-    };
-  }
-  if (routine && (!move.from || !move.ecosystem)) {
-    return {
-      kind: 'hold',
-      reason: 'The routine update’s signal names no version it moved from for the scan to look for: Martin judges it',
-    };
-  }
-  if (!c.scans) return { kind: 'wait', why: 'the line has no way to the scan’s moves (the GitHub worker)' };
-  // A release names its version by tag; the commit it runs is what a scan's run is of.
-  const released = target.commit ?? target.version;
-  const read = await c.scans.moves(move.repository);
-  const of = short(read.run.headSha);
-  if (!sameVersion(read.run.headSha, released)) {
-    // A run of a later commit of main counts, as long as it has the release's and read the image running (below).
-    const later =
-      /^[0-9a-f]{40}$/.test(released) && (await c.scans.carries(move.repository, released, read.run.headSha));
-    if (!later) {
-      return {
-        kind: 'wait',
-        why: `the scan’s last run on main is of ${of}, which does not carry the release, ${short(released)}`,
-      };
-    }
-  }
-  if (!read.file) return { kind: 'wait', why: `the scan of ${of} wrote no moves (${read.run.url})` };
-  const { digest } = target;
-  if (!digest) return { kind: 'hold', reason: `No image is recorded for ${short(target.version)}: Martin judges it` };
-  if (!read.file.scanned.some((image) => image.digests.includes(digest))) {
-    return { kind: 'wait', why: `the image running, ${digest.slice(0, 19)}, is not one the scan of ${of} read` };
-  }
-  if (routine) {
-    // A routine update is shown made by the scan's routine listing no longer having it, which only a whole listing
-    // shows: a scan that made none, or could not read some pin for it, lists no move of a pin it did not read.
-    const { totals } = read.file;
-    if (totals.routineUnread === undefined) {
-      return {
-        kind: 'wait',
-        listing: true,
-        why: `the scan of ${of} listed no routine updates at all, so it cannot show this one made (${read.run.url})`,
-      };
-    }
-    if (totals.routineUnread > 0) {
-      const pins = `${totals.routineUnread} ${totals.routineUnread === 1 ? 'pin' : 'pins'}`;
-      return {
-        kind: 'wait',
-        listing: true,
-        why: `the scan of ${of} could not read ${pins} for its routine updates, so a move it does not list may be one it could not read (${read.run.url})`,
-      };
-    }
-  }
-  const isFixed = (each: { advisory: string; package: string }) =>
-    fixed.some((finding) => finding.advisory === each.advisory && finding.package === each.package);
-  // What the scan still has open of the move: every finding on its pins (its moves of the same name, a lockfile's by
-  // its package), and any finding the signal listed wherever the scan now groups it, each once. A finding whose fix
-  // is no move today (it is inside its wait, or no release read is better than the pin) is as open as one in
-  // a move, where the scan says what waits; one from before it did says nothing of them.
-  const open = [...read.moves, ...read.waiting].flatMap((each) =>
-    each.findings.filter(
-      (finding) => (('withheld' in each && each.withheld?.package) || each.name) === move.name || isFixed(finding),
-    ),
-  );
-  const after = noCounts();
-  for (const finding of open) {
-    const rating = finding.severity.toLowerCase() as keyof ScanCounts;
-    after[rating in after ? rating : 'unknown'] += 1;
-  }
-  const evidence: Verified = {
-    kind: 'scan',
-    commit: read.run.headSha,
-    before: scan ? countedBefore(scan) : noCounts(),
-    after,
-  };
-  if (routine ? stillListed(read, move) : open.some(isFixed)) return finished(signal, target, 'persists', evidence);
-  const shows = routine ? 'no longer lists the move' : 'shows the move’s findings closed';
-  const journeys = target.analysis?.measures.find((m) => m.name === 'journeys');
-  if (!target.analysis) {
-    return {
-      kind: 'hold',
-      reason: `The scan of ${of} ${shows}, but no analysis ran its journeys: Martin judges it`,
-    };
-  }
-  if (journeys?.phase !== 'successful') {
-    return {
-      kind: 'hold',
-      reason: `The scan of ${of} ${shows}, but its journeys did not pass at the last step: Martin judges it`,
-    };
-  }
-  return finished(signal, target, 'cleared', evidence);
-}
-
-/**
- * Whether a scan still lists a move the signal named: one of the same name and ecosystem, as the dependency sense
- * names a move (`moveOf`: a lockfile's by its package, from the state), from a version the signal moved from. A move
- * of the name from the version the release moved to is a later update, another move. A finding's move there counts as
- * a routine one does: either way the pin is where it was.
- *
- * An image whose tag stays and whose digest alone moves (`nonroot`) is listed from the same tag before and after, so
- * its tag cannot say whether it moved: there the scan having read the image at the signal's digest says it did, and a
- * move of it listed then is a later build's.
- */
-function stillListed(read: Moves, move: NonNullable<FirstSignal['move']>): boolean {
-  const from = new Set((move.from ?? '').split(','));
-  const [tag, digest] = move.ecosystem === 'docker' ? (move.to ?? '').split('@') : [];
-  if (tag && digest && from.has(tag)) {
-    const { repository } = parseReference(move.name);
-    const moved = (read.file?.scanned ?? []).some((image) => {
-      const pinned = parseReference(image.image);
-      return pinned.repository === repository && pinned.digest === digest;
-    });
-    if (moved) return false;
-  }
-  return read.moves.some((each) => {
-    const listed = moveOf(read.repository, each);
-    // A move of the name the sense could not name as a signal does (no target, no ecosystem) cannot be told from
-    // this one: it is still listed, never taken for gone.
-    if (typeof listed === 'string') return (each.withheld?.package ?? each.name) === move.name;
-    return (
-      listed.name === move.name &&
-      listed.ecosystem === move.ecosystem &&
-      listed.from.split(',').some((version) => from.has(version))
-    );
-  });
 }
 
 /** A probe's check, or the crawler's, run again against the stable Service by the probes worker. */
@@ -740,21 +535,8 @@ export function whatCleared(
   if (!verification) return `Martin judged it cleared${answer ? `, saying: ${answer}` : ''}`;
   if (verification.dryRun) return 'The dry run’s word: its release never shipped, so no sense looked';
   const { evidence } = verification;
-  if (evidence?.kind === 'scan') {
-    const was = countWords(evidence.before);
-    // A routine update's signal listed no finding: its proof is the scan no longer listing the move (`byScan`).
-    if (!was)
-      return `The app’s scan of ${short(evidence.commit)}, which carries the release, no longer lists the move, a routine update no finding asked for, and the journeys passed`;
-    return `The app’s scan of ${short(evidence.commit)}, which carries the release, shows none of the move’s findings that had a fix, of ${was} before, and the journeys passed`;
-  }
-  return clearedBy({ ...verification, evidence }, undefined, policy);
+  return clearedBy({ ...verification, evidence: evidence?.kind === 'scan' ? undefined : evidence }, undefined, policy);
 }
-
-/** Counts by severity, in words: `1 critical, 2 high`, the ones with none left out. */
-const countWords = (counts: ScanCounts) =>
-  (['critical', 'high', 'medium', 'low', 'unknown'] as const)
-    .flatMap((rating) => (counts[rating] ? [`${counts[rating]} ${rating}`] : []))
-    .join(', ');
 
 /**
  * What a look again found cleared, in a sentence for the work item's issue, its pull request and its closing: as
@@ -820,17 +602,10 @@ export function closingComment(
   ].join('\n');
 }
 
-/**
- * The comment on a held or waiting work item's pull request as the factory closes it unmerged, its defect gone. A
- * look no sense of the app made is a move's, by the scan: a routine update's fixes no defect, so its words are of the
- * change, true of a finding's move and of a routine update alike, as the look does not say which it is.
- */
+/** The comment on a held or waiting work item's pull request as the factory closes it unmerged, its defect gone. */
 export function closingPullComment(rechecked: PayloadOf<'signal.rechecked'>, workItem: string): string {
-  const gone = rechecked.sense
-    ? 'the defect this fixes is gone from production'
-    : 'production no longer needs the change this makes';
   return [
-    `Closed unmerged: ${gone}. ${whatClearedOnLook(rechecked)}.`,
+    `Closed unmerged: the defect this fixes is gone from production. ${whatClearedOnLook(rechecked)}.`,
     '',
     `The factory’s work item #${workItem} is closed as verified.`,
   ].join('\n');
@@ -838,8 +613,7 @@ export function closingPullComment(rechecked: PayloadOf<'signal.rechecked'>, wor
 
 /**
  * The comment on the issue as the factory opens it again: what came back, as the sense saw it, or that the dry run's
- * fix it was verified on never shipped. A move's speaks of its move, never of a fix: the scan lists the pin again, for
- * a finding or, a routine update's, for a newer release alone, and the reopening does not say which.
+ * fix it was verified on never shipped.
  */
 export function reopeningComment(reopened: PayloadOf<'work-item.reopened'>, workItem: string): string {
   if (reopened.dryRun) {
@@ -847,14 +621,6 @@ export function reopeningComment(reopened: PayloadOf<'work-item.reopened'>, work
       'A dry run verified a fix for this, and that fix never shipped: the defect is still in the app.',
       '',
       `The factory’s work item #${workItem} is open again, and goes back to Plan for a fix that ships.`,
-    ].join('\n');
-  }
-  if (reopened.move) {
-    const { name, ecosystem } = reopened.move;
-    return [
-      `It came back after its move was verified: the dependency sense saw “${reopened.check}” again on the move of \`${name}\`, in ${ecosystem}, in version ${short(reopened.version)}.`,
-      '',
-      `The factory’s work item #${workItem} is open again, and goes back to Plan for the move now listed.`,
     ].join('\n');
   }
   const where =

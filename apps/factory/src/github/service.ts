@@ -31,7 +31,7 @@ import { duplicateWatch } from './duplicates.ts';
 import { IssueGuard, openedBy, outsideIssuesWatch } from './issues.ts';
 import { noLevel, storeLevel } from './level.ts';
 import { treeSource } from './pin-guard.ts';
-import { ISSUE_REPOS, PIN_REPOS, pinWatch } from './pins.ts';
+import { PIN_REPOS, pinWatch } from './pins.ts';
 import { Poller } from './poller.ts';
 import { PullStates, pullSources } from './pull-states.ts';
 import { LiveReads } from './reads.ts';
@@ -138,7 +138,7 @@ export function buildGitHubWorker(config: GitHubConfig, log: Logger, parts: Work
     // `factory_github`, which reads Martin's controls and nothing else, or, with no store, Supervised and stopped. One
     // connection is all it needs.
     const level = store ? storeLevel(store, log) : noLevel(log);
-    // This repository's moves: one pull request of the App's for each it can write, one issue for each it cannot, each
+    // Each repository's moves: one pull request of the App's for each it can write, one issue for each it cannot, each
     // recorded instead in a dry run. Its reads are the live ones: a dry run acts on the day as GitHub has it.
     for (const repo of PIN_REPOS.filter((r) => config.repositories.includes(r))) {
       const only = config.pinWatchOnly;
@@ -166,14 +166,6 @@ export function buildGitHubWorker(config: GitHubConfig, log: Logger, parts: Work
       poller.watch(
         `queue pins in ${repo}`,
         pinQueueWatch({ github, reads: liveReads, actions, recorder, heads, log, level, pulls }, repo, only),
-      );
-    }
-    // The app's moves are its line's, from tickets: a move there that no ticket is made for (a line no longer built)
-    // is one issue, kept by the same watch, which makes no branch, commit or pull request there.
-    for (const repo of ISSUE_REPOS.filter((r) => config.repositories.includes(r))) {
-      poller.watch(
-        `pin issues in ${repo}`,
-        pinWatch({ github, reads: liveReads, actions, recorder, log, only: config.pinWatchOnly, pulls }, repo),
       );
     }
     // Dependabot's bump of the commit the app calls the factory's workflows at, which the App cannot write: added to

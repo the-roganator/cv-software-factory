@@ -741,7 +741,7 @@ describe('an image’s fix', () => {
       expect(second.fixes[0]).toBeUndefined();
       expect(second.rows[0]?.bucket).toBe('none');
       expect(second.lines.join('\n')).toContain(`${NEWEST} is no longer listed by its registry`);
-      expect(moves(second.judged, { repository: REPOSITORY, app: false, now: NOW + DAY })).toEqual([]);
+      expect(moves(second.judged, { repository: REPOSITORY, now: NOW + DAY })).toEqual([]);
     });
 
     it('stands while its tag is listed, and while its registry does not answer', async () => {
@@ -890,7 +890,7 @@ describe('an image’s fix', () => {
       const second = await judge({ ...scanOf('1.0.1'), state: first.kept() }, NOW + DAY);
       expect(second.judged[0]).toMatchObject({ kind: 'dockerfile', name: 'gcr.io/distroless/nodejs24-debian13' });
       expect(second.fixes[0]).toBeUndefined();
-      expect(moves(second.judged, { repository: REPOSITORY, app: false, now: NOW + DAY })).toEqual([]);
+      expect(moves(second.judged, { repository: REPOSITORY, now: NOW + DAY })).toEqual([]);
     });
 
     it('counts from the day the scan first saw the fix, whatever day the newest says it was made: 1970, as a reproducible build says', async () => {
@@ -1269,7 +1269,7 @@ describe('an image’s fix, while the scan has known its digest less than seven 
     ]);
     // A Critical first seen long ago with its fix days off fails nothing: no move could be made today.
     expect(first.verdict.passes).toBe(true);
-    expect(moves(first.judged, { repository: REPOSITORY, app: false, now: NOW })).toEqual([]);
+    expect(moves(first.judged, { repository: REPOSITORY, now: NOW })).toEqual([]);
     const next = await judge(serving('c', first.kept()), NOW + WEEK);
     expect(next.held).toEqual([undefined]);
     expect(next.fixes).toEqual([{ target: tagAt('c'), day: DUE }]);
@@ -2416,7 +2416,7 @@ describe('what fixes it', () => {
       published: { 'example-a@1.0.1': '2026-10-25T00:00:00Z' },
     });
     const { rows, judged } = await assess(handoff, sources, NOW);
-    const list = moves(judged, { repository: REPOSITORY, app: false, now: NOW });
+    const list = moves(judged, { repository: REPOSITORY, now: NOW });
     const { lines, passes } = verdict(rows, false, list);
     expect(passes).toBe(false);
     expect(lines.at(-1)).toBe('Due within a day: 1, held by a package in `pnpm-lock.yaml`.');
@@ -2510,7 +2510,7 @@ describe('what fixes it, kept and checked', () => {
       tags,
       images: { 'node:24.23.0-trixie-slim': imageReport('2026-11-01T00:00:00Z') },
     });
-    const list = moves(judged, { repository: REPOSITORY, app: false, now: NOW });
+    const list = moves(judged, { repository: REPOSITORY, now: NOW });
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ name: 'node', to: { kind: 'image', tag: '24.23.0-trixie-slim' } });
     expect(list[0]?.clears.HIGH).toBe(2);
@@ -2624,7 +2624,7 @@ describe('the day’s counts, in moves.json’s totals', () => {
       images: { 'node:24.23.0-trixie-slim': imageReport('2026-07-01T00:00:00Z') },
       published: { 'example-a@1.0.1': '2026-07-01T00:00:00Z', 'example-f@1.0.1': '2026-07-01T00:00:00Z' },
     });
-    const list = moves(judged, { repository: REPOSITORY, app: false, now: NOW });
+    const list = moves(judged, { repository: REPOSITORY, now: NOW });
     const { lines, counts, bySeverity } = verdict(rows, false, list);
     const number = (pattern: RegExp) => Number(lines.join('\n').match(pattern)?.[1]);
     expect(counts).toEqual({
@@ -2808,7 +2808,7 @@ describe('an image the registry did not serve', () => {
   const short = (findings: Finding[]) => findings.map(({ description: _, ...finding }) => finding);
   const read = { ...sources, findings: short([first, fixable, unfixed, last]), targets };
   const unread = { ...sources, findings: [first, last], targets: [LOCKFILE, { ...redis, unread: WHY }, IMAGE] };
-  const context = (now: number) => ({ repository: REPOSITORY, app: false, now });
+  const context = (now: number) => ({ repository: REPOSITORY, now });
   /** What a run uploads and keeps, as deadlines.ts's `main` makes it: the SARIF, each alert's key, the moves, the state. */
   const kept = (day: Awaited<ReturnType<typeof judge>>, now: number, written?: Finding[]) => {
     const list = moves(day.judged, context(now));
@@ -3148,7 +3148,7 @@ describe('a day’s moves.json', () => {
       kubeVersion: '1.37.2',
       ...over,
     });
-  const context = { repository: REPOSITORY, app: false, now: NOW };
+  const context = { repository: REPOSITORY, now: NOW };
 
   it('is the recorded file, byte for byte (fixtures/moves.json)', async () => {
     const { judged, rows } = await day();
@@ -3449,7 +3449,7 @@ describe('the wait: seven days, whatever a fix clears', () => {
     await dated(moved, fix, 'a tag that is no version');
     const ends = at(RELEASED) + 7 * DAY;
     const { judged } = await judge(moved, ends);
-    expect(moves(judged, { repository: REPOSITORY, app: false, now: ends })[0]).toMatchObject({ major: true });
+    expect(moves(judged, { repository: REPOSITORY, now: ends })[0]).toMatchObject({ major: true });
   });
 
   it('picks a finding’s lane by the rating the scan reports for it, which the state keeps, and its deadline by the higher of that and the publisher’s', async () => {
@@ -3500,7 +3500,7 @@ describe('the wait: seven days, whatever a fix clears', () => {
       expect(late.fixes[1]).toEqual({ target: { kind: 'version', versions: ['1.0.2'] }, day: second });
       // The move is to the older version while the newer waits, and to the newer once it has waited.
       const listed = (judged: Judged[], now: number) =>
-        moves(judged, { repository: REPOSITORY, app: false, now }).map((move) => [
+        moves(judged, { repository: REPOSITORY, now }).map((move) => [
           move.to && targetText(move.to),
           move.clears.CRITICAL,
         ]);
@@ -3574,7 +3574,7 @@ describe('the wait: seven days, whatever a fix clears', () => {
         // Its move is new that day too, and the lines count a fix inside its wait apart from none.
         const due = runs[6] as (typeof runs)[number];
         expect(due.judged[0]?.firstSeenToday).toBe(true);
-        const [move] = moves(due.judged, { repository: REPOSITORY, app: false, now: NOW + 6 * DAY });
+        const [move] = moves(due.judged, { repository: REPOSITORY, now: NOW + 6 * DAY });
         expect(move?.newToday).toBe(1);
         expect(runs[0]?.verdict.lines[1]).toContain('no fix 1; 1 of those with no fix have one inside its wait.');
       }
@@ -3677,7 +3677,7 @@ describe('the wait: seven days, whatever a fix clears', () => {
     /** A day judged, written and sealed as the scan does, and read back as the worker reads it. */
     const sealedRun = async (world: World, now = NOW) => {
       const { judged, rows, held } = await judge(world, now);
-      const context = { repository: REPOSITORY, app: false, now };
+      const context = { repository: REPOSITORY, now };
       const list = moves(judged, context);
       const waitingList = waiting(judged, held);
       const { counts, bySeverity } = verdict(rows, false, list);
@@ -3742,7 +3742,7 @@ describe('the wait: seven days, whatever a fix clears', () => {
     it('seals of a move only the findings with a fix, which are all a move clears', async () => {
       const world = toolWorld({ severity: 'HIGH' }, [{ version: '12.17.0', published: '2026-11-01T00:00:00Z' }]);
       const { judged } = await judge(world);
-      const context = { repository: REPOSITORY, app: false, now: NOW };
+      const context = { repository: REPOSITORY, now: NOW };
       const [move] = moves(judged, context);
       const [first] = judged;
       if (!move || !first) throw new Error('the world gives no move');

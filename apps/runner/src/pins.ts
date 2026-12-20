@@ -629,15 +629,6 @@ export const askedList = (asked: Map<string, string>): Asked[] =>
       return { image: key.slice(0, at), tag: key.slice(at + 1), digest };
     });
 
-/**
- * How the scan made a move, for another pin step to make it the same: as of its time (`at`, the scan's `judged`) and
- * with the digest it was given for each tag it asked (apps/factory/src/github/made.ts).
- */
-export interface MadeAs {
-  at: string;
-  asked: Asked[];
-}
-
 /** pnpm's own release age, in minutes, where its settings name none: a day. */
 export const PNPM_RELEASE_AGE = 24 * 60;
 

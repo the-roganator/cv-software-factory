@@ -13,9 +13,9 @@
  *   The line the scan named must be the move's own pin on main's tip still (`edit`), and one line is one move's: a
  *   line main has since given another pin, or that two moves name, is refused, never written;
  * - a lockfile's package, each image that brings another pin with it (the Node it runs, or its library: `bringsPins`),
- *   and in the factory anything mise pins, by the pin step (apps/runner/src/pins.ts's `writePins`), run on main's tip
- *   with this repository's pnpm and mise (scripts/derive.ts): the derivation, in `MoveIO.derive`. In the factory it is
- *   what the scan ran to make the moves the pin watch commits, in the same order (github/made.ts).
+ *   and anything mise pins, by the pin step (apps/runner/src/pins.ts's `writePins`), run on main's tip with this
+ *   repository's pnpm and mise (scripts/derive.ts): the derivation, in `MoveIO.derive`. It is what the scan ran to make
+ *   the moves the pin watch commits, in the same order (github/made.ts).
  *
  * The moves are those the pull request's description names (github/made.ts's `namedMark`), which only the factory's
  * App's pull request is asked for (scripts/review-gate.ts): every name must be a move of main's newest scan (`namedMoves`).
@@ -29,7 +29,7 @@
  * moves to, whether it crosses a major, and what it clears. The description only picks which of the run's moves.
  */
 
-import { madeByLine, madeByStep, namedMajor, namedStep, stepOf } from '../apps/factory/src/github/made.ts';
+import { madeByStep, namedMajor, stepOf } from '../apps/factory/src/github/made.ts';
 import { chartPinAt, ownEdit, spans, strayed } from '../apps/factory/src/github/pin-edit.ts';
 import { repositoryOfImage } from '../apps/factory/src/repositories.ts';
 import { readTarget, type Target } from '../apps/factory/src/vulnerabilities/fixes.ts';
@@ -143,19 +143,14 @@ function differing(a: string, b: string): number[] {
 /**
  * The pin step's move for one it makes, or undefined for an edit: a lockfile's package; each image that brings another
  * pin with it (`bringsPins`): one that runs Node brings its Node (Node's own move, from the build stage's image, or the
- * runtime's at a digest that runs another release), and Playwright's its library; in the factory anything mise pins,
- * as its scan made it for the pin watch (github/made.ts).
+ * runtime's at a digest that runs another release), and Playwright's its library; anything mise pins, as its scan made
+ * it for the pin watch (github/made.ts).
  */
-function stepMove(move: ScanMove, app: boolean, base: MoveIO['base']): PinStepMove | string | undefined {
-  if (!app) {
-    if (!madeByStep(move)) return undefined;
-    const lock = base('mise.lock');
-    const step = stepOf(move, lock);
-    return typeof step === 'string' ? step : (strayedTool(move, step, lock) ?? step);
-  }
-  if (!madeByLine(move)) return undefined;
-  // As the line's pin step makes it.
-  return namedStep(move);
+function stepMove(move: ScanMove, base: MoveIO['base']): PinStepMove | string | undefined {
+  if (!madeByStep(move)) return undefined;
+  const lock = base('mise.lock');
+  const step = stepOf(move, lock);
+  return typeof step === 'string' ? step : (strayedTool(move, step, lock) ?? step);
 }
 
 const moved = (pin: { file: string; line: number }, move: ScanMove) => strayed(pin, move.name, move.from);
@@ -178,8 +173,8 @@ function strayedTool(move: ScanMove, step: PinStepMove, lock: string | undefined
 }
 
 /**
- * Why a move is not the gate's to make, or nothing when it is. The gate makes what the App or the line makes
- * unattended, the lanes `worker`, `cluster` and `line` (vulnerabilities/moves.ts): a move in the lane `issue` (a
+ * Why a move is not the gate's to make, or nothing when it is. The gate makes what the App makes unattended, the
+ * lanes `worker` and `cluster` (vulnerabilities/moves.ts): a move in the lane `issue` (a
  * workflow's pin) or `none` (nothing to move to) is an issue for Martin, and a pull request that makes it is his to approve.
  */
 export function unmade(move: Pick<ScanMove, 'name' | 'lane'>): string | undefined {
@@ -302,14 +297,12 @@ function passed(moves: readonly ScanMove[]): MoveResult {
 
 /**
  * Whether the change is exactly these moves, those its description names (`namedMoves`), made by the gate on main: the
- * same bytes as the merge makes. `changed` is every file the merge changes against main's tip; `app` says the
- * repository's moves are its line's.
+ * same bytes as the merge makes. `changed` is every file the merge changes against main's tip.
  */
 export async function proveMove(
   changed: readonly Changed[],
   moves: readonly ScanMove[],
   io: MoveIO,
-  app: boolean,
 ): Promise<MoveResult> {
   if (changed.length === 0) return { none: 'it changes no file' };
   for (const file of changed) {
@@ -323,7 +316,7 @@ export async function proveMove(
   for (const move of moves) {
     const waits = unmade(move);
     if (waits) return { reason: waits };
-    const step = stepMove(move, app, io.base);
+    const step = stepMove(move, io.base);
     if (typeof step === 'string') return { reason: `the gate cannot make ${move.name}: ${step}` };
     if (step) steps.push(step);
     else edits.push(move);
@@ -334,7 +327,7 @@ export async function proveMove(
       derived = await io.derive(steps);
     } catch {
       // The step's own words may name a package a lockfile's move withholds: the reason says only that it failed.
-      const names = moves.filter((move) => stepMove(move, app, io.base)).map((move) => move.name);
+      const names = moves.filter((move) => stepMove(move, io.base)).map((move) => move.name);
       return { reason: `the pin step could not make ${names.join(', ')} on main` };
     }
   }

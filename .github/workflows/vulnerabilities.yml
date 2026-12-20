@@ -38,9 +38,8 @@
 #   alerts interleave.
 # - pins: needs scan. The moves no pin's line writes (a lockfile's package, what mise pins, an image that brings another
 #   pin with it), made by the pin step on the commit the scan read and sealed with the scan's key, the artifact `pins`
-#   (scripts/pins.ts): here for the GitHub worker's pin watch to commit, in the app for its line's pin step to make
-#   again with the same time and the same registries' answers. It commits nothing; the review gate makes them again on
-#   main from what it sealed.
+#   (scripts/pins.ts), for the GitHub worker's pin watch to commit, in either repository. It commits nothing; the review
+#   gate makes them again on main from what it sealed.
 # - scan proof: on a pull request that changes the scan or the graph, the same scan of the base's checkout, with no
 #   permission to upload: it fails as the real one would, on an unreadable item, a stale database, or the proof image
 #   not showing CVE-2026-111497, and on an image not read, which it has no state to carry, and its log carries the counts, the deadlines' and the moves' too, read against the
@@ -410,9 +409,8 @@ jobs:
         run: node factory/apps/factory/src/vulnerabilities/deadlines.ts --verdict "$RUNNER_TEMP/scan"
 
   # The moves no pin's line writes (a lockfile's package, what mise pins, an image that brings another pin with it),
-  # made by the pin step on the commit the scan read (scripts/pins.ts, apps/factory/src/github/made.ts): the factory's
-  # for the GitHub worker's pin watch to commit, the app's for its line's pin step to make again as of the scan's time
-  # and with the digest each tag was found at here. It runs whatever the scan's verdict, once the scan kept its moves and
+  # made by the pin step on the commit the scan read (scripts/pins.ts, apps/factory/src/github/made.ts), for the GitHub
+  # worker's pin watch to commit. It runs whatever the scan's verdict, once the scan kept its moves and
   # its state, in either repository. It holds the scan's key, to open the state the day's moves are read from, and to
   # seal what it made, which names the packages `moves.json` withholds, as the artifact `pins`.
   # The key goes to one step, which reads it and takes it out of the environment before pnpm or mise runs; the scanned

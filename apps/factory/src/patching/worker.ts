@@ -7,7 +7,6 @@
 import { DiskArtifacts, EventWriter } from '@software-factory/store';
 import type { Logger } from 'pino';
 import type { Sql } from 'postgres';
-import { inbox } from '../outbox.ts';
 import type { Next } from './schedule.ts';
 import { exitCode, nextAfter, PatchingSense, type Senses } from './sense.ts';
 
@@ -35,8 +34,6 @@ export function patchingWorker({ sql, senses, repositories, log, now }: Patching
   const sense = new PatchingSense({
     sql,
     events,
-    // The app's moves for the line, to triage (`sends.ts`), as the sense's role.
-    outbox: inbox(sql, 'dependency'),
     repositories,
     log,
     senses,

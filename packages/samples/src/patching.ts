@@ -10,7 +10,7 @@
  * on main holding another with it, changes asked for, a head taken out of the queue, checks failed on every try, a
  * branch someone else holds, a refusal of the pin step, a workflow's pin, the cluster, a line no longer built, an image
  * no pin names), and of what moves by itself (checks running, in the merge queue, not judged yet, waiting its day, a
- * major clearing the rest, nothing to move to, the line's). Three of the factory's lockfile moves wait on Martin, so a
+ * major clearing the rest, nothing to move to, the worker's next pass). Three of the factory's lockfile moves wait on Martin, so a
  * visitor reads them withheld.
  *
  * Every move is invented: each name is the kind of thing the factory pins, under `example`, and each version, count,
@@ -455,7 +455,7 @@ const FACTORY_PULLS: Pull[] = [
   },
 ];
 
-/** The app's moves on the last morning: two the line carries, and a line no longer built. */
+/** The app's moves on the last morning: two the worker carries, and a line no longer built. */
 const APP_MOVES: Move[] = [
   {
     name: LOCKFILE,
@@ -467,7 +467,7 @@ const APP_MOVES: Move[] = [
     leaves: none,
     deadline: '2026-10-08T00:20:00.000Z',
     newToday: 0,
-    lane: 'line',
+    lane: 'worker',
     lockfile: true,
     package: WITHHELD,
   },
@@ -481,7 +481,7 @@ const APP_MOVES: Move[] = [
     leaves: none,
     deadline: '2026-10-13T04:20:00.000Z',
     newToday: 0,
-    lane: 'line',
+    lane: 'worker',
     lockfile: false,
   },
   {
@@ -506,7 +506,7 @@ const factory = (day: string, finished: string, fields: Partial<Repository>): Re
   totals: {
     fixed: 1690,
     moves: 18,
-    lanes: { line: 0, worker: 12, cluster: 1, issue: 4, none: 1 },
+    lanes: { worker: 12, cluster: 1, issue: 4, none: 1 },
     noFix: 14844,
     excepted: 0,
     overdue: 0,
@@ -530,7 +530,7 @@ const app = (day: string, finished: string, fields: Partial<Repository>): Reposi
   totals: {
     fixed: 3,
     moves: 3,
-    lanes: { line: 2, worker: 0, cluster: 0, issue: 0, none: 1 },
+    lanes: { worker: 2, cluster: 0, issue: 0, none: 1 },
     noFix: 212,
     excepted: 0,
     overdue: 0,

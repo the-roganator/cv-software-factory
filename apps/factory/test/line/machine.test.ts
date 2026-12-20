@@ -21,12 +21,10 @@ import {
   dryRunLeft,
   type Facts,
   fold,
-  issueBehind,
   LIMITS,
   type LineEvent,
   needsHold,
   recordFirst,
-  TARGET_MOVED,
   UNDESCRIBED_ASKS,
   unchangedHold,
   undescribed,
@@ -2441,26 +2439,6 @@ describe('an improvement Martin asked for', () => {
   });
 });
 
-describe('a move reopened', () => {
-  it('is folded as a reopening, with its move and no route', () => {
-    const reopened: LineEvent = {
-      type: 'work-item.reopened',
-      payload: {
-        sense: 'dependency' as const,
-        check: 'the vulnerability scan',
-        move: { name: 'node', ecosystem: 'docker' as const },
-        version: 'c'.repeat(40),
-        reason: 'The day’s scan found the move again',
-        dryRun: false,
-      },
-    };
-    const state = fold([ticket, reopened]);
-    expect(state.reopened).toHaveLength(1);
-    expect(state.reopened[0]).toMatchObject({ move: { name: 'node' } });
-    expect(state.reopened[0]).not.toHaveProperty('route');
-  });
-});
-
 describe("a ticket's severity, raised", () => {
   it('reads as the worst of its opening and its ratings, and a rating never lowers it', () => {
     const degraded: LineEvent = { ...ticket, payload: { ...ticket.payload, severity: 'degraded' } } as LineEvent;
@@ -2473,16 +2451,6 @@ describe("a ticket's severity, raised", () => {
 
 describe('the record of a work item’s issue', () => {
   const planner = { do: 'step', agent: 'planner', round: 1 } as const;
-  const ticket: LineEvent = {
-    type: 'ticket.opened',
-    payload: {
-      title: 'Move invented-pkg, in npm',
-      category: 'security',
-      severity: 'broken',
-      fingerprint: { name: 'invented-pkg', ecosystem: 'npm' },
-      traces: [],
-    },
-  };
   it('comes before the planner’s first step when the row names an issue none records', () => {
     expect(recordFirst(planner, fold([ticket]), 41)).toEqual({ do: 'record-issue', issue: 41 });
     const recorded: LineEvent = {
@@ -2500,224 +2468,5 @@ describe('the record of a work item’s issue', () => {
       payload: { from: 'verify', to: 'plan', reason: 'The probe still saw it' },
     };
     expect(recordFirst(planner, fold([ticket, returned]), 41)).toEqual(planner);
-  });
-});
-
-describe('a newer scan of a move the line has open', () => {
-  const REPO = 'the-roganator/cv-worlds-worst-website';
-  const move: LineEvent = {
-    type: 'ticket.opened',
-    payload: {
-      title: 'Move invented-pkg, in npm',
-      category: 'security',
-      severity: 'broken',
-      fingerprint: { name: 'invented-pkg', ecosystem: 'npm' },
-      traces: [],
-    },
-  };
-  const pins = [{ file: 'pnpm-lock.yaml', line: 41 }];
-  const found = (advisory: string, fixed: string) => ({
-    advisory,
-    package: 'invented-pkg',
-    severity: { scanner: 'high' as const },
-    fixed,
-  });
-  /** The dependency sense's signal for the move, as triage joins one that says something new. */
-  const scan = (to: string, advisory = 'GHSA-0000-0000-0001'): LineEvent => ({
-    type: 'signal.received',
-    payload: {
-      sense: 'dependency',
-      check: 'vulnerabilities',
-      version: 'c'.repeat(40),
-      symptom: 'vulnerable-dependency',
-      move: { repository: REPO, name: 'invented-pkg', ecosystem: 'npm', from: '2.0.0', to, pins },
-      evidence: [
-        {
-          kind: 'scan',
-          findings: [{ ...found(advisory, to), deadline: '2026-12-01T00:00:00Z' }],
-          rest: { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 },
-        },
-      ],
-    },
-  });
-  /** The record of the issue as written from that signal. */
-  const names = (to: string, advisory = 'GHSA-0000-0000-0001', number = 3): LineEvent => ({
-    type: 'issue.opened',
-    payload: {
-      repository: REPO,
-      number,
-      move: { name: 'invented-pkg', ecosystem: 'npm', from: '2.0.0', to, pins, findings: [found(advisory, to)] },
-    },
-  });
-  const rewrite = { do: 'rewrite-issue', issue: 3 } as const;
-  const afresh = { do: 'return', from: 'review', to: 'build', reason: TARGET_MOVED } as const;
-  const planAgain = { do: 'step', agent: 'planner', round: 1 } as const;
-  const open = [move, scan('2.0.1'), names('2.0.1'), spec, pushed()];
-
-  /** Triage has joined a signal since the one the row says the issue was written for. */
-  const since: Facts = { ...facts, scanSince: true };
-
-  it('writes the issue again before anything else, where the work item is, once triage has joined a signal since', () => {
-    const current = [move, scan('2.0.1'), names('2.0.1')];
-    expect(decide(current, facts).next).toEqual({ do: 'step', agent: 'planner', round: 1 });
-    expect(decide([...current, scan('2.0.3')], since)).toEqual({ stage: 'plan', next: rewrite });
-    expect(decide([...current, spec, scan('2.0.3')], since)).toEqual({ stage: 'build', next: rewrite });
-    expect(decide([...open, scan('2.0.3')], since)).toEqual({ stage: 'gates', next: rewrite });
-    // Held for Martin too: the issue is current while it waits for him.
-    const held: LineEvent = {
-      type: 'hold.started',
-      payload: { stage: 'gates', kind: 'held', cause: 'gates', reason: 'The gates failed: test' },
-    };
-    expect(decide([...open, held, scan('2.0.3')], since)).toEqual({ stage: 'held', next: rewrite });
-    // Written for the newest, or left as it could not be written: the row says so, and the line goes on.
-    expect(decide([...current, scan('2.0.3'), names('2.0.3')], facts).next).toMatchObject({ agent: 'planner' });
-    expect(decide([...current, scan('2.0.3')], facts).next).toMatchObject({ agent: 'planner' });
-  });
-
-  it('leaves the issue to its opening or its record, a dry run’s alone, and a merged change’s to Verify', () => {
-    // No issue yet: it opens from the newest signal.
-    expect(decide([move, scan('2.0.1'), scan('2.0.3')], { ...facts, issue: null }).next).toEqual({ do: 'open-issue' });
-    // An issue the row names and nothing records, as a dry run's: none is written again.
-    const dry = { issue: DRY_RUN_NUMBERS_FROM, scanSince: true };
-    expect(issueBehind(fold([move, scan('2.0.1'), scan('2.0.3')]), dry)).toBe(false);
-    // Another issue than the one recorded: the row's is the one the line opens or records next.
-    const other = { issue: 4, scanSince: true };
-    expect(issueBehind(fold([move, scan('2.0.1'), names('2.0.1'), scan('2.0.3')]), other)).toBe(false);
-    const merged: LineEvent = { type: 'pull-request.merged', payload: { number: 12, commit: SHA, by: 'martin' } };
-    expect(decide([...open, merged, scan('2.0.3')], since).next).toMatchObject({
-      do: 'hold',
-      hold: { cause: 'deploy' },
-    });
-    const closed: LineEvent = {
-      type: 'work-item.closed',
-      payload: { outcome: 'no-change', reason: 'Martin rejected it' },
-    };
-    expect(decide([...open, closed, scan('2.0.3')], facts).next).toEqual({ do: 'finish' });
-  });
-
-  it('plans again, then starts Build afresh on an open pull request, once its issue names another target', () => {
-    const retargeted = [...open, scan('2.0.3'), names('2.0.3')];
-    expect(fold(retargeted)).toMatchObject({ behind: true, specBehind: true, replan: { cause: 'retargeted' } });
-    // The spec's criteria quote the older target's lines: the planner writes it again before anything is built.
-    expect(decide(retargeted, facts)).toEqual({ stage: 'plan', next: planAgain });
-    const moved = [...retargeted, spec];
-    expect(fold(moved)).toMatchObject({ behind: true, specBehind: false, replan: undefined });
-    expect(decide(moved, facts)).toEqual({ stage: 'build', next: afresh });
-    const back: LineEvent = {
-      type: 'work.returned',
-      payload: { from: 'review', to: 'build', reason: TARGET_MOVED, round: 2 },
-    };
-    expect(decide([...moved, back], facts).next).toEqual({ do: 'step', agent: 'coder', round: 2 });
-    // The push that follows is the new target's: its gates, review and write-up are its own.
-    const again = [...moved, back, pushed(2)];
-    expect(fold(again).behind).toBe(false);
-    expect(decide(again, facts)).toEqual({ stage: 'gates', next: { do: 'wait', for: 'gates' } });
-  });
-
-  it('plans and builds nothing again for findings alone, and plans again with no pull request open', () => {
-    const findings = [...open, scan('2.0.1', 'GHSA-0000-0000-0002'), names('2.0.1', 'GHSA-0000-0000-0002')];
-    expect(fold(findings)).toMatchObject({ behind: false, specBehind: false, replan: undefined });
-    expect(decide(findings, facts).next).toEqual({ do: 'wait', for: 'gates' });
-    // A spec nothing was built to yet is behind its issue too: the first build is of the new target's spec.
-    const unbuilt = [move, scan('2.0.1'), names('2.0.1'), spec, scan('2.0.3'), names('2.0.3')];
-    expect(fold(unbuilt)).toMatchObject({ behind: false, specBehind: true });
-    expect(decide(unbuilt, facts)).toEqual({ stage: 'plan', next: planAgain });
-    expect(decide([...unbuilt, spec], facts).next).toEqual({ do: 'step', agent: 'coder', round: 1 });
-    // No spec yet: the planner's first reads the newest signal, and nothing is behind.
-    const unplanned = [move, scan('2.0.1'), names('2.0.1'), scan('2.0.3'), names('2.0.3')];
-    expect(fold(unplanned)).toMatchObject({ specBehind: false, replan: undefined });
-  });
-
-  it('holds nothing of the older head: its review is set aside, and a merge held or waited for ends', () => {
-    const approved = [...open, started(), finished('passed'), review('approved'), summarised];
-    const hold: LineEvent = {
-      type: 'hold.started',
-      payload: { stage: 'review', kind: 'approval', cause: 'merge', reason: 'It waits for Martin to merge it' },
-    };
-    const moved = [...approved, hold, scan('2.0.3'), names('2.0.3')];
-    expect(fold(moved)).toMatchObject({ hold: undefined, review: undefined, behind: true });
-    expect(decide(moved, facts)).toEqual({ stage: 'plan', next: planAgain });
-    expect(decide([...moved, spec], facts)).toEqual({ stage: 'build', next: afresh });
-    const wait: LineEvent = { type: 'hold.answered', payload: { decision: 'approved' } };
-    const waited = [...approved, hold, wait, scan('2.0.3'), names('2.0.3')];
-    expect(decide(waited, facts).next).toEqual(planAgain);
-    expect(decide([...waited, spec], facts).next).toEqual(afresh);
-    // A hold that waits on his judgement of something else stands, and the pull request is built afresh after it.
-    const gates: LineEvent = {
-      type: 'hold.started',
-      payload: { stage: 'gates', kind: 'held', cause: 'gates', reason: 'The gates failed: test' },
-    };
-    expect(decide([...open, gates, scan('2.0.3'), names('2.0.3')], facts).next).toEqual({ do: 'wait', for: 'martin' });
-  });
-
-  it('leaves a pull request in the merge queue to the queue, and builds it afresh if the queue takes it out', () => {
-    const enqueued: LineEvent = {
-      type: 'pull-request.enqueued',
-      payload: { number: 12, commit: SHA, rule: 'move', position: 1 },
-    };
-    const queued = [...open, started(), finished('passed'), review('approved'), summarised, enqueued];
-    const moved = [...queued, scan('2.0.3'), names('2.0.3')];
-    // Nothing runs on the head the queue holds: no reviewer, though the older head's review is set aside.
-    expect(decide(moved, facts)).toEqual({ stage: 'review', next: { do: 'wait', for: 'queue' } });
-    // Merged at the older target, it goes on to Release, and Verify reads the newest signal: the spec is what shipped.
-    const merged: LineEvent = { type: 'pull-request.merged', payload: { number: 12, commit: SHA, by: 'factory' } };
-    expect(decide([...moved, merged], since).next).toMatchObject({ do: 'hold', hold: { cause: 'deploy' } });
-    expect(fold([...moved, merged])).toMatchObject({ specBehind: false, replan: undefined, shipped: true });
-    const dequeued: LineEvent = {
-      type: 'pull-request.dequeued',
-      payload: { number: 12, commit: SHA, reason: 'dequeued', failed: [] },
-    };
-    expect(decide([...moved, dequeued], facts).next).toEqual(planAgain);
-    expect(decide([...moved, dequeued, spec], facts).next).toEqual(afresh);
-  });
-
-  it('starts afresh, told the target moved, though the older head had been sent back to the coder', () => {
-    const sentBack = [...open, started(), finished('failed'), returned('gates')];
-    expect(fold(sentBack).rebuild).toMatchObject({ from: 'gates' });
-    const moved = [...sentBack, scan('2.0.3'), names('2.0.3')];
-    expect(fold(moved)).toMatchObject({ behind: true, specBehind: true, rebuild: undefined });
-    expect(decide(moved, facts).next).toMatchObject({ do: 'step', agent: 'planner' });
-    expect(decide([...moved, spec], facts).next).toEqual(afresh);
-  });
-
-  it('keeps both reasons when Martin sends a held change back to the planner after its target moved', () => {
-    const held: LineEvent = {
-      type: 'hold.started',
-      payload: { stage: 'gates', kind: 'held', cause: 'gates', reason: 'The gates failed: test' },
-    };
-    const sent: LineEvent = { type: 'hold.answered', payload: { decision: 'replanned', answer: 'Name the target' } };
-    const answered = [...open, held, scan('2.0.3'), names('2.0.3'), sent];
-    expect(fold(answered).replan).toMatchObject({ cause: 'gates', answered: true, retargeted: true });
-    expect(decide(answered, facts).next).toEqual(planAgain);
-    expect(fold([...answered, spec])).toMatchObject({ specBehind: false, replan: undefined, behind: true });
-    expect(decide([...answered, spec], facts).next).toEqual(afresh);
-    // Sent back with the target where the spec has it: his reason alone.
-    expect(fold([...open, held, sent]).replan).not.toHaveProperty('retargeted');
-    // A merge at the older target leaves a reason of his standing, and takes only the target's own away.
-    const merged: LineEvent = { type: 'pull-request.merged', payload: { number: 12, commit: SHA, by: 'martin' } };
-    expect(fold([...answered, merged]).replan).toMatchObject({ cause: 'gates' });
-  });
-
-  it('reads a record that names no target as behind the first target written after it', () => {
-    const bare: LineEvent = {
-      type: 'issue.opened',
-      payload: { repository: REPO, number: 3, move: { name: 'invented-pkg', ecosystem: 'npm' } },
-    };
-    const moved = [move, bare, spec, pushed(), scan('2.0.3'), names('2.0.3')];
-    expect(fold(moved).behind).toBe(true);
-    expect(decide(moved, facts).next).toEqual(planAgain);
-    expect(decide([...moved, spec], facts).next).toEqual(afresh);
-  });
-
-  it('closes the pull request left behind as a work item that closed with it open finishes', () => {
-    const closed: LineEvent = {
-      type: 'work-item.closed',
-      payload: { outcome: 'no-change', reason: 'Main already has its move, at aaaaaaa: invented-pkg at `2.0.3`' },
-    };
-    expect(decide([...open, scan('2.0.3'), names('2.0.3'), closed], facts).next).toEqual({
-      do: 'finish',
-      left: { pullRequest: 12, reason: 'Main already has its move, at aaaaaaa: invented-pkg at `2.0.3`' },
-    });
-    expect(decide([...open, closed], facts).next).toEqual({ do: 'finish' });
   });
 });

@@ -8,8 +8,7 @@
  * It reads the day's moves from the run's state, as the GitHub worker does (vulnerabilities/read-moves.ts's
  * `movesOf`), and makes each move the pin step makes of those that ride today, by group (`riding`, `groupOf`), each
  * group on a worktree of its own at that commit, in the day's order (scripts/derive.ts), as of the scan's
- * time (`judged`): in the factory those of the worker's lanes, which the pin watch commits; in the app those of the
- * line's, whose pin step makes them again with the digests this step was given. The review gate makes them again on main's tip, as of the same
+ * time (`judged`), for the pin watch to commit. The review gate makes them again on main's tip, as of the same
  * time and with the same digests. What it made is sealed with the key, for this repository and run, and written to
  * `<out>`, the artifact `pins`: it names the packages a lockfile's moves withhold.
  *
@@ -34,7 +33,6 @@ import {
   type Made,
   type MadeGroup,
   type MadeStep,
-  madeByLine,
   madeByStep,
   PULL_LANES,
   refusedOf,
@@ -50,18 +48,14 @@ import { askedList, lockedVersions, type Move as PinStepMove, refusalOf } from '
 import { type Derivation, deriveOn, gitIn } from './derive.ts';
 import { SCAN_KEY, SCAN_TOKEN } from './scan-key.ts';
 
-/** Whether the pin step makes a move: in the factory one the pin watch commits, in the app one the line makes. */
-const stepMakes = (move: ReadMove, app: boolean) =>
-  app ? move.lane === 'line' && madeByLine(move) : PULL_LANES.has(move.lane) && madeByStep(move);
-
 /** The step's words for a refusal, whatever it threw: sealed as the file may hold a reason (github/made.ts's `refusedOf`). */
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** The moves to make today, by group, in the day's order. */
-export function groupsOf(moves: readonly ReadMove[], repository: string): Map<string, ReadMove[]> {
+export function groupsOf(moves: readonly ReadMove[]): Map<string, ReadMove[]> {
   const out = new Map<string, ReadMove[]>();
   for (const move of riding(moves)) {
-    if (!stepMakes(move, repository === APP_REPOSITORY)) continue;
+    if (!PULL_LANES.has(move.lane) || !madeByStep(move)) continue;
     const key = groupKey(groupOf(move));
     out.set(key, [...(out.get(key) ?? []), move]);
   }
@@ -91,7 +85,7 @@ function stepsOf(
 /**
  * Makes one group's moves on a worktree of the checkout at its commit, as of the scan's time (`asOf`), keeping each
  * digest a tag was found at. The factory's checkout is a workspace whose projects name each other; the app's is held to
- * the registry, as its line's and the gate's are.
+ * the registry, as the gate's is.
  */
 export async function makeGroup(
   checkout: string,
@@ -181,7 +175,7 @@ async function main(argv: string[]) {
   const { moves } = movesOf(scanRun, state, key);
   const commit = (await gitIn(checkout)('rev-parse', 'HEAD')).trim();
   const groups: MadeGroup[] = [];
-  for (const each of groupsOf(moves, repository).values()) {
+  for (const each of groupsOf(moves).values()) {
     const work = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), 'pins-'));
     try {
       const group = await makeGroup(checkout, each, work, deriveOn, Date.parse(state.day.judged));

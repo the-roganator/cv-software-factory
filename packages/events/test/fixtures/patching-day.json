@@ -16,7 +16,6 @@
         "fixed": 41,
         "moves": 3,
         "lanes": {
-          "line": 0,
           "worker": 2,
           "cluster": 1,
           "issue": 0,
@@ -239,8 +238,7 @@
         "fixed": 1,
         "moves": 1,
         "lanes": {
-          "line": 1,
-          "worker": 0,
+          "worker": 1,
           "cluster": 0,
           "issue": 0,
           "none": 0
@@ -281,7 +279,7 @@
           },
           "deadline": "2026-11-18T05:01:00Z",
           "newToday": 1,
-          "lane": "line",
+          "lane": "worker",
           "lockfile": false
         }
       ],

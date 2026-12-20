@@ -814,14 +814,10 @@ describe("the day's moves", () => {
     }
   });
 
-  it('comes from a sense the inbox knows by name, which only the sense may send a signal as, reading none', async () => {
+  it('sends no signal and reads none: the inbox is not its own', async () => {
     const signal = (sql: Sql, sense: string) =>
       sql`insert into inbox (id, sense, fingerprint, signal) values (${crypto.randomUUID()}, ${sense}, 'f', '{}')`;
-    await signal(db.owner, 'dependency');
-    await expect(signal(db.owner, 'not-a-sense')).rejects.toThrow('inbox_sense_check');
-    await signal(db.patching, 'dependency');
-    await expect(signal(db.patching, 'probe')).rejects.toThrow('row-level security');
-    await expect(signal(db.as.probes, 'dependency')).rejects.toThrow('row-level security');
+    await expect(signal(db.patching, 'dependency')).rejects.toThrow('permission denied');
     await expect(db.patching`select 1 from inbox`).rejects.toThrow('permission denied');
   });
 

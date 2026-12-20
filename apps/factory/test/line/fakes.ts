@@ -8,11 +8,9 @@ import type { Found, Rule } from '../../../../policy/review-verdict.ts';
 import type { Handback } from '../../../runner/src/step.ts';
 import type { Contradicted } from '../../src/gates/contradicts.ts';
 import { described } from '../../src/github/actions.ts';
-import type { DependencyPull } from '../../src/github/dependabot.ts';
 import type { DeployBuild, DeployProposal } from '../../src/github/deploys.ts';
 import { workItemMarkOf } from '../../src/github/issue-mark.ts';
 import type { Annotation, CheckRun, Comparison, PullRequestState } from '../../src/github/reads.ts';
-import type { Moves } from '../../src/github/scanning.ts';
 import type {
   ActingFor,
   ActionArgs,
@@ -32,9 +30,8 @@ import type { StepOutcome, StepRequest } from '../../src/runners/steps.ts';
 
 export const MAIN = 'a'.repeat(40);
 
-/** A step's whole outcome but its job: the pin step's patches beside a handback, or pins that wait for Martin. */
-export type Outcome = DistributiveOmit<Extract<StepOutcome, { kind: 'handed-back' | 'held' | 'pinned' }>, 'job'>;
-type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+/** A step's whole outcome but its job: the pin step's lockfile beside a handback. */
+export type Outcome = Omit<Extract<StepOutcome, { kind: 'handed-back' }>, 'job'>;
 
 /** What an agent does with a step: hands something back, fails, or works until the line stops it. */
 export type Agent = (
@@ -64,12 +61,6 @@ export class FakeSteps implements Steps {
     const agent = this.#agents[request.agent];
     if (!agent) throw new Error(`No fake ${request.agent}`);
     const answer = await agent(request);
-    // As the runners do for a move that asks for nothing but its pins: the prepare pod's pins, and no agent, no call.
-    if (request.pinsOnly) {
-      if (typeof answer === 'object' && 'kind' in answer && answer.kind !== 'handed-back') return { ...answer, job };
-      const pins = typeof answer === 'object' && 'kind' in answer && answer.kind === 'handed-back' ? answer.pins : '';
-      return { kind: 'pinned', job, pins: pins ?? '' };
-    }
     if (answer === 'works on') {
       let stop = () => {};
       await new Promise<void>((resolve) => {
@@ -177,12 +168,8 @@ export class FakeGitHub implements GitHubPort {
    */
   gate: { rule: Rule; tags?: Found[]; refusal?: unknown; pending?: string; completedAt?: string } | 'pending' | 'none' =
     { rule: 'low-risk' };
-  /** The app's open Dependabot pull requests, as the worker reads them from their branches and changed lines. */
-  dependencyPulls: DependencyPull[] = [];
   /** The open pull requests Martin's Claude Code sessions opened, as the worker reads them. */
   sessionPulls: SessionPull[] = [];
-  /** The scan's moves, as the worker reads the last finished run on main; none answers as a worker with no key would. */
-  moves: Moves | undefined;
   /** Whether each pull request conflicts with main, as GitHub says. */
   conflicts: boolean | null = false;
   /** The pull requests in the merge queue, and the last taken out of it, with why. */
@@ -479,13 +466,8 @@ export class FakeGitHub implements GitHubPort {
         const pr = [...this.pulls.values()].find((p) => p.head.ref === args.branch && p.state === 'open');
         return answer(pr ? structuredClone(pr) : null);
       }
-      case 'dependencyPulls':
-        return answer(structuredClone(this.dependencyPulls));
       case 'sessionPulls':
         return answer(structuredClone(this.sessionPulls));
-      case 'moves':
-        if (!this.moves) throw new Error('The worker has no App key, so it cannot read the scan’s moves');
-        return answer(structuredClone(this.moves));
     }
     throw new Error(`No fake read ${read}`);
   }

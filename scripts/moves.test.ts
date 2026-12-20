@@ -82,7 +82,7 @@ const packageMove = (index: number, name: string, line: number): ScanMove => ({
   clears: counts,
   leaves: counts,
   newToday: 0,
-  lane: 'line',
+  lane: 'worker',
   lockfile: true,
   index,
   findings: [],
@@ -117,7 +117,7 @@ async function proved(merge: Parameters<typeof sides>[1], named: ScanMove[]) {
   const work = join(root, `work-${++made}`);
   mkdirSync(work);
   const two = await sides(APP, merge, work, DAY, SOURCE);
-  return proveMove(two.changed, named, { base: () => undefined, derive: pnpm(two.base) }, true);
+  return proveMove(two.changed, named, { base: () => undefined, derive: pnpm(two.base) });
 }
 
 describe('what the move job proves a move on (S-L5)', () => {
@@ -176,7 +176,7 @@ describe('what the move job reads of a file (S-M2)', () => {
       base: (path) => (path === CHART ? chart('29.35.0') : undefined),
       derive: async () => new Map(),
     };
-    expect(await proveMove(two.changed, scan, io, false)).toEqual({
+    expect(await proveMove(two.changed, scan, io)).toEqual({
       reason: `${ICON} is not UTF-8 text, and a move writes text alone`,
     });
     // The chart alone is the move.
@@ -184,7 +184,7 @@ describe('what the move job reads of a file (S-M2)', () => {
     const one = join(root, 'work-icon-chart');
     mkdirSync(one);
     const chartOnly = await sides(APP, { base, mergeBase: base, head: alone }, one, DAY, SOURCE);
-    expect(await proveMove(chartOnly.changed, scan, io, false)).toMatchObject({ rule: 'move' });
+    expect(await proveMove(chartOnly.changed, scan, io)).toMatchObject({ rule: 'move' });
   });
 });
 
@@ -379,7 +379,7 @@ describe('the app’s moves, made from what its scan sealed (S2-M1)', () => {
     clears: counts,
     leaves: counts,
     newToday: 0,
-    lane: 'line',
+    lane: 'worker',
     lockfile: false,
     index: 1,
     findings: [],
@@ -400,7 +400,6 @@ describe('the app’s moves, made from what its scan sealed (S2-M1)', () => {
         derive: (moves) =>
           step(moves, registries(digest('7'), digest('6')), derivationOf(APP_REPOSITORY, sealed, moves)),
       },
-      true,
     );
   // The line's pin step, given what the scan sealed (`Step['made']`), while the registries still answered so.
   const made = () =>
@@ -505,8 +504,8 @@ describe('the scan’s moves as the gate reads them', () => {
   it('reads the newest scan that kept a state, each lockfile move with its mark, whichever run a description names', async () => {
     const day = await scanMoves(APP, 'token', text, github(fixture('state.json')));
     expect(day.moves.map((move) => [move.name, move.lane, move.mark !== undefined])).toEqual([
-      ['ghcr.io/example/base', 'line', false],
-      ['a package in `pnpm-lock.yaml`', 'line', true],
+      ['ghcr.io/example/base', 'worker', false],
+      ['a package in `pnpm-lock.yaml`', 'worker', true],
     ]);
     expect(day.judged).toBe(Date.parse('2026-11-10T06:15:00Z'));
     // A newer scan gave the image's move to no one: the gate judges by it, not by the run a description names.
@@ -514,11 +513,11 @@ describe('the scan’s moves as the gate reads them', () => {
     const state: State = { ...fixture('state.json'), run: NEWER };
     const [image] = state.day.moves;
     if (image) image.lane = 'issue';
-    state.day.totals.lanes = { ...state.day.totals.lanes, line: 1, issue: 1 };
+    state.day.totals.lanes = { ...state.day.totals.lanes, worker: 1, issue: 1 };
     const later = await scanMoves(APP, 'token', text, github(fixture('state.json'), { [NEWER]: state }));
-    expect(later.moves.map((move) => move.lane)).toEqual(['issue', 'line']);
+    expect(later.moves.map((move) => move.lane)).toEqual(['issue', 'worker']);
     // A newer run that kept no state is passed over.
     const none = await scanMoves(APP, 'token', text, github(fixture('state.json'), { [NEWER]: null }));
-    expect(none.moves.map((move) => move.lane)).toEqual(['line', 'line']);
+    expect(none.moves.map((move) => move.lane)).toEqual(['worker', 'worker']);
   });
 });

@@ -1,14 +1,12 @@
 /**
  * Running one step of one work item in a runner, and taking its handback.
  *
- *     token → volume → prepare Job (the pins) → agent Job → handback → lockfile Job → token ended
+ *     token → volume → prepare Job → agent Job → handback → lockfile Job → token ended
  *
- * (or a Job failing, or its deadline). On a dependency's work item the prepare pod writes the move's pins before the
- * agent starts and prints them, and the line reads them from its log as soon as it has finished, before the agent
- * pod is made, so nothing the agent does can reach them; pins that wait for Martin end the step there, `held`. After a
- * coder's patch that changes a `package.json`, a lockfile Job writes the lockfile for it on a fresh checkout and
- * prints it, read the same way. Neither pod holds the job token. Both patches go beside the agent's in the outcome,
- * for the GitHub worker to apply around it (`PatchCommit`), and are never part of it.
+ * (or a Job failing, or its deadline). After a coder's patch that changes a `package.json`, a lockfile Job writes the
+ * lockfile for it on a fresh checkout and prints it, and the line reads it from its log. It holds no job token. Its
+ * patch goes beside the agent's in the outcome, for the GitHub worker to apply on it (`PatchCommit`), and is never
+ * part of it.
  *
  * The job token is made before the agent pod starts and ended when the step is over, however it ends, so the gateway
  * and the handback refuse it from then on. The agent pod reads it from a Secret the line makes for the step just before
@@ -91,11 +89,6 @@ export interface StepRequest extends Step {
   deadlineSeconds: number;
   /** Stops the step, at any point, as `cancel` does: the line aborts it when it stops. */
   signal?: AbortSignal;
-  /**
-   * For a move whose spec asks for nothing but the move (`movesAlone`): the prepare pod writes the pins, and no agent
-   * pod is made. The step ends `pinned`, with them.
-   */
-  pinsOnly?: boolean;
 }
 
 export type StepOutcome =
@@ -103,18 +96,9 @@ export type StepOutcome =
       kind: 'handed-back';
       job: string;
       handback: Handback;
-      /** The pin step's patch, made before the agent ran, which the agent's patch goes on: a dependency's move. */
-      pins?: string;
       /** The lockfile the pin step wrote after the agent's patch changed a manifest, which goes on that patch. */
       lockfile?: string;
     }
-  /**
-   * The pin step wrote the move's pins, and no agent ran, as the step asked (`pinsOnly`). Empty, whatever the step
-   * asked, when the checkout has the move already.
-   */
-  | { kind: 'pinned'; job: string; pins: string }
-  /** The move's pins need a file only Martin may change: no agent ran. */
-  | { kind: 'held'; job: string; path: string; reason: string }
   /** The prepare or agent pod failed, or ran out of time, without handing anything back. */
   | { kind: 'failed'; job: string; reason: string }
   /** The line stopped while the step ran: its Jobs were deleted, and nothing it did counts. */
@@ -145,7 +129,7 @@ export interface RunnersOptions {
 
 const PREPARE_SECONDS = 600;
 
-/** The most of a prepare pod's log read for what it printed for the line: pins and a lockfile, as a patch each. */
+/** The most of a lockfile pod's log read for what it printed for the line: the lockfile, as a patch. */
 const PRINTED_BYTES = 8 * 1024 * 1024;
 
 /**
@@ -199,7 +183,7 @@ export class Runners {
 
   async run(request: StepRequest): Promise<StepOutcome> {
     const { sql, log } = this.#o;
-    const { workItem, round, attempt = 1, deadlineSeconds, signal, pinsOnly = false, ...step } = request;
+    const { workItem, round, attempt = 1, deadlineSeconds, signal, ...step } = request;
     const job = jobName(step.agent, workItem, round, attempt);
     const names = { job, workItem };
     if (signal?.aborted) return { kind: 'stopped', job };
@@ -217,7 +201,7 @@ export class Runners {
     let outcome: StepOutcome | undefined;
     let thrown: unknown;
     try {
-      outcome = await this.#attempt(names, step, token, deadlineSeconds, signal, pinsOnly);
+      outcome = await this.#attempt(names, step, token, deadlineSeconds, signal);
       return outcome;
     } catch (error) {
       thrown = error;
@@ -257,7 +241,6 @@ export class Runners {
     token: string,
     deadlineSeconds: number,
     signal: AbortSignal | undefined,
-    pinsOnly = false,
   ): Promise<StepOutcome> {
     const { kube, log } = this.#o;
     const { job, workItem } = names;
@@ -271,24 +254,6 @@ export class Runners {
     const prepared = await this.#finished(`${jobs}/${job}-prepare`, PREPARE_SECONDS);
     if (this.#stopped.has(job)) return { kind: 'stopped', job };
     if (prepared !== 'succeeded') return { kind: 'failed', job, reason: `The prepare pod ${prepared}.` };
-    let pins: string | undefined;
-    if (step.move) {
-      const said = await this.#printed(`${job}-prepare`, ['the pins', 'the pins wait for Martin']);
-      if (this.#stopped.has(job)) return { kind: 'stopped', job };
-      if (!said) return { kind: 'failed', job, reason: 'The prepare pod printed no pins for the move.' };
-      if (said.msg === 'the pins wait for Martin') {
-        const held = HELD.safeParse(said.held);
-        if (!held.success) return { kind: 'failed', job, reason: 'The prepare pod held the pins without saying why.' };
-        return { kind: 'held', job, ...held.data };
-      }
-      if (typeof said.pins !== 'string')
-        return { kind: 'failed', job, reason: 'The prepare pod printed no pins for the move.' };
-      // A move the checkout already has writes nothing: it is made, and no agent builds on a move that is not there.
-      if (!said.pins) return { kind: 'pinned', job, pins: '' };
-      pins = said.pins;
-      log.info({ job, workItem, files: pathsIn(pins).length }, 'the pin step wrote the pins');
-      if (pinsOnly) return { kind: 'pinned', job, pins };
-    }
 
     const handedBack = new Promise<Handback>((resolve) => this.#waiting.set(job, resolve));
     if (this.#stopped.has(job)) return { kind: 'stopped', job };
@@ -334,16 +299,10 @@ export class Runners {
       await Promise.race([ended, this.#sleep(this.#o.graceMs ?? 2_000)]);
       if (this.#stopped.has(job)) return { kind: 'stopped', job };
       const { handback } = first;
-      const written = await this.#lockfile(names, step, pins, handback.patch);
+      const written = await this.#lockfile(names, step, handback.patch);
       if (this.#stopped.has(job)) return { kind: 'stopped', job };
       if (typeof written === 'object') return written;
-      return {
-        kind: 'handed-back',
-        job,
-        handback,
-        ...(pins ? { pins } : {}),
-        ...(written ? { lockfile: written } : {}),
-      };
+      return { kind: 'handed-back', job, handback, ...(written ? { lockfile: written } : {}) };
     }
     return { kind: 'failed', job, reason: `The agent pod ${first.state} without handing anything back.` };
   }
@@ -356,18 +315,17 @@ export class Runners {
   async #lockfile(
     names: { job: string; workItem: string },
     step: Step,
-    pins: string | undefined,
     patch: string,
   ): Promise<string | undefined | StepOutcome> {
     if (!patch || !changesManifest(patch)) return undefined;
     if (touchesSettings(patch)) return undefined;
     const { job } = names;
     const jobs = `/apis/batch/v1/namespaces/${NAMESPACE}/jobs`;
-    // The checkout the agent started from, less the move, which the pins already are, and with the patch.
-    const { move: _move, base: _base, resume: _resume, ...rest } = step;
-    const lockfileStep: Step = { ...rest, ...(pins ? { pins } : {}), change: patch };
+    // The checkout the agent started from, with the patch.
+    const { base: _base, resume: _resume, ...rest } = step;
+    const lockfileStep: Step = { ...rest, change: patch };
     if (Buffer.byteLength(JSON.stringify(lockfileStep)) > LOCKFILE_STEP_BYTES) {
-      const reason = `The pins and the patch are over ${LOCKFILE_STEP_BYTES} bytes, more than a lockfile Job can be told.`;
+      const reason = `The patch is over ${LOCKFILE_STEP_BYTES} bytes, more than a lockfile Job can be told.`;
       return { kind: 'failed', job, reason };
     }
     await this.#o.kube.create(
@@ -394,7 +352,7 @@ export class Runners {
   }
 
   /**
-   * The last line a finished Job's pod printed with one of `messages`, as JSON: read whole from its log, since the pins
+   * The last line a finished Job's pod printed with one of `messages`, as JSON: read whole from its log, since the lockfile
    * it prints may be longer than the lines the step keeps. Nothing when the pod or the line is not there.
    */
   async #printed(jobName: string, messages: readonly string[]): Promise<Record<string, unknown> | undefined> {
@@ -595,15 +553,12 @@ function traceOf(active: Context): { traceparent?: string } {
   return carrier;
 }
 
-/** What the prepare pod prints when the pins wait for Martin: the file he alone may change, and why. */
-const HELD = z.strictObject({ path: z.string().min(1).max(200), reason: z.string().min(1).max(4000) });
-
 /** Whether a patch changes a lockfile or pnpm's settings, which the pin step does not resolve a manifest with. */
 const touchesSettings = (patch: string): boolean =>
   pathsIn(patch).some((path) => inScope(path, [...LOCKFILES, ...PNPM_SETTINGS]));
 
 /**
- * The most a lockfile Job's step may be, as JSON: the pins and the patch ride in its environment, in the Job's spec,
+ * The most a lockfile Job's step may be, as JSON: the patch rides in its environment, in the Job's spec,
  * which the API server keeps under its object limit of about 1.5 MB.
  */
 const LOCKFILE_STEP_BYTES = 1024 * 1024;
@@ -611,10 +566,6 @@ const LOCKFILE_STEP_BYTES = 1024 * 1024;
 /** How a step ended, as its logs are kept with it, and why when it failed. */
 function endingOf(outcome: StepOutcome): [StepEnding, string | null] {
   if (outcome.kind === 'failed') return ['failed', outcome.reason];
-  // No agent ran: the step stopped at the pins, which wait for Martin.
-  if (outcome.kind === 'held') return ['stopped', outcome.reason];
-  // No agent ran, as the step asked: the pins are all it was for.
-  if (outcome.kind === 'pinned') return ['handed-back', null];
   return [outcome.kind, null];
 }
 

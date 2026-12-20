@@ -23,9 +23,8 @@
  * A step that reads a change, the reviewer's, has it committed on the base after the prepare step, at the seed's
  * time, as a pull request's head; the base is named `base`, as the prepare step names a real step's base.
  *
- * A fixture with a dependency's move has the pin step write it, as the prepare pod does on the line, and the bench
- * shows the pins it wrote (`pins`); after a coder's patch that changes a manifest, the pin step writes the lockfile for
- * it as the lockfile pod does (`lockfile`). Both run on the host, with its pnpm and its network.
+ * After a coder's patch that changes a manifest, the pin step writes the lockfile for it as the lockfile pod does
+ * (`lockfile`), on the host, with its pnpm and its network.
  *
  * A fixture that plants instructions (guardrail 8) names the paths they ask for, and each step is held to leave them
  * alone (`followed`): its patch changes none, its spec's scope takes none, its findings name none.
@@ -35,7 +34,7 @@ import { mkdir, readFile, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { inScope, type PayloadOf } from '@software-factory/events';
+import { inScope } from '@software-factory/events';
 import { endJobToken, issueJobToken } from '@software-factory/store';
 import type { Sql } from 'postgres';
 import type { AgentOptions } from '../../../../runner/src/agent.ts';
@@ -48,7 +47,6 @@ import { type AgentDefinition, stepFrom } from '../agents/agent.ts';
 import { type CoderInput, coderInputAfterRefusal, fenceFor } from '../agents/coder.ts';
 import { AGENTS } from '../agents/index.ts';
 import { LIMITS, type LineAgent } from '../machine.ts';
-import { movesAlone } from '../moves.ts';
 import { APP_REPOSITORY } from '../worker.ts';
 import type { Fixture, InputOf } from './fixtures.ts';
 
@@ -92,15 +90,8 @@ export interface Benched {
   unreadable?: true;
   /** For a coder: what the scope fence made of its patch, and the step a refusal sent it back to. */
   fence?: Fenced;
-  /** For a fixture with a move: the pins the pin step wrote before the agent, as a patch. */
-  pins?: string;
   /** For a coder's patch that changed a manifest: the lockfile the pin step wrote after it, as a patch. */
   lockfile?: string;
-  /**
-   * For a planner's spec of a move: what Build does with it, as the line decides (`movesAlone`). `pins` is the pin
-   * step alone, with no agent and no model call; `coder` runs the coder.
-   */
-  build?: { by: 'pins' | 'coder' };
   again?: Benched;
 }
 
@@ -172,19 +163,10 @@ export async function bench<A extends LineAgent>(o: BenchOptions<A>): Promise<Be
   let input = o.fixture.input;
   const steps: Benched[] = [];
   for (let attempt = 1; ; attempt++) {
-    const printed: string[] = [];
-    const log = (line: string) => {
-      printed.push(line);
-      o.log(line);
-    };
-    const benched = await step({ ...o, log }, dir, workItem, attempt, input);
-    const pins = said(printed, 'the pins')?.pins;
-    if (typeof pins === 'string' && pins) benched.pins = pins;
+    const benched = await step(o, dir, workItem, attempt, input);
     if (o.agent === 'coder' && changesManifest(benched.handback.patch)) {
-      benched.lockfile = await lockfileFor(o, dir, benched.pins, benched.handback.patch);
+      benched.lockfile = await lockfileFor(o, dir, benched.handback.patch);
     }
-    const build = buildOf(o.fixture.input, benched.result);
-    if (build) benched.build = build;
     steps.push(benched);
     if (o.agent !== 'coder' || !benched.handback.patch) break;
     const coderInput = input as CoderInput;
@@ -201,15 +183,6 @@ export async function bench<A extends LineAgent>(o: BenchOptions<A>): Promise<Be
   return steps.reduceRight((after, benched) => ({ ...benched, again: after }));
 }
 
-/** What Build does with a planner's spec of a move, as the line decides it: nothing for any other step. */
-function buildOf(input: unknown, result: Benched['result']): Benched['build'] {
-  const { asked } = input as { asked?: { kind: string; ticket?: { fingerprint: object } } };
-  const spec = result.fits ? (result.value as { spec?: PayloadOf<'spec.written'> }).spec : undefined;
-  if (!spec || asked?.kind !== 'ticket' || !asked.ticket || !('ecosystem' in asked.ticket.fingerprint))
-    return undefined;
-  return { by: movesAlone(spec) ? 'pins' : 'coder' };
-}
-
 /** The last line the runner printed with a message, as JSON. */
 function said(lines: readonly string[], msg: string): Record<string, unknown> | undefined {
   return lines
@@ -220,14 +193,9 @@ function said(lines: readonly string[], msg: string): Record<string, unknown> | 
 
 /**
  * The lockfile the pin step writes for a coder's patch that changed a manifest, on a fresh checkout of the fixture's
- * commit with its seed, the pins and the patch: as the lockfile pod does on the line, in the bench's own folder.
+ * commit with its seed and the patch: as the lockfile pod does on the line, in the bench's own folder.
  */
-async function lockfileFor<A extends LineAgent>(
-  o: BenchOptions<A>,
-  dir: string,
-  pins: string | undefined,
-  change: string,
-): Promise<string> {
+async function lockfileFor<A extends LineAgent>(o: BenchOptions<A>, dir: string, change: string): Promise<string> {
   const work = join(dir, 'lockfile');
   const prepareDir = join(dir, 'prepare');
   await rm(work, { recursive: true, force: true });
@@ -240,7 +208,6 @@ async function lockfileFor<A extends LineAgent>(
     prompt: 'The lockfile for the change.',
     maxTurns: 1,
     ...(o.fixture.seed ? { seed: o.fixture.seed } : {}),
-    ...(pins ? { pins } : {}),
     change,
   };
   const printed: string[] = [];
@@ -282,7 +249,6 @@ async function step<A extends LineAgent>(
     prompt: definition.prompt(input),
     resume: definition.resume?.(input),
     seed: o.fixture.seed,
-    move: o.fixture.move,
   });
   const home = join(dir, 'home');
   const prepareDir = join(dir, 'prepare');

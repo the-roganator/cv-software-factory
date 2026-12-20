@@ -53,11 +53,7 @@
  *   for the scan that lists it again, but an issue the later target held ends is closed (`endedBy`). One the scan
  *   refused as no better than the pin is gone, and the close says so. A Critical's fix inside its wait is an issue
  *   that asks nothing (rule 4), closed once the scan lists it.
- * - **In the app's repository it keeps the issues alone** (`ISSUE_REPOS`): the app's moves are its line's, made from
- *   tickets, and no ticket is made for a move on a line no longer built (`none`), the one lane but `line` the scan
- *   gives an app's move (`laneOf`), so each is one issue there, opened, updated and closed as here. The watch reads no
- *   branch, file or pull request there and writes none: its pass there has the four actions on issues and no other
- *   (`issuesOnly`).
+ * - **It watches the app's repository as it watches this one** (`PIN_REPOS`): the same branches, pull requests and issues.
  *
  * What it writes names the move and its counts, never an advisory of an open finding, and never more of a lockfile's
  * move than its diff shows: its pull request names the package and the versions the lockfile resolves it at, before
@@ -134,15 +130,8 @@ import type { Reads } from './reads.ts';
 import type { RefusalRecorder } from './refusals.ts';
 import type { Moves, ReadMove, ReadWaiting } from './scanning.ts';
 
-/** The repositories whose pins the watch moves: this one. The app's moves are its line's. */
-export const PIN_REPOS: readonly string[] = [FACTORY_REPOSITORY];
-
-/**
- * The repositories where the watch keeps issues and nothing else: the app's, whose line makes its moves. A move there
- * that no ticket is made for, on a line no longer built, is an issue, as it is here: `laneOf` gives every other move
- * of the app's `line`.
- */
-export const ISSUE_REPOS: readonly string[] = [APP_REPOSITORY];
+/** The repositories whose pins the watch moves: both. */
+export const PIN_REPOS: readonly string[] = [FACTORY_REPOSITORY, APP_REPOSITORY];
 
 /** The label on every pull request and issue the watch opens. */
 export const PIN_LABEL = 'pin';
@@ -715,12 +704,10 @@ export function issueOf(
   const release = named && readTarget(named.to);
   const releases = (release?.kind === 'version' ? release.versions : [named?.to ?? '']).map(code).join(' and ');
   const target = named ? named.to : move.to;
-  // Where the watch makes pull requests it is the watch that cannot make this one; where it makes none, the factory.
-  const maker = ISSUE_REPOS.includes(moves.repository) ? 'the factory' : "the factory's pin watch";
   const body = [
     `<!-- factory: pin-issue ${key} -->`,
     `<!-- factory: pin-target ${targetMark(target)} -->`,
-    `${RunText(moves)} lists a move ${maker} ${why === REVERTED || why === WITH_REVERTED ? 'leaves unmade' : 'cannot make with a pull request of its own'}: ${code(move.name)}${move.lockfile ? '' : ` from ${code(move.from)}`} to ${move.lockfile ? to : code(to)}.`,
+    `${RunText(moves)} lists a move the factory's pin watch ${why === REVERTED || why === WITH_REVERTED ? 'leaves unmade' : 'cannot make with a pull request of its own'}: ${code(move.name)}${move.lockfile ? '' : ` from ${code(move.from)}`} to ${move.lockfile ? to : code(to)}.`,
     '',
     cannotWrite(move, why, kind, named ? resolved : undefined),
     '',
@@ -857,40 +844,12 @@ export const pinTitle = (name: string, to: string): string =>
   `chore(pin): move ${name.replace(/[`\r\n]/g, '')} to ${to}`.slice(0, 256);
 
 /**
- * The watch's actions where it keeps issues alone: the four on issues, and each that would make or change a branch,
- * a commit or a pull request replaced by one that throws, so a pass there can ask GitHub for none, whatever it does.
- */
-function issuesOnly(actions: PinWatchDependencies['actions'], repo: string): PinWatchDependencies['actions'] {
-  const never = (what: string) => async (): Promise<never> => {
-    throw new Error(`The pin watch keeps issues alone in ${repo}: it does not ${what} there.`);
-  };
-  return {
-    dryRun: actions.dryRun,
-    openIssue: (...args) => actions.openIssue(...args),
-    updateIssue: (...args) => actions.updateIssue(...args),
-    closeIssue: (...args) => actions.closeIssue(...args),
-    reopenIssue: (...args) => actions.reopenIssue(...args),
-    commitPins: never('commit'),
-    openPullRequest: never('open a pull request'),
-    updatePullRequest: never('update a pull request'),
-    addLabels: never('label a pull request'),
-    closePullRequest: never('close a pull request'),
-  };
-}
-
-/**
- * Watches a repository's moves. In this one (`PIN_REPOS`) it keeps one pull request for each file's, or one issue for a
- * move. In the app's (`ISSUE_REPOS`), whose line makes its moves, it keeps the issues alone: no move is its to write
- * there, so it reads no branch, file or pull request, and its actions are the four on issues (`issuesOnly`). Any
- * other repository is refused.
+ * Watches a repository's moves (`PIN_REPOS`): one pull request for each file's, or one issue for a move. Any other
+ * repository is refused.
  */
 export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
-  const { github, reads, recorder, log, now = Date.now, source = treeSource(github), only = [], heads } = deps;
-  /** Whether the watch makes this repository's moves: decided here, from the lists above, and by nothing passed in. */
-  const makes = PIN_REPOS.includes(repo);
-  if (!makes && !ISSUE_REPOS.includes(repo))
-    throw new Error(`The pin watch does not move ${repo}'s pins, or keep its issues.`);
-  const actions = makes ? deps.actions : issuesOnly(deps.actions, repo);
+  const { github, reads, recorder, log, now = Date.now, source = treeSource(github), only = [], heads, actions } = deps;
+  if (!PIN_REPOS.includes(repo)) throw new Error(`The pin watch does not move ${repo}'s pins.`);
   let last: number | undefined;
   /** The refusals kept, by the branch and the words, so each is recorded once a run; emptied as the run changes. */
   const kept = new Set<string>();
@@ -1261,7 +1220,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
   const recordLists = async (read?: Moves) => {
     if (!deps.pulls) return;
     const listed: Issue[] = [];
-    const [{ own: open }] = await Promise.all([makes ? openPulls() : { own: [] }, pinIssues(listed)]);
+    const [{ own: open }] = await Promise.all([openPulls(), pinIssues(listed)]);
     await record(deps.pulls, read, {
       open,
       listed,
@@ -1314,15 +1273,11 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
       return;
     }
     const listed: Issue[] = [];
-    const [{ own: open, theirs }, issues] = await Promise.all([
-      makes ? openPulls() : { own: [], theirs: [] },
-      pinIssues(listed),
-    ]);
+    const [{ own: open, theirs }, issues] = await Promise.all([openPulls(), pinIssues(listed)]);
     /** What this pass did to an issue or pull request after it read them, by number. */
     const acted = new Map<number, Acted>();
     const stamp = () => new Date(now()).toISOString();
-    // Where it keeps issues alone no move is written, so nothing is read of main.
-    const head = makes ? await source.head(repo) : '';
+    const head = await source.head(repo);
     const scanned = day.run.headSha;
     const run = day.run.id;
     if (keptFor !== run) {
@@ -1344,7 +1299,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     /** Whether the next poll reads the day again rather than wait the hour: main moved while a move was written. */
     let again = false;
 
-    const rides = new Set(makes ? riding(read.moves) : []);
+    const rides = new Set(riding(read.moves));
     // Two moves that name one line are both refused: neither is the one move of that pin. Read over every move that
     // rides today (`riding`), taken or not: a move named alone is still refused beside a rival it was not told.
     // A move the pin step makes is made as one step on its files, whatever line its pin names (two of the scan's

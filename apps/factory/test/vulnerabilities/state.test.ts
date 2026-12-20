@@ -73,7 +73,7 @@ const STATE: State = {
       newHighWithoutFix: 0,
       open: { ...ZERO, HIGH: 1, LOW: 1 },
       routine: 0,
-      lanes: { line: 1, worker: 0, cluster: 0, issue: 0, none: 0 },
+      lanes: { worker: 1, cluster: 0, issue: 0, none: 0 },
     },
     moves: [
       {
@@ -87,7 +87,7 @@ const STATE: State = {
         leaves: ZERO,
         deadline: '2026-11-06T00:00:00Z',
         newToday: 0,
-        lane: 'line',
+        lane: 'worker',
         lockfile: true,
         withheld: {
           package: 'example-a',

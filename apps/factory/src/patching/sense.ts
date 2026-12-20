@@ -11,8 +11,7 @@
  * references only (`unlisted-image` of a listed repository), as the pods a rollout has already moved do while the scan
  * of the commit they came from has not ended: far more often than anything Martin must do, and gone within the half
  * hour. An image of a repository the list does not name at all waits for nothing. The row is known by the key the line
- * counts it by (`rowKey`), so what the sense holds back is what the line would count. The moves still go to triage from
- * a pass that waits.
+ * counts it by (`rowKey`), so what the sense holds back is what the line would count.
  *
  * A read that fails, of either repository's moves or pull requests or of the cluster, appends nothing and says so: a
  * day is never made from part of what it says. A pass the worker's door refused outright, as when a deploy restarts the sense and the worker
@@ -25,13 +24,11 @@ import { type EventWriter, storeKind } from '@software-factory/store';
 import type { Logger } from 'pino';
 import type { Sql } from 'postgres';
 import type { Moves } from '../github/scanning.ts';
-import type { Outbox } from '../outbox.ts';
 import { parseReference } from '../vulnerabilities/reference.ts';
 import { compare, type Row } from './compare.ts';
 import { type Day, dayOf, type PatchPull, type RepositoryRead, rowKey, sameDay, scannedOf } from './day.ts';
 import type { RunningContainer } from './running.ts';
 import { KEEP_DAY_HOURS, type Next, SETTLED_MS, SETTLING_MS } from './schedule.ts';
-import { sendsOf } from './sends.ts';
 
 /**
  * What the sense reads through: the GitHub worker's reads of the moves and of the pull requests and issues that carry
@@ -62,11 +59,6 @@ export type Pass =
 interface SenseOptions {
   sql: Sql;
   events: EventWriter;
-  /**
-   * Where the app's moves go to triage (`sends.ts`): the inbox, as the sense's role. Without one, as a dry run or a
-   * test that needs none, nothing is sent.
-   */
-  outbox?: Outbox | undefined;
   senses: Senses;
   /** Both repositories, as `owner/name`. */
   repositories: readonly string[];
@@ -147,7 +139,6 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 export class PatchingSense {
   readonly #sql: Sql;
   readonly #events: EventWriter;
-  readonly #outbox: Outbox | undefined;
   readonly #senses: Senses;
   readonly #repositories: readonly string[];
   readonly #log: Logger;
@@ -164,7 +155,7 @@ export class PatchingSense {
    */
   readonly #held = new Map<string, number>();
 
-  constructor({ sql, events, outbox, senses, repositories, log, now = () => new Date() }: SenseOptions) {
+  constructor({ sql, events, senses, repositories, log, now = () => new Date() }: SenseOptions) {
     // A day holds one or two repositories (`patching.read`): more could never be appended, so it would never read.
     if (repositories.length < 1 || repositories.length > 2)
       throw new Error(`The sense reads one or two repositories, not ${repositories.length}`);
@@ -173,7 +164,6 @@ export class PatchingSense {
       throw new Error(`The sense reads each repository once, as owner/name: ${repositories.join(', ')}`);
     this.#sql = sql;
     this.#events = events;
-    this.#outbox = outbox;
     this.#senses = senses;
     this.#repositories = repositories;
     this.#log = log;
@@ -284,50 +274,8 @@ export class PatchingSense {
         `patching: the cluster ${settlingWords(freshRows)}, so the day is read again in ${SETTLING_MS / 60_000} minutes`,
       );
     else if (!unchanged) await this.#events.append(dayEvent(day, now));
-    // Every pass that reads sends, the day changed or not: the same send has the same id, and the inbox keeps the first,
-    // so a sense restarted sends nothing twice, and a send that failed goes again at the next pass.
-    const unsent = await this.#send(reads.map((read) => read.moves));
-    if (unsent.length) {
-      const appended = settling ? 'the day waiting' : unchanged ? 'the day unchanged' : 'the day appended';
-      // The store refused the connection, as a new pod's are until the network policy admits it: sent again shortly.
-      if (unsent.every((u) => u.refused) && this.#refused + 1 < MOST_REFUSED) {
-        this.#refused++;
-        const why = unsent.map((u) => u.why);
-        this.#log.info({ why }, `patching: the store refused the moves' sends, ${appended}, so they go again shortly`);
-        return { pass: 'refused', why };
-      }
-      const failed = unsent.map((u) => u.why);
-      this.#log.error({ failed }, `patching: ${failed.length} of the moves were not sent to triage, ${appended}`);
-      return { pass: 'failed', failed };
-    }
     if (settling) return { pass: 'settling', rows: fresh };
     return unchanged ? { pass: 'unchanged', day } : { pass: 'appended', day };
-  }
-
-  /**
-   * Sends each repository's moves for the line to triage (`sends.ts`), says each it could not make a signal of, and
-   * returns each send that failed, and whether the store refused the connection.
-   */
-  async #send(all: Moves[]): Promise<{ why: string; refused: boolean }[]> {
-    const outbox = this.#outbox;
-    if (!outbox) return [];
-    const failed: { why: string; refused: boolean }[] = [];
-    let sent = 0;
-    for (const moves of all) {
-      const { sends, skipped } = sendsOf(moves, moves.file?.judged ?? moves.run.updatedAt);
-      if (skipped.length)
-        this.#log.warn({ repository: moves.repository, skipped }, 'patching: moves for the line not sent whole');
-      for (const { id, signal } of sends) {
-        try {
-          await outbox.send(signal, id);
-          sent++;
-        } catch (error) {
-          failed.push({ why: `a move of ${moves.repository} to triage: ${message(error)}`, refused: refused(error) });
-        }
-      }
-    }
-    if (sent) this.#log.info({ sent }, 'patching: the moves for the line sent to triage');
-    return failed;
   }
 
   /** The last day appended, and when, which the sense's role alone appends and reads. */

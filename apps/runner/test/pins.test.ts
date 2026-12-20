@@ -598,6 +598,31 @@ describe('a tool mise pins (the factory’s moves)', () => {
     expect(read(dir, 'mise.toml')).toBe(MISE_TOML);
   });
 
+  it('moves pnpm where a manifest names it too, at the checksum pnpm locks it at, as the toolchain test holds', async () => {
+    const entry = (v: string) => `[[tools.pnpm]]\nversion = "${v}"\nbackend = "aqua:pnpm/pnpm"\n`;
+    const locked = (v: string, sum: Buffer) =>
+      `lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    packageManagerDependencies:\n      pnpm:\n        specifier: ${v}\n        version: ${v}\n\npackages:\n\n  pnpm@${v}:\n    resolution: {integrity: sha512-${sum.toString('base64')}}\n`;
+    const manifest = (manager: string) => `{\n  "name": "x",\n  "packageManager": "${manager}"\n}\n`;
+    const dir = checkout({
+      'mise.toml': '[tools]\npnpm = "12"\n',
+      'mise.lock': entry('12.25.0'),
+      'package.json': manifest(`pnpm@12.25.0+sha512.${'00'.repeat(64)}`),
+      'pnpm-lock.yaml': locked('12.25.0', Buffer.alloc(64)),
+    });
+    // As pnpm's self-update writes them: the manifest's release with no checksum, and the lockfile's record of it.
+    const { pnpm, runs } = fakePnpm((d) => {
+      writeFileSync(join(d, 'package.json'), manifest('pnpm@12.26.0'));
+      writeFileSync(join(d, 'pnpm-lock.yaml'), locked('12.26.0', Buffer.alloc(64, 7)));
+    });
+    const mise: Mise = async (d) => writeFileSync(join(d, 'mise.lock'), entry('12.26.0'));
+    const get: Get = async () => Response.json([{ tag_name: 'v12.26.0', published_at: '2026-10-01T00:00:00Z' }]);
+    const move = { ecosystem: 'tool' as const, name: 'pnpm', from: '12.25.0', to: '12.26.0' };
+    await writePins(dir, move, { ...tools(mise), pnpm, get });
+    expect(runs).toEqual([['self-update', '12.26.0']]);
+    expect(read(dir, 'package.json')).toBe(manifest(`pnpm@12.26.0+sha512.${'07'.repeat(64)}`));
+    expect(read(dir, 'mise.lock')).toBe(entry('12.26.0'));
+  });
+
   it('calls mise’s refusal unanswered where a registry did not answer it, and a lock’s otherwise', async () => {
     const said = async (stderr: string) => {
       const mise: Mise = async () => {

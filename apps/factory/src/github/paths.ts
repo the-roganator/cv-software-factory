@@ -195,12 +195,15 @@ const registryRange = (spec: unknown): boolean =>
           .every((t) => COMPARATOR.test(t)),
     ));
 
+/** `packageManager` as a move of pnpm writes it (apps/runner/src/pins.ts's `movePnpm`): a release and its checksum. */
+const PNPM_MANAGER = /^pnpm@\d+\.\d+\.\d+\+sha512\.[0-9a-f]{128}$/;
+
 /**
  * Why the pin step's change to a manifest is not a move of dependencies' ranges, read as JSON: every field but the
  * pinned ones is as it was, no dependency is added or removed, and each range it moves is a range of the registry's.
- * Nothing when it is.
+ * Nothing when it is. With `pnpm`, for a file the scan's step made, pnpm's release may move too (`PNPM_MANAGER`).
  */
-export function manifestRefusals(path: string, before: string, after: string): string[] {
+export function manifestRefusals(path: string, before: string, after: string, pnpm = false): string[] {
   let was: Record<string, unknown>;
   let now: Record<string, unknown>;
   try {
@@ -211,7 +214,11 @@ export function manifestRefusals(path: string, before: string, after: string): s
   }
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   const fields = [...new Set([...Object.keys(was), ...Object.keys(now)])];
-  const moved = fields.filter((field) => !PINNED_FIELDS.includes(field) && !same(was[field], now[field]));
+  const pnpmMoved = (field: string) =>
+    pnpm && field === 'packageManager' && [was, now].every((each) => PNPM_MANAGER.test(String(each[field])));
+  const moved = fields.filter(
+    (field) => !PINNED_FIELDS.includes(field) && !same(was[field], now[field]) && !pnpmMoved(field),
+  );
   if (moved.length) return [`${path}: the pin step changes ${moved.join(', ')}, which pins no dependency`];
   return PINNED_FIELDS.flatMap((field) => {
     const a = (was[field] ?? {}) as Record<string, unknown>;

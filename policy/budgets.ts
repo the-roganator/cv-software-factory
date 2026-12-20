@@ -15,7 +15,7 @@ export interface Budget {
 }
 
 export const BUDGETS: Record<string, Budget> = {
-  'apps/factory/src/github/made.ts': { lines: 466, function: 43, complexity: 31, comment: 20 },
+  'apps/factory/src/github/made.ts': { lines: 462, function: 43, complexity: 31, comment: 20 },
   'apps/factory/src/github/pin-guard.ts': { lines: 511, function: 123, complexity: 97, comment: 42 },
   'apps/factory/src/github/pins.ts': { lines: 1859, function: 788, complexity: 255, comment: 76 },
   'apps/factory/src/line/moves.ts': { lines: 435, function: 40, complexity: 28, comment: 9 },
@@ -59,7 +59,7 @@ export const BUDGETS: Record<string, Budget> = {
   'apps/factory/src/vulnerabilities/trivy-pin.ts': { lines: 11, function: 0, complexity: 0, comment: 4 },
   'apps/factory/src/vulnerabilities/versions.ts': { lines: 124, function: 23, complexity: 24, comment: 7 },
   'apps/factory/src/vulnerabilities/zip.ts': { lines: 81, function: 41, complexity: 34, comment: 9 },
-  'apps/runner/src/pins.ts': { lines: 1084, function: 74, complexity: 37, comment: 30 },
+  'apps/runner/src/pins.ts': { lines: 1082, function: 73, complexity: 37, comment: 30 },
   'policy/vulnerabilities.ts': { lines: 148, function: 7, complexity: 5, comment: 13 },
   'scripts/derive.ts': { lines: 187, function: 42, complexity: 11, comment: 24 },
   'scripts/move.ts': { lines: 365, function: 30, complexity: 26, comment: 30 },

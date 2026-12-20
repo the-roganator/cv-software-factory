@@ -464,6 +464,17 @@ describe('the pin guard, for what a file the pin step wrote holds', () => {
     expect(
       madeRefusal('mise.lock', TOOL_LOCK, TOOL_LOCK.replace(tool('3.6.1', 701), tool('3.6.2', 702))),
     ).toBeUndefined();
+    // pnpm's own release, with its checksum, and nothing but that release: a move of pnpm in mise.lock writes it.
+    const managed = (manager: string) => MANIFEST.replace('"app",', `"app",\n  "packageManager": "${manager}",`);
+    const [was, now] = [
+      managed(`pnpm@12.1.0+sha512.${'a'.repeat(128)}`),
+      managed(`pnpm@12.2.0+sha512.${'b'.repeat(128)}`),
+    ];
+    expect(madeRefusal('package.json', was, now)).toBeUndefined();
+    expect(madeRefusal('package.json', was, managed('yarn@4.0.0'))).toMatch(/packageManager, which pins no dependency/);
+    expect(madeRefusal('package.json', was, managed('pnpm@12.2.0'))).toMatch(
+      /packageManager, which pins no dependency/,
+    );
     const lock = 'packages:\n\n  example-a@1.0.0:\n    resolution: {integrity: sha512-a}\n';
     expect(
       madeRefusal('pnpm-lock.yaml', lock, lock.replace('1.0.0', '1.0.1').replace('sha512-a', 'sha512-b')),

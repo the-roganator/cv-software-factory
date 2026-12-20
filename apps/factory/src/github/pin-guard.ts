@@ -179,7 +179,7 @@ export function madeRefusal(path: string, before: string, after: string): string
     }
     return undefined;
   }
-  if (/(^|\/)package\.json$/.test(path)) return manifestRefusals(path, before, after)[0];
+  if (/(^|\/)package\.json$/.test(path)) return manifestRefusals(path, before, after, true)[0];
   if (/(^|\/)pnpm-lock\.yaml$/.test(path)) {
     const had = new Map<string, number>();
     for (const line of before.split('\n')) had.set(line, (had.get(line) ?? 0) + 1);

@@ -226,7 +226,7 @@ describe('a package’s move, made by pnpm itself', { timeout: 120_000 }, () => 
     const dir = await checkout(HELD);
     const before = read(dir, 'pnpm-lock.yaml');
     await movePackage(dir, routine('1.0.1'), pnpm());
-    expect(importedVersions(read(dir, 'pnpm-lock.yaml'), 'demo-pkg').map((each) => each.version)).toEqual(['1.0.1']);
+    expect(importedVersions(read(dir, 'pnpm-lock.yaml'), 'demo-pkg')).toEqual(['1.0.1']);
     expect(rangeIn(dir)).toBe('^1.0.1');
     // The parent's copy is as it was, beside the manifest's: the package at two versions, and no younger one.
     expect(lockedIn(dir)).toEqual(['1.0.0', '1.0.1']);
@@ -251,7 +251,7 @@ describe('a package’s move, made by pnpm itself', { timeout: 120_000 }, () => 
   it('makes a major where a parent stays on the old major: no override is asked of Martin', async () => {
     const dir = await checkout(SHOP);
     await movePackage(dir, routine('2.0.0'), pnpm());
-    expect(importedVersions(read(dir, 'pnpm-lock.yaml'), 'demo-pkg').map((each) => each.version)).toEqual(['2.0.0']);
+    expect(importedVersions(read(dir, 'pnpm-lock.yaml'), 'demo-pkg')).toEqual(['2.0.0']);
     expect(rangeIn(dir)).toBe('^2.0.0');
     // `demo-parent` asks for `^1.0.0`, which admits no 2.0.0: its copy is on the old major still.
     const kept = lockedIn(dir).filter((version) => version !== '2.0.0');
@@ -265,7 +265,7 @@ describe('a package’s move, made by pnpm itself', { timeout: 120_000 }, () => 
     // Another move brings the parent, as the registry is today: its copy beside the manifest's, which stays.
     writeFileSync(join(dir, 'package.json'), manifest('shop', { 'demo-ahead': '^1.0.0', 'demo-pkg': '^1.0.0' }));
     await realPnpm(`cache-${++caches}`)(dir, ['install', '--lockfile-only']);
-    expect(importedVersions(read(dir, 'pnpm-lock.yaml'), 'demo-pkg').map((each) => each.version)).toEqual(['1.0.0']);
+    expect(importedVersions(read(dir, 'pnpm-lock.yaml'), 'demo-pkg')).toEqual(['1.0.0']);
     expect(lockedIn(dir)).toEqual(['1.0.0', '1.0.1']);
     await movePackage(dir, update('1.0.1'), pnpm());
     expect(lockedIn(dir)).toEqual(['1.0.1']);
@@ -280,7 +280,7 @@ describe('a package’s move, made by pnpm itself', { timeout: 120_000 }, () => 
     );
     expect(lockedIn(dir)).toEqual(['1.0.1', '2.0.0']);
     await movePackage(dir, { ...update('2.0.1'), from: '2.0.0' }, pnpm());
-    expect(importedVersions(read(dir, 'pnpm-lock.yaml'), 'demo-pkg').map((each) => each.version)).toEqual(['2.0.1']);
+    expect(importedVersions(read(dir, 'pnpm-lock.yaml'), 'demo-pkg')).toEqual(['2.0.1']);
     expect(lockedIn(dir)).toEqual(['1.0.1', '2.0.1']);
     expect(rangeIn(dir)).toBe('^2.0.1');
   });

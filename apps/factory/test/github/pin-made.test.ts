@@ -1137,6 +1137,13 @@ describe('the files a group’s moves write', () => {
     );
   });
 
+  it('lets pnpm’s move write its manifests and the lockfile too, and no other tool’s', () => {
+    const pnpm = { ...k3d(3, 'k3d-tools'), name: 'pnpm' };
+    const own = [wrote('mise.lock', MISE_LOCK, MISE_MOVED), wrote('package.json', '{}', '{ }')];
+    expect(strays([pnpm], [...own, wrote('pnpm-lock.yaml', LOCK, MOVED)])).toBeUndefined();
+    expect(strays([k3d(3, 'k3d-tools')], own)).toBe('package.json is not a file these moves write');
+  });
+
   it('leaves a group whose files stray unwritten, and says so once', async () => {
     const dockerfile = 'apps/example/Dockerfile';
     const repo = new FakeRepo({ ...files(), [dockerfile]: from('node', '1.0.0', 'a') });

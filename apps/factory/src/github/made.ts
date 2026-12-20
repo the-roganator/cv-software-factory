@@ -215,8 +215,8 @@ export interface Wrote {
  * Why a file the pin step wrote for a group is not one its moves write, or nothing: the first such file, in words.
  * What a group may write is worked out from the scan's own moves, never from what the step made of them:
  *
- * - the lockfile and the manifests, whose ranges a package's move moves, only where a move is a lockfile's or an
- *   image's that brings a library (`libraryOf`);
+ * - the lockfile and the manifests, whose ranges a package's move moves, only where a move is a lockfile's, pnpm's
+ *   (its `packageManager`, apps/runner/src/pins.ts's `movePnpm`) or an image's that brings a library (`libraryOf`);
  * - `mise.toml` and `mise.lock`, only where a move is Node's or an image's that runs Node, which brings its Node; and
  *   `mise.lock` alone for any other tool mise pins;
  * - any other file only where each line that changed is a `FROM`, as the commit the scan read has it, of an image the
@@ -230,28 +230,24 @@ export interface Wrote {
 export function strays(moves: readonly Pick<ReadMove, 'lockfile' | 'pins' | 'name' | 'to'>[], wrote: readonly Wrote[]) {
   const files = new Set<string>();
   const images = new Set<string>();
-  let manifests = false;
   let node = false;
-  const locks = (paths: string[]) => {
-    for (const path of paths) files.add(path);
-    manifests = true;
-  };
   const nodes = () => {
     for (const path of MISE_FILES) files.add(path);
     node = true;
   };
   for (const move of moves) {
-    if (move.lockfile) locks(['pnpm-lock.yaml']);
-    else if (move.name === 'node') nodes();
+    if (move.lockfile || move.name === 'pnpm') files.add('pnpm-lock.yaml');
+    if (move.lockfile) continue;
+    if (move.name === 'node') nodes();
     else if (readTarget(move.to)?.kind === 'image' && !move.pins.some((pin) => MISE.test(pin.file))) {
       if (!bringsPins(move.name)) continue;
       images.add(move.name);
       if (runsNode(move.name)) nodes();
-      if (libraryOf(move.name)) locks(['pnpm-lock.yaml']);
+      if (libraryOf(move.name)) files.add('pnpm-lock.yaml');
     } else if (move.pins.some((pin) => pin.file === 'mise.lock')) files.add('mise.lock');
   }
   for (const { path, before, after } of wrote) {
-    if (files.has(path) || (manifests && MANIFEST.test(path))) continue;
+    if (files.has(path) || (files.has('pnpm-lock.yaml') && MANIFEST.test(path))) continue;
     const [was, now] = [before.split('\n'), after.split('\n')];
     const line = was.length === now.length ? was.find((each, at) => each !== now[at] && !moved(each)) : '';
     if (line !== undefined) return `${path} is not a file these moves write`;

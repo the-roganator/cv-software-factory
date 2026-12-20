@@ -15,7 +15,7 @@
  *     under the image's repository. Where the image runs another Node than `mise.toml` pins, Node moves to it too.
  *   - a tool mise pins (`tool`): its version in `mise.lock`, then `mise lock <tool>`, within the range `mise.toml`
  *     gives it, not before the release is seven days old. Only where the step is given mise (the factory's scan and
- *     review gate).
+ *     review gate). pnpm's move writes its `packageManager` and its lockfile's record of it too (`movePnpm`).
  * - **After a coder's step** that changed a `package.json` (`writeLockfile`), it applies the pins and the coder's patch
  *   to a fresh checkout and prints only the lockfile's change, from `pnpm install --lockfile-only`.
  *
@@ -335,31 +335,25 @@ export function lockedVersions(lock: string, name: string): string[] {
   return [...new Set([...lock.matchAll(key)].map((m) => m[1] as string))].sort(compareVersions);
 }
 
-/** Where a pnpm lockfile's `importers:` resolve a package (the manifests' copy), each with its line from 1. */
-export function importedVersions(lock: string, name: string): { line: number; version: string }[] {
+/** The versions a pnpm lockfile's `importers:` resolve a package at: the manifests' copies. */
+export function importedVersions(lock: string, name: string): string[] {
   const lines = lock.split('\n');
   const entry = new RegExp(`^ {6}'?${escaped(name)}'?:\\s*$`);
-  const out: { line: number; version: string }[] = [];
+  const out: string[] = [];
   let importers = false;
   for (const [at, line] of lines.entries()) {
     if (/^\S/.test(line)) importers = line.trimEnd() === 'importers:';
     if (!importers || !entry.test(line)) continue;
-    for (const next of [at + 1, at + 2]) {
-      const version = /^ {8}version:\s*'?([^\s'(]+)/.exec(lines[next] ?? '')?.[1];
-      if (!version) continue;
-      out.push({ line: next + 1, version });
-      break;
-    }
+    const version = /^ {8}version:\s*'?([^\s'(]+)/m.exec(`${lines[at + 1]}\n${lines[at + 2]}`)?.[1];
+    if (version) out.push(version);
   }
   return out;
 }
 
 /** The packages whose dependencies resolve `name` at `version`, from a pnpm lockfile's `snapshots:`: its parents. */
 export function parentsAt(lock: string, name: string, version: string): string[] {
-  const snapshots = lock
-    .split(/^snapshots:$/m)
-    .slice(1)
-    .join('\n');
+  const [, ...after] = lock.split(/^snapshots:$/m);
+  const snapshots = after.join('\n');
   const parents = new Set<string>();
   let current = '';
   const dependency = new RegExp(`^ {6}'?${escaped(name)}'?: ${escaped(version)}(\\(|$)`);
@@ -466,8 +460,7 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<
   const fixed = move.fixed ?? [[move.to]];
   const isOwn = (v: string) => v === move.from || lineOf(v) === lineOf(move.to);
   const own = (lock: string) => lockedVersions(lock, move.name).filter(isOwn);
-  const imported = (lock: string) =>
-    [...new Set(importedVersions(lock, move.name).map((each) => each.version))].filter(isOwn);
+  const imported = (lock: string) => [...new Set(importedVersions(lock, move.name))].filter(isOwn);
   // Named where the manifests' own copy is on the move's line: a copy only a parent brings is pnpm's to place.
   const named = imported(before).length > 0;
   const fixedAll = (lock: string) => own(lock).length > 0 && !unfixed(own(lock), fixed).length;
@@ -475,9 +468,8 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<
   // the target).
   if (versions.every((v) => compareVersions(v, move.to) >= 0)) return;
   if (fixedAll(before) && (!named || imported(before).join() === move.to)) return;
-  if (!versions.includes(move.from)) {
+  if (!versions.includes(move.from))
     throw new PinsRefused(`The lockfile has ${move.name} at ${versions.join(', ')}, not at ${move.from}.`, 'other');
-  }
   for (const { path, json } of named ? await manifestsOf(dir) : []) {
     let moved = false;
     // A peer's range says what the package works with, and pins nothing: it is never moved.
@@ -499,19 +491,17 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<
     const got = imported(after);
     // A release past the target, given with the refusal for the move's issue to name.
     const past = got.filter((v) => compareVersions(v, move.to) > 0);
-    if (past.length) {
+    if (past.length)
       throw new PinsRefused(
         `pnpm resolved ${move.name} to ${past.join(', ')}, past the ${move.to} asked for: a move goes to the release the scan listed, and no further.`,
         'resolved',
         past,
       );
-    }
-    if (got.join() !== move.to) {
+    if (got.join() !== move.to)
       throw new PinsRefused(
         `${move.name} resolves to ${got.join(', ') || 'no version'} where a manifest names it, not to ${move.to}: a move goes to exactly the release the scan listed.`,
         'other',
       );
-    }
   }
   // The whole move waits for an override where a copy falls short: a parent's range keeps it there.
   const short = unfixed(own(after), fixed);
@@ -575,14 +565,7 @@ const FROM =
   /^(\s*FROM\s+(?:--platform=\S+\s+)?)([^\s:@/]+(?::\d+)?(?:\/[^\s:@/]+)*):([\w][\w.-]{0,127})@(sha256:[0-9a-f]{64})(.*)$/i;
 
 /** The Dockerfiles git tracks in a checkout. */
-const DOCKERFILES = [
-  'Dockerfile',
-  '**/Dockerfile',
-  'Dockerfile.*',
-  '**/Dockerfile.*',
-  '*.Dockerfile',
-  '**/*.Dockerfile',
-];
+const DOCKERFILES = ['Dockerfile', 'Dockerfile.*', '*.Dockerfile'].flatMap((name) => [name, `**/${name}`]);
 const dockerfilesOf = async (dir: string): Promise<string[]> =>
   (await git(dir, 'ls-files', '-z', '--', ...DOCKERFILES)).split('\0').filter(Boolean);
 
@@ -919,11 +902,7 @@ export async function moveTool(
   // As the scan reads them: published, no draft or prerelease, by its tag with or without `v`, dated by its downloads.
   const releases = await json(get, `https://api.github.com/repos/${repository}/releases?per_page=100`);
   const release = (Array.isArray(releases) ? (releases as Record<string, unknown>[]) : []).find(
-    (each) =>
-      typeof each.tag_name === 'string' &&
-      each.tag_name.replace(/^v/, '') === move.to &&
-      each.draft !== true &&
-      each.prerelease !== true,
+    (each) => String(each.tag_name).replace(/^v/, '') === move.to && each.draft !== true && each.prerelease !== true,
   );
   const published = release && releasedAt(release);
   if (!published)
@@ -933,6 +912,22 @@ export async function moveTool(
   await mise(dir, ['lock', move.name]).catch((error: unknown) => {
     throw toolRefused('mise', `${move.name}@${move.to}`, error);
   });
+}
+
+/** Moves pnpm where a manifest names it (`packageManager`): its lockfile record by pnpm, its manifests at that checksum. */
+async function movePnpm(dir: string, to: string, pnpm: Pnpm): Promise<void> {
+  const named = (await manifestsOf(dir)).filter(({ json }) => /^pnpm@/.test(String(json.packageManager)));
+  if (!named.length) return;
+  await pnpm(dir, ['self-update', to]).catch((error: unknown) => {
+    throw toolRefused('pnpm', `pnpm@${to}`, error);
+  });
+  const lock = await readFile(join(dir, 'pnpm-lock.yaml'), 'utf8');
+  const sum = new RegExp(String.raw`^ {2}pnpm@${escaped(to)}:\n {4}resolution: \{integrity: sha512-([\w+/=]+)\}`, 'm');
+  const hex = Buffer.from(sum.exec(lock)?.[1] ?? '', 'base64').toString('hex');
+  if (hex.length !== 128) throw new PinsRefused(`The lockfile holds no checksum of pnpm ${to}.`, 'other');
+  const manager = `"packageManager": "pnpm@${to}+sha512.${hex}"`;
+  for (const file of named.map(({ path }) => join(dir, path)))
+    await writeFile(file, (await readFile(file, 'utf8')).replace(/"packageManager": "pnpm@[^"]*"/, manager));
 }
 
 async function text(get: Get, url: string): Promise<string> {
@@ -994,13 +989,16 @@ export interface PinTools {
 export async function writePins(dir: string, move: Move, tools: PinTools): Promise<void> {
   const digest = tools.digestOf ?? asRegistry(tools.get);
   if (move.ecosystem === 'node') return moveNode(dir, move, tools.get, tools.now, undefined, digest);
-  if (move.ecosystem === 'tool') return moveTool(dir, move, tools.mise, tools.get, tools.now);
-  const workspace = tools.workspace ?? false;
   const withPnpm = async (work: () => Promise<void>) => {
-    await refuseUnlessRegistry(dir, workspace);
+    await refuseUnlessRegistry(dir, tools.workspace);
     await withoutNpmrc(dir, join(tools.aside, 'checkout.npmrc'), work);
-    await refuseUnlessRegistryLock(dir, workspace);
+    await refuseUnlessRegistryLock(dir, tools.workspace);
   };
+  if (move.ecosystem === 'tool') {
+    await moveTool(dir, move, tools.mise, tools.get, tools.now);
+    if (move.name === 'pnpm') await withPnpm(() => movePnpm(dir, move.to, tools.pnpm));
+    return;
+  }
   if (move.ecosystem === 'docker') {
     await moveImage(dir, move, tools.get, tools.now, digest);
     if (libraryOf(move.name)) {

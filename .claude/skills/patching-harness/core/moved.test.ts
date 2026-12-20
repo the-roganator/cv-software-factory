@@ -33,8 +33,12 @@ describe('a target that moves on under its pull request', () => {
   it('passes when the same pull request takes the new target and its test passes', () => {
     expect(movedOnVerdict(run)).toEqual({
       mark: 'PASS',
-      why: `#1 opened for 18.7-alpine3.24 on scan 1000118; scan 1000140 listed 18.8-alpine3.24, ${run.moved?.how}; written again at bbbbbbb: #1 merged 1:30, deployed 1:34, cleared, nobody touched it`,
+      why: `#1 opened for 18.7-alpine3.24 on scan 1000118; scan 1000140 listed 18.8-alpine3.24; ${run.moved?.how}; written again at bbbbbbb: #1 merged 1:30, deployed 1:34, cleared, nobody touched it`,
     });
+    const { moved: _, ...queued } = run;
+    expect(movedOnVerdict({ ...queued, queuedOld: 3 }).why).toContain(
+      'the gate passed aaaaaaa before then, and held it in the merge queue (added 3 times); written again at bbbbbbb',
+    );
   });
 
   it('fails a second pull request, an old target merged, or its test failing', () => {

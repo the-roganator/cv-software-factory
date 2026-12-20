@@ -148,6 +148,15 @@ export async function runMovedOn(options: {
     title: p.title,
     mergedAt: p.mergedAt,
   }));
+  // The worker's adds of the head for the old target to the merge queue, from its log.
+  const opened = record.opened;
+  if (opened)
+    record.queuedOld = result.simulation.reader
+      .workerLog('github')
+      .split('\n')
+      .filter(
+        (line) => line.includes('added the pin pull request to the merge queue') && line.includes(opened.head),
+      ).length;
   const own = result.verdicts.find((v) => v.id === TEST);
   if (own) record.verdict = { pass: own.pass, why: own.why };
   const judged = movedOnVerdict(record);

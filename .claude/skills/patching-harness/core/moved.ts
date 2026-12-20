@@ -5,9 +5,11 @@
  * verdict, and the pin watch writes the same pull request again for the new target, which passes the gate, merges and
  * deploys, nobody touching it.
  *
- * Judged from what the run saw: the pull request as it opened and as it ended, decide.ts's reading of a target that
- * moved under it (`movedUnder`, the reading batch D waits by), and the verdict of the test whose move it is, read on
- * the scan that lists the new target, as that test's line is judged in any run.
+ * Judged from what the run saw: the pull request as it opened and as it ended, what held the head for the old target
+ * (decide.ts's reading of a target that moved under it, `movedUnder`, the reading batch D waits by, where the gate
+ * held the head itself; or the merge queue's run of the gate, where the gate had passed the head before the target
+ * moved), and the verdict of the test whose move it is, read on the scan that lists the new target, as that test's
+ * line is judged in any run.
  */
 import { NO_VERDICT } from '../bin/decide.ts';
 
@@ -23,6 +25,11 @@ export interface MovedOnRun {
   listed?: { scan: number; target: string };
   /** decide.ts's reading of the target that moved under it (`movedUnder`), first made at a head that named the old. */
   moved?: { head: string; how: string; at: string };
+  /**
+   * How many times the worker added the head that named the old target to the merge queue: where the gate passed that
+   * head before the target moved, the queue's own run of the gate, on the newest scan, is what holds it.
+   */
+  queuedOld?: number;
   /** The pull requests of the pin's move at the end, the test's own reading of them. */
   pulls: { number: number; head: string; title: string; mergedAt?: string | undefined }[];
   /** The verdict of the test whose move it is, on the scan that lists the new target. */
@@ -53,14 +60,22 @@ export function movedOnVerdict(run: MovedOnRun): { mark: string; why: string } {
     return fail(
       `${tag} names ${named ?? 'no target'}, not ${run.listed.target}, which scan ${run.listed.scan} lists${pull.mergedAt ? ', and merged so' : ''}`,
     );
-  if (!run.moved)
+  // What held the head for the old target until the pin watch wrote it again: the gate on that head, as decide.ts
+  // reads it, or, where the gate had passed it before the target moved, the gate on the merge queue's commit for it.
+  const queued = run.queuedOld ?? 0;
+  const held = run.moved
+    ? run.moved.how
+    : queued
+      ? `the gate passed ${opened.head.slice(0, 7)} before then, and held it in the merge queue (added ${queued} ${queued === 1 ? 'time' : 'times'})`
+      : undefined;
+  if (!held)
     return none(
-      `${tag} was written again for ${run.listed.target}, but no look read its head for ${titleTarget(opened.title)} as one a target moved under`,
+      `${tag} was written again for ${run.listed.target}, but nothing read what held its head for ${titleTarget(opened.title)}`,
     );
   if (!run.verdict) return none(`${run.test}'s verdict was not read`);
   if (!run.verdict.pass) return fail(`${tag} at ${run.listed.target}: ${run.verdict.why}`);
   return {
     mark: 'PASS',
-    why: `${tag} opened for ${titleTarget(opened.title)} on scan ${opened.scan}; scan ${run.listed.scan} listed ${run.listed.target}, ${run.moved.how}; written again at ${pull.head.slice(0, 7)}: ${run.verdict.why}`,
+    why: `${tag} opened for ${titleTarget(opened.title)} on scan ${opened.scan}; scan ${run.listed.scan} listed ${run.listed.target}; ${held}; written again at ${pull.head.slice(0, 7)}: ${run.verdict.why}`,
   };
 }

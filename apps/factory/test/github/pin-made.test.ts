@@ -307,6 +307,17 @@ describe('the moves the scan made with the pin step', () => {
     expect(repo.issues).toEqual([]);
   });
 
+  it('told a lockfile’s public name, closes its pull request, named by marks, once its moves are gone', async () => {
+    const repo = new FakeRepo(files());
+    const scanned = repo.main;
+    // Marks as the scan writes them, twelve hex digits.
+    const marked = scan().map((m) => (m.mark ? { ...m, mark: String(m.index).repeat(12) } : m));
+    await harness(repo, () => made(scanned, marked, [lockGroup(), miseGroup()])).pass();
+    const told = [scan()[0]?.name as string];
+    await harness(repo, () => made(scanned, scan().slice(2), [miseGroup()]), told).pass();
+    expect(openPins(repo).map((p) => p.head)).toEqual([MISE_BRANCH]);
+  });
+
   it('carries a file’s fix alone, and its routine update on the next day, each as the scan made it', async () => {
     const repo = new FakeRepo(files());
     const scanned = repo.main;

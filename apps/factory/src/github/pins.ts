@@ -1660,14 +1660,15 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
             );
           }
         }
+        // The description first, so the review run the commit's push starts reads the moves it carries.
+        if (existing.title !== title || (existing.body ?? '') !== body)
+          await actions.updatePullRequest(repo, existing.number, { title, body });
         if (!ours) {
           log.warn(
             { repo, number: existing.number, branch },
             'the pin branch is not at the commit the watch wrote: the watch writes its own again',
           );
         } else if (holds) {
-          if (existing.title !== title || (existing.body ?? '') !== body)
-            await actions.updatePullRequest(repo, existing.number, { title, body });
           const { body: pull } = await github.poll(repo, `/repos/${repo}/pulls/${existing.number}`, PULL);
           if (pull.mergeable !== false) {
             if (!(await spent(existing.number, at, head))) continue;
@@ -1716,7 +1717,6 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
       recorded.set(branch, fingerprint);
       heads?.set(repo, branch, commit);
       if (existing) {
-        await actions.updatePullRequest(repo, existing.number, { title, body });
         log.info(
           { repo, number: existing.number, commit },
           holds ? 'made the pin moves again on main' : 'moved the pin pull request to the day’s moves',
@@ -1771,7 +1771,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     // every move it carries is among them, by the mark the watch wrote in its description.
     const own = (pull: Pull) => {
       const carries = carriedBy(pull.body);
-      return carries.length > 0 && carries.every((name) => named.has(name) || taken.some((m) => nameOf(m) === name));
+      return carries.length > 0 && carries.every((name) => heldIn(named, name));
     };
     // A move the scan holds for its wait is not gone: it lists again once the day has passed, so what stands
     // for it stays as it is, neither closed today nor opened again tomorrow. One the scan refused, since no release

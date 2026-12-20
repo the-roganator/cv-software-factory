@@ -221,9 +221,17 @@ describe('the pin watch', () => {
     moves = moves.map((m) =>
       m.name === 'example/sidecar' ? { ...m, to: `image 2.14.4@${digest('sidecar/newer')}` } : m,
     );
+    w.sent.length = 0;
     await w.pass();
 
     expect(openPins(repo).filter((p) => p.head === pinBranchOf('example/sidecar'))).toEqual([sidecar]);
+    // Its description before its head, so the review run the push starts reads the moves the head carries.
+    const order = writes(w.sent).map((s) => `${s.method} ${s.path}`);
+    const edit = order.findIndex((s) => s.startsWith('PATCH') && s.includes('/pulls/'));
+    expect(edit).toBeGreaterThanOrEqual(0);
+    expect(edit).toBeLessThan(
+      order.findIndex((s) => s.startsWith('PATCH') && s.includes('/git/refs/heads/factory/pin/')),
+    );
     expect(sidecar?.title).toBe('chore(pin): move example/sidecar to 2.14.4');
     expect(sidecar?.body).toContain(`2.14.4@${digest('sidecar/newer')}`);
     expect(changed(repo, pinBranchOf('example/sidecar')).map((c) => c.after)).toEqual([

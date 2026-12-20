@@ -630,6 +630,13 @@ interface Dependencies {
    * yet written is recorded as it is when its head is already the commit the watch would write (`own-commit.ts`).
    */
   heads?: WatchedHeads;
+  /**
+   * For a deploy whose pull request the worker adds only when it carries only the App's moves (the app's): whether a
+   * deploy of `pinned...commit` does (`carriesOther`, deploy-queue.ts). Given, the watch writes its commit again over
+   * another head only for such a deploy, as known from its open proposal; any other it leaves to the line, which may
+   * have queued that head.
+   */
+  onlyMoves?: (pinned: string, commit: string) => Promise<boolean>;
   /** What the watch reads of git's trees to know a head it did not write as its own: git's trees by default. */
   source?: PinSource;
 }
@@ -1079,6 +1086,16 @@ export function deployWatch(deps: Dependencies, target: DeployTarget): Watch {
     log.info({ repo, number: existing.number, commit }, 'wrote the deploy pull request’s own builds again on main');
   };
 
+  /**
+   * Whether the watch may write its commit again over a head that is not its own: always, but for a deploy the worker
+   * adds only when it carries only moves (`onlyMoves`), and then only when its open proposal is known to.
+   */
+  const ours = async (): Promise<boolean> => {
+    if (!deps.onlyMoves) return true;
+    const open = proposals.get(repo, target.branch);
+    return open?.pinned ? deps.onlyMoves(open.pinned, open.commit) : false;
+  };
+
   return async () => {
     // One head of main for the whole pass: the pin files, the commits and the branch all come from it.
     const { body: main } = await github.poll(repo, `/repos/${repo}/git/ref/heads/main`, HEAD);
@@ -1113,7 +1130,7 @@ export function deployWatch(deps: Dependencies, target: DeployTarget): Watch {
     // Its branch at any commit but the one it wrote (moved by anyone, or not yet written by this worker): written again,
     // even where the pull request stays as it is below, so the queue never waits on a record a restart lost; unless,
     // not yet written by this worker, it is already the commit the watch would write (`keeps`).
-    let moved = heads !== undefined && (await branchHead()) !== heads.get(repo, target.branch);
+    let moved = heads !== undefined && (await branchHead()) !== heads.get(repo, target.branch) && (await ours());
     if (states.includes('waiting')) return moved ? keepAsIs(head, commits, files) : undefined;
     const ready = found.filter((_, i) => states[i] === 'signed');
     const refused = found.filter((_, i) => states[i] === 'refused');

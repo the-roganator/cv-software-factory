@@ -864,7 +864,7 @@ const MERGED_PULLS = z.array(
 const COMMIT_MESSAGE = z.object({ message: z.string() });
 
 /** What a commit of main's is to the app's deploy: one the worker deploys by itself, or why not, and whether that is final. */
-type Judgement = { move: boolean } | { why: string; final: boolean };
+export type Judgement = { move: boolean } | { why: string; final: boolean };
 
 /**
  * Whether a commit of a repository's main is one the worker deploys by itself: the squash of the deploy watch's own
@@ -917,16 +917,32 @@ export async function movesOnlyWait(
   if (!titleRuns(target, head.message.split('\n')[0] ?? '', { pin, commit: proposal.commit })) {
     return wait(`its head does not run ${proposal.commit.slice(0, 7)}`);
   }
-  const { total, commits } = await range(github, repo, proposal.pinned, proposal.commit);
-  if (commits.length < total) return wait(`it deploys ${total} commits, more than are read`);
+  const why = await carriesOther(github, target, proposal.pinned, proposal.commit, known);
+  return why === undefined ? undefined : wait(why);
+}
+
+/**
+ * Why a deploy of `pinned...commit` carries anything but moves of the App's and the watch's own deploys
+ * (`judgeCommit`), or undefined when it carries only those, one move at least: what decides whether the worker adds the
+ * app's deploy, and whether its deploy watch writes its commit again over another head (`deploys.ts`'s `onlyMoves`).
+ */
+export async function carriesOther(
+  github: GitHub,
+  target: DeployTarget,
+  pinned: string,
+  commit: string,
+  known: Map<string, Judgement>,
+): Promise<string | undefined> {
+  const { total, commits } = await range(github, target.repo, pinned, commit);
+  if (commits.length < total) return `it deploys ${total} commits, more than are read`;
   let moves = 0;
-  for (const { sha, commit } of commits) {
-    const judged = known.get(sha) ?? (await judgeCommit(github, target, sha, commit.message));
+  for (const { sha, commit: made } of commits) {
+    const judged = known.get(sha) ?? (await judgeCommit(github, target, sha, made.message));
     if (!('why' in judged) || judged.final) known.set(sha, judged);
-    if ('why' in judged) return wait(judged.why);
+    if ('why' in judged) return judged.why;
     if (judged.move) moves++;
   }
-  return moves ? undefined : wait('it deploys no move');
+  return moves ? undefined : 'it deploys no move';
 }
 
 /** Watches one deploy's open pull request, and adds it to the merge queue once the gate and its checks pass it. */

@@ -11,14 +11,17 @@ import { connect, DiskArtifacts } from '@software-factory/store';
 import type { Logger } from 'pino';
 import type { Sql } from 'postgres';
 import { listenOn } from '../listen.ts';
+import { FACTORY_REPOSITORY } from '../repositories.ts';
 import { type Actions, contentsReader, DryRunActions, LiveActions, queueCandidate } from './actions.ts';
 import { createAttackServer } from './attacks.ts';
 import { WatchedHeads } from './branches.ts';
 import { GitHub } from './client.ts';
 import { type GitHubConfig, pinScopeIn, REPOSITORIES, stateKeyName } from './config.ts';
 import {
+  carriesOther,
   checksFailed,
   deployQueueWatch,
+  type Judgement,
   pinHeadsOf,
   pinQueueWatch,
   QUEUED_DEPLOYS,
@@ -120,7 +123,15 @@ export function buildGitHubWorker(config: GitHubConfig, log: Logger, parts: Work
     const recorded = config.dryRun ? {} : { heads };
     // The App opens the deploy pull requests, and keeps the release pull requests, in every repository it acts on.
     for (const target of DEPLOYS.filter((t) => config.repositories.includes(t.repo))) {
-      const queued = QUEUED_DEPLOYS.includes(target) ? recorded : {};
+      // The app's writes its commit again only over a deploy of the App's moves alone: any other is the line's.
+      const known = new Map<string, Judgement>();
+      const onlyMoves = async (pinned: string, commit: string) =>
+        (await carriesOther(github, target, pinned, commit, known)) === undefined;
+      const queued = !QUEUED_DEPLOYS.includes(target)
+        ? {}
+        : target.repo === FACTORY_REPOSITORY
+          ? recorded
+          : { ...recorded, onlyMoves };
       poller.watch(
         `deploy ${target.branch} in ${target.repo}`,
         deployWatch({ github, registry, signatures, actions, log, proposals, ...queued }, target),

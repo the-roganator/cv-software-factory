@@ -6,7 +6,9 @@
  * Work a real process does (a workflow run, a pin step) takes real time and no virtual time: whatever starts it hands
  * the loop its promise (`track`), and the loop moves the clock on only once every piece of work in flight has ended. A
  * workflow that takes three real minutes therefore ends at the same virtual minute it began, as if GitHub's runners
- * were instant; a check's own time, where a test needs one, is a delay the stand-in puts in the loop.
+ * were instant; a check's own time, where a test needs one, is a delay the stand-in puts in the loop. Work that waits
+ * on that delay (a stubbed job, `sleep`) does nothing real meanwhile: once every piece of work in flight is either
+ * ended or so asleep, the clock moves on, as it would while GitHub's runners ran those jobs.
  *
  * Two things at one time run in the order they were put in. An act that throws is a fault of the simulation, not of
  * the code under test (a watch that fails is the poller's to log, as in the cluster): the loop stops and says which.
@@ -71,6 +73,9 @@ export class EventLoop {
   readonly #failures: LoopError[] = [];
   #seq = 0;
   #work = 0;
+  /** How many `sleep`s are waiting for the clock, and what wakes a look at the work in flight when that changes. */
+  #sleeping = 0;
+  #changed: () => void = () => {};
   /** Acts run, in order, for a scenario's account of a run: the last thousand. */
   readonly ran: { at: number; name: string }[] = [];
 
@@ -139,14 +144,37 @@ export class EventLoop {
     return [...this.#inFlight.values()].map((w) => w.name);
   }
 
-  /** Waits until nothing is in flight, work started by work included. */
+  /**
+   * Waits until nothing is in flight but work asleep, work started by work included: every piece either ended, or as
+   * many asleep as there are pieces in flight (a piece's real work beside its own sleep then runs on as the clock
+   * moves, as a runner's other jobs run while one waits).
+   */
   async idle(): Promise<void> {
     for (;;) {
       // Let anything a settled promise starts be started, and tracked, before the look.
       await new Promise<void>((resolve) => setImmediate(resolve));
-      if (!this.#inFlight.size) return;
-      await Promise.all([...this.#inFlight.values()].map((w) => w.work));
+      if (!this.#inFlight.size || this.#sleeping >= this.#inFlight.size) return;
+      const changed = new Promise<void>((resolve) => {
+        this.#changed = resolve;
+      });
+      // Any piece ending, or another falling asleep, is a reason to look again.
+      await Promise.race([...[...this.#inFlight.values()].map((w) => w.work), changed]);
     }
+  }
+
+  /**
+   * Work in flight waiting `ms` of virtual time, doing nothing real meanwhile (a stubbed job's run): the clock may move
+   * on past it, and it ends when the loop reaches its time.
+   */
+  sleep(ms: number, name: string): Promise<void> {
+    this.#sleeping++;
+    this.#changed();
+    return new Promise<void>((resolve) => {
+      this.after(ms, name, () => {
+        this.#sleeping--;
+        resolve();
+      });
+    });
   }
 
   /** What is due next, and when: undefined with nothing left. */

@@ -162,6 +162,49 @@ describe('the event loop', () => {
     expect(seen).toEqual([T0 + MINUTE, T0 + MINUTE, -(T0 + 2 * MINUTE)]);
   });
 
+  it('moves the clock on past work that sleeps, and runs what comes due meanwhile', async () => {
+    const loop = loopAt();
+    const seen: string[] = [];
+    loop.after(MINUTE, 'a push', () => {
+      void loop.track(
+        'a run with a stubbed job of nine minutes',
+        (async () => {
+          seen.push(`job starts ${(loop.clock.now() - T0) / MINUTE}`);
+          await loop.sleep(9 * MINUTE, 'the stubbed job');
+          seen.push(`job ends ${(loop.clock.now() - T0) / MINUTE}`);
+        })(),
+      );
+    });
+    loop.every(
+      4 * MINUTE,
+      'the worker',
+      () => void seen.push(`worker ${(loop.clock.now() - T0) / MINUTE}`),
+      T0 + 4 * MINUTE,
+    );
+    await loop.advance(12 * MINUTE);
+    expect(seen).toEqual(['job starts 1', 'worker 4', 'worker 8', 'job ends 10', 'worker 12']);
+  });
+
+  it('waits for real work beside work asleep before it moves the clock', async () => {
+    const loop = loopAt();
+    const seen: string[] = [];
+    loop.after(MINUTE, 'two runs', () => {
+      void loop.track('asleep', loop.sleep(5 * MINUTE, 'a stubbed job'));
+      void loop.track(
+        'real',
+        new Promise<void>((resolve) =>
+          setTimeout(() => {
+            seen.push(`real work ends ${(loop.clock.now() - T0) / MINUTE}`);
+            resolve();
+          }, 30),
+        ),
+      );
+    });
+    loop.after(2 * MINUTE, 'later', () => void seen.push(`later ${(loop.clock.now() - T0) / MINUTE}`));
+    await loop.advance(HOUR);
+    expect(seen).toEqual(['real work ends 1', 'later 2']);
+  });
+
   it('stops on an act that throws, or work that fails, naming it', async () => {
     const loop = loopAt();
     loop.after(MINUTE, 'a broken act', () => {

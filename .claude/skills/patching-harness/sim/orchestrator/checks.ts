@@ -4,7 +4,9 @@
  * hour of CI and proves nothing about patching, so the runner stubs their jobs (`../runner/stubs.ts`, `STUBBED`) and
  * asks this module for each one's conclusion, as the job reaches it: the runner records the run, the job and its check
  * as GitHub Actions does, so every required check is posted once, by the job that posts it on GitHub, and what waits
- * for the workflow's run to finish starts as it does there.
+ * for the workflow's run to finish starts as it does there. Each takes the virtual time it takes in CI (`CHECK_MS`), so
+ * a pull request's checks are in a quarter of an hour after it opens, and the merge queue's as long after it is
+ * queued, as on GitHub: what the review gate and the worker do meanwhile comes in the order it comes there.
  *
  * A verdict is a scenario's: green unless it says otherwise, for a repository, a check, and the pull requests it
  * matches. `red-once` is red the first time the check runs for a pull request, at whatever head and wherever it runs,
@@ -50,6 +52,23 @@ export interface Given {
   pull?: number | undefined;
   conclusion: 'success' | 'failure';
 }
+
+const MINUTE = 60_000;
+
+/** How long each stubbed check takes in CI, by its name, in either repository; any other stubbed job a minute. */
+export const CHECK_MS: Record<string, number> = {
+  'lint, types, tests': 9 * MINUTE,
+  'browser tests': 12 * MINUTE,
+  'image builds': 8 * MINUTE,
+  'cluster from the change': 15 * MINUTE,
+  'gates / journeys': 11 * MINUTE,
+  'gates / test integrity': 4 * MINUTE,
+  'gates / dependency review': 2 * MINUTE,
+  'gates / image scan': 6 * MINUTE,
+};
+
+/** How long a stubbed job takes, by its check's name. */
+export const checkMs = (check: string): number => CHECK_MS[check] ?? MINUTE;
 
 /** The merge queue's branch, which names the pull request it tests. */
 const QUEUE_BRANCH = /^(?:refs\/heads\/)?gh-readonly-queue\/[^/]+\/pr-(\d+)-[0-9a-f]{7,40}$/;

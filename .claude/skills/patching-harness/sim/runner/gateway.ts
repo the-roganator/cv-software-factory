@@ -166,6 +166,13 @@ export class Gateway {
     });
     server.on('connect', refuseConnect);
     server.on('clientError', (_error, socket) => socket.destroy());
+    // A connection is the client's to close, never the gateway's: the simulation's process does work that holds its
+    // event loop (git, a fake's reads), and a server's timer that fires late (keep-alive, or the time it gives a request
+    // to arrive whole) closes a connection a client has just sent a request on, which the client sees as `fetch
+    // failed`. Every connection goes with `stop()`.
+    server.keepAliveTimeout = 0;
+    server.headersTimeout = 0;
+    server.requestTimeout = 0;
     this.#url = (await listenLocal(server)).url;
     this.#server = server;
   }

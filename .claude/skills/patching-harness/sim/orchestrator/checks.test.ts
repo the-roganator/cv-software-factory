@@ -6,7 +6,7 @@ import { REPOSITORIES } from '../../../../../scripts/github-settings.ts';
 import { WORK } from '../../bin/paths.ts';
 import type { GitHubEvent } from '../ports.ts';
 import { stubRule } from '../runner/stubs.ts';
-import { Checks } from './checks.ts';
+import { CHECK_MS, Checks, checkMs } from './checks.ts';
 
 const ROOT = new URL('../../../../../', import.meta.url).pathname;
 const APP_CLONE = join(WORK, 'app');
@@ -88,6 +88,15 @@ describe('the required checks', () => {
       'gates / image scan': 'stubbed',
       'gates / lockfile scan': 'run',
     });
+  });
+});
+
+describe('how long a stubbed check takes', () => {
+  it('names only checks the rulesets require, and gives any other stubbed job a minute', () => {
+    const required = (Object.values(REPOSITORIES) as string[][]).flat();
+    for (const check of Object.keys(CHECK_MS)) expect(required, check).toContain(check);
+    expect(checkMs('cluster from the change')).toBe(15 * 60_000);
+    expect(checkMs('scorecard')).toBe(60_000);
   });
 });
 

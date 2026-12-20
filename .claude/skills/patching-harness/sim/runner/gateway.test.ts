@@ -49,6 +49,31 @@ describe('the gateway', () => {
     expect(proxy.address.address).toBe('127.0.0.1');
   });
 
+  it('keeps an idle connection open for its client, past the time a server closes one after', async () => {
+    const { hostname, port } = new URL(gateway.url);
+    const ask = `GET /_sim/${gateway.token}/registry.npmjs.org/again HTTP/1.1\r\nhost: x\r\n\r\n`;
+    const socket = connect(Number(port), hostname);
+    let said = '';
+    let closed = false;
+    socket.on('data', (chunk) => {
+      said += chunk.toString();
+    });
+    socket.on('close', () => {
+      closed = true;
+    });
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    await new Promise<void>((resolve) => socket.once('connect', () => resolve()));
+    socket.write(ask);
+    await wait(7_000);
+    expect(closed).toBe(false);
+    socket.write(ask);
+    await wait(500);
+    socket.destroy();
+    expect(said.match(/HTTP\/1\.1 201/g)).toHaveLength(2);
+    // What the fake was asked is the other tests' to read afresh.
+    seen.splice(0);
+  }, 15_000);
+
   it('refuses a request without the token, or with another', async () => {
     const without = await fetch(`${gateway.url}/`, { headers: { [URL_HEADER]: 'https://registry.npmjs.org/x' } });
     expect(without.status).toBe(403);

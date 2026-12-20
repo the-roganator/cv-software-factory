@@ -12,13 +12,13 @@ import { describe, expect, it } from 'vitest';
 import { type Changed, proveMove } from '../../../../scripts/move.ts';
 import { DryRunActions, LiveActions } from '../../src/github/actions.ts';
 import { IssueGuard, openedBy } from '../../src/github/issues.ts';
+import { namedBy, namedMajor, namedMark } from '../../src/github/made.ts';
 import { pinNextBranch, treeSource } from '../../src/github/pin-guard.ts';
 import {
   branchOf,
   carriedBy,
   endedBy,
   issueOf,
-  namedMajor,
   PASS_MS,
   PIN_LABEL,
   type PinScope,
@@ -969,7 +969,10 @@ describe('one pull request for the day’s moves at one file', () => {
       image: `reg.example/kyverno/${image}:v1.19.1@${digest(`${image}/old`)}`,
       pin: { file: KYVERNO, line: 2 * i + 2 },
     }));
-    return proveMove(change, scan, { base: (path) => repo.file(repo.main, path), derive, scanned }, false);
+    // The moves its pull request names, as the review gate takes them (scripts/move.ts's `namedMoves`).
+    const names = namedBy(repo.pulls.find((p) => p.head === branch && p.state === 'open')?.body)?.names;
+    const named = names ? scan.filter((move) => names.includes(move.mark ?? move.name)) : scan;
+    return proveMove(change, named, { base: (path) => repo.file(repo.main, path), derive, scanned }, false);
   };
 
   it('carries Kyverno’s four images in one, which the gate passes as the scan’s four moves', async () => {
@@ -1092,59 +1095,53 @@ describe('one pull request for the day’s moves at one file', () => {
   const behind = (to = 'chart kyverno 3.6.1') =>
     routine({ name: 'kyverno', pins: [{ file: KYVERNO, line: 9 }], from: '3.5.0', to, major: to.includes('major') });
 
-  it('opens a file’s routine updates apart from the moves a finding asks for, so none of them holds up a fix', async () => {
+  it('carries a file’s fix alone while it has one, and its routine updates the day it has none', async () => {
     const repo = new FakeRepo(files());
     const scanned = repo.main;
     // One image's move has a finding behind it; another image of the same file, and the chart, are merely behind.
     const [fix, other] = four() as [ReadMove, ReadMove];
-    const moves = [fix, routine(other), behind()];
-    await harness(repo, () => day(scanned, moves)).pass();
-
-    const apart = branchOf(behind());
-    expect(apart).toMatch(/^factory\/pin\/deploy-base-admission-values-kyverno\.yaml-routine-[0-9a-f]{8}$/);
-    expect(
-      openPins(repo)
-        .map((p) => p.head)
-        .sort(),
-    ).toEqual([BRANCH, apart].sort());
-    // The fix's pull request carries the fix alone, and the routine updates' carries both of them.
+    let moves = [fix, routine(other), behind()];
+    const w = harness(repo, () => day(scanned, moves));
+    await w.pass();
+    // The file's one pull request carries the fix alone: no routine update whose checks fail can hold it.
+    expect(branchOf(behind())).toBe(BRANCH);
+    expect(openPins(repo).map((p) => p.head)).toEqual([BRANCH]);
     expect(changed(repo, BRANCH).map((line) => line.line)).toEqual([2]);
-    expect(changed(repo, apart).map((line) => [line.line, line.after])).toEqual([
+    const [pull] = openPins(repo);
+    // The mark names the scan's run and every move carried, which the review gate makes and no other.
+    expect(namedBy(pull?.body)).toEqual({ run: 42_000_000_101, names: [fix.name] });
+    expect(await gate(repo, BRANCH, moves)).toMatchObject({ rule: 'move', title: expect.stringContaining('move of') });
+
+    // The next day the fix is gone: the same pull request carries the file's routine updates together.
+    moves = [routine(other), behind()];
+    await w.pass();
+    expect(openPins(repo).map((p) => [p.number, p.head])).toEqual([[pull?.number, BRANCH]]);
+    expect(changed(repo, BRANCH).map((line) => [line.line, line.after])).toEqual([
       [4, `  tag: v1.20.0@${digest('kyvernopre/v1.20.0')}`],
       [9, 'targetRevision: 3.6.1'],
     ]);
-    const updates = openPins(repo).find((p) => p.head === apart);
-    expect(updates?.title).toBe(`chore(pin): move 2 pins in ${KYVERNO}`);
-    expect(updates?.labels).toEqual([PIN_LABEL]);
-    expect(carriedBy(updates?.body).sort()).toEqual(['kyverno', other.name].sort());
-    // Each is the scan's moves and nothing else, whichever of the file's moves the other pull request carries.
-    expect(await gate(repo, BRANCH, moves)).toMatchObject({ rule: 'move', title: expect.stringContaining('move of') });
-    expect(await gate(repo, apart, moves)).toMatchObject({ rule: 'move', title: expect.stringContaining('2 moves') });
+    expect(pull?.title).toBe(`chore(pin): move 2 pins in ${KYVERNO}`);
+    expect(carriedBy(pull?.body)).toEqual(['kyverno', other.name].sort());
+    expect(await gate(repo, BRANCH, moves)).toMatchObject({ rule: 'move', title: expect.stringContaining('2 moves') });
   });
 
   it('says a routine update is one: no advisory behind it, no deadline, and nothing it clears', async () => {
     const repo = new FakeRepo(files());
     const scanned = repo.main;
-    const [fix, other] = four() as [ReadMove, ReadMove];
-    let moves = [fix, routine(other), behind()];
+    const [, other] = four() as [ReadMove, ReadMove];
+    let moves = [routine(other), behind()];
     const w = harness(repo, () => day(scanned, moves));
     await w.pass();
-    const apart = branchOf(behind());
-    const updates = openPins(repo).find((p) => p.head === apart);
+    const [updates] = openPins(repo);
     expect(updates?.body).toContain(
       "The factory's pin watch makes 2 of the day’s routine updates, as the scan of run [42000000101](https://github.com/the-roganator/cv-software-factory/actions/runs/42000000101) lists (judged 2026-11-11T06:15:00Z). Each is a routine update: a newer release, with no advisory behind it and no deadline. It changes nothing but the version or digest at each pin.",
     );
     expect(updates?.body).toContain(`| \`kyverno\` | \`${KYVERNO}:9\` | \`3.5.0\` | \`3.6.1\` |`);
     expect(updates?.body).toContain('The review gate passes it as `move` when it is exactly the scan’s moves');
     expect(updates?.body).not.toMatch(/Clears|\| Deadline|nothing \||none \||\bfix/);
-    // The fix's own description is as it was: what it clears, and its deadline.
-    const fixes = openPins(repo).find((p) => p.head === BRANCH);
-    expect(fixes?.body).toContain('| Move | Clears | Leaves on the same pins | Deadline |');
-    expect(fixes?.body).toContain(`| \`${fix.name}\` | 1 high, 2 medium | nothing | 2026-11-18T06:00:00Z |`);
-    expect(fixes?.body).not.toContain('routine');
 
     // One routine update alone reads as one, and says what its pins still have open where they have anything.
-    moves = [fix, { ...behind(), leaves: { ...NONE, MEDIUM: 2 } }];
+    moves = [{ ...behind(), leaves: { ...NONE, MEDIUM: 2 } }];
     await w.pass();
     expect(updates?.title).toBe('chore(pin): move kyverno to 3.6.1');
     expect(updates?.body).toContain(
@@ -1155,7 +1152,7 @@ describe('one pull request for the day’s moves at one file', () => {
     expect(updates?.body).not.toMatch(/Clears|\| Deadline/);
   });
 
-  it('opens a routine update across a major apart again: Martin’s at Guarded, which the gate names `major`', async () => {
+  it('opens a routine update across a major on the file’s branch for Martin, beside a fix: the gate names it `major`', async () => {
     const repo = new FakeRepo(files());
     const scanned = repo.main;
     const [fix, other] = four() as [ReadMove, ReadMove];
@@ -1164,46 +1161,25 @@ describe('one pull request for the day’s moves at one file', () => {
     const moves = [fix, routine(other), across];
     await harness(repo, () => day(scanned, moves)).pass();
 
-    const within = branchOf(routine(other));
-    const apart = branchOf(across);
-    expect(apart).toMatch(/-routine-major-[0-9a-f]{8}$/);
-    // Apart from a finding's major too, which the level holds the same way: neither waits on the other's checks.
-    expect(apart).not.toBe(branchOf(major()));
+    // What waits for Martin is one branch, a finding's major and a routine one alike; the fix rides alone beside it.
+    const held = branchOf(across);
+    expect(held).toBe(branchOf(major()));
+    expect(held).toMatch(/^factory\/pin\/deploy-base-admission-values-kyverno\.yaml-major-[0-9a-f]{8}$/);
     expect(
       openPins(repo)
         .map((p) => p.head)
         .sort(),
-    ).toEqual([BRANCH, within, apart].sort());
-    const held = openPins(repo).find((p) => p.head === apart);
-    expect(held?.title).toBe('chore(pin): move kyverno to 4.0.0');
-    expect(held?.body).toContain(
+    ).toEqual([BRANCH, held].sort());
+    expect(changed(repo, BRANCH).map((line) => line.line)).toEqual([2]);
+    const pull = openPins(repo).find((p) => p.head === held);
+    expect(pull?.title).toBe('chore(pin): move kyverno to 4.0.0');
+    expect(pull?.body).toContain(
       'It crosses a major, with no advisory behind it, so the review gate passes it as `major` when it is exactly the scan’s moves.',
     );
-    expect(held?.body).toContain('at Lights-out; at any other level it waits for you');
-    expect(held?.body).not.toContain('clears no Critical');
-    expect(await gate(repo, apart, moves)).toMatchObject({ rule: 'major' });
-    expect(await gate(repo, within, moves)).toMatchObject({ rule: 'move' });
+    expect(pull?.body).toContain('at Lights-out; at any other level it waits for you');
+    expect(pull?.body).not.toContain('clears no Critical');
+    expect(await gate(repo, held, moves)).toMatchObject({ rule: 'major' });
     expect(await gate(repo, BRANCH, moves)).toMatchObject({ rule: 'move' });
-  });
-
-  it('moves a pin from the routine updates’ pull request to the fixes’ on the day a finding asks for it', async () => {
-    const repo = new FakeRepo(files());
-    const scanned = repo.main;
-    const [fix] = four() as [ReadMove];
-    let moves = [fix, behind()];
-    const w = harness(repo, () => day(scanned, moves));
-    await w.pass();
-    const apart = branchOf(behind());
-    const updates = openPins(repo).find((p) => p.head === apart);
-    // The same pin, now with a finding its move clears: it is a fix, and rides with the file's fixes.
-    moves = [fix, { ...behind(), clears: { ...NONE, HIGH: 1 }, deadline: '2026-11-18T06:00:00Z' }];
-    await w.pass();
-    expect(updates?.state).toBe('closed');
-    expect(updates?.comments?.at(-1)).toContain(
-      "no longer lists a move here that a pull request of the factory's makes: `main` has moved its pins, or the scan has nothing left to move them for.",
-    );
-    expect(openPins(repo).map((p) => p.head)).toEqual([BRANCH]);
-    expect(changed(repo, BRANCH).map((line) => line.line)).toEqual([2, 9]);
   });
 
   /** The chart's pin as the scan says it waits (scanning.ts's `ReadWaiting`), a routine update's or a fix's. */
@@ -1296,12 +1272,12 @@ describe('one pull request for the day’s moves at one file', () => {
     const [pull, ...others] = openPins(repo);
     expect(others).toEqual([]);
     expect(pull).toMatchObject({ head: branchOf(chart), title: 'chore(pin): move argo-cd to 10.16.2' });
-    expect(pull?.head).toMatch(/^factory\/pin\/makefile-routine-[0-9a-f]{8}$/);
+    expect(pull?.head).toMatch(/^factory\/pin\/makefile-[0-9a-f]{8}$/);
     expect(changed(repo, branchOf(chart))).toEqual([
       { file: 'Makefile', line: 2, before: 'ARGOCD_CHART := 10.15.0', after: 'ARGOCD_CHART := 10.16.2' },
     ]);
     expect(await gate(repo, branchOf(chart), [chart])).toMatchObject({ rule: 'move' });
-    // A finding's move of the same pin is made the same way, on the file's own branch.
+    // A finding's move of the same pin is made the same way, on the same branch.
     const fix = { ...chart, clears: { ...NONE, HIGH: 2 }, deadline: '2026-11-18T06:00:00Z' };
     const other = new FakeRepo({ ...FILES, Makefile: MAKEFILE.join('\n'), '.github/CODEOWNERS': owners });
     const read = other.main;
@@ -1447,11 +1423,13 @@ describe('one pull request for the day’s moves at one file', () => {
     expect(repo.issues.filter((i) => i.state === 'open' && i.body.includes('undone on `main`'))).toHaveLength(1);
   });
 
-  it('reads no mark it did not write as a move it carries', () => {
+  it('reads the moves a pull request carries from the mark that names its run, and from nothing else', () => {
     expect(carriedBy(undefined)).toEqual([]);
-    expect(carriedBy('<!-- factory: pin-moves %5B%22a%22%2C7%5D -->')).toEqual(['a']);
-    expect(carriedBy('<!-- factory: pin-moves %7B%7D -->')).toEqual([]);
-    expect(carriedBy('<!-- factory: pin-moves %E0%A4%A -->')).toEqual([]);
+    expect(carriedBy(namedMark(7, ['b', 'a', 'b']))).toEqual(['a', 'b']);
+    // The mark from before it named the run carries nothing.
+    expect(carriedBy('<!-- factory: pin-moves %5B%22a%22%5D -->')).toEqual([]);
+    expect(carriedBy('<!-- factory: pin-moves 7 %5B%22a%22%2C7%5D -->')).toEqual([]);
+    expect(carriedBy('<!-- factory: pin-moves 7 %E0%A4%A -->')).toEqual([]);
   });
 });
 

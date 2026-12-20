@@ -255,8 +255,11 @@ export const pullMove = (move: Pick<ReadMove, 'name' | 'lockfile' | 'withheld'>)
  */
 export const lockfileName = (name: string): boolean => /^a package in `[^`]+`(?: and `[^`]+`)*$/.test(name);
 
-/** A move known by its name alone, from a mark the App wrote: a lockfile's is said so by its name. */
-export const namedMove = (name: string): PullMove => ({ name, lockfile: lockfileName(name) });
+/** A lockfile's move's mark (`ReadMove.mark`), as a pin pull request's description names it in place of its name. */
+export const isMark = (name: string): boolean => /^[0-9a-f]{12}$/.test(name);
+
+/** A move known by its name alone, from a mark the App wrote: a lockfile's is said so by its name, or is its mark. */
+export const namedMove = (name: string): PullMove => ({ name, lockfile: lockfileName(name) || isMark(name) });
 
 /**
  * At most the moves the day's schema holds of one pull request, each once. Lockfile moves known by their name alone are

@@ -163,35 +163,23 @@ describe('the pin guard', () => {
     await refuses(repo, { branch }, BranchRefused, /not a pin move's branch/);
   });
 
-  it('makes of any files a branch under factory/pin/, of one segment the guard takes, the majors’ and the routine updates’ apart', () => {
+  it('makes of any files a branch under factory/pin/, of one segment the guard takes, the majors’ apart', () => {
     fc.assert(
       fc.property(
         fc.array(fc.string({ maxLength: 200 }), { minLength: 1, maxLength: 4 }),
         fc.boolean(),
-        fc.boolean(),
-        (files, major, routine) => {
-          const branch = pinBranchFor(files, major, routine);
+        (files, major) => {
+          const branch = pinBranchFor(files, major);
           expect(branch.startsWith(PIN_PREFIX)).toBe(true);
           expect(() => guardPinBranch(branch)).not.toThrow();
-          // The same files give the same branch in any order, and the majors' is another, and the routine updates'.
-          expect(pinBranchFor([...files].reverse(), major, routine)).toBe(branch);
-          expect(pinBranchFor(files, !major, routine)).not.toBe(branch);
-          expect(pinBranchFor(files, major, !routine)).not.toBe(branch);
-          expect(pinBranchFor(files, !major, !routine)).not.toBe(branch);
+          // The same files give the same branch in any order, and the majors' is another.
+          expect(pinBranchFor([...files].reverse(), major)).toBe(branch);
+          expect(pinBranchFor(files, !major)).not.toBe(branch);
         },
       ),
     );
-    // Four branches for one file: its moves, its majors, its routine updates, and its routine majors.
-    const one = ['deploy/base/telemetry/logs.yaml'];
-    expect(pinBranchFor(one, false, true)).toMatch(
-      /^factory\/pin\/deploy-base-telemetry-logs\.yaml-routine-[0-9a-f]{8}$/,
-    );
-    expect(pinBranchFor(one, true, true)).toMatch(
-      /^factory\/pin\/deploy-base-telemetry-logs\.yaml-routine-major-[0-9a-f]{8}$/,
-    );
-    // A file whose own path ends as a mark does keeps its moves' branch apart from another's routine updates.
-    expect(pinBranchFor(['a-routine'])).not.toBe(pinBranchFor(['a'], false, true));
-    expect(pinBranchFor(one)).toBe(pinBranchFor(one, false, false));
+    // A file whose own path ends as a mark does keeps its moves' branch apart from another's majors.
+    expect(pinBranchFor(['a-major'])).not.toBe(pinBranchFor(['a'], true));
     expect(pinBranchFor(['../../main'])).toMatch(/^factory\/pin\/main-[0-9a-f]{8}$/);
     expect(pinBranchFor(['deploy/base/postgres/statefulset.yaml'])).toMatch(
       /^factory\/pin\/deploy-base-postgres-statefulset\.yaml-[0-9a-f]{8}$/,

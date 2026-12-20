@@ -188,7 +188,7 @@ describe('the scan’s making of the moves the pin step makes', () => {
     });
   });
 
-  it('makes a file’s routine updates in a group of their own, on the commit scanned, as the pin watch keeps them apart', async () => {
+  it('makes a file’s fixes alone, its routine updates on a day it has none, and what waits for Martin apart', async () => {
     const NONE = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
     const behind = (index: number, name: string, from: string, to: string, major = false): ReadMove => ({
       ...npm(index, name, from, to),
@@ -201,23 +201,22 @@ describe('the scan’s making of the moves the pin step makes', () => {
       behind(3, 'example-c', '3.0.0', '3.1.0'),
       behind(4, 'example-d', '4.0.0', '5.0.0', true),
     ];
-    const groups = [...groupsOf(moves, FACTORY_REPOSITORY).values()];
-    // The fix alone, the routine updates together, and the routine major apart again.
-    expect(groups.map((group) => group.map((move) => move.index))).toEqual([[1], [2, 3], [4]]);
-    // The app's line makes each of its moves alone, and the scan's step makes them for it by the same groups.
+    const indices = (repository: string, day: readonly ReadMove[]) =>
+      [...groupsOf(day, repository).values()].map((group) => group.map((move) => move.index));
+    // The fix alone, the routine updates left for a day with no fix, and the routine major apart.
+    expect(indices(FACTORY_REPOSITORY, moves)).toEqual([[1], [4]]);
+    // The next day, the fix merged: the routine updates together.
+    expect(indices(FACTORY_REPOSITORY, moves.slice(1))).toEqual([[2, 3], [4]]);
+    // The app's line's moves are chosen and grouped the same.
     const app = moves.map((move) => ({ ...move, repository: APP_REPOSITORY, lane: 'line' as const }));
-    expect([...groupsOf(app, APP_REPOSITORY).values()].map((group) => group.map((move) => move.index))).toEqual([
-      [1],
-      [2, 3],
-      [4],
-    ]);
+    expect(indices(APP_REPOSITORY, app)).toEqual([[1], [4]]);
 
     const dir = checkout({ 'pnpm-lock.yaml': LOCK('1.0.0', '2.0.0') });
     const made = [];
-    for (const group of groups.slice(0, 2))
+    for (const group of [[moves[0] as ReadMove], moves.slice(1, 3)])
       made.push(
         await makeGroup(dir, group, mkdtempSync(join(tmpdir(), 'scan-pins-work-')), async (checkoutDir, steps) => {
-          // Each group on the commit scanned: neither is made on what the other wrote.
+          // Each group on the commit scanned.
           expect(execFileSync('git', ['-C', checkoutDir, 'status', '--porcelain'], { encoding: 'utf8' })).toBe('');
           const names = steps.map((step) => step.name);
           return new Map([
@@ -229,9 +228,8 @@ describe('the scan’s making of the moves the pin step makes', () => {
         }),
       );
     expect(made[0]).toMatchObject({ files: ['pnpm-lock.yaml'], major: false, moves: [1] });
-    expect(made[0]).not.toHaveProperty('routine');
     expect(made[0]?.changed).toEqual([{ path: 'pnpm-lock.yaml', text: LOCK('1.0.1', '2.0.0') }]);
-    expect(made[1]).toMatchObject({ files: ['pnpm-lock.yaml'], major: false, routine: true, moves: [2, 3] });
+    expect(made[1]).toMatchObject({ files: ['pnpm-lock.yaml'], major: false, moves: [2, 3] });
     expect(made[1]?.changed).toEqual([{ path: 'pnpm-lock.yaml', text: LOCK('1.0.0', '2.0.3') }]);
   });
 
@@ -378,13 +376,6 @@ describe('the scan’s making of the moves the pin step makes', () => {
       key,
     );
     expect(() => openMade(wrong, key, FACTORY_REPOSITORY, '7')).toThrow(/a registry's answer that is not one/);
-    // A group of routine updates says so, with a yes or a no and nothing else.
-    const routine = { ...(made.groups[0] as Made['groups'][number]), routine: true };
-    expect(openMade(sealMade({ ...made, groups: [routine] }, key), key, FACTORY_REPOSITORY, '7').groups[0]).toEqual(
-      routine,
-    );
-    const unsure = sealMade({ ...made, groups: [{ ...routine, routine: 'yes' as unknown as boolean }] }, key);
-    expect(() => openMade(unsure, key, FACTORY_REPOSITORY, '7')).toThrow(/do not say whether group 1 is routine/);
     // One made before the answers were kept still opens.
     const { asked: _, ...older } = made.groups[0] as Made['groups'][number];
     expect(openMade(sealMade({ ...made, groups: [older] }, key), key, FACTORY_REPOSITORY, '7').groups[0]).toEqual(

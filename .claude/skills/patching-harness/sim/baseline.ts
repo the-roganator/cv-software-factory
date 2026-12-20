@@ -167,7 +167,8 @@ export function simBaseline(options: BaselineOptions = {}): SimBaseline {
       diff: renamedDiff(text.slice(text.indexOf('diff --git '))),
     };
   });
-  const unstaged = (options.unstaged ?? []).map((name) => {
+  // A set-up the built baseline lacks needs no leaving out: `99-young` is in it only while young.ts's pick is staged.
+  const unstaged = (options.unstaged ?? []).flatMap((name) => {
     const commit = git(from, [
       'log',
       '--format=%H',
@@ -177,9 +178,7 @@ export function simBaseline(options: BaselineOptions = {}): SimBaseline {
     ])
       .trim()
       .split('\n')[0];
-    if (!commit)
-      throw new Error(`The baseline ${baselineCommit.slice(0, 7)} has no staged set-up ${name} to leave out.`);
-    return { name, commit };
+    return commit ? [{ name, commit }] : [];
   });
   const mutantPath = options.mutant ?? (process.env.SIM_MUTANT || undefined);
   const mutant = mutantPath ? { path: resolve(mutantPath), text: readFileSync(mutantPath, 'utf8') } : undefined;

@@ -690,6 +690,15 @@ export class FakeGitHub implements RunnerGitHub {
   }
 
   /**
+   * Takes a repository's refs as they stand on disk as seen, saying no push: a commit the baseline itself carries, made
+   * before the run (`orchestrator/pin.ts`), as `seed` takes the refs it was given.
+   */
+  settle(fullName: string): void {
+    const repo = this.repo(fullName);
+    repo.seen = repo.git.branchesAndTags();
+  }
+
+  /**
    * Notices a ref a process moved with `git push` that no hook told the fake of: each is said as a push by whoever the
    * hook named, or nobody.
    */

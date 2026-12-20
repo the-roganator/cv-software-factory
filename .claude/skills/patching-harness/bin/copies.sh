@@ -118,9 +118,10 @@ tidy() {
   fi
   # The refusal records, re-hashed over the renamed policies (rehash.ts).
   if [[ -f scripts/policy-hash.ts ]]; then mise exec -- node "$HERE/rehash.ts" .; fi
-  # The scan's recorded answer, whose marks hash the repository's name.
+  # The scan's recorded answer, whose marks hash the repository's name. `--update` last: it takes a value, and
+  # before the file it takes the file's name as one and runs every test.
   if [[ -f apps/factory/test/github/fixtures/scanning/answer.txt ]]; then
-    mise exec -- pnpm exec vitest run -u apps/factory/test/github/scanning.test.ts >/dev/null
+    mise exec -- pnpm exec vitest run apps/factory/test/github/scanning.test.ts --update >/dev/null
   fi
 }
 

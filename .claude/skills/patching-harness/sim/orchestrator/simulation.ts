@@ -33,7 +33,8 @@ import { SimKube } from './kube.ts';
 import { type RunProcess, SimSteps } from './line.ts';
 import { type LogLine, Logs } from './logs.ts';
 import { EventLoop, type RunResult } from './loop.ts';
-import type { OrchestratorGitHub, OrchestratorRunner, OrchestratorWorld } from './needs.ts';
+import type { BuiltImage, OrchestratorGitHub, OrchestratorRunner, OrchestratorWorld } from './needs.ts';
+import { pinBaseline } from './pin.ts';
 import { loadProduct, type Product, SCRATCH, WORKTREE } from './product.ts';
 import { SimPrometheus } from './prometheus.ts';
 import { SimReader } from './reader.ts';
@@ -208,6 +209,20 @@ export class Simulation {
 
       const build = new Build({ github, world, loop, repos, ...(options.buildMs ? { buildMs: options.buildMs } : {}) });
       stops.push(build.start());
+      // Each copy pinned to the build of its baseline, as copies.sh's pin-images leaves it, before anything reads main.
+      for (const repo of [repos.factory, repos.app]) {
+        const pinned = pinBaseline({
+          gitDir: github.gitDir(repo),
+          repo,
+          build: (commit) => build.buildNow(repo, commit, true),
+          ...(world.amd64 ? { amd64: (digest: string) => world.amd64?.(digest) } : {}),
+          ...(world.republish
+            ? { republish: (from: string, image: BuiltImage) => world.republish?.(from, image) }
+            : {}),
+          remember: (image) => build.remember([image]),
+        });
+        if (pinned) github.settle?.(repo);
+      }
       const cluster = new Cluster({
         github,
         loop,

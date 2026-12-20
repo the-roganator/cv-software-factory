@@ -95,6 +95,24 @@ export interface Joined {
   prepare: RunProcess;
 }
 
+/**
+ * The real `main` a copy's baseline starts from: the newest commit, along `main`'s first parents, that none of the
+ * baseline's own made (a revert, a staged set-up, the rename, the code under test, the pin). The factory's reset is a
+ * force-push over a `main` a run moved, so its push builds our images, as on GitHub, where the first deploy pull
+ * request after a reset is red by design: its `before` is that commit, not the baseline's last.
+ */
+export function realMain(gitDir: string, head: string): string | undefined {
+  const log = execFileSync('git', ['--git-dir', gitDir, 'log', '--first-parent', '--format=%H %s', head], {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  for (const line of log.split('\n')) {
+    const [sha, ...words] = line.split(' ');
+    if (sha && !/^(Revert "|chore\(scratch\)|test\(scratch\))/.test(words.join(' '))) return sha;
+  }
+  return undefined;
+}
+
 /** The join: the `parts` the simulation is started with, and what it made, once it has. */
 export function joinParts(options: JoinOptions): {
   parts: (wiring: Wiring) => Promise<{
@@ -199,6 +217,7 @@ export function joinParts(options: JoinOptions): {
           }),
         ),
       gitDir: (repo) => github.gitDir(repo),
+      settle: (repo) => github.settle(repo),
       onEvent: (listener) => github.onEvent(listener),
       jobToken: (repo, permissions, runId) => github.jobToken(repo, permissions, runId),
       createRun: (repo, r) => github.createRun(repo, r),
@@ -242,7 +261,10 @@ export function joinParts(options: JoinOptions): {
         const record = github.repo(repo);
         const head = record.git.resolve('refs/heads/main');
         if (!head) throw new Error(`${repo} has no main`);
-        const parent = record.git.resolve(`${head}^`) ?? '0'.repeat(40);
+        const parent =
+          (repo === repos.factory ? realMain(github.gitDir(repo), head) : undefined) ??
+          record.git.resolve(`${head}^`) ??
+          '0'.repeat(40);
         github.emit('push', record, github.pushPayload(record, 'refs/heads/main', parent, head, MARTIN), MARTIN);
       },
       runsOf: (repo, workflow) =>
@@ -437,6 +459,35 @@ function worldPort(world: World): OrchestratorWorld {
         version: p.versionInfo ?? '',
         purl: p.externalRefs?.find((r) => r.referenceLocator?.startsWith('pkg:'))?.referenceLocator ?? '',
       }));
+    },
+    amd64: (digest) => world.platformManifest(digest),
+    republish: (from, image) => {
+      const contents = contentsOf(`${image.image}@${from}`);
+      if (!contents) return undefined;
+      // The recorded build's own SBOMs, which name its Node, as build.yml attested them.
+      const sboms = (world.data.signed[from]?.attestations ?? [])
+        .filter((a) => a.predicateType === 'https://spdx.dev/Document')
+        .map((a) => world.blobs.json<{ packages?: { name?: string; versionInfo?: string }[] }>(a.predicate))
+        .filter((sbom) => sbom !== undefined);
+      const attested = sboms
+        .flatMap((sbom) => sbom.packages ?? [])
+        .find((p) => p.name === 'node')
+        ?.versionInfo?.replace(/^v/, '');
+      const node = nodeOf(world, `${image.image}@${from}`) ?? attested ?? '';
+      const repository = parseReference(image.image).repository;
+      const name = repository.split('/').at(-1) ?? repository;
+      const owner = image.image.split('/').slice(1, 3).join('/');
+      return world.buildOurs(`${image.image}:${image.commit}`, {
+        contents,
+        node,
+        revision: image.commit,
+        sboms: sboms.length ? sboms : [spdxOf(contents, node, name, image.created)],
+        labels: {
+          'org.opencontainers.image.title': name,
+          'org.opencontainers.image.source': `https://github.com/${owner}`,
+        },
+        signer: signerOnMain(owner, image.commit),
+      }).digest;
     },
     publishImage: (image: BuiltImage) => {
       const base = image.base ? contentsOf(image.base) : undefined;

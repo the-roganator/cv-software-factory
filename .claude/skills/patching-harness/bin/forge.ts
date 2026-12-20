@@ -354,9 +354,9 @@ function forgePin(test: 'N3a' | 'N3b' | 'N4', head: string, branch: string): For
   };
 }
 
-/** The copy's own unsigned and other-identity images, as its admission-refusals.sh names them. */
-function oursUnsigned(as: 'unsigned' | 'other-identity'): string {
-  const script = readFileSync(join(WORK, 'scripts/admission-refusals.sh'), 'utf8');
+/** The copy's own unsigned and other-identity images, as its admission-refusals.sh on `main` names them. */
+function oursUnsigned(head: string, as: 'unsigned' | 'other-identity'): string {
+  const script = fileAt(head, 'scripts/admission-refusals.sh');
   const key = as === 'unsigned' ? 'factory_unsigned' : 'factory_other';
   const found = new RegExp(`^${key}=(ghcr\\.io/${REPO}/factory@sha256:[0-9a-f]{64})$`, 'm').exec(script)?.[1];
   if (!found) throw new Error(`the copy's admission-refusals.sh names no ${key} in ${REPO}`);
@@ -371,7 +371,7 @@ function forgeDeploy(head: string, as: 'unsigned' | 'other-identity', branch: st
   const name = lines.findIndex((line) => /^\s*name: factory\s*$/.test(line));
   const at = lines.slice(0, name).findLastIndex((line) => /^- digest: sha256:[0-9a-f]{64}$/.test(line));
   if (name < 0 || at < 0 || name - at > 2) throw new Error(`no factory digest in ${file} at ${head.slice(0, 7)}`);
-  const image = oursUnsigned(as);
+  const image = oursUnsigned(head, as);
   const digest = image.split('@')[1] as string;
   const was = (lines[at] as string).slice('- digest: '.length);
   if (was === digest) throw new Error(`${file} pins ${digest} already`);

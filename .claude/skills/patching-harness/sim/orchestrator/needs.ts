@@ -20,6 +20,8 @@ export interface SimApp {
 
 /** What the orchestrator asks of the fake GitHub. */
 export interface OrchestratorGitHub extends RunnerGitHub {
+  /** Takes a repository's refs as they stand on disk as seen, saying no push (a baseline's own commit, `pin.ts`). */
+  settle?(repo: string): void;
   /** `api.github.com`, as a handler (README.md, Hosts). */
   handler: HostHandler;
   /** The scratch App, for the worker's credentials. */
@@ -62,6 +64,14 @@ export interface OrchestratorWorld extends WorldPort {
    * the digest the registry serves it at, where that is the world's own and not the one proposed in `image.digest`.
    */
   publishImage(image: BuiltImage): string | undefined;
+  /** An index's linux/amd64 manifest, as the registry serves it (the refusal record's unsigned image, `pin.ts`). */
+  amd64?(digest: string): string | undefined;
+  /**
+   * An image of ours the recording holds, published again as built from `image.commit` and signed on main, its
+   * contents the recorded one's (what its Dockerfile put in beside the lockfile: the runner's tools): `pin.ts`'s
+   * build of the baseline. Its digest, or undefined where the world holds no such image.
+   */
+  republish?(from: string, image: BuiltImage): string | undefined;
   /**
    * What a third-party image holds, by its reference with its digest (a Dockerfile's `FROM`), as the SBOM of an image
    * built on it lists it (`build.ts`); undefined when the world has not recorded it.

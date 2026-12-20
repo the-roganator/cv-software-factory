@@ -23,6 +23,9 @@ let gateway: TestGateway;
 const path = process.env.PATH;
 
 beforeAll(async () => {
+  // The scan reads the time from `Date`, as a job does, and refuses a database built more than a day before it: `Date`
+  // is the world's clock here, as the preload makes it in a simulated job, or the test fails a day after the clock's day.
+  vi.useFakeTimers({ toFake: ['Date'], now: clock.now() });
   synthetic = syntheticWorld(clock);
   gateway = await testGateway(synthetic.world);
   process.env.PATH = `${synthetic.world.shimDir()}${delimiter}${path ?? ''}`;
@@ -30,6 +33,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  vi.useRealTimers();
   process.env.PATH = path;
   vi.unstubAllGlobals();
   await gateway.close();

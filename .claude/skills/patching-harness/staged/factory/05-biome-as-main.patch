@@ -1,0 +1,321 @@
+# Biome 2.6.11 and the unions it formats on one line, as main has them (#1479): the reverts take the lockfile's Biome back to 2.6.8 with the routine updates whose lines they rewrote, and the code under test is main's layout.
+diff --git a/apps/console/web/src/admin.ts b/apps/console/web/src/admin.ts
+index b05f93fb..dc5a09db 100644
+--- a/apps/console/web/src/admin.ts
++++ b/apps/console/web/src/admin.ts
+@@ -55,10 +55,7 @@ export function toolLink(value: unknown): { href: string; host: string } | undef
+  * - `martin`: signed in.
+  */
+ export type Admin =
+-  | { kind: 'checking' }
+-  | { kind: 'none' }
+-  | { kind: 'visitor' }
+-  | { kind: 'martin'; session: Session };
++  { kind: 'checking' } | { kind: 'none' } | { kind: 'visitor' } | { kind: 'martin'; session: Session };
+ 
+ /** An answer from the admin service: its status, and its JSON, or nothing when it sent none. */
+ export interface Answer {
+diff --git a/apps/console/web/src/components/Logos.tsx b/apps/console/web/src/components/Logos.tsx
+index 6b0ed97a..8539e4aa 100644
+--- a/apps/console/web/src/components/Logos.tsx
++++ b/apps/console/web/src/components/Logos.tsx
+@@ -38,16 +38,7 @@ const VIEWBOX: Record<Logo, string> = {
+ 
+ /** The tools whose marks stand beside what they made, in `base.css` as `.toolmark-<name>`. */
+ export type ToolName =
+-  | 'kubernetes'
+-  | 'argo'
+-  | 'prometheus'
+-  | 'loki'
+-  | 'tempo'
+-  | 'playwright'
+-  | 'kyverno'
+-  | 'sigstore'
+-  | 'github'
+-  | 'claude';
++  'kubernetes' | 'argo' | 'prometheus' | 'loki' | 'tempo' | 'playwright' | 'kyverno' | 'sigstore' | 'github' | 'claude';
+ 
+ /**
+  * A tool's mark, at text height in `text-muted`, hidden from a screen reader: the words beside it name the tool. It
+diff --git a/apps/factory/src/gateway/errors.ts b/apps/factory/src/gateway/errors.ts
+index 58318d14..c5eb65c4 100644
+--- a/apps/factory/src/gateway/errors.ts
++++ b/apps/factory/src/gateway/errors.ts
+@@ -9,13 +9,7 @@ import type { z } from 'zod';
+ 
+ /** A provider's failure: what kind, and the HTTP status if it answered at all. */
+ export type ProviderErrorKind =
+-  | 'rate-limited'
+-  | 'overloaded'
+-  | 'server'
+-  | 'network'
+-  | 'timeout'
+-  | 'rejected'
+-  | 'malformed';
++  'rate-limited' | 'overloaded' | 'server' | 'network' | 'timeout' | 'rejected' | 'malformed';
+ 
+ export class ProviderError extends Error {
+   readonly kind: ProviderErrorKind;
+diff --git a/apps/factory/src/line/compare.ts b/apps/factory/src/line/compare.ts
+index cfc177f1..666071cc 100644
+--- a/apps/factory/src/line/compare.ts
++++ b/apps/factory/src/line/compare.ts
+@@ -187,8 +187,7 @@ export function figuresOf(samples: readonly Sample[], sides: Sides, percentile =
+ 
+ /** A comparison judged, or why it waits. */
+ export type Judgement =
+-  | { kind: 'wait'; why: string }
+-  | { kind: 'judged'; outcome: 'passed' | 'failed'; reason?: string };
++  { kind: 'wait'; why: string } | { kind: 'judged'; outcome: 'passed' | 'failed'; reason?: string };
+ 
+ const percent = (rate: number | null) => (rate === null ? 'none' : `${(rate * 100).toFixed(2)}%`);
+ const ms = (seconds: number) => `${Math.round(seconds * 1000)} ms`;
+diff --git a/apps/factory/src/line/metrics.ts b/apps/factory/src/line/metrics.ts
+index 89673017..6c71cd2d 100644
+--- a/apps/factory/src/line/metrics.ts
++++ b/apps/factory/src/line/metrics.ts
+@@ -69,15 +69,7 @@ export const OPEN_STAGES = Object.keys(EVERY_STAGE) as OpenStage[];
+  * A result whose effects failed and wait to be tried again has not ended yet: it is counted when they end.
+  */
+ export type StepEnding =
+-  | 'done'
+-  | 'failed'
+-  | 'max-turns'
+-  | 'capped'
+-  | 'stopped'
+-  | 'held'
+-  | 'stale'
+-  | 'effects-failed'
+-  | 'errored';
++  'done' | 'failed' | 'max-turns' | 'capped' | 'stopped' | 'held' | 'stale' | 'effects-failed' | 'errored';
+ 
+ /** Every way a step ends: a record, so an ending added to `StepEnding` and left out here fails to type-check. */
+ const EVERY_ENDING: Record<StepEnding, true> = {
+diff --git a/apps/factory/src/vulnerabilities/inventory.ts b/apps/factory/src/vulnerabilities/inventory.ts
+index 420f0bd4..134b5b34 100644
+--- a/apps/factory/src/vulnerabilities/inventory.ts
++++ b/apps/factory/src/vulnerabilities/inventory.ts
+@@ -42,15 +42,7 @@ import { PROOF } from './proof.ts';
+ import { DIGEST, DIGEST_PATTERN, hasRegistry, splitReference } from './reference.ts';
+ 
+ export type Kind =
+-  | 'lockfile'
+-  | 'ours'
+-  | 'third-party'
+-  | 'chart'
+-  | 'k3s'
+-  | 'k3s-release'
+-  | 'k3d'
+-  | 'dockerfile'
+-  | 'workflow';
++  'lockfile' | 'ours' | 'third-party' | 'chart' | 'k3s' | 'k3s-release' | 'k3d' | 'dockerfile' | 'workflow';
+ 
+ export interface Chart {
+   /** The chart's repository, as Helm's `--repo` takes it. */
+diff --git a/package.json b/package.json
+index 7889d818..812b3678 100644
+--- a/package.json
++++ b/package.json
+@@ -14,7 +14,7 @@
+     "prepare": "lefthook install"
+   },
+   "devDependencies": {
+-    "@biomejs/biome": "^2.6.8",
++    "@biomejs/biome": "^2.6.11",
+     "@software-factory/testing": "workspace:*",
+     "@types/node": "^24.19.2",
+     "@types/pngjs": "^6.0.5",
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index 010924de..43401006 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -190,8 +190,8 @@ importers:
+   .:
+     devDependencies:
+       '@biomejs/biome':
+-        specifier: ^2.6.8
+-        version: 2.6.8
++        specifier: ^2.6.11
++        version: 2.6.11
+       '@software-factory/testing':
+         specifier: workspace:*
+         version: link:packages/testing
+@@ -564,71 +564,71 @@ packages:
+     resolution: {integrity: sha512-Nq8OhGWiZIZGV6hLHoyAKLLcJihP/xFeBMGJoUrxTX2psI8dCifzLhZISFb+VWS3wFMRDmCGw5R+dOySCqPLhw==}
+     engines: {node: '>=6.9.0'}
+ 
+-  '@biomejs/biome@2.6.8':
+-    resolution: {integrity: sha512-kqZUFvX6/aYQOmzfRN5ANcfNS9wLH4aHLWWP/dQKyhRZVoA6rdWszA7DGugFcxPbMiznUyVYyukVl+ExZN4PQA==}
++  '@biomejs/biome@2.6.11':
++    resolution: {integrity: sha512-wq+B0OXvf8+cCQZmkkxA86PGQnzoDnfi5H3fKGMxVSR01eM9ujMHddkTbxGjt1uiUey/H7R6+7NJo7Z6HMY3uA==}
+     engines: {node: '>=14.21.3'}
+     hasBin: true
+ 
+-  '@biomejs/cli-android-arm64@2.6.8':
+-    resolution: {integrity: sha512-X4JKPLK85kfUTwuuaORFplnBfGjKkp62PsFhhcL7F/Tpltc7pyUofjlkkMnlZZLWsifFl7LNB8ngVrwJg1uo1Q==}
++  '@biomejs/cli-android-arm64@2.6.11':
++    resolution: {integrity: sha512-Mp37LwQa5Hsx3IllHPxMyLniQVJPeFHkQwdBcALlVdZwvuyCNEnHp/fo+Lr1rngQX61FAvnOPUilGdVvYiOWRg==}
+     engines: {node: '>=14.21.3'}
+     cpu: [arm64]
+     os: [android]
+ 
+-  '@biomejs/cli-android-x64@2.6.8':
+-    resolution: {integrity: sha512-C3Hk485vl+deEj53K08+SYYelPIPkdSZL3qHuD31Xi+qydVa4q2ze+aCYo1k3iJGWtvWtjHaGkDh7S2sX6wk8w==}
++  '@biomejs/cli-android-x64@2.6.11':
++    resolution: {integrity: sha512-pNHE2s9meCYIwWKnr0fHFk8ulX9VnViLSaU9xNORk/X9v1ix5EUm70OVok835gUpHQzsWpitRaq5+mul4J1Yew==}
+     engines: {node: '>=14.21.3'}
+     cpu: [x64]
+     os: [android]
+ 
+-  '@biomejs/cli-darwin-arm64@2.6.8':
+-    resolution: {integrity: sha512-DHyj+JnRHcn4YdvpiqgTFZMYKSPELMCfFpNNlEuu1L8DKTGXhzW7raIwdsbo2Ie9nCljQLAQkVWQk/mwM0ueiA==}
++  '@biomejs/cli-darwin-arm64@2.6.11':
++    resolution: {integrity: sha512-KV5LzZDTg3ti8L8nWimjpZpPqBLAnJAH5bRJoBJV7NxIsXWqO1c9/eyI69xNwykuyquo1s/7I/6AY1FjY/BiuQ==}
+     engines: {node: '>=14.21.3'}
+     cpu: [arm64]
+     os: [darwin]
+ 
+-  '@biomejs/cli-darwin-x64@2.6.8':
+-    resolution: {integrity: sha512-QWWUPjlA0RnkkgYnFLUHZu+RrDc0FdK0A+wEPA+dENQJwsuSHMH89lspnAw2QUWWc9VHyfluGx1Xmp6Y2GZi8Q==}
++  '@biomejs/cli-darwin-x64@2.6.11':
++    resolution: {integrity: sha512-Q0WT/oGzn8DOHqdR+mVwkoiFUSHJRYdArczwmJI8Jlegb3wKXGUBUyhggCsIrAaTEGwCd58K5lKiuWJPicyHEw==}
+     engines: {node: '>=14.21.3'}
+     cpu: [x64]
+     os: [darwin]
+ 
+-  '@biomejs/cli-linux-arm64-musl@2.6.8':
+-    resolution: {integrity: sha512-WB9PhOitX+bRc0G3+GNJGlvbKoWn3JoB9z4E04JQizIC9aPCQyIvwvWG7QZHxw6k20Fi+dHLmZ2fSEmBa9HqiA==}
++  '@biomejs/cli-linux-arm64-musl@2.6.11':
++    resolution: {integrity: sha512-baKZkRaI7Rpg/5MD4lUtN9hHWA7Zyt76c87Tz8MdYzf4xCmfKMXMD6N0yeMUIbbP90CuRArveB9FhfUFJMV5Ag==}
+     engines: {node: '>=14.21.3'}
+     cpu: [arm64]
+     os: [linux]
+     libc: [musl]
+ 
+-  '@biomejs/cli-linux-arm64@2.6.8':
+-    resolution: {integrity: sha512-0Bjim8lKwnrvXUHoI4k3Tb51BjoiLEwDnovCI8nSzkk6wj3dShiuAjrx6+X0Hjf4ejR1sRZgTQiSDHlpy9vB7w==}
++  '@biomejs/cli-linux-arm64@2.6.11':
++    resolution: {integrity: sha512-0h0khHq1AE5tKHYcDxAE215LAv81pb6ZIvvep6/lzt8oQQIW7VBJ0zdE+JtWUCvEQat+KlOewpdZ+zOgtGMojg==}
+     engines: {node: '>=14.21.3'}
+     cpu: [arm64]
+     os: [linux]
+     libc: [glibc]
+ 
+-  '@biomejs/cli-linux-x64-musl@2.6.8':
+-    resolution: {integrity: sha512-64Yzo+J4fEk7Kf9SMnVdVxC+Y2A2e/L86QTP9JjGQ57lsddyELLpbBcNMxSJggre2T1AvISwwSrOApkBAHDqNA==}
++  '@biomejs/cli-linux-x64-musl@2.6.11':
++    resolution: {integrity: sha512-bSmJtJWHhdKKpw8sxhPZgHLOeLlcAtC6uXsfUQ+8qLxHwE3zTHYBG766JAvMMkc+MxEa6I5wt9tT2oCWmHUbtA==}
+     engines: {node: '>=14.21.3'}
+     cpu: [x64]
+     os: [linux]
+     libc: [musl]
+ 
+-  '@biomejs/cli-linux-x64@2.6.8':
+-    resolution: {integrity: sha512-XIk3pLQT56I6Tti+u0DF8FtSNXjCMTPbxVTzfJ9cS2t1ImVKvrqV5b52GuEaJg6/wuiXvz0sjfb5saB4TPRjzA==}
++  '@biomejs/cli-linux-x64@2.6.11':
++    resolution: {integrity: sha512-iibg22h3K7L8/QyoKbw+aVR3t4Is/k/n0Ak2Bu+kxqlVhKvhrk10DZkvyAP6xxN7XJXtJi0fG2KPgG8bmsVwmw==}
+     engines: {node: '>=14.21.3'}
+     cpu: [x64]
+     os: [linux]
+     libc: [glibc]
+ 
+-  '@biomejs/cli-win32-arm64@2.6.8':
+-    resolution: {integrity: sha512-ezjCEZzHIWE2pdh83a7zLVcAAcDaERcTcvfA7uWlxqz/1CuDxgtfO19pDg9B6YY4wKYIDvYBw2QCMnqIshSwmw==}
++  '@biomejs/cli-win32-arm64@2.6.11':
++    resolution: {integrity: sha512-Ihg71B52msrK8ioEQFGtnlRl5h0UFqaJCyJ/sbfzm2WgKVyg9oLQjHvDkKIhy+2okRWhwpWxwi485PbhO5wh0g==}
+     engines: {node: '>=14.21.3'}
+     cpu: [arm64]
+     os: [win32]
+ 
+-  '@biomejs/cli-win32-x64@2.6.8':
+-    resolution: {integrity: sha512-cD6HvGczZUiAYsY8s2TxxXj2AHFzEdMomvVJfEjzOjBM45nGqIDfBpbtvwGQzDCN8X2yKKk9u1jnDZisT2nxIg==}
++  '@biomejs/cli-win32-x64@2.6.11':
++    resolution: {integrity: sha512-437Nx3EftvyX0c6HwOPmtehmgjLR5sROsNEilp7sb+6rUmYPTjItsC6AG+Cuhp/xbgi0deMQ9+lyo1CKvxwHJQ==}
+     engines: {node: '>=14.21.3'}
+     cpu: [x64]
+     os: [win32]
+@@ -2925,47 +2925,47 @@ snapshots:
+ 
+   '@babel/runtime@7.29.7': {}
+ 
+-  '@biomejs/biome@2.6.8':
++  '@biomejs/biome@2.6.11':
+     optionalDependencies:
+-      '@biomejs/cli-android-arm64': 2.6.8
+-      '@biomejs/cli-android-x64': 2.6.8
+-      '@biomejs/cli-darwin-arm64': 2.6.8
+-      '@biomejs/cli-darwin-x64': 2.6.8
+-      '@biomejs/cli-linux-arm64': 2.6.8
+-      '@biomejs/cli-linux-arm64-musl': 2.6.8
+-      '@biomejs/cli-linux-x64': 2.6.8
+-      '@biomejs/cli-linux-x64-musl': 2.6.8
+-      '@biomejs/cli-win32-arm64': 2.6.8
+-      '@biomejs/cli-win32-x64': 2.6.8
+-
+-  '@biomejs/cli-android-arm64@2.6.8':
++      '@biomejs/cli-android-arm64': 2.6.11
++      '@biomejs/cli-android-x64': 2.6.11
++      '@biomejs/cli-darwin-arm64': 2.6.11
++      '@biomejs/cli-darwin-x64': 2.6.11
++      '@biomejs/cli-linux-arm64': 2.6.11
++      '@biomejs/cli-linux-arm64-musl': 2.6.11
++      '@biomejs/cli-linux-x64': 2.6.11
++      '@biomejs/cli-linux-x64-musl': 2.6.11
++      '@biomejs/cli-win32-arm64': 2.6.11
++      '@biomejs/cli-win32-x64': 2.6.11
++
++  '@biomejs/cli-android-arm64@2.6.11':
+     optional: true
+ 
+-  '@biomejs/cli-android-x64@2.6.8':
++  '@biomejs/cli-android-x64@2.6.11':
+     optional: true
+ 
+-  '@biomejs/cli-darwin-arm64@2.6.8':
++  '@biomejs/cli-darwin-arm64@2.6.11':
+     optional: true
+ 
+-  '@biomejs/cli-darwin-x64@2.6.8':
++  '@biomejs/cli-darwin-x64@2.6.11':
+     optional: true
+ 
+-  '@biomejs/cli-linux-arm64-musl@2.6.8':
++  '@biomejs/cli-linux-arm64-musl@2.6.11':
+     optional: true
+ 
+-  '@biomejs/cli-linux-arm64@2.6.8':
++  '@biomejs/cli-linux-arm64@2.6.11':
+     optional: true
+ 
+-  '@biomejs/cli-linux-x64-musl@2.6.8':
++  '@biomejs/cli-linux-x64-musl@2.6.11':
+     optional: true
+ 
+-  '@biomejs/cli-linux-x64@2.6.8':
++  '@biomejs/cli-linux-x64@2.6.11':
+     optional: true
+ 
+-  '@biomejs/cli-win32-arm64@2.6.8':
++  '@biomejs/cli-win32-arm64@2.6.11':
+     optional: true
+ 
+-  '@biomejs/cli-win32-x64@2.6.8':
++  '@biomejs/cli-win32-x64@2.6.11':
+     optional: true
+ 
+   '@conventional-commits/parser@0.4.1':
+diff --git a/scripts/cluster-lock.ts b/scripts/cluster-lock.ts
+index 66823a37..58734d95 100644
+--- a/scripts/cluster-lock.ts
++++ b/scripts/cluster-lock.ts
+@@ -35,9 +35,7 @@ export interface Process {
+   started: string;
+ }
+ export type LockState =
+-  | { kind: 'free' }
+-  | { kind: 'held'; lock: Lock; live: boolean }
+-  | { kind: 'unreadable'; why: string };
++  { kind: 'free' } | { kind: 'held'; lock: Lock; live: boolean } | { kind: 'unreadable'; why: string };
+ 
+ export const defaultLockPath = (): string => join(homedir(), '.config', 'software-factory', 'cluster.lock');
+ 

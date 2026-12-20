@@ -12,16 +12,23 @@
  * - `Date` reads the simulation's clock: the real time moved by `SIM_CLOCK_OFFSET_MS`, the virtual time less the real
  *   time as the process started. `Date.now()`, `new Date()` and `Date()` are moved; a date made from a value is not,
  *   nor timers, nor `performance`, which measure real durations.
+ * - Node keeps what it compiles in `SIM_COMPILE_CACHE`, for the next process that loads the same module.
  *
  * It imports Node's own modules alone, as it runs in whatever process the simulation starts, from whatever directory.
  * The names below are `ports.ts`'s, copied, as importing that file would tie every product process to it; a test holds
  * them equal.
  */
-import { createRequire, syncBuiltinESMExports } from 'node:module';
+import { createRequire, enableCompileCache, syncBuiltinESMExports } from 'node:module';
 
 export const GATEWAY_VARIABLE = 'SIM_GATEWAY';
 export const TOKEN_VARIABLE = 'SIM_TOKEN';
 export const CLOCK_OFFSET_VARIABLE = 'SIM_CLOCK_OFFSET_MS';
+export const COMPILE_CACHE_VARIABLE = 'SIM_COMPILE_CACHE';
+
+// Node's own cache of the code it compiled, shared by the simulation's processes: the product's modules load as they
+// would, only sooner, as Node checks every entry against the file's own bytes.
+const compileCache = process.env[COMPILE_CACHE_VARIABLE];
+if (compileCache) enableCompileCache(compileCache);
 export const URL_HEADER = 'x-sim-url';
 export const TOKEN_HEADER = 'x-sim-token';
 

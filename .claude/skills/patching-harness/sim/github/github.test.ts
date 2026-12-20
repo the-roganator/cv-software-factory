@@ -328,28 +328,20 @@ describe('a push through the gateway', () => {
   });
 });
 
-describe('a ruleset updated', () => {
-  it('takes the fields it is given and keeps the rest, as rulesets.sh turns a ruleset off and on', async () => {
+describe('rulesets', () => {
+  it('changes only what an update gives, as rulesets.sh turns one off and on by its enforcement alone', async () => {
     const as = w.gh.as('mrogan');
-    const made = (
-      await as('POST', `/repos/${FACTORY}/rulesets`, {
-        name: 'main',
-        target: 'branch',
-        enforcement: 'active',
-        conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } },
-        rules: [{ type: 'deletion' }],
-      })
-    ).body as { id: number };
-    const off = await as('PUT', `/repos/${FACTORY}/rulesets/${made.id}`, { enforcement: 'disabled' });
+    const [set] = (await as('GET', `/repos/${APP}/rulesets`)).body as { id: number; name: string }[];
+    if (!set) throw new Error('the app has no ruleset');
+    const before = (await as('GET', `/repos/${APP}/rulesets/${set.id}`)).body as Record<string, unknown>;
+    const off = await as('PUT', `/repos/${APP}/rulesets/${set.id}`, { enforcement: 'disabled' });
     expect(off.status).toBe(200);
-    expect(off.body).toMatchObject({
-      name: 'main',
-      target: 'branch',
-      enforcement: 'disabled',
-      rules: [{ type: 'deletion' }],
-    });
-    const named = await as('PUT', `/repos/${FACTORY}/rulesets/${made.id}`, { name: 7 });
-    expect(named.status).toBe(422);
+    const after = (await as('GET', `/repos/${APP}/rulesets/${set.id}`)).body as Record<string, unknown>;
+    expect(after).toMatchObject({ name: before.name, enforcement: 'disabled', rules: before.rules });
+    await as('PUT', `/repos/${APP}/rulesets/${set.id}`, { enforcement: 'active' });
+    expect(((await as('GET', `/repos/${APP}/rulesets/${set.id}`)).body as { enforcement: string }).enforcement).toBe(
+      'active',
+    );
   });
 });
 

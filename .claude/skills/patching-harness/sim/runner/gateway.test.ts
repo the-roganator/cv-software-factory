@@ -1,7 +1,7 @@
 import { request as httpRequest } from 'node:http';
 import { connect } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { REFUSED_STATUS, TOKEN_HEADER, URL_HEADER } from '../ports.ts';
+import { NO_ANSWER, REFUSED_STATUS, TOKEN_HEADER, URL_HEADER } from '../ports.ts';
 import { Gateway, RefusingProxy, route } from './gateway.ts';
 
 /** What each fake was asked, as it arrived. */
@@ -15,7 +15,19 @@ const echo = async (request: Request) => {
   });
 };
 
-const gateway = new Gateway({ handlers: new Map([['registry.npmjs.org', echo]]) });
+/** A host that gives no answer at all, as the world's faults throw for one. */
+const silent = async (): Promise<Response> => {
+  const error = new Error('api.github.com gives no answer');
+  error.name = NO_ANSWER;
+  throw error;
+};
+
+const gateway = new Gateway({
+  handlers: new Map([
+    ['registry.npmjs.org', echo],
+    ['api.github.com', silent],
+  ]),
+});
 const proxy = new RefusingProxy();
 
 beforeAll(async () => {
@@ -136,6 +148,19 @@ describe('the gateway', () => {
     const answer = await raw(gateway.url, 'CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n');
     expect(answer).toMatch(new RegExp(`^HTTP/1.1 ${REFUSED_STATUS}`));
     expect(answer).toContain('example.com:443');
+  });
+
+  it('drops the connection for a host that gives no answer, through the server and in process', async () => {
+    const through = fetch(`${gateway.url}/`, {
+      headers: { [URL_HEADER]: 'https://api.github.com/repos/k3d-io/k3d/releases', [TOKEN_HEADER]: gateway.token },
+    });
+    await expect(through).rejects.toThrow(TypeError);
+    const said = await raw(
+      gateway.url,
+      `GET /_sim/${gateway.token}/api.github.com/repos/k3d-io/k3d/releases HTTP/1.1\r\nhost: x\r\n\r\n`,
+    );
+    expect(said).toBe('');
+    await expect(gateway.fetch('https://api.github.com/repos/k3d-io/k3d/releases')).rejects.toThrow('fetch failed');
   });
 
   it('routes in process, with no token, and refuses there too', async () => {

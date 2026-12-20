@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, symlinkSync, unlinkSync, writeFileSync } from 'n
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ENV } from '../ports.ts';
+import { COMPILE_CACHE, ENV } from '../ports.ts';
 
 export interface ProcessEnvironmentOptions {
   /** The run's folder. */
@@ -151,6 +151,7 @@ export function processEnvironment(
     [ENV.gateway]: options.gateway,
     [ENV.token]: options.token,
     [ENV.clockOffset]: String(Math.round(options.clockOffsetMs)),
+    [ENV.compileCache]: COMPILE_CACHE,
     GIT_ALLOW_PROTOCOL: 'file',
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_CONFIG_GLOBAL: gitConfig,

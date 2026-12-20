@@ -36,6 +36,7 @@ const STORE = '../../../../../packages/store/src/index.ts';
 const EVENTS = '../../../../../packages/events/src/index.ts';
 const ADMIN_LINE = '../../../../../apps/factory/src/admin/line.ts';
 const ADMIN_STORE = '../../../../../apps/factory/src/admin/store.ts';
+const POLICY_LINE = '../../../../../policy/line.ts';
 
 /** What every scratch commit's body says, as copies.sh's do. */
 const SCRATCH = 'Scratch copy for the patching tests: not the real repository.';
@@ -79,6 +80,32 @@ export class Acts {
   /** New work on or off, as `make new-work`. */
   async newWork(on: boolean): Promise<void> {
     await this.#change({ newWork: on });
+  }
+
+  /** A work item added to what the line takes, as `make take-the-line ONLY=<work item>`. */
+  async take(workItem: string): Promise<void> {
+    await this.#change({ take: { kind: 'just-one', add: workItem } });
+  }
+
+  /**
+   * The line parked: Just one, with no work item chosen, so a line started takes nothing it is not given. It is what
+   * the harness's park leaves (`make take-the-line ONLY=<spare>`, then the spare closed), which a store with no ticket
+   * to spare reaches by Martin's change written as it is: no request of the console's names an empty Just one.
+   */
+  async park(): Promise<void> {
+    const sql = this.#store();
+    const { changedEvent } = await import(ADMIN_LINE);
+    const { appendMartins } = await import(ADMIN_STORE);
+    const { latestControls, lockAppends } = await import(STORE);
+    const { controlsInForce } = await import(POLICY_LINE);
+    await sql.begin(async (tx: any) => {
+      await lockAppends(tx);
+      const { outside: _, ...before } = controlsInForce(await latestControls(tx));
+      const after = { kind: 'just-one', workItems: [] };
+      if (JSON.stringify(before.take) === JSON.stringify(after)) return;
+      const change = { control: 'take', before: before.take, after };
+      await appendMartins(sql, tx, [changedEvent({ ...before, take: after }, change)]);
+    });
   }
 
   async #change(asked: Record<string, unknown>): Promise<void> {

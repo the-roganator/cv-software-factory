@@ -101,6 +101,14 @@ export interface ClusterOptions {
   canaryMs?: number;
 }
 
+/** A push's sync under way: its entry's name in the loop, the push, and when it settles. */
+export interface PendingSync {
+  name: string;
+  repo: string;
+  after: string;
+  at: number;
+}
+
 export class Cluster {
   readonly #options: ClusterOptions;
   readonly #settleMs: number;
@@ -115,6 +123,8 @@ export class Cluster {
     status: { phase: 'Healthy' },
   };
   #canary: 'completes' | 'aborts' = 'completes';
+  /** The syncs a push started that have not settled, each by its entry in the loop. */
+  readonly #pending: PendingSync[] = [];
 
   constructor(options: ClusterOptions) {
     this.#options = options;
@@ -241,12 +251,41 @@ export class Cluster {
     const after = String(event.payload.after ?? '');
     if (!after || /^0+$/.test(after)) return;
     this.#syncing.set(repo, after);
-    this.#options.loop.after(this.#settleMs, `Argo CD syncs ${repo} ${after.slice(0, 7)}`, async () => {
+    this.#sync({
+      name: `Argo CD syncs ${repo} ${after.slice(0, 7)}`,
+      repo,
+      after,
+      at: this.#options.loop.clock.now() + this.#settleMs,
+    });
+  }
+
+  /** A push's sync, put in the loop at its time. */
+  #sync(sync: PendingSync): void {
+    const { repo, after } = sync;
+    this.#pending.push(sync);
+    this.#options.loop.at(sync.at, sync.name, async () => {
+      this.#pending.splice(this.#pending.indexOf(sync), 1);
       // A later push that synced first wins; an earlier one's settle is not run after it.
       if (this.#syncing.get(repo) === after) this.#syncing.delete(repo);
       else if (this.#syncing.has(repo)) return;
       await this.#settle(repo, after, false);
     });
+  }
+
+  /**
+   * The syncs under way, each with its push and when it settles, and what each repository is syncing to, for another
+   * run to take up. Taken only where the app's canary is not under way and nothing was made unhealthy, which are not.
+   */
+  pending(): { syncs: PendingSync[]; syncing: [string, string][] } {
+    if (this.#unhealthy.length || this.#rollout.status.phase !== 'Healthy' || this.#canary !== 'completes')
+      throw new Error("The cluster's canary or health is a scenario's, which another run does not take up.");
+    return { syncs: this.#pending.map((sync) => ({ ...sync })), syncing: [...this.#syncing] };
+  }
+
+  /** Takes up another run's syncs under way (`pending`), each settling when it was to, once `start` has deployed. */
+  takeUp(state: { syncs: readonly PendingSync[]; syncing: readonly [string, string][] }): void {
+    for (const [repo, after] of state.syncing) this.#syncing.set(repo, after);
+    for (const sync of state.syncs) this.#sync({ ...sync });
   }
 
   async #settle(repo: string, commit: string, first: boolean): Promise<void> {

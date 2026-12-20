@@ -8,6 +8,7 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { COMPILE_CACHE } from '../../ports.ts';
 import { SHIMMED } from './protocol.ts';
 
 /** The script every shim runs, tracked. */
@@ -26,7 +27,7 @@ set -euo pipefail
 export SIM_SHIM_FROM=${quoted(dir)}
 # The caller's preload is put back for a real binary the world runs instead (call.ts), never loaded into call.ts.
 if [ -n "\${NODE_OPTIONS+x}" ]; then export SIM_SHIM_NODE_OPTIONS="$NODE_OPTIONS"; fi
-exec env -u NODE_OPTIONS node --no-warnings ${quoted(CALL)} ${tool} "$@"
+exec env -u NODE_OPTIONS NODE_COMPILE_CACHE=${quoted(COMPILE_CACHE)} node --no-warnings ${quoted(CALL)} ${tool} "$@"
 `;
 
 /** Makes a folder of shims under the system's temporary folder, and gives its path. */

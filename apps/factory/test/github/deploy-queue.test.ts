@@ -178,11 +178,11 @@ function harness(o: {
 }
 
 describe('the deploy queue watch', () => {
-  it('queues only this repository’s local deploy, never the app’s', () => {
-    expect(QUEUED_DEPLOYS).toEqual([FACTORY]);
+  it('queues each repository’s local deploy, the app’s only for what it carries (deploy-queue-app.test.ts)', () => {
+    expect(QUEUED_DEPLOYS).toEqual([FACTORY, APP]);
     const { github } = client([]);
     const deps = { github, reads: {} as never, actions: {} as never, heads: { get: () => undefined }, log: quiet };
-    expect(() => deployQueueWatch(deps, APP)).toThrow(/does not queue/);
+    expect(() => deployQueueWatch(deps, { ...APP, profile: 'local' })).toThrow(/does not queue/);
   });
 
   it('adds the App’s deploy pin to the queue at its head once the gate passed it as an exact pin and its checks are green', async () => {

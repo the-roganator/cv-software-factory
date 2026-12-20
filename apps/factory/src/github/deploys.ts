@@ -717,7 +717,7 @@ export async function newerBuild(
  * A comparison of two commits never changes, and once listed is not read again, so it is read, not polled: its
  * entries would only push the polls' own out of their cache.
  */
-async function range(github: GitHub, repo: string, pinned: string, commit: string) {
+export async function range(github: GitHub, repo: string, pinned: string, commit: string) {
   const path = (page: number) => `/repos/${repo}/compare/${pinned}...${commit}?per_page=100&page=${page}`;
   const first = await github.read(repo, path(1), COMPARED);
   const pages = [first];

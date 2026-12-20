@@ -7,9 +7,10 @@
  * gate passes as a move (`move`, or `major` for one across a major that clears no Critical) when it is exactly the
  * scan's moves, which the gate makes itself. These watches add each to the queue, so a pin the gate passed reaches `main` with nobody's hand
  * on it: the deploy pin at every autonomy level, as it runs only what Martin already merged, and a move only when the
- * level in force allows its rule (`enqueues`, `policy/line.ts`, read as `level.ts` reads it), as the line's are, and the line is not stopped. The app's deploy pull request is the line's, within
- * Martin's autonomy level (`line/deploy.ts`); a pull request the gate held, even one Martin then
- * approved, a release, and anything else, is his.
+ * level in force allows its rule (`enqueues`, `policy/line.ts`, read as `level.ts` reads it), as the line's are, and the line is not stopped. The app's deploy pull request is added
+ * the same way, at every level, when every commit it deploys is a move of the App's (`movesOnlyWait`); one that
+ * deploys the line's fix is the line's, within Martin's autonomy level (`line/deploy.ts`); a pull request the gate
+ * held, even one Martin then approved, a release, and anything else, is his.
  *
  * Each pass reads the open pull requests it watches, and adds each to the queue at its head only when every one of
  * these holds; otherwise it waits, and says why once for each head:
@@ -17,9 +18,10 @@
  * - **the positive check, first**: its head is the very commit its watch last wrote to its branch (`WatchedHeads`), or,
  *   after a restart, one the watch found already to be the commit it would write (`own-commit.ts`), so a branch
  *   moved by anyone, by any route, is not the watch's work and is not added; the watch writes its own again;
- * - **the deploy pin**: it is the App's (`APP_USER`), from this repository's deploy branch into main, not a draft, with
+ * - **the deploy pin**: it is the App's (`APP_USER`), from its repository's deploy branch into main, not a draft, with
  *   the profile's label (`deploy: local`) and a title the deploy watch writes (`chore(deploy): run … on the local
- *   cluster`), and the gate's rule is `exact-pin`;
+ *   cluster`), and the gate's rule is `exact-pin`; in the app, every commit it deploys is a move of the App's or the
+ *   watch's own deploy, read before anything else of the head, so one the line governs is not touched;
  * - **a pin move**: it is the App's, from this repository's `factory/pin/<files>` (the pin watch's branch, one segment,
  *   as `guardPinBranch` has it) into main, not a draft, labelled `pin` by the App and by nobody else, every time it was
  *   labelled, and none Martin holds on its branch, the gate's
@@ -115,9 +117,19 @@ import {
   type WatchedHeads,
 } from './branches.ts';
 import { type GitHub, GitHubError } from './client.ts';
-import { DEPLOYS, type DeployTarget, deployLabel, isDeployTitle } from './deploys.ts';
+import {
+  DEPLOYS,
+  type DeployProposals,
+  type DeployTarget,
+  deployCommit,
+  deployLabel,
+  isDeployTitle,
+  range,
+  titleRuns,
+} from './deploys.ts';
 import { APP_USER, DEPENDABOT_USER, IssueRefused, WORKFLOW_PIN_REPOS } from './issues.ts';
 import { type LevelReader, type Merging, mergingWait } from './level.ts';
+import { namedBy } from './made.ts';
 import {
   failedChecks,
   listedReviews,
@@ -146,13 +158,17 @@ import { type CheckRun, finished, outcomeOf, type Reads } from './reads.ts';
 import type { RefusalRecorder } from './refusals.ts';
 import { refusalOf } from './server.ts';
 
-/** The repository whose deploy pull requests the worker queues: this one's, never the app's, which are the line's. */
+/**
+ * The repository whose deploy branches and merge queue are the worker's watches' alone: this one's. In the app's the
+ * line acts on the deploy pull request too, and adds it when it carries the line's fixes (`line/deploy.ts`).
+ */
 export const QUEUES_DEPLOYS_IN = FACTORY_REPOSITORY;
 
-/** The deploys the worker adds to the merge queue itself: this repository's local profile alone. */
-export const QUEUED_DEPLOYS: readonly DeployTarget[] = DEPLOYS.filter(
-  (target) => target.repo === QUEUES_DEPLOYS_IN && target.profile === 'local',
-);
+/**
+ * The deploys the worker adds to the merge queue itself: each repository's local profile. The app's only when every
+ * commit it deploys is a move of the App's (`movesOnlyWait`): anything else in it is the line's, or Martin's.
+ */
+export const QUEUED_DEPLOYS: readonly DeployTarget[] = DEPLOYS.filter((target) => target.profile === 'local');
 
 /** The factory's App as GitHub names it on its check runs: its runs never pass a deploy's checks. */
 const FACTORY_APP = APP_LOGIN.replace(/\[bot\]$/, '');
@@ -174,6 +190,7 @@ export type QueuePull = z.infer<typeof PULLS>[number];
 /** Why a pull request is not added to the queue now, in a few words, or undefined when it may be. */
 export type QueueWait =
   | { waits: 'not-a-deploy'; why: string }
+  | { waits: 'carries'; why: string }
   | { waits: 'not-a-pin'; why: string }
   | { waits: 'not-a-workflow-pin'; why: string }
   | { waits: 'verdict'; why: string }
@@ -557,6 +574,8 @@ export interface DeployQueueDependencies {
   heads: Pick<WatchedHeads, 'get'> & Partial<Pick<WatchedHeads, 'set'>>;
   /** Where the pin and workflow pin queues say what they decided of each pull request, for the read `pulls`. */
   pulls?: PullStates | undefined;
+  /** The deploy watch's open proposals, which say what the app's deploy runs and what it runs now (`movesOnlyWait`). */
+  proposals?: Pick<DeployProposals, 'get'> | undefined;
   log: Logger;
 }
 
@@ -834,12 +853,87 @@ async function queueOne(
   }
 }
 
+/** A pull request GitHub lists for a commit of main's: the one it was squash-merged as, and what it said. */
+const MERGED_PULLS = z.array(
+  PULLS.element.extend({
+    body: z.string().nullable().optional(),
+    merged_at: z.string().nullable().optional(),
+    merge_commit_sha: z.string().nullable().optional(),
+  }),
+);
+const COMMIT_MESSAGE = z.object({ message: z.string() });
+
+/**
+ * Why a commit of a repository's main is not one the worker deploys by itself, or undefined when it is: the squash of
+ * the deploy watch's own pull request, which moves only the deploy's pins, or of a move of the App's, as the pin queue
+ * reads its own (`pinPullWait`), carrying the scan's mark of the moves it makes (`namedBy`), and passed by the gate as
+ * a move at the head it merged at. Anything else, the line's fix, a release or Martin's own, is not.
+ */
+async function notAMove(github: GitHub, target: DeployTarget, sha: string): Promise<string | undefined> {
+  const { repo } = target;
+  const short = sha.slice(0, 7);
+  const pulls = await github.read(repo, `/repos/${repo}/commits/${sha}/pulls`, MERGED_PULLS);
+  const pull = pulls.find((p) => p.merged_at && p.merge_commit_sha === sha && p.base.ref === 'main');
+  if (!pull) return `${short} is no pull request's merge`;
+  if (pull.user?.id === APP_USER && pull.head.repo?.full_name === repo && pull.head.ref === target.branch) return;
+  const notOne = pinPullWait(repo, pull);
+  if (notOne) return `${short} is #${pull.number}, not a move of the App's: ${notOne.why}`;
+  if (!namedBy(pull.body)) return `${short} is #${pull.number}, which names no move of the scan's`;
+  const head = pull.head.sha;
+  const runs = await github.read(repo, reviewRunsPath(repo, head), REVIEW_RUNS);
+  const judged = { head, ...verdictOf(pull.number, head, reviewCheckOf(listedReviews(runs), head)) };
+  const gate = verdictWait(judged, head, MOVE_RULES);
+  return gate && `${short} is #${pull.number}, which the gate did not pass as a move: ${gate.why}`;
+}
+
+/**
+ * Whether the app's deploy pull request deploys only moves of the App's (`notAMove`), at the head the queue would add:
+ * every commit from the one deployed to the one it runs, as the deploy watch last proposed them (`DeployProposals`),
+ * and its head's own commit saying it runs that one. A range not read whole, or one whose ends are not known, waits;
+ * so does one that deploys nothing but the watch's own deploys. What a merged commit is never changes, so each is read
+ * once (`known`).
+ */
+export async function movesOnlyWait(
+  deps: Pick<DeployQueueDependencies, 'github' | 'proposals'>,
+  target: DeployTarget,
+  pull: QueuePull,
+  known: Map<string, string | undefined>,
+): Promise<QueueWait | undefined> {
+  const { github, proposals } = deps;
+  const { repo } = target;
+  const wait = (why: string): QueueWait => ({ waits: 'carries', why });
+  const proposal = proposals?.get(repo, target.branch);
+  const [pin] = target.pins;
+  if (!pin || target.pins.length !== 1) return wait('it deploys more than one pin file');
+  if (proposal?.number !== pull.number) return wait('the deploy watch has not said what it runs');
+  if (!proposal.pinned) return wait('no commit is deployed now to compare it with');
+  const head = await github.read(repo, `/repos/${repo}/git/commits/${pull.head.sha}`, COMMIT_MESSAGE);
+  if (!titleRuns(target, head.message.split('\n')[0] ?? '', { pin, commit: proposal.commit })) {
+    return wait(`its head does not run ${proposal.commit.slice(0, 7)}`);
+  }
+  const { total, commits } = await range(github, repo, proposal.pinned, proposal.commit);
+  if (commits.length < total) return wait(`it deploys ${total} commits, more than are read`);
+  let moves = 0;
+  for (const { sha, commit } of commits) {
+    if (!known.has(sha)) known.set(sha, await notAMove(github, target, sha));
+    const why = known.get(sha);
+    if (why) return wait(why);
+    if (!deployCommit(commit.message)) moves++;
+  }
+  return moves ? undefined : wait('it deploys no move');
+}
+
 /** Watches one deploy's open pull request, and adds it to the merge queue once the gate and its checks pass it. */
 export function deployQueueWatch(deps: DeployQueueDependencies, target: DeployTarget): Watch {
   const { github } = deps;
   const { repo } = target;
   if (!QUEUED_DEPLOYS.includes(target)) throw new Error(`The worker does not queue ${repo}'s ${target.branch}.`);
   const state = queueState(deps, repo, 'deploy');
+  // The app's carries only moves of the App's, or it is not the worker's to add: the factory's runs only what Martin
+  // already merged, or what the worker merged within his level.
+  const known = new Map<string, string | undefined>();
+  const carries =
+    repo === FACTORY_REPOSITORY ? undefined : (pull: QueuePull) => movesOnlyWait(deps, target, pull, known);
 
   return async () => {
     const [owner] = repo.split('/');
@@ -856,7 +950,10 @@ export function deployQueueWatch(deps: DeployQueueDependencies, target: DeployTa
     if (attempt.done) return;
     const notOne = deployPullWait(target, pull) ?? headWait(deps.heads, repo, pull, 'not-a-deploy');
     if (notOne) return state.wait(pull.number, pull.head.sha, notOne);
-    // The deploy pin runs only what Martin already merged: neither the level nor the line's stop governs it.
+    // Read before anything else of the head, so a deploy that is the line's is never written again or said of here.
+    const moves = await carries?.(pull);
+    if (moves) return state.wait(pull.number, pull.head.sha, moves);
+    // The deploy pin runs only what is already merged: neither the level nor the line's stop governs it.
     await queueOne(deps, state, repo, 'deploy', pull, ['exact-pin'], attempt);
   };
 }

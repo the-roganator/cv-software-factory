@@ -11,6 +11,7 @@ import { type Logger, pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 import { type Changed, proveMove } from '../../../../scripts/move.ts';
 import { DryRunActions, LiveActions } from '../../src/github/actions.ts';
+import { pinScopeIn, REPOSITORIES } from '../../src/github/config.ts';
 import { IssueGuard, openedBy } from '../../src/github/issues.ts';
 import { namedBy, namedMajor, namedMark } from '../../src/github/made.ts';
 import { pinNextBranch, treeSource } from '../../src/github/pin-guard.ts';
@@ -900,6 +901,15 @@ describe('PIN_WATCH_ONLY, read', () => {
       'loki',
     ]);
     expect(() => readPinScope('*,loki')).toThrow(/stands alone/);
+  });
+
+  it('names a move of one repository: `<owner/repo>:<name>` there, and a bare name the factory’s alone', () => {
+    const [factory, app] = REPOSITORIES;
+    const scope = readPinScope(`node,${app}:node,${app}:vite,${factory}:loki`);
+    expect(pinScopeIn(scope, factory)).toEqual(['node', 'loki']);
+    expect(pinScopeIn(scope, app)).toEqual(['node', 'vite']);
+    expect(pinScopeIn(readPinScope('*'), app)).toBe('*');
+    expect(pinScopeIn(readPinScope('argo-rollouts: quay.io/argoproj/argo-rollouts'), app)).toEqual([]);
   });
 });
 

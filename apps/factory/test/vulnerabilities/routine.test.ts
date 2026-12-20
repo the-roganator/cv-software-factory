@@ -7,8 +7,8 @@ import { readTarget } from '../../src/vulnerabilities/fixes.ts';
 import type { PackageVersions } from '../../src/vulnerabilities/kinds/answers.ts';
 import { TAGS } from '../../src/vulnerabilities/kinds/image.ts';
 import { directs } from '../../src/vulnerabilities/kinds/package.ts';
-import { APP, isRoutine, moves, movesFile, pinsOf, table, waiting } from '../../src/vulnerabilities/moves.ts';
-import { joined, type ScanRun } from '../../src/vulnerabilities/read-moves.ts';
+import { APP, isRoutine, moves, movesFile, pinsOf, table } from '../../src/vulnerabilities/moves.ts';
+import { sealedDay } from '../../src/vulnerabilities/read-moves.ts';
 import { leftAlone, type Policy, recorded, routine, summary } from '../../src/vulnerabilities/routine.ts';
 import type { Finding } from '../../src/vulnerabilities/sarif.ts';
 import type { Handoff, ReadTarget } from '../../src/vulnerabilities/scan.ts';
@@ -340,32 +340,6 @@ describe('an image’s pin that is behind', () => {
         until: NOW + 6.5 * DAY,
       },
     ]);
-    // The state's record of the release bears that out, as the GitHub worker reads the two (scanning.ts's `joined`):
-    // the pin, and the digest among the content the record waits for.
-    const read = (day: typeof dropped, change: (entry: Record<string, unknown>) => void = () => {}) => {
-      const waits = waiting([], [], day.listing.waits);
-      const file = JSON.parse(
-        JSON.stringify(
-          movesFile([], { repository: REPOSITORY, now: NOW }, '1', [], undefined, undefined, { unread: 0 }, waits),
-        ),
-      ) as ReturnType<typeof movesFile>;
-      for (const entry of file.waiting ?? []) change(entry as unknown as Record<string, unknown>);
-      const state = {
-        version: 1 as const,
-        repository: REPOSITORY,
-        run: '1',
-        findings: [],
-        routine: recorded(day.records, []),
-      };
-      return joined(REPOSITORY, { id: 1 } as ScanRun, file, state).waiting;
-    };
-    expect(read(dropped)).toEqual([expect.objectContaining({ name: 'example/image', routine: true, findings: [] })]);
-    expect(() => read(dropped, (entry) => Object.assign(entry, { to: `image 2.18.1@${digest('f')}` }))).toThrow(
-      /a routine update's, waits for content the state did not record for it/,
-    );
-    expect(() =>
-      read(dropped, (entry) => Object.assign(entry, { pins: [{ file: 'deploy/other.yaml', line: 1 }] })),
-    ).toThrow(/a routine update's, is no release the state recorded as waiting/);
     // A tag still inside its own days waits for those, not for its content; and a move listed waits for nothing.
     expect(day0.listing.waits).toBeUndefined();
     expect(day3.listing.waits).toBeUndefined();
@@ -380,7 +354,6 @@ describe('an image’s pin that is behind', () => {
         until: NOW + 6 * DAY,
       }),
     ]);
-    expect(read(first)).toHaveLength(1);
     expect(dropped.records[0]?.content).toEqual([
       { target: `image 2.18.1@${digest('c')}`, seen: '2026-11-13T16:30:00Z' },
     ]);
@@ -1345,8 +1318,7 @@ describe('a lockfile’s package that is behind', () => {
     ]);
     // Sealed with the findings, and read back by the next run and the worker.
     const key = readKey(newKey());
-    expect('routine' in stateOf(REPOSITORY, '19234567890', [], [])).toBe(false);
-    const state = stateOf(REPOSITORY, '19234567890', [], [], records);
+    const state = stateOf(REPOSITORY, '19234567890', [], [], sealedDay(file, list, [], []), records);
     expect(open(seal(state, key), key, REPOSITORY, '19234567890').routine).toEqual(records);
   });
 

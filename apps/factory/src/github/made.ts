@@ -11,8 +11,8 @@
  * time it made them as of and the digest it was given for each tag it asked (`askedIn`), which the line's pin step is
  * given, so the line makes them as the scan did.
  *
- * The moves are made in groups, as the pin watch keeps its pull requests (`groupOf`, `riding`), each in the order of
- * `moves.json` on what the ones before it wrote; a move the step refuses is undone and named with the step's words,
+ * The moves are made in groups, as the pin watch keeps its pull requests (`groupOf`, `riding`), each in the day's order
+ * on what the ones before it wrote; a move the step refuses is undone and named with the step's words,
  * which may name its package, and the rest go on. The review gate makes the moves a pull request names again on main's
  * tip (scripts/move.ts), as of the scan's time and with the digests its step was given (`MadeGroup.asked`), and compares.
  *
@@ -64,7 +64,7 @@ export interface MadeGroup {
   files: string[];
   /** Whether its moves are those the review gate will name `major` (`namedMajor`), which ride apart. */
   major: boolean;
-  /** The moves made, by their place in `moves.json` (from 1), in the order they were made. */
+  /** The moves made, by their place in the day (from 1), in the order they were made. */
   moves: number[];
   /** The moves the step refused, by their place. */
   refused: Refused[];

@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { Sample } from '../../src/clients/http.ts';
 import { Loki } from '../../src/clients/loki.ts';
 import { Prometheus } from '../../src/clients/prometheus.ts';
+import type { Moves } from '../../src/github/scanning.ts';
 import {
   closingComment,
   closingPullComment,
@@ -20,9 +21,8 @@ import {
   whatCleared,
   whatClearedOnLook,
 } from '../../src/line/verify.ts';
-import type { MovesFile } from '../../src/vulnerabilities/moves.ts';
-import { joined, type Moves, type ScanRun } from '../../src/vulnerabilities/read-moves.ts';
-import type { State } from '../../src/vulnerabilities/state.ts';
+import { movesOf, type ScanRun } from '../../src/vulnerabilities/read-moves.ts';
+import { newKey, readKey, type State } from '../../src/vulnerabilities/state.ts';
 import { FakeProbes } from './fakes.ts';
 
 const VERSION = 'b'.repeat(40);
@@ -662,12 +662,13 @@ describe('Verify when no sense can look', () => {
 
 /**
  * A dependency's move, verified by the app's scan of the released commit, read as the GitHub worker reads it: the
- * recorded run, `moves.json` and alerts the worker's own tests read (`test/github/fixtures/scanning`), joined by its
- * `joined`. Its second move is a lockfile's, `invented-pkg` at 2.0.0, with two findings open.
+ * recorded run and the sealed state the worker's own tests read (`test/github/fixtures/scanning`), by its
+ * `movesOf`. Its second move is a lockfile's, `invented-pkg` at 2.0.0, with two findings open.
  */
 describe('Verify by the scan', () => {
   const FIXTURES = new URL('../github/fixtures/scanning/', import.meta.url);
   const fixture = <T>(name: string): T => JSON.parse(readFileSync(new URL(name, FIXTURES), 'utf8')) as T;
+  const KEY = readKey(newKey());
   const REPO = 'the-roganator/cv-worlds-worst-website';
   const SCANNED = 'c'.repeat(40);
   const RUNNING = `sha256:${'2'.repeat(64)}`;
@@ -682,17 +683,12 @@ describe('Verify by the scan', () => {
 
   /** The recorded read, or, with `fixedLockfile`, the same day once the lockfile's move has merged: its move gone. */
   function recorded(fixedLockfile = false): Moves {
-    const file = fixture<MovesFile>('moves.json');
     const state = fixture<State>('state.json');
-    if (!fixedLockfile) return { repository: REPO, run, ...joined(REPO, run, file, state) };
-    const kept = file.moves.filter((move) => !move.lockfile);
-    const day = {
-      ...file,
-      moves: kept,
-      totals: { ...file.totals, fixed: 2, moves: 1, lanes: { ...file.totals.lanes, line: 1 } },
-    };
-    const open = state.findings.filter((finding) => !finding.advisory.startsWith('GHSA-'));
-    return { repository: REPO, run, ...joined(REPO, run, day, { ...state, findings: open }) };
+    if (!fixedLockfile) return movesOf(run, state, KEY);
+    const { day } = state;
+    const kept = day.moves.filter((move) => !move.lockfile);
+    const totals = { ...day.totals, fixed: 2, moves: 1, lanes: { ...day.totals.lanes, line: 1 } };
+    return movesOf(run, { ...state, day: { ...day, moves: kept, totals } }, KEY);
   }
 
   const scans = (moves: Moves, carried = false) => ({
@@ -792,6 +788,7 @@ describe('Verify by the scan', () => {
     to: `image 1.2.2@sha256:${'5'.repeat(64)}`,
     until: '2026-11-11T04:15:00Z',
     clears: { CRITICAL: 0, HIGH: 1, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
+    leaves: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
     findings: [{ advisory: 'GHSA-0000-0000-0001', package: 'invented-pkg', severity: 'HIGH' }],
     ...over,
   });
@@ -812,15 +809,6 @@ describe('Verify by the scan', () => {
     ).toMatchObject({
       verification: { outcome: 'cleared' },
     });
-  });
-
-  it('reads a scan that says nothing waits, and one that does not say what waits, by its moves alone', async () => {
-    for (const day of [{ ...recorded(true), waiting: [] }, recorded(true)]) {
-      expect(await look(move, released, options({ scans: scans(day) }))).toMatchObject({
-        verification: { outcome: 'cleared' },
-      });
-    }
-    expect(recorded(true)).not.toHaveProperty('waiting');
   });
 
   it('waits while the scan’s last run on main is of a commit that does not carry the release', async () => {
@@ -868,25 +856,16 @@ describe('Verify by the scan', () => {
   const NO_COUNTS = { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 };
   /** The recorded day with its lockfile's move a routine one: nothing found on the package, and a newer release. */
   function listed(from = '2.0.0', to = 'version 2.0.3'): Moves {
-    const file = fixture<MovesFile>('moves.json');
     const state = fixture<State>('state.json');
     const none = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
-    const moves = file.moves.map((each) => {
+    const withheld = { package: 'invented-pkg', from, to, pins: [{ file: 'pnpm-lock.yaml', line: 210 }] };
+    const moves = state.day.moves.map((each) => {
       if (!each.lockfile) return each;
       const { deadline: _, ...undated } = each;
-      return { ...undated, clears: none, leaves: none, newToday: 0 };
+      return { ...undated, clears: none, leaves: none, newToday: 0, withheld, findings: [] };
     });
-    const day = { ...file, moves, totals: { ...file.totals, fixed: 2 } };
-    const open = state.findings.filter((each) => !each.advisory.startsWith('GHSA-'));
-    const record = {
-      move: 2,
-      name: 'invented-pkg',
-      from,
-      to,
-      pins: [{ file: 'pnpm-lock.yaml', line: 210 }],
-      seen: '2026-11-05T06:15:00Z',
-    };
-    return { repository: REPO, run, ...joined(REPO, run, day, { ...state, findings: open, routine: [record] }) };
+    const day = { ...state.day, moves, totals: { ...state.day.totals, fixed: 2 } };
+    return movesOf(run, { ...state, day }, KEY);
   }
 
   /** A day whose scan made its routine listing whole: it counts its routine moves, and none of its pins unread. */

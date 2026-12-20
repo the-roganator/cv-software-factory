@@ -1,7 +1,7 @@
 /**
  * One scan's findings carried the whole way a move of the app's goes, each step given what the step before it made and
- * nothing written by hand between them: the scan's judgement and its moves (deadlines.ts, moves.ts), the state it seals
- * and the worker opens and joins to `moves.json` (state.ts, scanning.ts), the dependency sense's signal (sends.ts), the
+ * nothing written by hand between them: the scan's judgement and its moves (deadlines.ts, moves.ts), the state it seals,
+ * with the day's moves whole, and the worker opens (state.ts, scanning.ts), the dependency sense's signal (sends.ts), the
  * runner's pin step on a checkout (apps/runner/src/pins.ts), the worker's guard on that step's patch (paths.ts), and the
  * review gate's tags of it (scripts/review-routing.ts). Only the ends are a test's: the findings and targets, in the
  * shapes the scan hands on (`deadlines.json`), and the registries' answers.
@@ -18,10 +18,10 @@ import { filesIn } from '../../src/github/patches.ts';
 import { pinStepRefusals, protectedFrom } from '../../src/github/paths.ts';
 import { sendsOf } from '../../src/patching/sends.ts';
 import { assess, type Sources, stateOf, verdict } from '../../src/vulnerabilities/deadlines.ts';
-import { type MoveTag, targetText } from '../../src/vulnerabilities/fixes.ts';
-import { APP, type Context, type Move, type MovesFile, moves, movesFile } from '../../src/vulnerabilities/moves.ts';
-import { joined, markOf, type ScanRun } from '../../src/vulnerabilities/read-moves.ts';
-import { type Finding, fingerprint } from '../../src/vulnerabilities/sarif.ts';
+import { targetText } from '../../src/vulnerabilities/fixes.ts';
+import { APP, type Context, type Move, moves, movesFile } from '../../src/vulnerabilities/moves.ts';
+import { movesOf, type ScanRun, sealedDay } from '../../src/vulnerabilities/read-moves.ts';
+import type { Finding } from '../../src/vulnerabilities/sarif.ts';
 import type { Handoff, ReadTarget, TrivyReport } from '../../src/vulnerabilities/scan.ts';
 import { newKey, open, readKey, type StateRoutine, seal } from '../../src/vulnerabilities/state.ts';
 import { FILES } from './app-checkout.ts';
@@ -253,16 +253,7 @@ export async function carry(
   const { counts, bySeverity } = verdict(judged.rows, false, found);
   const run = String(RUN.id);
   const written = movesFile(list, context, run, [], counts, bySeverity);
-  const tags = new Map<string, MoveTag>();
-  for (const [index, move] of list.entries())
-    for (const each of move.results) tags.set(each, { index: index + 1, run });
-  const state = stateOf(
-    APP,
-    run,
-    judged.rows,
-    judged.judged.map((each) => ({ ...each.finding, move: tags.get(fingerprint(each.finding)) })),
-  );
-  // The state's record of each routine update, by its place in the list: what `moves.json` withholds of a lockfile's.
+  // The state's record of each routine update, by its place in the list.
   const records: StateRoutine[] = routine.map((move, i) => ({
     move: found.length + i + 1,
     name: move.name,
@@ -271,14 +262,20 @@ export async function carry(
     pins: move.pins,
     seen: new Date(NOW - 4 * 24 * 3_600_000).toISOString().replace(/\.\d+Z$/, 'Z'),
   }));
-  if (records.length) state.routine = records;
+  const day = sealedDay(written, list, [], judged.judged);
+  const state = stateOf(
+    APP,
+    run,
+    judged.rows,
+    judged.judged.map((each) => each.finding),
+    day,
+    records,
+  );
   const key = readKey(newKey());
-  const file = JSON.parse(JSON.stringify(written)) as MovesFile;
-  const read = joined(APP, RUN, file, open(seal(state, key), key, APP, run));
-  for (const move of read.moves) if (move.withheld) move.mark = markOf(key, APP, move.withheld);
+  const read = movesOf(RUN, open(seal(state, key), key, APP, run), key);
 
   // The sense.
-  const { sends, skipped } = sendsOf({ repository: APP, run: RUN, ...read }, '2026-11-15T05:30:00Z');
+  const { sends, skipped } = sendsOf(read, '2026-11-15T05:30:00Z');
 
   const owners = fileOf('.github/CODEOWNERS') ?? '';
   const out: Carried[] = [];

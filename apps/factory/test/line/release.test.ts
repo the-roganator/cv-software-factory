@@ -1653,6 +1653,7 @@ describe('Verify on the line', () => {
       },
       file: { scanned: [{ digests: [digestOf(CANARY)] }], totals: {} } as unknown as Moves['file'],
       moves: [],
+      waiting: [],
     };
   };
 

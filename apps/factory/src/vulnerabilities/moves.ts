@@ -57,6 +57,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { waitDays } from '../../../../policy/vulnerabilities.ts';
 import { APP_REPOSITORY } from '../repositories.ts';
 import { dayText, type Target, targetText } from './fixes.ts';
 import type { Kind } from './inventory.ts';
@@ -67,7 +68,7 @@ import { compareTags, compareVersions, majorOf } from './versions.ts';
 export const APP = APP_REPOSITORY;
 
 /** The shape of `moves.json`: a reader refuses a version it does not know. */
-export const MOVES_VERSION = 1;
+export const MOVES_VERSION = 2;
 
 export type Lane = 'line' | 'worker' | 'cluster' | 'issue' | 'none';
 export const LANES: Lane[] = ['line', 'worker', 'cluster', 'issue', 'none'];
@@ -98,7 +99,7 @@ export interface Judged {
    * The days the scan held its fix before it was one (deadlines.ts's `waited`): those of the release that fixes it,
    * by the worst finding that release is the fix of, or of a further release it came in with. A routine update's
    * days where it has no fix, which no move reads. None for a fix kept from an earlier scan that today's lookup did not
-   * find: this scan did not judge its wait, and its move says no days, which its reader works out as for an older file.
+   * find: this scan did not judge its wait, and its move takes the table's days by its findings (`moves`).
    */
   days: number | undefined;
 }
@@ -137,9 +138,9 @@ export interface Move {
   /**
    * The days the scan held its target before it listed the move (`heldFor`): what deadlines.ts and routine.ts held
    * the release for, taken from them and worked out nowhere else, and written with the move: whoever makes the move
-   * reads it. None where a result it clears has no days of this scan's (`Judged.days`): its reader works them out.
+   * reads it. Where a result it clears has no days of this scan's (`Judged.days`), the table's by its findings.
    */
-  days: number | undefined;
+  days: number;
   /** The results it clears, by their fingerprints (sarif.ts): never printed. */
   results: string[];
 }
@@ -286,7 +287,7 @@ export function furthest(targets: Target[]): Target | undefined {
  * each copy, held apart: the fewest of them, as the pin step is given one number, and a copy's fix that waited fewer
  * must not be refused for the other's.
  */
-export function heldFor(members: Pick<Judged, 'finding' | 'days'>[], target: Target): number | undefined {
+export function heldFor(members: Pick<Judged, 'finding' | 'days' | 'from'>[], target: Target): number {
   const text = targetText(target);
   const own = members.filter((each) => {
     const fix = each.finding.fix?.target;
@@ -297,8 +298,12 @@ export function heldFor(members: Pick<Judged, 'finding' | 'days'>[], target: Tar
   });
   // The target is one of its results' fixes, or joined from them: there is always one.
   const days = (own.length ? own : members).map((each) => each.days);
-  // A result whose fix this scan did not judge (one kept from an earlier scan) leaves the move's days to its reader.
-  return days.every((each) => each !== undefined) ? Math.min(...days) : undefined;
+  // A result whose fix this scan did not judge (one kept from an earlier scan): the table's days by the findings.
+  if (days.every((each) => each !== undefined)) return Math.min(...days);
+  return waitDays(
+    members.map((each) => each.finding.severity),
+    isMajor(target, members[0]?.from ?? ''),
+  );
 }
 
 /** A pin that is merely behind: what a routine move is made from (routine.ts finds them). */
@@ -600,11 +605,8 @@ export interface Waiting {
   until?: string | undefined;
   /** The results that move would clear, by severity. All zero for a routine update's. */
   clears: Counts;
-  /**
-   * The results that wait with them and that move would leave, by severity: those only a major clears, where the
-   * move is within the major. Written only where there is one.
-   */
-  leaves?: Counts | undefined;
+  /** The results that wait with them and that move would leave, by severity: those only a major clears. */
+  leaves: Counts;
   /** Their earliest deadline, where any has one: UTC, to the second. */
   deadline?: string | undefined;
   /** Set for a routine update's wait: no finding asks for it. */
@@ -622,7 +624,7 @@ export function publicWaiting(wait: Wait): Waiting {
     ...(wait.to ? { to: targetText(wait.to) } : {}),
     ...(wait.until === undefined ? {} : { until: dayText(wait.until) }),
     clears: wait.clears,
-    ...(total(wait.leaves) ? { leaves: wait.leaves } : {}),
+    leaves: wait.leaves,
     ...(wait.deadline === undefined ? {} : { deadline: dayText(wait.deadline) }),
     ...(wait.routine ? { routine: true as const } : {}),
   };
@@ -649,18 +651,15 @@ export interface PublicMove {
   lockfile: boolean;
   /**
    * Set for a fix that waits for Martin's bench run (`factory line bench`): a package the policy lists as benched,
-   * clearing no Critical, in lane `issue`. Optional under the same `MOVES_VERSION`, as `totals.open` is: a file with
-   * no such move reads as it did.
+   * clearing no Critical, in lane `issue`.
    */
   bench?: true | undefined;
   /**
    * The days the scan held its target before it listed the move (`Move.days`): the wait it judged the release by, from
    * the table as `main` has it (policy/vulnerabilities.ts's `WAITS`). The one word for the move's wait: the pin step
-   * holds the move to it, in the scan's run, at the review gate and on the line, and none of them works it out. Optional under the same `MOVES_VERSION`, as `bench` is: a file from a scan that
-   * predates it reads as it did, and its reader gives the move the table's days by its findings (read-moves.ts's
-   * `joined`).
+   * holds the move to it, in the scan's run, at the review gate and on the line, and none of them works it out.
    */
-  days?: number | undefined;
+  days: number;
 }
 
 /**
@@ -715,30 +714,22 @@ export interface MovesFile {
   /**
    * How many results have a fix and are not excepted, how many moves, and the moves in each lane; and the day's counts
    * the scan's log prints (`DayCounts`), plain numbers, by no package or advisory; and every open result (not excepted)
-   * by severity, as the log's line of deadlines gives them, fix or none. It is optional, under the same `MOVES_VERSION`,
-   * so a file from a scan that predates it (the app's, at an older commit of the workflow) reads as it did; a reader
-   * built before it refuses a file that has it, so the worker reads this repository's moves again once it is deployed.
-   * `routine` is how many of the moves are routine, and `routineUnread` how many pins the routine listing could not
-   * read that day (a registry that gave no answer): both are written by a scan that made a routine listing, zero
-   * included, and neither by one that made none, so a reader takes "absent" as "this scan made no routine listing",
-   * and a move no longer listed as made only where `routineUnread` is zero. Optional as `open` is.
+   * by severity, as the log's line of deadlines gives them, fix or none. `routine` is how many of the moves are
+   * routine, and `routineUnread` how many pins the routine listing could not read that day (a registry that gave no
+   * answer), absent where the scan made no routine listing: a reader takes a move no longer listed as made only where
+   * it is zero.
    */
   totals: {
     fixed: number;
     moves: number;
     lanes: Record<Lane, number>;
-    open?: Counts;
-    routine?: number;
+    open: Counts;
+    routine: number;
     routineUnread?: number;
   } & DayCounts;
   moves: PublicMove[];
-  /**
-   * Each pin with somewhere to go and no move today, and why (`Waiting`). Optional under the same `MOVES_VERSION`, as
-   * `totals.open` is, and by the rule `totals.routine` keeps: written by every scan that judges what waits, an empty
-   * list included, and by none that predates it, so a reader takes "absent" as "this scan does not say what waits",
-   * and reads its moves as it did; and a pin no move lists as moved or fixed only where none here names it.
-   */
-  waiting?: Waiting[];
+  /** Each pin with somewhere to go and no move today, and why (`Waiting`): a pin no move lists is moved only where none here names it. */
+  waiting: Waiting[];
   /** Every image the scan read, in order of pin and reference. */
   scanned: ScannedImage[];
 }
@@ -772,11 +763,11 @@ export function movesFile(
   run?: string,
   scanned: ScannedImage[] = [],
   day: DayCounts = NO_COUNTS,
-  open?: Counts,
+  open: Counts = zero(),
   /** The day's routine listing, where the scan made one: how many pins it could not read. */
   listing?: { unread: number },
-  /** The day's pins that wait (`waiting`), from a scan that judged them: none is an empty list. */
-  waits?: Wait[],
+  /** The day's pins that wait (`waiting`). */
+  waits: Wait[] = [],
 ): MovesFile {
   const lanes = Object.fromEntries(LANES.map((lane) => [lane, list.filter((m) => m.lane === lane).length])) as Record<
     Lane,
@@ -793,13 +784,13 @@ export function movesFile(
       fixed,
       moves: list.length,
       lanes,
-      ...(open ? { open: { ...open } } : {}),
-      ...(listing || routine ? { routine } : {}),
+      open: { ...open },
+      routine,
       ...(listing ? { routineUnread: listing.unread } : {}),
       ...day,
     },
     moves: list.map(publicMove),
-    ...(waits ? { waiting: waits.map(publicWaiting) } : {}),
+    waiting: waits.map(publicWaiting),
     scanned: [...scanned].sort(
       (a, b) => order(a.pin.file, b.pin.file) || a.pin.line - b.pin.line || order(a.image, b.image),
     ),
@@ -830,7 +821,7 @@ export function table(file: MovesFile): string[] {
         `| ${move.name} | ${move.from || '–'} | ${move.to || '–'} | ${short(move.clears)} | ${short(move.leaves)} | ${move.newToday} | ${move.deadline ?? '–'} | ${move.lane} |`,
       );
   }
-  if (file.waiting?.length) {
+  if (file.waiting.length) {
     lines.push('', `Waiting: ${file.waiting.length} with somewhere to go and no move today.`, '');
     for (const each of file.waiting) lines.push(`- ${waitingLine(each)}`);
   }
@@ -839,7 +830,7 @@ export function table(file: MovesFile): string[] {
 
 /** One pin that waits, in a line: what it is, why it has no move, and what waits with it. */
 export function waitingLine(each: Waiting): string {
-  const left = each.leaves && total(each.leaves) ? `, leaving ${short(each.leaves)} for a major` : '';
+  const left = total(each.leaves) ? `, leaving ${short(each.leaves)} for a major` : '';
   const what = each.routine ? 'a routine update' : `a fix of ${short(each.clears)}${left}`;
   const due = each.deadline ? `, due ${each.deadline}` : '';
   return each.why === 'content'

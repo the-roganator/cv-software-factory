@@ -35,7 +35,7 @@ import { firstFixed } from '../../src/vulnerabilities/kinds/package.ts';
 import { miseRange, miseTools, toolOf } from '../../src/vulnerabilities/kinds/tool.ts';
 import { fewer, type Worth } from '../../src/vulnerabilities/kinds/worth.ts';
 import { type Judged, moves, movesFile, publicWaiting, waiting } from '../../src/vulnerabilities/moves.ts';
-import { joined, readMovesFile, type ScanRun } from '../../src/vulnerabilities/read-moves.ts';
+import { movesOf, type ScanRun, sealedDay } from '../../src/vulnerabilities/read-moves.ts';
 import { releasedAt } from '../../src/vulnerabilities/registry.ts';
 import { alertKey, type Finding, fingerprint, merge, messageOf, sarif } from '../../src/vulnerabilities/sarif.ts';
 import {
@@ -250,13 +250,14 @@ async function judge(world: World, now = NOW) {
     (line) => lines.push(line),
     world.policy ?? UNWAITED,
   );
-  /** The state this run would keep, as run 1's. */
+  /** The state this run would keep, as run 1's: its findings, and a day of no moves. */
   const kept = () =>
     stateOf(
       REPOSITORY,
       '1',
       rows,
       judged.map((each) => each.finding),
+      sealedDay(movesFile([], { repository: REPOSITORY, now }), [], [], []),
       [],
       waits,
     );
@@ -1783,7 +1784,7 @@ describe('the clock, from the state the last scan kept', () => {
     expect(alone.rows[0]?.due).toBe(fromAlerts.rows[0]?.due);
   });
 
-  it('keeps each finding’s place in its move, and none for one excepted or with no fix', () => {
+  it('keeps each finding’s fix, and none for one with no fix', () => {
     const fix = { target: { kind: 'version', versions: ['1.0.1'] } as Target, day: at('2026-11-03T00:00:00Z') };
     const row = (finding: Finding) => ({
       finding,
@@ -1798,7 +1799,15 @@ describe('the clock, from the state the last scan kept', () => {
       npm({ package: 'example-b', fix }),
       npm({ package: 'example-c', fixed: undefined }),
     ];
-    expect(stateOf(REPOSITORY, '1', findings.map(row), findings).findings).toEqual([
+    expect(
+      stateOf(
+        REPOSITORY,
+        '1',
+        findings.map(row),
+        findings,
+        sealedDay(movesFile([], { repository: REPOSITORY, now: NOW }), [], [], []),
+      ).findings,
+    ).toEqual([
       {
         advisory: 'CVE-2099-20001',
         package: 'example-a',
@@ -1811,7 +1820,6 @@ describe('the clock, from the state the last scan kept', () => {
         fixed: '1.0.1',
         seen: '2026-10-01T00:00:00Z',
         fix: { target: 'version 1.0.1', day: '2026-11-03T00:00:00Z' },
-        move: 2,
         item: 'lockfile pnpm-lock.yaml',
         listed: 'pnpm-lock.yaml',
         label: 'pnpm-lock.yaml',
@@ -2800,10 +2808,6 @@ describe('the day’s counts, in moves.json’s totals', () => {
     const { counts } = verdict(rows);
     expect(counts).toMatchObject({ excepted: 1, noFix: 1, overdue: 1, dueWithinDay: 0 });
   });
-
-  it('writes no open count by severity when it is not given one', () => {
-    expect(movesFile([], { repository: REPOSITORY, now: NOW }).totals).not.toHaveProperty('open');
-  });
 });
 
 describe('a renamed item’s clock, read from the alerts', () => {
@@ -2939,7 +2943,9 @@ describe('an image the registry did not serve', () => {
       excepted: file.excepted,
       keys: tagged.map(alertKey),
       moves: JSON.stringify(movesFile(list, context(now), '1'), null, 2),
-      state: JSON.stringify(stateOf(REPOSITORY, '1', day.rows, tagged)),
+      state: JSON.stringify(
+        stateOf(REPOSITORY, '1', day.rows, tagged, sealedDay(movesFile(list, context(now), '1'), list, [], day.judged)),
+      ),
     };
   };
 
@@ -3044,16 +3050,6 @@ describe('an image the registry did not serve', () => {
     await expect(
       judge({ ...unread, alerts: [alertOf(unfixed, '2026-11-01T00:00:00Z', { state: 'dismissed' })] }, NOW + DAY),
     ).rejects.toThrow(NotCarried);
-    // A state written before the scan kept what carries a finding.
-    const before: State = {
-      ...state,
-      findings: state.findings.map(
-        ({ item: _i, listed: _l, label: _b, publisher: _p, score: _s, path: _a, title: _t, url: _u, ...each }) => each,
-      ),
-    };
-    await expect(judge({ ...unread, state: before }, NOW + DAY)).rejects.toThrow(
-      /The state run 1 kept holds its findings without what carries them/,
-    );
     // The pin moved since the last run: what that run found in one image is not what is in the next.
     const moved = { ...redis, label: NEWER, image: NEWER, name: NEWER, unread: WHY };
     await expect(judge({ ...unread, targets: [LOCKFILE, moved, IMAGE], state }, NOW + DAY)).rejects.toThrow(
@@ -3286,24 +3282,15 @@ describe('a day’s moves.json', () => {
       const { counts, bySeverity } = verdict(rows, false, list);
       return movesFile(list, context, '19234567890', [], counts, bySeverity, undefined, waiting(judged, held));
     };
-    // With nothing waiting the list is there and empty, and the rest of the file is the recorded one.
-    const { waiting: none, ...rest } = await written();
-    expect(none).toEqual([]);
-    expect(`${JSON.stringify(rest, null, 2)}\n`).toBe(recorded);
-    // The state names each waiting result's place in that list, and none for a result that does not wait.
-    const first = await day({ policy });
-    const places = first.judged.map((_, index) => (first.held[index] ? 7 : undefined));
-    const findings = first.judged.map((each) => each.finding);
-    const state = stateOf(REPOSITORY, '1', first.rows, findings, [], [], places);
-    expect(state.findings.map((each) => each.waiting)).toEqual([undefined, 7, 7, undefined, undefined]);
-    const key = Buffer.alloc(32, 7);
-    expect(open(seal(state, key), key, REPOSITORY, '1').findings.map((each) => each.waiting)).toEqual(
-      state.findings.map((each) => each.waiting),
-    );
+    // With nothing waiting the list is there and empty, and the file is the recorded one.
+    const none = await written();
+    expect(none.waiting).toEqual([]);
+    expect(`${JSON.stringify(none, null, 2)}\n`).toBe(recorded);
     // Under the policy's day for content, with no state: the image's fix and the chart's wait, and are no moves.
     const file = await written({ policy });
     expect(file.moves.map((move) => move.name)).toEqual(['k3s', 'a package in `pnpm-lock.yaml`']);
-    const high = { CRITICAL: 0, HIGH: 1, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
+    const zero = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
+    const high = { ...zero, HIGH: 1 };
     expect(file.waiting).toEqual([
       {
         name: 'example',
@@ -3315,6 +3302,7 @@ describe('a day’s moves.json', () => {
         // A major that clears no Critical: fourteen days.
         until: '2026-11-24T02:30:00Z',
         clears: high,
+        leaves: zero,
       },
       {
         name: 'node',
@@ -3326,57 +3314,24 @@ describe('a day’s moves.json', () => {
         // A High: three.
         until: '2026-11-13T02:30:00Z',
         clears: high,
+        leaves: zero,
       },
     ]);
-    // The state the scan seals bears that list out, as the GitHub worker reads the two (scanning.ts's `joined`): each
-    // result's place, and for each pin the target a result of it waits for and that target's day.
-    const order = waiting(first.judged, first.held);
-    const at = new Map(order.flatMap((each, index) => each.results.map((result) => [result, index + 1] as const)));
-    const tags = new Map(
-      moves(first.judged, context).flatMap((move, index) =>
-        move.results.map((result) => [result, { index: index + 1, run: '19234567890' }] as const),
-      ),
-    );
-    const sealed = stateOf(
-      REPOSITORY,
-      '19234567890',
-      first.rows,
-      first.judged.map((each) => ({ ...each.finding, move: tags.get(fingerprint(each.finding)) })),
-      [],
-      first.waits,
-      first.judged.map((each) => at.get(fingerprint(each.finding))),
-    );
-    const run = { id: 19234567890 } as ScanRun;
-    const again = () => JSON.parse(JSON.stringify(file)) as typeof file;
-    expect(joined(REPOSITORY, run, again(), sealed).waiting?.map((each) => each.findings.length)).toEqual([1, 1]);
-    // And no other target, and no other day.
-    const [chart, image] = file.waiting ?? [];
-    const moved = { ...again(), waiting: [{ ...chart, to: 'chart example 14.3.2 (a major)' }, image] } as typeof file;
-    expect(() => joined(REPOSITORY, run, moved, sealed)).toThrow(/place 1 waits for a target, or until a day/);
-    const later = { ...again(), waiting: [chart, { ...image, until: '2026-11-12T02:30:00Z' }] } as typeof file;
-    expect(() => joined(REPOSITORY, run, later, sealed)).toThrow(/place 2 waits for a target, or until a day/);
   });
 
   it('writes each move’s days, those the scan held its target for, which a reader takes as written', async () => {
     const run = { id: 19234567890 } as ScanRun;
-    /** A day's moves, its file, and the file's days as a reader gives them with the state the scan seals. */
+    const key = Buffer.alloc(32, 7);
+    /** A day's moves, its file, and the days a reader gives them from the state the scan seals. */
     const written = async (over: Partial<World> = {}) => {
       const { judged, rows } = await day(over);
       const list = moves(judged, context);
       const { counts, bySeverity } = verdict(rows, false, list);
       const file = movesFile(list, context, '19234567890', [], counts, bySeverity);
-      const tags = new Map(
-        list.flatMap((move, index) =>
-          move.results.map((result) => [result, { index: index + 1, run: '19234567890' }] as const),
-        ),
-      );
-      const sealed = stateOf(
-        REPOSITORY,
-        '19234567890',
-        rows,
-        judged.map((each) => ({ ...each.finding, move: tags.get(fingerprint(each.finding)) })),
-      );
-      const read = (given: typeof file) => joined(REPOSITORY, run, given, sealed).moves.map((move) => move.days);
+      const findings = judged.map((each) => each.finding);
+      const sealed = stateOf(REPOSITORY, '19234567890', rows, findings, sealedDay(file, list, [], judged));
+      const read = () =>
+        movesOf(run, open(seal(sealed, key), key, REPOSITORY, '19234567890'), key).moves.map((move) => move.days);
       return { list, file, read };
     };
     // The recorded day is judged by a table with no waits: the scan held nothing, and each move says so, read as written.
@@ -3387,7 +3342,7 @@ describe('a day’s moves.json', () => {
       ['example-a', 0],
       ['node', 0],
     ]);
-    expect(unwaited.read(unwaited.file)).toEqual([0, 0, 0, 0]);
+    expect(unwaited.read()).toEqual([0, 0, 0, 0]);
     // By the policy's table, a release and a package that have waited are held a High's three days; the image and
     // the chart, whose content the scan first sees today, are no move yet.
     const held = await written({ policy });
@@ -3396,13 +3351,10 @@ describe('a day’s moves.json', () => {
       ['example-a', 3],
     ]);
     expect(held.file.moves.map((move) => move.days)).toEqual([3, 3]);
-    expect(held.read(held.file)).toEqual([3, 3]);
-    // A file from before the scan wrote them: here the reader's rule over the state's findings gives the same days.
-    const dayless = { ...held.file, moves: held.file.moves.map(({ days: _, ...move }) => move) };
-    expect(held.read(dayless)).toEqual([3, 3]);
+    expect(held.read()).toEqual([3, 3]);
     // The days follow the table the scan judged by, and a reader works none out where they are written.
     const other = await written({ policy: { ...policy, WAITS: { ...policy.WAITS, high: 2 } } });
-    expect(other.read(other.file)).toEqual([2, 2]);
+    expect(other.read()).toEqual([2, 2]);
   });
 
   it('marks a chart’s later major a major whether or not its pinned version is written with a v', async () => {
@@ -3968,7 +3920,7 @@ describe('the waits, on the table as it is', () => {
       ]);
     });
 
-    it('writes a file and a state their strict readers take: `readMovesFile`, `open` and `joined`', async () => {
+    it('writes a state its strict reader takes, and a reader acts on what waits from it alone', async () => {
       const world = toolWorld({ severity: 'HIGH' }, [{ version: '12.17.0', published: '2026-11-09T00:00:00Z' }]);
       const { judged, rows, held, waits } = await judge({ ...world, policy });
       const context = { repository: REPOSITORY, app: false, now: NOW };
@@ -3976,23 +3928,19 @@ describe('the waits, on the table as it is', () => {
       const waitingList = waiting(judged, held);
       const { counts, bySeverity } = verdict(rows, false, list);
       const file = movesFile(list, context, '19234567890', [], counts, bySeverity, undefined, waitingList);
-      const read = readMovesFile(JSON.parse(JSON.stringify(file)));
-      if (!('file' in read)) throw new Error(`moves.json is refused at ${read.wrong.join(', ')}`);
-      expect(read.file.waiting?.map((each) => each.to)).toEqual(['tool pnpm 12.17.0']);
-      const places = judged.map((_, index) => (held[index] ? 1 : undefined));
       const state = stateOf(
         REPOSITORY,
         '19234567890',
         rows,
         judged.map((each) => each.finding),
+        sealedDay(file, list, waitingList, judged),
         [],
         waits,
-        places,
       );
       const key = Buffer.alloc(32, 7);
       const opened = open(seal(state, key), key, REPOSITORY, '19234567890');
-      const run = { id: 19234567890 } as ScanRun;
-      expect(joined(REPOSITORY, run, read.file, opened).waiting?.map((each) => each.findings.length)).toEqual([1]);
+      const read = movesOf({ id: 19234567890 } as ScanRun, opened, key);
+      expect(read.waiting.map((each) => [each.to, each.findings.length])).toEqual([['tool pnpm 12.17.0', 1]]);
     });
   });
 });

@@ -28,7 +28,8 @@ import {
   writtenVersion,
 } from '../../src/line/moves.ts';
 import { Queue } from '../../src/line/queue.ts';
-import { joined, type ScanRun } from '../../src/vulnerabilities/read-moves.ts';
+import { movesOf, type ScanRun } from '../../src/vulnerabilities/read-moves.ts';
+import { newKey, readKey } from '../../src/vulnerabilities/state.ts';
 import { MAIN } from './fakes.ts';
 import {
   AGENTS,
@@ -1531,7 +1532,7 @@ describe('a move’s ticket as triage now rates and reopens it', () => {
       updatedAt: '2026-11-10T06:20:00Z',
       url: `https://github.com/${REPO}/actions/runs/42000000001`,
     };
-    const read = { repository: REPO, run, ...joined(REPO, run, fixture('moves.json'), fixture('state.json')) };
+    const read = movesOf(run, fixture('state.json'), readKey(newKey()));
     const scans = { moves: async () => read, carries: async () => false };
     const workItem = await moveTicket(signal('2.0.1'));
     await released(workItem);

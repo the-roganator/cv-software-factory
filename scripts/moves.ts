@@ -9,8 +9,8 @@
  *     node scripts/moves.ts --print [--as-app] <owner/name> <number> # by hand, with SCAN_STATE_KEY
  *
  * The moves are those the pull request's description names (github/made.ts's `namedMark`), of the newest finished run
- * of `vulnerabilities.yml` on `main` that kept them, whatever run it names (state.ts's `latest`): its `moves.json`
- * joined with the state it sealed (read-moves.ts's `joined`), so a lockfile's move has its package and its mark. The
+ * of `vulnerabilities.yml` on `main` that kept a state, whatever run it names (state.ts's `latest`): the day's moves
+ * as that state seals them (read-moves.ts's `movesOf`), so a lockfile's move has its package and its mark. The
  * description picks moves; what each is comes from that scan alone (`scanMoves`). The key comes from SCAN_STATE_KEY,
  * which review.yml takes from the `scan-state` environment only main may use; it is read once and taken out of the
  * environment before anything this imports is evaluated (scripts/scan-key.ts), and the job's token (GH_TOKEN) with it,
@@ -44,7 +44,7 @@ import { join } from 'node:path';
 import { askedIn, MADE_ARTIFACT, MADE_FILE, namedBy, openMade } from '../apps/factory/src/github/made.ts';
 import { APP_REPOSITORY } from '../apps/factory/src/repositories.ts';
 import type { MovesFile } from '../apps/factory/src/vulnerabilities/moves.ts';
-import * as readMoves from '../apps/factory/src/vulnerabilities/read-moves.ts';
+import { movesOf } from '../apps/factory/src/vulnerabilities/read-moves.ts';
 import {
   keptBy,
   latest,
@@ -67,27 +67,24 @@ import { SCAN_KEY, SCAN_TOKEN } from './scan-key.ts';
 export const MOVES_MS = 12 * 60_000;
 const STARTED = Date.now();
 
-/** The most `moves.json` may hold. */
-const MAX_MOVES_BYTES = 8 * 1024 * 1024;
-
 const cause = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).split('\n')[0]?.slice(0, 200) ?? '';
 
 /** The scan's moves of a repository, and what the gate makes them as of: see the module's comment. */
 export interface ScanDay {
   moves: ScanMove[];
-  /** When the scan judged them (`moves.json`'s `judged`), in milliseconds. */
+  /** When the scan judged them (the state's `judged`), in milliseconds. */
   judged: number;
   /** The digest each tag of an image was found at by the scan's step, by `askedKey`: none where it made no move. */
   asked: Map<string, string>;
-  /** The images the scan read, each at its pin (`moves.json`'s `scanned`): what an image's move is from. */
+  /** The images the scan read, each at its pin (the state's `scanned`): what an image's move is from. */
   scanned?: MovesFile['scanned'] | undefined;
 }
 
 /**
  * Why a scan is no judgement by its time, as a wait says it, or nothing while it is one: judged longer ago than
- * `SCAN_MAX_AGE_HOURS`, at no time the gate can read, or at a time still to come. `moves.json` says when it was
- * judged, and the scan's seal does not hold that time: one that names a day to come would never grow old.
+ * `SCAN_MAX_AGE_HOURS`, at no time the gate can read, or at a time still to come: one that names a day to come would
+ * never grow old.
  */
 export function tooOld(judged: number, now = Date.now()): string | undefined {
   const next = "the next scan's moves settle it";
@@ -148,24 +145,15 @@ export async function scanMoves(
 ): Promise<ScanDay> {
   if (!keyText) throw new Error(`the move job holds no ${STATE_KEY} to read the scan's state with`);
   const key = readKey(keyText);
-  const kept = await latest(api, repo, 'main', undefined, 'moves');
-  if (!kept) throw new Error(`no finished scan of main in ${repo} kept its moves`);
-  // The state that run sealed, and no other: the newest before the next run's id is that run's, if it kept one.
-  const sealed = await latest(api, repo, 'main', String(BigInt(kept.run) + 1n), 'state');
-  if (sealed?.run !== kept.run) throw new Error(`run ${kept.run} of the scan kept its moves and no state`);
-  const bytes = zipEntry(kept.archive, readMoves.MOVES_FILE, MAX_MOVES_BYTES);
-  if (!bytes) throw new Error(`run ${kept.run}'s moves hold no ${readMoves.MOVES_FILE}`);
-  const id = Number(kept.run);
-  const at: readMoves.ScanRun = { id, event: '', conclusion: null, headSha: '', updatedAt: '', url: '' };
-  const file = readMoves.movesFileOf(repo, at, bytes);
-  const { moves } = readMoves.joined(repo, at, file, openKept(sealed, key, repo));
-  const marked = (move: ScanMove) =>
-    move.withheld ? { ...move, mark: readMoves.markOf(key, repo, move.withheld) } : move;
+  const kept = await latest(api, repo, 'main');
+  if (!kept) throw new Error(`no finished scan of main in ${repo} kept a state`);
+  const state = openKept(kept, key, repo);
+  const at = { id: Number(kept.run), event: '', conclusion: null, headSha: '', updatedAt: '', url: '' };
   return {
-    moves: moves.map(marked),
-    judged: Date.parse(file.judged),
+    moves: movesOf(at, state, key).moves,
+    judged: Date.parse(state.day.judged),
     asked: await askedOf(api, repo, kept.run, key),
-    scanned: file.scanned,
+    scanned: state.day.scanned,
   };
 }
 

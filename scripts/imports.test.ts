@@ -268,7 +268,7 @@ describe('the review gate’s scripts load Node’s own modules and this reposit
     const run = (...args: string[]) =>
       spawnSync(process.execPath, args, { cwd: copy, env: { PATH: process.env.PATH }, encoding: 'utf-8' });
     const pins = run('scripts/pins.ts');
-    expect(pins.stderr).toBe('Usage: node scripts/pins.ts <moves.json> <state.sealed> <checkout> <out>\n');
+    expect(pins.stderr).toBe('Usage: node scripts/pins.ts <state.sealed> <checkout> <out>\n');
     expect(pins.status).toBe(2);
     const moves = run('scripts/moves.ts', '--print');
     expect(moves.stderr).toContain('usage: review-gate.ts --print [--as-app] <owner/name> <number>');

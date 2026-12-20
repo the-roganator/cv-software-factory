@@ -14,7 +14,7 @@
  *
  * Both make it as of one time and with one set of the registries' answers, so a move made later is the same move:
  *
- * - **As of the scan** (`Derivation.asOf`, `moves.json`'s `judged`): pnpm takes no release that had not waited a
+ * - **As of the scan** (`Derivation.asOf`, the day's `judged`): pnpm takes no release that had not waited a
  *   routine update's days by then, whenever it runs, but what the lockfile already holds and a fix's own release on a
  *   shorter lane (`pnpmAsOf`, `ownExclusions`); and the step's clock, by which a Node release or a tool's has waited
  *   its move's days (`moveNode`, `moveTool`), reads it too. `mise.toml`'s `minimum_release_age` is `mise upgrade`'s
@@ -116,7 +116,7 @@ export interface Derivation {
   pnpm?: string;
   /** The job's read-only token, for GitHub's API alone (`githubGet`); none, and its requests go without one. */
   token?: string | undefined;
-  /** The time it is made as of, in milliseconds: the scan's (`moves.json`'s `judged`). Not given, when it starts. */
+  /** The time it is made as of, in milliseconds: the scan's (the day's `judged`). Not given, when it starts. */
   asOf?: number | undefined;
   /**
    * The digest each tag of an image was found at, by `askedKey`: a tag it holds is answered from it, and one it does

@@ -110,6 +110,7 @@ import {
   type ScannedImage,
   waiting,
 } from './moves.ts';
+import { type SealedDay, sealedDay } from './read-moves.ts';
 import { DIGEST, hasRegistry, repositoryOf, splitReference } from './reference.ts';
 import { nodeInImage, PinsRefused, releasedAt } from './registry.ts';
 import { type Listing, recorded, routine, summary as routineSummary } from './routine.ts';
@@ -586,11 +587,6 @@ export function carried(
   const unread: Unread[] = [];
   for (const target of targets) {
     const name = targetName(target);
-    const place = itemKey({ file: target.file, repository: itemOf(target.label) });
-    if (state.findings.some((each) => each.item === undefined && itemKey(each) === place))
-      throw new NotCarried(
-        `Image not read: ${name}. The state run ${state.run} kept holds its findings without what carries them, as a state written before the scan kept that does`,
-      );
     const own = state.findings.filter((each) => each.item === target.key);
     if (own.some((each) => !listed.get(target.key)?.has(reference(each.label))))
       throw new NotCarried(
@@ -1521,16 +1517,15 @@ export function rewrite(file: Sarif, excepted: Record<string, string>, findings:
   return { file, excepted: keys };
 }
 
-/** The state a run keeps: each result as it was judged, with its day, its fix and its move's place. */
+/** The state a run keeps: each result as it was judged, with its day and its fix, and the day's moves whole. */
 export function stateOf(
   repository: string,
   run: string,
   rows: Row[],
   findings: Finding[],
+  day: SealedDay,
   routine: StateRoutine[] = [],
   waits: (StateWait[] | undefined)[] = [],
-  /** Each result's pin's place in the run's `waiting`, from 1, where it waits there. */
-  waiting: (number | undefined)[] = [],
 ): State {
   return {
     version: STATE_VERSION,
@@ -1549,8 +1544,6 @@ export function stateOf(
       // Its own day, where its place's is an older result's: the place's day is the earliest of those it still has.
       seen: dayText(rows[index]?.own ?? rows[index]?.seen ?? Number.NaN),
       ...(finding.fix ? { fix: fixOf(finding.fix) } : {}),
-      ...(finding.fix && finding.move ? { move: finding.move.index } : {}),
-      ...(waiting[index] !== undefined && !(finding.fix && finding.move) ? { waiting: waiting[index] } : {}),
       ...(waits[index]?.length ? { waits: waits[index] } : {}),
       // The rest of it, which makes the same result again on a run that cannot pull its image (`carried`).
       item: finding.item,
@@ -1562,8 +1555,8 @@ export function stateOf(
       ...(finding.title === undefined ? {} : { title: finding.title }),
       ...(finding.url === undefined ? {} : { url: finding.url }),
     })),
-    // The day's routine listing, on a day that has one: a state with none has no word of it.
-    ...(routine.length ? { routine } : {}),
+    routine,
+    day,
   };
 }
 
@@ -1813,13 +1806,12 @@ export async function main(args: string[]): Promise<number> {
     );
     // The state the next scan and the worker read, sealed: what was judged, as it is uploaded.
     if (keeps) {
+      const day = sealedDay(file, list, waits, judged.judged);
       const routines = recorded(listing.records, list);
-      const places = new Map(waits.flatMap((each, at) => each.results.map((result) => [result, at + 1] as const)));
-      const waitingAt = judged.judged.map((each) => places.get(fingerprint(each.finding)));
-      const state = stateOf(handoff.repository, keeps.run, judged.rows, findings, routines, judged.waits, waitingAt);
+      const state = stateOf(handoff.repository, keeps.run, judged.rows, findings, day, routines, judged.waits);
       writeFileSync(join(dir, STATE_FILE), seal(state, keeps.key));
       console.log(
-        `State kept for the next run: ${state.findings.length} findings${state.routine ? ` and ${state.routine.length} releases a pin is behind` : ''}, sealed.`,
+        `State kept for the next run: ${state.findings.length} findings, ${state.routine.length} releases a pin is behind and the day's ${list.length} moves, sealed.`,
       );
     }
   }

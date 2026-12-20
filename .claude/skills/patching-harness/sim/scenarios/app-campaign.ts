@@ -81,6 +81,11 @@ export interface AppRunOptions {
   world?: string;
   say?: (line: string) => void;
   root?: string;
+  /**
+   * What a test's own set-up changes in the world, before the reset: the world is recorded for the shared baseline, and
+   * a set-up beyond it may stand on what that recording does not hold (33a's advisory at the staged version).
+   */
+  stage?: (world: World) => void;
 }
 
 /** Runs an app's test, and those beside it, to their verdicts. The caller stops `simulation` after. */
@@ -130,6 +135,7 @@ export async function runApp(options: AppRunOptions): Promise<CampaignResult> {
     ...(options.checks ? { checks: options.checks } : {}),
   });
   try {
+    options.stage?.(joining.joined().world);
     return await course(options, {
       only,
       tests,
@@ -410,6 +416,13 @@ async function course(options: AppRunOptions, c: Course): Promise<CampaignResult
     joined,
   };
   keep(result);
+  // Each scan's moves.json beside the run's state, as the harness keeps `scan1/` and `scan2/`.
+  for (const [name, scan] of Object.entries({ scan0: state.scan0, scan1: state.scan1, scan2: state.scan2 })) {
+    const text = scan && joined.artifactText(APP, scan.id, 'moves', 'moves.json');
+    if (!text) continue;
+    mkdirSync(join(result.folder, name), { recursive: true });
+    writeFileSync(join(result.folder, name, 'moves.json'), text);
+  }
   return result;
 }
 

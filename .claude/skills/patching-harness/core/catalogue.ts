@@ -398,7 +398,7 @@ export const TESTS: Test[] = [
     staged: '33',
     deployed: { kind: 'app-deploy' },
     proof: 'both',
-    simulated: THE_LINE,
+    simulated: `${THE_LINE}; and the world, recorded for the shared baseline, holds the package's advisory at 1.14.4 alone, so the scenario stages it at 1.13.5 too, as the advisory's fixes in 1.13.6 and 1.14.5 have it`,
   },
   {
     id: '9',

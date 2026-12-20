@@ -392,7 +392,7 @@ function worldPort(world: World): OrchestratorWorld {
             type: 'node-pkg',
             packages: image.packages
               .filter((p) => p.purl.startsWith('pkg:npm/'))
-              .map((p) => ({ name: p.name, version: p.version, path: `app/node_modules/${p.name}/package.json` })),
+              .map((p) => ({ name: p.name, version: p.version, path: installedAt(p.name, p.version) })),
           },
         ],
       };
@@ -414,6 +414,14 @@ function worldPort(world: World): OrchestratorWorld {
     },
   };
 }
+
+/**
+ * Where an image of ours holds a package, as pnpm installs it into the image's `node_modules`: in its own folder of the
+ * virtual store, by name and version, so two versions of one package (a direct and an indirect one) are two packages,
+ * as the image the real build makes has them, and neither hides the other.
+ */
+export const installedAt = (name: string, version: string) =>
+  `app/node_modules/.pnpm/${name.replace('/', '+')}@${version}/node_modules/${name}/package.json`;
 
 /** Where Node's own builds name their release, in the binary: `process.release`'s URL. */
 const RELEASE_URL = /https:\/\/nodejs\.org\/download\/release\/v(\d+\.\d+\.\d+)\//;

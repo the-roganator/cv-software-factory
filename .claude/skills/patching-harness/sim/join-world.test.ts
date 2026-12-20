@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { actionCommit, actionPins, nodeInLayers } from './join.ts';
+import { actionCommit, actionPins, installedAt, nodeInLayers } from './join.ts';
 import { World } from './world/world.ts';
 
 describe("the Node in a base image's layers", () => {
@@ -50,5 +50,14 @@ describe("the third-party actions' commits", () => {
     expect(commit.parents[0]?.sha).toMatch(/^[0-9a-f]{40}$/);
     expect(commit.parents[0]?.sha).not.toBe(checkout);
     expect(actionCommit('actions/checkout', checkout)).toEqual(commit);
+  });
+});
+
+describe("an image of ours's packages", () => {
+  it('holds two versions of one package at two paths, as pnpm installs them', () => {
+    expect(installedAt('@grpc/grpc-js', '1.13.5')).toBe(
+      'app/node_modules/.pnpm/@grpc+grpc-js@1.13.5/node_modules/@grpc/grpc-js/package.json',
+    );
+    expect(installedAt('@grpc/grpc-js', '1.14.6')).not.toBe(installedAt('@grpc/grpc-js', '1.13.5'));
   });
 });

@@ -77,7 +77,7 @@ function live(asked: string[] = [], required: string[] = REQUIRED): Reads {
     },
     moves: async (repo) => {
       asked.push(`moves ${repo}`);
-      return { repository: repo, run: SCAN_RUN, file: null, moves: [] };
+      return { repository: repo, run: SCAN_RUN, file: null, moves: [], waiting: [] };
     },
     dependencyPulls: async (repo) => {
       asked.push(`dependencyPulls ${repo}`);
@@ -142,7 +142,7 @@ describe('a dry run’s reads', () => {
   it('read the scan’s moves and Dependabot’s pull requests as a live worker does', async () => {
     const asked: string[] = [];
     const { reads } = await dryRun(asked);
-    expect(await reads.moves(REPO)).toEqual({ repository: REPO, run: SCAN_RUN, file: null, moves: [] });
+    expect(await reads.moves(REPO)).toEqual({ repository: REPO, run: SCAN_RUN, file: null, moves: [], waiting: [] });
     expect(await reads.dependencyPulls(REPO)).toEqual([]);
     expect(await reads.sessionPulls(REPO)).toEqual([]);
     expect(asked).toEqual([`moves ${REPO}`, `dependencyPulls ${REPO}`, `sessionPulls ${REPO}`]);

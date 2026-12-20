@@ -3,6 +3,7 @@ import { listenLocal } from '@software-factory/testing';
 import { describe, expect, it } from 'vitest';
 import type { Target } from '../../src/vulnerabilities/fixes.ts';
 import {
+  bound,
   contentWaits,
   latest,
   MAX_SEALED_BYTES,
@@ -16,6 +17,7 @@ import {
   StateError,
   type StateWait,
   seal,
+  sealJson,
   settle,
   sightings,
   WAITING,
@@ -26,8 +28,9 @@ import { zipOf } from './zip-of.ts';
 const REPOSITORY = 'the-roganator/cv-software-factory';
 const KEY = readKey(newKey());
 
+const ZERO = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
 const STATE: State = {
-  version: 1,
+  version: 2,
   repository: REPOSITORY,
   run: '19234567890',
   findings: [
@@ -43,7 +46,8 @@ const STATE: State = {
       fixed: '1.0.1',
       seen: '2026-10-01T00:00:00Z',
       fix: { target: 'version 1.0.1', day: '2026-11-03T00:00:00Z' },
-      move: 1,
+      item: 'lockfile pnpm-lock.yaml',
+      label: 'pnpm-lock.yaml',
     },
     {
       advisory: 'CVE-2099-20002',
@@ -55,16 +59,79 @@ const STATE: State = {
       type: 'debian',
       severity: 'LOW',
       seen: '2026-11-10T04:30:00Z',
+      item: 'dockerfile .devcontainer/Dockerfile',
+      label: 'node:24.22.1-trixie-slim',
     },
   ],
+  routine: [],
+  // The day's one move: the lockfile's, which clears the first finding.
+  day: {
+    judged: '2026-11-10T04:30:00Z',
+    totals: {
+      fixed: 1,
+      moves: 1,
+      noFix: 1,
+      excepted: 0,
+      overdue: 0,
+      dueWithinDay: 0,
+      newHighWithFix: 0,
+      newHighWithoutFix: 0,
+      open: { ...ZERO, HIGH: 1, LOW: 1 },
+      routine: 0,
+      lanes: { line: 1, worker: 0, cluster: 0, issue: 0, none: 0 },
+    },
+    moves: [
+      {
+        repository: REPOSITORY,
+        name: 'a package in `pnpm-lock.yaml`',
+        pins: [{ file: 'pnpm-lock.yaml', line: 0 }],
+        from: '',
+        to: '',
+        major: false,
+        clears: { ...ZERO, HIGH: 1 },
+        leaves: ZERO,
+        deadline: '2026-11-06T00:00:00Z',
+        newToday: 0,
+        lane: 'line',
+        lockfile: true,
+        days: 3,
+        withheld: {
+          package: 'example-a',
+          from: '1.0.0',
+          to: 'version 1.0.1',
+          pins: [{ file: 'pnpm-lock.yaml', line: 120 }],
+        },
+        findings: [
+          {
+            advisory: 'CVE-2099-20001',
+            severity: 'HIGH',
+            type: 'pnpm',
+            package: 'example-a',
+            installed: '1.0.0',
+            file: 'pnpm-lock.yaml',
+            line: 120,
+            fixed: '1.0.1',
+            fix: 'version 1.0.1',
+            firstSeen: '2026-11-03T00:00:00Z',
+          },
+        ],
+      },
+    ],
+    waiting: [],
+    scanned: [],
+  },
 };
 
 const sealedWith = (change: (state: Record<string, unknown>) => void) => {
   const state = structuredClone(STATE) as unknown as Record<string, unknown>;
   change(state);
-  return seal(state as unknown as State, KEY);
+  return sealJson(state, KEY, bound(String(state.repository), String(state.run)));
 };
 const finding = (state: Record<string, unknown>) => (state.findings as Record<string, unknown>[])[0] ?? {};
+const move = (state: Record<string, unknown>) =>
+  ((state.day as Record<string, unknown>).moves as Record<string, unknown>[])[0] ?? {};
+/** The refusal of a state whose shape is wrong at these places. */
+const wrongAt = (...places: string[]) => `the state is not the shape this reads (${places.join(', ')})`;
 
 describe('the seal', () => {
   it('opens to the state it sealed, for its repository and run', () => {
@@ -76,6 +143,17 @@ describe('the seal', () => {
     for (const word of ['example-a', 'CVE-2099-20001', 'pnpm-lock.yaml'])
       expect(sealed.includes(Buffer.from(word))).toBe(false);
     expect(seal(STATE, KEY).equals(sealed)).toBe(false);
+  });
+
+  it('seals no state the next open would refuse, which would start every clock it keeps again', () => {
+    expect(() => seal({ ...STATE, day: { ...STATE.day, judged: 'today' } }, KEY)).toThrow(
+      'the state to keep is not the shape this reads (day.judged)',
+    );
+    // A key the scan leaves undefined is written as none, as JSON writes it.
+    const moves = STATE.day.moves.map((each) => ({ ...each, deadline: undefined }));
+    expect(open(seal({ ...STATE, day: { ...STATE.day, moves } }, KEY), KEY, REPOSITORY, STATE.run).day.moves).toEqual(
+      moves.map(({ deadline: _, ...each }) => each),
+    );
   });
 
   it('opens with no other key, for no other run and no other repository', () => {
@@ -106,62 +184,63 @@ describe('the seal', () => {
 });
 
 describe('a state’s shape', () => {
+  it.each([3, 1])('refuses a state of version %s, sealed for its repository and run', (version) => {
+    expect(() =>
+      open(
+        sealedWith((s) => Object.assign(s, { version })),
+        KEY,
+        REPOSITORY,
+        STATE.run,
+      ),
+    ).toThrow(`the state is version ${version}, not 2`);
+  });
+
   it.each<[string, (state: Record<string, unknown>) => void, string]>([
-    ['another version', (s) => Object.assign(s, { version: 2 }), 'is version 2, not 1'],
-    ['no findings', (s) => Object.assign(s, { findings: 'none' }), 'lists no findings'],
-    ['a finding with no package', (s) => Object.assign(finding(s), { package: '' }), 'gives finding 1 no package'],
+    ['no findings', (s) => Object.assign(s, { findings: 'none' }), 'findings'],
+    ['a finding with no package', (s) => Object.assign(finding(s), { package: '' }), 'findings.0.package'],
     [
       'a control character in a path',
       (s) => Object.assign(finding(s), { file: 'pnpm-lock.yaml\n' }),
-      'gives finding 1 no file',
+      'findings.0.file',
     ],
-    ['a finding with no type', (s) => Object.assign(finding(s), { type: undefined }), 'gives finding 1 no type'],
-    [
-      'a severity that is none',
-      (s) => Object.assign(finding(s), { severity: 'SEVERE' }),
-      'gives finding 1 no severity',
-    ],
-    ['a day that is no day', (s) => Object.assign(finding(s), { seen: 'yesterday' }), 'no day it was first seen'],
+    ['a finding with no type', (s) => Object.assign(finding(s), { type: undefined }), 'findings.0.type'],
+    ['a severity that is none', (s) => Object.assign(finding(s), { severity: 'SEVERE' }), 'findings.0.severity'],
+    ['a day that is no day', (s) => Object.assign(finding(s), { seen: 'yesterday' }), 'findings.0.seen'],
     [
       'a fix the grammar does not read',
       (s) => Object.assign(finding(s), { fix: { target: 'version 1.0.1; rm -rf', day: '2026-11-03T00:00:00Z' } }),
-      'a fix the grammar does not read',
+      'findings.0.fix.target',
     ],
-    ['a move with no fix', (s) => Object.assign(finding(s), { fix: undefined }), 'a move that is not one'],
-    ['a move that is no place', (s) => Object.assign(finding(s), { move: 0 }), 'a move that is not one'],
-    [
-      'a place among those waiting that is none',
-      (s) => Object.assign(finding(s), { move: undefined, fix: undefined, waiting: 0 }),
-      'a place among those waiting that is not one',
-    ],
-    [
-      'a finding in a move and waiting too',
-      (s) => Object.assign(finding(s), { waiting: 1 }),
-      'a place among those waiting that is not one',
-    ],
-    [
-      'an item’s key that is not text',
-      (s) => Object.assign(finding(s), { item: 7 }),
-      'gives finding 1 a value for item that is not text',
-    ],
+    ['a field it does not know', (s) => Object.assign(finding(s), { move: 1 }), 'findings.0'],
+    ['an item’s key that is not text', (s) => Object.assign(finding(s), { item: 7 }), 'findings.0.item'],
+    ['no item', (s) => Object.assign(finding(s), { item: undefined }), 'findings.0.item'],
     [
       'a control character in a label',
       (s) => Object.assign(finding(s), { label: 'pnpm-lock.yaml\n' }),
-      'gives finding 1 a value for label that is not text',
+      'findings.0.label',
     ],
-    [
-      'a title that is not text',
-      (s) => Object.assign(finding(s), { title: ['a', 'list'] }),
-      'gives finding 1 a value for title that is not text',
-    ],
+    ['a title that is not text', (s) => Object.assign(finding(s), { title: ['a', 'list'] }), 'findings.0.title'],
     [
       'a publisher’s rating that is none',
       (s) => Object.assign(finding(s), { publisher: 'SEVERE' }),
-      "gives finding 1 a publisher's rating that is not one",
+      'findings.0.publisher',
     ],
-    ['a score that is no number', (s) => Object.assign(finding(s), { score: '7.5' }), 'a score that is not one'],
-  ])('refuses %s, naming the finding by its place alone', (_name, change, message) => {
-    expect(() => open(sealedWith(change), KEY, REPOSITORY, STATE.run)).toThrow(message);
+    ['a score that is no number', (s) => Object.assign(finding(s), { score: '7.5' }), 'findings.0.score'],
+    ['no day', (s) => Object.assign(s, { day: undefined }), 'day'],
+    [
+      'a move whose findings are not as many as it clears',
+      (s) => Object.assign(move(s), { clears: { ...ZERO, HIGH: 2 } }),
+      'day.moves.0',
+    ],
+    ['a lockfile’s move with nothing withheld', (s) => Object.assign(move(s), { withheld: undefined }), 'day.moves.0'],
+    [
+      'a move that is not a lockfile’s and withholds',
+      (s) => Object.assign(move(s), { lockfile: false }),
+      'day.moves.0',
+    ],
+    ['a day whose count of moves is not its list’s', (s) => Object.assign(s.day as object, { moves: [] }), 'day'],
+  ])('refuses %s, naming its place alone', (_name, change, place) => {
+    expect(() => open(sealedWith(change), KEY, REPOSITORY, STATE.run)).toThrow(wrongAt(place));
   });
 });
 
@@ -171,11 +250,9 @@ describe('a state the scan wrote', () => {
     expect(open(sealed, KEY, REPOSITORY, STATE.run).findings[0]?.installed).toBe('');
   });
 
-  it('opens with what carries a finding, whatever an advisory’s own words hold, and without it, as one written before', () => {
+  it('opens with what carries a finding, whatever an advisory’s own words hold', () => {
     const carries = {
-      item: 'lockfile pnpm-lock.yaml',
       listed: 'pnpm-lock.yaml',
-      label: 'pnpm-lock.yaml',
       publisher: 'CRITICAL',
       score: 9.8,
       path: 'opt/pnpm/dist/node_modules/example-a',
@@ -184,7 +261,6 @@ describe('a state the scan wrote', () => {
     };
     const sealed = sealedWith((s) => Object.assign(finding(s), carries));
     expect(open(sealed, KEY, REPOSITORY, STATE.run).findings[0]).toEqual({ ...STATE.findings[0], ...carries });
-    expect(open(seal(STATE, KEY), KEY, REPOSITORY, STATE.run).findings[0]).not.toHaveProperty('item');
   });
 });
 
@@ -226,44 +302,40 @@ describe('the day’s routine listing, in a state', () => {
     ]);
   });
 
-  it('opens with it and without it', () => {
+  it('opens with it and with none listed, and never without one', () => {
     expect(open(withRoutine(), KEY, REPOSITORY, STATE.run).routine).toEqual(ROUTINE);
-    expect('routine' in open(seal(STATE, KEY), KEY, REPOSITORY, STATE.run)).toBe(false);
-    expect(
+    expect(open(seal(STATE, KEY), KEY, REPOSITORY, STATE.run).routine).toEqual([]);
+    expect(() =>
       open(
-        withRoutine((s) => Object.assign(s, { routine: [] })),
+        withRoutine((s) => delete s.routine),
         KEY,
         REPOSITORY,
         STATE.run,
-      ).routine,
-    ).toEqual([]);
+      ),
+    ).toThrow(wrongAt('routine'));
   });
 
   it.each<[string, (state: Record<string, unknown>) => void, string]>([
-    ['a listing that is no list', (s) => Object.assign(s, { routine: {} }), 'lists routine moves that are not a list'],
-    ['a place that is none', (s) => Object.assign(routine(s), { move: 0 }), 'gives routine move 1 a place'],
-    ['no name', (s) => Object.assign(routine(s), { name: '' }), 'gives routine move 1 no name'],
-    ['no `from`', (s) => Object.assign(routine(s), { from: undefined }), 'gives routine move 1 no from'],
+    ['a listing that is no list', (s) => Object.assign(s, { routine: {} }), 'routine'],
+    ['a place that is none', (s) => Object.assign(routine(s), { move: 0 }), 'routine.0.move'],
+    ['no name', (s) => Object.assign(routine(s), { name: '' }), 'routine.0.name'],
+    ['no `from`', (s) => Object.assign(routine(s), { from: undefined }), 'routine.0.from'],
     [
       'a target the grammar does not read',
       (s) => Object.assign(routine(s), { to: 'version 1.4.0; rm -rf' }),
-      'gives routine move 1 a target the grammar does not read',
+      'routine.0.to',
     ],
-    ['no pins', (s) => Object.assign(routine(s), { pins: [] }), 'gives routine move 1 no pins'],
+    ['no pins', (s) => Object.assign(routine(s), { pins: [] }), 'routine.0.pins'],
     [
       'a pin with no line',
       (s) => Object.assign(routine(s), { pins: [{ file: 'pnpm-lock.yaml' }] }),
-      'gives routine move 1 a pin that is not one',
+      'routine.0.pins.0.line',
     ],
-    ['no day', (s) => Object.assign(routine(s), { seen: '2026-11-06' }), 'gives routine move 1 no day'],
-    [
-      'a digest held that is none',
-      (s) => Object.assign(routine(s), { held: ['sha256:abc'] }),
-      'gives routine move 1 digests that are not ones',
-    ],
-    ['a major that is no answer', (s) => Object.assign(routine(s), { major: 'yes' }), 'a major that is not one'],
-  ])('refuses %s, naming the move by its place alone', (_name, change, message) => {
-    expect(() => open(withRoutine(change), KEY, REPOSITORY, STATE.run)).toThrow(message);
+    ['no day', (s) => Object.assign(routine(s), { seen: '2026-11-06' }), 'routine.0.seen'],
+    ['a digest held that is none', (s) => Object.assign(routine(s), { held: ['sha256:abc'] }), 'routine.0.held.0'],
+    ['a major that is no answer', (s) => Object.assign(routine(s), { major: 'yes' }), 'routine.0.major'],
+  ])('refuses %s, naming the move by its place alone', (_name, change, place) => {
+    expect(() => open(withRoutine(change), KEY, REPOSITORY, STATE.run)).toThrow(wrongAt(place));
   });
 });
 
@@ -281,10 +353,10 @@ describe('the day the scan first saw content, in a state', () => {
   const FROM = '24.22.1-trixie-slim';
   const keyOf = (each: { advisory: string }) => each.advisory;
   /** The state with the second finding's fixes that wait, and a routine record's digests. */
-  const kept = (waits: StateWait[] | undefined, routine: State['routine'] = undefined): State => ({
+  const kept = (waits: StateWait[] | undefined, routine: State['routine'] = []): State => ({
     ...STATE,
     findings: [STATE.findings[0] as State['findings'][0], { ...(STATE.findings[1] as State['findings'][0]), waits }],
-    ...(routine ? { routine } : {}),
+    routine,
   });
   /** One run over the image's finding: what the sources found, and what the content's wait makes of it. */
   const judged = (
@@ -330,7 +402,7 @@ describe('the day the scan first saw content, in a state', () => {
         Object.assign((s.findings as Record<string, unknown>[])[1] ?? {}, {
           waits: [{ from: FROM, target: 'image x', seen: day(0), day: day(1) }],
         }),
-      'gives finding 2 waiting fixes that are not ones',
+      'findings.1.waits.0.target',
     ],
     [
       'a fix that waits with no day',
@@ -338,7 +410,7 @@ describe('the day the scan first saw content, in a state', () => {
         Object.assign((s.findings as Record<string, unknown>[])[1] ?? {}, {
           waits: [{ from: FROM, target: text('b'), seen: day(0) }],
         }),
-      'gives finding 2 waiting fixes that are not ones',
+      'findings.1.waits.0.day',
     ],
     [
       'a fix that waits with no pin',
@@ -346,7 +418,7 @@ describe('the day the scan first saw content, in a state', () => {
         Object.assign((s.findings as Record<string, unknown>[])[1] ?? {}, {
           waits: [{ target: text('b'), seen: day(0), day: day(1) }],
         }),
-      'gives finding 2 waiting fixes that are not ones',
+      'findings.1.waits.0.from',
     ],
     [
       'a digest seen on no day',
@@ -363,10 +435,10 @@ describe('the day the scan first saw content, in a state', () => {
             },
           ],
         }),
-      'gives routine move 1 digests seen that are not ones',
+      'routine.0.content.0.seen',
     ],
-  ])('refuses %s', (_name, change, message) => {
-    expect(() => open(sealedWith(change), KEY, REPOSITORY, STATE.run)).toThrow(message);
+  ])('refuses %s', (_name, change, place) => {
+    expect(() => open(sealedWith(change), KEY, REPOSITORY, STATE.run)).toThrow(wrongAt(place));
   });
 
   it('is the earliest any record has: a routine record’s digests, a chart’s version, a fix that waits', () => {

@@ -160,7 +160,7 @@ function repositoryDay({ moves, pulls }: RepositoryRead, read: number): Day['rep
     totals: moves.file ? totalsOf(moves.file.totals) : null,
     scanned: scannedOf(moves).length,
     moves: list,
-    waiting: (moves.waiting ?? []).slice(0, MOST_MOVES).map(dayWaiting),
+    waiting: moves.waiting.slice(0, MOST_MOVES).map(dayWaiting),
     pulls: pullsOf(pulls, read),
   };
 }

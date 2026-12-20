@@ -4,7 +4,7 @@
  * publisher's (`namedMajor`, scripts/review-routing.ts); a routine update across a major, which clears nothing, among
  * them.
  *
- * The gate takes the moves the daily scan of `main` asked for (`ScanMove`: `moves.json` joined with the state the scan
+ * The gate takes the moves the daily scan of `main` asked for (`ScanMove`: the day's moves in the state the scan
  * sealed, read by scripts/moves.ts), makes them itself on the pull request's base, main's tip (for the merge queue's
  * commit, the commit it was made on), and compares the result with what the merge makes, file by file, byte for byte.
  * Each move is made as the one who makes it makes it:
@@ -41,7 +41,7 @@ import type { MoveResult } from './review-routing.ts';
 
 export type { MoveResult } from './review-routing.ts';
 
-/** One of the scan's moves, as the GitHub worker reads it (github/scanning.ts): `moves.json` and the sealed state. */
+/** One of the scan's moves, as the GitHub worker reads it (github/scanning.ts): from the sealed state. */
 export type ScanMove = ReadMove;
 
 /**
@@ -69,7 +69,7 @@ export interface MoveIO {
    */
   derive(moves: readonly PinStepMove[]): Promise<Map<string, string>>;
   /**
-   * The images the scan read, each at its pin (`moves.json`'s `scanned`): the digest an image's move is from. Without
+   * The images the scan read, each at its pin (the state's `scanned`): the digest an image's move is from. Without
    * them a pin that writes a tag alone is no one's, and its move is refused.
    */
   scanned?: readonly Pick<ScannedImage, 'image' | 'pin'>[] | undefined;

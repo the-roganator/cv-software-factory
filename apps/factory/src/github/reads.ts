@@ -192,8 +192,8 @@ export interface Reads {
   /** Whether a pull request conflicts with its base. */
   mergeability(repo: string, number: number): Promise<Mergeability>;
   /**
-   * The scan's moves: the last finished run of `vulnerabilities.yml` on the default branch, its `moves.json`, and each
-   * move's findings from the state that run kept, checked against it. Fails, returning nothing, when the two disagree.
+   * The scan's moves: the last finished run of `vulnerabilities.yml` on the default branch, and the day's moves from
+   * the state that run kept. Fails, returning nothing, when the state does not open or is not the shape it reads.
    */
   moves(repo: string): Promise<Moves>;
   /** The open pull requests Dependabot made, each with the pin and version its branch names. */

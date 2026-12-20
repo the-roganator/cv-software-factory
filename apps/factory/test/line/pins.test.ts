@@ -190,6 +190,7 @@ describe('a dependency’s move on the line', () => {
       run: { id: 42, event: 'schedule', conclusion: 'success', headSha: 'c'.repeat(40), updatedAt: '', url: '' },
       file: { judged: '2026-11-20T05:00:00Z' } as Moves['file'],
       moves: [],
+      waiting: [],
       made: {
         version: 1,
         repository: 'the-roganator/cv-worlds-worst-website',
@@ -242,6 +243,7 @@ describe('a dependency’s move on the line', () => {
       run: { id: 42, event: 'schedule', conclusion: 'success', headSha: 'c'.repeat(40), updatedAt: '', url: '' },
       file: { judged: '2026-11-20T05:00:00Z' } as Moves['file'],
       moves: [listed(to)],
+      waiting: [],
     });
     // A later target than the ticket's: no move of the scan's is this one, and the step holds it a routine update's days.
     github.moves = scan('5.2.0');
@@ -283,6 +285,7 @@ describe('a dependency’s move on the line', () => {
           days: 1,
         } as unknown as Moves['moves'][number],
       ],
+      waiting: [],
     };
     await pass();
     await pass();

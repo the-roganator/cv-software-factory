@@ -68,6 +68,8 @@ function senses(change: Partial<Senses> = {}, pods: unknown[] = agreeing()): Sen
 }
 
 const READ = '2026-11-11T05:30:00.000Z';
+/** No finding at any rating, in the event's words. */
+const NONE = { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 };
 
 const sense = (s: Senses, sql = database.patching, at = READ) =>
   new PatchingSense({
@@ -100,10 +102,14 @@ describe('the dependency sense', () => {
       [FACTORY, 2, 4, []],
       [APP, 0, 1, []],
     ]);
-    // The scan's own counts, copied as the read gives them.
+    // The scan's own counts, copied as the read gives them, its open findings by severity in the event's words.
+    const counted = (moves: Moves) => {
+      const { open: _, routine: __, ...rest } = moves.file?.totals ?? ({} as NonNullable<Moves['file']>['totals']);
+      return { ...rest, open: NONE };
+    };
     expect(payload.repositories.map((r) => r.totals)).toEqual([
-      { ...factoryMoves().file?.totals, ...FACTORY_COUNTS },
-      { ...appMoves().file?.totals, ...APP_COUNTS },
+      { ...counted(factoryMoves()), ...FACTORY_COUNTS },
+      { ...counted(appMoves()), ...APP_COUNTS },
     ]);
     expect(payload.repositories[0]?.totals).toMatchObject({ noFix: 412, dueWithinDay: 2, newHighWithoutFix: 5 });
     expect(payload.compared).toBe(true);
@@ -137,6 +143,7 @@ describe('the dependency sense', () => {
         from: '8.2.1',
         why: 'no-better',
         clears: { critical: 0, high: 1, medium: 0, low: 0, unknown: 0 },
+        leaves: NONE,
         deadline: '2026-11-25T04:57:00Z',
       },
       {
@@ -147,6 +154,7 @@ describe('the dependency sense', () => {
         to: `image 7.4.1@${digest(12)}`,
         until: '2026-11-12T04:57:00Z',
         clears: { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 },
+        leaves: NONE,
         routine: true,
       },
     ]);
@@ -245,7 +253,7 @@ describe('the dependency sense', () => {
     expect(await days()).toHaveLength(2);
   });
 
-  it('copies every open finding by severity where the scan counted it, and leaves it out where it did not', async () => {
+  it('copies every open finding by severity the scan counted', async () => {
     const moves = factoryMoves();
     const open = { CRITICAL: 2, HIGH: 1363, MEDIUM: 3321, LOW: 2727, UNKNOWN: 0 };
     const counted = { ...moves, file: moves.file && { ...moves.file, totals: { ...moves.file.totals, open } } };
@@ -259,7 +267,7 @@ describe('the dependency sense', () => {
       low: 2727,
       unknown: 0,
     });
-    expect(payload.repositories[1]?.totals).not.toHaveProperty('open');
+    expect(payload.repositories[1]?.totals?.open).toEqual(NONE);
   });
 
   it('appends nothing when nothing changed, a pod made again and a scale included', async () => {

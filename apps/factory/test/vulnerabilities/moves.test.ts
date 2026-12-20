@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { waitDays } from '../../../../policy/vulnerabilities.ts';
 import type { Target } from '../../src/vulnerabilities/fixes.ts';
 import {
   APP,
@@ -385,11 +386,13 @@ describe('one pin with several targets', () => {
     const image = result({ days: 7 });
     const node = result({ target: { kind: 'version', versions: ['24.22.2'] }, severity: 'CRITICAL', days: 1 });
     expect(days(image, node)).toEqual([7]);
-    // A fix kept from an earlier scan, which today's lookup did not find, has no days of this scan's: the move says
-    // none, and its reader works them out from the state as for an older file, a Critical's day included.
-    const kept = { ...npm(['1.0.1'], '1.0.0'), severity: 'CRITICAL' as Severity, days: undefined };
-    expect(days(kept)).toEqual([undefined]);
-    expect(days(kept, fix(['1.0.1'], 'MEDIUM', 7))).toEqual([undefined]);
+    // A fix kept from an earlier scan, which today's lookup did not find, has no days of this scan's: the move takes
+    // the table's by its findings, a Critical's day included.
+    const base = npm(['1.0.1'], '1.0.0');
+    const critical = 'CRITICAL' as Severity;
+    const kept = { ...base, finding: { ...base.finding, severity: critical }, severity: critical, days: undefined };
+    expect(days(kept)).toEqual([waitDays(['CRITICAL'], false)]);
+    expect(days(kept, fix(['1.0.1'], 'MEDIUM', 7))).toEqual([waitDays(['CRITICAL', 'MEDIUM'], false)]);
   });
 
   it('is one move, to the furthest target within the pin’s major, and leaves what only a major clears', () => {
@@ -836,13 +839,13 @@ describe('a pin that is merely behind', () => {
     expect(moves([], context(), [chart])[0]?.major).toBe(true);
   });
 
-  it('is counted in the totals and said in the table, and a day with none is written with no word of them', () => {
+  it('is counted in the totals and said in the table, and a day with none counts none', () => {
     const findings = [result()];
     const plain = movesFile(moves(findings, context()), context(), '19234567890');
     expect(JSON.stringify(movesFile(moves(findings, context(), []), context(), '19234567890'))).toBe(
       JSON.stringify(plain),
     );
-    expect('routine' in plain.totals).toBe(false);
+    expect(plain.totals.routine).toBe(0);
     const file = movesFile(moves(findings, context(), [behind()]), context(), '19234567890');
     expect(file.totals).toMatchObject({ fixed: 1, moves: 2, routine: 1, lanes: { worker: 2 } });
     expect('routineUnread' in file.totals).toBe(false);
@@ -939,6 +942,7 @@ describe('the pins that wait', () => {
         lockfile: false,
         why: 'no-better',
         clears: { CRITICAL: 0, HIGH: 1, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
+        leaves: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
         deadline: '2026-11-11T04:30:00Z',
       },
       {
@@ -950,6 +954,7 @@ describe('the pins that wait', () => {
         to: `image 2.18.0@${DIGEST}`,
         until: '2026-11-11T02:30:00Z',
         clears: { CRITICAL: 1, HIGH: 1, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
+        leaves: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
       },
     ]);
     // The results that wait are kept by their fingerprints, and never printed, as a move's are not.
@@ -1019,7 +1024,7 @@ describe('the pins that wait', () => {
     // A pin whose only fixes are a major says the major, and leaves nothing.
     const major = waiting(results.slice(0, 1), held.slice(0, 1)).map(publicWaiting);
     expect(major[0]).toMatchObject({ to: 'chart prometheus 30.0.1 (a major)', clears: { CRITICAL: 0, HIGH: 1 } });
-    expect(major[0]).not.toHaveProperty('leaves');
+    expect(major[0]?.leaves).toEqual({ CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 });
   });
 
   it('names a routine update that waits for its content after the fixes, and never a lockfile’s', () => {
@@ -1052,22 +1057,23 @@ describe('the pins that wait', () => {
       to: `image 2.18.0@${DIGEST}`,
       until: '2026-11-10T04:30:00Z',
       clears: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
+      leaves: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
       routine: true,
     });
   });
 
-  it('is written by a scan that judged what waits, an empty list included, and changes nothing else of the file', () => {
+  it('is written whole, an empty list included, and changes nothing else of the file', () => {
     const list = moves([result()], context());
     const before = movesFile(list, context(), '19234567890');
-    expect('waiting' in before).toBe(false);
     const none = movesFile(list, context(), '19234567890', [], undefined, undefined, undefined, []);
-    expect(none.waiting).toEqual([]);
+    expect(none).toEqual(before);
     const held = waiting([waits()], [content]);
     const some = movesFile(list, context(), '19234567890', [], undefined, undefined, undefined, held);
     expect(some.waiting).toEqual(held.map(publicWaiting));
+    const { waiting: _, ...plain } = before;
     for (const file of [none, some]) {
-      const { waiting: _, ...rest } = file;
-      expect(JSON.stringify(rest)).toBe(JSON.stringify(before));
+      const { waiting: __, ...rest } = file;
+      expect(JSON.stringify(rest)).toBe(JSON.stringify(plain));
     }
     // The table says what waits, under the moves; with nothing waiting it reads as it did.
     expect(table(none)).toEqual(table(before));

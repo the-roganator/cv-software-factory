@@ -4,7 +4,7 @@
  * Beside the deploy watch (`deploys.ts`), and like it the App's.
  *
  * Each pass, at most hourly, it reads the scan's day (`reads.moves`: the last finished run of `vulnerabilities.yml` on
- * `main`, its `moves.json` checked against the state the scan kept), and then:
+ * `main`, the day's moves as the state the scan kept seals them), and then:
  *
  * - **The moves in the `worker` and `cluster` lanes** are grouped by the files they pin (`branchOf`): Kyverno's four
  *   images in one values file are one pull request, and so is one chart at two Applications, a move of two files. A
@@ -73,9 +73,8 @@
  * (scanning.ts's `ReadMove.mark`). A routine update has no finding behind it: the issue of one the pin step refused
  * names its package and the release too, as its pull request would have, and then none of what its pins have open.
  *
- * Nothing acts on a day it could not read whole: a moves read that fails, or a run that uploaded no `moves.json`, opens
- * and closes nothing. A `moves.json` that lists no move, its count held to the scan's state as every day's is, is a day
- * with nothing to move, and closes what the watch has open. A pin whose line has changed since the scan read it waits
+ * Nothing acts on a day it could not read whole: a moves read that fails, or a run that kept no state, opens and
+ * closes nothing. A day that lists no move is a day with nothing to move, and closes what the watch has open. A pin whose line has changed since the scan read it waits
  * for the next scan, and its pull request stays.
  *
  * Each pass that reads a day whole says what it saw for the read `pulls` (`pull-states.ts`): every pin pull request and
@@ -313,7 +312,7 @@ const madeMark = (name: string, from: string | readonly string[], to: string | r
     .update(JSON.stringify([name, from, to]))
     .digest('hex');
 
-/** Each move a pull request makes, as `MADE_MARK` names it, with its place in `moves.json`. */
+/** Each move a pull request makes, as `MADE_MARK` names it, with its place in the day. */
 function madeOf(carried: readonly Carried[], written?: Written): { mark: string; move: number }[] {
   if (written)
     return written.made.steps.map((step) => ({ mark: madeMark(step.name, step.before, step.after), move: step.move }));
@@ -370,11 +369,10 @@ const RunText = (moves: Moves) => `T${runText(moves).slice(1)}`;
 
 /**
  * The names of the pins the scan says wait (scanning.ts's `Moves.waiting`), by why: held inside their wait, or
- * refused as no better than the pin. None where the scan does not say what waits: a move it does not list is then
- * gone, as it ever was.
+ * refused as no better than the pin.
  */
 export function heldBy(waiting: Moves['waiting']): { content: Set<string>; noBetter: Set<string> } {
-  const names = (why: string) => new Set((waiting ?? []).filter((each) => each.why === why).map((each) => each.name));
+  const names = (why: string) => new Set(waiting.filter((each) => each.why === why).map((each) => each.name));
   return { content: names('content'), noBetter: names('no-better') };
 }
 
@@ -1843,7 +1841,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
       // Its move held for its wait: the issue stays for the scan that lists it again, but for one that asks
       // what only the target it was written for needed, which the later target held ends.
       // Each target held for the pin, a fix's and a routine update's alike, must end it.
-      const waits = (read.waiting ?? []).filter((each) => each.why === 'content' && segmentOf(each.name) === key);
+      const waits = read.waiting.filter((each) => each.why === 'content' && segmentOf(each.name) === key);
       const ended = waits.length > 0 && waits.every((each) => endedBy(issue.body, each.to));
       if (waits.length && !ended) continue;
       await actions.closeIssue(

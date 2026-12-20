@@ -2,27 +2,20 @@
  * The vulnerability scan's day, as the GitHub worker reads it for the factory: the one door through which the factory
  * learns of a vulnerability.
  *
- * `moves` takes two artifacts from the last finished run of `vulnerabilities.yml` on the default branch, by schedule,
- * push or hand (a pull request's run of the same workflow is never read, and a run still going is passed over), with
- * that run's conclusion: `moves.json`, which is public, and the state the scan kept, sealed with the repository's key
- * (vulnerabilities/state.ts, ADR 0026), for what `moves.json` withholds: a lockfile move's package and versions, and
- * each move's findings. A routine move, a pin merely behind, has no finding: a lockfile's is read from the state's
- * record of it (`routine`). It reads no alert: code scanning is where findings are shown, not where the worker learns them.
+ * `moves` takes the state the scan kept from the last finished run of `vulnerabilities.yml` on the default branch, by
+ * schedule, push or hand (a pull request's run of the same workflow is never read, and a run still going is passed
+ * over), with that run's conclusion: sealed with the repository's key (vulnerabilities/state.ts, ADR 0026), it holds
+ * the day's moves whole, and each pin with somewhere to go and no move that day (`waiting`). `moves.json`, their public
+ * view, is not read. Nor is any alert: code scanning is where findings are shown, not where the worker learns them.
  *
- * A third, `pins`, sealed the same way, holds the moves the run made with the pin step (github/made.ts), where it
+ * A second, `pins`, sealed the same way, holds the moves the run made with the pin step (github/made.ts), where it
  * made any: in the factory for the pin watch to commit, in the app for the line's pin step to make again as the scan
  * made them. Absent, there are none; there and not opening for that run and its commit, the read fails.
  *
- * `moves.json` also lists each pin with somewhere to go and no move that day (`waiting`), where the scan says so: read
- * with the findings the state names there (`Moves.waiting`), held to the state as far as it says (`waitingOf`), and
- * absent for a scan that does not say.
- *
- * Both are the scan's by where they are, one run's, and each is held to the other: a state that does not open with
- * the repository's key for that run, a finding in a move past the list, or a count that differs from `moves.json`'s,
- * fails the whole read, and nothing of it is returned. A run that left `moves.json` and no state fails it too: there
- * is no second source. Only what the state's shape holds is returned: an advisory's id, never its title or its text.
- * The file's shape and the joining are vulnerabilities/read-moves.ts's (`movesFileOf`, `joined`), which the scan's `pins`
- * job and the review gate's `move` job read by too: one rule for `moves.json`, whoever acts on it.
+ * Both are the scan's by where they are, one run's: a state that does not open with the repository's key for that
+ * run, or is not the shape this reads, fails the whole read, and nothing of it is returned. A successful run that kept
+ * no state fails it too. The day's shape is vulnerabilities/read-moves.ts's, which the scan's `pins` job and the
+ * review gate's `move` job read by too: one rule for the day, whoever acts on it.
  *
  * What the App lacks is named: a read refused for want of `actions: read` says so, and a worker with no key for a
  * repository's state says which.
@@ -32,15 +25,7 @@
  * Callers at once share one read in flight. A read that fails is never kept.
  */
 import { z } from 'zod';
-import {
-  disagrees,
-  joined,
-  MOVES_FILE,
-  type Moves,
-  markOf,
-  movesFileOf,
-  type ScanRun,
-} from '../vulnerabilities/read-moves.ts';
+import { type Day, movesOf, type ScanRun } from '../vulnerabilities/read-moves.ts';
 import {
   MAX_SEALED_BYTES,
   open,
@@ -55,15 +40,17 @@ import { type ZipError, zipEntry } from '../vulnerabilities/zip.ts';
 import { type GitHub, GitHubError } from './client.ts';
 import { MADE_ARTIFACT, MADE_FILE, type Made, openMade } from './made.ts';
 
-export type { MoveFinding, Moves, ReadMove, ReadWaiting, ScanRun } from '../vulnerabilities/read-moves.ts';
+export type { MoveFinding, ReadMove, ReadWaiting, ScanRun } from '../vulnerabilities/read-moves.ts';
+
+/** The day's moves, and those the run made with the pin step (github/made.ts): absent where it made none. */
+export interface Moves extends Day {
+  made?: Made | undefined;
+}
 export { SCAN_EVENTS, SCAN_WORKFLOW };
-/** The scan's artifact, which holds `moves.json`. */
-export const MOVES_ARTIFACT = 'moves';
+
 /** The most runs looked through for the last finished one, a page at a time. */
 const RUN_PAGES = 5;
 const RUNS_PER_PAGE = 20;
-/** The most `moves.json` may hold: the day's moves, far below this. */
-const MAX_FILE_BYTES = 8 * 1024 * 1024;
 /** What an archive of one file may hold beyond the file: its name and its directory. A sealed state does not shrink. */
 const ARCHIVE_BYTES = 64 * 1024;
 
@@ -104,6 +91,10 @@ const ARTIFACTS = z.object({
     }),
   ),
 });
+
+/** A day that cannot be read: nothing of it is returned. */
+const disagrees = (repo: string, why: string) =>
+  new GitHubError('malformed', `The scan's moves in ${repo} cannot be read: ${why}.`);
 
 /** The permissions the read needs, as GitHub names them. */
 const NEEDED = ['actions'];
@@ -187,19 +178,16 @@ export class ScanReads {
     return structuredClone((await reading.read).moves);
   }
 
-  /** One whole read: the run's `moves.json` and its state, each held to the other, and when the first of them expires. */
+  /** One whole read: the run's state and what it made, and when the first of them expires. */
   async #read(repo: string, run: ScanRun): Promise<{ until: number; moves: Moves }> {
-    const [moves, sealed, made] = await Promise.all([
-      this.#artifact(repo, run, MOVES_ARTIFACT, MOVES_FILE, MAX_FILE_BYTES),
+    const [sealed, made] = await Promise.all([
       this.#artifact(repo, run, STATE_ARTIFACT, STATE_FILE, MAX_SEALED_BYTES),
       this.#artifact(repo, run, MADE_ARTIFACT, MADE_FILE, MAX_SEALED_BYTES),
     ]);
-    if (!moves) {
-      if (run.conclusion === 'success') throw disagrees(repo, `run ${run.id} succeeded and left no ${MOVES_FILE}`);
-      return { until: Number.POSITIVE_INFINITY, moves: { repository: repo, run, file: null, moves: [] } };
+    if (!sealed) {
+      if (run.conclusion === 'success') throw disagrees(repo, `run ${run.id} succeeded and kept no state`);
+      return { until: Number.POSITIVE_INFINITY, moves: { repository: repo, run, file: null, moves: [], waiting: [] } };
     }
-    const file = movesFileOf(repo, run, moves.bytes);
-    if (!sealed) throw disagrees(repo, `run ${run.id} left ${MOVES_FILE} and kept no state to read its findings from`);
     const key = this.#keys(repo);
     if (!key)
       throw new GitHubError(
@@ -213,8 +201,7 @@ export class ScanReads {
       if (error instanceof StateError) throw disagrees(repo, `run ${run.id}'s state cannot be read: ${error.message}`);
       throw error;
     }
-    const read = joined(repo, run, file, state);
-    for (const move of read.moves) if (move.withheld) move.mark = markOf(key, repo, move.withheld);
+    const read = movesOf(run, state, key);
     // What the run made, held to the run as its state is: a file that does not open fails the read.
     let opened: Made | undefined;
     if (made) {
@@ -230,8 +217,8 @@ export class ScanReads {
       if (!opened.groups.every((g) => [...g.moves, ...g.refused.map((r) => r.move)].every(known)))
         throw disagrees(repo, `run ${run.id} made a move past its list`);
     }
-    const until = Math.min(moves.until, sealed.until, made?.until ?? Number.POSITIVE_INFINITY);
-    return { until, moves: { repository: repo, run, ...read, ...(opened ? { made: opened } : {}) } };
+    const until = Math.min(sealed.until, made?.until ?? Number.POSITIVE_INFINITY);
+    return { until, moves: { ...read, ...(opened ? { made: opened } : {}) } };
   }
 
   /**

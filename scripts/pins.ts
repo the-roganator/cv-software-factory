@@ -3,11 +3,11 @@
  * after the scan, with the scan's state key alone, from this repository's whole checkout at the workflow's commit, on a
  * checkout of the commit the scan read, in either repository.
  *
- *     node scripts/pins.ts <moves.json> <state.sealed> <checkout> <out>
+ *     node scripts/pins.ts <state.sealed> <checkout> <out>
  *
- * It opens the run's state for what `moves.json` withholds, as the GitHub worker does (vulnerabilities/read-moves.ts's
- * `joined`), and makes each move the pin step makes of those that ride today, by group (`riding`, `groupOf`), each
- * group on a worktree of its own at that commit, in the order of `moves.json` (scripts/derive.ts), as of the scan's
+ * It reads the day's moves from the run's state, as the GitHub worker does (vulnerabilities/read-moves.ts's
+ * `movesOf`), and makes each move the pin step makes of those that ride today, by group (`riding`, `groupOf`), each
+ * group on a worktree of its own at that commit, in the day's order (scripts/derive.ts), as of the scan's
  * time (`judged`): in the factory those of the worker's lanes, which the pin watch commits; in the app those of the
  * line's, whose pin step makes them again with the digests this step was given. The review gate makes them again on main's tip, as of the same
  * time and with the same digests. What it made is sealed with the key, for this repository and run, and written to
@@ -18,7 +18,7 @@
  * GitHub's API (scripts/derive.ts). It imports no package: Node's own modules and this repository's files, each by its
  * path (scripts/imports.test.ts), so it runs from the workflow's checkout with nothing installed.
  *
- * It prints what it made by group and count alone, and a move the step refused by its place in `moves.json`: never a
+ * It prints what it made by group and count alone, and a move the step refused by its place in the day: never a
  * package or the step's words, which the sealed file keeps for the worker's log.
  */
 // First, before any other import, so it is evaluated first: it takes the key and the token out of the environment.
@@ -44,7 +44,7 @@ import {
   strays,
 } from '../apps/factory/src/github/made.ts';
 import { APP_REPOSITORY } from '../apps/factory/src/repositories.ts';
-import { joined, movesFileOf, type ReadMove } from '../apps/factory/src/vulnerabilities/read-moves.ts';
+import { movesOf, type ReadMove } from '../apps/factory/src/vulnerabilities/read-moves.ts';
 import { open, readKey, STATE_KEY } from '../apps/factory/src/vulnerabilities/state.ts';
 import { askedList, lockedVersions, type Move as PinStepMove, refusalOf } from '../apps/runner/src/pins.ts';
 import { type Derivation, deriveOn, gitIn } from './derive.ts';
@@ -57,7 +57,7 @@ const stepMakes = (move: ReadMove, app: boolean) =>
 /** The step's words for a refusal, whatever it threw: sealed as the file may hold a reason (github/made.ts's `refusedOf`). */
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** The moves to make today, by group, in the order of `moves.json`. */
+/** The moves to make today, by group, in the day's order. */
 export function groupsOf(moves: readonly ReadMove[], repository: string): Map<string, ReadMove[]> {
   const out = new Map<string, ReadMove[]>();
   for (const move of riding(moves)) {
@@ -167,9 +167,9 @@ export async function makeGroup(
 }
 
 async function main(argv: string[]) {
-  const [movesPath, statePath, checkout, out] = argv;
-  if (!movesPath || !statePath || !checkout || !out) {
-    console.error('Usage: node scripts/pins.ts <moves.json> <state.sealed> <checkout> <out>');
+  const [statePath, checkout, out] = argv;
+  if (!statePath || !checkout || !out) {
+    console.error('Usage: node scripts/pins.ts <state.sealed> <checkout> <out>');
     process.exit(2);
   }
   if (!SCAN_KEY) throw new Error(`the pins job holds no ${STATE_KEY} to read the scan's state with`);
@@ -177,18 +177,17 @@ async function main(argv: string[]) {
   const repository = process.env.GITHUB_REPOSITORY ?? '';
   const run = process.env.GITHUB_RUN_ID ?? '';
   const scanRun = { id: Number(run), event: '', conclusion: null, headSha: '', updatedAt: '', url: '' };
-  const file = movesFileOf(repository, scanRun, readFileSync(movesPath));
   const state = open(readFileSync(statePath), key, repository, run);
-  const { moves } = joined(repository, scanRun, file, state);
+  const { moves } = movesOf(scanRun, state, key);
   const commit = (await gitIn(checkout)('rev-parse', 'HEAD')).trim();
   const groups: MadeGroup[] = [];
   for (const each of groupsOf(moves, repository).values()) {
     const work = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), 'pins-'));
     try {
-      const group = await makeGroup(checkout, each, work, deriveOn, Date.parse(file.judged));
+      const group = await makeGroup(checkout, each, work, deriveOn, Date.parse(state.day.judged));
       groups.push(group);
       console.log(
-        `${group.files.join(', ')}${group.major ? ' (major)' : ''}: made ${group.moves.length} of ${each.length} moves, wrote ${group.changed.length} files${group.refused.length ? `; the step refused move ${group.refused.map((r) => r.move).join(', ')} of moves.json` : ''}.`,
+        `${group.files.join(', ')}${group.major ? ' (major)' : ''}: made ${group.moves.length} of ${each.length} moves, wrote ${group.changed.length} files${group.refused.length ? `; the step refused move ${group.refused.map((r) => r.move).join(', ')} of the day` : ''}.`,
       );
     } finally {
       rmSync(work, { recursive: true, force: true });

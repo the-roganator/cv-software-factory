@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "repository": "the-roganator/cv-software-factory",
   "judged": "2026-11-10T04:30:00Z",
   "run": "19234567890",
@@ -20,6 +20,7 @@
       "LOW": 0,
       "UNKNOWN": 0
     },
+    "routine": 0,
     "noFix": 0,
     "excepted": 0,
     "overdue": 0,
@@ -157,5 +158,6 @@
       "days": 0
     }
   ],
+  "waiting": [],
   "scanned": []
 }

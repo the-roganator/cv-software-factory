@@ -413,8 +413,8 @@ jobs:
   # made by the pin step on the commit the scan read (scripts/pins.ts, apps/factory/src/github/made.ts): the factory's
   # for the GitHub worker's pin watch to commit, the app's for its line's pin step to make again as of the scan's time
   # and with the digest each tag was found at here. It runs whatever the scan's verdict, once the scan kept its moves and
-  # its state, in either repository. It holds the scan's key, to open the state for the packages `moves.json` withholds
-  # and to seal what it made, which names them, as the artifact `pins`.
+  # its state, in either repository. It holds the scan's key, to open the state the day's moves are read from, and to
+  # seal what it made, which names the packages `moves.json` withholds, as the artifact `pins`.
   # The key goes to one step, which reads it and takes it out of the environment before pnpm or mise runs; the scanned
   # checkout is data, and pnpm runs on it with no script, no pnpmfile and no `.npmrc` of its own
   # (apps/runner/src/pins.ts). The review gate makes the same moves again on main.
@@ -472,11 +472,6 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         timeout-minutes: 5
         with:
-          name: moves
-          path: ${{ runner.temp }}/moves
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        timeout-minutes: 5
-        with:
           name: state
           path: ${{ runner.temp }}/state
       - name: Make the moves
@@ -487,7 +482,7 @@ jobs:
           # The job's read-only token, for a tool's releases on GitHub's API (scripts/derive.ts): never pnpm's or mise's.
           GH_TOKEN: ${{ github.token }}
           SCAN_STATE_KEY: ${{ secrets.SCAN_STATE_KEY }}
-        run: node scripts/pins.ts "$RUNNER_TEMP/moves/moves.json" "$RUNNER_TEMP/state/state.sealed" "$GITHUB_WORKSPACE/scanned" "$RUNNER_TEMP/pins.sealed"
+        run: node scripts/pins.ts "$RUNNER_TEMP/state/state.sealed" "$GITHUB_WORKSPACE/scanned" "$RUNNER_TEMP/pins.sealed"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         timeout-minutes: 5
         with:

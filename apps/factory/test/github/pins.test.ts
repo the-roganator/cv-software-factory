@@ -524,6 +524,7 @@ describe('the pin watch’s issues', () => {
       to: cd.to,
       until: '2026-11-12T04:15:00Z',
       clears: cd.clears,
+      leaves: NONE,
       findings: [],
     };
     read = { ...day(scanned, rest, 42_000_000_102), waiting: [held] };
@@ -564,6 +565,7 @@ describe('the pin watch’s issues', () => {
       to,
       until: '2026-11-12T04:15:00Z',
       clears: m.clears,
+      leaves: NONE,
       findings: [],
     });
     const rest = all.filter((m) => m !== sbom && m !== cd);
@@ -1201,6 +1203,7 @@ describe('one pull request for the day’s moves at one file', () => {
     to: 'chart kyverno 3.6.2',
     until: '2026-11-12T04:15:00Z',
     clears: NONE,
+    leaves: NONE,
     routine: true,
     findings: [],
     ...over,

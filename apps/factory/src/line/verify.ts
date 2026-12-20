@@ -268,15 +268,14 @@ function countedBefore(scan: SignalScan): Required<ScanCounts> {
  * by digest; the line holds the work item for Martin once the policy's wait has passed without one (`waitHours`). Then
  * each finding the move's newest signal listed with a fix is looked for among the scan's open findings, by its advisory
  * and its package: one still open and the move persists, which sends it back to Plan as any sense's does. A finding
- * the scan names as waiting (the worker's `waiting`: its fix is no move today) is open as one in a move is; a scan
- * that does not say what waits is read by its moves alone. None, and the
+ * the scan names as waiting (the worker's `waiting`: its fix is no move today) is open as one in a move is. None, and the
  * canary's journeys passed at the release's last step, and it has cleared. Verify reads the scan's findings, never a
  * version's name, and never an advisory's words: the read gives its id alone. It keeps the counts before and after.
  *
  * A routine update's signal (`outdated-dependency`) lists no finding: no advisory asked for the move. Its proof is the
  * same scan, waited for the same way, no longer listing the move: no move of the signal's name and ecosystem from a
  * version the signal moved from (`stillListed`), with the journeys passed. Still listed there, it persists. Only a
- * whole routine listing shows a move gone: a scan that made none (`totals.routine` or `routineUnread` absent), or
+ * whole routine listing shows a move gone: a scan that made none (`routineUnread` absent), or
  * could not read some pin for it (`routineUnread` above none), is waited past for the next scan: the wait says so
  * (`listing`), and the line holds for Martin, told why, only once the policy's longer wait has passed from the release
  * (`listingWaitHours`), so the scan of the day after has its turn. A
@@ -329,7 +328,7 @@ async function byScan(signal: FirstSignal, target: Target, c: Context): Promise<
     // A routine update is shown made by the scan's routine listing no longer having it, which only a whole listing
     // shows: a scan that made none, or could not read some pin for it, lists no move of a pin it did not read.
     const { totals } = read.file;
-    if (totals.routine === undefined || totals.routineUnread === undefined) {
+    if (totals.routineUnread === undefined) {
       return {
         kind: 'wait',
         listing: true,
@@ -351,7 +350,7 @@ async function byScan(signal: FirstSignal, target: Target, c: Context): Promise<
   // its package), and any finding the signal listed wherever the scan now groups it, each once. A finding whose fix
   // is no move today (it is inside its wait, or no release read is better than the pin) is as open as one in
   // a move, where the scan says what waits; one from before it did says nothing of them.
-  const open = [...read.moves, ...(read.waiting ?? [])].flatMap((each) =>
+  const open = [...read.moves, ...read.waiting].flatMap((each) =>
     each.findings.filter(
       (finding) => (('withheld' in each && each.withheld?.package) || each.name) === move.name || isFixed(finding),
     ),
@@ -407,7 +406,7 @@ function stillListed(read: Moves, move: NonNullable<FirstSignal['move']>): boole
     if (moved) return false;
   }
   // A routine update the scan holds for its wait is as listed as one it lists: the pin is where it was.
-  if ((read.waiting ?? []).some((each) => each.routine && each.name === move.name && from.has(each.from))) return true;
+  if (read.waiting.some((each) => each.routine && each.name === move.name && from.has(each.from))) return true;
   return read.moves.some((each) => {
     const listed = moveOf(read.repository, each);
     // A move of the name the sense could not name as a signal does (no target, no ecosystem) cannot be told from

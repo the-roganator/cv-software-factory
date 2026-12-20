@@ -1,22 +1,12 @@
 /**
- * The daily scan's findings as one SARIF file for code scanning: a rule for each advisory, and a result for each package
- * and advisory in each item, at the line that pins the item.
+ * The daily scan's findings as one SARIF file for code scanning: a rule for each advisory, and a result for each
+ * package and advisory in each item, at the line that pins the item. Code scanning keeps only a run's 5,000 most
+ * severe results, so the items are grouped, in the list's order, into runs of at most 5,000, each a category of its
+ * own, and all 20 categories are in every file, unused ones empty, so none is left holding stale results.
  *
- * Code scanning keeps only the 5,000 most severe results of a run and drops the rest without refusing the file, so the
- * items are grouped, in the list's order, each run filled to 5,000 results, and each group is a run of its own, in a
- * category of its own: `vulnerabilities/01` to `vulnerabilities/20`, code scanning's 20 runs to a file. An item over
- * 5,000 is cut, its results in order of package and advisory, into full runs of its own, and whole items fill the run
- * its last cut begins. Every one of the 20 is in
- * every file, the unused ones empty: a category that stopped being uploaded would keep its last results open for good,
- * so a result that moves to another run as the counts before it change, or a run no longer needed, leaves nothing
- * stale. An alert is open while any configuration (here, a category) reports it, so a result that moves keeps its
- * alert.
- *
- * A result's `partialFingerprints` are the item, the package and the advisory, never the line, the version or the
- * image's digest, and its `primaryLocationLineHash` is the same, so code scanning does not hash the pinned line's text
- * itself: moving a pin that leaves the finding keeps its alert, and moving it past the fix closes it. An
- * image's copy of a package is its own result, never folded into a lockfile's, so a finding excepted in one place is
- * still seen in another, and the same package in an image's two platforms is one result.
+ * A result's fingerprints are the item, the package and the advisory, never the line, the version or the digest, so
+ * moving a pin that leaves the finding keeps its alert, and moving it past the fix closes it. An image's copy of a
+ * package is its own result, so a finding excepted in one place is still seen in another.
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */

@@ -1,32 +1,14 @@
 /**
  * The pin step: every pin of a dependency's move, and the lockfile after a change to a manifest, written by a step that
- * runs no agent, in the prepare pod (the one of a runner's pods that may reach the internet) on a fresh checkout. The
- * coder, which reaches no registry, never writes a lockfile.
+ * runs no agent, on a fresh checkout, where the internet can be reached; the coder, which reaches no registry, never
+ * writes a lockfile. Before the coder (`writePins`) it writes and commits the move: a package under the checkout's
+ * seven days as of the scan's time (`pnpmAsOf`), Node, a base image, or a tool mise pins. After a coder's step that
+ * changed a `package.json` (`writeLockfile`), it prints only the lockfile's change, from `pnpm install --lockfile-only`.
  *
- * - **Before the coder** (`writePins`) it writes the move, commits it as the coder's starting point, and prints it as a
- *   patch for the line (`PatchCommit.pins`):
- *   - a package (`npm`), as of the scan's time and under the checkout's own seven days (`pnpmAsOf`): one a manifest
- *     names to exactly the target, its ranges moved to admit it; one only a parent brings by `pnpm update <package>`,
- *     each copy then at its own line's fix or held for an override in `pnpm-workspace.yaml`, Martin's file
- *     (`PinsHeld`). A package at two versions (`1.0.0,2.0.0` to `1.0.1,2.0.3`) moves copy by copy.
- *   - Node (`node`): `mise.toml`, `mise.lock`'s entry with each platform's checksum from Node's `SHASUMS256.txt`, and
- *     each `FROM` of a Node image. Not before the release is seven days old.
- *   - a base image (`docker`): each `FROM` of the image at `from`, given `to`, once the registry serves that digest
- *     under the image's repository. Where the image runs another Node than `mise.toml` pins, Node moves to it too.
- *   - a tool mise pins (`tool`): its version in `mise.lock`, then `mise lock <tool>`, within the range `mise.toml`
- *     gives it, not before the release is seven days old. Only where the step is given mise (the factory's scan and
- *     review gate). pnpm's move writes its `packageManager` and its lockfile's record of it too (`movePnpm`).
- * - **After a coder's step** that changed a `package.json` (`writeLockfile`), it applies the pins and the coder's patch
- *   to a fresh checkout and prints only the lockfile's change, from `pnpm install --lockfile-only`.
- *
- * pnpm runs here on manifests an agent may have written, on a pod with egress, so it runs no lifecycle script and no
- * pnpmfile, reads no `.npmrc` of the checkout's (moved aside, the registry given on its command line), and the pod holds
- * no secret. A dependency that is not a version from the registry is refused before pnpm runs (`registryRange`), and a
- * lockfile that resolves anything else after (`registryOnly`). A change from the coder to pnpm's settings, or to what in
- * a manifest overrides resolution, is refused too. mise is not run here: the step writes Node's entry itself.
- *
- * The factory's own moves are made by the same step, from its scan and its review gate (scripts/derive.ts), on a
- * checkout of its `main`, whose workspace projects name each other (`PinTools.workspace`).
+ * pnpm runs here on manifests an agent may have written, with egress, so it runs no lifecycle script and no pnpmfile,
+ * reads no `.npmrc` of the checkout's, and the pod holds no secret. A dependency that is not a registry's version is
+ * refused before pnpm runs (`registryRange`), a lockfile that resolves anything else after (`registryOnly`), and so is
+ * a change from the coder to pnpm's settings or to what overrides resolution. The factory's scan uses it too.
  */
 import { execFile } from 'node:child_process';
 import { copyFile, readFile, rm, writeFile } from 'node:fs/promises';

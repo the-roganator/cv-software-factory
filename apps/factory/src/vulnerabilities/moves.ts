@@ -1,49 +1,13 @@
 /**
  * The day's findings grouped into moves: a finding is evidence, a move is the unit of work, the pin that moves and
- * everything moving it clears. A pure function of the results deadlines.ts judged and the pins kinds/wait.ts found
- * behind, so the same results and pins always give the same moves, and anything that reads the alerts' messages
- * (fixes.ts) can group the findings' moves again the same way.
+ * everything moving it clears. A pure function of what deadlines.ts judged and the pins kinds/wait.ts found behind, so
+ * the same results always give the same moves, and whoever reads the alerts' messages (fixes.ts) groups them alike.
  *
- * A move is one pin's name and what it pins now: every result with a fix there is one move, wherever it is pinned, to
- * the furthest target (fixes.ts) any of them needs, and a line no longer built is a move apart; so one image in three
- * Dockerfiles is one move of three pins, and a package in two versions one move. A chart's images are the chart's own: two charts that run one image are two moves.
- *
- * The furthest target is one within the pin's major, where any result has a fix there (`withinMajor`): a result only
- * a major clears is then one the move leaves, and the major is listed on a later day, once the pin has moved; until
- * then the move's deadline is the earliest of both, so what waits for the major is still alerted on. Where no result
- * has a fix within the major, the move is the major.
- *
- * A pin that is merely behind, with no finding (kinds/wait.ts's `Behind`), is a routine move: it clears nothing, has no
- * deadline and no results, and is listed after the findings' moves, by name, a lockfile's last in an order that says
- * nothing of its package, so a finding's move keeps the place it would have with none listed. One pin is one move: a pin a finding's move has gets no routine move that day. Routine
- * is worked out (`isRoutine`), never a field.
- *
- * Its lane says who moves it, worked out, never chosen, in this order:
- *
- * - `none`: nothing to move to (a line no longer built);
- * - `cluster`: k3s, which only the cluster's own command applies;
- * - `issue`: what no pull request of the App's can write: a workflow's pin, with a finding or none;
- * - `worker`: every other pin, in either repository, which the GitHub worker moves: a chart among them, at one Application or several, or
- *   at the Makefile (Argo CD's); and every package of the lockfile, what mise pins (k3d, a tool's release), and an image that brings another pin with
- *   it (Node, or Playwright's library: the pin step's `moveImage`), which the pin step makes in the scan's run for the
- *   worker to commit (github/made.ts).
- *
- * Every move with a fix is the App's: none waits for Dependabot, whose pull request
- * for the same pin closes itself once `main` has moved. No lane says a move waits for Martin. A major is in the lane it
- * would be in without its major: the review gate names it (`major`), and the autonomy level decides whether it is
- * queued (`ENQUEUES`, `policy/line.ts`).
- *
- * `moves.json`, the scan's artifact, is `MovesFile`: what the log prints, no more. A lockfile's move is "a package in
- * `pnpm-lock.yaml`", with neither its versions nor its lines, which name the package in a public lockfile; the alerts
- * hold the rest.
- *
- * A fix that exists and is no move today is in `waiting` (`Waiting`), beside the moves, with why: its target has not
- * waited its days (`content`), or the target is no better than the pin (`no-better`). One that waits for its target
- * names the move the pin will have, by the moves' own rule (`withinMajor`): the furthest target within its major,
- * where any result that waits has one there, and what only a major clears is what it leaves.
- * A reader that takes "no move lists it" to mean "fixed" or "gone" reads `waiting` first.
- *
- * Node runs this with no dependencies, from a sparse checkout of this repository.
+ * One pin is one move, wherever it is pinned, to the furthest target within its major any result needs
+ * (`withinMajor`), or to the major where none has one there; a chart's images are the chart's own. A pin merely
+ * behind is a routine move, after the findings' moves, clearing nothing. `moves.json` holds what the log prints and no
+ * more: a lockfile's move names neither its versions nor its lines. A fix that is no move today is in `waiting`, with
+ * why, so no reader takes a pin no move lists for fixed. Node runs this with no dependencies.
  */
 
 import { createHash } from 'node:crypto';
@@ -130,7 +94,12 @@ const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 export const pinKey = (each: Pick<Judged, 'name' | 'from' | 'kind'>) =>
   JSON.stringify([each.kind === 'lockfile' ? 'npm' : '', each.name, each.from]);
 
-/** A move's lane, worked out from what it is: see the module's comment for the order. */
+/**
+ * A move's lane, who moves it, worked out from what it is, in this order: `none`, nothing to move to (a line no longer
+ * built); `cluster`, k3s, which only the cluster's own command applies; `issue`, a workflow's pin, which no pull
+ * request of the App's can write; `worker`, every other pin in either repository, which the pin step makes in the
+ * scan's run and the GitHub worker commits (github/made.ts). A major keeps its lane: the review gate names it.
+ */
 export function laneOf(move: Pick<Move, 'to' | 'pins'>, kinds: Set<Kind>): Lane {
   const target = move.to;
   if (!target || target.kind === 'unbuilt') return 'none';
@@ -258,68 +227,120 @@ export const pinsOf = (list: Move[]) =>
 const ownFirst = (first: Judged, fix: Target, behind: Behind[]) =>
   isMajor(fix, first.from) ? behind.find((each) => pinKey(each) === pinKey(first) && !each.outside) : undefined;
 
+/** Each judged result, by the key it is given: none where `key` gives none. */
+function byKey(results: Judged[], key: (each: Judged) => string | undefined) {
+  const groups = new Map<string, Judged[]>();
+  for (const each of results) {
+    const at = key(each);
+    if (at === undefined) continue;
+    const group = groups.get(at);
+    if (group) group.push(each);
+    else groups.set(at, [each]);
+  }
+  return groups;
+}
+
+const byPlace = (a: Pin, b: Pin) => order(a.file, b.file) || a.line - b.line;
+
+/** One pin's move, for its group of results with a fix, and what the pin has with no move, or another one. */
+function findingsMove(group: Judged[], onPin: Judged[], behind: Behind[], context: Context): Move | undefined {
+  const within = withinMajor(group);
+  const first = group[0];
+  const fix = furthest(within.flatMap((each) => (each.finding.fix ? [each.finding.fix.target] : [])));
+  if (!first || !fix) return undefined;
+  const own = ownFirst(first, fix, behind);
+  const members = own ? [] : within;
+  const target = own?.to ?? fix;
+  const pins = new Map<string, Pin>();
+  for (const each of group) pins.set(`${each.pin.file}:${each.pin.line}`, each.pin);
+  const clears = zero();
+  for (const each of members) clears[each.severity]++;
+  const leaves = zero();
+  for (const each of onPin) if (!members.includes(each)) leaves[each.severity]++;
+  const forMajor = zero();
+  for (const each of group) if (!members.includes(each)) forMajor[each.severity]++;
+  // The whole group's: what a move within the major leaves for the major is due all the same, and is in no other move.
+  const dues = group.flatMap((each) => (each.due === undefined ? [] : [each.due]));
+  const move: Move = {
+    repository: context.repository,
+    name: first.name,
+    pins: [...pins.values()].sort(byPlace),
+    from: first.from,
+    to: target,
+    major: isMajor(target, first.from),
+    clears,
+    leaves,
+    ...(total(forMajor) ? { forMajor } : {}),
+    deadline: dues.length ? Math.min(...dues) : undefined,
+    newToday: members.filter((each) => each.firstSeenToday).length,
+    lane: 'none',
+    lockfile: first.kind === 'lockfile',
+    results: members.map((each) => fingerprint(each.finding)),
+  };
+  move.lane = laneOf(move, new Set(group.map((each) => each.kind)));
+  return move;
+}
+
+/** A routine move for a pin that is behind, with what it has and no fix the scan can date: none for lane `none`. */
+function routineMove(each: Behind, onPin: Judged[], context: Context): Move | undefined {
+  const leaves = zero();
+  for (const left of onPin) leaves[left.severity]++;
+  const move: Move = {
+    repository: context.repository,
+    name: each.name,
+    pins: [...each.pins].sort(byPlace),
+    from: each.from,
+    to: each.to,
+    major: isMajor(each.to, each.from) || each.outside === true,
+    clears: zero(),
+    leaves,
+    deadline: undefined,
+    newToday: 0,
+    lane: 'none',
+    lockfile: each.kind === 'lockfile',
+    results: [],
+  };
+  move.lane = laneOf(move, new Set([each.kind]));
+  return move.lane === 'none' ? undefined : move;
+}
+
+/**
+ * Routine moves by name; then the lockfile's, whose names moves.json withholds, in an order that says nothing of them:
+ * by a hash of each one's repository, files, name and version, so a hidden name has no place among the names printed.
+ */
+function sortRoutine(routine: Move[]) {
+  const hidden = (move: Move) =>
+    createHash('sha256')
+      .update(JSON.stringify([move.repository, move.pins.map((pin) => pin.file), move.name, move.from]))
+      .digest('hex');
+  const places = new Map(routine.map((move) => [move, move.lockfile ? hidden(move) : '']));
+  routine.sort(
+    (a, b) =>
+      Number(a.lockfile) - Number(b.lockfile) ||
+      order(places.get(a) ?? '', places.get(b) ?? '') ||
+      order(a.name, b.name) ||
+      order(a.from, b.from),
+  );
+}
+
 /**
  * The day's moves, from the judged results: the most urgent first (earliest deadline, then most Critical, then name);
  * then a routine move for each pin that is behind and has none, by name.
  */
 export function moves(results: Judged[], context: Context, behind: Behind[] = []): Move[] {
   const open = results.filter((each) => !each.excepted);
-  const groups = new Map<string, Judged[]>();
-  for (const each of open) {
+  // One pin is one move, to the furthest target any of its results needs within its major, or to the major where
+  // none has a fix within it; a line no longer built is a move apart.
+  const groups = byKey(open, (each) => {
     const target = each.finding.fix?.target;
-    if (!target) continue;
-    // One pin is one move, to the furthest target any of its results needs within its major, or to the major where
-    // none has a fix within it; a line no longer built is a move apart.
-    const key = JSON.stringify([pinKey(each), target.kind === 'unbuilt']);
-    const group = groups.get(key);
-    if (group) group.push(each);
-    else groups.set(key, [each]);
-  }
+    return target ? JSON.stringify([pinKey(each), target.kind === 'unbuilt']) : undefined;
+  });
   // What each pin has with no move, or another one: what a move on it leaves.
-  const byPin = new Map<string, Judged[]>();
-  for (const each of open) {
-    const key = pinKey(each);
-    const list = byPin.get(key);
-    if (list) list.push(each);
-    else byPin.set(key, [each]);
-  }
+  const byPin = byKey(open, pinKey);
   const out: Move[] = [];
   for (const group of groups.values()) {
-    const within = withinMajor(group);
-    const first = group[0];
-    const fix = furthest(within.flatMap((each) => (each.finding.fix ? [each.finding.fix.target] : [])));
-    if (!first || !fix) continue;
-    const own = ownFirst(first, fix, behind);
-    const members = own ? [] : within;
-    const target = own?.to ?? fix;
-    const pins = new Map<string, Pin>();
-    for (const each of group) pins.set(`${each.pin.file}:${each.pin.line}`, each.pin);
-    const clears = zero();
-    for (const each of members) clears[each.severity]++;
-    const leaves = zero();
-    for (const each of byPin.get(pinKey(first)) ?? []) if (!members.includes(each)) leaves[each.severity]++;
-    const forMajor = zero();
-    for (const each of group) if (!members.includes(each)) forMajor[each.severity]++;
-    // The whole group's: what a move within the major leaves for the major is due all the same, and is in no other move.
-    const dues = group.flatMap((each) => (each.due === undefined ? [] : [each.due]));
-    const move: Move = {
-      repository: context.repository,
-      name: first.name,
-      pins: [...pins.values()].sort((a, b) => order(a.file, b.file) || a.line - b.line),
-      from: first.from,
-      to: target,
-      major: isMajor(target, first.from),
-      clears,
-      leaves,
-      ...(total(forMajor) ? { forMajor } : {}),
-      deadline: dues.length ? Math.min(...dues) : undefined,
-      newToday: members.filter((each) => each.firstSeenToday).length,
-      lane: 'none',
-      lockfile: first.kind === 'lockfile',
-      results: members.map((each) => fingerprint(each.finding)),
-    };
-    move.lane = laneOf(move, new Set(group.map((each) => each.kind)));
-    out.push(move);
+    const move = group[0] && findingsMove(group, byPin.get(pinKey(group[0])) ?? [], behind, context);
+    if (move) out.push(move);
   }
   out.sort(
     (a, b) =>
@@ -335,41 +356,10 @@ export function moves(results: Judged[], context: Context, behind: Behind[] = []
     const key = pinKey(each);
     if (taken.has(key)) continue;
     taken.add(key);
-    // What the pin has, with no fix the scan can date: the move is not known to clear it.
-    const leaves = zero();
-    for (const left of byPin.get(key) ?? []) leaves[left.severity]++;
-    const move: Move = {
-      repository: context.repository,
-      name: each.name,
-      pins: [...each.pins].sort((a, b) => order(a.file, b.file) || a.line - b.line),
-      from: each.from,
-      to: each.to,
-      major: isMajor(each.to, each.from) || each.outside === true,
-      clears: zero(),
-      leaves,
-      deadline: undefined,
-      newToday: 0,
-      lane: 'none',
-      lockfile: each.kind === 'lockfile',
-      results: [],
-    };
-    move.lane = laneOf(move, new Set([each.kind]));
-    if (move.lane !== 'none') routine.push(move);
+    const move = routineMove(each, byPin.get(key) ?? [], context);
+    if (move) routine.push(move);
   }
-  // By name; then the lockfile's, whose names moves.json withholds, in an order that says nothing of them: by a
-  // hash of each one's repository, files, name and version, so a hidden name has no place among the names printed.
-  const hidden = (move: Move) =>
-    createHash('sha256')
-      .update(JSON.stringify([move.repository, move.pins.map((pin) => pin.file), move.name, move.from]))
-      .digest('hex');
-  const places = new Map(routine.map((move) => [move, move.lockfile ? hidden(move) : '']));
-  routine.sort(
-    (a, b) =>
-      Number(a.lockfile) - Number(b.lockfile) ||
-      order(places.get(a) ?? '', places.get(b) ?? '') ||
-      order(a.name, b.name) ||
-      order(a.from, b.from),
-  );
+  sortRoutine(routine);
   return [...out, ...routine];
 }
 

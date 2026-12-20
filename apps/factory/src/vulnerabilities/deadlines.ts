@@ -1,61 +1,13 @@
 /**
  * Each open finding's deadline, worked out on every run from what the scan read, the registries and the days the last
- * run kept; and the run's verdict on them. With `--state <default branch>`, a run that writes reads those days from the
- * state the newest earlier run kept, sealed, as its artifact (state.ts, ADR 0026), and seals the next beside what it
- * uploads; any other run, and one that finds no state it can open, reads them from code scanning's alerts, which hold
- * the same. With `--memo`, the registries' and the releases' answers are asked once a day and kept in that file for the
- * day's other runs (memo.ts); Trivy on the scan's database is read every run.
+ * run kept, and the run's verdict on them (docs/COMPONENTS/SECURITY-SCANNING.md gives the rules).
  *
  *     node apps/factory/src/vulnerabilities/deadlines.ts <scan's out dir> --checkout <dir> --trivy-pin <Dockerfile>
  *       (--write [--state <default branch>] | --prove) [--memo <file> [--memo-day <YYYY-MM-DD>]]
  *
- * `--state` takes the key from SCAN_STATE_KEY and the run from GITHUB_RUN_ID, and fails before it reads anything
- * without them.
- *
- * - **Severity** is the higher of Trivy's and the publisher's (`Finding.publisher`: Trivy's `VendorSeverity` for the
- *   advisory's own source, or Node's own rating for Node's).
- * - **What fixes a finding** is its kind's to say (kinds/kinds.ts): its releases newer than the pin, each with a day
- *   its publisher did not write (a package's, Node's, a tool's and k3s's its registry's; an image's digest and a
- *   chart's version the scan's first sight of it, which the state keeps). In an image of ours, what its runtime
- *   stage's image has comes with a newer one, an npm package a lockfile of ours resolves at that version comes through
- *   npm, and what a tool in `mise.toml` brings comes with the tool's release; anything else its Dockerfile adds has no
- *   fix to count from. Where an image's or a chart's target has not the finding and is no better than the pin, there
- *   is no fix that day, and the log names the pin. The last run's fix stands only where this run's source did not
- *   answer, while its registry lists its release and serves its digest, asked for by the digest.
- * - **A fix waits** (kinds/wait.ts; policy/vulnerabilities.ts's `waitDays`): seven days, whatever it clears and
- *   whatever its major. It is the pin's one target where that clears it, else the first younger release that does.
- *   **The fix is installable** once its release has waited, and while none is there is no deadline.
- * - **A fix that exists and is no move today** is said in `moves.json`'s `waiting` (moves.ts), by its pin: one that
- *   has not waited, with its target and when it comes due (a package's in the state alone, which the file withholds),
- *   and one whose releases are no better than the pin (`heldOf`).
- * - **The clock starts** on the later of the fix being installable and the day the finding was first seen: the day the
- *   state gives its place, or, read from the alerts, the creation of its alert; a finding with neither before today is
- *   first seen today. A rename keeps its clock: when an item is new to the list, and a finding of the same package and
- *   advisory belonged to an item no longer on it (in the state; or, in the alerts, one open still, or closed by the
- *   upload that made the new item's first alerts), the new finding takes that day. An exception's expiry does
- *   not restart it: an excepted finding's alert is dismissed, not closed, and keeps its day. Critical 2 days, High 7,
- *   Medium 30, Low 90; a finding no source rates takes Low's. An excepted finding has no deadline.
- * - **The run fails** on a new High or Critical with a fix installable, on one due within a day, and on one past its
- *   deadline, after the upload, so a new finding's alert exists. New is first seen today, or, for one first seen
- *   while its fix was inside its wait, the first run that finds that fix installable (`fixNew`). A new one with no
- *   fix yet is counted on its own and fails nothing, so a failed run always means a move not yet made. `--prove`, a
- *   proving run's, which uploads nothing, fails on none of them. The state and code scanning not read fail either, as
- *   an unread item fails the scan.
- * - **A source that does not answer** (npm, Node's index, an image line's tags, its newest image or its digest, a
- *   chart's versions, a tool's releases, a k3s release, an image's manifest) costs the results that asked it, and no
- *   others: each keeps the fix the last run gave it, and one with none has none that day, so a new High or Critical
- *   among them is not failed as new. So the run fails on the source itself, after the upload, naming it and counting
- *   the results judged without it (`ending`): everything is judged, uploaded and kept, and the day is still red.
- * - **An image Trivy could not read** (scan.ts's `unread`) has the last run's findings, carried from the state
- *   as that run judged them (`carried`), in the upload, the state and the moves; the run fails on it after the
- *   upload, naming it. Where they cannot be carried exactly, the run fails before anything is uploaded.
- *
- * After the findings' moves, the run lists each pin merely behind, and not waiting, as a routine move (kinds/wait.ts),
- * once its release has waited: no lookup for it fails the run, and none changes a deadline, the verdict or a move.
- *
- * The log and the step summary give counts alone, never a package or an advisory: by severity, and by overdue, due
- * within a day, within a week, later, and no fix. Node runs this with no dependencies, from a sparse checkout of this
- * repository; Trivy runs in its pinned image, as the scan runs it, on the scan's database.
+ * `--state` reads the days from the sealed state the last run kept (state.ts), needing SCAN_STATE_KEY and
+ * GITHUB_RUN_ID, and seals the next; with none it can open, they come from code scanning's alerts. `--memo` keeps the
+ * registries' answers for the day's other runs (memo.ts). The log gives counts alone, never a package or an advisory.
  */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -345,18 +297,25 @@ export async function installable(
 export function seen(findings: Finding[], targets: ReadTarget[], alerts: Alert[], now: number, started: number) {
   if (Number.isNaN(started)) throw new Error('the scan gave no time it started');
   const onList = new Set(targets.map((target) => itemKey({ file: target.file, repository: itemOf(target.label) })));
-  // Each place's alerts: the earliest open or dismissed, and those closed as fixed, newest first.
+  const places = alertsByPlace(alerts, onList);
+  const first = firstDays(places, onList);
+  const gone = goneIn(alerts, onList, started);
+  const days = new Map([...places.live].map(([key, { item }]) => [key, { day: first.get(key) ?? now, item }]));
+  return clocked(findings, days, gone, now);
+}
+
+type Closed = { created: number; fixed: number }[];
+
+/**
+ * Each place's alerts: the earliest open or dismissed, and those closed as fixed, newest first; the alerts closed of
+ * items no longer on the list, by package and advisory, newest first; and each item's first alert.
+ */
+function alertsByPlace(alerts: Alert[], onList: Set<string>) {
   const live = new Map<string, { at: number; item: string; renamed: string }>();
-  const closed = new Map<string, { created: number; fixed: number }[]>();
-  // The alerts closed of items no longer on the list, by package and advisory, newest first; and each item's first alert.
-  const left = new Map<string, { created: number; fixed: number }[]>();
+  const closed = new Map<string, Closed>();
+  const left = new Map<string, Closed>();
   const began = new Map<string, number>();
-  const push = (
-    lists: Map<string, { created: number; fixed: number }[]>,
-    key: string,
-    created: number,
-    fixed: number,
-  ) => {
+  const push = (lists: Map<string, Closed>, key: string, created: number, fixed: number) => {
     const list = lists.get(key);
     if (list) list.push({ created, fixed });
     else lists.set(key, [{ created, fixed }]);
@@ -377,26 +336,38 @@ export function seen(findings: Finding[], targets: ReadTarget[], alerts: Alert[]
       live.set(key, { at, item, renamed: renameKey(place) });
   }
   for (const list of [...closed.values(), ...left.values()]) list.sort((a, b) => b.created - a.created);
-  /**
-   * A place's first day: its open alert's, carried back across each alert of the same place code scanning closed in
-   * the upload that opened the next (a re-pin it split: closed within SPLIT of the next one's making),
-   * never across a real fix, which closed one upload and left the place clear until the finding came back.
-   */
+  return { live, closed, left, began };
+}
+
+/** The day carried back across each alert closed within SPLIT of the next one's making, newest first. */
+function carriedBack(day: number, list: Closed) {
+  let back = day;
+  for (const alert of list) if (alert.created < back && Math.abs(back - alert.fixed) <= SPLIT) back = alert.created;
+  return back;
+}
+
+/**
+ * A place's first day: its open alert's, carried back across each alert of the same place code scanning closed in
+ * the upload that opened the next (a re-pin it split), never across a real fix, which closed one upload and left the
+ * place clear until the finding came back. A rename, by the same reasoning across items: the upload that made this
+ * item's first alerts closed the alert of the item it was, so that alert's day is this one's. An item with an alert
+ * from before that upload was on the list already, and its finding is its own.
+ */
+function firstDays({ live, closed, left, began }: ReturnType<typeof alertsByPlace>, onList: Set<string>) {
   const first = new Map<string, number>();
   for (const [key, { at, item, renamed }] of live) {
-    let day = at;
-    for (const alert of closed.get(key) ?? [])
-      if (alert.created < day && Math.abs(day - alert.fixed) <= SPLIT) day = alert.created;
-    // A rename, by the same reasoning across items: the upload that made this item's first alerts closed the alert
-    // of the item it was, so that alert's day is this one's, on the day of the rename and every day after. An item
-    // with an alert from before that upload was on the list already, and its finding is its own.
-    if (onList.has(item) && (began.get(item) ?? day) >= day - SPLIT)
-      for (const alert of left.get(renamed) ?? [])
-        if (alert.created < day && Math.abs(day - alert.fixed) <= SPLIT) day = alert.created;
+    let day = carriedBack(at, closed.get(key) ?? []);
+    if (onList.has(item) && (began.get(item) ?? day) >= day - SPLIT) day = carriedBack(day, left.get(renamed) ?? []);
     first.set(key, day);
   }
-  // Alerts of items no longer on the list, by package and advisory: open still, or closed by this run's upload, for
-  // an item whose own alerts that upload has yet to make.
+  return first;
+}
+
+/**
+ * Alerts of items no longer on the list, by package and advisory: open still, or closed by this run's upload, for an
+ * item whose own alerts that upload has yet to make.
+ */
+function goneIn(alerts: Alert[], onList: Set<string>, started: number) {
   const gone = new Map<string, number>();
   for (const alert of alerts) {
     const place = alertPlace(alert);
@@ -406,8 +377,7 @@ export function seen(findings: Finding[], targets: ReadTarget[], alerts: Alert[]
     const key = renameKey(place);
     gone.set(key, Math.min(gone.get(key) ?? at, at));
   }
-  const days = new Map([...live].map(([key, { item }]) => [key, { day: first.get(key) ?? now, item }]));
-  return clocked(findings, days, gone, now);
+  return gone;
 }
 
 /**
@@ -491,23 +461,16 @@ export interface Unread {
 }
 
 /**
- * A run's findings where Trivy could not read an image (`ReadTarget.unread`): the scan's own, and that image's
- * as the last run judged them, from its state, each in its item's place in the list's order, so the upload holds a
- * result for every alert the image has and none closes. A carried finding is the state's (`StateFinding`), at the
- * line its item is pinned on now; its clock and its fix are read from the state as any finding's are, and its target
- * is the list's, so its move has the lane, the name and the pins it would have read. With them, the comment each
- * carried result an exception excepts is dismissed with, by its alert's key, as the scan gives the rest.
+ * A run's findings where Trivy could not read an image (`ReadTarget.unread`): the scan's own, and that image's as the
+ * last run judged them, from its state, in the list's order, so the upload holds a result for every alert the image
+ * has and none closes. A carried finding is the state's, at the line its item is pinned on now, and is judged as any
+ * other; an exception's comment for it comes with it, by its alert's key.
  *
- * Carrying is refused, and the run fails with nothing uploaded, where it would not be exact: for an image whose
- * findings the state holds without what makes them again (one written before it kept them); for an item whose
- * findings in the state are another pin's, since what the last run found in one image is not what is in the next;
- * and, with no state to read, for an image that has an alert of the scan's, open or dismissed, at its place (its
- * file and its repository, as `alertPlace` reads one), since an alert holds its message and not everything a result
- * is made of. And for an image new to the list while the state, or with none the alerts, holds findings of the same
- * repository at a place no longer on it: a pin moved to another file, whose findings would take those days by the
- * rename rule were they read, and would lose them for good once this upload closed the old alerts. Only an image
- * with no finding of its own and none it could inherit has nothing to carry and no alert an upload could close: it is
- * not read, and the run's end says so.
+ * Carrying is refused, and the run fails with nothing uploaded, where it would not be exact: for an item whose
+ * findings in the state are another pin's; with no state, for an image with an alert at its place, as an alert holds
+ * its message and not the whole result; and for an image new to the list whose repository has findings at a place no
+ * longer on it, which by the rename rule its findings would inherit, and lose once this upload closed them. An image
+ * with nothing of its own and nothing to inherit is simply not read, and the run's end says so.
  */
 export function carried(
   handoff: Handoff,
@@ -1520,48 +1483,104 @@ const USAGE =
   'Usage: GH_TOKEN=<token> deadlines.ts <scan out dir> --checkout <dir> --trivy-pin <Dockerfile> (--write [--state <branch>] | --prove) [--memo <file> [--memo-day <YYYY-MM-DD>]]\n' +
   '       deadlines.ts --verdict <scan out dir>';
 
+const optionIn = (args: string[], name: string) => {
+  const at = args.indexOf(name);
+  return at >= 0 ? args[at + 1] : undefined;
+};
+
+/** A run's options, or none where they make no run. */
+function optionsOf(args: string[]) {
+  const [dir] = args.filter(
+    (arg, i) => !arg.startsWith('--') && !args[i - 1]?.match(/^--(checkout|trivy-pin|memo|memo-day|state)$/),
+  );
+  const checkout = optionIn(args, '--checkout');
+  const pinFile = optionIn(args, '--trivy-pin');
+  const prove = args.includes('--prove');
+  const write = args.includes('--write');
+  const memoFile = optionIn(args, '--memo');
+  // The day the workflow keyed the file by, so a run that crosses midnight keeps the answers under the key it read.
+  const memoDay = optionIn(args, '--memo-day');
+  // The default branch, for a run that keeps a state: it reads the last one kept there, and writes the next.
+  const branch = optionIn(args, '--state');
+  const badState = args.includes('--state') && (!branch || branch.startsWith('--') || !write);
+  const badMemo =
+    (args.includes('--memo') && !memoFile) || (memoDay !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(memoDay));
+  if (!dir || !checkout || !pinFile || prove === write || badState || badMemo) return undefined;
+  return { dir, checkout, pinFile, prove, write, memoFile, memoDay, branch };
+}
+
+/**
+ * What a run that keeps a state keeps it with, or false where it cannot: it stops before anything is read, as a scan
+ * with no state to hand on would have the next read the alerts every day, and say nothing.
+ */
+function keepsOf(branch: string | undefined, run: string | undefined): Keeps | undefined | false {
+  if (!branch) return undefined;
+  try {
+    if (!run) throw new StateError('GITHUB_RUN_ID names no run to keep the state on');
+    const keeps = { key: readKey(process.env[STATE_KEY] ?? ''), run, branch };
+    // Read once, as the token is: nothing this starts (Trivy, crane, Helm) inherits it.
+    delete process.env[STATE_KEY];
+    return keeps;
+  } catch (error) {
+    console.error(`::error::The state cannot be kept: ${firstLine(error)}. The run fails, and nothing is uploaded.`);
+    return false;
+  }
+}
+
+type Assessed = Awaited<ReturnType<typeof assess>>;
+
+/** Each result in a move names its place in moves.json and the run, after its fix (fixes.ts), so the alerts tie to it. */
+function tagsOf(list: Move[], run: string | undefined) {
+  const tags = new Map<string, MoveTag>();
+  if (run)
+    for (const [index, move] of list.entries())
+      for (const each of move.results) tags.set(each, { index: index + 1, run });
+  return tags;
+}
+
+/**
+ * The pins merely behind, each a routine move after the findings' (kinds/wait.ts): a pin a finding's move has is not
+ * looked up. Nothing here fails the run, or changes what it judged.
+ */
+async function listRoutine(handoff: Handoff, judged: Assessed, context: Context, now: number) {
+  try {
+    const listing = await routine({
+      targets: handoff.targets,
+      kinds: judged.kinds,
+      taken: leftToFindings(judged, context),
+      now,
+      log: (line) => console.log(line),
+    });
+    return { listing, listed: true };
+  } catch (error) {
+    console.log(
+      `::warning::The pins that are behind could not be listed (${firstLine(error)}): no routine move today.`,
+    );
+    const counts = { pins: 0, listed: 0, waiting: 0, current: 0, left: 0, unread: 0 };
+    return { listing: { behind: [], counts } as Listing, listed: false };
+  }
+}
+
 export async function main(args: string[]): Promise<number> {
   // The policy is `main`'s, whatever commit runs this: with no wait there is nothing to judge a fix by.
   if (typeof (POLICY as { waitDays?: unknown }).waitDays !== 'number') {
     console.log("::error::main's policy/vulnerabilities.ts has no wait (waitDays): nothing is read or uploaded.");
     return 1;
   }
-  const option = (name: string) => {
-    const at = args.indexOf(name);
-    return at >= 0 ? args[at + 1] : undefined;
-  };
   // After the upload: the verdict judged before it, its last lines, and the run's end.
-  const after = option('--verdict');
+  const after = optionIn(args, '--verdict');
   if (after) {
     const saved = JSON.parse(readFileSync(join(after, 'verdict.json'), 'utf-8')) as Saved;
     const end = ending(saved);
     for (const line of end.lines) console.log(line);
     return end.code;
   }
-  const [dir] = args.filter(
-    (arg, i) => !arg.startsWith('--') && !args[i - 1]?.match(/^--(checkout|trivy-pin|memo|memo-day|state)$/),
-  );
-  const checkout = option('--checkout');
-  const pinFile = option('--trivy-pin');
-  const prove = args.includes('--prove');
-  const write = args.includes('--write');
-  const memoFile = option('--memo');
-  // The day the workflow keyed the file by, so a run that crosses midnight keeps the answers under the key it read.
-  const memoDay = option('--memo-day');
-  // The default branch, for a run that keeps a state: it reads the last one kept there, and writes the next.
-  const branch = option('--state');
-  if (
-    !dir ||
-    !checkout ||
-    !pinFile ||
-    prove === write ||
-    (args.includes('--state') && (!branch || branch.startsWith('--') || !write)) ||
-    (args.includes('--memo') && !memoFile) ||
-    (memoDay !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(memoDay))
-  ) {
+  const options = optionsOf(args);
+  if (!options) {
     console.error(USAGE);
     return 2;
   }
+  const { dir, checkout, pinFile, prove, write, memoFile, memoDay } = options;
   const pin = trivyPin(readFileSync(pinFile, 'utf-8'));
   if (!pin?.[1]) {
     console.error(`::error::No Trivy pin in ${pinFile}`);
@@ -1570,20 +1589,8 @@ export async function main(args: string[]): Promise<number> {
   const handoff = JSON.parse(readFileSync(join(dir, 'deadlines.json'), 'utf-8')) as Handoff;
   const run = /^\d+$/.test(process.env.GITHUB_RUN_ID ?? '') ? process.env.GITHUB_RUN_ID : undefined;
   const token = takeToken();
-  let keeps: Keeps | undefined;
-  if (branch) {
-    // A run that keeps a state and cannot is stopped here, before anything is read: a scan with no state to hand on
-    // would have the next read the alerts every day, and say nothing.
-    try {
-      if (!run) throw new StateError('GITHUB_RUN_ID names no run to keep the state on');
-      keeps = { key: readKey(process.env[STATE_KEY] ?? ''), run, branch };
-      // Read once, as the token is: nothing this starts (Trivy, crane, Helm) inherits it.
-      delete process.env[STATE_KEY];
-    } catch (error) {
-      console.error(`::error::The state cannot be kept: ${firstLine(error)}. The run fails, and nothing is uploaded.`);
-      return 1;
-    }
-  }
+  const keeps = keepsOf(options.branch, run);
+  if (keeps === false) return 1;
   const work = join(resolve(dir), 'deadlines');
   mkdirSync(work, { recursive: true });
   const now = Date.now();
@@ -1595,7 +1602,7 @@ export async function main(args: string[]): Promise<number> {
   // Every lookup is counted as it is made, so the routine listing's own can be said.
   const made = { made: 0 };
   const sources = counted(memo ? memoised(real, memo, asked, helm) : real, made);
-  let judged: Awaited<ReturnType<typeof assess>>;
+  let judged: Assessed;
   try {
     judged = await assess(handoff, sources, now, (line) => console.log(line));
   } catch (error) {
@@ -1608,28 +1615,8 @@ export async function main(args: string[]): Promise<number> {
     return 1;
   }
   const context: Context = { repository: handoff.repository, now };
-  // The pins that are merely behind, each a routine move after the findings' (kinds/wait.ts): a pin a finding's move has
-  // is not looked up. Nothing here fails the run, or changes what it judged.
   const lookedBefore = { made: made.made, kept: asked.kept };
-  let listed = true;
-  let listing: Listing = {
-    behind: [],
-    counts: { pins: 0, listed: 0, waiting: 0, current: 0, left: 0, unread: 0 },
-  };
-  try {
-    listing = await routine({
-      targets: handoff.targets,
-      kinds: judged.kinds,
-      taken: leftToFindings(judged, context),
-      now,
-      log: (line) => console.log(line),
-    });
-  } catch (error) {
-    listed = false;
-    console.log(
-      `::warning::The pins that are behind could not be listed (${firstLine(error)}): no routine move today.`,
-    );
-  }
+  const { listing, listed } = await listRoutine(handoff, judged, context, now);
   const routineLine = routineSummary(listing, {
     made: made.made - lookedBefore.made,
     kept: asked.kept - lookedBefore.kept,
@@ -1637,7 +1624,6 @@ export async function main(args: string[]): Promise<number> {
   const list = moves(judged.judged, context, listing.behind);
   // Each source that did not answer: the run fails on them after the upload, and a proving run only says so.
   const missed: Missed[] = [...judged.missed];
-  // Each result in a move names its place in moves.json and the run, after its fix (fixes.ts), so the alerts tie to it.
   let scanned: ScannedImage[];
   try {
     scanned = await scannedImages(handoff.targets, sources, (image, why) =>
@@ -1662,10 +1648,7 @@ export async function main(args: string[]): Promise<number> {
     listed ? { unread: listing.counts.unread } : undefined,
     waits,
   );
-  const tags = new Map<string, MoveTag>();
-  if (run)
-    for (const [index, move] of list.entries())
-      for (const each of move.results) tags.set(each, { index: index + 1, run });
+  const tags = tagsOf(list, run);
   if (memo && memoFile) {
     writeMemo(memoFile, memo);
     console.log(
@@ -1681,13 +1664,6 @@ export async function main(args: string[]): Promise<number> {
     console.log(`::warning::${missedLine(each)}${write ? ' The run fails on it after the upload.' : ''}`);
   writeFileSync(join(dir, 'moves.json'), `${JSON.stringify(file, null, 2)}\n`);
   if (write) {
-    // What is uploaded carries each fix: the SARIF's messages, and the excepted alerts' keys, which name them.
-    const sarifPath = join(dir, 'vulnerabilities.sarif');
-    const exceptionsPath = join(dir, 'exceptions.json');
-    const exceptions = JSON.parse(readFileSync(exceptionsPath, 'utf-8')) as {
-      repository: string;
-      excepted: Record<string, string>;
-    };
     const findings = judged.judged.map((each) => ({ ...each.finding, move: tags.get(fingerprint(each.finding)) }));
     // The state the next scan and the worker read, sealed before anything is written: `seal` refuses one none could open.
     if (keeps) {
@@ -1700,46 +1676,61 @@ export async function main(args: string[]): Promise<number> {
         `State kept for the next run: ${state.findings.length} findings, ${state.sighted.length} releases first seen and the day's ${list.length} moves, sealed.`,
       );
     }
-    // The scan's own file, or, where an image was not read and it wrote none, the same file made of every finding,
-    // the carried among them, with the comment each carried result an exception excepts is dismissed with.
-    const results = judged.unread.length
-      ? sarif(findings, pin[2])
-      : (JSON.parse(readFileSync(sarifPath, 'utf-8')) as Sarif);
-    const rewritten = rewrite(results, { ...exceptions.excepted, ...Object.fromEntries(judged.excepted) }, findings);
-    const over = overLimits(rewritten.file);
-    if (over.length) {
-      console.error(
-        `::error::With each fix in its message, the results are over code scanning's limits: ${over.join('; ')}. Nothing is uploaded.`,
-      );
-      return 1;
-    }
-    writeFileSync(sarifPath, JSON.stringify(rewritten.file));
-    writeFileSync(exceptionsPath, JSON.stringify({ ...exceptions, excepted: rewritten.excepted }));
+    if (!writeUpload(dir, judged, findings, pin[2])) return 1;
     writeFileSync(
       join(dir, 'verdict.json'),
       JSON.stringify({ passes, lines: lines.slice(3), unread: judged.unread, missed } satisfies Saved),
     );
   }
   if (process.env.GITHUB_STEP_SUMMARY)
-    appendFileSync(
-      process.env.GITHUB_STEP_SUMMARY,
-      [
-        '### Findings and deadlines',
-        '',
-        ...findingsTable(judged.rows),
-        '',
-        ...lines.slice(2),
-        ...judged.unread.map((each) => `- ${unreadLine(each)}`),
-        ...missed.map((each) => `- ${missedLine(each)}`),
-        '',
-        '### Moves',
-        '',
-        ...table,
-        '',
-      ].join('\n'),
-    );
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, stepSummary(judged, lines, missed, table));
   // A run that writes for the upload fails after it, on the verdict it saved; a proving run fails on none.
   return 0;
 }
+
+/**
+ * The upload, each fix in it: the SARIF's messages, and the excepted alerts' keys, which name them. The scan's own
+ * file, or, where an image was not read and it wrote none, the same file made of every finding, the carried among
+ * them, with the comment each carried result an exception excepts is dismissed with. False where it is over code
+ * scanning's limits, and nothing is written.
+ */
+function writeUpload(dir: string, judged: Assessed, findings: Finding[], trivy: string | undefined): boolean {
+  const sarifPath = join(dir, 'vulnerabilities.sarif');
+  const exceptionsPath = join(dir, 'exceptions.json');
+  const exceptions = JSON.parse(readFileSync(exceptionsPath, 'utf-8')) as {
+    repository: string;
+    excepted: Record<string, string>;
+  };
+  const results = judged.unread.length
+    ? sarif(findings, trivy)
+    : (JSON.parse(readFileSync(sarifPath, 'utf-8')) as Sarif);
+  const rewritten = rewrite(results, { ...exceptions.excepted, ...Object.fromEntries(judged.excepted) }, findings);
+  const over = overLimits(rewritten.file);
+  if (over.length) {
+    console.error(
+      `::error::With each fix in its message, the results are over code scanning's limits: ${over.join('; ')}. Nothing is uploaded.`,
+    );
+    return false;
+  }
+  writeFileSync(sarifPath, JSON.stringify(rewritten.file));
+  writeFileSync(exceptionsPath, JSON.stringify({ ...exceptions, excepted: rewritten.excepted }));
+  return true;
+}
+
+const stepSummary = (judged: Assessed, lines: string[], missed: Missed[], table: string[]) =>
+  [
+    '### Findings and deadlines',
+    '',
+    ...findingsTable(judged.rows),
+    '',
+    ...lines.slice(2),
+    ...judged.unread.map((each) => `- ${unreadLine(each)}`),
+    ...missed.map((each) => `- ${missedLine(each)}`),
+    '',
+    '### Moves',
+    '',
+    ...table,
+    '',
+  ].join('\n');
 
 if (import.meta.main) process.exitCode = await main(process.argv.slice(2));

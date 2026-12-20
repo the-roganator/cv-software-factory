@@ -145,7 +145,7 @@ describe('the scan’s making of the moves the pin step makes', () => {
       async () => new Map([['pnpm-lock.yaml', LOCK('1.0.0', '2.0.3')]]),
       Date.parse('2026-11-20T05:00:00Z'),
     );
-    expect([group.files, group.moves]).toEqual([['pnpm-lock.yaml'], [2]]);
+    expect([group.files, group.moves]).toEqual([['mise.lock', 'mise.toml', 'pnpm-lock.yaml'], [2]]);
   });
 
   it('seals nothing of a group whose step wrote a file its moves do not', async () => {

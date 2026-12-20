@@ -138,7 +138,7 @@ describe('the pin watch in the app’s repository', () => {
   it('opens a pull request there of what the scan made, naming the run and the moves, as in the factory', async () => {
     const repo = new FakeRepo({ Dockerfile: 'FROM node:24.1.0\n', 'pnpm-lock.yaml': 'example-a@1.0.0\n' });
     const group: MadeGroup = {
-      files: ['pnpm-lock.yaml'],
+      files: ['mise.lock', 'mise.toml', 'pnpm-lock.yaml'],
       major: false,
       moves: [1],
       refused: [],
@@ -153,7 +153,7 @@ describe('the pin watch in the app’s repository', () => {
     expect(repo.issues).toEqual([]);
     expect(repo.pulls).toHaveLength(1);
     const [pull] = repo.pulls;
-    expect(pull?.head).toMatch(/^factory\/pin\/pnpm-lock\.yaml-/);
+    expect(pull?.head).toMatch(/^factory\/pin\/mise\.lock-/);
     expect(pull?.labels).toEqual([PIN_LABEL]);
     expect(namedBy(pull?.body)).toEqual({ run: 42_000_000_101, names: ['markapp00000'] });
     expect(repo.file(repo.refs.get(pull?.head ?? '') as string, 'pnpm-lock.yaml')).toBe('example-a@1.0.1\n');

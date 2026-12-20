@@ -689,7 +689,7 @@ export function pnpmAsOf(pnpm: Pnpm, asOf: number): Pnpm {
         throw error;
       });
     const age = pnpmAge(await read('pnpm-workspace.yaml'));
-    if (age < waitDays * 24 * 60)
+    if (!(age >= waitDays * 24 * 60))
       throw new PinsRefused(
         `pnpm-workspace.yaml holds a release to ${age} minutes, fewer than the ${waitDays} days every move waits.`,
         'other',
@@ -757,7 +757,7 @@ async function nodeBehind(dir: string, to: string, get: Get, except?: string): P
 
 /** Refuses a Node or a tool's release that came out (`at`) within the wait: pnpm holds a package's, not these. */
 function refuseYoung(what: string, at: string, now: number): void {
-  if (now - Date.parse(at) < waitDays * DAY_MS)
+  if (!(now - Date.parse(at) >= waitDays * DAY_MS))
     throw new PinsRefused(`${what} came out on ${at}, within the ${waitDays} days every move waits.`, 'young');
 }
 

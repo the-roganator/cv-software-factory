@@ -7,7 +7,7 @@
  */
 import type { Baseline, DuplicateFacts, MovesFile, TicketFacts } from '../bin/decide.ts';
 import { WAITING_KEY } from '../bin/decide.ts';
-import type { Test } from './catalogue.ts';
+import { FACTORY, type Test } from './catalogue.ts';
 
 export interface Scan {
   id: number;
@@ -249,3 +249,28 @@ export function inRun(state: Pick<State, 'campaign' | 'test' | 'only' | 'with'>,
     ? state.only.includes(test.id)
     : Boolean(state.test) || !(test.variables || test.staged || test.asksChanges || test.young);
 }
+
+/** The moves the scratch pin watch must take for these tests (a forgery's are those it copies, `needs`). */
+export function pinWatchNames(tests: Test[]): string[] {
+  return [
+    ...new Set(
+      tests.flatMap((t) =>
+        t.pr.by === 'forged'
+          ? t.repo === FACTORY
+            ? (t.needs ?? [])
+            : []
+          : t.pr.by === 'pin' || t.pr.by === 'lockfile'
+            ? [...t.moves, ...(t.alsoTakes ?? [])]
+            : [],
+      ),
+    ),
+  ];
+}
+
+/**
+ * The moves a run's scan must list for these tests: each one's own, those a forgery copies (`needs`), and the one a
+ * test of the scan's waits reads (28). A first scan after a reset that lacks any is not the one the run stands on.
+ */
+export const scanNeeds = (tests: Test[]): string[] => [
+  ...new Set(tests.flatMap((t) => [...t.moves, ...(t.needs ?? []), ...(t.waits ? [t.waits.move] : [])])),
+];

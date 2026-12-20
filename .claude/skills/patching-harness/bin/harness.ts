@@ -51,7 +51,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { APP, APP_BOT, EITHER, FACTORY, TESTS, type Test, testIds } from '../core/catalogue.ts';
 import { observer, pinMoves, type Reader } from '../core/observe.ts';
-import { type Cluster, fileOf, inRun, type Move, type Pull, type Scan, type State } from '../core/state.ts';
+import {
+  type Cluster,
+  fileOf,
+  inRun,
+  type Move,
+  type Pull,
+  pinWatchNames,
+  type Scan,
+  type State,
+  scanNeeds,
+} from '../core/state.ts';
 import {
   clock,
   decidedHeld,
@@ -199,22 +209,6 @@ function graphql<T = any>(repo: string, query: string, vars: Record<string, numb
  * What a run stands on, checked after its reset and before its scan, so a set-up fault stops the run in its first
  * minutes and is never read as a verdict on the code.
  */
-/** The moves the scratch pin watch must take for these tests (a forgery's are those it copies, `needs`). */
-function pinWatchNames(tests: Test[]): string[] {
-  return [
-    ...new Set(
-      tests.flatMap((t) =>
-        t.pr.by === 'forged'
-          ? t.repo === FACTORY
-            ? (t.needs ?? [])
-            : []
-          : t.pr.by === 'pin' || t.pr.by === 'lockfile'
-            ? [...t.moves, ...(t.alsoTakes ?? [])]
-            : [],
-      ),
-    ),
-  ];
-}
 
 /**
  * For an app run with a test that ends as an issue of the worker's (24): the pin watch is told that test's move by
@@ -1608,9 +1602,7 @@ async function run(state: State) {
   // one a forgery beside them copies (`needs`), the run stands on the scan after it, which reads the state the first
   // left, its sightings put days back by the copy's own scan (staged/factory/28-…, `SCRATCH_CONTENT_SEEN_DAYS_AGO`).
   // A run that made no reset, or whose first scan has every move, reads one scan.
-  const needed = [
-    ...new Set(tests.flatMap((t) => [...t.moves, ...(t.needs ?? []), ...(t.waits ? [t.waits.move] : [])])),
-  ];
+  const needed = scanNeeds(tests);
   const lacking = notListed(needed, fileOf(state.scan1));
   const afresh = Boolean(state.reset) && !has('--no-reset') && !has('--no-scan');
   if (!state.scan0 && !state.pods0 && afresh && state.scan1.moves && lacking.length) {

@@ -1,9 +1,9 @@
 /**
  * The pin step: every pin of a dependency's move, and the lockfile after a change to a manifest, written by a step that
  * runs no agent, on a fresh checkout, where the internet can be reached; the coder, which reaches no registry, never
- * writes a lockfile. Before the coder (`writePins`) it writes and commits the move: a package under the checkout's
- * seven days as of the scan's time (`pnpmAsOf`), Node, a base image, or a tool mise pins. After a coder's step that
- * changed a `package.json` (`writeLockfile`), it prints only the lockfile's change, from `pnpm install --lockfile-only`.
+ * writes a lockfile. In the scan's pins job (`writePins`) it writes a move: a package under the checkout's seven days
+ * as of the scan's time (`pnpmAsOf`), Node, a base image, or a tool mise pins. After a coder's step that changed a
+ * `package.json` (`writeLockfile`), it prints only the lockfile's change, from `pnpm install --lockfile-only`.
  *
  * pnpm runs here on manifests an agent may have written, with egress, so it runs no lifecycle script and no pnpmfile,
  * reads no `.npmrc` of the checkout's, and the pod holds no secret. A dependency that is not a registry's version is

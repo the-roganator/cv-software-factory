@@ -2,7 +2,7 @@
 # the releases it may move within, and mise.lock holds the exact version of each, with the checksum of its download for
 # each platform below, so every install is the same until someone upgrades. To upgrade, `make upgrade-toolchain`
 # (within these ranges; `mise upgrade --bump` past them) and CONTRIBUTING.md's steps (#upgrading-the-toolchain), in a
-# `chore(toolchain)` pull request; Dependabot does not read mise.
+# `chore(toolchain)` pull request; the scan's moves of Node or a tool are the App's.
 #
 # The mise every workflow and the dev container install (scripts/toolchain.test.ts holds them together): an older one
 # refuses to run here, rather than write mise.lock as CI's would not.
@@ -12,9 +12,9 @@ min_version = "2026.12.0"
 lockfile = true
 # A Mac (Apple Silicon or Intel), CI's runners, and the dev container on either kind of host.
 lockfile_platforms = ["macos-arm64", "macos-x64", "linux-x64", "linux-arm64"]
-# `mise upgrade` takes a release only once it is seven days old, as a routine update waits (`WAITS.other`,
-# policy/vulnerabilities.ts): `make upgrade-toolchain`'s alone. The pin step, which makes the scan's move of Node or a
-# tool, reads no age here: it holds the release to the days of its move, by the same table (apps/runner/src/pins.ts).
+# `mise upgrade` takes a release only once it is seven days old, the one wait every release has (`waitDays`,
+# policy/vulnerabilities.ts). The pin step, which makes the scan's move of Node or a tool, takes the release the scan
+# names, which has waited them.
 minimum_release_age = "7d"
 
 [tools]

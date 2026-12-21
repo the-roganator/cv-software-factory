@@ -385,6 +385,14 @@ export function issueKey(move: Pick<ReadMove, 'lockfile' | 'mark' | 'index' | 'n
   return segmentOf(move.name);
 }
 
+/** A lockfile's target in its issue, which names no version: a fix's is what its alerts name; none names another. */
+const lockfileTo = (move: ReadMove) =>
+  isRoutine(move)
+    ? 'a newer release'
+    : SEVERITIES.some((s) => move.clears[s])
+      ? 'the version its alerts name'
+      : 'a newer release on its major';
+
 /**
  * An issue's title and description, and the target it is written for (`pin-target`): for a lockfile's move none, which
  * the public list withholds, but for a routine update the pin step refused, whose issue names its release, so one
@@ -401,12 +409,7 @@ export function issueOf(
   const key = issueKey(move);
   const name = move.lockfile ? `${move.name} (${key.slice('lockfile-'.length)})` : move.name;
   const routine = isRoutine(move);
-  // A lockfile's package and versions are the scan's alone: its alerts name a finding's, and a routine update has none.
-  const to = move.lockfile
-    ? routine
-      ? 'a newer release'
-      : 'the version its alerts name'
-    : move.to || 'a line that is built';
+  const to = move.lockfile ? lockfileTo(move) : move.to || 'a line that is built';
   const title =
     move.lane === 'none'
       ? `Move ${name.replace(/`/g, '')} off a line no longer built`

@@ -648,6 +648,19 @@ describe('the pin watch’s issues', () => {
     );
   });
 
+  it('names a lockfile’s move within its major, which leaves findings for the major, by its own target: no alert names it', async () => {
+    const repo = new FakeRepo(FILES);
+    const scanned = repo.main;
+    const lockfile = factoryMoves().find((m) => m.lockfile) as ReadMove;
+    const within = { ...lockfile, clears: NONE, forMajor: { ...NONE, HIGH: 1 }, deadline: '2027-01-04', findings: [] };
+    await harness(repo, () => day(scanned, [within])).pass();
+    const [issue] = repo.issues;
+    expect(issue?.title).toBe('Move a package in pnpm-lock.yaml (3f9a1c0b7e2d) to a newer release on its major');
+    expect(issue?.body).toContain('to a newer release on its major.');
+    expect(issue?.body).toContain('**Deadline** 2027-01-04. The deadline is the earliest');
+    expect(issue?.body).not.toMatch(/its alerts|A routine update|@example\/tokens|3\.0\.[12]/);
+  });
+
   it('opens an issue for a move whose pin’s line it cannot write', async () => {
     const repo = new FakeRepo({
       ...FILES,
@@ -1294,6 +1307,10 @@ describe('one pull request for the day’s moves at one file', () => {
     const repo = new FakeRepo(files());
     await harness(repo, () => ({ ...day(repo.main, [], 42_000_000_102), waiting: [major] })).pass();
     expect(repo.issues.map((i) => i.title)).toEqual(['Move kyverno to chart kyverno 3.6.2']);
+    // No routine update: it carries the Critical a major clears, and that Critical's deadline.
+    expect(repo.issues[0]?.body).not.toMatch(/routine update|no deadline/);
+    expect(repo.issues[0]?.body).toContain('**Clears** nothing; leaves 1 critical on the same pins.');
+    expect(repo.issues[0]?.body).toContain('**Deadline** 2026-11-14T04:15:00Z. The deadline is the earliest among');
     // Told only another pin, the watch opens no issue for kyverno's, nor closes one that is open.
     const scoped = new FakeRepo(files());
     const read = (): Moves => ({

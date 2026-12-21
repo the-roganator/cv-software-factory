@@ -111,8 +111,7 @@ const FAILED = new Set(['failure', 'timed_out', 'startup_failure']);
 /**
  * Why a scan that did not pass failed, read from its own totals, which count what it fails on: a finding past its
  * deadline, one due within a day, a new High or Critical with a fix. `other` when it failed with none of those, or
- * wrote
- * no totals at all.
+ * wrote no totals at all.
  */
 export function failures(conclusion: string | null, totals: ScanTotals | null): ScanFailure[] {
   // A run cancelled, skipped or not finished judged nothing: it did not fail, and its conclusion says what it did.

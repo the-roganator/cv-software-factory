@@ -434,10 +434,10 @@ describe('describing a deploy', () => {
     const { github, sent } = client(pull.routes);
     const actions = new LiveActions(github, { guard: appsOwn() });
     expect(await actions.describeDeploy(REPO, 30, { commit: SHA, carries: CARRIES })).toBe(true);
-    expect(pull.body()).toBe(`Runs \`aaaaaaa\` on the local cluster.\n\n${carriesSection(CARRIES)}`);
+    expect(pull.body()).toBe(`Runs \`aaaaaaa\` on the local cluster.\n\n${carriesSection(CARRIES, 0, SHA)}`);
     expect(await actions.describeDeploy(REPO, 30, { commit: SHA, carries: CARRIES })).toBe(false);
     expect(await actions.describeDeploy(REPO, 30, { commit: SHA, carries: [] })).toBe(true);
-    expect(carriesIn(pull.body())).toBe(carriesSection([]));
+    expect(carriesIn(pull.body())).toBe(carriesSection([], 0, SHA));
     expect(calls(sent).filter((c) => c.method === 'PATCH')).toHaveLength(2);
   });
 
@@ -517,7 +517,7 @@ describe('describing a deploy', () => {
     await Promise.all([move, describing]);
     // The description read the body the move wrote, and kept it.
     expect(toPull().map((c) => c.method)).toEqual(['PATCH', 'GET', 'PATCH']);
-    expect(pull.body()).toBe(`Runs \`bbbbbbb\` on the local cluster.\n\n${carriesSection(CARRIES)}`);
+    expect(pull.body()).toBe(`Runs \`bbbbbbb\` on the local cluster.\n\n${carriesSection(CARRIES, 0, SHA)}`);
   });
 
   it('keeps, when asked, the Carries the line wrote after the watch made its body', async () => {
@@ -528,7 +528,7 @@ describe('describing a deploy', () => {
     const made = 'Runs `aaaaaaa` on the local cluster.\n\nIt brings no pull request.';
     await actions.describeDeploy(REPO, 30, { commit: SHA, carries: CARRIES });
     await actions.updatePullRequest(REPO, 30, { body: made, keepCarries: true });
-    expect(pull.body()).toBe(`${made}\n\n${carriesSection(CARRIES)}`);
+    expect(pull.body()).toBe(`${made}\n\n${carriesSection(CARRIES, 0, SHA)}`);
     // Not asked, it writes the body it was given.
     await actions.updatePullRequest(REPO, 30, { body: made });
     expect(pull.body()).toBe(made);

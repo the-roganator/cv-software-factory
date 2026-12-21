@@ -338,8 +338,14 @@ const plain = (title: string) =>
     .replace(/>/g, '&gt;')
     .replace(/@/g, '&#64;');
 
-/** The Carries section of a deploy pull request's body: the work items its commits bring, or that they bring none. */
-export function carriesSection(carries: readonly Carry[], more = 0): string {
+/** The mark of the commit a Carries section was said for, and how many work items it counts. */
+const CARRIED_MARK = /^<!-- factory: carried ([0-9a-f]{40}) (\d+) -->$/m;
+
+/**
+ * The Carries section of a deploy pull request's body: the work items its commits bring, or that they bring none.
+ * Given the commit the line said it of, it marks it, with how many it counts (`lineCarries`).
+ */
+export function carriesSection(carries: readonly Carry[], more = 0, commit?: string): string {
   const rows = carries.map(
     (c) => `| ${c.workItem} | ${plain(c.title)} | ${c.issue ? `#${c.issue}` : '–'} | #${c.pullRequest} |`,
   );
@@ -352,7 +358,8 @@ export function carriesSection(carries: readonly Carry[], more = 0): string {
 |---|---|---|---|
 ${rows.join('\n')}`
     : 'None of what it brings is the line’s: no fix of the line’s merged since the pinned commit.';
-  return `${CARRIES_START}
+  const mark = commit ? `\n<!-- factory: carried ${commit} ${all} -->` : '';
+  return `${CARRIES_START}${mark}
 ### Carries
 
 ${said}
@@ -365,6 +372,15 @@ export function carriesIn(body: string | null | undefined): string | undefined {
   const end = body?.indexOf(CARRIES_END, start) ?? -1;
   if (!body || start === -1 || end === -1) return undefined;
   return body.slice(start, end + CARRIES_END.length);
+}
+
+/**
+ * What the line last said a deploy pull request carries, by its body: the commit it said it of, and how many of its
+ * work items, or undefined where it has said nothing the App marked.
+ */
+export function lineCarries(body: string | null | undefined): { commit: string; count: number } | undefined {
+  const [, commit, count] = CARRIED_MARK.exec(carriesIn(body) ?? '') ?? [];
+  return commit && count ? { commit, count: Number(count) } : undefined;
 }
 
 /** A body with its Carries section replaced by `section`, or with it added at the end where it has none. */

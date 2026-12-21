@@ -684,7 +684,7 @@ export class LiveActions implements Actions {
       if (pull.state !== 'open' || pull.base.ref !== 'main' || pull.title !== deployTitle(target, [{ pin, commit }])) {
         throw new GitHubError('conflict', `Pull request #${number} is not open for ${commit.slice(0, 7)}.`, 409);
       }
-      const body = withCarries(pull.body ?? '', carriesSection(carries, more));
+      const body = withCarries(pull.body ?? '', carriesSection(carries, more, commit));
       if (body === pull.body) return false;
       await this.#github.write(repo, 'PATCH', `/repos/${repo}/pulls/${number}`, { body });
       return true;

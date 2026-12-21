@@ -486,6 +486,24 @@ back_to_baseline() { # <copy> <its clone> <the baseline's commit> <main's commit
   return "$pushed"
 }
 
+# build.yml dispatched on a copy's main, which must be at <commit>: prints the run this dispatch started, told by its
+# event, its time and its commit, not merely the newest. Five minutes at most for it to start.
+build_on() { # <copy> <commit>
+  local copy=$1 sha=$2 since run=
+  since=$(date -u +%FT%TZ)
+  gh_retry workflow run build.yml -R "$copy" --ref main >&2 || return 1
+  for _ in $(seq 1 30); do
+    run=$(gh_retry run list -R "$copy" -w build.yml -e workflow_dispatch -L 5 --json databaseId,createdAt,headSha \
+      --jq "[.[] | select(.createdAt >= \"$since\" and .headSha == \"$sha\")][0].databaseId // empty")
+    [[ -n $run ]] && break; sleep 10
+  done
+  [[ -n $run ]] && echo "$run"
+}
+digest() { docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -r .digest; }
+deploy_pin() { mise exec -- node "$HERE/deploy-pin.ts" "$@"; }
+# shellcheck source=app-pin.sh
+source "$HERE/app-pin.sh"
+
 # Each copy's build, on its main, makes its own images, signed by its own build.yml; the overlays then name them.
 pin_images() {
   local f a
@@ -498,27 +516,17 @@ pin_images() {
   a=$(cat "$WORK/app.sha")
   worker 0
   # Both copies' builds at once: neither reads the other's.
-  local started=()
+  local started=() run
   for pair in "$FACTORY_COPY:$f" "$APP_COPY:$a"; do
     local copy=${pair%%:*} sha=${pair#*:}
     say "build.yml on $copy at $sha"
-    local since run=; since=$(date -u +%FT%TZ)
-    gh_retry workflow run build.yml -R "$copy" --ref main
-    # The run this dispatch started: by its event and its time, not merely the newest.
-    for _ in $(seq 1 30); do
-      run=$(gh_retry run list -R "$copy" -w build.yml -e workflow_dispatch -L 5 --json databaseId,createdAt,headSha \
-        --jq "[.[] | select(.createdAt >= \"$since\" and .headSha == \"$sha\")][0].databaseId // empty")
-      [[ -n $run ]] && break; sleep 10
-    done
-    [[ -n $run ]] || die "build.yml did not start in $copy"
+    run=$(build_on "$copy" "$sha") || die "build.yml did not start in $copy"
     started+=("$copy:$run")
   done
   for pair in "${started[@]}"; do
     run_ok "${pair#*:}" "${pair%%:*}" || die "build.yml failed in ${pair%%:*} (run ${pair#*:})"
   done
-  digest() { docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -r .digest; }
-  # The last ones stay, for the refusal record's signed builds (refusal_images).
-  [[ -f "$STATE/images.env" ]] && cp "$STATE/images.env" "$STATE/images.prev.env"
+  keep_last_images "$f" "$a"
   {
     echo "# The images each copy's own build made from its baseline (pin-images, $(date -u +%FT%TZ))."
     for name in factory factory-browser factory-runner console; do
@@ -532,18 +540,14 @@ pin_images() {
   local side
   for side in factory app; do
     local built=$f; [[ $side == app ]] && built=$a
-    git -C "$WORK/$side" checkout -q -f --detach "$built"
-    pin_overlays "$side"
-    if [[ $side == factory ]]; then (cd "$WORK/factory" && refusal_images) || die "the refusal record's images failed"; fi
-    commit "$WORK/$side" "chore(scratch): pin the images this copy's build made from its baseline"
     if [[ $side == app ]]; then
-      # The app's pin is the App's deploy pull request, passed by the gate as an exact pin and merged by the queue, as
-      # every pin of the real app's is: the worker queues the app's next deploy only when each commit it carries is a
-      # merged pull request it may (deploy-queue.ts's judgeCommit), and a pin pushed straight on main is none.
-      local merged
-      merged=$(mise exec -- node "$HERE/deploy-pin.ts" "$APP_COPY" "$WORK/app" "$a") || die "the app's deploy pin did not merge"
-      git -C "$WORK/app" fetch -q "https://github.com/$APP_COPY" "$merged" &&
-        git -C "$WORK/app" checkout -q -f --detach "$merged" || die "the app's deploy pin $merged did not fetch"
+      # As the App's deploy pull request, of a second build that descends from the first (app-pin.sh).
+      pin_app "$built"
+    else
+      git -C "$WORK/factory" checkout -q -f --detach "$built"
+      pin_overlays factory
+      (cd "$WORK/factory" && refusal_images) || die "the refusal record's images failed"
+      commit "$WORK/factory" "chore(scratch): pin the images this copy's build made from its baseline"
     fi
     git -C "$WORK/$side" rev-parse HEAD >"$WORK/$side.sha"
   done

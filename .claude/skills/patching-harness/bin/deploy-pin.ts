@@ -7,9 +7,10 @@
  *
  *   node deploy-pin.ts <app copy> <clone> <built commit>
  *
- * The clone's HEAD is the pin commit, on `built`; `copies.sh pin-images` runs it with the copy's worker stopped. It
- * prints the merge's commit, which is the app's baseline from then on. Every wait is bounded; any fault exits 1, and the
- * pull request is left as it stands for a look.
+ * The clone's HEAD is the pin commit, on `built`, which is on the copy's `main` and names the image of a build it
+ * descends from, as the gate's exact pin wants (app-pin.sh); `copies.sh pin-images` runs it with the copy's worker
+ * stopped. It prints the merge's commit, which is the app's baseline from then on. Every wait is bounded; any fault
+ * exits 1, and the pull request is left as it stands for a look.
  */
 import { execFileSync } from 'node:child_process';
 import { createSign } from 'node:crypto';

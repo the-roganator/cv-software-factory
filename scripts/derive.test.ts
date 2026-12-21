@@ -55,7 +55,14 @@ describe('pnpm, as of the scan', () => {
     const judged = Date.parse('2026-11-20T05:00:00Z');
     const dir = checkout({ 'package.json': '{}\n', 'pnpm-workspace.yaml': WAITS_A_WEEK });
     await pnpmAsOf(pnpm, judged)(dir, ['update', 'example']);
-    expect(runs).toEqual([['--config.reference-time=2026-11-20T05:00:00.000Z', 'update', 'example']]);
+    expect(runs).toEqual([
+      [
+        '--config.reference-time=2026-11-20T05:00:00.000Z',
+        '--config.minimum-release-age-strict=true',
+        'update',
+        'example',
+      ],
+    ]);
   });
 });
 
@@ -140,6 +147,8 @@ describe('the derivation, made again with the answers the scan had (C-1)', () =>
     expect(lines[0]?.filter((arg) => /release-age|reference-time|^update$|example|Infinity/.test(arg))).toEqual([
       // The scan's time, to the millisecond: no clock of the run's is in it, and no age but the checkout's own.
       '--config.reference-time=2026-12-15T05:00:00.250Z',
+      // Strictly: where a range admits no release old enough, pnpm fails rather than take a younger one.
+      '--config.minimum-release-age-strict=true',
       // What the lockfile holds, and nothing else let in.
       '--config.minimum-release-age-exclude=example@1.0.0',
       '--config.minimum-release-age-exclude=other@2.0.0',

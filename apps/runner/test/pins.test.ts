@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
@@ -39,7 +39,10 @@ import {
 /** A checkout git tracks, with these files committed. */
 function checkout(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), 'pins-'));
-  for (const [path, text] of Object.entries(files)) writeFileSync(join(dir, path), text);
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  }
   const git = (...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', ...args], { cwd: dir });
   git('init', '--quiet');
@@ -1435,6 +1438,7 @@ ${LOCK('5.0.5', '4.2.1')}
       await pnpmAsOf(pnpm, judged)(checkout({ ...files, 'pnpm-workspace.yaml': workspace }), ['update', 'vitest']);
     const run = [
       '--config.reference-time=2026-12-15T05:00:00.123Z',
+      '--config.minimum-release-age-strict=true',
       `${EXCLUDE}pino@10.4.0`,
       `${EXCLUDE}sonic-boom@4.2.1`,
       `${EXCLUDE}vitest@5.0.5`,
@@ -1466,6 +1470,41 @@ ${LOCK('5.0.5', '4.2.1')}
       'pnpm-workspace.yaml holds a release to 1440 minutes',
     );
     expect(runs).toEqual([]);
+  });
+
+  it('takes a workspace’s exclusions only as one package at one version each, and refuses any other, running no pnpm', async () => {
+    const { pnpm, runs } = fakePnpm(() => {});
+    const at = Date.parse('2026-12-15T05:00:00Z');
+    const named = `${WEEK}minimumReleaseAgeExclude:\n  # Why, as the file says it.\n  - "@playwright/test@1.66.1"\n  - playwright-core@1.66.1 # its library\n  - 'playwright@1.66.1'\n\nblockExoticSubdeps: true\n`;
+    await pnpmAsOf(pnpm, at)(checkout({ 'pnpm-workspace.yaml': named }), ['install']);
+    expect(runs).toHaveLength(1);
+    for (const exclude of [
+      '  - lodash',
+      '  - "@playwright/*"',
+      "  - 'lodash@^4.17.0'",
+      '  - lodash@4.17.21 || 4.17.20',
+      '  lodash: 4.17.21',
+      // A block list may start at the line's start, and a comment there ends nothing.
+      '- lodash',
+      '# Why.\n  - lodash',
+    ]) {
+      const workspace = `${WEEK}minimumReleaseAgeExclude:\n  - zod@4.1.0\n${exclude}\n`;
+      const error = await pnpmAsOf(pnpm, at)(checkout({ 'pnpm-workspace.yaml': workspace }), ['install']).catch(
+        (e) => e,
+      );
+      expect(error, exclude).toBeInstanceOf(PinsRefused);
+      expect(error.message).toMatch(
+        /^pnpm-workspace\.yaml's minimumReleaseAgeExclude lets in .+, which is not one package at one version\.$/,
+      );
+    }
+    for (const workspace of [
+      `${WEEK}minimumReleaseAgeExclude: [lodash]\n`,
+      `${WEEK}minimumReleaseAgeExclude: lodash\n`,
+    ])
+      await expect(pnpmAsOf(pnpm, at)(checkout({ 'pnpm-workspace.yaml': workspace }), ['install'])).rejects.toThrow(
+        'which is not one package at one version',
+      );
+    expect(runs).toHaveLength(1);
   });
 
   it('gives a move no exclusion of its own', async () => {
@@ -1606,15 +1645,20 @@ describe('what the review sent back', () => {
     expect(read(dir, 'package.json')).toBe(manifest);
   });
 
-  it('updates every project of a workspace', async () => {
+  it('updates every project of a workspace but one whose range of the package is on another line', async () => {
     const dir = checkout({
       'package.json': MANIFEST('^5.0.5'),
+      'apps/a/package.json': MANIFEST('~5.0.5'),
+      'apps/b/package.json': MANIFEST('^4.0.0'),
       'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1'),
       'pnpm-workspace.yaml': "packages:\n  - 'apps/*'\n",
     });
     const { pnpm, runs } = fakePnpm((d) => writeFileSync(join(d, 'pnpm-lock.yaml'), LOCK('5.1.0', '4.2.1')));
     await writePins(dir, { ecosystem: 'npm', name: 'vitest', from: '5.0.5', to: '5.1.0' }, tools(pnpm));
-    expect(runs).toEqual([['update', '--recursive', 'vitest@5.1.0', '--depth', 'Infinity']]);
+    expect(runs).toEqual([['update', '--recursive', '--filter=!./apps/b', 'vitest@5.1.0', '--depth', 'Infinity']]);
+    // The range on the move's line admits the target: pnpm's to move. The one on another line is left as it is.
+    expect(read(dir, 'apps/a/package.json')).toBe(MANIFEST('~5.1.0'));
+    expect(read(dir, 'apps/b/package.json')).toBe(MANIFEST('^4.0.0'));
   });
 
   it('refuses a manifest the coder’s change adds that names a tarball, before pnpm runs', async () => {

@@ -432,7 +432,7 @@ export const TOOLS: Readonly<Record<string, ToolEntry>> = {
         file: 'apps/runner/src/pins.ts',
         where: "pnpmIn (through derive.ts and pnpmAsOf): the pin step's moves of a lockfile's packages",
         called: [
-          '--config.manage-package-manager-versions=false --config.registry=https://registry.npmjs.org/ --lockfile-only --ignore-scripts --ignore-pnpmfile --reporter=silent --config.reference-time=<ISO time> [--config.minimum-release-age-exclude=<name>@<version>]… update [--recursive] <name>[@<version>] --depth Infinity',
+          '--config.manage-package-manager-versions=false --config.registry=https://registry.npmjs.org/ --lockfile-only --ignore-scripts --ignore-pnpmfile --reporter=silent --config.reference-time=<ISO time> --config.minimum-release-age-strict=true [--config.minimum-release-age-exclude=<name>@<version>]… update [--recursive [--filter=!<project>]…] <name>[@<version>] --depth Infinity',
           '… update [--recursive] <name>@<release>… (a library moved with its image)',
           "… install (the checkout's .npmrc moved aside)",
         ],

@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { TOOLCHAIN_FILES } from '../apps/factory/src/github/made.ts';
+import { pinBranchFor } from '../apps/factory/src/github/pin-branch.ts';
 import type { Move as PinStepMove } from '../apps/runner/src/pins.ts';
 import {
   type Changed,
+  carriedOn,
   chartPinAt,
   exactText,
   hunkLines,
@@ -203,7 +206,10 @@ const modified = (path: string, base: string, head: string): Changed => ({
 const io = (derive = step()): MoveIO => ({ base: (path) => MAIN[path], derive });
 /** The gate's proof of a change whose description names these of the scan's moves (`namedMoves`). */
 const proveNamed = async (changed: Changed[], names: string[], scan: ScanMove[], read: MoveIO) => {
-  const named = namedMoves(scan, names);
+  // Every move here is its own name's alone, so which group carries it is never asked.
+  const named = namedMoves(scan, names, () => {
+    throw new Error('no name here is two moves');
+  });
   return Array.isArray(named) ? proveMove(changed, named, read) : named;
 };
 const prove = (changed: Changed[], names: string[], scan: ScanMove[] = SCAN): Promise<MoveResult> =>
@@ -921,8 +927,48 @@ describe('what is not a move, and says what differs', () => {
       reason: "its description names redis, mark-zod, which main's newest scan moves none of",
     });
     // A lockfile's move is named by its mark alone: its public name is every package's in that file.
-    expect(namedMoves(APP_SCAN, [`a package in \`${LOCK}\``])).toEqual({
+    expect(namedMoves(APP_SCAN, [`a package in \`${LOCK}\``], () => true)).toEqual({
       reason: expect.stringContaining('names a package'),
+    });
+  });
+
+  describe('a name that is two moves: diff direct at 9.0.0 and a parent’s copy at 8.0.4, one mark', () => {
+    const direct = { ...packageMove('diff', '9.0.0', '9.0.1', 7), index: 101 };
+    const parents = { ...packageMove('diff', '8.0.4', '8.0.5', 9), index: 102 };
+    const BRANCH = pinBranchFor(TOOLCHAIN_FILES);
+    const made = (moves: number[]) => [{ files: [...TOOLCHAIN_FILES], major: false, moves }];
+
+    it('makes of them the ones its group carries: those the scan’s step made on its branch', async () => {
+      const scan = [...APP_SCAN, direct, parents];
+      expect(namedMoves(scan, ['mark-diff'], carriedOn(BRANCH, made([101])))).toEqual([direct]);
+      expect(namedMoves(scan, ['mark-diff', 'mark-protobufjs'], carriedOn(BRANCH, made([102, 2])))).toEqual([
+        APP_SCAN[1],
+        parents,
+      ]);
+      expect(namedMoves(scan, ['mark-diff'], carriedOn(BRANCH, made([101, 102])))).toEqual([direct, parents]);
+      // The pin step is asked for the one move the pull request carries, so it makes what the pull request has.
+      const asked: PinStepMove[][] = [];
+      const one = namedMoves(scan, ['mark-diff'], carriedOn(BRANCH, made([101])));
+      if (!Array.isArray(one)) throw new Error(one.reason);
+      await proveMove(change({ [LOCK]: lockfile('1.14.5', '7.6.5') }), one, io(step(asked)));
+      expect(asked).toEqual([[{ ecosystem: 'npm', name: 'diff', from: '9.0.0', to: '9.0.1', fixed: [] }]]);
+    });
+
+    it('takes a major’s on its own branch alone, and refuses a name its group carries none of', () => {
+      const major = { ...parents, to: 'version 9.0.1', withheld: { ...parents.withheld, to: 'version 9.0.1' } };
+      const majorMove = { ...major, major: true } as ScanMove;
+      const scan = [direct, majorMove];
+      const groups = [...made([101]), { files: [...TOOLCHAIN_FILES], major: true, moves: [102] }];
+      expect(namedMoves(scan, ['mark-diff'], carriedOn(BRANCH, groups))).toEqual([direct]);
+      expect(namedMoves(scan, ['mark-diff'], carriedOn(pinBranchFor(TOOLCHAIN_FILES, true), groups))).toEqual([
+        majorMove,
+      ]);
+      // Another branch, or one whose group the scan's step made without them, carries neither.
+      for (const carries of [carriedOn(pinBranchFor(['Dockerfile']), groups), carriedOn(BRANCH, made([]))])
+        expect(namedMoves(scan, ['mark-diff'], carries)).toEqual({
+          reason:
+            "its description names mark-diff, each more than one move of main's newest scan, and none of them its group's",
+        });
     });
   });
 

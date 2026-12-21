@@ -1,17 +1,18 @@
 /**
  * A move (spec 4.3): whether a pull request is exactly the scan's moves and nothing else, which the review gate passes
  * as `move`, or as `major` when one crosses a major and clears no Critical by Trivy's own rating (`namedMajor`). The
- * gate makes the moves the description names (github/made.ts's `namedMark`), each a move of main's newest scan
- * (`namedMoves`), itself on the pull request's base, as the one who makes it makes it: a pin's line by the pin watch's
- * own edit (`editAt`), anything else by the pin step (`MoveIO.derive`, scripts/derive.ts). It then compares the result
- * with what the merge makes, file by file, byte for byte.
+ * gate makes the moves the description names (github/made.ts's `namedMark`), each a move of main's newest scan that its
+ * group carries (`namedMoves`), itself on the pull request's base, as the one who makes it makes it: a pin's line by
+ * the pin watch's own edit (`editAt`), anything else by the pin step (`MoveIO.derive`, scripts/derive.ts). It then
+ * compares the result with what the merge makes, file by file, byte for byte.
  *
  * Anything that differs is refused, saying where but never what a lockfile's move withholds; so is a line main has
  * since given another pin, or two moves name, anything under `.github/`, and a move in the lanes `issue` or `none`.
  * Every fact the verdict names is the scan's: the description only picks which of the run's moves.
  */
 
-import { madeByStep, namedMajor, stepOf } from '../apps/factory/src/github/made.ts';
+import { groupKey, groupOf, type MadeGroup, madeByStep, namedMajor, stepOf } from '../apps/factory/src/github/made.ts';
+import { pinBranchFor } from '../apps/factory/src/github/pin-branch.ts';
 import { chartPinAt, ownEdit, spans, strayed } from '../apps/factory/src/github/pin-edit.ts';
 import { repositoryOfImage } from '../apps/factory/src/repositories.ts';
 import { readTarget, type Target } from '../apps/factory/src/vulnerabilities/fixes.ts';
@@ -77,12 +78,42 @@ export function exactText(bytes: Uint8Array): string | null {
 /** The name a description gives a move: a lockfile's by its mark, as its public name is the same for every package. */
 const nameOf = (move: ScanMove) => move.mark ?? move.name;
 
-/** The scan's moves a description names, each name one or more of them, or which name is none of the scan's. */
-export function namedMoves(scan: readonly ScanMove[], names: readonly string[]): ScanMove[] | { reason: string } {
+/**
+ * Whether the pull request from a branch carries a move: one of the group the watch names that branch for (made.ts's
+ * `groupOf`), and of a group the scan's step made, one it made, as the watch commits that group whole.
+ */
+export const carriedOn =
+  (branch: string, made: readonly Pick<MadeGroup, 'files' | 'major' | 'moves'>[] = []) =>
+  (move: ScanMove): boolean => {
+    const group = groupOf(move);
+    if (pinBranchFor(group.files, group.major) !== branch) return false;
+    const key = groupKey(group);
+    return !madeByStep(move) || made.some((each) => groupKey(each) === key && each.moves.includes(move.index));
+  };
+
+/**
+ * The scan's moves a description names, or which name is none of the scan's. A name is not a key: a lockfile's mark is
+ * its package's in its files at any version, so where a name is two moves (a copy direct, one a parent brings) it is
+ * those the pull request carries (`carriedOn`), and one it carries none of is refused.
+ */
+export function namedMoves(
+  scan: readonly ScanMove[],
+  names: readonly string[],
+  carries: (move: ScanMove) => boolean,
+): ScanMove[] | { reason: string } {
   const unknown = names.filter((name) => !scan.some((move) => nameOf(move) === name));
   if (unknown.length)
     return { reason: `its description names ${unknown.join(', ')}, which main's newest scan moves none of` };
-  return scan.filter((move) => names.includes(nameOf(move)));
+  const each = (name: string) => {
+    const all = scan.filter((move) => nameOf(move) === name);
+    return all.length > 1 ? all.filter(carries) : all;
+  };
+  const none = names.filter((name) => !each(name).length);
+  if (none.length)
+    return {
+      reason: `its description names ${none.join(', ')}, each more than one move of main's newest scan, and none of them its group's`,
+    };
+  return scan.filter((move) => names.includes(nameOf(move)) && each(nameOf(move)).includes(move));
 }
 
 const short = (text: string) => (text.length > 120 ? `${text.slice(0, 117)}…` : text);

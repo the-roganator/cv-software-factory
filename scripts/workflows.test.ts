@@ -150,6 +150,31 @@ describe('codeql.yml', () => {
   });
 });
 
+describe("flagd's pin, in check.yml", () => {
+  const FLAGD = "Check flagd's FeatureFlag definition is the one its release builds against";
+  const DEPLOYMENT = 'deploy/base/flagd/flagd.yaml';
+  const DEFINITION = 'deploy/base/flagd/featureflag-definition.yaml';
+
+  it('checks, on every pull request and the queue’s commit but a release’s, that the vendored definition is the API flagd builds against', () => {
+    // flagd moves as any pin: this step is what fails a move to a release built against another operator API.
+    const workflow = read('check.yml');
+    expect(triggers(workflow)).toEqual(expect.arrayContaining(['pull_request', 'merge_group']));
+    const [job] = Object.values(workflow.jobs).filter((each) => each.steps?.some((step) => step.name === FLAGD));
+    // In the image builds, which skip only a release, as a release changes no pin.
+    expect(job?.if).toBe(expression("!cancelled() && needs.kind.outputs.kind != 'release'"));
+    const step = job?.steps?.find((each) => each.name === FLAGD);
+    expect(step).toMatchObject({ env: { GH_TOKEN: expression('github.token') } });
+    expect(step).not.toHaveProperty('if');
+    for (const read of [DEPLOYMENT, DEFINITION, 'flagd/go.mod', 'open-feature-operator/api'])
+      expect(step?.run).toContain(read);
+    // What it reads of each: one pin of flagd's image by its version, and the API version the definition names.
+    expect(
+      readFileSync(DEPLOYMENT, 'utf8').match(/ghcr\.io\/open-feature\/flagd:v\d+\.\d+\.\d+/g)?.length,
+    ).toBeGreaterThan(0);
+    expect(readFileSync(DEFINITION, 'utf8')).toMatch(/^#.* at api\/v\d+\.\d+\.\d+/m);
+  });
+});
+
 describe('every workflow', () => {
   it('is read: each file parses, and has triggers and jobs', () => {
     expect(files.length).toBeGreaterThan(5);

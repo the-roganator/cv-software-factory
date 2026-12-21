@@ -12,7 +12,7 @@
  */
 import { execFile } from 'node:child_process';
 import { copyFile, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import * as POLICY from '../../../policy/vulnerabilities.ts';
 import {
@@ -412,10 +412,10 @@ const unfixed = (versions: readonly string[], fixed: readonly (readonly string[]
   );
 
 /**
- * Moves a package, as pnpm allows. One a manifest names moves to exactly the target (`pnpm update <name>@<to>`), each
- * range that does not admit it moved first, and the manifests' copies (`importedVersions`) end there or the move is
- * refused. One only a parent brings, pnpm moves to the newest release its parents admit (`pnpm update <name>`), and
- * each copy on the move's own lines (the target's major, or below 1.0 its minor, or `from`) must reach its line's fix,
+ * Moves a package, as pnpm allows. One a manifest names moves to exactly the target (`pnpm update <name>@<to>`) in
+ * each project but those whose range is on another line (`namingProjects`), and the manifests' copies
+ * (`importedVersions`) end there or the move is refused. One only a parent brings, pnpm moves to the newest release
+ * its parents admit (`pnpm update <name>`), and each copy on the move's own lines (the target's major, or below 1.0 its minor, or `from`) must reach its line's fix,
  * or the work item waits for an override.
  */
 export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<void> {
@@ -454,20 +454,10 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<
   if (fixedAll(before) && (!named || imported(before).join() === move.to)) return;
   if (!versions.includes(move.from))
     throw new PinsRefused(`The lockfile has ${move.name} at ${versions.join(', ')}, not at ${move.from}.`, 'other');
-  for (const { path, json } of named ? await manifestsOf(dir) : []) {
-    let moved = false;
-    // A peer's range says what the package works with, and pins nothing: it is never moved.
-    for (const field of PINNED_FIELDS) {
-      const spec = json[field]?.[move.name];
-      if (typeof spec !== 'string' || admits(spec, move.to)) continue;
-      (json[field] as Record<string, string>)[move.name] = movedRange(spec, move.to);
-      moved = true;
-    }
-    if (moved) await writeJson(join(dir, path), json);
-  }
+  const where = named ? await namingProjects(dir, move) : await recursive(dir);
   const what = named ? `${move.name}@${move.to}` : move.name;
   // pnpm's own guards (a release younger than its age, a weaker provenance, a version it cannot record) refuse here.
-  await pnpm(dir, ['update', ...(await recursive(dir)), what, '--depth', 'Infinity']).catch((error: unknown) => {
+  await pnpm(dir, ['update', ...where, what, '--depth', 'Infinity']).catch((error: unknown) => {
     throw toolRefused('pnpm', what, error);
   });
   const after = await readFile(lockPath, 'utf8');
@@ -500,6 +490,33 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<
       'override',
     );
   }
+}
+
+/**
+ * Each range of the package a manifest names on the move's line, admitting `from`, moved to admit the target, its
+ * operator kept; and how pnpm is to run: in a workspace, `--recursive`, so a parent's copy in any project moves too, but
+ * for each project whose range is on another line, admitting neither `from` nor the target, which is left as it is:
+ * `pnpm update -r <name>@<to>` would rewrite it to the target too. A peer's range pins nothing: it is never moved.
+ */
+async function namingProjects(dir: string, move: Move): Promise<string[]> {
+  const others: string[] = [];
+  for (const { path, json } of await manifestsOf(dir)) {
+    let [names, online, moved] = [false, false, false];
+    for (const field of PINNED_FIELDS) {
+      const spec = json[field]?.[move.name];
+      if (typeof spec !== 'string') continue;
+      names = true;
+      if (!(admits(spec, move.from) || admits(spec, move.to))) continue;
+      online = true;
+      if (admits(spec, move.to)) continue;
+      (json[field] as Record<string, string>)[move.name] = movedRange(spec, move.to);
+      moved = true;
+    }
+    if (moved) await writeJson(join(dir, path), json);
+    if (names && !online) others.push(dirname(path) === '.' ? '--filter=!.' : `--filter=!./${dirname(path)}`);
+  }
+  const workspace = await recursive(dir);
+  return workspace.length ? [...workspace, ...others] : [];
 }
 
 /** `--recursive` where the checkout is a workspace, so a nested project's copy moves too. */
@@ -625,9 +642,37 @@ export function pnpmAge(workspace: string): number {
 }
 
 /**
- * pnpm, as of the scan's time (`asOf`, never ahead of now), under the checkout's own `minimumReleaseAge`: under
- * `waitDays` is refused. What the lockfile holds is let in (`lockedEntries`): an entry merged after the scan may be
- * younger. pnpm's other checks stand. The same lockfile and time give the same command line, so the gate makes the move
+ * Refuses a workspace's `minimumReleaseAgeExclude` that lets in more than one package at one version an entry: a name
+ * alone, a pattern or a range would let in every young release it matches. Each entry is a line of its block list.
+ */
+export function refuseWideExclusions(workspace: string): void {
+  const wide = (what: string) =>
+    new PinsRefused(
+      `pnpm-workspace.yaml's minimumReleaseAgeExclude lets in ${what}, which is not one package at one version.`,
+      'other',
+    );
+  let block = false;
+  for (const line of workspace.split('\n')) {
+    const text = line.replace(/(^|\s)#.*$/, '').trimEnd();
+    if (!text) continue;
+    // Only the next key at the top ends the block: an entry may start at the line's start, and a comment anywhere.
+    if (/^[^\s-]/.test(text)) {
+      block = /^minimumReleaseAgeExclude\s*:/.test(text);
+      const inline = text.replace(/^minimumReleaseAgeExclude\s*:\s*/, '');
+      if (block && inline) throw wide(inline);
+      continue;
+    }
+    if (!block) continue;
+    const entry = /^\s*-\s+(?:"([^"]*)"|'([^']*)'|([^"'\s][^"']*))$/.exec(text);
+    const key = entry?.slice(1).find((each) => each !== undefined);
+    if (key === undefined || !LOCKED.test(key)) throw wide(JSON.stringify(key ?? text.trim()));
+  }
+}
+
+/**
+ * pnpm, as of the scan's time (`asOf`, never ahead of now), under the checkout's own `minimumReleaseAge`, strictly: under
+ * `waitDays` is refused, and so is an exclusion wider than one release (`refuseWideExclusions`). What the lockfile
+ * holds is let in (`lockedEntries`): an entry merged after the scan may be younger. pnpm's other checks stand. The same lockfile and time give the same command line, so the gate makes the move
  * again exactly (scripts/derive.ts).
  */
 export function pnpmAsOf(pnpm: Pnpm, asOf: number): Pnpm {
@@ -637,14 +682,18 @@ export function pnpmAsOf(pnpm: Pnpm, asOf: number): Pnpm {
         if (error.code === 'ENOENT') return '';
         throw error;
       });
-    const age = pnpmAge(await read('pnpm-workspace.yaml'));
+    const workspace = await read('pnpm-workspace.yaml');
+    const age = pnpmAge(workspace);
     if (!(age >= waitDays * 24 * 60))
       throw new PinsRefused(
         `pnpm-workspace.yaml holds a release to ${age} minutes, fewer than the ${waitDays} days every move waits.`,
         'other',
       );
+    refuseWideExclusions(workspace);
     await pnpm(dir, [
       `--config.reference-time=${new Date(Math.min(asOf, Date.now())).toISOString()}`,
+      // Where a range admits no release old enough, pnpm fails rather than take a younger one.
+      '--config.minimum-release-age-strict=true',
       ...lockedEntries(await read('pnpm-lock.yaml')).map((entry) => `${EXCLUDE}${entry}`),
       ...args,
     ]);

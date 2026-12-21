@@ -9,6 +9,7 @@ import { accessSync, constants, existsSync, readdirSync, readFileSync } from 'no
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { SCRATCH_COPY } from '../../../../../scripts/scratch-copy.ts';
 import { WORK } from '../../bin/paths.ts';
 import { bashFourOnly } from './bash.ts';
 import { SHIMS } from './environment.ts';
@@ -34,11 +35,15 @@ const PATCHING: Record<string, string[]> = {
 };
 
 describe('the runner against the repository’s workflows', () => {
-  it.each(workflows.map((workflow) => [workflow.file, workflow] as const))('can run %s', (_, workflow) => {
+  // A scratch copy's workflows carry the harness's set-ups (a job with a service, steps with programs of their own),
+  // which are no part of the repository's: those the scenarios run are proven by running them.
+  const own = it.skipIf(SCRATCH_COPY);
+
+  own.each(workflows.map((workflow) => [workflow.file, workflow] as const))('can run %s', (_, workflow) => {
     expect(problems(workflow).map((problem) => problem.message)).toEqual([]);
   });
 
-  it('knows where every program the steps that run for real call comes from', () => {
+  own('knows where every program the steps that run for real call comes from', () => {
     const unknown: string[] = [];
     for (const workflow of workflows) {
       for (const job of workflow.jobs) {

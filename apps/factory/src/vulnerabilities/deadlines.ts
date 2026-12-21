@@ -236,11 +236,11 @@ export async function installable(
       `::warning::${source} could not be read (${why}): ${results} ${results === 1 ? 'result keeps' : 'results keep'} the fix the last run gave, and one with none has none today.`,
     );
   }
-  // The pins a release no longer has a finding of, and none is better than: named in the log, and their results.
+  // The pins whose releases were refused (kinds/worth.ts's `judge`): named in the log, and their results.
   const worse = new Set(found.flatMap((each) => (each && 'refused' in each ? [each.refused] : [])));
   for (const name of [...worse].sort())
     log(
-      `::warning::No release read for ${name} is better than the pin, by its findings at each severity, worst first, though one no longer has a finding of it: its findings have no fix today.`,
+      `::warning::No release read for ${name} is better than the pin, by its findings at each severity, worst first: one no longer has a finding of it, or its target is worse. Its findings have no fix today.`,
     );
   /**
    * Whether a fix the last run kept for a result names a release its registry still has (`Kinds.gone`): asked of its kind, as the pin step refuses a move to one that is gone. One

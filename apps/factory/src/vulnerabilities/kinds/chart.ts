@@ -18,12 +18,12 @@ import { compareVersions, majorOf } from '../versions.ts';
 import { type Answers, findingKey, time } from './answers.ts';
 import type { Found, Where } from './release.ts';
 import { fixOf, hasWaited, type Newer, type Sightings, targetOf, type Updates } from './wait.ts';
-import type { Comparison } from './worth.ts';
+import { type Comparison, judge } from './worth.ts';
 
 /** What a chart is made over: the day's answers, the comparison with the pin, the sightings, and the targets read. */
 export interface ChartReading {
   answers: Pick<Answers, 'chartVersions' | 'rendered' | 'scanned'>;
-  compare: Pick<Comparison, 'better'>;
+  compare: Pick<Comparison, 'worths'>;
   sightings: Pick<Sightings, 'day'>;
   targets: readonly ReadTarget[];
   now: number;
@@ -39,6 +39,8 @@ function misdatedAt(created: string, now: number): string | undefined {
 export function charts({ answers, compare, sightings, targets, now }: ChartReading) {
   /** The versions passed over as a fix for the day their index gives, each once with why: for the log. */
   const misdated = new Map<string, string>();
+  /** The targets whose copy of an image is worse than the pin's (worth.ts), found by the fixes: never moved to. */
+  const worse = new Set<string>();
   /** Where a chart is pinned, and the version it pins. `listed` is its item's name on the list, its Application's. */
   const where = (pinned: Chart, pin: Where['pin'], listed?: string): Where => {
     // The chart's own name, not its Application's, where every Application that pins the chart pins one version:
@@ -101,10 +103,11 @@ export function charts({ answers, compare, sightings, targets, now }: ChartReadi
     async releases(pin) {
       const [pinned] = pin.parts;
       const all = pinned ? await releasesOf(pinned) : [];
-      // A target that does not render with our values is no move: the pin waits for a newer one.
+      // A target that does not render with our values, or that a fix found worse, is no move: the pin waits for a newer.
       const to = targetOf(all, now);
-      if (!pinned || to?.target.kind !== 'chart' || (await answers.rendered({ ...pinned, version: to.target.version })))
-        return all;
+      if (!pinned || to?.target.kind !== 'chart') return all;
+      const bad = worse.has(`${pinned.chart} ${pinned.version} ${to.target.version}`);
+      if (!bad && (await answers.rendered({ ...pinned, version: to.target.version }))) return all;
       return all.map((each) => (hasWaited(each.day, now) ? { ...each, day: Number.POSITIVE_INFINITY } : each));
     },
   };
@@ -117,21 +120,21 @@ export function charts({ answers, compare, sightings, targets, now }: ChartReadi
       const { chart, image: pin = '' } = target;
       if (!chart) return undefined;
       const key = findingKey(finding.package, finding.advisory);
-      let noBetter = false;
-      const fix = await fixOf(await releasesOf(chart), now, async ({ target: to }) => {
+      let refused = false;
+      const fix = await fixOf(await releasesOf(chart), now, async ({ target: to }, opened) => {
         if (to.kind !== 'chart') return false;
         const rendered = await answers.rendered({ ...chart, version: to.version });
         const reference = rendered?.find((image) => sameRepository(image, pin));
         // A chart that no longer runs the image is not taken for a fix: the image may only have moved registry.
         if (!reference || sameImage(reference, pin)) return false;
         const image = await answers.scanned(reference);
-        if (image.has.has(key)) return false;
-        const better = compare.better(pin, image);
-        noBetter ||= !better;
-        return better;
+        const verdict = judge(compare.worths(pin, image), image.has.has(key), opened);
+        if (verdict === 'worse') worse.add(`${chart.chart} ${chart.version} ${to.version}`);
+        refused ||= verdict === 'worse' || verdict === 'no-better';
+        return verdict === 'fix';
       });
       if (fix) return { release: fix };
-      return noBetter ? { refused: `the chart ${chart.chart} ${chart.version}, for ${repositoryOf(pin)}` } : undefined;
+      return refused ? { refused: `the chart ${chart.chart} ${chart.version}, for ${repositoryOf(pin)}` } : undefined;
     },
 
     /** What the fixes found that the log says once they are all read. */

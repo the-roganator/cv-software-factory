@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { node } from '../../../src/vulnerabilities/kinds/node.ts';
-import { digest, finding, NOW, reading, type World } from './reading.ts';
+import { DAY, digest, finding, NOW, reading, type World } from './reading.ts';
 
 /** Node (kinds/node.ts), on Node's release index and what an image runs. */
 const RELEASES = [
@@ -16,7 +16,8 @@ const made = (world: World) => {
 };
 const ofNode = (installed: string, fixed: string) =>
   finding('image', 'CVE-2099-1', 'HIGH', { type: 'node', package: 'node', installed, fixed });
-const day = (date: string) => Date.parse(`${date}T00:00:00Z`);
+/** A release counts from the end of the day the index gives, which says no time: never a day early. */
+const day = (date: string) => Date.parse(`${date}T00:00:00Z`) + DAY;
 
 describe('Node', () => {
   it('is fixed by its target on its major where that is patched, from the day of Node’s release index', async () => {
@@ -24,6 +25,15 @@ describe('Node', () => {
     expect(await kind.fix(ofNode('24.21.0', '>=24.22.0'))).toEqual({
       release: { target: { kind: 'version', versions: ['24.22.0'] }, day: day('2026-10-20') },
     });
+  });
+
+  it('has not waited seven days until seven days after the end of its release’s day', async () => {
+    // Released on 3 November: at 04:30 on the 10th, seven days from its start, it has not.
+    const { kind } = made({ files: PINNED, releases: [...RELEASES, { version: 'v24.22.3', date: '2026-11-03' }] });
+    expect(await kind.fix(ofNode('24.22.2', '>=24.22.3'))).toEqual({
+      release: { target: { kind: 'version', versions: ['24.22.3'] }, day: day('2026-11-03') },
+    });
+    expect(day('2026-11-03') + 7 * DAY).toBeGreaterThan(NOW);
   });
 
   it('is never fixed by another major', async () => {

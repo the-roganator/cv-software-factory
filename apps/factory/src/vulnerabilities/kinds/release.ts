@@ -24,8 +24,8 @@ export interface Dated {
 
 /**
  * What a kind found for one result: the release that fixes it; nothing to move to, on a line nobody has built since
- * that day (`unbuilt`); or, named for the log, a release that no longer has the finding where none is better than the
- * pin (`refused`). Nothing where it has no fix.
+ * that day (`unbuilt`); or, named for the log, releases the pin waits past (`refused`, worth.ts's `judge`). Nothing
+ * where it has no fix.
  */
 export type Found = { release: Dated } | { unbuilt: number } | { refused: string };
 

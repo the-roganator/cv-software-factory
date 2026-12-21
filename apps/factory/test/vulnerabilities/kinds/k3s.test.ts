@@ -50,6 +50,17 @@ describe('k3s', () => {
     expect(await kind.fix(HIGH, TARGET)).toEqual({ refused: 'rancher/k3s v1.37.1-k3s1' });
   });
 
+  it('refuses its target where its node image still has the finding and is worse than the pin, and not where not', async () => {
+    const world = (has: string[]) =>
+      made({
+        k3s: { 'v1.37.2+k3s1': { published: ago(9), images: [] } },
+        images: { 'rancher/k3s:v1.37.2-k3s1': { created: ago(9), has } },
+      }).kind;
+    const worse = world(['openssl CVE-2099-1', 'curl CVE-2099-9']);
+    expect(await worse.fix(HIGH, TARGET)).toEqual({ refused: 'rancher/k3s v1.37.1-k3s1' });
+    expect(await world(['openssl CVE-2099-1']).fix(HIGH, TARGET)).toBeUndefined();
+  });
+
   it('fixes an image a release brings by the target, where its copy of it is better than the pin', async () => {
     const { kind } = made({
       k3s: {

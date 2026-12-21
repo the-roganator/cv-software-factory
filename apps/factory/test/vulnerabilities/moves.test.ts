@@ -579,6 +579,18 @@ describe('a pin’s target, joined', () => {
         { kind: 'version', versions: ['1.0.5', '2.0.0'] },
       ]),
     ).toEqual({ kind: 'version', versions: ['1.0.5', '2.0.1'] });
+    // Below 1.0, each minor is a line of its own, as a caret range keeps it.
+    expect(
+      furthest([
+        { kind: 'version', versions: ['0.3.2', '0.9.1'] },
+        { kind: 'version', versions: ['0.3.4'] },
+      ]),
+    ).toEqual({ kind: 'version', versions: ['0.3.4', '0.9.1'] });
+    // A version with no number to it is a line of its own.
+    expect(furthest([{ kind: 'version', versions: ['canary', 'next'] }])).toEqual({
+      kind: 'version',
+      versions: ['canary', 'next'],
+    });
   });
 });
 
@@ -588,6 +600,9 @@ describe('a major, of any kind', () => {
     expect(isMajor({ kind: 'version', versions: ['4.0.1'] }, '3.2.0')).toBe(true);
     expect(isMajor({ kind: 'version', versions: ['1.0.5', '2.0.1'] }, '1.0.0, 2.0.0')).toBe(false);
     expect(isMajor({ kind: 'version', versions: ['3.2.1'] }, '3.2.0')).toBe(false);
+    // Below 1.0 a minor is a line, as a caret range and the routine listing (kinds/package.ts) have it.
+    expect(isMajor({ kind: 'version', versions: ['0.9.0'] }, '0.3.1')).toBe(true);
+    expect(isMajor({ kind: 'version', versions: ['0.3.4'] }, '0.3.1')).toBe(false);
     expect(isMajor({ kind: 'image', tag: '24.23.0-trixie-slim', digest: `sha256:${'a'.repeat(64)}` }, '24.22.1')).toBe(
       false,
     );
@@ -662,6 +677,8 @@ describe('a pin that is merely behind', () => {
     const none = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
     expect(move?.clears).toEqual(none);
     expect(move?.forMajor).toEqual({ ...none, HIGH: 1, CRITICAL: 1 });
+    // It is no routine update: its deadline gives it its turn with the fixes (rule 4).
+    expect(move && [isRoutine(move), isRoutine(publicMove(move))]).toEqual([false, false]);
     // With nothing newer on its own major, the next major is the move.
     expect(moves([loki('HIGH')], context())[0]).toMatchObject({ to: chart('22.6.0', true), major: true });
   });

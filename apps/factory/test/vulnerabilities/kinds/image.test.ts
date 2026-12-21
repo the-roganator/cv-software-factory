@@ -84,6 +84,23 @@ describe('an image', () => {
     expect(await kind.fix(HIGH, TARGET)).toEqual({ refused: 'postgres 18.6' });
   });
 
+  it('refuses its target where it still has the finding and is worse than the pin, and leaves it routine if not', async () => {
+    const world = (has: string[]) =>
+      made(
+        { ...LINE(), images: { 'postgres:18.8': { created: ago(4), has } } },
+        [HIGH, MEDIUM],
+        [TARGET],
+        () => 0,
+        seenAgo(8, { 'postgres:18.8': 'b', 'postgres:18.7': 'c' }),
+      ).kind;
+    // A High more than the pin: the pin waits for a better release.
+    const worse = world(['openssl CVE-2099-1', 'curl CVE-2099-9', 'zlib CVE-2099-2 MEDIUM']);
+    expect(await worse.fix(HIGH, TARGET)).toEqual({ refused: 'postgres 18.6' });
+    // As many as the pin at each severity: no fix, and the routine listing moves the pin there.
+    const same = world(['openssl CVE-2099-1', 'curl CVE-2099-9 MEDIUM']);
+    expect(await same.fix(HIGH, TARGET)).toBeUndefined();
+  });
+
   it('waits for the Node it brings as well, and is never moved to one that runs a Node mise may not install', async () => {
     const world = { ...LINE(), tags: { postgres: ['18.6', '18.8'] }, images: { 'postgres:18.8': { created: ago(4) } } };
     const brings = made(world, [HIGH], [TARGET], () => Date.parse(ago(2)), seenAgo(8, { 'postgres:18.8': 'b' }));

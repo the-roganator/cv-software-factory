@@ -45,15 +45,15 @@ const YOUNG = 3;
 export async function fixOf<R extends Newer>(
   newestFirst: readonly R[],
   now: number,
-  clears: (release: R) => boolean | Promise<boolean>,
+  clears: (release: R, target: boolean) => boolean | Promise<boolean>,
   young = YOUNG,
 ): Promise<R | undefined> {
   for (const line of [newestFirst.filter((each) => !each.major), newestFirst.filter((each) => each.major)]) {
     const to = line.find((each) => hasWaited(each.day, now));
-    if (to && (await clears(to))) return to;
+    if (to && (await clears(to, to === targetOf(newestFirst, now)))) return to;
     // A release with no day its registry gives never comes due.
     const younger = line.filter((one) => Number.isFinite(one.day) && !hasWaited(one.day, now));
-    for (const each of younger.reverse().slice(0, young)) if (await clears(each)) return each;
+    for (const each of younger.reverse().slice(0, young)) if (await clears(each, false)) return each;
   }
   return undefined;
 }
@@ -228,10 +228,10 @@ export async function routine(asked: Asked): Promise<Listing> {
   counts.pins = pins.length + left;
   const behind: Behind[] = [];
   const listed = async ({ pin, releases }: Asking): Promise<Outcome> => {
-    // A pin a finding's move has, or that waits for a release, is not looked up: it has no routine move.
+    // A pin a finding's move has, or that waits, has no routine move, but is read so its first sights are kept.
     const taken = asked.taken?.get(pinKey(pin));
-    if (taken) return taken;
     const newer = await releases();
+    if (taken) return taken;
     const to = targetOf(newer, now);
     if (!to) return newer.length ? 'waiting' : 'current';
     behind.push({ kind: pin.kind, name: pin.name, pins: pin.pins, from: pin.from, to: to.target, outside: to.major });

@@ -107,10 +107,12 @@ const noBetter = (repository: string, wait: Waiting) =>
 export const SENSE_MAX_AGE_HOURS = 2 * KEEP_DAY_HOURS + 2;
 
 /**
- * Whether a day's move is a routine update, as moves.ts's `isRoutine` says of the scan's own: it clears nothing and has
- * a lane. A move with no lane (`none`) is a line no longer built, which a finding found.
+ * Whether a day's move is a routine update, as moves.ts's `isRoutine` says of the scan's own: it clears nothing, has no
+ * deadline (a move within its major that leaves findings for the major has theirs), and has a lane. A move with no lane
+ * (`none`) is a line no longer built, which a finding found.
  */
-const routine = (move: Move) => Object.values(move.clears).every((count) => count === 0) && move.lane !== 'none';
+const routine = (move: Move) =>
+  Object.values(move.clears).every((count) => count === 0) && move.deadline === undefined && move.lane !== 'none';
 
 /**
  * The counts so far, what each has counted, and the deadlines of the last day's moves, by move; for each repository

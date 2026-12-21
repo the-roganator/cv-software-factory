@@ -273,6 +273,33 @@ describe('an image’s pin that is behind', () => {
     // With no state (a proving run, a state lost) the wait starts that day, however long the tag has been there.
     expect((await listed(world, NOW + 30 * DAY)).routine).toEqual([]);
   });
+  it('keeps its line’s first sights on a day a Node advisory has its pin, so no wait starts again', async () => {
+    const pinned = image(`node:24.22.0-alpine3.24@${digest('a')}`);
+    const world = {
+      targets: [pinned],
+      tags: { node: ['24.22.0-alpine3.24', '24.23.0-alpine3.24'] },
+      digests: { 'node:24.22.0-alpine3.24': digest('a'), 'node:24.23.0-alpine3.24': digest('b') },
+    };
+    const first = await listed(world);
+    const node: Finding = {
+      item: pinned.key,
+      listed: pinned.name,
+      label: pinned.label,
+      file: pinned.file,
+      line: 12,
+      type: 'node',
+      package: 'node',
+      installed: '24.22.0',
+      fixed: '^24.22.1',
+      advisory: 'CVE-2099-20004',
+      severity: 'HIGH',
+    };
+    const releases = [{ version: 'v24.22.1', date: '2026-10-01' }];
+    const taken = await listed({ ...world, findings: [node], releases, last: first.sighted }, NOW + DAY);
+    expect(taken.list.map((move) => [move.name, move.major])).toEqual([['node', false]]);
+    expect(taken.sighted).toEqual(first.sighted);
+  });
+
   it('never takes the day a publisher writes: an image that says it was made long ago waits from first sight', async () => {
     // Nothing of the image's configuration is asked, so a backdated one cannot list the day it appears.
     const { routine: found, asked } = await listed({ targets: [PINNED], ...newer(0) });
@@ -447,6 +474,74 @@ describe('an image’s pin that is behind', () => {
     expect(listing.behind).toEqual([]);
     expect(listing.counts).toMatchObject({ waiting: 1, listed: 0 });
     expect(moves(judged.judged, context, listing.behind)).toEqual([]);
+  });
+
+  it('never moves to a target that still has the finding and is worse than the pin; no worse, it is routine', async () => {
+    const finding: Finding = {
+      item: PINNED.key,
+      listed: PINNED.name,
+      label: PINNED.label,
+      file: PINNED.file,
+      line: 12,
+      type: 'debian',
+      package: 'libexample',
+      installed: '1.0-1',
+      fixed: '1.0-2',
+      advisory: 'CVE-2099-20002',
+      severity: 'HIGH',
+    };
+    const { sources } = sourcesOf({ targets: [PINNED] });
+    const listedWith = async (more: (readonly [string, string])[]) => {
+      // The target, first seen eight days ago, still has the finding, with what more is given.
+      const scanned: Sources = {
+        ...sources,
+        state: async () => ({ state: stateOf([{ what: `example/image:2.18.1@${digest('d')}`, seen: ago(8) }]) }),
+        tags: async () => ['2.17.0', '2.18.1'],
+        image: async () => ({
+          Metadata: { ImageConfig: { created: ago(9) } },
+          Results: [
+            {
+              Type: 'debian',
+              Vulnerabilities: [['libexample', 'CVE-2099-20002'] as const, ...more].map(
+                ([PkgName, VulnerabilityID]) => ({
+                  PkgName,
+                  VulnerabilityID,
+                  Severity: 'HIGH',
+                }),
+              ),
+            },
+          ],
+        }),
+      };
+      const handoff: Handoff = {
+        repository: REPOSITORY,
+        started: ago(0),
+        cache: '/nowhere',
+        findings: [finding],
+        excepted: [],
+        targets: [PINNED],
+      };
+      const judged = await assess(handoff, scanned, NOW);
+      const context = { repository: REPOSITORY, app: false, now: NOW };
+      const taken = leftToFindings(judged, context);
+      const listing = await routine({ targets: [PINNED], kinds: judged.kinds, taken, now: NOW });
+      return { held: judged.held, list: moves(judged.judged, context, listing.behind) };
+    };
+    // A High the pin has not besides: the pin waits for a better release.
+    const worse = await listedWith([['libother', 'CVE-2099-20003']]);
+    expect(worse.held).toEqual([{ why: 'no-better' }]);
+    expect(worse.list).toEqual([]);
+    // As bad as the pin: a routine update, leaving the finding.
+    const same = await listedWith([]);
+    expect(same.held).toEqual([undefined]);
+    expect(same.list).toEqual([
+      expect.objectContaining({
+        name: 'example/image',
+        to: expect.objectContaining({ tag: '2.18.1' }),
+        deadline: undefined,
+      }),
+    ]);
+    expect(same.list[0]?.leaves.HIGH).toBe(1);
   });
 
   it('is one move of every pin of one image, an issue’s for a workflow’s pin, and the line’s in the app', async () => {

@@ -8,15 +8,17 @@
  *   node deploy-pin.ts <app copy> <clone> <built commit>
  *
  * The clone's HEAD is the pin commit, on `built`, which is on the copy's `main` and names the image of a build it
- * descends from, as the gate's exact pin wants (app-pin.sh); `copies.sh pin-images` runs it with the copy's worker
- * stopped. It prints the merge's commit, which is the app's baseline from then on. Every wait is bounded; any fault
- * exits 1, and the pull request is left as it stands for a look.
+ * descends from, as the gate's exact pin wants (app-pin.sh). The pull request's head is that commit made again as the
+ * App's own, through the API, since `main` takes only signed commits (app-commit.ts). `copies.sh pin-images` runs it
+ * with the copy's worker stopped. It prints the merge's commit, which is the app's baseline from then on. Every wait is
+ * bounded; any fault exits 1, and the pull request is left as it stands for a look.
  */
 import { execFileSync } from 'node:child_process';
 import { createSign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { APP, REVIEW_APP } from '../core/catalogue.ts';
+import { appCommit } from './app-commit.ts';
 import { deployPinTitle, exactPinWait } from './decide.ts';
 import { SKILL } from './paths.ts';
 
@@ -102,25 +104,28 @@ async function until<T>(minutes: number, what: string, ask: () => Promise<T | st
 }
 
 const token = await appToken();
-const head = sh('git', ['-C', clone, 'rev-parse', 'HEAD']).trim();
-if (sh('git', ['-C', clone, 'rev-parse', 'HEAD^']).trim() !== BUILT)
-  throw new Error(`the clone's pin commit ${head.slice(0, 7)} is not on ${BUILT.slice(0, 7)}`);
+const git = (...args: string[]) => sh('git', ['-C', clone, ...args]);
+const pinned = git('rev-parse', 'HEAD').trim();
+if (git('rev-parse', 'HEAD^').trim() !== BUILT)
+  throw new Error(`the clone's pin commit ${pinned.slice(0, 7)} is not on ${BUILT.slice(0, 7)}`);
 
-// The branch, as the App writes it (the rulesets keep `deploy/local` the automation's).
-execFileSync(
-  'git',
-  [
-    '-C',
-    clone,
-    'push',
-    '-q',
-    '--force',
-    `https://x-access-token:${token}@github.com/${APP}`,
-    `HEAD:refs/heads/${BRANCH}`,
-  ],
-  { stdio: ['ignore', 'ignore', 'pipe'] },
-);
+// The branch, as the App writes it (the rulesets keep `deploy/local` the automation's): the clone's pin, made again
+// as the App's own commit, which GitHub signs (app-commit.ts). It writes whole files, and a pin deletes none.
+const changed = git('diff', '--name-status', '--no-renames', BUILT, 'HEAD').trim().split('\n');
+if (changed.some((line) => !/^[AM]\t/.test(line)))
+  throw new Error(`the pin is not files written: ${changed.join('; ')}`);
 const title = deployPinTitle(BUILT);
+const head = await appCommit((method, path, body) => github(method, path, token, body), {
+  repo: APP,
+  branch: BRANCH,
+  parent: BUILT,
+  message: title,
+  files: changed.map((line) => {
+    const path = line.slice(2);
+    return { path, mode: git('ls-tree', 'HEAD', '--', path).split(' ')[0] ?? '', content: git('show', `HEAD:${path}`) };
+  }),
+  tree: git('rev-parse', 'HEAD^{tree}').trim(),
+});
 const open = await github<Pull[]>('GET', `/repos/${APP}/pulls?state=open&head=${APP.split('/')[0]}:${BRANCH}`, token);
 const pull =
   open[0] ??

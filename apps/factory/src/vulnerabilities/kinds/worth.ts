@@ -1,7 +1,7 @@
 /**
- * What an image is worth as a fix: how many findings it has at each severity, and whether a candidate is better than
- * the pin it would replace. An image's, a chart's and k3s's fix share it: each scans a candidate's image and takes
- * it only where it has fewer.
+ * What an image is worth as a fix: how many findings it has at each severity, and whether a candidate is better or
+ * worse than the pin it would replace. An image's, a chart's and k3s's fix share it: each scans a candidate's image and
+ * takes it only where it has fewer, and never moves the pin to a target that has more (`judged`).
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
@@ -30,6 +30,25 @@ export interface Comparison {
   found(image: string, finding: Pick<Finding, 'package' | 'advisory'>): boolean;
   /** Whether a candidate's image is better than the pin it would replace (`fewer`). */
   better(pin: string, candidate: Pick<Scanned, 'rated'>): boolean;
+  /** Whether a candidate's image is worse than the pin it would replace: the pin has fewer (`fewer`). */
+  worse(pin: string, candidate: Pick<Scanned, 'rated'>): boolean;
+}
+
+/**
+ * What a release's image is to one finding of the pin, the finding's key given (answers.ts's `findingKey`): a fix,
+ * without the finding and better than the pin; refused, without it and no better, or as the pin's target still with
+ * it and worse than the pin, which then waits for a newer release (rule 5); else nothing, and a target no worse than
+ * the pin is its routine update.
+ */
+export function judged(
+  compare: Pick<Comparison, 'better' | 'worse'>,
+  pin: string,
+  image: Pick<Scanned, 'has' | 'rated'>,
+  key: string,
+  target: boolean,
+): 'fix' | 'refused' | undefined {
+  if (image.has.has(key)) return target && compare.worse(pin, image) ? 'refused' : undefined;
+  return compare.better(pin, image) ? 'fix' : 'refused';
 }
 
 /**
@@ -73,5 +92,6 @@ export function comparison(
     found: (image, finding) =>
       byImage.get(identity(image))?.has(findingKey(finding.package, finding.advisory)) ?? false,
     better: (pin, candidate) => fewer(worth(candidate.rated, pin), worth(ratedByImage.get(identity(pin)), pin)),
+    worse: (pin, candidate) => fewer(worth(ratedByImage.get(identity(pin)), pin), worth(candidate.rated, pin)),
   };
 }

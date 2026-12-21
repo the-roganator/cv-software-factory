@@ -449,6 +449,74 @@ describe('an image’s pin that is behind', () => {
     expect(moves(judged.judged, context, listing.behind)).toEqual([]);
   });
 
+  it('never moves to a target that still has the finding and is worse than the pin; no worse, it is routine', async () => {
+    const finding: Finding = {
+      item: PINNED.key,
+      listed: PINNED.name,
+      label: PINNED.label,
+      file: PINNED.file,
+      line: 12,
+      type: 'debian',
+      package: 'libexample',
+      installed: '1.0-1',
+      fixed: '1.0-2',
+      advisory: 'CVE-2099-20002',
+      severity: 'HIGH',
+    };
+    const { sources } = sourcesOf({ targets: [PINNED] });
+    const listedWith = async (more: (readonly [string, string])[]) => {
+      // The target, first seen eight days ago, still has the finding, with what more is given.
+      const scanned: Sources = {
+        ...sources,
+        state: async () => ({ state: stateOf([{ what: `example/image:2.18.1@${digest('d')}`, seen: ago(8) }]) }),
+        tags: async () => ['2.17.0', '2.18.1'],
+        image: async () => ({
+          Metadata: { ImageConfig: { created: ago(9) } },
+          Results: [
+            {
+              Type: 'debian',
+              Vulnerabilities: [['libexample', 'CVE-2099-20002'] as const, ...more].map(
+                ([PkgName, VulnerabilityID]) => ({
+                  PkgName,
+                  VulnerabilityID,
+                  Severity: 'HIGH',
+                }),
+              ),
+            },
+          ],
+        }),
+      };
+      const handoff: Handoff = {
+        repository: REPOSITORY,
+        started: ago(0),
+        cache: '/nowhere',
+        findings: [finding],
+        excepted: [],
+        targets: [PINNED],
+      };
+      const judged = await assess(handoff, scanned, NOW);
+      const context = { repository: REPOSITORY, app: false, now: NOW };
+      const taken = leftToFindings(judged, context);
+      const listing = await routine({ targets: [PINNED], kinds: judged.kinds, taken, now: NOW });
+      return { held: judged.held, list: moves(judged.judged, context, listing.behind) };
+    };
+    // A High the pin has not besides: the pin waits for a better release.
+    const worse = await listedWith([['libother', 'CVE-2099-20003']]);
+    expect(worse.held).toEqual([{ why: 'no-better' }]);
+    expect(worse.list).toEqual([]);
+    // As bad as the pin: a routine update, leaving the finding.
+    const same = await listedWith([]);
+    expect(same.held).toEqual([undefined]);
+    expect(same.list).toEqual([
+      expect.objectContaining({
+        name: 'example/image',
+        to: expect.objectContaining({ tag: '2.18.1' }),
+        deadline: undefined,
+      }),
+    ]);
+    expect(same.list[0]?.leaves.HIGH).toBe(1);
+  });
+
   it('is one move of every pin of one image, an issue’s for a workflow’s pin, and the line’s in the app', async () => {
     const workflow = image(`example/image:2.17.0@${digest('a')}`, {
       kind: 'workflow',

@@ -6,7 +6,7 @@
  *   which also pins each image that arrives only with it (its `k3s-images.txt`).
  * - **Its releases**: those published after the pin on its Kubernetes minor (`k3sLine`), dated by GitHub; another minor
  *   is an upgrade of Kubernetes, not a fix. A fix (wait.ts's `fixOf`) is one whose copy of the image has not the
- *   finding and is better than the pin's (`worth.ts`).
+ *   finding and is better than the pin's (`worth.ts`); a target whose copy still has it and is worse, the pin waits.
  * - **Whether a kept fix is still there**: its release among the node image's tags.
  * - **How its move is written**: an edit of its line, in the lane `cluster`, which only `make upgrade-cluster` applies.
  */
@@ -17,7 +17,7 @@ import { compareTags } from '../versions.ts';
 import { type Answers, findingKey, time } from './answers.ts';
 import type { Found, Where } from './release.ts';
 import { fixOf, type Newer, type Updates } from './wait.ts';
-import type { Comparison } from './worth.ts';
+import { type Comparison, judged } from './worth.ts';
 
 /** k3s's node image, whose tags name its releases (`v1.37.1-k3s1` for `v1.37.1+k3s1`). */
 export const K3S_IMAGE = 'rancher/k3s';
@@ -47,7 +47,7 @@ export function k3sReleaseOf(list: string) {
 /** What k3s is made over: the day's answers, the comparison with the pin, the time and the log. */
 export interface K3sReading {
   answers: Pick<Answers, 'tags' | 'k3s' | 'scanned'>;
-  compare: Pick<Comparison, 'better'>;
+  compare: Pick<Comparison, 'better' | 'worse'>;
   now: number;
   log(line: string): void;
 }
@@ -87,8 +87,8 @@ export function k3s({ answers, compare, now, log }: K3sReading) {
     target.list ? k3sReleaseOf(target.list) : nameAndTag(target.image ?? '').tag?.replace(/-(k3s\d+)$/, '+$1');
   /**
    * The release after the pin on its line that fixes a finding (`fixOf`): its copy of the image the finding is in has
-   * not the finding and is better than the pin's. Where a copy has not the finding and none is better, the releases
-   * are refused, said by the pin's name.
+   * not the finding and is better than the pin's. Where a copy has not the finding and none is better, or the target's
+   * still has it and is worse (`judged`), the releases are refused, said by the pin's name.
    */
   const fixing = async (finding: Finding, target: ReadTarget): Promise<Found | undefined> => {
     const pin = target.image ?? '';
@@ -105,19 +105,18 @@ export function k3s({ answers, compare, now, log }: K3sReading) {
         : `${repository}:${each.release.replace('+k3s', '-k3s')}`;
     // The newest release read no longer lists the image: said once the fixes are read.
     if (releases[0] && !copyOf(releases[0])) dropped.add(repositoryOf(pin));
-    let noBetter = false;
-    const fix = await fixOf(releases, now, async (each) => {
+    let refused = false;
+    const fix = await fixOf(releases, now, async (each, opened) => {
       const copy = copyOf(each);
       // The same image as the pin's is no fix, whatever the advisory database says of it today.
       if (!copy || sameImage(copy, pin)) return false;
-      const image = await answers.scanned(copy);
-      if (image.has.has(findingKey(finding.package, finding.advisory))) return false;
-      if (compare.better(pin, image)) return true;
-      noBetter = true;
-      return false;
+      const key = findingKey(finding.package, finding.advisory);
+      const verdict = judged(compare, pin, await answers.scanned(copy), key, opened);
+      refused ||= verdict === 'refused';
+      return verdict === 'fix';
     });
     if (fix) return { release: { target: fix.target, day: fix.day } };
-    return noBetter ? { refused: `${repositoryOf(pin)} ${pinned(pin)}` } : undefined;
+    return refused ? { refused: `${repositoryOf(pin)} ${pinned(pin)}` } : undefined;
   };
   /** Where k3s is pinned, and the release it pins: the node image's, or the one whose list brought the image. */
   const where = (target: ReadTarget, pin: Where['pin']): Where => ({

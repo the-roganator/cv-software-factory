@@ -72,6 +72,40 @@ describe('a chart', () => {
     expect(await kind.fix(HIGH, TARGET)).toEqual({ refused: 'the chart example 1.0.0, for quay.io/example/server' });
   });
 
+  it('refuses its target where its image still has the finding and is worse than the pin’s, and not where it is not', async () => {
+    const world = (has: string[]) =>
+      made(
+        {
+          charts: { example: versions('1.0.0', '1.1.0') },
+          renders: { 'example@1.1.0': 'quay.io/example/server:2.1.0' },
+          images: { 'quay.io/example/server:2.1.0': { has } },
+        },
+        [TARGET],
+        seenAgo(8, '1.1.0'),
+      ).kind;
+    const worse = world(['openssl CVE-2099-1', 'curl CVE-2099-9']);
+    expect(await worse.fix(HIGH, TARGET)).toEqual({ refused: 'the chart example 1.0.0, for quay.io/example/server' });
+    expect(await world(['openssl CVE-2099-1']).fix(HIGH, TARGET)).toBeUndefined();
+  });
+
+  it('never lists its own major’s target worse than the pin, where the next major fixes it: the major is the move', async () => {
+    const { kind } = made(
+      {
+        charts: { example: versions('1.0.0', '1.1.0', '2.0.0') },
+        renders: { 'example@1.1.0': 'quay.io/example/server:2.1.0', 'example@2.0.0': 'quay.io/example/server:3.0.0' },
+        images: {
+          'quay.io/example/server:2.1.0': { has: ['openssl CVE-2099-1', 'curl CVE-2099-9'] },
+          'quay.io/example/server:3.0.0': {},
+        },
+      },
+      [TARGET],
+      seenAgo(8, '1.1.0', '2.0.0'),
+    );
+    expect(await kind.fix(HIGH, TARGET)).toMatchObject({ release: { target: { version: '2.0.0', major: true } } });
+    // The routine listing, made after the fixes, does not take 1.1.0 either: the pin moves to 2.0.0 alone.
+    expect((await updated(kind.updates, [TARGET])).behind).toEqual([]);
+  });
+
   it('passes over a version its index dates in the future or not at all, and says so once the fixes are read', async () => {
     const { kind } = made({
       charts: {

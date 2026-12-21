@@ -5,7 +5,7 @@
  *   tag not a version, that tag alone. A tag's are the digests the scan sighted it serve, dated by first sight (by a
  *   request no registry counts as a pull), so a tag pushed again within the wait has an earlier digest that has waited.
  * - **What fixes a finding**: the one target (wait.ts's `fixOf`), scanned, without it and better than the pin
- *   (`worth.ts`). A tag not a version whose image was last made `UNBUILT_DAYS` ago is a line no longer built.
+ *   (`worth.ts`); a target still with it and worse than the pin is refused, and the pin waits. A tag not a version whose image was last made `UNBUILT_DAYS` ago is a line no longer built.
  * - **What it brings**: its Node (`node.ts`'s `brought`), or its library's release (`libraryOf`), whose day it waits
  *   for too. A kept fix is still there while its tag is listed and its digest served (`servedAt`). Its move is an edit
  *   of its line, or the pin step's where it brings a pin (`bringsPins`); an image of ours `build.yml` pins.
@@ -21,7 +21,7 @@ import { type Answers, findingKey, firstLine, time } from './answers.ts';
 import type { Node } from './node.ts';
 import type { Dated, Found, Where } from './release.ts';
 import { fixOf, hasWaited, type Sightings, type Updates } from './wait.ts';
-import type { Comparison } from './worth.ts';
+import { type Comparison, judged } from './worth.ts';
 
 const DAY = 86_400_000;
 
@@ -103,7 +103,7 @@ export interface Stage {
 /** What an image is made over: the day's answers, the comparison with the pin, the sightings, the time and the log. */
 export interface ImageReading {
   answers: Pick<Answers, 'file' | 'tags' | 'digest' | 'head' | 'scanned' | 'versions'>;
-  compare: Pick<Comparison, 'better'>;
+  compare: Pick<Comparison, 'better' | 'worse'>;
   sightings: Pick<Sightings, 'digests'>;
   now: number;
   log(line: string): void;
@@ -288,18 +288,17 @@ export function images({ answers, compare, sightings, now, log }: ImageReading, 
       const pin = pinOf(target) ?? '';
       const { repository, tag = '', digest } = splitReference(pin);
       const key = findingKey(finding.package, finding.advisory);
-      let noBetter = false;
-      const fix = await fixOf(await releasesOf(pin, digest ? [digest] : []), now, async ({ target }) => {
+      let refused = false;
+      const fix = await fixOf(await releasesOf(pin, digest ? [digest] : []), now, async ({ target }, opened) => {
         if (target.kind !== 'image') return false;
         const current = (await answers.digest(`${repository}:${target.tag}`)) === target.digest;
         const image = await answers.scanned(current ? `${repository}:${target.tag}` : `${repository}@${target.digest}`);
-        if (image.has.has(key)) return false;
-        const better = compare.better(pin, image);
-        noBetter ||= !better;
-        return better;
+        const verdict = judged(compare, pin, image, key, opened);
+        refused ||= verdict === 'refused';
+        return verdict === 'fix';
       });
       if (fix) return { release: fix };
-      if (noBetter) return { refused: `${repositoryOf(pin)} ${pinned(pin)}` };
+      if (refused) return { refused: `${repositoryOf(pin)} ${pinned(pin)}` };
       // A tag that is not a version, whose image nobody has made for half a year: a line no longer built.
       if (!tag || tagLine(tag)) return undefined;
       const image = await answers.scanned(`${repository}:${tag}`);

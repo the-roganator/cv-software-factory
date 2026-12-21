@@ -111,16 +111,16 @@ It adds the pin watch's pull requests ([the pins](GITHUB-WORKER.md#pins)), in bo
 - the autonomy level, read from the store just before the enqueue, queues that rule ([the table](#the-lines-part)): a `move` at Guarded or Lights-out, a `major` at Lights-out alone. Controls the worker cannot read are Supervised;
 - the line is not stopped: while Martin has it stopped, or has not started it, the worker queues no move. A stop it cannot read is a stop.
 
-It adds the app's local deploy pull request on the deploy pull request's terms, with these beside them:
-
-- every commit it deploys, from the one the app runs now to the one it would run, is the merge of a move of the App's that the gate passed as `move` or `major` at its head, or a deploy the watch made, and one at least is a move. Any other deploy carries work the line or Martin merged, and is [the line's](#the-lines-part) to add;
-- the autonomy level queues an exact pin: Guarded or Lights-out, and the line is not stopped, read as for a move.
-
 The gate does not refuse a `major`, so the worker's reading of the level is what keeps one from the queue below Lights-out ([ADR 0027](../architecture/adr/0027-what-merges-without-the-owner.md) says what is accepted). A move the stop or the level holds waits with nothing in Needs you: the worker logs why, and a major's description says it waits for Martin and what to do. A failure that may pass (the head moved, a rate limit, an outage) is tried again on the next pass, up to five times; a refusal is kept and signed as the worker's others are, and leaves the head for Martin.
 
 **When the queue takes a head out.** The worker adds a head again when the queue itself took it out (a check failed on the queue's commit, a pull request below it changed, a conflict), three times in all (`QUEUE_TRIES`, `github/merging.ts`), then says so in a comment and leaves the head to Martin. A head a person took out stays out, by GitHub's record of the removal, and the worker says so once; a new head starts again.
 
 **When a check fails on the head.** Once the gate passed the head and every required check there has finished, the worker writes the watch's commit again (`commitAgain`): the same tree on the same parent, its message the same but for a `Checks-run:` line, so GitHub runs every check afresh. A commit has three runs in all (`RUN_TRIES`), counted from its message; then the worker comments once, naming the checks that failed, and the head is Martin's. A head out of its runs is made again by the pin watch on `main`'s head once `main` has moved since and the head is a day old (`SPENT_REMAKE_MS`), since what failed may have been `main`'s to mend: a move that cannot pass costs three runs a day while `main` moves.
+
+It adds the app's local deploy pull request on the deploy pull request's terms, with these beside them:
+
+- every commit it deploys, from the one the app runs now to the one it would run, is the merge of a move of the App's that the gate passed as `move` or `major` at its head, or a deploy the watch made, and one at least is a move. Any other deploy carries work the line or Martin merged, and is [the line's](#the-lines-part) to add;
+- the autonomy level queues an exact pin: Guarded or Lights-out, and the line is not stopped, read as for a move.
 
 In the app's repository it adds one pull request the App did not open ([the workflow pin queue](GITHUB-WORKER.md#the-workflow-pin-queue)), on the same terms, with these in place of the first two:
 

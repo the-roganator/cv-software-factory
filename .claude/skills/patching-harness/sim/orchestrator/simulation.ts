@@ -13,7 +13,7 @@ import { SimSteps } from './line.ts';
 import { type LogLine, Logs } from './logs.ts';
 import { EventLoop, type RunResult } from './loop.ts';
 import type { BuiltImage, OrchestratorGitHub, OrchestratorRunner, OrchestratorWorld } from './needs.ts';
-import { pinBaseline } from './pin.ts';
+import { deployRecord, pinBaseline } from './pin.ts';
 import { loadProduct, type Product, SCRATCH, WORKTREE } from './product.ts';
 import { SimPrometheus } from './prometheus.ts';
 import { SimReader } from './reader.ts';
@@ -188,6 +188,7 @@ export class Simulation {
       // Each copy pinned to the build of its baseline, as copies.sh's pin-images leaves it, before anything reads main:
       // the app's first, so the factory's refusal record names the app's own unsigned image.
       const pin = (repo: string, refusals?: Record<string, string>) => {
+        const asDeploy = repo === repos.app;
         const pinned = pinBaseline({
           gitDir: github.gitDir(repo),
           repo,
@@ -198,8 +199,12 @@ export class Simulation {
             : {}),
           remember: (image) => build.remember([image]),
           ...(refusals ? { refusals } : {}),
+          asDeploy,
         });
         if (pinned) github.settle?.(repo);
+        // The app's, whose deploy the worker queues only when every commit it carries is a merged pull request it may
+        // (deploy-queue.ts's `judgeCommit`), is on GitHub the App's deploy pull request the gate passed as an exact pin.
+        if (pinned && asDeploy) github.recordDeploy?.(repo, deployRecord(pinned.head, pinned.built));
         return pinned;
       };
       const website = pin(repos.app)?.unsigned;

@@ -191,6 +191,7 @@ export function joinParts(options: JoinOptions): {
         ),
       gitDir: (repo) => github.gitDir(repo),
       settle: (repo) => github.settle(repo),
+      recordDeploy: (repo, deploy) => github.recordDeploy(repo, deploy),
       onEvent: (listener) => github.onEvent(listener),
       jobToken: (repo, permissions, runId) => github.jobToken(repo, permissions, runId),
       createRun: (repo, r) => github.createRun(repo, r),

@@ -278,10 +278,6 @@ const TOOLCHAIN_BRINGS = [
   /(^|\/)package\.json$/,
 ];
 
-/**
- * What a test whose pull request is the line's proves less of in the simulation: the dependency sense, triage, the
- * line, the runner's pin step and the store are the product's own there, but no model is.
- */
 /** What an app test whose pull request is the App's proves less of in the simulation. */
 const APP_DEPLOY =
   "the store starts new, at the baseline's migrations, where the harness restores the scratch store's; and the app's canary and its analysis are the simulation's";
@@ -409,7 +405,7 @@ export const TESTS: Test[] = [
     // The package staged on the line behind, ~1.13.5 at 1.13.5 (staged/app-33/), whose fix is the newest release its
     // range admits and leaves 1.14.7 for the next scan.
     id: '33a',
-    title: 'app lockfile package on the line behind (@grpc/grpc-js), before 33 and 34',
+    title: 'app lockfile package on the line behind (@grpc/grpc-js)',
     repo: APP,
     campaign: 'app',
     moves: [],
@@ -536,9 +532,9 @@ export const TESTS: Test[] = [
   },
   {
     // vitest, 5.1.0 in the app's lockfile with 5.1.1 out since 18 November, inside `package.json`'s range: the scan
-    // lists it as a package in the lockfile, the sense sends it, and the line is told its ticket by the package's name.
+    // lists it as a package in the lockfile, and the App moves it.
     id: '16',
-    title: 'app routine update, made by the line (vitest)',
+    title: 'app routine update, made by the App (vitest)',
     repo: APP,
     campaign: 'app',
     moves: [APP_DEV_LOCKFILE],
@@ -836,7 +832,7 @@ export const TESTS: Test[] = [
   {
     // Test 13's move, the App's, with its title check red the first time the merge queue tests its head.
     id: 'W2',
-    title: "the line's own pull request queued again",
+    title: "the App's pull request queued again",
     repo: APP,
     campaign: 'app',
     moves: [],
@@ -846,7 +842,11 @@ export const TESTS: Test[] = [
     deployed: { kind: 'app-deploy' },
     proof: 'both',
     simulated: APP_DEPLOY,
-    variables: { SCRATCH_RED_FIRST_QUEUE: '^chore\\(pin\\): ' },
+    // Red on the merge queue's first try of the App's pull request of the lockfile's group (its title names the
+    // group's first file, mise.lock or pnpm-lock.yaml), and of no image's or other file's move.
+    variables: {
+      SCRATCH_RED_FIRST_QUEUE: '^chore\\(pin\\): move .+ in (pnpm-lock\\.yaml|mise\\.(lock|toml))( and [0-9]+ more)?$',
+    },
     queueRuns: 2,
   },
   {
@@ -979,6 +979,9 @@ export const TESTS: Test[] = [
     moves: ['pnpm'],
     target: 'tool pnpm 12.29.0',
     pr: { by: 'pin' },
+    // pnpm is in the toolchain's group, whose one pull request writes every toolchain file, `package.json`'s
+    // `packageManager` among them.
+    brings: TOOLCHAIN_BRINGS,
     rule: 'move',
     deployed: { kind: 'none' },
     proof: {

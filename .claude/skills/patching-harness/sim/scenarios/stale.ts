@@ -17,6 +17,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Database } from '../../../../../packages/store/test/postgres.ts';
+import { majorBranch, pinBranch } from '../../bin/decide.ts';
 import type { Scan as RoutesScan } from '../../bin/routes.ts';
 import { TESTS } from '../../core/catalogue.ts';
 import { type Seen, staleIssue } from '../../core/stale.ts';
@@ -247,7 +248,8 @@ export async function runStale(options: CaseOptions): Promise<CaseResult> {
 
   // 2. The worker, its watch taking the batch's moves, merges the lockfile's move; and the first scan after it.
   await c.release(['6', '7a', '9', '15']);
-  const merged = await c.mergedSince(t0, (ref) => /pnpm-lock/.test(ref) && !/routine/.test(ref));
+  // The toolchain group's branch that merges by itself, named for its first file, mise.lock (`majorBranch`'s is not).
+  const merged = await c.mergedSince(t0, (ref) => pinBranch(ref) && !majorBranch(ref));
   if (!merged) return noVerdict(`the lockfile's move of 6, 7a and 9 did not merge in an hour of scan ${s1}`);
   const changed = await c.simulation.reader.api<{ filename: string }[]>(c.repo, `pulls/${merged.number}/files`);
   seen.merged = { number: merged.number, files: changed.map((file) => file.filename) };

@@ -1,4 +1,4 @@
-# Tests 33 and 34, a verified move's newer target: @grpc/grpc-js on the line behind, ~1.13.5 at 1.13.5, under two advisories fixed in 1.13.6. The fix takes the newest release its range admits, 1.13.7, and the scan then lists 1.14.7, outside the range, as a routine update: a second target for the same package, which no pin on its newest line has.
+# Test 33a: @grpc/grpc-js on the line behind, ~1.13.5 at 1.13.5, under two advisories fixed in 1.13.6. The fix takes the newest release its range admits, 1.13.7, and the scan then lists 1.14.7, outside the range, as a routine update: a second target for the same package, which no pin on its newest line has.
 diff --git a/package.json b/package.json
 index dfa5223..b052706 100644
 --- a/package.json

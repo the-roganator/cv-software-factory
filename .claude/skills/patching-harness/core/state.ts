@@ -257,6 +257,13 @@ export function inRun(state: Pick<State, 'campaign' | 'test' | 'only' | 'with'>,
     : Boolean(state.test) || !(test.variables || test.staged || test.asksChanges || test.young);
 }
 
+/**
+ * A move's name as `PIN_WATCH_ONLY` gives it for a test's repository: bare for the factory's, `<app>:<name>` for the
+ * app's, which the worker reads as that repository's alone (apps/factory/src/github/config.ts, `pinScopeIn`).
+ */
+export const watchName = (test: Pick<Test, 'repo'>, name: string): string =>
+  test.repo === FACTORY ? name : `${test.repo}:${name}`;
+
 /** The moves the scratch pin watch must take for these tests (a forgery's are those it copies, `needs`). */
 export function pinWatchNames(tests: Test[]): string[] {
   return [
@@ -267,7 +274,7 @@ export function pinWatchNames(tests: Test[]): string[] {
             ? (t.needs ?? [])
             : []
           : t.pr.by === 'pin' || t.pr.by === 'lockfile'
-            ? [...t.moves, ...(t.alsoTakes ?? [])]
+            ? [...t.moves, ...(t.alsoTakes ?? [])].map((name) => watchName(t, name))
             : [],
       ),
     ),

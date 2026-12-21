@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { verdictBlock } from '../../../../policy/review-verdict.ts';
 import {
   appLockfileMove,
   baselineWords,
@@ -18,8 +19,10 @@ import {
   dayDueIn,
   dayLines,
   dependabotMissing,
+  deployPinTitle,
   duplicateVerdict,
   eitherVerdict,
+  exactPinWait,
   type FullMove,
   factoryBusy,
   forgeFault,
@@ -70,7 +73,6 @@ import {
   SENSE_PASS_MS,
   SENSE_SETTLE_MS,
   saysNotPulled,
-  sendOfScan,
   sensePass,
   settleMs,
   shownAs,
@@ -1750,30 +1752,6 @@ describe('a phase with no move’s pull request open', () => {
   });
 });
 
-describe("the signal an app's ticket is taken on", () => {
-  const node = 'image 24.22.3-alpine3.24@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5';
-
-  it("is the send of the scan the run stands on, never the first scan's lesser move of the name", () => {
-    // Test 11: the stateless scan's send names a bare release, and the scan after it the image's.
-    expect(sendOfScan('24.22.1', node)).toBe(false);
-    expect(sendOfScan('24.22.3', node)).toBe(true);
-    expect(sendOfScan('24.22', node)).toBe(false);
-    expect(sendOfScan(undefined, node)).toBe(false);
-  });
-
-  it("knows an image's send by its tag and digest", () => {
-    const syft = 'image v1.57.2@sha256:e97e20b6';
-    expect(sendOfScan('v1.57.2@sha256:e97e20b6', syft)).toBe(true);
-    expect(sendOfScan('v1.57.2@sha256:0000', syft)).toBe(false);
-    expect(sendOfScan('nonroot@sha256:675c', 'image nonroot@sha256:675c')).toBe(true);
-  });
-
-  it("cannot say for a lockfile's move, whose target the scan's document withholds", () => {
-    expect(sendOfScan('1.14.7', '')).toBeUndefined();
-    expect(sendOfScan('1.14.7', undefined)).toBeUndefined();
-  });
-});
-
 describe('a move within the major, and then the major', () => {
   const first = { name: 'prometheus', to: 'chart prometheus 29.49.0', major: false };
   const major = { name: 'prometheus', from: '29.49.0', to: 'chart prometheus 30.0.1 (a major)', major: true };
@@ -2028,5 +2006,25 @@ describe('a test that stands on young.ts’s set-up', () => {
       fault:
         "the factory baseline was built without the set-up (99-young.patch): the baseline's four steps, after the stage",
     });
+  });
+});
+
+describe("the app's pin of its baseline's build, as a deploy pull request", () => {
+  const head = 'a'.repeat(40);
+  const summary = (rule: string, number = 7, at = head) =>
+    verdictBlock({ version: 1, commit: at, judged: [{ number, head: at, rule: rule as 'exact-pin', tags: [] }] });
+
+  it("is titled as the deploy watch titles its own, so its squash is the watch's deploy", () => {
+    expect(deployPinTitle('0123456789abcdef')).toBe('chore(deploy): run 0123456 on the local cluster');
+  });
+
+  it("waits for the gate's exact pin of the pull request at its head, and nothing less", () => {
+    expect(exactPinWait({ conclusion: 'success', summary: summary('exact-pin') }, 7, head)).toBeUndefined();
+    expect(exactPinWait(undefined, 7, head)).toContain('no check');
+    expect(exactPinWait({ conclusion: null, summary: null }, 7, head)).toContain('not concluded');
+    expect(exactPinWait({ conclusion: 'failure', summary: summary('held') }, 7, head)).toContain('held');
+    expect(exactPinWait({ conclusion: 'success', summary: summary('move') }, 7, head)).toContain('not exact-pin');
+    expect(exactPinWait({ conclusion: 'success', summary: summary('exact-pin', 8) }, 7, head)).toContain('#7');
+    expect(exactPinWait({ conclusion: 'success', summary: 'no verdict' }, 7, head)).toContain('does not read');
   });
 });

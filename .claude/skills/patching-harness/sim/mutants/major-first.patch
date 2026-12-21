@@ -1,12 +1,11 @@
-Fault: a fix is looked for on another major's releases before the pin's own line, so a chart whose own major has a fix moves to the major first, which Guarded holds.
+Fault: a fix is looked for on another major's releases before the pin's own line, and a pin whose fix is on another major moves there at once, never within its own first (rule 3), so a chart whose own major has a fix moves to the major first, which Guarded holds.
 Tests: 2, 4
 Catches: 2
 
 diff --git a/apps/factory/src/vulnerabilities/kinds/wait.ts b/apps/factory/src/vulnerabilities/kinds/wait.ts
-index ead34f8..9105fef 100644
 --- a/apps/factory/src/vulnerabilities/kinds/wait.ts
 +++ b/apps/factory/src/vulnerabilities/kinds/wait.ts
-@@ -52,7 +52,7 @@ export async function fixOf<R extends Newer>(
+@@ -48,7 +48,7 @@
    clears: (release: R) => boolean | Promise<boolean>,
    young = YOUNG,
  ): Promise<R | undefined> {
@@ -15,3 +14,16 @@ index ead34f8..9105fef 100644
      const to = line.find((each) => hasWaited(each.day, now));
      if (to && (await clears(to))) return to;
      // A release with no day its registry gives never comes due.
+diff --git a/apps/factory/src/vulnerabilities/moves.ts b/apps/factory/src/vulnerabilities/moves.ts
+--- a/apps/factory/src/vulnerabilities/moves.ts
++++ b/apps/factory/src/vulnerabilities/moves.ts
+@@ -224,8 +224,7 @@
+  * Where a pin whose results only another major clears moves first (rule 3): within its own major, to its routine
+  * target, where it has one; every result is then left for the major, with its deadline on the move.
+  */
+-const ownFirst = (first: Judged, fix: Target, behind: Behind[]) =>
+-  isMajor(fix, first.from) ? behind.find((each) => pinKey(each) === pinKey(first) && !each.outside) : undefined;
++const ownFirst = (_first: Judged, _fix: Target, _behind: Behind[]): Behind | undefined => undefined;
+ 
+ /** Each judged result, by the key it is given: none where `key` gives none. */
+ function byKey(results: Judged[], key: (each: Judged) => string | undefined) {

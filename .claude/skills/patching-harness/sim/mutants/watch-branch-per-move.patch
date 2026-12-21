@@ -1,11 +1,11 @@
 Fault: the pin watch puts each move on a branch of its own, so moves the scan groups (Kyverno's four images in one file) open a pull request each.
 Tests: 5
 Catches: 5
+
 diff --git a/apps/factory/src/github/pins.ts b/apps/factory/src/github/pins.ts
-index fdc0a90..616a308 100644
 --- a/apps/factory/src/github/pins.ts
 +++ b/apps/factory/src/github/pins.ts
-@@ -335,7 +335,7 @@ const nameOf = (move: Pick<ReadMove, 'name' | 'mark'>) => move.mark ?? move.name
+@@ -249,7 +249,7 @@
   */
  export const branchOf = (move: ReadMove): string => {
    const { files, major } = groupOf(move);
@@ -13,4 +13,4 @@ index fdc0a90..616a308 100644
 +  return pinBranchFor([...files, move.name], major);
  };
  
- /** A move's name as code in a description: no backtick, no line break. */
+ /**

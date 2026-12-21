@@ -6,7 +6,8 @@ GitHub worker. It is the filter a change to patching passes before the harness; 
 registries and the scratch cluster, stays the proof.
 
 Both are judged by one core (`../core/`): the tests' catalogue, what a run observes of a test (`Seen`), and the verdict
-read from it. A test either runs in both, or says why only the harness can prove it.
+read from it. Each test says where it is proven (`proof`): in both; by the harness alone, and why the simulation cannot;
+or by the simulation alone (32, 39, N8b, N8c), and why the harness cannot.
 
 ## The rule it keeps
 
@@ -29,7 +30,7 @@ read from it. A test either runs in both, or says why only the harness can prove
 | `world/` | Everything outside GitHub the scan and the pin step ask: image registries, chart repositories, npm, Node's release index and vulnerability database, tools' releases, k3s's releases, and the advisories. A world is recorded once from the real thing for a baseline, and a scenario changes it (a release published, an advisory staged, a host that stops answering). The fake tools (Trivy, Syft, cosign, crane, Helm, mise's downloads) answer from it. |
 | `runner/` | GitHub Actions: the workflow files themselves, read and run (triggers, `needs`, `if`, outputs, `env`, permissions as token scopes, environments and their secrets, concurrency), each `run:` step by bash, and the few actions the workflows use, done natively. The gateway, the preload and the shims are here. |
 | `orchestrator/` | The virtual clock, the event loop, the GitHub worker in-process, the checks that are not the scan's or the gate's (verdicts a scenario sets), the build of our images, and the cluster: what is deployed is what `main`'s pins say once its deploy has merged. |
-| `scenarios/` | One for each test the simulation runs, from the core's catalogue: a factory campaign as the harness runs one (`campaign.ts`), and an app's run of one test and those beside it (`app-campaign.ts`), each judged by the core; the flows a script of the harness's runs, each judged by the same rules, which the core holds (`../core/scripted.ts` names them): batch D's three phases on one reset, 26 among them (`batch-d.ts`, by `phases.ts`), `stale-issue.sh`'s case for 31 and 32 (`stale.ts`, by `stale.ts`), 35 to 38 as `young.ts` reads them (`young.ts`), and 40 as `unanswered.sh` runs it (`unanswered.ts`, by `unanswered.ts`); 21's factory side, a target that moves on under its pull request, which no real registry can stage (`moved.ts`, by `moved.ts`); and a factory campaign's opening kept for the next (`opening.ts`). |
+| `scenarios/` | One for each test the simulation runs, from the core's catalogue: a factory campaign as the harness runs one (`campaign.ts`), and an app's run of one test and those beside it (`app-campaign.ts`), each judged by the core; the flows a script of the harness's runs, each judged by the same rules, which the core holds (`../core/scripted.ts` names them): batch D's three phases on one reset, 26 among them (`batch-d.ts`, by `phases.ts`), `stale-issue.sh`'s case for 31 (`stale.ts`, by `stale.ts`), 35 to 38 as `young.ts` reads them (`young.ts`), and 40 as `unanswered.sh` runs it (`unanswered.ts`, by `unanswered.ts`); the cases the harness cannot stage, each in a world that changes on demand: 32, an issue a later held target ends (`held-issue.ts`, by `held.ts`), 39, a tool's fix that has waited beside a younger one (`factory-39.test.ts`), and 21's factory side, a target that moves on under its pull request (`moved.ts`, by `moved.ts`); and a factory campaign's opening kept for the next (`opening.ts`). |
 | `join.ts` | The parts joined: it makes the fake GitHub, the world and the runner, and adapts each to what the orchestrator asks (`orchestrator/needs.ts`). No part names another's constructor. |
 | `baseline.ts` | The code a scenario runs: the harness's built baseline with the code under test on top. |
 | `run.ts` | A pick of tests (`make sim TESTS="1 7a"`), each with the tests the harness runs beside it, side by side. |
@@ -65,7 +66,7 @@ fault put in the code under test on purpose (a past fix put back, a guard taken 
 it; `node mutants.ts [--jobs <n>] [<mutant>...]` runs each on top of the code under test (`SIM_MUTANT`) through
 `scenarios/only.test.ts` (`SIM_ONLY`, a few tests by id), and says whether each was caught. `--list` names them.
 
-## How it is joined, and what was decided
+## How it is joined, and why
 
 **Which code runs.** Every scenario runs the code under test with the copies' names, everywhere. `baseline.ts` takes
 this checkout's diff against the `main` it starts from (tracked files as they stand, the harness's own folder left out,
@@ -144,12 +145,15 @@ call them.
 
 **The app's runs.** An app's move is the App's, as the factory's is (`app-campaign.ts`): the app's scan's pins job makes
 it, and the GitHub worker's pin watch opens it and its pin queue queues it, each taking the run's tests' moves by name
-(`PIN_WATCH_ONLY`, which names no repository: a factory move of the same name is taken too). The dependency sense,
-triage and the line run in the simulation's own process, each the product's own (`orchestrator/app-workers.ts`), on
-the run's store: the sense reads both repositories and sends nothing, and the line takes no move, so every step it
-might start would need a model and fails, saying so (`orchestrator/line.ts`). What the cluster deploys is the
-simulation's own: the image's revision from its label in the world's registry, the deploy pin pull request the
-worker opens for the build of the merge, and the cluster's Rollout and canary. The app copy calls the factory copy's
+(`PIN_WATCH_ONLY`, an app move named `<app copy owner/repo>:<name>`, `watchName` in `../core/state.ts`). The worker then
+opens the app's deploy pull request for the build of the merge, and queues it, as every commit it deploys is a merged
+App move or the deploy watch's own deploy: the baseline's pin commit (`orchestrator/pin.ts`) is one, recorded on the
+fake GitHub as the App's deploy pull request the gate passed as an exact pin (`recordDeploy`), as `copies.sh
+pin-images` makes it on the real copy (`../bin/deploy-pin.ts`). The dependency sense, triage and the line run in the simulation's own process, each the product's own
+(`orchestrator/app-workers.ts`), on the run's store: the sense reads both repositories and appends its day; triage and
+the line take no signal of a move; the line runs with new work off, and any step it started would need a model and
+fails, saying so (`orchestrator/line.ts`). What the cluster deploys is the simulation's own: the image's revision from
+its label in the world's registry, and the cluster's Rollout and canary. The app copy calls the factory copy's
 workflows at the commit the code under test is, its `main` one commit past it, the app's own code under test
 (`SIM_APP_CHECKOUT`: that checkout's diff against baseline.env's `APP_FROM`, renamed and its tests left out, as the
 factory's) and a test's own set-up (`staged/app-<name>/`) committed on the app (`baseline.ts`'s `appSides`). The
@@ -185,8 +189,8 @@ a scenario publishes at a chosen time (`world/scenario.ts`'s `npmReleaseAged`). 
 Mac's pnpm store, so a pin is a release the store holds, and its lockfile entry is written from the world's record of
 it, as pnpm writes one of a release with no dependency (`young.test.ts`). A test whose releases do not fit the
 recording's own time starts its clock on an earlier day of the recording: 36, whose pin must be the newest release and
-under seven days old, which none the store holds is at the recording's time, and 37, whose day a day earlier keeps
-Playwright's young release out of its pull request. Kyverno's chart index is served as recorded on such a day, as it
+under seven days old, which none the store holds is at the recording's time, and 37 and 38, whose pins must be releases
+the store holds either side of seven days. Kyverno's chart index is served as recorded on such a day, as it
 dates every version at the day it was written again. Each line is young.ts's own verdict on what the simulation reads
 where young.ts reads the copy, the cluster and npm (`scenarios/young.ts`). 35 stands beside test 15's campaign,
 watched until the pin watch's pass has opened what it opens, and judges its own line alone, as the harness's `held`
@@ -215,8 +219,8 @@ npm's answers are the world's own, in virtual time, never moved: pnpm is given t
 The run's store reads it too (`orchestrator/store-clock.ts`): its database's `search_path` puts a schema of the
 simulation's with its own `clock_timestamp()` and `now()` before `pg_catalog`, each default that stamps the time calls
 them, and the loop moves their time with the clock (`EventLoop.onMove`), so what Postgres stamps and what the product's
-queries ask it are the virtual time, as `Date` is. Without it a signal reached the inbox in real time and was triaged
-in virtual time, and the harness's reads of the store, which compare its stamps with a scan's time, read nonsense.
+queries ask it are the virtual time, as `Date` is: the harness's reads of the store compare its stamps with a scan's
+time, which a store on the Mac's clock would make nonsense.
 
 **Git.** `github/` keeps repository `owner/name` at `<run>/git/owner/name.git`. A child process reaches it by
 `https://github.com/owner/name` through `GIT_CONFIG_COUNT`'s `url.file://<run>/git/.insteadOf=https://github.com/`, and
@@ -236,8 +240,10 @@ is checked against its token's permissions and the rulesets, as GitHub checks th
 `the-roganator/cv-worlds-worst-website-scratch`), as the harness's baselines name them, so the catalogue, the baseline
 and the verdicts are the harness's own.
 
-## What only the harness proves
+## What each proves alone
 
-The real GitHub (its rulesets' refusals, its merge queue, its permissions, Dependabot), the real registries, Argo CD,
-k3s and the canary, the store restarting under a send (W5), and the time limits. The core's catalogue names, for each
-test, whether it runs here too, and why not where it does not.
+The harness alone proves the real GitHub (its rulesets' refusals, its merge queue, its permissions, Dependabot), the
+real registries, Argo CD, k3s and the canary, the store restarting under a send (W5), and the time limits. The
+simulation alone proves what no real registry, advisory database or GitHub does on demand: a release and an advisory
+published mid-run (32, 39), and a pull request opened as Dependabot (N8b, N8c). The core's `proof` names, for each
+test, where it runs, and why not where it does not.

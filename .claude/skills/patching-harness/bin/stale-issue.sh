@@ -73,12 +73,13 @@ s1=$(scan_after "$t1" 25) || verdict 'NO VERDICT' "the scan after $s0 did not fi
 moves_of "$s1" scan1 || verdict 'NO VERDICT' "scan $s1 left no moves.json"
 say "scan $s1, which read its state: the worker starts on it"
 
-# 2. The worker merges the lockfile's move, and the first scan after it.
+# 2. The worker merges the lockfile's move, in the toolchain group's pull request on its branch that is not `-major-`,
+# and the first scan after it.
 copies worker 1 >/dev/null
 merged='' tries=120
 while ((tries-- > 0)); do
   merged=$(gh_retry pr list -R "$R" --state merged --limit 20 --json number,mergeCommit,headRefName,mergedAt \
-    --jq "[.[] | select(.mergedAt > \"$t0\" and (.headRefName | startswith(\"factory/pin/\")) and (.headRefName | test(\"pnpm-lock\")) and (.headRefName | test(\"routine\") | not))][0] | select(. != null) | \"\(.number) \(.mergeCommit.oid) \(.mergedAt)\"")
+    --jq "[.[] | select(.mergedAt > \"$t0\" and (.headRefName | startswith(\"factory/pin/\")) and (.headRefName | test(\"-major-\") | not))][0] | select(. != null) | \"\(.number) \(.mergeCommit.oid) \(.mergedAt)\"")
   [[ -z $merged ]] || break
   sleep 30
 done

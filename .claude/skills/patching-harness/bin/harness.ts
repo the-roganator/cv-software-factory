@@ -60,6 +60,7 @@ import {
   type Scan,
   type State,
   scanNeeds,
+  watchName,
 } from '../core/state.ts';
 import { clock, folded, type Line, printed, verdict } from '../core/verdict.ts';
 import {
@@ -200,15 +201,15 @@ function graphql<T = any>(repo: string, query: string, vars: Record<string, numb
  */
 
 /**
- * For an app run: the pin watch is told the moves of its tests by name, those the App makes (`pinWatchNames`) and one
- * that ends as an issue of the worker's (24), and nothing else, in the ConfigMap the worker reads as it starts, which
- * the run's restart of the worker then gives it. The names are no repository's: a move of the same name on the
- * factory copy's scan is taken too (`factoryBusy` holds the copy at rest before the run). The next reset writes the
- * ConfigMap from batch.env again.
+ * For an app run: the pin watch is told the moves of its tests, those the App makes (`pinWatchNames`) and one that
+ * ends as an issue of the worker's (24), each named for the app's copy (`watchName`), and nothing else, in the
+ * ConfigMap the worker reads as it starts, which the run's restart of the worker then gives it. The next reset writes
+ * the ConfigMap from batch.env again.
  */
 function issueWatch(state: State, tests: Test[]) {
   const app = tests.filter((t) => t.campaign === 'app');
-  const names = [...new Set([...app.filter((t) => t.issue).flatMap((t) => t.moves), ...pinWatchNames(app)])];
+  const issued = app.filter((t) => t.issue).flatMap((t) => t.moves.map((m) => watchName(t, m)));
+  const names = [...new Set([...issued, ...pinWatchNames(app)])];
   if (state.campaign !== 'app' || !names.length) return;
   const only = names.join(',');
   try {
@@ -1989,8 +1990,7 @@ const [command, ...rest] = process.argv.slice(2);
 /** `--only 1,2,N4`: the tests a small run stands for, each one the catalogue's. */
 /**
  * `app <test> --with X1a,X1b`: forgeries in the app copy that ride beside an app test's scan (or an app test that is
- * one itself), judged by the gate alone, and tests that end as an issue of the worker's (24); the line works only the
- * test's own ticket.
+ * one itself), judged by the gate alone, and tests that end as an issue of the worker's (24).
  */
 function withOf(command: string | undefined, args: string[]): string[] | undefined {
   const at = args.indexOf('--with');

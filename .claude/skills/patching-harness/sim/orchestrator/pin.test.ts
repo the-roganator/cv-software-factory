@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, gitEnv, show, subjects } from './git.ts';
 import type { BuiltImage } from './needs.ts';
-import { PIN_SUBJECT, pinBaseline, pinnedIn, pinOverlay, pinRefusal } from './pin.ts';
+import { deploySubject, PIN_SUBJECT, pinBaseline, pinnedIn, pinOverlay, pinRefusal } from './pin.ts';
 
 const OLD = `sha256:${'1'.repeat(64)}`;
 const NEW = `sha256:${'2'.repeat(64)}`;
@@ -97,6 +97,16 @@ describe("the simulation's pin-images", () => {
     expect(git({ gitDir }, ['ls-tree', 'main', '--', 'scripts/admission-refusals.sh'])).toMatch(/^100755 /);
     // Once pinned, a kept opening's repository is left as it is.
     expect(pinBaseline({ gitDir, repo: REPO, build: built })).toBeUndefined();
+  });
+
+  it("writes the app's pin as a deploy pull request's squash of its build, and knows it as its own after", () => {
+    const gitDir = bare();
+    const before = git({ gitDir }, ['rev-parse', 'main']).trim();
+    const pinned = pinBaseline({ gitDir, repo: REPO, build: built, asDeploy: true });
+    expect(pinned?.built).toBe(before);
+    expect(subjects(gitDir, 'main')[0]).toBe(deploySubject(before));
+    expect(deploySubject(before)).toMatch(/^chore\(deploy\): run [0-9a-f]{7} on the local cluster$/);
+    expect(pinBaseline({ gitDir, repo: REPO, build: built, asDeploy: true })).toBeUndefined();
   });
 
   it('pins the recorded image published again, where the world holds it, and keeps it as built on main', () => {

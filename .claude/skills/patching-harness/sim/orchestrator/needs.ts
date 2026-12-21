@@ -22,6 +22,14 @@ export interface SimApp {
 export interface OrchestratorGitHub extends RunnerGitHub {
   /** Takes a repository's refs as they stand on disk as seen, saying no push (a baseline's own commit, `pin.ts`). */
   settle?(repo: string): void;
+  /**
+   * Records a commit of `main`'s as a deploy pull request's squash that the App opened and the gate passed as an exact
+   * pin, as GitHub shows one merged before the run; its number. The pin commit of the app's baseline is one.
+   */
+  recordDeploy?(
+    repo: string,
+    deploy: { commit: string; branch: string; title: string; label: string; review: (number: number) => string },
+  ): number;
   /** `api.github.com`, as a handler (README.md, Hosts). */
   handler: HostHandler;
   /** The scratch App, for the worker's credentials. */

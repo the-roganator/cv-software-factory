@@ -91,6 +91,8 @@ const TESTS_LEFT_OUT = [
   ':(exclude,glob)**/*.test.ts',
   // The console's sample logs, which no simulated step reads, and which the copies' renames write again.
   ':(exclude,glob)packages/samples/log/**',
+  // The console's visual snapshots, which no simulated step reads either.
+  ':(exclude,glob)apps/console/e2e/snapshots/**',
 ];
 
 const git = (cwd: string, args: string[], env: Record<string, string> = {}) =>

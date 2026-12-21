@@ -699,6 +699,48 @@ export class FakeGitHub implements RunnerGitHub {
   }
 
   /**
+   * Records a commit of `main`'s as the squash of a deploy pull request the factory's App opened from `branch` and
+   * Martin's queue merged, with the review App's check at its head giving the verdict `review(number)` writes: what
+   * GitHub shows of a deploy that merged before the run. The pin commit a baseline carries (`orchestrator/pin.ts`) is
+   * one on GitHub, so the worker reads it as its deploy watch's own. Its head is the commit itself, and no event is said.
+   */
+  recordDeploy(
+    fullName: string,
+    deploy: { commit: string; branch: string; title: string; label: string; review: (number: number) => string },
+  ): number {
+    const repo = this.repo(fullName);
+    const base = repo.git.resolve(`${deploy.commit}^`);
+    if (!base) throw new Error(`${deploy.commit} has no parent in ${fullName}`);
+    const pull = this.pulls.openIssue(repo, { title: deploy.title, labels: [deploy.label] }, this.apps.factory.bot);
+    const at = this.now();
+    pull.state = 'closed';
+    pull.stateReason = null;
+    pull.closedAt = at;
+    pull.closedBy = MARTIN;
+    pull.pull = {
+      head: { ref: deploy.branch, sha: deploy.commit, repo: fullName },
+      base: { ref: 'main', sha: base },
+      draft: false,
+      mergedAt: at,
+      mergedBy: MARTIN,
+      mergeCommitSha: deploy.commit,
+      mergeSha: deploy.commit,
+      maintainerCanModify: false,
+      requestedReviewers: [],
+    };
+    const { id, slug, name } = this.apps.review;
+    this.checks.create(repo, {
+      headSha: deploy.commit,
+      name: 'review',
+      app: { id, slug, name },
+      conclusion: 'success',
+      title: 'exact-pin',
+      summary: deploy.review(pull.number),
+    });
+    return pull.number;
+  }
+
+  /**
    * Notices a ref a process moved with `git push` that no hook told the fake of: each is said as a push by whoever the
    * hook named, or nobody.
    */

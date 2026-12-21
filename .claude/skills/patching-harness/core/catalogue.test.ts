@@ -79,3 +79,16 @@ describe('where each test is proven', () => {
     expect(new Set(SCRIPTED.map((t) => t.id)).size).toBe(SCRIPTED.length);
   });
 });
+
+describe("W2's check, red on the merge queue's first try", () => {
+  it("names the App's pull request of the lockfile's group alone, as pull-request.yml's bash reads it", () => {
+    const pattern = TESTS.find((t) => t.id === 'W2')?.variables?.SCRATCH_RED_FIRST_QUEUE ?? '';
+    const red = (title: string) => new RegExp(pattern).test(title);
+    expect(red('chore(pin): move 5 pins in mise.lock and 4 more')).toBe(true);
+    expect(red('chore(pin): move protobufjs in pnpm-lock.yaml and 1 more')).toBe(true);
+    expect(red('chore(pin): move 3 packages in pnpm-lock.yaml')).toBe(true);
+    expect(red('chore(pin): move mcr.microsoft.com/devcontainers/base to 2')).toBe(false);
+    expect(red('chore(pin): move 2 pins in .github/workflows/ci.yml')).toBe(false);
+    expect(red('chore(pin): move 2 pins in Dockerfile and 1 more')).toBe(false);
+  });
+});

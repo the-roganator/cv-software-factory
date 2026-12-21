@@ -7,6 +7,7 @@
  * whether a major follows a move within it. Nothing here reads GitHub, the cluster or a file.
  */
 import { createHash } from 'node:crypto';
+import { readVerdict } from '../../../../policy/review-verdict.ts';
 
 // ── A scan's moves ──────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -1400,27 +1401,6 @@ export function waitedVerdict(o: {
   };
 }
 
-// ── The signal an app's ticket is taken on ──────────────────────────────────────────────────────────────────────────
-
-/**
- * Whether a dependency signal's target (`move.to`, as the sense sends it) is the target of a scan's move of that
- * name (`to` in its `moves.json`), or undefined where the scan's document cannot say. The first scan after a reset
- * may list a lesser move of an image's name (Node to a bare release, while the image's content waits its days), and
- * the sense sends that too: a ticket is the test's only once the send of the scan the run stands on has reached it,
- * or the line plans for the lesser target and is then given another. An image's move is sent as its tag and digest;
- * Node's own, by the release its image's tag begins with. A lockfile's move withholds its target from the document,
- * and both scans list it alike, so nothing can or need be said of it.
- */
-export function sendOfScan(sent: string | undefined, scanTo: string | undefined): boolean | undefined {
-  const target = /^image (\S+)$/.exec(scanTo ?? '')?.[1];
-  if (!target) return undefined;
-  if (!sent) return false;
-  const tag = target.split('@')[0] ?? '';
-  return sent === target || (!sent.includes('@') && (tag === sent || tag.startsWith(`${sent}-`)));
-}
-
-// ── The line under an app's test, before its scan ───────────────────────────────────────────────────────────────────
-
 // ── A test that stands on young.ts's set-up ─────────────────────────────────────────────────────────────────────────
 
 /** young.ts's set-up as a run reads it, from the state folder's `young.json`. */
@@ -1802,4 +1782,33 @@ export function dayLines(day: KeptDay): { lines: string[]; faults: number } {
     `${day.rows.length} rows, ${day.public.filter((r) => r.withheld).length} withheld, each as a visitor may read it`,
   );
   return { lines, faults };
+}
+
+// ── The app's pin of its baseline's build, as a deploy pull request ────────────────────────────────────────────────
+
+/**
+ * The title of the App's deploy pull request that pins the app copy to its build of `built`, as the deploy watch writes
+ * one (`deployTitle`, apps/factory/src/github/deploys.ts): its squash on `main` is then the watch's own deploy to the
+ * worker, which queues the app's next deploy only when every commit it carries is one or a merged move of the App's.
+ */
+export const deployPinTitle = (built: string): string => `chore(deploy): run ${built.slice(0, 7)} on the local cluster`;
+
+/**
+ * Why the review gate's check at a deploy pull request's head does not pass it as an exact pin, or undefined when it
+ * does: `summary` is the check's, as the review App wrote it; `conclusion` its end, or null while it runs.
+ */
+export function exactPinWait(
+  check: { conclusion: string | null; summary: string | null } | undefined,
+  number: number,
+  head: string,
+): string | undefined {
+  if (!check) return `the review gate has posted no check on ${head.slice(0, 7)}`;
+  if (check.conclusion === null) return 'the review check has not concluded';
+  const read = readVerdict(check.summary);
+  if ('error' in read) return `the review check's verdict does not read: ${read.error}`;
+  const judged = read.judged.find((j) => j.number === number && j.head === head);
+  if (!judged) return `the verdict does not judge #${number} at ${head.slice(0, 7)}`;
+  if (judged.rule !== 'exact-pin' || check.conclusion !== 'success')
+    return `the gate's rule is ${judged.rule}${judged.pending ? `: ${judged.pending}` : ''}, not exact-pin`;
+  return undefined;
 }

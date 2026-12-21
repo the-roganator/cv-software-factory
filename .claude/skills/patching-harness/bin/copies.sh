@@ -536,6 +536,15 @@ pin_images() {
     pin_overlays "$side"
     if [[ $side == factory ]]; then (cd "$WORK/factory" && refusal_images) || die "the refusal record's images failed"; fi
     commit "$WORK/$side" "chore(scratch): pin the images this copy's build made from its baseline"
+    if [[ $side == app ]]; then
+      # The app's pin is the App's deploy pull request, passed by the gate as an exact pin and merged by the queue, as
+      # every pin of the real app's is: the worker queues the app's next deploy only when each commit it carries is a
+      # merged pull request it may (deploy-queue.ts's judgeCommit), and a pin pushed straight on main is none.
+      local merged
+      merged=$(mise exec -- node "$HERE/deploy-pin.ts" "$APP_COPY" "$WORK/app" "$a") || die "the app's deploy pin did not merge"
+      git -C "$WORK/app" fetch -q "https://github.com/$APP_COPY" "$merged" &&
+        git -C "$WORK/app" checkout -q -f --detach "$merged" || die "the app's deploy pin $merged did not fetch"
+    fi
     git -C "$WORK/$side" rev-parse HEAD >"$WORK/$side.sha"
   done
   push_baseline "$FACTORY_COPY" "$WORK/factory"
@@ -742,8 +751,8 @@ reset_one() { # <copy> <dir>
   # The scan's sealed state (the artifact `state`), so the next scan starts its clocks afresh: every image's digest
   # and chart's version it finds is then first seen that day, and waits its days. The copy's scan puts the sightings in
   # the state it writes this many days back (staged/factory/28-…, which reads the variable), so the scan after it
-  # lists them: a run reads both scans (test 28). Fourteen is the longest wait there is (`WAITS.major`,
-  # policy/vulnerabilities.ts), so a fix in any lane has waited.
+  # lists them: a run reads both scans (test 28). Fourteen days is twice the one wait (`waitDays`,
+  # policy/vulnerabilities.ts), so every fix has waited.
   gh_retry variable set SCRATCH_CONTENT_SEEN_DAYS_AGO -R "$copy" -b "${CONTENT_SEEN_DAYS_AGO:-14}" >/dev/null
   # A scan still running (the baseline's own push starts one) would upload its state after the delete below, and the
   # next scan would read it: each is cancelled, and the delete waits until none runs, five minutes at most.

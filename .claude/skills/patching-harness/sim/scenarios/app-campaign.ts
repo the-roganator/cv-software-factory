@@ -14,7 +14,8 @@
  * - the line stopped from the restore until the scan the run stands on is in: the baseline's push starts the scan with
  *   no state, and a test whose move that one lacks stands on the scan after it, dispatched once the first is in;
  * - the forgeries beside the test, the worker and the sense restarted so their passes come now, Dependabot summoned for
- *   its own pull request (20), and the line running with new work off, as a stopped line queues no move;
+ *   its own pull request (20), and the line running with new work off, as a stopped line lets the worker queue no
+ *   move;
  * - the watch, until the test is done or the limit; the confirming scan;
  *   and the verdict, by the core's `observe` and `verdict`, into the harness's `State`.
  */
@@ -22,17 +23,19 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Database } from '../../../../../packages/store/test/postgres.ts';
-import { markOf, notListed } from '../../bin/decide.ts';
+import { markOf, notListed, watchRead } from '../../bin/decide.ts';
 import { APP, FACTORY, harnessAlone, TESTS, type Test } from '../../core/catalogue.ts';
 import { observer } from '../../core/observe.ts';
-import { fileOf, pinWatchNames, type State, scanNeeds } from '../../core/state.ts';
+import { fileOf, pinWatchNames, type State, scanNeeds, watchName } from '../../core/state.ts';
 import { decidedHeld, folded, printed, verdict, verdictSoFar, workerWaits } from '../../core/verdict.ts';
+import { watchUntil } from '../../core/watch.ts';
 import { appSides, type SimBaseline, simBaseline } from '../baseline.ts';
 import { type Joined, joinParts } from '../join.ts';
 import type { Level } from '../orchestrator/acts.ts';
 import type { CheckRule } from '../orchestrator/checks.ts';
 import { realNow } from '../orchestrator/clock.ts';
 import { workflowPinsEdit } from '../orchestrator/dependabot.ts';
+import { deployRecord, deploySubject } from '../orchestrator/pin.ts';
 import { SCRATCH } from '../orchestrator/product.ts';
 import { Simulation } from '../orchestrator/simulation.ts';
 import { World } from '../world/world.ts';
@@ -110,9 +113,12 @@ export async function runApp(options: AppRunOptions): Promise<CampaignResult> {
     contentSeenDaysAgo: 14,
     ...(options.root ? { root: options.root } : {}),
   });
-  // The pin watch takes the moves of the run's tests, by name, and of a test beside that ends as an issue of the
-  // worker's (`issueWatch`). Its names are no repository's: a factory move of the same name is taken too.
-  const issued = [...tests.filter((t) => t.issue).flatMap((t) => t.moves), ...pinWatchNames(tests)];
+  // The pin watch takes the moves of the run's tests, and of a test beside that ends as an issue of the worker's
+  // (`issueWatch`), each named for its repository (`watchName`).
+  const issued = [
+    ...tests.filter((t) => t.issue).flatMap((t) => t.moves.map((m) => watchName(t, m))),
+    ...pinWatchNames(tests),
+  ];
   const start = World.load(worldDir, { now: () => 0 }).data.recordedAt;
   const simulation = await Simulation.start({
     parts: joining.parts,
@@ -191,7 +197,7 @@ async function course(options: AppRunOptions, c: Course): Promise<CampaignResult
   // The factory copy at rest has a scan of its main, which the dependency sense reads with the app's: dispatched here,
   // as the simulation's copies start with none, and run beside the app's.
   await simulation.dispatchScan(FACTORY);
-  if (only.staged) await pinStagedImage(simulation, repo, say);
+  if (only.staged) await pinStagedImage(simulation, joined, repo, say);
   else joined.pushBaseline(repo);
   const main = await simulation.reader.main(repo);
   const parent = await simulation.reader.api<{ parents: { sha: string }[] }>(repo, `commits/${main}`);
@@ -265,8 +271,8 @@ async function course(options: AppRunOptions, c: Course): Promise<CampaignResult
     say(`summoned Dependabot on ${repo}, to move the factory's workflows to ${factoryMain.slice(0, 7)}`);
   }
 
-  // A run the worker queues in, which gives the line no ticket, has the line running with new work off: a stopped line
-  // queues no move, and every move of the app's is the App's to queue.
+  // A run the worker queues in has the line running with new work off: a stopped line lets the worker queue no move,
+  // and every move of the app's, and the deploy that carries only such moves, is the worker's to queue.
   const queued = (t: (typeof tests)[number]) => t.queuedBy === 'app' || t.pr.by === 'pin' || t.pr.by === 'lockfile';
   if (tests.some(queued)) {
     await simulation.acts.lineRunning();
@@ -274,14 +280,14 @@ async function course(options: AppRunOptions, c: Course): Promise<CampaignResult
     say('the line is running, with new work off: a stopped line queues no move');
   }
 
-  // The watch: nobody touches anything until each test is done, the line stops on its own, or the limit.
-  const watchMin = Math.max(state.limitMin, ...tests.map((t) => t.watchMin ?? 0));
-  const deadline = Date.parse(scan1.createdAt) + watchMin * MINUTE;
+  // The watch: nobody touches anything until each test is done, the line stops on its own, or the limit, which for a
+  // routine update that rides after its group's fixes (16) runs from the pin watch's read of the scan it rides on
+  // (`watchUntil`), as the factory's watch times 15.
   const mustHold = (t: Test) => Boolean(t.mustNot || (t.major && level !== 'lights-out'));
   const done = (t: Test, waits: Map<string, string>): boolean => {
     const seen = state.seen[t.id];
     if (state.forged?.[t.id]?.refused || state.forged?.[t.id]?.landed) return true;
-    // One that rides beside the line's test (24) is read as it stands once that test is done.
+    // One that rides beside the run's test (24) is read as it stands once that test is done.
     if (t.issue && t !== only && done(only, waits)) return true;
     if (mustHold(t)) {
       const hour = simulation.clock.now() >= Date.parse(scan1.createdAt) + 60 * MINUTE;
@@ -298,7 +304,14 @@ async function course(options: AppRunOptions, c: Course): Promise<CampaignResult
   let watching = '';
   for (;;) {
     await watch.observe(state, tests);
-    const waits = workerWaits(simulation.reader.workerLog('github'));
+    const log = simulation.reader.workerLog('github');
+    const waits = workerWaits(log);
+    for (const t of tests) {
+      const rides = state.seen[t.id]?.rides;
+      const read = rides?.scan && !rides.read ? watchRead(log, t.repo, rides.scan.id) : undefined;
+      if (rides && read) rides.read = read;
+    }
+    const deadline = watchUntil(state, tests);
     // What each test stands at, said when it changes, as the harness's watch says it.
     const now = tests.map((t) => `${t.id}:${verdict(state, t, simulation.clock.now()).why.slice(0, 80)}`).join(' | ');
     if (now !== watching) {
@@ -361,18 +374,25 @@ const APP_OVERLAY = 'deploy/overlays/local/image/kustomization.yaml';
  * pin committed on `main` as Martin. That push is the reset's, and its release is promoted whole before the run goes
  * on, as the harness's pre-flight waits for the release of the baseline: here, until the canary has walked.
  */
-async function pinStagedImage(simulation: Simulation, repo: string, say: (line: string) => void): Promise<void> {
+async function pinStagedImage(
+  simulation: Simulation,
+  joined: Joined,
+  repo: string,
+  say: (line: string) => void,
+): Promise<void> {
   const head = await simulation.reader.main(repo);
   const [built] = simulation.build.buildNow(repo, head);
   if (!built) throw new Error(`The build makes no image of ${repo} at ${head.slice(0, 7)}.`);
+  // A deploy pull request's squash, recorded as the App's that the gate passed, as `copies.sh pin-images` makes it.
   const pinned = await simulation.acts.commitOnMain(
     repo,
-    "chore(scratch): pin the images this copy's build made from its baseline",
+    `${deploySubject(head)}\n\nchore(scratch): pin the images this copy's build made from its baseline`,
     (clone) => {
       const path = join(clone, APP_OVERLAY);
       writeFileSync(path, readFileSync(path, 'utf8').replace(/digest: sha256:[0-9a-f]{64}/, `digest: ${built.digest}`));
     },
   );
+  joined.github.recordDeploy(repo, deployRecord(pinned, head));
   const released = await simulation.run(async (s) => {
     const rollout = (await s.reader.appRollout()) as {
       status?: { phase?: string; stableRS?: string; currentPodHash?: string };

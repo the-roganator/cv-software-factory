@@ -412,8 +412,8 @@ fi
 line running && line_stopped=
 fi
 
-# The app's forgeries, X1a and X1b, ride beside test 13's scan, judged by the gate alone; the line works 13's ticket.
-# N8a rides beside test 20, Dependabot's pull request, which the line has no part in. 24, the move nobody can make, is
+# The app's forgeries, X1a and X1b, ride beside test 13's scan, judged by the gate alone.
+# N8a rides beside test 20, Dependabot's pull request. 24, the move nobody can make, is
 # an issue of the worker's from the same scan, read beside 8a.
 if want apps && [ -n "$based" ] && at_rest "$LOGS/confirm-apps.log"; then
 for test in ${APP_TESTS:-8a 10 11 12 13 16 20}; do  # APP_TESTS='16 20' runs some of them

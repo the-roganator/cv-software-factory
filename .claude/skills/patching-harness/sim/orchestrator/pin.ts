@@ -14,11 +14,32 @@
  */
 import { execFileSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
-import { git, gitEnv, show, subjects } from './git.ts';
+import { verdictBlock } from '../../../../../policy/review-verdict.ts';
+import { git, gitEnv, show } from './git.ts';
 import type { BuiltImage } from './needs.ts';
 
 /** The simulation's commit alone: copies.sh's pin-images writes "chore(scratch): pin the images this copy's build…". */
 export const PIN_SUBJECT = 'chore(scratch): the simulation pins each image to its build of the baseline';
+
+/**
+ * The app's pin commit's subject: the squash of the App's deploy pull request that runs the baseline's build, as
+ * GitHub writes one, so the worker reads it as its deploy watch's own (`deployCommit`, deploy-queue.ts's
+ * `judgeCommit`). `PIN_SUBJECT` is then its body's first line, which tells the simulation's own commit apart.
+ */
+export const deploySubject = (built: string) => `chore(deploy): run ${built.slice(0, 7)} on the local cluster`;
+
+/**
+ * The app's pin commit as GitHub shows it (`recordDeploy`): the App's deploy pull request from `deploy/local`, which the
+ * gate passed as an exact pin at its head, the commit itself.
+ */
+export const deployRecord = (commit: string, built: string) => ({
+  commit,
+  branch: 'deploy/local',
+  title: deploySubject(built),
+  label: 'deploy: local',
+  review: (number: number) =>
+    verdictBlock({ version: 1, commit, judged: [{ number, head: commit, rule: 'exact-pin', tags: [] }] }),
+});
 
 /** The overlays copies.sh's `pin_overlays` writes, by image name under the repository ('' for the app's one image). */
 const OVERLAYS: Record<string, { file: string; name?: string }> = {
@@ -49,11 +70,15 @@ export interface PinOptions {
   remember?: (image: BuiltImage) => void;
   /** Lines of the refusal record to write beside its own image's, by key: the app's unsigned image, in the factory. */
   refusals?: Record<string, string>;
+  /** Whether the commit is a deploy pull request's squash (`deploySubject`), as the app's must be. */
+  asDeploy?: boolean;
 }
 
 /** What the pin made: main's new head, and the amd64 manifest of its one unsigned image (the factory's, the app's). */
 export interface Pinned {
   head: string;
+  /** The commit whose build it pins: `main`'s head before it. */
+  built: string;
   unsigned?: string | undefined;
 }
 
@@ -80,7 +105,7 @@ export function pinRefusal(text: string, key: string, digest: string): string {
 export function pinBaseline(options: PinOptions): Pinned | undefined {
   const { gitDir, repo } = options;
   const head = git({ gitDir }, ['rev-parse', 'refs/heads/main']).trim();
-  if (subjects(gitDir, head).includes(PIN_SUBJECT)) return undefined;
+  if (pinnedBefore(gitDir, head)) return undefined;
   const built = options.build(head);
   const edits = new Map<string, string>();
   const read = (path: string) => edits.get(path) ?? show(gitDir, head, path);
@@ -125,14 +150,20 @@ export function pinBaseline(options: PinOptions): Pinned | undefined {
       tree,
       '-p',
       head,
+      ...(options.asDeploy ? ['-m', deploySubject(head)] : []),
       '-m',
       PIN_SUBJECT,
       '-m',
       'Scratch copy for the patching tests: not the real repository.',
     ]).trim();
     run(['update-ref', 'refs/heads/main', commit, head]);
-    return { head: commit, unsigned };
+    return { head: commit, built: head, unsigned };
   } finally {
     rmSync(index, { force: true });
   }
+}
+
+/** Whether `main`'s history has the simulation's pin commit, by its subject or, for a deploy's squash, its body. */
+function pinnedBefore(gitDir: string, head: string): boolean {
+  return git({ gitDir }, ['log', '--format=%B', head]).split('\n').includes(PIN_SUBJECT);
 }

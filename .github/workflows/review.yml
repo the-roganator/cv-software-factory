@@ -5,9 +5,9 @@
 # commit that descends from the one it replaces, or of Dependabot's in the app's repository, which calls these
 # workflows, every changed line a call of them, each moved from one commit to one later commit on this repository's
 # main, each workflow called declaring to its callers at the later commit what it declared at the earlier, or the bump
-# is Martin's (it reads what a workflow declares, not what it needs: ADR 0027); a move, in either repository and whoever
-# opened it, exactly the moves the scan of main asked for and nothing else (below), named `major` when one crosses a
-# major and clears no Critical; and, in the app's repository alone, the App's pull request with no risk tags, which the
+# is Martin's (it reads what a workflow declares, not what it needs: ADR 0027); a move, the factory's App's pull request
+# in either repository, exactly the moves of the scan of main its description names and nothing else (below), named
+# `major` when one crosses a major and clears no Critical; and, in the app's repository alone, the App's pull request with no risk tags, which the
 # gate works out from the diff and test integrity's run, or, while the caller's AUTONOMY variable is `lights-out`, one
 # whose tags are not a release, an improvement or a path CODEOWNERS on main gives Martin. Anything else is held for
 # Martin, and so is anything at all while his latest review asks for changes. Its summary names the rule and the tags
@@ -27,10 +27,11 @@
 # write variables. It is read here, in main's copy, never from an input, so neither a pull request nor the caller's
 # own file can say Lights-out. The gate heeds it in the app's repository alone, and for no move.
 #
-# A move (scripts/move.ts) is checked by the `move` job below: it takes the scan's moves from vulnerabilities.yml's last
-# finished run on main, its `moves.json` and the state it sealed (scripts/moves.ts), makes each move the pull request
-# touches on main's tip as its maker does (the pin watch's edit, or the pin step for a lockfile's package, a tool mise
-# pins and an image that brings another pin with it), and compares the result with what the merge makes, byte for byte.
+# A move (scripts/move.ts) is checked by the `move` job below: it takes the scan's moves from the state that
+# vulnerabilities.yml's last finished run on main sealed, and what its pin step made (scripts/moves.ts), makes each move
+# the pull request's description names, of those its group carries, on main's tip as its maker does (the pin watch's
+# edit, or the pin step for a lockfile's package, a tool mise pins and an image that brings another pin with it), and
+# compares the result with what the merge makes, byte for byte.
 # Anything that differs is no move, and the gate says what. A move is written only on the pin the scan named: a line
 # main has since given another pin is refused. A scan judged more than SCAN_MAX_AGE_HOURS ago
 # (policy/vulnerabilities.ts) is no judgement, and what would pass by it waits for the next. Whether a move crosses a

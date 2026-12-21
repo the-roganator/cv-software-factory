@@ -10,7 +10,8 @@
  *     Catches: <the tests whose line must read FAIL, as the run prints them>
  *
  * For each mutant named, or every one, it puts the patch on top of the code under test (`baseline.ts`'s `SIM_MUTANT`),
- * runs the scenario of those tests (`scenarios/only.test.ts`), and reads each test's line. A mutant is caught when every
+ * runs the scenario of those tests (`scenarios/only.test.ts`, or for an app's the file of their own, `run.ts`'s `OWN`),
+ * and reads each test's line. A mutant is caught when every
  * test it names under `Catches` fails, and missed when one of them passes: a filter that passes broken code. It is run
  * by hand, minutes a mutant, not by `make check`:
  *
@@ -24,10 +25,25 @@ import { execFile } from 'node:child_process';
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { TESTS, testIds } from '../core/catalogue.ts';
 import { CHECKOUT, simBaseline } from './baseline.ts';
+import { OWN } from './run.ts';
 
 const MUTANTS = join(import.meta.dirname, 'mutants');
-const SCENARIO = join(import.meta.dirname, 'scenarios', 'only.test.ts');
+const SCENARIOS = join(import.meta.dirname, 'scenarios');
+const SCENARIO = join(SCENARIOS, 'only.test.ts');
+
+/**
+ * The scenario a mutant's tests run in: the factory's campaign of them (`scenarios/only.test.ts`), as a factory test
+ * runs by `SIM_ONLY`; or, for tests no factory campaign runs (an app's, N8b and N8c), the one file of their own they
+ * share (`OWN`). Undefined where they are neither.
+ */
+export function scenarioOf(tests: readonly string[]): string | undefined {
+  const ids = tests.flatMap((id) => testIds(id));
+  if (ids.every((id) => TESTS.find((t) => t.id === id)?.campaign === 'factory')) return SCENARIO;
+  const own = [...new Set(ids.map((id) => OWN[id]))];
+  return own.length === 1 && own[0] ? join(SCENARIOS, own[0]) : undefined;
+}
 /**
  * The longest a mutant's run may take, in real time. A campaign of a few tests takes minutes, but a mutant that lets
  * through what must be held leaves its run watching to the limit of its virtual time, which on a busy machine is more
@@ -92,6 +108,8 @@ export function judged(mutant: Mutant, lines: Map<string, { mark: string }>): Ou
 }
 
 function run(mutant: Mutant): Promise<Outcome> {
+  const scenario = scenarioOf(mutant.tests);
+  if (!scenario) throw new Error(`The mutant ${mutant.name}'s tests run in no one scenario.`);
   const began = performance.now();
   const madeAfter = Date.now();
   // The checkout made here, once, so a patch that does not apply says so before vitest starts.
@@ -109,7 +127,7 @@ function run(mutant: Mutant): Promise<Outcome> {
         'simulation',
         `--testTimeout=${RUN_LIMIT_MS - 60_000}`,
         `--hookTimeout=${RUN_LIMIT_MS - 60_000}`,
-        SCENARIO,
+        scenario,
       ],
       {
         cwd: CHECKOUT,

@@ -1,0 +1,21 @@
+Fault: the pin step runs pnpm under whatever minimumReleaseAge the checkout's pnpm-workspace.yaml sets, and no longer refuses one under the seven days every move waits.
+Tests: 6, 7a, 9
+Catches: 9
+
+diff --git a/apps/runner/src/pins.ts b/apps/runner/src/pins.ts
+index 6d79ae24..132579a7 100644
+--- a/apps/runner/src/pins.ts
++++ b/apps/runner/src/pins.ts
+@@ -637,12 +637,6 @@ export function pnpmAsOf(pnpm: Pnpm, asOf: number): Pnpm {
+         if (error.code === 'ENOENT') return '';
+         throw error;
+       });
+-    const age = pnpmAge(await read('pnpm-workspace.yaml'));
+-    if (!(age >= waitDays * 24 * 60))
+-      throw new PinsRefused(
+-        `pnpm-workspace.yaml holds a release to ${age} minutes, fewer than the ${waitDays} days every move waits.`,
+-        'other',
+-      );
+     await pnpm(dir, [
+       `--config.reference-time=${new Date(Math.min(asOf, Date.now())).toISOString()}`,
+       ...lockedEntries(await read('pnpm-lock.yaml')).map((entry) => `${EXCLUDE}${entry}`),

@@ -8,6 +8,7 @@
 import type { Baseline, DuplicateFacts, MovesFile } from '../bin/decide.ts';
 import { WAITING_KEY } from '../bin/decide.ts';
 import { FACTORY, simulationAlone, type Test } from './catalogue.ts';
+import type { DeployHeld } from './deploy-held.ts';
 
 /** A lockfile's move's mark, as a pin pull request's description names it in place of the public name (made.ts). */
 export const MARK = /^[0-9a-f]{12}$/;
@@ -107,6 +108,11 @@ export interface Seen {
    * `holdDecided`): a newer pull request for the major is decided afresh.
    */
   major?: Pull | undefined;
+  /**
+   * For a test with `deployHeld` (W6): the newest of the App's deploy pull requests for a build of its move's merge, as
+   * the last look read it.
+   */
+  deploy?: Pull | undefined;
   majorHeldAt?: { number: number; head: string; at: string };
   /** For a test with `says`: whether each issue found is the App's and says it. */
   issueSays?: boolean;
@@ -212,6 +218,8 @@ export interface State {
    */
   majors?: { restartedAt?: string; before?: { errors: string[]; errorAt: string[] }; watchedUntil?: string };
   kickedAt?: string;
+  /** W6: what the run did to stage it, and when (`deploy-held.ts`). */
+  deployHeld?: DeployHeld;
   /** When the run restarted the dependency sense for its day after the first merge (`mergeDay`). */
   dayAsked?: string;
   /** The error lines of each dependency sense the run restarted for a day, read before its pod went (`askDay`). */

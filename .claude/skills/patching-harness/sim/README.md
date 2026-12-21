@@ -150,7 +150,9 @@ it, and the GitHub worker's pin watch opens it and its pin queue queues it, each
 opens the app's deploy pull request for the build of the merge, and queues it, as every commit it deploys is a merged
 App move or the deploy watch's own deploy: the baseline's pin commit (`orchestrator/pin.ts`) is one, recorded on the
 fake GitHub as the App's deploy pull request the gate passed as an exact pin (`recordDeploy`), as `copies.sh
-pin-images` makes it on the real copy (`../bin/deploy-pin.ts`). The dependency sense, triage and the line run in the simulation's own process, each the product's own
+pin-images` makes it on the real copy (`../bin/deploy-pin.ts`). W6 starts at Supervised with the line never started, and
+takes its staging's acts as the harness does, the move added to the merge queue as Martin and the line's controls as
+his (`../core/deploy-held.ts`), so its deploy's holds are the store's, the level reader's and the worker's queue's own. The dependency sense, triage and the line run in the simulation's own process, each the product's own
 (`orchestrator/app-workers.ts`), on the run's store: the sense reads both repositories and appends its day; triage and
 the line take no signal of a move; the line runs with new work off, and any step it started would need a model and
 fails, saying so (`orchestrator/line.ts`). What the cluster deploys is the simulation's own: the image's revision from

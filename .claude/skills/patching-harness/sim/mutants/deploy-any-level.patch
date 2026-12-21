@@ -1,6 +1,6 @@
-Fault: the GitHub worker queues the app's local deploy of the App's moves whatever the autonomy level and the line's stop, so at Supervised, or with the line stopped, it merges with nobody touching it (rule 7 as amended). Missed: every app run deploys at Guarded with the line running, as a stopped line queues no move, so only the deploy queue's unit test (apps/factory/test/github/deploy-queue-app.test.ts) holds it; a test of TESTS.md would catch it live, which is Martin's to add.
-Tests: 16
-Catches: 16
+Fault: the GitHub worker queues the app's local deploy of the App's moves whatever the autonomy level and the line's stop, so at Supervised, or with the line stopped, it merges with nobody touching it (rule 7 as amended). W6 stages both: its deploy is queued at Supervised, before the line runs at Guarded.
+Tests: W6
+Catches: W6
 
 diff --git a/apps/factory/src/github/deploy-queue.ts b/apps/factory/src/github/deploy-queue.ts
 index 54cd17ce..83dfd29d 100644

@@ -425,14 +425,15 @@ for test in ${APP_TESTS:-8a 10 11 12 13 16 20}; do  # APP_TESTS='16 20' runs som
 done
 fi
 
-# The recovery tests, W1 to W5, on the shared baseline, whose staged `15-…` patches have the check they turn red: the
-# app's four with the factory copy at rest (W5, the store restarted under a report, resets nothing and scans nothing),
-# then W1's campaign (prometheus and the otel-collector alone), which resets the factory copy itself. Guarded.
+# The recovery tests, W1 to W6, on the shared baseline, whose staged `15-…` patches have the check they turn red: the
+# app's four with the factory copy at rest (W5, the store restarted under a report, resets nothing and scans nothing;
+# W6 stops the line and sets Supervised itself, and puts it back Guarded and running), then W1's campaign (prometheus
+# and the otel-collector alone), which resets the factory copy itself. Guarded.
 if want W && [ -n "$based" ]; then
-echo "##### W: W1 to W5 $(date -u +%H:%MZ)"
+echo "##### W: W1 to W6 $(date -u +%H:%MZ)"
 level guarded
 if at_rest "$LOGS/confirm-w.log"; then
-for test in ${W_APPS-W5 W2 W4}; do  # W_APPS='W2 W4' W1=no runs some of them again; W_APPS= none, so W1 alone
+for test in ${W_APPS-W5 W2 W4 W6}; do  # W_APPS='W2 W4' W1=no runs some of them again; W_APPS= none, so W1 alone
   echo "##### app $test $(date -u +%H:%MZ)"
   red_on "$test"
   harness 12 app "$test" --limit "${LIMIT:-60}"

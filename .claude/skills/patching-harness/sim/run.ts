@@ -55,6 +55,7 @@ export const OWN: Readonly<Record<string, string>> = {
   '33a': 'app-33.test.ts',
   W2: 'app-W2.test.ts',
   W4: 'app-W4.test.ts',
+  W6: 'app-W6.test.ts',
   '21': 'factory-21.test.ts',
   '22': 'factory-22.test.ts',
   '37': 'young-37.test.ts',

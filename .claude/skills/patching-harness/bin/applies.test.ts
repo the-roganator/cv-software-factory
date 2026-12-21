@@ -213,3 +213,28 @@ describe('a baseline’s reverts and set-up patches, on a clone', () => {
     expect(ran.err).toContain('01-first.patch');
   });
 });
+
+/**
+ * The set-ups written on the factory's own code, not on a pin a revert puts back: each applies to this checkout as it
+ * stands, so a change to a file one is written on fails here, and not at a pass's build. On a copy, whose `build` put
+ * each on its tree already, each comes off it. A set-up that stands on a revert is `copies.sh applies`'s alone.
+ */
+describe('the set-ups written on this checkout’s own code', () => {
+  const ROOT = join(import.meta.dirname, '../../../..');
+  const OWN = [
+    '15-checks-red-on-purpose',
+    '16-a-workflow-pin',
+    '19-an-image-not-served',
+    '28-content-seen-days-ago',
+    '37-a-staged-advisory',
+    '95-a-host-that-does-not-answer',
+    '95-dependabot-keeps-postgres',
+  ];
+  it.each(OWN)('%s applies', (name) => {
+    const patch = join(import.meta.dirname, `../staged/factory/${name}.patch`);
+    const check = (...args: string[]) =>
+      spawnSync('git', ['apply', '--check', ...args, patch], { cwd: ROOT, encoding: 'utf8' });
+    const forward = check();
+    expect(forward.status === 0 || check('--reverse').status === 0, forward.stderr).toBe(true);
+  });
+});

@@ -3,8 +3,8 @@
  * sparse checkout of this repository.
  *
  * - **Where its pin is**: none of its own on the list; its advisories are found in an image, at that image's pin.
- * - **Its releases**: Node's release index on the major installed, each dated by the index; another major is not the
- *   fix. What fixes a finding is the one that satisfies its fixed range (wait.ts's `fixOf`).
+ * - **Its releases**: Node's release index on the major installed, each dated by the end of the index's day, which
+ *   says no time (`dayOf`); another major is not the fix. What fixes a finding is the one that satisfies its fixed range (wait.ts's `fixOf`).
  * - **What an image brings**: an image that runs Node moves Node with it (`brought`), and waits for that Node too.
  * - **Never merely behind**: Node moves with the toolchain, when someone upgrades it, with an image, or for a finding.
  * - **How its move is written**: by the pin step (apps/runner/src/pins.ts's `moveNode`): `mise.toml`, `mise.lock`
@@ -26,6 +26,9 @@ export interface NodeReading {
   log(line: string): void;
 }
 
+/** When a release of the index's day counts from: the end of that day, so its wait is never a day short. */
+const dayOf = (date: string) => time(`${date}T00:00:00Z`) + 86_400_000;
+
 export function node({ answers, now, log }: NodeReading) {
   // mise.toml pins the one Node every image of Node runs, and an image that runs another moves Node with it
   // (apps/runner/src/pins.ts's `moveImage`), in the app and here alike.
@@ -36,7 +39,7 @@ export function node({ answers, now, log }: NodeReading) {
     async fix(finding: Finding): Promise<Found | undefined> {
       const major = majorOf(finding.installed);
       const newer = (await answers.nodeReleases())
-        .map((release) => ({ version: release.version.replace(/^v/, ''), day: time(`${release.date}T00:00:00Z`) }))
+        .map((release) => ({ version: release.version.replace(/^v/, ''), day: dayOf(release.date) }))
         .filter((each) => majorOf(each.version) === major && compareVersions(each.version, finding.installed) > 0)
         .sort((a, b) => compareVersions(b.version, a.version))
         .map((each) => ({ ...each, target: { kind: 'version' as const, versions: [each.version] } }));
@@ -70,7 +73,7 @@ export function node({ answers, now, log }: NodeReading) {
             );
             return undefined;
           }
-          return time(`${release.date}T00:00:00Z`);
+          return dayOf(release.date);
         })();
         brings.set(reference, once);
       }

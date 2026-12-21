@@ -411,7 +411,7 @@ describe('a finding’s deadline', () => {
     const { rows } = await judge({
       findings: [finding],
       releases: [
-        { version: 'v24.22.2', date: '2026-11-03' },
+        { version: 'v24.22.2', date: '2026-11-02' },
         { version: 'v24.22.1', date: '2026-10-20' },
         { version: 'v22.30.1', date: '2026-10-01' },
         { version: 'v24.22.0', date: '2026-10-01' },
@@ -429,7 +429,8 @@ describe('a finding’s deadline', () => {
       releases: [{ version: 'v24.22.1', date: '2026-10-20' }],
       alerts: [alertOf(finding, '2026-10-01T00:00:00Z')],
     });
-    expect(rows[0]?.installable).toBe(at('2026-10-27T00:00:00Z'));
+    // From the end of its day, which the index gives with no time.
+    expect(rows[0]?.installable).toBe(at('2026-10-28T00:00:00Z'));
   });
 });
 
@@ -461,13 +462,14 @@ describe('an image’s fix', () => {
       runs: { [`node@sha256:${'d'.repeat(64)}`]: '24.23.0' },
     });
     // The factory's pin step moves Node with the image (apps/runner/src/pins.ts's `moveImage`), as the app's line does.
-    // Seven days on the image's content has waited, and its Node, released on the 11th, has not.
+    // Seven days on the image's content has waited, and its Node, released on the 11th, has not: it counts from the
+    // end of that day.
     const then = NOW + 7 * DAY;
     const young = await judge(world('2026-11-11', (await judge(world('2026-11-11'))).kept()), then);
     expect(young.fixes[0]).toBeUndefined();
-    expect(young.rows[0]?.installable).toBe(at('2026-11-18T00:00:00Z'));
+    expect(young.rows[0]?.installable).toBe(at('2026-11-19T00:00:00Z'));
     // Held for its Node though its content has waited, until that Node's day: never in neither the moves nor waiting.
-    expect(young.held[0]).toMatchObject({ why: 'content', until: at('2026-11-18T00:00:00Z') });
+    expect(young.held[0]).toMatchObject({ why: 'content', until: at('2026-11-19T00:00:00Z') });
     const old = await judge(world('2026-11-03', (await judge(world('2026-11-03'))).kept()), then);
     expect(old.fixes[0]?.target).toMatchObject({ kind: 'image', tag: '24.23.0-trixie-slim' });
     expect(old.rows[0]?.installable).toBe(then - 2 * 3_600_000);
@@ -2089,7 +2091,7 @@ describe('what fixes it', () => {
       findings: [two, node],
       published: { 'example-a@1.2.5': '2026-10-01T00:00:00Z', 'example-a@2.0.3': '2026-10-02T00:00:00Z' },
       releases: [
-        { version: 'v24.22.2', date: '2026-11-03' },
+        { version: 'v24.22.2', date: '2026-11-02' },
         { version: 'v24.22.1', date: '2026-10-20' },
       ],
       alerts: [alertOf(two, '2026-10-01T00:00:00Z'), alertOf(node, '2026-10-01T00:00:00Z')],
@@ -2563,7 +2565,7 @@ describe('what fixes it, kept and checked', () => {
     const { judged } = await judgeWaited({
       findings: [node, os()],
       alerts: [alertOf(node, '2026-10-01T00:00:00Z'), alertOf(os(), '2026-10-01T00:00:00Z')],
-      releases: [{ version: 'v24.22.2', date: '2026-11-03' }],
+      releases: [{ version: 'v24.22.2', date: '2026-11-02' }],
       tags,
       images: { 'node:24.23.0-trixie-slim': imageReport('2026-11-01T00:00:00Z') },
     });
@@ -3316,7 +3318,8 @@ describe('the wait: seven days, whatever a fix clears', () => {
       findings: [finding],
       alerts: known(finding),
       files: { 'mise.toml': '[settings]\nminimum_release_age = "7d"\n\n[tools]\nnode = "24.22.0"\n' },
-      releases: [{ version: 'v24.22.1', date: RELEASED.slice(0, 10) }],
+      // Node's index gives a day with no time, counted from its end: released on the 31st, it counts from the 1st.
+      releases: [{ version: 'v24.22.1', date: '2026-10-31' }],
     };
   };
   const OURS = `ghcr.io/the-roganator/cv-software-factory/factory-runner@sha256:${'1'.repeat(64)}`;
@@ -3710,7 +3713,7 @@ describe('the wait: seven days, whatever a fix clears', () => {
       ]);
       const node = await named({
         ...nodeWorld(rated),
-        releases: [{ version: 'v24.22.1', date: young.slice(0, 10) }],
+        releases: [{ version: 'v24.22.1', date: '2026-11-08' }],
       });
       expect(node.waiting).toEqual([expect.objectContaining({ why: 'content', to: 'version 24.22.1', until })]);
       const pkg = await named({ ...packageWorld(rated), published: { 'example-a@1.0.1': young } });

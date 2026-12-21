@@ -1,7 +1,7 @@
 /**
  * What an image is worth as a fix: how many findings it has at each severity, and whether a candidate is better or
  * worse than the pin it would replace. An image's, a chart's and k3s's fix share it: each scans a candidate's image and
- * takes it only where it has fewer, and never moves the pin to a target that has more (`judged`).
+ * takes it only where it has fewer, and never moves the pin to a target that has more (`judge`).
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
@@ -28,27 +28,19 @@ export const fewer = (candidate: Worth, pin: Worth) => {
 export interface Comparison {
   /** Whether the scan found a finding in the image a reference names, whatever its tag. */
   found(image: string, finding: Pick<Finding, 'package' | 'advisory'>): boolean;
-  /** Whether a candidate's image is better than the pin it would replace (`fewer`). */
-  better(pin: string, candidate: Pick<Scanned, 'rated'>): boolean;
-  /** Whether a candidate's image is worse than the pin it would replace: the pin has fewer (`fewer`). */
-  worse(pin: string, candidate: Pick<Scanned, 'rated'>): boolean;
+  /** A candidate's image's worth and the pin's, against which it is judged (`judge`). */
+  worths(pin: string, candidate: Pick<Scanned, 'rated'>): { candidate: Worth; pin: Worth };
 }
 
 /**
- * What a release's image is to one finding of the pin, the finding's key given (answers.ts's `findingKey`): a fix,
- * without the finding and better than the pin; refused, without it and no better, or as the pin's target still with
- * it and worse than the pin, which then waits for a newer release (rule 5); else nothing, and a target no worse than
- * the pin is its routine update.
+ * What a release's image is to a finding of the pin it `has` or not: a `fix`, without it and better (`fewer`);
+ * `no-better`, without it and not; `worse`, the pin's `target` with more, so the pin waits (rule 5); else nothing, and
+ * a target no worse is the pin's routine update.
  */
-export function judged(
-  compare: Pick<Comparison, 'better' | 'worse'>,
-  pin: string,
-  image: Pick<Scanned, 'has' | 'rated'>,
-  key: string,
-  target: boolean,
-): 'fix' | 'refused' | undefined {
-  if (image.has.has(key)) return target && compare.worse(pin, image) ? 'refused' : undefined;
-  return compare.better(pin, image) ? 'fix' : 'refused';
+export function judge(worth: { candidate: Worth; pin: Worth }, has: boolean, target: boolean) {
+  if (target && fewer(worth.pin, worth.candidate)) return 'worse';
+  if (has) return undefined;
+  return fewer(worth.candidate, worth.pin) ? 'fix' : 'no-better';
 }
 
 /**
@@ -91,7 +83,6 @@ export function comparison(
   return {
     found: (image, finding) =>
       byImage.get(identity(image))?.has(findingKey(finding.package, finding.advisory)) ?? false,
-    better: (pin, candidate) => fewer(worth(candidate.rated, pin), worth(ratedByImage.get(identity(pin)), pin)),
-    worse: (pin, candidate) => fewer(worth(ratedByImage.get(identity(pin)), pin), worth(candidate.rated, pin)),
+    worths: (pin, { rated }) => ({ candidate: worth(rated, pin), pin: worth(ratedByImage.get(identity(pin)), pin) }),
   };
 }

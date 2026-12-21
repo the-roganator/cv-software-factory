@@ -236,7 +236,7 @@ export async function installable(
       `::warning::${source} could not be read (${why}): ${results} ${results === 1 ? 'result keeps' : 'results keep'} the fix the last run gave, and one with none has none today.`,
     );
   }
-  // The pins whose releases were refused (kinds/worth.ts's `judged`): named in the log, and their results.
+  // The pins whose releases were refused (kinds/worth.ts's `judge`): named in the log, and their results.
   const worse = new Set(found.flatMap((each) => (each && 'refused' in each ? [each.refused] : [])));
   for (const name of [...worse].sort())
     log(

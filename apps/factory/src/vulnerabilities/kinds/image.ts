@@ -21,7 +21,7 @@ import { type Answers, findingKey, firstLine, time } from './answers.ts';
 import type { Node } from './node.ts';
 import type { Dated, Found, Where } from './release.ts';
 import { fixOf, hasWaited, type Sightings, type Updates } from './wait.ts';
-import { type Comparison, judged } from './worth.ts';
+import { type Comparison, judge } from './worth.ts';
 
 const DAY = 86_400_000;
 
@@ -103,7 +103,7 @@ export interface Stage {
 /** What an image is made over: the day's answers, the comparison with the pin, the sightings, the time and the log. */
 export interface ImageReading {
   answers: Pick<Answers, 'file' | 'tags' | 'digest' | 'head' | 'scanned' | 'versions'>;
-  compare: Pick<Comparison, 'better' | 'worse'>;
+  compare: Pick<Comparison, 'worths'>;
   sightings: Pick<Sightings, 'digests'>;
   now: number;
   log(line: string): void;
@@ -293,8 +293,8 @@ export function images({ answers, compare, sightings, now, log }: ImageReading, 
         if (target.kind !== 'image') return false;
         const current = (await answers.digest(`${repository}:${target.tag}`)) === target.digest;
         const image = await answers.scanned(current ? `${repository}:${target.tag}` : `${repository}@${target.digest}`);
-        const verdict = judged(compare, pin, image, key, opened);
-        refused ||= verdict === 'refused';
+        const verdict = judge(compare.worths(pin, image), image.has.has(key), opened);
+        refused ||= verdict === 'worse' || verdict === 'no-better';
         return verdict === 'fix';
       });
       if (fix) return { release: fix };

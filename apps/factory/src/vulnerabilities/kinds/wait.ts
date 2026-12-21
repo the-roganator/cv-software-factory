@@ -41,7 +41,6 @@ const YOUNG = 3;
 /**
  * What fixes a finding among the pin's newer releases, newest first: on the pin's own line first, the target where it
  * clears the finding, else the oldest younger release that does, of the `young` oldest; then another line's, alike.
- * `clears` is told which release is the pin's one target (`targetOf`), the release its routine update would take.
  */
 export async function fixOf<R extends Newer>(
   newestFirst: readonly R[],
@@ -49,10 +48,9 @@ export async function fixOf<R extends Newer>(
   clears: (release: R, target: boolean) => boolean | Promise<boolean>,
   young = YOUNG,
 ): Promise<R | undefined> {
-  const target = targetOf(newestFirst, now);
   for (const line of [newestFirst.filter((each) => !each.major), newestFirst.filter((each) => each.major)]) {
     const to = line.find((each) => hasWaited(each.day, now));
-    if (to && (await clears(to, to === target))) return to;
+    if (to && (await clears(to, to === targetOf(newestFirst, now)))) return to;
     // A release with no day its registry gives never comes due.
     const younger = line.filter((one) => Number.isFinite(one.day) && !hasWaited(one.day, now));
     for (const each of younger.reverse().slice(0, young)) if (await clears(each, false)) return each;

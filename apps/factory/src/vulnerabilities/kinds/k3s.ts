@@ -17,7 +17,7 @@ import { compareTags } from '../versions.ts';
 import { type Answers, findingKey, time } from './answers.ts';
 import type { Found, Where } from './release.ts';
 import { fixOf, type Newer, type Updates } from './wait.ts';
-import { type Comparison, judged } from './worth.ts';
+import { type Comparison, judge } from './worth.ts';
 
 /** k3s's node image, whose tags name its releases (`v1.37.1-k3s1` for `v1.37.1+k3s1`). */
 export const K3S_IMAGE = 'rancher/k3s';
@@ -47,7 +47,7 @@ export function k3sReleaseOf(list: string) {
 /** What k3s is made over: the day's answers, the comparison with the pin, the time and the log. */
 export interface K3sReading {
   answers: Pick<Answers, 'tags' | 'k3s' | 'scanned'>;
-  compare: Pick<Comparison, 'better' | 'worse'>;
+  compare: Pick<Comparison, 'worths'>;
   now: number;
   log(line: string): void;
 }
@@ -88,7 +88,7 @@ export function k3s({ answers, compare, now, log }: K3sReading) {
   /**
    * The release after the pin on its line that fixes a finding (`fixOf`): its copy of the image the finding is in has
    * not the finding and is better than the pin's. Where a copy has not the finding and none is better, or the target's
-   * still has it and is worse (`judged`), the releases are refused, said by the pin's name.
+   * still has it and is worse (`judge`), the releases are refused, said by the pin's name.
    */
   const fixing = async (finding: Finding, target: ReadTarget): Promise<Found | undefined> => {
     const pin = target.image ?? '';
@@ -105,14 +105,15 @@ export function k3s({ answers, compare, now, log }: K3sReading) {
         : `${repository}:${each.release.replace('+k3s', '-k3s')}`;
     // The newest release read no longer lists the image: said once the fixes are read.
     if (releases[0] && !copyOf(releases[0])) dropped.add(repositoryOf(pin));
+    const key = findingKey(finding.package, finding.advisory);
     let refused = false;
     const fix = await fixOf(releases, now, async (each, opened) => {
       const copy = copyOf(each);
       // The same image as the pin's is no fix, whatever the advisory database says of it today.
       if (!copy || sameImage(copy, pin)) return false;
-      const key = findingKey(finding.package, finding.advisory);
-      const verdict = judged(compare, pin, await answers.scanned(copy), key, opened);
-      refused ||= verdict === 'refused';
+      const image = await answers.scanned(copy);
+      const verdict = judge(compare.worths(pin, image), image.has.has(key), opened);
+      refused ||= verdict === 'worse' || verdict === 'no-better';
       return verdict === 'fix';
     });
     if (fix) return { release: { target: fix.target, day: fix.day } };

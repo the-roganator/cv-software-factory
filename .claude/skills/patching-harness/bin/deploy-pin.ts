@@ -21,6 +21,7 @@ import { APP, REVIEW_APP } from '../core/catalogue.ts';
 import { appCommit } from './app-commit.ts';
 import { deployPinTitle, exactPinWait } from './decide.ts';
 import { SKILL } from './paths.ts';
+import { started } from './pull-started.ts';
 import { until } from './until.ts';
 
 const [copy, clone, built] = process.argv.slice(2);
@@ -125,6 +126,8 @@ const pull =
 if (pull.title !== title) await github('PATCH', `/repos/${APP}/pulls/${pull.number}`, token, { title });
 await github('POST', `/repos/${APP}/issues/${pull.number}/labels`, token, { labels: [LABEL] });
 say(`#${pull.number} opened as the App, from ${BRANCH} at ${head.slice(0, 7)}`);
+// Its workflows, which the gate's verdict comes after: Actions has been seen to start none (pull-started.ts).
+await started((method, path, body) => github(method, path, token, body), { repo: APP, number: pull.number, head }, say);
 
 // The review gate's verdict at its head, read as the worker reads it.
 await until(20, "the review gate's exact pin", async () => {

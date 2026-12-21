@@ -12,7 +12,7 @@
  */
 import { execFile } from 'node:child_process';
 import { copyFile, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import * as POLICY from '../../../policy/vulnerabilities.ts';
 import {
@@ -412,9 +412,9 @@ const unfixed = (versions: readonly string[], fixed: readonly (readonly string[]
   );
 
 /**
- * Moves a package, as pnpm allows. One a manifest names moves to exactly the target (`pnpm update <name>@<to>`), each
- * range that does not admit it moved first, and the manifests' copies (`importedVersions`) end there or the move is
- * refused. One only a parent brings, pnpm moves to the newest release its parents admit (`pnpm update <name>`), and
+ * Moves a package, as pnpm allows. One a manifest names moves to exactly the target (`pnpm update <name>@<to>`) in
+ * each project whose range is on the move's line (`namingProjects`), and the manifests' copies (`importedVersions`) end
+ * there or the move is refused. One only a parent brings, pnpm moves to the newest release its parents admit (`pnpm update <name>`), and
  * each copy on the move's own lines (the target's major, or below 1.0 its minor, or `from`) must reach its line's fix,
  * or the work item waits for an override.
  */
@@ -454,20 +454,10 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<
   if (fixedAll(before) && (!named || imported(before).join() === move.to)) return;
   if (!versions.includes(move.from))
     throw new PinsRefused(`The lockfile has ${move.name} at ${versions.join(', ')}, not at ${move.from}.`, 'other');
-  for (const { path, json } of named ? await manifestsOf(dir) : []) {
-    let moved = false;
-    // A peer's range says what the package works with, and pins nothing: it is never moved.
-    for (const field of PINNED_FIELDS) {
-      const spec = json[field]?.[move.name];
-      if (typeof spec !== 'string' || admits(spec, move.to)) continue;
-      (json[field] as Record<string, string>)[move.name] = movedRange(spec, move.to);
-      moved = true;
-    }
-    if (moved) await writeJson(join(dir, path), json);
-  }
+  const where = named ? await namingProjects(dir, move) : await recursive(dir);
   const what = named ? `${move.name}@${move.to}` : move.name;
   // pnpm's own guards (a release younger than its age, a weaker provenance, a version it cannot record) refuse here.
-  await pnpm(dir, ['update', ...(await recursive(dir)), what, '--depth', 'Infinity']).catch((error: unknown) => {
+  await pnpm(dir, ['update', ...where, what, '--depth', 'Infinity']).catch((error: unknown) => {
     throw toolRefused('pnpm', what, error);
   });
   const after = await readFile(lockPath, 'utf8');
@@ -500,6 +490,30 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<
       'override',
     );
   }
+}
+
+/**
+ * Each range of the package a manifest names on the move's line moved to admit the target, `from`'s first, its operator
+ * kept; and where the checkout is a workspace, pnpm's filter of the projects whose range is on that line. A range that
+ * admits neither `from` nor the target is another line's, and its project is left as it is: `pnpm update -r` would
+ * rewrite it to the target too. A peer's range says what the package works with, and pins nothing: it is never moved.
+ */
+async function namingProjects(dir: string, move: Move): Promise<string[]> {
+  const projects: string[] = [];
+  for (const { path, json } of await manifestsOf(dir)) {
+    let [names, moved] = [false, false];
+    for (const field of PINNED_FIELDS) {
+      const spec = json[field]?.[move.name];
+      if (typeof spec !== 'string' || !(admits(spec, move.from) || admits(spec, move.to))) continue;
+      names = true;
+      if (admits(spec, move.to)) continue;
+      (json[field] as Record<string, string>)[move.name] = movedRange(spec, move.to);
+      moved = true;
+    }
+    if (moved) await writeJson(join(dir, path), json);
+    if (names) projects.push(dirname(path) === '.' ? '--filter=.' : `--filter=./${dirname(path)}`);
+  }
+  return (await recursive(dir)).length ? projects : [];
 }
 
 /** `--recursive` where the checkout is a workspace, so a nested project's copy moves too. */

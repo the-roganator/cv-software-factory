@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
@@ -39,7 +39,10 @@ import {
 /** A checkout git tracks, with these files committed. */
 function checkout(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), 'pins-'));
-  for (const [path, text] of Object.entries(files)) writeFileSync(join(dir, path), text);
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  }
   const git = (...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', ...args], { cwd: dir });
   git('init', '--quiet');
@@ -1606,15 +1609,20 @@ describe('what the review sent back', () => {
     expect(read(dir, 'package.json')).toBe(manifest);
   });
 
-  it('updates every project of a workspace', async () => {
+  it('updates each project of a workspace that names the package on the move’s line, and no other', async () => {
     const dir = checkout({
       'package.json': MANIFEST('^5.0.5'),
+      'apps/a/package.json': MANIFEST('~5.0.5'),
+      'apps/b/package.json': MANIFEST('^4.0.0'),
       'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1'),
       'pnpm-workspace.yaml': "packages:\n  - 'apps/*'\n",
     });
     const { pnpm, runs } = fakePnpm((d) => writeFileSync(join(d, 'pnpm-lock.yaml'), LOCK('5.1.0', '4.2.1')));
     await writePins(dir, { ecosystem: 'npm', name: 'vitest', from: '5.0.5', to: '5.1.0' }, tools(pnpm));
-    expect(runs).toEqual([['update', '--recursive', 'vitest@5.1.0', '--depth', 'Infinity']]);
+    expect(runs).toEqual([['update', '--filter=./apps/a', '--filter=.', 'vitest@5.1.0', '--depth', 'Infinity']]);
+    // The range on the move's line admits the target: pnpm's to move. The one on another line is left as it is.
+    expect(read(dir, 'apps/a/package.json')).toBe(MANIFEST('~5.1.0'));
+    expect(read(dir, 'apps/b/package.json')).toBe(MANIFEST('^4.0.0'));
   });
 
   it('refuses a manifest the coder’s change adds that names a tarball, before pnpm runs', async () => {

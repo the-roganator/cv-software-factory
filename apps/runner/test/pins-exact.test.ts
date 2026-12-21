@@ -213,6 +213,24 @@ describe('a package’s move, made by pnpm itself', { timeout: 120_000 }, () => 
     expect(read(dir, 'pnpm-workspace.yaml')).toBe(`packages:\n  - apps/*\n${WEEK}`);
   });
 
+  it('leaves a manifest on another line as it is: only a range that admits what the move is from is moved', async () => {
+    // As the registry was fifteen days ago: 2.0.0 for b, and nothing newer on 1.0.0's line.
+    const dir = await checkout(
+      {
+        'pnpm-workspace.yaml': 'packages:\n  - apps/*\n',
+        'package.json': manifest('root', {}),
+        'apps/a/package.json': manifest('a', { 'demo-pkg': '1.0.0' }),
+        'apps/b/package.json': manifest('b', { 'demo-pkg': '^2.0.0' }),
+      },
+      15,
+    );
+    expect(lockedIn(dir)).toEqual(['1.0.0', '2.0.0']);
+    await movePackage(dir, update('1.0.1'), pnpm());
+    expect(rangeIn(dir, 'apps/a/package.json')).toBe('1.0.1');
+    expect(rangeIn(dir, 'apps/b/package.json')).toBe('^2.0.0');
+    expect(lockedIn(dir)).toEqual(['1.0.1', '2.0.0']);
+  });
+
   it('makes a move across a major by the same command: the range to the target, and no younger release of that major', async () => {
     const dir = await checkout({ 'package.json': manifest('shop', { 'demo-pkg': '^1.0.0' }) });
     await movePackage(dir, update('2.0.0'), pnpm());

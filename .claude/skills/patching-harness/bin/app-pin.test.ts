@@ -127,6 +127,39 @@ describe('the app copy’s pin, as the App’s deploy pull request', () => {
   });
 });
 
+describe('the record of both pins', () => {
+  // The factory's clone and its pin, which copies.sh gives: a commit on the baseline as built.
+  const factory = (root: string, git: (cwd: string, ...args: string[]) => string) => {
+    const dir = join(root, 'work/factory');
+    mkdirSync(dir);
+    git(dir, 'init', '-q', '-b', 'main');
+    git(dir, 'commit', '-q', '--allow-empty', '-m', 'the baseline as built');
+    writeFileSync(join(root, 'work/factory.sha'), 'as built\n');
+    writeFileSync(join(root, 'work/app.sha'), 'as built\n');
+    return {
+      built: git(dir, 'rev-parse', 'HEAD'),
+      pin: `pin_factory() { git -C "$WORK/factory" commit -q --allow-empty -m 'the pin'; }`,
+      sha: (side: string) => readFileSync(join(root, `work/${side}.sha`), 'utf8').trim(),
+    };
+  };
+
+  it('is written once both are pinned, at the factory’s pin and the app’s merge', () => {
+    const { root, app, built, git, run } = fixture();
+    const f = factory(root, git);
+    expect(run(`${f.pin}\npin_sides ${f.built} ${built}`)).toMatchObject({ status: 0, err: '' });
+    expect(git(join(root, 'work/factory'), 'rev-parse', 'HEAD^')).toBe(f.built);
+    expect(f.sha('factory')).toBe(git(join(root, 'work/factory'), 'rev-parse', 'HEAD'));
+    expect(f.sha('app')).toBe(git(app, 'rev-parse', 'HEAD'));
+  });
+
+  it('stays at the baseline as built when the app’s pin does not merge, for a reset to push', () => {
+    const { root, built, git, run } = fixture();
+    const f = factory(root, git);
+    expect(run(`${f.pin}\ndeploy_pin() { return 1; }\npin_sides ${f.built} ${built}`).status).toBe(1);
+    expect([f.sha('factory'), f.sha('app')]).toEqual(['as built', 'as built']);
+  });
+});
+
 describe('the last pin-images’ digests', () => {
   it('are kept from another baseline’s run, and not from a run again on the same one', () => {
     const { root, run } = fixture();

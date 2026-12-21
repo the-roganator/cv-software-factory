@@ -12,8 +12,8 @@
 # pull request moves the pin from the first build to the second, which descends from it.
 #
 # The caller gives WORK, STATE and APP_COPY, and `die`, `commit`, `pin_overlays` (which reads images.env),
-# `push_baseline`, `build_on` (a dispatched build's run), `run_ok`, `digest` (a reference's) and `deploy_pin`
-# (deploy-pin.ts, which prints the merge).
+# `push_baseline`, `build_on` (a dispatched build's run), `run_ok`, `digest` (a reference's), `pin_factory` and
+# `deploy_pin` (deploy-pin.ts, which prints the merge).
 pin_app() { # <the baseline as built, whose image images.env names>: leaves the clone at the merge
   local built=$1 dir="$WORK/app" first run second merged
   git -C "$dir" checkout -q -f --detach "$built"
@@ -30,6 +30,16 @@ pin_app() { # <the baseline as built, whose image images.env names>: leaves the 
   merged=$(deploy_pin "$APP_COPY" "$dir" "$first") || die "the app's deploy pin did not merge"
   git -C "$dir" fetch -q "https://github.com/$APP_COPY" "$merged" &&
     git -C "$dir" checkout -q -f --detach "$merged" || die "the app's deploy pin $merged did not fetch"
+}
+
+# Both copies' pins, the factory's by `pin_factory`, and only then the record of them (work/<side>.sha), which `reset`
+# pushes and the next `pin-images` holds main to: a pin-images that fails part way leaves the record at the baseline as
+# built, so `reset`, then `pin-images`, runs it again.
+pin_sides() { # <the factory baseline as built> <the app's>
+  pin_factory "$1"
+  pin_app "$2"
+  git -C "$WORK/factory" rev-parse HEAD >"$WORK/factory.sha"
+  git -C "$WORK/app" rev-parse HEAD >"$WORK/app.sha"
 }
 
 # The last pin-images' digests stay beside this one's, for the refusal record's signed builds (refusal_images), which

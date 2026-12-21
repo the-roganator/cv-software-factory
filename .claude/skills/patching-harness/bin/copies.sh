@@ -501,6 +501,12 @@ build_on() { # <copy> <commit>
 }
 digest() { docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -r .digest; }
 deploy_pin() { mise exec -- node "$HERE/deploy-pin.ts" "$@"; }
+pin_factory() { # <the baseline as built>
+  git -C "$WORK/factory" checkout -q -f --detach "$1"
+  pin_overlays factory
+  (cd "$WORK/factory" && refusal_images) || die "the refusal record's images failed"
+  commit "$WORK/factory" "chore(scratch): pin the images this copy's build made from its baseline"
+}
 # shellcheck source=app-pin.sh
 source "$HERE/app-pin.sh"
 
@@ -537,20 +543,8 @@ pin_images() {
   cat "$STATE/images.env"
   # The pins go in a commit on top of the one the images were built from, never in a baseline built again: the review
   # gate passes a deploy as an exact pin only when the new image's commit descends from the one the pin replaces.
-  local side
-  for side in factory app; do
-    local built=$f; [[ $side == app ]] && built=$a
-    if [[ $side == app ]]; then
-      # As the App's deploy pull request, of a second build that descends from the first (app-pin.sh).
-      pin_app "$built"
-    else
-      git -C "$WORK/factory" checkout -q -f --detach "$built"
-      pin_overlays factory
-      (cd "$WORK/factory" && refusal_images) || die "the refusal record's images failed"
-      commit "$WORK/factory" "chore(scratch): pin the images this copy's build made from its baseline"
-    fi
-    git -C "$WORK/$side" rev-parse HEAD >"$WORK/$side.sha"
-  done
+  # The app's goes in as the App's deploy pull request, of a second build that descends from the first (app-pin.sh).
+  pin_sides "$f" "$a"
   push_baseline "$FACTORY_COPY" "$WORK/factory"
   push_baseline "$APP_COPY" "$WORK/app"
   worker 1

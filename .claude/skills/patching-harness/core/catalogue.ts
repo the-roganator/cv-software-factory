@@ -196,6 +196,12 @@ export interface Test {
    */
   thenMajor?: boolean;
   /**
+   * With `thenMajor`: the major a later scan lists is held at Guarded, the level the scratch line is set to (TESTS.md,
+   * by autonomy level). The App's pull request for it, on its files' `-major-` branch, is passed by the gate as `major`
+   * and waits for the level, never queued; a run told `--lights-out` asks nothing of it.
+   */
+  majorHeld?: boolean;
+  /**
    * Its move is test 2's, and nothing of the major is judged: the pull request the pin watch opens for the major, an
    * hour after the merge, is not this test's.
    */
@@ -316,14 +322,16 @@ export const TESTS: Test[] = [
   {
     // A chart moves within its major first, wherever a newer release of its major has waited, and to the major only
     // once its own has nothing newer: a scan after the move within has merged lists the major, from the release it
-    // reached, as test 2's prometheus does. loki 18.13.7 has 18.17.1 behind it, grafana 13.2.7 has 13.7.0. The two are
-    // test 4's pins, judged on whichever the day's scan lets it judge (`EITHER`).
+    // reached, as test 2's prometheus does, and the major's own pull request is held at Guarded. loki 18.13.7 has
+    // 18.17.1 behind it, grafana 13.2.7 has 13.7.0. The two are test 4's pins, judged on whichever the day's scan lets
+    // it judge (`EITHER`).
     id: '4a',
     title: "a chart's major after its move within: loki",
     repo: FACTORY,
     campaign: 'factory',
     moves: ['loki'],
     thenMajor: true,
+    majorHeld: true,
     pr: { by: 'pin' },
     deployed: { kind: 'chart', apps: ['loki'] },
     proof: 'both',
@@ -335,6 +343,7 @@ export const TESTS: Test[] = [
     campaign: 'factory',
     moves: ['grafana'],
     thenMajor: true,
+    majorHeld: true,
     pr: { by: 'pin' },
     deployed: { kind: 'chart', apps: ['grafana'] },
     proof: 'both',
@@ -525,7 +534,9 @@ export const TESTS: Test[] = [
   },
   {
     // vitest, 5.1.0 in the app's lockfile with 5.1.1 out since 18 November, inside `package.json`'s range: the scan
-    // lists it as a package in the lockfile, and the App moves it.
+    // lists it as a package in the lockfile, and the App moves it. It rides after the day's fixes of the app's
+    // lockfile, as 15 does after the toolchain group's, so its limit counts from the pin watch's read of the scan
+    // after they merged (`Seen.rides`), not from the run's first scan.
     id: '16',
     title: 'app routine update, made by the App (vitest)',
     repo: APP,

@@ -44,6 +44,8 @@ import {
   forgedOf,
   LIMIT_MIN,
   look,
+  majorsLook,
+  majorsToHold,
   majorToFollow,
   notTogether,
   readsWorkerLog,
@@ -400,6 +402,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
       `a later scan, for the major ${major.name} is to be followed by: ${state.scan3.id}, ${state.scan3.moves?.length ?? 'no'} moves`,
     );
   }
+  await majorsNow(simulation, state, tests, watch, say);
   const since = Date.parse(state.scan1.createdAt);
   const { errors, errorAt } = simulation.reader.errorLines(since);
   state.clean = { errors, errorAt, unhealthy: [], restarted: [] };
@@ -563,6 +566,38 @@ async function revertNow(
     await simulation.advance(LOOK_MS);
   }
   done.watchedUntil = iso();
+}
+
+/**
+ * Test 4's majors, as the harness's `majorsNow`: once a scan after the merges lists each (`majorsToHold`), the GitHub
+ * worker restarted, as its pin watch reads a scan as it starts, and the watch until the hold of each major's pull
+ * request is decided or broken, or the bound (`majorsLook`).
+ */
+async function majorsNow(
+  simulation: Simulation,
+  state: State,
+  tests: Test[],
+  watch: { observe(state: State, tests: Test[]): Promise<void> },
+  say: (line: string) => void,
+) {
+  const holding = majorsToHold(state, tests);
+  if (!holding.length) return;
+  const iso = () => new Date(simulation.clock.now()).toISOString();
+  const restarted = simulation.clock.now();
+  await simulation.kick();
+  state.majors = { restartedAt: new Date(restarted).toISOString() };
+  say(
+    `the majors of ${holding.map((t) => t.id).join(', ')} are listed: restarted the GitHub worker, whose pin watch reads the scan as it starts`,
+  );
+  for (;;) {
+    await watch.observe(state, tests);
+    const log = simulation.reader.workerLog('github', restarted);
+    const looked = majorsLook(state, tests, { now: simulation.clock.now(), log });
+    for (const { id, head } of looked.held) say(`${id}'s major is held: decided at ${head.slice(0, 7)}`);
+    if (looked.over) break;
+    await simulation.advance(LOOK_MS);
+  }
+  state.majors.watchedUntil = iso();
 }
 
 /** Where the simulation keeps its runs, beside the harness's: the state folder's `sim/runs/`. */

@@ -11,6 +11,7 @@ import {
   clearsAs,
   type DuplicateFacts,
   issueOfMove,
+  majorBranch,
   moveFits,
   pinsFault,
   printOf,
@@ -590,6 +591,21 @@ export function observer(reader: Reader): Observer {
       const pulls: Pull[] = [];
       for (const p of mine) pulls.push(await readPull(test.repo, p));
       seen.pulls = pulls.sort((a, b) => a.number - b.number);
+      // The major a later scan lists, once the test's own move has merged (`majorHeld`): the newest of the App's pull
+      // requests for it on its files' `-major-` branch, opened since.
+      const own = seen.pulls.length === 1 ? seen.pulls[0]?.mergedAt : undefined;
+      if (test.majorHeld && own) {
+        const [major] = listed
+          .filter(
+            (p) =>
+              p.user.login === APP_BOT &&
+              majorBranch(p.head?.ref) &&
+              p.created_at >= own &&
+              pinMoves(p).some((name) => test.moves.includes(name)),
+          )
+          .sort((a, b) => b.number - a.number);
+        seen.major = major ? await readPull(test.repo, major) : undefined;
+      }
       // What the recoveries left on the pull request, and what its diff takes out (N4): one pull request.
       const one = seen.pulls.length === 1 ? seen.pulls[0] : undefined;
       // Its timeline too while it is red with nothing running: whether the App has said its head is out of runs.

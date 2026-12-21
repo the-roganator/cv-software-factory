@@ -101,6 +101,12 @@ export interface Seen {
    * the test stays held unless the hold is broken (decide.ts's `holdBroken`), whatever a later head still waits for.
    */
   heldAt?: { head: string; at: string };
+  /**
+   * For a test with `majorHeld`: the newest of the App's pull requests for its major, on its files' `-major-` branch,
+   * opened after its own merged, and the first head the major's hold was decided at (decide.ts's `holdDecided`).
+   */
+  major?: Pull | undefined;
+  majorHeldAt?: { head: string; at: string };
   /** For a test with `says`: whether each issue found is the App's and says it. */
   issueSays?: boolean;
   /** For a test with `duplicate`: Dependabot's pull request, and those of its that main lacks the lines of. */
@@ -198,6 +204,12 @@ export interface State {
     pulls: number[];
     issues: { number: number; author: string; body: string; at?: string }[];
   };
+  /**
+   * Test 4's majors (`majorHeld`): the worker's restart once the scan that lists them was in, as its pin watch reads a
+   * scan as it starts (and the worker's error lines until then, which go with its pod), and when the watch of their
+   * holds ended.
+   */
+  majors?: { restartedAt?: string; before?: { errors: string[]; errorAt: string[] }; watchedUntil?: string };
   kickedAt?: string;
   /** When the run restarted the dependency sense for its day after the first merge (`mergeDay`). */
   dayAsked?: string;

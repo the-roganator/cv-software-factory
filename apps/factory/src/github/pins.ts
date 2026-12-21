@@ -1283,7 +1283,14 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
       ? await writesAgain(pass, existing, asked, { title, body }, holds)
       : await writesNew(pass, branch, hash, carried);
     if (!goes) return;
-    const commit = await commitGroup(pass, asked, existing?.number ?? null);
+    // Its description may already name these edits: a commit that does not land forgets the branch's head, so the
+    // next pass reads the branch as not the watch's and writes it, rather than take the edits as made.
+    let commit: string | undefined;
+    try {
+      commit = await commitGroup(pass, asked, existing?.number ?? null);
+    } finally {
+      if (commit === undefined) heads?.delete(repo, branch);
+    }
     if (commit === undefined) return;
     recorded.set(branch, fingerprint);
     heads?.set(repo, branch, commit);

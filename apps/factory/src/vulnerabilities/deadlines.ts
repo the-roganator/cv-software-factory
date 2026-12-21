@@ -1562,11 +1562,6 @@ async function listRoutine(handoff: Handoff, judged: Assessed, context: Context,
 }
 
 export async function main(args: string[]): Promise<number> {
-  // The policy is `main`'s, whatever commit runs this: with no wait there is nothing to judge a fix by.
-  if (typeof (POLICY as { waitDays?: unknown }).waitDays !== 'number') {
-    console.log("::error::main's policy/vulnerabilities.ts has no wait (waitDays): nothing is read or uploaded.");
-    return 1;
-  }
   // After the upload: the verdict judged before it, its last lines, and the run's end.
   const after = optionIn(args, '--verdict');
   if (after) {

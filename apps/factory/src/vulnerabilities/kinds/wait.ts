@@ -5,12 +5,11 @@
  * - **The target** (`targetOf`): the newest release that has waited on the pin's line, or of another line once its own
  *   has nothing newer. A fix is the same target where it clears the finding (`fixOf`), else the first younger release
  *   that does, which comes due first. A finding adds a deadline and a turn, never another target or another wait.
- * - **Every kind answers its releases**, newest first, each with a day its publisher did not write: its registry's, or
- *   for an image's digest and a chart's version the scan's first sight of it, kept in the state (`sightings`).
+ * - **Every kind answers its releases**, newest first, each dated by its registry or the scan's first sight (`sightings`).
  * - **The routine listing** (`routine`) names each pin merely behind and its target. A failed lookup costs that pin's
  *   routine move for the day, said once for its source, never naming a lockfile's package: the log is public.
  */
-import { waitDays } from '../../../../../policy/vulnerabilities.ts';
+import * as POLICY from '../../../../../policy/vulnerabilities.ts';
 import { dayText, type Target } from '../fixes.ts';
 import type { Kind } from '../inventory.ts';
 import { type Behind, type Pin, pinKey } from '../moves.ts';
@@ -22,6 +21,7 @@ import type { Dated, Found, Where } from './release.ts';
 const DAY = 86_400_000;
 
 /** Whether a release of a day has waited its days by a time. */
+export const waitDays: number = typeof POLICY.waitDays === 'number' ? POLICY.waitDays : 7; // main's, else seven
 export const hasWaited = (day: number, now: number) => day + waitDays * DAY <= now;
 
 /** A dated release newer than the pin, marked where it is on another line than the pin's: a major. */

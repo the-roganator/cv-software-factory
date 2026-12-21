@@ -14,7 +14,7 @@ import { execFile } from 'node:child_process';
 import { copyFile, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { waitDays } from '../../../policy/vulnerabilities.ts';
+import * as POLICY from '../../../policy/vulnerabilities.ts';
 import {
   digestOf,
   type Get,
@@ -28,6 +28,8 @@ import {
 } from '../../factory/src/vulnerabilities/registry.ts';
 import { compareVersions, fixFor, lineOf, numbersOf } from '../../factory/src/vulnerabilities/versions.ts';
 import { git, gitInput } from './git.ts';
+
+const waitDays: number = typeof POLICY.waitDays === 'number' ? POLICY.waitDays : 7; // main's, else seven
 
 export {
   bringsPins,
@@ -623,12 +625,10 @@ export function pnpmAge(workspace: string): number {
 }
 
 /**
- * pnpm, made to resolve as of the scan's time (`asOf`, pnpm's `referenceTime`, never ahead of now) under the checkout's
- * own `minimumReleaseAge`, which must be the seven days (`waitDays`) or more: a checkout set lower is refused. What the
- * lockfile already holds is let in by its name and version (`lockedEntries`), since an entry merged after the scan can
- * be younger than seven days at the scan's time; so one move of a group lets in what the move before it wrote. pnpm's
- * other checks of what is locked, its trust policy among them, stand. The same lockfile and time give the same command
- * line, so the review gate makes the scan's move again exactly (scripts/derive.ts).
+ * pnpm, as of the scan's time (`asOf`, never ahead of now), under the checkout's own `minimumReleaseAge`: under
+ * `waitDays` is refused. What the lockfile holds is let in (`lockedEntries`): an entry merged after the scan may be
+ * younger. pnpm's other checks stand. The same lockfile and time give the same command line, so the gate makes the move
+ * again exactly (scripts/derive.ts).
  */
 export function pnpmAsOf(pnpm: Pnpm, asOf: number): Pnpm {
   return async (dir, args) => {

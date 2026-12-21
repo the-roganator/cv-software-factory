@@ -120,7 +120,8 @@ The gate does not refuse a `major`, so the worker's reading of the level is what
 It adds the app's local deploy pull request on the deploy pull request's terms, with these beside them:
 
 - every commit it deploys, from the one the app runs now to the one it would run, is the merge of a move of the App's that the gate passed as `move` or `major` at its head, or a deploy the watch made, and one at least is a move. Any other deploy carries work the line or Martin merged, and is [the line's](#the-lines-part) to add;
-- the autonomy level queues an exact pin: Guarded or Lights-out, and the line is not stopped, read as for a move.
+- the autonomy level queues an exact pin: Guarded or Lights-out, and the line is not stopped, read as for a move;
+- the line has said in its description, of the commit it runs, that it carries none of the line's work items. While Martin has the line on Just one it says nothing of the deploy, so there the app's deploy is his to add, and the worker says it waits as the line has not said what it carries.
 
 In the app's repository it adds one pull request the App did not open ([the workflow pin queue](GITHUB-WORKER.md#the-workflow-pin-queue)), on the same terms, with these in place of the first two:
 

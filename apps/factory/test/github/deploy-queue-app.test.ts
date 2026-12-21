@@ -5,6 +5,7 @@
  * it is the line's or Martin's. A fake GitHub for the
  * pull request, its head's commit, the range and each commit's pull request; fake reads for the rest.
  */
+import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 import { type Judged, verdictBlock } from '../../../../policy/review-verdict.ts';
 import {
@@ -113,6 +114,7 @@ function harness(
     queued?: MergeQueue;
     unlinked?: () => boolean;
     level?: Merging;
+    log?: DeployQueueDependencies['log'];
     /** The deploy pull request's body, where the line says what it carries. */
     body?: string | null;
     /** What the deploy watch last proposed, and the first line of the head's commit. */
@@ -211,7 +213,7 @@ function harness(
         repo === REPO && branch === APP.branch ? (o.proposal === undefined ? proposal : o.proposal) : null,
     },
     level: async () => o.level ?? { autonomy: 'guarded', stopped: false },
-    log: quiet,
+    log: o.log ?? quiet,
   };
   return { pass: deployQueueWatch(deps, APP), enqueued, deps };
 }
@@ -324,6 +326,26 @@ describe("the worker's queue of the app's deploy", () => {
     const { pass, enqueued } = harness(MOVES, { body: NONE_CARRIED.replaceAll('\n', '\r\n') });
     await pass();
     expect(enqueued).toEqual([[NUMBER, HEAD]]);
+  });
+
+  it('says, while the line acts on chosen work items and so says nothing of the deploy, that the line has not said what it carries', async () => {
+    // At Just one the line never describes the deploy (line/worker.ts's `#deploy`), so its body has no mark of the
+    // line's: the deploy waits for Martin, and the worker says why, once a head.
+    const lines: { msg: string; waits?: string; why?: string }[] = [];
+    const log = pino({ level: 'info' }, { write: (line: string) => void lines.push(JSON.parse(line)) });
+    const { pass, enqueued } = harness(MOVES, { body: 'Runs the app.', log });
+    await pass();
+    await pass();
+    expect(enqueued).toEqual([]);
+    expect(lines).toMatchObject([
+      {
+        msg: 'the deploy pull request waits to be queued',
+        number: NUMBER,
+        head: HEAD,
+        waits: 'carries',
+        why: 'the line has not said what it carries',
+      },
+    ]);
   });
 
   it('waits when the deploy watch has not said what it runs, or what runs now, or its head runs another commit', async () => {

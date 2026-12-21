@@ -40,10 +40,10 @@ import { SCAN_KEY, SCAN_TOKEN } from './scan-key.ts';
 /** The step's words for a refusal, whatever it threw: sealed as the file may hold a reason (github/made.ts's `refusedOf`). */
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** The moves to make today, by group, in the day's order. */
-export function groupsOf(moves: readonly ReadMove[]): Map<string, ReadMove[]> {
+/** The moves to make today, by group, in the day's order: as `riding` chooses, given the fixes the step refused. */
+export function groupsOf(moves: readonly ReadMove[], refused?: ReadonlySet<number>): Map<string, ReadMove[]> {
   const out = new Map<string, ReadMove[]>();
-  for (const move of riding(moves)) {
+  for (const move of riding(moves, refused)) {
     if (!PULL_LANES.has(move.lane) || !madeByStep(move)) continue;
     const key = groupKey(groupOf(move));
     out.set(key, [...(out.get(key) ?? []), move]);
@@ -149,6 +149,32 @@ export async function makeGroup(
   }
 }
 
+/**
+ * Every group of the day, made (`make`). A group whose fixes the step all refused has its routine updates made after,
+ * on their own, and keeps the fixes' refusals: a fix the App cannot make holds no turn (rule 8).
+ */
+export async function makeDay(
+  moves: readonly ReadMove[],
+  make: (group: ReadMove[]) => Promise<MadeGroup>,
+): Promise<MadeGroup[]> {
+  const made = new Map<string, MadeGroup>();
+  const refused = new Set<number>();
+  // Twice: the second time, only a group whose fixes the first refused has anything left to make.
+  for (let time = 0; time < 2; time++)
+    for (const [key, group] of groupsOf(moves, refused)) {
+      const before = made.get(key);
+      if (before?.moves.length) continue;
+      const tried = new Set(before?.refused.map((each) => each.move));
+      const left = group.filter((move) => !tried.has(move.index));
+      if (!left.length) continue;
+      const each = await make(left);
+      for (const { move } of each.refused) refused.add(move);
+      const all = [...(before?.refused ?? []), ...each.refused].sort((a, b) => a.move - b.move);
+      made.set(key, { ...each, refused: all });
+    }
+  return [...made.values()];
+}
+
 async function main(argv: string[]) {
   const [statePath, checkout, out] = argv;
   if (!statePath || !checkout || !out) {
@@ -163,19 +189,18 @@ async function main(argv: string[]) {
   const state = open(readFileSync(statePath), key, repository, run);
   const { moves } = movesOf(scanRun, state, key);
   const commit = (await gitIn(checkout)('rev-parse', 'HEAD')).trim();
-  const groups: MadeGroup[] = [];
-  for (const each of groupsOf(moves).values()) {
+  const groups = await makeDay(moves, async (each) => {
     const work = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), 'pins-'));
     try {
       const group = await makeGroup(checkout, each, work, deriveOn, Date.parse(state.day.judged));
-      groups.push(group);
       console.log(
         `${group.files.join(', ')}${group.major ? ' (major)' : ''}: made ${group.moves.length} of ${each.length} moves, wrote ${group.changed.length} files${group.refused.length ? `; the step refused move ${group.refused.map((r) => r.move).join(', ')} of the day` : ''}.`,
       );
+      return group;
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
-  }
+  });
   if (!groups.length) console.log('No move of the day is one the pin step makes.');
   const made: Made = { version: MADE_VERSION, repository, run, commit, groups };
   writeFileSync(out, sealMade(made, key));

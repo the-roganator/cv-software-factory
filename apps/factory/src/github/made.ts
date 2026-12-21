@@ -153,13 +153,19 @@ export const PULL_LANES: ReadonlySet<string> = new Set(['worker', 'cluster']);
 
 /**
  * The day's moves that ride in a pull request, by which the scan's pins job and the pin watch both choose: of each group,
- * the moves that clear a finding, or on a day it has none its routine updates, so a failing one never holds a fix.
+ * the moves that clear a finding, or on a day it has none its routine updates, so a failing one never holds a fix. A fix
+ * the pin step refused this run (`refused`, by its place) is one the App cannot make: it holds no turn (rule 8).
  */
-export function riding(moves: readonly ReadMove[]): ReadMove[] {
+export function riding(moves: readonly ReadMove[], refused: ReadonlySet<number> = new Set()): ReadMove[] {
   const pulled = moves.filter((move) => PULL_LANES.has(move.lane));
-  const fixed = new Set(pulled.filter((move) => !isRoutine(move)).map((move) => groupKey(groupOf(move))));
+  const fixes = pulled.filter((move) => !isRoutine(move) && !refused.has(move.index));
+  const fixed = new Set(fixes.map((move) => groupKey(groupOf(move))));
   return pulled.filter((move) => !isRoutine(move) || !fixed.has(groupKey(groupOf(move))));
 }
+
+/** The places of the moves the pin step refused in a run, in any group. */
+export const refusedIn = (made: Pick<Made, 'groups'> | undefined): Set<number> =>
+  new Set(made?.groups.flatMap((group) => group.refused.map((each) => each.move)));
 
 const MISE = /(^|\/)mise\.(toml|lock)$/;
 

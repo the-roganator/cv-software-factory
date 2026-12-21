@@ -102,10 +102,11 @@ import {
 const none = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
 
 describe('a routine move', () => {
-  it('clears nothing, in a lane that moves it', () => {
+  it('clears nothing and leaves nothing for a major, in a lane that moves it, as moves.ts says', () => {
     expect(isRoutine({ lane: 'worker', clears: none })).toBe(true);
-    expect(isRoutine({ lane: 'cluster', clears: none })).toBe(true);
+    expect(isRoutine({ lane: 'cluster', clears: none, forMajor: none })).toBe(true);
     expect(isRoutine({ lane: 'worker', clears: { ...none, MEDIUM: 1 } })).toBe(false);
+    expect(isRoutine({ lane: 'worker', clears: none, forMajor: { ...none, HIGH: 1 } })).toBe(false);
     expect(isRoutine({ lane: 'none', clears: none })).toBe(false);
   });
 

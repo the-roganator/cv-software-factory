@@ -18,15 +18,19 @@ export interface ListedMove {
   from: string;
   to: string;
   clears?: Record<string, number>;
+  /** What it leaves that only a major clears, whose deadline it carries. */
+  forMajor?: Record<string, number>;
 }
 /** How many findings a move clears, of every severity. */
 export const cleared = (move: Pick<ListedMove, 'clears'>) =>
   Object.values(move.clears ?? {}).reduce((sum, n) => sum + n, 0);
 /**
- * A routine move as `moves.json` shows one: a pin that is merely behind, so it clears nothing, in a lane that moves it.
- * A lockfile's public move withholds its target, so `to` cannot say; the lane `none` is a finding nothing moves.
+ * A routine move as `moves.json` shows one (moves.ts's `isRoutine`): a pin that is merely behind, so it clears nothing
+ * and leaves nothing for a major, in a lane that moves it. A lockfile's public move withholds its target, so `to`
+ * cannot say; the lane `none` is a finding nothing moves.
  */
-export const isRoutine = (move: Pick<ListedMove, 'clears' | 'lane'>) => cleared(move) === 0 && move.lane !== 'none';
+export const isRoutine = (move: Pick<ListedMove, 'clears' | 'forMajor' | 'lane'>) =>
+  cleared(move) === 0 && cleared({ clears: move.forMajor ?? {} }) === 0 && move.lane !== 'none';
 
 /**
  * Whether a branch is a pin pull request's (pin-guard.ts's `pinBranchFor`): `factory/pin/<path>-<8 hex>`, what merges

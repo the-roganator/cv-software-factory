@@ -15,10 +15,10 @@ export interface Budget {
 }
 
 export const BUDGETS: Record<string, Budget> = {
-  'apps/factory/src/github/made.ts': { lines: 434, function: 43, complexity: 31, comment: 12 },
+  'apps/factory/src/github/made.ts': { lines: 436, function: 43, complexity: 31, comment: 12 },
   'apps/factory/src/github/pin-words.ts': { lines: 560, function: 50, complexity: 29, comment: 8 },
   'apps/factory/src/github/pin-guard.ts': { lines: 505, function: 27, complexity: 33, comment: 12 },
-  'apps/factory/src/github/pins.ts': { lines: 1416, function: 678, complexity: 28, comment: 8 },
+  'apps/factory/src/github/pins.ts': { lines: 1420, function: 681, complexity: 28, comment: 8 },
   'apps/factory/src/patching/compare.ts': { lines: 144, function: 49, complexity: 22, comment: 12 },
   'apps/factory/src/patching/day.ts': { lines: 241, function: 20, complexity: 7, comment: 12 },
   'apps/factory/src/patching/move-of.ts': { lines: 71, function: 17, complexity: 10, comment: 7 },
@@ -63,6 +63,6 @@ export const BUDGETS: Record<string, Budget> = {
   'scripts/derive.ts': { lines: 175, function: 42, complexity: 11, comment: 12 },
   'scripts/move.ts': { lines: 340, function: 30, complexity: 26, comment: 12 },
   'scripts/moves.ts': { lines: 277, function: 50, complexity: 6, comment: 12 },
-  'scripts/pins.ts': { lines: 187, function: 54, complexity: 13, comment: 12 },
+  'scripts/pins.ts': { lines: 200, function: 54, complexity: 7, comment: 12 },
   'scripts/review-gate.ts': { lines: 1183, function: 120, complexity: 28, comment: 12 },
 };

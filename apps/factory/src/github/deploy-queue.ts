@@ -8,7 +8,8 @@
  * scan's moves, which the gate makes itself. These watches add each to the queue, so a pin the gate passed reaches `main` with nobody's hand
  * on it: the deploy pin at every autonomy level, as it runs only what Martin already merged, and a move only when the
  * level in force allows its rule (`enqueues`, `policy/line.ts`, read as `level.ts` reads it), as the line's are, and the line is not stopped. The app's deploy pull request is added
- * the same way, at every level, when every commit it deploys is a move of the App's (`movesOnlyWait`); one that
+ * the same way when every commit it deploys is a move of the App's (`movesOnlyWait`), and the level and the stop allow
+ * an exact pin, as they allowed the line's deploy of it; one that
  * deploys the line's fix is the line's, within Martin's autonomy level (`line/deploy.ts`); a pull request the gate
  * held, even one Martin then approved, a release, and anything else, is his.
  *
@@ -124,6 +125,7 @@ import {
   deployCommit,
   deployLabel,
   isDeployTitle,
+  lineCarries,
   range,
   titleRuns,
 } from './deploys.ts';
@@ -182,6 +184,7 @@ const PULLS = z.array(
     labels: z.array(z.object({ name: z.string() })),
     head: z.object({ ref: z.string(), sha: z.string(), repo: z.object({ full_name: z.string() }).nullable() }),
     base: z.object({ ref: z.string() }),
+    body: z.string().nullable().optional(),
   }),
 );
 /** A pull request as the queue reads it from GitHub's list: a deploy's or a pin move's. */
@@ -576,6 +579,11 @@ export interface DeployQueueDependencies {
   pulls?: PullStates | undefined;
   /** The deploy watch's open proposals, which say what the app's deploy runs and what it runs now (`movesOnlyWait`). */
   proposals?: Pick<DeployProposals, 'get'> | undefined;
+  /**
+   * The line's stop and the level in force (`level.ts`): what the app's deploy is queued by, as an exact pin, as the
+   * line queued it. The factory's deploy pin runs only what is already merged, and reads neither.
+   */
+  level?: LevelReader | undefined;
   log: Logger;
 }
 
@@ -898,6 +906,10 @@ async function judgeCommit(github: GitHub, target: DeployTarget, sha: string, me
  * and its head's own commit saying it runs that one. A range not read whole, or one whose ends are not known, waits;
  * so does one that deploys nothing but the watch's own deploys. What a merged commit is never changes, so each is kept
  * once it is known (`known`).
+ *
+ * The line counts from what the app runs, the last release promoted, where the pin on main after a rollback is the
+ * version that rolled back: so the deploy waits, too, until the line has said of the commit it runs that it carries
+ * none of the line's work items (`describeDeploy`, `lineCarries`), a fix that rolled back among them.
  */
 export async function movesOnlyWait(
   deps: Pick<DeployQueueDependencies, 'github' | 'proposals'>,
@@ -917,6 +929,9 @@ export async function movesOnlyWait(
   if (!titleRuns(target, head.message.split('\n')[0] ?? '', { pin, commit: proposal.commit })) {
     return wait(`its head does not run ${proposal.commit.slice(0, 7)}`);
   }
+  const line = lineCarries(pull.body);
+  if (line?.commit !== proposal.commit) return wait('the line has not said what it carries');
+  if (line.count) return wait(`it carries ${line.count} of the line’s work items: the line deploys it`);
   const why = await carriesOther(github, target, proposal.pinned, proposal.commit, known);
   return why === undefined ? undefined : wait(why);
 }
@@ -951,11 +966,14 @@ export function deployQueueWatch(deps: DeployQueueDependencies, target: DeployTa
   const { repo } = target;
   if (!QUEUED_DEPLOYS.includes(target)) throw new Error(`The worker does not queue ${repo}'s ${target.branch}.`);
   const state = queueState(deps, repo, 'deploy');
-  // The app's carries only moves of the App's, or it is not the worker's to add: the factory's runs only what Martin
-  // already merged, or what the worker merged within his level.
+  // The app's carries only moves of the App's, or it is not the worker's to add, and is added only as the level and
+  // the line's stop allow an exact pin: the factory's runs only what Martin already merged, or what the worker merged
+  // within his level.
   const known = new Map<string, Judgement>();
-  const carries =
-    repo === FACTORY_REPOSITORY ? undefined : (pull: QueuePull) => movesOnlyWait(deps, target, pull, known);
+  const app = repo !== FACTORY_REPOSITORY;
+  const level = app ? deps.level : undefined;
+  if (app && !level) throw new Error(`The worker queues ${repo}'s ${target.branch} only with the level to read.`);
+  const carries = app ? (pull: QueuePull) => movesOnlyWait(deps, target, pull, known) : undefined;
 
   return async () => {
     const [owner] = repo.split('/');
@@ -975,8 +993,7 @@ export function deployQueueWatch(deps: DeployQueueDependencies, target: DeployTa
     // Read before anything else of the head, so a deploy that is the line's is never written again or said of here.
     const moves = await carries?.(pull);
     if (moves) return state.wait(pull.number, pull.head.sha, moves);
-    // The deploy pin runs only what is already merged: neither the level nor the line's stop governs it.
-    await queueOne(deps, state, repo, 'deploy', pull, ['exact-pin'], attempt);
+    await queueOne(deps, state, repo, 'deploy', pull, ['exact-pin'], attempt, level ? { level } : {});
   };
 }
 

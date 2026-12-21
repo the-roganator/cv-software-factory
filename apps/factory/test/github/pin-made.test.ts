@@ -363,6 +363,28 @@ describe('the moves the scan made with the pin step', () => {
     expect(stepOf(behind, undefined)).toMatchObject({ name: 'example-b', to: '2.0.3' });
   });
 
+  it('carries a file’s routine update on a day the step refused its every fix, and an issue for the fix', async () => {
+    const repo = new FakeRepo(files());
+    const scanned = repo.main;
+    const fix = npm(1, 'example-a', '1.0.0', '1.0.1', 5);
+    const behind: ReadMove = { ...npm(2, 'example-b', '2.0.0', '2.0.3', 8), clears: NONE, deadline: undefined };
+    const AFTER = LOCK.replace('example-b@2.0.0', 'example-b@2.0.3');
+    // The pins job refused the fix, so made the routine update: a fix the App cannot make holds no turn (rule 8).
+    const group = lockGroup({
+      moves: [2],
+      refused: [{ move: 1, reason: 'example-a@1.0.1 would run an install script', kind: 'script' }],
+      changed: [{ path: 'pnpm-lock.yaml', text: AFTER }],
+      steps: lockGroup().steps.slice(1),
+    });
+    const w = harness(repo, () => made(scanned, [fix, behind], [group]));
+    await w.pass();
+    const pulls = openPins(repo);
+    expect(pulls.map((p) => p.head)).toEqual([LOCK_BRANCH]);
+    expect(repo.file(repo.refs.get(LOCK_BRANCH) as string, 'pnpm-lock.yaml')).toBe(AFTER);
+    expect(namedBy(pulls[0]?.body)).toEqual({ run: 42_000_000_101, names: [behind.mark] });
+    expect(repo.issues.map((i) => i.title)).toHaveLength(1);
+  });
+
   it('leaves the fix waiting when the scan made it with a routine update that does not ride today', async () => {
     const repo = new FakeRepo(files());
     const scanned = repo.main;

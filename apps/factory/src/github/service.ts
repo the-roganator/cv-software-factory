@@ -137,19 +137,19 @@ export function buildGitHubWorker(config: GitHubConfig, log: Logger, parts: Work
         deployWatch({ github, registry, signatures, actions, log, proposals, ...queued }, target),
       );
     }
+    // The autonomy level and the line's stop, which decide which moves the pin queue adds, and whether the app's deploy
+    // is added: read from the store as `factory_github`, which reads Martin's controls and nothing else, or, with no
+    // store, Supervised and stopped. One connection is all it needs.
+    const level = store ? storeLevel(store, log) : noLevel(log);
     // Each repository's local deploy pull request is added to the merge queue once the gate passes it as an exact pin
     // and its checks are green (ADR 0027), recorded instead in a dry run; the app's only when every commit it deploys
-    // is a move of the App's, and otherwise it is the line's, or Martin's.
+    // is a move of the App's and the level and the stop allow an exact pin, and otherwise it is the line's, or Martin's.
     for (const target of QUEUED_DEPLOYS.filter((t) => config.repositories.includes(t.repo))) {
       poller.watch(
         `queue ${target.branch} in ${target.repo}`,
-        deployQueueWatch({ github, reads: liveReads, actions, recorder, heads, proposals, log }, target),
+        deployQueueWatch({ github, reads: liveReads, actions, recorder, heads, proposals, level, log }, target),
       );
     }
-    // The autonomy level and the line's stop, which decide which moves the pin queue adds: read from the store as
-    // `factory_github`, which reads Martin's controls and nothing else, or, with no store, Supervised and stopped. One
-    // connection is all it needs.
-    const level = store ? storeLevel(store, log) : noLevel(log);
     // Each repository's moves: one pull request of the App's for each it can write, one issue for each it cannot, each
     // recorded instead in a dry run. Its reads are the live ones: a dry run acts on the day as GitHub has it.
     for (const repo of PIN_REPOS.filter((r) => config.repositories.includes(r))) {

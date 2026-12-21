@@ -1,14 +1,27 @@
 /**
  * The worker adds the app's local deploy pull request to the merge queue when every commit it deploys since the one
  * deployed is a move of the App's (or the deploy watch's own deploy), merged and passed by the gate as a move, and the
- * gate passed the deploy's head as an exact pin: anything else in it is the line's or Martin's. A fake GitHub for the
+ * gate passed the deploy's head as an exact pin, and the level and the line's stop allow an exact pin: anything else in
+ * it is the line's or Martin's. A fake GitHub for the
  * pull request, its head's commit, the range and each commit's pull request; fake reads for the rest.
  */
 import { describe, expect, it } from 'vitest';
 import { type Judged, verdictBlock } from '../../../../policy/review-verdict.ts';
-import { type DeployQueueDependencies, deployQueueWatch, type QueuePull } from '../../src/github/deploy-queue.ts';
-import { DEPLOYS, type DeployProposal, type DeployTarget, deployTitle } from '../../src/github/deploys.ts';
+import {
+  type DeployQueueDependencies,
+  deployQueueWatch,
+  movesOnlyWait,
+  type QueuePull,
+} from '../../src/github/deploy-queue.ts';
+import {
+  carriesSection,
+  DEPLOYS,
+  type DeployProposal,
+  type DeployTarget,
+  deployTitle,
+} from '../../src/github/deploys.ts';
 import { APP_USER } from '../../src/github/issues.ts';
+import type { Merging } from '../../src/github/level.ts';
 import { namedMark } from '../../src/github/made.ts';
 import { type MergeQueue, REVIEW_APP, type ReviewVerdict, reviewRunsPath } from '../../src/github/merging.ts';
 import type { CheckRun } from '../../src/github/reads.ts';
@@ -24,6 +37,8 @@ const NUMBER = 5;
 const REQUIRED = ['lint, types, tests', 'review'];
 
 const proposal: DeployProposal = { number: NUMBER, commit: BUILT, pinned: PINNED, digests: [] };
+/** What the line said the deploy carries: none of its work items, of the commit it runs. */
+const NONE_CARRIED = `Runs the app.\n\n${carriesSection([], 0, BUILT)}`;
 const pull: QueuePull = {
   number: NUMBER,
   title: deployTitle(APP, [{ pin: PIN, commit: BUILT }]),
@@ -32,6 +47,7 @@ const pull: QueuePull = {
   labels: [{ name: 'deploy: local' }],
   head: { ref: APP.branch, sha: HEAD, repo: { full_name: REPO } },
   base: { ref: 'main' },
+  body: NONE_CARRIED,
 };
 
 /** A commit of main's, squash-merged from a pull request: an App move's, unless told otherwise. */
@@ -92,8 +108,19 @@ const queue = (over: Partial<MergeQueue> = {}): MergeQueue => ({
 /** The worker's queue of the app's deploy, against main's commits since the one deployed. */
 function harness(
   commits: Merged[],
-  o: { verdict?: ReviewVerdict; queued?: MergeQueue; unlinked?: () => boolean } = {},
+  o: {
+    verdict?: ReviewVerdict;
+    queued?: MergeQueue;
+    unlinked?: () => boolean;
+    level?: Merging;
+    /** The deploy pull request's body, where the line says what it carries. */
+    body?: string | null;
+    /** What the deploy watch last proposed, and the first line of the head's commit. */
+    proposal?: DeployProposal | null;
+    message?: string;
+  } = {},
 ) {
+  const open = { ...pull, body: o.body === undefined ? NONE_CARRIED : o.body };
   const pulls = (c: Merged) => [
     {
       number: c.number,
@@ -132,12 +159,12 @@ function harness(
     {
       method: 'GET',
       path: `/repos/${REPO}/pulls?state=open&per_page=10&head=${REPO.split('/')[0]}:deploy%2Flocal`,
-      answer: () => ({ body: [pull] }),
+      answer: () => ({ body: [open] }),
     },
     {
       method: 'GET',
       path: `/repos/${REPO}/git/commits/${HEAD}`,
-      answer: () => ({ body: { message: pull.title } }),
+      answer: () => ({ body: { message: o.message ?? pull.title } }),
     },
     {
       method: 'GET',
@@ -179,10 +206,14 @@ function harness(
       },
     },
     heads: { get: (_repo, branch) => (branch === APP.branch ? HEAD : undefined) },
-    proposals: { get: (repo, branch) => (repo === REPO && branch === APP.branch ? proposal : null) },
+    proposals: {
+      get: (repo, branch) =>
+        repo === REPO && branch === APP.branch ? (o.proposal === undefined ? proposal : o.proposal) : null,
+    },
+    level: async () => o.level ?? { autonomy: 'guarded', stopped: false },
     log: quiet,
   };
-  return { pass: deployQueueWatch(deps, APP), enqueued };
+  return { pass: deployQueueWatch(deps, APP), enqueued, deps };
 }
 
 const MOVES = [
@@ -199,10 +230,25 @@ const MOVES = [
 ];
 
 describe("the worker's queue of the app's deploy", () => {
-  it('adds it when every commit it deploys is a move of the App’s, at every level: no level is read', async () => {
-    const { pass, enqueued } = harness(MOVES);
-    await pass();
-    expect(enqueued).toEqual([[NUMBER, HEAD]]);
+  it('adds it when every commit it deploys is a move of the App’s, as the level and the line’s stop allow an exact pin', async () => {
+    const levels: [Merging, boolean][] = [
+      [{ autonomy: 'guarded', stopped: false }, true],
+      [{ autonomy: 'lights-out', stopped: false }, true],
+      [{ autonomy: 'supervised', stopped: false }, false],
+      [{ autonomy: 'guarded', stopped: true }, false],
+      [{ autonomy: 'lights-out', stopped: true }, false],
+    ];
+    for (const [level, adds] of levels) {
+      const { pass, enqueued } = harness(MOVES, { level });
+      await pass();
+      expect(enqueued, JSON.stringify(level)).toEqual(adds ? [[NUMBER, HEAD]] : []);
+    }
+  });
+
+  it('is built only with the level and the stop to read', () => {
+    const { github } = client([]);
+    const deps = { github, reads: {} as never, actions: {} as never, heads: { get: () => undefined }, log: quiet };
+    expect(() => deployQueueWatch(deps, APP)).toThrow(/level/);
   });
 
   it('waits when one commit it deploys is not a move of the App’s: the line’s fix, or a pull request the gate held', async () => {
@@ -246,6 +292,62 @@ describe("the worker's queue of the app's deploy", () => {
       await pass();
       expect(enqueued, rule).toEqual([]);
     }
+  });
+
+  it('waits when the line says it carries a work item of the line’s, though the range from the pinned commit is moves alone', async () => {
+    // After a rollback main pins the version that rolled back, and the app runs the last promoted one: the line counts
+    // from that, and names the fix the deploy would release again.
+    const carry = { workItem: '1335', title: 'A fix that rolled back', issue: 16, pullRequest: 17 };
+    for (const body of [
+      `Runs the app.\n\n${carriesSection([carry], 0, BUILT)}`,
+      `Runs the app.\n\n${carriesSection([], 2, BUILT)}`,
+    ]) {
+      const { pass, enqueued } = harness(MOVES, { body });
+      await pass();
+      expect(enqueued, body).toEqual([]);
+    }
+  });
+
+  it('waits until the line has said what it carries, of the commit it runs', async () => {
+    for (const body of [
+      null,
+      'Runs the app.',
+      // The section the watch kept from an older build, or one with no commit.
+      `Runs the app.\n\n${carriesSection([], 0, PINNED)}`,
+      `Runs the app.\n\n${carriesSection([])}`,
+    ]) {
+      const { pass, enqueued } = harness(MOVES, { body });
+      await pass();
+      expect(enqueued, String(body)).toEqual([]);
+    }
+    // A body GitHub keeps with a web edit's line endings says what it said.
+    const { pass, enqueued } = harness(MOVES, { body: NONE_CARRIED.replaceAll('\n', '\r\n') });
+    await pass();
+    expect(enqueued).toEqual([[NUMBER, HEAD]]);
+  });
+
+  it('waits when the deploy watch has not said what it runs, or what runs now, or its head runs another commit', async () => {
+    const cases: [Parameters<typeof harness>[1], string][] = [
+      [{ proposal: null }, 'the deploy watch has not said what it runs'],
+      [{ proposal: { ...proposal, number: NUMBER + 1 } }, 'the deploy watch has not said what it runs'],
+      [{ proposal: { ...proposal, pinned: null } }, 'no commit is deployed now to compare it with'],
+      [{ message: deployTitle(APP, [{ pin: PIN, commit: PINNED }]) }, `its head does not run ${BUILT.slice(0, 7)}`],
+    ];
+    for (const [o, why] of cases) {
+      const { pass, enqueued, deps } = harness(MOVES, o);
+      await pass();
+      expect(enqueued, why).toEqual([]);
+      expect(await movesOnlyWait(deps, APP, pull, new Map()), why).toEqual({ waits: 'carries', why });
+    }
+  });
+
+  it('waits for a deploy of more than one pin file, which has no one range', async () => {
+    const { deps } = harness(MOVES);
+    const two = { ...APP, pins: [PIN, { ...PIN, file: 'deploy/overlays/local/other/kustomization.yaml' }] };
+    expect(await movesOnlyWait(deps, two, pull, new Map())).toEqual({
+      waits: 'carries',
+      why: 'it deploys more than one pin file',
+    });
   });
 
   it('does not add it again once Martin took it out at its head', async () => {

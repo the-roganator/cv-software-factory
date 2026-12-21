@@ -20,7 +20,7 @@ import type { ReadMove } from '../apps/factory/src/github/scanning.ts';
 import { APP_REPOSITORY, FACTORY_REPOSITORY } from '../apps/factory/src/repositories.ts';
 import { newKey, readKey } from '../apps/factory/src/vulnerabilities/state.ts';
 import { PinsRefused } from '../apps/runner/src/pins.ts';
-import { groupsOf, makeGroup } from './pins.ts';
+import { groupsOf, makeDay, makeGroup } from './pins.ts';
 
 const LOCK = (a: string, b: string) =>
   `lockfileVersion: '9.0'\n\npackages:\n\n  example-a@${a}:\n    resolution: {integrity: sha512-a}\n\n  example-b@${b}:\n    resolution: {integrity: sha512-b}\n`;
@@ -244,6 +244,38 @@ describe('the scan’s making of the moves the pin step makes', () => {
     expect(made[0]?.changed).toEqual([{ path: 'pnpm-lock.yaml', text: LOCK('1.0.1', '2.0.0') }]);
     expect(made[1]).toMatchObject({ files: TOOLCHAIN_FILES, major: false, moves: [2, 3] });
     expect(made[1]?.changed).toEqual([{ path: 'pnpm-lock.yaml', text: LOCK('1.0.0', '2.0.3') }]);
+  });
+
+  it('makes a file’s routine updates the day the step refuses its every fix, and keeps the refusals', async () => {
+    const NONE = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
+    const behind = (index: number, name: string): ReadMove => ({ ...npm(index, name, '2.0.0', '2.0.3'), clears: NONE });
+    const moves = [
+      npm(1, 'example-a', '1.0.0', '1.0.1'),
+      npm(2, 'example-c', '3.0.0', '3.0.1'),
+      behind(3, 'example-b'),
+    ];
+    const asked: number[][] = [];
+    const make = (refuse: ReadonlySet<number>) => async (group: ReadMove[]) => {
+      asked.push(group.map((move) => move.index));
+      const indexes = group.map((move) => move.index);
+      return {
+        files: [...TOOLCHAIN_FILES],
+        major: false,
+        moves: indexes.filter((index) => !refuse.has(index)),
+        refused: indexes.filter((index) => refuse.has(index)).map((index) => refusedOf(index, 'refused')),
+        changed: [],
+        steps: [],
+      };
+    };
+    // Both fixes refused: the routine update is made on its own, and the group keeps both refusals.
+    const day = await makeDay(moves, make(new Set([1, 2])));
+    expect(asked).toEqual([[1, 2], [3]]);
+    expect(day.map((group) => [group.moves, group.refused.map((r) => r.move)])).toEqual([[[3], [1, 2]]]);
+    // One fix made: the routine update waits for a day with none.
+    asked.length = 0;
+    const one = await makeDay(moves, make(new Set([1])));
+    expect(asked).toEqual([[1, 2]]);
+    expect(one.map((group) => group.moves)).toEqual([[2]]);
   });
 
   it('seals no reason its reader refuses: whatever the step says of a refusal is one line, cut to the most', async () => {

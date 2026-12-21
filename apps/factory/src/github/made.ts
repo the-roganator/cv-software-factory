@@ -152,12 +152,14 @@ export const groupKey = (group: Pick<MadeGroup, 'files' | 'major'>) =>
 export const PULL_LANES: ReadonlySet<string> = new Set(['worker', 'cluster']);
 
 /**
- * The day's moves that ride in a pull request, by which the scan's pins job and the pin watch both choose: of each group,
- * the moves that clear a finding, or on a day it has none its routine updates, so a failing one never holds a fix.
+ * The day's moves that ride in a pull request, as the scan's pins job and the pin watch choose: of each group, the fixes,
+ * or on a day it has none the step did not refuse (`made`), its routine updates, so a failing one never holds a fix.
  */
-export function riding(moves: readonly ReadMove[]): ReadMove[] {
+export function riding(moves: readonly ReadMove[], made?: Pick<Made, 'groups'>): ReadMove[] {
+  const refused = new Set(made?.groups.flatMap((group) => group.refused.map((each) => each.move)));
   const pulled = moves.filter((move) => PULL_LANES.has(move.lane));
-  const fixed = new Set(pulled.filter((move) => !isRoutine(move)).map((move) => groupKey(groupOf(move))));
+  const fixes = pulled.filter((move) => !isRoutine(move) && !refused.has(move.index));
+  const fixed = new Set(fixes.map((move) => groupKey(groupOf(move))));
   return pulled.filter((move) => !isRoutine(move) || !fixed.has(groupKey(groupOf(move))));
 }
 

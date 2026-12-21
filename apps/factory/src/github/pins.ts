@@ -266,11 +266,20 @@ export function heldBy(waiting: Moves['waiting']): { content: Set<string>; noBet
 const toldIn = (named: ReadonlySet<string>, name: string) =>
   named.has(name) || (isMark(name) && [...named].some(lockfileName));
 
-/** A Critical's fix inside its wait (rule 4), and the issue's move of it: no pull request's, nothing asked. */
-const isCriticalWait = (wait: ReadWaiting) => wait.why === 'content' && wait.clears.CRITICAL > 0;
+/**
+ * A Critical's fix inside its wait (rule 4), one its major clears among them, and the issue's move of it: no pull
+ * request's, nothing asked.
+ */
+const isCriticalWait = (wait: ReadWaiting) => wait.why === 'content' && wait.clears.CRITICAL + wait.leaves.CRITICAL > 0;
 const waitAsMove = (wait: ReadWaiting, repository: string): ReadMove =>
   Object.assign(
-    { ...wait, to: wait.to ?? '', findings: [] },
+    // What it leaves only a major clears, as a move's `forMajor`: no routine update, with that deadline.
+    {
+      ...wait,
+      to: wait.to ?? '',
+      findings: [],
+      ...(Object.values(wait.leaves).some(Boolean) ? { forMajor: wait.leaves } : {}),
+    },
     { repository, major: false, newToday: 0, lane: 'issue' as const },
   );
 
@@ -1403,8 +1412,9 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
       return;
     }
     // A Critical's fix inside its wait is told the day it is found (rule 4); a move's own issue of the pin comes after.
+    // Only for a pin the watch was told to take, as a move's: one outside it is never opened, updated or closed.
     for (const wait of pass.read.waiting.filter(isCriticalWait))
-      want(pass, waitAsMove(wait, repo), STEP_REFUSED, 'young');
+      if (every || named.has(wait.name)) want(pass, waitAsMove(wait, repo), STEP_REFUSED, 'young');
     for (const move of pass.day.moves) if (ISSUE_LANES.has(move.lane)) want(pass, move);
     await takeGroups(pass);
     for (const [branch, carried] of [...pass.groups]) await leaveUndone(pass, branch, carried);

@@ -1288,6 +1288,22 @@ describe('one pull request for the day’s moves at one file', () => {
     expect(openPins(repo)).toHaveLength(1);
   });
 
+  it('opens one for a Critical only a major clears, and none for a Critical of a pin it was not told to take', async () => {
+    const critical = { ...NONE, CRITICAL: 1 };
+    const major = waits({ leaves: critical, deadline: '2026-11-14T04:15:00Z' });
+    const repo = new FakeRepo(files());
+    await harness(repo, () => ({ ...day(repo.main, [], 42_000_000_102), waiting: [major] })).pass();
+    expect(repo.issues.map((i) => i.title)).toEqual(['Move kyverno to chart kyverno 3.6.2']);
+    // Told only another pin, the watch opens no issue for kyverno's, nor closes one that is open.
+    const scoped = new FakeRepo(files());
+    const read = (): Moves => ({
+      ...day(scoped.main, [], 42_000_000_102),
+      waiting: [waits({ clears: critical, deadline: '2026-11-14T04:15:00Z' }), major],
+    });
+    await harness(scoped, read, { only: ['another-chart'] }).pass();
+    expect(scoped.issues).toEqual([]);
+  });
+
   it('withholds a lockfile’s package and release in the issue of its Critical’s fix inside its wait', async () => {
     const repo = new FakeRepo(files());
     const read: Moves = {

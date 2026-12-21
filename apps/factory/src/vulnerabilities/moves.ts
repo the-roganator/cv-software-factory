@@ -210,11 +210,12 @@ export interface Behind {
 }
 
 /**
- * Whether a move clears nothing and has somewhere to go: a routine update, or a move within its major that leaves its
- * findings for the major (`forMajor`). The lane is asked, not `to`, which `moves.json` writes empty for a lockfile.
+ * Whether a move is a routine update: it clears nothing, leaves nothing for a major, and has somewhere to go. A move
+ * within its major that leaves its findings for the major (`forMajor`) has their deadline, so its turn is a fix's
+ * (rule 4). The lane is asked, not `to`, which `moves.json` writes empty for a lockfile.
  */
-export const isRoutine = (move: Pick<Move | PublicMove, 'clears' | 'lane'>) =>
-  total(move.clears) === 0 && move.lane !== 'none';
+export const isRoutine = (move: Pick<Move | PublicMove, 'clears' | 'forMajor' | 'lane'>) =>
+  total(move.clears) === 0 && total(move.forMajor ?? zero()) === 0 && move.lane !== 'none';
 
 /** The pins the moves given write, as `pinKey` names them: where no routine move is made. */
 export const pinsOf = (list: Move[]) =>
@@ -464,8 +465,8 @@ export interface Waiting {
   /**
    * `content`: its target has not waited (policy/vulnerabilities.ts's `waitDays`): an image's digest or a
    * chart's version since the scan first saw it, a tool's, Node's or k3s's release since it was published.
-   * `no-better`: no release read has fewer findings than the pin, worst severity first, though
-   * one no longer has a finding of it.
+   * `no-better`: no release read has fewer findings than the pin, worst severity first, though one no
+   * longer has a finding of it; or the pin's target still has it and has more (kinds/worth.ts's `judged`).
    */
   why: WaitingWhy;
   /**

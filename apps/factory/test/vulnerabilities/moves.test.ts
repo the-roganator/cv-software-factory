@@ -662,6 +662,8 @@ describe('a pin that is merely behind', () => {
     const none = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
     expect(move?.clears).toEqual(none);
     expect(move?.forMajor).toEqual({ ...none, HIGH: 1, CRITICAL: 1 });
+    // It is no routine update: its deadline gives it its turn with the fixes (rule 4).
+    expect(move && [isRoutine(move), isRoutine(publicMove(move))]).toEqual([false, false]);
     // With nothing newer on its own major, the next major is the move.
     expect(moves([loki('HIGH')], context())[0]).toMatchObject({ to: chart('22.6.0', true), major: true });
   });

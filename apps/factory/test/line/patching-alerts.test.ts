@@ -168,6 +168,17 @@ describe('the moves Martin hears of, on the sense’s day', () => {
     expect(rows.kinds['move-waits']).toBe(DAY.rows.length);
   });
 
+  it('tells him of a move within its major that leaves findings for the major: it clears nothing, and has their deadline', () => {
+    const none = { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 };
+    const tally = emptyPatchingTally();
+    addDay(
+      tally,
+      moved({ ...DAY, rows: [] }, () => ({ clears: none, lane: 'issue' })),
+      READ,
+    );
+    expect(tally.kinds['move-waits']).toBe(DAY.repositories.reduce((sum, r) => sum + r.moves.length, 0));
+  });
+
   it('tells him of no move of the Makefile’s as his: it is the worker’s, as any pin the App writes', () => {
     const tally = emptyPatchingTally();
     const makefile = moved({ ...DAY, rows: [] }, () => ({

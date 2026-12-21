@@ -401,11 +401,14 @@ export function issueOf(
   const key = issueKey(move);
   const name = move.lockfile ? `${move.name} (${key.slice('lockfile-'.length)})` : move.name;
   const routine = isRoutine(move);
-  // A lockfile's package and versions are the scan's alone: its alerts name a finding's, and a routine update has none.
+  // A lockfile's package and versions are the scan's alone: its alerts name a finding's fix, and a routine update has
+  // none; one that clears nothing, leaving its findings for a major, moves within its own, to a release no alert names.
   const to = move.lockfile
     ? routine
       ? 'a newer release'
-      : 'the version its alerts name'
+      : SEVERITIES.some((s) => move.clears[s])
+        ? 'the version its alerts name'
+        : 'a newer release on its major'
     : move.to || 'a line that is built';
   const title =
     move.lane === 'none'

@@ -1251,14 +1251,40 @@ export function shownAs(file: MovesFile | undefined, name: string): Shown {
   if (!Array.isArray(waiting)) return 'unsaid';
   return waiting.some((each) => each?.name === name && each?.why === WAITS_FOR_CONTENT) ? 'waiting' : 'absent';
 }
+/** The kind of thing a target is, by its first word as `moves.json` writes it (`image`, `k3s`, `version`). */
+const targetKind = (to: unknown): string | undefined => (typeof to === 'string' ? to.split(' ')[0] : undefined);
+/**
+ * Whether what a pin waits for is a later release than the one the scan lists it to: the wait names its release, of
+ * the listed target's kind and another than it. A pin moves to the newest release that has waited, so on a day a
+ * newer one is inside its wait the scan lists the move and says the pin waits too (k3s to v1.37.3 while v1.37.4
+ * waits): the listed move is then the pin's own, and a test stands on it.
+ */
+function waitsForLater(file: MovesFile | undefined, name: string): boolean {
+  const waiting = file?.[WAITING_KEY];
+  const waits = (Array.isArray(waiting) ? waiting : []).filter(
+    (each) => each?.name === name && each?.why === WAITS_FOR_CONTENT,
+  );
+  const listed = (file?.moves ?? []).filter((move) => move.name === name);
+  return (
+    waits.length > 0 &&
+    waits.every((wait) =>
+      listed.some((move) => move.to !== wait.to && targetKind(wait.to) && targetKind(move.to) === targetKind(wait.to)),
+    )
+  );
+}
 /**
  * The moves a run's tests and forgeries stand on that a scan lacks: those it lists no move of, and those it lists a
- * move of while it says the pin's content waits its days, as the move that content brings is not the one listed (an
- * image whose digest waits is listed for a bare version of what it carries, which the pin step does not make). With
- * any, and the scan the first after a reset, which has no state, the run scans once more, on the state the first left.
+ * move of while it says the pin's content waits its days, where the move that content brings is not of the listed
+ * one's kind (an image whose digest waits is listed for a bare version of what it carries, which the pin step does not
+ * make). A pin listed to one release while a later one of its kind waits is not lacking (`waitsForLater`). With any,
+ * and the scan the first after a reset, which has no state, the run scans once more, on the state the first left.
  */
 export const notListed = (needed: readonly string[], file: MovesFile | undefined): string[] =>
-  needed.filter((name) => shownAs(file, name) !== 'listed' || shownAs({ ...file, moves: [] }, name) === 'waiting');
+  needed.filter(
+    (name) =>
+      shownAs(file, name) !== 'listed' ||
+      (shownAs({ ...file, moves: [] }, name) === 'waiting' && !waitsForLater(file, name)),
+  );
 /**
  * The tags X1 tries for an older release of Node than the one a move writes, nearest first, each under the target's
  * variant: its patch counted down, then the two minors before it, each from a patch no minor of Node has reached.

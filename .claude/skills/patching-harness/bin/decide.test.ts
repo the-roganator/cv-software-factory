@@ -1443,6 +1443,50 @@ describe('content that waits seven days', () => {
     };
     expect(notListed(['gcr.io/distroless/nodejs24-debian13'], second)).toEqual([]);
   });
+  it('does not name a move listed to the newest release that has waited, while a later one of its kind waits', () => {
+    // The factory copy's scan of 21 December 2026: k3s v1.37.4 and Playwright v1.66.1 were inside their seven days.
+    const scan = {
+      moves: [
+        {
+          name: 'k3s',
+          pins: [{ file: 'deploy/k3d/cluster.yaml', line: 9 }],
+          from: 'v1.37.1+k3s1',
+          to: 'k3s v1.37.3+k3s1',
+          major: false,
+          clears: { CRITICAL: 0, HIGH: 101, MEDIUM: 126, LOW: 23, UNKNOWN: 1 },
+          lane: 'cluster',
+          lockfile: false,
+        },
+        {
+          name: 'mcr.microsoft.com/playwright',
+          pins: [{ file: 'apps/factory/Dockerfile.browser', line: 26 }],
+          from: 'v1.65.0-noble',
+          to: 'image v1.66.0-noble@sha256:34fd',
+          major: false,
+          clears: { CRITICAL: 0, HIGH: 17, MEDIUM: 384, LOW: 13, UNKNOWN: 0 },
+          lane: 'worker',
+          lockfile: false,
+        },
+      ],
+      waiting: [
+        { name: 'k3s', why: 'content', to: 'k3s v1.37.4+k3s1', until: '2026-12-23T18:11:43Z' },
+        {
+          name: 'mcr.microsoft.com/playwright',
+          why: 'content',
+          to: 'image v1.66.1-noble@sha256:6e51',
+          until: '2026-12-24T23:46:01Z',
+        },
+      ],
+    };
+    expect(notListed(['k3s', 'mcr.microsoft.com/playwright'], scan)).toEqual([]);
+    for (const name of ['k3s', 'mcr.microsoft.com/playwright'])
+      expect(unlisted({ moves: [name] }, scan)).toBeUndefined();
+    // The release waited for is the one listed, or of another kind than it, or not said: the listed move is not it.
+    const wait = (to?: string) => ({ ...scan, waiting: [{ name: 'k3s', why: 'content', ...(to ? { to } : {}) }] });
+    for (const to of ['k3s v1.37.3+k3s1', 'image v1.37.4', undefined])
+      expect(notListed(['k3s'], wait(to)), String(to)).toEqual(['k3s']);
+    expect(unlisted({ moves: ['k3s'] }, wait())).toBe('the scan lists k3s while its content waits its days');
+  });
   it("gives a forgery's failure in the error's own words, never the stack", () => {
     const died = [
       'file:///work/bin/forge.ts:663',

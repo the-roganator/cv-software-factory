@@ -21,6 +21,7 @@ import { APP, REVIEW_APP } from '../core/catalogue.ts';
 import { appCommit } from './app-commit.ts';
 import { deployPinTitle, exactPinWait } from './decide.ts';
 import { SKILL } from './paths.ts';
+import { until } from './until.ts';
 
 const [copy, clone, built] = process.argv.slice(2);
 if (copy !== APP || !clone || !/^[0-9a-f]{40}$/.test(built ?? ''))
@@ -41,7 +42,6 @@ if (APP_ID !== '5774780' || APP_ENV.SCRATCH_APP_SLUG !== 'the-roganator-scratch-
 
 const sh = (cmd: string, args: string[]) =>
   execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
-const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const say = (words: string) => console.error(`deploy-pin: ${words}`);
 
 interface Pull {
@@ -88,19 +88,6 @@ async function appToken(): Promise<string> {
     permissions: { contents: 'write', pull_requests: 'write', issues: 'write' },
   });
   return minted.token;
-}
-
-/** Asks `ask` every 15 seconds until it answers, for at most `minutes`; why not, at the end. */
-async function until<T>(minutes: number, what: string, ask: () => Promise<T | string>): Promise<T> {
-  const end = Date.now() + minutes * 60_000;
-  let why = '';
-  while (Date.now() < end) {
-    const answer = await ask();
-    if (typeof answer !== 'string') return answer;
-    why = answer;
-    await sleep(15_000);
-  }
-  throw new Error(`${what} within ${minutes} minutes: ${why}`);
 }
 
 const token = await appToken();
@@ -154,7 +141,7 @@ await until(20, "the review gate's exact pin", async () => {
     head,
   );
   if (why && /rule is held/.test(why)) throw new Error(`the gate holds #${pull.number}: ${why}`);
-  return why ?? true;
+  return why ? { wait: why } : { done: true };
 });
 say(`#${pull.number} passed by the gate as an exact pin`);
 
@@ -162,9 +149,9 @@ say(`#${pull.number} passed by the gate as an exact pin`);
 sh('gh', ['pr', 'merge', String(pull.number), '-R', APP, '--squash', '--auto']);
 const merged = await until(45, `#${pull.number} merged`, async () => {
   const view = JSON.parse(sh('gh', ['pr', 'view', String(pull.number), '-R', APP, '--json', 'state,mergeCommit']));
-  if (view.state === 'MERGED' && view.mergeCommit?.oid) return view.mergeCommit.oid as string;
+  if (view.state === 'MERGED' && view.mergeCommit?.oid) return { done: view.mergeCommit.oid as string };
   if (view.state === 'CLOSED') throw new Error(`#${pull.number} was closed unmerged`);
-  return `it is ${view.state}`;
+  return { wait: `it is ${view.state}` };
 });
 say(`#${pull.number} merged as ${merged.slice(0, 7)}`);
 console.log(merged);

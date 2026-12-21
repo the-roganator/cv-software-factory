@@ -5,7 +5,15 @@
  */
 import { describe, expect, it } from 'vitest';
 import { APP, APP_BOT, RUNTIME, TESTS, type Test } from './catalogue.ts';
-import { deployHeldFault, HELD_HOLD_MS, HELD_WORD_MS, heldCommands, heldNext, heldTook } from './deploy-held.ts';
+import {
+  deployHeldFault,
+  HELD_HOLD_MS,
+  HELD_TOUCH,
+  HELD_WORD_MS,
+  heldCommands,
+  heldNext,
+  heldTook,
+} from './deploy-held.ts';
 import type { Move, Pull, State } from './state.ts';
 import { verdict } from './verdict.ts';
 
@@ -113,8 +121,13 @@ describe("W6's staging", () => {
       ['./level.sh', 'supervised'],
     ]);
     expect(heldCommands({ act: 'queue-move', number: 7, head: MOVE })).toEqual([
-      ['gh', 'pr', 'merge', '7', '-R', APP, '--squash', '--match-head-commit', MOVE],
+      ['gh', 'pr', 'merge', '7', '-R', APP, '--squash', '--auto', '--match-head-commit', MOVE],
     ]);
+    // What that queue leaves on the move's timeline is the run's own, and nothing else a person does.
+    for (const touch of ['added_to_merge_queue by the-roganator', 'auto_squash_enabled by the-roganator'])
+      expect(touch).toMatch(HELD_TOUCH);
+    for (const touch of ['labeled by the-roganator', 'removed_from_merge_queue by the-roganator'])
+      expect(touch).not.toMatch(HELD_TOUCH);
     expect(heldCommands({ act: 'run-supervised' })).toEqual([['./stop.sh', 'running']]);
     expect(heldCommands({ act: 'stop-guarded' })).toEqual([
       ['./stop.sh', 'stopped'],

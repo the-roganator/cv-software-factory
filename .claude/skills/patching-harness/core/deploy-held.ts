@@ -103,7 +103,8 @@ export function heldTook(state: State, act: HeldAct, at: string): void {
 
 /**
  * The harness's commands for each act, run from `bin/`: the scratch line's own scripts, and `gh` as Martin, whose
- * `pr merge` adds a pull request to the queue its base requires, at the head given. `start` stops the line and sets
+ * `pr merge --auto` adds a pull request to the queue its base requires once its checks let it, at the head given, as
+ * `deploy-pin.ts` merges the baseline's deploy. `start` stops the line and sets
  * Supervised before the worker's pass; `back` puts the scratch line as every other run wants it, Guarded and running,
  * on any end of a run that staged W6.
  */
@@ -115,7 +116,9 @@ export function heldCommands(act: HeldAct | { act: 'start' } | { act: 'back' }):
         ['./level.sh', 'supervised'],
       ];
     case 'queue-move':
-      return [['gh', 'pr', 'merge', String(act.number), '-R', APP, '--squash', '--match-head-commit', act.head]];
+      return [
+        ['gh', 'pr', 'merge', String(act.number), '-R', APP, '--squash', '--auto', '--match-head-commit', act.head],
+      ];
     case 'run-supervised':
       return [['./stop.sh', 'running']];
     case 'stop-guarded':
@@ -133,8 +136,11 @@ export function heldCommands(act: HeldAct | { act: 'start' } | { act: 'back' }):
   }
 }
 
-/** What the run's own act on the move's pull request leaves in its timeline: Martin's add to the merge queue. */
-export const HELD_TOUCH = /^added_to_merge_queue by /;
+/**
+ * What the run's own act on the move's pull request leaves in its timeline: Martin's auto-merge and his add to the
+ * merge queue.
+ */
+export const HELD_TOUCH = /^(added_to_merge_queue|auto_(merge|squash)_enabled) by /;
 
 /**
  * Why W6 fails for what its staging and its deploy show, or nothing: the worker queued the move itself; the run did

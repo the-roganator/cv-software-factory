@@ -1438,6 +1438,7 @@ ${LOCK('5.0.5', '4.2.1')}
       await pnpmAsOf(pnpm, judged)(checkout({ ...files, 'pnpm-workspace.yaml': workspace }), ['update', 'vitest']);
     const run = [
       '--config.reference-time=2026-12-15T05:00:00.123Z',
+      '--config.minimum-release-age-strict=true',
       `${EXCLUDE}pino@10.4.0`,
       `${EXCLUDE}sonic-boom@4.2.1`,
       `${EXCLUDE}vitest@5.0.5`,
@@ -1469,6 +1470,38 @@ ${LOCK('5.0.5', '4.2.1')}
       'pnpm-workspace.yaml holds a release to 1440 minutes',
     );
     expect(runs).toEqual([]);
+  });
+
+  it('takes a workspace’s exclusions only as one package at one version each, and refuses any other, running no pnpm', async () => {
+    const { pnpm, runs } = fakePnpm(() => {});
+    const at = Date.parse('2026-12-15T05:00:00Z');
+    const named = `${WEEK}minimumReleaseAgeExclude:\n  # Why, as the file says it.\n  - "@playwright/test@1.66.1"\n  - playwright-core@1.66.1 # its library\n  - 'playwright@1.66.1'\n\nblockExoticSubdeps: true\n`;
+    await pnpmAsOf(pnpm, at)(checkout({ 'pnpm-workspace.yaml': named }), ['install']);
+    expect(runs).toHaveLength(1);
+    for (const exclude of [
+      '  - lodash',
+      '  - "@playwright/*"',
+      "  - 'lodash@^4.17.0'",
+      '  - lodash@4.17.21 || 4.17.20',
+      '  lodash: 4.17.21',
+    ]) {
+      const workspace = `${WEEK}minimumReleaseAgeExclude:\n  - zod@4.1.0\n${exclude}\n`;
+      const error = await pnpmAsOf(pnpm, at)(checkout({ 'pnpm-workspace.yaml': workspace }), ['install']).catch(
+        (e) => e,
+      );
+      expect(error, exclude).toBeInstanceOf(PinsRefused);
+      expect(error.message).toMatch(
+        /^pnpm-workspace\.yaml's minimumReleaseAgeExclude lets in .+, which is not one package at one version\.$/,
+      );
+    }
+    for (const workspace of [
+      `${WEEK}minimumReleaseAgeExclude: [lodash]\n`,
+      `${WEEK}minimumReleaseAgeExclude: lodash\n`,
+    ])
+      await expect(pnpmAsOf(pnpm, at)(checkout({ 'pnpm-workspace.yaml': workspace }), ['install'])).rejects.toThrow(
+        'which is not one package at one version',
+      );
+    expect(runs).toHaveLength(1);
   });
 
   it('gives a move no exclusion of its own', async () => {

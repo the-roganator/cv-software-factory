@@ -639,9 +639,35 @@ export function pnpmAge(workspace: string): number {
 }
 
 /**
- * pnpm, as of the scan's time (`asOf`, never ahead of now), under the checkout's own `minimumReleaseAge`: under
- * `waitDays` is refused. What the lockfile holds is let in (`lockedEntries`): an entry merged after the scan may be
- * younger. pnpm's other checks stand. The same lockfile and time give the same command line, so the gate makes the move
+ * Refuses a workspace's `minimumReleaseAgeExclude` that lets in more than one package at one version an entry: a name
+ * alone, a pattern or a range would let in every young release it matches. Each entry is a line of its block list.
+ */
+export function refuseWideExclusions(workspace: string): void {
+  const wide = (what: string) =>
+    new PinsRefused(
+      `pnpm-workspace.yaml's minimumReleaseAgeExclude lets in ${what}, which is not one package at one version.`,
+      'other',
+    );
+  let block = false;
+  for (const line of workspace.split('\n')) {
+    const text = line.replace(/\s+#.*$|^\s*#.*$/, '').trimEnd();
+    if (/^\S/.test(line)) {
+      block = /^minimumReleaseAgeExclude\s*:/.test(text);
+      const inline = text.replace(/^minimumReleaseAgeExclude\s*:\s*/, '');
+      if (block && inline) throw wide(inline);
+      continue;
+    }
+    if (!block || !text.trim()) continue;
+    const entry = /^\s+-\s+(?:"([^"]*)"|'([^']*)'|([^"'\s][^"']*))$/.exec(text);
+    const key = entry?.slice(1).find((each) => each !== undefined);
+    if (key === undefined || !LOCKED.test(key)) throw wide(JSON.stringify(key ?? text.trim()));
+  }
+}
+
+/**
+ * pnpm, as of the scan's time (`asOf`, never ahead of now), under the checkout's own `minimumReleaseAge`, strictly: under
+ * `waitDays` is refused, and so is an exclusion wider than one release (`refuseWideExclusions`). What the lockfile
+ * holds is let in (`lockedEntries`): an entry merged after the scan may be younger. pnpm's other checks stand. The same lockfile and time give the same command line, so the gate makes the move
  * again exactly (scripts/derive.ts).
  */
 export function pnpmAsOf(pnpm: Pnpm, asOf: number): Pnpm {
@@ -651,14 +677,18 @@ export function pnpmAsOf(pnpm: Pnpm, asOf: number): Pnpm {
         if (error.code === 'ENOENT') return '';
         throw error;
       });
-    const age = pnpmAge(await read('pnpm-workspace.yaml'));
+    const workspace = await read('pnpm-workspace.yaml');
+    const age = pnpmAge(workspace);
     if (!(age >= waitDays * 24 * 60))
       throw new PinsRefused(
         `pnpm-workspace.yaml holds a release to ${age} minutes, fewer than the ${waitDays} days every move waits.`,
         'other',
       );
+    refuseWideExclusions(workspace);
     await pnpm(dir, [
       `--config.reference-time=${new Date(Math.min(asOf, Date.now())).toISOString()}`,
+      // Where a range admits no release old enough, pnpm fails rather than take a younger one.
+      '--config.minimum-release-age-strict=true',
       ...lockedEntries(await read('pnpm-lock.yaml')).map((entry) => `${EXCLUDE}${entry}`),
       ...args,
     ]);

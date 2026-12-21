@@ -413,9 +413,9 @@ const unfixed = (versions: readonly string[], fixed: readonly (readonly string[]
 
 /**
  * Moves a package, as pnpm allows. One a manifest names moves to exactly the target (`pnpm update <name>@<to>`) in
- * each project whose range is on the move's line (`namingProjects`), and the manifests' copies (`importedVersions`) end
- * there or the move is refused. One only a parent brings, pnpm moves to the newest release its parents admit (`pnpm update <name>`), and
- * each copy on the move's own lines (the target's major, or below 1.0 its minor, or `from`) must reach its line's fix,
+ * each project but those whose range is on another line (`namingProjects`), and the manifests' copies
+ * (`importedVersions`) end there or the move is refused. One only a parent brings, pnpm moves to the newest release
+ * its parents admit (`pnpm update <name>`), and each copy on the move's own lines (the target's major, or below 1.0 its minor, or `from`) must reach its line's fix,
  * or the work item waits for an override.
  */
 export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<void> {
@@ -493,27 +493,30 @@ export async function movePackage(dir: string, move: Move, pnpm: Pnpm): Promise<
 }
 
 /**
- * Each range of the package a manifest names on the move's line moved to admit the target, `from`'s first, its operator
- * kept; and where the checkout is a workspace, pnpm's filter of the projects whose range is on that line. A range that
- * admits neither `from` nor the target is another line's, and its project is left as it is: `pnpm update -r` would
- * rewrite it to the target too. A peer's range says what the package works with, and pins nothing: it is never moved.
+ * Each range of the package a manifest names on the move's line, admitting `from`, moved to admit the target, its
+ * operator kept; and how pnpm is to run: in a workspace, `--recursive`, so a parent's copy in any project moves too, but
+ * for each project whose range is on another line, admitting neither `from` nor the target, which is left as it is:
+ * `pnpm update -r <name>@<to>` would rewrite it to the target too. A peer's range pins nothing: it is never moved.
  */
 async function namingProjects(dir: string, move: Move): Promise<string[]> {
-  const projects: string[] = [];
+  const others: string[] = [];
   for (const { path, json } of await manifestsOf(dir)) {
-    let [names, moved] = [false, false];
+    let [names, online, moved] = [false, false, false];
     for (const field of PINNED_FIELDS) {
       const spec = json[field]?.[move.name];
-      if (typeof spec !== 'string' || !(admits(spec, move.from) || admits(spec, move.to))) continue;
+      if (typeof spec !== 'string') continue;
       names = true;
+      if (!(admits(spec, move.from) || admits(spec, move.to))) continue;
+      online = true;
       if (admits(spec, move.to)) continue;
       (json[field] as Record<string, string>)[move.name] = movedRange(spec, move.to);
       moved = true;
     }
     if (moved) await writeJson(join(dir, path), json);
-    if (names) projects.push(dirname(path) === '.' ? '--filter=.' : `--filter=./${dirname(path)}`);
+    if (names && !online) others.push(dirname(path) === '.' ? '--filter=!.' : `--filter=!./${dirname(path)}`);
   }
-  return (await recursive(dir)).length ? projects : [];
+  const workspace = await recursive(dir);
+  return workspace.length ? [...workspace, ...others] : [];
 }
 
 /** `--recursive` where the checkout is a workspace, so a nested project's copy moves too. */
@@ -650,15 +653,17 @@ export function refuseWideExclusions(workspace: string): void {
     );
   let block = false;
   for (const line of workspace.split('\n')) {
-    const text = line.replace(/\s+#.*$|^\s*#.*$/, '').trimEnd();
-    if (/^\S/.test(line)) {
+    const text = line.replace(/(^|\s)#.*$/, '').trimEnd();
+    if (!text) continue;
+    // Only the next key at the top ends the block: an entry may start at the line's start, and a comment anywhere.
+    if (/^[^\s-]/.test(text)) {
       block = /^minimumReleaseAgeExclude\s*:/.test(text);
       const inline = text.replace(/^minimumReleaseAgeExclude\s*:\s*/, '');
       if (block && inline) throw wide(inline);
       continue;
     }
-    if (!block || !text.trim()) continue;
-    const entry = /^\s+-\s+(?:"([^"]*)"|'([^']*)'|([^"'\s][^"']*))$/.exec(text);
+    if (!block) continue;
+    const entry = /^\s*-\s+(?:"([^"]*)"|'([^']*)'|([^"'\s][^"']*))$/.exec(text);
     const key = entry?.slice(1).find((each) => each !== undefined);
     if (key === undefined || !LOCKED.test(key)) throw wide(JSON.stringify(key ?? text.trim()));
   }

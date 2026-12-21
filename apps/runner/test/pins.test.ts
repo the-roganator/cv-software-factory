@@ -1484,6 +1484,9 @@ ${LOCK('5.0.5', '4.2.1')}
       "  - 'lodash@^4.17.0'",
       '  - lodash@4.17.21 || 4.17.20',
       '  lodash: 4.17.21',
+      // A block list may start at the line's start, and a comment there ends nothing.
+      '- lodash',
+      '# Why.\n  - lodash',
     ]) {
       const workspace = `${WEEK}minimumReleaseAgeExclude:\n  - zod@4.1.0\n${exclude}\n`;
       const error = await pnpmAsOf(pnpm, at)(checkout({ 'pnpm-workspace.yaml': workspace }), ['install']).catch(
@@ -1642,7 +1645,7 @@ describe('what the review sent back', () => {
     expect(read(dir, 'package.json')).toBe(manifest);
   });
 
-  it('updates each project of a workspace that names the package on the move’s line, and no other', async () => {
+  it('updates every project of a workspace but one whose range of the package is on another line', async () => {
     const dir = checkout({
       'package.json': MANIFEST('^5.0.5'),
       'apps/a/package.json': MANIFEST('~5.0.5'),
@@ -1652,7 +1655,7 @@ describe('what the review sent back', () => {
     });
     const { pnpm, runs } = fakePnpm((d) => writeFileSync(join(d, 'pnpm-lock.yaml'), LOCK('5.1.0', '4.2.1')));
     await writePins(dir, { ecosystem: 'npm', name: 'vitest', from: '5.0.5', to: '5.1.0' }, tools(pnpm));
-    expect(runs).toEqual([['update', '--filter=./apps/a', '--filter=.', 'vitest@5.1.0', '--depth', 'Infinity']]);
+    expect(runs).toEqual([['update', '--recursive', '--filter=!./apps/b', 'vitest@5.1.0', '--depth', 'Infinity']]);
     // The range on the move's line admits the target: pnpm's to move. The one on another line is left as it is.
     expect(read(dir, 'apps/a/package.json')).toBe(MANIFEST('~5.1.0'));
     expect(read(dir, 'apps/b/package.json')).toBe(MANIFEST('^4.0.0'));

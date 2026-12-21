@@ -231,6 +231,25 @@ describe('a package’s move, made by pnpm itself', { timeout: 120_000 }, () => 
     expect(lockedIn(dir)).toEqual(['1.0.1', '2.0.0']);
   });
 
+  it('moves the root’s copy and a parent’s in another project, and leaves the project on another line', async () => {
+    const dir = await checkout(
+      {
+        'pnpm-workspace.yaml': 'packages:\n  - apps/*\n',
+        'package.json': manifest('root', { 'demo-pkg': '1.0.0' }),
+        'apps/a/package.json': manifest('a', { 'demo-parent': '^1.0.0' }),
+        'apps/b/package.json': manifest('b', { 'demo-pkg': '^2.0.0' }),
+      },
+      15,
+    );
+    expect(lockedIn(dir)).toEqual(['1.0.0', '2.0.0']);
+    await movePackage(dir, update('1.0.1'), pnpm());
+    expect(rangeIn(dir)).toBe('1.0.1');
+    expect(rangeIn(dir, 'apps/b/package.json')).toBe('^2.0.0');
+    // The parent's copy in apps/a moved past 1.0.0 with the root's, and apps/b's is where it was.
+    expect(lockedIn(dir)).not.toContain('1.0.0');
+    expect(lockedIn(dir)).toContain('2.0.0');
+  });
+
   it('makes a move across a major by the same command: the range to the target, and no younger release of that major', async () => {
     const dir = await checkout({ 'package.json': manifest('shop', { 'demo-pkg': '^1.0.0' }) });
     await movePackage(dir, update('2.0.0'), pnpm());

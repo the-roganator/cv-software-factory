@@ -270,4 +270,31 @@ describe("the day's moves", () => {
     expect(view(DAY).rows).toEqual(DAY.rows);
     expect((view(DAY) as typeof DAY).repositories[1]).toEqual(DAY.repositories[1]);
   });
+
+  it('never shows that a lockfile’s pin waits, as `moves.json` does not', () => {
+    const [factory, app] = DAY.repositories;
+    const [image] = factory.waiting;
+    const lockfile = {
+      name: 'a package in `pnpm-lock.yaml`',
+      pins: [{ file: 'pnpm-lock.yaml', line: 1 }],
+      from: '',
+      lockfile: true,
+      why: 'content',
+      until: '2026-10-08T00:00:00Z',
+      clears: { critical: 1, high: 0, medium: 0, low: 0, unknown: 0 },
+      deadline: '2026-10-08T00:00:00Z',
+    };
+    const day = { ...DAY, repositories: [{ ...factory, waiting: [image, lockfile] }, app] };
+    expect(schema.parse(day).repositories[0]?.waiting).toHaveLength(2);
+    // Its counts, its day and its deadline would say a vulnerable package waits, and when it moves.
+    const shown = view(day) as typeof DAY;
+    expect(shown.repositories[0].waiting).toEqual([image]);
+    expect(schema.safeParse(shown).success).toBe(true);
+    expect(view(shown)).toEqual(shown);
+    // Only a lockfile's is marked, and only as one.
+    expect(
+      schema.safeParse({ ...day, repositories: [{ ...factory, waiting: [{ ...image, lockfile: false }] }, app] })
+        .success,
+    ).toBe(false);
+  });
 });

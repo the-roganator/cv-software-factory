@@ -7,7 +7,7 @@ import { listenLocal } from '@software-factory/testing';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type Database, freshDatabase } from '../../../../packages/store/test/database.ts';
-import type { Moves, ReadMove } from '../../src/github/scanning.ts';
+import type { Moves, ReadMove, ReadWaiting } from '../../src/github/scanning.ts';
 import { GitHubWorker, GitHubWorkerError } from '../../src/github/worker-client.ts';
 import { dayOf, type PatchPull, sameDay } from '../../src/patching/day.ts';
 import { runningContainers } from '../../src/patching/running.ts';
@@ -780,6 +780,36 @@ describe('the day, made from the reads', () => {
     expect(JSON.stringify(view)).not.toContain(lockfile.withheld?.package);
     // A move that is a fix one day and merely behind the next is another day.
     expect(sameDay(day, dayOf(read(), 0, [], at))).toBe(false);
+  });
+
+  it('holds a lockfile’s pin that waits for Martin, marked, and leaves it out of the public view', () => {
+    const moves = factoryMoves();
+    const [image] = moves.waiting as [ReadWaiting];
+    const lockfile: ReadWaiting = {
+      ...image,
+      index: 2,
+      name: 'a package in `pnpm-lock.yaml`',
+      pins: [{ file: 'pnpm-lock.yaml', line: 1 }],
+      from: '',
+      lockfile: true,
+      mark: 'lockfile-mark',
+      withheld: {
+        package: 'example-parser',
+        from: '1.2.0',
+        to: '1.2.1',
+        pins: [{ file: 'pnpm-lock.yaml', line: 120 }],
+      },
+    };
+    const day = dayOf(read({ ...moves, waiting: [image, lockfile] }), 0, [], at);
+    const parsed = PAYLOADS['patching.read'].parse(day).repositories.find((each) => each.repository === FACTORY);
+    expect(parsed?.waiting.map((wait) => wait.lockfile)).toEqual([undefined, true]);
+    const view = publicView('patching.read', {
+      summary: 's',
+      payload: PAYLOADS['patching.read'].parse(day),
+      artifacts: [],
+    });
+    const shown = view.payload.repositories.find((each) => each.repository === FACTORY);
+    expect(shown?.waiting.map((wait) => wait.name)).toEqual([image.name]);
   });
 
   it('is the same day whatever copies of a row run: a Deployment scaled appends nothing', () => {

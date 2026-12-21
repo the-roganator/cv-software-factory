@@ -172,7 +172,8 @@ export const PUBLIC_VIEWS = {
   // redactor.
   'improvement.requested': redacted,
   // The day's moves are public, as the scan's log is, but a lockfile's move's package, which its alerts name and the
-  // log does not.
+  // log does not; and that a lockfile's pin waits, whose counts and day would say a vulnerable package waits and when
+  // it moves, as `moves.json` leaves it out.
   'patching.read': ({ payload, ...event }) =>
     redacted({
       ...event,
@@ -181,6 +182,7 @@ export const PUBLIC_VIEWS = {
         repositories: payload.repositories.map((day) => ({
           ...day,
           moves: day.moves.map(({ package: _withheld, ...move }) => move),
+          waiting: day.waiting.filter((wait) => !wait.lockfile),
           pulls: day.pulls.map(publicPull),
         })),
       },

@@ -73,12 +73,13 @@ function dayMove(move: ReadMove): DayMove {
   };
 }
 
-/** A pin that waits, as the day holds it: what `moves.json` says of it, without its findings or its place there. */
+/** A pin that waits, as the day holds it: what the state says of it, without its findings or its place there. */
 function dayWaiting(wait: ReadWaiting): DayWaiting {
   return {
     name: wait.name,
     pins: wait.pins.slice(0, MOST_PINS),
     from: wait.from,
+    ...(wait.lockfile ? { lockfile: true as const } : {}),
     why: wait.why,
     ...(wait.to === undefined ? {} : { to: wait.to }),
     ...(wait.until === undefined ? {} : { until: wait.until }),

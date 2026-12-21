@@ -39,7 +39,7 @@ A check the gate could not make is no judgement. When GitHub, GHCR or Sigstore d
 
 - **The gate** reads the diff, CODEOWNERS on `main`, Martin's reviews, the pull request's label events, test integrity's run, the caller's `AUTONOMY` variable, and, through its `move` job, the day the daily scan of `main` sealed ([a move](#a-move)). Test integrity writes its notice of what it judged at the factory's commit the app's gates are pinned to, so the app moves that pin to one that writes it no later than it moves its pin of `review.yml` to one that reads it; otherwise every App pull request there is held, its run saying nothing of what it judged. It cannot read the factory's store, and merges nothing: a pull request merges only once someone adds it to the merge queue.
 - **The line** reads the store's autonomy level (Martin's control), the gate's verdict from the review App's own `review` check on the pull request's current head, whether the pull request conflicts with main, and the merge queue's word on what it added. It adds the app's deploy pull request to the queue only as an exact pin, and its own pull request only when the gate's rule is one the level allows, and the head is the one its own gates and reviewer passed; never an improvement, a release, a red-team branch or a work item whose spec was tagged `out-of-scope`; nor Dependabot's exact pin of the factory's workflows, which the worker's door refuses to every worker that asks. So the stricter of the two always wins: a fault in the line cannot merge what the gate fails, and the gate alone merges nothing.
-- **The GitHub worker** reads the same two controls from the store, and whether Martin has the line stopped, before it adds a move or Dependabot's exact pin of the factory's workflows, and the gate's verdict as the line does ([the worker's part](#the-workers-part)).
+- **The GitHub worker** reads the same two controls from the store, and whether Martin has the line stopped, before it adds a move, the app's deploy of moves alone or Dependabot's exact pin of the factory's workflows, and the gate's verdict as the line does ([the worker's part](#the-workers-part)).
 
 ## The line's part
 
@@ -49,7 +49,7 @@ A check the gate could not make is no judgement. When GitHub, GHCR or Sigstore d
 | Guarded | `low-risk`, `exact-pin`, `move`, `martin-approved-head` |
 | Lights-out | Guarded's, `major` and `lights-out` |
 
-The line adds the app's deploy pull request, which the App opens and every fix waits for at Release, to the queue the same way, once its checks have passed: only when the gate passed its head as `exact-pin`, at Guarded or Lights-out, once for each head. Otherwise it waits for Martin, and the line records why ([the line adds it to the queue](RELEASE-AND-VERIFY.md#the-line-adds-it-to-the-queue)). The factory's own local deploy pull request the GitHub worker adds to the queue at every level, whatever the switch says, once the gate passed its head as `exact-pin`; the pin watch's pull requests it adds by this table, once the gate passed the head as `move` or `major` and every required check is green, and Dependabot's exact pin of the factory's workflows, in the app's repository, the same way ([below](#the-workers-part)).
+The line adds the app's deploy pull request, which the App opens and every fix waits for at Release, to the queue the same way, once its checks have passed: only when the gate passed its head as `exact-pin`, at Guarded or Lights-out, once for each head. Otherwise it waits for Martin, and the line records why ([the line adds it to the queue](RELEASE-AND-VERIFY.md#the-line-adds-it-to-the-queue)). The factory's own local deploy pull request the GitHub worker adds to the queue at every level, whatever the switch says, once the gate passed its head as `exact-pin`; the app's, when it deploys only the App's moves, by this table as an exact pin, the line's stop holding it as it holds a move; the pin watch's pull requests it adds by this table, once the gate passed the head as `move` or `major` and every required check is green, and Dependabot's exact pin of the factory's workflows, in the app's repository, the same way ([below](#the-workers-part)).
 
 Anything else is held in Needs you, as a `merge` hold naming the gate's rule, its tags with what gave each, its words, and why the line does not merge it; where Martin's approval of the head on GitHub would send it to the queue, the hold says so. Only a pull request the gate refused (`held`) is recorded as a refusal, `review-gate`, once for each head, signed by the GitHub worker. A merge held because the level does not allow it is his ordinary merge.
 
@@ -111,6 +111,11 @@ It adds the pin watch's pull requests ([the pins](GITHUB-WORKER.md#pins)), in bo
 - the autonomy level, read from the store just before the enqueue, queues that rule ([the table](#the-lines-part)): a `move` at Guarded or Lights-out, a `major` at Lights-out alone. Controls the worker cannot read are Supervised;
 - the line is not stopped: while Martin has it stopped, or has not started it, the worker queues no move. A stop it cannot read is a stop.
 
+It adds the app's local deploy pull request on the deploy pull request's terms, with these beside them:
+
+- every commit it deploys, from the one the app runs now to the one it would run, is the merge of a move of the App's that the gate passed as `move` or `major` at its head, or a deploy the watch made, and one at least is a move. Any other deploy carries work the line or Martin merged, and is [the line's](#the-lines-part) to add;
+- the autonomy level queues an exact pin: Guarded or Lights-out, and the line is not stopped, read as for a move.
+
 The gate does not refuse a `major`, so the worker's reading of the level is what keeps one from the queue below Lights-out ([ADR 0027](../architecture/adr/0027-what-merges-without-the-owner.md) says what is accepted). A move the stop or the level holds waits with nothing in Needs you: the worker logs why, and a major's description says it waits for Martin and what to do. A failure that may pass (the head moved, a rate limit, an outage) is tried again on the next pass, up to five times; a refusal is kept and signed as the worker's others are, and leaves the head for Martin.
 
 **When the queue takes a head out.** The worker adds a head again when the queue itself took it out (a check failed on the queue's commit, a pull request below it changed, a conflict), three times in all (`QUEUE_TRIES`, `github/merging.ts`), then says so in a comment and leaves the head to Martin. A head a person took out stays out, by GitHub's record of the removal, and the worker says so once; a new head starts again.
@@ -125,7 +130,7 @@ In the app's repository it adds one pull request the App did not open ([the work
 
 The enqueue is all the worker does to that pull request: it writes nothing to Dependabot's branch and says nothing on it. The App needs no `workflows` permission for it, and has none.
 
-In a dry run the watches write nothing to GitHub, so the worker adds no enqueue. The app's deploy pull request stays the line's, and a release and anything else Martin's: Dependabot's every other pull request waits for him, or is closed by the worker once `main` has every change it makes ([Dependabot's duplicates](GITHUB-WORKER.md#dependabots-duplicates)).
+In a dry run the watches write nothing to GitHub, so the worker adds no enqueue. The app's deploy pull request is then the line's, and a release and anything else Martin's: Dependabot's every other pull request waits for him, or is closed by the worker once `main` has every change it makes ([Dependabot's duplicates](GITHUB-WORKER.md#dependabots-duplicates)).
 
 ## The verdict
 

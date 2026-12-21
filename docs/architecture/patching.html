@@ -200,9 +200,11 @@ const STEPS = [
 <tr><th>New versions</th><td>Each publisher's own list: npm, the image registry, the chart's index, the tool's releases.</td></tr>
 <tr><th>Images</th><td>Ours are built and signed on <code>main</code>. Anyone else's is pinned by digest: a tag can be moved, a digest cannot.</td></tr>
 </table>
-<p>A fix is a move only once it can be installed and is <b>better than the pin</b>, by what it leaves, worst first. It waits by what it clears: <b>1 day</b> for a Critical, <b>3</b> for a High, <b>7</b> for anything else, <b>14</b> across a major that clears no Critical. Then a clock starts: <b>2 days</b> for a Critical, <b>7</b> High, <b>30</b> Medium, <b>90</b> Low. A missed deadline fails the scan. A fix that waits is listed as <b>waiting</b>, with why, so nothing reads it as fixed.</p>
-<p>The pin watch opens <b>one pull request for the day's moves at each set of files</b>, a major and routine updates apart, changing the pins and nothing else. A lockfile's or a tool's move is made in the scan's own run, and the watch commits what it made. A move no pull request of the App's may make becomes an issue instead (step 4).</p>
-<p>Dependabot still opens its own. Once <code>main</code> has every line one adds, the worker closes it with one comment, if Dependabot has not.</p>
+<p>Each pin has <b>one target</b>: the newest release on its own major that has <b>waited seven days</b>, and the next major once its own has nothing newer. Every release waits the same, whatever it clears, dated by something its publisher cannot write; pnpm and mise are set to the same seven days, so the wait holds everyone.</p>
+<p>A finding changes how urgent a move is, never its target or its wait. It puts the move first, with a deadline counted from when its fix has waited, or from when it was found if later: <b>2 days</b> for a Critical, <b>7</b> High, <b>30</b> Medium, <b>90</b> Low. A missed deadline fails the scan. A Critical's fix inside its seven days is an issue the day it is found, naming the day the App will move to it.</p>
+<p><b>Never to a worse release.</b> A target that clears none of a pin's findings is still moved to, as a routine update, where it is no worse than the pin. Where it is worse, the pin is listed as <b>waiting</b>, with why, so nothing reads it as fixed.</p>
+<p>The scan's own run makes each move, and the pin watch opens <b>at most two pull requests for a file</b>, changing the pins and nothing else: what merges by itself (its fixes, or on a day with none the App can make, its routine updates), and what waits for Martin. A move no pull request of the App's may make becomes an issue instead (step 4).</p>
+<p>Dependabot is a second look: it proposes what the scan does not list, the actions and the dev container. Once <code>main</code> has every line one of its pull requests adds, the worker closes it with one comment, if Dependabot has not.</p>
 <details><summary>In the docs</summary><p><a href="${DOCS}/SECURITY-SCANNING.md">The scan</a>, its <a href="${DOCS}/SECURITY-SCANNING.md#moves">moves</a> and <a href="${DOCS}/SECURITY-SCANNING.md#exceptions">exceptions</a>; <a href="${DOCS}/SUPPLY-CHAIN.md">signing</a>; <a href="adr/0013-vulnerabilities-found-everywhere-fixed-by-a-deadline.md">ADR 0013</a>.</p></details>`,
   },
   {
@@ -240,8 +242,8 @@ const STEPS = [
 <ul>
 <li>The worker queues <b>only the commit it wrote itself</b>. A matching name or label is not enough.</li>
 <li><b>Also held:</b> anything at Supervised or while the line is stopped; a pull request Martin asked changes of, at every head; a head he took out of the queue; anything while the scan was judged more than 36 hours ago; a head whose required checks failed three times, which is tried and stopped.</li>
-<li><b>An issue, not a pull request:</b> a workflow's pin, the agent SDK's fix that waits for his bench run, a line no longer built, a move the pin step refused, one he reverted on <code>main</code>, and one whose branch someone else's pull request stands on. k3s's move merges as any other, and his cluster's own command applies it.</li>
-<li>In <b>the app's repository</b> the line does the patching, by the same rule and the same level. The worker keeps an issue there for what the line takes no ticket for: a line no longer built, and the SDK's bench fix.</li>
+<li><b>An issue, not a pull request:</b> a workflow's pin, a line no longer built, a move the pin step refused, one he reverted on <code>main</code>, and one whose branch someone else's pull request stands on. k3s's move merges as any other, and his cluster's own command applies it.</li>
+<li>In <b>the app's repository</b> the App makes the moves the same way, by the same rule and the same level. The deploy that runs only its moves there is the worker's to queue too, at Guarded or Lights-out while the line runs; a deploy that carries the line's fixes is the line's.</li>
 <li><b>His phone</b> hears of a new fix for a High or a Critical, a deadline near or past, a move tried and stopped, and a sense or scan that has stopped, each once. A routine update that waits sends nothing.</li>
 </ul>
 <details><summary>In the docs</summary><p><a href="${DOCS}/PATCHING.md">Patching</a>; <a href="${DOCS}/GITHUB-WORKER.md">the GitHub worker</a>; <a href="adr/0027-what-merges-without-the-owner.md">ADR 0027</a>.</p></details>`,
@@ -283,7 +285,7 @@ const STEPS = [
 <li>The sense compares what runs with what was scanned.</li>
 <li>The rules themselves change only with Martin's approval.</li>
 </ol>
-<p><b>To stop one move:</b> ask for changes on its pull request, which holds it at every head; take its <code>pin</code> label off; take its head out of the queue, which holds that head; close it, and it is not opened again for the same edits; or revert it on <code>main</code>, and it is not made again until its target changes. <b>To stop them merging:</b> Supervised, or stop the line; the local deploy pin still merges. <b>To stop them opening:</b> unset <code>PIN_WATCH_ONLY</code>.</p>
+<p><b>To stop one move:</b> ask for changes on its pull request, which holds it at every head; take its <code>pin</code> label off; take its head out of the queue, which holds that head; close it, and it is not opened again for the same edits; or revert it on <code>main</code>, and it is not made again until its target changes. <b>To stop them merging:</b> Supervised, or stop the line; the factory's local deploy pin still merges. <b>To stop them opening:</b> unset <code>PIN_WATCH_ONLY</code>.</p>
 <details><summary>In the docs</summary><p><a href="${DOCS}/GUARDRAILS.md">Guardrails</a>; <a href="${DOCS}/PATCHING.md">patching</a>.</p></details>`,
   },
 ];

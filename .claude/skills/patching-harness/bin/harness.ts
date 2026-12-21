@@ -73,6 +73,8 @@ import {
   forgedOf,
   LIMIT_MIN,
   look,
+  majorsLook,
+  majorsToHold,
   majorToFollow,
   notTogether,
   readsWorkerLog,
@@ -1692,12 +1694,13 @@ async function run(state: State) {
   if (!has('--once')) {
     revertNow(state, repo, tests);
     majorNow(state, repo, tests);
+    await majorsNow(state, tests);
   }
   settle(state);
   state.clean = clean(state);
   // The worker the run restarted for test 27 took its log with it, and so did each sense it restarted for a day:
   // their error lines until then count as any do.
-  for (const before of [state.reverted?.before, state.senseBefore]) {
+  for (const before of [state.reverted?.before, state.senseBefore, state.majors?.before]) {
     if (!before) continue;
     state.clean.errors.push(...before.errors);
     state.clean.errorAt?.push(...before.errorAt);
@@ -1800,6 +1803,48 @@ function readReverted(state: State, repo: string, name: string) {
 function majorNow(state: State, repo: string, tests: Test[]) {
   const first = majorToFollow(state, tests);
   if (first) laterScan(state, repo, `for the major ${first.name} is to be followed by`);
+}
+
+/**
+ * Test 4's majors: once a scan after the merges lists each (`majorsToHold`), the GitHub worker is restarted, as its pin
+ * watch reads a scan as it starts and then once in `PIN_PASS_MS`, its error lines until then kept for the look at the
+ * cluster, and the run watches until the hold of each major's pull request is decided or broken, or the bound
+ * (`majorsLook`).
+ */
+async function majorsNow(state: State, tests: Test[]) {
+  const holding = majorsToHold(state, tests);
+  if (!holding.length) return;
+  state.majors ??= {};
+  const done = state.majors;
+  if (!done.restartedAt) {
+    const now = cluster();
+    const worker = { ...now, pods: now.pods.filter((p) => p.name.startsWith('factory/github-')) };
+    const since = new Date().toISOString();
+    done.before = errorLines(state, worker, state.scan1?.createdAt ?? state.resetAt ?? since);
+    kubectl(['-n', 'factory', 'rollout', 'restart', 'deployment/github']);
+    kubectl(['-n', 'factory', 'rollout', 'status', 'deployment/github', '--timeout=300s'], 320_000);
+    done.restartedAt = since;
+    say(
+      state,
+      `the majors of ${holding.map((t) => t.id).join(', ')} are listed: restarted the GitHub worker, whose pin watch reads the scan as it starts`,
+    );
+    save(state);
+  }
+  // Only the tests whose major is watched are read again: every other was read for the last time before this.
+  for (;;) {
+    await observe(state, holding);
+    let log = '';
+    try {
+      log = kubectl(['-n', 'factory', 'logs', 'deployment/github', `--since-time=${done.restartedAt}`], 300_000);
+    } catch {}
+    const looked = majorsLook(state, tests, { now: Date.now(), log });
+    for (const { id, head } of looked.held) say(state, `${id}'s major is held: decided at ${head.slice(0, 7)}`);
+    save(state);
+    if (looked.over) break;
+    sleep(POLL_MS);
+  }
+  done.watchedUntil = new Date().toISOString();
+  save(state);
 }
 
 /**

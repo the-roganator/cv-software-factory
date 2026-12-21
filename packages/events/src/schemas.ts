@@ -565,14 +565,15 @@ const patchPull = z
   .refine((p) => p.state === 'open' || (p.hold === undefined && p.queued === undefined), 'only an open one waits');
 
 /**
- * A pin whose fix exists and is no move today, as `moves.json`'s `waiting` gives it (moves.ts's `Waiting`): its
- * wait (`content`, with the target and when it comes due) or no release better than the pin (`no-better`).
- * Never a lockfile's.
+ * A pin whose fix exists and is no move today, as the scan's state gives it (moves.ts's `Waiting`): its wait
+ * (`content`, with the target and when it comes due) or no release better than the pin (`no-better`). A lockfile's
+ * is named by its file alone, and marked, for the public view to leave out, as `moves.json` does.
  */
 const patchingWaiting = z.strictObject({
   name: z.string().min(1).max(300),
   pins: z.array(filePin).max(MOST_PINS),
   from: z.string().max(200),
+  lockfile: z.literal(true).optional(),
   why: z.enum(V.WAITING_WHYS),
   to: z.string().max(400).optional(),
   until: timestamp.optional(),

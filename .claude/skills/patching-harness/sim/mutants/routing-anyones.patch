@@ -1,0 +1,29 @@
+Fault: the review gate's routing judges anyone's pull request by the rules for the App's, so Dependabot's move of the app's calls of the factory's workflows is held for its tags, as any change would be, and not for the commit it moves them to; and an untagged change of its in the app would pass.
+Tests: N8b, N8c
+Catches: N8b, N8c
+
+diff --git a/scripts/review-routing.ts b/scripts/review-routing.ts
+index 3a7cdd35..a4a6dc6b 100644
+--- a/scripts/review-routing.ts
++++ b/scripts/review-routing.ts
+@@ -1200,20 +1200,6 @@ export function route(facts: Facts): Decision {
+     }
+     if (pin && 'unchecked' in pin) return unchecked(pin.unchecked);
+   }
+-  if (!appOpened(pr)) {
+-    // Only the App's pull request is a move. A change that touches a call of the factory's workflows and is no exact
+-    // pin of them says why, as a change of digests that is no exact pin does: a check that could not be made, of one
+-    // that is not Dependabot's into main, is a reason too, as nothing would pass it.
+-    const calls =
+-      !workflows || 'moved' in workflows ? undefined : 'reason' in workflows ? workflows.reason : workflows.unchecked;
+-    // Dependabot proposes no package (.github/dependabot.yml): one of its npm branches is a security update, which a
+-    // move or a wait of the scan's should already name, and none that does means the scan missed something.
+-    const missed = dependabotOpened(pr) && pr.head.ref.startsWith('dependabot/npm_and_yarn/');
+-    const why = calls
+-      ? `Not an exact pin of the factory's workflows: ${calls}`
+-      : missed && "Dependabot's security update: unless the scan's moves or waits name it, the scan missed something";
+-    return { pass: false, title: why ? `${why}: ${lower(martin.title)}` : martin.title, rule: 'held', tags };
+-  }
+   // A head the move job has not judged yet is no judgement: a wait, which the run its push started settles.
+   if (move && 'pending' in move) return { ...held(`Not judged yet: ${move.pending}`), pending: move.pending };
+   // A move is exactly the scan's moves it names: its tags name the pins' own files, and the level decides who queues

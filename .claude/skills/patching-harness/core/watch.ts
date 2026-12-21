@@ -10,8 +10,10 @@
 import {
   certainFail,
   changesVerdict,
+  holdBroken,
   holdDecided,
   issueOfMove,
+  majorNext,
   majorNextFault,
   PIN_PASS_LIMIT_MS,
   unreadMoves,
@@ -19,7 +21,7 @@ import {
 } from '../bin/decide.ts';
 import { APP_BOT, type Test } from './catalogue.ts';
 import { pinMoves } from './observe.ts';
-import { fileOf, type Move, type Pull, type State } from './state.ts';
+import { fileOf, type Move, type Pull, type Scan, type State } from './state.ts';
 import { decidedHeld, revertSettleMs, standsOnMove, verdict, verdictSoFar, workerWaits } from './verdict.ts';
 
 const MINUTE = 60_000;
@@ -320,4 +322,47 @@ export function majorToFollow(state: State, tests: Test[]): Move | undefined {
     return undefined;
   const scan2 = fileOf(state.scan2);
   return firsts.find((first) => majorNextFault(first, [scan2]) !== undefined);
+}
+
+/**
+ * The tests whose major the run must see held (`majorHeld`): at Guarded, each whose move within has deployed and whose
+ * major a scan after the merge lists as a move of its own (`majorNext`). None in a run told `--lights-out`.
+ */
+export function majorsToHold(state: State, tests: Test[]): Test[] {
+  if (state.flags.includes('--lights-out')) return [];
+  const later = [state.scan2, state.scan3].filter((scan): scan is Scan => Boolean(scan?.moves)).map(fileOf);
+  return tests.filter((t) => {
+    const seen = state.seen[t.id];
+    const within = seen?.moves[0];
+    return Boolean(t.majorHeld && seen?.deployedAt && within && majorNext(within, later)?.listed);
+  });
+}
+
+/**
+ * One look at the majors' holds, after the run has observed its tests once the worker was restarted on the scan that
+ * lists them (`State.majors`): it records the first head each hold is decided at (`Seen.majorHeldAt`), by the gate's
+ * rule `major` and the worker's word since the restart (`log`) that the head waits for the level, and says whether the
+ * watch is over: every hold decided or broken, or `PIN_PASS_LIMIT_MS` from the restart, by which the pin watch has
+ * read the scan, opened the pull request, and the gate and the queue have had their say.
+ */
+export function majorsLook(state: State, tests: Test[], at: { now: number; log: string }): Looked {
+  const looked: Looked = { over: false, held: [], certain: [] };
+  const waits = workerWaits(at.log);
+  const holding = majorsToHold(state, tests);
+  for (const t of holding) {
+    const seen = state.seen[t.id];
+    const major = seen?.major;
+    if (!seen || !major || seen.majorHeldAt?.number === major.number || major.rule !== 'major') continue;
+    if (!holdDecided(major, waits.get(`${major.number} ${major.head}`), false)) continue;
+    seen.majorHeldAt = { number: major.number, head: major.head, at: new Date(at.now).toISOString() };
+    looked.held.push({ id: t.id, head: major.head });
+  }
+  const restarted = Date.parse(state.majors?.restartedAt ?? '');
+  const settled = (t: Test) => {
+    const seen = state.seen[t.id];
+    const decided = seen?.major && seen.majorHeldAt?.number === seen.major.number;
+    return Boolean(decided || (seen?.major && holdBroken([seen.major], 'major')));
+  };
+  looked.over = holding.every(settled) || !(at.now < restarted + PIN_PASS_LIMIT_MS);
+  return looked;
 }

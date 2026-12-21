@@ -27,15 +27,17 @@ The line and the GitHub worker both ask one table (`ENQUEUES` in `policy/line.ts
 |---|---|---|---|
 | `move` | waits | queued | queued |
 | `major` | waits | waits | queued |
+| `exact-pin` of the app's deploy | waits | queued | queued |
 
 A major waits at Guarded because a major is where state may not survive the move, which no check on a pull request sees. One that clears a Critical is a `move`: a Critical left open costs more than that risk. Controls the worker cannot read count as Supervised.
 
 ### The worker queues only its own watches' work
 
-The GitHub worker holds the one key that can add a pull request to the merge queue. Of its own accord it adds three kinds, each found by a watch of its own, at the head the gate judged; the line's own pull request it adds only when the line asks:
+The GitHub worker holds the one key that can add a pull request to the merge queue. Of its own accord it adds four kinds, each found by a watch of its own, at the head the gate judged; the line's own pull request it adds only when the line asks:
 
 - **This repository's local deploy pin,** at every level. It points the local cluster at an image `build.yml` already built and signed from `main`, so merging it decides nothing new.
 - **The scan's moves,** in both repositories, as the level allows: only the pin watch's own pull request, at the commit the watch itself wrote.
+- **The app's local deploy of those moves,** as the level allows. The gate must pass it as an exact pin, and every commit it deploys must be a move of the App's that the gate passed. A deploy that carries anything else is the line's, with the work items it carries.
 - **Dependabot's bump of the factory's workflows in the app.** The app calls the factory's gates at a commit of the factory's `main`. When Dependabot moves that commit forward, and every called workflow still declares the same inputs, secrets and outputs, the gate passes it as an exact pin and the worker queues it at Guarded and Lights-out.
 
 It also closes one kind of pull request: Dependabot's, once `main` already has every line it adds, with one comment naming what brought them in. One someone opened again is left alone. Dependabot proposes only what the scan does not list, so a security pull request of its that the scan's moves and waits do not explain is held for the owner as a sign the scan missed something.
@@ -53,7 +55,7 @@ Each stop is read from a record GitHub or the event store keeps, never from the 
 | The owner's stop | What it does | Held by |
 |---|---|---|
 | Asks for changes on a pull request | No rule passes it without the owner, at any head, until the owner approves it or dismisses the review | the gate |
-| Stops the line | The worker queues no move and no workflow bump, as at Supervised. The local deploy pin still flows | the worker |
+| Stops the line | The worker queues no move, no deploy of the app and no workflow bump, as at Supervised. This repository's local deploy pin still flows | the worker |
 | Takes a head out of the merge queue | That head stays out. A new head starts again | the worker |
 | Closes a pin pull request | It is not opened again for the same edits | the worker |
 | Reverts a move on `main` | The move is not made again until its target changes, and one issue says so | the worker |
@@ -67,6 +69,7 @@ Two rulesets beside `main`'s back these up in each repository. By `branches`, on
 - **The checks prove what is theirs to prove.** Whether a move breaks something is what the required checks test. Whether it brings a new finding is the next scan's to find, and that scan moves it too.
 - **One table, so a level means one thing.** A second setting for moves would be a second place the owner must keep in step.
 - **The worker, not the line.** Moves carry no work item; the worker already opens them, holds the only key that queues, and works while the line is stopped.
+- **The app's deploy of moves by the same level.** Each commit it runs is a move the gate passed, so it decides nothing the moves did not. It is held as they are, by the level and the line's stop, since it is what puts them in front of the app's visitors.
 - **Not GitHub's auto-merge,** which queues whichever head next meets the rules. Queuing a judged head names the head.
 - **No workflow permission for the App.** The workflows hold the gates and the only secrets in Actions; an App that could write them could rewrite what judges it.
 - **Closing a duplicate is right exactly when `main` has its lines.** Reading `main`'s files, rather than versions in a title, needs no rules for each ecosystem.
@@ -86,7 +89,7 @@ Two rulesets beside `main`'s back these up in each repository. By `branches`, on
 ## Consequences
 
 - An image built on `main` reaches the local cluster without the owner.
-- A move the scan found reaches `main` without the owner, in either repository, at the level the owner set. One the gate or the level holds waits, with its reason in the pull request.
+- A move the scan found reaches `main` without the owner, in either repository, at the level the owner set, and in the app the deploy that runs it too. One the gate or the level holds waits, with its reason in the pull request.
 - Dependabot's pull request for a pin it should not have proposed is closed once `main` has its lines, by Dependabot or by the worker.
 - An agent session run with the owner's own GitHub credentials pushes as the owner, so the branch ruleset does not hold it.
 - The settings drift check fails on any ruleset it does not know, and on any bypass but the owner's and Dependabot's.

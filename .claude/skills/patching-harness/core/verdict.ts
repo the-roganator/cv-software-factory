@@ -495,6 +495,10 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
     then = by.listed
       ? `, its major listed after as a move of its own (scan ${by.scan})`
       : `, its major said by scan ${by.scan} to wait its days`;
+    const held = by.listed && test.majorHeld && !state.flags.includes('--lights-out');
+    const unheld = held ? majorHeldFault(seen) : undefined;
+    if (unheld) return fail(`${so}${then}; ${unheld}`.slice(0, 520));
+    if (held) then += `, held at Guarded in #${seen.major?.number}`;
   }
   const ended = !scanned ? 'merged' : test.routine ? 'no longer listed' : 'cleared';
   const dirt = state.clean;
@@ -505,6 +509,20 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
   if (dirt && errors + dirt.unhealthy.length + dirt.restarted.length)
     return fail(`${so}, ${ended}; not clean (see the run's last lines)`);
   return { pass: true, why: `${so}, ${ended}${then}${recoveryWords(test, seen)}, nobody touched it` };
+}
+
+/**
+ * Why the major a later scan lists for a test with `majorHeld` is not held at Guarded, or nothing while it is: the App
+ * opened no pull request for it on its files' `-major-` branch; the hold was broken (merged, queued, touched, or passed
+ * by another rule than `major`); or it was never decided, the worker's word at its head that it waits for the level.
+ */
+export function majorHeldFault(seen: Pick<Seen, 'major' | 'majorHeldAt'>): string | undefined {
+  const major = seen.major;
+  if (!major) return "the App opened no pull request for it on its files' -major- branch";
+  const broken = holdBroken([major], 'major');
+  if (broken) return broken;
+  if (seen.majorHeldAt?.number !== major.number) return `#${major.number} not held yet: ${where(major)}`;
+  return undefined;
 }
 
 /** Where a routine update that rides after its group's fixes stands, with no pull request of its own yet. */

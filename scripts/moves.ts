@@ -15,7 +15,7 @@ import './scan-key.ts';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { askedIn, MADE_ARTIFACT, MADE_FILE, namedBy, openMade } from '../apps/factory/src/github/made.ts';
+import { askedIn, MADE_ARTIFACT, MADE_FILE, type Made, namedBy, openMade } from '../apps/factory/src/github/made.ts';
 import { APP_REPOSITORY } from '../apps/factory/src/repositories.ts';
 import type { MovesFile } from '../apps/factory/src/vulnerabilities/moves.ts';
 import { movesOf } from '../apps/factory/src/vulnerabilities/read-moves.ts';
@@ -33,7 +33,16 @@ import { zipEntry } from '../apps/factory/src/vulnerabilities/zip.ts';
 import type { Move as PinStepMove } from '../apps/runner/src/pins.ts';
 import { SCAN_CLOCK_SKEW_MS, SCAN_MAX_AGE_HOURS } from '../policy/vulnerabilities.ts';
 import { askedKey, type Derivation, deriveOn, gitBytesIn, gitIn } from './derive.ts';
-import { type Changed, exactText, hunkLines, namedMoves, proveMove, rawEntries, type ScanMove } from './move.ts';
+import {
+  type Changed,
+  carriedOn,
+  exactText,
+  hunkLines,
+  namedMoves,
+  proveMove,
+  rawEntries,
+  type ScanMove,
+} from './move.ts';
 import { type GitHub, type MoveAnswer, main, type PullRequest, type Run } from './review-gate.ts';
 import { SCAN_KEY, SCAN_TOKEN } from './scan-key.ts';
 
@@ -51,6 +60,8 @@ export interface ScanDay {
   judged: number;
   /** The digest each tag of an image was found at by the scan's step, by `askedKey`: none where it made no move. */
   asked: Map<string, string>;
+  /** What the scan's step made of each group (github/made.ts): none where it kept nothing. */
+  made?: Made['groups'] | undefined;
   /** The images the scan read, each at its pin (the state's `scanned`): what an image's move is from. */
   scanned?: MovesFile['scanned'] | undefined;
 }
@@ -79,17 +90,21 @@ export function byAge(said: MoveAnswer, judged: number, now = Date.now()): MoveA
   return old ? { pending: old } : said;
 }
 
+/** What a run's step made (github/made.ts), or undefined where the run kept nothing, as its step failed. */
+export async function madeIn(api: StateApi, repo: string, run: string, key: Buffer): Promise<Made | undefined> {
+  const made = await keptBy(api, repo, run, MADE_ARTIFACT);
+  if (!made) return undefined;
+  const bytes = zipEntry(made.archive, MADE_FILE, MAX_SEALED_BYTES);
+  if (!bytes) throw new Error(`run ${run}'s ${MADE_ARTIFACT} holds no ${MADE_FILE}`);
+  return openMade(bytes, key, repo, run);
+}
+
 /**
  * The digest each tag of an image was found at by a run's step, from what it made (github/made.ts's `askedIn`), by
  * `askedKey`. None where the run kept nothing, as its step failed: each tag is asked again.
  */
-export async function askedOf(api: StateApi, repo: string, run: string, key: Buffer): Promise<Map<string, string>> {
-  const made = await keptBy(api, repo, run, MADE_ARTIFACT);
-  if (!made) return new Map();
-  const bytes = zipEntry(made.archive, MADE_FILE, MAX_SEALED_BYTES);
-  if (!bytes) throw new Error(`run ${run}'s ${MADE_ARTIFACT} holds no ${MADE_FILE}`);
-  return new Map(askedIn(openMade(bytes, key, repo, run)).map((each) => [askedKey(each.image, each.tag), each.digest]));
-}
+export const askedOf = (made: Made | undefined): Map<string, string> =>
+  new Map((made ? askedIn(made) : []).map((each) => [askedKey(each.image, each.tag), each.digest]));
 
 /**
  * What the gate's derivation of these moves is made with, in either repository: as of the scan's time, with the digests
@@ -122,10 +137,12 @@ export async function scanMoves(
   if (!kept) throw new Error(`no finished scan of main in ${repo} kept a state`);
   const state = openKept(kept, key, repo);
   const at = { id: Number(kept.run), event: '', conclusion: null, headSha: '', updatedAt: '', url: '' };
+  const made = await madeIn(api, repo, kept.run, key);
   return {
     moves: movesOf(at, state, key).moves,
     judged: Date.parse(state.day.judged),
-    asked: await askedOf(api, repo, kept.run, key),
+    asked: askedOf(made),
+    made: made?.groups,
     scanned: state.day.scanned,
   };
 }
@@ -245,7 +262,7 @@ export async function readMove(each: Run, pr: PullRequest, github: GitHub): Prom
         if (!mark) return { none: 'its description names no run of the scan and no moves of it' };
         if (!read.has(each.repo)) read.set(each.repo, scanMoves(each.repo, each.read));
         const day = (await read.get(each.repo)) as ScanDay;
-        const named = namedMoves(day.moves, mark.names);
+        const named = namedMoves(day.moves, mark.names, carriedOn(pr.head.ref, day.made));
         if (!Array.isArray(named)) return named;
         const two = await sides(each.repo, await mergeOf(each, pr, github), work, day);
         // Every file an edit pins, at main's tip: a pin the change leaves unmoved is read from there.

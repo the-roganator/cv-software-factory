@@ -10,7 +10,6 @@
  * rule of the line CODEOWNERS names, only the cluster's pins, a Dockerfile's, mise's and the Makefile's chart move.
  * A `main` that moved since the watch read it is no refusal: the watch tries again on its next pass.
  */
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { readTarget } from '../vulnerabilities/fixes.ts';
 import { DIGEST, splitReference } from '../vulnerabilities/reference.ts';
@@ -26,7 +25,10 @@ import {
   plainPath,
   protectedFrom,
 } from './paths.ts';
+import { MAX_SEGMENT } from './pin-branch.ts';
 import { type PinEdit, spans } from './pin-edit.ts';
+
+export { pinBranchFor, segmentOf } from './pin-branch.ts';
 
 /** A pin pull request's commit, as the watch asks for it: every pin of the moves it carries. */
 export interface PinCommit {
@@ -191,33 +193,6 @@ export const MAX_PINS = 40;
 
 /** A pin branch's one segment: lower case, of letters, digits, dots and dashes. */
 const SEGMENT = /^[a-z0-9](?:[a-z0-9-]|\.(?!\.))*[a-z0-9]$|^[a-z0-9]$/;
-const MAX_SEGMENT = 80;
-
-/** A text made a plain segment of at most `most` characters: `docker.io/library/postgres` is `docker.io-library-postgres`. */
-export function segmentOf(text: string, most = MAX_SEGMENT): string {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9.]+/g, '-')
-    .replace(/\.{2,}/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^[-.]+|[-.]+$/g, '')
-    .slice(0, most)
-    .replace(/[-.]+$/, '');
-}
-
-/**
- * The branch of the pull request that carries the day's moves at these files: the first file's path, for whoever reads
- * it, and a digest of them all, so no two sets of files share a branch whatever their paths fold or are cut to.
- * `deploy/base/postgres/statefulset.yaml` is `factory/pin/deploy-base-postgres-statefulset.yaml-<8 hex>`. What waits
- * for Martin, the moves the review gate names `major`, is on a branch of its own, `…-major-<8 hex>`.
- */
-export function pinBranchFor(files: readonly string[], major = false): string {
-  const sorted = [...new Set(files)].sort();
-  const digest = createHash('sha256').update(JSON.stringify(sorted)).digest('hex').slice(0, 8);
-  // The path is cut so the whole is one segment the guard takes, with `-major-` and the digest after it.
-  const path = segmentOf(sorted[0] ?? '', MAX_SEGMENT - 15);
-  return `${PIN_PREFIX}${[path, ...(major ? ['major'] : []), digest].filter(Boolean).join('-')}`;
-}
 
 /** Where a pin branch's commit is made before the branch moves to it. */
 export const pinNextBranch = (branch: string) => `${PIN_NEXT_PREFIX}${branch.slice(PIN_PREFIX.length)}`;

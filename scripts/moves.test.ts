@@ -12,7 +12,18 @@ import type { Get, Move as PinStepMove } from '../apps/runner/src/pins.ts';
 import { SCAN_MAX_AGE_HOURS } from '../policy/vulnerabilities.ts';
 import { askedKey, type Derivation, deriveOn } from './derive.ts';
 import { type MoveIO, proveMove, type ScanMove } from './move.ts';
-import { askedOf, byAge, derivationOf, mergeOf, readMove, type ScanDay, scanMoves, sides, tooOld } from './moves.ts';
+import {
+  askedOf,
+  byAge,
+  derivationOf,
+  madeIn,
+  mergeOf,
+  readMove,
+  type ScanDay,
+  scanMoves,
+  sides,
+  tooOld,
+} from './moves.ts';
 import type { GitHub, PullRequest, Run } from './review-gate.ts';
 
 // The gate's two sides of a merge, read from a repository of git's own as from GitHub's copy, and the move proved on
@@ -273,7 +284,7 @@ describe('the answers the gate makes the scan’s moves with (C-1)', () => {
       ],
     };
     const { api, asked } = artifacts('42', made);
-    expect([...(await askedOf(api, FACTORY_REPOSITORY, '42', KEY))]).toEqual([
+    expect([...askedOf(await madeIn(api, FACTORY_REPOSITORY, '42', KEY))]).toEqual([
       [askedKey('node', '24-slim'), digest('1')],
       [askedKey('gcr.io/distroless/nodejs24-debian13', 'nonroot'), digest('3')],
     ]);
@@ -281,7 +292,7 @@ describe('the answers the gate makes the scan’s moves with (C-1)', () => {
   });
 
   it('reads the app’s from its run’s pins too, and has none where the run kept no pins', async () => {
-    expect((await askedOf(artifacts('42', undefined).api, FACTORY_REPOSITORY, '42', KEY)).size).toBe(0);
+    expect(askedOf(await madeIn(artifacts('42', undefined).api, FACTORY_REPOSITORY, '42', KEY)).size).toBe(0);
     const made: Made = {
       version: 1,
       repository: APP_REPOSITORY,
@@ -290,7 +301,7 @@ describe('the answers the gate makes the scan’s moves with (C-1)', () => {
       groups: [group([{ image: 'gcr.io/distroless/nodejs24-debian13', tag: 'nonroot', digest: digest('4') }])],
     };
     const { api, asked } = artifacts('42', made);
-    expect([...(await askedOf(api, APP_REPOSITORY, '42', KEY))]).toEqual([
+    expect([...askedOf(await madeIn(api, APP_REPOSITORY, '42', KEY))]).toEqual([
       [askedKey('gcr.io/distroless/nodejs24-debian13', 'nonroot'), digest('4')],
     ]);
     expect(asked[0]).toBe(`/repos/${APP_REPOSITORY}/actions/runs/42/artifacts?name=pins&per_page=10`);

@@ -579,6 +579,13 @@ describe('a pin’s target, joined', () => {
         { kind: 'version', versions: ['1.0.5', '2.0.0'] },
       ]),
     ).toEqual({ kind: 'version', versions: ['1.0.5', '2.0.1'] });
+    // Below 1.0, each minor is a line of its own, as a caret range keeps it.
+    expect(
+      furthest([
+        { kind: 'version', versions: ['0.3.2', '0.9.1'] },
+        { kind: 'version', versions: ['0.3.4'] },
+      ]),
+    ).toEqual({ kind: 'version', versions: ['0.3.4', '0.9.1'] });
   });
 });
 
@@ -588,6 +595,9 @@ describe('a major, of any kind', () => {
     expect(isMajor({ kind: 'version', versions: ['4.0.1'] }, '3.2.0')).toBe(true);
     expect(isMajor({ kind: 'version', versions: ['1.0.5', '2.0.1'] }, '1.0.0, 2.0.0')).toBe(false);
     expect(isMajor({ kind: 'version', versions: ['3.2.1'] }, '3.2.0')).toBe(false);
+    // Below 1.0 a minor is a line, as a caret range and the routine listing (kinds/package.ts) have it.
+    expect(isMajor({ kind: 'version', versions: ['0.9.0'] }, '0.3.1')).toBe(true);
+    expect(isMajor({ kind: 'version', versions: ['0.3.4'] }, '0.3.1')).toBe(false);
     expect(isMajor({ kind: 'image', tag: '24.23.0-trixie-slim', digest: `sha256:${'a'.repeat(64)}` }, '24.22.1')).toBe(
       false,
     );

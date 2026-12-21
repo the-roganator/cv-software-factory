@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto';
 import { dayText, type Target, targetText } from './fixes.ts';
 import type { Kind } from './inventory.ts';
 import { type Finding, fingerprint, SEVERITIES, type Severity } from './sarif.ts';
-import { compareTags, compareVersions, majorOf } from './versions.ts';
+import { compareTags, compareVersions, lineOf } from './versions.ts';
 
 /** The shape of `moves.json`: a reader refuses a version it does not know. */
 export const MOVES_VERSION = 2;
@@ -109,12 +109,12 @@ export function laneOf(move: Pick<Move, 'to' | 'pins'>, kinds: Set<Kind>): Lane 
   return 'worker';
 }
 
-/** Whether a move crosses a major: a chart's marked so, or a version whose major no copy now pinned has. */
+/** Whether a move crosses a major: a chart's marked so, or a version on a line (`lineOf`) no copy now pinned is on. */
 export function isMajor(target: Target, from: string) {
   if (target.kind === 'chart') return target.major;
   if (target.kind !== 'version') return false;
-  const pinnedMajors = new Set(from.split(', ').map(majorOf));
-  return target.versions.some((version) => !pinnedMajors.has(majorOf(version)));
+  const pinnedLines = new Set(from.split(', ').map(lineOf));
+  return target.versions.some((version) => !pinnedLines.has(lineOf(version)));
 }
 
 /** A target's version, for telling which of two on one pin is further. */
@@ -149,7 +149,7 @@ const further = (a: Target, b: Target) => {
 
 /**
  * The results of one pin that its move clears. Where any has a fix within the pin's major, those alone: one only a
- * major clears (a chart's next major, a package's version on a major no copy is at) is left, and its major is a later
+ * major clears (a chart's next major, a package's version on a line no copy is on) is left, and its major is a later
  * day's move, once the pin has moved. Where none has, all of them, and the move is the major. A result with no fix is
  * on neither side, and an excepted one is none of the group: both callers leave it out before they group.
  *
@@ -179,22 +179,22 @@ export function withinMajor<T>(
 /**
  * The furthest of the targets one pin's results need: moving there is the move. A pin's own target (an image, a chart, a
  * k3s release, a tool) is preferred to a bare version, which is Node's own fix in an image: the image's newer tag brings
- * it. Versions alone are joined, the highest on each major, so a package in two versions keeps a fix for each copy.
+ * it. Versions alone are joined, the highest on each line, so a package in two versions keeps a fix for each copy.
  * The targets are those of the results the move clears (`withinMajor`).
  */
 export function furthest(targets: Target[]): Target | undefined {
   const pinned = targets.filter((target) => target.kind !== 'version');
   if (pinned.length) return [...pinned].sort(further).at(-1);
-  const byMajor = new Map<string, string>();
+  const byLine = new Map<string, string>();
   for (const target of targets)
     if (target.kind === 'version')
       for (const version of target.versions) {
-        const major = majorOf(version) ?? version;
-        const seen = byMajor.get(major);
-        if (seen === undefined || later(version, seen) > 0) byMajor.set(major, version);
+        const line = lineOf(version) ?? version;
+        const seen = byLine.get(line);
+        if (seen === undefined || later(version, seen) > 0) byLine.set(line, version);
       }
-  if (!byMajor.size) return undefined;
-  return { kind: 'version', versions: [...byMajor.values()].sort(later) };
+  if (!byLine.size) return undefined;
+  return { kind: 'version', versions: [...byLine.values()].sort(later) };
 }
 
 /** A pin that is merely behind: what a routine move is made from (kinds/wait.ts finds them). */

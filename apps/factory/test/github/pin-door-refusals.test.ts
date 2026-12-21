@@ -60,7 +60,9 @@ async function door(options: { reads?: Reads; actions?: Actions; dryRun?: Action
     ({
       pullRequest: async (repo: string, number: number) => {
         asked.push([repo, number]);
-        return doorReads({ [PIN]: 'factory/pin/zap', 7: 'factory/7-cart' }).pullRequest(repo, number);
+        // In the app, #1041 is the pin watch's pull request; in either, #1040 is.
+        const app = repo === APP ? { 1041: 'factory/pin/package.json-pnpm-lock.yaml' } : {};
+        return doorReads({ [PIN]: 'factory/pin/zap', 7: 'factory/7-cart', ...app }).pullRequest(repo, number);
       },
     } as unknown as Reads);
   const server = createWorkerServer({
@@ -160,6 +162,37 @@ describe('the door’s guard, and the shapes a number can take', () => {
       expect([400, 404], body).toContain(answer.status);
     }
     expect(reached).toEqual([]);
+  });
+
+  it('refuses the same of the app’s pin pull requests and branches as of the factory’s, before GitHub is asked', async () => {
+    const sent: Sent[] = [];
+    // A GitHub with no route: any request the actions sent would fail the test with "No fake answer".
+    const { github } = client([], sent);
+    const guard = new IssueGuard({ openedBy: async () => ({ by: APP_USER, pullRequest: true }) });
+    const { post } = await door({ actions: new LiveActions(github, { guard }) });
+    const refused = [
+      ['comment', `{"repo":"${APP}","number":1041,"body":"x"}`],
+      ['enqueuePullRequest', `{"repo":"${APP}","number":1041,"expectedHead":"${SHA}"}`],
+      ['updatePullRequest', `{"repo":"${APP}","number":1041,"title":"t"}`],
+      ['closePullRequest', `{"repo":"${APP}","number":1041,"comment":"gone"}`],
+      ['addLabels', `{"repo":"${APP}","number":1041,"labels":["bug"]}`],
+      ['review', `{"repo":"${APP}","number":1041,"commit":"${SHA}","body":"b","comments":[]}`],
+      ['setBranch', `{"repo":"${APP}","branch":"factory/pin/package.json-pnpm-lock.yaml","sha":"${SHA}"}`],
+      ['deleteBranch', `{"repo":"${APP}","branch":"factory/pin-next/package.json-pnpm-lock.yaml"}`],
+      [
+        'openPullRequest',
+        `{"repo":"${APP}","head":"factory/pin/package.json-pnpm-lock.yaml","base":"main","title":"t","body":"b"}`,
+      ],
+      [
+        'openPullRequest',
+        `{"repo":"${APP}","head":"factory/7-cart","base":"main","title":"t","body":"b","labels":["pin"]}`,
+      ],
+    ] as const;
+    for (const [action, body] of refused) {
+      const answer = await post(action, body);
+      expect([answer.status, answer.body.error], body).toEqual([422, 'branch-refused']);
+    }
+    expect(sent).toEqual([]);
   });
 
   it('reads the pull request in the repository the action names, and lets the line’s own and an issue through', async () => {

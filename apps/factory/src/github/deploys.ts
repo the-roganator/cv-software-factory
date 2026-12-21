@@ -339,7 +339,7 @@ const plain = (title: string) =>
     .replace(/@/g, '&#64;');
 
 /** The mark of the commit a Carries section was said for, and how many work items it counts. */
-const CARRIED_MARK = /^<!-- factory: carried ([0-9a-f]{40}) (\d+) -->$/m;
+const CARRIED_MARK = /<!-- factory: carried ([0-9a-f]{40}) (\d+) -->/;
 
 /**
  * The Carries section of a deploy pull request's body: the work items its commits bring, or that they bring none.

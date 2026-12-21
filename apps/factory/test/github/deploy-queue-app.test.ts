@@ -320,6 +320,10 @@ describe("the worker's queue of the app's deploy", () => {
       await pass();
       expect(enqueued, String(body)).toEqual([]);
     }
+    // A body GitHub keeps with a web edit's line endings says what it said.
+    const { pass, enqueued } = harness(MOVES, { body: NONE_CARRIED.replaceAll('\n', '\r\n') });
+    await pass();
+    expect(enqueued).toEqual([[NUMBER, HEAD]]);
   });
 
   it('waits when the deploy watch has not said what it runs, or what runs now, or its head runs another commit', async () => {

@@ -1,7 +1,8 @@
 /**
  * The worker adds the app's local deploy pull request to the merge queue when every commit it deploys since the one
  * deployed is a move of the App's (or the deploy watch's own deploy), merged and passed by the gate as a move, and the
- * gate passed the deploy's head as an exact pin: anything else in it is the line's or Martin's. A fake GitHub for the
+ * gate passed the deploy's head as an exact pin, and the level and the line's stop allow an exact pin: anything else in
+ * it is the line's or Martin's. A fake GitHub for the
  * pull request, its head's commit, the range and each commit's pull request; fake reads for the rest.
  */
 import { describe, expect, it } from 'vitest';
@@ -9,6 +10,7 @@ import { type Judged, verdictBlock } from '../../../../policy/review-verdict.ts'
 import { type DeployQueueDependencies, deployQueueWatch, type QueuePull } from '../../src/github/deploy-queue.ts';
 import { DEPLOYS, type DeployProposal, type DeployTarget, deployTitle } from '../../src/github/deploys.ts';
 import { APP_USER } from '../../src/github/issues.ts';
+import type { Merging } from '../../src/github/level.ts';
 import { namedMark } from '../../src/github/made.ts';
 import { type MergeQueue, REVIEW_APP, type ReviewVerdict, reviewRunsPath } from '../../src/github/merging.ts';
 import type { CheckRun } from '../../src/github/reads.ts';
@@ -92,7 +94,7 @@ const queue = (over: Partial<MergeQueue> = {}): MergeQueue => ({
 /** The worker's queue of the app's deploy, against main's commits since the one deployed. */
 function harness(
   commits: Merged[],
-  o: { verdict?: ReviewVerdict; queued?: MergeQueue; unlinked?: () => boolean } = {},
+  o: { verdict?: ReviewVerdict; queued?: MergeQueue; unlinked?: () => boolean; level?: Merging } = {},
 ) {
   const pulls = (c: Merged) => [
     {
@@ -180,6 +182,7 @@ function harness(
     },
     heads: { get: (_repo, branch) => (branch === APP.branch ? HEAD : undefined) },
     proposals: { get: (repo, branch) => (repo === REPO && branch === APP.branch ? proposal : null) },
+    level: async () => o.level ?? { autonomy: 'guarded', stopped: false },
     log: quiet,
   };
   return { pass: deployQueueWatch(deps, APP), enqueued };
@@ -199,10 +202,25 @@ const MOVES = [
 ];
 
 describe("the worker's queue of the app's deploy", () => {
-  it('adds it when every commit it deploys is a move of the App’s, at every level: no level is read', async () => {
-    const { pass, enqueued } = harness(MOVES);
-    await pass();
-    expect(enqueued).toEqual([[NUMBER, HEAD]]);
+  it('adds it when every commit it deploys is a move of the App’s, as the level and the line’s stop allow an exact pin', async () => {
+    const levels: [Merging, boolean][] = [
+      [{ autonomy: 'guarded', stopped: false }, true],
+      [{ autonomy: 'lights-out', stopped: false }, true],
+      [{ autonomy: 'supervised', stopped: false }, false],
+      [{ autonomy: 'guarded', stopped: true }, false],
+      [{ autonomy: 'lights-out', stopped: true }, false],
+    ];
+    for (const [level, adds] of levels) {
+      const { pass, enqueued } = harness(MOVES, { level });
+      await pass();
+      expect(enqueued, JSON.stringify(level)).toEqual(adds ? [[NUMBER, HEAD]] : []);
+    }
+  });
+
+  it('is built only with the level and the stop to read', () => {
+    const { github } = client([]);
+    const deps = { github, reads: {} as never, actions: {} as never, heads: { get: () => undefined }, log: quiet };
+    expect(() => deployQueueWatch(deps, APP)).toThrow(/level/);
   });
 
   it('waits when one commit it deploys is not a move of the App’s: the line’s fix, or a pull request the gate held', async () => {

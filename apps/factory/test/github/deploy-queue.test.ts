@@ -170,6 +170,8 @@ function harness(o: {
       actions,
       recorder: o.recorder,
       heads: o.heads ?? vouching(o.pulls ?? (() => [pull()])),
+      // The factory's deploy pin runs only what is already merged: a level and a stop that queue nothing hold none of it.
+      level: async () => ({ autonomy: 'supervised', stopped: true }),
       log: quiet,
     },
     FACTORY,

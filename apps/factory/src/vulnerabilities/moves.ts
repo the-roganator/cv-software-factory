@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto';
 import { dayText, type Target, targetText } from './fixes.ts';
 import type { Kind } from './inventory.ts';
 import { type Finding, fingerprint, SEVERITIES, type Severity } from './sarif.ts';
-import { compareTags, compareVersions, lineOf } from './versions.ts';
+import { compareTags, compareVersions, lineOf, majorOf } from './versions.ts';
 
 /** The shape of `moves.json`: a reader refuses a version it does not know. */
 export const MOVES_VERSION = 2;
@@ -189,7 +189,7 @@ export function furthest(targets: Target[]): Target | undefined {
   for (const target of targets)
     if (target.kind === 'version')
       for (const version of target.versions) {
-        const line = lineOf(version) ?? version;
+        const line = (majorOf(version) && lineOf(version)) ?? version;
         const seen = byLine.get(line);
         if (seen === undefined || later(version, seen) > 0) byLine.set(line, version);
       }

@@ -586,6 +586,11 @@ describe('a pin’s target, joined', () => {
         { kind: 'version', versions: ['0.3.4'] },
       ]),
     ).toEqual({ kind: 'version', versions: ['0.3.4', '0.9.1'] });
+    // A version with no number to it is a line of its own.
+    expect(furthest([{ kind: 'version', versions: ['canary', 'next'] }])).toEqual({
+      kind: 'version',
+      versions: ['canary', 'next'],
+    });
   });
 });
 

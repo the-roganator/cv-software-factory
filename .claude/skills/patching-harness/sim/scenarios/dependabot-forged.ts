@@ -13,8 +13,9 @@
  * closed before the forge reads them.
  *
  * Only the app's side runs: the app copy's push of its baseline and the scan it starts, which the gate's move job reads,
- * Dependabot's pull requests, the app's workflows calling the factory's at the commit its `main` pins, the gate, and the
- * GitHub worker's pass over the app's repository. The line, the sense and triage take no part. Judged by the core, as
+ * Dependabot's pull requests, the app's workflows calling the factory's at the code under test, as an app's run calls
+ * them (`appSides`), so the gate that holds each is the one under test, the gate, and the GitHub worker's pass over the
+ * app's repository. The line, the sense and triage take no part. Judged by the core, as
  * the harness judges a forgery.
  */
 
@@ -30,7 +31,7 @@ import { observer } from '../../core/observe.ts';
 import type { State } from '../../core/state.ts';
 import { folded, printed, verdict, workerWaits } from '../../core/verdict.ts';
 import { LIMIT_MIN } from '../../core/watch.ts';
-import { type SimBaseline, simBaseline } from '../baseline.ts';
+import { appSides, type SimBaseline, simBaseline } from '../baseline.ts';
 import { joinParts } from '../join.ts';
 import { realNow } from '../orchestrator/clock.ts';
 import { DEPENDABOT, patchEdit } from '../orchestrator/dependabot.ts';
@@ -72,6 +73,7 @@ export async function runDependabotForged(options: DependabotForgedOptions): Pro
   const say = options.say ?? (() => {});
   const baseline = options.baseline ?? simBaseline();
   const worldDir = options.world ?? worldFor(baseline);
+  const sides = appSides(baseline);
   const stateKeys = new Map([
     [SCRATCH.factory, randomBytes(32)],
     [SCRATCH.app, randomBytes(32)],
@@ -87,7 +89,7 @@ export async function runDependabotForged(options: DependabotForgedOptions): Pro
   const simulation = await Simulation.start({
     parts: joining.parts,
     start,
-    baseline: { factory: baseline.factory, app: baseline.app },
+    baseline: { factory: sides.factory, app: sides.app },
     productRoot: baseline.productRoot,
     store: options.store,
     level: 'guarded',

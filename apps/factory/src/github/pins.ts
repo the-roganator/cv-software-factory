@@ -16,7 +16,6 @@ import {
   madeByStep,
   pastOf,
   type RefusalKind,
-  refusedIn,
   riding,
   strays,
   type Wrote,
@@ -267,21 +266,13 @@ export function heldBy(waiting: Moves['waiting']): { content: Set<string>; noBet
 const toldIn = (named: ReadonlySet<string>, name: string) =>
   named.has(name) || (isMark(name) && [...named].some(lockfileName));
 
-/**
- * A Critical's fix inside its wait (rule 4), one its major clears among them, and the issue's move of it: no pull
- * request's, nothing asked.
- */
+/** A Critical's fix inside its wait, or its major's (rule 4), and the issue's move of it (`forMajor`): nothing asked. */
 const isCriticalWait = (wait: ReadWaiting) => wait.why === 'content' && wait.clears.CRITICAL + wait.leaves.CRITICAL > 0;
 const waitAsMove = (wait: ReadWaiting, repository: string): ReadMove =>
   Object.assign(
-    // What it leaves only a major clears, as a move's `forMajor`: no routine update, with that deadline.
-    {
-      ...wait,
-      to: wait.to ?? '',
-      findings: [],
-      ...(Object.values(wait.leaves).some(Boolean) ? { forMajor: wait.leaves } : {}),
-    },
+    { ...wait, to: wait.to ?? '', findings: [] },
     { repository, major: false, newToday: 0, lane: 'issue' as const },
+    Object.values(wait.leaves).some(Boolean) ? { forMajor: wait.leaves } : {},
   );
 
 /** What a pass did to an issue or pull request after it read them: opened, closed or opened again. */
@@ -805,6 +796,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
   // The moves it was told to take: nothing else of the App's is closed as gone.
   const every = only === '*';
   const named = new Set(every ? [] : only);
+  const toldWait = (wait: ReadWaiting) => every || named.has(wait.name);
   let toldNothing = false;
   const stamp = () => new Date(now()).toISOString();
 
@@ -874,7 +866,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
       issues,
       listed,
       ownIssues,
-      rides: new Set(riding(read.moves, refusedIn(read.made))),
+      rides: new Set(riding(read.moves, read.made)),
       keep: new Set(),
       wanted: new Map(),
       groups: new Map(),
@@ -1293,14 +1285,9 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
       ? await writesAgain(pass, existing, asked, { title, body }, holds)
       : await writesNew(pass, branch, hash, carried);
     if (!goes) return;
-    // Its description may already name these edits: a commit that does not land forgets the branch's head, so the
-    // next pass reads the branch as not the watch's and writes it, rather than take the edits as made.
-    let commit: string | undefined;
-    try {
-      commit = await commitGroup(pass, asked, existing?.number ?? null);
-    } finally {
-      if (commit === undefined) heads?.delete(repo, branch);
-    }
+    // Forgotten until the commit lands: its description may name these edits already, which are not made until then.
+    heads?.delete(repo, branch);
+    const commit = await commitGroup(pass, asked, existing?.number ?? null);
     if (commit === undefined) return;
     recorded.set(branch, fingerprint);
     heads?.set(repo, branch, commit);
@@ -1412,10 +1399,9 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
       last = now();
       return;
     }
-    // A Critical's fix inside its wait is told the day it is found (rule 4); a move's own issue of the pin comes after.
-    // Only for a pin the watch was told to take, as a move's: one outside it is never opened, updated or closed.
-    for (const wait of pass.read.waiting.filter(isCriticalWait))
-      if (every || named.has(wait.name)) want(pass, waitAsMove(wait, repo), STEP_REFUSED, 'young');
+    // A Critical's fix inside its wait, of a pin told, is told the day it is found (rule 4); a move's own issue after.
+    for (const wait of pass.read.waiting.filter((each) => isCriticalWait(each) && toldWait(each)))
+      want(pass, waitAsMove(wait, repo), STEP_REFUSED, 'young');
     for (const move of pass.day.moves) if (ISSUE_LANES.has(move.lane)) want(pass, move);
     await takeGroups(pass);
     for (const [branch, carried] of [...pass.groups]) await leaveUndone(pass, branch, carried);

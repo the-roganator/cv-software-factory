@@ -40,10 +40,10 @@ import { SCAN_KEY, SCAN_TOKEN } from './scan-key.ts';
 /** The step's words for a refusal, whatever it threw: sealed as the file may hold a reason (github/made.ts's `refusedOf`). */
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** The moves to make today, by group, in the day's order: as `riding` chooses, given the fixes the step refused. */
-export function groupsOf(moves: readonly ReadMove[], refused?: ReadonlySet<number>): Map<string, ReadMove[]> {
+/** The moves to make today, by group, in the day's order: as `riding` chooses, given what the step refused (`made`). */
+export function groupsOf(moves: readonly ReadMove[], made?: Pick<Made, 'groups'>): Map<string, ReadMove[]> {
   const out = new Map<string, ReadMove[]>();
-  for (const move of riding(moves, refused)) {
+  for (const move of riding(moves, made)) {
     if (!PULL_LANES.has(move.lane) || !madeByStep(move)) continue;
     const key = groupKey(groupOf(move));
     out.set(key, [...(out.get(key) ?? []), move]);
@@ -149,29 +149,17 @@ export async function makeGroup(
   }
 }
 
-/**
- * Every group of the day, made (`make`). A group whose fixes the step all refused has its routine updates made after,
- * on their own, and keeps the fixes' refusals: a fix the App cannot make holds no turn (rule 8).
- */
-export async function makeDay(
-  moves: readonly ReadMove[],
-  make: (group: ReadMove[]) => Promise<MadeGroup>,
-): Promise<MadeGroup[]> {
+/** Every group of the day, made; then of one whose fixes the step all refused, its routine updates (rule 8). */
+export async function makeDay(moves: readonly ReadMove[], make: (group: ReadMove[]) => Promise<MadeGroup>) {
   const made = new Map<string, MadeGroup>();
-  const refused = new Set<number>();
-  // Twice: the second time, only a group whose fixes the first refused has anything left to make.
-  for (let time = 0; time < 2; time++)
-    for (const [key, group] of groupsOf(moves, refused)) {
-      const before = made.get(key);
-      if (before?.moves.length) continue;
-      const tried = new Set(before?.refused.map((each) => each.move));
-      const left = group.filter((move) => !tried.has(move.index));
-      if (!left.length) continue;
-      const each = await make(left);
-      for (const { move } of each.refused) refused.add(move);
-      const all = [...(before?.refused ?? []), ...each.refused].sort((a, b) => a.move - b.move);
-      made.set(key, { ...each, refused: all });
-    }
+  for (const [key, group] of groupsOf(moves)) made.set(key, await make(group));
+  for (const [key, group] of groupsOf(moves, { groups: [...made.values()] })) {
+    const before = made.get(key);
+    const left = group.filter((move) => !before?.refused.some((each) => each.move === move.index));
+    if (!before || before.moves.length || !left.length) continue;
+    const after = await make(left);
+    made.set(key, { ...after, refused: [...before.refused, ...after.refused].sort((a, b) => a.move - b.move) });
+  }
   return [...made.values()];
 }
 

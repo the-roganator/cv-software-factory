@@ -273,6 +273,33 @@ describe('an image’s pin that is behind', () => {
     // With no state (a proving run, a state lost) the wait starts that day, however long the tag has been there.
     expect((await listed(world, NOW + 30 * DAY)).routine).toEqual([]);
   });
+  it('keeps its line’s first sights on a day a Node advisory has its pin, so no wait starts again', async () => {
+    const pinned = image(`node:24.22.0-alpine3.24@${digest('a')}`);
+    const world = {
+      targets: [pinned],
+      tags: { node: ['24.22.0-alpine3.24', '24.23.0-alpine3.24'] },
+      digests: { 'node:24.22.0-alpine3.24': digest('a'), 'node:24.23.0-alpine3.24': digest('b') },
+    };
+    const first = await listed(world);
+    const node: Finding = {
+      item: pinned.key,
+      listed: pinned.name,
+      label: pinned.label,
+      file: pinned.file,
+      line: 12,
+      type: 'node',
+      package: 'node',
+      installed: '24.22.0',
+      fixed: '^24.22.1',
+      advisory: 'CVE-2099-20004',
+      severity: 'HIGH',
+    };
+    const releases = [{ version: 'v24.22.1', date: '2026-10-01' }];
+    const taken = await listed({ ...world, findings: [node], releases, last: first.sighted }, NOW + DAY);
+    expect(taken.list.map((move) => [move.name, move.major])).toEqual([['node', false]]);
+    expect(taken.sighted).toEqual(first.sighted);
+  });
+
   it('never takes the day a publisher writes: an image that says it was made long ago waits from first sight', async () => {
     // Nothing of the image's configuration is asked, so a backdated one cannot list the day it appears.
     const { routine: found, asked } = await listed({ targets: [PINNED], ...newer(0) });

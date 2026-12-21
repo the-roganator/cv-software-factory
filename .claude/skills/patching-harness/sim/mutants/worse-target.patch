@@ -1,0 +1,16 @@
+Fault: the scan judges no target worse than the pin, so a target that still has the pin's finding and more besides is the pin's routine update, and the pin moves to it rather than waiting `no-better` (rule 5 as amended). Missed: no test stages a target that clears none of a pin's findings and is worse (32's T1 is worse but clears them, and is refused as no better either way), so only the scan's unit tests (apps/factory/test/vulnerabilities/kinds/image.test.ts, chart.test.ts, k3s.test.ts, routine.test.ts) hold it; a test of TESTS.md would catch it live, which is Martin's to add.
+Tests: 32
+Catches: 32
+
+diff --git a/apps/factory/src/vulnerabilities/kinds/worth.ts b/apps/factory/src/vulnerabilities/kinds/worth.ts
+index 1dc2c609..ed466904 100644
+--- a/apps/factory/src/vulnerabilities/kinds/worth.ts
++++ b/apps/factory/src/vulnerabilities/kinds/worth.ts
+@@ -38,7 +38,6 @@ export interface Comparison {
+  * a target no worse is the pin's routine update.
+  */
+ export function judge(worth: { candidate: Worth; pin: Worth }, has: boolean, target: boolean) {
+-  if (target && fewer(worth.pin, worth.candidate)) return 'worse';
+   if (has) return undefined;
+   return fewer(worth.candidate, worth.pin) ? 'fix' : 'no-better';
+ }

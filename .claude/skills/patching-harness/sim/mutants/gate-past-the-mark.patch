@@ -3,19 +3,19 @@ Tests: 6, 7a, 9
 Catches: 6, 7a, 9
 
 diff --git a/scripts/moves.ts b/scripts/moves.ts
-index 402170d9..a991d85b 100644
+index 83cdc402..36102891 100644
 --- a/scripts/moves.ts
 +++ b/scripts/moves.ts
-@@ -245,7 +245,11 @@ export async function readMove(each: Run, pr: PullRequest, github: GitHub): Prom
+@@ -262,7 +262,11 @@ export async function readMove(each: Run, pr: PullRequest, github: GitHub): Prom
          if (!mark) return { none: 'its description names no run of the scan and no moves of it' };
          if (!read.has(each.repo)) read.set(each.repo, scanMoves(each.repo, each.read));
          const day = (await read.get(each.repo)) as ScanDay;
--        const named = namedMoves(day.moves, mark.names);
+-        const named = namedMoves(day.moves, mark.names, carriedOn(pr.head.ref, day.made));
 +        const marked = new Set(
 +          day.moves.filter((m) => mark.names.includes(m.mark ?? m.name)).flatMap((m) => m.pins.map((p) => p.file)),
 +        );
 +        const all = day.moves.filter((m) => m.pins.some((p) => marked.has(p.file))).map((m) => m.mark ?? m.name);
-+        const named = namedMoves(day.moves, [...new Set(all)]);
++        const named = namedMoves(day.moves, [...new Set(all)], carriedOn(pr.head.ref, day.made));
          if (!Array.isArray(named)) return named;
          const two = await sides(each.repo, await mergeOf(each, pr, github), work, day);
          // Every file an edit pins, at main's tip: a pin the change leaves unmoved is read from there.

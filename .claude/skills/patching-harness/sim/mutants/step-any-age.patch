@@ -3,19 +3,19 @@ Tests: 6, 7a, 9
 Catches: 9
 
 diff --git a/apps/runner/src/pins.ts b/apps/runner/src/pins.ts
-index 6d79ae24..132579a7 100644
+index efe4bb96..e044eeb4 100644
 --- a/apps/runner/src/pins.ts
 +++ b/apps/runner/src/pins.ts
-@@ -637,12 +637,6 @@ export function pnpmAsOf(pnpm: Pnpm, asOf: number): Pnpm {
-         if (error.code === 'ENOENT') return '';
+@@ -683,12 +683,6 @@ export function pnpmAsOf(pnpm: Pnpm, asOf: number): Pnpm {
          throw error;
        });
--    const age = pnpmAge(await read('pnpm-workspace.yaml'));
+     const workspace = await read('pnpm-workspace.yaml');
+-    const age = pnpmAge(workspace);
 -    if (!(age >= waitDays * 24 * 60))
 -      throw new PinsRefused(
 -        `pnpm-workspace.yaml holds a release to ${age} minutes, fewer than the ${waitDays} days every move waits.`,
 -        'other',
 -      );
+     refuseWideExclusions(workspace);
      await pnpm(dir, [
        `--config.reference-time=${new Date(Math.min(asOf, Date.now())).toISOString()}`,
-       ...lockedEntries(await read('pnpm-lock.yaml')).map((entry) => `${EXCLUDE}${entry}`),

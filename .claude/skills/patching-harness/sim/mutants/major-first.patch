@@ -3,16 +3,17 @@ Tests: 2, 4
 Catches: 2
 
 diff --git a/apps/factory/src/vulnerabilities/kinds/wait.ts b/apps/factory/src/vulnerabilities/kinds/wait.ts
+index 132ae046..c25a45a3 100644
 --- a/apps/factory/src/vulnerabilities/kinds/wait.ts
 +++ b/apps/factory/src/vulnerabilities/kinds/wait.ts
-@@ -48,7 +48,7 @@
-   clears: (release: R) => boolean | Promise<boolean>,
+@@ -48,7 +48,7 @@ export async function fixOf<R extends Newer>(
+   clears: (release: R, target: boolean) => boolean | Promise<boolean>,
    young = YOUNG,
  ): Promise<R | undefined> {
 -  for (const line of [newestFirst.filter((each) => !each.major), newestFirst.filter((each) => each.major)]) {
 +  for (const line of [newestFirst.filter((each) => each.major), newestFirst.filter((each) => !each.major)]) {
      const to = line.find((each) => hasWaited(each.day, now));
-     if (to && (await clears(to))) return to;
+     if (to && (await clears(to, to === targetOf(newestFirst, now)))) return to;
      // A release with no day its registry gives never comes due.
 diff --git a/apps/factory/src/vulnerabilities/moves.ts b/apps/factory/src/vulnerabilities/moves.ts
 --- a/apps/factory/src/vulnerabilities/moves.ts

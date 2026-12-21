@@ -11,10 +11,10 @@ index 402170d9..a991d85b 100644
          if (!read.has(each.repo)) read.set(each.repo, scanMoves(each.repo, each.read));
          const day = (await read.get(each.repo)) as ScanDay;
 -        const named = namedMoves(day.moves, mark.names);
-+        const files = new Set(
++        const marked = new Set(
 +          day.moves.filter((m) => mark.names.includes(m.mark ?? m.name)).flatMap((m) => m.pins.map((p) => p.file)),
 +        );
-+        const all = day.moves.filter((m) => m.pins.some((p) => files.has(p.file))).map((m) => m.mark ?? m.name);
++        const all = day.moves.filter((m) => m.pins.some((p) => marked.has(p.file))).map((m) => m.mark ?? m.name);
 +        const named = namedMoves(day.moves, [...new Set(all)]);
          if (!Array.isArray(named)) return named;
          const two = await sides(each.repo, await mergeOf(each, pr, github), work, day);

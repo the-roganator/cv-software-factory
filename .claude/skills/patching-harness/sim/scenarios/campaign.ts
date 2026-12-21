@@ -589,8 +589,9 @@ async function majorsNow(
   say(
     `the majors of ${holding.map((t) => t.id).join(', ')} are listed: restarted the GitHub worker, whose pin watch reads the scan as it starts`,
   );
+  // Only the tests whose major is watched are read again: every other was read for the last time before this.
   for (;;) {
-    await watch.observe(state, tests);
+    await watch.observe(state, holding);
     const log = simulation.reader.workerLog('github', restarted);
     const looked = majorsLook(state, tests, { now: simulation.clock.now(), log });
     for (const { id, head } of looked.held) say(`${id}'s major is held: decided at ${head.slice(0, 7)}`);

@@ -352,15 +352,16 @@ export function majorsLook(state: State, tests: Test[], at: { now: number; log: 
   for (const t of holding) {
     const seen = state.seen[t.id];
     const major = seen?.major;
-    if (!seen || !major || seen.majorHeldAt || major.rule !== 'major') continue;
+    if (!seen || !major || seen.majorHeldAt?.number === major.number || major.rule !== 'major') continue;
     if (!holdDecided(major, waits.get(`${major.number} ${major.head}`), false)) continue;
-    seen.majorHeldAt = { head: major.head, at: new Date(at.now).toISOString() };
+    seen.majorHeldAt = { number: major.number, head: major.head, at: new Date(at.now).toISOString() };
     looked.held.push({ id: t.id, head: major.head });
   }
   const restarted = Date.parse(state.majors?.restartedAt ?? '');
   const settled = (t: Test) => {
     const seen = state.seen[t.id];
-    return Boolean(seen?.majorHeldAt || (seen?.major && holdBroken([seen.major], 'major')));
+    const decided = seen?.major && seen.majorHeldAt?.number === seen.major.number;
+    return Boolean(decided || (seen?.major && holdBroken([seen.major], 'major')));
   };
   looked.over = holding.every(settled) || !(at.now < restarted + PIN_PASS_LIMIT_MS);
   return looked;

@@ -521,7 +521,7 @@ export function majorHeldFault(seen: Pick<Seen, 'major' | 'majorHeldAt'>): strin
   if (!major) return "the App opened no pull request for it on its files' -major- branch";
   const broken = holdBroken([major], 'major');
   if (broken) return broken;
-  if (!seen.majorHeldAt) return `#${major.number} not held yet: ${where(major)}`;
+  if (seen.majorHeldAt?.number !== major.number) return `#${major.number} not held yet: ${where(major)}`;
   return undefined;
 }
 

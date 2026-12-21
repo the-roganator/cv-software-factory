@@ -1830,8 +1830,9 @@ async function majorsNow(state: State, tests: Test[]) {
     );
     save(state);
   }
+  // Only the tests whose major is watched are read again: every other was read for the last time before this.
   for (;;) {
-    await observe(state, tests);
+    await observe(state, holding);
     let log = '';
     try {
       log = kubectl(['-n', 'factory', 'logs', 'deployment/github', `--since-time=${done.restartedAt}`], 300_000);

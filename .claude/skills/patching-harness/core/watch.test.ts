@@ -177,6 +177,22 @@ describe("a major's hold after its move within (4)", () => {
     });
   });
 
+  it('decides a newer pull request for the major afresh, whatever an older one was', () => {
+    const { state, tests, major } = held();
+    const now = Date.parse(state.watchedUntil ?? '') + 60_000;
+    majorsLook(state, tests, { now, log: waits(major, 'level') });
+    const seen = state.seen['2'];
+    if (!seen) throw new Error('no 2');
+    seen.major = { ...major, number: 1475, head: 'b'.repeat(40) };
+    expect(majorsLook(state, tests, { now, log: waits(major, 'level') }).over).toBe(false);
+    expect(verdict(state, tests[0] as Test, now)).toMatchObject({
+      pass: false,
+      why: expect.stringMatching(/#1475 not held yet/),
+    });
+    const newer = majorsLook(state, tests, { now, log: waits(seen.major, 'level') });
+    expect(newer).toMatchObject({ over: true, held: [{ id: '2', head: 'b'.repeat(40) }] });
+  });
+
   it('fails a major queued, merged or passed by another rule, and one never opened', () => {
     const now = (state: State) => Date.parse(state.watchedUntil ?? '') + 60_000;
     for (const [change, why] of [

@@ -103,10 +103,11 @@ export interface Seen {
   heldAt?: { head: string; at: string };
   /**
    * For a test with `majorHeld`: the newest of the App's pull requests for its major, on its files' `-major-` branch,
-   * opened after its own merged, and the first head the major's hold was decided at (decide.ts's `holdDecided`).
+   * opened after its own merged, and the pull request and first head the major's hold was decided at (decide.ts's
+   * `holdDecided`): a newer pull request for the major is decided afresh.
    */
   major?: Pull | undefined;
-  majorHeldAt?: { head: string; at: string };
+  majorHeldAt?: { number: number; head: string; at: string };
   /** For a test with `says`: whether each issue found is the App's and says it. */
   issueSays?: boolean;
   /** For a test with `duplicate`: Dependabot's pull request, and those of its that main lacks the lines of. */

@@ -2252,6 +2252,38 @@ describe('what fixes it', () => {
       );
     });
 
+    it('waits as no better where its major’s target is worse than the pin, with no deadline, whatever the next clears', async () => {
+      const finding = inChart();
+      const worse: TrivyReport = {
+        ...imageReport('2026-10-01T00:00:00Z'),
+        Results: [
+          {
+            Type: 'debian',
+            Vulnerabilities: [
+              { PkgName: finding.package, VulnerabilityID: finding.advisory, Severity: 'HIGH' },
+              { PkgName: 'libother', VulnerabilityID: 'CVE-2099-29012', Severity: 'HIGH' },
+            ],
+          },
+        ],
+      };
+      const { fixes, held, judged, rows } = await judgeWaited(
+        world(finding, {
+          'quay.io/example/sidecar:2.14.1': worse,
+          'quay.io/example/sidecar:2.14.3': imageReport('2026-10-15T00:00:00Z'),
+        }),
+      );
+      // 13.7.0 is the target and worse: the pin waits, and 14.3.1, which clears it, is no move while 13.7.0 is newer.
+      expect(fixes[0]).toBeUndefined();
+      expect(held).toEqual([{ why: 'no-better' }]);
+      expect(moves(judged, { repository: REPOSITORY, now: NOW })).toEqual([]);
+      // As every no-better wait: no fix, so no deadline, on the result or on the pin that waits.
+      expect(rows[0]?.due).toBeUndefined();
+      expect(rows[0]?.bucket).toBe('none');
+      const waits = waiting(judged, held).map(publicWaiting);
+      expect(waits).toEqual([expect.objectContaining({ name: 'example', why: 'no-better' })]);
+      expect(waits[0]).not.toHaveProperty('deadline');
+    });
+
     it('is no fix once its image has the finding again, and the last run’s only while its repository lists it', async () => {
       const finding = inChart();
       const base = world(finding, { 'quay.io/example/sidecar:2.14.1': imageReport('2026-10-01T00:00:00Z') });

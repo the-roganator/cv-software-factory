@@ -313,8 +313,9 @@ async function course(options: AppRunOptions, c: Course): Promise<CampaignResult
     const waits = workerWaits(log);
     // W6's next act, the core's to decide (`heldNext`), taken here as Martin and the line's controls.
     const act = heldNext(state, only, { now: simulation.clock.now(), log });
+    const began = iso();
     if (act && (await heldAct(simulation, repo, act))) {
-      heldTook(state, act, iso());
+      heldTook(state, act, began);
       say(`W6: ${act.act}${act.act === 'queue-move' ? ` #${act.number} at ${act.head.slice(0, 7)}, as Martin` : ''}`);
     }
     for (const t of tests) {

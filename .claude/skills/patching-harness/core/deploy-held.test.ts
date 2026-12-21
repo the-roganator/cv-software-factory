@@ -75,6 +75,11 @@ describe("W6's staging", () => {
       (s.seen.W6 as { pulls: Pull[] }).pulls = [pull(over)];
       expect(next(s, 2), JSON.stringify(over)).toBeUndefined();
     }
+    // An add of Martin's that took though the act said it did not is read as taken, and the run goes on.
+    const took = state();
+    (took.seen.W6 as { pulls: Pull[] }).pulls = [pull({ queuedBy: 'the-roganator', queuedAt: at(3) })];
+    expect(next(took, 4)).toBeUndefined();
+    expect(took.deployHeld?.queued).toEqual({ number: 7, head: MOVE, at: at(3) });
     // Nothing is staged before the run stopped the line and set Supervised.
     expect(next(state({ deployHeld: {} }), 2)).toBeUndefined();
   });
@@ -124,7 +129,12 @@ describe("W6's staging", () => {
       ['gh', 'pr', 'merge', '7', '-R', APP, '--squash', '--auto', '--match-head-commit', MOVE],
     ]);
     // What that queue leaves on the move's timeline is the run's own, and nothing else a person does.
-    for (const touch of ['added_to_merge_queue by the-roganator', 'auto_squash_enabled by the-roganator'])
+    for (const touch of [
+      'added_to_merge_queue by the-roganator',
+      'auto_squash_enabled by the-roganator',
+      'merged by the-roganator',
+      'head_ref_deleted by the-roganator',
+    ])
       expect(touch).toMatch(HELD_TOUCH);
     for (const touch of ['labeled by the-roganator', 'removed_from_merge_queue by the-roganator'])
       expect(touch).not.toMatch(HELD_TOUCH);

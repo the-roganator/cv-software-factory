@@ -66,6 +66,10 @@ export function heldNext(state: State, test: Test, at: { now: number; log: strin
   const seen = state.seen[test.id];
   const move = seen?.pulls.length === 1 ? seen.pulls[0] : undefined;
   if (!move) return undefined;
+  if (!held.queued && move.queuedBy && move.queuedBy !== APP_BOT) {
+    // Martin's add took though the act said it did not (a warning, or no answer after GitHub took it): read as taken.
+    held.queued = { number: move.number, head: move.head, at: move.queuedAt ?? new Date(at.now).toISOString() };
+  }
   if (!held.queued) {
     const ready =
       move.state === 'open' &&
@@ -91,7 +95,10 @@ export function heldNext(state: State, test: Test, at: { now: number; log: strin
   return name === 'supervised' ? { act: 'stop-guarded' } : { act: 'run-guarded' };
 }
 
-/** Records an act the run took, at `at`. */
+/**
+ * Records an act the run took, at `at`: the time the act began, so nothing the worker does as it takes effect reads as
+ * coming before it.
+ */
 export function heldTook(state: State, act: HeldAct, at: string): void {
   state.deployHeld ??= {};
   const held = state.deployHeld;
@@ -137,10 +144,10 @@ export function heldCommands(act: HeldAct | { act: 'start' } | { act: 'back' }):
 }
 
 /**
- * What the run's own act on the move's pull request leaves in its timeline: Martin's auto-merge and his add to the
- * merge queue.
+ * What the run's own act on the move's pull request leaves in its timeline: Martin's auto-merge, his add to the merge
+ * queue, and the queue's merge, which GitHub says is his, with the close and the branch's delete that follow it.
  */
-export const HELD_TOUCH = /^(added_to_merge_queue|auto_(merge|squash)_enabled) by /;
+export const HELD_TOUCH = /^(added_to_merge_queue|auto_(merge|squash)_enabled|merged|closed|head_ref_deleted) by /;
 
 /**
  * Why W6 fails for what its staging and its deploy show, or nothing: the worker queued the move itself; the run did

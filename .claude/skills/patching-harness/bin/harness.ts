@@ -1698,8 +1698,9 @@ async function run(state: State) {
     const act = only ? heldNext(state, only, { now, log }) : undefined;
     if (act) {
       try {
+        const began = new Date().toISOString();
         for (const [cmd, ...args] of heldCommands(act)) sh(cmd as string, args, { cwd: BIN });
-        heldTook(state, act, new Date().toISOString());
+        heldTook(state, act, began);
         say(state, `W6: ${act.act}${act.act === 'queue-move' ? ` #${act.number}, as Martin` : ''}`);
         save(state);
       } catch (error) {

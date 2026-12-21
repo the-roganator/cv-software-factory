@@ -88,7 +88,7 @@ describe('a chart', () => {
     expect(await world(['openssl CVE-2099-1']).fix(HIGH, TARGET)).toBeUndefined();
   });
 
-  it('never lists its own major’s target worse than the pin, where the next major fixes it: the major is the move', async () => {
+  it('refuses its own major’s target worse than the pin, and does not move to the next major that fixes it', async () => {
     const { kind } = made(
       {
         charts: { example: versions('1.0.0', '1.1.0', '2.0.0') },
@@ -101,9 +101,8 @@ describe('a chart', () => {
       [TARGET],
       seenAgo(8, '1.1.0', '2.0.0'),
     );
-    expect(await kind.fix(HIGH, TARGET)).toMatchObject({ release: { target: { version: '2.0.0', major: true } } });
-    // The routine listing, made after the fixes, does not take 1.1.0 either: the pin moves to 2.0.0 alone.
-    expect((await updated(kind.updates, [TARGET])).behind).toEqual([]);
+    // The pin waits as no better (rule 5): the next major is its target only once its own major has nothing newer.
+    expect(await kind.fix(HIGH, TARGET)).toEqual({ refused: 'the chart example 1.0.0, for quay.io/example/server' });
   });
 
   it('passes over a version its index dates in the future or not at all, and says so once the fixes are read', async () => {

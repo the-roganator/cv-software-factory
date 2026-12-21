@@ -35,7 +35,7 @@ export const BUDGETS: Record<string, Budget> = {
   'apps/factory/src/vulnerabilities/graph.ts': { lines: 404, function: 116, complexity: 37, comment: 12 },
   'apps/factory/src/vulnerabilities/inventory.ts': { lines: 683, function: 34, complexity: 27, comment: 12 },
   'apps/factory/src/vulnerabilities/kinds/answers.ts': { lines: 262, function: 73, complexity: 15, comment: 11 },
-  'apps/factory/src/vulnerabilities/kinds/chart.ts': { lines: 166, function: 105, complexity: 11, comment: 12 },
+  'apps/factory/src/vulnerabilities/kinds/chart.ts': { lines: 163, function: 102, complexity: 11, comment: 12 },
   'apps/factory/src/vulnerabilities/kinds/image.ts': { lines: 324, function: 167, complexity: 30, comment: 12 },
   'apps/factory/src/vulnerabilities/kinds/k3s.ts': { lines: 174, function: 98, complexity: 10, comment: 12 },
   'apps/factory/src/vulnerabilities/kinds/kinds.ts': { lines: 176, function: 86, complexity: 28, comment: 8 },

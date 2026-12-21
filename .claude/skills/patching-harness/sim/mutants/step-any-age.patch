@@ -1,4 +1,4 @@
-Fault: the pin step runs pnpm under whatever minimumReleaseAge the checkout's pnpm-workspace.yaml sets, and no longer refuses one under the seven days every move waits.
+Fault: the pin step runs pnpm under whatever minimumReleaseAge the checkout's pnpm-workspace.yaml sets, and no longer refuses one under the seven days every move waits. Missed: both copies are set to seven days and no test stages a checkout set lower, so only the pin step's unit test (apps/runner/test/pins.test.ts) holds it; a test of TESTS.md would catch it live, which is Martin's to add.
 Tests: 6, 7a, 9
 Catches: 9
 

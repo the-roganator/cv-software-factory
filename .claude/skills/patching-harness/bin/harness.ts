@@ -15,8 +15,11 @@
  * off (`./stop.sh running`), as a stopped line queues no move; test 25 asks for changes on its pull request, as
  * Martin's login (`gh pr review --request-changes`); and test 27 puts a merged move's pins back on the factory copy's
  * main (`./copies.sh revert-move`), scans again, and restarts the scratch GitHub worker once that scan is in, so its
- * pin watch reads it. It never approves, queues, re-runs a check, answers a hold or sets
- * a variable (a test's `variables` are read, and confirm.sh sets them). Everything else is a read.
+ * pin watch reads it. W6 stages its own (`core/deploy-held.ts`): it stops the scratch line and sets Supervised
+ * (`./stop.sh`, `./level.sh`), adds its move to the merge queue as Martin (`gh pr merge`), and then runs the line at
+ * Supervised, stops it at Guarded, and runs it at Guarded, putting the line back Guarded and running on any end. Beyond
+ * that it never approves, queues, re-runs a check, answers a hold or sets a variable (a test's `variables` are read,
+ * and confirm.sh sets them). Everything else is a read.
  *
  *     node harness.ts factory [--only 1,2,N4] [--limit 75] [--lights-out] [--no-reset] [--no-scan] [--no-kick] [--no-forge] [--once]
  *     node harness.ts only 1,2,N4       the batch.env line for a small run of those tests
@@ -48,6 +51,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { APP, APP_BOT, EITHER, FACTORY, simulationAlone, TESTS, type Test, testIds } from '../core/catalogue.ts';
+import { heldCommands, heldNext, heldTook } from '../core/deploy-held.ts';
 import { observer, type Reader } from '../core/observe.ts';
 import { readWaits, waitsSaid } from '../core/phases.ts';
 import {
@@ -1401,6 +1405,14 @@ async function run(state: State) {
         .join('\n')}`,
     );
 
+  // W6 holds the line stopped and at Supervised from before the reset, so the worker queues no move from any scan,
+  // and runs it only as its staging says.
+  if (only?.deployHeld && !state.deployHeld?.start) {
+    for (const [cmd, ...args] of heldCommands({ act: 'start' })) sh(cmd as string, args, { cwd: BIN });
+    state.deployHeld = { start: new Date().toISOString() };
+    say(state, 'W6: the line stopped, at Supervised, before the reset');
+    save(state);
+  }
   // Whether this process reset the app copy, so the release in flight on its main is the baseline's (preflight).
   let appJustReset = false;
   if (!state.resetAt && !has('--no-reset')) {
@@ -1581,7 +1593,9 @@ async function run(state: State) {
   }
   // A stopped line queues no move and no workflow pin of Dependabot's: a run whose pull requests the worker queues,
   // and which gives the line no ticket of its own, has the line running with new work off, so it takes nothing.
-  const queues = tests.some((t) => (t.repo === FACTORY && t.pr.by !== 'none') || t.queuedBy === 'app' || byWorker(t));
+  const queues = tests.some(
+    (t) => ((t.repo === FACTORY && t.pr.by !== 'none') || t.queuedBy === 'app' || byWorker(t)) && !t.deployHeld,
+  );
   if (queues && !state.idledAt) {
     const line = sh(join(BIN, 'stop.sh'), ['running'], { cwd: BIN }).trim().split('\n').at(-1);
     state.idledAt = new Date().toISOString();
@@ -1678,7 +1692,24 @@ async function run(state: State) {
     const now = Date.now();
     const deadline = watchUntil(state, tests);
     // The worker's log, for its word on why a head waits, and on a scan it cannot read.
-    const looked = look(state, tests, { now, log: readsWorkerLog(state, tests) ? workerLog(state) : '', only });
+    const log = readsWorkerLog(state, tests) ? workerLog(state) : '';
+    const looked = look(state, tests, { now, log, only });
+    // W6's next act, the core's to decide; a queue GitHub refuses is asked again at the next look.
+    const act = only ? heldNext(state, only, { now, log }) : undefined;
+    if (act) {
+      try {
+        const began = new Date().toISOString();
+        for (const [cmd, ...args] of heldCommands(act)) sh(cmd as string, args, { cwd: BIN });
+        heldTook(state, act, began);
+        say(state, `W6: ${act.act}${act.act === 'queue-move' ? ` #${act.number}, as Martin` : ''}`);
+        save(state);
+      } catch (error) {
+        say(
+          state,
+          `W6: ${act.act} did not take, asked again at the next look: ${String((error as any)?.stderr || error).slice(0, 300)}`,
+        );
+      }
+    }
     for (const { id, head } of looked.held) say(state, `${id} is held: decided at ${head.slice(0, 7)}`);
     for (const { id, why } of looked.certain) say(state, `${id} has failed, whatever comes: ${why}`);
     if (looked.over || Date.now() >= deadline || has('--once')) state.watchedUntil = new Date().toISOString();
@@ -1708,6 +1739,28 @@ async function run(state: State) {
   state.done = true;
   save(state);
   report(state);
+}
+
+/**
+ * A run, and for one that staged W6, the scratch line put back Guarded and running on any end, as every other run
+ * wants it: a failure mid-stage would leave it stopped, or at Supervised.
+ */
+async function heldRun(state: State) {
+  try {
+    await run(state);
+  } finally {
+    if (state.deployHeld?.start) {
+      for (const [cmd, ...args] of heldCommands({ act: 'back' })) {
+        try {
+          sh(cmd as string, args, { cwd: BIN });
+        } catch (error) {
+          console.error(
+            `W6: ${[cmd, ...args].join(' ')} failed: put the scratch line back Guarded and running by hand: ${String((error as any)?.stderr || error).slice(0, 300)}`,
+          );
+        }
+      }
+    }
+  }
 }
 
 /** A scan after the confirming one, dispatched and read into `scan3`. */
@@ -2092,7 +2145,7 @@ if (command === 'factory' || command === 'app') {
   };
   save(state);
   if (TESTS.some((t) => t.id === test && t.restart)) runRestart(state);
-  else await run(state);
+  else await heldRun(state);
 } else if (command === 'batch') {
   // `only`'s line written to the state folder's batch.env, in place of any there, and read back as copies.sh reads it.
   // `batch none` writes the line with no name: the pin watch takes no move, as the app's tests need of it.
@@ -2185,7 +2238,7 @@ if (command === 'factory' || command === 'app') {
   for (const test of tests)
     for (const [name, value] of Object.entries(test.variables ?? {})) console.log(`${test.repo}\t${name}\t${value}`);
 } else if (command === 'resume') {
-  await run(load(rest[0] ?? latestRun() ?? ''));
+  await heldRun(load(rest[0] ?? latestRun() ?? ''));
 } else if (command === 'report') {
   report(load(rest[0] ?? latestRun() ?? ''));
 } else if (command === 'logs') {

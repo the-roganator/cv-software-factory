@@ -28,6 +28,7 @@ import {
   waitedVerdict,
 } from '../bin/decide.ts';
 import { APP_ACTOR, APP_BOT, EITHER, TESTS, type Test } from './catalogue.ts';
+import { deployHeldFault, heldWords } from './deploy-held.ts';
 import {
   fileOf,
   inRun,
@@ -461,11 +462,16 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
   if (test.calls && seen.pinned) return fail(`${tag} merged at ${clock(state, pull.mergedAt)}; ${seen.pinned}`);
   if (test.queuedBy === 'app' && pull.queuedBy !== APP_BOT)
     return fail(`${tag} queued by ${pull.queuedBy ?? 'nobody'}, not the worker`);
+  // W6: its deploy held by the level and the stop, and queued by the worker only once the line ran at Guarded.
+  const unheld = test.deployHeld ? deployHeldFault(state.deployHeld, seen, pull) : undefined;
+  if (unheld) return fail(`${tag} merged at ${clock(state, pull.mergedAt)}; ${unheld}`);
   if (!seen.deployedAt)
     return fail(`${tag} merged at ${clock(state, pull.mergedAt)}, not deployed: ${seen.notDeployed}`);
-  // A routine update that rode after its file's fixes is timed from the pin watch's read of the scan it rode on.
+  // A routine update that rode after its file's fixes is timed from the pin watch's read of the scan it rode on, and
+  // W6 from the line running at Guarded, the first moment its deploy may be queued.
   const read = seen.rides?.read;
-  const from = read?.at ?? state.scan1.createdAt;
+  const released = test.deployHeld ? state.deployHeld?.released : undefined;
+  const from = read?.at ?? released ?? state.scan1.createdAt;
   const took = (Date.parse(seen.deployedAt) - Date.parse(from)) / 60_000;
   const rode = read ? `, riding on scan ${read.run}, read ${clock(state, from)}` : '';
   const so = `${tag} merged ${clock(state, pull.mergedAt)}, deployed ${clock(state, seen.deployedAt)}${rode}`;
@@ -508,7 +514,8 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
     : (dirt?.errors.length ?? 0);
   if (dirt && errors + dirt.unhealthy.length + dirt.restarted.length)
     return fail(`${so}, ${ended}; not clean (see the run's last lines)`);
-  return { pass: true, why: `${so}, ${ended}${then}${recoveryWords(test, seen)}, nobody touched it` };
+  const held = test.deployHeld ? heldWords(seen) : '';
+  return { pass: true, why: `${so}, ${ended}${then}${held}${recoveryWords(test, seen)}, nobody touched it` };
 }
 
 /**

@@ -25,6 +25,7 @@ import { join } from 'node:path';
 import type { Database } from '../../../../../packages/store/test/postgres.ts';
 import { markOf, notListed, watchRead } from '../../bin/decide.ts';
 import { APP, FACTORY, harnessAlone, TESTS, type Test } from '../../core/catalogue.ts';
+import { type HeldAct, heldNext, heldTook } from '../../core/deploy-held.ts';
 import { observer } from '../../core/observe.ts';
 import { fileOf, pinWatchNames, type State, scanNeeds, watchName } from '../../core/state.ts';
 import { decidedHeld, folded, printed, verdict, verdictSoFar, workerWaits } from '../../core/verdict.ts';
@@ -126,7 +127,8 @@ export async function runApp(options: AppRunOptions): Promise<CampaignResult> {
     baseline: { factory: sides.factory, app: sides.app },
     productRoot: baseline.productRoot,
     store: options.store,
-    level,
+    // W6 starts at Supervised, the line never started, as stopped as a stopped line to every worker.
+    level: only.deployHeld ? 'supervised' : level,
     stateKeys,
     pinWatchOnly: [...new Set(issued)].join(','),
     appWorkers: true,
@@ -185,6 +187,8 @@ async function course(options: AppRunOptions, c: Course): Promise<CampaignResult
     seen: {},
   };
   const watch = observer(simulation.reader);
+  // W6's staging begins with the simulation: Supervised, and the line not started, so stopped.
+  if (only.deployHeld) state.deployHeld = { start: iso() };
   // The switches of the title check that fails on purpose, exactly as the test needs them (confirm.sh's `red_on`).
   for (const test of tests)
     for (const [name, value] of Object.entries(test.variables ?? {})) joined.github.setVariable(test.repo, name, value);
@@ -273,8 +277,9 @@ async function course(options: AppRunOptions, c: Course): Promise<CampaignResult
 
   // A run the worker queues in has the line running with new work off: a stopped line lets the worker queue no move,
   // and every move of the app's, and the deploy that carries only such moves, is the worker's to queue.
+  // W6 holds the line stopped and at Supervised itself, and sets it running only as its staging says.
   const queued = (t: (typeof tests)[number]) => t.queuedBy === 'app' || t.pr.by === 'pin' || t.pr.by === 'lockfile';
-  if (tests.some(queued)) {
+  if (tests.some(queued) && !only.deployHeld) {
     await simulation.acts.lineRunning();
     state.idledAt = iso();
     say('the line is running, with new work off: a stopped line queues no move');
@@ -306,6 +311,13 @@ async function course(options: AppRunOptions, c: Course): Promise<CampaignResult
     await watch.observe(state, tests);
     const log = simulation.reader.workerLog('github');
     const waits = workerWaits(log);
+    // W6's next act, the core's to decide (`heldNext`), taken here as Martin and the line's controls.
+    const act = heldNext(state, only, { now: simulation.clock.now(), log });
+    const began = iso();
+    if (act && (await heldAct(simulation, repo, act))) {
+      heldTook(state, act, began);
+      say(`W6: ${act.act}${act.act === 'queue-move' ? ` #${act.number} at ${act.head.slice(0, 7)}, as Martin` : ''}`);
+    }
     for (const t of tests) {
       const rides = state.seen[t.id]?.rides;
       const read = rides?.scan && !rides.read ? watchRead(log, t.repo, rides.scan.id) : undefined;
@@ -363,6 +375,32 @@ async function course(options: AppRunOptions, c: Course): Promise<CampaignResult
     writeFileSync(join(result.folder, name, 'moves.json'), text);
   }
   return result;
+}
+
+/**
+ * One act of W6's staging (`../../core/deploy-held.ts`), as the harness takes it on the scratch copy and store:
+ * Martin's add of the move to the merge queue (GraphQL's `enqueuePullRequest` at the head the gate passed, as `gh pr
+ * merge` asks it), and his controls, the line's start and stop and the level. Whether it was taken: an enqueue GitHub
+ * refuses is asked again at the next look.
+ */
+async function heldAct(simulation: Simulation, repo: string, act: HeldAct): Promise<boolean> {
+  const { acts, reader } = simulation;
+  if (act.act === 'queue-move') {
+    const pull = await reader.firstPage<{ node_id: string }>(repo, `pulls/${act.number}`);
+    const asked = await acts
+      .api('martin', 'POST', 'graphql', {
+        query: `mutation($id: ID!, $head: GitObjectID!) {
+          enqueuePullRequest(input: { pullRequestId: $id, expectedHeadOid: $head }) { mergeQueueEntry { id } } }`,
+        variables: { id: pull.node_id, head: act.head },
+      })
+      .catch((error: unknown) => ({ errors: [String(error)] }));
+    return !asked?.errors?.length;
+  }
+  if (act.act === 'stop-guarded') {
+    await acts.stopLine();
+    await acts.setLevel('guarded');
+  } else await acts.lineRunning();
+  return true;
 }
 
 /** The image pin of the app's overlay, which the copy's baseline writes to the image its build made of it. */

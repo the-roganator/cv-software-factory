@@ -20,6 +20,7 @@ import {
   watchRead,
 } from '../bin/decide.ts';
 import { APP_BOT, type Test } from './catalogue.ts';
+import { HELD_HOLD_MS, HELD_WORD_MS } from './deploy-held.ts';
 import { pinMoves } from './observe.ts';
 import { fileOf, type Move, type Pull, type Scan, type State } from './state.ts';
 import { decidedHeld, revertSettleMs, standsOnMove, verdict, verdictSoFar, workerWaits } from './verdict.ts';
@@ -99,7 +100,20 @@ export function watchUntil(state: State, tests: Test[]): number {
     if (r?.scan) return [Date.parse(r.scan.createdAt) + PIN_PASS_LIMIT_MS];
     return r?.merged ? [Date.parse(r.merged) + limit] : [];
   });
-  return Math.max(Date.parse(state.scan1?.createdAt ?? '') + watchMin * MINUTE, ...rides);
+  // W6 is watched the limit from the line running at Guarded, and each held stage before that its word's wait and
+  // hold at most: the move and its deploy must open within the run's own limit, so every wait is bounded.
+  const held = state.deployHeld;
+  const stage = HELD_WORD_MS + HELD_HOLD_MS;
+  const staged = !tests.some((t) => t.deployHeld)
+    ? []
+    : held?.released
+      ? [Date.parse(held.released) + limit]
+      : held?.stopped
+        ? [Date.parse(held.stopped.at) + stage + limit]
+        : held?.supervised
+          ? [Date.parse(held.supervised.at) + 2 * stage + limit]
+          : [];
+  return Math.max(Date.parse(state.scan1?.createdAt ?? '') + watchMin * MINUTE, ...rides, ...staged);
 }
 
 /**

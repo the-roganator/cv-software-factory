@@ -202,6 +202,15 @@ export interface Test {
    */
   majorHeld?: boolean;
   /**
+   * Its move is merged by Martin while the line is stopped and at Supervised, and its deploy pull request must wait for
+   * each (`../core/deploy-held.ts`): the run starts at Supervised with the line stopped, adds the move to the merge queue
+   * as Martin once the gate passed it and its checks are green, then, once the deploy pull request for a build of the
+   * merge is open, sets the line running at Supervised, and then stops it and sets Guarded. At each the worker must
+   * say the deploy waits for the level, then for the stop, and not queue it; once the line runs at Guarded it must
+   * queue it, and the deploy go out, nobody touching it. Its limit counts from that start.
+   */
+  deployHeld?: boolean;
+  /**
    * Its move is test 2's, and nothing of the major is judged: the pull request the pin watch opens for the major, an
    * hour after the merge, is not this test's.
    */
@@ -803,7 +812,7 @@ export const TESTS: Test[] = [
     proof: { simulation: N8_SIMULATED },
     mustNot: true,
   },
-  // The recovery tests, W1 to W5 (the names N3 to N10 are the refusals').
+  // The recovery tests, W1 to W6 (the names N3 to N10 are the refusals').
   {
     // Prometheus's move, as test 2, with its title check red until the worker writes its head again.
     id: 'W1a',
@@ -884,6 +893,22 @@ export const TESTS: Test[] = [
       harness:
         "the store's pod deleted under the log watcher's send, in a real cluster: the simulation's store is no pod, and it runs no log watcher",
     },
+  },
+  {
+    // Test 10's move, the runtime image, which the app's image runs, so its merge needs a deploy. The worker queues no
+    // move while the line is stopped or at Supervised, so Martin's queue merges it; its deploy is the App's, of moves
+    // alone, which the worker queues only as an exact pin, as the level and the stop allow.
+    id: 'W6',
+    title: "an App move's deploy waits for the stop and the level",
+    repo: APP,
+    campaign: 'app',
+    moves: [RUNTIME],
+    pr: { by: 'pin' },
+    brings: TOOLCHAIN_BRINGS,
+    deployHeld: true,
+    deployed: { kind: 'app-deploy' },
+    proof: 'both',
+    simulated: APP_DEPLOY,
   },
   // The security tests, X1 and X2.
   {

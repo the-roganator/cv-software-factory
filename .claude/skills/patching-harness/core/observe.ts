@@ -23,6 +23,7 @@ import {
   workflowPins,
 } from '../bin/decide.ts';
 import { APP_ACTOR, APP_BOT, REVIEW_APP, type Test } from './catalogue.ts';
+import { HELD_TOUCH } from './deploy-held.ts';
 import { type Cluster, lockfileMove, MARK, type Pull, type Seen, type State, type Timeline } from './state.ts';
 import { appLockfile } from './verdict.ts';
 
@@ -79,6 +80,9 @@ export function pinMoves(p: { title: string; body?: string | null }): string[] {
   const named = /^chore\(pin\): move (.+) to \S+/.exec(p.title.replace(/^\[reset\] /, ''))?.[1];
   return named ? [named] : /^chore\(pin\): /.test(p.title.replace(/^\[reset\] /, '')) ? ['?'] : [];
 }
+
+/** The commit a deploy pull request's title runs: the app's "run <sha>"; the factory's "run the factory <sha>", or "run console <sha> and the factory <sha>". */
+const DEPLOY_RUNS = /^chore\(deploy\): run (?:console [0-9a-f]{7,40} and )?(?:the factory )?([0-9a-f]{7,40})\b/;
 
 /** The line a commit written again for a run of its checks carries (the worker's `withChecksRun`). */
 const CHECKS_RUN = /^Checks-run: (\d+)$/m;
@@ -355,10 +359,7 @@ export function observer(reader: Reader): Observer {
     }
     // An image of ours: the App's deploy pull request for a build of the merge, or of a later commit, merged and synced.
     for (const candidate of listed) {
-      // The app's "run <sha>"; the factory's "run the factory <sha>", or "run console <sha> and the factory <sha>".
-      const sha = /^chore\(deploy\): run (?:console [0-9a-f]{7,40} and )?(?:the factory )?([0-9a-f]{7,40})\b/.exec(
-        candidate.title,
-      )?.[1];
+      const sha = DEPLOY_RUNS.exec(candidate.title)?.[1];
       if (!sha || candidate.user.login !== APP_BOT || !candidate.merged_at) continue;
       if (candidate.merged_at < (pull.mergedAt ?? '')) continue;
       if (!(await reader.past(test.repo, merge, sha))) continue;
@@ -589,7 +590,14 @@ export function observer(reader: Reader): Observer {
           .map((i) => i.number);
       }
       const pulls: Pull[] = [];
-      for (const p of mine) pulls.push(await readPull(test.repo, p));
+      // W6's move is added to the merge queue by the run, as Martin: that act alone is no touch of anyone's.
+      const queued = test.deployHeld ? state.deployHeld?.queued?.number : undefined;
+      for (const p of mine) {
+        const pull = await readPull(test.repo, p);
+        pulls.push(
+          pull.number === queued ? { ...pull, touched: pull.touched.filter((t) => !HELD_TOUCH.test(t)) } : pull,
+        );
+      }
       seen.pulls = pulls.sort((a, b) => a.number - b.number);
       // The major a later scan lists, once the test's own move has merged (`majorHeld`): the newest of the App's pull
       // requests for it on its files' `-major-` branch, opened since.
@@ -605,6 +613,18 @@ export function observer(reader: Reader): Observer {
           )
           .sort((a, b) => b.number - a.number);
         seen.major = major ? await readPull(test.repo, major) : undefined;
+      }
+      // W6's deploy, once its move has merged: the newest of the App's deploy pull requests for a build of the merge.
+      if (test.deployHeld && own) {
+        seen.deploy = undefined;
+        const merge = seen.pulls[0]?.mergeCommit ?? '';
+        for (const p of listed
+          .filter((p) => p.user.login === APP_BOT && DEPLOY_RUNS.test(p.title))
+          .sort((a, b) => b.number - a.number)) {
+          if (!(await reader.past(test.repo, merge, DEPLOY_RUNS.exec(p.title)?.[1]))) continue;
+          seen.deploy = await readPull(test.repo, p);
+          break;
+        }
       }
       // What the recoveries left on the pull request, and what its diff takes out (N4): one pull request.
       const one = seen.pulls.length === 1 ? seen.pulls[0] : undefined;

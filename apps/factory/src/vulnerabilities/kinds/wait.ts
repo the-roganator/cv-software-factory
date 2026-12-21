@@ -228,8 +228,7 @@ export async function routine(asked: Asked): Promise<Listing> {
   counts.pins = pins.length + left;
   const behind: Behind[] = [];
   const listed = async ({ pin, releases }: Asking): Promise<Outcome> => {
-    // A pin a finding's move has, or that waits for a release, has no routine move; it is read all the same (most from
-    // the day's answers its fix read), so its line's first sights are kept when no fix read them (a Node advisory's).
+    // A pin a finding's move has, or that waits, has no routine move, but is read so its first sights are kept.
     const taken = asked.taken?.get(pinKey(pin));
     const newer = await releases();
     if (taken) return taken;

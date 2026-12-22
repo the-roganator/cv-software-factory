@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { pinWatchLacks } from '../bin/decide.ts';
 import { APP, TESTS } from './catalogue.ts';
-import { pinWatchNames, scanNeeds } from './state.ts';
+import { issueWatchNames, pinWatchNames, scanNeeds } from './state.ts';
 
 const tests = (...ids: string[]) => ids.map((id) => TESTS.find((t) => t.id === id) ?? (undefined as never));
 
@@ -14,6 +15,15 @@ describe('what a run asks of the pin watch and the scan, as the harness and the 
     const names = pinWatchNames(tests('24'));
     expect(names).toEqual([`${APP}:mcr.microsoft.com/devcontainers/base`]);
     expect(pinWatchNames(tests('1', '24'))).toEqual(['postgres', ...names]);
+  });
+
+  it("asks the pin watch for an issue's move by the name the run told it, the app copy's", () => {
+    // 22 December 2026: the pre-flight asked for the bare name, and dropped 24 from the run that had just told it.
+    const [told, bare] = [pinWatchNames(tests('8a', '24')).join(','), tests('24')[0]?.moves ?? []];
+    expect(issueWatchNames(tests('8a', '24'))).toEqual([`${APP}:mcr.microsoft.com/devcontainers/base`]);
+    expect(pinWatchLacks(told, issueWatchNames(tests('24')))).toEqual([]);
+    expect(pinWatchLacks(told, bare)).toEqual(bare);
+    expect(issueWatchNames(tests('8a', '1'))).toEqual([]);
   });
 
   it("needs of the scan each test's moves, a forgery's copies, and the move a test of the scan's waits reads", () => {

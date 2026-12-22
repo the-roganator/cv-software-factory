@@ -285,6 +285,13 @@ export function inRun(state: Pick<State, 'campaign' | 'test' | 'only' | 'with'>,
 export const watchName = (test: Pick<Test, 'repo'>, name: string): string =>
   test.repo === FACTORY ? name : `${test.repo}:${name}`;
 
+/**
+ * The moves of tests that end as an issue of the worker's (24), each as `PIN_WATCH_ONLY` names it: what an app run
+ * tells the pin watch (`issueWatch`), and what its pre-flight then holds the ConfigMap to.
+ */
+export const issueWatchNames = (tests: Test[]): string[] =>
+  tests.filter((t) => t.issue).flatMap((t) => t.moves.map((name) => watchName(t, name)));
+
 /** The moves the scratch pin watch must take for these tests (a forgery's are those it copies, `needs`). */
 export function pinWatchNames(tests: Test[]): string[] {
   return [

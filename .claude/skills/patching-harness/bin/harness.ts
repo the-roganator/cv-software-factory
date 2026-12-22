@@ -58,13 +58,13 @@ import {
   type Cluster,
   fileOf,
   inRun,
+  issueWatchNames,
   type Move,
   type Pull,
   pinWatchNames,
   type Scan,
   type State,
   scanNeeds,
-  watchName,
 } from '../core/state.ts';
 import { clock, folded, type Line, printed, verdict } from '../core/verdict.ts';
 import {
@@ -208,13 +208,13 @@ function graphql<T = any>(repo: string, query: string, vars: Record<string, numb
 
 /**
  * For an app run: the pin watch is told the moves of its tests, those the App makes (`pinWatchNames`) and one that
- * ends as an issue of the worker's (24), each named for the app's copy (`watchName`), and nothing else, in the
+ * ends as an issue of the worker's (24), each named for the app's copy (`issueWatchNames`), and nothing else, in the
  * ConfigMap the worker reads as it starts, which the run's restart of the worker then gives it. The next reset writes
  * the ConfigMap from batch.env again.
  */
 function issueWatch(state: State, tests: Test[]) {
   const app = tests.filter((t) => t.campaign === 'app');
-  const issued = app.filter((t) => t.issue).flatMap((t) => t.moves.map((m) => watchName(t, m)));
+  const issued = issueWatchNames(app);
   const names = [...new Set([...issued, ...pinWatchNames(app)])];
   if (state.campaign !== 'app' || !names.length) return;
   const only = names.join(',');
@@ -275,7 +275,8 @@ function preflight(state: State, appJustReset: boolean) {
   }
   // An app run's test that ends as an issue of the worker's (24): the worker's pass over the app's repository follows
   // the same setting, so the pin watch must take its move by name, which the run wrote before this (`issueWatch`).
-  // Told otherwise, the test is dropped with no verdict beside another, and alone it stops the run.
+  // Told otherwise, the test is dropped with no verdict beside another, and alone it stops the run. The ConfigMap
+  // names an app's move `<app copy>:<name>`, so the pre-flight asks for it by that name (`issueWatchNames`).
   const issued = TESTS.filter((t) => inRun(state, t) && t.campaign === 'app' && t.issue);
   if (issued.length) {
     let told = '';
@@ -284,7 +285,7 @@ function preflight(state: State, appJustReset: boolean) {
     } catch {}
     const alone = TESTS.filter((t) => inRun(state, t)).length === issued.length;
     for (const test of issued) {
-      const lacks = pinWatchLacks(told, test.moves);
+      const lacks = pinWatchLacks(told, issueWatchNames([test]));
       if (!lacks.length) continue;
       const why = `the pin watch is told ${told || 'no move'}, not ${lacks.join(', ')}, so the worker opens no issue for it`;
       if (alone) wrong.push(`test ${test.id}: ${why}`);

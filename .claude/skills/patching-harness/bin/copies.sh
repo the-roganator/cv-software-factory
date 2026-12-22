@@ -29,7 +29,8 @@
 #                            the line set to take every work item, by the factory copy's own `make` in work/factory,
 #                            as Martin's commands (stop.sh calls it)
 #   ./copies.sh summon-dependabot [factory|app]  have Dependabot look at a copy now, the app's by default (test 20,
-#                            and test 22 on the factory copy; the harness calls it)
+#                            and test 22 on the factory copy, whose stale Postgres branches it deletes first; the
+#                            harness calls it)
 #   ./copies.sh revert-move <merge> [factory|app]  a merged move's pins put back on a copy's main, as Martin
 #                            reverting its merge commit (test 27, the harness's)
 #   ./copies.sh pin-watch    the moves the scratch pin watch takes, from batch.env, written where the worker reads them
@@ -573,7 +574,9 @@ pin_images() {
 # Dependabot's acknowledgement waited for, a minute at most: it deletes the branch. The run that needs one then finds
 # none open and summons Dependabot, which opens a fresh one on main as it is (harness.ts). A close Dependabot has not
 # taken in is one it still holds as open, and a summon would bring none: that pull request is opened again and left.
-# A closed one of these is never opened again here.
+# A closed one of these is never opened again here. One whose branch outlived its close (opened again so, then closed
+# by the worker) keeps Dependabot from opening any for that proposal: each summon on the factory copy first deletes
+# every such branch that no open pull request heads (summon.sh).
 dependabot_as_is() { # <copy>: the regex of those kept on whatever base they have
   if [[ $1 == "$APP_COPY" ]]; then printf %s '^$'; else printf %s "${DEPENDABOT_AS_IS_FACTORY:-^$}"; fi
 }
@@ -802,32 +805,10 @@ reset_one() { # <copy> <dir>
   forget_closed "$copy"
 }
 
-# Dependabot looks at a repository on its own day of the week, and at once when a push to main changes
-# .github/dependabot.yml. So, for the test of its own pull request (20), one commit on the app copy's main that
-# rewrites a last comment line of that file: Martin's, made by git under his signing configuration, as the copy's
-# ruleset wants verified signatures and the contents API's commits are not his; pushed with the ruleset off for the
-# push alone, as a baseline is. Its run is the Actions run "github_actions in /. - Update #…", within the minute.
-# On the factory copy the same, from the factory's clone, for a pull request of Dependabot's opened again
-# (dependabot_reopen). The copy's main is then one commit past its baseline.
-summon_dependabot() { # [factory|app]
-  local side=${1:-app}
-  [[ $side == factory || $side == app ]] || die "summon-dependabot takes factory or app, not $side"
-  local dir="$WORK/$side" copy=$APP_COPY file=.github/dependabot.yml pushed=0
-  [[ $side == app ]] || copy=$FACTORY_COPY
-  git -C "$dir" fetch -q "https://github.com/$copy" main
-  git -C "$dir" checkout -q -f --detach FETCH_HEAD
-  perl -ni -e 'print unless /^# Dependabot was last asked to look on /' "$dir/$file"
-  echo "# Dependabot was last asked to look on $(date -u +%FT%TZ)." >>"$dir/$file"
-  git -C "$dir" add "$file"
-  git -C "$dir" -c commit.gpgsign=true commit -q -m "$SUMMONED" \
-    -m "Scratch copy for the patching tests: not the real repository." ||
-    die "the commit that summons Dependabot was not made (is a signing key set?)"
-  ruleset "$copy" disabled
-  git -C "$dir" push -q "https://github.com/$copy" HEAD:refs/heads/main || pushed=1
-  ruleset "$copy" active
-  [[ $pushed == 0 ]] || die "could not push the commit that summons Dependabot to $copy"
-  say "summoned Dependabot on $copy at $(git -C "$dir" rev-parse --short HEAD)"
-}
+# `summon_dependabot [factory|app]`: one commit on a copy's main that has Dependabot look at it now, and on the
+# factory copy, first, every branch of Dependabot's for Postgres that no open pull request heads deleted (summon.sh).
+# shellcheck source=summon.sh
+source "$HERE/summon.sh"
 
 # One signed commit of Martin's on a copy's main, pushed with the ruleset off for the push alone, as a baseline is: the
 # clone is put at the copy's main first, <edit> changes it, and a change that leaves the tree as it was is refused.
@@ -1041,5 +1022,5 @@ case "${1:-}" in
     esac ;;
   revert-move) revert_move "${2:-}" "${3:-factory}" ;;
   pin-watch) pin_watch ;;
-  *) sed -n '2,44p' "$0"; exit 2 ;;
+  *) sed -n '2,45p' "$0"; exit 2 ;;
 esac

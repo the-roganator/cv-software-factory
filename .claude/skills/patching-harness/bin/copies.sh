@@ -25,8 +25,9 @@
 #                            one a summon brings afresh, which is left closed (the harness calls it before a run whose
 #                            test needs one)
 #   ./copies.sh worker 0|1   stop or start the scratch cluster's GitHub worker
-#   ./copies.sh line stop|start|new-work-off  the scratch line stopped or started, or new work set off, by the
-#                            factory copy's own `make` in work/factory, as Martin's commands (stop.sh calls it)
+#   ./copies.sh line stop|start|new-work-off|take-every  the scratch line stopped or started, new work set off, or
+#                            the line set to take every work item, by the factory copy's own `make` in work/factory,
+#                            as Martin's commands (stop.sh calls it)
 #   ./copies.sh summon-dependabot [factory|app]  have Dependabot look at a copy now, the app's by default (test 20,
 #                            and test 22 on the factory copy; the harness calls it)
 #   ./copies.sh revert-move <merge> [factory|app]  a merged move's pins put back on a copy's main, as Martin
@@ -421,20 +422,18 @@ in_copy() {
     -u FACTORY_REPOSITORY -u APP_REPOSITORY mise exec -- "$@")
 }
 
-# The scratch line stopped or started, or new work set off, as Martin's own commands: the copy's `make stop-the-line`,
-# `make start-the-line` and `make new-work OFF=1`, which append the events as `factory line` does, with his operator
-# role, whatever the store holds (a line never started has nothing to stop, and the command says so).
+# The scratch line stopped or started, new work set off, or the line set to take every work item, as Martin's own
+# commands: the copy's `make stop-the-line`, `make start-the-line`, `make new-work OFF=1` and
+# `make take-the-line EVERY=1`, which append the events as `factory line` does, with his operator role, whatever the
+# store holds (a line never started has nothing to stop, and the command says so).
 line_make() {
   [[ -f "$WORK/factory/Makefile" ]] || die "build first"
   case "${1:-}" in
     stop) in_copy make stop-the-line REASON='a patching test' ;;
     start) in_copy make start-the-line REASON='a patching test' ;;
     new-work-off) in_copy make new-work OFF=1 ;;
-    take)
-      [[ ${2:-} =~ ^[0-9]+$ ]] || die "line take wants a work item's number, not ${2:-nothing}"
-      in_copy make take-the-line "ONLY=$2"
-      ;;
-    *) die "line takes stop, start, new-work-off or take <work item>, not ${1:-nothing}" ;;
+    take-every) in_copy make take-the-line EVERY=1 ;;
+    *) die "line takes stop, start, new-work-off or take-every, not ${1:-nothing}" ;;
   esac
 }
 

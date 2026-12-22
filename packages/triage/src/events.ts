@@ -10,12 +10,10 @@ import {
   cutTo,
   type DefectSymptom,
   type Dependency,
-  type DependencySymptom,
   type Environment,
   type EventType,
   type Evidence,
   type InboxSignal,
-  moveFingerprint,
   type NewEvent,
   type PayloadOf,
   type Points,
@@ -24,15 +22,12 @@ import {
   type RouteSense,
   SECURITY_HEADERS,
   type Sense,
-  type Severity,
   type SignalSource,
   type SymptomClass,
   VERSIONS,
-  WITHHELD_PACKAGE,
-  worseSeverity,
 } from '@software-factory/events';
 import { guardrailsFor } from '../../../policy/refusals.ts';
-import { BURST, REPORT_TEXT, SYMPTOMS, vulnerableSeverity } from '../../../policy/triage.ts';
+import { BURST, REPORT_TEXT, SYMPTOMS } from '../../../policy/triage.ts';
 import type { Fingerprint, Judgement, ReportDecision } from './reports.ts';
 import { privatePath, shortPath } from './scrub.ts';
 
@@ -126,7 +121,6 @@ const SENSE_NAMES: Record<Exclude<Sense, 'report'>, string> = {
   metrics: 'The metrics',
   logs: 'The log watcher',
   canary: 'The canary',
-  dependency: 'The dependency sense',
 };
 
 /** A ticket's title, from what was seen and where. */
@@ -147,8 +141,6 @@ const TITLES: Record<SymptomClass, string> = {
   'leaks-detail': 'Errors give away the server’s insides',
   'missing-log': 'Requests leave no log record',
   'wrong-metric': 'Metrics with a wrong label',
-  'vulnerable-dependency': 'A dependency with a known vulnerability',
-  'outdated-dependency': 'A dependency with a newer release',
 };
 
 /**
@@ -159,15 +151,6 @@ export const CANARY_ANY_ROUTE = 'routes it could not narrow to one';
 
 const where = (route: string, sense?: SignalSource) =>
   route !== '*' ? shortPath(route) : sense === 'canary' ? CANARY_ANY_ROUTE : 'every page';
-
-/**
- * The route a signal names. Every signal triage takes today names one: a dependency's names a move in its place, and
- * triage takes none yet, so it refuses one here rather than read a move as a route.
- */
-export function routeOf(signal: { sense: SignalSource; route?: string | undefined }): string {
-  if (signal.route === undefined) throw new Error(`A signal from the ${signal.sense} sense names no route`);
-  return signal.route;
-}
 
 /** How many, in words, for a title. */
 const HOW_MANY = ['None', 'One', 'Two', 'Three', 'Four', 'Five'];
@@ -205,7 +188,6 @@ export function ticketTitle(
   sense?: SignalSource,
   evidence: readonly Evidence[] = [],
 ): string {
-  if ('ecosystem' in fingerprint) return cutTo(`Move ${fingerprint.name}, in ${fingerprint.ecosystem}`, LONGEST_TITLE);
   if (!('class' in fingerprint)) return `Wrong words on ${shortPath(fingerprint.page)}`;
   const titled = (named: boolean) => {
     const wrong = whatIsWrong(fingerprint.class, fingerprint.route, evidence, named);
@@ -237,16 +219,13 @@ function tracesOf(signal: InboxSignal): string[] {
 function signalEvent(writer: Writer, signal: Seen): Writer {
   const { observedAt: _at, summary, artifacts, ...payload } = signal;
   const actor = signal.sense === 'report' ? 'widget' : signal.sense;
-  const page = () => shortPath(payload.report?.page ?? routeOf(signal));
+  const page = () => shortPath(payload.report?.page ?? signal.route);
   const line =
     signal.sense === 'report'
       ? `A visitor reported a problem on ${page()}`
       : signal.sense === 'planner'
         ? `The planner noted something on ${page()}`
-        : signal.sense === 'dependency'
-          ? // The factory's own words, never the sense's: a public summary names no package and no advisory.
-            moveLine(signal)
-          : (summary ?? `${signal.check}: ${TITLES[signal.symptom as SymptomClass].toLowerCase()}`);
+        : (summary ?? `${signal.check}: ${TITLES[signal.symptom as SymptomClass].toLowerCase()}`);
   return writer.add('signal.received', actor, line, payload, artifacts);
 }
 
@@ -254,7 +233,7 @@ function signalEvent(writer: Writer, signal: Seen): Writer {
 export function senseTicket(signal: Seen, signalId: string, workItem: string, now: Date): NewEvent[] {
   const symptom = signal.symptom as DefectSymptom;
   const { category, severity } = SYMPTOMS[symptom];
-  const fingerprint = { route: routeOf(signal), class: symptom };
+  const fingerprint = { route: signal.route, class: symptom };
   const title = ticketTitle(fingerprint, signal.sense, signal.evidence);
   const sense = SENSE_NAMES[signal.sense as Exclude<Sense, 'report'>];
   const writer = new Writer(signalId, workItem, now);
@@ -274,8 +253,8 @@ export function senseTicket(signal: Seen, signalId: string, workItem: string, no
   });
   const how =
     signal.sense === 'canary'
-      ? `The canary’s analysis found it on ${where(routeOf(signal), signal.sense)} in version ${signal.version}, which did worse on ${signal.check} than the version it would have replaced, and the release rolled back.`
-      : `${sense} found it on ${where(routeOf(signal))} in version ${signal.version}, on two checks in a row: ${signal.check}.`;
+      ? `The canary’s analysis found it on ${where(signal.route, signal.sense)} in version ${signal.version}, which did worse on ${signal.check} than the version it would have replaced, and the release rolled back.`
+      : `${sense} found it on ${where(signal.route)} in version ${signal.version}, on two checks in a row: ${signal.check}.`;
   return writer.add('work-item.summarised', 'triage', 'Summary written', {
     title,
     description: `${sense} found it: ${signal.check}. Triage opened a ticket, ${category} and ${severity}.`,
@@ -294,12 +273,12 @@ export function senseEvidence(signal: Seen, signalId: string, workItem: string, 
  */
 export function senseReopened(signal: Seen, signalId: string, workItem: string, now: Date): NewEvent[] {
   const sense = signal.sense as Exclude<RouteSense, 'report'>;
-  const reason = `${SENSE_NAMES[sense]} saw it again on ${where(routeOf(signal), sense)} in version ${signal.version}: ${signal.check}`;
+  const reason = `${SENSE_NAMES[sense]} saw it again on ${where(signal.route, sense)} in version ${signal.version}: ${signal.check}`;
   const writer = new Writer(signalId, workItem, now);
   writer.add('work-item.reopened', 'triage', `Reopened: ${SENSE_NAMES[sense].toLowerCase()} saw it again`, {
     sense,
     check: signal.check,
-    route: routeOf(signal),
+    route: signal.route,
     version: signal.version,
     reason: cutTo(reason, 200),
     dryRun: false,
@@ -332,7 +311,7 @@ export function burstEvents(signal: Seen, signalId: string, workItem: string, fo
   return summarise(writer, {
     title,
     description: `${sense} found ${found} new problems at once. Triage held them for Martin as one burst, before any has a ticket or reaches Plan.`,
-    story: `${sense} found ${found} new problems within ${BURST.minutes} minutes, first on ${where(routeOf(signal))} in version ${signal.version}: ${signal.check}. That may be as many defects, or one fault in what the sense reads, and each ticket would cost a planner’s step and more. So triage opened none, and held the burst for Martin, for every new problem the sense found while it waited to join. An open ticket’s problem seen again in a version no release has just put live counts as new: the sense had stopped seeing it, or what it reads is at fault. Approving opens a ticket for each, as the sense’s would have been, or adds it to its open ticket; rejecting closes them all, and a problem still there is found again.`,
+    story: `${sense} found ${found} new problems within ${BURST.minutes} minutes, first on ${where(signal.route)} in version ${signal.version}: ${signal.check}. That may be as many defects, or one fault in what the sense reads, and each ticket would cost a planner’s step and more. So triage opened none, and held the burst for Martin, for every new problem the sense found while it waited to join. An open ticket’s problem seen again in a version no release has just put live counts as new: the sense had stopped seeing it, or what it reads is at fault. Approving opens a ticket for each, as the sense’s would have been, or adds it to its open ticket; rejecting closes them all, and a problem still there is found again.`,
   });
 }
 
@@ -389,7 +368,7 @@ export function environmentEvents(signal: Seen, signalId: string, workItem: stri
     title: cutTo(title, 120),
     description: `${sense} found a new problem while ${which}. Triage held it for Martin before it had a ticket: no agent can mend the factory’s environment.`,
     story: cutTo(
-      `${sense} found a new problem on ${where(routeOf(signal), signal.sense)} in version ${signal.version}: ${signal.check}. Before trusting it, triage looked at what the sense reads besides the app, as it stood then (${looked}). A sense reading a backend that stores nothing, or on a full disk, can see a fault in the app that is not there, and no agent can mend its environment: each ticket would cost a planner’s step and more for nothing. So triage opened none, and held it for Martin, for every new problem the sense found while it waited to join. Approving opens a ticket for each, as the sense’s would have been; rejecting closes them all, and a problem still there is found again.`,
+      `${sense} found a new problem on ${where(signal.route, signal.sense)} in version ${signal.version}: ${signal.check}. Before trusting it, triage looked at what the sense reads besides the app, as it stood then (${looked}). A sense reading a backend that stores nothing, or on a full disk, can see a fault in the app that is not there, and no agent can mend its environment: each ticket would cost a planner’s step and more for nothing. So triage opened none, and held it for Martin, for every new problem the sense found while it waited to join. Approving opens a ticket for each, as the sense’s would have been; rejecting closes them all, and a problem still there is found again.`,
       1200,
     ),
   });
@@ -503,7 +482,7 @@ function judged(
   opened: (page: string) => { actor: 'visitor' | 'planner'; summary: string; payload: PayloadOf<'work-item.opened'> },
 ): { writer: Writer; page: string } {
   // The page without its query or anything private in its path: whoever sent it may have typed either.
-  const path = privatePath(signal.report?.page ?? routeOf(signal));
+  const path = privatePath(signal.report?.page ?? signal.route);
   const page = shortPath(path);
   if (decision.routed.route !== 'repeat') {
     const { actor, summary, payload } = opened(page);
@@ -512,7 +491,7 @@ function judged(
   const shot = decision.screenshot ? [decision.screenshot] : [];
   signalEvent(writer, {
     ...signal,
-    route: privatePath(routeOf(signal)),
+    route: privatePath(signal.route),
     report: { page: path, text: decision.text },
     artifacts: [...signal.artifacts, ...shot],
   });
@@ -668,7 +647,7 @@ export function findingEvents(
             ? `The planner noticed a defect outside its ticket, with that ticket’s fingerprint. A sense’s ticket can take it once #${behind} closes, or Martin can.`
             : 'The planner noticed a defect outside its ticket. Its word alone never opens a ticket: one opens when a sense sees it, or when Martin approves this.',
           defect: {
-            fingerprint: decision.fingerprint ?? { route: privatePath(routeOf(signal)), class: routed.defect.symptom },
+            fingerprint: decision.fingerprint ?? { route: privatePath(signal.route), class: routed.defect.symptom },
             symptom: routed.defect.symptom,
           },
         });
@@ -836,128 +815,3 @@ export function judgementLine(judgement: Judgement): string {
 }
 
 const p = (value: number | undefined) => (value ?? 0).toFixed(2);
-
-/** A move's signal in a line, with no package and no advisory: its findings by severity, and whether it has a target. */
-function moveLine(signal: Seen): string {
-  const scan = scanOf(signal);
-  const findings = scan ? scan.findings.length + Object.values(scan.rest).reduce((a, b) => a + b, 0) : 0;
-  const what =
-    signal.symptom === 'outdated-dependency'
-      ? 'a newer release'
-      : `${findings} ${findings === 1 ? 'finding' : 'findings'}`;
-  return `The day’s scan: ${what} on a move of the app’s, ${moveSeverity(signal)} by its worst with a fix`;
-}
-
-/** A move's scan evidence: a dependency's signal carries one, and nothing else. */
-const scanOf = (signal: InboxSignal) => signal.evidence?.find((e) => e.kind === 'scan');
-
-/**
- * A move's ticket's severity: a vulnerable dependency's by its worst finding with a fix (`vulnerableSeverity`), from the
- * scan's fixed fields alone; a routine update's by the policy's table.
- */
-export function moveSeverity(signal: Pick<InboxSignal, 'symptom' | 'evidence'>): Severity {
-  if (signal.symptom !== 'vulnerable-dependency') return SYMPTOMS['outdated-dependency'].severity;
-  return vulnerableSeverity(scanOf(signal as InboxSignal)?.findings ?? []);
-}
-
-/**
- * What makes two of a move's signals the same: its target, what it moves from, and its findings by their fixed fields
- * (advisory, package, each rating, the fixed versions) with the counts of the rest. Never the deadline, which a day can
- * move without the finding changing, nor any word of an advisory, which a signal never carries.
- */
-export function moveSays(signal: Pick<InboxSignal, 'move' | 'symptom' | 'evidence'>): string {
-  const scan = scanOf(signal as InboxSignal);
-  const findings = (scan?.findings ?? [])
-    .map((f) => [f.advisory, f.package, f.severity.scanner, f.severity.publisher ?? '', f.fixed ?? ''].join(' '))
-    .sort();
-  return JSON.stringify([signal.move?.from, signal.move?.to, signal.symptom, findings, scan?.rest ?? null]);
-}
-
-/** The move a dependency's signal names. */
-const moveOf = (signal: InboxSignal) => {
-  if (!signal.move) throw new Error(`A signal from the ${signal.sense} names no move`);
-  return signal.move;
-};
-
-/**
- * A move's ticket's title: a lockfile's package by its name and its lockfile, which its public view reads as "Move a
- * package in `<file>`", as `patching.read`'s row does; an image or Node by its name and ecosystem.
- */
-export function moveTitle(move: NonNullable<InboxSignal['move']>, named = true): string {
-  if (move.ecosystem !== 'npm') return ticketTitle(moveFingerprint(move));
-  const files = [...new Set(move.pins.map((pin) => pin.file))].map((file) => `\`${file}\``).join(' and ');
-  return cutTo(`Move ${named ? move.name : WITHHELD_PACKAGE} in ${files}`, LONGEST_TITLE);
-}
-
-/**
- * A move's signal with no ticket open for it: a work item of kind `dependency-update`, with its pin, and its ticket.
- * The package is in the ticket's title and fingerprint and in the pin, each of which a public view withholds; the work
- * item's own title, its summary and the events' summaries never name it.
- */
-export function moveTicket(signal: Seen, signalId: string, workItem: string, now: Date): NewEvent[] {
-  const move = moveOf(signal);
-  const symptom = signal.symptom as DependencySymptom;
-  const { category } = SYMPTOMS[symptom];
-  const severity = moveSeverity(signal);
-  const security = symptom === 'vulnerable-dependency';
-  const shown = moveTitle(move, false);
-  const writer = new Writer(signalId, workItem, now);
-  writer.add('work-item.opened', 'triage', 'The dependency sense opened a work item', {
-    kind: 'dependency-update',
-    title: shown,
-    sample: false,
-    category,
-    dependency: { name: move.name, ecosystem: move.ecosystem, from: move.from, to: move.to, security },
-  });
-  signalEvent(writer, signal);
-  writer.add('ticket.opened', 'triage', `Ticket #${workItem}: ${category}, ${severity}`, {
-    title: moveTitle(move),
-    category,
-    severity,
-    fingerprint: moveFingerprint(move),
-    traces: [],
-  });
-  const why = security
-    ? `its worst finding with a fix sets its severity, ${severity}, by the policy’s table, read from the scan’s ratings and never from an advisory’s words`
-    : `a routine update fixes no defect, so it is ${severity}`;
-  return summarise(writer, {
-    title: shown,
-    description: `The day’s scan found a move of the app’s to make. Triage opened a ticket, ${category} and ${severity}.`,
-    story: `The vulnerability scan groups what it finds into moves: one pin going from what it is to what fixes it. The dependency sense sent this one of the app’s, and triage opened ticket #${workItem} for it with the scan’s findings as evidence: ${why}. No model judged it. The same move seen again counts on this ticket; a new target or new findings join it, and a worse finding raises its severity.`,
-  });
-}
-
-/**
- * A move's signal on its open ticket that says something new (`moveSays`): it joins as evidence, and raises the
- * ticket's severity when its worst finding with a fix is worse than the ticket's (`ticket.rated`), never lowering it.
- */
-export function moveEvidence(signal: Seen, signalId: string, workItem: string, was: Severity, now: Date): NewEvent[] {
-  return joined(new Writer(signalId, workItem, now), signal, was).events;
-}
-
-/** The signal, and a rating when its worst finding with a fix is worse than the ticket's severity. */
-function joined(writer: Writer, signal: Seen, was: Severity): Writer {
-  signalEvent(writer, signal);
-  const severity = worseSeverity(was, moveSeverity(signal));
-  if (severity !== was)
-    writer.add('ticket.rated', 'triage', `Severity raised: ${was} to ${severity}`, { severity, was });
-  return writer;
-}
-
-/**
- * A move's signal on its ticket closed as verified, seen after the close: the move is back. The work item reopens, the
- * signal joins it, and its severity rises if the move's worst finding is worse than it was.
- */
-export function moveReopened(signal: Seen, signalId: string, workItem: string, was: Severity, now: Date): NewEvent[] {
-  const move = moveOf(signal);
-  const writer = new Writer(signalId, workItem, now);
-  writer.add('work-item.reopened', 'triage', 'Reopened: the dependency sense saw the move again', {
-    sense: 'dependency',
-    check: signal.check,
-    move: moveFingerprint(move),
-    version: signal.version,
-    reason: `The day’s scan found the move again after its fix was verified: ${moveSeverity(signal)} by its worst finding with a fix`,
-    dryRun: false,
-  });
-  return joined(writer, signal, was).events;
-}

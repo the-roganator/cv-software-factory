@@ -16,8 +16,8 @@
  *   `fractional` rule, which a flagd release may change apart from the library. It is kept for contrast; Verify works out
  *   the sides with the library, not by asking flagd.
  *
- * Run it whenever the flagd image, the evaluation library's version, `policy/flags.ts` or the generator's ids change. It
- * needs Docker, and the ports 18013 and 18015 free on 127.0.0.1.
+ * Run it whenever the evaluation library's version, `policy/flags.ts` or the generator's ids change; a new flagd image
+ * changes only `rpcOn`, which nothing holds. It needs Docker, and the ports 18013 and 18015 free on 127.0.0.1.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

@@ -1,6 +1,6 @@
 /**
  * The tests the harness reads by a script of its own rather than by a campaign (../TESTS.md): batch D's phases in
- * `confirm.sh`, `stale-issue.sh`, `reopened.sh`, `unanswered.sh` and `young.ts`'s readings. They have no entry in the catalogue
+ * `confirm.sh`, `stale-issue.sh`, `unanswered.sh` and `young.ts`'s readings. They have no entry in the catalogue
  * (`catalogue.ts`), whose verdict a campaign reads, so they are listed here, each with the script that runs it on the
  * real thing, the scenario that runs it in the simulation, and the rules both judge it by: one core, so the two do not
  * drift. Where a script decides in bash, its rule is ported to the module named, which the simulation calls; the
@@ -11,8 +11,8 @@ import type { Proof } from './catalogue.ts';
 export interface Scripted {
   id: string;
   title: string;
-  /** The harness's run of it, under `../bin/`. */
-  script: string;
+  /** The harness's run of it, under `../bin/`; none for a test the simulation alone proves. */
+  script?: string;
   /** The simulation's, under `../sim/scenarios/`. */
   scenario: string;
   /** Where its verdict's rules are: a module of the core's, or the harness's own whose functions both call. */
@@ -42,38 +42,23 @@ export const SCRIPTED: Scripted[] = [
     proof: 'both',
   },
   {
+    // Martin's word (20 Dec): proven by the simulation alone. It stands on Postgres's move put back on main, whose
+    // issue is its target's own (a workflow pin's issue the worker keeps open by design: pins.ts's `endedBy`).
     id: '32',
     title: 'an issue a later held target ends',
-    script: 'stale-issue.sh, on staged/factory-32/',
     scenario: 'factory-32.test.ts',
-    rules: 'core/stale.ts',
-    proof: 'both',
-    simulated:
-      "the scenario takes CVE-2026-137201 (semver below 7.8.6, in Playwright's own npm) out of the world recorded on 19 December: in that world the advisory makes Playwright's newer image the finding's fix, and leaves the watch no issue to open. The harness's world is the real one, which no switch changes",
+    rules: 'core/held.ts',
+    proof: {
+      simulation:
+        "it stands on a new advisory on an image's newer release and a release after it first seen that day, mid-run: the world stages both, where no real registry or advisory database can be made to on demand",
+    },
   },
   {
-    id: '33',
-    title: "a verified move's newer target opens a ticket of its own",
-    script: 'reopened.sh, after 33a',
-    scenario: 'app-33.test.ts',
-    rules: "sim/scenarios/reopened.ts, the script's reads and words written again",
-    proof: 'both',
-    simulated:
-      "the line's planner, reviewer and describer answer as the simulation cans them, and its store starts new",
-  },
-  {
-    id: '34',
-    title: 'a verified move put back opens the same ticket again',
-    script: 'reopened.sh, after 33',
-    scenario: 'app-33.test.ts',
-    rules: "sim/scenarios/reopened.ts, the script's reads and words written again",
-    proof: 'both',
-    simulated:
-      "the line's planner, reviewer and describer answer as the simulation cans them, and its store starts new",
-  },
-  {
+    // Martin's words (20 Dec): the scan keeps no record of a package's release that waits, so 35 is no move of the
+    // package that day, no pull request of the App's carrying it, the pin in the baseline's lockfile, and npm answered
+    // the scan for every pin.
     id: '35',
-    title: 'a routine update younger than the wait is held',
+    title: 'a routine update younger than the wait is no move and no pull request',
     script: '`young.ts held`',
     scenario: 'young-35.test.ts',
     rules: "bin/young.ts's pick and `heldVerdict`",

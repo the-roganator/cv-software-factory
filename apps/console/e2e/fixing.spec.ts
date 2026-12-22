@@ -30,7 +30,7 @@ test.describe('fixing', () => {
     await expect(centre(page).locator('.ticks span', { hasText: 'The reviewer approved' })).toHaveText(
       'The reviewer approved',
     );
-    await page.getByRole('button', { name: /^Review: needs you, 3 waiting/ }).click();
+    await page.getByRole('button', { name: /^Review: needs you, 2 waiting/ }).click();
     await expect(page.getByRole('dialog', { name: 'Review' })).toContainText('Needs you · waiting for Martin’s merge');
   });
 
@@ -259,15 +259,25 @@ test.describe('tool marks', () => {
     const card = (workItem: string) =>
       page.locator('article.needs .need').filter({ has: page.getByText(`#${workItem} ·`, { exact: false }) });
     // A sample's merge and deploy: the way comes first, "Merge" and GitHub's mark as on any card, but their pull
-    // requests never existed, so it links nowhere, as the sheet's facts do not, and says why. The deploy moves by
-    // itself, its checks running, so its card is on its work item's sheet, not in Needs you.
+    // requests never existed, so it links nowhere, as the sheet's facts do not, and says why. #1314's deploy moved by
+    // itself, its checks running, so its card was on its work item's sheet, not in Needs you.
     for (const [workItem, verb, pullRequest] of [
       ['1311', 'Merge', 1312],
-      ['1321', 'Deploy', 1331],
+      ['1314', 'Deploy', 1330],
     ] as const) {
       if (verb === 'Deploy') {
+        const checking = Date.parse('2026-10-06T10:07:00Z');
+        await page.goto(consoleUrl({ at: checking }));
+        await ready(page);
         await expect(card(workItem)).toHaveCount(0);
-        await page.goto(consoleUrl({ item: workItem, sheet: true }));
+        await page.goto(consoleUrl({ item: workItem, sheet: true, at: checking }));
+        // Its sheet has it, headed for what it is, and it takes only Martin's rejection: approving or words would leave
+        // it waiting just the same.
+        const moving = page.getByRole('dialog').locator('.sheet-moving');
+        await expect(moving.getByRole('heading', { level: 3 })).toHaveText('Waiting for its deploy');
+        await expect(moving.locator('.need')).not.toHaveClass(/ruled/);
+        await expect(moving.locator('.kick b')).toHaveText('Its deploy’s checks are running');
+        await expect(moving.locator('.ro')).toHaveText(['Reject']);
       }
       const held = verb === 'Deploy' ? page.getByRole('dialog').locator('.sheet-moving .need') : card(workItem);
       const answers = held.locator('.answers');

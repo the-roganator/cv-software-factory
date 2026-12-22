@@ -24,12 +24,8 @@
  * real work never comes with such a hint. For the same reason every file of the checkout is given that time too,
  * since the agent's searches list files by when they changed.
  *
- * A dependency's work item names its move, and the pin step (`pins.ts`) writes it after the checkout and before the
- * install, committing it by a fixed author under a message that names the move: the agent starts from the moved pins,
- * and its patch never holds them. The step prints the pins as a patch, which the line reads from this pod's log before
- * the agent starts, or that they wait for Martin, and then ends without installing anything, since no agent runs on
- * them. `runner lockfile` (`lockfile`) is the pin step after a coder's step that changed a manifest, in a prepare pod
- * of its own: it prints only the lockfile pnpm wrote.
+ * `runner lockfile` (`lockfile`) is the pin step (`pins.ts`) after a coder's step that changed a manifest, in a
+ * prepare pod of its own: it prints only the lockfile pnpm wrote.
  *
  * pnpm is the image's own, this repository's (`apps/runner/Dockerfile`), whatever the checkout's `packageManager`
  * names: the app pins pnpm on its own, and nothing here may fetch another. The step says which it runs beside the one
@@ -40,21 +36,8 @@ import { lutimes, mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { git, gitInput, gitWith } from './git.ts';
-import { bounded, type Log, runnerLog } from './log.ts';
-import {
-  askedKey,
-  type MadeAs,
-  type Move,
-  OWN_PNPM,
-  OWN_PNPM_FLAG,
-  PinsHeld,
-  type PinTools,
-  pnpmAsOf,
-  pnpmIn,
-  remembering,
-  writeLockfile,
-  writePins,
-} from './pins.ts';
+import { type Log, runnerLog } from './log.ts';
+import { OWN_PNPM, OWN_PNPM_FLAG, type PinTools, pnpmIn, writeLockfile } from './pins.ts';
 import { repoDir, stepFrom } from './step.ts';
 
 const exec = promisify(execFile);
@@ -65,73 +48,18 @@ const SEED_DATE = '2026-01-01T00:00:00Z';
 export const SEED_MESSAGE = 'chore: the starting point';
 
 /** Prepares the checkout, printing a JSON line as each part is done (`log.ts`) to `write`. */
-export async function prepare(
-  env = process.env,
-  write = (line: string) => console.log(line),
-  tools: Partial<PinTools> = {},
-): Promise<void> {
+export async function prepare(env = process.env, write = (line: string) => console.log(line)): Promise<void> {
   const log = runnerLog(env, 'prepare', write);
-  const { step, dir, pnpmEnv } = await checkout(env, log);
-  if (step.move) {
-    // Written on a checkout of their own, in this pod's own folder: the volume is the agents', and one of an earlier
-    // step's may not have ended yet. Then committed on the agent's checkout, as its base, never part of its patch.
-    const own = join(prepareDir(env), 'pins');
-    await checkout(env, () => {}, own);
-    const pins = await pinsOf(own, step.move, { ...pinTools(env, pnpmEnv), ...tools }, log, step.made);
-    if (pins === undefined) return;
-    if (pins) await commitPatch(dir, pins, { message: pinsMessage(step.move), author: 'pins' });
-  }
+  const { dir, pnpmEnv } = await checkout(env, log);
   const install = ['install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--reporter=silent'];
   await exec('pnpm', [OWN_PNPM_FLAG, ...install], { cwd: dir, env: pnpmEnv, maxBuffer: 64 * 1024 * 1024 });
   log('installed the dependencies');
 }
 
-/** The pin step's commit message, which the agent sees among the latest commits: what moved, and to what. */
-export const pinsMessage = (move: Move) => `chore(deps): move ${move.name} from ${move.from} to ${move.to}`;
-
-/**
- * The pins of a move, written and printed (`the pins`, with the patch), or printed as held (`the pins wait for
- * Martin`, with the file and why), when they are undefined: the step ends there, and no agent runs on it. An empty
- * patch is a move already made.
- *
- * The move is made as the scan made it (`made`, `MadeAs`): as of the scan's time, and with the digest the scan's step
- * was given for each tag, as the review gate makes it again, so a release or a tag pushed since changes nothing either
- * makes. A tag the scan never asked is asked of its registry; with no `made`, every tag is, as of now.
- */
-async function pinsOf(dir: string, move: Move, tools: PinTools, log: Log, made?: MadeAs): Promise<string | undefined> {
-  const at = made ? Date.parse(made.at) : (tools.now ?? Date.now());
-  const asked = new Map(made?.asked.map((each) => [askedKey(each.image, each.tag), each.digest]));
-  try {
-    await writePins(dir, move, {
-      ...tools,
-      now: at,
-      pnpm: pnpmAsOf(tools.pnpm, at),
-      digestOf: remembering(asked, tools.get),
-    });
-  } catch (error) {
-    if (!(error instanceof PinsHeld)) throw error;
-    log('the pins wait for Martin', { held: { path: error.path, reason: bounded(error.message) } });
-    return undefined;
-  }
-  await git(dir, 'add', '--all');
-  const pins = await git(
-    dir,
-    'diff',
-    '--cached',
-    '--no-renames',
-    '--no-ext-diff',
-    '--no-textconv',
-    '--no-color',
-    'HEAD',
-  );
-  log('the pins', { move, pins });
-  return pins;
-}
-
 /**
  * The lockfile after a coder's step that changed a manifest: in a pod whose `WORK` is a folder of its own, never the
- * volume the agent may still be writing to (`apps/factory/src/runners/jobs.ts`), on a fresh checkout of the step's commit, with the pins
- * committed on it and the coder's patch applied, `pnpm install --lockfile-only`, and only the lockfile's change
+ * volume the agent may still be writing to (`apps/factory/src/runners/jobs.ts`), on a fresh checkout of the step's
+ * commit with the coder's patch applied, `pnpm install --lockfile-only`, and only the lockfile's change
  * printed (`the lockfile`, with the patch: empty when it needs none).
  */
 export async function lockfile(
@@ -142,7 +70,6 @@ export async function lockfile(
   const log = runnerLog(env, 'prepare', write);
   const { step, dir, pnpmEnv } = await checkout(env, log);
   if (!step.change) throw new Error('A lockfile step names the change it writes the lockfile for.');
-  if (step.pins) await commitPatch(dir, step.pins, { message: 'chore(deps): the pins', author: 'pins' });
   await writeLockfile(dir, step.change, { ...pinTools(env, pnpmEnv), ...tools });
   const written = await git(
     dir,
@@ -173,9 +100,10 @@ function prepareDir(env: NodeJS.ProcessEnv): string {
 
 /**
  * A fresh checkout of the step's commit, with its base, a dry run's commits and its seed, and the pnpm that runs: on
- * the volume (`repoDir`), or in `dir`.
+ * the volume (`repoDir`), or, for the lockfile step, in its own `WORK`.
  */
-async function checkout(env: NodeJS.ProcessEnv, log: Log, dir = repoDir(env)) {
+async function checkout(env: NodeJS.ProcessEnv, log: Log) {
+  const dir = repoDir(env);
   const step = stepFrom(env);
   // Only `rm`, which reads nothing it deletes, touches what the agent left.
   await rm(dir, { recursive: true, force: true });
@@ -263,16 +191,14 @@ async function shallowRoots(dir: string): Promise<string[]> {
 /**
  * Commits a patch on the checkout's head, by `author`, at the seed's time and under `message`, and gives every file
  * that time: the same patch on the same commit makes the same sha on every run. The patch reaches `git apply` on its
- * standard input, so no file is written for it; one `applied` already, as the pin step writes its pins, is committed
- * as the checkout has it.
+ * standard input, so no file is written for it.
  */
 export async function commitPatch(
   dir: string,
   patch: string,
   { message, author }: { message: string; author: string },
-  { applied = false } = {},
 ): Promise<void> {
-  if (!applied) await gitInput(patch, dir, 'apply', '--whitespace=nowarn', '-');
+  await gitInput(patch, dir, 'apply', '--whitespace=nowarn', '-');
   await git(dir, 'add', '--all');
   await gitWith(
     { GIT_AUTHOR_DATE: SEED_DATE, GIT_COMMITTER_DATE: SEED_DATE },

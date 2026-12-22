@@ -1,45 +1,14 @@
 /**
- * The review gate (ADR 0014): whether a pull request has Martin's say, posted as the `review` check by the review App.
- * It passes when Martin opened the pull request from a branch here, or when his latest verdict on it approves the commit
- * at its head; otherwise by the rest of approval routing's rules (`review-routing.ts`): an exact pin, the App's of
- * images signed on main or Dependabot's of the commit the factory's workflows are called at, among them. A move's answer, which reads the
- * pull request's commits and the scan's moves, is worked out by review.yml's `move` job, with the scan's state key
- * alone (`scripts/moves.ts`), and taken here from `MOVES`: the gate itself, which holds the review App's key, imports
- * nothing that reads a head. Nothing else in the rule depends on the base, so a pull request into any branch is judged, a stacked one's into
- * the branch below it too.
+ * The review gate (ADR 0014): whether a pull request has Martin's say, posted as the `review` check by the review App:
+ * his own from a branch here, his approval of the head, or approval routing's other rules (`review-routing.ts`). A
+ * move's answer is worked out by review.yml's `move` job (`scripts/moves.ts`) and taken here from `MOVES`, so the gate,
+ * which holds the App's key, imports nothing that reads a head. A `workflow_run` names only a pull request to judge
+ * again, afresh: each open one with that head, or a merge group's commit with each below it in a stack.
  *
  *     node scripts/review-gate.ts                                 # in review.yml, which GitHub runs from main's copy only
  *     node scripts/review-gate.ts --print <owner/name> <number>   # by hand, posting nothing
  *
- * It reads the event GitHub hands the workflow, and the pull request and its reviews through the API, and never the
- * pull request's code. It runs on `workflow_run`, after `pull-request.yml` ran, which runs as the pull request or
- * the queue's commit has it and so holds nothing that can write:
- *
- * - for a pull request opened, pushed to, reopened, made ready or edited, and for a review of one: the check goes on the
- *   pull request's head as it is now, judged on every open pull request here whose head that commit is, since a check
- *   on a commit is each one's. It passes only when each passes, and otherwise names those that do not, so every run
- *   that judges a commit, whichever pull request asked, says the same of it from the same reviews;
- * - for the merge queue: the check goes on the merge group's commit, judged on the pull request it was made for, which
- *   the queue names in its branch. A queued stack has an entry for each of its pull requests, each with a branch of
- *   that ordinary name and built on the entry below it, so an upper one's commit carries the changes below it too: one
- *   into another branch is judged with every pull request below it, down to the one into main, and passes only when
- *   each does. A branch the gate does not know, or a stack it cannot follow down to main, fails the check there,
- *   saying why.
- *
- * A pull request it finds open always gets a verdict, passing or failing, so a missing check never hides why a pull
- * request waits. The verdict is in the check's title and the run's log; the gate writes no file. An exact pin's check
- * that could not be made is tried again, and if it still cannot be, holds the pull request as a wait, saying why,
- * unless the review App's pass on the commit, which checked the same pins, stands: then that is its verdict, and the
- * log says so.
- *
- * Anyone who can push a branch can make a run of a workflow named "pull request", so a `workflow_run` says only
- * which pull request to look at again. The verdict is always read afresh from GitHub, so a forged request reruns the
- * honest gate.
- *
- *     GH_TOKEN         the workflow's token, to read the pull request and its reviews
- *     CHECKS_TOKEN     the review App's installation token, to post the check. Without it, the verdict is said and not
- *                      posted: the App is not set up yet
- *     GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_REPOSITORY, GITHUB_API_URL   as Actions sets them
+ * GH_TOKEN reads; CHECKS_TOKEN, the review App's, posts the check, and without it the verdict is said and not posted.
  */
 import { execFile } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
@@ -58,7 +27,6 @@ import {
   FACTORY_REPO,
   type Facts,
   type FileChange,
-  fromHere,
   type IssueEvent,
   MARTIN,
   type MoveResult,
@@ -562,39 +530,47 @@ function signedAt(repo: string, image: string, digest: string): Promise<string |
   let checked = signatures.get(key);
   if (!checked) {
     checked = (async () => {
-      let revision: string | { reason: string };
-      try {
-        revision = await revisionOf(image, digest);
-      } catch (error) {
-        if (error instanceof Answered) return { reason: error.message };
-        if (error instanceof SyntaxError) return { reason: `ghcr.io answered what is not JSON (${cause(error)})` };
-        throw new Error(`could not read ${image}@${short(digest.slice(7))} from ghcr.io (${cause(error)})`);
-      }
-      if (typeof revision !== 'string') return revision;
-      try {
-        await cosignVerify(repo, revision, `${image}@${digest}`);
-        return revision;
-      } catch (error) {
-        const said = error instanceof Error ? error.message : String(error);
-        const line = said
-          .split('\n')
-          .find((l) => /error/i.test(l))
-          ?.trim();
-        const killed = typeof error === 'object' && error !== null && 'killed' in error && error.killed === true;
-        if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT')
-          throw new Answered('cosign is not installed where the gate runs');
-        if (!killed && unsigned(said))
-          return { reason: `cosign does not verify it as signed by build.yml on main${line ? ` (${line})` : ''}` };
-        throw new Error(
-          `cosign could not verify ${image}@${short(digest.slice(7))}${killed ? `: no answer in ${COSIGN_TIMEOUT_MS / 1000}s` : line ? ` (${line})` : ''}`,
-        );
-      }
+      const revision = await namedRevision(image, digest);
+      return typeof revision === 'string' ? await verifiedAt(repo, revision, image, digest) : revision;
     })();
     signatures.set(key, checked);
     // A check that could not be made is asked again on the next try, never kept.
     checked.catch(() => signatures.delete(key));
   }
   return checked;
+}
+
+/** The commit an image names, from GHCR: a reason where GHCR answers that it names none. */
+async function namedRevision(image: string, digest: string): Promise<string | { reason: string }> {
+  try {
+    return await revisionOf(image, digest);
+  } catch (error) {
+    if (error instanceof Answered) return { reason: error.message };
+    if (error instanceof SyntaxError) return { reason: `ghcr.io answered what is not JSON (${cause(error)})` };
+    throw new Error(`could not read ${image}@${short(digest.slice(7))} from ghcr.io (${cause(error)})`);
+  }
+}
+
+/** The commit, once cosign verifies the image signed at it: a reason where cosign says it is not signed so. */
+async function verifiedAt(repo: string, revision: string, image: string, digest: string) {
+  try {
+    await cosignVerify(repo, revision, `${image}@${digest}`);
+    return revision;
+  } catch (error) {
+    const said = error instanceof Error ? error.message : String(error);
+    const line = said
+      .split('\n')
+      .find((l) => /error/i.test(l))
+      ?.trim();
+    const killed = typeof error === 'object' && error !== null && 'killed' in error && error.killed === true;
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT')
+      throw new Answered('cosign is not installed where the gate runs');
+    if (!killed && unsigned(said))
+      return { reason: `cosign does not verify it as signed by build.yml on main${line ? ` (${line})` : ''}` };
+    throw new Error(
+      `cosign could not verify ${image}@${short(digest.slice(7))}${killed ? `: no answer in ${COSIGN_TIMEOUT_MS / 1000}s` : line ? ` (${line})` : ''}`,
+    );
+  }
 }
 
 /** An error's first line, at most 200 characters: a cause, not a log. */
@@ -618,7 +594,7 @@ export const PIN_TRY_MS = COSIGN_TIMEOUT_MS + 15_000;
 export const PIN_TRIES_MS = 180_000;
 const STARTED = Date.now();
 
-/** The waits between tries of an exact pin's check that could not be made. */
+/** The waits between tries of a check that could not be made: an exact pin's, or the move job's judging. */
 export const PIN_BACKOFF_MS = [5_000, 15_000, 30_000];
 
 /**
@@ -650,7 +626,7 @@ export async function retrying<T>(
     } catch (error) {
       const wait = backoff[tried];
       if (definite(error) || wait === undefined || clock.now() + wait + tryMs > until) throw error;
-      console.log(`::notice::Trying the exact pin's check again in ${wait / 1000}s: ${cause(error)}`);
+      console.log(`::notice::Trying again in ${wait / 1000}s what could not be done: ${cause(error)}`);
       await clock.sleep(wait);
     } finally {
       clearTimeout(timer);
@@ -824,14 +800,10 @@ export async function judge(each: Run, pr: PullRequest, withoutMartin = false): 
             definite(error) ? { reason: `the gate could not check it: ${cause(error)}` } : { unchecked: cause(error) },
           )
         : undefined;
-    // Anyone's pull request from a branch here that Martin has not passed and is no exact pin may be a move: the
-    // scan's moves, made by the gate on main and compared with it. Never tried when an exact pin's check could not
-    // be made, which is a wait of its own, nor for an exact pin of the factory's workflows, which is none.
-    const asked =
-      fromHere(judged) &&
-      !martin().pass &&
-      (work || pin === undefined || 'reason' in pin) &&
-      (workflows === undefined || 'reason' in workflows);
+    // The App's pull request that Martin has not passed and is no exact pin may be a move: the scan's moves its
+    // description names, made by the gate on main and compared with it. Never tried when an exact pin's check could
+    // not be made, which is a wait of its own. No one else's is a move.
+    const asked = appOpened(judged) && !martin().pass && (work || pin === undefined || 'reason' in pin);
     const move = asked ? await answerOf(each, judged) : undefined;
     return route({
       ...facts(),
@@ -985,11 +957,12 @@ async function settle(
   await post(each, commit, said.pass, said.title, summaryOf(commit, judged));
 }
 
-/** Each pull request judged at its own head, each said in the run's log. */
+/** Each pull request judged at its own head, each said in the run's log; one unread fails the move job's try. */
 async function judgeEach(each: Run, prs: readonly PullRequest[]) {
   const judged = [];
   for (const pr of prs) {
     const said = await judge(each, pr);
+    if (working(each) && /^The gate could not read the pull request/.test(said.title)) throw new Error(said.title);
     const tags = said.tags.length ? ` [${said.tags.map((t) => t.tag).join(', ')}]` : '';
     console.log(
       `#${pr.number}, into ${pr.base.ref}, at ${short(pr.head.sha)}: ${said.rule}${tags}: ${said.pass ? `passes: ${said.title}` : said.title}.`,
@@ -1015,6 +988,7 @@ async function judgeHead(each: Run, pr: PullRequest): Promise<void> {
     listed = await containing(repo, commit, read);
   } catch (error) {
     // Without the list, a verdict could pass a commit another open pull request holds: fail it, saying why.
+    if (working(each)) throw error;
     console.log(`::warning::${error instanceof Error ? error.message : String(error)}`);
     const title = `The gate could not list the pull requests at ${short(commit)}: re-run it`;
     if (pr.state === 'open') await post(each, commit, false, title, `No verdict without the list. ${RULE}`);
@@ -1092,9 +1066,9 @@ function asked(
 }
 
 /**
- * The gate, as review.yml runs it, or by hand; with a move's reader, as `scripts/moves.ts` runs it, whose answers are
- * written as its output once it has judged every pull request. `reading` is the token it reads GitHub with: GH_TOKEN,
- * or what `scripts/moves.ts` took from there before anything else ran (scripts/scan-key.ts).
+ * The gate, as review.yml runs it, or by hand; with a move's reader, as `scripts/moves.ts` runs it: it posts nothing,
+ * tries a failed read again while a minute is left of the 13 its job's 15 give, and writes its answers once a try has
+ * judged every pull request. `reading` is its token for GitHub: GH_TOKEN, or what `scripts/moves.ts` took from there.
  */
 export async function main(
   args: readonly string[],
@@ -1102,12 +1076,9 @@ export async function main(
   reading = process.env.GH_TOKEN ?? '',
 ): Promise<void> {
   const asking = asked(args, read, reading);
-  try {
-    await gate(asking);
-  } finally {
-    if (working(asking.each) && process.env.GITHUB_OUTPUT)
-      appendFileSync(process.env.GITHUB_OUTPUT, `answers=${writeAnswers(WORKED)}\n`);
-  }
+  if (!working(asking.each)) return gate(asking);
+  await retrying(() => gate(asking), { backoff: PIN_BACKOFF_MS, tryMs: 60_000, until: STARTED + 13 * 60_000 });
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `answers=${writeAnswers(WORKED)}\n`);
 }
 
 async function gate({ each, event, name, number, asApp }: ReturnType<typeof asked>): Promise<void> {
@@ -1153,8 +1124,8 @@ async function gate({ each, event, name, number, asApp }: ReturnType<typeof aske
   try {
     pr = await api<PullRequest>('GET', `/repos/${repo}/pulls/${target_.number}`, read);
   } catch (error) {
-    // The queue's commit always gets a verdict: without the pull request, it fails, saying to re-run.
-    if (target_.kind !== 'queue') throw error;
+    // The gate always gives the queue's commit a verdict: unread, it fails, saying to re-run. The move job tries again.
+    if (target_.kind !== 'queue' || working(each)) throw error;
     console.log(`::warning::${error instanceof Error ? error.message : String(error)}`);
     const title = `The gate could not read #${target_.number}, which the merge queue's branch names: re-run it`;
     await post(each, target_.commit, false, title, `No verdict without the pull request. ${RULE}`);
@@ -1188,6 +1159,7 @@ async function gate({ each, event, name, number, asApp }: ReturnType<typeof aske
       judged = await judgeEach({ ...each, queue: { number: pr.number, commit } }, full);
     }
   } catch (error) {
+    if (working(each)) throw error;
     console.log(`::warning::${error instanceof Error ? error.message : String(error)}`);
     stack = { reason: `the gate could not read the stack #${pr.number} heads, or judge it: re-run it` };
   }

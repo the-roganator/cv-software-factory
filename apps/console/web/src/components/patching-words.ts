@@ -42,12 +42,6 @@ export const GROUP_WORDS: Record<PatchGroup, { mine: string; his: string; line: 
     line: 'Ready on GitHub, and waiting for a yes.',
     word: 'Approve',
   },
-  bench: {
-    mine: 'Waits for your bench run',
-    his: 'Waits for Martin’s bench run',
-    line: 'A move of the agent loop itself: it goes once a bench run on Claude passes on its branch.',
-    word: 'Run the bench',
-  },
   held: {
     mine: 'Held by you',
     his: 'Held by Martin',
@@ -77,7 +71,6 @@ export const GROUP_WORDS: Record<PatchGroup, { mine: string; his: string; line: 
 /** How the card counts each group: one and many. */
 export const GROUP_COUNTS: Record<PatchGroup, [one: string, many: string]> = {
   approve: ['to approve', 'to approve'],
-  bench: ['bench run', 'bench runs'],
   held: ['held by you', 'held by you'],
   stuck: ['tried and stopped', 'tried and stopped'],
   hand: ['to do by hand', 'to do by hand'],
@@ -104,7 +97,6 @@ export function routeWords(row: PatchingRow, who: Who): string {
   if (pull) {
     if (pull.kind === 'dependabot') return 'Dependabot';
     if (pull.kind === 'issue') {
-      if (pull.issue === 'bench') return `${Your(who)} bench run`;
       return pull.issue === 'cluster' || cluster ? `${Your(who)} cluster` : 'An issue';
     }
     if (cluster) return `${Your(who)} cluster`;
@@ -115,8 +107,6 @@ export function routeWords(row: PatchingRow, who: Who): string {
   // A wait names no lane, so nobody is named for it: the move's own row says who, once the scan lists it.
   if (source.kind === 'waiting') return source.why === 'content' ? 'After its wait' : 'None yet';
   switch (source.lane) {
-    case 'line':
-      return 'The line';
     case 'worker':
       return 'The worker';
     case 'cluster':
@@ -127,9 +117,6 @@ export function routeWords(row: PatchingRow, who: Who): string {
       return 'None yet';
   }
 }
-
-/** The number its pill names: its pull request's or issue's, or the line's work item's; none where it is withheld. */
-export const pillNumber = (row: PatchingRow): number | string | undefined => row.pull?.number ?? row.link?.number;
 
 /** A row's state, as a glyph and a word: a ring for waiting or in flight, a tick for done, a dash for nothing to do. */
 export function stateWords(row: PatchingRow, who: Who): [word: string, tone: string, glyph: Mark] {
@@ -143,8 +130,6 @@ export function stateWords(row: PatchingRow, who: Who): [word: string, tone: str
       return ['Checks running', 'signal', 'ring'];
     case 'queue':
       return ['In the merge queue', 'signal', 'ring'];
-    case 'stage':
-      return [`In ${state.stage}`, 'signal', 'ring'];
     case 'lane':
       return [routeWords(row, who), 'signal', 'ring'];
     case 'day':
@@ -308,8 +293,6 @@ export function whyWords(row: PatchingRow, who: Who): string {
         return `The review gate held ${named(pull)} for ${your(who)} approval: it changes more than the scan’s move, or a file only ${you(who)} approve${who.martin ? '' : 's'}.`;
       case 'martin':
         return `${routine ? 'A routine update of a workflow’s pin: no finding asks for it. ' : ''}Dependabot opened ${named(pull)}, and a workflow’s pin is ${yours(who)} to merge at every level.`;
-      case 'bench':
-        return `The agent SDK is the loop every agent step runs in, and the tests replay cassettes, so a change in it shows only on a live step. A fix rated below Critical is an issue of the App’s, ${named(pull)}, with its target and deadline, until a bench run on Claude${row.to ? ` with ${row.to}` : ''} passes, which is ${yours(who)} to run. A Critical fix would move by itself.`;
       case 'reverted':
         return `Its merge was undone on main, so the factory leaves it unmade until its target changes. Issue ${named(pull)} says so.${row.held.length ? ` Its pull request makes ${row.held.length === 1 ? 'another move' : `${count(row.held.length)} other moves`} with it, so it holds ${row.held.length === 1 ? 'that one' : 'them'} with it.` : ''}`;
       case 'with-reverted':
@@ -371,12 +354,7 @@ export function whyWords(row: PatchingRow, who: Who): string {
       return row.leaves
         ? `Nobody publishes a version without its ${plural(countOf(row.leaves), 'finding')} yet (${severitiesWords(row.leaves)}), so they are counted under No fix yet. The scan looks again each day; a fix starts its deadline.`
         : 'Nobody publishes a version without its findings yet, so they are counted under No fix yet. The scan looks again each day; a fix starts its deadline.';
-    case 'stage':
     case 'lane':
-      if (source.kind === 'move' && source.lane === 'line')
-        return row.link
-          ? `The app’s move goes down the line as a work item, #${row.link.number}: its pins are written, then its gates and review, as any change.`
-          : 'The app’s moves are the line’s: it takes one as a work item, as it takes any ticket.';
       return `${source.kind === 'move' && source.major ? 'Its fix is a major one. ' : ''}The worker opens its pull request on its next pass, and the review gate judges it there.${leaves}`;
     case 'merged':
     case 'gone':
@@ -442,8 +420,6 @@ export function wayOf(row: PatchingRow): Way | undefined {
         'Review',
         `Merge it there once its checks pass.${row.deadline === undefined ? ' Nothing is due: it can wait for a quiet moment.' : ''}`,
       );
-    case 'bench':
-      return at('Open', `Run the bench on Claude${row.to ? ` with ${row.to}` : ''}, then move it as the issue says.`);
     case 'reverted':
     case 'with-reverted':
       return at(
@@ -547,9 +523,6 @@ export function failedOf(
     })),
   };
 }
-
-/** A finding's severity, as a row lists it. */
-export const SEVERITY_WORD = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low', unknown: 'Unrated' };
 
 /** Whether the row is an app's, which its pin says. */
 export { isApp };

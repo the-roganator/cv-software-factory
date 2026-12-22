@@ -1,15 +1,14 @@
 /**
- * How far each kind of move the scan can make of the app gets on its way to a pull request, on the code as it is: the
- * whole path in one piece (path.ts), where each step's own tests give it a move written by hand. A case that ends
- * short of a pull request with `gap` is a move the scan sends the line that the line cannot make; the gap says what
- * stops it. Fixing one changes its case here, to a pull request.
+ * How far each kind of move the scan can make of the app gets on its way to a pull request the review gate passes, on
+ * the code as it is: the whole path in one piece (path.ts), where each step's own tests give it a move written by hand.
+ * A move of a pin's line alone is the pin watch's edit, and ends there: the pin step makes the rest.
  *
  * A routine update, a pin merely behind, has no finding to start from: its cases start from the scan's move for one,
  * written by hand to the scan's shape, and are carried from the state and `moves.json` on as a finding's is.
  */
 import { describe, expect, it } from 'vitest';
-import * as POLICY from '../../../../policy/vulnerabilities.ts';
-import { APP, isRoutine, type Move } from '../../src/vulnerabilities/moves.ts';
+import { APP_REPOSITORY as APP } from '../../src/repositories.ts';
+import { isRoutine, type Move } from '../../src/vulnerabilities/moves.ts';
 import type { Finding } from '../../src/vulnerabilities/sarif.ts';
 import type { ReadTarget } from '../../src/vulnerabilities/scan.ts';
 import { type Carried, carry, fileOf, runningNode, type World } from './path.ts';
@@ -116,22 +115,9 @@ interface Case {
   findings: () => Finding[];
   /** The day's routine updates, as the scan lists them after its findings' moves. */
   routine?: Move[];
-  /** The symptom each move is sent as, where it is not a vulnerable dependency's. */
-  symptom?: string;
   world?: World;
-  /** The table of waits the scan judges by, for a case of a wait: none otherwise. */
-  waits?: POLICY.Waits;
   /** Where each of the scan's moves ends, and the step's own words where it ends short. */
-  ends: {
-    ends: Carried['ends'];
-    lane?: string;
-    why?: string | RegExp;
-    tags?: string[];
-    wrote?: string[];
-    nodeApart?: true;
-  }[];
-  /** What is wrong, for a move sent to the line that it cannot make, or makes wrongly. */
-  gap?: string;
+  ends: { ends: Carried['ends']; lane?: string; why?: string | RegExp; wrote?: string[]; nodeApart?: true }[];
 }
 
 const NONE = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
@@ -143,8 +129,7 @@ const behind = (over: Pick<Move, 'name' | 'pins' | 'from' | 'to' | 'lockfile'> &
   leaves: NONE,
   deadline: undefined,
   newToday: 0,
-  lane: 'line',
-  days: 7,
+  lane: 'worker',
   results: [],
   ...over,
 });
@@ -173,63 +158,60 @@ const CASES: Case[] = [
   {
     name: 'the lockfile: a direct package',
     findings: () => [npm('example-direct', '1.0.0', '1.0.1', 16)],
-    ends: [{ ends: 'pull request', tags: ['dependency-change'] }],
+    ends: [{ ends: 'move' }],
   },
   {
     name: 'the lockfile: an indirect package',
     findings: () => [npm('example-indirect', '3.2.0', '3.2.1', 19)],
-    ends: [{ ends: 'pull request', tags: ['dependency-change'] }],
+    ends: [{ ends: 'move' }],
   },
   {
     name: 'the lockfile: an indirect package its parents hold below the fix',
     findings: () => [npm('example-indirect', '3.2.0', '3.2.1', 19)],
     world: { ...WORLD, pnpm: {} },
     // By design: an override is pnpm-workspace.yaml's, which is Martin's.
-    ends: [{ ends: 'pin step', why: /needs an override in pnpm-workspace\.yaml/ }],
+    ends: [{ ends: 'refused', why: /needs an override in pnpm-workspace\.yaml/ }],
   },
   {
     name: 'the lockfile: a package at two versions, one advisory of both',
     findings: () => [npm('example-twice', '6.11.0, 7.6.4', '6.11.5, 7.6.6', 28)],
-    // The scan names both versions in one finding; the sense sends them as one word, as it joins an advisory of each.
-    ends: [{ ends: 'pull request', tags: ['dependency-change'] }],
+    // The scan names both versions in one finding, which the step is given as one word, each copy on its own line.
+    ends: [{ ends: 'move' }],
   },
   {
     name: 'the lockfile: a package at two versions, an advisory of each',
     findings: () => [npm('example-twice', '6.11.0', '6.11.5', 28), npm('example-twice', '7.6.4', '7.6.6', 31)],
-    // The sense joins the two moves' versions with a comma, and the pin step moves each copy on its own line.
-    ends: [
-      { ends: 'pull request', tags: ['dependency-change'] },
-      { ends: 'pull request', tags: ['dependency-change'] },
-    ],
+    // Two moves of one file, in one group: the pin step makes each, and the gate passes the two together.
+    ends: [{ ends: 'move' }, { ends: 'move' }],
   },
   {
     name: 'the lockfile: a package at two versions, an advisory of the newer alone',
     findings: () => [npm('example-twice', '7.6.4', '7.6.6', 31)],
     // The older major's copy has no advisory here, and stays.
-    ends: [{ ends: 'pull request', tags: ['dependency-change'] }],
+    ends: [{ ends: 'move' }],
   },
   {
     name: 'the Dockerfile’s build stage: an operating system’s package in Node’s image',
     findings: () => [found(T.node, { type: 'alpine' })],
     // The newest tag is a newer Node's: a move of Node, which writes mise's pin with the `FROM`s.
-    ends: [{ ends: 'pull request', tags: ['code-owned'], wrote: ['Dockerfile', 'mise.lock', 'mise.toml'] }],
+    ends: [{ ends: 'move', wrote: ['Dockerfile', 'mise.lock', 'mise.toml'] }],
   },
   {
     name: 'the Dockerfile’s build stage: Node’s own advisory',
     findings: () => [found(T.node, NODE_ADVISORY)],
-    ends: [{ ends: 'pull request', tags: ['code-owned'], wrote: ['Dockerfile', 'mise.lock', 'mise.toml'] }],
+    ends: [{ ends: 'move', wrote: ['Dockerfile', 'mise.lock', 'mise.toml'] }],
   },
   {
     name: 'the Dockerfile’s runtime stage: an operating system’s package in its image',
     findings: () => [found(T.distroless, {})],
-    ends: [{ ends: 'pull request', tags: ['code-owned'] }],
+    ends: [{ ends: 'move' }],
   },
   {
     name: 'the Dockerfile’s runtime stage: its newer image runs a newer Node, which moves with it (test 10)',
     findings: () => [found(T.distroless, {})],
     world: runtimeRuns(WORLD, '24.22.3'),
     // One pull request: the runtime at its digest, and mise's pin, its lock and the build stage at the Node it runs.
-    ends: [{ ends: 'pull request', tags: ['code-owned'], wrote: ['Dockerfile', 'mise.lock', 'mise.toml'] }],
+    ends: [{ ends: 'move', wrote: ['Dockerfile', 'mise.lock', 'mise.toml'] }],
   },
   {
     name: 'the Dockerfile’s runtime stage: its newer image runs a Node younger than the image’s wait',
@@ -238,10 +220,8 @@ const CASES: Case[] = [
       { ...WORLD, node: [{ version: 'v24.22.3', date: '2026-11-14' }, ...(WORLD.node ?? []).slice(1)] },
       '24.22.3',
     ),
-    // The table as it is, with slack as long as its longest wait, so content first seen today has waited and the
-    // Node, a day old, alone has not.
-    waits: { ...POLICY.WAITS, slackHours: POLICY.WAITS.major * 24 },
-    // No fix yet, so no move: the scan lists it once that Node has waited its days, and the line makes it then.
+    // The image's content has waited, and the Node it runs, a day old, has not: no fix yet, so no move. The scan
+    // lists it once that Node has waited seven days, and the pin step makes it then.
     ends: [],
   },
   {
@@ -254,7 +234,7 @@ const CASES: Case[] = [
     name: 'the Dockerfile’s runtime stage: the same, in distroless, which gives no time it was made',
     findings: () => [found(T.distroless, {})],
     world: { ...WORLD, undated: ['gcr.io/distroless/nodejs24-debian13:nonroot'] },
-    ends: [{ ends: 'pull request', tags: ['code-owned'] }],
+    ends: [{ ends: 'move' }],
   },
   {
     name: 'the app’s image: a package its runtime stage brings',
@@ -262,57 +242,51 @@ const CASES: Case[] = [
       const base = found(T.distroless, {});
       return [base, found(T.ours, { advisory: base.advisory })];
     },
-    ends: [{ ends: 'pull request', tags: ['code-owned'] }],
+    ends: [{ ends: 'move' }],
   },
   {
     name: 'the app’s image: Node’s own advisory',
     findings: () => [found(T.ours, NODE_ADVISORY)],
-    ends: [{ ends: 'never sent', why: /a target of no ecosystem a signal names/ }],
-    gap: 'the runtime’s Node is its image’s publisher’s, and the move is that image to a release of Node, which no ecosystem names',
+    // The runtime's Node is its image's publisher's: the move is that image to a release of Node, which no edit makes.
+    ends: [{ ends: 'refused', why: /Dockerfile:20 pins a digest the target does not name/ }],
   },
   {
     name: 'deploy/images/syft/Dockerfile: Syft',
     findings: () => [
       found(T.syft, { type: 'gobinary', package: 'github.com/example/jose', installed: 'v4.1.5', fixed: '4.1.6' }),
     ],
-    // The line's, as an image at the root is: the pin step moves its FROM, which is all a patch may change under
-    // deploy/, and the review gate tags it code-owned, as CODEOWNERS gives deploy/ to Martin (test 12).
-    ends: [{ ends: 'pull request', tags: ['code-owned'], wrote: ['deploy/images/syft/Dockerfile'] }],
+    // The pin watch's edit of its `FROM`, which the gate makes again and passes, under deploy/ as anywhere (test 12).
+    ends: [{ ends: 'move', wrote: ['deploy/images/syft/Dockerfile'] }],
   },
   {
     name: 'a routine update: a package of the lockfile, within its range',
     findings: () => [],
     routine: [ROUTINE.npm],
-    symptom: 'outdated-dependency',
-    ends: [{ ends: 'pull request', tags: ['dependency-change'], wrote: ['pnpm-lock.yaml'] }],
+    ends: [{ ends: 'move', wrote: ['pnpm-lock.yaml'] }],
   },
   {
     name: 'a routine update: an image under deploy/, Syft at a newer tag',
     findings: () => [],
     routine: [ROUTINE.syft],
-    symptom: 'outdated-dependency',
-    ends: [{ ends: 'pull request', tags: ['code-owned'], wrote: ['deploy/images/syft/Dockerfile'] }],
+    ends: [{ ends: 'move', wrote: ['deploy/images/syft/Dockerfile'] }],
   },
   {
-    name: 'a routine update beside a fix: each its own move, the fix listed first',
+    name: 'a routine update beside a fix: the fix listed first, and a routine update of its group rides later',
     findings: () => [npm('example-indirect', '3.2.0', '3.2.1', 19)],
     routine: [ROUTINE.npm, ROUTINE.syft],
-    ends: [
-      { ends: 'pull request', tags: ['dependency-change'] },
-      { ends: 'pull request', tags: ['dependency-change'] },
-      { ends: 'pull request', tags: ['code-owned'] },
-    ],
+    // A failing routine update never holds a fix: the lockfile's rides once its group has no fix; Syft's is its own.
+    ends: [{ ends: 'move' }, { ends: 'rides later' }, { ends: 'move' }],
   },
   {
     name: '.devcontainer/Dockerfile: its base, built again',
     findings: () => [found(T.dev, { type: 'ubuntu' })],
-    ends: [{ ends: 'pull request', tags: [] }],
+    ends: [{ ends: 'move' }],
   },
 ];
 
-const whyOf = (each: Carried) => each.notSent ?? each.refused ?? each.heldForMartin ?? each.guard?.join('; ');
+const whyOf = (each: Carried) => each.refused ?? each.gate;
 
-describe('a move of the app’s, from the scan’s finding to a pull request', () => {
+describe('a move of the app’s, from the scan’s finding to a pull request the gate passes', () => {
   it('runs on the app’s pins as its repository has them', () => {
     for (const target of [T.node, T.distroless]) expect(fileOf('Dockerfile')).toContain(`FROM ${target.image}`);
     expect(fileOf('deploy/images/syft/Dockerfile')).toContain(`FROM ${SYFT}`);
@@ -321,48 +295,27 @@ describe('a move of the app’s, from the scan’s finding to a pull request', (
   });
 
   for (const each of CASES)
-    it(`${each.name}${each.gap ? ` (gap: ${each.gap})` : ''}`, async () => {
-      const carried = await carry(each.findings(), TARGETS, each.world ?? WORLD, each.routine, each.waits);
-      expect(carried.map((one) => one.move.lane)).toEqual(each.ends.map((end) => end.lane ?? 'line'));
+    it(each.name, async () => {
+      const carried = await carry(each.findings(), TARGETS, each.world ?? WORLD, each.routine);
+      expect(carried.map((one) => one.move.lane)).toEqual(each.ends.map((end) => end.lane ?? 'worker'));
       for (const [i, wanted] of each.ends.entries()) {
         const got = carried[i] as Carried;
         expect(got.ends, whyOf(got)).toBe(wanted.ends);
         if (typeof wanted.why === 'string') expect(whyOf(got)).toBe(wanted.why);
         else if (wanted.why) expect(whyOf(got)).toMatch(wanted.why);
         else expect(whyOf(got) ?? '').toBe('');
-        if (wanted.tags) expect(got.tags).toEqual(wanted.tags);
         if (wanted.wrote) expect([...(got.wrote ?? [])].sort()).toEqual(wanted.wrote);
         expect(got.nodeApart !== undefined, got.nodeApart).toBe(wanted.nodeApart ?? false);
-        if (each.symptom) expect(got.sent?.symptom).toBe(each.symptom);
       }
     });
 
-  it('sends a routine update as an outdated dependency, and a fix beside it as a vulnerable one', async () => {
+  it('names a routine lockfile move in the public list as a finding’s: by its file, its package withheld', async () => {
     expect(Object.values(ROUTINE).every(isRoutine)).toBe(true);
-    const carried = await carry(
-      [npm('example-indirect', '3.2.0', '3.2.1', 19)],
-      TARGETS,
-      WORLD,
-      Object.values(ROUTINE),
-    );
-    expect(carried.map((each) => [each.sent?.name, each.sent?.symptom, each.sent?.from, each.sent?.to])).toEqual([
-      ['example-indirect', 'vulnerable-dependency', '3.2.0', '3.2.1'],
-      ['example-direct', 'outdated-dependency', '1.0.0', '1.0.1'],
-      ['ghcr.io/anchore/syft', 'outdated-dependency', 'v1.57.1', `v1.58.0@${digest('3')}`],
-    ]);
-    // The public list names a routine lockfile move as it names a finding's: by its file, its package withheld.
-    expect(carried[1]?.move).toMatchObject({
+    const carried = await carry([], TARGETS, WORLD, [ROUTINE.npm]);
+    expect(carried[0]?.move).toMatchObject({
       name: 'example-direct (withheld)',
-      lane: 'line',
+      lane: 'worker',
       pins: ['pnpm-lock.yaml'],
     });
-  });
-
-  it('names every gap there is', () => {
-    expect(CASES.filter((each) => each.gap).map((each) => each.name)).toMatchInlineSnapshot(`
-      [
-        "the app’s image: Node’s own advisory",
-      ]
-    `);
   });
 });

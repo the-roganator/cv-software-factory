@@ -1,18 +1,14 @@
 /**
- * Node: the one release `mise.toml` pins for every image that runs it.
+ * Node: the one release `mise.toml` pins for every image that runs it. Node runs this with no dependencies, from a
+ * sparse checkout of this repository.
  *
- * - **Where its pin is**: Node's own advisories are found in an image, and named at that image's pin (`image.ts`):
- *   Node has no pin of its own on the scan's list.
- * - **What fixes a finding**: the first patched release on the major installed, by the day of Node's release index;
- *   moving to another major is not the fix. Where no `mise.toml` pins Node, no pin step moves it, and nothing holds
- *   the release to a wait.
- * - **What an image brings**: an image that runs Node moves Node with it (`brought`), so its move waits for that
- *   Node's days as well.
+ * - **Where its pin is**: none of its own on the list; its advisories are found in an image, at that image's pin.
+ * - **Its releases**: Node's release index on the major installed, each dated by the end of the index's day, which has
+ *   no time; another major is not the fix. What fixes a finding is the one that satisfies its fixed range (`fixOf`).
+ * - **What an image brings**: an image that runs Node moves Node with it (`brought`), and waits for that Node too.
  * - **Never merely behind**: Node moves with the toolchain, when someone upgrades it, with an image, or for a finding.
  * - **How its move is written**: by the pin step (apps/runner/src/pins.ts's `moveNode`): `mise.toml`, `mise.lock`
  *   and each `FROM` of a Node image.
- *
- * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
 import { satisfies } from '../node.ts';
 import { repositoryOf } from '../reference.ts';
@@ -21,41 +17,31 @@ import type { Finding } from '../sarif.ts';
 import { compareVersions, majorOf } from '../versions.ts';
 import { type Answers, time } from './answers.ts';
 import type { Found } from './release.ts';
+import { fixOf } from './wait.ts';
 
-/** What Node is made over: the day's answers, and the log. */
+/** What Node is made over: the day's answers, the time and the log. */
 export interface NodeReading {
   answers: Pick<Answers, 'file' | 'digest' | 'node' | 'nodeReleases'>;
+  now: number;
   log(line: string): void;
 }
 
-export function node({ answers, log }: NodeReading) {
+export function node({ answers, now, log }: NodeReading) {
   // mise.toml pins the one Node every image of Node runs, and an image that runs another moves Node with it
   // (apps/runner/src/pins.ts's `moveImage`), in the app and here alike.
   const pinned = /^node\s*=\s*"(\d+\.\d+\.\d+)"\s*$/m.exec(answers.file('mise.toml') ?? '')?.[1];
   const brings = new Map<string, Promise<number | undefined>>();
   return {
-    /** The first patched release on the installed major, and its day. */
+    /** The release on the installed major that fixes a finding (`fixOf`). */
     async fix(finding: Finding): Promise<Found | undefined> {
       const major = majorOf(finding.installed);
-      const [first] = (await answers.nodeReleases())
-        .filter(
-          (release) =>
-            majorOf(release.version) === major &&
-            compareVersions(release.version, finding.installed) > 0 &&
-            satisfies(release.version, finding.fixed ?? ''),
-        )
-        .map((release) => ({ version: release.version.replace(/^v/, ''), at: time(`${release.date}T00:00:00Z`) }))
-        .filter((each) => !Number.isNaN(each.at))
-        .sort((a, b) => a.at - b.at || compareVersions(a.version, b.version));
-      if (!first) return undefined;
-      return {
-        release: {
-          target: { kind: 'version', versions: [first.version] },
-          day: first.at,
-          // Where mise.toml pins Node, the pin step moves it, and the release waits its days.
-          ...(pinned ? {} : { unheld: true as const }),
-        },
-      };
+      const newer = (await answers.nodeReleases())
+        .map((release) => ({ version: release.version.replace(/^v/, ''), day: time(`${release.date}T24:00:00Z`) }))
+        .filter((each) => majorOf(each.version) === major && compareVersions(each.version, finding.installed) > 0)
+        .sort((a, b) => compareVersions(b.version, a.version))
+        .map((each) => ({ ...each, target: { kind: 'version' as const, versions: [each.version] } }));
+      const fix = await fixOf(newer, now, (each) => satisfies(each.version, finding.fixed ?? ''), Infinity);
+      return fix && { release: { target: fix.target, day: fix.day } };
     },
 
     /**
@@ -84,7 +70,7 @@ export function node({ answers, log }: NodeReading) {
             );
             return undefined;
           }
-          return time(`${release.date}T00:00:00Z`);
+          return time(`${release.date}T24:00:00Z`);
         })();
         brings.set(reference, once);
       }

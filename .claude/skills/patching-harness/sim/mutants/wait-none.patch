@@ -1,0 +1,17 @@
+Fault: a release waits no days, so Postgres's new digest, which clears Highs, is listed the day the scan first sees it.
+Tests: 28
+Catches: 28
+
+diff --git a/policy/vulnerabilities.ts b/policy/vulnerabilities.ts
+index eea67fd..82aa527 100644
+--- a/policy/vulnerabilities.ts
++++ b/policy/vulnerabilities.ts
+@@ -78,7 +78,7 @@ export const EXCEPTIONS: Exception[] = KERNEL_HEADERS.repositories.flatMap((repo
+  * worst, and seven covers those. A finding changes a move's urgency, never its wait. pnpm's `minimumReleaseAge` and
+  * mise's `minimum_release_age` say the same in each repository.
+  */
+-export const waitDays = 7;
++export const waitDays = 0;
+ 
+ /** A day, `YYYY-MM-DD`, as a count of days, or undefined for anything else. */
+ function day(text: string) {

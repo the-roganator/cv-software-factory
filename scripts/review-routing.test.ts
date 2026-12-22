@@ -202,7 +202,7 @@ describe('approval routing: the rule, the first that holds', () => {
     }
   });
 
-  describe('a move, in either repository and whoever opened it', () => {
+  describe('a move, the App’s alone, in either repository', () => {
     const title = 'The scan’s move of prometheus to 29.47.2, made by the gate on main and the same as the pull request';
     const pin = { reason: 'deploy/base/telemetry/prometheus.yaml changes no digest' };
     const here = facts({ repo: FACTORY_REPO, pr: pr(FACTORY_APP, FACTORY_REPO), tags: [tag('code-owned')], pin });
@@ -215,36 +215,31 @@ describe('approval routing: the rule, the first that holds', () => {
         expect(route({ ...app, autonomy, move: { rule: 'move', title } })).toMatchObject({ pass: true, rule: 'move' });
     });
 
-    it('passes anyone’s from a branch here, and never a fork’s', () => {
-      const dependabot = { ...here, pr: pr(49699333, FACTORY_REPO), move: { rule: 'move' as const, title } };
-      expect(route(dependabot)).toMatchObject({ pass: true, rule: 'move' });
+    it('never passes anyone else’s, an exact copy of the App’s change though it is, nor a fork’s', () => {
       const fork = pr(42, 'someone/fork', { base: { ref: 'main', repo: { full_name: FACTORY_REPO } } });
-      expect(route({ ...here, pr: fork, move: { rule: 'move', title } })).toMatchObject({ pass: false, rule: 'held' });
+      for (const other of [pr(DEPENDABOT, FACTORY_REPO), pr(42, FACTORY_REPO), fork])
+        expect(route({ ...here, pr: other, move: { rule: 'move', title } })).toMatchObject({
+          pass: false,
+          rule: 'held',
+          title: 'Waits for Martin to approve aaaaaaa',
+        });
     });
 
-    it('holds a refused one saying what differs, for the App’s and for anyone’s', () => {
+    it('holds a refused one saying what differs', () => {
       const reason =
         "deploy/base/telemetry/prometheus.yaml:6 is `targetRevision: 29.30.0` where the scan's moves make `targetRevision: 29.47.2`";
       expect(route({ ...here, move: { reason } }).title).toBe(
         `Not an exact pin (deploy/base/telemetry/prometheus.yaml changes no digest), nor a move: ${reason}, and here only a pin or a move passes without Martin: waits for Martin to approve aaaaaaa`,
       );
-      expect(route({ ...here, pr: pr(42, FACTORY_REPO), move: { reason } }).title).toBe(
-        `Not a move: ${reason}: waits for Martin to approve aaaaaaa`,
-      );
-      // A change that touches no move says so only for the App's, whose pull requests are meant to be one.
-      const none = 'src/app.ts:1 is no pin of a move the scan of main asked for';
-      expect(route({ ...here, pr: pr(42, FACTORY_REPO), move: { none } }).title).toBe(
-        'Waits for Martin to approve aaaaaaa',
-      );
+      const none = 'its description names no run of the scan and no moves of it';
       expect(route({ ...here, move: { none } }).title).toContain(`nor a move: ${none}`);
       const app = route(facts({ tags: [tag('dependency-change')], move: { reason } }));
       expect(app.title).toContain(`Held for its risk tags (dependency-change); not a move: ${reason}`);
     });
 
-    it('waits, for anyone’s, on a head the move job did not judge, which a later run judges', () => {
+    it('waits on a head the move job did not judge, which a later run judges', () => {
       const pending = 'the move job did not judge #7 at aaaaaaa, which the run its push started judges';
-      for (const pull of [here, { ...here, pr: pr(42, FACTORY_REPO) }])
-        expect(route({ ...pull, move: { pending } })).toMatchObject({ pass: false, rule: 'held', pending });
+      expect(route({ ...here, move: { pending } })).toMatchObject({ pass: false, rule: 'held', pending });
       // Martin's say still passes it.
       expect(route({ ...here, reviews: [approved()], move: { pending } })).toMatchObject({ pass: true });
     });
@@ -254,15 +249,11 @@ describe('approval routing: the rule, the first that holds', () => {
       expect(route({ ...here, reviews: [approved()], move })).toMatchObject({ rule: 'martin-approved-head' });
       expect(route({ ...here, unread: 'GET /files: 502', move })).toMatchObject({ pass: false });
       expect(route({ ...here, labelsRemoved: ['code-owned'], move })).toMatchObject({ pass: false });
-      // Whoever opened it: Dependabot's, or anyone's from a branch here.
-      for (const opener of [49699333, 42])
-        expect(
-          route({ ...here, pr: pr(opener, FACTORY_REPO), labelsRemoved: ['dependency-change'], move }),
-        ).toMatchObject({
-          pass: false,
-          rule: 'held',
-          title: 'Someone other than Martin removed its dependency-change label: waits for Martin to approve aaaaaaa',
-        });
+      expect(route({ ...here, labelsRemoved: ['dependency-change'], move })).toMatchObject({
+        pass: false,
+        rule: 'held',
+        title: 'Someone other than Martin removed its dependency-change label: waits for Martin to approve aaaaaaa',
+      });
       expect(route({ ...here, pin: { unchecked: 'ghcr.io did not answer' }, move })).toMatchObject({
         pass: false,
         pending: 'the gate could not check its exact pin: ghcr.io did not answer',
@@ -406,7 +397,7 @@ describe('approval routing: the rule, the first that holds', () => {
       ['exact-pin', facts({ repo: FACTORY_REPO, pr: pr(FACTORY_APP, FACTORY_REPO), pin })],
       ['exact-pin', facts({ pr: pr(DEPENDABOT), workflows })],
       ['move', facts({ repo: FACTORY_REPO, pr: pr(FACTORY_APP, FACTORY_REPO), move: { rule: 'move', title } })],
-      ['major', facts({ repo: FACTORY_REPO, pr: pr(42, FACTORY_REPO), move: { rule: 'major', title } })],
+      ['major', facts({ repo: FACTORY_REPO, pr: pr(FACTORY_APP, FACTORY_REPO), move: { rule: 'major', title } })],
     ];
 
     it('hold every rule that passes without him, on the head he reviewed and on any pushed since', () => {
@@ -1614,14 +1605,10 @@ jobs:
         });
     });
 
-    it('holds one that is not exact saying why, with why it is no move beside it', () => {
+    it('holds one that is not exact saying why', () => {
       const reason = '.github/workflows/check.yml changes a line that is not a call of the factory’s workflows';
       expect(route({ ...theirs, workflows: { reason } }).title).toBe(
         `Not an exact pin of the factory's workflows: ${reason}: waits for Martin to approve aaaaaaa`,
-      );
-      const move = { reason: 'it changes .github/workflows/check.yml, and no move is made under .github/' };
-      expect(route({ ...theirs, workflows: { reason }, move }).title).toBe(
-        `Not an exact pin of the factory's workflows (${reason}), nor a move: ${move.reason}: waits for Martin to approve aaaaaaa`,
       );
       // Anyone's that touches a call, a stranger's among them; and no hold is a wait.
       const strangers = route({ ...theirs, pr: pr(42), workflows: { reason: 'Dependabot did not open it' } });
@@ -1633,6 +1620,22 @@ jobs:
       expect(route({ ...theirs, pr: pr(FACTORY_APP), workflows: { reason } }).title).toContain(
         'Held for its risk tags (code-owned)',
       );
+    });
+
+    it('says the scan missed something on Dependabot’s security update, which no entry of dependabot.yml proposes', () => {
+      const ref = 'dependabot/npm_and_yarn/example-1.2.3';
+      for (const repo of [APP_REPO, FACTORY_REPO]) {
+        const security = pr(DEPENDABOT, repo, { head: { sha: HEAD, ref, repo: { full_name: repo } } });
+        expect(route({ ...theirs, repo, pr: security })).toMatchObject({
+          pass: false,
+          rule: 'held',
+          title:
+            "Dependabot's security update: unless the scan's moves or waits name it, the scan missed something: waits for Martin to approve aaaaaaa",
+        });
+      }
+      // Anyone else's branch of that name is no such update.
+      const stranger = pr(42, APP_REPO, { head: { sha: HEAD, ref, repo: { full_name: APP_REPO } } });
+      expect(route({ ...theirs, pr: stranger }).title).not.toContain('missed');
     });
 
     it('waits, never judging, when the check could not be made, and an earlier pass at its head stands', () => {

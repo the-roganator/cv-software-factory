@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { APP_BOT, FACTORY, REVIEW_APP, TESTS, type Test } from './catalogue.ts';
-import { observer, type Reader } from './observe.ts';
+import { observer, pinMoves, type Reader } from './observe.ts';
 import type { Cluster, Pull, Seen, State } from './state.ts';
 
 const recorded: State = JSON.parse(
@@ -66,9 +66,9 @@ const reads = (pull: Pull): Record<string, unknown> => ({
 });
 
 /** The factory copy as the run saw it at the end of its watch, for tests 1, 2 and N6. */
-function picture(): { reader: Reader; asked: string[] } {
+function picture(later: Pull[] = []): { reader: Reader; asked: string[] } {
   const seen = recorded.seen;
-  const pulls = [seen['1'], seen['2']].map((s) => s?.pulls[0] as Pull);
+  const pulls = [...[seen['1'], seen['2']].map((s) => s?.pulls[0] as Pull), ...later];
   const issue = seen.N6?.issues[0];
   const moved = seen['1']?.moves[0]?.to ?? '';
   const answers: Record<string, unknown> = {
@@ -172,6 +172,26 @@ describe('observe through a Reader', () => {
     expect(watch.probeFailed).toBe(false);
   });
 
+  it("keeps a move within its major to its pull requests up to its first merge, the major's after it apart", async () => {
+    // As on 22 December 2026: Prometheus's major cleared a Critical, so the App opened it on the files' own branch,
+    // and it merged by itself at Guarded (rule 9). It is no second pull request of test 2's.
+    const own = recorded.seen['2']?.pulls[0] as Pull;
+    const at = (minutes: number) => new Date(Date.parse(own.mergedAt ?? '') + minutes * 60_000).toISOString();
+    const major: Pull = {
+      ...own,
+      number: own.number + 20,
+      title: 'chore(pin): move prometheus to 31.3.1',
+      head: 'b'.repeat(40),
+      createdAt: at(30),
+      mergedAt: at(45),
+      queuedAt: at(40),
+    };
+    const { reader } = picture([major]);
+    const state: State = { ...structuredClone(recorded), seen: {} };
+    await observer(reader).observe(state, [test('2')]);
+    expect(state.seen['2']?.pulls.map((p) => p.number)).toEqual([own.number]);
+  });
+
   it('says a merge is not deployed while no pod runs its digest', async () => {
     const { reader } = picture();
     const empty = { ...reader, cluster: async () => ({ ...(await reader.cluster()), pods: [] }) };
@@ -179,5 +199,16 @@ describe('observe through a Reader', () => {
     await observer(empty).observe(state, [test('1')]);
     expect(state.seen['1']?.deployedAt).toBeUndefined();
     expect(state.seen['1']?.notDeployed).toBe('no ready pod runs postgres at sha256:35e905948140');
+  });
+});
+
+describe("a pin pull request's moves", () => {
+  const mark = (run: string, names: string[]) =>
+    `<!-- factory: pin-moves ${run}${encodeURIComponent(JSON.stringify(names))} -->`;
+  it('reads the mark the App writes after the run, a lockfile move by its mark, and the older mark too', () => {
+    const title = 'chore(pin): move 2 packages in pnpm-lock.yaml';
+    expect(pinMoves({ title, body: mark('1000118 ', ['0a1b2c3d4e5f', 'node']) })).toEqual(['0a1b2c3d4e5f', 'node']);
+    expect(pinMoves({ title, body: mark('', ['postgres']) })).toEqual(['postgres']);
+    expect(pinMoves({ title: 'chore(pin): move postgres to 18.7', body: '' })).toEqual(['postgres']);
   });
 });

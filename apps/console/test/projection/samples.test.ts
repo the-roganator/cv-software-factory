@@ -13,6 +13,7 @@ const WHOLE_TIMELINE = 30_000;
 
 describe('the samples, projected', () => {
   it('show every outcome but closed with no change, and an attack’s (the attacks’ test data has those)', () => {
+    // And deploying, which #1314 was before its release (shipping.test.ts).
     expect(new Set(view.cards.map((c) => c.outcome))).toEqual(
       new Set([
         'verified',
@@ -24,20 +25,22 @@ describe('the samples, projected', () => {
         'needs-you',
         'waiting',
         'waits-on-work',
-        'deploying',
         'in-progress',
       ]),
     );
   });
 
   it('show every picture in the design system’s table', () => {
-    // And none for #1308, the canary's ticket, whose rollback picture the console does not draw yet.
+    // And none for #1308, the canary's ticket, whose rollback picture the console does not draw yet. #1314's deploy
+    // picture comes before its release (shipping.test.ts), and #1276's package picture before its rollback.
+    const pkg = project(SAMPLES, Date.parse('2026-10-02T07:10:00Z')).cards.find((c) => c.number === '1276');
+    expect(pkg?.picture.type).toBe('package');
     expect(new Set(view.cards.map((c) => c.picture.type))).toEqual(
       new Set([
         // An attack's refusal picture is the attacks' test data's.
-        ...['wipe', 'metric', 'logs', 'package', 'scan', 'rollback', 'judgement', 'quarantine', 'spec'],
+        ...['wipe', 'metric', 'logs', 'scan', 'rollback', 'judgement', 'quarantine', 'spec'],
         'http',
-        ...['merge', 'deploy', 'scope', 'tests-pass', 'spend', 'blocking', 'suggestion', 'none'],
+        ...['merge', 'scope', 'tests-pass', 'spend', 'blocking', 'suggestion', 'none'],
       ]),
     );
   });
@@ -96,7 +99,7 @@ describe('the samples, projected', () => {
     // Build works on another item beside the two it holds: at work, with its beacon lit.
     expect(station('build')).toMatchObject({ status: 'working', beacon: 'needs-you', figure: '2 held' });
     expect(station('gates')).toMatchObject({ status: 'blocked', figure: '1 held' });
-    expect(station('review')).toMatchObject({ status: 'blocked', figure: '3 waiting' });
+    expect(station('review')).toMatchObject({ status: 'blocked', figure: '2 waiting' });
   });
 
   it('say how far each item got, and where it stopped', () => {
@@ -120,7 +123,7 @@ describe('the samples, projected', () => {
 
   it('strike through a version that was rolled back, on the timeline', () => {
     expect(view.timeline.versions).toContainEqual(
-      expect.objectContaining({ card: 4, version: 'v0.9.1', rolledBack: true }),
+      expect.objectContaining({ card: 3, version: 'v0.9.1', rolledBack: true }),
     );
     expect(view.timeline.days).toHaveLength(8);
   });
@@ -132,8 +135,8 @@ describe('the samples, projected', () => {
   });
 
   it('list a work item verified today in Verify’s panel as verified, the one place a row is `ok`', () => {
-    const { rows } = project(SAMPLES, Date.parse('2026-09-29T08:54:10Z')).panels.verify;
-    expect(rows).toMatchObject([{ item: '1262', note: 'verified', tone: 'ok', state: 'verified', left: true }]);
+    const { rows } = project(SAMPLES, Date.parse('2026-09-29T13:50:40Z')).panels.verify;
+    expect(rows).toMatchObject([{ item: '1265', note: 'verified', tone: 'ok', state: 'verified', left: true }]);
   });
 
   it('label every card a sample', () => {
@@ -391,67 +394,8 @@ describe('replay', () => {
   });
 });
 
-describe('the samples’ move of the app’s lockfile, #1335', () => {
-  const events = SAMPLES.filter((e) => e.work_item === '1335');
-  const opened = events.find((e) => e.type === 'issue.opened');
-  if (!opened) throw new Error('#1335 has no issue opened');
-  const at = Date.parse(opened.ts);
-
-  it('names its package in no public view before its issue opens', () => {
-    const before = events.filter((e) => e.seq < opened.seq);
-    expect(before.map((e) => e.type)).toEqual([
-      'work-item.opened',
-      'signal.received',
-      'ticket.opened',
-      'work-item.summarised',
-    ]);
-    // Every input is fixed, so the whole text holds a version's digits only where a field carries one.
-    for (const event of before) expect(JSON.stringify(event)).not.toMatch(/@example\/parser|4\.2\.[013]|GHSA/);
-  });
-
-  it('reads “a package” on its ticket line and its picture until then, and the move named from its issue on', () => {
-    const sheetAt = (t: number) => projectSheet(project(SAMPLES, t), '1335');
-    const before = sheetAt(at - 1000);
-    expect(before?.facts.ticket?.fingerprint).toBe('a package · npm');
-    expect(before?.evidence).toMatchObject({ type: 'package', dependency: { name: 'a package', from: '', to: '' } });
-    expect(before?.issue).toBeUndefined();
-    const after = sheetAt(END);
-    expect(after?.facts.ticket?.fingerprint).toBe('@example/parser · npm');
-    expect(after?.evidence).toMatchObject({
-      type: 'scan',
-      dependency: { name: '@example/parser', from: '4.2.0', to: '4.2.3' },
-    });
-    expect(after?.issue).toEqual({ repository: 'the-roganator/cv-worlds-worst-website', number: 1336 });
-  });
-
-  it('says nothing of tests first, which it skipped for a move with no test, not even among the signals', () => {
-    const sheet = projectSheet(project(SAMPLES, END), '1335');
-    // Not “tests pass on base” in the round: the check ran nothing.
-    expect(sheet?.rounds.at(-1)?.gates?.testsFirst).toBeUndefined();
-    // Its waiting picture is the scan's, which shows no tests first; a merge picture takes the round's, undefined.
-    expect(project(SAMPLES, END).cards.find((c) => c.number === '1335')?.picture.type).toBe('scan');
-    // Left out of the signals, where a tick would read as a pass; the required checks are counted as they were.
-    expect(sheet?.signals.map((g) => g.check)).toEqual(['factory review']);
-    expect(sheet?.gates.every((g) => g.required)).toBe(true);
-    expect(sheet?.gates).toHaveLength(13);
-  });
-
-  it('reads a failed tests first as its tests passing on the base, as before', () => {
-    const failed = SAMPLES.map((e) =>
-      e.work_item === '1335' && e.type === 'gate.finished' && e.payload.check === 'Tests first'
-        ? {
-            ...e,
-            payload: { ...e.payload, conclusion: 'failure' as const, summary: '0 of 0 new tests fail on the base' },
-          }
-        : e,
-    );
-    expect(projectSheet(project(failed, END), '1335')?.rounds.at(-1)?.gates?.testsFirst).toEqual({
-      failedOnBase: false,
-      figure: '0 of 0',
-    });
-  });
-
-  it('leaves #1325 its issue, with no move', () => {
+describe('a work item’s issue', () => {
+  it('is named on its sheet', () => {
     expect(projectSheet(view, '1325')?.issue).toEqual({
       repository: 'the-roganator/cv-worlds-worst-website',
       number: 1333,

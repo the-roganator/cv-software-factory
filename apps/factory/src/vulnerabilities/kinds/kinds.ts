@@ -2,11 +2,10 @@
  * The six kinds of pin, made together over one run's answers, and the one place that says which of them a result is
  * for: by which kind a finding's fix reaches us (`placed`), which kind a target's own pin is (`where`), and which
  * kind's registry a kept fix is asked of (`gone`). Nothing else in the scan branches on a kind: deadlines.ts and
- * routine.ts ask what `kindsOf` gives them.
+ * wait.ts ask what `kindsOf` gives them.
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
-import type { Waits } from '../../../../../policy/vulnerabilities.ts';
 import type { Target } from '../fixes.ts';
 import type { Finding } from '../sarif.ts';
 import type { ReadTarget } from '../scan.ts';
@@ -14,11 +13,11 @@ import type { Answers } from './answers.ts';
 import { charts } from './chart.ts';
 import { images } from './image.ts';
 import { k3s as k3sKind } from './k3s.ts';
-import { asking } from './ledger.ts';
 import { node as nodeKind } from './node.ts';
 import { packages } from './package.ts';
 import type { Found, Where } from './release.ts';
 import { tools as toolKind } from './tool.ts';
+import { asking, type Sightings, sightings } from './wait.ts';
 import { comparison } from './worth.ts';
 
 /** How a finding's fix reaches us: through npm, Node's releases, a newer image on its pin's line, or a tool's release. */
@@ -54,10 +53,7 @@ export interface Reading {
   answers: Answers;
   /** The alert key (sarif.ts) of each excepted result: left out of a pin's count, and of its candidates'. */
   excepted: ReadonlySet<string>;
-  /** The table of waits (policy/vulnerabilities.ts), as `main` has it. */
-  waits: Waits;
-  /** pnpm's `minimumReleaseAge` in the scanned repository, in minutes. */
-  minimumReleaseAge: number;
+  sightings?: Sightings | undefined;
   now: number;
   log(line: string): void;
 }
@@ -72,18 +68,18 @@ export interface Placed {
 }
 
 export function kindsOf(reading: Reading) {
-  const { findings, targets, answers, excepted } = reading;
+  const { findings, targets, answers, excepted, sightings: seen = sightings([], reading.now) } = reading;
   const byKey = new Map(targets.map((target) => [target.key, target]));
   const compare = comparison(findings, targets, excepted);
   const pkg = packages(reading);
   const node = nodeKind(reading);
   const tool = toolKind(reading);
-  const image = images({ ...reading, compare }, node);
-  const chart = charts({ ...reading, compare });
+  const image = images({ ...reading, compare, sightings: seen }, node);
+  const chart = charts({ ...reading, compare, sightings: seen });
   const k3s = k3sKind({ ...reading, compare });
 
   /**
-   * Where a target's own pin is written, and what it pins now: a finding's on it, and a routine move's (routine.ts),
+   * Where a target's own pin is written, and what it pins now: a finding's on it, and a routine move's (wait.ts),
    * by one rule, so both have one name, one `from` and one branch. `pin` is the item's pin, and `listed` its name on
    * the list.
    */
@@ -156,30 +152,23 @@ export function kindsOf(reading: Reading) {
       };
     },
 
-    /**
-     * Every pin that may be merely behind, each once, as the routine listing asks it (routine.ts), and how many are
-     * left as they are: k3s's, a chart's, an image's and a package's. Never Node's or a tool's: the toolchain moves
-     * only when someone upgrades it, or for a finding.
-     */
+    /** Every pin that may be merely behind, each once, as wait.ts's routine listing asks it, and how many are left. */
     updating(all: readonly ReadTarget[]) {
       const each = [
         asking(k3s.updates, all),
         asking(chart.updates, all),
         asking(image.updates, all),
         asking(pkg.updates, all),
+        asking(tool.updates, all),
       ];
       return { pins: each.flatMap((one) => one.pins), left: each.reduce((sum, one) => sum + one.left, 0) };
     },
 
-    /**
-     * What of a fix the last run kept for a target, or of a release the state's sightings stand in with, its registry
-     * no longer has, or nothing: an image's tag or digest, k3s's release, a chart's version. Any other is there.
-     */
+    /** What of a kept fix its registry no longer has: an image's tag or digest, k3s's release, a chart's version. */
     async gone(kept: Target, target: ReadTarget): Promise<{ name: string; what: string } | undefined> {
       if (kept.kind === 'image') return image.gone(kept, target);
       if (kept.kind === 'k3s') return k3s.gone(kept);
-      if (kept.kind === 'chart') return chart.gone(kept, target);
-      return undefined;
+      return kept.kind === 'chart' ? chart.gone(kept, target) : undefined;
     },
   };
 }

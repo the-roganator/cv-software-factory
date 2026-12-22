@@ -21,6 +21,7 @@ import {
   type GitHubEvent,
   type HostHandler,
   isNoAnswer,
+  NO_ANSWER,
   type Permission,
   type RunnerGitHub,
   type RunRecord,
@@ -148,6 +149,7 @@ export class FakeGitHub implements RunnerGitHub {
   readonly signed = new Set<string>();
   readonly #listeners = new Set<Listener>();
   readonly #jobListeners = new Set<(job: JobChange) => void>();
+  readonly #drops = new Set<(request: Request, caller: Caller) => boolean>();
   readonly #martinEmails: Set<string>;
   #id = 1_000_000;
   #foreign: HostHandler | undefined;
@@ -690,6 +692,57 @@ export class FakeGitHub implements RunnerGitHub {
   }
 
   /**
+   * Takes a repository's refs as they stand on disk as seen, saying no push: a commit the baseline itself carries, made
+   * before the run (`orchestrator/pin.ts`), as `seed` takes the refs it was given.
+   */
+  settle(fullName: string): void {
+    const repo = this.repo(fullName);
+    repo.seen = repo.git.branchesAndTags();
+  }
+
+  /**
+   * Records a commit of `main`'s as the squash of a deploy pull request the factory's App opened from `branch` and
+   * Martin's queue merged, with the review App's check at its head giving the verdict `review(number)` writes: what
+   * GitHub shows of a deploy that merged before the run. The pin commit a baseline carries (`orchestrator/pin.ts`) is
+   * one on GitHub, so the worker reads it as its deploy watch's own. Its head is the commit itself, and no event is said.
+   */
+  recordDeploy(
+    fullName: string,
+    deploy: { commit: string; branch: string; title: string; label: string; review: (number: number) => string },
+  ): number {
+    const repo = this.repo(fullName);
+    const base = repo.git.resolve(`${deploy.commit}^`);
+    if (!base) throw new Error(`${deploy.commit} has no parent in ${fullName}`);
+    const pull = this.pulls.openIssue(repo, { title: deploy.title, labels: [deploy.label] }, this.apps.factory.bot);
+    const at = this.now();
+    pull.state = 'closed';
+    pull.stateReason = null;
+    pull.closedAt = at;
+    pull.closedBy = MARTIN;
+    pull.pull = {
+      head: { ref: deploy.branch, sha: deploy.commit, repo: fullName },
+      base: { ref: 'main', sha: base },
+      draft: false,
+      mergedAt: at,
+      mergedBy: MARTIN,
+      mergeCommitSha: deploy.commit,
+      mergeSha: deploy.commit,
+      maintainerCanModify: false,
+      requestedReviewers: [],
+    };
+    const { id, slug, name } = this.apps.review;
+    this.checks.create(repo, {
+      headSha: deploy.commit,
+      name: 'review',
+      app: { id, slug, name },
+      conclusion: 'success',
+      title: 'exact-pin',
+      summary: deploy.review(pull.number),
+    });
+    return pull.number;
+  }
+
+  /**
    * Notices a ref a process moved with `git push` that no hook told the fake of: each is said as a push by whoever the
    * hook named, or nobody.
    */
@@ -854,6 +907,16 @@ export class FakeGitHub implements RunnerGitHub {
     return () => this.#jobListeners.delete(listener);
   }
 
+  /**
+   * Gives no answer to each request to the API `drop` names, by the request and who made it, as a connection the other
+   * side closed: the client's `fetch` fails as it does on GitHub when one does (8a: each move job's first request).
+   * What it puts back.
+   */
+  dropWhere(drop: (request: Request, caller: Caller) => boolean): () => void {
+    this.#drops.add(drop);
+    return () => this.#drops.delete(drop);
+  }
+
   #jobChanged(runId: number, change: Pick<JobChange, 'name' | 'status' | 'conclusion'>): void {
     if (!this.#jobListeners.size) return;
     for (const repo of this.repos.values()) {
@@ -928,6 +991,11 @@ export class FakeGitHub implements RunnerGitHub {
       else if (url.host === 'api.github.com' || url.host === 'uploads.github.com') {
         this.sync();
         caller = this.tokens.callerOf(request.headers.get('authorization'));
+        const asked = caller;
+        if ([...this.#drops].some((drop) => drop(request, asked)))
+          throw Object.assign(new Error(`api.github.com dropped ${request.method} ${url.pathname}`), {
+            name: NO_ANSWER,
+          });
         response = await this.#api(request, url, caller);
       } else response = errorResponse(404, `the fake GitHub does not stand for ${url.host}`);
     } catch (thrown) {

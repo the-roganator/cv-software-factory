@@ -10,7 +10,7 @@
  */
 // biome-ignore-all lint/suspicious/noExplicitAny: it reads GitHub's JSON as the fake gives it, untyped
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Sql } from './deps.ts';
@@ -215,26 +215,6 @@ export class Acts {
         throw new Error(`revert-move: ${merge} does not revert cleanly on main: ${String(error)}`);
       }
       return `This reverts commit ${merge}.`;
-    });
-  }
-
-  /**
-   * An image's move put on `main` before the line takes its ticket (W3b, `copies.sh move-on-main`): the pin's tag, and
-   * its digest if it has one, written to `to` (`tag@sha256:…`) in the file that pins it. The new `main`.
-   */
-  async moveOnMain(repo: string, file: string, image: string, from: string, to: string): Promise<string> {
-    if (!/^[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$/.test(to))
-      throw new Error(`move-on-main: ${to} is not a tag and a digest`);
-    return this.#onMain(repo, `chore(scratch): move ${image} to ${to.split('@')[0]}`, (clone) => {
-      const path = join(clone, file);
-      const was = readFileSync(path, 'utf8');
-      const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const now = was.replace(
-        new RegExp(`${escaped(image)}:${escaped(from)}(@sha256:[0-9a-f]{64})?(?!\\S)`, 'g'),
-        `${image}:${to}`,
-      );
-      writeFileSync(path, now);
-      return undefined;
     });
   }
 

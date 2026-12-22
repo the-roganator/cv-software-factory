@@ -3,17 +3,20 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { readTarget } from '../../../../apps/factory/src/vulnerabilities/fixes.ts';
+import { SLACK, sightings } from '../../../../apps/factory/src/vulnerabilities/kinds/wait.ts';
+import { movesFile } from '../../../../apps/factory/src/vulnerabilities/moves.ts';
+import { type SealedWaiting, sealedDay } from '../../../../apps/factory/src/vulnerabilities/read-moves.ts';
 import {
-  contentWaits,
   newKey,
   open,
   readKey,
+  STATE_VERSION,
   type State,
   type StateFinding,
-  type StateWait,
+  type StateSeen,
   seal,
 } from '../../../../apps/factory/src/vulnerabilities/state.ts';
+import { waitDays } from '../../../../policy/vulnerabilities.ts';
 
 /**
  * The step staged/factory/28-content-seen-days-ago.patch adds to the copies' scan, run here as the patch writes it: its
@@ -46,7 +49,7 @@ function agedWith(
   moves: object,
   days: string,
   key = newKey(),
-): { state: State; moves: { waiting?: { why: string; until?: string; routine?: true }[] } } {
+): { state: State; moves: { waiting?: { why: string; until?: string }[] } } {
   const dir = mkdtempSync(join(tmpdir(), 'aged-'));
   dirs.push(dir);
   symlinkSync(resolve(import.meta.dirname, '../../../..'), join(dir, 'factory'));
@@ -67,8 +70,8 @@ function agedWith(
 }
 const aged = (state: State, days: string, key?: string): State => agedWith(state, { moves: [] }, days, key).state;
 
-/** A finding as the state's own type has it: the fields the step reads (`waits[].seen`, `.day`) are held to state.ts. */
-const finding = (waits: StateWait[] | undefined, seen: string): StateFinding => ({
+/** A finding of postgres's, which the step leaves: its own day is what its deadline counts from. */
+const FINDING: StateFinding = {
   advisory: 'CVE-2026-0001',
   package: 'musl',
   installed: '1.2.5',
@@ -77,114 +80,78 @@ const finding = (waits: StateWait[] | undefined, seen: string): StateFinding => 
   repository: 'postgres',
   type: 'alpine',
   severity: 'HIGH',
-  seen,
-  waits,
+  seen: day(9 * DAY),
+  item: 'postgres:18.6-alpine3.24',
+  label: 'postgres:18.6-alpine3.24',
+};
+/** A state as the scan seals one: its sightings, and a day whose moves are none and whose pins that wait are these. */
+const stateOf = (sighted: StateSeen[], waiting: SealedWaiting[] = []): State => ({
+  version: STATE_VERSION,
+  repository: REPOSITORY,
+  run: RUN,
+  findings: [FINDING],
+  sighted,
+  day: { ...sealedDay(movesFile([], { repository: REPOSITORY, now: Date.now() }, RUN), [], [], []), waiting },
 });
-const TARGET = `image 18.7-alpine3.24@sha256:${'ab'.repeat(32)}`;
+const NONE = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
+const DIGEST = `sha256:${'ab'.repeat(32)}`;
+const TARGET = `image 18.7-alpine3.24@${DIGEST}`;
+/** When a release first seen at `seen` comes due: its wait after the sight, less a daily scan's slack. */
+const dueOf = (seen: string) => day(Date.now() - (Date.parse(seen) - SLACK + waitDays * DAY));
+/** A pin of postgres's that waits, in the sealed day. */
+const waitingOf = (why: SealedWaiting['why'], until?: string): SealedWaiting => ({
+  name: 'postgres',
+  pins: [{ file: 'deploy/base/postgres/statefulset.yaml', line: 21 }],
+  from: '18.6-alpine3.24',
+  lockfile: false,
+  why,
+  ...(until ? { to: TARGET, until } : {}),
+  clears: { ...NONE, HIGH: 1 },
+  leaves: NONE,
+  findings: [{ advisory: 'CVE-2026-0001', package: 'musl', severity: 'HIGH' }],
+});
 
 describe("the copies' scan, putting its state's sightings back", () => {
-  it('writes a fix’s content first seen today as seen that many days ago, and seals the state for the same run', () => {
-    const [seen, due, found] = [day(60_000), day(60_000 - DAY), day(9 * DAY)];
-    const state: State = {
-      version: 1,
-      repository: REPOSITORY,
-      run: RUN,
-      findings: [finding([{ target: TARGET, from: '18.6-alpine3.24', seen, day: due }], found)],
-    };
-    const [after] = aged(state, '2').findings;
-    expect(Date.parse(seen) - Date.parse(after?.waits?.[0]?.seen ?? '')).toBe(2 * DAY);
-    expect(Date.parse(due) - Date.parse(after?.waits?.[0]?.day ?? '')).toBe(2 * DAY);
-    // The finding's own day, which its deadline counts from, stays.
-    expect(after?.seen).toBe(found);
+  it('writes a digest first seen today as seen that many days ago, and seals the state for the same run', () => {
+    const seen = day(60_000);
+    const after = aged(stateOf([{ what: DIGEST, seen }]), '2');
+    expect(Date.parse(seen) - Date.parse(after.sighted[0]?.seen ?? '')).toBe(2 * DAY);
+    expect(after.findings).toEqual([FINDING]);
   });
 
-  it('leaves a wait counted from a release’s own day as it is: a tool’s, in the state and in moves.json', () => {
-    const [seen, due] = [day(DAY), day(-2 * DAY)];
-    const tool = { target: 'tool pnpm 12.17.0', from: '12.16.1', seen, day: due };
-    const state: State = { version: 1, repository: REPOSITORY, run: RUN, findings: [finding([tool], day(9 * DAY))] };
-    const after = agedWith(state, { waiting: [{ why: 'content', until: due }] }, '14');
-    expect(after.state.findings[0]?.waits).toEqual([tool]);
-    expect(after.moves.waiting?.[0]?.until).toBe(due);
-  });
-
-  it('moves a pin of the same run’s moves.json that is inside that wait back the same, and no other', () => {
-    const [seen, due] = [day(60_000), day(60_000 - DAY)];
-    const state: State = {
-      version: 1,
-      repository: REPOSITORY,
-      run: RUN,
-      findings: [finding([{ target: TARGET, from: '18.6-alpine3.24', seen, day: due }], day(9 * DAY))],
-    };
+  it('moves a pin of the sealed day and of moves.json that waits for that sight back the same, and no other', () => {
+    const seen = day(60_000);
+    const due = dueOf(seen);
     const other = day(-3 * DAY);
-    const moves = {
-      waiting: [
-        { why: 'content', until: due },
-        { why: 'content', until: due, routine: true },
-        { why: 'content', until: other },
-        { why: 'no-better' },
-      ],
-    };
-    const after = agedWith(state, moves, '2');
-    const [wait] = after.state.findings[0]?.waits ?? [];
-    // The worker holds the two to each other: the same day on each side.
-    expect(after.moves.waiting?.[0]?.until).toBe(wait?.day);
+    const waiting = [waitingOf('content', due), waitingOf('content', other), waitingOf('no-better')];
+    const moves = { waiting: [{ why: 'content', until: due }, { why: 'content', until: other }, { why: 'no-better' }] };
+    const after = agedWith(stateOf([{ what: DIGEST, seen }], waiting), moves, '2');
     expect(Date.parse(due) - Date.parse(after.moves.waiting?.[0]?.until ?? '')).toBe(2 * DAY);
-    // A routine update's wait is the state's routine record's, which the step leaves; another day is no sighting's.
-    expect(after.moves.waiting?.[1]?.until).toBe(due);
-    expect(after.moves.waiting?.[2]?.until).toBe(other);
-    expect(after.moves.waiting?.[3]).toEqual({ why: 'no-better' });
-  });
-
-  it('leaves the day a fix is installable where that was before the scan first saw it', () => {
-    const [seen, own] = [day(60_000), day(5 * DAY)];
-    const state: State = {
-      version: 1,
-      repository: REPOSITORY,
-      run: RUN,
-      findings: [finding([{ target: TARGET, from: '18.6-alpine3.24', seen, day: own }], own)],
-    };
-    const [after] = aged(state, '2').findings;
-    expect(Date.parse(seen) - Date.parse(after?.waits?.[0]?.seen ?? '')).toBe(2 * DAY);
-    expect(after?.waits?.[0]?.day).toBe(own);
+    // Another day is no sighting's: a release's own (a tool's, Node's, k3s's), or a library's an image brings.
+    expect(after.moves.waiting?.[1]?.until).toBe(other);
+    expect(after.moves.waiting?.[2]).toEqual({ why: 'no-better' });
+    // The sealed day, which the worker acts on, says the same as its public view.
+    expect(after.state.day.waiting.map((each) => each.until)).toEqual(after.moves.waiting?.map((each) => each.until));
   });
 
   it('leaves a sighting already that old, so a state read and written again goes no further back', () => {
     const seen = day(3 * DAY);
-    const state: State = {
-      version: 1,
-      repository: REPOSITORY,
-      run: RUN,
-      findings: [
-        finding([{ target: TARGET, from: '18.6-alpine3.24', seen, day: seen }], seen),
-        finding(undefined, seen),
-      ],
-    };
-    const [after] = aged(state, '2').findings;
-    expect(after?.waits?.[0]?.seen).toBe(seen);
+    expect(aged(stateOf([{ what: DIGEST, seen }]), '2').sighted).toEqual([{ what: DIGEST, seen }]);
   });
 
-  it('puts back what the scan’s own code wrote, so the scan after it finds the fix’s content waited', () => {
-    const target = readTarget(TARGET);
-    if (!target) throw new Error('the target is not one the grammar reads');
-    const from = '18.6-alpine3.24';
-    const found = (now: number) => ({ at: [now - 5 * DAY], fixes: [target], places: [{ from }] });
-    // The first scan after a reset, with no state: the fix's content is first seen now, and waits its days.
+  it('puts back what the scan’s own code wrote, so the scan after it finds the digest has waited', () => {
+    // The first scan after a reset, with no state: the digest is first seen now, and waits seven days.
     const now = Date.now();
-    const first = found(now);
-    const [waits] = contentWaits(first, ['postgres'], undefined, () => 1, now);
-    expect(first.at[0]).toBeGreaterThan(now);
-    const state: State = { version: 1, repository: REPOSITORY, run: RUN, findings: [finding(waits, day(9 * DAY))] };
-    // The scan after it, on the state the step put back: the same target, installable now.
-    const last = { state: aged(state, '2'), keyOf: () => 'postgres' };
+    const first = sightings([], now);
+    expect(first.day(DIGEST) + waitDays * DAY).toBeGreaterThan(now);
+    const state = stateOf(first.kept(false));
+    // The scan after it, on the state the step put back: the same digest, due now.
     const later = Date.now();
-    const second = found(later);
-    contentWaits(second, ['postgres'], last, () => 1, later);
-    expect(second.fixes[0]).toEqual(target);
-    expect(second.at[0]).toBeLessThanOrEqual(later);
+    const second = sightings(aged(state, '7').sighted, later);
+    expect(second.day(DIGEST) + waitDays * DAY).toBeLessThanOrEqual(later);
   });
 
   it('refuses a number of days that is not one', () => {
-    const state: State = { version: 1, repository: REPOSITORY, run: RUN, findings: [] };
-    expect(() => aged(state, 'many')).toThrow(/whole number of days/);
+    expect(() => aged(stateOf([]), 'many')).toThrow(/whole number of days/);
   });
 });

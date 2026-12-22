@@ -10,17 +10,19 @@
 import {
   certainFail,
   changesVerdict,
+  holdBroken,
   holdDecided,
   issueOfMove,
+  majorNext,
   majorNextFault,
-  majorNotFirst,
-  moveFits,
   PIN_PASS_LIMIT_MS,
   unreadMoves,
+  watchRead,
 } from '../bin/decide.ts';
-import { APP_BOT, FACTORY, type Test } from './catalogue.ts';
+import { APP_BOT, type Test } from './catalogue.ts';
+import { HELD_HOLD_MS, HELD_WORD_MS } from './deploy-held.ts';
 import { pinMoves } from './observe.ts';
-import { fileOf, type Move, type Pull, type State } from './state.ts';
+import { fileOf, type Move, type Pull, type Scan, type State } from './state.ts';
 import { decidedHeld, revertSettleMs, standsOnMove, verdict, verdictSoFar, workerWaits } from './verdict.ts';
 
 const MINUTE = 60_000;
@@ -74,8 +76,8 @@ export const dependabotNeeds = (tests: Test[]): { test: string; title: RegExp; a
 export const mustHold = (state: State, t: Test): boolean =>
   Boolean(t.mustNot || (t.major && !state.flags.includes('--lights-out')));
 
-/** A move the GitHub worker makes in the factory's repository, whose word on why a head waits the watch reads. */
-export const byWorker = (t: Test): boolean => t.repo === FACTORY && (t.pr.by === 'pin' || t.pr.by === 'lockfile');
+/** A move the GitHub worker makes, in either repository, whose word on why a head waits the watch reads. */
+export const byWorker = (t: Test): boolean => t.pr.by === 'pin' || t.pr.by === 'lockfile';
 
 /** Whether the watch reads the worker's log for these tests: for a move of the worker's, or a hold that is no forgery. */
 export const readsWorkerLog = (state: State, tests: Test[]): boolean =>
@@ -83,22 +85,45 @@ export const readsWorkerLog = (state: State, tests: Test[]): boolean =>
 
 /**
  * When the watch ends at the latest: the run's limit from the scan it stands on, or longer for a test that ends out
- * of tries (W1b), watched past the limit to see nothing comes after. The limit still judges every deploy.
+ * of tries (W1b), watched past the limit to see nothing comes after. The limit still judges every deploy. A routine
+ * update that rides after its file's fixes (`Seen.rides`) is watched the limit from the pin watch's read of the scan it
+ * rides on; while that is not known, the pin watch's period from the scan (`PIN_PASS_LIMIT_MS`), or the limit from the
+ * fixes' merge while there is no scan. Asked again at each look, as each is learnt; the fixes must merge within the
+ * run's own limit, so every wait is bounded.
  */
 export function watchUntil(state: State, tests: Test[]): number {
   const watchMin = Math.max(state.limitMin, ...tests.map((t) => t.watchMin ?? 0));
-  return Date.parse(state.scan1?.createdAt ?? '') + watchMin * MINUTE;
+  const limit = state.limitMin * MINUTE;
+  const rides = tests.flatMap((t) => {
+    const r = state.seen[t.id]?.rides;
+    if (r?.read) return [Date.parse(r.read.at) + limit];
+    if (r?.scan) return [Date.parse(r.scan.createdAt) + PIN_PASS_LIMIT_MS];
+    return r?.merged ? [Date.parse(r.merged) + limit] : [];
+  });
+  // W6 is watched the limit from the line running at Guarded, and each held stage before that its word's wait and
+  // hold at most: the move and its deploy must open within the run's own limit, so every wait is bounded.
+  const held = state.deployHeld;
+  const stage = HELD_WORD_MS + HELD_HOLD_MS;
+  const staged = !tests.some((t) => t.deployHeld)
+    ? []
+    : held?.released
+      ? [Date.parse(held.released) + limit]
+      : held?.stopped
+        ? [Date.parse(held.stopped.at) + stage + limit]
+        : held?.supervised
+          ? [Date.parse(held.supervised.at) + 2 * stage + limit]
+          : [];
+  return Math.max(Date.parse(state.scan1?.createdAt ?? '') + watchMin * MINUTE, ...rides, ...staged);
 }
 
 /**
- * Whether a test is done: deployed, or out of runs and settled (W1b), or a ticket closed with no change (W3b), or
+ * Whether a test is done: deployed, or out of runs and settled (W1b), or
  * Dependabot's pull request closed, or left when the App's move it stands on is deployed (22). One read from the run's
  * scans alone (28), or after the watch (27), never holds it.
  */
 export function watchDone(state: State, t: Test, now: number): boolean {
-  if (t.waits || t.reverted) return true;
+  if (t.waits || t.reverted || state.noVerdict?.[t.id]) return true;
   if (t.checksRun?.spent) return verdict(state, t, now).pass;
-  if (t.made) return Boolean(state.made?.ticket.closed);
   if (t.duplicate) return verdict(state, t, now).pass || Boolean(state.seen[t.duplicate.of]?.deployedAt);
   return Boolean(state.seen[t.id]?.deployedAt);
 }
@@ -135,6 +160,14 @@ export function look(state: State, tests: Test[], at: { now: number; log: string
   const hour = now >= Date.parse(state.scan1?.createdAt ?? '') + 60 * MINUTE;
   const waits = workerWaits(log);
   const unread = unreadMoves(log, now);
+  // The pin watch's first read of the scan a routine update rides on, or of a later one (`Seen.rides`).
+  for (const t of tests) {
+    const rides = state.seen[t.id]?.rides;
+    if (rides?.scan && !rides.read) {
+      const read = watchRead(log, t.repo, rides.scan.id);
+      if (read) rides.read = read;
+    }
+  }
   for (const t of tests) {
     const seen = state.seen[t.id];
     if (!seen || seen.heldAt || !mustHold(state, t) || t.pr.by === 'forged') continue;
@@ -156,7 +189,7 @@ export function look(state: State, tests: Test[], at: { now: number; log: string
       (state.seen[t.id]?.heldAt ? verdict(state, t, now).pass : decidedHeld(state, t, waits)));
   for (const t of tests) {
     const seen = state.seen[t.id];
-    if (!seen || seen.certain || t.checksRun?.spent || t.unread || t.duplicate || t.made) continue;
+    if (!seen || seen.certain || t.checksRun?.spent || t.unread || t.duplicate) continue;
     const tl = seen.timeline;
     seen.certain = certainFail({
       mustHold: mustHold(state, t),
@@ -181,23 +214,6 @@ export function look(state: State, tests: Test[], at: { now: number; log: string
       (t) => watchDone(state, t, now) || holds(t) || settled(t) || refusedPush(t) || Boolean(state.seen[t.id]?.certain),
     );
   return looked;
-}
-
-/**
- * A test of a pin's major whose scan lists a move within the major first has no major to judge: each is dropped from
- * the run's tests into `state.dropped`, with why, and the run's other tests go on. The move within the major still
- * opens and merges, as test 2's does. What was dropped, to be said.
- */
-export function dropMajorsNotFirst(state: State, tests: Test[]): { id: string; why: string }[] {
-  const dropped: { id: string; why: string }[] = [];
-  for (const t of tests.filter((t) => t.major && !t.routine && !t.mustNot && !state.dropped?.[t.id])) {
-    const why = majorNotFirst((state.scan1?.moves ?? []).find((m) => t.moves.includes(m.name) && moveFits(m, t)));
-    if (!why) continue;
-    state.dropped = { ...state.dropped, [t.id]: why };
-    tests.splice(tests.indexOf(t), 1);
-    dropped.push({ id: t.id, why });
-  }
-  return dropped;
 }
 
 /** What the forge said it made, as a run keeps it: its pull request and head, or GitHub's refusal of the push. */
@@ -308,13 +324,67 @@ export function revertWatchOver(state: State, now: number): boolean {
 }
 
 /**
- * Test 2's major, when it needs a later scan: the confirming scan does not list it (its content was first seen by that
- * scan, and waits), so one more scan reads the state that one left. A run that has scanned again already (test 27)
- * reads that scan. The move the major follows, or undefined.
+ * The major a move within its major is followed by (2, 4a, 4b), when it needs a later scan: the confirming scan does
+ * not list it (its content was first seen by that scan, and waits), so one more scan reads the state that one left,
+ * once every such move of the run has deployed. A run that has scanned again already (test 27) reads that scan. The
+ * first move with no major yet, or undefined.
  */
 export function majorToFollow(state: State, tests: Test[]): Move | undefined {
-  const test = tests.find((t) => t.thenMajor);
-  const first = test ? state.seen[test.id]?.moves[0] : undefined;
-  if (!test || !first || !state.scan2?.moves || state.scan3 || !state.seen[test.id]?.deployedAt) return undefined;
-  return majorNextFault(first, [fileOf(state.scan2)]) ? first : undefined;
+  if (!state.scan2?.moves || state.scan3) return undefined;
+  const firsts = tests.filter((t) => t.thenMajor).flatMap((t) => state.seen[t.id]?.moves[0] ?? []);
+  if (!firsts.length || tests.some((t) => t.thenMajor && state.seen[t.id]?.moves[0] && !state.seen[t.id]?.deployedAt))
+    return undefined;
+  const scan2 = fileOf(state.scan2);
+  return firsts.find((first) => majorNextFault(first, [scan2]) !== undefined);
+}
+
+/**
+ * The tests whose major the run must watch at Guarded (`majorHeld`): each whose move within has deployed and whose
+ * major a scan after the merge lists as a move of its own (`majorNext`). One that clears no Critical must be held,
+ * one that clears a Critical must merge by itself (rule 9). None in a run told `--lights-out`.
+ */
+export function majorsToHold(state: State, tests: Test[]): Test[] {
+  return tests.filter((t) => majorListed(state, t));
+}
+
+/** How a scan after the merge lists a test's major at Guarded, if it does (`majorsToHold`). */
+function majorListed(state: State, t: Test): { critical: boolean } | undefined {
+  if (state.flags.includes('--lights-out') || !t.majorHeld) return undefined;
+  const later = [state.scan2, state.scan3].filter((scan): scan is Scan => Boolean(scan?.moves)).map(fileOf);
+  const seen = state.seen[t.id];
+  const within = seen?.moves[0];
+  const next = seen?.deployedAt && within ? majorNext(within, later) : undefined;
+  return next?.listed ? { critical: next.critical } : undefined;
+}
+
+/**
+ * One look at the majors' holds, after the run has observed its tests once the worker was restarted on the scan that
+ * lists them (`State.majors`): it records the first head each hold is decided at (`Seen.majorHeldAt`), by the gate's
+ * rule `major` and the worker's word since the restart (`log`) that the head waits for the level, and says whether the
+ * watch is over: every hold decided or broken, or `PIN_PASS_LIMIT_MS` from the restart, by which the pin watch has
+ * read the scan, opened the pull request, and the gate and the queue have had their say.
+ */
+export function majorsLook(state: State, tests: Test[], at: { now: number; log: string }): Looked {
+  const looked: Looked = { over: false, held: [], certain: [] };
+  const waits = workerWaits(at.log);
+  const holding = majorsToHold(state, tests);
+  for (const t of holding) {
+    const seen = state.seen[t.id];
+    const major = seen?.major;
+    if (majorListed(state, t)?.critical) continue;
+    if (!seen || !major || seen.majorHeldAt?.number === major.number || major.rule !== 'major') continue;
+    if (!holdDecided(major, waits.get(`${major.number} ${major.head}`), false)) continue;
+    seen.majorHeldAt = { number: major.number, head: major.head, at: new Date(at.now).toISOString() };
+    looked.held.push({ id: t.id, head: major.head });
+  }
+  const restarted = Date.parse(state.majors?.restartedAt ?? '');
+  const settled = (t: Test) => {
+    const seen = state.seen[t.id];
+    // A major that clears a Critical settles once it merged by itself, or once someone touched it.
+    if (majorListed(state, t)?.critical) return Boolean(seen?.major?.mergedAt || seen?.major?.touched.length);
+    const decided = seen?.major && seen.majorHeldAt?.number === seen.major.number;
+    return Boolean(decided || (seen?.major && holdBroken([seen.major], 'major')));
+  };
+  looked.over = holding.every(settled) || !(at.now < restarted + PIN_PASS_LIMIT_MS);
+  return looked;
 }

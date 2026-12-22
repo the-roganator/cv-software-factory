@@ -89,19 +89,17 @@ function runner(
   return { seen, steps };
 }
 
-describe('the bench, on a dependency’s move', () => {
+describe('the bench, after a coder’s patch', () => {
   const moving =
-    FIXTURES.coder['dependency-move'] ??
+    FIXTURES.coder['wrong-price'] ??
     (() => {
-      throw new Error('The coder has no dependency-move fixture.');
+      throw new Error('The coder has no wrong-price fixture.');
     })();
 
-  it('has the pin step write the move first, and the lockfile after a patch that changes a manifest', async () => {
-    const pins = PATCH('pnpm-lock.yaml');
+  it('has the pin step write the lockfile after a patch that changes a manifest', async () => {
     const lockfile = PATCH('pnpm-lock.yaml').replace('+new', '+newer');
     const line = (msg: string, fields: object) => JSON.stringify({ pod: 'prepare', msg, ...fields });
     const { seen, steps } = runner(async () => CODED, [PATCH('package.json') + PATCH('test/dependencies.test.ts')], {
-      prepare: [line('checked out the commit', {}), line('the pins', { move: moving.move, pins })],
       lockfile: [line('the lockfile', { lockfile })],
     });
     const dir = mkdtempSync(join(tmpdir(), 'bench-'));
@@ -114,12 +112,10 @@ describe('the bench, on a dependency’s move', () => {
       runner: steps,
       log: () => {},
     });
-    expect(stepFrom(seen.prepare)).toMatchObject({ move: moving.move });
-    expect(benched).toMatchObject({ pins, lockfile });
-    // The lockfile step starts from the fixture's commit, with the pins and the coder's patch on it.
+    expect(benched).toMatchObject({ lockfile });
+    // The lockfile step starts from the fixture's commit, with its seed and the coder's patch on it.
     expect(stepFrom(seen.lockfile)).toMatchObject({
       commit: moving.commit,
-      pins,
       change: PATCH('package.json') + PATCH('test/dependencies.test.ts'),
     });
   });

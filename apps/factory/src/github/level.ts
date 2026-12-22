@@ -2,8 +2,9 @@
  * The autonomy level Martin set in the console, and whether he has the line stopped, as the GitHub worker reads them
  * before it adds a move to the merge queue: the one table (`ENQUEUES`, `policy/line.ts`) says what each level queues
  * (`enqueues`), and the worker asks it as the line does, so each level means the same for both. While the line is
- * stopped, or not yet started, the worker queues as at Supervised: no move, and no workflow pin of Dependabot's. The
- * local deploy pin is asked none of this (`deploy-queue.ts`).
+ * stopped, or not yet started, the worker queues as at Supervised: no move, no workflow pin of Dependabot's, and not
+ * the app's local deploy, which it asks as an exact pin. The factory's local deploy pin is asked none of this
+ * (`deploy-queue.ts`).
  *
  * All are read from the store, as the line reads them: the latest `controls.changed` one of Martin's roles appended
  * (`latestControls`), turned into the controls in force (`controlsInForce`), and the latest of his `line.started` and

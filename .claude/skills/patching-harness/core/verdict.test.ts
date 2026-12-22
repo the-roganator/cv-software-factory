@@ -61,12 +61,6 @@ describe('the verdict on recorded runs', () => {
     ]);
   });
 
-  it('fails an app test the line held', () => {
-    expect(line(run('20261213T0245Z-app-33a'), '33a')).toBe(
-      '33a FAIL no pull request; held on the line: The coder failed 2 times: The prepare pod failed.',
-    );
-  });
-
   it('judges a check run again once, and one out of runs', () => {
     const state = run('20261204T2343Z-factory');
     expect(['W1a', 'W1b'].map((id) => line(state, id))).toEqual([
@@ -100,6 +94,13 @@ describe('the verdict on recorded runs', () => {
       pass: false,
       why: '#1283 out of runs at 0:36; watching for anything after',
     });
+  });
+
+  it('judges a move within its major apart from the major after it, which cleared a Critical and merged (2)', () => {
+    // 22 December 2026: the run counted Prometheus's major, #1504, as test 2's second pull request.
+    expect(line(run('20261222T0936Z-factory'), '2')).toBe(
+      '2 PASS #1496 merged 0:35, deployed 0:36, cleared, its major, which clears a Critical, listed after as a move of its own (scan 51035666207), nobody touched it',
+    );
   });
 
   it('holds a move to the target its test names, and fails one to another release (39)', () => {

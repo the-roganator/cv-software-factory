@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { npmUrl, packageVersions } from '../../../../../../apps/factory/src/vulnerabilities/deadlines.ts';
-import { ownExclusions } from '../../../../../../apps/runner/src/pins.ts';
 import { FAULTS } from '../faults.ts';
 import { NoAnswer, npmTarball, World } from '../world.ts';
 
@@ -154,15 +153,6 @@ describe("npm's registry", () => {
       expect(response.status).toBe(404);
       expect(await response.json()).toEqual({ error: 'Not found' });
     }
-  });
-
-  it("is read by the pin step's ownExclusions, for a fix and what it names at one version", async () => {
-    const { w } = world();
-    const flags = await ownExclusions([{ name: '@scope/pkg', version: '3.0.0' }], 1, route(w), START, 24 * 60);
-    expect(flags).toEqual([
-      '--config.minimum-release-age-exclude=@scope/pkg@3.0.0',
-      '--config.minimum-release-age-exclude=left-pad@1.1.0',
-    ]);
   });
 
   it("is behind the world's faults", async () => {

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
-  advisoriesNamed,
   boundsOn,
   closesAnIssue,
   commitTitle,
@@ -12,21 +11,16 @@ import {
   mentionsIn,
   problemOf,
   publicWords,
-  routineUpdate,
   type StepContext,
   StepFailed,
   scopedNamesInCode,
   stepFrom,
-  titleFor,
-  undisclosedAdvisories,
   unmentioning,
   unmentioningAll,
-  updateTitle,
 } from '../../src/line/agents/agent.ts';
 import { pullRequestBody } from '../../src/line/agents/coder.ts';
 import type { Asked, Signal } from '../../src/line/agents/evidence.ts';
 import { AGENTS } from '../../src/line/agents/index.ts';
-import { moveSection } from '../../src/line/moves.ts';
 import { reviewInGitHub } from '../../src/line/review.ts';
 
 describe('a fix’s title', () => {
@@ -45,50 +39,6 @@ describe('a fix’s title', () => {
     expect(commitTitle.safeParse(title(80)).success).toBe(true);
     expect(commitTitle.safeParse(title(81)).success).toBe(false);
     expect(commitTitle.safeParse(title(81, 'cart')).success).toBe(false);
-  });
-});
-
-describe('a routine update’s title', () => {
-  const ticket = { title: 'Move pino, in npm', category: 'dependency', severity: 'cosmetic', traces: [] };
-  const asked = { kind: 'ticket', ticket: { ...ticket, fingerprint: { name: 'pino', ecosystem: 'npm' } } } as Asked;
-  const sense = (symptom: 'outdated-dependency' | 'vulnerable-dependency') => ({
-    sense: 'dependency' as const,
-    symptom,
-  });
-  const probe = { sense: 'probe' as const, symptom: 'server-error' as const };
-
-  it('is `chore(deps): …` and nothing else: no other type, no other scope, and none', () => {
-    expect(updateTitle.parse(' chore(deps): move pino to 10.4.2 ')).toBe('chore(deps): move pino to 10.4.2');
-    for (const wrong of [
-      'fix(deps): move pino to 10.4.2',
-      'chore: move pino to 10.4.2',
-      'chore(cart): move pino to 10.4.2',
-      'chore(deps): move pino, fixes #12',
-      `chore(deps): ${'m'.repeat(70)}`,
-    ])
-      expect(updateTitle.safeParse(wrong).success, wrong).toBe(false);
-  });
-
-  it('is asked of a work item whose newest dependency signal names an outdated dependency, and of no other', () => {
-    expect(routineUpdate([sense('outdated-dependency')])).toBe(true);
-    expect(routineUpdate([sense('vulnerable-dependency')])).toBe(false);
-    expect(routineUpdate([])).toBe(false);
-    expect(routineUpdate([probe])).toBe(false);
-    // The newest of the sense's decides: a finding since makes it a fix, and one cleared since a routine update.
-    expect(routineUpdate([sense('outdated-dependency'), sense('vulnerable-dependency')])).toBe(false);
-    expect(routineUpdate([sense('vulnerable-dependency'), sense('outdated-dependency'), probe])).toBe(true);
-
-    const chore = 'chore(deps): move pino to 10.4.2';
-    const fix = 'fix(deps): move pino to 10.4.2';
-    expect(titleFor(asked, [sense('outdated-dependency')]).safeParse(chore).success).toBe(true);
-    expect(titleFor(asked, [sense('outdated-dependency')]).safeParse(fix).success).toBe(false);
-    for (const signals of [[], [probe], [sense('vulnerable-dependency')]]) {
-      expect(titleFor(asked, signals).safeParse(fix).success).toBe(true);
-      expect(titleFor(asked, signals).safeParse(chore).success).toBe(false);
-    }
-    // An improvement is a feature whatever its signals say.
-    const request = { kind: 'request', request: { title: 't', words: 'w' } } as Asked;
-    expect(titleFor(request, [sense('outdated-dependency')]).safeParse(chore).success).toBe(false);
   });
 });
 
@@ -287,20 +237,15 @@ describe('what the line puts together from an agent’s words', () => {
     return undefined;
   };
 
-  it('is read as it is sent: a pull request’s draft or a move’s section whose parts make a mention is refused', () => {
+  it('is read as it is sent: a pull request’s draft whose parts make a mention is refused', () => {
     for (const part of [SPEC.criteria[0]?.given, SPEC.criteria[0]?.expect]) expect(mentionsIn(part ?? '')).toEqual([]);
     const draft = pullRequestBody('7', 12, SPEC, 'fix');
-    const section = moveSection(SPEC, [], [], undefined);
     expect(mentionsIn(draft)).toEqual(['@mrogan']);
-    expect(mentionsIn(section)).toEqual(['@mrogan']);
     const opened = refusal(() => unmentioningAll('openPullRequest', { head: 'factory/7', body: draft, draft: true }));
     expect(opened).toBeInstanceOf(StepFailed);
     expect((opened as Error).message).toBe(
       'The body of openPullRequest, as the line put it together from the step’s words, would mention @mrogan from the App’s account: write no @name, and close every code mark in the field that opens it',
     );
-    expect(
-      refusal(() => unmentioningAll('updatePullRequest', { number: 3, body: `Words.\n\n${section}` })),
-    ).toBeInstanceOf(StepFailed);
     // What mentions nobody is sent as it is, a title and a commit's message unread: neither is Markdown.
     expect(unmentioning('The move of `@grpc/grpc-js`.', 'The body')).toBe('The move of `@grpc/grpc-js`.');
     unmentioningAll('openPullRequest', { title: 'fix(deps): move @grpc/grpc-js to 1.14.7', body: 'It moves.' });
@@ -364,159 +309,6 @@ describe('what the line puts together from an agent’s words', () => {
     expect(sent).toEqual([]);
     await finish('Fine as it is.');
     expect(sent).toEqual(['comment']);
-  });
-});
-
-describe('an agent’s words about a move', () => {
-  const scan = (advisories: string[]): Signal => ({
-    sense: 'dependency',
-    check: 'vulnerabilities',
-    version: 'c'.repeat(40),
-    symptom: 'vulnerable-dependency',
-    evidence: [
-      {
-        kind: 'scan',
-        findings: advisories.map((advisory) => ({ advisory, package: 'invented-pkg', severity: { scanner: 'high' } })),
-        rest: { critical: 0, high: 3, medium: 0, low: 0, unknown: 0 },
-      },
-    ],
-  });
-  const move: Asked = {
-    kind: 'ticket',
-    ticket: {
-      title: 'Move invented-pkg, in npm',
-      category: 'security',
-      severity: 'broken',
-      fingerprint: { name: 'invented-pkg', ecosystem: 'npm' },
-      traces: [],
-    },
-  };
-
-  it('name no advisory the issue does not: each id-shaped word the issue lacks is found, once, in capitals', () => {
-    const named = ['GHSA-0000-0000-0001', 'CVE-2099-0001'];
-    expect(undisclosedAdvisories('Clears GHSA-0000-0000-0001 and cve-2099-0001.', named)).toEqual([]);
-    expect(
-      undisclosedAdvisories(
-        'Clears CVE-2099-0001, and CVE-2099-0002 (ghsa-0000-0000-0002) too; `CVE-2099-0002` again.',
-        named,
-      ),
-    ).toEqual(['CVE-2099-0002', 'GHSA-0000-0000-0002']);
-    // A distribution's or a database's own id, as the scan gives one for an image's package.
-    expect(
-      undisclosedAdvisories('DSA-5123-1, DLA-3456-2, RHSA-2026:1234, RUSTSEC-2026-0001 and TEMP-0000000-ABCDEF.', []),
-    ).toEqual(['DSA-5123-1', 'DLA-3456-2', 'RHSA-2026:1234', 'RUSTSEC-2026-0001', 'TEMP-0000000-ABCDEF']);
-    // Words with a hyphen and a number that are no advisory's id.
-    expect(
-      undisclosedAdvisories('SHA-256, UTF-8, ISO-8601, RFC-9110, node-24.11.1, 2026-11-25 and factory/1234-move.', []),
-    ).toEqual([]);
-  });
-
-  it('find an id respelt: another dash, spaces or underscores between its parts, code marks inside it, another case', () => {
-    for (const respelt of [
-      'CVE\u20112026\u20111234',
-      'CVE-2026\u20131234',
-      'CVE\u22122026\u22121234',
-      'CVE 2026 1234',
-      'cve_2026_1234',
-      'CVE-`2026`-1234',
-      'CVE-**2026**-1234',
-      'C\u200bVE-2026-1234',
-      '\uff23\uff36\uff25-2026-1234',
-    ]) {
-      expect(undisclosedAdvisories(`It also clears ${respelt}.`, ['CVE-2026-0001']), respelt).toEqual([
-        'CVE-2026-1234',
-      ]);
-    }
-    for (const respelt of [
-      'GHSA aaaa-bbbb-cccc',
-      'ghsa_aaaa_bbbb_cccc',
-      'GHSA\u2013aaaa\u2013bbbb\u2013cccc',
-      'GHSA 9x2c q4m7 r8vw',
-    ]) {
-      expect(undisclosedAdvisories(`See ${respelt}.`, [])[0], respelt).toMatch(
-        /^GHSA-(AAAA-BBBB-CCCC|9X2C-Q4M7-R8VW)$/,
-      );
-    }
-    expect(undisclosedAdvisories('See rustsec_2026_0001.', [])).toEqual(['RUSTSEC-2026-0001']);
-    // One the issue names is named however it is spelt, and a sentence is no id.
-    expect(
-      undisclosedAdvisories('Clears CVE 2026 1234 and ghsa_aaaa_bbbb_cccc.', ['cve-2026-1234', 'GHSA-aaaa-bbbb-cccc']),
-    ).toEqual([]);
-    expect(undisclosedAdvisories('The GHSA from that scan, and the CVE of 2026: 1234 lines.', [])).toEqual([]);
-  });
-
-  const names = (advisories: string[]) => ({
-    name: 'invented-pkg',
-    ecosystem: 'npm' as const,
-    findings: advisories.map((advisory) => ({
-      advisory,
-      package: 'invented-pkg',
-      severity: { scanner: 'high' as const },
-    })),
-  });
-
-  it('are held to the advisories the issue was last recorded as naming, whatever a newer scan lists', () => {
-    expect(
-      advisoriesNamed({ issueNames: names(['CVE-2099-0001']), scanned: names(['CVE-2099-0002', 'CVE-2099-0003']) }),
-    ).toEqual(['CVE-2099-0001']);
-    // A routine update's issue names none, and neither does a move's that lists no finding.
-    expect(
-      advisoriesNamed({ issueNames: { name: 'invented-pkg', ecosystem: 'npm' }, scanned: names(['CVE-2099-0002']) }),
-    ).toEqual([]);
-    // No issue recorded, as in a dry run: what the newest scan lists, which its issue is written from.
-    expect(advisoriesNamed({ issueNames: undefined, scanned: names(['CVE-2099-0002', 'CVE-2099-0003']) })).toEqual([
-      'CVE-2099-0002',
-      'CVE-2099-0003',
-    ]);
-    expect(advisoriesNamed({ issueNames: undefined, scanned: undefined })).toEqual([]);
-  });
-
-  it('fail the step when its result names an advisory the issue does not, in any of its words, and only for a move', async () => {
-    const applied: unknown[] = [];
-    const agent = defineAgent<{ asked: Asked; signals: Signal[] }, { note: string; findings: { comment: string }[] }>({
-      agent: 'reviewer',
-      maxTurns: 1,
-      deadlineSeconds: 1,
-      input: async ({ ticket, signals }) => ({
-        asked: { kind: 'ticket', ticket: await ticket() },
-        signals: await signals(),
-      }),
-      prompt: () => 'Review it.',
-      schema: () => z.object({ note: z.string(), findings: z.array(z.object({ comment: z.string() })) }),
-      apply: async (result) => {
-        applied.push(result);
-        return [];
-      },
-    });
-    const context = (asked: Asked) =>
-      ({
-        ticket: async () => (asked.kind === 'ticket' ? asked.ticket : undefined),
-        // The newest scan lists a second advisory, which the issue has not been written for.
-        signals: async () => [scan(['CVE-2099-0001', 'CVE-2099-0002'])],
-        state: { issueNames: names(['CVE-2099-0001']), scanned: names(['CVE-2099-0001', 'CVE-2099-0002']) },
-      }) as unknown as StepContext;
-    const finish = async (asked: Asked, result: unknown) =>
-      (await agent.start(context(asked))).finish({ result } as never, {} as EffectsContext);
-
-    const within = { note: 'Clears CVE-2099-0001.', findings: [{ comment: 'Nothing more.' }] };
-    await finish(move, within);
-    expect(applied).toEqual([within]);
-
-    const beyond = { note: 'Clears CVE-2099-0001.', findings: [{ comment: 'CVE-2099-0002 is left.' }] };
-    const refused = await finish(move, beyond).catch((error: unknown) => error);
-    expect(refused).toBeInstanceOf(StepFailed);
-    expect((refused as Error).message).toBe(
-      "The reviewer's result names CVE-2099-0002, which the ticket's issue does not: name no advisory the issue does not list",
-    );
-    expect(applied).toEqual([within]);
-
-    // A defect's ticket discloses nothing of a move: its agents' words are not held to an issue's advisories.
-    const defect: Asked = {
-      kind: 'ticket',
-      ticket: { ...move.ticket, fingerprint: { class: 'http-5xx', route: '/search' } } as never,
-    };
-    await finish(defect, beyond);
-    expect(applied).toEqual([within, beyond]);
   });
 });
 

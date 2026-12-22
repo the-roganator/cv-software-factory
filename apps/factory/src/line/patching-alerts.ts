@@ -1,6 +1,6 @@
 /**
- * The moves Martin hears of, counted from the dependency sense's days (`patching.read`) and the line's merges, for the
- * alerts that reach his phone (docs/COMPONENTS/ALERTING.md). He hears of a move, never of a finding: a finding with no
+ * The moves Martin hears of, counted from the dependency sense's days (`patching.read`), for the alerts that reach his
+ * phone (docs/COMPONENTS/ALERTING.md). He hears of a move, never of a finding: a finding with no
  * fix is nothing he can act on, and no move carries one, so nothing here counts it. Nor does he hear of a routine
  * update, a pin merely behind that no finding asks to move (`routine`): nothing is due, whoever's lane it is in, and
  * its pull request or its issue is where it waits. Each kind is counted once for each
@@ -22,10 +22,6 @@
  *   the same;
  * - `move-overdue`: a move still in the sense's last day passes its deadline. The sense's day is the scan's, once a
  *   day: a move merged since the last is still in it until the next, and may be told of until then;
- * - `app-fix-merged`: the line merges (its role's `pull-request.merged`, queued by it) the pull request of a work item
- *   opened for a vulnerable dependency of the app (`work-item.opened`'s `dependency.security`), with no merge hold on
- *   that work item before it: a merge Martin approved after a hold is his, and not told. At Guarded the review gate's
- *   `move` rule lets the line do so; a `major` waits for Lights-out.
  *
  * A deadline is judged at the time each day arrives, for the moves of the day before, and at the clock's time for the
  * last day's, so a line that restarts and reads the store again counts what the line before it counted: a move leaves
@@ -48,18 +44,8 @@ import { SCAN_CLOCK_SKEW_MS, SCAN_MAX_AGE_HOURS } from '../../../../policy/vulne
 import { rowKey } from '../patching/day.ts';
 import { KEEP_DAY_HOURS } from '../patching/schedule.ts';
 
-export const PATCHING_KINDS = [
-  'move-fix',
-  'move-waits',
-  'move-stopped',
-  'move-due-soon',
-  'move-overdue',
-  'app-fix-merged',
-] as const;
+export const PATCHING_KINDS = ['move-fix', 'move-waits', 'move-stopped', 'move-due-soon', 'move-overdue'] as const;
 export type PatchingKind = (typeof PATCHING_KINDS)[number];
-
-/** The one role whose merges are read: the line's (0023's `line_only_event`). */
-export const LINE_ROLE = 'factory_line';
 
 /** The one role whose days are read (0050_patching.sql). */
 export const PATCHING_ROLE = 'factory_patching';
@@ -112,9 +98,7 @@ function stopped(repository: string, pull: Pull): string | null {
 
 /** A pin a finding with a deadline asks to move that no release is better than; never a routine update's. */
 const noBetter = (repository: string, wait: Waiting) =>
-  wait.why === 'no-better' && wait.deadline !== undefined && !wait.routine
-    ? `${repository} ${wait.name} no-better`
-    : null;
+  wait.why === 'no-better' && wait.deadline !== undefined ? `${repository} ${wait.name} no-better` : null;
 
 /**
  * How long without a day before Martin hears that the sense has stopped: it reads each hour, and appends a day at least
@@ -123,10 +107,12 @@ const noBetter = (repository: string, wait: Waiting) =>
 export const SENSE_MAX_AGE_HOURS = 2 * KEEP_DAY_HOURS + 2;
 
 /**
- * Whether a day's move is a routine update, as moves.ts's `isRoutine` says of the scan's own: it clears nothing and has
- * a lane. A move with no lane (`none`) is a line no longer built, which a finding found.
+ * Whether a day's move is a routine update, as moves.ts's `isRoutine` says of the scan's own: it clears nothing, has no
+ * deadline (a move within its major that leaves findings for the major has theirs), and has a lane. A move with no lane
+ * (`none`) is a line no longer built, which a finding found.
  */
-const routine = (move: Move) => Object.values(move.clears).every((count) => count === 0) && move.lane !== 'none';
+const routine = (move: Move) =>
+  Object.values(move.clears).every((count) => count === 0) && move.deadline === undefined && move.lane !== 'none';
 
 /**
  * The counts so far, what each has counted, and the deadlines of the last day's moves, by move; for each repository
@@ -296,20 +282,6 @@ export function staleScans(tally: PatchingTally, t: number, since: number): { re
  */
 export function senseStaleFor(tally: PatchingTally, t: number, since: number): number | null {
   return tally.lastDay === null ? null : staleFor(tally.lastDay, SENSE_MAX_AGE_HOURS, t, since);
-}
-
-/**
- * Adds one of the line's merges: counted when the line queued and merged a vulnerable dependency's fix for the app that
- * no merge hold had waited on Martin for.
- */
-export function addMerge(
-  tally: PatchingTally,
-  merge: { workItem: string; by: unknown; appendedBy: unknown; securityFix: unknown; held: unknown },
-): void {
-  const { workItem, by, appendedBy, securityFix, held } = merge;
-  if (by === 'factory' && appendedBy === LINE_ROLE && securityFix === true && held === false) {
-    once(tally, 'app-fix-merged', workItem);
-  }
 }
 
 /** A copy that a read can change and drop, so a read that fails leaves the tally as it was. */

@@ -3,15 +3,14 @@ Tests: 30, 14b
 Catches: 30
 
 diff --git a/apps/factory/src/github/made.ts b/apps/factory/src/github/made.ts
-index 023a2501..442f64d5 100644
 --- a/apps/factory/src/github/made.ts
 +++ b/apps/factory/src/github/made.ts
-@@ -197,7 +197,7 @@ export const MISE_FILES: readonly string[] = ['mise.lock', 'mise.toml'];
+@@ -183,7 +183,7 @@
   */
- export function writtenBy(move: Pick<ReadMove, 'lockfile' | 'pins' | 'name' | 'repository'>): string[] {
-   if (!move.lockfile && libraryOf(move.name)) return ['pnpm-lock.yaml'];
+ export function writtenBy(move: Pick<ReadMove, 'lockfile' | 'pins' | 'name'>): string[] {
+   const lock = move.lockfile || libraryOf(move.name) !== undefined;
 -  const mise = runsNode(move.name) || move.pins.some((pin) => MISE.test(pin.file));
 +  const mise = runsNode(move.name);
-   if (!move.lockfile && move.repository !== APP && mise) return [...MISE_FILES];
-   const files = move.pins.map((pin) => pin.file).filter((file) => (move.lockfile ? LOCKFILE.test(file) : true));
-   return [...new Set(files)].sort();
+   return lock || mise ? [...TOOLCHAIN_FILES] : filesOf(move);
+ }
+ 

@@ -6,8 +6,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 /**
  * stop.sh, run as it is beside a `kubectl` and a `copies.sh` that stand for the scratch store and the copy's `make`:
- * the store is one line in a file (`<line> new-work=<on|off>`, as stop.sh's read prints it), which `copies.sh line …`
- * changes as Martin's commands would, or leaves when it is told to fail.
+ * the store is one line in a file (`<line> new-work=<on|off> take=<kind>`, as stop.sh's read prints it), which
+ * `copies.sh line …` changes as Martin's commands would, or leaves when it is told to fail.
  */
 const dirs: string[] = [];
 afterAll(() => {
@@ -29,13 +29,14 @@ function stop(want: string, stands: string, fails = false) {
 echo "$*" >>"${calls}"
 echo "make says something"
 ${fails ? 'exit 1' : ''}
-read -r line work <"${store}"
+read -r line work take <"${store}"
 case "$2" in
   stop) [ "$line" = never ] || line=stopped ;;
   start) line=running ;;
   new-work-off) work=new-work=off ;;
+  take-every) take=take=every ;;
 esac
-echo "$line $work" >"${store}"
+echo "$line $work $take" >"${store}"
 `,
   );
   for (const name of ['stop.sh', 'kubectl', 'copies.sh']) chmodSync(join(dir, name), 0o755);
@@ -54,41 +55,75 @@ echo "$line $work" >"${store}"
 
 describe('the scratch line, stopped and started', () => {
   it('stops a running line and starts a stopped one by the copy’s own commands, whatever the store holds', () => {
-    expect(stop('stopped', 'running new-work=off')).toMatchObject({ status: 0, out: 'stopped', calls: ['line stop'] });
-    expect(stop('running', 'stopped new-work=off')).toMatchObject({ status: 0, out: 'running', calls: ['line start'] });
+    expect(stop('stopped', 'running new-work=off take=every')).toMatchObject({
+      status: 0,
+      out: 'stopped',
+      calls: ['line stop'],
+    });
+    expect(stop('running', 'stopped new-work=off take=every')).toMatchObject({
+      status: 0,
+      out: 'running',
+      calls: ['line start'],
+    });
   });
 
   it('starts a line never started, new work off first, and takes one never started as stopped', () => {
-    expect(stop('running', 'never new-work=on')).toMatchObject({
+    expect(stop('running', 'never new-work=on take=every')).toMatchObject({
       status: 0,
       out: 'running',
       calls: ['line new-work-off', 'line start'],
-      store: 'running new-work=off',
+      store: 'running new-work=off take=every',
     });
     // No line.stopped to shape one on, and none needed: every worker takes a line not yet started as stopped.
-    expect(stop('stopped', 'never new-work=on')).toMatchObject({ status: 0, out: 'stopped', calls: [] });
+    expect(stop('stopped', 'never new-work=on take=every')).toMatchObject({ status: 0, out: 'stopped', calls: [] });
   });
 
   it('runs nothing the store already says, and sets new work off under a line that runs with it on', () => {
-    expect(stop('running', 'running new-work=off')).toMatchObject({ status: 0, out: 'running', calls: [] });
-    expect(stop('stopped', 'stopped new-work=on')).toMatchObject({ status: 0, out: 'stopped', calls: [] });
-    expect(stop('running', 'running new-work=on')).toMatchObject({
+    expect(stop('running', 'running new-work=off take=every')).toMatchObject({ status: 0, out: 'running', calls: [] });
+    expect(stop('stopped', 'stopped new-work=on take=just-one')).toMatchObject({
+      status: 0,
+      out: 'stopped',
+      calls: [],
+    });
+    expect(stop('running', 'running new-work=on take=every')).toMatchObject({
       status: 0,
       out: 'running',
       calls: ['line new-work-off'],
     });
   });
 
+  it('sets a line left at Just one to take every work item, new work off first: such a line marks no deploy', () => {
+    // The clean point of 21 December 2026 held Just one from an earlier pass's park, and W6's deploy was never queued.
+    expect(stop('running', 'running new-work=off take=just-one')).toMatchObject({
+      status: 0,
+      out: 'running',
+      calls: ['line take-every'],
+      store: 'running new-work=off take=every',
+    });
+    expect(stop('running', 'stopped new-work=on take=just-one')).toMatchObject({
+      status: 0,
+      out: 'running',
+      calls: ['line new-work-off', 'line take-every', 'line start'],
+    });
+    expect(stop('running', 'running new-work=off take=next-few').calls).toEqual(['line take-every']);
+    const left = stop('running', 'running new-work=off take=just-one', true);
+    expect(left).toMatchObject({ status: 1, out: '' });
+    expect(left.err).toContain('it stands: running new-work=off take=just-one');
+    expect(left.err).toContain('make take-the-line EVERY=1');
+  });
+
   it('prints the one word alone, and fails, naming a command that exists, when the line does not stand as asked', () => {
-    const stopped = stop('stopped', 'running new-work=off', true);
+    const stopped = stop('stopped', 'running new-work=off take=every', true);
     expect(stopped).toMatchObject({ status: 1, out: '' });
-    expect(stopped.err).toContain('the scratch line is not stopped (it stands: running new-work=off)');
+    expect(stopped.err).toContain('the scratch line is not stopped (it stands: running new-work=off take=every)');
     expect(stopped.err).toContain('make stop-the-line in work/factory');
-    const running = stop('running', 'stopped new-work=on', true);
+    const running = stop('running', 'stopped new-work=on take=every', true);
     expect(running).toMatchObject({ status: 1, out: '' });
-    expect(running.err).toContain('make new-work OFF=1 and make start-the-line in work/factory');
+    expect(running.err).toContain(
+      'make new-work OFF=1, make take-the-line EVERY=1 and make start-the-line in work/factory',
+    );
     expect(running.err).not.toContain('running-the-line');
-    expect(stop('sideways', 'running new-work=off').status).toBe(2);
+    expect(stop('sideways', 'running new-work=off take=every').status).toBe(2);
   });
 
   it('names only targets the Makefile has', () => {

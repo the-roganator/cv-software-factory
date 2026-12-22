@@ -49,7 +49,7 @@ import { Simulation } from '../orchestrator/simulation.ts';
 import { World } from '../world/world.ts';
 import { awaitScan, type CampaignResult, describeRun, keep, RUNS, worldFor } from './campaign.ts';
 
-/** The moves batch D stands on: test 2's, which Guarded would queue, and 4's two majors, which it holds. */
+/** The moves batch D stands on: test 2's and test 4's two charts', each within its major, which Guarded would queue. */
 export const D_TESTS = ['2', '4a', '4b'];
 
 export interface BatchDOptions {

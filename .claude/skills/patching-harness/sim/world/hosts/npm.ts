@@ -1,8 +1,7 @@
 /**
  * npm's registry, `registry.npmjs.org`, from the world's packages (`World.npmPackage`): a package's document, one
  * version's manifest by its version or a dist-tag, and a version's tarball. pnpm resolves and installs from it, the
- * scan reads each package's publish times and releases (deadlines.ts's `published` and `versions`), and the pin step
- * reads a fixed release's own record (apps/runner/src/pins.ts's `ownExclusions`).
+ * scan reads each package's publish times and releases (deadlines.ts's `published` and `versions`).
  *
  * Everything is as of the clock: a version published after now is not there (not in the document, its time, its
  * dist-tags or its tarball), and a package with no version yet is no package. Each version keeps what pnpm's trust

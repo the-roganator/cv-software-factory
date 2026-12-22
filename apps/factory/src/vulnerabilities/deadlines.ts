@@ -1,84 +1,24 @@
 /**
  * Each open finding's deadline, worked out on every run from what the scan read, the registries and the days the last
- * run kept; and the run's verdict on them. With `--state <default branch>`, a run that writes reads those days from the
- * state the newest earlier run kept, sealed, as its artifact (state.ts, ADR 0026), and seals the next beside what it
- * uploads; any other run, and one that finds no state it can open, reads them from code scanning's alerts, which hold
- * the same. With `--memo`, the registries' and the releases' answers are asked once a day and kept in that file for the
- * day's other runs (memo.ts); Trivy on the scan's database is read every run.
+ * run kept, and the run's verdict on them (docs/COMPONENTS/SECURITY-SCANNING.md gives the rules).
  *
  *     node apps/factory/src/vulnerabilities/deadlines.ts <scan's out dir> --checkout <dir> --trivy-pin <Dockerfile>
  *       (--write [--state <default branch>] | --prove) [--memo <file> [--memo-day <YYYY-MM-DD>]]
  *
- * `--state` takes the key from SCAN_STATE_KEY and the run from GITHUB_RUN_ID, and fails before it reads anything
- * without them.
- *
- * - **Severity** is the higher of Trivy's and the publisher's (`Finding.publisher`: Trivy's `VendorSeverity` for the
- *   advisory's own source, or Node's own rating for Node's).
- * - **What fixes a finding** is its kind's to say (kinds/kinds.ts), with the day that release came out: a package's
- *   first fixed version (kinds/package.ts), Node's first patched release (kinds/node.ts), a tool's release
- *   (kinds/tool.ts), an image's newer tag (kinds/image.ts), a chart's version (kinds/chart.ts) or k3s's release
- *   (kinds/k3s.ts). In an image of ours, what its runtime stage's image has comes with a newer one, an npm package a
- *   lockfile of ours resolves at that version comes through npm, and what a tool in `mise.toml` brings comes with the
- *   tool's release; anything else its Dockerfile adds has no fix to count from. Where a release has not the finding
- *   and none is better than the pin, there is no fix that day, the last run's is not kept, and the log names the
- *   pin. A fix kept from the last run whose release its registry no longer lists, or whose digest it no longer
- *   serves, asked for by the digest, is dropped.
- * - **A fix waits its days** (kinds/wait.ts; policy/vulnerabilities.ts's `WAITS`): those of the worst finding its
- *   release is the fix of on its pin, by the rating the scan reports for it, a Critical's 1, a High's 3, anything
- *   else 7, and 14 across a major that clears no Critical. A kind of pin differs only in the day the count starts
- *   from. **The fix is installable** once its release has waited them, and while none is there is no deadline.
- * - **An image's or a chart's fix waits from the scan's first sight**: it is installable only once the scan has known
- *   the image's digest, or the chart's version, for its days (state.ts's `contentWaits`), since both are whatever
- *   their publisher pushed last; where today's is too new, the newest the last runs found for the finding that has
- *   waited stands in, while its registry still lists its tag and serves its digest, or today's waits; and with no
- *   state to read the wait starts that day.
- * - **A fix that exists and is no move today** is said in `moves.json`'s `waiting` (moves.ts), by its pin: one that
- *   has not waited its days (an image's, a chart's, a tool's, Node's or k3s's; never a lockfile's, which the file
- *   withholds), with its target and when it comes due, and one whose releases are no better than the pin
- *   (`heldOf`); with each routine update of an image that waits for its content alone (routine.ts). The state names
- *   each such result's place there, with the targets it waits for and their days (`waits`), and a routine update's
- *   release (`routine`), so a reader holds to it each place, each count, each wait for content's target and day, and
- *   each routine update's pin and target; the rest of an entry is the artifact's alone (scanning.ts's `waitingOf`).
- * - **The clock starts** on the later of the fix being installable and the day the finding was first seen: the day the
- *   state gives its place, or, read from the alerts, the creation of its alert; a finding with neither before today is
- *   first seen today. A rename keeps its clock: when an item is new to the list, and a finding of the same package and
- *   advisory belonged to an item no longer on it (in the state; or, in the alerts, one open still, or closed by the
- *   upload that made the new item's first alerts), the new finding takes that day. An exception's expiry does
- *   not restart it: an excepted finding's alert is dismissed, not closed, and keeps its day. Critical 2 days, High 7,
- *   Medium 30, Low 90; a finding no source rates takes Low's. An excepted finding has no deadline.
- * - **The run fails** on a new High or Critical with a fix installable, on one due within a day, and on one past its
- *   deadline, after the upload, so a new finding's alert exists. New is first seen today, or, for one first seen
- *   while its fix was inside its wait, the first run that finds that fix installable (`fixNew`). A new one with no
- *   fix yet is counted on its own and fails nothing, so a failed run always means a move not yet made. `--prove`, a
- *   proving run's, which uploads nothing, fails on none of them. The state and code scanning not read fail either, as
- *   an unread item fails the scan.
- * - **A source that does not answer** (npm, Node's index, an image line's tags, its newest image or its digest, a
- *   chart's versions, a tool's releases, a k3s release, an image's manifest) costs the results that asked it, and no
- *   others: each keeps the fix the last run gave it, and one with none has none that day, so a new High or Critical
- *   among them is not failed as new. So the run fails on the source itself, after the upload, naming it and counting
- *   the results judged without it (`ending`): everything is judged, uploaded and kept, and the day is still red.
- * - **An image Trivy could not read** (scan.ts's `unread`) has the last run's findings, carried from the state
- *   as that run judged them (`carried`), in the upload, the state and the moves; the run fails on it after the
- *   upload, naming it. Where they cannot be carried exactly, the run fails before anything is uploaded.
- *
- * After the findings' moves, the run lists each pin that is merely behind as a routine move (routine.ts), once its
- * release has waited: no lookup for it fails the run, and none changes a deadline, the verdict or a finding's move.
- *
- * The log and the step summary give counts alone, never a package or an advisory: by severity, and by overdue, due
- * within a day, within a week, later, and no fix. Node runs this with no dependencies, from a sparse checkout of this
- * repository; Trivy runs in its pinned image, as the scan runs it, on the scan's database.
+ * `--state` reads the days from the sealed state the last run kept (state.ts), needing SCAN_STATE_KEY and
+ * GITHUB_RUN_ID, and seals the next; with none it can open, they come from code scanning's alerts. `--memo` keeps the
+ * registries' answers for the day's other runs (memo.ts). The log gives counts alone, never a package or an advisory.
  */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import type { Waits } from '../../../../policy/vulnerabilities.ts';
 import * as POLICY from '../../../../policy/vulnerabilities.ts';
 import { retried } from '../gates/retry.ts';
 import { type Alert, alertsIn, isOurs, realApi } from './alerts.ts';
 import { judge as excepting, type Policy } from './exceptions.ts';
-import { dayText, type Fix, type MoveTag, readFix, readTarget, type Target, targetText, writable } from './fixes.ts';
+import { dayText, type Fix, type MoveTag, readFix, type Target, writable } from './fixes.ts';
 import type { Kind } from './inventory.ts';
 import {
   answering,
@@ -92,10 +32,9 @@ import {
 } from './kinds/answers.ts';
 import { fitsRoute, kindsOf, type Route } from './kinds/kinds.ts';
 import type { Found, Where } from './kinds/release.ts';
-import { waited } from './kinds/wait.ts';
+import { type Listing, routine, summary as routineSummary, type Sightings, sightings, waited } from './kinds/wait.ts';
 import { counted, dayOf, type MemoCount, memoised, readMemo, writeMemo } from './memo.ts';
 import {
-  APP,
   type Context,
   type Counts,
   type DayCounts,
@@ -105,14 +44,15 @@ import {
   moves,
   movesFile,
   table as movesTable,
+  pinKey,
   pinsOf,
   publicMove,
   type ScannedImage,
   waiting,
 } from './moves.ts';
+import { type SealedDay, sealedDay } from './read-moves.ts';
 import { DIGEST, hasRegistry, repositoryOf, splitReference } from './reference.ts';
 import { nodeInImage, PinsRefused, releasedAt } from './registry.ts';
-import { type Listing, recorded, routine, summary as routineSummary } from './routine.ts';
 import {
   alertKey,
   type Finding,
@@ -127,7 +67,6 @@ import {
 } from './sarif.ts';
 import { apiVersionsOf, type Handoff, PULL_WAITS, type ReadTarget, realTools, targetName, trivyPin } from './scan.ts';
 import {
-  contentWaits,
   fixOf,
   latest,
   openKept,
@@ -139,10 +78,8 @@ import {
   STATE_VERSION,
   type State,
   StateError,
-  type StateRoutine,
-  type StateWait,
+  type StateSeen,
   seal,
-  sightings,
 } from './state.ts';
 
 export { compareVersions } from './versions.ts';
@@ -152,9 +89,6 @@ const DAY = 86_400_000;
 
 /** How long a finding has from its clock's start, in days, by its severity. */
 export const DAYS: Record<Severity, number> = { CRITICAL: 2, HIGH: 7, MEDIUM: 30, LOW: 90, UNKNOWN: 90 };
-
-/** pnpm's own `minimumReleaseAge`, in minutes, where the repository sets none. */
-const PNPM_DEFAULT_MINUTES = 24 * 60;
 
 const NODE_INDEX = 'https://nodejs.org/dist/index.json';
 
@@ -252,25 +186,25 @@ export async function installable(
   findings: Finding[],
   targets: ReadTarget[],
   sources: Sources,
-  minimumReleaseAge = PNPM_DEFAULT_MINUTES,
   log: (line: string) => void = () => {},
   now = Date.now(),
   kubeVersion?: string,
   /** The alert key (sarif.ts) of each excepted result: left out of a pin's count, and of its candidates'. */
   excepted: ReadonlySet<string> = new Set(),
-  /** The table of waits (policy/vulnerabilities.ts), as `main` has it. */
-  waits: Waits = POLICY.WAITS,
+  /** The scan's first sight of each image digest and chart version, from the last state. */
+  seen: Sightings = sightings([], now),
 ) {
   const byKey = new Map(targets.map((target) => [target.key, target]));
   const answers = answering(sources, log, kubeVersion);
-  const kinds = kindsOf({ findings, targets, answers, excepted, waits, minimumReleaseAge, now, log });
+  const kinds = kindsOf({ findings, targets, answers, excepted, sightings: seen, now, log });
   /** What each result's kind found for it: its release, those its fix is chosen among, or why it has none. */
   const found: (Found | undefined)[] = findings.map(() => undefined);
   const places: Where[] = [];
   /** Each result's route to its fix; none for a result of no item on the list. */
   const routes: (Route | undefined)[] = findings.map(() => undefined);
   // A source that does not answer costs the results that asked it and no others: each is left with no fix of this
-  // run's, so it keeps the one the last run gave it (`fixesOf`).
+  // run's, so it keeps the one the last run gave it (`fixesOf`), and is the one result that does.
+  const unanswered = findings.map(() => false);
   await pool(
     findings.map((finding, index) => async () => {
       try {
@@ -280,13 +214,14 @@ export async function installable(
         found[index] = await placed.fix();
       } catch (error) {
         if (!(error instanceof Unanswered)) throw error;
+        unanswered[index] = true;
         const source = answers.unanswered.get(error.source);
         if (source) source.results++;
       }
     }),
   );
   // Each fix's wait, now that every result's release is known (kinds/wait.ts).
-  const { at, fixes, days, began, sighted } = waited(found, findings, places, excepted, waits, now);
+  const { at, fixes, began } = waited(found);
   const looked = Object.assign(answers.looked, {
     k3s: kinds.k3s.looked,
     unbuilt: found.filter((each) => each !== undefined && 'unbuilt' in each).length,
@@ -301,15 +236,14 @@ export async function installable(
       `::warning::${source} could not be read (${why}): ${results} ${results === 1 ? 'result keeps' : 'results keep'} the fix the last run gave, and one with none has none today.`,
     );
   }
-  // The pins a release no longer has a finding of, and none is better than: named in the log, and their results.
+  // The pins whose releases were refused (kinds/worth.ts's `judge`): named in the log, and their results.
   const worse = new Set(found.flatMap((each) => (each && 'refused' in each ? [each.refused] : [])));
   for (const name of [...worse].sort())
     log(
-      `::warning::No release read for ${name} is better than the pin, by its findings at each severity, worst first, though one no longer has a finding of it: its findings have no fix today.`,
+      `::warning::No release read for ${name} is better than the pin, by its findings at each severity, worst first: one no longer has a finding of it, or its target is worse. Its findings have no fix today.`,
     );
   /**
-   * Whether a fix the last run kept for a result, or a target the state's sightings stand in with, names a release its
-   * registry still has (`Kinds.gone`): asked of its kind, as the pin step refuses a move to one that is gone. One
+   * Whether a fix the last run kept for a result names a release its registry still has (`Kinds.gone`): asked of its kind, as the pin step refuses a move to one that is gone. One
    * whose registry does not answer is, which costs a result nothing it had. One that is gone is named in the log,
    * each once.
    */
@@ -338,23 +272,16 @@ export async function installable(
   return {
     at,
     fixes,
-    /** Each fix's wait in days, by its index: what an image's or a chart's content waits (state.ts's `contentWaits`). */
-    days,
-    /**
-     * The day each fix's wait began, by its index: its release's own day, or that of the release its move rides. None
-     * for an image's or a chart's content, whose wait begins at the scan's first sight, which the state has; but the
-     * day what an image brings (the Node it runs, or its library) was released, where it brings one.
-     */
+    /** The day each fix's wait began, by its index: its release's own. */
     began,
     places,
     looked,
-    /** The kinds of pin, made over this run's answers: the routine listing asks the same (routine.ts). */
+    /** The kinds of pin, made over this run's answers: the routine listing asks the same (kinds/wait.ts). */
     kinds,
     missed,
     /** Each result whose pin's releases were refused as no better than the pin, by its index. */
     refused: found.map((each) => each !== undefined && 'refused' in each),
-    /** Each fix whose wait counts from the scan's first sight of it, which the state keeps (state.ts's `contentWaits`). */
-    sighted,
+    unanswered,
     routes,
     listed,
   };
@@ -370,18 +297,25 @@ export async function installable(
 export function seen(findings: Finding[], targets: ReadTarget[], alerts: Alert[], now: number, started: number) {
   if (Number.isNaN(started)) throw new Error('the scan gave no time it started');
   const onList = new Set(targets.map((target) => itemKey({ file: target.file, repository: itemOf(target.label) })));
-  // Each place's alerts: the earliest open or dismissed, and those closed as fixed, newest first.
+  const places = alertsByPlace(alerts, onList);
+  const first = firstDays(places, onList);
+  const gone = goneIn(alerts, onList, started);
+  const days = new Map([...places.live].map(([key, { item }]) => [key, { day: first.get(key) ?? now, item }]));
+  return clocked(findings, days, gone, now);
+}
+
+type Closed = { created: number; fixed: number }[];
+
+/**
+ * Each place's alerts: the earliest open or dismissed, and those closed as fixed, newest first; the alerts closed of
+ * items no longer on the list, by package and advisory, newest first; and each item's first alert.
+ */
+function alertsByPlace(alerts: Alert[], onList: Set<string>) {
   const live = new Map<string, { at: number; item: string; renamed: string }>();
-  const closed = new Map<string, { created: number; fixed: number }[]>();
-  // The alerts closed of items no longer on the list, by package and advisory, newest first; and each item's first alert.
-  const left = new Map<string, { created: number; fixed: number }[]>();
+  const closed = new Map<string, Closed>();
+  const left = new Map<string, Closed>();
   const began = new Map<string, number>();
-  const push = (
-    lists: Map<string, { created: number; fixed: number }[]>,
-    key: string,
-    created: number,
-    fixed: number,
-  ) => {
+  const push = (lists: Map<string, Closed>, key: string, created: number, fixed: number) => {
     const list = lists.get(key);
     if (list) list.push({ created, fixed });
     else lists.set(key, [{ created, fixed }]);
@@ -402,26 +336,38 @@ export function seen(findings: Finding[], targets: ReadTarget[], alerts: Alert[]
       live.set(key, { at, item, renamed: renameKey(place) });
   }
   for (const list of [...closed.values(), ...left.values()]) list.sort((a, b) => b.created - a.created);
-  /**
-   * A place's first day: its open alert's, carried back across each alert of the same place code scanning closed in
-   * the upload that opened the next (a re-pin it split: closed within SPLIT of the next one's making),
-   * never across a real fix, which closed one upload and left the place clear until the finding came back.
-   */
+  return { live, closed, left, began };
+}
+
+/** The day carried back across each alert closed within SPLIT of the next one's making, newest first. */
+function carriedBack(day: number, list: Closed) {
+  let back = day;
+  for (const alert of list) if (alert.created < back && Math.abs(back - alert.fixed) <= SPLIT) back = alert.created;
+  return back;
+}
+
+/**
+ * A place's first day: its open alert's, carried back across each alert of the same place code scanning closed in
+ * the upload that opened the next (a re-pin it split), never across a real fix, which closed one upload and left the
+ * place clear until the finding came back. A rename, by the same reasoning across items: the upload that made this
+ * item's first alerts closed the alert of the item it was, so that alert's day is this one's. An item with an alert
+ * from before that upload was on the list already, and its finding is its own.
+ */
+function firstDays({ live, closed, left, began }: ReturnType<typeof alertsByPlace>, onList: Set<string>) {
   const first = new Map<string, number>();
   for (const [key, { at, item, renamed }] of live) {
-    let day = at;
-    for (const alert of closed.get(key) ?? [])
-      if (alert.created < day && Math.abs(day - alert.fixed) <= SPLIT) day = alert.created;
-    // A rename, by the same reasoning across items: the upload that made this item's first alerts closed the alert
-    // of the item it was, so that alert's day is this one's, on the day of the rename and every day after. An item
-    // with an alert from before that upload was on the list already, and its finding is its own.
-    if (onList.has(item) && (began.get(item) ?? day) >= day - SPLIT)
-      for (const alert of left.get(renamed) ?? [])
-        if (alert.created < day && Math.abs(day - alert.fixed) <= SPLIT) day = alert.created;
+    let day = carriedBack(at, closed.get(key) ?? []);
+    if (onList.has(item) && (began.get(item) ?? day) >= day - SPLIT) day = carriedBack(day, left.get(renamed) ?? []);
     first.set(key, day);
   }
-  // Alerts of items no longer on the list, by package and advisory: open still, or closed by this run's upload, for
-  // an item whose own alerts that upload has yet to make.
+  return first;
+}
+
+/**
+ * Alerts of items no longer on the list, by package and advisory: open still, or closed by this run's upload, for an
+ * item whose own alerts that upload has yet to make.
+ */
+function goneIn(alerts: Alert[], onList: Set<string>, started: number) {
   const gone = new Map<string, number>();
   for (const alert of alerts) {
     const place = alertPlace(alert);
@@ -431,8 +377,7 @@ export function seen(findings: Finding[], targets: ReadTarget[], alerts: Alert[]
     const key = renameKey(place);
     gone.set(key, Math.min(gone.get(key) ?? at, at));
   }
-  const days = new Map([...live].map(([key, { item }]) => [key, { day: first.get(key) ?? now, item }]));
-  return clocked(findings, days, gone, now);
+  return gone;
 }
 
 /**
@@ -516,23 +461,16 @@ export interface Unread {
 }
 
 /**
- * A run's findings where Trivy could not read an image (`ReadTarget.unread`): the scan's own, and that image's
- * as the last run judged them, from its state, each in its item's place in the list's order, so the upload holds a
- * result for every alert the image has and none closes. A carried finding is the state's (`StateFinding`), at the
- * line its item is pinned on now; its clock and its fix are read from the state as any finding's are, and its target
- * is the list's, so its move has the lane, the name and the pins it would have read. With them, the comment each
- * carried result an exception excepts is dismissed with, by its alert's key, as the scan gives the rest.
+ * A run's findings where Trivy could not read an image (`ReadTarget.unread`): the scan's own, and that image's as the
+ * last run judged them, from its state, in the list's order, so the upload holds a result for every alert the image
+ * has and none closes. A carried finding is the state's, at the line its item is pinned on now, and is judged as any
+ * other; an exception's comment for it comes with it, by its alert's key.
  *
- * Carrying is refused, and the run fails with nothing uploaded, where it would not be exact: for an image whose
- * findings the state holds without what makes them again (one written before it kept them); for an item whose
- * findings in the state are another pin's, since what the last run found in one image is not what is in the next;
- * and, with no state to read, for an image that has an alert of the scan's, open or dismissed, at its place (its
- * file and its repository, as `alertPlace` reads one), since an alert holds its message and not everything a result
- * is made of. And for an image new to the list while the state, or with none the alerts, holds findings of the same
- * repository at a place no longer on it: a pin moved to another file, whose findings would take those days by the
- * rename rule were they read, and would lose them for good once this upload closed the old alerts. Only an image
- * with no finding of its own and none it could inherit has nothing to carry and no alert an upload could close: it is
- * not read, and the run's end says so.
+ * Carrying is refused, and the run fails with nothing uploaded, where it would not be exact: for an item whose
+ * findings in the state are another pin's; with no state, for an image with an alert at its place, as an alert holds
+ * its message and not the whole result; and for an image new to the list whose repository has findings at a place no
+ * longer on it, which by the rename rule its findings would inherit, and lose once this upload closed them. An image
+ * with nothing of its own and nothing to inherit is simply not read, and the run's end says so.
  */
 export function carried(
   handoff: Handoff,
@@ -586,11 +524,6 @@ export function carried(
   const unread: Unread[] = [];
   for (const target of targets) {
     const name = targetName(target);
-    const place = itemKey({ file: target.file, repository: itemOf(target.label) });
-    if (state.findings.some((each) => each.item === undefined && itemKey(each) === place))
-      throw new NotCarried(
-        `Image not read: ${name}. The state run ${state.run} kept holds its findings without what carries them, as a state written before the scan kept that does`,
-      );
     const own = state.findings.filter((each) => each.item === target.key);
     if (own.some((each) => !listed.get(target.key)?.has(reference(each.label))))
       throw new NotCarried(
@@ -680,51 +613,46 @@ function statedIn(findings: Finding[], state: State) {
 
 /**
  * Why a result with no fix today has none though one exists (moves.ts's `waiting`), or nothing: its pin's releases
- * were refused as no better than the pin; or its targets' target has not waited its days (`contentWaits`), and then
- * the first of them to come due, and when. Each is due on the day its wait records (`StateWait.day`), which is no
- * earlier than its days from its first sight and may be later: a release dated by its registry waits all its days,
- * with no slack, and an image's content waits for the Node or the library it brings too. Any other result with no fix
- * (none yet, a source that did not answer, a Node mise may not install yet) waits for nothing the scan can name here.
+ * were refused as no better than the pin; or its target has not waited its days, and when it will have. Any other
+ * result with no fix (none yet, a source that did not answer) waits for nothing the scan can name here.
  */
-function heldOf(fix: Fix | undefined, refused: boolean, waits: StateWait[] | undefined, now: number): Held | undefined {
+function heldOf(
+  fix: Fix | undefined,
+  refused: boolean,
+  target: Target | undefined,
+  at: number | undefined,
+  now: number,
+): Held | undefined {
   if (fix) return undefined;
   if (refused) return { why: 'no-better' };
-  const [first] = (waits ?? [])
-    .map((each) => ({ to: readTarget(each.target), until: Date.parse(each.day) }))
-    .filter((each) => each.to && each.until > now)
-    .sort((a, b) => a.until - b.until);
-  return first?.to ? { why: 'content', to: first.to, until: first.until } : undefined;
+  if (!target || target.kind === 'unbuilt' || at === undefined || at <= now) return undefined;
+  return { why: 'content', to: target, until: at };
 }
 
 /**
- * Each result's fix: its target, and the earlier of the day the sources give and the day its alert states, so the day
- * never moves forward. Where this run finds no fix installable but the alert states one, that fix stands: once a fix
- * could be installed, the deadline it started stands, and the next message keeps its day; `assess` gives none stated
- * for a release its registry no longer lists, or one of a pin whose releases this run found no better than it. A fix not yet installable
- * (inside its wait) with none stated is none yet. A line no longer built is first seen on the first run that found
- * it so. A fix the grammar cannot write (fixes.ts) is none.
+ * Each result's fix: this run's target once it has waited, judged as any target is, with the earlier of its day and
+ * the day of the last run's fix (`fitsRoute`), so a day never moves forward. A target not yet waited, or none, is no
+ * fix, whatever the last run gave: the pin waits (`heldOf`). The last run's fix stands whole only where this run's
+ * source did not answer, while its registry still has its release. A line no longer built is first seen on the first
+ * run that found it so. A fix the grammar cannot write (fixes.ts) is none.
  */
-function fixesOf(
-  at: (number | undefined)[],
-  targets: (Target | undefined)[],
-  states: (Fix | undefined)[],
-  now: number,
-): (Fix | undefined)[] {
-  return targets.map((target, index) => {
-    const state = states[index];
-    const kept = state && state.target.kind !== 'unbuilt' && state.day <= now ? state : undefined;
-    let fix: Fix | undefined;
-    if (!target) fix = kept;
-    else if (target.kind === 'unbuilt')
-      fix = { target, day: state?.target.kind === 'unbuilt' ? Math.min(state.day, now) : now };
-    else {
-      const day = at[index];
-      if (day === undefined || day > now) fix = kept;
-      else fix = { target, day: kept ? Math.min(day, kept.day) : day };
-    }
-    // A fix the grammar cannot write is none: it would end no message the next run could read.
-    return fix && writable(fix) ? fix : undefined;
-  });
+function fixesOf(found: Awaited<ReturnType<typeof installable>>, stood: (Fix | undefined)[], now: number) {
+  return Promise.all(
+    found.fixes.map(async (target, index): Promise<Fix | undefined> => {
+      const its = stood[index];
+      const state = its && fitsRoute(found.routes[index], its.target) ? its : undefined;
+      const kept = state && state.target.kind !== 'unbuilt' && state.day <= now ? state : undefined;
+      const day = found.at[index];
+      let fix: Fix | undefined;
+      if (target?.kind === 'unbuilt')
+        fix = { target, day: state?.target.kind === 'unbuilt' ? Math.min(state.day, now) : now };
+      else if (target)
+        fix = day !== undefined && day <= now ? { target, day: Math.min(day, kept?.day ?? day) } : undefined;
+      else if (kept && found.unanswered[index] && (await found.listed(index, kept.target))) fix = kept;
+      // A fix the grammar cannot write is none: it would end no message the next run could read.
+      return fix && writable(fix) ? fix : undefined;
+    }),
+  );
 }
 
 /** Each result's row: its severity, its clock and its deadline, against the time given. */
@@ -881,94 +809,36 @@ export async function assess(
 ) {
   // The state the last scan kept, or, with none to read, the alerts, which hold the same days: losing the state
   // resets no clock.
-  const kept = (sources.state?.() ?? Promise.resolve({ none: 'this run reads none' })).then(async (answer) => {
+  const read: { state?: State; ours?: Alert[] } = await (
+    sources.state?.() ?? Promise.resolve({ none: 'this run reads none' })
+  ).then(async (answer) => {
     if ('state' in answer) return { state: answer.state };
     log(`No state to read (${answer.none}): each day is read from the alerts.`);
     return { ours: (await sources.alerts()).filter(isOurs) };
   });
   // With an image not read, the last run's findings of it, which only the state holds whole, before anything is
-  // judged; otherwise the scan's own, and the state is read while the sources are.
-  const carry = handoff.targets.some((target) => target.unread !== undefined)
-    ? carried(handoff, await kept, policy, log, now)
-    : carried(handoff, {}, policy);
+  // judged; otherwise the scan's own.
+  const carry = carried(
+    handoff,
+    handoff.targets.some((target) => target.unread !== undefined) ? read : {},
+    policy,
+    log,
+    now,
+  );
   const findings = carry.findings;
   const excepted = new Set([...handoff.excepted, ...carry.excepted.keys()]);
-  const [found, read] = await Promise.all([
-    installable(
-      findings,
-      handoff.targets,
-      sources,
-      handoff.minimumReleaseAge ?? PNPM_DEFAULT_MINUTES,
-      log,
-      now,
-      handoff.kubeVersion,
-      excepted,
-      policy.WAITS,
-    ),
-    kept,
-  ]);
+  const sighted = sightings(read.state?.sighted ?? [], now);
+  const found = await installable(findings, handoff.targets, sources, log, now, handoff.kubeVersion, excepted, sighted);
   if (read.state)
     log(`Each day read from the state run ${read.state.run} kept: ${read.state.findings.length} findings.`);
-  const stood = read.state ? statedIn(findings, read.state) : stated(findings, read.ours, log);
+  const stood = read.state ? statedIn(findings, read.state) : stated(findings, read.ours ?? [], log);
   const seens = read.state
     ? seenIn(findings, handoff.targets, read.state, now)
-    : seen(findings, handoff.targets, read.ours, now, time(handoff.started));
-  // An image's or a chart's fix is installable once its content has waited its days, which only the state can say.
-  const keys = findings.map((finding) => placeKey(placeOf(finding)));
-  const last = read.state && { state: read.state, keyOf: placeKey };
-  const own = [...found.fixes];
-  const daysOf = (index: number) => found.days[index] ?? policy.WAITS.other;
-  const waits = contentWaits(found, keys, last, daysOf, now, policy.WAITS.slackHours);
-  // Any other fix inside its days (a tool's, k3s's, the Node an image runs) is recorded the same way, by its place:
-  // the release it waits for, the day its wait began and the day it ends, so `waiting` names its pin too. Never a
-  // lockfile's, whose package `moves.json` withholds.
-  for (const [index, target] of found.fixes.entries()) {
-    const day = found.at[index];
-    const place = found.places[index];
-    if (!target || day === undefined || day <= now || waits[index] || !place || place.kind === 'lockfile') continue;
-    if (found.sighted[index] || target.kind === 'unbuilt') continue;
-    const began = found.began[index];
-    if (began === undefined) continue;
-    waits[index] = [{ from: place.from, target: targetText(target), seen: dayText(began), day: dayText(day) }];
-  }
-  // A target that stands in from the state's sightings is held to its registry as a fix the state kept is (`listed`):
-  // one whose tag is no longer listed, or whose digest is no longer served, is no target and is forgotten, and the
-  // result is left with this run's own, on the day its content has waited.
-  await Promise.all(
-    found.fixes.map(async (target, index) => {
-      const today = own[index];
-      if (!target || !today || target === today || (await found.listed(index, target))) return;
-      const waiting = waits[index]?.find((each) => each.target === targetText(today));
-      found.fixes[index] = waiting ? today : undefined;
-      found.at[index] = waiting ? time(waiting.day) : undefined;
-      waits[index] = waits[index]?.filter((each) => each.target !== targetText(target));
-    }),
+    : seen(findings, handoff.targets, read.ours ?? [], now, time(handoff.started));
+  const fixes = await fixesOf(found, stood, now);
+  const held = fixes.map((fix, index) =>
+    heldOf(fix, found.refused[index] === true, found.fixes[index], found.at[index], now),
   );
-  // A fix the last run gave stands only where this run did not refuse the pin's releases as no better than the pin,
-  // and where the route this run takes to the result's fix gives one of its kind (`fitsRoute`); and, where this run
-  // has no target of its own that is installable today, the content's wait counted, only while its registry still has
-  // its release: asked after the wait, which may put this run's own off.
-  const states = await Promise.all(
-    stood.map(async (state, index) => {
-      if (!state || found.refused[index] || !fitsRoute(found.routes[index], state.target)) return undefined;
-      const day = found.at[index];
-      const own = found.fixes[index] !== undefined && day !== undefined && day <= now;
-      return own || (await found.listed(index, state.target)) ? state : undefined;
-    }),
-  );
-  const fixes = fixesOf(found.at, found.fixes, states, now);
-  const held = fixes.map((fix, index) => heldOf(fix, found.refused[index] === true, waits[index], now));
-  /**
-   * The day the wait of a result's fix began: a release's own day (`installable`), and for an image's or a chart's
-   * content the scan's first sight of it, or the release of what it brings (its Node, or its library) where that is
-   * later.
-   */
-  const beganOf = (index: number) => {
-    const target = found.fixes[index];
-    if (!target || !found.sighted[index]) return found.began[index];
-    const seen = waits[index]?.find((each) => each.target === targetText(target))?.seen;
-    return seen === undefined ? undefined : Math.max(Date.parse(seen), found.began[index] ?? 0);
-  };
   // A High or Critical first seen while its fix was inside its wait is new on the first run that finds the fix
   // installable (`rows`): the last run had none for it, and it was first seen on or after the day the wait began and
   // before the day it ended. One whose fix was out of its wait when it was first seen was new that day, and is not
@@ -976,7 +846,7 @@ export async function assess(
   const fixNew = fixes.map((fix, index) => {
     const day = found.at[index];
     const first = seens[index]?.seen;
-    const began = beganOf(index);
+    const began = found.began[index];
     if (!fix || stood[index] || day === undefined || day > now || first === undefined) return false;
     return began !== undefined && first >= began && first < day;
   });
@@ -999,16 +869,14 @@ export async function assess(
       due: row.due,
       firstSeenToday: row.firstSeenToday || row.fixNew === true,
       ...where,
-      // What its fix was held for, which its move's days are taken from (moves.ts's `heldFor`).
-      days: found.days[index],
     };
   });
   return {
     rows: judgedRows,
     fixes,
     judged,
-    waits,
     held,
+    sightings: sighted,
     looked: found.looked,
     missed: found.missed,
     kinds: found.kinds,
@@ -1016,6 +884,19 @@ export async function assess(
     unread: carry.unread,
     excepted: carry.excepted,
   };
+}
+
+/**
+ * The pins the routine listing leaves to the findings (kinds/wait.ts's `taken`): each a finding's move has, but to
+ * another major, which moves within its own first; and each that waits (rule 5), which has no routine move either.
+ */
+export function leftToFindings(judged: { judged: Judged[]; held: (Held | undefined)[] }, context: Context) {
+  const waits = judged.judged.filter((each, index) => judged.held[index] && !each.excepted).map(pinKey);
+  const moved = pinsOf(moves(judged.judged, context).filter((move) => !move.major));
+  return new Map([
+    ...waits.map((key) => [key, 'waiting'] as const),
+    ...[...moved].map((key) => [key, 'current'] as const),
+  ]);
 }
 
 /** A package's document in npm's registry: its whole name encoded, the scope's `@` kept, as the registry writes it. */
@@ -1098,15 +979,15 @@ export function realSources(
   const anonymous = anonymousEnv(work);
   // Read once, outside any retry: a record that cannot be read fails the run with its own cause.
   const apiVersions = apiVersionsOf(checkout);
-  // A package's document, asked once: its publish times, and its releases, with the rest of it let go.
-  const packuments = new Map<string, Promise<{ time: Record<string, string>; releases: PackageVersions }>>();
+  // A package's releases, from its document, asked once, with the rest of it let go.
+  const packuments = new Map<string, Promise<PackageVersions>>();
   const packument = (name: string) => {
     let once = packuments.get(name);
     if (!once) {
       once = transient(async () => {
         const body = (await get(npmUrl(name), "npm's registry")) as Packument | undefined;
         if (!body?.time || typeof body.time !== 'object') throw new Error("npm's registry gave no publish times");
-        return { time: body.time, releases: packageVersions(body) };
+        return packageVersions(body);
       });
       packuments.set(name, once);
     }
@@ -1141,12 +1022,7 @@ export function realSources(
     return json(text, source);
   };
   return {
-    async published(name, version) {
-      return (await packument(name)).time[version];
-    },
-    async versions(name) {
-      return (await packument(name)).releases;
-    },
+    versions: packument,
     async served(reference) {
       // crane's `digest` asks with a HEAD, and with a GET only where a registry answers a HEAD with no digest.
       const { stdout } = await tools.retry(() =>
@@ -1521,16 +1397,14 @@ export function rewrite(file: Sarif, excepted: Record<string, string>, findings:
   return { file, excepted: keys };
 }
 
-/** The state a run keeps: each result as it was judged, with its day, its fix and its move's place. */
+/** The state a run keeps: each result as it was judged, with its day and its fix, and the day's moves whole. */
 export function stateOf(
   repository: string,
   run: string,
   rows: Row[],
   findings: Finding[],
-  routine: StateRoutine[] = [],
-  waits: (StateWait[] | undefined)[] = [],
-  /** Each result's pin's place in the run's `waiting`, from 1, where it waits there. */
-  waiting: (number | undefined)[] = [],
+  day: SealedDay,
+  sighted: StateSeen[] = [],
 ): State {
   return {
     version: STATE_VERSION,
@@ -1549,9 +1423,6 @@ export function stateOf(
       // Its own day, where its place's is an older result's: the place's day is the earliest of those it still has.
       seen: dayText(rows[index]?.own ?? rows[index]?.seen ?? Number.NaN),
       ...(finding.fix ? { fix: fixOf(finding.fix) } : {}),
-      ...(finding.fix && finding.move ? { move: finding.move.index } : {}),
-      ...(waiting[index] !== undefined && !(finding.fix && finding.move) ? { waiting: waiting[index] } : {}),
-      ...(waits[index]?.length ? { waits: waits[index] } : {}),
       // The rest of it, which makes the same result again on a run that cannot pull its image (`carried`).
       item: finding.item,
       ...(finding.listed === undefined ? {} : { listed: finding.listed }),
@@ -1562,8 +1433,8 @@ export function stateOf(
       ...(finding.title === undefined ? {} : { title: finding.title }),
       ...(finding.url === undefined ? {} : { url: finding.url }),
     })),
-    // The day's routine listing, on a day that has one: a state with none has no word of it.
-    ...(routine.length ? { routine } : {}),
+    sighted,
+    day,
   };
 }
 
@@ -1604,54 +1475,107 @@ export function ending(saved: Saved): { lines: string[]; code: number } {
 const unreadLine = (each: Unread) =>
   `Image not read: ${each.name}: ${each.why}. ${each.carried ? `Its ${each.carried} ${each.carried === 1 ? 'finding is' : 'findings are'} the last run's.` : 'It has no finding to carry, so no alert of it closes.'}`;
 
+/** Whether the run read less than it asked: a source missed, or a pin the routine listing did not read. */
+const faulted = (missed: Missed[], listing: Listing, listed: boolean) =>
+  !listed || missed.length + listing.counts.unread > 0;
+
 const USAGE =
   'Usage: GH_TOKEN=<token> deadlines.ts <scan out dir> --checkout <dir> --trivy-pin <Dockerfile> (--write [--state <branch>] | --prove) [--memo <file> [--memo-day <YYYY-MM-DD>]]\n' +
   '       deadlines.ts --verdict <scan out dir>';
 
-export async function main(args: string[]): Promise<number> {
-  // The policy is `main`'s, whatever commit runs this: with no table of waits there is nothing to judge a fix by.
-  if (!(POLICY as { WAITS?: unknown }).WAITS) {
-    console.log(
-      "::error::main's policy/vulnerabilities.ts has no table of waits (WAITS): nothing is read or uploaded.",
-    );
-    return 1;
+const optionIn = (args: string[], name: string) => {
+  const at = args.indexOf(name);
+  return at >= 0 ? args[at + 1] : undefined;
+};
+
+/** A run's options, or none where they make no run. */
+function optionsOf(args: string[]) {
+  const [dir] = args.filter(
+    (arg, i) => !arg.startsWith('--') && !args[i - 1]?.match(/^--(checkout|trivy-pin|memo|memo-day|state)$/),
+  );
+  const checkout = optionIn(args, '--checkout');
+  const pinFile = optionIn(args, '--trivy-pin');
+  const prove = args.includes('--prove');
+  const write = args.includes('--write');
+  const memoFile = optionIn(args, '--memo');
+  // The day the workflow keyed the file by, so a run that crosses midnight keeps the answers under the key it read.
+  const memoDay = optionIn(args, '--memo-day');
+  // The default branch, for a run that keeps a state: it reads the last one kept there, and writes the next.
+  const branch = optionIn(args, '--state');
+  const badState = args.includes('--state') && (!branch || branch.startsWith('--') || !write);
+  const badMemo =
+    (args.includes('--memo') && !memoFile) || (memoDay !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(memoDay));
+  if (!dir || !checkout || !pinFile || prove === write || badState || badMemo) return undefined;
+  return { dir, checkout, pinFile, prove, write, memoFile, memoDay, branch };
+}
+
+/**
+ * What a run that keeps a state keeps it with, or false where it cannot: it stops before anything is read, as a scan
+ * with no state to hand on would have the next read the alerts every day, and say nothing.
+ */
+function keepsOf(branch: string | undefined, run: string | undefined): Keeps | undefined | false {
+  if (!branch) return undefined;
+  try {
+    if (!run) throw new StateError('GITHUB_RUN_ID names no run to keep the state on');
+    const keeps = { key: readKey(process.env[STATE_KEY] ?? ''), run, branch };
+    // Read once, as the token is: nothing this starts (Trivy, crane, Helm) inherits it.
+    delete process.env[STATE_KEY];
+    return keeps;
+  } catch (error) {
+    console.error(`::error::The state cannot be kept: ${firstLine(error)}. The run fails, and nothing is uploaded.`);
+    return false;
   }
-  const option = (name: string) => {
-    const at = args.indexOf(name);
-    return at >= 0 ? args[at + 1] : undefined;
-  };
+}
+
+type Assessed = Awaited<ReturnType<typeof assess>>;
+
+/** Each result in a move names its place in moves.json and the run, after its fix (fixes.ts), so the alerts tie to it. */
+function tagsOf(list: Move[], run: string | undefined) {
+  const tags = new Map<string, MoveTag>();
+  if (run)
+    for (const [index, move] of list.entries())
+      for (const each of move.results) tags.set(each, { index: index + 1, run });
+  return tags;
+}
+
+/**
+ * The pins merely behind, each a routine move after the findings' (kinds/wait.ts): a pin a finding's move has is not
+ * looked up. Nothing here fails the run, or changes what it judged.
+ */
+async function listRoutine(handoff: Handoff, judged: Assessed, context: Context, now: number) {
+  try {
+    const listing = await routine({
+      targets: handoff.targets,
+      kinds: judged.kinds,
+      taken: leftToFindings(judged, context),
+      now,
+      log: (line) => console.log(line),
+    });
+    return { listing, listed: true };
+  } catch (error) {
+    console.log(
+      `::warning::The pins that are behind could not be listed (${firstLine(error)}): no routine move today.`,
+    );
+    const counts = { pins: 0, listed: 0, waiting: 0, current: 0, left: 0, unread: 0 };
+    return { listing: { behind: [], counts } as Listing, listed: false };
+  }
+}
+
+export async function main(args: string[]): Promise<number> {
   // After the upload: the verdict judged before it, its last lines, and the run's end.
-  const after = option('--verdict');
+  const after = optionIn(args, '--verdict');
   if (after) {
     const saved = JSON.parse(readFileSync(join(after, 'verdict.json'), 'utf-8')) as Saved;
     const end = ending(saved);
     for (const line of end.lines) console.log(line);
     return end.code;
   }
-  const [dir] = args.filter(
-    (arg, i) => !arg.startsWith('--') && !args[i - 1]?.match(/^--(checkout|trivy-pin|memo|memo-day|state)$/),
-  );
-  const checkout = option('--checkout');
-  const pinFile = option('--trivy-pin');
-  const prove = args.includes('--prove');
-  const write = args.includes('--write');
-  const memoFile = option('--memo');
-  // The day the workflow keyed the file by, so a run that crosses midnight keeps the answers under the key it read.
-  const memoDay = option('--memo-day');
-  // The default branch, for a run that keeps a state: it reads the last one kept there, and writes the next.
-  const branch = option('--state');
-  if (
-    !dir ||
-    !checkout ||
-    !pinFile ||
-    prove === write ||
-    (args.includes('--state') && (!branch || branch.startsWith('--') || !write)) ||
-    (args.includes('--memo') && !memoFile) ||
-    (memoDay !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(memoDay))
-  ) {
+  const options = optionsOf(args);
+  if (!options) {
     console.error(USAGE);
     return 2;
   }
+  const { dir, checkout, pinFile, prove, write, memoFile, memoDay } = options;
   const pin = trivyPin(readFileSync(pinFile, 'utf-8'));
   if (!pin?.[1]) {
     console.error(`::error::No Trivy pin in ${pinFile}`);
@@ -1660,20 +1584,8 @@ export async function main(args: string[]): Promise<number> {
   const handoff = JSON.parse(readFileSync(join(dir, 'deadlines.json'), 'utf-8')) as Handoff;
   const run = /^\d+$/.test(process.env.GITHUB_RUN_ID ?? '') ? process.env.GITHUB_RUN_ID : undefined;
   const token = takeToken();
-  let keeps: Keeps | undefined;
-  if (branch) {
-    // A run that keeps a state and cannot is stopped here, before anything is read: a scan with no state to hand on
-    // would have the next read the alerts every day, and say nothing.
-    try {
-      if (!run) throw new StateError('GITHUB_RUN_ID names no run to keep the state on');
-      keeps = { key: readKey(process.env[STATE_KEY] ?? ''), run, branch };
-      // Read once, as the token is: nothing this starts (Trivy, crane, Helm) inherits it.
-      delete process.env[STATE_KEY];
-    } catch (error) {
-      console.error(`::error::The state cannot be kept: ${firstLine(error)}. The run fails, and nothing is uploaded.`);
-      return 1;
-    }
-  }
+  const keeps = keepsOf(options.branch, run);
+  if (keeps === false) return 1;
   const work = join(resolve(dir), 'deadlines');
   mkdirSync(work, { recursive: true });
   const now = Date.now();
@@ -1685,7 +1597,7 @@ export async function main(args: string[]): Promise<number> {
   // Every lookup is counted as it is made, so the routine listing's own can be said.
   const made = { made: 0 };
   const sources = counted(memo ? memoised(real, memo, asked, helm) : real, made);
-  let judged: Awaited<ReturnType<typeof assess>>;
+  let judged: Assessed;
   try {
     judged = await assess(handoff, sources, now, (line) => console.log(line));
   } catch (error) {
@@ -1697,50 +1609,16 @@ export async function main(args: string[]): Promise<number> {
     );
     return 1;
   }
-  const context: Context = {
-    repository: handoff.repository,
-    app: handoff.repository === APP,
-    now,
-    // The policy is `main`'s, whatever commit runs this: one from before it listed any has none.
-    benched: ((POLICY as { BENCHED?: typeof POLICY.BENCHED }).BENCHED ?? []).map((each) => each.package),
-  };
-  // The pins that are merely behind, each a routine move after the findings' (routine.ts): a pin a finding's move has
-  // is not looked up. Nothing here fails the run, or changes what it judged.
-  const leave = (POLICY as { ROUTINE?: typeof POLICY.ROUTINE }).ROUTINE?.leave;
-  const policy = leave && { waits: POLICY.WAITS, leave };
+  const context: Context = { repository: handoff.repository, now };
   const lookedBefore = { made: made.made, kept: asked.kept };
-  let listed = policy !== undefined;
-  let listing: Listing = {
-    behind: [],
-    records: [],
-    counts: { pins: 0, listed: 0, waiting: 0, current: 0, left: 0, unread: 0 },
-  };
-  try {
-    listing = await routine({
-      repository: handoff.repository,
-      targets: handoff.targets,
-      kinds: judged.kinds,
-      policy,
-      last: judged.state?.routine,
-      seen: sightings(judged.state),
-      taken: pinsOf(moves(judged.judged, context)),
-      now,
-      log: (line) => console.log(line),
-    });
-  } catch (error) {
-    listed = false;
-    console.log(
-      `::warning::The pins that are behind could not be listed (${firstLine(error)}): no routine move today.`,
-    );
-  }
-  const routineLine = routineSummary(listing, policy, {
+  const { listing, listed } = await listRoutine(handoff, judged, context, now);
+  const routineLine = routineSummary(listing, {
     made: made.made - lookedBefore.made,
     kept: asked.kept - lookedBefore.kept,
   });
   const list = moves(judged.judged, context, listing.behind);
   // Each source that did not answer: the run fails on them after the upload, and a proving run only says so.
   const missed: Missed[] = [...judged.missed];
-  // Each result in a move names its place in moves.json and the run, after its fix (fixes.ts), so the alerts tie to it.
   let scanned: ScannedImage[];
   try {
     scanned = await scannedImages(handoff.targets, sources, (image, why) =>
@@ -1754,7 +1632,7 @@ export async function main(args: string[]): Promise<number> {
   }
   const { lines, bySeverity, passes, counts } = verdict(judged.rows, prove, list);
   // Each pin with a fix, or a routine update, that is no move today, and why: none is an empty list.
-  const waits = waiting(judged.judged, judged.held, listing.waits);
+  const waits = waiting(judged.judged, judged.held);
   const file = movesFile(
     list,
     context,
@@ -1765,10 +1643,7 @@ export async function main(args: string[]): Promise<number> {
     listed ? { unread: listing.counts.unread } : undefined,
     waits,
   );
-  const tags = new Map<string, MoveTag>();
-  if (run)
-    for (const [index, move] of list.entries())
-      for (const each of move.results) tags.set(each, { index: index + 1, run });
+  const tags = tagsOf(list, run);
   if (memo && memoFile) {
     writeMemo(memoFile, memo);
     console.log(
@@ -1784,65 +1659,82 @@ export async function main(args: string[]): Promise<number> {
     console.log(`::warning::${missedLine(each)}${write ? ' The run fails on it after the upload.' : ''}`);
   writeFileSync(join(dir, 'moves.json'), `${JSON.stringify(file, null, 2)}\n`);
   if (write) {
-    // What is uploaded carries each fix: the SARIF's messages, and the excepted alerts' keys, which name them.
-    const sarifPath = join(dir, 'vulnerabilities.sarif');
-    const exceptionsPath = join(dir, 'exceptions.json');
-    const exceptions = JSON.parse(readFileSync(exceptionsPath, 'utf-8')) as {
-      repository: string;
-      excepted: Record<string, string>;
-    };
+    const exceptions = readExceptions(dir);
     const findings = judged.judged.map((each) => ({ ...each.finding, move: tags.get(fingerprint(each.finding)) }));
-    // The scan's own file, or, where an image was not read and it wrote none, the same file made of every finding,
-    // the carried among them, with the comment each carried result an exception excepts is dismissed with.
-    const results = judged.unread.length
-      ? sarif(findings, pin[2])
-      : (JSON.parse(readFileSync(sarifPath, 'utf-8')) as Sarif);
-    const rewritten = rewrite(results, { ...exceptions.excepted, ...Object.fromEntries(judged.excepted) }, findings);
-    const over = overLimits(rewritten.file);
-    if (over.length) {
-      console.error(
-        `::error::With each fix in its message, the results are over code scanning's limits: ${over.join('; ')}. Nothing is uploaded.`,
+    // The state the next scan and the worker read, sealed before anything is written: `seal` refuses one none could open.
+    if (keeps) {
+      const day = sealedDay(file, list, waits, judged.judged);
+      // A sighting not read today is kept after a day some source did not answer: a fault restarts no wait.
+      const sighted = judged.sightings.kept(faulted(missed, listing, listed));
+      const state = stateOf(handoff.repository, keeps.run, judged.rows, findings, day, sighted);
+      writeFileSync(join(dir, STATE_FILE), seal(state, keeps.key));
+      console.log(
+        `State kept for the next run: ${state.findings.length} findings, ${state.sighted.length} releases first seen and the day's ${list.length} moves, sealed.`,
       );
-      return 1;
     }
-    writeFileSync(sarifPath, JSON.stringify(rewritten.file));
-    writeFileSync(exceptionsPath, JSON.stringify({ ...exceptions, excepted: rewritten.excepted }));
+    if (!writeUpload(dir, exceptions, judged, findings, pin[2])) return 1;
     writeFileSync(
       join(dir, 'verdict.json'),
       JSON.stringify({ passes, lines: lines.slice(3), unread: judged.unread, missed } satisfies Saved),
     );
-    // The state the next scan and the worker read, sealed: what was judged, as it is uploaded.
-    if (keeps) {
-      const routines = recorded(listing.records, list);
-      const places = new Map(waits.flatMap((each, at) => each.results.map((result) => [result, at + 1] as const)));
-      const waitingAt = judged.judged.map((each) => places.get(fingerprint(each.finding)));
-      const state = stateOf(handoff.repository, keeps.run, judged.rows, findings, routines, judged.waits, waitingAt);
-      writeFileSync(join(dir, STATE_FILE), seal(state, keeps.key));
-      console.log(
-        `State kept for the next run: ${state.findings.length} findings${state.routine ? ` and ${state.routine.length} releases a pin is behind` : ''}, sealed.`,
-      );
-    }
   }
   if (process.env.GITHUB_STEP_SUMMARY)
-    appendFileSync(
-      process.env.GITHUB_STEP_SUMMARY,
-      [
-        '### Findings and deadlines',
-        '',
-        ...findingsTable(judged.rows),
-        '',
-        ...lines.slice(2),
-        ...judged.unread.map((each) => `- ${unreadLine(each)}`),
-        ...missed.map((each) => `- ${missedLine(each)}`),
-        '',
-        '### Moves',
-        '',
-        ...table,
-        '',
-      ].join('\n'),
-    );
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, stepSummary(judged, lines, missed, table));
   // A run that writes for the upload fails after it, on the verdict it saved; a proving run fails on none.
   return 0;
 }
+
+/** The excepted alerts the upload carries, read before the state is sealed, so a run without them writes nothing. */
+interface Exceptions {
+  repository: string;
+  excepted: Record<string, string>;
+}
+const readExceptions = (dir: string) => JSON.parse(readFileSync(join(dir, 'exceptions.json'), 'utf-8')) as Exceptions;
+
+/**
+ * The upload, each fix in it: the SARIF's messages, and the excepted alerts' keys, which name them. The scan's own
+ * file, or, where an image was not read and it wrote none, the same file made of every finding, the carried among
+ * them, with the comment each carried result an exception excepts is dismissed with. False where it is over code
+ * scanning's limits, and nothing is written.
+ */
+function writeUpload(
+  dir: string,
+  exceptions: Exceptions,
+  judged: Assessed,
+  findings: Finding[],
+  trivy: string | undefined,
+): boolean {
+  const sarifPath = join(dir, 'vulnerabilities.sarif');
+  const results = judged.unread.length
+    ? sarif(findings, trivy)
+    : (JSON.parse(readFileSync(sarifPath, 'utf-8')) as Sarif);
+  const rewritten = rewrite(results, { ...exceptions.excepted, ...Object.fromEntries(judged.excepted) }, findings);
+  const over = overLimits(rewritten.file);
+  if (over.length) {
+    console.error(
+      `::error::With each fix in its message, the results are over code scanning's limits: ${over.join('; ')}. Nothing is uploaded.`,
+    );
+    return false;
+  }
+  writeFileSync(sarifPath, JSON.stringify(rewritten.file));
+  writeFileSync(join(dir, 'exceptions.json'), JSON.stringify({ ...exceptions, excepted: rewritten.excepted }));
+  return true;
+}
+
+const stepSummary = (judged: Assessed, lines: string[], missed: Missed[], table: string[]) =>
+  [
+    '### Findings and deadlines',
+    '',
+    ...findingsTable(judged.rows),
+    '',
+    ...lines.slice(2),
+    ...judged.unread.map((each) => `- ${unreadLine(each)}`),
+    ...missed.map((each) => `- ${missedLine(each)}`),
+    '',
+    '### Moves',
+    '',
+    ...table,
+    '',
+  ].join('\n');
 
 if (import.meta.main) process.exitCode = await main(process.argv.slice(2));

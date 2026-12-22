@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { APP_REPOSITORY } from '../../src/repositories.ts';
 import type { Target } from '../../src/vulnerabilities/fixes.ts';
 import {
-  APP,
   type Behind,
   type Context,
   furthest,
-  heldFor,
   isMajor,
   isRoutine,
   type Judged,
@@ -32,7 +31,6 @@ const REPOSITORY = 'the-roganator/cv-software-factory';
 const DIGEST = `sha256:${'e'.repeat(64)}`;
 const context = (over: Partial<Context> = {}): Context => ({
   repository: REPOSITORY,
-  app: false,
   now: NOW,
   ...over,
 });
@@ -73,8 +71,6 @@ const result = (
     name: 'example/image',
     pin: { file: 'deploy/x.yaml', line: 3 },
     from: '2.17.0',
-    // A High's fix, held its three days.
-    days: 3,
     ...rest,
   };
 };
@@ -166,15 +162,12 @@ describe('the day’s moves', () => {
     it('none: a line no longer built, which has nowhere to move to', () => {
       expect(laneOf(result({ target: { kind: 'unbuilt', built: NOW - 400 * DAY }, due: undefined }))).toBe('none');
     });
-    it('line: the app’s', () => {
-      expect(laneOf(result(), { repository: APP, app: true })).toBe('line');
-    });
-    it('line, in the app: an image under deploy/ as one at the root, on a deadline or not', () => {
-      const app = { repository: APP, app: true };
+    it('in the app as in the factory: an image under deploy/ as one at the root, on a deadline or not', () => {
+      const app = { repository: APP_REPOSITORY };
       const syft = { pin: { file: 'deploy/images/syft/Dockerfile', line: 5 } };
-      expect(laneOf(result(syft), app)).toBe('line');
-      expect(laneOf(result({ ...syft, severity: 'LOW', due: undefined }), app)).toBe('line');
-      expect(laneOf(result({ pin: { file: 'Dockerfile', line: 5 } }), app)).toBe('line');
+      expect(laneOf(result(syft), app)).toBe('worker');
+      expect(laneOf(result({ ...syft, severity: 'LOW', due: undefined }), app)).toBe('worker');
+      expect(laneOf(result({ pin: { file: 'Dockerfile', line: 5 } }), app)).toBe('worker');
     });
     it('worker: what judges a move (Kyverno, Trivy, Syft) is a move as any other', () => {
       const value = (name: string) => laneOf(result({ kind: 'chart', name }));
@@ -199,7 +192,7 @@ describe('the day’s moves', () => {
       expect(list[0]).toMatchObject({ name: 'opentelemetry-collector', lane: 'worker' });
       expect(list[0]?.pins).toHaveLength(2);
     });
-    it('worker: Playwright’s image, whose library the pin step moves with it; in the app, the line', () => {
+    it('worker: Playwright’s image, whose library the pin step moves with it, in either repository', () => {
       const image = (over: Partial<Judged> = {}) =>
         result({
           name: 'mcr.microsoft.com/playwright',
@@ -208,7 +201,7 @@ describe('the day’s moves', () => {
         });
       expect(laneOf(image())).toBe('worker');
       expect(laneOf(image({ severity: 'LOW', due: undefined }))).toBe('worker');
-      expect(laneOf(image(), { repository: APP, app: true })).toBe('line');
+      expect(laneOf(image(), { repository: APP_REPOSITORY })).toBe('worker');
     });
     it('cluster: k3s', () => {
       expect(
@@ -259,10 +252,9 @@ describe('the day’s moves', () => {
           }),
         ),
       ).toBe('worker');
-      // In the app, the line's, as every move there is.
       expect(
-        laneOf(result({ kind: 'k3d', pin: { file: 'mise.lock', line: 40 } }), { repository: APP, app: true }),
-      ).toBe('line');
+        laneOf(result({ kind: 'k3d', pin: { file: 'mise.lock', line: 40 } }), { repository: APP_REPOSITORY }),
+      ).toBe('worker');
     });
     it('a lockfile’s package: the worker’s, direct or not, and within a day of its fix', () => {
       const npm = (name: string, over: Partial<Judged> = {}) => {
@@ -358,40 +350,6 @@ describe('one pin with several targets', () => {
       target: { kind: 'version', versions },
     });
 
-  it('has the days the scan held its target for: those of the results the target is the fix of, never a nearer fix’s', () => {
-    const fix = (versions: string[], severity: Severity, days: number, from = '1.0.0') => ({
-      ...npm(versions, from),
-      severity,
-      days,
-    });
-    const days = (...results: Judged[]) => moves(results, context()).map((move) => move.days);
-    // A Critical an older version fixes, held a day, and a Medium only a newer one fixes, held seven: the move is to
-    // the newer version, which the scan held seven days, whatever else it clears on the way.
-    expect(days(fix(['1.0.1'], 'CRITICAL', 1), fix(['1.0.5'], 'MEDIUM', 7))).toEqual([7]);
-    // The other way about, the newer version is the Critical's own fix, and was held a day.
-    expect(days(fix(['1.0.1'], 'MEDIUM', 7), fix(['1.0.5'], 'CRITICAL', 1))).toEqual([1]);
-    // A result that came in with a further release has that release's days, as the scan gives them: nothing to work out.
-    expect(days(fix(['1.0.1'], 'CRITICAL', 7), fix(['1.0.5'], 'MEDIUM', 7))).toEqual([7]);
-    // Two results the one version fixes: the fewest, the days after which the move was first listed at it.
-    expect(days(fix(['1.0.5'], 'HIGH', 3), fix(['1.0.5'], 'MEDIUM', 7))).toEqual([3]);
-    // A package at two versions is one move with a target for each copy: the fewest of the two, so the copy whose fix
-    // waited a day is not refused for the other's seven.
-    const two = '1.0.0, 2.0.0';
-    expect(days(fix(['1.0.1'], 'CRITICAL', 1, two), fix(['2.0.3'], 'MEDIUM', 7, two))).toEqual([1]);
-    expect(
-      heldFor([fix(['1.0.1', '2.0.3'], 'MEDIUM', 7, two)], { kind: 'version', versions: ['1.0.1', '2.0.3'] }),
-    ).toBe(7);
-    // An image's move brings Node's own fix, a bare version, with it: the image's days, the target's.
-    const image = result({ days: 7 });
-    const node = result({ target: { kind: 'version', versions: ['24.22.2'] }, severity: 'CRITICAL', days: 1 });
-    expect(days(image, node)).toEqual([7]);
-    // A fix kept from an earlier scan, which today's lookup did not find, has no days of this scan's: the move says
-    // none, and its reader works them out from the state as for an older file, a Critical's day included.
-    const kept = { ...npm(['1.0.1'], '1.0.0'), severity: 'CRITICAL' as Severity, days: undefined };
-    expect(days(kept)).toEqual([undefined]);
-    expect(days(kept, fix(['1.0.1'], 'MEDIUM', 7))).toEqual([undefined]);
-  });
-
   it('is one move, to the furthest target within the pin’s major, and leaves what only a major clears', () => {
     const list = moves([chart('13.6.0', false), chart('13.7.0', false), chart('14.4.1', true)], context());
     expect(list).toHaveLength(1);
@@ -484,7 +442,7 @@ describe('one pin with several targets', () => {
   });
 });
 
-describe('a chart whose move within its major would leave worse than it clears', () => {
+describe('a chart with fixes within its major and on the next', () => {
   type Side = Partial<Record<Severity, number>>;
   const counts = (side: Side = {}) => ({ CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0, ...side });
   /** A chart's results: so many of each severity fixed at each release, the release a major or not. */
@@ -522,22 +480,7 @@ describe('a chart whose move within its major would leave worse than it clears',
     expect(wait.leaves).toEqual(move.forMajor ?? counts());
   };
 
-  it('is the major for grafana: Lows cleared, Highs left', () => {
-    const made = both(
-      pinned('grafana', '13.2.7', [
-        { version: '13.7.0', major: false, has: { LOW: 3 } },
-        { version: '14.6.0', major: true, has: { HIGH: 16, MEDIUM: 25, LOW: 1 } },
-      ]),
-    );
-    expect(made.move).toMatchObject({ to: { kind: 'chart', version: '14.6.0', major: true }, major: true });
-    expect(made.move.clears).toEqual(counts({ HIGH: 16, MEDIUM: 25, LOW: 4 }));
-    expect(made.move.leaves).toEqual(counts());
-    expect(made.move.forMajor).toBeUndefined();
-    expect(made.move.results).toHaveLength(45);
-    agree(made);
-  });
-
-  it('stays within the major for prometheus: Highs cleared, Highs left, however many', () => {
+  it('moves within its major first, whatever the major would clear', () => {
     const made = both(
       pinned('prometheus', '29.35.0', [
         { version: '29.49.0', major: false, has: { HIGH: 17, MEDIUM: 48, LOW: 7 } },
@@ -549,15 +492,6 @@ describe('a chart whose move within its major would leave worse than it clears',
     expect(made.move.leaves).toEqual(counts({ HIGH: 13, MEDIUM: 27, LOW: 4 }));
     expect(made.move.forMajor).toEqual(made.move.leaves);
     agree(made);
-    // One High cleared and a hundred left is the same: the worst of each side, never how many.
-    const few = both(
-      pinned('prometheus', '29.35.0', [
-        { version: '29.49.0', major: false, has: { HIGH: 1 } },
-        { version: '30.0.1', major: true, has: { HIGH: 100 } },
-      ]),
-    );
-    expect(few.move).toMatchObject({ to: { version: '29.49.0' }, major: false });
-    agree(few);
   });
 
   it('is the major for loki, which has no fix within its major', () => {
@@ -567,22 +501,10 @@ describe('a chart whose move within its major would leave worse than it clears',
     agree(made);
   });
 
-  it('is the major where a Critical is left and the worst cleared is a High', () => {
-    const made = both(
-      pinned('grafana', '13.2.7', [
-        { version: '13.7.0', major: false, has: { HIGH: 9, LOW: 2 } },
-        { version: '14.6.0', major: true, has: { CRITICAL: 1 } },
-      ]),
-    );
-    expect(made.move).toMatchObject({ to: { version: '14.6.0', major: true }, major: true });
-    expect(made.move.clears).toEqual(counts({ CRITICAL: 1, HIGH: 9, LOW: 2 }));
-    agree(made);
-  });
-
-  it('stays within the major where the worst of each side is the same, or the worse is cleared', () => {
+  it('stays within the major where the major alone clears worse', () => {
     for (const [cleared, left] of [
-      [{ CRITICAL: 1 }, { CRITICAL: 4 }],
-      [{ MEDIUM: 1 }, { MEDIUM: 2, LOW: 9 }],
+      [{ LOW: 3 }, { HIGH: 16, MEDIUM: 25 }],
+      [{ HIGH: 9, LOW: 2 }, { CRITICAL: 1 }],
       [{ HIGH: 1 }, { MEDIUM: 30 }],
       [{ LOW: 1 }, { UNKNOWN: 3 }],
     ] as [Side, Side][]) {
@@ -629,15 +551,6 @@ describe('a chart whose move within its major would leave worse than it clears',
     expect(made.move.clears).toEqual(counts({ LOW: 3 }));
     expect(made.move.forMajor).toEqual(counts({ LOW: 1 }));
     agree(made);
-    // An excepted Critical cleared within the major is no reason to stay there.
-    const cleared = pinned('grafana', '13.2.7', [
-      { version: '13.7.0', major: false, has: { CRITICAL: 1, LOW: 3 } },
-      { version: '14.6.0', major: true, has: { HIGH: 2 } },
-    ]).map((each) => ({ ...each, excepted: each.severity === 'CRITICAL' }));
-    const major = both(cleared);
-    expect(major.move).toMatchObject({ to: { version: '14.6.0', major: true }, major: true });
-    expect(major.move.clears).toEqual(counts({ HIGH: 2, LOW: 3 }));
-    agree(major);
   });
 
   it('leaves a package within its major, whatever its major would clear', () => {
@@ -658,54 +571,6 @@ describe('a chart whose move within its major would leave worse than it clears',
   });
 });
 
-describe('a package whose bump waits for a bench run', () => {
-  const SDK = '@anthropic-ai/claude-agent-sdk';
-  const benched = context({ benched: [SDK] });
-  const sdk = (severity: Severity = 'HIGH') =>
-    result({
-      kind: 'lockfile',
-      name: SDK,
-      from: '0.2.10',
-      severity,
-      pin: { file: 'pnpm-lock.yaml', line: 40 },
-      target: { kind: 'version', versions: ['0.2.11'] },
-    });
-
-  it('is an issue of its own, marked for the bench, where its fix clears no Critical', () => {
-    const other = result({
-      kind: 'lockfile',
-      name: 'example-a',
-      from: '1.0.0',
-      pin: { file: 'pnpm-lock.yaml', line: 120 },
-      target: { kind: 'version', versions: ['1.0.1'] },
-    });
-    const list = moves([sdk(), other], benched);
-    const its = list.find((move) => move.name === SDK);
-    expect(its).toMatchObject({ lane: 'issue', bench: true, lockfile: true, deadline: NOW + 4 * DAY });
-    expect(list.find((move) => move.name === 'example-a')).toMatchObject({ lane: 'worker' });
-    expect(list.find((move) => move.name === 'example-a')?.bench).toBeUndefined();
-    const file = movesFile(list, benched);
-    expect(file.totals.lanes).toMatchObject({ issue: 1, worker: 1 });
-    expect(file.moves.find((move) => move.lane === 'issue')).toMatchObject({
-      bench: true,
-      deadline: '2026-11-14T04:30:00Z',
-    });
-    // Any other move is written as it always was, with no key for it.
-    expect(Object.keys(file.moves.find((move) => move.lane === 'worker') ?? {})).not.toContain('bench');
-  });
-
-  it('is a move like any other where its fix clears a Critical, or the policy lists none', () => {
-    expect(moves([sdk('CRITICAL'), sdk()], benched)[0]).toMatchObject({ lane: 'worker' });
-    expect(moves([sdk('CRITICAL')], benched)[0]?.bench).toBeUndefined();
-    expect(moves([sdk()], context())[0]).toMatchObject({ lane: 'worker' });
-    expect(moves([sdk()], context())[0]?.bench).toBeUndefined();
-  });
-
-  it('is the line’s to hold too, in the app’s repository', () => {
-    expect(moves([sdk()], context({ app: true, benched: [SDK] }))[0]).toMatchObject({ lane: 'issue', bench: true });
-  });
-});
-
 describe('a pin’s target, joined', () => {
   it('keeps a fix for each copy of a package in two versions', () => {
     expect(
@@ -714,6 +579,18 @@ describe('a pin’s target, joined', () => {
         { kind: 'version', versions: ['1.0.5', '2.0.0'] },
       ]),
     ).toEqual({ kind: 'version', versions: ['1.0.5', '2.0.1'] });
+    // Below 1.0, each minor is a line of its own, as a caret range keeps it.
+    expect(
+      furthest([
+        { kind: 'version', versions: ['0.3.2', '0.9.1'] },
+        { kind: 'version', versions: ['0.3.4'] },
+      ]),
+    ).toEqual({ kind: 'version', versions: ['0.3.4', '0.9.1'] });
+    // A version with no number to it is a line of its own.
+    expect(furthest([{ kind: 'version', versions: ['canary', 'next'] }])).toEqual({
+      kind: 'version',
+      versions: ['canary', 'next'],
+    });
   });
 });
 
@@ -723,6 +600,9 @@ describe('a major, of any kind', () => {
     expect(isMajor({ kind: 'version', versions: ['4.0.1'] }, '3.2.0')).toBe(true);
     expect(isMajor({ kind: 'version', versions: ['1.0.5', '2.0.1'] }, '1.0.0, 2.0.0')).toBe(false);
     expect(isMajor({ kind: 'version', versions: ['3.2.1'] }, '3.2.0')).toBe(false);
+    // Below 1.0 a minor is a line, as a caret range and the routine listing (kinds/package.ts) have it.
+    expect(isMajor({ kind: 'version', versions: ['0.9.0'] }, '0.3.1')).toBe(true);
+    expect(isMajor({ kind: 'version', versions: ['0.3.4'] }, '0.3.1')).toBe(false);
     expect(isMajor({ kind: 'image', tag: '24.23.0-trixie-slim', digest: `sha256:${'a'.repeat(64)}` }, '24.22.1')).toBe(
       false,
     );
@@ -745,7 +625,6 @@ describe('a pin that is merely behind', () => {
     pins: [{ file: 'deploy/y.yaml', line: 8 }],
     from: '3.1.0',
     to: { kind: 'image', tag: '3.2.0', digest: DIGEST },
-    days: 7,
     ...over,
   });
 
@@ -769,7 +648,6 @@ describe('a pin that is merely behind', () => {
       newToday: 0,
       lane: 'worker',
       lockfile: false,
-      days: 7,
       results: [],
     });
     expect(list.map(isRoutine)).toEqual([false, false, true, true]);
@@ -786,6 +664,23 @@ describe('a pin that is merely behind', () => {
     expect(moves([result()], context(), others)).toHaveLength(3);
     // Two of one pin are one move.
     expect(moves([], context(), [behind(), behind()])).toHaveLength(1);
+  });
+
+  it('moves within its major first where only the next major clears its results, their deadline on the move', () => {
+    const chart = (version: string, major: boolean) => ({ kind: 'chart' as const, chart: 'loki', version, major });
+    const loki = (severity: Severity) =>
+      result({ kind: 'chart', name: 'loki', from: '18.13.7', severity, due: NOW + DAY, target: chart('22.6.0', true) });
+    const own = behind({ kind: 'chart', name: 'loki', from: '18.13.7', to: chart('18.17.1', false) });
+    const [move, ...rest] = moves([loki('HIGH'), loki('CRITICAL')], context(), [own]);
+    expect(rest).toEqual([]);
+    expect(move).toMatchObject({ to: chart('18.17.1', false), major: false, deadline: NOW + DAY, results: [] });
+    const none = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
+    expect(move?.clears).toEqual(none);
+    expect(move?.forMajor).toEqual({ ...none, HIGH: 1, CRITICAL: 1 });
+    // It is no routine update: its deadline gives it its turn with the fixes (rule 4).
+    expect(move && [isRoutine(move), isRoutine(publicMove(move))]).toEqual([false, false]);
+    // With nothing newer on its own major, the next major is the move.
+    expect(moves([loki('HIGH')], context())[0]).toMatchObject({ to: chart('22.6.0', true), major: true });
   });
 
   it('says what the pin has that no fix clears, which the move is not known to clear', () => {
@@ -814,13 +709,13 @@ describe('a pin that is merely behind', () => {
       'issue',
     );
     expect(laneOf(behind({ kind: 'k3s', name: 'k3s', to: { kind: 'k3s', release: 'v1.37.2+k3s1' } }))).toBe('cluster');
-    expect(laneOf(behind(), { repository: APP, app: true })).toBe('line');
+    // In the app as in the factory: a workflow's pin, which no pull request of the App's writes, is an issue.
+    expect(laneOf(behind(), { repository: APP_REPOSITORY })).toBe('worker');
     expect(
       laneOf(behind({ kind: 'workflow', pins: [{ file: '.github/workflows/check.yml', line: 30 }] }), {
-        repository: APP,
-        app: true,
+        repository: APP_REPOSITORY,
       }),
-    ).toBe('line');
+    ).toBe('issue');
   });
 
   it('is a major by the one rule, and whenever its manifest’s range does not admit it', () => {
@@ -836,13 +731,13 @@ describe('a pin that is merely behind', () => {
     expect(moves([], context(), [chart])[0]?.major).toBe(true);
   });
 
-  it('is counted in the totals and said in the table, and a day with none is written with no word of them', () => {
+  it('is counted in the totals and said in the table, and a day with none counts none', () => {
     const findings = [result()];
     const plain = movesFile(moves(findings, context()), context(), '19234567890');
     expect(JSON.stringify(movesFile(moves(findings, context(), []), context(), '19234567890'))).toBe(
       JSON.stringify(plain),
     );
-    expect('routine' in plain.totals).toBe(false);
+    expect(plain.totals.routine).toBe(0);
     const file = movesFile(moves(findings, context(), [behind()]), context(), '19234567890');
     expect(file.totals).toMatchObject({ fixed: 1, moves: 2, routine: 1, lanes: { worker: 2 } });
     expect('routineUnread' in file.totals).toBe(false);
@@ -939,6 +834,7 @@ describe('the pins that wait', () => {
         lockfile: false,
         why: 'no-better',
         clears: { CRITICAL: 0, HIGH: 1, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
+        leaves: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
         deadline: '2026-11-11T04:30:00Z',
       },
       {
@@ -950,6 +846,7 @@ describe('the pins that wait', () => {
         to: `image 2.18.0@${DIGEST}`,
         until: '2026-11-11T02:30:00Z',
         clears: { CRITICAL: 1, HIGH: 1, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
+        leaves: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
       },
     ]);
     // The results that wait are kept by their fingerprints, and never printed, as a move's are not.
@@ -1019,55 +916,52 @@ describe('the pins that wait', () => {
     // A pin whose only fixes are a major says the major, and leaves nothing.
     const major = waiting(results.slice(0, 1), held.slice(0, 1)).map(publicWaiting);
     expect(major[0]).toMatchObject({ to: 'chart prometheus 30.0.1 (a major)', clears: { CRITICAL: 0, HIGH: 1 } });
-    expect(major[0]).not.toHaveProperty('leaves');
+    expect(major[0]?.leaves).toEqual({ CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 });
   });
 
-  it('names a routine update that waits for its content after the fixes, and never a lockfile’s', () => {
-    const routine = {
-      kind: 'third-party' as const,
-      pins: [{ file: 'deploy/z.yaml', line: 2 }],
-      to: TARGET,
-      until: NOW,
-    };
-    const list = waiting(
-      [waits(), waits({ kind: 'lockfile', name: 'left-pad' })],
-      [content, content],
-      [
-        { ...routine, name: 'example/zeta', from: '1.0.0' },
-        { ...routine, name: 'example/alpha', from: '1.0.0' },
-        { ...routine, kind: 'lockfile', name: 'left-pad', from: '1.0.0' },
-      ],
-    ).map(publicWaiting);
-    expect(list.map((each) => [each.name, each.routine])).toEqual([
-      ['example/image', undefined],
-      ['example/alpha', true],
-      ['example/zeta', true],
-    ]);
-    expect(list[1]).toEqual({
-      name: 'example/alpha',
-      pins: [{ file: 'deploy/z.yaml', line: 2 }],
+  it('has a lockfile’s fix that waits, named by its file alone as its move would be, and leaves it out of moves.json', () => {
+    const until = NOW + 7 * DAY;
+    const fix = { why: 'content' as const, to: { kind: 'version', versions: ['1.0.1'] } as Target, until };
+    const lockfile = waits({
+      kind: 'lockfile',
+      name: 'left-pad',
       from: '1.0.0',
-      lockfile: false,
-      why: 'content',
-      to: `image 2.18.0@${DIGEST}`,
-      until: '2026-11-10T04:30:00Z',
-      clears: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
-      routine: true,
+      severity: 'CRITICAL',
+      pin: { file: 'pnpm-lock.yaml', line: 40 },
     });
+    const held = waiting([lockfile, waits()], [fix, content]);
+    expect(held.map((each) => [each.name, each.lockfile])).toEqual([
+      ['left-pad', true],
+      ['example/image', false],
+    ]);
+    expect(publicWaiting(held[0] as Wait)).toEqual({
+      name: 'a package in `pnpm-lock.yaml`',
+      pins: [{ file: 'pnpm-lock.yaml', line: 0 }],
+      from: '',
+      lockfile: true,
+      why: 'content',
+      until: '2026-11-17T04:30:00Z',
+      clears: { CRITICAL: 1, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
+      leaves: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
+    });
+    expect(JSON.stringify(publicWaiting(held[0] as Wait))).not.toMatch(/left-pad|1\.0\.[01]|"line":40/);
+    // moves.json has the image's wait alone: the lockfile's is in the sealed day.
+    const file = movesFile([], context(), '1', [], undefined, undefined, undefined, held);
+    expect(file.waiting.map((each) => each.name)).toEqual(['example/image']);
   });
 
-  it('is written by a scan that judged what waits, an empty list included, and changes nothing else of the file', () => {
+  it('is written whole, an empty list included, and changes nothing else of the file', () => {
     const list = moves([result()], context());
     const before = movesFile(list, context(), '19234567890');
-    expect('waiting' in before).toBe(false);
     const none = movesFile(list, context(), '19234567890', [], undefined, undefined, undefined, []);
-    expect(none.waiting).toEqual([]);
+    expect(none).toEqual(before);
     const held = waiting([waits()], [content]);
     const some = movesFile(list, context(), '19234567890', [], undefined, undefined, undefined, held);
     expect(some.waiting).toEqual(held.map(publicWaiting));
+    const { waiting: _, ...plain } = before;
     for (const file of [none, some]) {
-      const { waiting: _, ...rest } = file;
-      expect(JSON.stringify(rest)).toBe(JSON.stringify(before));
+      const { waiting: __, ...rest } = file;
+      expect(JSON.stringify(rest)).toBe(JSON.stringify(plain));
     }
     // The table says what waits, under the moves; with nothing waiting it reads as it did.
     expect(table(none)).toEqual(table(before));

@@ -6,12 +6,12 @@
  * when the factory's scan failed with a move due within a day and the app's passed.
  *
  * The last morning holds a move in each state Patching's sheet draws: one for each group of what waits on Martin (a
- * major the level holds, a pull request of Dependabot's for a workflow's pin, the agent loop's bench run, a move undone
- * on main holding another with it, changes asked for, a head taken out of the queue, checks failed on every try, a
- * branch someone else holds, a refusal of the pin step, a workflow's pin, the cluster, a line no longer built, an image
- * no pin names), and of what moves by itself (checks running, in the merge queue, not judged yet, waiting its day, a
- * major clearing the rest, nothing to move to, the line's). Three of the factory's lockfile moves wait on Martin, so a
- * visitor reads them withheld.
+ * major the level holds, a pull request of Dependabot's for a workflow's pin, a move undone on main holding another
+ * with it, changes asked for, a head taken out of the queue, checks failed on every try, a branch someone else holds,
+ * a refusal of the pin step, a workflow's pin, the cluster, a line no longer built, an image no pin names), and of
+ * what moves by itself (checks running, in the merge queue, not judged yet, waiting its day, a major clearing the
+ * rest, nothing to move to, the worker's next pass). A visitor reads the factory's lockfile moves that wait on Martin
+ * withheld.
  *
  * Every move is invented: each name is the kind of thing the factory pins, under `example`, and each version, count,
  * digest, date and number is made up. No package or advisory of a finding open on any real day is in it.
@@ -77,7 +77,6 @@ const checks = (
 
 const TOKENS = { name: '@example/tokens', from: '3.0.1', to: '3.0.2', line: 2140 };
 const WS = { name: '@example/ws', from: '8.18.2', to: '8.18.3', line: 2211 };
-const SDK = { name: '@example/agent-sdk', from: '0.4.2', to: '0.4.3', line: 96 };
 const HOOKS = { name: '@example/hooks', from: '2.2.1', to: '2.2.2', line: 1530 };
 const RETRY = { name: '@example/retry', from: '4.1.0', to: '4.1.1', line: 1874 };
 const WS_LIB = { name: '@example/ws-lib', from: '1.6.0', to: '1.6.2', line: 2215 };
@@ -251,7 +250,6 @@ const FACTORY_MOVES: Move[] = [
   },
   lockfile(TOKENS, { clears: counts(0, 2, 1, 0), lane: 'worker', deadline: '2026-10-09T04:16:00.000Z' }),
   lockfile(WS, { clears: counts(0, 1, 0, 0), lane: 'worker', deadline: '2026-10-09T04:16:00.000Z' }),
-  lockfile(SDK, { clears: counts(0, 1, 0, 0), lane: 'issue', deadline: '2026-10-12T04:16:00.000Z' }),
   lockfile(HOOKS, { clears: none, lane: 'worker' }),
   lockfile(RETRY, { clears: none, lane: 'worker' }),
   {
@@ -401,14 +399,6 @@ const FACTORY_PULLS: Pull[] = [
   },
   {
     kind: 'issue',
-    number: 1352,
-    moves: [carries(LOCKFILE, SDK.name)],
-    opened: '2026-10-04T04:41:00.000Z',
-    state: 'open',
-    issue: 'bench',
-  },
-  {
-    kind: 'issue',
     number: 1211,
     moves: [carries(LOCKFILE, HOOKS.name)],
     opened: '2026-10-05T04:42:00.000Z',
@@ -455,7 +445,7 @@ const FACTORY_PULLS: Pull[] = [
   },
 ];
 
-/** The app's moves on the last morning: two the line carries, and a line no longer built. */
+/** The app's moves on the last morning: two the worker carries, and a line no longer built. */
 const APP_MOVES: Move[] = [
   {
     name: LOCKFILE,
@@ -467,7 +457,7 @@ const APP_MOVES: Move[] = [
     leaves: none,
     deadline: '2026-10-08T00:20:00.000Z',
     newToday: 0,
-    lane: 'line',
+    lane: 'worker',
     lockfile: true,
     package: WITHHELD,
   },
@@ -481,7 +471,7 @@ const APP_MOVES: Move[] = [
     leaves: none,
     deadline: '2026-10-13T04:20:00.000Z',
     newToday: 0,
-    lane: 'line',
+    lane: 'worker',
     lockfile: false,
   },
   {
@@ -506,7 +496,7 @@ const factory = (day: string, finished: string, fields: Partial<Repository>): Re
   totals: {
     fixed: 1690,
     moves: 18,
-    lanes: { line: 0, worker: 12, cluster: 1, issue: 4, none: 1 },
+    lanes: { worker: 12, cluster: 1, issue: 4, none: 1 },
     noFix: 14844,
     excepted: 0,
     overdue: 0,
@@ -530,7 +520,7 @@ const app = (day: string, finished: string, fields: Partial<Repository>): Reposi
   totals: {
     fixed: 3,
     moves: 3,
-    lanes: { line: 2, worker: 0, cluster: 0, issue: 0, none: 1 },
+    lanes: { worker: 2, cluster: 0, issue: 0, none: 1 },
     noFix: 212,
     excepted: 0,
     overdue: 0,

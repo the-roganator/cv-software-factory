@@ -9,7 +9,6 @@ import { describe, expect, it } from 'vitest';
 import { SCAN_CLOCK_SKEW_MS, SCAN_MAX_AGE_HOURS } from '../../../../policy/vulnerabilities.ts';
 import {
   addDay,
-  addMerge,
   copyPatchingTally,
   emptyPatchingTally,
   judgeDeadlines,
@@ -132,8 +131,8 @@ describe('the moves Martin hears of, on the sense’s day', () => {
   it('tells him of no routine update, whoever’s lane it is in: nothing is due, and it clears nothing', () => {
     const none = { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 };
     const tally = emptyPatchingTally();
-    // Every move of the day merely behind, in each lane in turn: his cluster's, an issue's, the worker's, the line's.
-    for (const [day, lane] of (['cluster', 'issue', 'worker', 'line'] as const).entries()) {
+    // Every move of the day merely behind, in each lane in turn: his cluster's, an issue's, the worker's.
+    for (const [day, lane] of (['cluster', 'issue', 'worker'] as const).entries()) {
       const routine = moved({ ...DAY, rows: [] }, ({ deadline: _, ...move }) => ({
         ...move,
         deadline: undefined,
@@ -150,7 +149,6 @@ describe('the moves Martin hears of, on the sense’s day', () => {
       'move-stopped': 0,
       'move-due-soon': 0,
       'move-overdue': 0,
-      'app-fix-merged': 0,
     });
     // The same pin with a finding its move clears, in his lane: he hears of it then, once.
     addDay(
@@ -168,6 +166,17 @@ describe('the moves Martin hears of, on the sense’s day', () => {
       READ,
     );
     expect(rows.kinds['move-waits']).toBe(DAY.rows.length);
+  });
+
+  it('tells him of a move within its major that leaves findings for the major: it clears nothing, and has their deadline', () => {
+    const none = { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 };
+    const tally = emptyPatchingTally();
+    addDay(
+      tally,
+      moved({ ...DAY, rows: [] }, () => ({ clears: none, lane: 'issue' })),
+      READ,
+    );
+    expect(tally.kinds['move-waits']).toBe(DAY.repositories.reduce((sum, r) => sum + r.moves.length, 0));
   });
 
   it('tells him of no move of the Makefile’s as his: it is the worker’s, as any pin the App writes', () => {
@@ -231,34 +240,6 @@ describe('the moves Martin hears of, on the sense’s day', () => {
     );
     judgeDeadlines(tally, READ + 12 * H);
     expect(tally.kinds).toMatchObject({ 'move-fix': 3, 'move-waits': 4, 'move-due-soon': 0, 'move-overdue': 0 });
-  });
-});
-
-describe('the app’s vulnerable dependency, fixed without Martin', () => {
-  const merge = (workItem: string, change: object = {}) => ({
-    workItem,
-    by: 'factory',
-    appendedBy: 'factory_line',
-    securityFix: true,
-    held: false,
-    ...change,
-  });
-
-  it('counts the line’s merge of one, once for its work item', () => {
-    const tally = emptyPatchingTally();
-    addMerge(tally, merge('1412'));
-    addMerge(tally, merge('1412'));
-    expect(tally.kinds['app-fix-merged']).toBe(1);
-  });
-
-  it('counts none Martin merged, approved after a hold, or that any role but the line’s recorded, nor any other work item', () => {
-    const tally = emptyPatchingTally();
-    addMerge(tally, merge('1413', { by: 'martin' }));
-    addMerge(tally, merge('1414', { held: true }));
-    addMerge(tally, merge('1415', { appendedBy: 'factory_triage' }));
-    addMerge(tally, merge('1416', { securityFix: false }));
-    addMerge(tally, merge('1417', { securityFix: null }));
-    expect(tally.kinds['app-fix-merged']).toBe(0);
   });
 });
 
@@ -632,7 +613,7 @@ describe('a move tried and stopped', () => {
         open(1307, { hold: 'label' }),
         open(1308, { kind: 'dependabot', hold: 'martin' }),
         open(1309, { queued: true }),
-        open(1310, { kind: 'issue', issue: 'bench' }),
+        open(1310, { kind: 'issue', issue: 'with-reverted' }),
         open(1311, { kind: 'issue', issue: 'none' }),
         open(1312, { kind: 'issue', issue: 'workflow' }),
         open(1313, { kind: 'issue', issue: 'cluster' }),

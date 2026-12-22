@@ -197,6 +197,7 @@ async function fromMoves(o: Options, work: Work, base: string): Promise<Candidat
     },
     file: rest as unknown as Moves['file'],
     moves,
+    waiting: [],
   };
 
   const source = localSource(base);

@@ -1,21 +1,10 @@
 /**
- * What the scan keeps between runs: each finding's first-seen day, its fix and the day that became installable, and its
- * move, in one sealed file on the run, the artifact `state` (ADR 0026). The next scan reads it for its clocks, and the
- * GitHub worker for what `moves.json` withholds, in place of paging every alert in code scanning for what the scan
- * itself wrote there. It also keeps the day the scan first saw each image's digest and each chart's version a move
- * could list at (`StateSeen`), which only it can: no move lists at content the scan has known for less than
- * its days (`settle`, `contentWaits`), and a run with no state to read starts that wait.
- *
- * The repository is public and so are its runs' artifacts, so the file is sealed with the repository's key (AES-256-GCM
- * over the gzipped JSON), which the scan's job takes from an environment only `main` may use, and the worker from its
- * own secret. The seal is for secrecy: what makes a state the scan's is where it is, on a run of the scan's workflow on
- * the default branch, which is how its readers find it. The seal also binds the repository and the run, so a file
- * moved from another run or repository does not open.
- *
- * Losing it resets no deadline: a scan that finds no state it can open reads the alerts, as a proving run always does
- * (deadlines.ts's `seen` and `stated`), and writes the next. The alerts hold every day; what they do not hold is a
- * finding whole, so only a state carries an image's findings into a run that could not read it (deadlines.ts's
- * `carried`).
+ * What the scan keeps between runs, sealed in one file on the run, the artifact `state` (ADR 0026): each finding's
+ * first-seen day, its fix and when that became installable, the day's moves whole (read-moves.ts's `SealedDay`), of
+ * which `moves.json` is the public view, and the day the scan first saw each image's digest and chart's version, which
+ * only it can keep. The artifacts are public, so it is sealed with the repository's key (AES-256-GCM over the gzipped
+ * JSON), which also binds the repository and the run; what makes a state the scan's is where it is. Losing it resets
+ * no deadline: a scan with no state it can open reads the alerts, and writes the next.
  *
  *     node apps/factory/src/vulnerabilities/state.ts new        a key, base64, for SCAN_STATE_KEY
  *
@@ -24,13 +13,29 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { type Retry, retried } from '../gates/retry.ts';
-import { dayText, type Fix, readTarget, type Target, targetText } from './fixes.ts';
-import { DIGEST } from './reference.ts';
+import { dayText, type Fix, readTarget, targetText } from './fixes.ts';
+import {
+  check,
+  count,
+  DAY,
+  held,
+  list,
+  maybe,
+  oneOf,
+  only,
+  PLAIN,
+  SEALED_DAY,
+  type SealedDay,
+  strict,
+  TARGET,
+  text,
+} from './read-moves.ts';
 import { SEVERITIES, type Severity } from './sarif.ts';
 import { PULL_WAITS } from './scan.ts';
 import { ZipError, zipEntry } from './zip.ts';
 
-export const STATE_VERSION = 1;
+/** The state's shape: a reader refuses a version it does not know. */
+export const STATE_VERSION = 3;
 /** The artifact, and the file in it. */
 export const STATE_ARTIFACT = 'state';
 export const STATE_FILE = 'state.sealed';
@@ -63,30 +68,16 @@ export interface StateFinding {
   seen: string;
   /** What fixes it, as fixes.ts writes a target, and the day that was first installable, UTC to the second. */
   fix?: { target: string; day: string } | undefined;
-  /** Its move's place in the run's `moves.json`, from 1; absent for one with no fix, or excepted. */
-  move?: number | undefined;
-  /**
-   * Its pin's place in the run's `moves.json`'s `waiting`, from 1, for one with a fix that is no move today; absent
-   * for any other, and in a state written before the scan said what waits.
-   */
-  waiting?: number | undefined;
-  /**
-   * For a fix that is an image or a chart: each target the scan found to fix it on this pin, the newest whose content
-   * has waited its days and those still waiting (`contentWaits`). A state written before these has none, and each
-   * such fix waits from the first run after.
-   */
-  waits?: StateWait[] | undefined;
   /**
    * The rest of the finding as the scan read it (sarif.ts's `Finding`), which makes the same result again on a run
    * that cannot pull its image (deadlines.ts's `carried`): its item's key and the item as the list names it, the label
    * its message names, with the digest read, the publisher's rating, the CVSS score, where in the image it is, and the
    * advisory's title and link. Its description is left out: with it the state would be several times the size, and
-   * only the rule's long text, never a result or its alert, is made from it. A state written before these has none,
-   * and carries nothing.
+   * only the rule's long text, never a result or its alert, is made from it.
    */
-  item?: string | undefined;
+  item: string;
   listed?: string | undefined;
-  label?: string | undefined;
+  label: string;
   publisher?: Severity | undefined;
   score?: number | undefined;
   path?: string | undefined;
@@ -100,57 +91,16 @@ export interface State {
   /** The run that wrote it (GITHUB_RUN_ID), which its seal binds. */
   run: string;
   findings: StateFinding[];
-  /**
-   * The day's routine moves, which no finding carries: what `moves.json` withholds of a lockfile's, and each one's
-   * day; and each release the scan saw that is still inside its wait, which is no move yet.
-   */
-  routine?: StateRoutine[] | undefined;
+  /** The scan's first sight of each image digest and chart version it read (kinds/wait.ts's `sightings`). */
+  sighted: StateSeen[];
+  /** The day's moves, whole: what every reader that acts on a move reads. */
+  day: SealedDay;
 }
 
-/**
- * Content the scan saw: an image's tag with the digest it served, or a chart's version, as fixes.ts writes a target,
- * and when the scan first saw it, UTC to the second.
- */
+/** A release the scan saw: an image's digest, or a chart's version (`chart <name> <version>`), and when it first did. */
 export interface StateSeen {
-  target: string;
+  what: string;
   seen: string;
-}
-
-/** A target the scan found to fix a finding, whose content waits its day or has waited it. */
-export interface StateWait extends StateSeen {
-  /** What the pin held when it was seen (moves.ts's `from`): a pin that holds another has moved, and the record is not its own. */
-  from: string;
-  /** The day it is installable, its wait over: what a fix's `day` is counted from. */
-  day: string;
-}
-
-/** A release a pin with no finding is behind (routine.ts), listed as a move or still waiting to be. */
-export interface StateRoutine {
-  /** Its place in the run's `moves.json`, from 1; absent while the release waits, and for one passed over. */
-  move?: number | undefined;
-  /** What moves: a package, an image's repository, a chart's name, `k3s`. */
-  name: string;
-  from: string;
-  /** Its target, as fixes.ts writes one (`targetText`). */
-  to: string;
-  pins: { file: string; line: number }[];
-  /**
-   * For an image, the digests its pins held when it was seen, in order: a pin that holds another has moved, and the
-   * record is no longer its own.
-   */
-  held?: string[] | undefined;
-  /** Set on the record of a routine move that is a major (its `Move.major`); absent otherwise. */
-  major?: boolean | undefined;
-  /**
-   * When the scan first saw this release for this pin, UTC to the second: an image's and a chart's wait counts from
-   * it, and a package's and k3s's from their registry's day, never taken to be later than it.
-   */
-  seen: string;
-  /**
-   * For an image, the digests its tag served while the pin was behind it: the newest that has waited its days, which
-   * is the one a move lists at, and those still waiting (`settle`). A state written before these has none.
-   */
-  content?: StateSeen[] | undefined;
 }
 
 /** A state that cannot be read: sealed with another key, for another run or repository, or not a state at all. */
@@ -177,7 +127,7 @@ export function readKey(text: string) {
 }
 
 /** What a seal binds besides its bytes: the repository and the run it is on. */
-const bound = (repository: string, run: string) => Buffer.from(`scan state ${STATE_VERSION}\n${repository}\n${run}`);
+export const bound = (repo: string, run: string) => Buffer.from(`scan state ${STATE_VERSION}\n${repo}\n${run}`);
 
 /**
  * JSON sealed with the key, bound to what `aad` names: a state, or another of the scan's sealed files (the moves it
@@ -214,8 +164,9 @@ export function openJson(bytes: Buffer, key: Buffer, aad: Buffer, what: string, 
   }
 }
 
-/** A state sealed for its repository and run. */
+/** A state sealed for its repository and run: never one `open` would refuse, which would restart every clock it keeps. */
 export function seal(state: State, key: Buffer): Buffer {
+  shaped(JSON.parse(JSON.stringify(state)), state.repository, state.run, 'the state to keep');
   return sealJson(state, key, bound(state.repository, state.run));
 }
 
@@ -225,107 +176,56 @@ export function seal(state: State, key: Buffer): Buffer {
  */
 export function open(bytes: Buffer, key: Buffer, repository: string, run: string): State {
   const state = openJson(bytes, key, bound(repository, run), 'state', `run ${run} of ${repository}`);
-  const problem = problemOf(state, repository, run);
-  if (problem) throw new StateError(`the state ${problem}`);
-  return state as State;
+  return shaped(state, repository, run, 'the state');
 }
 
-const DAY = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
-const isDay = (value: unknown) => typeof value === 'string' && DAY.test(value) && !Number.isNaN(Date.parse(value));
-const isText = (value: unknown): value is string =>
-  // No control character: every string is one the scan wrote of a package, a path or a version.
-  typeof value === 'string' && value.length > 0 && value.length <= 4096 && !/\p{Cc}/u.test(value);
+/** Text with no control character: every string is one the scan wrote of a package, a path or a version. */
+const LINE = text(PLAIN, 4096);
+const SEVERITY = oneOf(SEVERITIES);
+const ANY = text();
 
-/** Content seen, as the state lists it: each a target the grammar reads and the day it was first seen. */
-const isSeen = (list: unknown) =>
-  Array.isArray(list) &&
-  list.every(
-    (each: Record<string, unknown> | null) =>
-      typeof each === 'object' &&
-      each !== null &&
-      typeof each.target === 'string' &&
-      readTarget(each.target) !== undefined &&
-      isDay(each.seen),
-  );
+const STATE = (repository: string, run: string) =>
+  strict<State>({
+    version: only(STATE_VERSION),
+    repository: only(repository),
+    run: only(run),
+    findings: list(
+      strict<StateFinding>({
+        advisory: LINE,
+        package: LINE,
+        file: LINE,
+        repository: LINE,
+        type: LINE,
+        item: LINE,
+        label: LINE,
+        // Trivy gives some packages no installed version, and the scan writes that as it reads it.
+        installed: held(ANY, (installed) => installed === '' || PLAIN.test(installed)),
+        line: count,
+        severity: SEVERITY,
+        fixed: maybe(LINE),
+        seen: DAY,
+        fix: maybe(strict({ target: TARGET, day: DAY })),
+        listed: maybe(LINE),
+        // A path in an image and an advisory's own words, as Trivy gave them: any text the state's own size allows.
+        path: maybe(ANY),
+        title: maybe(ANY),
+        url: maybe(ANY),
+        publisher: maybe(SEVERITY),
+        score: maybe(check<number>((score) => typeof score === 'number' && Number.isFinite(score) && score >= 0)),
+      }),
+    ),
+    sighted: list(strict<StateSeen>({ what: LINE, seen: DAY })),
+    day: SEALED_DAY,
+  });
 
-/** What is wrong with a state's shape, or undefined: the first thing, by the finding's place in the list alone. */
-function problemOf(state: unknown, repository: string, run: string): string | undefined {
-  if (typeof state !== 'object' || state === null) return 'is not an object';
-  const { version, findings, routine, ...rest } = state as Record<string, unknown>;
-  if (version !== STATE_VERSION) return `is version ${JSON.stringify(version)}, not ${STATE_VERSION}`;
-  if (rest.repository !== repository) return "is another repository's";
-  if (rest.run !== run) return "is another run's";
-  if (!Array.isArray(findings)) return 'lists no findings';
-  for (const [index, each] of findings.entries()) {
-    const at = `finding ${index + 1}`;
-    if (typeof each !== 'object' || each === null) return `has no ${at}`;
-    const f = each as Record<string, unknown>;
-    for (const name of ['advisory', 'package', 'file', 'repository', 'type'])
-      if (!isText(f[name])) return `gives ${at} no ${name}`;
-    // Trivy gives some packages no installed version, and the scan writes that as it reads it.
-    if (f.installed !== '' && !isText(f.installed)) return `gives ${at} no installed version`;
-    if (!Number.isInteger(f.line) || (f.line as number) < 0) return `gives ${at} no line`;
-    if (!SEVERITIES.includes(f.severity as Severity)) return `gives ${at} no severity`;
-    if (f.fixed !== undefined && !isText(f.fixed)) return `gives ${at} a fixed version that is not text`;
-    if (!isDay(f.seen)) return `gives ${at} no day it was first seen`;
-    if (f.fix !== undefined) {
-      const fix = f.fix as Record<string, unknown> | null;
-      if (typeof fix !== 'object' || fix === null) return `gives ${at} a fix that is not one`;
-      if (typeof fix.target !== 'string' || !readTarget(fix.target))
-        return `gives ${at} a fix the grammar does not read`;
-      if (!isDay(fix.day)) return `gives ${at} a fix with no day`;
-    }
-    if (f.move !== undefined && (!Number.isInteger(f.move) || (f.move as number) < 1 || f.fix === undefined))
-      return `gives ${at} a move that is not one`;
-    if (f.waiting !== undefined && (!Number.isInteger(f.waiting) || (f.waiting as number) < 1 || f.move !== undefined))
-      return `gives ${at} a place among those waiting that is not one`;
-    if (f.waits !== undefined) {
-      if (!isSeen(f.waits)) return `gives ${at} waiting fixes that are not ones`;
-      for (const wait of f.waits as Record<string, unknown>[])
-        if (!isText(wait.from) || !isDay(wait.day)) return `gives ${at} waiting fixes that are not ones`;
-    }
-    // What carries it on a run that cannot pull its image, each held to its shape where it is there.
-    for (const name of ['item', 'listed', 'label'])
-      if (f[name] !== undefined && !isText(f[name])) return `gives ${at} a value for ${name} that is not text`;
-    // A path in an image and an advisory's own words, as Trivy gave them: any text the state's own size allows.
-    for (const name of ['path', 'title', 'url'])
-      if (f[name] !== undefined && typeof f[name] !== 'string')
-        return `gives ${at} a value for ${name} that is not text`;
-    if (f.publisher !== undefined && !SEVERITIES.includes(f.publisher as Severity))
-      return `gives ${at} a publisher's rating that is not one`;
-    if (f.score !== undefined && !(typeof f.score === 'number' && Number.isFinite(f.score) && f.score >= 0))
-      return `gives ${at} a score that is not one`;
-  }
-  if (routine === undefined) return undefined;
-  if (!Array.isArray(routine)) return 'lists routine moves that are not a list';
-  for (const [index, each] of routine.entries()) {
-    const at = `routine move ${index + 1}`;
-    if (typeof each !== 'object' || each === null) return `has no ${at}`;
-    const r = each as Record<string, unknown>;
-    if (r.move !== undefined && (!Number.isInteger(r.move) || (r.move as number) < 1))
-      return `gives ${at} a place that is not one`;
-    for (const name of ['name', 'from']) if (!isText(r[name])) return `gives ${at} no ${name}`;
-    if (typeof r.to !== 'string' || !readTarget(r.to)) return `gives ${at} a target the grammar does not read`;
-    if (!Array.isArray(r.pins) || !r.pins.length) return `gives ${at} no pins`;
-    for (const pin of r.pins as (Record<string, unknown> | null)[])
-      if (
-        typeof pin !== 'object' ||
-        pin === null ||
-        !isText(pin.file) ||
-        !Number.isInteger(pin.line) ||
-        (pin.line as number) < 0
-      )
-        return `gives ${at} a pin that is not one`;
-    if (
-      r.held !== undefined &&
-      (!Array.isArray(r.held) || !r.held.every((each) => typeof each === 'string' && DIGEST.test(each)))
-    )
-      return `gives ${at} digests that are not ones`;
-    if (r.major !== undefined && typeof r.major !== 'boolean') return `gives ${at} a major that is not one`;
-    if (!isDay(r.seen)) return `gives ${at} no day it was first seen`;
-    if (r.content !== undefined && !isSeen(r.content)) return `gives ${at} digests seen that are not ones`;
-  }
-  return undefined;
+/** A state held to its shape, or a `StateError` that says what is wrong: its version, or up to three places. */
+function shaped(state: unknown, repository: string, run: string, what: string): State {
+  const was = (state as { version?: unknown } | null)?.version;
+  if (was !== STATE_VERSION) throw new StateError(`${what} is version ${JSON.stringify(was)}, not ${STATE_VERSION}`);
+  const wrong: string[] = [];
+  STATE(repository, run)(state, [], (at) => wrong.push(at.join('.') || '(the state)'));
+  if (wrong.length) throw new StateError(`${what} is not the shape this reads (${wrong.slice(0, 3).join(', ')})`);
+  return state as State;
 }
 
 /** A finding's fix as the state writes it. */
@@ -336,125 +236,6 @@ export function readStateFix(fix: { target: string; day: string }): Fix {
   const target = readTarget(fix.target);
   if (!target) throw new StateError('a fix the grammar does not read');
   return { target, day: Date.parse(fix.day) };
-}
-
-const DAY_MS = 86_400_000;
-
-/**
- * A wait of so many days counted from the scan's own first sight, in milliseconds: the days less the slack
- * (`WAITS.slackHours`), since a daily scan's runs are not exactly a day apart, and one that starts minutes earlier
- * than the day before would find a day's wait a day longer. The one place a first sight's wait is worked out.
- */
-export const waitMs = (days: number, slackHours = 0) => Math.max(0, days * DAY_MS - slackHours * 3_600_000);
-
-/** The most sightings kept still waiting, of one tag's digests or one finding's fixes. */
-export const WAITING = 4;
-
-/** What a sighting is of: an image's digest, whatever tag or repository served it, or a chart's version. */
-export const contentOf = (target: Target) => (target.kind === 'image' ? target.digest : targetText(target));
-
-/**
- * When the scan first saw each content the state has a day for, by `contentOf`: the digests a routine record's tag
- * served, a chart's version a pin is behind, and each fix that waits. The day is the content's, whichever record has
- * it: a digest a routine update has waited on is no newer to a fix of the same pin.
- */
-export function sightings(state: Pick<State, 'findings' | 'routine'> | undefined): Map<string, number> {
-  const seen = new Map<string, number>();
-  const add = (each: StateSeen) => {
-    const target = readTarget(each.target);
-    const day = Date.parse(each.seen);
-    if (!target || Number.isNaN(day)) return;
-    const key = contentOf(target);
-    seen.set(key, Math.min(seen.get(key) ?? day, day));
-  };
-  for (const each of state?.routine ?? []) {
-    for (const content of each.content ?? []) add(content);
-    // A chart's version has no digest the scan reads: the day the pin was first seen behind it is its content's.
-    if (each.to.startsWith('chart ')) add({ target: each.to, seen: each.seen });
-  }
-  for (const each of state?.findings ?? []) for (const wait of each.waits ?? []) add(wait);
-  return seen;
-}
-
-/**
- * Of the sightings of one tag's digests, or of one finding's fixes, which a move lists at and which are kept: today's
- * where it has waited, and it alone is kept; otherwise the newest seen of the others that has waited, kept with those
- * still waiting, oldest first, and today's while they are fewer than `WAITING`. So content pushed again and again
- * comes due all the same, at the newest the scan has known a day, and the list stays short.
- */
-export function settle<T extends StateSeen>(last: T[], today: T, ready: (each: T) => boolean) {
-  if (ready(today)) return { due: today, kept: [today] };
-  const bySeen = (a: T, b: T) => Date.parse(a.seen) - Date.parse(b.seen);
-  const others = last.filter((each) => each.target !== today.target).sort(bySeen);
-  const due = others.filter(ready).at(-1);
-  const waiting = others.filter((each) => !ready(each)).slice(0, WAITING);
-  if (waiting.length < WAITING) waiting.push(today);
-  return { due, kept: due ? [due, ...waiting] : waiting };
-}
-
-/**
- * The wait from the scan's first sight, for each fix that is an image or a chart: a fix is installable only once the scan has known its
- * content for `days`, as an npm fix is only after its own wait, so its deadline counts from then and the wait makes
- * nothing overdue. Where today's target is too new, the newest target the last runs found for the same finding on
- * the same pin that has waited stands in for it; with none, the fix is not yet installable. `found` is changed in
- * place (deadlines.ts's `installable` made it), and each result's sightings are returned for the next state. `keys`
- * names each result's place, and `last` the state read with the same key of each of its findings; with none, every
- * such fix is first seen now. `days` gives each result's wait by its index (the days of the worst finding its release
- * clears, policy/vulnerabilities.ts's `waitDays`), less `slackHours` (`waitMs`). A sighting kept from an earlier run
- * keeps the day that run gave it where that is later: only today's own target takes today's days. A result of no days has
- * no wait, and nothing of it is changed or kept.
- */
-export function contentWaits(
-  found: { at: (number | undefined)[]; fixes: (Target | undefined)[]; places: { from: string }[] },
-  keys: string[],
-  last: { state: State; keyOf(finding: StateFinding): string } | undefined,
-  days: (index: number) => number,
-  now: number,
-  slackHours = 0,
-): (StateWait[] | undefined)[] {
-  const before = sightings(last?.state);
-  // Each place's sightings, each target once, with the earliest day it has: two results may share a place.
-  const byKey = new Map<string, Map<string, StateWait>>();
-  for (const each of last?.state.findings ?? []) {
-    if (!each.waits?.length) continue;
-    const key = last?.keyOf(each) ?? '';
-    const waits = byKey.get(key) ?? new Map<string, StateWait>();
-    for (const wait of each.waits) {
-      const had = waits.get(wait.target);
-      if (!had || had.from !== wait.from || wait.seen < had.seen) waits.set(wait.target, wait);
-    }
-    byKey.set(key, waits);
-  }
-  return found.fixes.map((target, index) => {
-    if (!target || (target.kind !== 'image' && target.kind !== 'chart')) return undefined;
-    // The day what it brings has waited, where it brings one: its publisher's own day counts for nothing.
-    const own = found.at[index] ?? Number.NEGATIVE_INFINITY;
-    // No days is no wait: the fix is installable from the scan's first sight, and nothing is kept.
-    if (!(days(index) > 0)) {
-      found.at[index] = Math.max(own, Math.min(now, before.get(contentOf(target)) ?? now));
-      return undefined;
-    }
-    const wait = waitMs(days(index), slackHours);
-    const dayOf = (each: StateWait) => Math.max(Date.parse(each.day), Date.parse(each.seen) + wait);
-    const from = found.places[index]?.from ?? '';
-    const text = targetText(target);
-    // The pin's own records: one of the pin as it was before it moved would move it back.
-    const kept = [...(byKey.get(keys[index] ?? '')?.values() ?? [])].filter((each) => each.from === from);
-    const first = Math.min(
-      now,
-      before.get(contentOf(target)) ?? now,
-      ...kept.filter((each) => each.target === text).map((each) => Date.parse(each.seen)),
-    );
-    const day = Math.max(own, first + wait);
-    const today: StateWait = { from, target: text, seen: dayText(first), day: dayText(day) };
-    const { due, kept: next } = settle(kept, today, (each) => (each === today ? day : dayOf(each)) <= now);
-    const stands = due && due !== today ? readTarget(due.target) : undefined;
-    if (due && stands) {
-      found.fixes[index] = stands;
-      found.at[index] = dayOf(due);
-    } else found.at[index] = day;
-    return next;
-  });
 }
 
 /** GitHub's REST API as the state is found through it, so the tests give it recorded answers. */
@@ -491,15 +272,14 @@ export interface Kept {
  * by schedule, push or hand and from the repository itself, finished, before the run given (its own), newest first. Each event's
  * runs are asked for by that event, so no pull request's run, a fork's from a branch of the same name among them,
  * takes a place among those looked through. Every run of an event is asked for and the finished ones picked here:
- * GitHub's own `status=completed` filter has left a finished run out for the better part of an hour. Undefined when none of them kept one that is still there. Another of the
- * scan's artifacts is found the same way, by its name: the review gate reads `moves` so (scripts/moves.ts).
+ * GitHub's own `status=completed` filter has left a finished run out for the better part of an hour. Undefined when
+ * none of them kept one that is still there. The review gate reads the day's moves so (scripts/moves.ts).
  */
 export async function latest(
   api: StateApi,
   repository: string,
   branch: string,
   before?: string,
-  artifactName = STATE_ARTIFACT,
 ): Promise<Kept | undefined> {
   const lists = await Promise.all(
     SCAN_EVENTS.map(async (event) => {
@@ -523,7 +303,7 @@ export async function latest(
     )
     .sort((a, b) => b.id - a.id);
   for (const run of runs) {
-    const kept = await keptBy(api, repository, String(run.id), artifactName);
+    const kept = await keptBy(api, repository, String(run.id), STATE_ARTIFACT);
     if (kept) return kept;
   }
   return undefined;
@@ -531,7 +311,7 @@ export async function latest(
 
 /**
  * One run's artifact of that name, sealed still, or undefined where the run kept none that is still there: the review
- * gate reads the `pins` of the run whose moves it read so (scripts/moves.ts).
+ * gate reads the `pins` of the run whose state it read so (scripts/moves.ts).
  */
 export async function keptBy(
   api: StateApi,

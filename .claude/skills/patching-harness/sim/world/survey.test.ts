@@ -13,6 +13,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { isMap, isScalar, isSeq, LineCounter, parseDocument, type Scalar } from 'yaml';
+import { SCRATCH_COPY } from '../../../../../scripts/scratch-copy.ts';
 import { ACTIONS, HOSTS, TOOLS, WORLD_HOSTS } from './survey.ts';
 import { World } from './world.ts';
 
@@ -845,7 +846,8 @@ describe('the survey', () => {
     expect(stale).toEqual([]);
   });
 
-  it("lists every command the workflows' steps start, and every action they use", () => {
+  // A scratch copy's scan carries the harness's own steps, whose commands are no part of the repository's.
+  it.skipIf(SCRATCH_COPY)("lists every command the workflows' steps start, and every action they use", () => {
     const missing: string[] = [];
     for (const { step, command } of READ.commands) {
       if (BUILTINS.has(command.word)) continue;

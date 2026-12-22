@@ -1,27 +1,14 @@
 /**
- * The pin step's derivation of moves (apps/runner/src/pins.ts's `writePins`), on a checkout of a commit, in GitHub's
- * runners: the one way a lockfile's package, a tool mise pins, and in the app an image that runs Node, are made, for
- * the two that make them there. The scan (scripts/pins.ts) makes them on the commit it scanned: the factory's pin watch
- * commits what it made, and the app's line makes its moves again with its time and answers. The review gate
- * (scripts/moves.ts) makes them again on main's tip and compares.
+ * The pin step's derivation of moves (apps/runner/src/pins.ts's `writePins`) on a checkout of a commit: the scan
+ * (scripts/pins.ts) makes them on the commit it scanned, and the review gate (scripts/moves.ts) makes them again on
+ * main's tip and compares. Both run it with this repository's own pnpm and mise, each in an environment of its own with
+ * no token, key, script or pnpmfile, so the same move on the same files writes the same bytes in either; a read-only
+ * token, where given, goes only on the step's own requests to GitHub's API (`moveTool`).
  *
- * Both run it with this repository's own tools: the pnpm its mise.lock holds, found by mise from this checkout and
- * never from the one derived on, and the mise every workflow installs at one release (scripts/toolchain.test.ts), so
- * the same move on the same files writes the same bytes in either. Each runs in an environment of its own (`PATH`, a
- * home, and mise told to trust the checkout's own `mise.toml`): no token, no key, no script, no pnpmfile. The job's
- * read-only token, where it is given one, goes only on the step's own requests to GitHub's API (a tool's releases,
- * `moveTool`), so they are held to the token's rate rather than the runner's address's, and never to pnpm or mise.
- *
- * Both make it as of one time and with one set of the registries' answers, so a move made later is the same move:
- *
- * - **As of the scan** (`Derivation.asOf`, `moves.json`'s `judged`): pnpm takes no release that had not waited a
- *   routine update's days by then, whenever it runs, but what the lockfile already holds and a fix's own release on a
- *   shorter lane (`pnpmAsOf`, `ownExclusions`); and the step's clock, by which a Node release or a tool's has waited
- *   its move's days (`moveNode`, `moveTool`), reads it too. `mise.toml`'s `minimum_release_age` is `mise upgrade`'s
- *   alone, and nothing here reads it. A release out between the scan and the gate is one neither takes.
- * - **With the digests the scan was given** (`Derivation.asked`): each tag of an image the scan's step asked its
- *   registry for is answered as the registry answered it then, sealed with what the scan made (github/made.ts), so a
- *   tag the registry has pushed again since moves nothing the gate makes. A tag it never asked is asked now.
+ * Both make it as of one time and with one set of answers, so a move made later is the same move: as of the scan
+ * (`Derivation.asOf`), by which pnpm, Node's and a tool's releases must have waited their seven days, and with the
+ * digests the scan was given (`Derivation.asked`), each tag answered as its registry answered the scan, so a tag pushed
+ * again since moves nothing the gate makes.
  */
 import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -32,7 +19,7 @@ import { lockedPnpm } from '../apps/runner/scripts/install-pnpm.ts';
 import { type Get, type Mise, type Move, pnpmAsOf, pnpmIn, remembering, writePins } from '../apps/runner/src/pins.ts';
 import { exactText } from './move.ts';
 
-// Made as of a time and with given answers by the same helpers the line's pin step uses (apps/runner/src/pins.ts).
+// Made as of a time and with given answers by the pin step's own helpers (apps/runner/src/pins.ts).
 export { askedKey, PNPM_RELEASE_AGE, pnpmAge, pnpmAsOf } from '../apps/runner/src/pins.ts';
 
 const exec = promisify(execFile);
@@ -116,7 +103,7 @@ export interface Derivation {
   pnpm?: string;
   /** The job's read-only token, for GitHub's API alone (`githubGet`); none, and its requests go without one. */
   token?: string | undefined;
-  /** The time it is made as of, in milliseconds: the scan's (`moves.json`'s `judged`). Not given, when it starts. */
+  /** The time it is made as of, in milliseconds: the scan's (the day's `judged`). Not given, when it starts. */
   asOf?: number | undefined;
   /**
    * The digest each tag of an image was found at, by `askedKey`: a tag it holds is answered from it, and one it does
@@ -146,7 +133,7 @@ export async function deriveOn(
   // pnpm's and mise's environment is their own: no token, no key, and a home of its own.
   const env = { PATH: `${dirname(pnpm)}:${process.env.PATH ?? ''}`, HOME: home };
   const { asked } = derivation;
-  // With no time given it is made as of now, and holds the same days.
+  // With no time given it is made as of now.
   const asOf = derivation.asOf ?? Date.now();
   // A registry that gives no answer at all is the step's refusal, of its own kind (`refusingNoAnswer`): here, where
   // the scan's pins job seals the kind and the gate makes the move again. The line's own step (apps/runner/src/

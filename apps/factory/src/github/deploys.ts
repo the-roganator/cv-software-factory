@@ -338,8 +338,14 @@ const plain = (title: string) =>
     .replace(/>/g, '&gt;')
     .replace(/@/g, '&#64;');
 
-/** The Carries section of a deploy pull request's body: the work items its commits bring, or that they bring none. */
-export function carriesSection(carries: readonly Carry[], more = 0): string {
+/** The mark of the commit a Carries section was said for, and how many work items it counts. */
+const CARRIED_MARK = /<!-- factory: carried ([0-9a-f]{40}) (\d+) -->/;
+
+/**
+ * The Carries section of a deploy pull request's body: the work items its commits bring, or that they bring none.
+ * Given the commit the line said it of, it marks it, with how many it counts (`lineCarries`).
+ */
+export function carriesSection(carries: readonly Carry[], more = 0, commit?: string): string {
   const rows = carries.map(
     (c) => `| ${c.workItem} | ${plain(c.title)} | ${c.issue ? `#${c.issue}` : '–'} | #${c.pullRequest} |`,
   );
@@ -352,7 +358,8 @@ export function carriesSection(carries: readonly Carry[], more = 0): string {
 |---|---|---|---|
 ${rows.join('\n')}`
     : 'None of what it brings is the line’s: no fix of the line’s merged since the pinned commit.';
-  return `${CARRIES_START}
+  const mark = commit ? `\n<!-- factory: carried ${commit} ${all} -->` : '';
+  return `${CARRIES_START}${mark}
 ### Carries
 
 ${said}
@@ -365,6 +372,15 @@ export function carriesIn(body: string | null | undefined): string | undefined {
   const end = body?.indexOf(CARRIES_END, start) ?? -1;
   if (!body || start === -1 || end === -1) return undefined;
   return body.slice(start, end + CARRIES_END.length);
+}
+
+/**
+ * What the line last said a deploy pull request carries, by its body: the commit it said it of, and how many of its
+ * work items, or undefined where it has said nothing the App marked.
+ */
+export function lineCarries(body: string | null | undefined): { commit: string; count: number } | undefined {
+  const [, commit, count] = CARRIED_MARK.exec(carriesIn(body) ?? '') ?? [];
+  return commit && count ? { commit, count: Number(count) } : undefined;
 }
 
 /** A body with its Carries section replaced by `section`, or with it added at the end where it has none. */
@@ -630,6 +646,13 @@ interface Dependencies {
    * yet written is recorded as it is when its head is already the commit the watch would write (`own-commit.ts`).
    */
   heads?: WatchedHeads;
+  /**
+   * For a deploy whose pull request the worker adds only when it carries only the App's moves (the app's): whether a
+   * deploy of `pinned...commit` does (`carriesOther`, deploy-queue.ts). Given, the watch writes its commit again over
+   * another head only for such a deploy, as known from its open proposal; any other it leaves to the line, which may
+   * have queued that head.
+   */
+  onlyMoves?: (pinned: string, commit: string) => Promise<boolean>;
   /** What the watch reads of git's trees to know a head it did not write as its own: git's trees by default. */
   source?: PinSource;
 }
@@ -717,7 +740,7 @@ export async function newerBuild(
  * A comparison of two commits never changes, and once listed is not read again, so it is read, not polled: its
  * entries would only push the polls' own out of their cache.
  */
-async function range(github: GitHub, repo: string, pinned: string, commit: string) {
+export async function range(github: GitHub, repo: string, pinned: string, commit: string) {
   const path = (page: number) => `/repos/${repo}/compare/${pinned}...${commit}?per_page=100&page=${page}`;
   const first = await github.read(repo, path(1), COMPARED);
   const pages = [first];
@@ -1079,6 +1102,16 @@ export function deployWatch(deps: Dependencies, target: DeployTarget): Watch {
     log.info({ repo, number: existing.number, commit }, 'wrote the deploy pull request’s own builds again on main');
   };
 
+  /**
+   * Whether the watch may write its commit again over a head that is not its own: always, but for a deploy the worker
+   * adds only when it carries only moves (`onlyMoves`), and then only when its open proposal is known to.
+   */
+  const ours = async (): Promise<boolean> => {
+    if (!deps.onlyMoves) return true;
+    const open = proposals.get(repo, target.branch);
+    return open?.pinned ? deps.onlyMoves(open.pinned, open.commit) : false;
+  };
+
   return async () => {
     // One head of main for the whole pass: the pin files, the commits and the branch all come from it.
     const { body: main } = await github.poll(repo, `/repos/${repo}/git/ref/heads/main`, HEAD);
@@ -1113,7 +1146,7 @@ export function deployWatch(deps: Dependencies, target: DeployTarget): Watch {
     // Its branch at any commit but the one it wrote (moved by anyone, or not yet written by this worker): written again,
     // even where the pull request stays as it is below, so the queue never waits on a record a restart lost; unless,
     // not yet written by this worker, it is already the commit the watch would write (`keeps`).
-    let moved = heads !== undefined && (await branchHead()) !== heads.get(repo, target.branch);
+    let moved = heads !== undefined && (await branchHead()) !== heads.get(repo, target.branch) && (await ours());
     if (states.includes('waiting')) return moved ? keepAsIs(head, commits, files) : undefined;
     const ready = found.filter((_, i) => states[i] === 'signed');
     const refused = found.filter((_, i) => states[i] === 'refused');

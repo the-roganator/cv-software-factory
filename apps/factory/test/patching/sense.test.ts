@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { type InboxSignal, MOVE_LANES } from '@software-factory/events';
+import { MOVE_LANES } from '@software-factory/events';
 import { publicView } from '@software-factory/events/public';
 import { MOST_MOVES, MOST_PINS, MOST_PULLS, MOST_ROWS, PAYLOADS } from '@software-factory/events/schemas';
 import { connect, DiskArtifacts, EventWriter } from '@software-factory/store';
@@ -7,9 +7,8 @@ import { listenLocal } from '@software-factory/testing';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type Database, freshDatabase } from '../../../../packages/store/test/database.ts';
-import type { Moves, ReadMove } from '../../src/github/scanning.ts';
+import type { Moves, ReadMove, ReadWaiting } from '../../src/github/scanning.ts';
 import { GitHubWorker, GitHubWorkerError } from '../../src/github/worker-client.ts';
-import { inbox } from '../../src/outbox.ts';
 import { dayOf, type PatchPull, sameDay } from '../../src/patching/day.ts';
 import { runningContainers } from '../../src/patching/running.ts';
 import { SETTLED_MS, SETTLING_MS, waitAfter } from '../../src/patching/schedule.ts';
@@ -68,6 +67,8 @@ function senses(change: Partial<Senses> = {}, pods: unknown[] = agreeing()): Sen
 }
 
 const READ = '2026-11-11T05:30:00.000Z';
+/** No finding at any rating, in the event's words. */
+const NONE = { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 };
 
 const sense = (s: Senses, sql = database.patching, at = READ) =>
   new PatchingSense({
@@ -100,10 +101,14 @@ describe('the dependency sense', () => {
       [FACTORY, 2, 4, []],
       [APP, 0, 1, []],
     ]);
-    // The scan's own counts, copied as the read gives them.
+    // The scan's own counts, copied as the read gives them, its open findings by severity in the event's words.
+    const counted = (moves: Moves) => {
+      const { open: _, routine: __, ...rest } = moves.file?.totals ?? ({} as NonNullable<Moves['file']>['totals']);
+      return { ...rest, open: NONE };
+    };
     expect(payload.repositories.map((r) => r.totals)).toEqual([
-      { ...factoryMoves().file?.totals, ...FACTORY_COUNTS },
-      { ...appMoves().file?.totals, ...APP_COUNTS },
+      { ...counted(factoryMoves()), ...FACTORY_COUNTS },
+      { ...counted(appMoves()), ...APP_COUNTS },
     ]);
     expect(payload.repositories[0]?.totals).toMatchObject({ noFix: 412, dueWithinDay: 2, newHighWithoutFix: 5 });
     expect(payload.compared).toBe(true);
@@ -137,17 +142,8 @@ describe('the dependency sense', () => {
         from: '8.2.1',
         why: 'no-better',
         clears: { critical: 0, high: 1, medium: 0, low: 0, unknown: 0 },
+        leaves: NONE,
         deadline: '2026-11-25T04:57:00Z',
-      },
-      {
-        name: 'docker.io/example/queue',
-        pins: [{ file: 'deploy/base/queue/deployment.yaml', line: 9 }],
-        from: '7.4.0',
-        why: 'content',
-        to: `image 7.4.1@${digest(12)}`,
-        until: '2026-11-12T04:57:00Z',
-        clears: { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 },
-        routine: true,
       },
     ]);
     expect(factory?.pulls).toEqual(factoryPulls().pulls);
@@ -245,7 +241,7 @@ describe('the dependency sense', () => {
     expect(await days()).toHaveLength(2);
   });
 
-  it('copies every open finding by severity where the scan counted it, and leaves it out where it did not', async () => {
+  it('copies every open finding by severity the scan counted', async () => {
     const moves = factoryMoves();
     const open = { CRITICAL: 2, HIGH: 1363, MEDIUM: 3321, LOW: 2727, UNKNOWN: 0 };
     const counted = { ...moves, file: moves.file && { ...moves.file, totals: { ...moves.file.totals, open } } };
@@ -259,7 +255,7 @@ describe('the dependency sense', () => {
       low: 2727,
       unknown: 0,
     });
-    expect(payload.repositories[1]?.totals).not.toHaveProperty('open');
+    expect(payload.repositories[1]?.totals?.open).toEqual(NONE);
   });
 
   it('appends nothing when nothing changed, a pod made again and a scale included', async () => {
@@ -786,6 +782,36 @@ describe('the day, made from the reads', () => {
     expect(sameDay(day, dayOf(read(), 0, [], at))).toBe(false);
   });
 
+  it('holds a lockfile’s pin that waits for Martin, marked, and leaves it out of the public view', () => {
+    const moves = factoryMoves();
+    const [image] = moves.waiting as [ReadWaiting];
+    const lockfile: ReadWaiting = {
+      ...image,
+      index: 2,
+      name: 'a package in `pnpm-lock.yaml`',
+      pins: [{ file: 'pnpm-lock.yaml', line: 1 }],
+      from: '',
+      lockfile: true,
+      mark: 'lockfile-mark',
+      withheld: {
+        package: 'example-parser',
+        from: '1.2.0',
+        to: '1.2.1',
+        pins: [{ file: 'pnpm-lock.yaml', line: 120 }],
+      },
+    };
+    const day = dayOf(read({ ...moves, waiting: [image, lockfile] }), 0, [], at);
+    const parsed = PAYLOADS['patching.read'].parse(day).repositories.find((each) => each.repository === FACTORY);
+    expect(parsed?.waiting.map((wait) => wait.lockfile)).toEqual([undefined, true]);
+    const view = publicView('patching.read', {
+      summary: 's',
+      payload: PAYLOADS['patching.read'].parse(day),
+      artifacts: [],
+    });
+    const shown = view.payload.repositories.find((each) => each.repository === FACTORY);
+    expect(shown?.waiting.map((wait) => wait.name)).toEqual([image.name]);
+  });
+
   it('is the same day whatever copies of a row run: a Deployment scaled appends nothing', () => {
     const row = (pod: string) =>
       ({
@@ -891,132 +917,5 @@ describe('the day, made from the reads', () => {
     const b = dayOf(read(), 0, rows('z'), at);
     expect(sameDay(b, a)).toBe(true);
     expect(a.rows).toHaveLength(MOST_ROWS);
-  });
-});
-
-describe("the sense's sends to triage", () => {
-  const line: ReadMove = {
-    index: 1,
-    repository: APP,
-    name: 'a package in `pnpm-lock.yaml`',
-    pins: [{ file: 'pnpm-lock.yaml', line: 0 }],
-    from: '',
-    to: '',
-    major: false,
-    clears: { CRITICAL: 0, HIGH: 1, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
-    leaves: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
-    newToday: 1,
-    lane: 'line',
-    lockfile: true,
-    withheld: {
-      package: 'left-pad',
-      from: '1.2.3',
-      to: 'version 1.2.4',
-      pins: [{ file: 'pnpm-lock.yaml', line: 812 }],
-    },
-    findings: [
-      {
-        advisory: 'CVE-2026-1001',
-        severity: 'HIGH',
-        type: 'pnpm',
-        package: 'left-pad',
-        installed: '1.2.3',
-        file: 'pnpm-lock.yaml',
-        line: 812,
-        fix: 'version 1.2.4',
-        firstSeen: '2026-11-10T04:59:00Z',
-      },
-    ],
-    days: 3,
-  };
-  const withLine = senses({
-    moves: async (repo) => (repo === FACTORY ? factoryMoves() : { ...appMoves(), moves: [line] }),
-  });
-  const sending = (sql = database.patching) =>
-    new PatchingSense({
-      sql,
-      events: new EventWriter(sql, { kind: 'real', artifacts: new DiskArtifacts('/nonexistent') }),
-      outbox: inbox(sql, 'dependency'),
-      senses: withLine,
-      repositories: [FACTORY, APP],
-      log,
-    });
-  const signals = () =>
-    database.owner<{ sense: string; fingerprint: string }[]>`select sense, fingerprint from inbox order by received_at`;
-
-  it('sends the app’s move for the line as its own role, and a restart sends it again under the same id, kept once', async () => {
-    expect((await sending().pass()).pass).toBe('appended');
-    expect(await signals()).toEqual([{ sense: 'dependency', fingerprint: 'move npm left-pad' }]);
-    // Restarted, as every deploy restarts it: the day is unchanged and the send the same.
-    expect((await sending().pass()).pass).toBe('unchanged');
-    expect(await signals()).toHaveLength(1);
-  });
-
-  it('sends the moves from a pass that waits for a row to settle, and appends nothing', async () => {
-    expect((await sending().pass()).pass).toBe('appended');
-    await database.owner`delete from inbox`;
-    const behind = pod('factory', 'line-7d9f-abcde', [
-      {
-        name: 'line',
-        image: `ghcr.io/the-roganator/cv-software-factory/factory@${digest(12)}`,
-        imageID: `ghcr.io/the-roganator/cv-software-factory/factory@${digest(12)}`,
-      },
-    ]);
-    const waiting = new PatchingSense({
-      sql: database.patching,
-      events: new EventWriter(database.patching, { kind: 'real', artifacts: new DiskArtifacts('/nonexistent') }),
-      outbox: inbox(database.patching, 'dependency'),
-      senses: { ...withLine, running: () => runningContainers(kube([behind, ...agreeing().slice(1)])) },
-      repositories: [FACTORY, APP],
-      log,
-    });
-    expect((await waiting.pass()).pass).toBe('settling');
-    expect(await signals()).toEqual([{ sense: 'dependency', fingerprint: 'move npm left-pad' }]);
-    expect(await days()).toHaveLength(1);
-  });
-
-  it('may send only its own sense’s signals, and read none', async () => {
-    const probe: InboxSignal = {
-      sense: 'probe',
-      check: 'pages load',
-      route: '/',
-      version: 'v0.9.4',
-      symptom: 'server-error',
-      observedAt: '2026-11-11T05:30:00Z',
-      artifacts: [],
-    };
-    await expect(inbox(database.patching, 'probe').send(probe)).rejects.toThrow(/row-level security/);
-    await expect(database.patching`select 1 from inbox`).rejects.toThrow(/permission denied/);
-  });
-
-  it('takes a send the store refused the connection to again shortly, the day appended', async () => {
-    const refusing = new PatchingSense({
-      sql: database.patching,
-      events: new EventWriter(database.patching, { kind: 'real', artifacts: new DiskArtifacts('/nonexistent') }),
-      outbox: {
-        send: async () => Promise.reject(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' })),
-      },
-      senses: withLine,
-      repositories: [FACTORY, APP],
-      log,
-    });
-    expect(await refusing.pass()).toMatchObject({ pass: 'refused' });
-    expect(await days()).toHaveLength(1);
-  });
-
-  it('fails the pass, the day appended, when a send is refused, and sends again at the next', async () => {
-    const refusing = new PatchingSense({
-      sql: database.patching,
-      events: new EventWriter(database.patching, { kind: 'real', artifacts: new DiskArtifacts('/nonexistent') }),
-      outbox: { send: async () => Promise.reject(new Error('the inbox is closed')) },
-      senses: withLine,
-      repositories: [FACTORY, APP],
-      log,
-    });
-    const result = await refusing.pass();
-    expect(result).toEqual({ pass: 'failed', failed: [`a move of ${APP} to triage: the inbox is closed`] });
-    expect(await days()).toHaveLength(1);
-    expect((await sending().pass()).pass).toBe('unchanged');
-    expect(await signals()).toHaveLength(1);
   });
 });

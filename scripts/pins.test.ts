@@ -14,12 +14,13 @@ import {
   reasonOf,
   refusedOf,
   sealMade,
+  TOOLCHAIN_FILES,
 } from '../apps/factory/src/github/made.ts';
 import type { ReadMove } from '../apps/factory/src/github/scanning.ts';
 import { APP_REPOSITORY, FACTORY_REPOSITORY } from '../apps/factory/src/repositories.ts';
 import { newKey, readKey } from '../apps/factory/src/vulnerabilities/state.ts';
 import { PinsRefused } from '../apps/runner/src/pins.ts';
-import { groupsOf, makeGroup } from './pins.ts';
+import { groupsOf, makeDay, makeGroup } from './pins.ts';
 
 const LOCK = (a: string, b: string) =>
   `lockfileVersion: '9.0'\n\npackages:\n\n  example-a@${a}:\n    resolution: {integrity: sha512-a}\n\n  example-b@${b}:\n    resolution: {integrity: sha512-b}\n`;
@@ -51,7 +52,6 @@ const npm = (index: number, name: string, from: string, to: string, lane: ReadMo
   lockfile: true,
   withheld: { package: name, from, to: `version ${to}`, pins: [{ file: 'pnpm-lock.yaml', line: 5 }] },
   findings: [],
-  days: 7,
 });
 
 describe('the scan’s making of the moves the pin step makes', () => {
@@ -77,7 +77,7 @@ describe('the scan’s making of the moves the pin step makes', () => {
       from: 'v1.65.0-noble',
       to: `image v1.65.1-noble@sha256:${'1'.repeat(64)}`,
     };
-    // Node's image brings the Node it runs, which the step moves wherever it is pinned: mise's group, with k3d's.
+    // Node's image brings the Node it runs, which the step moves wherever it is pinned: the toolchain's group.
     const node: ReadMove = {
       ...image,
       index: 6,
@@ -115,23 +115,37 @@ describe('the scan’s making of the moves the pin step makes', () => {
       debian,
       runtime,
     ];
-    const groups = [...groupsOf(moves, FACTORY_REPOSITORY).values()];
-    expect(groups.map((group) => group.map((move) => move.index))).toEqual([
-      [1, 2, 5],
-      [4, 6, 7, 8],
+    const groups = [...groupsOf(moves).values()];
+    // The lockfile's, Playwright's, mise's tools' and Node's are the toolchain's one group: no file is in two.
+    expect(groups.map((group) => group.map((move) => move.index))).toEqual([[1, 2, 4, 5, 6, 7, 8]]);
+    // The app's are grouped as the factory's are.
+    const app = moves.map((move) => ({ ...move, repository: APP_REPOSITORY }));
+    expect([...groupsOf(app).values()].map((group) => group.map((move) => move.index))).toEqual([
+      [1, 2, 4, 5, 6, 7, 8],
     ]);
-    // The app's are its line's, and only those its pin step makes: a lockfile's, or an image's that brings a pin,
-    // grouped by their pins, as its line makes each by its ticket.
-    const app = moves.map((move) => ({ ...move, repository: APP_REPOSITORY, lane: 'line' as const }));
-    expect([...groupsOf(app, APP_REPOSITORY).values()].map((group) => group.map((move) => move.index))).toEqual([
-      [1, 2, 5],
-      [6],
-      [7],
-      [8],
-    ]);
-    expect(groupsOf(moves, APP_REPOSITORY).size).toBe(0);
     // An issue's lane is not the watch's.
-    expect(groupsOf([npm(1, 'example-a', '1.0.0', '1.0.1', 'issue')], FACTORY_REPOSITORY).size).toBe(0);
+    expect(groupsOf([npm(1, 'example-a', '1.0.0', '1.0.1', 'issue')]).size).toBe(0);
+  });
+
+  it('makes a package found only in an image of ours with the day’s lockfile moves, by the lockfile', async () => {
+    const kustomization = 'deploy/overlays/local/image/kustomization.yaml';
+    const inImage = (move: ReadMove): ReadMove => ({ ...move, pins: [{ file: kustomization, line: 0 }] });
+    const app = [npm(1, 'example-a', '1.0.0', '1.0.1'), inImage(npm(2, 'example-b', '2.0.0', '2.0.3'))].map((move) => ({
+      ...move,
+      repository: APP_REPOSITORY,
+    }));
+    const groups = [...groupsOf(app).values()];
+    expect(groups.map((group) => group.map((move) => move.index))).toEqual([[1, 2]]);
+    // Alone it is still the toolchain's group, and what pnpm writes there is its own, not a stray.
+    const dir = checkout({ 'pnpm-lock.yaml': LOCK('1.0.0', '2.0.0') });
+    const group = await makeGroup(
+      dir,
+      [app[1] as ReadMove],
+      mkdtempSync(join(tmpdir(), 'scan-pins-work-')),
+      async () => new Map([['pnpm-lock.yaml', LOCK('1.0.0', '2.0.3')]]),
+      Date.parse('2026-11-20T05:00:00Z'),
+    );
+    expect([group.files, group.moves]).toEqual([['mise.lock', 'mise.toml', 'pnpm-lock.yaml'], [2]]);
   });
 
   it('seals nothing of a group whose step wrote a file its moves do not', async () => {
@@ -174,7 +188,7 @@ describe('the scan’s making of the moves the pin step makes', () => {
       Date.parse('2026-11-20T05:00:00Z'),
     );
     expect(group).toEqual({
-      files: ['pnpm-lock.yaml'],
+      files: TOOLCHAIN_FILES,
       major: false,
       moves: [1],
       // With the kind the step said of it, which no reader takes from the words.
@@ -188,7 +202,7 @@ describe('the scan’s making of the moves the pin step makes', () => {
     });
   });
 
-  it('makes a file’s routine updates in a group of their own, on the commit scanned, as the pin watch keeps them apart', async () => {
+  it('makes a file’s fixes alone, its routine updates on a day it has none, and what waits for Martin apart', async () => {
     const NONE = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
     const behind = (index: number, name: string, from: string, to: string, major = false): ReadMove => ({
       ...npm(index, name, from, to),
@@ -201,23 +215,21 @@ describe('the scan’s making of the moves the pin step makes', () => {
       behind(3, 'example-c', '3.0.0', '3.1.0'),
       behind(4, 'example-d', '4.0.0', '5.0.0', true),
     ];
-    const groups = [...groupsOf(moves, FACTORY_REPOSITORY).values()];
-    // The fix alone, the routine updates together, and the routine major apart again.
-    expect(groups.map((group) => group.map((move) => move.index))).toEqual([[1], [2, 3], [4]]);
-    // The app's line makes each of its moves alone, and the scan's step makes them for it by the same groups.
-    const app = moves.map((move) => ({ ...move, repository: APP_REPOSITORY, lane: 'line' as const }));
-    expect([...groupsOf(app, APP_REPOSITORY).values()].map((group) => group.map((move) => move.index))).toEqual([
-      [1],
-      [2, 3],
-      [4],
-    ]);
+    const indices = (day: readonly ReadMove[]) =>
+      [...groupsOf(day).values()].map((group) => group.map((move) => move.index));
+    // The fix alone, the routine updates left for a day with no fix, and the routine major apart.
+    expect(indices(moves)).toEqual([[1], [4]]);
+    // The next day, the fix merged: the routine updates together.
+    expect(indices(moves.slice(1))).toEqual([[2, 3], [4]]);
+    // The app's are chosen and grouped the same.
+    expect(indices(moves.map((move) => ({ ...move, repository: APP_REPOSITORY })))).toEqual([[1], [4]]);
 
     const dir = checkout({ 'pnpm-lock.yaml': LOCK('1.0.0', '2.0.0') });
     const made = [];
-    for (const group of groups.slice(0, 2))
+    for (const group of [[moves[0] as ReadMove], moves.slice(1, 3)])
       made.push(
         await makeGroup(dir, group, mkdtempSync(join(tmpdir(), 'scan-pins-work-')), async (checkoutDir, steps) => {
-          // Each group on the commit scanned: neither is made on what the other wrote.
+          // Each group on the commit scanned.
           expect(execFileSync('git', ['-C', checkoutDir, 'status', '--porcelain'], { encoding: 'utf8' })).toBe('');
           const names = steps.map((step) => step.name);
           return new Map([
@@ -228,11 +240,42 @@ describe('the scan’s making of the moves the pin step makes', () => {
           ]);
         }),
       );
-    expect(made[0]).toMatchObject({ files: ['pnpm-lock.yaml'], major: false, moves: [1] });
-    expect(made[0]).not.toHaveProperty('routine');
+    expect(made[0]).toMatchObject({ files: TOOLCHAIN_FILES, major: false, moves: [1] });
     expect(made[0]?.changed).toEqual([{ path: 'pnpm-lock.yaml', text: LOCK('1.0.1', '2.0.0') }]);
-    expect(made[1]).toMatchObject({ files: ['pnpm-lock.yaml'], major: false, routine: true, moves: [2, 3] });
+    expect(made[1]).toMatchObject({ files: TOOLCHAIN_FILES, major: false, moves: [2, 3] });
     expect(made[1]?.changed).toEqual([{ path: 'pnpm-lock.yaml', text: LOCK('1.0.0', '2.0.3') }]);
+  });
+
+  it('makes a file’s routine updates the day the step refuses its every fix, and keeps the refusals', async () => {
+    const NONE = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
+    const behind = (index: number, name: string): ReadMove => ({ ...npm(index, name, '2.0.0', '2.0.3'), clears: NONE });
+    const moves = [
+      npm(1, 'example-a', '1.0.0', '1.0.1'),
+      npm(2, 'example-c', '3.0.0', '3.0.1'),
+      behind(3, 'example-b'),
+    ];
+    const asked: number[][] = [];
+    const make = (refuse: ReadonlySet<number>) => async (group: ReadMove[]) => {
+      asked.push(group.map((move) => move.index));
+      const indexes = group.map((move) => move.index);
+      return {
+        files: [...TOOLCHAIN_FILES],
+        major: false,
+        moves: indexes.filter((index) => !refuse.has(index)),
+        refused: indexes.filter((index) => refuse.has(index)).map((index) => refusedOf(index, 'refused')),
+        changed: [],
+        steps: [],
+      };
+    };
+    // Both fixes refused: the routine update is made on its own, and the group keeps both refusals.
+    const day = await makeDay(moves, make(new Set([1, 2])));
+    expect(asked).toEqual([[1, 2], [3]]);
+    expect(day.map((group) => [group.moves, group.refused.map((r) => r.move)])).toEqual([[[3], [1, 2]]]);
+    // One fix made: the routine update waits for a day with none.
+    asked.length = 0;
+    const one = await makeDay(moves, make(new Set([1])));
+    expect(asked).toEqual([[1, 2]]);
+    expect(one.map((group) => group.moves)).toEqual([[2]]);
   });
 
   it('seals no reason its reader refuses: whatever the step says of a refusal is one line, cut to the most', async () => {
@@ -327,7 +370,7 @@ describe('the scan’s making of the moves the pin step makes', () => {
 
   it('makes the app’s on its checkout held to the registry, as its line and the gate do (S2-M1)', async () => {
     const dir = checkout({ 'pnpm-lock.yaml': LOCK('1.0.0', '2.0.0') });
-    const move = { ...npm(1, 'example-a', '1.0.0', '1.0.1', 'line'), repository: APP_REPOSITORY };
+    const move = { ...npm(1, 'example-a', '1.0.0', '1.0.1'), repository: APP_REPOSITORY };
     let workspace: boolean | undefined;
     await makeGroup(dir, [move], mkdtempSync(join(tmpdir(), 'scan-pins-work-')), async (_, __, derivation) => {
       workspace = derivation.workspace;
@@ -378,13 +421,6 @@ describe('the scan’s making of the moves the pin step makes', () => {
       key,
     );
     expect(() => openMade(wrong, key, FACTORY_REPOSITORY, '7')).toThrow(/a registry's answer that is not one/);
-    // A group of routine updates says so, with a yes or a no and nothing else.
-    const routine = { ...(made.groups[0] as Made['groups'][number]), routine: true };
-    expect(openMade(sealMade({ ...made, groups: [routine] }, key), key, FACTORY_REPOSITORY, '7').groups[0]).toEqual(
-      routine,
-    );
-    const unsure = sealMade({ ...made, groups: [{ ...routine, routine: 'yes' as unknown as boolean }] }, key);
-    expect(() => openMade(unsure, key, FACTORY_REPOSITORY, '7')).toThrow(/do not say whether group 1 is routine/);
     // One made before the answers were kept still opens.
     const { asked: _, ...older } = made.groups[0] as Made['groups'][number];
     expect(openMade(sealMade({ ...made, groups: [older] }, key), key, FACTORY_REPOSITORY, '7').groups[0]).toEqual(

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { type Actions, LiveActions } from '../../src/github/actions.ts';
 import { WatchedHeads } from '../../src/github/branches.ts';
 import { headWait, type QueuePull } from '../../src/github/deploy-queue.ts';
-import { DEPLOYS, type DeployProposals, type DeployTarget, deployWatch, type Pin } from '../../src/github/deploys.ts';
+import { DEPLOYS, DeployProposals, type DeployTarget, deployWatch, type Pin } from '../../src/github/deploys.ts';
 import { APP_USER } from '../../src/github/issues.ts';
 import type { Registry } from '../../src/github/registry.ts';
 import { type Signatures, type Signer, UnsignedError } from '../../src/github/signatures.ts';
@@ -397,6 +397,41 @@ describe('the deploy watch’s record, after a restart', () => {
     expect(heads.get(FACTORY.repo, 'deploy/local')).toBe(gh.branches.get('deploy/local'));
     expect(headWait(heads, FACTORY.repo, queuePull(gh), 'not-a-deploy')).toBeUndefined();
     expect(gh.pulls[0]?.title).toBe(TITLE);
+  });
+
+  it('leaves a deploy that carries anything but the App’s moves to the line: no new head over one it may have queued', async () => {
+    for (const only of [false, true]) {
+      const gh = github(FACTORY, { pulls: [open()] });
+      const heads = new WatchedHeads();
+      // The open proposal, as the watch keeps it for a deploy of one pin file such as the app's.
+      const proposals = new DeployProposals();
+      proposals.set(FACTORY, { number: 69, commit: commit('b'), pinned: commit('a'), digests: [] });
+      const asked: [string, string][] = [];
+      const pass = deployWatch(
+        {
+          github: gh.github,
+          registry: ghcr(commit('a'), true),
+          signatures: signatures([], [digest('5')]).check,
+          actions: new LiveActions(gh.github),
+          heads,
+          proposals,
+          onlyMoves: async (pinned, built) => {
+            asked.push([pinned, built]);
+            return only;
+          },
+          log: quiet,
+        },
+        FACTORY,
+      );
+      for (let i = 0; i < 3; i++) await pass();
+      const writes = steps(gh.sent).filter((x) => x.startsWith('PATCH git/refs/heads/deploy/local'));
+      expect(asked[0], String(only)).toEqual([commit('a'), commit('b')]);
+      // Only moves: written again as the factory's is, and recorded. Anything else: the line's head stays as it is.
+      expect(writes, String(only)).toHaveLength(only ? 1 : 0);
+      expect(gh.branches.get('deploy/local'), String(only)).toBe(
+        only ? heads.get(FACTORY.repo, 'deploy/local') : commit('f'),
+      );
+    }
   });
 
   it('records nothing, and says why once, when the open deploy pull request’s own build is not signed by its pipeline', async () => {

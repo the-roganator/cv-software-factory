@@ -1,0 +1,17 @@
+Fault: a release waits three days, not seven, so a tool's Critical moves to a release under seven days old.
+Tests: 39
+Catches: 39
+
+diff --git a/policy/vulnerabilities.ts b/policy/vulnerabilities.ts
+index eea67fd..d440b82 100644
+--- a/policy/vulnerabilities.ts
++++ b/policy/vulnerabilities.ts
+@@ -78,7 +78,7 @@ export const EXCEPTIONS: Exception[] = KERNEL_HEADERS.repositories.flatMap((repo
+  * worst, and seven covers those. A finding changes a move's urgency, never its wait. pnpm's `minimumReleaseAge` and
+  * mise's `minimum_release_age` say the same in each repository.
+  */
+-export const waitDays = 7;
++export const waitDays = 3;
+ 
+ /** A day, `YYYY-MM-DD`, as a count of days, or undefined for anything else. */
+ function day(text: string) {

@@ -12,14 +12,7 @@ import type {
   Screenshot,
   Stage,
 } from '@software-factory/events';
-import {
-  clearedOnWords,
-  SENSES,
-  STAGES,
-  sameVersion,
-  ticketSeverity,
-  WORDS_LEAVE_HELD,
-} from '@software-factory/events';
+import { clearedOnWords, SENSES, STAGES, sameVersion, WORDS_LEAVE_HELD } from '@software-factory/events';
 import { shortVersion } from '../format.ts';
 import { ATTACK_RULES, type AttackState, citedElsewhere, isFinish, isLaunch, unconfirmed } from './attacks.ts';
 import { flagWaits } from './flags.ts';
@@ -146,7 +139,7 @@ export interface ItemState {
   /** A release still on its canary, at this share of traffic. */
   canary: { version: string; weight: number } | undefined;
   captures: Capture[];
-  /** The first signal's evidence, and the verification's: a sense's, or a move's scan of the release (its counts). */
+  /** The first signal's evidence, and the verification's. */
   evidence: { signal: Evidence | undefined; verified: PayloadOf<'verification.finished'>['evidence'] };
   spend: number;
   /**
@@ -451,10 +444,6 @@ export function foldItem(events: readonly PublicEvent[]): ItemState | undefined 
   let rebuilding = false;
   /** Whether the change has merged since the work item last went back to Plan: a release before it carries nothing. */
   let merged = false;
-  // The move's name as its issue disclosed it, which the events after it are read with.
-  let disclosed: string | undefined;
-  // The target its issue last named, as the line's `fold` keeps it.
-  let issueTo: string | undefined;
   for (const event of events) {
     // A look of a canary's background analysis lands every minute and changes nothing of the work item's: its time is
     // not the work item's latest.
@@ -598,44 +587,11 @@ export function foldItem(events: readonly PublicEvent[]): ItemState | undefined 
         state.latest.plan = event;
         state.queued = true;
         break;
-      // Its issue opened: for a move, the disclosure. The move's name, and its versions where the issue gave them, are
-      // read from here on, in place of the withheld words of the events before it.
       case 'issue.opened': {
-        const { repository, number, move } = event.payload;
+        const { repository, number } = event.payload;
         state.issue = { repository, number };
-        // Written again for another target while a pull request is open: the wait for the merge was the older
-        // target's, and ends as the line reads it, while Build starts afresh on the pull request. A record that named
-        // no target named none the pull request is known to have.
-        if (
-          state.pullRequest !== undefined &&
-          !merged &&
-          move?.to !== undefined &&
-          move.to !== issueTo &&
-          state.hold?.cause === 'merge'
-        ) {
-          state.hold = undefined;
-        }
-        issueTo = move?.to;
-        if (!move) break;
-        if (state.dependency) {
-          const { from = state.dependency.from, to = state.dependency.to } = move;
-          state.dependency = { ...state.dependency, name: move.name, from, to };
-        }
-        if (state.ticket && 'ecosystem' in state.ticket.fingerprint) {
-          state.ticket = { ...state.ticket, fingerprint: { ...state.ticket.fingerprint, name: move.name } };
-        }
-        disclosed = move.name;
-        if (state.reopened?.move)
-          state.reopened = { ...state.reopened, move: { ...state.reopened.move, name: move.name } };
         break;
       }
-      case 'ticket.rated':
-        // Triage raised the ticket's severity: a move's worst finding is worse. It never lowers it, and it moves the
-        // work item nowhere.
-        if (state.ticket) {
-          state.ticket = { ...state.ticket, severity: ticketSeverity(state.ticket.severity, [event.payload.severity]) };
-        }
-        break;
       case 'defect.injected':
         state.versions.from = event.payload.version;
         state.versions.live = true;
@@ -842,11 +798,7 @@ export function foldItem(events: readonly PublicEvent[]): ItemState | undefined 
         state.releaseStopped = false;
         state.versions = { from: undefined, to: undefined, rolledBack: false, stopped: undefined, live: false };
         state.evidence.verified = undefined;
-        state.reopened = {
-          ...event.payload,
-          ...(event.payload.move && disclosed && { move: { ...event.payload.move, name: disclosed } }),
-          at: time,
-        };
+        state.reopened = { ...event.payload, at: time };
         break;
     }
     if (event.type === 'judgement.made') {

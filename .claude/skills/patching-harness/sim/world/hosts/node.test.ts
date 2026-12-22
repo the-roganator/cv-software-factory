@@ -114,7 +114,9 @@ describe('nodejs.org', () => {
   it("is read by the pin step's moveNode: a release out its days moves mise.toml and mise.lock", async () => {
     const { w } = world();
     const dir = checkout('24.24.0');
-    await moveNode(dir, { ecosystem: 'node', name: 'node', from: '24.24.0', to: '24.25.0', days: 3 }, route(w), START);
+    // Judged as of a scan five days on, when 24.25.0 has waited its seven.
+    const later = START + 5 * DAY;
+    await moveNode(dir, { ecosystem: 'node', name: 'node', from: '24.24.0', to: '24.25.0' }, route(w), later);
     expect(readFileSync(join(dir, 'mise.toml'), 'utf-8')).toContain('node = "24.25.0"');
     const lock = readFileSync(join(dir, 'mise.lock'), 'utf-8');
     const sums = shasums(await (await fetchVia(w)('https://nodejs.org/dist/v24.25.0/SHASUMS256.txt')).text());
@@ -126,14 +128,14 @@ describe('nodejs.org', () => {
     const { w } = world();
     const young = moveNode(
       checkout('24.24.0'),
-      { ecosystem: 'node', name: 'node', from: '24.24.0', to: '24.25.0', days: 7 },
+      { ecosystem: 'node', name: 'node', from: '24.24.0', to: '24.25.0' },
       route(w),
       START,
     );
     await expect(young).rejects.toMatchObject({ kind: 'young' });
     const later = moveNode(
       checkout('24.24.0'),
-      { ecosystem: 'node', name: 'node', from: '24.24.0', to: '24.26.0', days: 1 },
+      { ecosystem: 'node', name: 'node', from: '24.24.0', to: '24.26.0' },
       route(w),
       START,
     );

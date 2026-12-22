@@ -669,6 +669,24 @@ jobs:
             fi
             echo "$file: $ref, signed by $identity"
           done
+      # flagd's FeatureFlag kind is vendored beside it at the version of OpenFeature's operator API that flagd builds
+      # against, which the definition's header names: a move of flagd to a release built against another fails here,
+      # until the definition is vendored again at that version.
+      - name: Check flagd's FeatureFlag definition is the one its release builds against
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          deployment=deploy/base/flagd/flagd.yaml definition=deploy/base/flagd/featureflag-definition.yaml
+          tag=$(grep -oE 'ghcr\.io/open-feature/flagd:v[0-9]+\.[0-9]+\.[0-9]+' "$deployment" | cut -d: -f2 | sort -u)
+          [ "$(wc -w <<< "$tag")" -eq 1 ] || { echo "::error file=$deployment::flagd must be pinned at one v<version>"; exit 1; }
+          builds=$(gh api "repos/open-feature/flagd/contents/flagd/go.mod?ref=flagd/$tag" -H 'Accept: application/vnd.github.raw' |
+            awk '$1 == "github.com/open-feature/open-feature-operator/api" { print $2 }')
+          vendored=$(sed -nE 's|^#.* at api/(v[0-9]+\.[0-9]+\.[0-9]+).*|\1|p' "$definition")
+          if [ -z "$builds" ] || [ "$builds" != "$vendored" ]; then
+            echo "::error file=$definition::flagd $tag builds against the operator's API ${builds:-(none read)}, and this definition is vendored at ${vendored:-(none named)}"
+            exit 1
+          fi
+          echo "flagd $tag builds against the operator's API $builds, the version $definition is vendored at"
       # Reads main's cache of each image's amd64 layers, which build.yml writes, and writes none of its own: a pull
       # request's cache serves only its own runs, and would crowd main's out of the repository's 10 GB.
       - if: env.BUILD == 'true'

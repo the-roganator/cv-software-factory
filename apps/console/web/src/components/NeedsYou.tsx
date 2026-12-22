@@ -548,7 +548,6 @@ function CanaryCard({ need, admin, onOpen }: { need: CanaryNeed; admin: Admin } 
  */
 const PATCH_WORDS: Record<PatchGroup, [one: string, many: string, visitor?: string]> = {
   approve: ['to approve', 'to approve'],
-  bench: ['bench run', 'bench runs'],
   held: ['held by you', 'held by you', 'held by Martin'],
   stuck: ['tried and stopped', 'tried and stopped'],
   hand: ['to do by hand', 'to do by hand'],

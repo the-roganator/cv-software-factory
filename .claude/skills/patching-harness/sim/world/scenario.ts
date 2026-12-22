@@ -116,30 +116,19 @@ export const releasesAnswered = (world: World) => world.clearFaults('api.github.
 const back = (iso: string, days: number) => `${new Date(Date.parse(iso) - days * DAY).toISOString().slice(0, 19)}Z`;
 
 /**
- * The scan's sightings moved back some days (28): each target it saw for a finding (`waits`) and for a routine update
- * (`seen`, `content`), with the day each comes due, as if the scan had first seen it so long before. `which` limits it
- * to targets it holds (as fixes.ts's `targetText` writes one: `image 18.7-alpine3.24@sha256:…`); `findings` moves each finding's
- * own first sighting too, which starts its deadline's clock.
+ * The scan's sightings moved back some days (28): each image digest and chart version it saw (`sighted`), as if it had
+ * first seen it so long before. `which` limits it to some (`sha256:…`, or `chart <name> <version>`); `findings` moves
+ * each finding's own first sighting too, which starts its deadline's clock.
  */
 export function ageSightings(
   state: State,
   days: number,
-  options: { which?: (target: string) => boolean; findings?: boolean } = {},
+  options: { which?: (what: string) => boolean; findings?: boolean } = {},
 ): State {
   const which = options.which ?? (() => true);
   const aged = structuredClone(state);
-  for (const finding of aged.findings) {
-    if (options.findings) finding.seen = back(finding.seen, days);
-    for (const wait of finding.waits ?? [])
-      if (which(wait.target)) {
-        wait.seen = back(wait.seen, days);
-        wait.day = back(wait.day, days);
-      }
-  }
-  for (const routine of aged.routine ?? []) {
-    if (which(routine.to)) routine.seen = back(routine.seen, days);
-    for (const content of routine.content ?? []) if (which(content.target)) content.seen = back(content.seen, days);
-  }
+  if (options.findings) for (const finding of aged.findings) finding.seen = back(finding.seen, days);
+  for (const each of aged.sighted) if (which(each.what)) each.seen = back(each.seen, days);
   return aged;
 }
 

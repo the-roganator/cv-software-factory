@@ -2,32 +2,52 @@ import { describe, expect, it } from 'vitest';
 import { charts } from '../../../src/vulnerabilities/kinds/chart.ts';
 import { comparison } from '../../../src/vulnerabilities/kinds/worth.ts';
 import type { ReadTarget } from '../../../src/vulnerabilities/scan.ts';
-import { ago, chartOf, DAY, digest, finding, imageTarget, NOW, reading, updated, type World } from './reading.ts';
+import type { StateSeen } from '../../../src/vulnerabilities/state.ts';
+import {
+  ago,
+  chartOf,
+  DAY,
+  digest,
+  finding,
+  imageTarget,
+  NOW,
+  reading,
+  sighted,
+  updated,
+  type World,
+} from './reading.ts';
 
 /** A chart (kinds/chart.ts), on its index, its renderings and Trivy's reading of the image each runs. */
 const IMAGE = `quay.io/example/server:2.0.0@${digest('a')}`;
 const TARGET = imageTarget(IMAGE, { kind: 'chart', name: 'example-app', chart: chartOf('1.0.0') });
 const HIGH = finding(IMAGE, 'CVE-2099-1');
-const made = (world: World, targets: ReadTarget[] = [TARGET]) => {
+const made = (world: World, targets: ReadTarget[] = [TARGET], last: StateSeen[] = [], now = NOW) => {
   const read = reading(world);
-  return {
-    ...read,
-    kind: charts({ answers: read.answers, compare: comparison([HIGH], targets, new Set()), targets, now: NOW }),
-  };
+  const seen = sighted(last, now);
+  const compare = comparison([HIGH], targets, new Set());
+  return { ...read, seen, kind: charts({ answers: read.answers, compare, sightings: seen, targets, now }) };
 };
 const versions = (...list: string[]) => list.map((version, index) => ({ version, created: ago(20 - index) }));
+/** The scan's first sight of each version, the days ago given. */
+const seenAgo = (days: number, ...list: string[]) =>
+  list.map((version) => ({ what: `chart example ${version}`, seen: ago(days) }));
 
 describe('a chart', () => {
-  it('is fixed by the newest version on its major that runs the image without the finding', async () => {
-    const { kind, asked } = made({
-      charts: { example: versions('1.0.0', '1.1.0', '1.2.0', '2.0.0') },
-      renders: { 'example@1.2.0': 'quay.io/example/server:2.1.0' },
-      images: { 'quay.io/example/server:2.1.0': {} },
-    });
+  it('is fixed by its target, the newest version on its major that has waited, alone scanned', async () => {
+    const { kind, asked } = made(
+      {
+        charts: { example: versions('1.0.0', '1.1.0', '1.2.0', '2.0.0') },
+        renders: { 'example@1.2.0': 'quay.io/example/server:2.1.0' },
+        images: { 'quay.io/example/server:2.1.0': {} },
+      },
+      [TARGET],
+      seenAgo(8, '1.1.0', '1.2.0', '2.0.0'),
+    );
     expect(await kind.fix(HIGH, TARGET)).toEqual({
       release: {
         target: { kind: 'chart', chart: 'example', version: '1.2.0', major: false },
-        sighted: true,
+        day: Date.parse(ago(8)) - 2 * 3_600_000,
+        major: false,
       },
     });
     expect(asked).toEqual(['chart example', 'render example@1.2.0', 'image quay.io/example/server:2.1.0']);
@@ -49,6 +69,39 @@ describe('a chart', () => {
       renders: { 'example@1.1.0': 'quay.io/example/server:2.1.0' },
       images: { 'quay.io/example/server:2.1.0': { has: ['curl CVE-2099-9'] } },
     });
+    expect(await kind.fix(HIGH, TARGET)).toEqual({ refused: 'the chart example 1.0.0, for quay.io/example/server' });
+  });
+
+  it('refuses its target where its image still has the finding and is worse than the pin’s, and not where it is not', async () => {
+    const world = (has: string[]) =>
+      made(
+        {
+          charts: { example: versions('1.0.0', '1.1.0') },
+          renders: { 'example@1.1.0': 'quay.io/example/server:2.1.0' },
+          images: { 'quay.io/example/server:2.1.0': { has } },
+        },
+        [TARGET],
+        seenAgo(8, '1.1.0'),
+      ).kind;
+    const worse = world(['openssl CVE-2099-1', 'curl CVE-2099-9']);
+    expect(await worse.fix(HIGH, TARGET)).toEqual({ refused: 'the chart example 1.0.0, for quay.io/example/server' });
+    expect(await world(['openssl CVE-2099-1']).fix(HIGH, TARGET)).toBeUndefined();
+  });
+
+  it('refuses its own major’s target worse than the pin, and does not move to the next major that fixes it', async () => {
+    const { kind } = made(
+      {
+        charts: { example: versions('1.0.0', '1.1.0', '2.0.0') },
+        renders: { 'example@1.1.0': 'quay.io/example/server:2.1.0', 'example@2.0.0': 'quay.io/example/server:3.0.0' },
+        images: {
+          'quay.io/example/server:2.1.0': { has: ['openssl CVE-2099-1', 'curl CVE-2099-9'] },
+          'quay.io/example/server:3.0.0': {},
+        },
+      },
+      [TARGET],
+      seenAgo(8, '1.1.0', '2.0.0'),
+    );
+    // The pin waits as no better (rule 5): the next major is its target only once its own major has nothing newer.
     expect(await kind.fix(HIGH, TARGET)).toEqual({ refused: 'the chart example 1.0.0, for quay.io/example/server' });
   });
 
@@ -79,33 +132,15 @@ describe('a chart', () => {
     ]);
   });
 
-  it('spends none of its few versions a major on one misdated: an older fix behind them is still found', async () => {
-    const future = new Date(NOW + 60_000).toISOString();
-    const { kind, asked } = made({
-      charts: {
-        example: [
-          ...versions('1.0.0', '1.1.0', '2.0.0'),
-          ...['1.2.0', '1.3.0', '1.4.0', '1.5.0'].map((version) => ({ version, created: future })),
-        ],
-      },
-      renders: { 'example@1.1.0': 'quay.io/example/server:2.1.0', 'example@2.0.0': 'quay.io/example/server:3.0.0' },
-      images: { 'quay.io/example/server:2.1.0': {}, 'quay.io/example/server:3.0.0': {} },
-    });
-    // On its own major, not the next: the four dated ahead are passed over before any is rendered.
-    expect(await kind.fix(HIGH, TARGET)).toMatchObject({ release: { target: { version: '1.1.0', major: false } } });
-    expect(asked).toEqual(['chart example', 'render example@1.1.0', 'image quay.io/example/server:2.1.0']);
-    expect(kind.warnings()).toHaveLength(4);
-  });
-
-  it('passes over a version that does not render with our values', async () => {
+  it('is fixed by the oldest younger version that clears it, passing over one that does not render', async () => {
     const { kind, said } = made({
       charts: { example: versions('1.0.0', '1.1.0', '1.2.0') },
-      renders: { 'example@1.1.0': 'quay.io/example/server:2.1.0' },
+      renders: { 'example@1.2.0': 'quay.io/example/server:2.1.0' },
       images: { 'quay.io/example/server:2.1.0': {} },
     });
-    expect(await kind.fix(HIGH, TARGET)).toMatchObject({ release: { target: { version: '1.1.0' } } });
+    expect(await kind.fix(HIGH, TARGET)).toMatchObject({ release: { target: { version: '1.2.0' } } });
     expect(said).toHaveLength(1);
-    expect(said[0]).toContain('example 1.2.0 does not render with our values: passed over');
+    expect(said[0]).toContain('example 1.1.0 does not render with our values: passed over');
   });
 
   it('is named by the chart where every Application pins one version, and by its Application where they differ', () => {
@@ -154,15 +189,17 @@ describe('a chart', () => {
 });
 
 describe('a chart that is merely behind', () => {
-  const world = (list: string[], renders: string[] = list): World => ({
+  /** Each version renders with our values, but those given as not rendering. */
+  const world = (list: string[], not: string[] = []): World => ({
     charts: { example: versions(...list) },
-    renders: Object.fromEntries(renders.map((version) => [`example@${version}`, IMAGE])),
+    renders: Object.fromEntries(list.filter((v) => !not.includes(v)).map((v) => [`example@${v}`, 'quay.io/x:1'])),
   });
-  /** The chart's listing on two days, the second a week on with the first day's records. */
+  /** The chart's listing on two days, the second a week on with the first day's sightings. */
   const twice = async (given: World) => {
-    const first = await updated(made(given).kind.updates, [TARGET]);
-    const later = await updated(made(given).kind.updates, [TARGET], { last: first.records, now: NOW + 7 * DAY });
-    return { first, later };
+    const today = made(given);
+    const first = await updated(today.kind.updates, [TARGET]);
+    const week = made(given, [TARGET], today.seen.kept(false), NOW + 7 * DAY);
+    return { first, later: await updated(week.kind.updates, [TARGET], { now: NOW + 7 * DAY }) };
   };
 
   it('waits from the day the scan first saw the version, whatever its index says', async () => {
@@ -173,20 +210,24 @@ describe('a chart that is merely behind', () => {
     ]);
   });
 
-  it('moves to the newest on its major that renders with our values, and passes over one that does not', async () => {
-    const { later } = await twice(world(['1.0.0', '1.1.0', '1.2.0', '2.0.0'], ['1.1.0']));
-    expect(later.behind.map((each) => each.to)).toMatchObject([{ version: '1.1.0', major: false }]);
+  it('moves within its own major first', async () => {
+    const { later } = await twice(world(['1.0.0', '1.1.0', '1.2.0', '2.0.0']));
+    expect(later.behind.map((each) => each.to)).toMatchObject([{ version: '1.2.0', major: false }]);
+    // A newer version on its own major, however young, keeps another major out.
+    const young = made(world(['1.0.0', '1.1.0', '2.0.0']), [TARGET], seenAgo(8, '2.0.0'));
+    expect((await updated(young.kind.updates, [TARGET])).outcomes).toEqual(['waiting']);
   });
 
-  it('moves to the next major only where its own has nothing newer, and not before a major’s days', async () => {
-    const given = world(['1.0.0', '2.0.0', '2.1.0', '3.0.0']);
-    const { first, later } = await twice(given);
-    // A week on is the routine days, not a major's.
-    expect(later.outcomes).toEqual(['waiting']);
-    const fortnight = await updated(made(given).kind.updates, [TARGET], { last: first.records, now: NOW + 14 * DAY });
-    expect(fortnight.behind.map((each) => each.to)).toEqual([
-      { kind: 'chart', chart: 'example', version: '2.1.0', major: true },
+  it('moves to another major only where its own has nothing newer, at the newest that has waited', async () => {
+    const { later } = await twice(world(['1.0.0', '2.0.0', '2.1.0', '3.0.0']));
+    expect(later.behind.map((each) => each.to)).toEqual([
+      { kind: 'chart', chart: 'example', version: '3.0.0', major: true },
     ]);
+  });
+
+  it('waits where its target does not render with our values, and tries no other', async () => {
+    const { later } = await twice(world(['1.0.0', '1.1.0', '1.2.0'], ['1.2.0']));
+    expect([later.behind, later.outcomes]).toEqual([[], ['waiting']]);
   });
 
   it('is current where its index lists nothing newer', async () => {

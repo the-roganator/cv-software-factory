@@ -37,6 +37,9 @@ const registry =
     return new Response(null, { status: 404 });
   };
 
+/** pnpm's settings at the one wait, seven days in minutes. */
+const WAITS_A_WEEK = 'minimumReleaseAge: 10080\n';
+
 describe('pnpm, as of the scan', () => {
   it('reads the checkout’s release age, or pnpm’s day, and refuses one it cannot read', () => {
     expect(pnpmAge('packages:\n  - apps/*\n')).toBe(PNPM_RELEASE_AGE);
@@ -44,16 +47,21 @@ describe('pnpm, as of the scan', () => {
     expect(() => pnpmAge('minimumReleaseAge: a day\n')).toThrow(/is not a number of minutes/);
   });
 
-  it('tells pnpm the scan’s time and a routine update’s days, the same whenever it runs (C-1)', async () => {
+  it('tells pnpm the scan’s time and no age of its own, the same whenever it runs (C-1)', async () => {
     const runs: string[][] = [];
     const pnpm: Pnpm = async (_dir, args) => {
       runs.push(args);
     };
     const judged = Date.parse('2026-11-20T05:00:00Z');
-    const dir = checkout({ 'package.json': '{}\n' });
+    const dir = checkout({ 'package.json': '{}\n', 'pnpm-workspace.yaml': WAITS_A_WEEK });
     await pnpmAsOf(pnpm, judged)(dir, ['update', 'example']);
     expect(runs).toEqual([
-      ['--config.minimum-release-age=10080', '--config.reference-time=2026-11-20T05:00:00.000Z', 'update', 'example'],
+      [
+        '--config.reference-time=2026-11-20T05:00:00.000Z',
+        '--config.minimum-release-age-strict=true',
+        'update',
+        'example',
+      ],
     ]);
   });
 });
@@ -102,6 +110,7 @@ describe('the derivation, made again with the answers the scan had (C-1)', () =>
   const files = {
     'package.json': `${JSON.stringify({ name: 'x', dependencies: { example: '^1.0.0' } })}\n`,
     'pnpm-lock.yaml': lock('1.0.0'),
+    'pnpm-workspace.yaml': WAITS_A_WEEK,
   };
   /** The scan's move of the package, a High's fix, as the worker reads it with the state's key. */
   const read = {
@@ -118,16 +127,12 @@ describe('the derivation, made again with the answers the scan had (C-1)', () =>
     leaves: { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 },
     withheld: { package: 'example', from: '1.0.0', to: 'version 1.0.1', pins: [{ file: 'pnpm-lock.yaml', line: 13 }] },
     findings: [{ advisory: 'GHSA-xxxx-xxxx-xxxx', package: 'example', severity: 'HIGH', type: 'npm' }],
-    days: 3,
   } as unknown as ReadMove;
-  const npm: Get = async (url) =>
-    url === 'https://registry.npmjs.org/example/1.0.1'
-      ? Response.json({ name: 'example', version: '1.0.1' })
-      : new Response('{}', { status: 404 });
+  const npm: Get = async () => new Response('{}', { status: 404 });
 
   it('makes the scan’s command line and the gate’s the same for one move, whenever each runs', async () => {
     const step = stepOf(read, undefined) as Move;
-    expect(step).toEqual({ ecosystem: 'npm', name: 'example', from: '1.0.0', to: '1.0.1', days: 3 });
+    expect(step).toEqual({ ecosystem: 'npm', name: 'example', from: '1.0.0', to: '1.0.1' });
     const judged = Date.parse('2026-12-15T05:00:00.250Z');
     const lines: string[][] = [];
     // The scan's own step, minutes after it judged, and the review gate, hours later: each on its own checkout.
@@ -140,20 +145,20 @@ describe('the derivation, made again with the answers the scan had (C-1)', () =>
     }
     expect(lines[1]).toEqual(lines[0]);
     expect(lines[0]?.filter((arg) => /release-age|reference-time|^update$|example|Infinity/.test(arg))).toEqual([
-      // Seven days as of the scan's time, to the millisecond: no clock of the run's is in it.
-      '--config.minimum-release-age=10080',
+      // The scan's time, to the millisecond: no clock of the run's is in it, and no age but the checkout's own.
       '--config.reference-time=2026-12-15T05:00:00.250Z',
-      // What the lockfile holds, then the fix's own release, on a lane shorter than the seven days.
+      // Strictly: where a range admits no release old enough, pnpm fails rather than take a younger one.
+      '--config.minimum-release-age-strict=true',
+      // What the lockfile holds, and nothing else let in.
       '--config.minimum-release-age-exclude=example@1.0.0',
       '--config.minimum-release-age-exclude=other@2.0.0',
-      '--config.minimum-release-age-exclude=example@1.0.1',
       'update',
-      'example',
+      'example@1.0.1',
       'Infinity',
     ]);
   });
 
-  it('holds a move made with no time given to the same days, as of now', async () => {
+  it('makes a move with no time given as of now', async () => {
     const { pnpm, args } = recording();
     const work = mkdtempSync(join(tmpdir(), 'derive-work-'));
     const before = Date.now();
@@ -162,7 +167,6 @@ describe('the derivation, made again with the answers the scan had (C-1)', () =>
       workspace: true,
       pnpm,
     });
-    expect(args()).toContain('--config.minimum-release-age=10080');
     const at = Date.parse(
       args()
         .find((arg) => arg.startsWith('--config.reference-time='))

@@ -12,14 +12,19 @@ import {
   type DuplicateFacts,
   issueOfMove,
   moveFits,
+  pinBranch,
   pinsFault,
   printOf,
   probeQuery,
+  ridesAfter,
+  ridesSplit,
   saysNotPulled,
+  upToFirstMerge,
   workflowPins,
 } from '../bin/decide.ts';
-import { APP, APP_ACTOR, APP_BOT, REVIEW_APP, type Test } from './catalogue.ts';
-import type { Cluster, Pull, Seen, State, Timeline } from './state.ts';
+import { APP_ACTOR, APP_BOT, REVIEW_APP, type Test } from './catalogue.ts';
+import { HELD_TOUCH } from './deploy-held.ts';
+import { type Cluster, lockfileMove, MARK, type Pull, type Seen, type State, type Timeline } from './state.ts';
 import { appLockfile } from './verdict.ts';
 
 /**
@@ -65,13 +70,19 @@ export interface Observer {
   readonly probeFailed: boolean;
 }
 
-/** The moves a pin pull request carries: the names its description marks (one pull request for a file's moves), or the one its title names. */
+/**
+ * The moves a pin pull request carries: the names its description marks (made.ts's `namedMark`, after the scan's run;
+ * a lockfile's by its mark), or the one its title names.
+ */
 export function pinMoves(p: { title: string; body?: string | null }): string[] {
-  const mark = /<!-- factory: pin-moves ([A-Za-z0-9%._~!*'()-]*) -->/.exec(p.body ?? '')?.[1];
+  const mark = /<!-- factory: pin-moves (?:\d+ )?([A-Za-z0-9%._~!*'()-]*) -->/.exec(p.body ?? '')?.[1];
   if (mark) return JSON.parse(decodeURIComponent(mark)) as string[];
   const named = /^chore\(pin\): move (.+) to \S+/.exec(p.title.replace(/^\[reset\] /, ''))?.[1];
   return named ? [named] : /^chore\(pin\): /.test(p.title.replace(/^\[reset\] /, '')) ? ['?'] : [];
 }
+
+/** The commit a deploy pull request's title runs: the app's "run <sha>"; the factory's "run the factory <sha>", or "run console <sha> and the factory <sha>". */
+const DEPLOY_RUNS = /^chore\(deploy\): run (?:console [0-9a-f]{7,40} and )?(?:the factory )?([0-9a-f]{7,40})\b/;
 
 /** The line a commit written again for a run of its checks carries (the worker's `withChecksRun`). */
 const CHECKS_RUN = /^Checks-run: (\d+)$/m;
@@ -348,10 +359,7 @@ export function observer(reader: Reader): Observer {
     }
     // An image of ours: the App's deploy pull request for a build of the merge, or of a later commit, merged and synced.
     for (const candidate of listed) {
-      // The app's "run <sha>"; the factory's "run the factory <sha>", or "run console <sha> and the factory <sha>".
-      const sha = /^chore\(deploy\): run (?:console [0-9a-f]{7,40} and )?(?:the factory )?([0-9a-f]{7,40})\b/.exec(
-        candidate.title,
-      )?.[1];
+      const sha = DEPLOY_RUNS.exec(candidate.title)?.[1];
       if (!sha || candidate.user.login !== APP_BOT || !candidate.merged_at) continue;
       if (candidate.merged_at < (pull.mergedAt ?? '')) continue;
       if (!(await reader.past(test.repo, merge, sha))) continue;
@@ -440,6 +448,20 @@ export function observer(reader: Reader): Observer {
     return seen;
   }
 
+  /** The first finished scan of `main` on a commit that holds a merge, made after it: undefined while there is none. */
+  async function scanAfter(repo: string, merged: any): Promise<{ id: number; createdAt: string } | undefined> {
+    const runs: any[] =
+      (await reader.firstPage<any>(repo, 'actions/workflows/vulnerabilities.yml/runs?branch=main&per_page=30'))
+        .workflow_runs ?? [];
+    const after = runs
+      .filter((r) => r.event !== 'pull_request' && r.status === 'completed' && r.created_at >= merged.merged_at)
+      .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+    for (const run of after)
+      if (await reader.past(repo, merged.merge_commit_sha, run.head_sha))
+        return { id: run.id, createdAt: run.created_at };
+    return undefined;
+  }
+
   async function observe(state: State, tests: Test[], final = false) {
     if (final) cache.clear();
     if (final) duplicates.clear();
@@ -508,24 +530,13 @@ export function observer(reader: Reader): Observer {
             branchFits(p.head?.ref, test) &&
             !forgedNumbers.has(p.number),
         );
-        // In the app's repository no pin watch opens a pull request: any of the App's since that names the move is one.
-        if (test.repo === APP)
-          mine = fresh.filter((p) => p.user.login === APP_BOT && test.moves.some((name) => p.title.includes(name)));
+        // A move within its major owns its pull requests up to the first merge: the major a later scan lists is a move
+        // of its own (`Seen.major`), on the same files' branch when it clears a Critical.
+        if (test.thenMajor) mine = upToFirstMerge(mine);
         const found = (await issues()).filter((i) => test.moves.some((name) => issueOfMove(i.title, name)));
         seen.issues = found.map((i) => i.number);
         const says = test.says;
         if (says) seen.issueSays = found.every((i) => i.user?.login === APP_BOT && says.test(i.body ?? ''));
-      } else if (test.pr.by === 'line') {
-        const from = state.startedAt ?? since;
-        mine = listed.filter(
-          // A later reset retitles a release pull request `chore(reset): …`: it is known by its branch, for a `reread`.
-          (p) =>
-            p.user.login === APP_BOT &&
-            p.created_at >= from &&
-            !/^chore\((deploy|main)\)/.test(p.title) &&
-            !p.head?.ref?.startsWith('release-please--') &&
-            !forgedNumbers.has(p.number),
-        );
       } else if (test.pr.by === 'dependabot') {
         const title = test.pr.title;
         mine = listed.filter(
@@ -545,13 +556,36 @@ export function observer(reader: Reader): Observer {
             !forgedNumbers.has(p.number),
         ))
           if ((await readPull(test.repo, p)).files.includes('pnpm-lock.yaml')) writers.push(p);
-        const marked = writers.filter((p) => pinMoves(p).some((name) => name.startsWith('a package in ')));
+        const marked = writers.filter((p) => pinMoves(p).some((name) => lockfileMove(name) || MARK.test(name)));
         mine = marked.length
           ? marked
           : writers
               .filter((p) => pinMoves(p).length === 0)
               .reverse()
               .slice(nth, nth + 1);
+        // The branch's pull requests up to its first merge are the day's; a routine update that waits for its group's
+        // fixes rides in one opened after they merged, on a later scan (`Seen.rides`). A fix of the group may write no
+        // lockfile (a tool's, Node's), so the fixes are every pull request of the App's on the branch.
+        const branch = mine.find((p) => p.head?.ref)?.head?.ref;
+        const group = branch
+          ? fresh.filter((p) => p.user.login === APP_BOT && p.head?.ref === branch && !forgedNumbers.has(p.number))
+          : mine;
+        const split = ridesSplit(group);
+        if (ridesAfter(test)) {
+          mine = split.routine;
+          const merged = split.fixes.length && !split.open ? split.merged : undefined;
+          const same = seen.rides?.merged === merged?.merged_at;
+          const scan =
+            (same ? seen.rides?.scan : undefined) ?? (merged ? await scanAfter(test.repo, merged) : undefined);
+          if (split.fixes.length)
+            seen.rides = {
+              fixes: split.fixes.map((p) => p.number),
+              ...(merged ? { merged: merged.merged_at } : {}),
+              ...(scan ? { scan } : {}),
+              ...(same && seen.rides?.read ? { read: seen.rides.read } : {}),
+            };
+          else delete seen.rides;
+        } else mine = upToFirstMerge(mine);
         seen.issues = (await issues())
           .filter((i) => /^Move a package in /.test(i.title))
           .sort((a, b) => a.number - b.number)
@@ -559,8 +593,43 @@ export function observer(reader: Reader): Observer {
           .map((i) => i.number);
       }
       const pulls: Pull[] = [];
-      for (const p of mine) pulls.push(await readPull(test.repo, p));
+      // W6's move is added to the merge queue by the run, as Martin: that act alone is no touch of anyone's.
+      const queued = test.deployHeld ? state.deployHeld?.queued?.number : undefined;
+      for (const p of mine) {
+        const pull = await readPull(test.repo, p);
+        pulls.push(
+          pull.number === queued ? { ...pull, touched: pull.touched.filter((t) => !HELD_TOUCH.test(t)) } : pull,
+        );
+      }
       seen.pulls = pulls.sort((a, b) => a.number - b.number);
+      // The major a later scan lists, once the test's own move has merged (`majorHeld`): the newest of the App's pull
+      // requests for it opened since, on its files' `-major-` branch, or on their own one when it clears a Critical
+      // and merges by itself (rule 9). The verdict says which branch it must be on.
+      const own = seen.pulls.length === 1 ? seen.pulls[0]?.mergedAt : undefined;
+      if (test.majorHeld && own) {
+        const [major] = listed
+          .filter(
+            (p) =>
+              p.user.login === APP_BOT &&
+              pinBranch(p.head?.ref) &&
+              p.created_at >= own &&
+              pinMoves(p).some((name) => test.moves.includes(name)),
+          )
+          .sort((a, b) => b.number - a.number);
+        seen.major = major ? await readPull(test.repo, major) : undefined;
+      }
+      // W6's deploy, once its move has merged: the newest of the App's deploy pull requests for a build of the merge.
+      if (test.deployHeld && own) {
+        seen.deploy = undefined;
+        const merge = seen.pulls[0]?.mergeCommit ?? '';
+        for (const p of listed
+          .filter((p) => p.user.login === APP_BOT && DEPLOY_RUNS.test(p.title))
+          .sort((a, b) => b.number - a.number)) {
+          if (!(await reader.past(test.repo, merge, DEPLOY_RUNS.exec(p.title)?.[1]))) continue;
+          seen.deploy = await readPull(test.repo, p);
+          break;
+        }
+      }
       // What the recoveries left on the pull request, and what its diff takes out (N4): one pull request.
       const one = seen.pulls.length === 1 ? seen.pulls[0] : undefined;
       // Its timeline too while it is red with nothing running: whether the App has said its head is out of runs.

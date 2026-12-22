@@ -1,9 +1,8 @@
 /**
  * What the recording keeps beyond a pin: the releases after it that the scan, the pin step or a test may ask for, read
- * by the scan's own rules where it has them (kinds/image.ts's `newestOnLine` for an image's line, `compareTags`,
- * `compareVersions`), and bounded, so a world is a day's answers and not a registry's whole history.
+ * by the scan's own rules where it has them (`compareTags`, `compareVersions`; an image's line as kinds/image.ts's
+ * `tagLine` reads one, which it does not export), and bounded, so a world is a day's answers and not a registry's whole history.
  */
-import { newestOnLine } from '../../../../../../apps/factory/src/vulnerabilities/kinds/image.ts';
 import {
   compareTags,
   compareVersions,
@@ -11,9 +10,24 @@ import {
   majorOf,
 } from '../../../../../../apps/factory/src/vulnerabilities/versions.ts';
 
-/** Every tag on a tag's line (the same first number, as many numbers, the same prefix and suffix), newest first. */
+/**
+ * A tag's line, as kinds/image.ts's `tagLine` reads it (the same first number, as many numbers, the same prefix, `v`
+ * or none, and suffix), or undefined for a tag that is not a version.
+ */
+function lineOf(tag: string): RegExp | undefined {
+  const head = tag.split('-')[0] ?? '';
+  const prefix = /^\D*/.exec(head)?.[0] ?? '';
+  const version = head.slice(prefix.length);
+  if (!/^v?$/.test(prefix) || !/^\d+(\.\d+)*$/.test(version)) return undefined;
+  const suffix = tag.slice(prefix.length + version.length).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const [major, ...rest] = version.split('.');
+  return new RegExp(`^${prefix}${major}${rest.map(() => '\\.[0-9]+').join('')}${suffix}$`);
+}
+
+/** Every tag on a tag's line, newest first. */
 export function onLine(tag: string, tags: readonly string[]): string[] {
-  return tags.filter((each) => newestOnLine(tag, [each]) === each).sort((a, b) => compareTags(b, a));
+  const line = lineOf(tag);
+  return line ? tags.filter((each) => line.test(each)).sort((a, b) => compareTags(b, a)) : [];
 }
 
 export interface TagChoice {
@@ -39,7 +53,7 @@ export function chooseTags(
   const below = options.below ?? 3;
   const most = options.most ?? 40;
   const line = onLine(pinned, tags);
-  if (!line.length && newestOnLine(pinned, [pinned]) === undefined) return { whole: [pinned], listed: [] };
+  if (!line.length && lineOf(pinned) === undefined) return { whole: [pinned], listed: [] };
   const after = line.filter((tag) => compareTags(tag, pinned) > 0);
   const before = line.filter((tag) => compareTags(tag, pinned) < 0);
   const named = (options.named ?? []).filter((tag) => tags.includes(tag));

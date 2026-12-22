@@ -19,14 +19,13 @@ import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { gunzipSync } from 'node:zlib';
+import { factoryFrom } from './baseline.ts';
 import type { GitHubState } from './github/github.ts';
 import { FakeGitHub, MARTIN } from './github/index.ts';
 import { baseInQueue, checkMs, standsOnBase } from './orchestrator/checks.ts';
-import type { RunProcess } from './orchestrator/line.ts';
 import type { BuiltImage, OrchestratorGitHub, OrchestratorRunner, OrchestratorWorld } from './orchestrator/needs.ts';
 import type { Wiring } from './orchestrator/simulation.ts';
 import type { GitHubEvent, HostHandler, SimClock } from './ports.ts';
@@ -39,9 +38,6 @@ import { spdxOf } from './world/tools/trivy.ts';
 import type { World } from './world/world.ts';
 
 const run = promisify(execFile);
-
-/** The prepare pod's own tools, first on its `PATH`: its git, which keeps GitHub's URLs on the bare repositories. */
-const POD_SHIMS = fileURLToPath(new URL('./runner/pod', import.meta.url));
 
 /** How often the fake GitHub's own clock work runs (the merge queue's timeouts): every virtual minute. */
 const GITHUB_TICK_MS = 60_000;
@@ -88,11 +84,6 @@ export interface Joined {
   runsOf(repo: string, workflow: string): RunDetail[];
   /** A run's artifact's file, as text, or undefined. */
   artifactText(repo: string, runId: number, artifact: string, file: string): string | undefined;
-  /**
-   * Runs a process as the line's prepare pod, fenced as a step is (the runner's `toolEnvironment`): the gateway for
-   * every host, the world's tools first on `PATH`, git's `insteadOf` to the bare repositories. The app's workers' `run`.
-   */
-  prepare: RunProcess;
 }
 
 /** The join: the `parts` the simulation is started with, and what it made, once it has. */
@@ -199,6 +190,8 @@ export function joinParts(options: JoinOptions): {
           }),
         ),
       gitDir: (repo) => github.gitDir(repo),
+      settle: (repo) => github.settle(repo),
+      recordDeploy: (repo, deploy) => github.recordDeploy(repo, deploy),
       onEvent: (listener) => github.onEvent(listener),
       jobToken: (repo, permissions, runId) => github.jobToken(repo, permissions, runId),
       createRun: (repo, r) => github.createRun(repo, r),
@@ -242,33 +235,15 @@ export function joinParts(options: JoinOptions): {
         const record = github.repo(repo);
         const head = record.git.resolve('refs/heads/main');
         if (!head) throw new Error(`${repo} has no main`);
-        const parent = record.git.resolve(`${head}^`) ?? '0'.repeat(40);
+        // The factory's reset is a force-push over a `main` a run moved, so its push builds our images, as on GitHub,
+        // where the first deploy pull request after a reset is red by design: its `before` is the real main the
+        // baseline starts from (baseline.env's `FACTORY_FROM`), not the baseline's last commit.
+        const real = repo === repos.factory ? factoryFrom() : undefined;
+        const parent = (real && record.git.resolve(real)) ?? record.git.resolve(`${head}^`) ?? '0'.repeat(40);
         github.emit('push', record, github.pushPayload(record, 'refs/heads/main', parent, head, MARTIN), MARTIN);
       },
       runsOf: (repo, workflow) =>
         runner.runs().filter((r) => r.repo === repo && r.workflow === `.github/workflows/${workflow}`),
-      prepare: (command, args, { env, cwd, signal }) =>
-        new Promise((resolve) => {
-          execFile(
-            command,
-            [...args],
-            {
-              cwd,
-              env: runner.toolEnvironment(
-                `prepare-${basename(cwd)}`,
-                repos.app,
-                { ...env, SIM_GIT_ROOT: dirname(dirname(github.gitDir(repos.app))) },
-                [POD_SHIMS],
-              ),
-              signal,
-              maxBuffer: 256 * 1024 * 1024,
-            },
-            (error, stdout, stderr) => {
-              const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
-              resolve({ code, stdout: String(stdout), stderr: String(stderr) });
-            },
-          );
-        }),
       artifactText: (repo, runId, artifact, file) => {
         const found = github
           .artifact(repo, runId, artifact)
@@ -417,7 +392,7 @@ async function pushFrom(clone: string, repo: string, refspec: string, env: Recor
 }
 
 /** The world as the orchestrator asks it: its ports, an image of ours published and signed, a base image's contents. */
-function worldPort(world: World): OrchestratorWorld {
+export function worldPort(world: World): OrchestratorWorld {
   const contentsOf = (reference: string): Contents | undefined => {
     const digest = world.digestOf(reference);
     const manifest = digest && world.platformManifest(digest);
@@ -437,6 +412,51 @@ function worldPort(world: World): OrchestratorWorld {
         version: p.versionInfo ?? '',
         purl: p.externalRefs?.find((r) => r.referenceLocator?.startsWith('pkg:'))?.referenceLocator ?? '',
       }));
+    },
+    amd64: (digest) => world.platformManifest(digest),
+    republish: (from, image) => {
+      const recorded = contentsOf(`${image.image}@${from}`);
+      if (!recorded) return undefined;
+      // What the recorded build installed from its own lockfile (`repo/node_modules/`) is the older baseline's: in its
+      // place, what this baseline's lockfile installs, as the simulation's build works it out (its packages but the
+      // base image's). The rest is the recorded build's own: its system, and what its Dockerfile put in (/opt/pnpm).
+      const base = new Set(
+        (image.base ? (contentsOf(image.base)?.results ?? []) : []).flatMap((r) =>
+          (r.packages ?? []).map((p) => `${p.name}@${p.version}`),
+        ),
+      );
+      const installed = image.packages
+        .filter((p) => p.purl.startsWith('pkg:npm/') && !base.has(`${p.name}@${p.version}`))
+        .map((p) => ({ name: p.name, version: p.version, path: installedAt(p.name, p.version) }));
+      const node = recordedNode(world, `${image.image}@${from}`, from);
+      const contents: Contents = {
+        ...recorded,
+        results: [
+          ...recorded.results.map((r) =>
+            r.class === 'lang-pkgs' && r.target === 'Node.js'
+              ? {
+                  ...r,
+                  packages: (r.packages ?? []).filter((p) => !String(p.path ?? '').startsWith('repo/node_modules/')),
+                }
+              : r,
+          ),
+          { target: 'Node.js', class: 'lang-pkgs', type: 'node-pkg', packages: installed },
+        ],
+      };
+      const repository = parseReference(image.image).repository;
+      const name = repository.split('/').at(-1) ?? repository;
+      const owner = image.image.split('/').slice(1, 3).join('/');
+      return world.buildOurs(`${image.image}:${image.commit}`, {
+        contents,
+        node,
+        revision: image.commit,
+        sboms: [spdxOf(contents, node, name, image.created)],
+        labels: {
+          'org.opencontainers.image.title': name,
+          'org.opencontainers.image.source': `https://github.com/${owner}`,
+        },
+        signer: signerOnMain(owner, image.commit),
+      }).digest;
     },
     publishImage: (image: BuiltImage) => {
       const base = image.base ? contentsOf(image.base) : undefined;
@@ -518,6 +538,16 @@ export function nodeInLayers(world: World, reference: string): string | undefine
     }
   }
   return undefined;
+}
+
+/** The Node a recorded image of ours runs: its configuration's, or the one its own attested SBOM names. */
+function recordedNode(world: World, reference: string, digest: string): string {
+  const attested = (world.data.signed[digest]?.attestations ?? [])
+    .map((a) => world.blobs.json<{ packages?: { name?: string; versionInfo?: string }[] }>(a.predicate))
+    .flatMap((sbom) => sbom?.packages ?? [])
+    .find((p) => p.name === 'node')
+    ?.versionInfo?.replace(/^v/, '');
+  return nodeOf(world, reference) ?? attested ?? '';
 }
 
 /**

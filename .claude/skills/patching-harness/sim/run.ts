@@ -21,7 +21,7 @@
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { createDatabase, createTemplate, startPostgres } from '../../../../packages/store/test/postgres.ts';
-import { EITHER, TESTS, type Test, testIds } from '../core/catalogue.ts';
+import { EITHER, harnessAlone, TESTS, type Test, testIds } from '../core/catalogue.ts';
 import { SCRIPTED } from '../core/scripted.ts';
 import { runFactory, summary } from './scenarios/campaign.ts';
 
@@ -53,11 +53,9 @@ export const OWN: Readonly<Record<string, string>> = {
   '20': 'app-20.test.ts',
   N8a: 'app-20.test.ts',
   '33a': 'app-33.test.ts',
-  '33': 'app-33.test.ts',
-  '34': 'app-33.test.ts',
   W2: 'app-W2.test.ts',
-  W3b: 'app-W3b.test.ts',
   W4: 'app-W4.test.ts',
+  W6: 'app-W6.test.ts',
   '21': 'factory-21.test.ts',
   '22': 'factory-22.test.ts',
   '37': 'young-37.test.ts',
@@ -96,11 +94,11 @@ export function groupsOf(named: readonly string[], catalogue: readonly Test[] = 
     const test = known.get(id);
     if (!test) throw new Error(`No test ${id} in the catalogue.`);
     if (test.campaign !== 'factory') throw new Error(`Test ${id} is the ${test.campaign}'s, which this does not run.`);
-    if (test.proof !== 'both') throw new Error(`Test ${id} is proven by the harness alone: ${test.proof.harness}`);
+    if (harnessAlone(test)) throw new Error(`Test ${id} is proven by the harness alone: ${harnessAlone(test)}`);
   }
   // Joined: a pull request shared, by a move's name or by the harness's word; a test of either pin with both; a test
   // with the test it stands on.
-  const campaign = catalogue.filter((test) => test.campaign === 'factory' && test.proof === 'both');
+  const campaign = catalogue.filter((test) => test.campaign === 'factory' && !harnessAlone(test));
   const parent = new Map(campaign.map((test) => [test.id, test.id]));
   const root = (id: string): string => {
     const up = parent.get(id) as string;
@@ -114,10 +112,11 @@ export function groupsOf(named: readonly string[], catalogue: readonly Test[] = 
       if (a !== b && a.moves.some((move) => b.moves.includes(move))) join(a.id, b.id);
   for (const together of [...TOGETHER, ...EITHER.map((either) => either.pins)])
     for (const id of together) join(together[0] as string, id);
-  // A test that stands on another's merge or move is run with it; that one, named alone, runs without it.
+  // A test that stands on another's merge or move is run with it; that one, named alone, runs without it. 19 is judged
+  // on any move of its scan merging, and pins none of its own: it runs beside 1.
   for (const id of ids) {
     const test = known.get(id) as Test;
-    const of = test.duplicate?.of ?? test.reverted?.of;
+    const of = test.duplicate?.of ?? test.reverted?.of ?? (test.unread ? '1' : undefined);
     if (of) join(id, of);
   }
   // Each group whole but for tests that stand on another and were not named, in the catalogue's order.

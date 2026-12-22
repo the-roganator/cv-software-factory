@@ -593,13 +593,12 @@ export function move(over: Partial<ReadMove> & Pick<ReadMove, 'name' | 'pins' | 
     lockfile: false,
     index: 1,
     findings: [],
-    days: 7,
     ...over,
   };
 }
 
 /**
- * The images a scan read at the moves' pins, as `moves.json` lists them (`scanned`): each image's move at each of its
+ * The images a scan read at the moves' pins, as the state lists them (`scanned`): each image's move at each of its
  * pins, its repository and tag at the digest the line writes in the files given. A line that writes none has none.
  */
 export function scannedAt(files: Record<string, string>, moves: readonly ReadMove[]): MovesFile['scanned'] {
@@ -643,24 +642,27 @@ export function day(
       url: `https://github.com/${FACTORY}/actions/runs/${run}`,
     },
     file: {
-      version: 1,
+      version: 2,
       repository: FACTORY,
       judged: '2026-11-11T06:15:00Z',
       run: String(run),
       totals: {
         fixed: 0,
         moves: moves.length,
-        lanes: { line: 0, worker: 0, cluster: 0, issue: 0, none: 0 },
+        lanes: { worker: 0, cluster: 0, issue: 0, none: 0 },
         noFix: 0,
         excepted: 0,
         overdue: 0,
         dueWithinDay: 0,
         newHighWithFix: 0,
         newHighWithoutFix: 0,
+        open: NONE,
+        routine: 0,
       },
       scanned: scannedAt(files, moves),
     },
     moves: moves.map((m, i) => ({ ...m, index: i + 1 })),
+    waiting: [],
   };
 }
 

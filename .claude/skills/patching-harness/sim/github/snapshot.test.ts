@@ -178,6 +178,7 @@ const NOT_KEPT: Record<string, Record<string, string>> = {
   'github.ts': {
     listeners: 'whoever listens in the run taking it up subscribes again',
     jobListeners: 'the same, for each job as it runs',
+    drops: 'whoever drops requests in the run taking it up says so again',
     martinEmails: 'an option the fake is made with',
     foreign: 'an option the fake is made with',
     syncing: 'set only inside `sync()`',

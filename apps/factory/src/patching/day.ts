@@ -73,19 +73,19 @@ function dayMove(move: ReadMove): DayMove {
   };
 }
 
-/** A pin that waits, as the day holds it: what `moves.json` says of it, without its findings or its place there. */
+/** A pin that waits, as the day holds it: what the state says of it, without its findings or its place there. */
 function dayWaiting(wait: ReadWaiting): DayWaiting {
   return {
     name: wait.name,
     pins: wait.pins.slice(0, MOST_PINS),
     from: wait.from,
+    ...(wait.lockfile ? { lockfile: true as const } : {}),
     why: wait.why,
     ...(wait.to === undefined ? {} : { to: wait.to }),
     ...(wait.until === undefined ? {} : { until: wait.until }),
     clears: counts(wait.clears),
     ...(wait.leaves ? { leaves: counts(wait.leaves) } : {}),
     ...(wait.deadline === undefined ? {} : { deadline: wait.deadline }),
-    ...(wait.routine ? { routine: true as const } : {}),
   };
 }
 
@@ -111,8 +111,7 @@ const FAILED = new Set(['failure', 'timed_out', 'startup_failure']);
 /**
  * Why a scan that did not pass failed, read from its own totals, which count what it fails on: a finding past its
  * deadline, one due within a day, a new High or Critical with a fix. `other` when it failed with none of those, or
- * wrote
- * no totals at all.
+ * wrote no totals at all.
  */
 export function failures(conclusion: string | null, totals: ScanTotals | null): ScanFailure[] {
   // A run cancelled, skipped or not finished judged nothing: it did not fail, and its conclusion says what it did.
@@ -160,7 +159,7 @@ function repositoryDay({ moves, pulls }: RepositoryRead, read: number): Day['rep
     totals: moves.file ? totalsOf(moves.file.totals) : null,
     scanned: scannedOf(moves).length,
     moves: list,
-    waiting: (moves.waiting ?? []).slice(0, MOST_MOVES).map(dayWaiting),
+    waiting: moves.waiting.slice(0, MOST_MOVES).map(dayWaiting),
     pulls: pullsOf(pulls, read),
   };
 }

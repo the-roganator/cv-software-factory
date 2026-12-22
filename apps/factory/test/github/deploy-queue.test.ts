@@ -170,6 +170,8 @@ function harness(o: {
       actions,
       recorder: o.recorder,
       heads: o.heads ?? vouching(o.pulls ?? (() => [pull()])),
+      // The factory's deploy pin runs only what is already merged: a level and a stop that queue nothing hold none of it.
+      level: async () => ({ autonomy: 'supervised', stopped: true }),
       log: quiet,
     },
     FACTORY,
@@ -178,11 +180,11 @@ function harness(o: {
 }
 
 describe('the deploy queue watch', () => {
-  it('queues only this repository’s local deploy, never the app’s', () => {
-    expect(QUEUED_DEPLOYS).toEqual([FACTORY]);
+  it('queues each repository’s local deploy, the app’s only for what it carries (deploy-queue-app.test.ts)', () => {
+    expect(QUEUED_DEPLOYS).toEqual([FACTORY, APP]);
     const { github } = client([]);
     const deps = { github, reads: {} as never, actions: {} as never, heads: { get: () => undefined }, log: quiet };
-    expect(() => deployQueueWatch(deps, APP)).toThrow(/does not queue/);
+    expect(() => deployQueueWatch(deps, { ...APP, profile: 'local' })).toThrow(/does not queue/);
   });
 
   it('adds the App’s deploy pin to the queue at its head once the gate passed it as an exact pin and its checks are green', async () => {
@@ -1194,7 +1196,7 @@ describe('the pin queue watch', () => {
     expect(reads).toBe(0);
   });
 
-  it('queues pin moves in this repository alone, never the app’s', () => {
+  it('queues pin moves in both repositories, and in no other', () => {
     const { github } = client([]);
     const deps = {
       github,
@@ -1204,7 +1206,8 @@ describe('the pin queue watch', () => {
       log: quiet,
       level: guarded,
     };
-    expect(() => pinQueueWatch(deps, APP.repo)).toThrow(/does not queue/);
+    expect(() => pinQueueWatch(deps, APP.repo)).not.toThrow();
+    expect(() => pinQueueWatch(deps, 'someone/else')).toThrow(/does not queue/);
   });
 
   it('queues what the pin watch wrote, whatever moves it is told to take, and reads nothing told none', async () => {

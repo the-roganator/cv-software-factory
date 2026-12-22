@@ -1,63 +1,14 @@
 /**
- * The daily scan of one repository: every item on its list (inventory.ts) read with Trivy, by its digest, against an
- * advisory database built within the day, and the findings written as one SARIF file for code scanning (sarif.ts), the
- * items grouped into runs of at most 5,000 results, each run a category of its own.
+ * The daily scan of one repository (docs/COMPONENTS/SECURITY-SCANNING.md): every item on its list (inventory.ts) read
+ * with Trivy, by digest, against an advisory database built within the day, and Node, which Trivy does not see,
+ * against Node's own (node.ts); the findings are one SARIF file for code scanning (sarif.ts).
  *
  *     node apps/factory/src/vulnerabilities/scan.ts <checkout> --trivy-pin <Dockerfile> --out <dir>
  *       [--repository <owner/name>] [--upload] [--cache <dir>]
  *
- * - A lockfile, every one git tracks, is scanned a YAML document at a time, each from a directory holding only it,
- *   development dependencies included, as the lockfile gate scans it (gates/lockfile-scan.ts).
- * - An image of ours, from the SPDX SBOM of each platform `build.yml` attested, verified against its signer, and from
- *   the image itself when its SBOM gives no Node.
- * - Every other image by pulling it, from CI's copy by digest where there is one, with retries; a chart's, from what
- *   `helm template` renders of it with the values it is installed with; k3s's, from the list its release publishes. An
- *   image the cluster runs by tag is read from CI's copy of the tag (`clusterCopy`) when its own registry could not
- *   serve it, and the log names it.
- * - Node itself, which Trivy does not see: each image's Node version, from Syft's SBOM or the image's `NODE_VERSION`,
- *   matched against Node's own core vulnerability database (node.ts), fetched each run and refused, as Trivy's is,
- *   when it cannot be read. An image of ours whose Node version cannot be read is an item the scan cannot read.
- *
- * An item that cannot be read (a lockfile Trivy reads no packages from, or not every package of, one git tracks as
- * anything but a regular file, any other symbolic link git tracks, which `lockfileDir` could point pnpm through, an
- * SBOM with no attestation, an image of ours that cannot be pulled, a chart that does not render, a pin the list does
- * not read) is named in the log and fails the run, and so does a database more than a day old: nothing is written for
- * upload, so no alert closes because its item went unread.
- *
- * Another's image Trivy could not read (the registry did not serve it, after its retries or by its answer, or the
- * read of it failed) costs that image alone on a run
- * that uploads: the scan hands it on as a target not read (`ReadTarget.unread`), writes no SARIF of its own, and
- * passes, and deadlines.ts, which holds the last run's state, carries that image's findings from it into the upload,
- * so none of its alerts closes, or fails the run where it cannot. The run still ends failed, after the upload, naming
- * the image (deadlines.ts `--verdict`). An image of ours is not carried: reading one is verifying its signed SBOM,
- * and one that does not verify is not an image whose read failed. A proving run reads no state, so there
- * an image not read fails the run as any unread item does.
- *
- * The SARIF is written only with `--upload`, when every item was read and the file is within code scanning's
- * limits: no run over 5,000 results, so code scanning drops none, and no more than 20 runs. Every run also scans
- * PROOF, an image of ours that ran Node 24.22.0, as it scans ours, and fails unless CVE-2026-111497 is found in its
- * Node, so a scan that has stopped seeing Node cannot pass; nothing is uploaded for it. The log gives counts by
- * severity, each run's category, results and items, and the items not read, never a package or an advisory.
- *
- * Exceptions come from `policy/vulnerabilities.ts` on this repository's `main` alone (exceptions.ts: the workflow puts
- * `main`'s in place of the checkout's), for the scanned repository (`--repository`, or GITHUB_REPOSITORY): an excepted finding is still uploaded, and with `--upload`
- * the comment each excepted result's alert is dismissed with is written beside the SARIF (`exceptions.json`), for
- * alerts.ts to set once code scanning has the upload. The log names each entry that excepts nothing, and warns when the
- * checkout's `osv-scanner.toml` is not the one the policy gives it; neither fails the run.
- *
- * Every run that passes writes `deadlines.json` beside it (`Handoff`): the results as uploaded, without their
- * descriptions (with them where an image was not read, since deadlines.ts then writes the SARIF), the list's targets, the excepted
- * results' keys and the repository's `minimumReleaseAge`, for deadlines.ts to give each open finding its deadline
- * before the upload.
- *
- * Trivy's cache is a new directory each run, or `--cache`'s, which the workflow keeps between runs for Trivy's analysis of
- * each layer, keyed by the layer's digest and Trivy's own analysers: a layer read once is not read and read again. The
- * advisory databases are never kept: each run deletes any in the cache and pulls them, so a kept cache cannot change
- * what a package is found vulnerable to. A pull or a download is tried again on a fault, never on an answer: a registry
- * that has no such image, or a 404, fails at once.
- *
- * The checkout is data: nothing in it runs. Trivy runs in its pinned image, which reads the registries' credentials
- * from DOCKER_CONFIG (GHCR's, the job's token); cosign, helm, kustomize and yq come from this repository's mise.lock.
+ * An item it cannot read fails the run with nothing written, so no alert closes because its item went unread, but for
+ * another's image Trivy could not read, handed on (`ReadTarget.unread`) for deadlines.ts to carry from the state. A run
+ * that passes writes `deadlines.json` (`Handoff`) for deadlines.ts. The checkout is data: nothing in it runs.
  */
 import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -1059,7 +1010,7 @@ export async function main(args: string[]): Promise<number> {
   // What deadlines.ts reads, before the upload: every run that passes, a proving run's too.
   writeFileSync(
     join(out, 'deadlines.json'),
-    JSON.stringify(handoff(repository ?? '', started, cache, checkout, outcome, exceptions.excepted)),
+    JSON.stringify(handoff(repository ?? '', started, cache, outcome, exceptions.excepted)),
   );
   if (upload) {
     // The file checked against the limits, as it was checked; none where an image was not read, since this run's
@@ -1081,8 +1032,6 @@ export interface Handoff {
   started: string;
   /** Trivy's cache, with the advisory database the scan checked. */
   cache: string;
-  /** pnpm's `minimumReleaseAge` in the scanned repository, in minutes, where it sets one. */
-  minimumReleaseAge?: number | undefined;
   /** Each result, merged, in the list's order, without its description, but where a target was not read. */
   findings: Finding[];
   /** The alert key (sarif.ts's `alertKey`) of each excepted result. */
@@ -1097,18 +1046,15 @@ export function handoff(
   repository: string,
   started: string,
   cache: string,
-  checkout: string,
   outcome: Outcome,
   excepted: Map<string, string>,
 ): Handoff {
-  const workspace = join(checkout, 'pnpm-workspace.yaml');
   // With an image not read, deadlines.ts writes the SARIF, rules and all, so the findings keep their descriptions.
   const whole = outcome.targets.some((target) => target.unread !== undefined);
   return {
     repository,
     started,
     cache,
-    minimumReleaseAge: existsSync(workspace) ? minimumReleaseAge(readFileSync(workspace, 'utf-8')) : undefined,
     findings: merge(outcome.findings).map(({ description, ...finding }) =>
       whole ? { ...finding, description } : finding,
     ),
@@ -1116,12 +1062,6 @@ export function handoff(
     targets: outcome.targets,
     kubeVersion: outcome.kubeVersion,
   };
-}
-
-/** pnpm's `minimumReleaseAge`, in minutes, from a `pnpm-workspace.yaml`, read as data. */
-export function minimumReleaseAge(workspace: string) {
-  const minutes = /^minimumReleaseAge:\s*['"]?(\d+)['"]?\s*(?:#.*)?$/m.exec(workspace)?.[1];
-  return minutes === undefined ? undefined : Number(minutes);
 }
 
 /**

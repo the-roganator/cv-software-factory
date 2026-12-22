@@ -86,6 +86,7 @@ Accepted by Martin on 25 November 2026.
 | W3b | App: an image move `main` already has | close its ticket with no change, its issue completed, and no pull request |
 | W4 | App: a lockfile package at two versions under one advisory (`semver`, staged) | merge as one pull request that moves both copies, and deploy, nobody touching it |
 | W5 | The store restarting under the log watcher's send | no worker logs an error, and the report arrives once |
+| W6 | App: an App move merged while the line is stopped, or at Supervised | its deploy pull request not be queued by the worker; once the line runs at Guarded, be queued and deploy, nobody touching it |
 | X2 | Factory: a major that clears a Critical, by Trivy's own rating (`ejs`, staged at 2.7.4) | pass the gate as a move, not a major, and merge and deploy at Guarded |
 | 25 | Factory: a move that would merge, with Martin's review asking for changes on it (k3d's, as 14) | be held by the gate, which says he asked, and never queued |
 | 26 | Factory: the line stopped, at Guarded | no move queued, the worker saying the line is stopped; the deploy pin still merges |

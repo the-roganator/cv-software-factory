@@ -8,7 +8,6 @@
  */
 
 import { inScope, PATH_CHARS, pattern } from '@software-factory/events';
-import { DIGEST_PATTERN } from '../vulnerabilities/reference.ts';
 
 /** Never in a patch: the rules of the line, in the app's repository. */
 export const NEVER = ['.github/', 'deploy/'];
@@ -99,9 +98,6 @@ export const notFromRegistry = (line: string): boolean =>
 /** Whether a path is a manifest, whose dependencies' ranges the pin step moves. */
 const isManifest = (path: string) => path === 'package.json' || path.endsWith('/package.json');
 
-/** Whether a path is a Dockerfile, whose `FROM`s the pin step moves, owned by a person or not. */
-const isDockerfile = (path: string) => /(^|\/)(Dockerfile|[^/]+\.Dockerfile)$/.test(path);
-
 /** The paths a unified diff's `diff --git` headers name, before and after. */
 export const pathsIn = (patch: string): string[] =>
   [...patch.matchAll(/^diff --git a\/(.+?) b\/(.+)$/gm)].flatMap(([, a = '', b = '']) => (a === b ? [a] : [a, b]));
@@ -109,72 +105,20 @@ export const pathsIn = (patch: string): string[] =>
 /** Whether a unified diff changes a manifest, so the pin step writes the lockfile after it. */
 export const changesManifest = (patch: string): boolean => pathsIn(patch).some(isManifest);
 
-/** A version (`24.22.2`, `5.1.0`, a tag's `3.24`) or a SHA-256 digest, as a pin's line names them. */
-const PIN_VALUE = new RegExp(String.raw`${DIGEST_PATTERN}|\d+(?:\.\d+){1,3}`, 'g');
-
-/** A line with its versions and digests taken out: two lines of a pin that moved read the same, and name one. */
-const masked = (line: string) => line.replace(PIN_VALUE, '\0');
-
 /**
- * Why a hunk of the pin step's is not a pin's move: each line it removes is replaced by one line, in order, that
- * differs from it only in its versions and digests, and changes one. Nothing when it is.
+ * Why the lockfile the pin step writes after the coder may not go on GitHub: the reasons, one for each file, or none.
+ * It is pnpm's lockfile, modified, owned by no person, and resolves registry packages alone.
  */
-function notPinLines(lines: readonly string[]): string | undefined {
-  let removed: string[] = [];
-  let added: string[] = [];
-  const pairs: [string, string][] = [];
-  const flush = (): string | undefined => {
-    if (removed.length !== added.length) return 'adds or removes a line';
-    for (const [i, line] of removed.entries()) pairs.push([line, added[i] as string]);
-    removed = [];
-    added = [];
-    return undefined;
-  };
-  for (const line of lines) {
-    if (line.startsWith('-')) {
-      if (added.length && flush()) return 'adds or removes a line';
-      removed.push(line.slice(1));
-    } else if (line.startsWith('+')) added.push(line.slice(1));
-    else if (flush()) return 'adds or removes a line';
-  }
-  if (flush()) return 'adds or removes a line';
-  for (const [before, after] of pairs) {
-    if (!before.match(PIN_VALUE)) return `changes ${JSON.stringify(before.trim())}, which names no version or digest`;
-    if (masked(before) !== masked(after))
-      return `changes ${JSON.stringify(before.trim())} to ${JSON.stringify(after.trim())}, not only its version or digest`;
-  }
-  return undefined;
-}
-
-/**
- * Why the pin step's patch may not go on GitHub: the reasons, one for each file, or none. It may change the version or
- * digest on a pin's line in a file a person owns (`owned`, and every manifest), a Dockerfile's under `deploy/` among
- * them (an image the deployment's workflows read, such as Syft's), and the lockfiles pnpm writes, whole, and nothing
- * else: never the workflows, anything else of the deployment, pnpm's settings, another line, or a file it adds or
- * deletes. A lockfile it writes after the coder (`lockfileOnly`) is a pnpm lockfile and nothing more.
- */
-export function pinStepRefusals(
+export function lockfileRefusals(
   files: readonly { path: string; change: 'add' | 'modify' | 'delete'; lines: readonly string[][] }[],
   owned: readonly string[],
-  { lockfileOnly = false } = {},
 ): string[] {
-  const pnpmLock = ['pnpm-lock.yaml', '**/pnpm-lock.yaml'];
   return files.flatMap(({ path, change, lines }) => {
-    if (lockfileOnly && !inScope(path, pnpmLock)) return [`${path}: the lockfile step writes pnpm's lockfile alone`];
-    // Under `deploy/`, a Dockerfile's FROM alone, which the step moves as any other's: the rest of it is the cluster's.
-    const deployed = path.startsWith('deploy/') && isDockerfile(path);
-    if (!deployed && inScope(path, [...NEVER, ...PNPM_SETTINGS])) return [`${path}: the pin step never writes it`];
-    if (change !== 'modify') return [`${path}: the pin step adds or deletes no file`];
-    if (inScope(path, pnpmLock) && !inScope(path, owned)) {
-      const resolved = lines.flat().filter((line) => line.startsWith('+') && notFromRegistry(line.slice(1)));
-      return resolved.length
-        ? [`${path}: the lockfile resolves ${resolved[0]?.slice(1).trim()}, not a registry package`]
-        : [];
-    }
-    if (!inScope(path, owned) && !isManifest(path) && !isDockerfile(path))
-      return [`${path}: the pin step writes pins, ranges and lockfiles alone`];
-    const why = lines.map(notPinLines).find(Boolean);
-    return why ? [`${path}: the pin step ${why}`] : [];
+    if (!inScope(path, ['pnpm-lock.yaml', '**/pnpm-lock.yaml']) || inScope(path, owned))
+      return [`${path}: the lockfile step writes pnpm's lockfile alone`];
+    if (change !== 'modify') return [`${path}: the lockfile step adds or deletes no file`];
+    const resolved = lines.flat().find((line) => line.startsWith('+') && notFromRegistry(line.slice(1)));
+    return resolved ? [`${path}: the lockfile resolves ${resolved.slice(1).trim()}, not a registry package`] : [];
   });
 }
 
@@ -195,12 +139,15 @@ const registryRange = (spec: unknown): boolean =>
           .every((t) => COMPARATOR.test(t)),
     ));
 
+/** `packageManager` as a move of pnpm writes it (apps/runner/src/pins.ts's `movePnpm`): a release and its checksum. */
+const PNPM_MANAGER = /^pnpm@\d+\.\d+\.\d+\+sha512\.[0-9a-f]{128}$/;
+
 /**
  * Why the pin step's change to a manifest is not a move of dependencies' ranges, read as JSON: every field but the
  * pinned ones is as it was, no dependency is added or removed, and each range it moves is a range of the registry's.
- * Nothing when it is.
+ * Nothing when it is. With `pnpm`, for a file the scan's step made, pnpm's release may move too (`PNPM_MANAGER`).
  */
-export function manifestRefusals(path: string, before: string, after: string): string[] {
+export function manifestRefusals(path: string, before: string, after: string, pnpm = false): string[] {
   let was: Record<string, unknown>;
   let now: Record<string, unknown>;
   try {
@@ -211,7 +158,11 @@ export function manifestRefusals(path: string, before: string, after: string): s
   }
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   const fields = [...new Set([...Object.keys(was), ...Object.keys(now)])];
-  const moved = fields.filter((field) => !PINNED_FIELDS.includes(field) && !same(was[field], now[field]));
+  const pnpmMoved = (field: string) =>
+    pnpm && field === 'packageManager' && [was, now].every((each) => PNPM_MANAGER.test(String(each[field])));
+  const moved = fields.filter(
+    (field) => !PINNED_FIELDS.includes(field) && !same(was[field], now[field]) && !pnpmMoved(field),
+  );
   if (moved.length) return [`${path}: the pin step changes ${moved.join(', ')}, which pins no dependency`];
   return PINNED_FIELDS.flatMap((field) => {
     const a = (was[field] ?? {}) as Record<string, unknown>;

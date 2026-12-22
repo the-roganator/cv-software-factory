@@ -5,9 +5,15 @@
  * its own; the verdict (`verdict.ts`) reads it alone. Its shape is every recorded run's, so a run kept months ago is
  * judged again as it was.
  */
-import type { Baseline, DuplicateFacts, MovesFile, TicketFacts } from '../bin/decide.ts';
+import type { Baseline, DuplicateFacts, MovesFile } from '../bin/decide.ts';
 import { WAITING_KEY } from '../bin/decide.ts';
-import { FACTORY, type Test } from './catalogue.ts';
+import { FACTORY, simulationAlone, type Test } from './catalogue.ts';
+import type { DeployHeld } from './deploy-held.ts';
+
+/** A lockfile's move's mark, as a pin pull request's description names it in place of the public name (made.ts). */
+export const MARK = /^[0-9a-f]{12}$/;
+/** Whether a move's public name is a lockfile's, which names no package. */
+export const lockfileMove = (name: string) => name.startsWith('a package in ');
 
 export interface Scan {
   id: number;
@@ -96,6 +102,18 @@ export interface Seen {
    * the test stays held unless the hold is broken (decide.ts's `holdBroken`), whatever a later head still waits for.
    */
   heldAt?: { head: string; at: string };
+  /**
+   * For a test with `majorHeld`: the newest of the App's pull requests for its major, on its files' `-major-` branch or,
+   * where it clears a Critical, their own, opened after its own merged, and the pull request and first head the major's hold was decided at (decide.ts's
+   * `holdDecided`): a newer pull request for the major is decided afresh.
+   */
+  major?: Pull | undefined;
+  /**
+   * For a test with `deployHeld` (W6): the newest of the App's deploy pull requests for a build of its move's merge, as
+   * the last look read it.
+   */
+  deploy?: Pull | undefined;
+  majorHeldAt?: { number: number; head: string; at: string };
   /** For a test with `says`: whether each issue found is the App's and says it. */
   issueSays?: boolean;
   /** For a test with `duplicate`: Dependabot's pull request, and those of its that main lacks the lines of. */
@@ -105,6 +123,18 @@ export interface Seen {
   /** For a test with `duplicate`: the lines Dependabot's diff adds and those the App's merged move added. */
   duplicateLines?: { theirs: string[]; ours: string[] };
   leftAlone?: DuplicateFacts[];
+  /**
+   * For a routine update that rides after its group's fixes (decide.ts's `ridesAfter`): the fixes' pull requests on its
+   * branch, when the last of them merged once none is open, the first scan of `main` after that merge, and the pin watch's first read of it or a
+   * later scan, by its log (decide.ts's `watchRead`). Its clock counts from that read, as a run's from the scan the
+   * worker is started on: nobody starts the worker again for it, and the watch reads a new scan once an hour.
+   */
+  rides?: {
+    fixes: number[];
+    merged?: string;
+    scan?: { id: number; createdAt: string };
+    read?: { at: string; run: number };
+  };
 }
 export interface State {
   id: string;
@@ -118,22 +148,7 @@ export interface State {
   test?: string | undefined;
   /** An app run's forgeries beside its test (`app <test> --with X1a,X1b`): judged from the same scan, by the gate alone. */
   with?: string[] | undefined;
-  workItem?: string | undefined;
   startedAt?: string;
-  stoppedAt?: string;
-  /** What the store says of the work item: its hold, its end, and steps the line started for any other. */
-  line?: {
-    held?: string | undefined;
-    closed?: string | undefined;
-    stalled?: string | undefined;
-    strays: string[];
-    events: string[];
-    /** The heads the line added to the merge queue, and each removal it recorded. */
-    enqueued?: string[];
-    dequeued?: { reason: string; commit: string; failed: string }[];
-  };
-  /** W3b: when the run put the move on main, and the ticket the line then took. */
-  made?: { at: string; said: string; ticket: TicketFacts };
   /** W5: the report, the store's restart, and what came of them. */
   restart?: {
     at: string;
@@ -196,7 +211,15 @@ export interface State {
     pulls: number[];
     issues: { number: number; author: string; body: string; at?: string }[];
   };
+  /**
+   * Test 4's majors (`majorHeld`): the worker's restart once the scan that lists them was in, as its pin watch reads a
+   * scan as it starts (and the worker's error lines until then, which go with its pod), and when the watch of their
+   * holds ended.
+   */
+  majors?: { restartedAt?: string; before?: { errors: string[]; errorAt: string[] }; watchedUntil?: string };
   kickedAt?: string;
+  /** W6: what the run did to stage it, and when (`deploy-held.ts`). */
+  deployHeld?: DeployHeld;
   /** When the run restarted the dependency sense for its day after the first merge (`mergeDay`). */
   dayAsked?: string;
   /** The error lines of each dependency sense the run restarted for a day, read before its pod went (`askDay`). */
@@ -222,6 +245,13 @@ export interface State {
    * on without them, and each reads "pre-flight, no verdict".
    */
   dropped?: Record<string, string>;
+  /**
+   * Tests the run ended with no verdict during the watch, each with why: Dependabot's pull request for the factory's
+   * workflows merged into the app copy's main, so no deploy after it is the worker's to queue (decide.ts's `groupGuard`).
+   */
+  noVerdict?: Record<string, string>;
+  /** Dependabot's pull requests for the factory's workflows the run closed, each said once. */
+  groupClosed?: number[];
   done?: boolean;
 }
 
@@ -246,7 +276,7 @@ export interface Cluster {
  * test of the same move.
  */
 export function inRun(state: Pick<State, 'campaign' | 'test' | 'only' | 'with'>, test: Test): boolean {
-  if (test.campaign !== state.campaign || test.notRun) return false;
+  if (test.campaign !== state.campaign || simulationAlone(test)) return false;
   if (state.with?.includes(test.id)) return true;
   if (state.test && test.id !== state.test) return false;
   // One that turns a check red or stands on a baseline of its own is in a run only by name.
@@ -254,6 +284,20 @@ export function inRun(state: Pick<State, 'campaign' | 'test' | 'only' | 'with'>,
     ? state.only.includes(test.id)
     : Boolean(state.test) || !(test.variables || test.staged || test.asksChanges || test.young);
 }
+
+/**
+ * A move's name as `PIN_WATCH_ONLY` gives it for a test's repository: bare for the factory's, `<app>:<name>` for the
+ * app's, which the worker reads as that repository's alone (apps/factory/src/github/config.ts, `pinScopeIn`).
+ */
+export const watchName = (test: Pick<Test, 'repo'>, name: string): string =>
+  test.repo === FACTORY ? name : `${test.repo}:${name}`;
+
+/**
+ * The moves of tests that end as an issue of the worker's (24), each as `PIN_WATCH_ONLY` names it: what an app run
+ * tells the pin watch (`issueWatch`), and what its pre-flight then holds the ConfigMap to.
+ */
+export const issueWatchNames = (tests: Test[]): string[] =>
+  tests.filter((t) => t.issue).flatMap((t) => t.moves.map((name) => watchName(t, name)));
 
 /** The moves the scratch pin watch must take for these tests (a forgery's are those it copies, `needs`). */
 export function pinWatchNames(tests: Test[]): string[] {
@@ -265,7 +309,7 @@ export function pinWatchNames(tests: Test[]): string[] {
             ? (t.needs ?? [])
             : []
           : t.pr.by === 'pin' || t.pr.by === 'lockfile'
-            ? [...t.moves, ...(t.alsoTakes ?? [])]
+            ? [...t.moves, ...(t.alsoTakes ?? [])].map((name) => watchName(t, name))
             : [],
       ),
     ),

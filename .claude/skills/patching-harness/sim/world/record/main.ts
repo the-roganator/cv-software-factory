@@ -42,6 +42,7 @@ import { asResponse, Http, pool } from './http.ts';
 import { dependenciesOf, lockedIn, newerVersions, reachedVersions, trimPackument } from './npm.ts';
 import { HUB_COPY, Registry } from './registry.ts';
 import { run } from './run.ts';
+import { keepTarballs, managerOf, SELF_UPDATE, wantedReleases } from './tarballs.ts';
 import { contentsOf, findingsIn, type Report, Trivy } from './trivy.ts';
 
 export interface RecordOptions {
@@ -1112,6 +1113,18 @@ export async function record(options: RecordOptions) {
   await r.contents(Date.now() + Math.max(left - 5 * 60_000, 60_000));
   r.log('Waiting for npm');
   await npm;
+  // The tarballs a step fetches itself: pnpm's releases its move may go to, and the host's binary of each (tarballs.ts).
+  const pnpm = r.world.npmPackage('pnpm');
+  const manager = roots
+    .map(managerOf)
+    .filter((v): v is string => Boolean(v))
+    .sort(compareVersions)[0];
+  for (const name of pnpm && manager ? SELF_UPDATE : []) {
+    const pkg = r.world.npmPackage(name) ?? (await r.packument(name, join(r.cache, 'npm')));
+    if (!pkg || !pnpm || !manager) continue;
+    r.world.setNpmPackage(pkg);
+    r.missed.push(...(await keepTarballs(r.world, r.http, pkg, wantedReleases(pnpm, manager))));
+  }
 
   // 10. The advisories, from every report the real Trivy gave.
   r.world.data.advisories = advisoriesFromFindings(r.findings);

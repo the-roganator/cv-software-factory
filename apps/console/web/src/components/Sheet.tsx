@@ -138,7 +138,6 @@ const CAPTURED: Record<Sense, [what: string, source: string, tool?: ToolName]> =
   logs: ['', 'Loki', 'loki'],
   canary: [' · analysis', 'Argo Rollouts’ analysis of the release', 'argo'],
   report: ['', 'the widget'],
-  dependency: [' · scan', 'the vulnerability scan'],
 };
 
 const KIND_OF: Partial<Record<PictureData['type'], string>> = {
@@ -446,12 +445,8 @@ function Raised({ sheet, index, count, motion, rise, onStep, onClose, app, admin
             {card.reopened && (
               <Fact name="Reopened">
                 {shortWhen(card.reopened.at)} · {card.reopened.sense}, {card.reopened.check} on{' '}
-                {card.reopened.move
-                  ? `its move, ${card.reopened.move.name}`
-                  : card.reopened.route === '*'
-                    ? 'every page'
-                    : card.reopened.route}{' '}
-                from {shortVersion(card.reopened.version)}
+                {card.reopened.route === '*' ? 'every page' : card.reopened.route} from{' '}
+                {shortVersion(card.reopened.version)}
               </Fact>
             )}
             {sheet.issue && (

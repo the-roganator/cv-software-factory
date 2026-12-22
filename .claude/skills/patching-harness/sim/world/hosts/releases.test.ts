@@ -180,7 +180,7 @@ describe("the pin step's moveTool, against it", () => {
     const calls: string[][] = [];
     await moveTool(
       dir,
-      { ecosystem: 'tool', name: 'k3d', from: '5.8.2', to: '5.8.3', days: 7 },
+      { ecosystem: 'tool', name: 'k3d', from: '5.8.2', to: '5.8.3' },
       async (_dir, args) => {
         calls.push(args);
       },
@@ -194,13 +194,13 @@ describe("the pin step's moveTool, against it", () => {
   it('refuses a release too young, one not published yet, and a draft', async () => {
     const { w } = world();
     const mise = async () => {};
-    const move = (to: string, days: number) =>
-      moveTool(checkout('5.8.3'), { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to, days }, mise, get(w), START);
-    await expect(move('5.8.3', 7)).resolves.toBeUndefined();
+    const move = (to: string) =>
+      moveTool(checkout('5.8.3'), { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to }, mise, get(w), START);
+    await expect(move('5.8.3')).resolves.toBeUndefined();
     w.publishTool('k3d-io/k3d', '5.8.5', { at: START - 2 * DAY });
-    await expect(move('5.8.5', 7)).rejects.toMatchObject({ kind: 'young' });
-    await expect(move('5.8.4', 1)).rejects.toThrow(PinsRefused);
-    await expect(move('5.8.4', 1)).rejects.toThrow("k3d 5.8.4 is not a published release of k3d-io/k3d's.");
-    await expect(move('5.9.0', 1)).rejects.toThrow("k3d 5.9.0 is not a published release of k3d-io/k3d's.");
+    await expect(move('5.8.5')).rejects.toMatchObject({ kind: 'young' });
+    await expect(move('5.8.4')).rejects.toThrow(PinsRefused);
+    await expect(move('5.8.4')).rejects.toThrow("k3d 5.8.4 is not a published release of k3d-io/k3d's.");
+    await expect(move('5.9.0')).rejects.toThrow("k3d 5.9.0 is not a published release of k3d-io/k3d's.");
   });
 });

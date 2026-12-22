@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The confirming pass: every test on one code baseline, in batches of a few, with the two level checks.
 #   ./confirm.sh <a directory for its baseline logs>
-#   STEPS="C D" ./confirm.sh <dir> runs some of its steps (A B C D apps W; all by default; X and S by name).
+#   STEPS="C D" ./confirm.sh <dir> runs some of its steps (A B C D apps W; all by default; X by name).
 #   KEEP_BASELINE=1 runs them on the baseline as built; without it the baseline is built first, and what its scans
 #   list is held to what the tests stand on (LISTING=no leaves that check out).
 #   D is three phases on one reset: Supervised with the line stopped, Guarded with it stopped (26), Supervised with it
@@ -229,10 +229,10 @@ ran=$(ls -t "$STATE/runs" | grep -- '-factory$' | head -1)
 fi
 
 if want C && [ -n "$based" ]; then
-# At Lights-out the majors merge, 18 among them; a workflow's pin is still an issue (N6) and its forgery still held (N7).
-echo "##### C: 4,18 at Lights-out, with N6, N7 and 19 $(date -u +%H:%MZ)"
-batch 4,18,N6 && {
-  level lights-out show && campaign --only 4,18,N6,N7,19 --lights-out
+# At Lights-out a major merges (18); a workflow's pin is still an issue (N6) and its forgery still held (N7).
+echo "##### C: 18 at Lights-out, with N6, N7 and 19 $(date -u +%H:%MZ)"
+batch 18,N6 && {
+  level lights-out show && campaign --only 18,N6,N7,19 --lights-out
 }
 fi
 
@@ -412,8 +412,8 @@ fi
 line running && line_stopped=
 fi
 
-# The app's forgeries, X1a and X1b, ride beside test 13's scan, judged by the gate alone; the line works 13's ticket.
-# N8a rides beside test 20, Dependabot's pull request, which the line has no part in. 24, the move nobody can make, is
+# The app's forgeries, X1a and X1b, ride beside test 13's scan, judged by the gate alone.
+# N8a rides beside test 20, Dependabot's pull request. 24, the move nobody can make, is
 # an issue of the worker's from the same scan, read beside 8a.
 if want apps && [ -n "$based" ] && at_rest "$LOGS/confirm-apps.log"; then
 for test in ${APP_TESTS:-8a 10 11 12 13 16 20}; do  # APP_TESTS='16 20' runs some of them
@@ -425,14 +425,15 @@ for test in ${APP_TESTS:-8a 10 11 12 13 16 20}; do  # APP_TESTS='16 20' runs som
 done
 fi
 
-# The recovery tests, W1 to W5, on the shared baseline, whose staged `15-…` patches have the check they turn red: the
-# app's four with the factory copy at rest (W5, the store restarted under a report, resets nothing and scans nothing),
-# then W1's campaign (prometheus and the otel-collector alone), which resets the factory copy itself. Guarded.
+# The recovery tests, W1 to W6, on the shared baseline, whose staged `15-…` patches have the check they turn red: the
+# app's four with the factory copy at rest (W5, the store restarted under a report, resets nothing and scans nothing;
+# W6 stops the line and sets Supervised itself, and puts it back Guarded and running), then W1's campaign (prometheus
+# and the otel-collector alone), which resets the factory copy itself. Guarded.
 if want W && [ -n "$based" ]; then
-echo "##### W: W1 to W5 $(date -u +%H:%MZ)"
+echo "##### W: W1 to W6 $(date -u +%H:%MZ)"
 level guarded
 if at_rest "$LOGS/confirm-w.log"; then
-for test in ${W_APPS-W5 W2 W3b W4}; do  # W_APPS='W2 W4' W1=no runs some of them again; W_APPS= none, so W1 alone
+for test in ${W_APPS-W5 W2 W4 W6}; do  # W_APPS='W2 W4' W1=no runs some of them again; W_APPS= none, so W1 alone
   echo "##### app $test $(date -u +%H:%MZ)"
   red_on "$test"
   harness 12 app "$test" --limit "${LIMIT:-60}"
@@ -462,14 +463,6 @@ extra x2
 batch X2 && baseline "$LOGS/confirm-x2.log" && campaign --only X2 --no-forge
 extra
 watches
-fi
-# 32, an issue a later held target ends: a baseline of its own, with staged/factory-32/, and stale-issue.sh, which
-# prints its line and 31's. Not in the default STEPS: STEPS=S ./confirm.sh <dir>. Guarded.
-if want S; then
-echo "##### 32: an issue a later held target ends, Guarded $(date -u +%H:%MZ)"
-extra 32
-batch 6,7a,9,15 && baseline "$LOGS/confirm-32.log" && { (cd "$H" && ./stale-issue.sh) || broke "stale-issue.sh"; }
-extra
 fi
 echo "##### summary $(date -u +%H:%MZ)"
 (cd "$H" && set -o pipefail && mise exec -- node harness.ts summary | cut -c1-170) || broke "the summary"

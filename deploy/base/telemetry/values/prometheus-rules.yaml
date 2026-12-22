@@ -327,15 +327,6 @@ serverFiles:
             annotations:
               summary: "A move is past its deadline"
               description: "A move passed its deadline unmerged, so the scan fails until it moves or is excepted. Patching in the console says which."
-          - alert: PatchingMove
-            expr: 'max(increase(line_patching_moves_total{kind="app-fix-merged", k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="line"}[5m])) > 0'
-            for: 0s
-            labels:
-              level: "notify"
-              kind: "app-fix-merged"
-            annotations:
-              summary: "A fix for the app’s vulnerable dependency merged without you"
-              description: "The line merged a work item’s fix for a vulnerable dependency of the app, by the review gate’s rule, with nobody’s approval. The canary still guards it, and its sheet in the console says which."
           - alert: PatchingScanStale
             expr: 'max(last_over_time(line_patching_scan_stale_seconds{k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="line"}[1m])) > 900 < 11700'
             for: 0s

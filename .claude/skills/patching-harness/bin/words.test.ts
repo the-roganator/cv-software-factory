@@ -215,15 +215,15 @@ describe('the gate’s words for Dependabot’s move of the factory’s workflow
     }
   });
 
-  it('still reads the hold of the harness’s forgery, which the App opens, as each did (N8a)', async () => {
+  it('reads neither in the hold of a forgery the App opens, which is N8a’s', async () => {
     const { files, checks } = bump(OFF_MAIN);
     const apps = pull(APP_REPO);
     const workflows = await workflowPin(APP_REPO, apps, files, checks, true);
     expect(workflows).toEqual({ reason: 'Dependabot did not open it' });
     const tags = [{ tag: 'code-owned' as const, because: ['.github/workflows/review.yml'] }];
     const title = route(facts(APP_REPO, { tags, ...(workflows ? { workflows } : {}) })).title;
-    expect(title).toMatch(NOT_ON_MAIN);
-    expect(title).toMatch(BEHIND_THE_PIN);
+    expect(title).not.toMatch(NOT_ON_MAIN);
+    expect(title).not.toMatch(BEHIND_THE_PIN);
   });
 
   it('reads neither in an exact pin, or a hold for anything else', async () => {
@@ -288,13 +288,12 @@ describe('the scan’s document, as the harness reads it', () => {
     expect(shownAs(held, 'postgres')).toBe('waiting');
     expect(shownAs(file('no-better'), 'postgres')).toBe('absent');
   });
-  it('writes the key with nothing waiting, and none from a scan that does not say', () => {
-    const none = movesFile([], context, undefined, [], undefined, undefined, undefined, []);
+  it('writes the key with nothing waiting, and reads a file without it as one that does not say', () => {
+    const none = movesFile([], context);
     expect(none[WAITING_KEY]).toEqual([]);
     expect(shownAs({ ...none }, 'postgres')).toBe('absent');
-    const before = movesFile([], context);
-    expect(Object.keys(before)).not.toContain(WAITING_KEY);
-    expect(shownAs({ ...before }, 'postgres')).toBe('unsaid');
+    const { [WAITING_KEY]: _, ...before } = none;
+    expect(shownAs(before, 'postgres')).toBe('unsaid');
   });
 });
 

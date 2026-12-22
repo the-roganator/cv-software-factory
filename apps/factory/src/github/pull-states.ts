@@ -255,8 +255,11 @@ export const pullMove = (move: Pick<ReadMove, 'name' | 'lockfile' | 'withheld'>)
  */
 export const lockfileName = (name: string): boolean => /^a package in `[^`]+`(?: and `[^`]+`)*$/.test(name);
 
-/** A move known by its name alone, from a mark the App wrote: a lockfile's is said so by its name. */
-export const namedMove = (name: string): PullMove => ({ name, lockfile: lockfileName(name) });
+/** A lockfile's move's mark (`ReadMove.mark`), as a pin pull request's description names it in place of its name. */
+export const isMark = (name: string): boolean => /^[0-9a-f]{12}$/.test(name);
+
+/** A move known by its name alone, from a mark the App wrote: a lockfile's is said so by its name, or is its mark. */
+export const namedMove = (name: string): PullMove => ({ name, lockfile: lockfileName(name) || isMark(name) });
 
 /**
  * At most the moves the day's schema holds of one pull request, each once. Lockfile moves known by their name alone are
@@ -415,7 +418,7 @@ const bare = (name: string) => name.replace(/^@/, '');
 
 /**
  * The day's moves a pull request of Dependabot's makes, from its branch and the lines it changes alone, never its title
- * or body (`dependabot.ts`), as the line finds the one its own replaces (`replacedPull`): a branch that names a pin, by
+ * or body (`dependabot.ts`): a branch that names a pin, by
  * its dependency (a lockfile's move by its package, any other by its name or the end of it, as an image's is named
  * with its registry) and the directory of one of the move's pins, or for GitHub Actions any workflow's; a group's, by
  * a line it rewrites at one of the move's pins.

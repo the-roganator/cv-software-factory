@@ -17,10 +17,6 @@
  * - At most one step at a time on the local model, whatever its stage: LM Studio answers one prediction at a time, so
  *   two steps on it would each take about twice as long. A step whose agent `policy/models.ts` sends there waits
  *   while another such step runs, and the next pass tries again. Steps on Claude never wait on it.
- * - A move follows the scan until its change merges: when triage joins a signal that names another target or other
- *   findings, the line writes the move's issue again, in place, and records what it names, before any other step; and
- *   where a pull request is open for the older target, Build starts afresh on it, from main with the pin step's move
- *   to the new one, pushed to the same pull request (`#pushAfresh`).
  * - It reads its pull requests' gates and merges through the GitHub worker about once a minute (`gates.ts`).
  * - About as often, for a change that passed its gates and review, it reads the review gate's verdict on its head and
  *   whether it conflicts with main, and adds it to the merge queue when the verdict and Martin's autonomy level
@@ -96,7 +92,6 @@ import type { KeyObject } from 'node:crypto';
 import { hostname } from 'node:os';
 import { trace } from '@opentelemetry/api';
 import type {
-  Ecosystem,
   Effort,
   Evidence,
   NewEvent,
@@ -112,9 +107,7 @@ import {
   pointWords,
   ROUTE_SENSES,
   returnWords,
-  type Severity,
   scopesOverlap,
-  ticketSeverity,
   upcast,
   WORDS_LEAVE_HELD,
   workItemsWords,
@@ -143,7 +136,6 @@ import { DRY_RUN_NUMBERS_FROM } from '../github/actions.ts';
 import { spentComment } from '../github/deploy-queue.ts';
 import { type Carry, DEPLOYS, type DeployProposal, MAX_CARRIES } from '../github/deploys.ts';
 import { workItemMark } from '../github/issue-mark.ts';
-import { askedIn, daysFor } from '../github/made.ts';
 import { failedChecks } from '../github/merging.ts';
 import { finished, outcomeOf } from '../github/reads.ts';
 import type {
@@ -158,7 +150,7 @@ import type {
 import { GitHubWorkerError, issueGone } from '../github/worker-client.ts';
 import type { PictureIndex } from '../pictures/index.ts';
 import { APP_REPOSITORY } from '../repositories.ts';
-import type { Step, StepOutcome, StepRequest } from '../runners/steps.ts';
+import type { StepOutcome, StepRequest } from '../runners/steps.ts';
 import { verifyRefusal } from '../signed-refusals.ts';
 import { ATTRIBUTES as A, inSpan } from '../spans.ts';
 import { PassLog } from '../store-absence.ts';
@@ -199,13 +191,11 @@ import {
   dryRunLeft,
   type Facts,
   fold,
-  issueBehind,
   LIMITS,
   type LineAgent,
   type LineEvent,
   lookDue,
   type Next,
-  needsHold,
   recordFirst,
   STAGE_OF,
   type WorkItemState,
@@ -223,7 +213,6 @@ import {
   zeroCounts,
 } from './metrics.ts';
 import { stepCalls, workItemSpend } from './model-calls.ts';
-import { disclosedMove, type GateCounts, moveIssue, movesAlone, versionsWords } from './moves.ts';
 import { type Own, pagesFor } from './pictures.ts';
 import { type Pending, Queue, type QueueItem, type Takes, takesOf } from './queue.ts';
 import { type Carried, carried, Releases, type ReleaseWatchOptions } from './release.ts';
@@ -235,7 +224,6 @@ import {
   type FirstSignal,
   type FlagChecksPort,
   type Look,
-  type LookOptions,
   look,
   reopeningComment,
   type Target,
@@ -365,26 +353,6 @@ const VERIFY_LEASE_SECONDS = 2700;
 const retryAfterMs = (tries: number) => Math.min(30_000 * 2 ** (tries - 1), 600_000);
 
 /**
- * The GitHub worker's refusal to write an issue again (`guardIssueAsked` in `github/server.ts`): it carries the pin
- * watch's label, which someone gave it, or is a pull request. Asking again would be refused again.
- */
-const issueRefused = (error: unknown) => error instanceof GitHubWorkerError && error.kind === 'branch-refused';
-
-/**
- * The dependency signal (its seq) the agents are told up to: the one the row names as the one the work item's issue
- * was last written from, so no agent's public words name a move or an advisory the issue does not. As a rule it is the
- * newest, since the issue is written again before any step (`issueBehind`); it is older when the issue could not be
- * written again. None, and so the newest signal, for a dry run's issue, which GitHub never had, and for a row that
- * names no signal.
- */
-const toldUpTo = (item: Pick<QueueItem, 'issue' | 'issueSignal'>): number | undefined =>
-  item.issue !== null && item.issue < DRY_RUN_NUMBERS_FROM && item.issueSignal !== null ? item.issueSignal : undefined;
-
-/** A move's ticket, not an improvement's: one whose issue is written from its dependency signal. */
-const movedBy = (state: WorkItemState) =>
-  !state.request && state.ticket !== undefined && 'ecosystem' in state.ticket.fingerprint;
-
-/**
  * The app's own words as plain text in an issue's Markdown: a page's passage or a link's words may hold anything the
  * app shows, and an `@name` there would notify that account, or a bracket make a link.
  */
@@ -422,11 +390,6 @@ export class Line {
   #gatesReadAt = Number.NEGATIVE_INFINITY;
   /** The merged work items whose volume this worker has deleted, until a step makes one again. */
   readonly #volumeGone = new Set<string>();
-  /**
-   * The dependency signal (its seq) each move's issue could not be written again for, by work item: not asked again
-   * until triage joins another. A line that restarts asks once more, and is answered the same.
-   */
-  readonly #unwritten = new Map<string, number>();
   #deployReadAt = Number.NEGATIVE_INFINITY;
   #releaseReadAt = Number.NEGATIVE_INFINITY;
   readonly #flags: FlagPass;
@@ -707,13 +670,6 @@ export class Line {
         this.#o.log.warn({ workItem }, 'a ticket a dry run verified has no signal to reopen it on');
         return;
       }
-      // A move's ticket reopens on its move, its fingerprint, where any other's reopens on its route.
-      const fingerprint = fold(events).ticket?.fingerprint;
-      const move = first.sense === 'dependency' && fingerprint && 'ecosystem' in fingerprint ? fingerprint : undefined;
-      if (first.sense === 'dependency' && !move) {
-        this.#o.log.warn({ workItem }, 'a dependency’s signal a dry run verified has no move’s ticket to reopen');
-        return;
-      }
       await this.#append(workItem, [
         {
           type: 'work-item.reopened',
@@ -722,7 +678,7 @@ export class Line {
           payload: {
             sense: first.sense,
             check: cutAt(first.check, 80),
-            ...(move ? { move: { name: move.name, ecosystem: move.ecosystem } } : { route: first.route }),
+            route: first.route,
             version: left.against,
             reason: 'A dry run verified it, and its fix never shipped: the line, running live, takes it again',
             dryRun: true,
@@ -1068,59 +1024,21 @@ export class Line {
     const { workItem } = item;
     switch (next.do) {
       case 'open-issue': {
-        // A move's issue and its record are written from one read of its newest dependency signal, so a scan appended
-        // in between is never disclosed by the record when the issue did not name it.
-        const dependency = movedBy(state) ? await this.#dependencySignal(workItem) : undefined;
         const issue = state.request
           ? await this.#openImprovementIssue(workItem)
-          : await this.#openIssue(workItem, state, dependency?.signal);
-        // The row names the issue first, with the signal it was written from, so a pass after a failure here goes on
-        // with it; one whose record failed records it on the next pass, before the planner (`record-issue`), from
-        // that same signal. A failure before the row names it (the store restarting, or the worker's answer lost) asks
-        // the GitHub worker again on the next pass, which finds the issue by the work item's mark, opens no second,
-        // and leaves it saying what that pass asks, from the signal the row then names.
-        await this.#queue.setIssue(workItem, issue, movedBy(state) ? (dependency?.seq ?? 0) : null);
+          : await this.#openIssue(workItem, state);
+        // The row names the issue first, so a pass after a failure here goes on with it; one whose record failed
+        // records it on the next pass, before the planner (`record-issue`). A failure before the row names it (the
+        // store restarting, or the worker's answer lost) asks the GitHub worker again on the next pass, which finds the
+        // issue by the work item's mark, and opens no second.
+        await this.#queue.setIssue(workItem, issue);
         this.#o.log.info({ workItem, issue }, 'opened the work item’s issue');
-        if (issue < DRY_RUN_NUMBERS_FROM) await this.#recordIssue(workItem, state, issue, dependency?.signal);
+        if (issue < DRY_RUN_NUMBERS_FROM) await this.#recordIssue(workItem, issue);
         return;
       }
-      case 'record-issue': {
-        // The signal its issue was written from; 0 when it had none; unknown on a row named before the line kept it,
-        // whose issue was written from the newest then.
-        const dependency =
-          !movedBy(state) || item.issueSignal === 0
-            ? undefined
-            : await this.#dependencySignal(workItem, item.issueSignal ?? undefined);
-        await this.#recordIssue(workItem, state, next.issue, dependency?.signal);
+      case 'record-issue':
+        await this.#recordIssue(workItem, next.issue);
         return;
-      }
-      case 'rewrite-issue': {
-        // The issue and its record are written from one read of the newest dependency signal, as when it opened.
-        const dependency = await this.#dependencySignal(workItem);
-        const own = state.ticket;
-        if (!dependency || !own) return false;
-        const { body } = moveIssue(workItem, own, await this.#publicTicket(workItem, state), dependency.signal);
-        // One GitHub no longer has, or that the App may no longer change, or that the GitHub worker refuses to write
-        // (someone gave it the pin watch's label), is left as it is, and logged: asking again would not help, so it is
-        // not asked again for this signal (`#unwritten`). The row goes on naming the signal the issue was last written
-        // from, and nothing is recorded: the issue names what it named, and the agents are told no more (`toldUpTo`).
-        const written = await this.#o.github
-          .act('updateIssue', this.#o.repo, { number: next.issue, body }, { workItem })
-          .then(() => true)
-          .catch((error: unknown) => {
-            if (!issueGone(error) && !issueRefused(error)) throw error;
-            this.#o.log.warn({ workItem, issue: next.issue, err: error }, 'the issue cannot be written again');
-            return false;
-          });
-        if (!written) {
-          this.#unwritten.set(workItem, dependency.seq);
-          return;
-        }
-        await this.#queue.setIssue(workItem, next.issue, dependency.seq);
-        this.#o.log.info({ workItem, issue: next.issue }, 'wrote the work item’s issue again, for the newest scan');
-        await this.#recordIssue(workItem, state, next.issue, dependency.signal, true);
-        return;
-      }
       case 'hand-over': {
         // Its volume first, gone at its merge as a rule: an ended row is never taken up again, so one that cannot be
         // deleted now keeps the row where it is, to try again on a later pass, before anything is said.
@@ -1331,10 +1249,6 @@ export class Line {
       }
       case 'finish':
         if (next.discarded !== undefined) await this.#closeDiscarded(item, state, next.discarded);
-        if (next.left) {
-          const { pullRequest, reason } = next.left;
-          await this.#closePullRequest(workItem, pullRequest, closedWithComment(reason, workItem));
-        }
         await this.#o.steps.finish(workItem);
         this.#o.log.info({ workItem }, 'the work item is over');
         return;
@@ -1495,16 +1409,6 @@ export class Line {
     }
   }
 
-  /** How a look reaches the app's scan of a release: the GitHub worker's moves, and its comparison of two commits. */
-  #scans(): NonNullable<LookOptions['scans']> {
-    return {
-      moves: (repo) => this.#o.github.read('moves', repo, {}),
-      // Whether main's later commit has the release's: GitHub's comparison of the two.
-      carries: async (repo, base, head) =>
-        ['ahead', 'identical'].includes((await this.#o.github.read('commits', repo, { base, head })).status),
-    };
-  }
-
   /** Whether a work item at Verify may be looked at: never twice at once, and not before a look that could not tell. */
   #lookDue(workItem: string): boolean {
     if (this.#inFlight.has(workItem)) return false;
@@ -1521,13 +1425,7 @@ export class Line {
     const first = await this.#firstSignal(workItem);
     let found: Look;
     try {
-      found = await look(first, target, {
-        scans: this.#scans(),
-        ...this.#o.verify,
-        now,
-        dryRun: this.#o.dryRun,
-        signal,
-      });
+      found = await look(first, target, { ...this.#o.verify, now, dryRun: this.#o.dryRun, signal });
     } catch (error) {
       found = { kind: 'wait', why: `the sense could not be asked: ${messageOf(error)}` };
     }
@@ -1546,11 +1444,7 @@ export class Line {
     const shown = (named = false) => this.#pictures(workItem, promoted, first, named);
     switch (found.kind) {
       case 'wait': {
-        // A wait for a scan whose routine listing is whole has the policy's longer limit: the next day's scan's turn.
-        // Scaled from Verify's own wait as the policy's is, so a run that shortens the one shortens both.
-        const waitMs = found.listing
-          ? (this.#o.verifyWaitMs * RELEASE.verify.listingWaitHours) / RELEASE.verify.waitHours
-          : this.#o.verifyWaitMs;
+        const waitMs = this.#o.verifyWaitMs;
         const hours = waitMs / 3_600_000;
         if (now.getTime() - target.at.getTime() < waitMs) {
           this.#lookAgainAt.set(workItem, now.getTime() + this.#o.verifyEveryMs);
@@ -1558,8 +1452,7 @@ export class Line {
           return;
         }
         // A sense that still cannot tell long after the release may never: Martin judges, told why.
-        const what = found.listing ? 'No scan made a whole routine listing' : 'Verify could not tell';
-        const reason = cutTo(`${what} in ${hours} hours after the release: ${found.why}`, 300);
+        const reason = cutTo(`Verify could not tell in ${hours} hours after the release: ${found.why}`, 300);
         await this.#append(workItem, [
           {
             ...holdDraft('factory', { stage: 'verify', kind: 'held', cause: 'verify', reason }),
@@ -1587,11 +1480,7 @@ export class Line {
       case 'finished': {
         const { pages, artifacts } = await shown(true);
         const v = { ...found.verification, pages };
-        const said = v.dryRun
-          ? 'by the dry run’s word'
-          : v.evidence?.kind === 'scan'
-            ? 'by the scan of the release'
-            : `by the ${v.sense ?? 'sense'}`;
+        const said = v.dryRun ? 'by the dry run’s word' : `by the ${v.sense ?? 'sense'}`;
         await this.#append(workItem, [
           {
             type: 'verification.finished',
@@ -1656,18 +1545,11 @@ export class Line {
           where type = 'canary.stepped' and payload->>'release' = ${release}
           order by seq desc limit 1`
       : [];
-    // The image the release runs, as its start recorded it: what a move's scan must have read.
-    const [started] = await this.#o.sql<{ digest: string | null; commit: string | null }[]>`
-      select payload->'image'->>'digest' as digest, payload->>'commit' as commit from events
-      where type = 'release.started' and payload->>'release' = ${release}
-      order by seq desc limit 1`;
     return {
       against,
       dryRun: false,
       version: promotion.version,
       at: promotion.at,
-      ...(started?.digest ? { digest: started.digest } : {}),
-      ...(started?.commit || promotion.commit ? { commit: (started?.commit ?? promotion.commit) as string } : {}),
       ...(watched ? { analysis: { release, against: promotion.previous, measures: step?.measures ?? [] } } : {}),
     };
   }
@@ -1703,14 +1585,7 @@ export class Line {
     const target = await this.#stableTarget(promotion, promotion.previous);
     let found: Look;
     try {
-      // A move's look again reads the scan of the release, as Verify's look does.
-      found = await look(first, target, {
-        scans: this.#scans(),
-        ...this.#o.verify,
-        now,
-        dryRun: this.#o.dryRun,
-        signal,
-      });
+      found = await look(first, target, { ...this.#o.verify, now, dryRun: this.#o.dryRun, signal });
     } catch (error) {
       found = { kind: 'wait', why: `the sense could not be asked: ${messageOf(error)}` };
     }
@@ -1732,9 +1607,7 @@ export class Line {
       case 'finished': {
         const { outcome, evidence } = found.verification;
         if (outcome === 'cleared' || outcome === 'persists') {
-          // A look again keeps a sense's evidence; the scan's counts are a verification's alone.
-          const kept = evidence && evidence.kind !== 'scan' ? { evidence } : {};
-          return this.#rechecked(workItem, { ...base, ...looked, outcome, ...kept });
+          return this.#rechecked(workItem, { ...base, ...looked, outcome, ...(evidence ? { evidence } : {}) });
         }
         return;
       }
@@ -1914,9 +1787,7 @@ export class Line {
     if (!pictures || promoted.dryRun) return { pages: [], artifacts: [] };
     // The ticket's own page: where its sense last boxed its check, with the elements it boxed, and its route.
     const ownOf = async (signal: FirstSignal | undefined): Promise<Own> => {
-      // A move is on no page: a dependency's ticket has no page of its own.
-      const look =
-        signal && signal.sense !== 'dependency' && (await pictures.lookOf(signal.sense, signal.check, signal.route));
+      const look = signal && (await pictures.lookOf(signal.sense, signal.check, signal.route));
       return {
         route: signal?.route ?? '*',
         ...(look && { path: look.path, selectors: look.elements.map((e) => e.selector) }),
@@ -1955,60 +1826,6 @@ export class Line {
     }
   }
 
-  /**
-   * The move a dependency's work item names, for the pin step: its newest target, from the last signal triage joined
-   * to it (a target that changed since the work item opened joins as a later signal), or as it was opened when no
-   * signal names one. None for any other work item. A routine update, as that signal says of it (an outdated
-   * dependency, where a vulnerable one's names what the scan found), is marked so: the pin step moves it to exactly
-   * its target, as the review gate makes it again (scripts/move.ts). With `upTo`, no signal after it is read: the move
-   * is the one the work item's issue names (`toldUpTo`).
-   */
-  async #moveOf(workItem: string, upTo?: number): Promise<Step['move']> {
-    type Named = { name: string; ecosystem: Ecosystem; from: string; to: string };
-    const told = upTo === undefined ? this.#o.sql`` : this.#o.sql`and seq <= ${upTo}`;
-    const [row] = await this.#o.sql<{ moved: Named | null; symptom: string | null; dependency: Named | null }[]>`
-      select (select payload->'move' from events
-               where work_item = ${workItem} and type = 'signal.received' and payload ? 'move' ${told}
-               order by seq desc limit 1) as moved,
-             (select payload->>'symptom' from events
-               where work_item = ${workItem} and type = 'signal.received' and payload ? 'move' ${told}
-               order by seq desc limit 1) as symptom,
-             (select payload->'dependency' from events
-               where work_item = ${workItem} and type = 'work-item.opened' order by seq limit 1) as dependency`;
-    if (!row?.dependency) return undefined;
-    const { ecosystem, name, from, to } = row.moved ?? row.dependency;
-    return { ecosystem, name, from, to, ...(row.symptom === 'outdated-dependency' ? { routine: true } : {}) };
-  }
-
-  /**
-   * How the newest scan of main made a repository's moves, for the pin step to make one the same: the time it judged
-   * them, and the digest its `pins` job was given for each tag it asked (github/made.ts's `askedIn`). It is the run the
-   * review gate makes the move again from (scripts/moves.ts), read through the GitHub worker as the gate reads it from
-   * GitHub. None where that run wrote no moves, or the read failed: the pin step then makes the move as of now and asks
-   * each registry, and the gate holds it if a release or a tag moved between the two, never passes it.
-   *
-   * And the days that scan's move waited (`daysFor`), which the pin step holds the move to as the gate does. None
-   * where that scan lists no such move: the step then holds it a routine update's days, the longest a move that
-   * crosses no major waits, and lets nothing in sooner.
-   */
-  async #madeAs(
-    repo: string,
-    sent: NonNullable<Step['move']>,
-  ): Promise<{ made: Step['made']; days?: number | number[] } | undefined> {
-    try {
-      const moves = await this.#o.github.read('moves', repo, {});
-      if (!moves.file) return undefined;
-      const days = daysFor(sent, moves.moves);
-      return {
-        made: { at: moves.file.judged, asked: moves.made ? askedIn(moves.made) : [] },
-        ...(days !== undefined ? { days } : {}),
-      };
-    } catch (error) {
-      this.#o.log.warn({ repo, err: error }, 'could not read the scan’s moves: the pin step makes the move as of now');
-      return undefined;
-    }
-  }
-
   /** The ticket's first signal: its sense, check, route and evidence, never a report's words. */
   async #firstSignal(workItem: string): Promise<FirstSignal | undefined> {
     type Row = {
@@ -2017,39 +1834,19 @@ export class Line {
       route: string | null;
       symptom: SymptomClass | null;
       evidence: Evidence[] | null;
-      move: { repository: string; name: string; ecosystem?: string; from?: string; to?: string } | null;
     };
-    const read = (newest: boolean) => this.#o.sql<Row[]>`
+    const [row] = await this.#o.sql<Row[]>`
       select payload->>'sense' as sense, payload->>'check' as check, payload->>'route' as route,
-             payload->>'symptom' as symptom, payload->'evidence' as evidence, payload->'move' as move
+             payload->>'symptom' as symptom, payload->'evidence' as evidence
       from events where work_item = ${workItem} and type = 'signal.received'
-        ${newest ? this.#o.sql`and payload->>'sense' = 'dependency'` : this.#o.sql``}
-      order by seq ${newest ? this.#o.sql`desc` : this.#o.sql``} limit 1`;
-    let [row] = await read(false);
-    // A dependency's is verified by the move's newest signal: triage joins a changed target or changed findings as a
-    // later signal, and the pin step moved to that one. Only the dependency sense's: another sense's, joined to the
-    // same ticket, names no move.
-    if (row?.sense === 'dependency') [row] = await read(true);
+      order by seq limit 1`;
     return (
       row && {
         sense: row.sense,
         check: row.check,
-        // A dependency's names a move, on no page: Verify reads the scan of the release, not a route.
         route: row.route ?? '*',
         ...(row.symptom ? { symptom: row.symptom } : {}),
         evidence: row.evidence ?? [],
-        ...(row.move
-          ? {
-              move: {
-                repository: row.move.repository,
-                name: row.move.name,
-                // What a routine update's is looked for by in the scan of the release (verify.ts's `byScan`).
-                ...(row.move.ecosystem ? { ecosystem: row.move.ecosystem } : {}),
-                ...(row.move.from ? { from: row.move.from } : {}),
-                ...(row.move.to ? { to: row.move.to } : {}),
-              },
-            }
-          : {}),
       }
     );
   }
@@ -2078,17 +1875,7 @@ export class Line {
       // starts from there, which the change's tests are judged against, and is told of the work so far.
       const { github, repo } = this.#o;
       const number = state.pullRequest?.number;
-      const open = number ? await github.read('pullRequest', repo, { number }) : undefined;
-      // A move's pull request whose pins are an older target's than its issue names (`behind`) is built afresh, as a
-      // first round is: from main, on the pin step's move to the newest target, by a coder with no session of the rounds
-      // before, whose work is not under it. Its push lands on the same pull request (`#pushAfresh`).
-      const afresh = agent === 'coder' && state.behind;
-      // The planner that writes the spec again for the new target plans as a first plan does, from main: Build will
-      // start there, and nothing the pull request holds of the older target is the work so far.
-      const anew = agent === 'planner' && state.behind && state.specBehind;
-      // Merged or closed since the line last read it: the next read of GitHub records that, and nothing is built.
-      if (afresh && open?.state !== 'open') return;
-      const pr = afresh || anew ? undefined : open;
+      const pr = number ? await github.read('pullRequest', repo, { number }) : undefined;
       const head = pr ? pr.head.sha : await github.read('head', repo, { branch: 'main' });
       const reads = pr && definition.readsChange;
       const plans = pr && definition.plansFromBase;
@@ -2100,25 +1887,9 @@ export class Line {
       // A pull request's head is checked out as GitHub has it; a dry run's, which GitHub never had, as the real
       // commit under it with the dry run's commits made on it in the runner.
       const checkout = pr ? await github.read('checkout', repo, { sha: commit }) : { commit, commits: [] };
-      // A dependency's move is the pin step's to write, before the coder's first round, and before each round that
-      // builds its pull request afresh: any other round starts from the pull request's head, which has the pins.
-      const sent = agent === 'coder' && !pr ? await this.#moveOf(workItem, toldUpTo(item)) : undefined;
-      // Made as the scan made it, as the review gate makes it again: as of its time, with its answers, and with the
-      // days its move waited.
-      const scan = sent ? await this.#madeAs(repo, sent) : undefined;
-      const made = scan?.made;
-      const move = sent && scan?.days !== undefined ? { ...sent, days: scan.days } : sent;
-      // A move whose spec asks for nothing but the move is the pin step's alone: no agent runs, and the line makes the
-      // commit from its patch. The coder runs on a move only for a criterion a test shows, or when the work comes back.
-      const alone = move !== undefined && state.spec !== undefined && movesAlone(state.spec);
-      // A scan triage joined since the line decided on this step is the issue's to name first: the step waits for the
-      // pass that writes it, so no agent is told a move its issue has not named, and the pin step writes none.
-      const now = fold((await this.#events(workItem)).events);
-      if (issueBehind(now, { issue: item.issue, scanSince: await this.#scanSince(item, now) })) return;
       let started: Awaited<ReturnType<typeof definition.start>>;
       try {
-        const told = afresh ? { ...item, session: null } : item;
-        started = await definition.start({ ...this.#context(told, round, state, commit, base), change, move });
+        started = await definition.start({ ...this.#context(item, round, state, commit, base), change });
       } catch (error) {
         if (!(error instanceof StepFailed)) throw error;
         return await this.#failed(workItem, agent, null, [], error.message);
@@ -2133,8 +1904,6 @@ export class Line {
             base: reads ? base : undefined,
             prompt: started.prompt,
             resume: started.resume,
-            move,
-            made,
           },
         ),
         workItem,
@@ -2142,50 +1911,11 @@ export class Line {
         attempt,
         deadlineSeconds: bounds.deadlineSeconds,
         signal,
-        ...(alone ? { pinsOnly: true } : {}),
       });
       trace.getActiveSpan()?.setAttributes({
         [A.job]: outcome.job,
         [A.outcome]: outcome.kind === 'handed-back' ? outcome.handback.ending : outcome.kind,
       });
-      if (outcome.kind === 'held') {
-        // No agent ran: the move needs a file only Martin may change, and the work item waits for him, told which.
-        const protectedPaths = await github.read('protectedPaths', repo, { ref: commit });
-        const hold = needsHold([{ path: outcome.path, reason: outcome.reason }], protectedPaths);
-        await this.#append(workItem, [holdDraft('factory', { ...hold, reason: cutTo(outcome.reason, 300) })]);
-        await this.#queue.moved(workItem);
-        countStep(agent, provider, 'held');
-        this.#o.log.info({ workItem, agent, job: outcome.job, reason: outcome.reason }, 'the pins wait for Martin');
-        return;
-      }
-      if (outcome.kind === 'pinned') {
-        // A move main already has is done, not failed: another change made it, and nothing is left to make.
-        if (!outcome.pins && move) {
-          return await this.#madeAlready(item, agent, provider, outcome.job, move, commit);
-        }
-        this.#o.log.info({ workItem, agent, job: outcome.job }, 'the move asks for nothing but its pins: no coder');
-        // The move is the whole change, as a coder says it (`{"moved": true}`): the line titles and notes it.
-        const moved: Pending = {
-          agent,
-          round,
-          job: outcome.job,
-          since,
-          commit,
-          base,
-          handback: { ending: 'finished', patch: '', note: '', turns: 0, session: null, result: { moved: true } },
-          pinned: { pins: outcome.pins, alone: true },
-          ...(move ? { move } : {}),
-          called: [],
-          begun: [],
-          done: {},
-          tries: 0,
-          failure: null,
-          retryAt: null,
-        };
-        await this.#queue.keep(workItem, moved);
-        await this.#effects(item, state, moved);
-        return;
-      }
       if (outcome.kind === 'stopped') {
         countStep(agent, provider, 'stopped');
         this.#o.log.info(
@@ -2227,15 +1957,7 @@ export class Line {
         commit,
         base,
         handback,
-        ...(outcome.pins || outcome.lockfile
-          ? {
-              pinned: {
-                ...(outcome.pins ? { pins: outcome.pins } : {}),
-                ...(outcome.lockfile ? { lockfile: outcome.lockfile } : {}),
-              },
-            }
-          : {}),
-        ...(move ? { move } : {}),
+        ...(outcome.lockfile ? { lockfile: outcome.lockfile } : {}),
         called,
         begun: [],
         done: {},
@@ -2329,53 +2051,6 @@ export class Line {
   }
 
   /**
-   * A move the pin step found main has already, as the second of two moves that overlap finds it once the first merged:
-   * nothing is left to make, so the work item closes with no change of its own, and its issue as completed, saying so.
-   * A pull request it has open, built afresh for a newer target that main has since, closes as the work item finishes
-   * (`finish`), after the close is recorded.
-   */
-  async #madeAlready(
-    item: QueueItem,
-    agent: LineAgent,
-    provider: Provider,
-    job: string,
-    move: NonNullable<Step['move']>,
-    commit: string,
-  ): Promise<void> {
-    const { workItem } = item;
-    const reason = cutTo(
-      `Main already has its move, at ${commit.slice(0, 7)}: ${move.name} at ${versionsWords(move.to)}`,
-      200,
-    );
-    if (item.issue) {
-      const comment = [
-        `Main already has this move, at ${commit.slice(0, 7)}: \`${move.name}\` at ${versionsWords(move.to)}. Another change made it.`,
-        '',
-        `The factory’s work item #${workItem} is closed with no change of its own.`,
-      ].join('\n');
-      // One that is gone, or that the App may not change, has nothing to close.
-      await closeIssue(
-        this.#o.github,
-        this.#o.repo,
-        { number: item.issue, reason: 'completed', comment },
-        workItem,
-        this.#o.log,
-      );
-    }
-    await this.#append(workItem, [
-      {
-        type: 'work-item.closed',
-        actor: 'factory',
-        summary: 'Closed: main already has its move',
-        payload: { outcome: 'no-change', reason },
-      },
-    ]);
-    await this.#queue.moved(workItem);
-    countStep(agent, provider, 'done');
-    this.#o.log.info({ workItem, agent, job, commit }, 'main already has the move: closed');
-  }
-
-  /**
    * A failed attempt at a step: its calls are recorded, and it counts towards holding the work item. `counted` says
    * how it failed, for the line's count of steps: out of turns (`max-turns`), or any other way.
    */
@@ -2406,10 +2081,9 @@ export class Line {
       base,
       session: item.session,
       failure: item.failure,
-      ticket: () => this.#toldTicket(workItem, state),
+      ticket: () => this.#publicTicket(workItem, state),
       request: () => this.#publicRequest(workItem),
-      signals: () => this.#signals(workItem, toldUpTo(item)),
-      scanCounts: (commit) => this.#scanCounts(workItem, commit),
+      signals: () => this.#signals(workItem),
       flagsTaken: () => flagsTaken(this.#o.sql, workItem),
       read: (read, args) => this.#o.github.read(read, this.#o.repo, args),
     };
@@ -2419,21 +2093,10 @@ export class Line {
     const { workItem } = item;
     const { github, repo } = this.#o;
     const on = { workItem, agent: pending.agent };
-    // The coder's push of a pull request built afresh, and nothing else of its step's, goes another way to GitHub.
-    const afresh = pending.agent === 'coder' && state.behind ? state.pullRequest : undefined;
-    const act = async <K extends ActionName>(action: K, args: ActionArgs[K]): Promise<ActionResult<K>> => {
-      if (afresh && 'branch' in args && args.branch === afresh.branch) {
-        // The branch is never set back to where the step started: the push below takes it straight to the new head.
-        if (action === 'setBranch') return undefined as ActionResult<K>;
-        if (action === 'applyPatch') {
-          return (await this.#pushAfresh(afresh, args as ActionArgs['applyPatch'], on)) as ActionResult<K>;
-        }
-      }
-      return github.act(action, repo, args, on);
-    };
+    const act = <K extends ActionName>(action: K, args: ActionArgs[K]): Promise<ActionResult<K>> =>
+      github.act(action, repo, args, on);
     return {
       ...this.#context(item, pending.round, state, pending.commit, pending.base),
-      move: pending.move,
       once: async <T>(name: string, write: (again: boolean) => Promise<T>): Promise<T> => {
         // What a write gave back is kept as JSON, and given back as it was kept.
         if (Object.hasOwn(pending.done, name)) return pending.done[name] as T;
@@ -2455,54 +2118,22 @@ export class Line {
         await sendSignal(this.#o.sql, { ...signal, observedAt }, signalId(workItem, key));
       },
       keepSession: (session) => this.#queue.setSession(workItem, session),
-      pinned: pending.pinned ?? {},
+      ...(pending.lockfile ? { lockfile: pending.lockfile } : {}),
       log: this.#o.log,
     };
   }
 
   /**
-   * The push of a move's pull request built afresh: the step's commit, made on main as the step started from it, where
-   * the pull request's branch has the rounds before. The commit is made off to the side, so the branch goes from its
-   * older head straight to the new one: set back to main first, it would be level with its base, and GitHub closes a
-   * pull request with nothing in it. The pull request then takes the commit's title, which names the newer target; its
-   * description the coder's push has made a draft's again (`agents/coder.ts`), and the describer writes it once the
-   * new head has passed its gates and review. Done again whole after
-   * a failure part way: the branch off to the side starts again from main each time.
+   * Opens the ticket's issue in the app's repository, from the ticket's public view. Every issue's body ends in the
+   * work item's mark (`github/issue-mark.ts`): asked again for the same work item, the GitHub worker gives back the
+   * issue it opened, and opens no second.
    */
-  async #pushAfresh(
-    pull: PayloadOf<'pull-request.pushed'>,
-    patch: ActionArgs['applyPatch'],
-    on: ActingFor,
-  ): Promise<string> {
-    const { github, repo } = this.#o;
-    const aside = `${pull.branch}-afresh`;
-    await github.act('setBranch', repo, { branch: aside, sha: patch.expectedHead, force: true }, on);
-    const head = await github.act('applyPatch', repo, { ...patch, branch: aside }, on);
-    await github.act('setBranch', repo, { branch: pull.branch, sha: head, force: true }, on);
-    await github.act('deleteBranch', repo, { branch: aside }, on);
-    const [title = pull.title] = patch.message.split('\n');
-    await github.act('updatePullRequest', repo, { number: pull.number, title }, on);
-    return head;
-  }
-
-  /**
-   * Opens the ticket's issue in the app's repository, from the ticket's public view; a move's from the ticket's own
-   * payload and its newest dependency signal's scan (`moveIssue`), since the issue is where its package and advisories
-   * first become public. Every issue's body ends in the work item's mark (`github/issue-mark.ts`): asked again for the
-   * same work item, the GitHub worker gives back the issue it opened, and opens no second.
-   */
-  async #openIssue(workItem: string, state: WorkItemState, signal: Signal | undefined): Promise<number> {
+  async #openIssue(workItem: string, state: WorkItemState): Promise<number> {
     const ticket = await this.#publicTicket(workItem, state);
-    const own = state.ticket;
-    if (own && 'ecosystem' in own.fingerprint) {
-      return this.#o.github.act('openIssue', this.#o.repo, moveIssue(workItem, own, ticket, signal), { workItem });
-    }
     const where =
       'class' in ticket.fingerprint
         ? `\`${ticket.fingerprint.class}\` on \`${ticket.fingerprint.route}\``
-        : 'ecosystem' in ticket.fingerprint
-          ? `the move of \`${ticket.fingerprint.name}\`, in ${ticket.fingerprint.ecosystem}`
-          : `the words “${asText(ticket.fingerprint.text)}” on \`${ticket.fingerprint.page}\``;
+        : `the words “${asText(ticket.fingerprint.text)}” on \`${ticket.fingerprint.page}\``;
     const body = [
       `The factory’s ticket #${workItem}: ${where}.`,
       '',
@@ -2520,29 +2151,14 @@ export class Line {
     return this.#o.github.act('openIssue', this.#o.repo, { title: ticket.title, body }, { workItem });
   }
 
-  /**
-   * Records the work item's issue, which GitHub has, as `issue.opened`: for a move, what its issue named, from the same
-   * ticket and the signal its issue was written from (`disclosedMove`); with none, the package alone, which every move's
-   * issue names. It is the moment of the move's disclosure in public, and recorded again each time the line writes the
-   * issue again for a newer scan (`again`): what the issue names now.
-   */
-  async #recordIssue(
-    workItem: string,
-    state: WorkItemState,
-    issue: number,
-    signal: Signal | undefined,
-    again = false,
-  ): Promise<void> {
-    const own = state.request ? undefined : state.ticket;
-    const move = own && 'ecosystem' in own.fingerprint ? disclosedMove(own.fingerprint, signal) : undefined;
+  /** Records the work item's issue, which GitHub has, as `issue.opened`. */
+  async #recordIssue(workItem: string, issue: number): Promise<void> {
     await this.#append(workItem, [
       {
         type: 'issue.opened',
         actor: 'factory',
-        summary: again
-          ? `Wrote issue #${issue} in ${this.#o.repo} again, for the scan’s newer move`
-          : `Opened issue #${issue} in ${this.#o.repo}`,
-        payload: { repository: this.#o.repo, number: issue, ...(move && { move }) },
+        summary: `Opened issue #${issue} in ${this.#o.repo}`,
+        payload: { repository: this.#o.repo, number: issue },
       },
     ]);
   }
@@ -2793,34 +2409,11 @@ export class Line {
     }
   }
 
-  /**
-   * The ticket as an agent is told it: its public view, severity rated as there, but for a move's, whose title and
-   * fingerprint come from its own payload, since the public view may withhold the package until the issue names it,
-   * which it has by the time any agent runs. Both are fixed fields (the move's name and ecosystem), never an advisory's
-   * words.
-   */
-  async #toldTicket(workItem: string, state: WorkItemState): Promise<PayloadOf<'ticket.opened'>> {
-    const ticket = await this.#publicTicket(workItem, state);
-    const own = state.ticket;
-    return own && 'ecosystem' in own.fingerprint
-      ? { ...ticket, title: own.title, fingerprint: own.fingerprint }
-      : ticket;
-  }
-
-  /**
-   * The ticket as its public view has it: what anyone may read, and so what may reach GitHub or an agent. Its severity
-   * is the worst of its opening's and every rating's since (`ticket.rated`, public whole).
-   */
+  /** The ticket as its public view has it: what anyone may read, and so what may reach GitHub or an agent. */
   async #publicTicket(workItem: string, state: WorkItemState): Promise<PayloadOf<'ticket.opened'>> {
-    const rows = await this.#o.sql<
-      { type: string; public: { payload: PayloadOf<'ticket.opened'> | PayloadOf<'ticket.rated'> } }[]
-    >`
-      select type, public from events where work_item = ${workItem} and type in ('ticket.opened', 'ticket.rated')
-      order by seq`;
-    const opened = rows.find((row) => row.type === 'ticket.opened')?.public.payload as PayloadOf<'ticket.opened'>;
-    if (!opened) return need(state.ticket, 'a ticket');
-    const rated = rows.flatMap((row) => (row.type === 'ticket.rated' ? [row.public.payload.severity as Severity] : []));
-    return { ...opened, severity: ticketSeverity(opened.severity, rated) };
+    const [row] = await this.#o.sql<{ public: { payload: PayloadOf<'ticket.opened'> } }[]>`
+      select public from events where work_item = ${workItem} and type = 'ticket.opened' order by seq limit 1`;
+    return row?.public.payload ?? need(state.ticket, 'a ticket');
   }
 
   /**
@@ -2839,59 +2432,14 @@ export class Line {
     return row;
   }
 
-  /**
-   * A move's dependency signal, as its own payload: the newest, or the one at `seq`, which the row names as the one its
-   * issue was written from. None when there is none. A signal carrying a visitor's report is passed over, as `#signals`
-   * passes it over.
-   */
-  async #dependencySignal(workItem: string, seq?: number): Promise<{ seq: number; signal: Signal } | undefined> {
-    const [row] = await this.#o.sql<{ seq: string; payload: PayloadOf<'signal.received'> }[]>`
-      select seq, payload from events
-      where work_item = ${workItem} and type = 'signal.received' and payload->>'sense' = 'dependency'
-        and not payload ? 'report'
-        ${seq === undefined ? this.#o.sql`` : this.#o.sql`and seq = ${seq}`}
-      order by seq desc limit 1`;
-    if (!row) return undefined;
-    const { report: _report, ...signal } = row.payload;
-    return { seq: Number(row.seq), signal };
-  }
-
-  /**
-   * What each sense saw, from their public views. A visitor's report is left out whole, not only its text. A
-   * dependency's signal is told from its payload, which names the package and the advisories its public view may
-   * withhold: by the time an agent runs, the work item's issue has named them (`#openIssue`), and every word of it is
-   * a fixed field the schema bounds, never an advisory's text. Of a dependency's signals only the newest is told: triage
-   * joins a changed target or changed findings as a later signal, and the move is to that one (`#moveOf`). With `upTo`,
-   * the newest is the newest up to it, and none after it is told: the one the work item's issue names (`toldUpTo`).
-   */
-  async #signals(workItem: string, upTo?: number): Promise<Signal[]> {
-    const rows = await this.#o.sql<
-      { seq: string; payload: PayloadOf<'signal.received'>; public: { payload: PayloadOf<'signal.received'> } }[]
-    >`
-      select seq, payload, public from events
-      where work_item = ${workItem} and type = 'signal.received' order by seq`;
-    const told = rows
-      .map((row) => ({
-        seq: Number(row.seq),
-        payload: row.payload.sense === 'dependency' ? row.payload : row.public.payload,
-      }))
-      .filter(({ payload }) => payload.sense !== 'report' && !payload.report)
-      .map(({ seq, payload: { report: _report, ...signal } }) => ({ seq, signal }));
-    const newest = told.findLast(
-      ({ seq, signal }) => signal.sense === 'dependency' && (upTo === undefined || seq <= upTo),
-    );
-    return told.filter((each) => each.signal.sense !== 'dependency' || each === newest).map(({ signal }) => signal);
-  }
-
-  /** What the scan gates counted on a commit, as `gate.finished` recorded it: the last record of each check. */
-  async #scanCounts(workItem: string, commit: string): Promise<GateCounts[]> {
-    const rows = await this.#o.sql<{ check: string; findings: GateCounts['findings'] }[]>`
-      select distinct on (payload->>'check') payload->>'check' as check, payload->'findings' as findings
-      from events
-      where work_item = ${workItem} and type = 'gate.finished' and payload->>'commit' = ${commit}
-        and payload ? 'findings'
-      order by payload->>'check', seq desc`;
-    return rows.map(({ check, findings }) => ({ check, findings }));
+  /** What each sense saw, from their public views. A visitor's report is left out whole, not only its text. */
+  async #signals(workItem: string): Promise<Signal[]> {
+    const rows = await this.#o.sql<{ public: { payload: PayloadOf<'signal.received'> } }[]>`
+      select public from events where work_item = ${workItem} and type = 'signal.received' order by seq`;
+    return rows
+      .map((row) => row.public.payload)
+      .filter((payload) => payload.sense !== 'report' && !payload.report)
+      .map(({ report: _report, ...signal }) => signal);
   }
 
   /**
@@ -2920,25 +2468,12 @@ export class Line {
    * What the line knows of a work item beside its events: its row in the queue, its spend against the cap, and for a
    * held or waiting one, or one at the point after Plan where its spec is checked, what the rest of the line says.
    */
-  /**
-   * Whether triage has joined a dependency signal to a move since the one its row names as the one its issue was last
-   * written for (`Facts.scanSince`). Asked of the store only for a move with a signal and a recorded issue, unmerged.
-   * Not for a signal the issue could not be written for (`#unwritten`): it is asked again when triage joins another.
-   */
-  async #scanSince(item: QueueItem, state: WorkItemState): Promise<boolean> {
-    if (!state.scanned || state.merged || item.issue === null || state.issueRecorded !== item.issue) return false;
-    const newest = await this.#dependencySignal(item.workItem);
-    if (newest === undefined || newest.seq === this.#unwritten.get(item.workItem)) return false;
-    return newest.seq !== item.issueSignal;
-  }
-
   async #facts(item: QueueItem, events: readonly LineEvent[]): Promise<Facts> {
     const facts: Facts = { ...item };
     const limitUsd = this.#inForce?.workItemLimitUsd ?? this.#o.workItemLimitUsd;
     if (limitUsd !== null) facts.spend = { spentUsd: await workItemSpend(this.#o.sql, item.workItem), limitUsd };
     const s = fold(events);
     if (s.closed) return facts;
-    facts.scanSince = await this.#scanSince(item, s);
     const waits = !s.hold && s.waiting !== undefined && !s.waiting.ended;
     // A ticket just taken, before its issue or the planner: not once a step has failed or handed back work.
     const taken = !s.spec && atTake(s) && item.issue === null && item.failures === 0 && item.effects === null;
@@ -3193,7 +2728,6 @@ const untaken = (workItem: string): QueueItem => ({
   failures: 0,
   failure: null,
   issue: null,
-  issueSignal: null,
   session: null,
   effects: null,
 });
@@ -3294,10 +2828,6 @@ export const linePasses = (log: Logger, now: () => Date) =>
 export const signalId = (workItem: string, key: string) => uuidFrom(`line:${workItem}:${key}`);
 
 /** An error's own message, for an event: its causes are for the log, where they can name the cluster's addresses. */
-/** The comment on a pull request a work item leaves open as it closes with no change: the close's own reason. */
-const closedWithComment = (reason: string, workItem: string) =>
-  [`${reason}.`, '', `The factory’s work item #${workItem} is closed with no change of its own.`].join('\n');
-
 const messageOf = (error: unknown) => (error as Error)?.message ?? String(error);
 
 /** The summary of a work item closed on Martin's answer: what became of its pull request, and why if it is open. */

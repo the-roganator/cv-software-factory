@@ -11,14 +11,17 @@ import { connect, DiskArtifacts } from '@software-factory/store';
 import type { Logger } from 'pino';
 import type { Sql } from 'postgres';
 import { listenOn } from '../listen.ts';
+import { FACTORY_REPOSITORY } from '../repositories.ts';
 import { type Actions, contentsReader, DryRunActions, LiveActions, queueCandidate } from './actions.ts';
 import { createAttackServer } from './attacks.ts';
 import { WatchedHeads } from './branches.ts';
 import { GitHub } from './client.ts';
-import { type GitHubConfig, REPOSITORIES, stateKeyName } from './config.ts';
+import { type GitHubConfig, pinScopeIn, REPOSITORIES, stateKeyName } from './config.ts';
 import {
+  carriesOther,
   checksFailed,
   deployQueueWatch,
+  type Judgement,
   pinHeadsOf,
   pinQueueWatch,
   QUEUED_DEPLOYS,
@@ -31,7 +34,7 @@ import { duplicateWatch } from './duplicates.ts';
 import { IssueGuard, openedBy, outsideIssuesWatch } from './issues.ts';
 import { noLevel, storeLevel } from './level.ts';
 import { treeSource } from './pin-guard.ts';
-import { ISSUE_REPOS, PIN_REPOS, pinWatch } from './pins.ts';
+import { PIN_REPOS, pinWatch } from './pins.ts';
 import { Poller } from './poller.ts';
 import { PullStates, pullSources } from './pull-states.ts';
 import { LiveReads } from './reads.ts';
@@ -120,28 +123,37 @@ export function buildGitHubWorker(config: GitHubConfig, log: Logger, parts: Work
     const recorded = config.dryRun ? {} : { heads };
     // The App opens the deploy pull requests, and keeps the release pull requests, in every repository it acts on.
     for (const target of DEPLOYS.filter((t) => config.repositories.includes(t.repo))) {
-      const queued = QUEUED_DEPLOYS.includes(target) ? recorded : {};
+      // The app's writes its commit again only over a deploy of the App's moves alone: any other is the line's.
+      const known = new Map<string, Judgement>();
+      const onlyMoves = async (pinned: string, commit: string) =>
+        (await carriesOther(github, target, pinned, commit, known)) === undefined;
+      const queued = !QUEUED_DEPLOYS.includes(target)
+        ? {}
+        : target.repo === FACTORY_REPOSITORY
+          ? recorded
+          : { ...recorded, onlyMoves };
       poller.watch(
         `deploy ${target.branch} in ${target.repo}`,
         deployWatch({ github, registry, signatures, actions, log, proposals, ...queued }, target),
       );
     }
-    // This repository's local deploy pull request is added to the merge queue once the gate passes it as an exact pin
-    // and its checks are green (ADR 0027), recorded instead in a dry run; the app's is the line's.
+    // The autonomy level and the line's stop, which decide which moves the pin queue adds, and whether the app's deploy
+    // is added: read from the store as `factory_github`, which reads Martin's controls and nothing else, or, with no
+    // store, Supervised and stopped. One connection is all it needs.
+    const level = store ? storeLevel(store, log) : noLevel(log);
+    // Each repository's local deploy pull request is added to the merge queue once the gate passes it as an exact pin
+    // and its checks are green (ADR 0027), recorded instead in a dry run; the app's only when every commit it deploys
+    // is a move of the App's and the level and the stop allow an exact pin, and otherwise it is the line's, or Martin's.
     for (const target of QUEUED_DEPLOYS.filter((t) => config.repositories.includes(t.repo))) {
       poller.watch(
         `queue ${target.branch} in ${target.repo}`,
-        deployQueueWatch({ github, reads: liveReads, actions, recorder, heads, log }, target),
+        deployQueueWatch({ github, reads: liveReads, actions, recorder, heads, proposals, level, log }, target),
       );
     }
-    // The autonomy level and the line's stop, which decide which moves the pin queue adds: read from the store as
-    // `factory_github`, which reads Martin's controls and nothing else, or, with no store, Supervised and stopped. One
-    // connection is all it needs.
-    const level = store ? storeLevel(store, log) : noLevel(log);
-    // This repository's moves: one pull request of the App's for each it can write, one issue for each it cannot, each
+    // Each repository's moves: one pull request of the App's for each it can write, one issue for each it cannot, each
     // recorded instead in a dry run. Its reads are the live ones: a dry run acts on the day as GitHub has it.
     for (const repo of PIN_REPOS.filter((r) => config.repositories.includes(r))) {
-      const only = config.pinWatchOnly;
+      const only = pinScopeIn(config.pinWatchOnly, repo);
       poller.watch(
         `pins in ${repo}`,
         pinWatch(
@@ -166,14 +178,6 @@ export function buildGitHubWorker(config: GitHubConfig, log: Logger, parts: Work
       poller.watch(
         `queue pins in ${repo}`,
         pinQueueWatch({ github, reads: liveReads, actions, recorder, heads, log, level, pulls }, repo, only),
-      );
-    }
-    // The app's moves are its line's, from tickets: a move there that no ticket is made for (a line no longer built)
-    // is one issue, kept by the same watch, which makes no branch, commit or pull request there.
-    for (const repo of ISSUE_REPOS.filter((r) => config.repositories.includes(r))) {
-      poller.watch(
-        `pin issues in ${repo}`,
-        pinWatch({ github, reads: liveReads, actions, recorder, log, only: config.pinWatchOnly, pulls }, repo),
       );
     }
     // Dependabot's bump of the commit the app calls the factory's workflows at, which the App cannot write: added to

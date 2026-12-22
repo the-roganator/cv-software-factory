@@ -1,6 +1,6 @@
 /**
  * The day's answers: everything a kind of pin asks of a registry, a release index or the checkout, each asked once a
- * run, so a finding's fix (deadlines.ts) and a routine update (routine.ts) of one pin read one answer.
+ * run, so a finding's fix (deadlines.ts) and a routine update (wait.ts) of one pin read one answer.
  *
  * A source that does not answer (a fault after its retries, or an answer that is none) is thrown on as `Unanswered`,
  * by the name the log gives it, and kept in `unanswered`: it costs the results that asked it and no others, and the
@@ -16,14 +16,11 @@ import { imagesIn, publisherOf, type TrivyReport } from '../scan.ts';
 
 /** What the kinds read: the registries, the release indexes and the checkout, so the tests give recorded answers. */
 export interface Registries {
-  /** When npm published a version of a package, or undefined when npm has no such version. */
-  published(name: string, version: string): Promise<string | undefined>;
   /**
-   * A package's releases in npm's registry, for a routine move (routine.ts): each version that is no prerelease and
-   * not deprecated, with when it was published, and the version its `latest` tag names; undefined when npm has no
-   * such package. Absent, no package is listed as behind.
+   * A package's releases in npm's registry: each version that is no prerelease and not deprecated, with when it was
+   * published, and the version its `latest` tag names; undefined when npm has no such package.
    */
-  versions?(name: string): Promise<PackageVersions | undefined>;
+  versions(name: string): Promise<PackageVersions | undefined>;
   /** Node's releases, from its release index: each version with its day. */
   releases(): Promise<{ version: string; date: string }[]>;
   /** Every tag of an image's repository. */
@@ -162,10 +159,8 @@ export interface Answers {
   chartVersions(chart: Chart): Promise<{ version: string; created: string }[]>;
   /** The images a chart runs at its version with our values, or undefined where it does not render: passed over. */
   rendered(chart: Chart): Promise<string[] | undefined>;
-  /** When npm published a version of a package, in milliseconds; not a number where npm has no such version. */
-  published(name: string, version: string): Promise<number>;
-  /** A package's releases, or undefined where npm has no such package; absent where the sources list none. */
-  versions: ((name: string) => Promise<PackageVersions | undefined>) | undefined;
+  /** A package's releases, or undefined where npm has no such package, or the sources list none. */
+  versions(name: string): Promise<PackageVersions | undefined>;
   /** A tool's releases, each with when it was published. */
   toolReleases(tool: string): Promise<{ version: string; published: string }[]>;
   /** What a tool's download at a version has, or undefined where it is not built. */
@@ -207,12 +202,10 @@ export function answering(sources: Registries, log: (line: string) => void = () 
   const k3s = kept<{ published: string; images: string[] } | undefined>();
   const charts = kept<{ version: string; created: string }[]>();
   const renders = kept<string[] | undefined>();
-  const npm = kept<string | undefined>();
   const packages = kept<PackageVersions | undefined>();
   const tools = kept<{ version: string; published: string }[]>();
   const downloads = kept<Set<string> | undefined>();
   let releases: Promise<{ version: string; date: string }[]> | undefined;
-  const { versions } = sources;
   return {
     looked,
     unanswered,
@@ -252,15 +245,11 @@ export function answering(sources: Registries, log: (line: string) => void = () 
           },
         );
       }),
-    async published(name, version) {
-      return time(
-        await npm(`${name}@${version}`, () => {
-          looked.npm++;
-          return asking("npm's registry", () => sources.published(name, version));
-        }),
-      );
-    },
-    versions: versions && ((name) => packages(name, () => versions(name))),
+    versions: (name) =>
+      packages(name, () => {
+        looked.npm++;
+        return asking("npm's registry", () => sources.versions(name));
+      }),
     toolReleases: (tool) => tools(tool, () => asking(`The releases of ${tool}`, () => sources.toolReleases(tool))),
     toolScanned: (tool, version) =>
       downloads(`${tool}@${version}`, () => {

@@ -81,19 +81,6 @@
  * starts a fresh pass at Plan, as after a return to Plan, and the planner is told what came back. A ticket a dry run
  * verified reopens the same way when the line runs live (`dryRunLeft`), with nothing come back to tell.
  *
- * A dependency's move follows the scan. Triage joins a signal that names another target, or other findings, to the
- * move's open ticket, or one whose counts of the rest differ, and until the change merges the line takes it up before
- * anything else: it writes its issue again from that signal (`issueBehind`), so one issue carries the move and no agent
- * is told what the issue has not named. An issue written again for another target leaves an open pull request's pins
- * behind it (`behind`): Build starts afresh on that pull request, as a first round does, from main with the pin step's
- * move to the new target, and the pull request takes the new head, to be gated, reviewed and written up as any new
- * head is. One in the merge queue is the queue's first: merged at the older target, the newer signal is Verify's to
- * read, which finds the move still listed and sends the work back to Plan; taken out, it is built afresh. A work item
- * that closes because main already has the newer target closes the pull request left at the older one as it finishes.
- * A spec written for the older target is behind its issue too (`specBehind`), with a pull request or none: the planner
- * writes it again from the newest signal before anything is built, so no criterion holds the change to a version the
- * move no longer makes, and Build starts afresh on the new spec.
- *
  * The events are folded into where the work item is (`fold`), and `decide` turns that into one next action. Each
  * action either appends events, which moves the work item on, or waits for something outside the line: the gates
  * (GitHub's checks, which the line reads and appends as events) or Martin. The bounds a step has (its turns and
@@ -146,7 +133,6 @@ import {
   type Stage,
   sameVersion,
   ticketPoints,
-  ticketSeverity,
   touches,
   WORDS_LEAVE_HELD,
 } from '@software-factory/events';
@@ -154,7 +140,6 @@ import { DRY_RUN_NUMBERS_FROM } from '../github/actions.ts';
 import { failedChecks } from '../github/merging.ts';
 import { whoAborted } from '../release/watch.ts';
 import { type MergeFacts, mergeDecision } from './merging.ts';
-import { type DisclosedMove, disclosedMove } from './moves.ts';
 import { type Finding, suggestionsLeft } from './review.ts';
 
 /** The agents the line runs, each in a runner. */
@@ -169,7 +154,6 @@ export type LineEvent = { [K in keyof Payloads]: { type: K; payload: Payloads[K]
 type Payloads = {
   [K in
     | 'ticket.opened'
-    | 'ticket.rated'
     | 'improvement.requested'
     | 'issue.opened'
     | 'spec.written'
@@ -222,20 +206,6 @@ export interface WorkItemState {
   ticket: PayloadOf<'ticket.opened'> | undefined;
   /** The issue `issue.opened` last recorded, which the line's row should name too. */
   issueRecorded: number | undefined;
-  /** What that record says a move's issue names: its versions, pins and findings, as the issue was last written. */
-  issueNames: DisclosedMove | undefined;
-  /** What a move's newest dependency signal says of it, as an issue written from it would name it. */
-  scanned: DisclosedMove | undefined;
-  /**
-   * Whether the issue was written again for another target since the open pull request's last push: its pins are the
-   * older target's, until Build has started afresh on it and pushed.
-   */
-  behind: boolean;
-  /**
-   * Whether the spec was written for an older target than the move's issue names now: the planner writes it again
-   * before anything is built to it.
-   */
-  specBehind: boolean;
   /** Whether anything was ever planned, pushed, merged or sent back: never cleared, not even by a fresh pass. */
   begun: boolean;
   /**
@@ -362,8 +332,6 @@ export interface WorkItemState {
   /** How many of `persisted` came before the last reopening: `LIMITS.persists` bounds those since, a fix's own. */
   persistedBefore: number;
   closed: boolean;
-  /** Why it closed, as its close says. */
-  closedWhy: string | undefined;
   /**
    * Martin's reason, when he closed the work item himself, as a discard (`admin/close.ts`): the line then closes its
    * pull request and issue as it finishes, whatever it takes. Only his roles discard a work item the line has.
@@ -397,10 +365,6 @@ export interface WorkItemState {
 const initial = (): WorkItemState => ({
   ticket: undefined,
   issueRecorded: undefined,
-  issueNames: undefined,
-  scanned: undefined,
-  behind: false,
-  specBehind: false,
   begun: false,
   request: undefined,
   spec: undefined,
@@ -438,7 +402,6 @@ const initial = (): WorkItemState => ({
   reopened: [],
   persistedBefore: 0,
   closed: false,
-  closedWhy: undefined,
   discarded: undefined,
   firstSense: undefined,
   seenOn: [],
@@ -477,28 +440,8 @@ function endMergeWait(state: WorkItemState): void {
 }
 
 /**
- * Whether a move's issue is to be written again: triage has joined a dependency signal since the one the issue was
- * last written for (`Facts.scanSince`), and it joins one only when the signal says other than the last did
- * (`moveSays`: the versions, the findings, the counts of the rest, or whether it is a routine update), each of which
- * the issue prints. The line then writes the issue again before anything else (`rewrite-issue`), so no agent runs
- * ahead of it. Only an issue GitHub has and the line recorded, the one its row names: a dry run's is neither. Not once
- * the change has merged, when the newer signal is Verify's, or the work item has closed.
- */
-export const issueBehind = (state: WorkItemState, facts: Pick<Facts, 'issue' | 'scanSince'>): boolean =>
-  !state.closed &&
-  !state.merged &&
-  facts.issue !== null &&
-  state.issueRecorded === facts.issue &&
-  state.scanned !== undefined &&
-  facts.scanSince === true;
-
-/** Why Build starts afresh on a pull request whose pins are an older target's, as its return and the coder say it. */
-export const TARGET_MOVED =
-  'The scan names another target for the move: Build starts afresh on main, with nothing of the rounds before, and the pull request takes the new head';
-
-/**
  * The planner's first step waits for the record of the issue the row names (`issue.opened`), which GitHub has: the
- * disclosure is recorded before a spec that may name the move. A dry run's issue, which GitHub never had, has none.
+ * issue is recorded before any spec. A dry run's issue, which GitHub never had, has none.
  */
 const BEGINS = new Set<LineEvent['type']>([
   'spec.written',
@@ -534,35 +477,9 @@ export function fold(events: readonly LineEvent[]): WorkItemState {
       case 'ticket.opened':
         state.ticket = event.payload;
         break;
-      // Triage raised the ticket's severity, which only ever rises (`ticketSeverity`).
-      case 'ticket.rated':
-        if (state.ticket)
-          state.ticket = { ...state.ticket, severity: ticketSeverity(state.ticket.severity, [event.payload.severity]) };
+      case 'issue.opened':
+        state.issueRecorded = event.payload.number;
         break;
-      case 'issue.opened': {
-        const { number, move } = event.payload;
-        // Written again for another target while a pull request is open: the pull request's pins are behind it. A
-        // record that names no target, as of an issue opened before any signal, names none the pull request is known
-        // to have: it is behind the first target written after it. What the line holds of the older head says nothing
-        // of the one to come: its review, and a merge held or waited for, which would be the older target's.
-        const moved = !state.merged && move?.to !== undefined && move.to !== state.issueNames?.to;
-        if (moved && state.pullRequest) {
-          state.behind = true;
-          // A round the older head was sent back for is not the new target's: its Build starts afresh, told why.
-          state.rebuild = undefined;
-          state.review = undefined;
-          state.accepted = undefined;
-          endMergeWait(state);
-        }
-        // So is a spec, with a pull request or none: its criteria quote the older target's lines.
-        if (moved && state.spec) {
-          state.specBehind = true;
-          state.replan = { cause: 'retargeted' };
-        }
-        state.issueRecorded = number;
-        state.issueNames = move;
-        break;
-      }
       case 'improvement.requested':
         state.request = event.payload;
         break;
@@ -572,7 +489,6 @@ export function fold(events: readonly LineEvent[]): WorkItemState {
         state.shipped = false;
         if (event.payload.risks.includes('out-of-scope')) state.outOfScope = true;
         state.replan = undefined;
-        state.specBehind = false;
         state.unanswered = false;
         state.specApproved = false;
         // A hold on the spec before is a hold on what Martin read: his answer to it says nothing of this one, which
@@ -589,7 +505,6 @@ export function fold(events: readonly LineEvent[]): WorkItemState {
         break;
       case 'pull-request.pushed':
         state.pullRequest = event.payload;
-        state.behind = false;
         state.builtTo = state.spec;
         state.respecified = false;
         state.rebuild = undefined;
@@ -694,11 +609,6 @@ export function fold(events: readonly LineEvent[]): WorkItemState {
       case 'signal.received': {
         state.firstSense ??= event.payload.sense;
         state.seenOn.push(event.payload.version);
-        // A move's newest signal, as the line reads it for the issue (`#dependencySignal`): never one with a report.
-        const { move, report } = event.payload;
-        if (event.payload.sense === 'dependency' && move && !report) {
-          state.scanned = disclosedMove({ name: move.name, ecosystem: move.ecosystem }, event.payload);
-        }
         // Seen since on the version it cleared on, or a later one: the defect is there after all. Triage records a
         // signal late only on the version before the look, which says nothing of it.
         if (state.cleared?.against && !sameVersion(state.cleared.against, event.payload.version)) {
@@ -752,7 +662,6 @@ export function fold(events: readonly LineEvent[]): WorkItemState {
             ...(state.hold.needs ? { needs: state.hold.needs } : {}),
             ...(cause === 'scope' && state.fenced ? { fenced: state.fenced } : {}),
             ...(beyond?.length ? { beyond } : {}),
-            ...(state.specBehind ? { retargeted: true as const } : {}),
           };
         }
         state.hold = undefined;
@@ -806,11 +715,6 @@ export function fold(events: readonly LineEvent[]): WorkItemState {
         break;
       case 'pull-request.merged':
         state.merged = true;
-        // Merged at the older target, from the queue: the spec is what shipped, and the newer target is Verify's.
-        if (state.specBehind) {
-          state.specBehind = false;
-          if (state.replan?.cause === 'retargeted') state.replan = undefined;
-        }
         // What shipped is the last spec only if the change merged was built to it: Martin may merge a change he sent
         // back to the planner after it wrote another, which nothing has built yet.
         state.shipped =
@@ -860,7 +764,6 @@ export function fold(events: readonly LineEvent[]): WorkItemState {
       case 'work-item.closed':
         state.closed = true;
         state.discarded = event.payload.outcome === 'discarded' ? event.payload.reason : undefined;
-        state.closedWhy = event.payload.reason;
         break;
       // The same defect came back after it was verified: a fresh pass, as after a return to Plan. Nothing that held
       // or answered the closed pass carries over to it.
@@ -901,10 +804,8 @@ function endCanaryHold(state: WorkItemState): void {
 function startAgain(state: WorkItemState): void {
   const { ticket, request, hold, answer, answers, persisted, reopened, persistedBefore, closed } = state;
   const { firstSense, seenOn, lastSpec, shipped, replan, outOfScope, issueRecorded, begun } = state;
-  const { issueNames, scanned } = state;
   Object.assign(state, initial(), { ticket, request, hold, answer, answers, persisted, reopened, persistedBefore });
   Object.assign(state, { closed, firstSense, seenOn, lastSpec, shipped, replan, outOfScope, issueRecorded, begun });
-  Object.assign(state, { issueNames, scanned });
 }
 
 /**
@@ -941,15 +842,11 @@ export type Replan =
       fenced?: string;
       /** The review's findings that cite the ticket, beyond it or short of Martin's answer, for a `beyond-ticket` hold. */
       beyond?: PayloadOf<'review.submitted'>['findings'];
-      /** The move's issue names another target than the spec he sent back was written for, as well. */
-      retargeted?: true;
     }
   /** Returned from a stage after the merge, as when the signal persisted after the fix was released. */
   | { cause: 'returned'; from: Stage; reason: string }
   /** The ticket reopened: the defect came back after its fix was verified. */
-  | { cause: 'reopened' }
-  /** A move's issue names another target than the spec was written for. */
-  | { cause: 'retargeted' };
+  | { cause: 'reopened' };
 
 /** What the line reads Martin's approval of a hold of the scope fence's as, for the planner. */
 const FENCE_APPROVED = 'The coder needed those files: let the scope take them in.';
@@ -1018,14 +915,9 @@ export type Next =
   | { do: 'open-issue' }
   /**
    * Record the issue the row names, which GitHub has, as `issue.opened`, when its record failed as it opened: the line
-   * asks for it in place of the planner's first step, whose spec may name the move (`recordFirst`).
+   * asks for it in place of the planner's first step (`recordFirst`).
    */
   | { do: 'record-issue'; issue: number }
-  /**
-   * Write a move's issue again, in place, to name what its newest signal says, and record what it now names
-   * (`issue.opened` again): before anything else the work item needs (`issueBehind`).
-   */
-  | { do: 'rewrite-issue'; issue: number }
   /** Run an agent's step in a runner. A coder's later round resumes its own session. */
   | { do: 'step'; agent: LineAgent; round: number }
   /**
@@ -1081,11 +973,9 @@ export type Next =
   | { do: 'close'; reason: string; merged: boolean }
   /**
    * The work item is over: it closed. Closed by Martin himself (`discarded`), its pull request, unmerged, and its issue
-   * close with it, with his reason. Closed with its pull request's pins still behind its issue (`left`), as when main
-   * already has the newer target, that pull request closes with it, unmerged, with the close's reason: the close is
-   * recorded first, so a failure before the pull request closes is finished here, never read as someone else's close.
+   * close with it, with his reason.
    */
-  | { do: 'finish'; discarded?: string; left?: { pullRequest: number; reason: string } };
+  | { do: 'finish'; discarded?: string };
 
 /** What the line knows of a work item beside its events: its issue, and how often its step in hand has failed. */
 export interface Facts {
@@ -1103,12 +993,6 @@ export interface Facts {
    * after Plan where a spec is checked against them. None known, no wait.
    */
   overlaps?: { workItem: string; files: string[] }[];
-  /**
-   * Whether triage has joined a dependency signal to a move since the one its row says its issue was last written
-   * for, or could not be written for: given for a move whose issue is recorded, until its change merges. Not known, no
-   * issue is written again.
-   */
-  scanSince?: boolean;
   /** For each work item it waits on, when it closed, or null while it is open. Not known, it waits on. */
   waitedOn?: Record<string, { closedAt: string } | null>;
   /**
@@ -1151,22 +1035,9 @@ export const STAGE_OF: Record<LineAgent, 'plan' | 'build' | 'review'> = {
 
 export function decide(events: readonly LineEvent[], facts: Facts): Decision {
   const s = fold(events);
-  const decision = decided(s, facts);
-  // A move's issue names what the newest scan says before the line does anything else with the work item, where it is.
-  if (issueBehind(s, facts) && facts.issue !== null) {
-    return { stage: decision.stage, next: { do: 'rewrite-issue', issue: facts.issue } };
-  }
-  return decision;
-}
-
-function decided(s: WorkItemState, facts: Facts): Decision {
   if (s.closed) {
     if (s.discarded !== undefined) return { stage: 'ended', next: { do: 'finish', discarded: s.discarded } };
-    const left =
-      s.behind && s.pullRequest && !s.merged
-        ? { left: { pullRequest: s.pullRequest.number, reason: s.closedWhy ?? '' } }
-        : {};
-    return { stage: 'ended', next: { do: 'finish', ...left } };
+    return { stage: 'ended', next: { do: 'finish' } };
   }
   // A merge held for Martin is decided again on what GitHub says now: the gate may have judged its head again.
   if (s.hold?.cause === 'merge' && facts.merge && !s.merged) {
@@ -1233,12 +1104,6 @@ function decided(s: WorkItemState, facts: Facts): Decision {
     if (facts.issue === null) return { stage: 'plan', next: { do: 'open-issue' } };
     return step('planner');
   }
-  // A move's spec written for an older target than its issue names: the planner writes it again from the newest signal
-  // before anything is built to it. One in the merge queue is the queue's first, as below.
-  if (s.specBehind) {
-    if (s.enqueued) return { stage: 'review', next: { do: 'wait', for: 'queue' } };
-    return step('planner');
-  }
   // Before the coder starts, and before a spec that always needs Martin is held for him: the work item may close as
   // verified on another's fix.
   if (s.waiting) {
@@ -1271,13 +1136,6 @@ function decided(s: WorkItemState, facts: Facts): Decision {
   if (held.length && !s.specApproved) {
     const reason = `The spec is tagged ${held.join(', ')}: the fix changes behaviour beyond what the ticket is about, which needs Martin in every autonomy mode`;
     return { stage: 'held', next: { do: 'hold', hold: { stage: 'plan', kind: 'approval', cause: 'spec', reason } } };
-  }
-  // The pull request's pins are an older target's than its issue names: Build starts afresh on it, on the spec the
-  // planner wrote again for the new target, which is that round's too. One in the merge queue is the queue's first,
-  // and nothing runs on the head it holds: merged, the newer target is Verify's; taken out, it comes back here.
-  if (s.behind && !s.rebuild) {
-    if (s.enqueued) return { stage: 'review', next: { do: 'wait', for: 'queue' } };
-    return { stage: 'build', next: { do: 'return', from: 'review', to: 'build', reason: TARGET_MOVED } };
   }
   // The change was made to the spec before: the coder meets the new one in a round of its own.
   if (s.respecified && !s.rebuild) {

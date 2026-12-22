@@ -1,9 +1,9 @@
 /**
  * Patching's sheet: what must move, and who moves it, whole, for everyone (the design system's README, "Patching"),
  * opened from its summary in the bottom row (`Summaries.tsx`), from Needs you's Patching card, or at a row by the
- * address (`?move=`). What waits on Martin first, grouped by what he does (Yours to approve, Waits for your bench run,
- * Held by you, Tried and stopped, Yours to do by hand; a visitor's withheld rows in Waits on Martin), each group by
- * earliest deadline; then what moves by itself; then Done in the last 28 days, closed until opened. A row is Guardrails'
+ * address (`?move=`). What waits on Martin first, grouped by what he does (Yours to approve, Held by you, Tried and
+ * stopped, Yours to do by hand; a visitor's withheld rows in Waits on Martin), each group by earliest deadline; then
+ * what moves by itself; then Done in the last 28 days, closed until opened. A row is Guardrails'
  * row with more columns, opening in place, one at a time: its state as a glyph and a word, what moves and where its pin
  * is, from and to, what it clears by severity, its deadline and who moves it, with its pull request's or issue's number.
  * Opened, it says why it waits or where it is, what failed and its run (never its log), the one way forward on GitHub
@@ -51,10 +51,8 @@ import {
   isApp,
   leftWords,
   lockfileName,
-  pillNumber,
   repoUrl,
   routeWords,
-  SEVERITY_WORD,
   stateWords,
   type Who,
   wayOf,
@@ -165,12 +163,11 @@ const Part = ({ label, children }: { label: string; children: ReactNode }) => (
 );
 
 /** What an opened row says, under its line. */
-function More({ row, who, id, onOpen }: { row: PatchingRow; who: Who; id: string; onOpen: (item: string) => void }) {
+function More({ row, who, id }: { row: PatchingRow; who: Who; id: string }) {
   const shown = !withheld(row);
   const failed = shown ? failedOf(row) : undefined;
   const todo = whatToDo(row);
   const cleared = row.state.kind === 'merged' ? 'Cleared' : done(row) ? 'Would have cleared' : 'Clears';
-  const findings = row.findings;
   return (
     <div className="more" id={id}>
       <Part label={row.waits ? 'Why it waits' : 'Where it is'}>
@@ -201,30 +198,6 @@ function More({ row, who, id, onOpen }: { row: PatchingRow; who: Who; id: string
           )}
         </Part>
       )}
-      {findings && shown && (
-        <Part label={`Its findings · ${count(findings.count)}`}>
-          {who.martin && findings.listed.some((f) => f.package) ? (
-            <>
-              <div className="reflist pins">
-                {findings.listed
-                  .filter((f) => f.package)
-                  .map((f) => (
-                    <div key={`${f.package} ${f.severity} ${f.deadline}`}>
-                      <span className="mono">{f.package}</span>
-                      <span>
-                        {SEVERITY_WORD[f.severity]} ·{' '}
-                        {f.deadline === undefined ? 'no deadline' : `due ${when(f.deadline)}`}
-                      </span>
-                    </div>
-                  ))}
-              </div>
-              <p className="help">Each advisory is named on its issue and in code scanning, never here.</p>
-            </>
-          ) : (
-            <p>Martin sees each, signed in. Each advisory is named on its issue and in code scanning.</p>
-          )}
-        </Part>
-      )}
       {row.leaves && shown && (
         <Part label="Leaves · a major clears the rest">
           <p>{severityWords(row.leaves)}, which only a move across its major clears.</p>
@@ -247,15 +220,6 @@ function More({ row, who, id, onOpen }: { row: PatchingRow; who: Who; id: string
         <Part label="What to do">
           {shown && <Way row={row} who={who} />}
           {shown && todo && !wayOf(row) && <p>{who.martin ? todo : 'Martin does it, on GitHub or his cluster.'}</p>}
-          {who.martin && row.state.kind === 'waits' && row.state.why === 'bench' && (
-            <p className="help">
-              How to run it:{' '}
-              <a href={`${FACTORY}/blob/main/docs/ON-THE-HOST.md#the-bench`} target="_blank" rel="noopener">
-                the bench, on the host
-              </a>
-              .
-            </p>
-          )}
           {(row.source.kind === 'move' || row.source.kind === 'waiting') && <p className="help">{leftWords(row)}</p>}
         </Part>
       )}
@@ -271,16 +235,6 @@ function More({ row, who, id, onOpen }: { row: PatchingRow; who: Who; id: string
                 </a>
               </>
             )}
-          </p>
-        </Part>
-      )}
-      {row.link && (
-        <Part label="Its work item">
-          <p>
-            {/* The work item's sheet, opened in place as Guardrails opens an attack's. */}
-            <button type="button" className="linkish" onClick={() => onOpen(String(row.link?.number))}>
-              #{row.link.number}
-            </button>
           </p>
         </Part>
       )}
@@ -306,21 +260,19 @@ function Row({
   onToggle,
   who,
   t,
-  onOpen,
 }: {
   row: PatchingRow;
   open: boolean;
   onToggle: () => void;
   who: Who;
   t: number;
-  onOpen: (item: string) => void;
 }) {
   const id = useId();
   const [word, tone, glyph] = stateWords(row, who);
   const [name, where, app] = named(row);
   const hidden = withheld(row);
   // A row the public view withholds, which waits on Martin, names nothing of what it waits for: not its number.
-  const number = hidden && row.waits ? undefined : pillNumber(row);
+  const number = hidden && row.waits ? undefined : row.pull?.number;
   return (
     <div className={row.waits ? 'pm wait' : 'pm'}>
       <button type="button" aria-expanded={open} aria-controls={open ? id : undefined} onClick={onToggle}>
@@ -371,7 +323,7 @@ function Row({
         </span>
         <Glyph name="right" className="glyph chev" />
       </button>
-      {open && <More row={row} who={who} id={id} onOpen={onOpen} />}
+      {open && <More row={row} who={who} id={id} />}
     </div>
   );
 }
@@ -582,13 +534,11 @@ const Body = memo(function Body({
   t,
   martin,
   row: asked,
-  onOpen,
 }: {
   view: PatchingView;
   t: number;
   martin: boolean;
   row: string | undefined;
-  onOpen: (item: string) => void;
 }) {
   renders.patchingSheet = (renders.patchingSheet ?? 0) + 1;
   const who: Who = { martin };
@@ -626,7 +576,6 @@ const Body = memo(function Body({
       onToggle={() => setOpen(open === row.key ? undefined : row.key)}
       who={who}
       t={t}
-      onOpen={onOpen}
     />
   );
   return (
@@ -779,7 +728,6 @@ export function PatchingSheet({
   view: drawn,
   admin,
   row,
-  onOpen,
   motion,
   rise,
   onClose,
@@ -788,8 +736,6 @@ export function PatchingSheet({
   admin: Admin;
   /** The row it opens at, by its key, opened, scrolled to and focused; none opens it at its top. */
   row: string | undefined;
-  /** Opens a work item's sheet, in this one's place. */
-  onOpen: (item: string) => void;
   motion: boolean;
   rise: boolean;
   onClose: () => void;
@@ -805,7 +751,7 @@ export function PatchingSheet({
       onClose={onClose}
     >
       <div className="wrap sheet-whole">
-        <Body view={view} t={t} martin={martin} row={row} onOpen={onOpen} />
+        <Body view={view} t={t} martin={martin} row={row} />
       </div>
     </SheetFrame>
   );

@@ -15,12 +15,30 @@ const clock = { now: () => at };
 const DAY = 86_400_000;
 const ASSETS = ['argocd-linux-arm64', 'argocd-linux-amd64', 'argocd-darwin-arm64', 'argocd-darwin-amd64'];
 
-function setUp() {
-  const world = World.empty(clock);
-  world.publishRelease('argoproj/argo-cd', 'v3.6.4', { at: at - 40 * DAY, assets: ASSETS.map((name) => ({ name })) });
+/**
+ * The repository's own mise.toml and its mise.lock (or the lock given), copied, and the move of argocd from whichever
+ * release that lock holds to the patch release after it: a real move of argocd on `main` changes what the test moves
+ * from, not whether it passes.
+ */
+function setUp(lock = readFileSync(join(REPO, 'mise.lock'), 'utf-8')) {
   const dir = mkdtempSync(join(tmpdir(), 'sim-mise-'));
-  for (const file of ['mise.lock', 'mise.toml']) copyFileSync(join(REPO, file), join(dir, file));
-  return { world, dir };
+  writeFileSync(join(dir, 'mise.lock'), lock);
+  copyFileSync(join(REPO, 'mise.toml'), join(dir, 'mise.toml'));
+  const from = /^\[\[tools\.argocd\]\]\nversion = "(\d+)\.(\d+)\.(\d+)"$/m.exec(lock);
+  if (!from) throw new Error('mise.lock holds no release of argocd');
+  const [, major, minor, patch] = from;
+  const move = {
+    ecosystem: 'tool' as const,
+    name: 'argocd',
+    from: `${major}.${minor}.${patch}`,
+    to: `${major}.${minor}.${Number(patch) + 1}`,
+  };
+  const world = World.empty(clock);
+  world.publishRelease('argoproj/argo-cd', `v${move.from}`, {
+    at: at - 40 * DAY,
+    assets: ASSETS.map((name) => ({ name })),
+  });
+  return { world, dir, move };
 }
 
 /** mise as scripts/derive.ts's `miseIn` runs it: a failure is a throw with what mise wrote. */
@@ -35,19 +53,20 @@ const miseOf =
       });
   };
 
-const move = { ecosystem: 'tool' as const, name: 'argocd', from: '3.6.4', to: '3.6.5', days: 7 };
-
 describe('mise lock', () => {
-  it('writes each platform’s download of the moved release, and leaves the rest of mise.lock byte for byte', async () => {
-    const { world, dir } = setUp();
-    const release = world.publishTool('argoproj/argo-cd', '3.6.5', { at: at - 10 * DAY });
+  const movesInLock = async (lock?: string) => {
+    const { world, dir, move } = setUp(lock);
+    const release = world.publishTool('argoproj/argo-cd', move.to, { at: at - 10 * DAY });
     const before = readFileSync(join(dir, 'mise.lock'), 'utf-8');
     await moveTool(dir, move, miseOf(world), worldFetch(world), at);
     const after = readFileSync(join(dir, 'mise.lock'), 'utf-8');
-    let expected = before.replace('[[tools.argocd]]\nversion = "3.6.4"', '[[tools.argocd]]\nversion = "3.6.5"');
+    let expected = before.replace(
+      `[[tools.argocd]]\nversion = "${move.from}"`,
+      `[[tools.argocd]]\nversion = "${move.to}"`,
+    );
     for (const asset of release.assets) {
       const old = new RegExp(
-        `checksum = "[^"]+"(\\n(?:checksum_source = "[^"]+"\\n)?)url = "https://github.com/argoproj/argo-cd/releases/download/v3.6.4/${asset.name}"\\nurl_api = "[^"]+"`,
+        `checksum = "[^"]+"(\\n(?:checksum_source = "[^"]+"\\n)?)url = "https://github.com/argoproj/argo-cd/releases/download/v${move.from.replaceAll('.', '\\.')}/${asset.name}"\\nurl_api = "[^"]+"`,
       );
       expect(old.test(expected)).toBe(true);
       expected = expected.replace(
@@ -56,19 +75,38 @@ describe('mise lock', () => {
       );
     }
     expect(after).toBe(expected);
+  };
+
+  it('writes each platform’s download of the moved release, and leaves the rest of mise.lock byte for byte', () =>
+    movesInLock());
+
+  it('moves argocd from whichever release the lock holds, so a real move of it on main leaves the test as it was', () => {
+    // The lock as it would read had main moved argocd on two patch releases: its version and its downloads' tags.
+    const lock = readFileSync(join(REPO, 'mise.lock'), 'utf-8');
+    const [held, release, patch] = /^\[\[tools\.argocd\]\]\nversion = "((\d+\.\d+)\.(\d+))"$/m.exec(lock) ?? [];
+    const later = `${release}.${Number(patch) + 2}`;
+    const moved = lock
+      .replace(`[[tools.argocd]]\nversion = "${held}"`, `[[tools.argocd]]\nversion = "${later}"`)
+      .replaceAll(`/argo-cd/releases/download/v${held}/`, `/argo-cd/releases/download/v${later}/`);
+    expect(moved).not.toContain(`/download/v${held}/`);
+    return movesInLock(moved);
   });
 
   it('fails as mise does where the release has no such download: the step’s refusal of a lock', async () => {
-    const { world, dir } = setUp();
-    world.publishRelease('argoproj/argo-cd', 'v3.6.5', { at: at - 10 * DAY, assets: [{ name: 'argocd-linux-arm64' }] });
+    const { world, dir, move } = setUp();
+    world.publishRelease('argoproj/argo-cd', `v${move.to}`, {
+      at: at - 10 * DAY,
+      assets: [{ name: 'argocd-linux-arm64' }],
+    });
     const error = await moveTool(dir, move, miseOf(world), worldFetch(world), at).catch((thrown: unknown) => thrown);
     expect(refusalOf(error).kind).toBe('lock');
-    expect((error as Error).message).toMatch(/^mise refused argocd@3\.6\.5: .*no asset argocd-linux-amd64/);
+    expect((error as Error).message).toContain(`mise refused argocd@${move.to}: `);
+    expect((error as Error).message).toMatch(/no asset argocd-linux-amd64/);
   });
 
   it('fails as mise does where GitHub does not answer: a refusal a later scan may not meet', async () => {
-    const { world, dir } = setUp();
-    world.publishTool('argoproj/argo-cd', '3.6.5', { at: at - 10 * DAY });
+    const { world, dir, move } = setUp();
+    world.publishTool('argoproj/argo-cd', move.to, { at: at - 10 * DAY });
     world.fault(FAULTS.serverError('api.github.com', '/repos/argoproj/argo-cd/releases/tags/'));
     const error = await moveTool(dir, move, miseOf(world), worldFetch(world), at).catch((thrown: unknown) => thrown);
     expect(refusalOf(error).kind).toBe('unanswered');

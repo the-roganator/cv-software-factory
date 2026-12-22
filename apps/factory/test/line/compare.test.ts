@@ -31,9 +31,8 @@ const recorded = JSON.parse(readFileSync(join(import.meta.dirname, 'flagd-sides.
 };
 
 describe('the sides, by flagd’s own rule', () => {
-  it('records the flagd the cluster runs, the library the factory evaluates with, and the app’s context', () => {
-    const flagd = readFileSync(join(ROOT, 'deploy/base/flagd/flagd.yaml'), 'utf8');
-    expect(flagd).toContain(`image: ${recorded.image}`);
+  // Not the flagd image: the sides are the library's, and flagd's image moves as any pin does.
+  it('records the library the factory evaluates with, and the app’s context', () => {
     const library = createRequire(join(ROOT, 'apps/factory/package.json'))('@openfeature/flagd-core/package.json') as {
       version: string;
     };

@@ -8,7 +8,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { APP_LOGIN } from '../../src/github/actions.ts';
-import { PIN_PREFIX } from '../../src/github/branches.ts';
+import { PIN_NEXT_PREFIX, PIN_PREFIX } from '../../src/github/branches.ts';
 import { readPinScope } from '../../src/github/pins.ts';
 import { calls } from './fake.ts';
 import { heldByMartin, worker } from './pin-worker-harness6.ts';
@@ -209,6 +209,40 @@ describe('what a restart costs', () => {
         seen.add(repo.refs.get(DASHBOARDS) as string);
       }
     expect(seen.size).toBe(8);
+  });
+
+  it('a commit that fails after the description names the new edits is made on the next pass, not left behind', async () => {
+    const repo = new FakeRepo(FILES);
+    const scanned = repo.main;
+    const at = { to: '13.7.2' };
+    const today = () =>
+      day(
+        scanned,
+        factoryMoves().map((m) =>
+          m.name === 'example-dashboards' ? { ...m, to: `chart example-dashboards ${at.to}` } : m,
+        ),
+      );
+    const w = await worker(repo, ONLY, today, closing);
+    await w.watchOnly();
+    const written = repo.refs.get(DASHBOARDS) as string;
+    // A later target, and the commit for it fails: the side branch moves under it, so GitHub refuses the stale head.
+    at.to = '13.8.0';
+    const next = `${PIN_NEXT_PREFIX}${DASHBOARDS.slice(PIN_PREFIX.length)}`;
+    w.race.afterWrite = (sent) => {
+      if ((sent.body as { ref?: string } | undefined)?.ref === `refs/heads/${next}`) {
+        repo.refs.set(next, repo.commitOn('main', { 'README.md': 'moved\n' }));
+        delete w.race.afterWrite;
+      }
+    };
+    await w.watchOnly();
+    const pull = repo.pulls.find((p) => p.head === DASHBOARDS && p.state === 'open');
+    expect(pull?.title).toContain('13.8.0');
+    expect(repo.refs.get(DASHBOARDS)).toBe(written);
+    // The next pass commits the edits the description already names.
+    await w.watchOnly();
+    expect(repo.refs.get(DASHBOARDS)).not.toBe(written);
+    expect(repo.file(DASHBOARDS, DASHBOARDS_FILE)).toContain('targetRevision: 13.8.0');
+    expect(w.heads.get(FACTORY, DASHBOARDS)).toBe(repo.refs.get(DASHBOARDS));
   });
 
   it('a commit Martin adds to a pin pull request (or GitHub’s "Update branch") is written over on the watch’s next pass, with a log line', async () => {

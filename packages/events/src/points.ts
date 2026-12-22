@@ -58,9 +58,6 @@ export const POINTED_BY: Record<SymptomClass, 'passage' | readonly ElementKind[]
   'leaks-detail': null,
   'missing-log': null,
   'wrong-metric': null,
-  // A move names no page: no report points at one.
-  'vulnerable-dependency': null,
-  'outdated-dependency': null,
 };
 
 const quoted = (words: string | null) => (words ? `“${words}”` : null);

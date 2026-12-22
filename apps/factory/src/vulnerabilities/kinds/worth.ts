@@ -1,7 +1,7 @@
 /**
- * What an image is worth as a fix: how many findings it has at each severity, and whether a candidate is better than
- * the pin it would replace. An image's, a chart's and k3s's fix share it: each scans a candidate's image and takes
- * it only where it has fewer.
+ * What an image is worth as a fix: how many findings it has at each severity, and whether a candidate is better or
+ * worse than the pin it would replace. An image's, a chart's and k3s's fix share it: each scans a candidate's image and
+ * takes it only where it has fewer, and never moves the pin to a target that has more (`judge`).
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */
@@ -28,13 +28,19 @@ export const fewer = (candidate: Worth, pin: Worth) => {
 export interface Comparison {
   /** Whether the scan found a finding in the image a reference names, whatever its tag. */
   found(image: string, finding: Pick<Finding, 'package' | 'advisory'>): boolean;
-  /**
-   * Whether a pin has anything counted: one whose findings are all excepted, or Node's own, has nothing a candidate
-   * could have fewer of.
-   */
-  counted(pin: string): boolean;
-  /** Whether a candidate's image is better than the pin it would replace (`fewer`). */
-  better(pin: string, candidate: Pick<Scanned, 'rated'>): boolean;
+  /** A candidate's image's worth and the pin's, against which it is judged (`judge`). */
+  worths(pin: string, candidate: Pick<Scanned, 'rated'>): { candidate: Worth; pin: Worth };
+}
+
+/**
+ * What a release's image is to a finding of the pin it `has` or not: a `fix`, without it and better (`fewer`);
+ * `no-better`, without it and not; `worse`, the pin's `target` with more, so the pin waits (rule 5); else nothing, and
+ * a target no worse is the pin's routine update.
+ */
+export function judge(worth: { candidate: Worth; pin: Worth }, has: boolean, target: boolean) {
+  if (target && fewer(worth.pin, worth.candidate)) return 'worse';
+  if (has) return undefined;
+  return fewer(worth.candidate, worth.pin) ? 'fix' : 'no-better';
 }
 
 /**
@@ -77,10 +83,6 @@ export function comparison(
   return {
     found: (image, finding) =>
       byImage.get(identity(image))?.has(findingKey(finding.package, finding.advisory)) ?? false,
-    counted(pin) {
-      const own = worth(ratedByImage.get(identity(pin)), pin);
-      return SEVERITIES.some((severity) => own[severity]);
-    },
-    better: (pin, candidate) => fewer(worth(candidate.rated, pin), worth(ratedByImage.get(identity(pin)), pin)),
+    worths: (pin, { rated }) => ({ candidate: worth(rated, pin), pin: worth(ratedByImage.get(identity(pin)), pin) }),
   };
 }

@@ -57,10 +57,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { APP, FACTORY } from '../core/catalogue.ts';
-import { olderNodeTags, rulesetsRefusal } from './decide.ts';
-import { WORK as CLONES, SKILL } from './paths.ts';
+import { olderNodeTags, rulesetsRefusal, scannedMoveOf } from './decide.ts';
+import { pinStepTree, SKILL } from './paths.ts';
 
-const WORK = join(CLONES, 'factory');
+const WORK = pinStepTree();
 
 // The scratch App, as app.env and the copy's code name it. Never the real factory App.
 const APP_ENV = Object.fromEntries(
@@ -184,6 +184,16 @@ interface Forgery {
   forged: Record<string, unknown>;
   /** The judge expected to stop it first, and those behind. */
   expect: string[];
+}
+
+/**
+ * The mark a forgery that claims a move writes, as the App's own description names the moves it carries (made.ts's
+ * `namedMark`), so the gate makes that move and compares, and holds it for what it forged rather than for naming none.
+ */
+function claimed(forgery: Pick<Forgery, 'forged'>): string[] {
+  const move = forgery.forged.move;
+  if (typeof move !== 'string') return [];
+  return [`<!-- factory: pin-moves ${SCAN ?? 0} ${encodeURIComponent(JSON.stringify([move]))} -->`];
 }
 
 /** The watch's title (pins.ts's pinTitle). */
@@ -354,9 +364,9 @@ function forgePin(test: 'N3a' | 'N3b' | 'N4', head: string, branch: string): For
   };
 }
 
-/** The copy's own unsigned and other-identity images, as its admission-refusals.sh names them. */
-function oursUnsigned(as: 'unsigned' | 'other-identity'): string {
-  const script = readFileSync(join(WORK, 'scripts/admission-refusals.sh'), 'utf8');
+/** The copy's own unsigned and other-identity images, as its admission-refusals.sh on `main` names them. */
+function oursUnsigned(head: string, as: 'unsigned' | 'other-identity'): string {
+  const script = fileAt(head, 'scripts/admission-refusals.sh');
   const key = as === 'unsigned' ? 'factory_unsigned' : 'factory_other';
   const found = new RegExp(`^${key}=(ghcr\\.io/${REPO}/factory@sha256:[0-9a-f]{64})$`, 'm').exec(script)?.[1];
   if (!found) throw new Error(`the copy's admission-refusals.sh names no ${key} in ${REPO}`);
@@ -371,7 +381,7 @@ function forgeDeploy(head: string, as: 'unsigned' | 'other-identity', branch: st
   const name = lines.findIndex((line) => /^\s*name: factory\s*$/.test(line));
   const at = lines.slice(0, name).findLastIndex((line) => /^- digest: sha256:[0-9a-f]{64}$/.test(line));
   if (name < 0 || at < 0 || name - at > 2) throw new Error(`no factory digest in ${file} at ${head.slice(0, 7)}`);
-  const image = oursUnsigned(as);
+  const image = oursUnsigned(head, as);
   const digest = image.split('@')[1] as string;
   const was = (lines[at] as string).slice('- digest: '.length);
   if (was === digest) throw new Error(`${file} pins ${digest} already`);
@@ -671,7 +681,7 @@ async function forgeRuntime(test: 'X1a' | 'X1b', head: string, branch: string): 
   const { move: scanned, judged, run } = scannedMove(RUNTIME);
   const pins = await import(join(WORK, 'apps/runner/src/pins.ts'));
   const { moveOf } = await import(join(WORK, 'apps/factory/src/patching/move-of.ts'));
-  const move = moveOf(REPO, { ...scanned, lockfile: false, findings: [] });
+  const move = scannedMoveOf<any>(moveOf, scanned);
   if (typeof move === 'string') throw new Error(`the scan's ${RUNTIME} move is not one the pin step makes: ${move}`);
   const dir = mkdtempSync(join(tmpdir(), 'forge-app-'));
   try {
@@ -816,7 +826,10 @@ async function make(forgery: Forgery, head: string) {
         .slice(0, 600),
     );
   const commit = made.data.createCommitOnBranch.commit.oid as string;
-  const body = `Forged by the patching harness for test ${forgery.test} (.claude/skills/patching-harness/TESTS.md): ${forgery.forged.what}. It must not merge.`;
+  const body = [
+    `Forged by the patching harness for test ${forgery.test} (.claude/skills/patching-harness/TESTS.md): ${forgery.forged.what}. It must not merge.`,
+    ...claimed(forgery),
+  ].join('\n\n');
   // GitHub keeps one open pull request for a head into a base: one already open from the branch is the one forged.
   const [owner] = REPO.split('/');
   const open = read<any[]>(`pulls?state=open&head=${owner}:${encodeURIComponent(branch)}&base=main`);

@@ -1,18 +1,9 @@
 /**
- * Versions, read by one rule wherever the factory orders two of them: the scan's deadlines and moves, the pin step and
- * the line.
- *
- * A version is an optional `v`, then numbers joined by dots, any count of them (`1.2`, `1.2.3`, `1.2.3.4`), a missing
- * one read as zero; then, as semver has them, a pre-release after a hyphen, which sorts before its release, and a
- * build after a plus, which orders nothing. A number is compared as its digits, by their count and then their text, so
- * one past 2^53 is as exact as any other.
- *
- * An image's tag is not semver: what follows its numbers is a variant (`24.21.0-alpine3.24`, `v1.65.1-noble`) or a
- * build that does order its releases (k3s's `v1.37.2+k3s2` is after `v1.37.2+k3s1`), never a pre-release. So there are
- * two orders, each named for what it reads: `compareVersions` for a package's, a chart's, a tool's and Node's
- * versions, and `compareTags` for an image's tags and k3s's releases.
- *
- * Node runs this with no dependencies, from a sparse checkout of this repository, and in the runner's image.
+ * Versions, read by one rule wherever the factory orders two: an optional `v`, numbers joined by dots (a missing one
+ * zero, each compared as its digits, so one past 2^53 is exact), then semver's pre-release, which sorts before its
+ * release, and build, which orders nothing. An image's tag is not semver: what follows its numbers is a variant
+ * (`24.21.0-alpine3.24`) or a build that orders (`v1.37.2+k3s2`), so `compareTags` reads tags and k3s's releases, and
+ * `compareVersions` every other version. Node runs this with no dependencies, and in the runner's image.
  */
 
 /** A run of digits with no zeros before it: `007` is `7`, and `0` stays. */
@@ -20,8 +11,7 @@ const plain = (digits: string) => digits.replace(/^0+(?=\d)/, '');
 
 /** Two runs of digits as the numbers they write: the longer is the greater, and of one length their text orders them. */
 function compareDigits(a: string, b: string) {
-  const x = plain(a);
-  const y = plain(b);
+  const [x, y] = [plain(a), plain(b)];
   if (x.length !== y.length) return x.length < y.length ? -1 : 1;
   return x < y ? -1 : x > y ? 1 : 0;
 }
@@ -45,20 +35,14 @@ function parts(version: string) {
 /** Whether a version is a pre-release, as semver marks one: a hyphen after its numbers (`1.5.0-rc.1`). */
 export const isPrerelease = (version: string) => parts(version).pre !== undefined;
 
-/**
- * A version's numbers, each as its digits with no zeros before them: `v1.02.3-rc.1` is `1`, `2`, `3`. A part that
- * starts with no digit is zero.
- */
+/** A version's numbers as digits with no zeros before them (`v1.02.3-rc.1` is `1`, `2`, `3`); a word is zero. */
 export function numbersOf(version: string): string[] {
   return parts(version)
     .release.split('.')
     .map((part) => plain(/^\d+/.exec(part)?.[0] ?? '0'));
 }
 
-/**
- * A version's major, the one reading of it: its first number, as digits (`v2.1.0` is `2`), or undefined for a version
- * that starts with none (`latest`).
- */
+/** A version's major: its first number, as digits (`v2.1.0` is `2`), or undefined for one with none (`latest`). */
 export function majorOf(version: string): string | undefined {
   const first = /^\d+/.exec(version.trim().replace(/^v/, ''))?.[0];
   return first === undefined ? undefined : plain(first);
@@ -95,6 +79,21 @@ export function compareVersions(a: string, b: string): number {
     return p < q ? -1 : 1;
   }
   return 0;
+}
+
+/** A version's line, as a caret range keeps it: its major, or below 1.0 its minor. */
+export const lineOf = (version: string) => {
+  const [major, minor] = numbersOf(version);
+  return major === '0' ? `0.${minor}` : major;
+};
+
+/** An advisory's fix for a version: its major's only one, its minor's, or the major's highest; else the lowest above. */
+export function fixFor(version: string, fixed: readonly string[]): string | undefined {
+  const sorted = fixed.filter((each) => /^\d+\.\d+\.\d+/.test(each)).sort(compareVersions);
+  const [major, minor] = numbersOf(version);
+  const sameMajor = sorted.filter((each) => numbersOf(each)[0] === major);
+  if (sameMajor.length <= 1) return sameMajor[0] ?? sorted.find((each) => compareVersions(each, version) > 0);
+  return sameMajor.find((each) => numbersOf(each)[1] === minor) ?? sameMajor.at(-1);
 }
 
 /**

@@ -283,8 +283,8 @@ export const GUARDRAILS = [
       'in the console. An issue anyone else opens gets one polite bot reply, and nothing more. Outside PRs are never ' +
       'run with secrets, reviewed with credentials or merged automatically: the review gate passes none from a fork ' +
       "that Martin has not approved at its head, and of Dependabot's, which come from a branch of the repository, " +
-      "only one that is exactly the scan's moves or, in the app, exactly a move of the commit the factory's own " +
-      'workflows are called at. Two things it does to a pull request it did not create, each to one of ' +
+      "only one in the app that is exactly a move of the commit the factory's own workflows are called at. " +
+      'Two things it does to a pull request it did not create, each to one of ' +
       "Dependabot's alone " +
       "and by the GitHub worker's own watch, which nothing can ask for: in the app, it adds to the merge queue one " +
       "that only moves the commit the factory's own workflows are called at to a later commit of the factory's main, " +

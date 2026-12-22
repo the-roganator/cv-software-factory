@@ -386,3 +386,39 @@ describe('Dependabot', () => {
     expect(w.gh.repo(APP).git.resolve('refs/heads/dependabot/npm_and_yarn/left-pad-1.3.1')).toBeUndefined();
   });
 });
+
+describe('a deploy that merged before the run', () => {
+  it("is the App's merged pull request from the deploy branch, with the review App's check at its head", async () => {
+    const r = w.gh.repo(APP);
+    const commit = w.gh.commitChanges(r, main(APP), [{ path: 'pin', content: 'x' }], 'pin\n', w.gh.account('mrogan'));
+    r.git.updateRef('refs/heads/main', commit);
+    w.gh.settle(APP);
+    const number = w.gh.recordDeploy(APP, {
+      commit,
+      branch: 'deploy/local',
+      title: 'chore(deploy): run 1234567 on the local cluster',
+      label: 'deploy: local',
+      review: (n) => `verdict of #${n}`,
+    });
+    const pulls = (await w.gh.as('mrogan')('GET', `/repos/${APP}/commits/${commit}/pulls`)).body as Record<
+      string,
+      unknown
+    >[];
+    expect(pulls).toHaveLength(1);
+    expect(pulls[0]).toMatchObject({
+      number,
+      merge_commit_sha: commit,
+      head: { ref: 'deploy/local', sha: commit },
+      base: { ref: 'main' },
+      user: { login: w.gh.apps.factory.bot.login },
+      labels: [{ name: 'deploy: local' }],
+    });
+    expect(pulls[0]?.merged_at).toBeTruthy();
+    const runs = (await w.gh.as('mrogan')('GET', `/repos/${APP}/commits/${commit}/check-runs`)).body as {
+      check_runs: { name: string; output: { summary: string } }[];
+    };
+    const review = runs.check_runs.find((r) => r.name === 'review');
+    expect(review).toMatchObject({ conclusion: 'success', app: { id: w.gh.apps.review.id } });
+    expect(review?.output.summary).toBe(`verdict of #${number}`);
+  });
+});

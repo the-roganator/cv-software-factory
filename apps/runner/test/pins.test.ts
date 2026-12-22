@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
@@ -20,7 +20,6 @@ import {
   nodeInTar,
   nodeLockMoved,
   notFromRegistry,
-  ownExclusions,
   PinsHeld,
   PinsRefused,
   type Pnpm,
@@ -40,7 +39,10 @@ import {
 /** A checkout git tracks, with these files committed. */
 function checkout(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), 'pins-'));
-  for (const [path, text] of Object.entries(files)) writeFileSync(join(dir, path), text);
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  }
   const git = (...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', ...args], { cwd: dir });
   git('init', '--quiet');
@@ -178,51 +180,83 @@ describe('a package’s range', () => {
 describe('a package’s move', () => {
   const tools = (pnpm: Pnpm) => ({ pnpm, get: noRegistry, aside: mkdtempSync(join(tmpdir(), 'aside-')) });
 
-  it('runs pnpm update at every depth, with no scripts, when the range admits the target', async () => {
+  it('asks pnpm for exactly the target of a package a manifest names, a fix or not, and refuses one past it', async () => {
+    const move = { ecosystem: 'npm' as const, name: 'vitest', from: '5.0.5', to: '5.1.0', fixed: [['5.0.9']] };
     const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') });
     const { pnpm, runs } = fakePnpm((d) => writeFileSync(join(d, 'pnpm-lock.yaml'), LOCK('5.1.0', '4.2.1')));
-    await writePins(dir, { ecosystem: 'npm', name: 'vitest', from: '5.0.5', to: '5.1.0' }, tools(pnpm));
-    expect(runs).toEqual([['update', 'vitest', '--depth', 'Infinity']]);
-    // The range admitted it, so it is as it was: pnpm's own update moves it, as the app's own would.
-    expect(JSON.parse(read(dir, 'package.json')).devDependencies.vitest).toBe('^5.0.5');
-  });
-
-  it('asks pnpm for exactly the target of a routine update, and refuses one that ends past it or that no manifest names', async () => {
-    const routine = { ecosystem: 'npm' as const, name: 'vitest', from: '5.0.5', to: '5.1.0', routine: true };
-    const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') });
-    const { pnpm, runs } = fakePnpm((d) => writeFileSync(join(d, 'pnpm-lock.yaml'), LOCK('5.1.0', '4.2.1')));
-    await writePins(dir, routine, tools(pnpm));
+    await writePins(dir, move, tools(pnpm));
     expect(runs).toEqual([['update', 'vitest@5.1.0', '--depth', 'Infinity']]);
+    // The range admitted it, so it is as it was.
+    expect(JSON.parse(read(dir, 'package.json')).devDependencies.vitest).toBe('^5.0.5');
     // A pnpm that resolved a newer release all the same: the wait the scan gave the target is not that release's.
     const past = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') });
     const newer = fakePnpm((d) => writeFileSync(join(d, 'pnpm-lock.yaml'), LOCK('5.1.1', '4.2.1')));
-    await expect(writePins(past, routine, tools(newer.pnpm))).rejects.toThrow(
-      'pnpm resolved vitest to 5.1.1, past the 5.1.0 asked for: a routine update moves to the release the scan listed, and no further.',
-    );
-    // The same lockfile is a fix's move made: its target is a floor.
-    await writePins(
-      checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') }),
-      { ...routine, routine: false },
-      tools(newer.pnpm),
-    );
-    // sonic-boom is pino's, named by no manifest: pnpm takes no version for it, and the step does not ask.
-    const indirect = fakePnpm(() => {});
-    await expect(
-      writePins(
-        checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') }),
-        { ecosystem: 'npm', name: 'sonic-boom', from: '4.2.1', to: '4.2.2', routine: true },
-        tools(indirect.pnpm),
-      ),
-    ).rejects.toThrow(
-      /^No manifest names sonic-boom, and pnpm moves a package to an exact version only where one does/,
-    );
-    expect(indirect.runs).toEqual([]);
+    await expect(writePins(past, move, tools(newer.pnpm))).rejects.toMatchObject({
+      kind: 'resolved',
+      past: ['5.1.1'],
+      message:
+        'pnpm resolved vitest to 5.1.1, past the 5.1.0 asked for: a move goes to the release the scan listed, and no further.',
+    });
+  });
+
+  it('asks pnpm for no version of a package only a parent brings, and passes each copy at or past its own line’s fix', async () => {
+    const sonic = { ecosystem: 'npm' as const, name: 'sonic-boom', from: '4.2.1', to: '4.2.2' };
+    for (const [ends, fixed] of [
+      ['4.2.2', undefined],
+      ['4.3.1', [['4.2.2', '4.3.1']]],
+      ['4.4.0', [['4.2.2', '4.3.1']]],
+    ] as const) {
+      const { pnpm, runs } = fakePnpm((d) => writeFileSync(join(d, 'pnpm-lock.yaml'), LOCK('5.0.5', ends)));
+      const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') });
+      await writePins(dir, { ...sonic, ...(fixed ? { fixed } : {}) }, tools(pnpm));
+      expect(runs).toEqual([['update', 'sonic-boom', '--depth', 'Infinity']]);
+    }
+  });
+
+  it('holds the whole move for an override where a parent’s copy ends below its own line’s fix, of any advisory', async () => {
+    const sonic = { ecosystem: 'npm' as const, name: 'sonic-boom', from: '4.2.1', to: '4.2.2' };
+    for (const [ends, fixed, fix] of [
+      // Where pino admits nothing newer, short of the target, which stands for the fix where none is given.
+      ['4.2.1', undefined, '4.2.2'],
+      // Past the target, and short of the fix on the minor pnpm took.
+      ['4.3.0', [['4.2.2', '4.3.1']], '4.3.1'],
+      // A second advisory, fixed only later.
+      ['4.2.2', [['4.2.2'], ['4.2.3']], '4.2.3'],
+    ] as const) {
+      const { pnpm } = fakePnpm((d) => writeFileSync(join(d, 'pnpm-lock.yaml'), LOCK('5.0.5', ends)));
+      const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') });
+      const held = await writePins(dir, { ...sonic, ...(fixed ? { fixed } : {}) }, tools(pnpm)).catch((e) => e);
+      expect(held).toBeInstanceOf(PinsHeld);
+      expect(refusalOf(held)).toEqual({ kind: 'override' });
+      expect(held.message).toBe(
+        `sonic-boom stays at ${ends}, below its fix ${fix}: pino@10.4.0 admit no newer, so it needs an override in pnpm-workspace.yaml`,
+      );
+    }
+  });
+
+  // vitest twice: the manifest's copy, and pino's beside it.
+  const TWICE = (named: string, parents: string) => LOCK(named, parents).replaceAll('sonic-boom', 'vitest');
+
+  it('holds a manifest’s package at its target for an override where a parent keeps a copy on its line below the fix', async () => {
+    const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': TWICE('5.1.0', '5.0.5') });
+    const { pnpm } = fakePnpm(() => {});
+    const move = { ecosystem: 'npm' as const, name: 'vitest', from: '5.0.5', to: '5.1.0', fixed: [['5.0.9']] };
+    await expect(writePins(dir, move, tools(pnpm))).rejects.toMatchObject({ kind: 'override' });
+  });
+
+  it('moves a parent’s copy on another line than the manifest’s as pnpm will, the manifest left as it is', async () => {
+    const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': TWICE('5.0.5', '4.2.1') });
+    const { pnpm, runs } = fakePnpm((d) => writeFileSync(join(d, 'pnpm-lock.yaml'), TWICE('5.0.5', '4.2.2')));
+    const move = { ecosystem: 'npm' as const, name: 'vitest', from: '4.2.1', to: '4.2.2', fixed: [['4.2.2']] };
+    await writePins(dir, move, tools(pnpm));
+    expect(runs).toEqual([['update', 'vitest', '--depth', 'Infinity']]);
+    expect(JSON.parse(read(dir, 'package.json')).devDependencies.vitest).toBe('^5.0.5');
   });
 
   /** pnpm's failure as the scan's run had it: the command line, then its report, drawn as a tree and wrapped. */
   const TRUST = Object.assign(
     new Error(
-      'Command failed: pnpm --config.manage-package-manager-versions=false --config.registry=https://registry.npmjs.org/ --lockfile-only --ignore-scripts --ignore-pnpmfile --reporter=silent --config.minimum-release-age=1443 update --recursive lefthook@2.2.2 --depth Infinity\nError:   × updating dependencies\n  ├─▶ Failed to resolve dependency tree: Failed to resolve dependency: High-\n  │   risk trust downgrade for "lefthook@2.2.2" (possible package takeover)\n  │   \n  │   Failed to resolve lefthook@^2.2.2\n  ╰─▶ Failed to resolve dependency: High-risk trust downgrade for\n      "lefthook@2.2.2" (possible package takeover)\n\n',
+      'Command failed: pnpm --config.manage-package-manager-versions=false --config.registry=https://registry.npmjs.org/ --lockfile-only --ignore-scripts --ignore-pnpmfile --reporter=silent --config.reference-time=2026-12-15T05:00:00.000Z update --recursive lefthook@2.2.2 --depth Infinity\nError:   × updating dependencies\n  ├─▶ Failed to resolve dependency tree: Failed to resolve dependency: High-\n  │   risk trust downgrade for "lefthook@2.2.2" (possible package takeover)\n  │   \n  │   Failed to resolve lefthook@^2.2.2\n  ╰─▶ Failed to resolve dependency: High-risk trust downgrade for\n      "lefthook@2.2.2" (possible package takeover)\n\n',
     ),
     { code: 1 },
   );
@@ -234,14 +268,14 @@ describe('a package’s move', () => {
     const lefthook = (lock: string) =>
       checkout({ 'package.json': MANIFEST('^5.0.5').replace('vitest', 'lefthook'), 'pnpm-lock.yaml': lock });
     const LEFTHOOK = LOCK('5.0.5', '4.2.1').replaceAll('vitest', 'lefthook');
-    const routine = { ecosystem: 'npm' as const, name: 'lefthook', from: '5.0.5', to: '6.0.0', routine: true };
-    const error = await writePins(lefthook(LEFTHOOK), routine, tools(failing)).catch((e) => e);
+    const move = { ecosystem: 'npm' as const, name: 'lefthook', from: '5.0.5', to: '6.0.0' };
+    const error = await writePins(lefthook(LEFTHOOK), move, tools(failing)).catch((e) => e);
     expect(error).toBeInstanceOf(PinsRefused);
     expect(error.message).toBe('pnpm refused lefthook@6.0.0: High-risk trust downgrade (possible package takeover)');
-    // A fix's move, whose target is a floor: the same guard of pnpm's, said the same way.
-    const fix = await writePins(lefthook(LEFTHOOK), { ...routine, routine: false }, tools(failing)).catch((e) => e);
-    expect(fix).toBeInstanceOf(PinsRefused);
-    expect(fix.message).toBe('pnpm refused lefthook: High-risk trust downgrade (possible package takeover)');
+    // A package only a parent brings: the same guard of pnpm's, said the same way.
+    const parents = { ...move, name: 'sonic-boom', from: '4.2.1', to: '4.2.2' };
+    const indirect = await writePins(lefthook(LEFTHOOK), parents, tools(failing)).catch((e) => e);
+    expect(indirect.message).toMatch(/^pnpm refused sonic-boom: High-risk trust downgrade/);
   });
 
   it('reads the last cause of any report of pnpm’s, joined where it was wrapped, and stops at its advice', () => {
@@ -278,7 +312,7 @@ describe('a package’s move', () => {
         'package.json': MANIFEST('^5.0.5').replace('vitest', 'lefthook'),
         'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1').replaceAll('vitest', 'lefthook'),
       });
-    const move = { ecosystem: 'npm' as const, name: 'lefthook', from: '5.0.5', to: '6.0.0', routine: true };
+    const move = { ecosystem: 'npm' as const, name: 'lefthook', from: '5.0.5', to: '6.0.0' };
     const pnpmSays = async (failure: unknown) => {
       const failing: Pnpm = async () => {
         throw failure;
@@ -365,21 +399,6 @@ describe('a package’s move', () => {
       tools(fakePnpm(() => {}).pnpm),
     );
     await expect(stale).rejects.toThrow('The lockfile has sonic-boom at 4.2.1, not at 5.0.1.');
-  });
-
-  it('holds for Martin when a parent’s range admits no fix: an override is his, in pnpm-workspace.yaml', async () => {
-    const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') });
-    // pnpm finds nothing pino admits: the lockfile is as it was.
-    const { pnpm } = fakePnpm(() => {});
-    // npm says the target came out long ago, so it is no young release that keeps the copy below it.
-    const get: Get = async () => Response.json({ time: { '5.0.2': '2024-01-01T00:00:00.000Z' } });
-    const move = { ecosystem: 'npm' as const, name: 'sonic-boom', from: '4.2.1', to: '5.0.2' };
-    const held = writePins(dir, move, { ...tools(pnpm), get });
-    await expect(held).rejects.toBeInstanceOf(PinsHeld);
-    await expect(held).rejects.toMatchObject({
-      path: 'pnpm-workspace.yaml',
-      message: 'sonic-boom stays at 4.2.1: pino@10.4.0 admit no 5.0.2, so it needs an override in pnpm-workspace.yaml',
-    });
   });
 
   it('writes nothing for a move already made, and refuses one the lockfile does not have', async () => {
@@ -582,6 +601,31 @@ describe('a tool mise pins (the factory’s moves)', () => {
     expect(read(dir, 'mise.toml')).toBe(MISE_TOML);
   });
 
+  it('moves pnpm where a manifest names it too, at the checksum pnpm locks it at, as the toolchain test holds', async () => {
+    const entry = (v: string) => `[[tools.pnpm]]\nversion = "${v}"\nbackend = "aqua:pnpm/pnpm"\n`;
+    const locked = (v: string, sum: Buffer) =>
+      `lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    packageManagerDependencies:\n      pnpm:\n        specifier: ${v}\n        version: ${v}\n\npackages:\n\n  pnpm@${v}:\n    resolution: {integrity: sha512-${sum.toString('base64')}}\n`;
+    const manifest = (manager: string) => `{\n  "name": "x",\n  "packageManager": "${manager}"\n}\n`;
+    const dir = checkout({
+      'mise.toml': '[tools]\npnpm = "12"\n',
+      'mise.lock': entry('12.25.0'),
+      'package.json': manifest(`pnpm@12.25.0+sha512.${'00'.repeat(64)}`),
+      'pnpm-lock.yaml': locked('12.25.0', Buffer.alloc(64)),
+    });
+    // As pnpm's self-update writes them: the manifest's release with no checksum, and the lockfile's record of it.
+    const { pnpm, runs } = fakePnpm((d) => {
+      writeFileSync(join(d, 'package.json'), manifest('pnpm@12.26.0'));
+      writeFileSync(join(d, 'pnpm-lock.yaml'), locked('12.26.0', Buffer.alloc(64, 7)));
+    });
+    const mise: Mise = async (d) => writeFileSync(join(d, 'mise.lock'), entry('12.26.0'));
+    const get: Get = async () => Response.json([{ tag_name: 'v12.26.0', published_at: '2026-10-01T00:00:00Z' }]);
+    const move = { ecosystem: 'tool' as const, name: 'pnpm', from: '12.25.0', to: '12.26.0' };
+    await writePins(dir, move, { ...tools(mise), pnpm, get });
+    expect(runs).toEqual([['self-update', '12.26.0']]);
+    expect(read(dir, 'package.json')).toBe(manifest(`pnpm@12.26.0+sha512.${'07'.repeat(64)}`));
+    expect(read(dir, 'mise.lock')).toBe(entry('12.26.0'));
+  });
+
   it('calls mise’s refusal unanswered where a registry did not answer it, and a lock’s otherwise', async () => {
     const said = async (stderr: string) => {
       const mise: Mise = async () => {
@@ -625,7 +669,7 @@ describe('a tool mise pins (the factory’s moves)', () => {
     expect(asked).toEqual([]);
   });
 
-  it('holds a tool to its move’s days, by its release and its newest upload, whatever mise.toml says', async () => {
+  it('holds a tool to the seven days, by its release and its newest upload, whatever mise.toml says', async () => {
     const urls: string[] = [];
     const get: Get = async (url) => {
       urls.push(url);
@@ -642,28 +686,21 @@ describe('a tool mise pins (the factory’s moves)', () => {
     };
     // mise.toml's own age is `mise upgrade`'s alone: a hundred days there holds no move.
     const aged = `[settings]\nminimum_release_age = "100d"\n\n${MISE_TOML}`;
-    const move = (to: string, now: string, days?: number) =>
+    const move = (to: string, now: string) =>
       writePins(
         checkout({ 'mise.toml': aged, 'mise.lock': lockAt('5.8.3') }),
-        { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to, ...(days ? { days } : {}) },
+        { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to },
         { ...tools(mise), get, now: Date.parse(now) },
       );
-    // Either side of each lane's days, and of a routine update's where the move names none.
-    for (const [days, last, first] of [
-      [1, '2026-11-09T23:59:59Z', '2026-11-10T00:00:00Z'],
-      [3, '2026-11-11T23:59:59Z', '2026-11-12T00:00:00Z'],
-      [7, '2026-11-15T23:59:59Z', '2026-11-16T00:00:00Z'],
-      [14, '2026-11-22T23:59:59Z', '2026-11-23T00:00:00Z'],
-      [undefined, '2026-11-15T23:59:59Z', '2026-11-16T00:00:00Z'],
-    ] as const) {
-      asked.length = 0;
-      await expect(move('5.9.1', last, days)).rejects.toThrow(
-        `k3d 5.9.1 came out on 2026-11-09T00:00:00Z, within the ${days ?? 7} ${days === 1 ? 'day' : 'days'} its move waits.`,
+    // Six days old, and a second short of seven: young. Seven: moved.
+    for (const last of ['2026-11-15T00:00:00Z', '2026-11-15T23:59:59Z']) {
+      await expect(move('5.9.1', last)).rejects.toThrow(
+        'k3d 5.9.1 came out on 2026-11-09T00:00:00Z, within the 7 days every move waits.',
       );
       expect(asked).toEqual([]);
-      await move('5.9.1', first, days);
-      expect(asked).toEqual([['lock', 'k3d']]);
     }
+    await move('5.9.1', '2026-11-16T00:00:00Z');
+    expect(asked).toEqual([['lock', 'k3d']]);
     // A draft is no release to count from.
     await expect(move('5.9.2', '2026-12-01T00:00:00Z')).rejects.toThrow(
       "k3d 5.9.2 is not a published release of k3d-io/k3d's.",
@@ -700,14 +737,14 @@ describe('a tool mise pins (the factory’s moves)', () => {
     const move = (now: string) =>
       writePins(
         checkout({ 'mise.toml': MISE_TOML, 'mise.lock': lockAt('5.8.3') }),
-        { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0', days: 3 },
+        { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0' },
         { ...tools(mise), get, now: Date.parse(now) },
       );
     await expect(move('2026-11-10T04:30:00Z')).rejects.toThrow(
-      'k3d 5.9.0 came out on 2026-11-09T00:00:00Z, within the 3 days its move waits.',
+      'k3d 5.9.0 came out on 2026-11-09T00:00:00Z, within the 7 days every move waits.',
     );
     expect(asked).toEqual([]);
-    await move('2026-11-12T00:00:00Z');
+    await move('2026-11-16T00:00:00Z');
     expect(asked).toEqual([['lock', 'k3d']]);
   });
 });
@@ -820,34 +857,27 @@ describe('Node’s move', () => {
     );
   });
 
-  it('holds Node to its move’s days, as of the scan’s time, whatever mise.toml says', async () => {
+  it('holds Node to the seven days, as of the scan’s time, whatever mise.toml says', async () => {
     const files = {
       // mise.toml's own age is `mise upgrade`'s alone: a hundred days there holds no move.
       'mise.toml': MISE_TOML.replace('"3d"', '"100d"'),
       'mise.lock': MISE_LOCK('24.22.1', 'f'.repeat(64)),
       Dockerfile: DOCKERFILE,
     };
-    const move = (now: string, days?: number) => {
+    const move = (now: string) => {
       const dir = checkout(files);
       return writePins(
         dir,
-        { ecosystem: 'node', name: 'node', from: '24.22.1', to: '24.22.2', ...(days ? { days } : {}) },
+        { ecosystem: 'node', name: 'node', from: '24.22.1', to: '24.22.2' },
         { pnpm: fakePnpm(() => {}).pnpm, get: registries, aside: dir, now: Date.parse(now) },
       ).then(() => read(dir, 'mise.toml'));
     };
-    // Out on 1 November: either side of each lane's days, and of a routine update's where the move names none.
-    for (const [days, last, first] of [
-      [1, '2026-11-01T23:59:59Z', '2026-11-02T00:00:00Z'],
-      [3, '2026-11-03T23:59:59Z', '2026-11-04T00:00:00Z'],
-      [7, '2026-11-07T23:59:59Z', '2026-11-08T00:00:00Z'],
-      [14, '2026-11-14T23:59:59Z', '2026-11-15T00:00:00Z'],
-      [undefined, '2026-11-07T23:59:59Z', '2026-11-08T00:00:00Z'],
-    ] as const) {
-      await expect(move(last, days)).rejects.toThrow(
-        `Node 24.22.2 came out on 2026-11-01, within the ${days ?? 7} ${days === 1 ? 'day' : 'days'} its move waits.`,
+    // Out on 1 November: six days on, and a second short of seven, young; seven, moved.
+    for (const last of ['2026-11-07T00:00:00Z', '2026-11-07T23:59:59Z'])
+      await expect(move(last)).rejects.toThrow(
+        'Node 24.22.2 came out on 2026-11-01, within the 7 days every move waits.',
       );
-      expect(await move(first, days)).toContain('node = "24.22.2"');
-    }
+    expect(await move('2026-11-08T00:00:00Z')).toContain('node = "24.22.2"');
   });
 
   it('refuses a release nodejs.org does not have', async () => {
@@ -989,27 +1019,10 @@ describe('Node’s move', () => {
       for (const [path, text] of Object.entries(done)) expect(read(dir, path)).toBe(text);
     });
 
-    it('gives the Node an image brings the image’s days', async () => {
-      // Node 24.22.2 came out on 1 November: a day on, an image whose move waits one day brings it, and no other does.
-      const tools = (dir: string) => ({
-        pnpm: fakePnpm(() => {}).pnpm,
-        get: image('24.22.2').get,
-        aside: dir,
-        now: Date.parse('2026-11-02T00:00:00Z'),
-      });
-      const held = checkout(files());
-      await expect(writePins(held, { ...move, days: 3 }, tools(held))).rejects.toThrow(
-        'Node 24.22.2 came out on 2026-11-01, within the 3 days its move waits.',
-      );
-      const dir = checkout(files());
-      await writePins(dir, { ...move, days: 1 }, tools(dir));
-      expect(read(dir, 'mise.toml')).toBe(MISE_TOML.replace('24.22.1', '24.22.2'));
-    });
-
-    it('refuses a Node behind mise.toml’s, and one inside the days a routine update waits, writing nothing', async () => {
+    it('refuses a Node behind mise.toml’s, and one inside the seven days, writing nothing', async () => {
       for (const [release, now, why] of [
         ['24.21.0', '2026-11-11', 'runs Node 24.21.0, behind the 24.22.1 mise.toml pins'],
-        ['24.22.2', '2026-11-02', 'Node 24.22.2 came out on 2026-11-01, within the 7 days its move waits.'],
+        ['24.22.2', '2026-11-02', 'Node 24.22.2 came out on 2026-11-01, within the 7 days every move waits.'],
       ] as const) {
         const dir = checkout(files());
         const tools = { pnpm: fakePnpm(() => {}).pnpm, get: image(release).get, aside: dir, now: Date.parse(now) };
@@ -1325,45 +1338,6 @@ snapshots:
     expect(JSON.parse(read(dir, 'package.json')).devDependencies.playwright).toBe('^1.65.1');
   });
 
-  it('lets an image’s library in early with its image, each package at the release', async () => {
-    const asked: string[] = [];
-    const both: Get = async (url, init) => {
-      if (!url.startsWith('https://registry.npmjs.org/')) return get(url, init);
-      asked.push(url);
-      const [name = '', version] = url.slice('https://registry.npmjs.org/'.length).split('/');
-      // A package's own record gives when each release came out; a release's, what it names.
-      if (version === undefined) return Response.json({ name, time: { '1.65.1': '2026-11-01T00:00:00Z' } });
-      const needs = name === 'playwright-core' ? {} : { 'playwright-core': version };
-      return Response.json({ name: decodeURIComponent(name), version, dependencies: needs });
-    };
-    const dir = checkout(files('1.65.0'));
-    const { pnpm, runs } = updates();
-    await writePins(dir, { ...move('v1.65.1-noble'), days: 1 }, { pnpm, get: both, aside: dir });
-    expect(runs).toEqual([
-      [
-        '--config.minimum-release-age-exclude=@playwright/test@1.65.1',
-        '--config.minimum-release-age-exclude=playwright-core@1.65.1',
-        '--config.minimum-release-age-exclude=playwright@1.65.1',
-        'update',
-        'playwright@1.65.1',
-      ],
-    ]);
-    expect(asked).toEqual([
-      'https://registry.npmjs.org/playwright/1.65.1',
-      'https://registry.npmjs.org/playwright-core',
-      'https://registry.npmjs.org/playwright-core/1.65.1',
-      'https://registry.npmjs.org/@playwright%2Ftest/1.65.1',
-      'https://registry.npmjs.org/playwright-core',
-    ]);
-    // An image that waited a routine update's days lets nothing in, and asks npm nothing.
-    asked.length = 0;
-    const routine = checkout(files('1.65.0'));
-    const later = updates();
-    await writePins(routine, { ...move('v1.65.1-noble'), days: 7 }, { pnpm: later.pnpm, get: both, aside: routine });
-    expect(later.runs).toEqual([['update', 'playwright@1.65.1']]);
-    expect(asked).toEqual([]);
-  });
-
   it('runs no pnpm for a move of the digest alone: the library is at the release already', async () => {
     const dir = checkout(files('1.65.0'));
     const { pnpm, runs } = updates();
@@ -1387,24 +1361,12 @@ snapshots:
   });
 });
 
-describe('the days a move waits, held where pnpm runs', () => {
+describe('the one wait, held where pnpm runs', () => {
   const EXCLUDE = '--config.minimum-release-age-exclude=';
-  /** npm's record of each release, as its registry serves one, and every address asked. */
-  const npm = (records: Record<string, object>) => {
-    const asked: string[] = [];
-    const get: Get = async (url) => {
-      asked.push(url);
-      const record = records[url.slice('https://registry.npmjs.org/'.length)];
-      return record ? Response.json(record) : new Response('{}', { status: 404 });
-    };
-    return { get, asked };
-  };
-  const tools = (pnpm: Pnpm, get: Get = noRegistry) => ({ pnpm, get, aside: mkdtempSync(join(tmpdir(), 'aside-')) });
+  /** pnpm's setting at the one wait, seven days in minutes. */
+  const WEEK = 'minimumReleaseAge: 10080\n';
+  const tools = (pnpm: Pnpm) => ({ pnpm, get: noRegistry, aside: mkdtempSync(join(tmpdir(), 'aside-')) });
   const VITEST = { ecosystem: 'npm' as const, name: 'vitest', from: '5.0.5', to: '5.1.0' };
-  const moved = () => {
-    const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') });
-    return { dir, ...fakePnpm((d) => writeFileSync(join(d, 'pnpm-lock.yaml'), LOCK('5.1.0', '4.2.1'))) };
-  };
 
   it('lists every entry a lockfile holds, each once, sorted, from both of its documents', () => {
     const lock = `---
@@ -1468,273 +1430,140 @@ ${LOCK('5.0.5', '4.2.1')}
     ).toEqual(['JSONStream@1.3.5', 'a@1.0.0+build.1']);
   });
 
-  it('gives pnpm seven days as of the scan’s time, and an exclusion for every entry the lockfile holds', async () => {
-    const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') });
+  it('gives pnpm the scan’s time and no age of its own, and an exclusion for every entry the lockfile holds', async () => {
+    const files = { 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') };
     const { pnpm, runs } = fakePnpm(() => {});
     const judged = Date.parse('2026-12-15T05:00:00.123Z');
-    await pnpmAsOf(pnpm, judged)(dir, ['update', 'vitest']);
-    expect(runs).toEqual([
-      [
-        '--config.minimum-release-age=10080',
-        '--config.reference-time=2026-12-15T05:00:00.123Z',
-        `${EXCLUDE}pino@10.4.0`,
-        `${EXCLUDE}sonic-boom@4.2.1`,
-        `${EXCLUDE}vitest@5.0.5`,
-        'update',
-        'vitest',
-      ],
-    ]);
+    for (const workspace of [WEEK, 'minimumReleaseAge: 20160 # two weeks\n'])
+      await pnpmAsOf(pnpm, judged)(checkout({ ...files, 'pnpm-workspace.yaml': workspace }), ['update', 'vitest']);
+    const run = [
+      '--config.reference-time=2026-12-15T05:00:00.123Z',
+      '--config.minimum-release-age-strict=true',
+      `${EXCLUDE}pino@10.4.0`,
+      `${EXCLUDE}sonic-boom@4.2.1`,
+      `${EXCLUDE}vitest@5.0.5`,
+      'update',
+      'vitest',
+    ];
+    expect(runs).toEqual([run, run]);
   });
 
-  it('never gives pnpm less than the workspace’s own age', async () => {
+  it('refuses a checkout whose setting is under seven days, or that has none, and runs no pnpm', async () => {
     const { pnpm, runs } = fakePnpm(() => {});
     const at = Date.parse('2026-12-15T05:00:00Z');
     for (const [workspace, minutes] of [
-      ['minimumReleaseAge: 1440\n', 10080],
-      ['minimumReleaseAge: 20160 # two weeks\n', 20160],
-      ['packages:\n  - apps/*\n', 10080],
+      ['minimumReleaseAge: 10079\n', 10079],
+      ['minimumReleaseAge: 1440\n', 1440],
+      // pnpm's own day, where the checkout names none.
+      ['packages:\n  - apps/*\n', 1440],
     ] as const) {
-      await pnpmAsOf(pnpm, at)(checkout({ 'pnpm-workspace.yaml': workspace }), ['install']);
-      expect(runs.at(-1)).toEqual([
-        `--config.minimum-release-age=${minutes}`,
-        '--config.reference-time=2026-12-15T05:00:00.000Z',
-        'install',
-      ]);
+      const error = await pnpmAsOf(pnpm, at)(checkout({ 'pnpm-workspace.yaml': workspace }), ['install']).catch(
+        (e) => e,
+      );
+      expect(error).toBeInstanceOf(PinsRefused);
+      expect(error.message).toBe(
+        `pnpm-workspace.yaml holds a release to ${minutes} minutes, fewer than the 7 days every move waits.`,
+      );
+      expect(refusalOf(error)).toEqual({ kind: 'other' });
     }
-  });
-
-  it('lets a Critical’s fix in early, by its name and version alone', async () => {
-    const { dir, pnpm, runs } = moved();
-    const { get, asked } = npm({
-      'vitest/5.1.0': { name: 'vitest', version: '5.1.0', dependencies: { tinypool: '^2.0.0' } },
-    });
-    await writePins(dir, { ...VITEST, days: 1 }, tools(pnpm, get));
-    expect(runs).toEqual([[`${EXCLUDE}vitest@5.1.0`, 'update', 'vitest', '--depth', 'Infinity']]);
-    expect(asked).toEqual(['https://registry.npmjs.org/vitest/5.1.0']);
-  });
-
-  it('lets a High’s fix in early', async () => {
-    const { dir, pnpm, runs } = moved();
-    const { get } = npm({ 'vitest/5.1.0': { name: 'vitest', version: '5.1.0' } });
-    await writePins(dir, { ...VITEST, days: 3 }, tools(pnpm, get));
-    expect(runs).toEqual([[`${EXCLUDE}vitest@5.1.0`, 'update', 'vitest', '--depth', 'Infinity']]);
-  });
-
-  it('gives a fix that clears neither, a routine update, a major and a move with no days no exclusion of their own', async () => {
-    for (const days of [7, 14, undefined]) {
-      for (const routine of [false, true]) {
-        const { dir, pnpm, runs } = moved();
-        // No registry: nothing is asked of npm for a move that lets nothing in.
-        await writePins(dir, { ...VITEST, ...(days ? { days } : {}), ...(routine ? { routine } : {}) }, tools(pnpm));
-        expect(runs).toEqual([['update', routine ? 'vitest@5.1.0' : 'vitest', '--depth', 'Infinity']]);
-      }
-    }
-  });
-
-  it('lets in what the fixed release names at one exact version, as lefthook names its platforms’ builds, and no range', async () => {
-    const { dir, pnpm, runs } = moved();
-    const { get } = npm({
-      'vitest/5.1.0': {
-        name: 'vitest',
-        version: '5.1.0',
-        dependencies: { '@vitest/runner': '5.1.0', tinypool: '^2.0.0', loose: '>=1.0.0', star: '*', tagged: 'latest' },
-        optionalDependencies: { 'vitest-linux-x64': '5.1.0', 'vitest-darwin-arm64': '5.1.0', ranged: '~5.1.0' },
-        // What it works with pins nothing, and what it was built with is never installed.
-        peerDependencies: { peer: '1.0.0' },
-        devDependencies: { built: '1.0.0' },
-      },
-      // Each published in the quarter-hour of the release, long enough ago.
-      '@vitest%2Frunner': { time: { '5.1.0': '2026-11-01T07:16:00Z' } },
-      'vitest-linux-x64': { time: { '5.1.0': '2026-11-01T07:20:00Z' } },
-      'vitest-darwin-arm64': { time: { '5.1.0': '2026-11-01T07:23:00Z' } },
-    });
-    await writePins(dir, { ...VITEST, days: 1 }, tools(pnpm, get));
-    expect(runs).toEqual([
-      [
-        `${EXCLUDE}@vitest/runner@5.1.0`,
-        `${EXCLUDE}vitest-darwin-arm64@5.1.0`,
-        `${EXCLUDE}vitest-linux-x64@5.1.0`,
-        `${EXCLUDE}vitest@5.1.0`,
-        'update',
-        'vitest',
-        '--depth',
-        'Infinity',
-      ],
-    ]);
-  });
-
-  it('lets in an exact dependency only once it has itself waited the move’s days, less the scan’s slack, and never less than the checkout’s release age', async () => {
-    const DAY = 86_400_000;
-    const judged = Date.parse('2026-12-15T05:00:00Z');
-    const flags = (published: number, days: number, age?: number) => {
-      const { get } = npm({
-        'vitest/5.1.0': { name: 'vitest', version: '5.1.0', optionalDependencies: { 'vitest-linux-x64': '5.1.0' } },
-        'vitest-linux-x64': { time: { '5.1.0': new Date(published).toISOString() } },
-      });
-      return ownExclusions([{ name: 'vitest', version: '5.1.0' }], days, get, judged, age);
-    };
-    const both = [`${EXCLUDE}vitest-linux-x64@5.1.0`, `${EXCLUDE}vitest@5.1.0`];
-    const alone = [`${EXCLUDE}vitest@5.1.0`];
-    const SLACK = 2 * 3_600_000;
-    // A High's three days: published beside a release that has just waited them, in. A millisecond inside the days less
-    // the slack: out, and pnpm then holds it to seven days, which refuses the move as young.
-    expect(await flags(judged - 3 * DAY, 3)).toEqual(both);
-    expect(await flags(judged - 3 * DAY + SLACK, 3)).toEqual(both);
-    expect(await flags(judged - 3 * DAY + SLACK + 1, 3)).toEqual(alone);
-    expect(await flags(judged - 3_600_000, 3)).toEqual(alone);
-    // A Critical's one day less the slack is under pnpm's day, which CI's frozen install holds the lockfile to: a
-    // dependency 22 hours old would be sealed in a lockfile CI refuses, so it waits the whole day.
-    expect(await flags(judged - DAY, 1)).toEqual(both);
-    expect(await flags(judged - DAY + 1, 1)).toEqual(alone);
-    expect(await flags(judged - DAY + SLACK, 1)).toEqual(alone);
-    // The checkout's own release age where it is longer than the move's days: two days.
-    expect(await flags(judged - 2 * DAY + 1, 1, 2 * 24 * 60)).toEqual(alone);
-    expect(await flags(judged - 2 * DAY, 1, 2 * 24 * 60)).toEqual(both);
-    // A release npm has no day for (one named before it is published) refuses the move for the day.
-    const { get } = npm({
-      'vitest/5.1.0': { name: 'vitest', version: '5.1.0', dependencies: { later: '9.9.9' } },
-      later: { time: { '1.0.0': '2026-01-01T00:00:00Z' } },
-    });
-    await expect(ownExclusions([{ name: 'vitest', version: '5.1.0' }], 1, get, judged)).rejects.toThrow(
-      "npm's record of vitest@5.1.0 could not be read (nor when npm published later@9.9.9, which it names), so what it brings cannot be let in with it: the move waits for a run that reads it.",
+    await expect(pnpmAsOf(pnpm, at)(checkout({ 'package.json': '{}\n' }), ['install'])).rejects.toThrow(
+      'pnpm-workspace.yaml holds a release to 1440 minutes',
     );
+    expect(runs).toEqual([]);
+  });
+
+  it('takes a workspace’s exclusions only as one package at one version each, and refuses any other, running no pnpm', async () => {
+    const { pnpm, runs } = fakePnpm(() => {});
+    const at = Date.parse('2026-12-15T05:00:00Z');
+    const named = `${WEEK}minimumReleaseAgeExclude:\n  # Why, as the file says it.\n  - "@playwright/test@1.66.1"\n  - playwright-core@1.66.1 # its library\n  - 'playwright@1.66.1'\n\nblockExoticSubdeps: true\n`;
+    await pnpmAsOf(pnpm, at)(checkout({ 'pnpm-workspace.yaml': named }), ['install']);
+    expect(runs).toHaveLength(1);
+    for (const exclude of [
+      '  - lodash',
+      '  - "@playwright/*"',
+      "  - 'lodash@^4.17.0'",
+      '  - lodash@4.17.21 || 4.17.20',
+      '  lodash: 4.17.21',
+      // A block list may start at the line's start, and a comment there ends nothing.
+      '- lodash',
+      '# Why.\n  - lodash',
+    ]) {
+      const workspace = `${WEEK}minimumReleaseAgeExclude:\n  - zod@4.1.0\n${exclude}\n`;
+      const error = await pnpmAsOf(pnpm, at)(checkout({ 'pnpm-workspace.yaml': workspace }), ['install']).catch(
+        (e) => e,
+      );
+      expect(error, exclude).toBeInstanceOf(PinsRefused);
+      expect(error.message).toMatch(
+        /^pnpm-workspace\.yaml's minimumReleaseAgeExclude lets in .+, which is not one package at one version\.$/,
+      );
+    }
+    for (const workspace of [
+      `${WEEK}minimumReleaseAgeExclude: [lodash]\n`,
+      `${WEEK}minimumReleaseAgeExclude: lodash\n`,
+    ])
+      await expect(pnpmAsOf(pnpm, at)(checkout({ 'pnpm-workspace.yaml': workspace }), ['install'])).rejects.toThrow(
+        'which is not one package at one version',
+      );
+    expect(runs).toHaveLength(1);
+  });
+
+  it('gives a move no exclusion of its own', async () => {
+    const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') });
+    const { pnpm, runs } = fakePnpm((d) => writeFileSync(join(d, 'pnpm-lock.yaml'), LOCK('5.1.0', '4.2.1')));
+    // No registry: nothing is asked of npm.
+    await writePins(dir, VITEST, tools(pnpm));
+    expect(runs).toEqual([['update', 'vitest@5.1.0', '--depth', 'Infinity']]);
   });
 
   it('never tells pnpm a time to come: a scan’s time ahead of the clock is the clock’s', async () => {
     const { pnpm, runs } = fakePnpm(() => {});
     const before = Date.now();
-    await pnpmAsOf(pnpm, before + 30 * 86_400_000)(checkout({ 'package.json': '{}\n' }), ['install']);
-    const at = Date.parse(runs[0]?.[1]?.split('=')[1] ?? '');
+    await pnpmAsOf(pnpm, before + 30 * 86_400_000)(checkout({ 'pnpm-workspace.yaml': WEEK }), ['install']);
+    const at = Date.parse(runs[0]?.[0]?.split('=')[1] ?? '');
     expect(at).toBeGreaterThanOrEqual(before);
     expect(at).toBeLessThanOrEqual(Date.now());
   });
 
-  it('lets in nothing a record names that is no package at a version', async () => {
-    const record = (dependencies: unknown) => ({ name: 'vitest', version: '5.1.0', dependencies });
-    const flags = async (dependencies: unknown) => {
-      const { get } = npm({ 'vitest/5.1.0': record(dependencies) });
-      return ownExclusions([{ name: 'vitest', version: '5.1.0' }], 1, get);
-    };
-    expect(
-      await flags({
-        '--config.registry=https://evil.test/': '1.0.0',
-        'Upper@1.0.0': '1.0.0',
-        'a b': '1.0.0',
-        alias: 'npm:other@1.0.0',
-        url: 'https://evil.test/a.tgz',
-        equals: '=1.0.0',
-        vee: 'v1.0.0',
-        number: 1,
-      }),
-    ).toEqual([`${EXCLUDE}vitest@5.1.0`]);
-    await expect(flags(['a'])).rejects.toThrow(/its dependencies are not a list of packages/);
-  });
-
-  it('refuses the move for the day where npm’s record of the fixed release is not read, and runs no pnpm', async () => {
-    const refusal = async (get: Get) => {
-      const { dir, pnpm, runs } = moved();
-      const error = await writePins(dir, { ...VITEST, days: 1 }, tools(pnpm, get)).catch((e) => e);
-      expect(error).toBeInstanceOf(PinsRefused);
-      expect(runs).toEqual([]);
-      return (error as Error).message;
-    };
-    const said = (why: string) =>
-      `npm's record of vitest@5.1.0 could not be read (${why}), so what it brings cannot be let in with it: the move waits for a run that reads it.`;
-    expect(await refusal(npm({}).get)).toBe(said('404'));
-    expect(
-      await refusal(async () => {
-        throw new Error('getaddrinfo ENOTFOUND registry.npmjs.org');
-      }),
-    ).toBe(said('getaddrinfo ENOTFOUND registry.npmjs.org'));
-    // Another release's record, or another package's, is not this one's.
-    expect(await refusal(npm({ 'vitest/5.1.0': { name: 'vitest', version: '5.1.1' } }).get)).toBe(
-      said('it answers for another release'),
-    );
-    expect(await refusal(async () => new Response('not json'))).toMatch(
-      /^npm's record of vitest@5\.1\.0 could not be read \(/,
-    );
-  });
-
-  it('excludes each copy’s own target for a package at two versions', async () => {
+  it('moves each copy of a package at two versions by a run of its own', async () => {
     const TWICE = (old: string, newer: string) =>
       `lockfileVersion: '9.0'\n\nimporters:\n\n  .: {}\n\npackages:\n\n  semver@${old}:\n    resolution: {integrity: sha512-old}\n\n  semver@${newer}:\n    resolution: {integrity: sha512-new}\n\nsnapshots:\n\n  semver@${old}: {}\n\n  semver@${newer}: {}\n`;
     const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': TWICE('5.7.1', '7.5.1') });
-    // Each run moves its own copy alone.
-    const { pnpm, runs } = fakePnpm((d, args) =>
-      writeFileSync(
-        join(d, 'pnpm-lock.yaml'),
-        args.includes(`${EXCLUDE}semver@5.7.2`) ? TWICE('5.7.2', '7.5.1') : TWICE('5.7.2', '7.5.2'),
-      ),
+    let n = 0;
+    const { pnpm, runs } = fakePnpm((d) =>
+      writeFileSync(join(d, 'pnpm-lock.yaml'), n++ === 0 ? TWICE('5.7.2', '7.5.1') : TWICE('5.7.2', '7.5.2')),
     );
-    const { get } = npm({
-      'semver/5.7.2': { name: 'semver', version: '5.7.2' },
-      'semver/7.5.2': { name: 'semver', version: '7.5.2' },
-    });
-    const move = { ecosystem: 'npm' as const, name: 'semver', from: '5.7.1, 7.5.1', to: '5.7.2,7.5.2', days: 1 };
-    await writePins(dir, move, tools(pnpm, get));
+    await writePins(dir, { ecosystem: 'npm', name: 'semver', from: '5.7.1, 7.5.1', to: '7.5.2,5.7.2' }, tools(pnpm));
     expect(runs).toEqual([
-      [`${EXCLUDE}semver@5.7.2`, 'update', 'semver', '--depth', 'Infinity'],
-      [`${EXCLUDE}semver@7.5.2`, 'update', 'semver', '--depth', 'Infinity'],
+      ['update', 'semver', '--depth', 'Infinity'],
+      ['update', 'semver', '--depth', 'Infinity'],
     ]);
-  });
-
-  it('holds each copy of a package at two versions to its own target’s days, never the fewest for both', async () => {
-    const TWICE = (old: string, newer: string) =>
-      `lockfileVersion: '9.0'\n\nimporters:\n\n  .: {}\n\npackages:\n\n  semver@${old}:\n    resolution: {integrity: sha512-old}\n\n  semver@${newer}:\n    resolution: {integrity: sha512-new}\n\nsnapshots:\n\n  semver@${old}: {}\n\n  semver@${newer}: {}\n`;
-    const judged = Date.parse('2026-12-15T05:00:00Z');
-    // Each fixed release names a build published two days ago: inside a High's three, past a Critical's one.
-    const { get } = npm({
-      'semver/5.7.2': { name: 'semver', version: '5.7.2', optionalDependencies: { 'semver-a': '1.0.0' } },
-      'semver/7.5.2': { name: 'semver', version: '7.5.2', optionalDependencies: { 'semver-b': '1.0.0' } },
-      'semver-a': { time: { '1.0.0': new Date(judged - 2 * 86_400_000).toISOString() } },
-      'semver-b': { time: { '1.0.0': new Date(judged - 2 * 86_400_000).toISOString() } },
-    });
-    const made = async (days: number | number[]) => {
-      const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': TWICE('5.7.1', '7.5.1') });
-      let n = 0;
-      const { pnpm, runs } = fakePnpm((d) =>
-        writeFileSync(join(d, 'pnpm-lock.yaml'), n++ === 0 ? TWICE('5.7.2', '7.5.1') : TWICE('5.7.2', '7.5.2')),
-      );
-      const move = { ecosystem: 'npm' as const, name: 'semver', from: '5.7.1, 7.5.1', to: '7.5.2,5.7.2', days };
-      await writePins(dir, move, { ...tools(pnpm, get), now: judged });
-      return runs.map((run) => run.filter((arg) => arg.startsWith(EXCLUDE)));
-    };
-    // 7.5.2 a Critical's fix, 5.7.2 a High's, in `to`'s order: the High's copy lets in no build younger than its three.
-    expect(await made([1, 3])).toEqual([
-      [`${EXCLUDE}semver@5.7.2`],
-      [`${EXCLUDE}semver-b@1.0.0`, `${EXCLUDE}semver@7.5.2`],
-    ]);
-    // The same days for both, as one number: each lets in its build.
-    expect(await made(1)).toEqual([
-      [`${EXCLUDE}semver-a@1.0.0`, `${EXCLUDE}semver@5.7.2`],
-      [`${EXCLUDE}semver-b@1.0.0`, `${EXCLUDE}semver@7.5.2`],
-    ]);
-    await expect(made([1, 3, 7])).rejects.toThrow("semver's move gives 3 days for 2 targets.");
   });
 
   it('excludes what the group’s earlier move wrote, as locked', async () => {
-    const dir = checkout({ 'package.json': MANIFEST('^5.0.5'), 'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1') });
+    const dir = checkout({
+      'package.json': MANIFEST('^5.0.5'),
+      'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1'),
+      'pnpm-workspace.yaml': WEEK,
+    });
     const runs: string[][] = [];
-    // The first move takes vitest to 5.1.0, a Critical's fix a day old; the second, a routine one, runs on its lockfile.
+    // The first move takes vitest to 5.1.0; the second runs on its lockfile.
     const pnpm = pnpmAsOf(async (d, args) => {
       runs.push(args);
       const lock = read(d, 'pnpm-lock.yaml');
       writeFileSync(
         join(d, 'pnpm-lock.yaml'),
-        args.includes('vitest') ? lock.replaceAll('5.0.5', '5.1.0') : lock.replaceAll('4.2.1', '4.3.0'),
+        args.includes('vitest@5.1.0') ? lock.replaceAll('5.0.5', '5.1.0') : lock.replaceAll('4.2.1', '4.3.0'),
       );
     }, Date.parse('2026-12-15T05:00:00Z'));
-    const { get } = npm({ 'vitest/5.1.0': { name: 'vitest', version: '5.1.0' } });
-    await writePins(dir, { ...VITEST, days: 1 }, tools(pnpm, get));
-    await writePins(dir, { ecosystem: 'npm', name: 'sonic-boom', from: '4.2.1', to: '4.3.0', days: 7 }, tools(pnpm));
+    await writePins(dir, VITEST, tools(pnpm));
+    await writePins(dir, { ecosystem: 'npm', name: 'sonic-boom', from: '4.2.1', to: '4.3.0' }, tools(pnpm));
     const excluded = (run: string[] | undefined) => (run ?? []).filter((arg) => arg.startsWith(EXCLUDE));
     expect(excluded(runs[0])).toEqual([
       `${EXCLUDE}pino@10.4.0`,
       `${EXCLUDE}sonic-boom@4.2.1`,
       `${EXCLUDE}vitest@5.0.5`,
-      `${EXCLUDE}vitest@5.1.0`,
     ]);
-    // The fix is in the lockfile by then, and let in as any entry of it: the second move names none of its own.
+    // vitest 5.1.0 is in the lockfile by then, and let in as any entry of it.
     expect(excluded(runs[1])).toEqual([
       `${EXCLUDE}pino@10.4.0`,
       `${EXCLUDE}sonic-boom@4.2.1`,
@@ -1816,15 +1645,20 @@ describe('what the review sent back', () => {
     expect(read(dir, 'package.json')).toBe(manifest);
   });
 
-  it('updates every project of a workspace', async () => {
+  it('updates every project of a workspace but one whose range of the package is on another line', async () => {
     const dir = checkout({
       'package.json': MANIFEST('^5.0.5'),
+      'apps/a/package.json': MANIFEST('~5.0.5'),
+      'apps/b/package.json': MANIFEST('^4.0.0'),
       'pnpm-lock.yaml': LOCK('5.0.5', '4.2.1'),
       'pnpm-workspace.yaml': "packages:\n  - 'apps/*'\n",
     });
     const { pnpm, runs } = fakePnpm((d) => writeFileSync(join(d, 'pnpm-lock.yaml'), LOCK('5.1.0', '4.2.1')));
     await writePins(dir, { ecosystem: 'npm', name: 'vitest', from: '5.0.5', to: '5.1.0' }, tools(pnpm));
-    expect(runs).toEqual([['update', '--recursive', 'vitest', '--depth', 'Infinity']]);
+    expect(runs).toEqual([['update', '--recursive', '--filter=!./apps/b', 'vitest@5.1.0', '--depth', 'Infinity']]);
+    // The range on the move's line admits the target: pnpm's to move. The one on another line is left as it is.
+    expect(read(dir, 'apps/a/package.json')).toBe(MANIFEST('~5.1.0'));
+    expect(read(dir, 'apps/b/package.json')).toBe(MANIFEST('^4.0.0'));
   });
 
   it('refuses a manifest the coder’s change adds that names a tarball, before pnpm runs', async () => {

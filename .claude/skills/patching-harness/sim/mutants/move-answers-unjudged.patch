@@ -1,0 +1,33 @@
+Fault: the review gate's move job writes its answers whatever became of its judging, and tries nothing again: a job whose first request to GitHub is dropped hands the gate no answer for the pull request, which it reads as a head pushed since, waiting for a run that never comes, so the App's move is never queued.
+Tests: 8a
+Catches: 8a
+
+diff --git a/scripts/review-gate.ts b/scripts/review-gate.ts
+index 69193f2..69def2f 100644
+--- a/scripts/review-gate.ts
++++ b/scripts/review-gate.ts
+@@ -1076,9 +1076,12 @@ export async function main(
+   reading = process.env.GH_TOKEN ?? '',
+ ): Promise<void> {
+   const asking = asked(args, read, reading);
+-  if (!working(asking.each)) return gate(asking);
+-  await retrying(() => gate(asking), { backoff: PIN_BACKOFF_MS, tryMs: 60_000, until: STARTED + 13 * 60_000 });
+-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `answers=${writeAnswers(WORKED)}\n`);
++  try {
++    await gate(asking);
++  } finally {
++    if (working(asking.each) && process.env.GITHUB_OUTPUT)
++      appendFileSync(process.env.GITHUB_OUTPUT, `answers=${writeAnswers(WORKED)}\n`);
++  }
+ }
+ 
+ async function gate({ each, event, name, number, asApp }: ReturnType<typeof asked>): Promise<void> {
+@@ -1125,7 +1128,7 @@ async function gate({ each, event, name, number, asApp }: ReturnType<typeof aske
+     pr = await api<PullRequest>('GET', `/repos/${repo}/pulls/${target_.number}`, read);
+   } catch (error) {
+     // The gate always gives the queue's commit a verdict: unread, it fails, saying to re-run. The move job tries again.
+-    if (target_.kind !== 'queue' || working(each)) throw error;
++    if (target_.kind !== 'queue') throw error;
+     console.log(`::warning::${error instanceof Error ? error.message : String(error)}`);
+     const title = `The gate could not read #${target_.number}, which the merge queue's branch names: re-run it`;
+     await post(each, target_.commit, false, title, `No verdict without the pull request. ${RULE}`);

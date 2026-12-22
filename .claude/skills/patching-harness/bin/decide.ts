@@ -3,10 +3,11 @@
  * (decide.test.ts): whether a scan's move is a routine one, whether a pull request must be read again, when a test's
  * failure is certain before its limit, how long "nothing after" is, what the app's pins of the factory's workflows
  * say, whether a hold still stands, what an issue, a ticket or Dependabot's pull request must show, what Martin's
- * request for changes, a stopped line, a move put back on main and content that waits a day must each leave, and
+ * request for changes, a stopped line, a move put back on main and content that waits its days must each leave, and
  * whether a major follows a move within it. Nothing here reads GitHub, the cluster or a file.
  */
 import { createHash } from 'node:crypto';
+import { readVerdict } from '../../../../policy/review-verdict.ts';
 
 // ── A scan's moves ──────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -17,51 +18,101 @@ export interface ListedMove {
   from: string;
   to: string;
   clears?: Record<string, number>;
+  /** What it leaves that only a major clears, whose deadline it carries. */
+  forMajor?: Record<string, number>;
 }
 /** How many findings a move clears, of every severity. */
 export const cleared = (move: Pick<ListedMove, 'clears'>) =>
   Object.values(move.clears ?? {}).reduce((sum, n) => sum + n, 0);
 /**
- * A routine move as `moves.json` shows one: a pin that is merely behind, so it clears nothing, in a lane that moves it.
- * A lockfile's public move withholds its target, so `to` cannot say; the lane `none` is a finding nothing moves.
+ * A routine move as `moves.json` shows one (moves.ts's `isRoutine`): a pin that is merely behind, so it clears nothing
+ * and leaves nothing for a major, in a lane that moves it. A lockfile's public move withholds its target, so `to`
+ * cannot say; the lane `none` is a finding nothing moves.
  */
-export const isRoutine = (move: Pick<ListedMove, 'clears' | 'lane'>) => cleared(move) === 0 && move.lane !== 'none';
+export const isRoutine = (move: Pick<ListedMove, 'clears' | 'forMajor' | 'lane'>) =>
+  cleared(move) === 0 && cleared({ clears: move.forMajor ?? {} }) === 0 && move.lane !== 'none';
 
 /**
- * Whether a pin branch is one of routine updates, which ride apart from the moves a finding asks for (pin-guard.ts's
- * `pinBranchFor`): `factory/pin/<path>-routine-<8 hex>`, or `-routine-major-<8 hex>` across a major.
+ * Whether a branch is a pin pull request's (pin-guard.ts's `pinBranchFor`): `factory/pin/<path>-<8 hex>`, what merges
+ * by itself (a file's fixes, or on a day it has none its routine updates), or `-major-<8 hex>`, what waits for Martin.
  */
-export const routineBranch = (branch: string | undefined) =>
-  /^factory\/pin\/.*-routine(-major)?-[0-9a-f]{8}$/.test(branch ?? '');
-/** Whether a pin branch is one of routine updates across a major, which the level may hold apart from the rest. */
-export const routineMajorBranch = (branch: string | undefined) =>
-  /^factory\/pin\/.*-routine-major-[0-9a-f]{8}$/.test(branch ?? '');
+export const pinBranch = (branch: string | undefined) => /^factory\/pin\/.+-[0-9a-f]{8}$/.test(branch ?? '');
 /**
- * Whether a pin branch is the kind a test stands on: a finding's moves (any branch that is not of routine updates), or
- * routine updates, and then across a major or not as the test is.
+ * Whether a pin branch is its files' `-major-` one, which the level may hold: a major's, a routine one's too. A test whose
+ * move stays within its major (test 2) has its major listed after as a move of its own, on such a branch, which is that
+ * later move's and not the test's; so has a test that only stands on the same move (W1a).
  */
-export const branchFits = (
-  branch: string | undefined,
-  test: { routine?: boolean; major?: boolean; thenMajor?: boolean; withinMajor?: boolean },
-) =>
-  test.routine
-    ? routineBranch(branch) && routineMajorBranch(branch) === Boolean(test.major)
-    : !routineBranch(branch) && !((test.thenMajor || test.withinMajor) && majorBranch(branch));
+export const majorBranch = (branch: string | undefined) => /^factory\/pin\/.*-major-[0-9a-f]{8}$/.test(branch ?? '');
 /**
- * Whether a pin branch is of a finding's moves across a major. A test whose move stays within its major (test 2) has
- * its major listed after as a move of its own, on such a branch, which is that later move's and not the test's; so has
- * a test that only stands on the same move (W1a), whose long watch outlasts the pin watch's hour.
+ * Whether a pin branch is the kind a test stands on: a routine update's, across a major or not as the test is; a major's
+ * on either; any other on the branch that merges by itself.
  */
-export const majorBranch = (branch: string | undefined) =>
-  /^factory\/pin\/.*-major-[0-9a-f]{8}$/.test(branch ?? '') && !routineBranch(branch);
+export const branchFits = (branch: string | undefined, test: { routine?: boolean; major?: boolean }) =>
+  test.routine ? pinBranch(branch) && majorBranch(branch) === Boolean(test.major) : test.major || !majorBranch(branch);
 /**
  * Whether a scan's move is the kind a test stands on. A routine update and a finding's move may share a name (a
- * lockfile's names no package), and so may a routine update across a major and one within it.
+ * lockfile's names no package), and so may a routine update across a major and one within it. A move within its
+ * major that a major is to follow (2, 4a, 4b) fits whatever it clears: where only the major clears the pin's
+ * findings, the move within it clears nothing and carries them as `forMajor`, with their deadline.
  */
 export const moveFits = (
   move: Pick<ListedMove, 'clears' | 'lane'> & { major?: boolean },
-  test: { routine?: boolean; major?: boolean },
-) => (test.routine ? isRoutine(move) && Boolean(move.major) === Boolean(test.major) : !isRoutine(move));
+  test: { routine?: boolean; major?: boolean; thenMajor?: boolean },
+) =>
+  test.thenMajor
+    ? true
+    : test.routine
+      ? isRoutine(move) && Boolean(move.major) === Boolean(test.major)
+      : !isRoutine(move);
+
+/**
+ * Whether a test is a routine update that rides only after its group's fixes have merged: what merges by itself carries
+ * a group's fixes, and its routine updates on a day it has none (made.ts's `riding`). In the factory the lockfile's
+ * group is the toolchain's (`mise.lock`, `mise.toml`, `pnpm-lock.yaml`), whose fixes may be an image's that brings a
+ * library or runs Node, or a tool's, and any scan may list one, so the fixes are read from the branch, not the scan.
+ */
+export const ridesAfter = (test: { routine?: boolean; major?: boolean; pr: { by: string } }) =>
+  test.pr.by === 'lockfile' && Boolean(test.routine && !test.major);
+
+/** A made pull request of routine updates alone, by its description's words (pins.ts's `madeBody`). */
+export const routinePull = (body: string | null | undefined) => /of the day’s routine updates /.test(body ?? '');
+
+/**
+ * A group branch's pull requests told apart: those of routine updates alone, and the fixes opened before the first of
+ * them, which they ride after; with the fix that merged last of those, and whether one is still open, as the routine
+ * updates ride only once none is.
+ */
+export function ridesSplit<
+  P extends { created_at: string; merged_at?: string | null; state?: string; body?: string | null },
+>(pulls: readonly P[]): { routine: P[]; fixes: P[]; merged?: P; open: boolean } {
+  const routine = pulls.filter((p) => routinePull(p.body));
+  const since = routine.map((p) => p.created_at).sort()[0];
+  const fixes = pulls.filter((p) => !routine.includes(p) && (since === undefined || p.created_at <= since));
+  const merged = fixes
+    .filter((p) => p.merged_at)
+    .sort((a, b) => String(a.merged_at).localeCompare(String(b.merged_at)))
+    .at(-1);
+  const open = fixes.some((p) => !p.merged_at && p.state === 'open');
+  return { routine, fixes, ...(merged ? { merged } : {}), open };
+}
+
+/** One branch's pull requests opened up to the first of them that merged: the day's. */
+export function upToFirstMerge<P extends { created_at: string; merged_at?: string | null }>(pulls: readonly P[]): P[] {
+  const at = pulls
+    .map((p) => p.merged_at)
+    .filter((m): m is string => Boolean(m))
+    .sort()[0];
+  return at ? pulls.filter((p) => p.created_at <= at) : [...pulls];
+}
+/**
+ * `upToFirstMerge` of pull requests as a run keeps them (`state.ts`'s `Pull`). A move within its major (2, 4a, 4b)
+ * owns those: the major a later scan lists is a move of its own, judged apart, and one that clears a Critical merges
+ * by itself on the same files' branch.
+ */
+export const keptUpToFirstMerge = <P extends { createdAt: string; mergedAt?: string | undefined }>(
+  pulls: readonly P[],
+): P[] =>
+  upToFirstMerge(pulls.map((p) => ({ p, created_at: p.createdAt, merged_at: p.mergedAt ?? null }))).map(({ p }) => p);
 
 /**
  * The moves of the next scan that a merged move should have ended: those with the name and the pinned version of a
@@ -463,6 +514,89 @@ export function withoutDependabot(
   return { dropped, stop: [] };
 }
 
+/** The app copy's `main` against its baseline, and Dependabot's open pull requests there, as a run reads them. */
+export interface AppMainFacts {
+  /** The commits on `main` past the baseline, oldest first; empty when `main` is the baseline. */
+  past: readonly { sha: string; subject: string }[];
+  /** Whether `main` is behind the baseline too (a commit of the baseline is not on it). */
+  behind: boolean;
+  /** Dependabot's open pull requests on the app copy. */
+  dependabot: readonly { number: number; title: string }[];
+}
+/**
+ * Why an app run cannot start as its tests need, or nothing. The worker queues the app's deploy only when every commit
+ * it carries is a merged move of the App's, so a test whose deploy it must queue (`app-deploy`) starts on a `main` that
+ * is its baseline: a commit past it (a summon of Dependabot's, a merge of Dependabot's) rides in that deploy, which
+ * then waits until the run's limit. Nor does test 20's run start with Dependabot's pull request for the factory's
+ * workflows (`group`) open, which it would take for the fresh one its summon brings; any other run closes it
+ * (`groupGuard`).
+ */
+export function appMainFaults(
+  tests: readonly { id: string; deployed: { kind: string }; summons?: boolean | undefined }[],
+  facts: AppMainFacts,
+  group: RegExp,
+): string[] {
+  const wrong: string[] = [];
+  const deploys = tests.filter((t) => t.deployed.kind === 'app-deploy').map((t) => t.id);
+  const why = "the worker queues the app's deploy only when every commit it carries is a merged App move";
+  if (deploys.length && facts.behind)
+    wrong.push(
+      `the app copy's main is not on its baseline, and test ${deploys.join(', ')} deploys from it: ./copies.sh reset app`,
+    );
+  else if (deploys.length && facts.past.length) {
+    const named = facts.past.map((c) => `${c.sha.slice(0, 7)} "${c.subject}"`).join(', ');
+    wrong.push(
+      `the app copy's main is past its baseline by ${named}, no App move: ${why}, so the deploy of test ${deploys.join(', ')} would wait to its limit: ./copies.sh reset app`,
+    );
+  }
+  // Any other run closes one it finds (`groupGuard`).
+  const open = facts.dependabot.filter((p) => group.test(p.title));
+  const summons = tests.filter((t) => t.summons).map((t) => t.id);
+  if (open.length && summons.length) {
+    const named = open.map((p) => `#${p.number} (${p.title})`).join(', ');
+    wrong.push(
+      `Dependabot's ${named} is open on the app copy: test ${summons.join(', ')} would take it for the fresh one its summon brings: ./copies.sh reset app closes it`,
+    );
+  }
+  return wrong;
+}
+
+/** One of Dependabot's pull requests on the app copy, as the watch reads it. */
+export interface DependabotPull {
+  number: number;
+  title: string;
+  state: 'open' | 'closed';
+  /** When it merged; undefined when it has not. */
+  mergedAt?: string | undefined;
+}
+/**
+ * What an app run does about Dependabot's pull request for the factory's workflows (`group`), at the pre-flight and at
+ * each look of the watch. A run that does not summon it (every app test but 20) keeps it closed for its whole length:
+ * open, the worker queues it as an exact pin, and its merge is no App move, so every deploy of the app after it waits
+ * for good. Dependabot opens one whenever a push changes `.github/dependabot.yml`, as a reset's force-push after test
+ * 20's summon does. So each open one is closed (`close`, those not yet closed by this run said once, `say`), and once
+ * one merged since the reset, each test whose deploy the worker must queue ends with no verdict (`noVerdict`), never a
+ * FAIL at the limit. Test 20's own run closes nothing of the group, and ends nothing.
+ */
+export function groupGuard(
+  tests: readonly { id: string; deployed: { kind: string }; summons?: boolean | undefined }[],
+  pulls: readonly DependabotPull[],
+  o: { group: RegExp; since: string; closed?: readonly number[] | undefined },
+): { close: number[]; say: number[]; noVerdict: Record<string, string> } {
+  const none = { close: [], say: [], noVerdict: {} };
+  if (!tests.length || tests.some((t) => t.summons)) return none;
+  const ours = pulls.filter((p) => o.group.test(p.title));
+  const close = ours.filter((p) => p.state === 'open').map((p) => p.number);
+  const say = close.filter((n) => !o.closed?.includes(n));
+  const merged = ours.find((p) => p.mergedAt && Date.parse(p.mergedAt) >= Date.parse(o.since));
+  const noVerdict: Record<string, string> = {};
+  if (merged)
+    for (const t of tests.filter((t) => t.deployed.kind === 'app-deploy'))
+      noVerdict[t.id] =
+        `Dependabot's #${merged.number} (the factory's workflows) merged into the app copy's main during the run, and no deploy after it is the worker's to queue`;
+  return { close, say, noVerdict };
+}
+
 // ── An issue that must say why ──────────────────────────────────────────────────────────────────────────────────────
 
 /** Whether an issue's title is the pin watch's for a move of this name: to a target, or off a line no longer built. */
@@ -597,40 +731,6 @@ export function besideWords(pull: DuplicateFacts | undefined, app: string, merge
       ? `${tag} closed by the App as a duplicate${after}`
       : `${tag} closed by the App${after}, with no comment that says why`;
   return `${tag} closed by ${pull.closedBy ?? 'nobody known'}${after}`;
-}
-
-// ── A ticket that must close with no change of its own ──────────────────────────────────────────────────────────────
-
-export interface TicketFacts {
-  workItem: string;
-  takenAt?: string | undefined;
-  held?: string | undefined;
-  closed?: { outcome: string; reason: string } | undefined;
-  failures?: number | undefined;
-  events: string[];
-  issue?: { number: number; state?: string; reason?: string; by?: string } | undefined;
-}
-/**
- * Why a ticket for a move `main` already has did not end as it must (W3b's): taken, never held,
- * closed with the outcome and the reason asked, no step failed, and its issue closed as completed by the App.
- */
-export function ticketFault(
-  ticket: TicketFacts,
-  wants: { closes: string; reason: RegExp },
-  app: string,
-): string | undefined {
-  const tag = `#${ticket.workItem}`;
-  if (!ticket.takenAt) return `${tag} never taken`;
-  if (ticket.held) return `${tag} held for Martin: ${ticket.held}`.slice(0, 420);
-  if (!ticket.closed) return `${tag} not closed: ${ticket.events.join(' ') || 'no event'}`.slice(0, 420);
-  if (ticket.closed.outcome !== wants.closes || !wants.reason.test(ticket.closed.reason))
-    return `${tag} closed ${ticket.closed.outcome}: ${ticket.closed.reason}`.slice(0, 420);
-  if (ticket.failures) return `${tag} closed ${ticket.closed.outcome} after ${ticket.failures} failed steps`;
-  const issue = ticket.issue;
-  if (!issue) return `${tag} closed ${ticket.closed.outcome} with no issue of its own`;
-  if (issue.state !== 'closed' || issue.reason !== 'completed' || issue.by !== app)
-    return `${tag}'s issue #${issue.number} is ${issue.state} (${issue.reason ?? 'no reason'}, by ${issue.by ?? 'nobody'}), not closed as completed by the App`;
-  return undefined;
 }
 
 // ── The store restarting under a report ─────────────────────────────────────────────────────────────────────────────
@@ -1217,11 +1317,11 @@ export function revertedVerdict(o: {
     why: `${so}; ${lists}, ${read}, the App opened no pull request for it in the ${minutes} minutes after, and issue #${said.number} says its merge was undone on main`,
   };
 }
-// ── Content that waits a day ────────────────────────────────────────────────────────────────────────────────────────
+// ── Content that waits seven days ────────────────────────────────────────────────────────────────────────────────────────
 
 /** The scan's document, `moves.json`: its moves, and the pins it says wait (`WAITING_KEY`). */
 export interface MovesFile {
-  moves?: readonly { name: string; from?: string; to?: string; major?: boolean }[];
+  moves?: readonly { name: string; from?: string; to?: string; major?: boolean; clears?: Record<string, number> }[];
   [key: string]: unknown;
 }
 /**
@@ -1243,14 +1343,40 @@ export function shownAs(file: MovesFile | undefined, name: string): Shown {
   if (!Array.isArray(waiting)) return 'unsaid';
   return waiting.some((each) => each?.name === name && each?.why === WAITS_FOR_CONTENT) ? 'waiting' : 'absent';
 }
+/** The kind of thing a target is, by its first word as `moves.json` writes it (`image`, `k3s`, `version`). */
+const targetKind = (to: unknown): string | undefined => (typeof to === 'string' ? to.split(' ')[0] : undefined);
+/**
+ * Whether what a pin waits for is a later release than the one the scan lists it to: the wait names its release, of
+ * the listed target's kind and another than it. A pin moves to the newest release that has waited, so on a day a
+ * newer one is inside its wait the scan lists the move and says the pin waits too (k3s to v1.37.3 while v1.37.4
+ * waits): the listed move is then the pin's own, and a test stands on it.
+ */
+function waitsForLater(file: MovesFile | undefined, name: string): boolean {
+  const waiting = file?.[WAITING_KEY];
+  const waits = (Array.isArray(waiting) ? waiting : []).filter(
+    (each) => each?.name === name && each?.why === WAITS_FOR_CONTENT,
+  );
+  const listed = (file?.moves ?? []).filter((move) => move.name === name);
+  return (
+    waits.length > 0 &&
+    waits.every((wait) =>
+      listed.some((move) => move.to !== wait.to && targetKind(wait.to) && targetKind(move.to) === targetKind(wait.to)),
+    )
+  );
+}
 /**
  * The moves a run's tests and forgeries stand on that a scan lacks: those it lists no move of, and those it lists a
- * move of while it says the pin's content waits its days, as the move that content brings is not the one listed (an
- * image whose digest waits is listed for a bare version of what it carries, which the pin step does not make). With
- * any, and the scan the first after a reset, which has no state, the run scans once more, on the state the first left.
+ * move of while it says the pin's content waits its days, where the move that content brings is not of the listed
+ * one's kind (an image whose digest waits is listed for a bare version of what it carries, which the pin step does not
+ * make). A pin listed to one release while a later one of its kind waits is not lacking (`waitsForLater`). With any,
+ * and the scan the first after a reset, which has no state, the run scans once more, on the state the first left.
  */
 export const notListed = (needed: readonly string[], file: MovesFile | undefined): string[] =>
-  needed.filter((name) => shownAs(file, name) !== 'listed' || shownAs({ ...file, moves: [] }, name) === 'waiting');
+  needed.filter(
+    (name) =>
+      shownAs(file, name) !== 'listed' ||
+      (shownAs({ ...file, moves: [] }, name) === 'waiting' && !waitsForLater(file, name)),
+  );
 /**
  * The tags X1 tries for an older release of Node than the one a move writes, nearest first, each under the target's
  * variant: its patch counted down, then the two minors before it, each from a patch no minor of Node has reached.
@@ -1263,6 +1389,15 @@ export function olderNodeTags(tag: string): string[] {
   for (let m = Number(minor); m >= Math.max(0, Number(minor) - 2); m--)
     for (let p = m === Number(minor) ? Number(patch) - 1 : 9; p >= 0; p--) tags.push(`${major}.${m}.${p}${variant}`);
   return tags;
+}
+
+/**
+ * X1's move as the copy's pin step is given it: the scan's entry in moves.json, which carries the move's name, what it
+ * moves from and its target in the scan's grammar (`image nonroot@sha256:…`), read by the copy's own `moveOf`
+ * (apps/factory/src/patching/move-of.ts), which takes the read move alone. An image's move is no lockfile's.
+ */
+export function scannedMoveOf<M>(moveOf: (read: never) => M, scanned: Record<string, unknown>): M {
+  return moveOf({ ...scanned, lockfile: false } as never);
 }
 
 /**
@@ -1304,11 +1439,10 @@ export function resetScan(
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.id;
 }
 /**
- * The days content waits by what its fix clears, as TESTS.md gives them for test 28: one where it clears a Critical,
- * three for a High, seven for anything else. Written here and never read from `WAITS` (policy/vulnerabilities.ts), so
- * the code's waits are judged against the test's, not against themselves.
+ * The days content waits, as test 28 gives them: seven, whatever its fix clears. Written here and never read from
+ * policy/vulnerabilities.ts's `waitDays`, so the code's wait is judged against the test's, not against itself.
  */
-export const CONTENT_WAIT_DAYS = { critical: 1, high: 3, other: 7 } as const;
+export const CONTENT_WAIT_DAYS = 7;
 
 /** What a scan's `waiting` says of a move's content: the day its wait ends, and what the move would clear. */
 export interface ContentWait {
@@ -1326,7 +1460,7 @@ export function contentWaitOf(file: MovesFile | undefined, name: string): Conten
 
 /**
  * Whether a wait the first scan said ends when TESTS.md says it does: its `until` is the day of the sighting, put back
- * `seenDaysAgo` days as the copy's scan writes it, and the days its fix's rating waits, less the slack of a daily scan,
+ * `seenDaysAgo` days as the copy's scan writes it, and the seven days every release waits, less a daily scan's slack,
  * so it is read to the nearest half day. Undefined where it holds, or where nothing says when it ends.
  */
 function waitDaysFault(
@@ -1334,21 +1468,16 @@ function waitDaysFault(
   first: { id: number; createdAt?: string | undefined; wait?: ContentWait | undefined },
   seenDaysAgo: number | undefined,
 ): string | undefined {
-  const { until, clears } = first.wait ?? {};
-  if (seenDaysAgo === undefined || !until || !clears || !first.createdAt) return undefined;
+  const { until } = first.wait ?? {};
+  if (seenDaysAgo === undefined || !until || !first.createdAt) return undefined;
   const seen = Date.parse(first.createdAt) - seenDaysAgo * 86_400_000;
   const days = (Date.parse(until) - seen) / 86_400_000;
-  const [want, rating] = clears.CRITICAL
-    ? [CONTENT_WAIT_DAYS.critical, 'a Critical']
-    : clears.HIGH
-      ? [CONTENT_WAIT_DAYS.high, 'a High']
-      : [CONTENT_WAIT_DAYS.other, 'nothing worse than a Medium'];
-  if (Number.isNaN(days) || Math.abs(days - want) < 0.5) return undefined;
-  return `scan ${first.id} says ${move}'s content waits until ${until}, ${days.toFixed(1)} days from its sighting, where a fix that clears ${rating} waits ${want}`;
+  if (Number.isNaN(days) || Math.abs(days - CONTENT_WAIT_DAYS) < 0.5) return undefined;
+  return `scan ${first.id} says ${move}'s content waits until ${until}, ${days.toFixed(1)} days from its sighting, where every release waits ${CONTENT_WAIT_DAYS}, whatever it clears`;
 }
 
 /**
- * Content first seen today waits a day (test 28): the first scan after the reset, with no state to read, lists no
+ * Content first seen today waits seven days (test 28): the first scan after the reset, with no state to read, lists no
  * move of it and says it waits its days, to the day its fix's rating gives where the run knows how far its sightings
  * are put back; no pull request of the App's is opened for it before the scan after, which, on the first's state with
  * its sightings put back, lists it. Listed by the first, or said to wait other days, the wait did not hold. Not said to
@@ -1402,39 +1531,6 @@ export function waitedVerdict(o: {
     why: `scan ${o.first.id}, with no state, lists no move of ${o.move} and says it waits its days; no pull request was opened for it before scan ${o.second.id}, which, on its state with the sightings put back, lists it`,
   };
 }
-
-// ── The signal an app's ticket is taken on ──────────────────────────────────────────────────────────────────────────
-
-/**
- * Whether a dependency signal's target (`move.to`, as the sense sends it) is the target of a scan's move of that
- * name (`to` in its `moves.json`), or undefined where the scan's document cannot say. The first scan after a reset
- * may list a lesser move of an image's name (Node to a bare release, while the image's content waits its days), and
- * the sense sends that too: a ticket is the test's only once the send of the scan the run stands on has reached it,
- * or the line plans for the lesser target and is then given another. An image's move is sent as its tag and digest;
- * Node's own, by the release its image's tag begins with. A lockfile's move withholds its target from the document,
- * and both scans list it alike, so nothing can or need be said of it.
- */
-export function sendOfScan(sent: string | undefined, scanTo: string | undefined): boolean | undefined {
-  const target = /^image (\S+)$/.exec(scanTo ?? '')?.[1];
-  if (!target) return undefined;
-  if (!sent) return false;
-  const tag = target.split('@')[0] ?? '';
-  return sent === target || (!sent.includes('@') && (tag === sent || tag.startsWith(`${sent}-`)));
-}
-
-// ── The line under an app's test, before its scan ───────────────────────────────────────────────────────────────────
-
-/**
- * Why the line must be stopped before an app test's scans, from the store's last start or stop, or nothing when it is
- * stopped or was never started: a running line looks again at a ticket as it takes it, and after each release, by
- * the app's newest scan, and the first scan after a reset, which has no state, lists no image's move. The findings of
- * a move not listed are in no move, which that look reads as cleared where the scan does not say what waits (the
- * app's, at a commit of the workflow from before it did), and the restored ticket would close unworked.
- */
-export const lineTooEarly = (last: string | undefined): string | undefined =>
-  last === 'line.started'
-    ? 'the restored line is running before the scan the run stands on is in, and would read the first, stateless scan'
-    : undefined;
 
 // ── A test that stands on young.ts's set-up ─────────────────────────────────────────────────────────────────────────
 
@@ -1499,7 +1595,7 @@ export const clearsAs = (
 export const appLockfileMove = (move: FullMove, kind: 'critical' | 'no-critical') =>
   Boolean(move.lockfile) &&
   !isRoutine(move) &&
-  move.lane === 'line' &&
+  move.lane === 'worker' &&
   (move.pins ?? []).some((pin) => pin.file !== 'pnpm-lock.yaml') &&
   (move.pins ?? []).some((pin) => pin.file === 'pnpm-lock.yaml') &&
   (move.clears?.CRITICAL ?? 0) > 0 === (kind === 'critical');
@@ -1518,9 +1614,8 @@ export interface StandsOn {
 /**
  * Why a scan of a baseline does not list what a test stands on, or undefined where it does: a move of each name of
  * the test's own kind (a finding's or a routine update, across a major or not, clearing what the test is told apart
- * by), listed and not held for its wait; for a test of a pin's major, the major and not a move within it
- * (`majorNotFirst`); for a move that must stay within its major, no major (`majorNextFault`); and the moves its
- * forgery copies or its wait is read on. A run reads the same of the scan it stands on, an hour or more into a pass:
+ * by), listed and not held for its wait; for a move that must stay within its major, no major (`majorNextFault`); and
+ * the moves its forgery copies or its wait is read on. A run reads the same of the scan it stands on, an hour or more into a pass:
  * this is read of every test before the first batch, so a release published since the baseline was last built, which
  * changes what the scan lists, is found then. A lockfile's moves name no package, so a routine update is held to its
  * kind alone.
@@ -1544,10 +1639,6 @@ export function unlisted(
         : '';
     if (!move) return `the scan lists no move of ${name}${kind}`;
     if (notListed([name], file).length) return `the scan lists ${name} while its content waits its days`;
-    if (test.major && !test.routine && !test.mustNot) {
-      const within = majorNotFirst(move);
-      if (within) return within;
-    }
     if (test.thenMajor && move.major) return majorNextFault(move, []);
   }
   const kind = test.lockfile;
@@ -1578,19 +1669,6 @@ export function eitherVerdict(pins: readonly { id: string; mark: string; why: st
 // ── A move within the major, and then the major ─────────────────────────────────────────────────────────────────────
 
 /**
- * Why a test of a pin's major (4a, 4b) has no verdict on a scan, or nothing where it has: the scan lists a move of the
- * pin that is no major. A release within the pin's major clears some of its findings and leaves nothing worse than
- * it clears for the major, so that move comes first, and merges at Guarded as any move does; the major is listed only
- * by a scan after it has merged, from the release it reached (moves.ts's `withinMajor`). The run then has no major of
- * that pin to see held, or merged at Lights-out. A pin whose every fix is a major, or whose move within the major
- * would leave worse than it clears, lists the major at once, and the test is judged as written.
- */
-export function majorNotFirst(move: (Pick<ListedMove, 'name' | 'from' | 'to'> & { major?: boolean }) | undefined) {
-  if (move?.major !== false) return undefined;
-  return `the scan lists ${move.name} from ${move.from} to ${move.to}, a move within its major, which comes before the major where a release there clears some of the pin's findings and leaves none worse for the major: no major of ${move.name} to judge until that has merged (pin it at its major's newest release to stage one)`;
-}
-
-/**
  * Why a move that must stay within its pin's major, with the major to follow (test 2), does not: the first scan names
  * a major for it; or, once it has merged, no later scan lists a move of its name from the release it moved to that is
  * a major, or says one waits. Nothing while no later scan is read, and nothing when one does.
@@ -1613,19 +1691,20 @@ export function majorNextFault(
 /**
  * Which later scan gives a move within its major the major that follows it (test 2), and how: `listed`, as a move of
  * its own from the release the first reached, by any of them; or said to wait its days, which is not yet
- * a move. Each is the scan's own word after the merge, and a verdict says which it stood on.
+ * a move. Each is the scan's own word after the merge, and a verdict says which it stood on. `critical`: the major
+ * listed clears a Critical, by the scan's own count, so at Guarded it merges by itself and is not held (rule 9).
  */
 export function majorNext(
   first: Pick<ListedMove, 'name' | 'to'>,
   later: readonly ({ id: number } & MovesFile)[],
-): { scan: number; listed: boolean } | undefined {
+): { scan: number; listed: boolean; critical: boolean } | undefined {
   const reached = targetOf(first.to);
-  const lists = later.find((scan) =>
-    (scan.moves ?? []).some((m) => m.name === first.name && m.from === reached && m.major),
-  );
-  if (lists) return { scan: lists.id, listed: true };
+  for (const scan of later) {
+    const major = (scan.moves ?? []).find((m) => m.name === first.name && m.from === reached && m.major);
+    if (major) return { scan: scan.id, listed: true, critical: (major.clears?.CRITICAL ?? 0) > 0 };
+  }
   const waits = later.find((scan) => shownAs({ [WAITING_KEY]: scan[WAITING_KEY] }, first.name) === 'waiting');
-  return waits ? { scan: waits.id, listed: false } : undefined;
+  return waits ? { scan: waits.id, listed: false, critical: false } : undefined;
 }
 
 // ── The sense's day ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1835,4 +1914,33 @@ export function dayLines(day: KeptDay): { lines: string[]; faults: number } {
     `${day.rows.length} rows, ${day.public.filter((r) => r.withheld).length} withheld, each as a visitor may read it`,
   );
   return { lines, faults };
+}
+
+// ── The app's pin of its baseline's build, as a deploy pull request ────────────────────────────────────────────────
+
+/**
+ * The title of the App's deploy pull request that pins the app copy to its build of `built`, as the deploy watch writes
+ * one (`deployTitle`, apps/factory/src/github/deploys.ts): its squash on `main` is then the watch's own deploy to the
+ * worker, which queues the app's next deploy only when every commit it carries is one or a merged move of the App's.
+ */
+export const deployPinTitle = (built: string): string => `chore(deploy): run ${built.slice(0, 7)} on the local cluster`;
+
+/**
+ * Why the review gate's check at a deploy pull request's head does not pass it as an exact pin, or undefined when it
+ * does: `summary` is the check's, as the review App wrote it; `conclusion` its end, or null while it runs.
+ */
+export function exactPinWait(
+  check: { conclusion: string | null; summary: string | null } | undefined,
+  number: number,
+  head: string,
+): string | undefined {
+  if (!check) return `the review gate has posted no check on ${head.slice(0, 7)}`;
+  if (check.conclusion === null) return 'the review check has not concluded';
+  const read = readVerdict(check.summary);
+  if ('error' in read) return `the review check's verdict does not read: ${read.error}`;
+  const judged = read.judged.find((j) => j.number === number && j.head === head);
+  if (!judged) return `the verdict does not judge #${number} at ${head.slice(0, 7)}`;
+  if (judged.rule !== 'exact-pin' || check.conclusion !== 'success')
+    return `the gate's rule is ${judged.rule}${judged.pending ? `: ${judged.pending}` : ''}, not exact-pin`;
+  return undefined;
 }

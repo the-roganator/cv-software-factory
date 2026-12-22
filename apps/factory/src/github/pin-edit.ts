@@ -151,7 +151,7 @@ export function chartPinAt(lines: readonly string[], line: number, chart: string
  * by (scripts/move.ts), with the same inputs, so a move the watch writes is one the gate makes on the same line:
  *
  * - an image's line writes the move's repository before the tag, and after it the digest the scan read at that pin
- *   (`scanned`, `moves.json`'s list of the images read: the one at this pin with the move's repository and tag). A
+ *   (`scanned`, the day's list of the images read: the one at this pin with the move's repository and tag). A
  *   values file's line, which writes a tag alone, is known by that digest or not at all;
  * - a chart's is the `targetRevision` nearest its `chart:` (`chartPinAt`);
  * - a version's line names what it is a version of.

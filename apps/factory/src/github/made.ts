@@ -1,31 +1,20 @@
 /**
  * The moves no pin's line can write, made by the scan with the pin step: a lockfile's package, which pnpm moves, a tool
  * mise pins, which mise locks, and an image that brings another pin with it (`bringsPins`: the Node it runs, or
- * Playwright's library), whose `FROM`s the step moves with what it brings. Each is the pin step's own move
- * (apps/runner/src/pins.ts), made by scripts/derive.ts on the commit the scan read, in the scan's run (scripts/pins.ts),
- * and sealed with the scan's key beside its state, since what it writes names a package the public list withholds: the
- * artifact `pins`.
+ * Playwright's library), whose `FROM`s the step moves with what it brings. scripts/derive.ts makes each as the pin
+ * step's own move (apps/runner/src/pins.ts), on the commit the scan read, in the scan's run, and seals them with the
+ * scan's key as the artifact `pins`, since they may name a package the public list withholds. In either repository the
+ * pin watch commits them (`madeByStep`).
  *
- * In the factory they are the pin watch's moves, which it commits (`madeByStep`). In the app they are the line's
- * (`madeByLine`), which its pin step makes again on main's tip and commits itself: what the scan made of them is the
- * time it made them as of and the digest it was given for each tag it asked (`askedIn`), which the line's pin step is
- * given, so the line makes them as the scan did.
- *
- * The moves are made in groups, by the files they write, as the pin watch keeps one pull request for a file's moves:
- * every lockfile move of the day in one, every move of mise's in another, a file's routine updates (`isRoutine`) apart
- * from the moves a finding asks for, so that none of them can hold up a fix. Each group's moves are made in the order of
- * `moves.json`, each on what the ones before it wrote, and a move the step refuses is undone and named with the step's
- * words, which may name its package; the rest of its group go on. The review gate makes the same moves in the same
- * order again on main's tip (scripts/move.ts), with the same step, as of the scan's time and with the digests the
- * scan's step was given for each tag it asked (`MadeGroup.asked`), and compares.
- *
- * Nothing here runs anything: it says which move is made so and what it is, and seals and opens what the scan made.
+ * They are made in groups, as the pin watch keeps its pull requests (`groupOf`, `riding`), each on what the ones
+ * before it wrote; a move the step refuses is undone and named, and the rest go on. The review gate makes a pull
+ * request's moves again on main's tip (scripts/move.ts), with the digests the step was given (`MadeGroup.asked`).
  */
 
 import type { Move as PinStepMove } from '../../../runner/src/pins.ts';
 import { moveOf } from '../patching/move-of.ts';
 import { readTarget } from '../vulnerabilities/fixes.ts';
-import { APP, isRoutine } from '../vulnerabilities/moves.ts';
+import { isRoutine } from '../vulnerabilities/moves.ts';
 import type { MoveFinding, ReadMove } from '../vulnerabilities/read-moves.ts';
 import { bringsPins, libraryOf, REFUSAL_KINDS, type RefusalKind, runsNode } from '../vulnerabilities/registry.ts';
 import { openJson, StateError, sealJson } from '../vulnerabilities/state.ts';
@@ -39,17 +28,35 @@ export const MADE_FILE = 'pins.sealed';
 export const MADE_VERSION = 1;
 
 /**
- * One group of moves the scan made: those that write the same files, are named `major` or not alike, and are routine
- * updates or not alike.
+ * The mark in a pin pull request's description that names the scan's run and the moves it carries, by name, URI-encoded
+ * so nothing in a name can end the comment. The review gate makes exactly those moves of that run (scripts/moves.ts).
  */
+const NAMED = /<!-- factory: pin-moves (\d+) ([A-Za-z0-9%._~!*'()-]*) -->/;
+
+export const namedMark = (run: number, names: readonly string[]): string =>
+  `<!-- factory: pin-moves ${run} ${encodeURIComponent(JSON.stringify([...new Set(names)].sort()))} -->`;
+
+/** The run and the moves a description names, or undefined where it has no mark the App wrote. */
+export function namedBy(body: string | null | undefined): { run: number; names: string[] } | undefined {
+  const [, run, names] = NAMED.exec(body ?? '') ?? [];
+  if (!run || names === undefined) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(decodeURIComponent(names));
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(parsed) || !parsed.length || !parsed.every((name) => typeof name === 'string')) return undefined;
+  return { run: Number(run), names: parsed };
+}
+
+/** One group of moves the scan made: those that write the same files, and are named `major` or not alike. */
 export interface MadeGroup {
   /** The files its moves write, sorted: the pin watch's branch is named for them. */
   files: string[];
   /** Whether its moves are those the review gate will name `major` (`namedMajor`), which ride apart. */
   major: boolean;
-  /** Whether its moves are routine updates (`isRoutine`), which ride apart from a finding's; absent where they are not. */
-  routine?: boolean | undefined;
-  /** The moves made, by their place in `moves.json` (from 1), in the order they were made. */
+  /** The moves made, by their place in the day (from 1), in the order they were made. */
   moves: number[];
   /** The moves the step refused, by their place. */
   refused: Refused[];
@@ -109,26 +116,15 @@ export interface Made {
   groups: MadeGroup[];
 }
 
-/**
- * A Critical by Trivy's own rating, as the state gives a finding (`severity`). A publisher's rating, which the move's
- * counts and deadline take where it is higher, may hold a major and never release one: the party that ships the major
- * cannot ask for its merge. Node's own advisories are rated by Node alone (scan.ts's `nodeFindingsOf`), so none of
- * them is one.
- */
+/** A Critical by Trivy's own rating: a publisher's may hold a major, never release one. Node rates its own alone. */
 export const trivysCritical = (finding: Pick<MoveFinding, 'severity' | 'type'>): boolean =>
   finding.severity === 'CRITICAL' && finding.type !== 'node';
 
-/**
- * Whether the review gate names a move `major` (scripts/move.ts): across a major, clearing no Critical by Trivy's own
- * rating (`trivysCritical`). A routine update across a major clears nothing, and is one.
- */
+/** Whether the gate names a move `major`: across a major, clearing no Critical by Trivy's rating. */
 export const namedMajor = (move: Pick<ReadMove, 'major' | 'findings'>): boolean =>
   move.major && !move.findings.some(trivysCritical);
 
-/**
- * The digest each tag of an image was found at by the scan's step, each tag once: the first group's answer where two
- * asked the same tag. None from a run before it kept them.
- */
+/** The digest the scan's step found each tag of an image at, each tag once: the first group's answer. */
 export function askedIn(made: Pick<Made, 'groups'>): Asked[] {
   const asked = new Map<string, Asked>();
   for (const group of made.groups)
@@ -139,67 +135,58 @@ export function askedIn(made: Pick<Made, 'groups'>): Asked[] {
   return [...asked.values()];
 }
 
-/** What says which of its files' pull requests a move is in: whether it is named `major`, and whether it is routine. */
-export type Apart = Pick<ReadMove, 'major' | 'findings' | 'clears' | 'lane'>;
+/** The files a move pins, in order. */
+export const filesOf = (move: Pick<ReadMove, 'pins'>) => [...new Set(move.pins.map((pin) => pin.file))].sort();
 
-/**
- * The group a move the step makes is in: the files it writes, whether it is named `major`, and whether it is a routine
- * update.
- */
-export const groupOf = (move: Pick<ReadMove, 'lockfile' | 'pins' | 'name' | 'repository'> & Apart) => ({
-  files: writtenBy(move),
+/** A move's group, so its pull request: the files it writes, and whether it waits for Martin (`namedMajor`). */
+export const groupOf = (move: ReadMove) => ({
+  files: madeByStep(move) ? writtenBy(move) : filesOf(move),
   major: namedMajor(move),
-  routine: isRoutine(move),
 });
 
 /** One key for a group, the same for its moves and for what the scan made of them. */
-export const groupKey = (group: { files: readonly string[]; major: boolean; routine?: boolean | undefined }) =>
-  JSON.stringify([[...group.files].sort(), group.major, group.routine === true]);
+export const groupKey = (group: Pick<MadeGroup, 'files' | 'major'>) =>
+  JSON.stringify([[...group.files].sort(), group.major]);
 
-const MISE = /(^|\/)mise\.(toml|lock)$/;
-const LOCKFILE = /(^|\/)pnpm-lock\.yaml$/;
+/** The lanes whose moves are in a pull request, which the pin watch commits. */
+export const PULL_LANES: ReadonlySet<string> = new Set(['worker', 'cluster']);
 
 /**
- * Whether a move of the factory's is made by the pin step, not by a pin's edit: a lockfile's, one mise pins, or an
- * image's that brings another pin with it (`bringsPins`), whose `FROM`s alone would leave what it brings behind.
+ * The day's moves that ride in a pull request, as the scan's pins job and the pin watch choose: of each group, the fixes,
+ * or on a day it has none the step did not refuse (`made`), its routine updates, so a failing one never holds a fix.
  */
+export function riding(moves: readonly ReadMove[], made?: Pick<Made, 'groups'>): ReadMove[] {
+  const refused = new Set(made?.groups.flatMap((group) => group.refused.map((each) => each.move)));
+  const pulled = moves.filter((move) => PULL_LANES.has(move.lane));
+  const fixes = pulled.filter((move) => !isRoutine(move) && !refused.has(move.index));
+  const fixed = new Set(fixes.map((move) => groupKey(groupOf(move))));
+  return pulled.filter((move) => !isRoutine(move) || !fixed.has(groupKey(groupOf(move))));
+}
+
+const MISE = /(^|\/)mise\.(toml|lock)$/;
+
+/** Whether a move is made by the pin step: a lockfile's, Node's, mise's, or an image's that brings a pin. */
 export const madeByStep = (move: Pick<ReadMove, 'lockfile' | 'pins' | 'name' | 'to'>): boolean =>
   move.lockfile ||
+  move.name === 'node' ||
   move.pins.some((pin) => MISE.test(pin.file)) ||
   (readTarget(move.to)?.kind === 'image' && bringsPins(move.name));
 
 /**
- * Whether a move of the app's is made by its line's pin step, not by a pin's edit: a lockfile's, or an image's that
- * brings another pin with it (`bringsPins`), Node among them. The review gate makes the same moves so (scripts/move.ts).
+ * The files every move of the toolchain is grouped by: a lockfile's package, an image that brings its library or
+ * runs Node, and any tool mise pins. The step writes `mise.lock` whole, and pnpm's move writes the lockfile and the
+ * manifests too, so one group holds them all and no file is in two groups of a day (rule 8).
  */
-export const madeByLine = (move: Pick<ReadMove, 'lockfile' | 'name'>): boolean =>
-  move.lockfile || bringsPins(move.name);
+export const TOOLCHAIN_FILES: readonly string[] = ['mise.lock', 'mise.toml', 'pnpm-lock.yaml'];
 
 /**
- * The files the factory's moves of mise's are grouped by, whatever their own pins: a move of Node, at any image that
- * runs it, and a move of any other tool mise pins (k3d's two images, pinned in `mise.lock` alone). `mise.toml` pins
- * one release of Node for every image that runs it, so the step moves Node there, in `mise.lock` and at each of those
- * images' `FROM`s for any of them (apps/runner/src/pins.ts's `moveImage`), and a tool's move writes its entry of
- * `mise.lock`. Each group is made whole on the commit the scan read, so two groups would each write `mise.lock`
- * whole: once one merged, the other's file would differ from `main`'s and wait for the next scan. One group is one
- * pull request for the day's moves of mise's, as the lockfile's are one.
+ * The files a move the step makes writes, by which it is grouped: the toolchain's (`TOOLCHAIN_FILES`), or any other
+ * image's Dockerfiles.
  */
-export const MISE_FILES: readonly string[] = ['mise.lock', 'mise.toml'];
-
-/**
- * The files a move the step makes writes, by which it is grouped: a lockfile's, where the scan found its package (its
- * pin at an image of ours that carries the package is moved by a deploy, after the merge), an image's Dockerfiles,
- * beside which it writes the Node it brings, or in the factory, for an image that runs Node and for anything mise
- * pins, mise's own (`MISE_FILES`). An image with a library is grouped by the lockfile, as the day's lockfile moves
- * are: it writes the lockfile too, and one pull request for the lockfile's moves leaves none to wait for another's
- * merge. The app's line makes its moves itself, by its ticket, and its groups are as their pins are.
- */
-export function writtenBy(move: Pick<ReadMove, 'lockfile' | 'pins' | 'name' | 'repository'>): string[] {
-  if (!move.lockfile && libraryOf(move.name)) return ['pnpm-lock.yaml'];
+export function writtenBy(move: Pick<ReadMove, 'lockfile' | 'pins' | 'name'>): string[] {
+  const lock = move.lockfile || libraryOf(move.name) !== undefined;
   const mise = runsNode(move.name) || move.pins.some((pin) => MISE.test(pin.file));
-  if (!move.lockfile && move.repository !== APP && mise) return [...MISE_FILES];
-  const files = move.pins.map((pin) => pin.file).filter((file) => (move.lockfile ? LOCKFILE.test(file) : true));
-  return [...new Set(files)].sort();
+  return lock || mise ? [...TOOLCHAIN_FILES] : filesOf(move);
 }
 
 /** A Dockerfile's `FROM` that pins an image by its tag and digest: the image, as the pin step reads one. */
@@ -215,46 +202,36 @@ export interface Wrote {
 }
 
 /**
- * Why a file the pin step wrote for a group is not one its moves write, or nothing: the first such file, in words.
- * What a group may write is worked out from the scan's own moves, never from what the step made of them:
- *
- * - the lockfile and the manifests, whose ranges a package's move moves, only where a move is a lockfile's or an
- *   image's that brings a library (`libraryOf`);
- * - `mise.toml` and `mise.lock`, only where a move is Node's or an image's that runs Node, which brings its Node; and
- *   `mise.lock` alone for any other tool mise pins;
- * - any other file only where each line that changed is a `FROM`, as the commit the scan read has it, of an image the
- *   group moves: the move's own, or, where the group moves Node, any image that runs it, as the step moves Node at
- *   every `FROM` that does (apps/runner/src/pins.ts's `moveNode`).
- *
- * The scan's `scanned` list is no source for the last: it names each image once, at one of its pins, and two
- * Dockerfiles may pin one image. What a move writes inside a file it may write is the guard's to hold
- * (pin-guard.ts's `madeRefusal`), and the review gate's, which makes the group again and compares.
+ * Why a file the pin step wrote for a group is not one its moves write, or nothing: the first such file, in words,
+ * worked out from the scan's own moves, never from what the step made of them. The lockfile and manifests may change
+ * only where a move is a lockfile's, pnpm's (`movePnpm`) or an image's that brings a library (`libraryOf`); `mise.toml`
+ * and `mise.lock` only for Node or an image that runs it, and `mise.lock` alone for any other tool mise pins; any other
+ * file only at a `FROM`, as the commit the scan read has it, of an image the group moves or, where it moves Node, of
+ * any image that runs Node (`moveNode`). The scan's `scanned` list names each image at one pin alone, so it is no
+ * source for that last. What a move writes inside each file is the guard's to hold (pin-guard.ts's `madeRefusal`), and
+ * the review gate's, which makes the group again and compares.
  */
 export function strays(moves: readonly Pick<ReadMove, 'lockfile' | 'pins' | 'name' | 'to'>[], wrote: readonly Wrote[]) {
   const files = new Set<string>();
   const images = new Set<string>();
-  let manifests = false;
   let node = false;
-  const locks = (paths: string[]) => {
-    for (const path of paths) files.add(path);
-    manifests = true;
-  };
   const nodes = () => {
-    for (const path of MISE_FILES) files.add(path);
+    files.add('mise.lock').add('mise.toml');
     node = true;
   };
   for (const move of moves) {
-    if (move.lockfile) locks(move.pins.map((pin) => pin.file).filter((file) => LOCKFILE.test(file)));
-    else if (move.name === 'node') nodes();
+    if (move.lockfile || move.name === 'pnpm') files.add('pnpm-lock.yaml');
+    if (move.lockfile) continue;
+    if (move.name === 'node') nodes();
     else if (readTarget(move.to)?.kind === 'image' && !move.pins.some((pin) => MISE.test(pin.file))) {
       if (!bringsPins(move.name)) continue;
       images.add(move.name);
       if (runsNode(move.name)) nodes();
-      if (libraryOf(move.name)) locks(['pnpm-lock.yaml']);
+      if (libraryOf(move.name)) files.add('pnpm-lock.yaml');
     } else if (move.pins.some((pin) => pin.file === 'mise.lock')) files.add('mise.lock');
   }
   for (const { path, before, after } of wrote) {
-    if (files.has(path) || (manifests && MANIFEST.test(path))) continue;
+    if (files.has(path) || (files.has('pnpm-lock.yaml') && MANIFEST.test(path))) continue;
     const [was, now] = [before.split('\n'), after.split('\n')];
     const line = was.length === now.length ? was.find((each, at) => each !== now[at] && !moved(each)) : '';
     if (line !== undefined) return `${path} is not a file these moves write`;
@@ -285,12 +262,18 @@ export function toolAt(lock: string, line: number): string | undefined {
  * what the state withholds; Node, where mise pins it, or Node's image to a tag of another release; an image that brings
  * another pin, to the scan's tag and digest; any other tool mise pins, at the entry its pin is in, moved to the scan's
  * target (a tool's release, or the image's tag for an image mise's tool pins, k3d's), read from `mise.lock` as it is
- * where the move is made. Each with what the scan holds it to (`heldTo`).
+ * where the move is made.
  */
 export function stepOf(move: ReadMove, lock: string | undefined): PinStepMove | string {
   const image = readTarget(move.to)?.kind === 'image' && !move.pins.some((pin) => MISE.test(pin.file));
   if (move.lockfile || move.name === 'node' || (image && bringsPins(move.name))) {
-    return namedStep(move);
+    const made = moveOf(move);
+    if (typeof made === 'string') return made;
+    // A lockfile's copies are each held to their finding's fixed versions; a routine update's to none.
+    const fixed = move.findings.flatMap((each) =>
+      each.package === made.name && each.fixed ? [each.fixed.split(/,\s*/)] : [],
+    );
+    return { ...made, ...(move.lockfile && (fixed.length || !move.findings.length) ? { fixed } : {}) };
   }
   const pin = move.pins.find((each) => each.file === 'mise.lock');
   if (!pin) return `${move.name} is pinned in no entry of mise.lock`;
@@ -300,66 +283,7 @@ export function stepOf(move: ReadMove, lock: string | undefined): PinStepMove | 
   const to =
     target?.kind === 'tool' ? target.version : target?.kind === 'image' ? target.tag.replace(/^v/, '') : undefined;
   if (!to) return `${move.name} moves to ${move.to || 'nothing'}, which is no release of ${tool}`;
-  return { ecosystem: 'tool', name: tool, from: move.from.replace(/^v/, ''), to, ...heldTo(move) };
-}
-
-/**
- * The pin step's move for one of the scan's that a signal names (`moveOf`: a lockfile's package, Node, an image), or
- * why it cannot be: what moves, as the line's pin step is sent it, with what the scan holds it to (`heldTo`). The
- * app's moves are all made so, on its line and at its review gate (scripts/move.ts).
- */
-export function namedStep(move: ReadMove): PinStepMove | string {
-  const made = moveOf(move.repository, move);
-  if (typeof made === 'string') return made;
-  return { ecosystem: made.ecosystem, name: made.name, from: made.from, to: made.to, ...heldTo(move) };
-}
-
-/**
- * What the scan holds a move to, as the pin step takes it: exactly its target, for a routine update (`isRoutine`),
- * where a finding's fix takes its target as a floor; and the days it waited before the scan listed it (`ReadMove.days`,
- * the scan's word, which nothing here works out). The step holds Node's release and a tool's to those days, and lets a
- * package's fixed release in sooner than the rest of what pnpm resolves where they are fewer than a routine update's
- * (apps/runner/src/pins.ts). Every step made from a move of the scan's is given this, here alone: the scan's pins
- * job's and the review gate's, in either repository, so each asks pnpm the same; the line's has its days from the
- * same read (`daysFor`). Whatever else the scan says of a move that the step must hold it to is added here.
- */
-export const heldTo = (move: Pick<ReadMove, 'clears' | 'lane' | 'days'>): Pick<PinStepMove, 'routine' | 'days'> => ({
-  ...(isRoutine(move) ? { routine: true } : {}),
-  days: move.days,
-});
-
-/**
- * The days of the scan's move that a move sent to the line is (`ReadMove.days`): the one whose reading as a signal
- * (`moveOf`) has its ecosystem, its name and its target. The longest where two are; none where the scan lists no such
- * move, and the step then holds it a routine update's days. The line's move is its ticket's, which triage joined from
- * the signals of earlier scans, and its days are the newest scan's, as its time and its answers are (`askedIn`) and
- * as the review gate's will be: so it is found in that scan's list, not carried on the signal. A line's move of a
- * package at two versions joins two of the scan's (`sendsOf`): each of its targets is found so, and the move has each
- * target's days, in `to`'s order, where they differ, since the review gate makes each of the scan's moves with its
- * own: the fewest for both would let in, beside the target that waited fewer, what the gate holds out of the other.
- */
-export function daysFor(
-  sent: Pick<PinStepMove, 'ecosystem' | 'name' | 'to'>,
-  moves: readonly ReadMove[],
-): number | number[] | undefined {
-  const days: number[] = [];
-  // A package at two versions is two of the scan's moves and one of the line's, its targets joined: each by its own.
-  for (const target of sent.to.split(',')) {
-    const own = moves.flatMap((move) => {
-      const made = moveOf(move.repository, move);
-      return typeof made !== 'string' &&
-        made.ecosystem === sent.ecosystem &&
-        made.name === sent.name &&
-        made.to.split(',').includes(target) &&
-        // A read from a GitHub worker that gave a move no days is as one that lists no such move.
-        Number.isInteger(move.days)
-        ? [move.days]
-        : [];
-    });
-    if (!own.length) return undefined;
-    days.push(Math.max(...own));
-  }
-  return days.every((each) => each === days[0]) ? days[0] : days;
+  return { ecosystem: 'tool', name: tool, from: move.from.replace(/^v/, ''), to };
 }
 
 /** A release as the step names one: a version, and nothing else. */
@@ -401,7 +325,7 @@ export function kindOf(refused: Refused): RefusalKind {
 }
 
 /**
- * The releases pnpm resolved past a routine update's target, for the move's issue: the step's own list. None of any
+ * The releases pnpm resolved past a named package's target, for the move's issue: the step's own list. None of any
  * other refusal, and none from a list that is anything but versions (`isPast`): the issue writes them where the public
  * reads, and this is the one way to them.
  */
@@ -478,7 +402,6 @@ function problemOf(made: unknown, repository: string, run: string): string | und
     if (!Array.isArray(g.files) || !g.files.length || !g.files.every((f) => isText(f, 512) && PATH.test(f)))
       return `give ${at} no files`;
     if (typeof g.major !== 'boolean') return `do not say whether ${at} is named major`;
-    if (g.routine !== undefined && typeof g.routine !== 'boolean') return `do not say whether ${at} is routine`;
     if (!Array.isArray(g.moves) || !g.moves.every(isPlace)) return `give ${at} no moves`;
     if (!Array.isArray(g.refused) || !g.refused.every(isRefused)) return `give ${at} a refusal that is not one`;
     if (

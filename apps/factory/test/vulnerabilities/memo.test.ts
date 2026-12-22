@@ -20,9 +20,9 @@ const fileIn = () => {
 function counting(files: Record<string, string> = {}) {
   const calls: string[] = [];
   const sources = {
-    published: async (name: string, version: string) => {
-      calls.push(`published ${name} ${version}`);
-      return version === '1.0.1' ? '2026-11-01T00:00:00Z' : undefined;
+    versions: async (name: string) => {
+      calls.push(`versions ${name}`);
+      return name === 'left-pad' ? { latest: '1.0.1', versions: [] } : undefined;
     },
     releases: async () => {
       calls.push('releases');
@@ -69,8 +69,8 @@ describe('the day’s lookups', () => {
     const asked: MemoCount = { kept: 0, asked: 0 };
     const sources = memoised(first.sources, memo, asked);
     expect(await sources.tags('docker.io/library/postgres')).toEqual(['1.0', '1.1']);
-    expect(await sources.published('left-pad', '1.0.1')).toBe('2026-11-01T00:00:00Z');
-    expect(await sources.published('left-pad', '9.9.9')).toBeUndefined();
+    expect(await sources.versions('left-pad')).toEqual({ latest: '1.0.1', versions: [] });
+    expect(await sources.versions('none-such')).toBeUndefined();
     expect(await sources.k3s('v1.37.2+k3s1')).toBeUndefined();
     expect(asked).toEqual({ kept: 0, asked: 4 });
     writeMemo(file, memo);
@@ -78,7 +78,7 @@ describe('the day’s lookups', () => {
     const later = counting();
     const again = memoised(later.sources, readMemo(file, dayOf(NOON + 6 * 3_600_000)), asked);
     expect(await again.tags('docker.io/library/postgres')).toEqual(['1.0', '1.1']);
-    expect(await again.published('left-pad', '9.9.9')).toBeUndefined();
+    expect(await again.versions('none-such')).toBeUndefined();
     expect(await again.k3s('v1.37.2+k3s1')).toBeUndefined();
     expect(later.calls).toEqual([]);
     expect(asked.kept).toBe(3);
@@ -142,16 +142,12 @@ describe('the day’s lookups', () => {
     expect([changed.calls, kube.calls, version.calls, helm.calls].map((calls) => calls.length)).toEqual([1, 1, 1, 1]);
   });
 
-  it('keeps a package’s releases and the digest a tag serves, where the sources give them', async () => {
+  it('keeps the digest a tag serves, where the sources give it, and counts every lookup', async () => {
     const file = fileIn();
     const calls: string[] = [];
     const routine = (): Sources =>
       ({
         ...counting().sources,
-        versions: async (name: string) => {
-          calls.push(`versions ${name}`);
-          return name === 'left-pad' ? { latest: '1.0.1', versions: [] } : undefined;
-        },
         served: async (reference: string) => {
           calls.push(`served ${reference}`);
           return 'sha256:abc';
@@ -161,22 +157,17 @@ describe('the day’s lookups', () => {
     const asked: MemoCount = { kept: 0, asked: 0 };
     const made = { made: 0 };
     const sources = counted(memoised(routine(), memo, asked), made);
-    expect(await sources.versions?.('left-pad')).toEqual({ latest: '1.0.1', versions: [] });
-    expect(await sources.versions?.('none-such')).toBeUndefined();
     expect(await sources.served?.('postgres:18')).toBe('sha256:abc');
     writeMemo(file, memo);
     const again = counted(memoised(routine(), readMemo(file, dayOf(NOON)), asked), made);
-    expect(await again.versions?.('left-pad')).toEqual({ latest: '1.0.1', versions: [] });
     expect(await again.served?.('postgres:18')).toBe('sha256:abc');
-    expect(calls).toEqual(['versions left-pad', 'versions none-such', 'served postgres:18']);
+    expect(calls).toEqual(['served postgres:18']);
     // Every lookup made is counted, whatever answered it; a file of the checkout's is none.
     again.file('mise.toml');
-    expect(made).toEqual({ made: 5 });
-    expect(asked).toEqual({ kept: 2, asked: 3 });
-    // Sources that give neither are given neither.
-    const plain = counted(memoised(counting().sources, memo), made);
-    expect(plain.versions).toBeUndefined();
-    expect(plain.served).toBeUndefined();
+    expect(made).toEqual({ made: 2 });
+    expect(asked).toEqual({ kept: 1, asked: 1 });
+    // Sources that give none are given none.
+    expect(counted(memoised(counting().sources, memo), made).served).toBeUndefined();
   });
 
   it('never keeps what the advisory database or code scanning answers', async () => {

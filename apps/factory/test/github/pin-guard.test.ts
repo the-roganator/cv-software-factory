@@ -163,35 +163,23 @@ describe('the pin guard', () => {
     await refuses(repo, { branch }, BranchRefused, /not a pin move's branch/);
   });
 
-  it('makes of any files a branch under factory/pin/, of one segment the guard takes, the majors’ and the routine updates’ apart', () => {
+  it('makes of any files a branch under factory/pin/, of one segment the guard takes, the majors’ apart', () => {
     fc.assert(
       fc.property(
         fc.array(fc.string({ maxLength: 200 }), { minLength: 1, maxLength: 4 }),
         fc.boolean(),
-        fc.boolean(),
-        (files, major, routine) => {
-          const branch = pinBranchFor(files, major, routine);
+        (files, major) => {
+          const branch = pinBranchFor(files, major);
           expect(branch.startsWith(PIN_PREFIX)).toBe(true);
           expect(() => guardPinBranch(branch)).not.toThrow();
-          // The same files give the same branch in any order, and the majors' is another, and the routine updates'.
-          expect(pinBranchFor([...files].reverse(), major, routine)).toBe(branch);
-          expect(pinBranchFor(files, !major, routine)).not.toBe(branch);
-          expect(pinBranchFor(files, major, !routine)).not.toBe(branch);
-          expect(pinBranchFor(files, !major, !routine)).not.toBe(branch);
+          // The same files give the same branch in any order, and the majors' is another.
+          expect(pinBranchFor([...files].reverse(), major)).toBe(branch);
+          expect(pinBranchFor(files, !major)).not.toBe(branch);
         },
       ),
     );
-    // Four branches for one file: its moves, its majors, its routine updates, and its routine majors.
-    const one = ['deploy/base/telemetry/logs.yaml'];
-    expect(pinBranchFor(one, false, true)).toMatch(
-      /^factory\/pin\/deploy-base-telemetry-logs\.yaml-routine-[0-9a-f]{8}$/,
-    );
-    expect(pinBranchFor(one, true, true)).toMatch(
-      /^factory\/pin\/deploy-base-telemetry-logs\.yaml-routine-major-[0-9a-f]{8}$/,
-    );
-    // A file whose own path ends as a mark does keeps its moves' branch apart from another's routine updates.
-    expect(pinBranchFor(['a-routine'])).not.toBe(pinBranchFor(['a'], false, true));
-    expect(pinBranchFor(one)).toBe(pinBranchFor(one, false, false));
+    // A file whose own path ends as a mark does keeps its moves' branch apart from another's majors.
+    expect(pinBranchFor(['a-major'])).not.toBe(pinBranchFor(['a'], true));
     expect(pinBranchFor(['../../main'])).toMatch(/^factory\/pin\/main-[0-9a-f]{8}$/);
     expect(pinBranchFor(['deploy/base/postgres/statefulset.yaml'])).toMatch(
       /^factory\/pin\/deploy-base-postgres-statefulset\.yaml-[0-9a-f]{8}$/,
@@ -476,6 +464,17 @@ describe('the pin guard, for what a file the pin step wrote holds', () => {
     expect(
       madeRefusal('mise.lock', TOOL_LOCK, TOOL_LOCK.replace(tool('3.6.1', 701), tool('3.6.2', 702))),
     ).toBeUndefined();
+    // pnpm's own release, with its checksum, and nothing but that release: a move of pnpm in mise.lock writes it.
+    const managed = (manager: string) => MANIFEST.replace('"app",', `"app",\n  "packageManager": "${manager}",`);
+    const [was, now] = [
+      managed(`pnpm@12.1.0+sha512.${'a'.repeat(128)}`),
+      managed(`pnpm@12.2.0+sha512.${'b'.repeat(128)}`),
+    ];
+    expect(madeRefusal('package.json', was, now)).toBeUndefined();
+    expect(madeRefusal('package.json', was, managed('yarn@4.0.0'))).toMatch(/packageManager, which pins no dependency/);
+    expect(madeRefusal('package.json', was, managed('pnpm@12.2.0'))).toMatch(
+      /packageManager, which pins no dependency/,
+    );
     const lock = 'packages:\n\n  example-a@1.0.0:\n    resolution: {integrity: sha512-a}\n';
     expect(
       madeRefusal('pnpm-lock.yaml', lock, lock.replace('1.0.0', '1.0.1').replace('sha512-a', 'sha512-b')),

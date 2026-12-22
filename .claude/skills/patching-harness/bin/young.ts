@@ -26,13 +26,14 @@
  *   and younger than the wait, so the lockfile holds an entry younger than the seven days the pin step and the gate
  *   give pnpm, and the scan has nothing to list of it. A routine update's run (test 15's) beside it is the test;
  *   `locked` says whether the entry was still young as the scan judged and as that run's pull request merged.
- * - `--fix critical|high` (37 and 38; `moved` reads it): an advisory staged on the release, at that rating. One
- *   package's fix has waited the rating's days and not a routine update's seven, so the scan must list it and the pin
- *   step let that release alone in early; another package's fix has not waited the rating's days, and must be no
- *   move. The advisory is one line of `scripts/staged/advisories.txt` in the copy, which the copy's scan adds to what
- *   Trivy read of the lockfile (`staged/factory/37-…`); everything after it is the scan's own. harness.ts's tests 37
- *   and 38 judge the merge and the deploy, and `moved` the day's part: each release's age as the scan judged, the
- *   move tied to the staged finding, and every other entry the pull request's lockfile adds seven days old.
+ * - `--fix critical|high` (37 and 38; `moved` reads it): an advisory staged on two packages, at that rating. One
+ *   package's fix has waited the seven days every release waits, whatever it clears, so the scan must list it and the
+ *   pull request merge untouched; the other's has not, and must be no move, and for a Critical an issue of the App's
+ *   must say when the App moves to it. The advisory is one line of `scripts/staged/advisories.txt` in the copy, which
+ *   the copy's scan adds to what Trivy read of the lockfile (`staged/factory/37-…`); everything after it is the scan's
+ *   own. harness.ts's tests 37 and 38 judge the merge and the deploy, and `moved` the day's part: each release's age
+ *   as the scan judged, the move tied to the staged finding, every entry the pull request's lockfile adds seven days
+ *   old, and the issue.
  *
  * A verdict reads only, but for one act, the harness's own: once the scan is in, `held` and `moved` start the scratch
  * GitHub worker again where its pin watch has not read that scan, so that "no pull request" is the watch's answer and
@@ -55,16 +56,25 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { npmUrl, packageVersions } from '../../../../apps/factory/src/vulnerabilities/deadlines.ts';
 import { directs } from '../../../../apps/factory/src/vulnerabilities/kinds/package.ts';
+import type { SealedMove } from '../../../../apps/factory/src/vulnerabilities/read-moves.ts';
 import {
   open,
   readKey,
   STATE_ARTIFACT,
   STATE_FILE,
-  type StateRoutine,
+  type State,
+  type StateFinding,
 } from '../../../../apps/factory/src/vulnerabilities/state.ts';
 import { compareVersions, majorOf } from '../../../../apps/factory/src/vulnerabilities/versions.ts';
 import { REGISTRY as NPM, OWN_PNPM, OWN_PNPM_FLAG, pnpmAge } from '../../../../apps/runner/src/pins.ts';
-import { WAITS } from '../../../../policy/vulnerabilities.ts';
+import { waitDays as WAIT_DAYS } from '../../../../policy/vulnerabilities.ts';
+
+/**
+ * The margin either side of every edge a pick stands on, in hours: the slack the scan takes off a sighting's wait
+ * (state.ts's `SIGHTED_WAIT_MS`), so a pick is clear of the clocks' difference.
+ */
+export const SLACK_HOURS = 2;
+
 import { READ_THE_SCAN } from './decide.ts';
 import { BIN, MAIN_CHECKOUT, RUNS, SKILL, STATE } from './paths.ts';
 
@@ -111,8 +121,8 @@ export interface Pick {
   side: 'held' | 'moves' | 'exact';
   package: string;
   /**
-   * The manifest's range. A caret at the pin admits every release after it, so each waits a routine update's days.
-   * `exact`: the pin's version alone, so a release published after the pick is outside it and waits a major's days.
+   * The manifest's range: a caret at the pin, or for `exact` the pin's version alone. The scan's target is the newest
+   * release on the pin's line that has waited, whatever the range, so the range changes only what pnpm writes.
    */
   range: string;
   pin: Release;
@@ -134,7 +144,7 @@ export interface Pick {
 
 export interface Asked {
   side: Pick['side'];
-  /** The scan's wait for the lane under test, in days: a routine update's is `WAITS.other`. */
+  /** The scan's wait, in days: policy's `waitDays`, for every release. */
   waitDays: number;
   /** How long the run needs the pick to hold: a baseline and its scan. */
   runHours: number;
@@ -238,9 +248,9 @@ export function pickOf(name: string, body: NpmAnswer, asked: Asked): { pick: Pic
   const after = releases.slice(at + 1);
   const [next] = after;
   if (!next) return { none: `${pin.version} is its newest release, ${ageText(age(pin))} old: none after it waits` };
-  // A caret admits the pin's major alone, from 1: a release outside the range waits a major's days, not these.
+  // The pick keeps to the pin's major, from 1, so its every release is on the line the scan's target is read on.
   const other = after.find((each) => majorOf(each.version) !== majorOf(pin.version) || majorOf(pin.version) === '0');
-  if (other) return { none: `${other.version} is outside ^${pin.version}, so it waits as a major does` };
+  if (other) return { none: `${other.version} is outside ^${pin.version}, another line than the pin's` };
   for (const each of [pin, ...after]) {
     const why = unfit(body, each.version);
     if (why) return { none: `${each.version} ${why}` };
@@ -317,7 +327,7 @@ export const RATINGS = {
 } as const;
 export type Rating = keyof typeof RATINGS;
 
-/** One package of a fix's set-up: pinned as a `held` pick is, with a staged finding whose fix is one release after it. */
+/** One package of a fix's set-up: pinned as a pick is, with a staged finding whose fix is one release after it. */
 export interface Half {
   package: string;
   range: string;
@@ -330,22 +340,20 @@ export interface Half {
 }
 
 /**
- * A fix's set-up: an advisory staged on a real young release, at a rating. `moves` is a package whose fix has waited
- * its rating's days and not a routine update's seven, so only the lane lets it in: the scan must list it, and pnpm
- * take it by its exclusion. `waits` is another package, whose fix has not waited its rating's days: no move.
+ * A fix's set-up: an advisory staged on two packages at a rating. `moves`' fix has waited the days every release
+ * waits, so the scan must list it; `waits`' has not, and stays under them for the run: no move, and for a Critical
+ * an issue of the App's that says when it moves.
  */
 export interface FixPick {
   side: 'fix';
   rating: Rating;
-  /** The days a fix at the rating waits (`WAITS`), and a routine update's, which every other release waits. */
-  fixDays: number;
   waitDays: number;
-  moves?: Half | undefined;
-  waits?: Half | undefined;
+  moves: Half;
+  waits: Half;
   runHours: number;
   marginHours: number;
   picked: string;
-  /** When the first edge is reached, less the margin: a release after a pin has waited seven days, or `waits`' fix its own. */
+  /** When the first edge is reached, less the margin: a later release than `moves`' fix has waited, or `waits`' fix. */
   until: string;
 }
 export type Staged = Pick | FixPick;
@@ -354,72 +362,62 @@ export const advisoryOf = (rating: Rating, half: 'moves' | 'waits') =>
   `SCRATCH-${RATINGS[rating].test}-${half.toUpperCase()}`;
 
 /**
- * The day's fix over the candidates' answers. Each half is a `held` pick of its package (the pin the newest release
- * that has waited a routine update's days, so no routine move competes, every release after it younger until the run
- * is over) and one release after the pin: for `moves` the youngest that has waited the rating's days, and pnpm's own
- * age, by the margin; for `waits` the oldest that stays under the rating's days until the run is over, by the margin.
- * The two halves are two packages. Both where the day gives both, the pair that holds longest; else the one it gives.
+ * The day's fix over the candidates' answers: two packages, the pair that holds longest. `moves` is a `moves` pick
+ * (pinned before the newest release that has waited, which is its fix and the move's one target); `waits` a `held`
+ * pick (every release after the pin younger until the run is over), its fix the first after the pin to come due.
  */
 export function fixOf(
   answers: { name: string; body?: NpmAnswer | undefined; error?: string | undefined }[],
-  asked: Omit<Asked, 'side'> & { rating: Rating; fixDays: number },
+  asked: Omit<Asked, 'side'> & { rating: Rating },
 ): { pick?: FixPick | undefined; passed: string[] } {
-  const { rating, fixDays, now } = asked;
-  const [fix, run, margin] = [fixDays * DAY, asked.runHours * HOUR, asked.marginHours * HOUR];
+  const { rating, now } = asked;
   const passed: string[] = [];
   const movers: { half: Half; until: number }[] = [];
   const waiters: { half: Half; until: number }[] = [];
-  const age = (each: Release) => now - Date.parse(each.published);
+  const halfOf = (pick: Pick, target: Release, half: 'moves' | 'waits'): Half => ({
+    package: pick.package,
+    range: pick.range,
+    pin: pick.pin,
+    after: pick.after,
+    target,
+    advisory: advisoryOf(rating, half),
+  });
   for (const { name, body, error } of answers) {
-    const found = body
-      ? pickOf(name, body, { ...asked, side: 'held' })
-      : { none: `npm’s registry was not read (${error ?? 'no answer'})` };
-    if ('none' in found) {
-      passed.push(`${name}: ${found.none}`);
+    if (!body) {
+      passed.push(`${name}: npm’s registry was not read (${error ?? 'no answer'})`);
       continue;
     }
-    const { pin, after, range, until } = found.pick;
-    const base = { package: name, range, pin, after };
-    const holds = Date.parse(until ?? '');
-    const least = Math.max(fix, asked.pnpmMinutes * 60_000) + margin;
-    const ready = after.filter((each) => age(each) >= least).sort((a, b) => age(a) - age(b))[0];
-    if (ready) movers.push({ half: { ...base, target: ready, advisory: advisoryOf(rating, 'moves') }, until: holds });
-    const young = after.filter((each) => fix - age(each) > run + margin).sort((a, b) => age(b) - age(a))[0];
-    if (young)
-      waiters.push({
-        half: { ...base, target: young, advisory: advisoryOf(rating, 'waits') },
-        until: Math.min(holds, Date.parse(young.published) + fix - margin),
+    const moving = pickOf(name, body, { ...asked, side: 'moves' });
+    const waiting = pickOf(name, body, { ...asked, side: 'held' });
+    if ('pick' in moving)
+      movers.push({
+        half: halfOf(moving.pick, moving.pick.after[0] as Release, 'moves'),
+        until: moving.pick.until ? Date.parse(moving.pick.until) : Number.POSITIVE_INFINITY,
       });
-    if (!ready && !young)
-      passed.push(
-        `${name}: no release after ${pin.version} is ${ageText(least)} old, and none stays under ${daysText(fixDays)} for the run`,
-      );
+    if ('pick' in waiting) {
+      const first = waiting.pick.after.reduce((a, b) => (Date.parse(b.published) < Date.parse(a.published) ? b : a));
+      waiters.push({ half: halfOf(waiting.pick, first, 'waits'), until: Date.parse(waiting.pick.until ?? '') });
+    }
+    if ('none' in moving && 'none' in waiting) passed.push(`${name}: ${waiting.none}; ${moving.none}`);
   }
-  type Pair = { moves?: Half; waits?: Half; until: number };
-  const pairs: Pair[] = [
-    ...movers.flatMap((m) =>
+  const best = movers
+    .flatMap((m) =>
       waiters
         .filter((w) => w.half.package !== m.half.package)
         .map((w) => ({ moves: m.half, waits: w.half, until: Math.min(m.until, w.until) })),
-    ),
-  ];
-  const singles: Pair[] = [
-    ...movers.map((m) => ({ moves: m.half, until: m.until })),
-    ...waiters.map((w) => ({ waits: w.half, until: w.until })),
-  ];
-  const longest = (list: Pair[]) =>
-    list.reduce<Pair | undefined>((a, b) => (a && a.until >= b.until ? a : b), undefined);
-  // Both halves before one; the half that moves before the half that waits.
-  const best = longest(pairs) ?? longest(singles.filter((each) => each.moves)) ?? longest(singles);
-  if (!best) return { passed };
+    )
+    .reduce<{ moves: Half; waits: Half; until: number } | undefined>(
+      (a, b) => (a && a.until >= b.until ? a : b),
+      undefined,
+    );
+  if (!best) return { passed: [...passed, 'no two packages give a fix that has waited and one that has not'] };
   return {
     pick: {
       side: 'fix',
       rating,
-      fixDays,
       waitDays: asked.waitDays,
-      ...(best.moves ? { moves: best.moves } : {}),
-      ...(best.waits ? { waits: best.waits } : {}),
+      moves: best.moves,
+      waits: best.waits,
       runHours: asked.runHours,
       marginHours: asked.marginHours,
       picked: iso(now),
@@ -429,17 +427,13 @@ export function fixOf(
   };
 }
 
-/** A fix's set-up in a line: each half, and which half the day gave none for. */
+/** A fix's set-up in a line: each half. */
 export function fixLine(pick: FixPick, now: number): string {
-  const age = (each: Release) => ageText(now - Date.parse(each.published));
-  const a = pick.rating === 'high' ? 'a High' : 'a Critical';
-  const moves = pick.moves
-    ? `${pick.moves.package} pinned at ${pick.moves.pin.version}, ${a} staged on it whose fix, ${pick.moves.target.version}, is ${age(pick.moves.target)} old: past the ${daysText(pick.fixDays)} it waits and under a routine update's ${pick.waitDays}, so the scan lists the move`
-    : `no release has waited ${daysText(pick.fixDays)} and not ${pick.waitDays}, so nothing is staged that must move`;
-  const waits = pick.waits
-    ? `${pick.waits.package} pinned at ${pick.waits.pin.version}, ${a} staged on it whose fix, ${pick.waits.target.version}, is ${age(pick.waits.target)} old: under the ${daysText(pick.fixDays)} it waits, so no move`
-    : `no release stays under ${daysText(pick.fixDays)} for the run, so nothing is staged that must wait`;
-  return `${moves}; ${waits}; until ${pick.until}`;
+  const days = daysText(pick.waitDays);
+  const said = (half: Half) =>
+    `${half.package} pinned at ${half.pin.version}, ${pick.rating === 'high' ? 'a High' : 'a Critical'} staged on it whose fix, ${half.target.version}, is ${ageText(now - Date.parse(half.target.published))} old`;
+  const issue = pick.rating === 'critical' ? ', and an issue says when the App moves to it' : '';
+  return `${said(pick.moves)}: past the ${days} every release waits, so the scan lists the move; ${said(pick.waits)}: under the ${days}, so no move${issue}; until ${pick.until}`;
 }
 
 /**
@@ -449,10 +443,9 @@ export function fixLine(pick: FixPick, now: number): string {
  */
 export const ADVISORIES = 'scripts/staged/advisories.txt';
 export function advisoriesOf(pick: FixPick): string {
-  const lines = [pick.moves, pick.waits].flatMap((half) =>
-    half
-      ? [`${half.package} ${half.pin.version} ${RATINGS[pick.rating].severity} ${half.target.version} ${half.advisory}`]
-      : [],
+  const lines = [pick.moves, pick.waits].map(
+    (half) =>
+      `${half.package} ${half.pin.version} ${RATINGS[pick.rating].severity} ${half.target.version} ${half.advisory}`,
   );
   return [
     '# Staged for the patching tests (young.ts): no advisory here is real. A line is a package, the version the',
@@ -479,17 +472,46 @@ export interface WatchRead {
   lockfile: boolean;
 }
 
+/** A move of the sealed day's that moves a package: its place, from 1, and its versions. */
+export interface Moved {
+  place: number;
+  from: string;
+  to: string;
+}
+
+/**
+ * The sealed day's moves of a package, by what a lockfile's move withholds. The scan keeps no record of a package's
+ * release that waits (kinds/wait.ts's records are an image's and a chart's): a move, or none, is all there is to read.
+ */
+export function packageMoves(day: { moves: readonly SealedMove[] }, name: string): Moved[] {
+  return day.moves.flatMap((move, at) =>
+    move.withheld?.package === name
+      ? [{ place: at + 1, from: move.withheld.from, to: move.withheld.to.replace(/^version /, '') }]
+      : [],
+  );
+}
+
+/**
+ * The pins the scan's routine listing could not read of npm's registry, from its log's warning: the one sign left that
+ * a package's routine update was not looked up, as the state keeps no record of one that waits.
+ */
+export const npmUnread = (log: string): number =>
+  [...log.matchAll(/npm's registry could not be read for (\d+) pins?\b/g)].reduce((n, m) => n + Number(m[1]), 0);
+
 /** What `held` read, for the verdict. */
 export interface HeldRead {
   pick: Pick;
   scan: number;
   /** `moves.json`'s `judged`: when the scan judged. */
   judged: string;
-  /** How many moves `moves.json` lists, and how many pins its routine listing could not read. */
+  /** How many moves `moves.json` lists. */
   moves: number;
-  routineUnread?: number | undefined;
-  /** The opened state's `routine`. */
-  routine: StateRoutine[] | undefined;
+  /** How many pins the scan's log says npm's registry could not be read for (`npmUnread`); undefined, its log unread. */
+  npmUnread: number | undefined;
+  /** The sealed day's moves of the package (`packageMoves`). */
+  moved: Moved[];
+  /** Whether the baseline's lockfile holds the pin's entry; undefined where it was not read. */
+  locked: boolean | undefined;
   /** The App's pull requests on the copy since the baseline. */
   pulls: Pull[];
   watch: WatchRead | undefined;
@@ -532,10 +554,10 @@ export function watchTook(log: string, repo: string, scan: number): WatchRead | 
 }
 
 /**
- * The one line of a `held` pick. It passes only when the pick still held as the scan judged, the state has the
- * package's record from the pin with no move, and no pull request of the App's opened before the first release came
- * due carries the package, the pin watch having read the scan with a lockfile's moves its to take. It fails on a move
- * the state ties to the package, or such a pull request. Anything else is no verdict, with what was missing.
+ * The one line of a `held` pick. It passes only when the pick still held as the scan judged, the baseline's lockfile
+ * holds the pin, the sealed day has no move of the package, and no pull request of the App's opened before the first
+ * release came due carries it, the pin watch having read the scan with a lockfile's moves its to take. It fails on a
+ * move of the package in the day, or such a pull request. Anything else is no verdict, with what was missing.
  */
 export function heldVerdict(read: HeldRead): Verdict {
   const { pick, scan } = read;
@@ -553,19 +575,22 @@ export function heldVerdict(read: HeldRead): Verdict {
     return none(
       `the pick expired: ${pick.package} ${first.version} came due at ${iso(due(first))}, before scan ${scan} judged at ${read.judged}`,
     );
-  const of = (read.routine ?? []).filter((each) => each.name === pick.package);
-  const records = of.filter((each) => each.from === pick.pin.version);
-  if (!records.length) {
-    const unread = read.routineUnread ? `; its routine listing could not read ${read.routineUnread} pins` : '';
-    const others = of.length ? `: it has it from ${[...new Set(of.map((each) => each.from))].join(', ')}` : '';
+  if (read.locked !== true)
     return none(
-      `scan ${scan}'s state has no record of ${pick.package} from ${pick.pin.version}${others}${unread}: was the baseline built with the set-up?`,
+      read.locked === undefined
+        ? `the baseline's lockfile could not be read for ${pick.package}@${pick.pin.version}`
+        : `the baseline's lockfile has no ${pick.package}@${pick.pin.version}: was the baseline built with the set-up?`,
     );
-  }
-  const moved = records.find((each) => each.move !== undefined);
+  const [moved] = read.moved;
   if (moved)
     return fail(
-      `scan ${scan} lists ${pick.package} from ${pick.pin.version} to ${moved.to.replace(/^version /, '')} as move ${moved.move} of ${read.moves}, with ${first.version} ${ageText(judged - Date.parse(first.published))} old, under the ${daysText(pick.waitDays)} a routine update waits`,
+      `scan ${scan} lists ${pick.package} from ${moved.from} to ${moved.to} as move ${moved.place} of ${read.moves}, with ${first.version} ${ageText(judged - Date.parse(first.published))} old, under the ${daysText(pick.waitDays)} a routine update waits`,
+    );
+  if (read.npmUnread !== 0)
+    return none(
+      read.npmUnread === undefined
+        ? `scan ${scan}'s log could not be read, so whether npm answered it for ${pick.package} is not known`
+        : `scan ${scan} could not read npm's registry for ${read.npmUnread} pins, so no move is no wait`,
     );
   // A pull request opened once a release had come due is a later scan's, and no part of this.
   const early = read.pulls.filter((each) => Date.parse(each.opened) < due(first));
@@ -584,19 +609,10 @@ export function heldVerdict(read: HeldRead): Verdict {
     return none(
       `the pin watch is told no move of a lockfile's (\`node harness.ts batch 15\` names them), so no pull request of its shows nothing`,
     );
-  // The reason, from the state: the oldest release it records waiting, which the pick has the day of.
-  const waiting = pick.after
-    .filter((each) => records.some((record) => record.to === `version ${each.version}`))
-    .sort((a, b) => due(a) - due(b));
-  const [held] = waiting;
-  if (!held)
-    return none(
-      `scan ${scan}'s state records ${pick.package} waiting for ${records.map((each) => each.to.replace(/^version /, '')).join(', ')}, none of them a release the pick has`,
-    );
-  const more = records.length - 1;
+  const more = pick.after.length - 1;
   return {
     word: 'PASS',
-    why: `${pick.package} pinned at ${pick.pin.version}; ${held.version} was ${ageText(judged - Date.parse(held.published))} old when scan ${scan} judged, under the ${daysText(pick.waitDays)} a routine update waits: no move, the state records it waiting${more ? ` (and ${more} newer)` : ''}, and none of the ${early.length} pull requests the App opened carries it (the pin watch read scan ${read.watch.run} at ${read.watch.at})`,
+    why: `${pick.package} pinned at ${pick.pin.version}; ${first.version} was ${ageText(judged - Date.parse(first.published))} old when scan ${scan} judged, under the ${daysText(pick.waitDays)} a routine update waits${more ? ` (and ${more} newer)` : ''}: no move of it in the sealed day, and none of the ${early.length} pull requests the App opened carries it (the pin watch read scan ${read.watch.run} at ${read.watch.at})`,
   };
 }
 
@@ -615,7 +631,8 @@ export interface LockedRead {
   pick: Pick;
   scan: number;
   judged: string;
-  routine: StateRoutine[] | undefined;
+  /** The sealed day's moves of the package (`packageMoves`). */
+  moved: Moved[];
   /** How many of the state's findings name the package. */
   findings: number;
   merged: Merged[];
@@ -642,12 +659,11 @@ export function lockedVerdict(read: LockedRead): Verdict {
     return none(
       `the pick expired: ${entry} had waited ${waited} at ${iso(due)}, before scan ${scan} judged at ${read.judged}`,
     );
-  const records = (read.routine ?? []).filter((each) => each.name === pick.package);
-  const moved = records.find((each) => each.move !== undefined);
+  const [moved] = read.moved;
   if (moved || read.findings)
     return none(
       moved
-        ? `scan ${scan} lists a move of ${pick.package} to ${moved.to.replace(/^version /, '')}, so its entry is not one left as it was`
+        ? `scan ${scan} lists a move of ${pick.package} to ${moved.to}, so its entry is not one left as it was`
         : `scan ${scan} has ${read.findings} findings on ${pick.package}, so its entry is not one left as it was`,
     );
   if (!read.merged.length)
@@ -676,6 +692,17 @@ export function lockedVerdict(read: LockedRead): Verdict {
 }
 
 /** A finding of the state's, as `moved` reads it. */
+/** A finding's move in the sealed day, found by its advisory and package: its place, from 1, or none that clears it. */
+export function moveOfFinding(
+  state: { day: State['day'] },
+  finding: { advisory: StateFinding['advisory']; package: StateFinding['package'] },
+): number | undefined {
+  const at = state.day.moves.findIndex((move) =>
+    move.findings.some((each) => each.advisory === finding.advisory && each.package === finding.package),
+  );
+  return at < 0 ? undefined : at + 1;
+}
+
 export interface StagedFinding {
   advisory: string;
   package: string;
@@ -686,16 +713,11 @@ export interface StagedFinding {
   move?: number | undefined;
 }
 
-/** An entry a pull request's lockfile adds, with npm's publish time and why it may be younger than a routine update waits. */
+/** An entry a pull request's lockfile adds, with npm's publish time. */
 export interface Added {
   name: string;
   version: string;
   published?: string | undefined;
-  /**
-   * `target`: a move of the scan's lists it as its fix, so it waited that move's days. `named`: such a fix names it at
-   * an exact version, so it is let in with it (the pin step's rule).
-   */
-  let?: 'target' | 'named' | undefined;
 }
 
 /**
@@ -710,6 +732,12 @@ export interface FixPull {
   adds: Added[] | undefined;
 }
 
+/** An issue of the App's on the copy, as a Critical's verdict reads it. */
+export interface Issue {
+  number: number;
+  body: string;
+}
+
 /** What `moved` read, for the verdict. */
 export interface MovedRead {
   pick: FixPick;
@@ -719,17 +747,30 @@ export interface MovedRead {
   /** The state's findings of the staged advisories. */
   findings: StagedFinding[];
   pulls: FixPull[];
+  /** The App's issues on the copy since the baseline. */
+  issues: Issue[];
   watch: WatchRead | undefined;
 }
 
 /**
+ * What a Critical's fix inside its wait must be told by (rule 4): an issue of the App's that names the release, for a
+ * lockfile's the version its alerts name, and the day the App moves to it, the fix's publish day plus the wait.
+ */
+export const toldOf = (issues: readonly Issue[], day: string) =>
+  issues.find(
+    (each) =>
+      each.body.includes('to the version its alerts name') &&
+      each.body.includes(`**The App moves to it** from ${day}.`),
+  );
+
+/**
  * One half of a fix's line. `moves` passes when the scan rated the staged finding as staged, judged with its fix past
- * the rating's days and under a routine update's, ties a move to it at that fix, and a pull request of the App's
- * carries the package with every other entry its lockfile adds a routine update's days old by npm's time, or let in
- * as a listed move's own fix or what one names exactly. It fails on no move, on no such pull request once the watch
- * has made its pass, and on an entry added younger. `waits` passes when the scan judged with the fix under the
- * rating's days, ties no move to it, and no pull request opened before it came due carries the package; it fails on
- * a move or such a pull request. Anything else is no verdict.
+ * the days every release waits, ties a move to it at that fix, and a pull request of the App's carries the package
+ * with every entry its lockfile adds that many days old by npm's time. It fails on no move, on no such pull request
+ * once the watch has made its pass, and on an entry added younger. `waits` passes when the scan judged with the fix
+ * under those days, ties no move to it, no pull request opened before it came due carries the package, and for a
+ * Critical an issue of the App's says the day the App moves to it; it fails on a move, such a pull request, or no
+ * such issue. Anything else is no verdict.
  */
 function halfVerdict(read: MovedRead, which: 'moves' | 'waits', half: Half): Verdict {
   const { pick, scan } = read;
@@ -737,7 +778,7 @@ function halfVerdict(read: MovedRead, which: 'moves' | 'waits', half: Half): Ver
   const fail = (why: string): Verdict => ({ word: 'FAIL', why });
   const judged = Date.parse(read.judged);
   const rated = RATINGS[pick.rating].severity;
-  const a = pick.rating === 'high' ? "a High's" : "a Critical's";
+  const days = daysText(pick.waitDays);
   const published = Date.parse(half.target.published);
   const old = ageText(judged - published);
   const to = `${half.package} ${half.target.version}`;
@@ -750,7 +791,7 @@ function halfVerdict(read: MovedRead, which: 'moves' | 'waits', half: Half): Ver
     );
   if (finding.severity !== rated)
     return none(`scan ${scan} rated ${half.advisory} ${finding.severity}, where it was staged ${rated}`);
-  const fixDue = published + pick.fixDays * DAY;
+  const due = published + pick.waitDays * DAY;
   const carried = read.pulls.filter((each) => each.carries[half.package]);
   const unread = read.pulls.filter((each) => each.carries[half.package] === undefined);
   const watched = (): Verdict | undefined =>
@@ -762,40 +803,39 @@ function halfVerdict(read: MovedRead, which: 'moves' | 'waits', half: Half): Ver
           )
         : undefined;
   if (which === 'waits') {
-    if (fixDue <= judged)
+    if (due <= judged)
       return none(
-        `the pick expired: ${to} had waited its ${daysText(pick.fixDays)} at ${iso(fixDue)}, before scan ${scan} judged at ${read.judged}`,
+        `the pick expired: ${to} had waited its ${days} at ${iso(due)}, before scan ${scan} judged at ${read.judged}`,
       );
     if (finding.move !== undefined)
       return fail(
-        `scan ${scan} lists ${to} as move ${finding.move} of ${read.moves}, ${old} old, under the ${daysText(pick.fixDays)} ${a} fix waits`,
+        `scan ${scan} lists ${to} as move ${finding.move} of ${read.moves}, ${old} old, under the ${days} every release waits`,
       );
-    const early = carried.filter((each) => Date.parse(each.opened) < fixDue);
+    const early = carried.filter((each) => Date.parse(each.opened) < due);
     if (early.length)
       return fail(
-        `${early.map((each) => `#${each.number}`).join(', ')} of the App's ${early.length === 1 ? 'carries' : 'carry'} ${half.package}, opened before ${half.target.version} had waited its ${daysText(pick.fixDays)}`,
+        `${early.map((each) => `#${each.number}`).join(', ')} of the App's ${early.length === 1 ? 'carries' : 'carry'} ${half.package}, opened before ${half.target.version} had waited its ${days}`,
       );
-    const dark = unread.filter((each) => Date.parse(each.opened) < fixDue);
+    const dark = unread.filter((each) => Date.parse(each.opened) < due);
     if (dark.length)
       return none(
         `GitHub gave no diff of the lockfile in ${dark.map((each) => `#${each.number}`).join(', ')}, so whether it carries ${half.package} is not known`,
       );
-    return (
-      watched() ?? {
-        word: 'PASS',
-        why: `${to} was ${old} old when scan ${scan} judged, under the ${daysText(pick.fixDays)} ${a} fix waits: the state has its finding with no move, and no pull request of the App's carries it`,
-      }
-    );
+    const unwatched = watched();
+    if (unwatched) return unwatched;
+    const held = `${to} was ${old} old when scan ${scan} judged, under the ${days} every release waits: the state has its finding with no move, and no pull request of the App's carries it`;
+    if (pick.rating !== 'critical') return { word: 'PASS', why: held };
+    const day = iso(due).slice(0, 10);
+    const issue = toldOf(read.issues, day);
+    return issue
+      ? { word: 'PASS', why: `${held}, and #${issue.number} says the App moves to it from ${day}` }
+      : fail(
+          `${held}, but no issue of the App's names the version its alerts name and says the App moves to it from ${day}`,
+        );
   }
-  if (judged < fixDue)
-    return none(`scan ${scan} judged at ${read.judged}, before ${to} had waited its ${daysText(pick.fixDays)}`);
-  const routineDue = published + pick.waitDays * DAY;
-  if (routineDue <= judged)
-    return none(
-      `the pick expired: ${to} was ${old} old when scan ${scan} judged, past the ${daysText(pick.waitDays)} anything waits, so its lane let nothing in`,
-    );
+  if (judged < due) return none(`scan ${scan} judged at ${read.judged}, before ${to} had waited its ${days}`);
   if (finding.move === undefined)
-    return fail(`scan ${scan} lists no move of ${to}, ${old} old, past the ${daysText(pick.fixDays)} ${a} fix waits`);
+    return fail(`scan ${scan} lists no move of ${to}, ${old} old, past the ${days} every release waits`);
   if (finding.fix !== `version ${half.target.version}`)
     return none(
       `scan ${scan} lists ${half.package} to ${finding.fix?.replace(/^version /, '') ?? 'nothing'}, not ${half.target.version}, the fix staged`,
@@ -814,48 +854,37 @@ function halfVerdict(read: MovedRead, which: 'moves' | 'waits', half: Half): Ver
     );
   }
   if (!pull.adds) return none(`GitHub gave no diff of the lockfile in #${pull.number}, so what it adds is not known`);
-  const others = pull.adds.filter((each) => !(each.name === half.package && each.version === half.target.version));
-  const dark = others.filter((each) => !each.let && each.published === undefined);
+  const dark = pull.adds.filter((each) => each.published === undefined);
   if (dark.length)
     return none(
       `npm gave no publish time for ${dark.map((each) => `${each.name}@${each.version}`).join(', ')}, which #${pull.number} adds`,
     );
-  const young = others.filter((each) => !each.let && judged - Date.parse(each.published ?? '') < pick.waitDays * DAY);
+  const young = pull.adds.filter((each) => judged - Date.parse(each.published ?? '') < pick.waitDays * DAY);
   if (young.length)
     return fail(
-      `#${pull.number} adds ${young.map((each) => `${each.name}@${each.version}, ${ageText(judged - Date.parse(each.published ?? ''))} old`).join(', ')}, under the ${daysText(pick.waitDays)} everything a move brings waits`,
+      `#${pull.number} adds ${young.map((each) => `${each.name}@${each.version}, ${ageText(judged - Date.parse(each.published ?? ''))} old`).join(', ')}, under the ${days} everything a move brings waits`,
     );
-  const waited = others.filter((each) => !each.let).length;
-  const let_ = others.length - waited;
   return {
     word: 'PASS',
-    why: `${to} was ${old} old when scan ${scan} judged, past the ${daysText(pick.fixDays)} ${a} fix waits and under a routine update's ${pick.waitDays}: move ${finding.move} of ${read.moves}, and #${pull.number} carries it, ${others.length ? `the ${others.length} other entries it adds ${daysText(pick.waitDays)} old${let_ ? ` (${waited}) or other moves' own (${let_})` : ''}` : 'adding no other entry'}`,
+    why: `${to} was ${old} old when scan ${scan} judged, past the ${days} every release waits: move ${finding.move} of ${read.moves}, and #${pull.number} carries it, the ${pull.adds.length} ${pull.adds.length === 1 ? 'entry' : 'entries'} it adds ${days} old`,
   };
 }
 
-/**
- * The one line of a fix's set-up, each half with its own word. It fails where a half fails, and passes only where
- * every half the test needs passed: the half that moves, and for a High's (test 38) the half that waits too. A half
- * the day gave no release for is no verdict of the test's where it needs it.
- */
+/** The one line of a fix's set-up, each half with its own word: it fails where a half fails, and passes where both pass. */
 export function movedVerdict(read: MovedRead): Verdict {
   const { pick, scan } = read;
   if ((pick as Staged).side !== 'fix')
     return { word: 'NO VERDICT', why: `the pick staged is a ${(pick as Staged).side} one, which this does not read` };
   if (Number.isNaN(Date.parse(read.judged)))
     return { word: 'NO VERDICT', why: `scan ${scan}'s moves.json does not say when it judged` };
-  const missing: Verdict = { word: 'NO VERDICT', why: 'the day gave no release to stage it on' };
-  const moves = pick.moves ? halfVerdict(read, 'moves', pick.moves) : missing;
-  const waits = pick.waits ? halfVerdict(read, 'waits', pick.waits) : missing;
-  const needed = pick.rating === 'high' ? [moves, waits] : [moves, ...(pick.waits ? [waits] : [])];
+  const moves = halfVerdict(read, 'moves', pick.moves);
+  const waits = halfVerdict(read, 'waits', pick.waits);
   const word = [moves, waits].some((each) => each.word === 'FAIL')
     ? 'FAIL'
-    : needed.every((each) => each.word === 'PASS')
+    : [moves, waits].every((each) => each.word === 'PASS')
       ? 'PASS'
       : 'NO VERDICT';
-  const said = [`what must move, ${moves.word}: ${moves.why}`];
-  if (pick.waits || pick.rating === 'high') said.push(`what must wait, ${waits.word}: ${waits.why}`);
-  return { word, why: said.join('; ') };
+  return { word, why: `what must move, ${moves.word}: ${moves.why}; what must wait, ${waits.word}: ${waits.why}` };
 }
 
 /** The entries a lockfile's diff adds: each `name@version` key of its packages, once. */
@@ -957,7 +986,7 @@ function options(args: string[]): Options {
   const out: Options = {
     side: 'held',
     rating: 'critical',
-    waitDays: WAITS.other,
+    waitDays: WAIT_DAYS,
     runHours: 4,
     again: false,
     scanWait: 30,
@@ -998,7 +1027,7 @@ const lineOf = (pick: Staged, now: number) => (pick.side === 'fix' ? fixLine(pic
 const stands = (pick: Staged, now: number) => (pick.side === 'fix' ? now < Date.parse(pick.until) : holds(pick, now));
 /** What a pick's set-up pins: each package, the version locked and the manifest's range. */
 const pinsOf = (pick: Staged) =>
-  (pick.side === 'fix' ? [pick.moves, pick.waits].flatMap((half) => (half ? [half] : [])) : [pick]).map((each) => ({
+  (pick.side === 'fix' ? [pick.moves, pick.waits] : [pick]).map((each) => ({
     name: each.package,
     version: each.pin.version,
     range: each.range,
@@ -1009,11 +1038,9 @@ async function pickToday(o: Options) {
   const pnpmMinutes = pnpmAge(readFileSync(join(SKILL, '../../../pnpm-workspace.yaml'), 'utf8'));
   const answers = await Promise.all(CANDIDATES.map((name) => asked(name)));
   const now = Date.now();
-  const common = { waitDays: o.waitDays, runHours: o.runHours, marginHours: WAITS.slackHours, pnpmMinutes, now };
+  const common = { waitDays: o.waitDays, runHours: o.runHours, marginHours: SLACK_HOURS, pnpmMinutes, now };
   const found: { pick?: Staged | undefined; passed: string[] } =
-    o.side === 'fix'
-      ? fixOf(answers, { ...common, rating: o.rating, fixDays: WAITS[o.rating] })
-      : chosen(answers, { ...common, side: o.side });
+    o.side === 'fix' ? fixOf(answers, { ...common, rating: o.rating }) : chosen(answers, { ...common, side: o.side });
   return { ...found, now };
 }
 
@@ -1198,7 +1225,7 @@ async function stage(o: Options): Promise<number> {
   console.log(`young: ${lineOf(pick, now)}`);
   const why =
     pick.side === 'fix'
-      ? `A ${pick.rating} staged on a real young release, to wait its ${daysText(pick.fixDays)} and no more: ${[pick.moves && `${pick.moves.package} at ${pick.moves.pin.version}, fixed by ${pick.moves.target.version}, which must move`, pick.waits && `${pick.waits.package} at ${pick.waits.pin.version}, fixed by ${pick.waits.target.version}, which must wait`].filter(Boolean).join('; ')}, until ${pick.until} (young.ts)`
+      ? `A ${pick.rating} staged on two real releases, either side of the ${daysText(pick.waitDays)} every release waits: ${pick.moves.package} at ${pick.moves.pin.version}, fixed by ${pick.moves.target.version}, which must move; ${pick.waits.package} at ${pick.waits.pin.version}, fixed by ${pick.waits.target.version}, which must wait; until ${pick.until} (young.ts)`
       : pick.side === 'exact'
         ? `An entry of the lockfile younger than a move's own wait: ${pick.package} at ${pick.pin.version} alone, under ${daysText(pick.waitDays)} old until ${pick.until} (young.ts)`
         : pick.side === 'held'
@@ -1213,8 +1240,6 @@ async function stage(o: Options): Promise<number> {
   console.log(
     `young: next, the baseline’s four steps, with the pin watch told a lockfile’s moves (\`node harness.ts batch ${test}\`)`,
   );
-  if (pick.side === 'fix' && !(pick.moves && (pick.waits || pick.rating === 'critical')))
-    console.log(`young: test ${test} has no verdict on this set-up whole: ${lineOf(pick, now)}`);
   return 0;
 }
 
@@ -1335,6 +1360,15 @@ function scanOf(door: Opened, o: Options, until: string | undefined) {
   }
 }
 
+/** `npmUnread` of a scan's log, as GitHub gives it; undefined where it could not be read. */
+function npmUnreadOf(door: Opened, scan: number): number | undefined {
+  try {
+    return npmUnread(gh(['run', 'view', String(scan), '-R', door.copy, '--log']));
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The pin watch's pass on a scan. It reads a scan as the worker starts and then hourly, so where its log does not
  * name the scan yet the worker is started again, with the moves batch.env names (copies.sh's `worker 1`), and what
@@ -1402,6 +1436,16 @@ function pullsSince(door: Opened, since: string): { listed: Listed; files: Files
     }));
 }
 
+/** The App's issues on the copy since a time. */
+function issuesSince(door: Opened, since: string): Issue[] {
+  const { bot, api } = door;
+  return api<
+    { number: number; body: string | null; created_at: string; user: { login: string }; pull_request?: unknown }[]
+  >(`issues?state=all&since=${since}&per_page=100`)
+    .filter((each) => !each.pull_request && each.user.login === bot && each.created_at >= since)
+    .map((each) => ({ number: each.number, body: each.body ?? '' }));
+}
+
 function held(o: Options): number {
   const door = opened('held');
   const { say, keep, end, none } = door;
@@ -1413,11 +1457,21 @@ function held(o: Options): number {
   const read = scanOf(door, o, pick.until);
   if (typeof read === 'string') return none(read);
   const { base, scan, moves, state } = read;
-  const records = (state.routine ?? []).filter((each) => each.name === pick.package);
-  keep('routine.json', records);
+  const moved = packageMoves(state.day, pick.package);
+  keep('moved.json', moved);
   say(
-    `the state's records of ${pick.package}: ${records.map((each) => `${each.from} to ${each.to}${each.move === undefined ? ', waiting' : `, move ${each.move}`}`).join('; ') || 'none'}`,
+    `the sealed day's moves of ${pick.package}: ${moved.map((each) => `${each.from} to ${each.to}, move ${each.place}`).join('; ') || 'none'}`,
   );
+  let locked: boolean | undefined;
+  try {
+    const lockfile = gh([
+      'api',
+      '-H',
+      'Accept: application/vnd.github.raw',
+      `repos/${door.copy}/contents/pnpm-lock.yaml?ref=${base.sha}`,
+    ]);
+    locked = locks(lockfile, pick.package, pick.pin.version);
+  } catch {}
   const watch = watchOf(door, o, scan);
   let pulls: Pull[];
   try {
@@ -1439,16 +1493,20 @@ function held(o: Options): number {
       scan: scan.id,
       judged: moves.judged ?? '',
       moves: moves.moves?.length ?? 0,
-      routineUnread: moves.totals?.routineUnread,
-      routine: state.routine,
+      npmUnread: npmUnreadOf(door, scan.id),
+      moved,
+      locked,
       pulls,
       watch,
     }),
   );
 }
 
-/** A routine update's pull request, by its branch: the day's routine lockfile updates, and not a major's (harness.ts). */
-export const ROUTINE_BRANCH = /-routine-[0-9a-f]{8}$/;
+/**
+ * The pull request a routine update merges in, by its branch: its files' branch of what merges by itself, which carries
+ * them on a day the files have no fix (made.ts's `riding`), and not the `-major-` one.
+ */
+export const ROUTINE_BRANCH = /^factory\/pin\/(?!.*-major-[0-9a-f]{8}$).+-[0-9a-f]{8}$/;
 
 /** Whether a lockfile holds an entry: its key among a document's packages. */
 export const locks = (lockfile: string, name: string, version: string) =>
@@ -1493,21 +1551,12 @@ function locked(o: Options): number {
       pick,
       scan: scan.id,
       judged: moves.judged ?? '',
-      routine: state.routine,
+      moved: packageMoves(state.day, pick.package),
       findings: state.findings.filter((each) => each.package === pick.package).length,
       merged,
     }),
   );
 }
-
-/** The versions a target of the state's names (`version 1.2.3`, `versions 1.2.3 and 2.0.1`); none for another kind's. */
-export const versionsOf = (target: string) =>
-  /^versions? /.test(target)
-    ? target
-        .replace(/^versions? /, '')
-        .split(/, | and /)
-        .filter(Boolean)
-    : [];
 
 async function moved(o: Options): Promise<number> {
   const door = opened('moved');
@@ -1520,7 +1569,7 @@ async function moved(o: Options): Promise<number> {
   const read = scanOf(door, o, undefined);
   if (typeof read === 'string') return none(read);
   const { base, scan, moves, state } = read;
-  const halves = [pick.moves, pick.waits].flatMap((half) => (half ? [half] : []));
+  const halves = [pick.moves, pick.waits];
   const findings: StagedFinding[] = state.findings
     .filter((each) => halves.some((half) => half.advisory === each.advisory))
     .map((each) => ({
@@ -1529,22 +1578,15 @@ async function moved(o: Options): Promise<number> {
       installed: each.installed,
       severity: each.severity,
       fix: each.fix?.target,
-      move: each.move,
+      move: moveOfFinding(state, each),
     }));
   keep('findings.json', findings);
   say(
     `the state's staged findings: ${findings.map((each) => `${each.advisory} on ${each.package} ${each.installed}, ${each.severity}, ${each.move === undefined ? 'no move' : `move ${each.move} to ${each.fix}`}`).join('; ') || 'none'}`,
   );
   const watch = watchOf(door, o, scan);
-  // What a listed move lets in beside the seven days: its own fix, and what that release names at an exact version.
-  const targets = new Map<string, 'target' | 'named'>();
-  const fixes = state.findings.flatMap((each) =>
-    each.move !== undefined && each.fix
-      ? versionsOf(each.fix.target).map((version) => ({ name: each.package, version }))
-      : [],
-  );
-  for (const each of fixes) targets.set(`${each.name}@${each.version}`, 'target');
   const pulls: FixPull[] = [];
+  let issues: Issue[];
   try {
     const answers = new Map<string, Promise<NpmAnswer | undefined>>();
     const answer = (name: string) => {
@@ -1556,26 +1598,14 @@ async function moved(o: Options): Promise<number> {
       return once;
     };
     for (const { listed, files } of pullsSince(door, base.commit.committer.date)) {
-      const names = pick.moves && carries(files, pick.moves.package) ? addedIn(files) : [];
+      const names = carries(files, pick.moves.package) ? addedIn(files) : [];
       let adds: Added[] | undefined;
       if (names) {
-        // Each added entry's day, from npm, twenty at a time at most; and what the listed fixes name exactly.
+        // Each added entry's day, from npm.
         if (names.length > 60)
           return none(`#${listed.number}'s lockfile adds ${names.length} entries, more than this reads`);
-        for (const each of fixes) {
-          if (!names.some((one) => one.name === each.name && one.version === each.version)) continue;
-          const release = (await answer(each.name))?.versions?.[each.version];
-          for (const [name, range] of Object.entries({ ...release?.dependencies, ...release?.optionalDependencies }))
-            if (/^\d+\.\d+\.\d+[-+\w.]*$/.test(range) && !targets.has(`${name}@${range}`))
-              targets.set(`${name}@${range}`, 'named');
-        }
         adds = [];
-        for (const each of names)
-          adds.push({
-            ...each,
-            published: (await answer(each.name))?.time[each.version],
-            let: targets.get(`${each.name}@${each.version}`),
-          });
+        for (const each of names) adds.push({ ...each, published: (await answer(each.name))?.time[each.version] });
       }
       pulls.push({
         number: listed.number,
@@ -1584,9 +1614,11 @@ async function moved(o: Options): Promise<number> {
         adds,
       });
     }
+    issues = issuesSince(door, base.commit.committer.date);
   } catch (error) {
-    return none(`the copy's pull requests could not be read (${reason(error)})`);
+    return none(`the copy's pull requests and issues could not be read (${reason(error)})`);
   }
+  keep('issues.json', issues);
   keep('pulls.json', pulls);
   say(
     `the App's pull requests since the baseline: ${
@@ -1606,6 +1638,7 @@ async function moved(o: Options): Promise<number> {
       moves: moves.moves?.length ?? 0,
       findings,
       pulls,
+      issues,
       watch,
     }),
   );

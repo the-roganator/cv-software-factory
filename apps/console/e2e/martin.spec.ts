@@ -130,8 +130,8 @@ test('Martin has his way out to Claude Code on a work item’s sheet, and a visi
   page,
 }) => {
   // A visitor first: the sheet names it, links nowhere, and its tooltip says what it does when signed in.
-  await page.goto('/?motion=off&item=1335&sheet');
-  const sheet = page.getByRole('dialog', { name: /parser moves past a critical finding/ });
+  await page.goto('/?motion=off&item=1323&sheet');
+  const sheet = page.getByRole('dialog', { name: /Discount codes refuse lower case/ });
   await expect(sheet.locator('dt', { hasText: 'New session' })).toHaveCount(1);
   const fact = sheet.locator('dd', { has: page.locator('.claude-code') });
   await expect(fact).toHaveText('Claude Code');
@@ -157,7 +157,7 @@ test('Martin has his way out to Claude Code on a work item’s sheet, and a visi
   // A second passkey, on a second device: the admin service holds two at most.
   await virtualPasskey(page);
   await enrolThroughTheDoor(page, await harness.code(), 'Phone');
-  await page.goto('/?motion=off&item=1335&sheet');
+  await page.goto('/?motion=off&item=1323&sheet');
   // One of the sheet's facts, and nowhere else on the page: a hold's card has none.
   await expect(page.locator('.claude-code')).toHaveCount(1);
   await expect(sheet.locator('dt', { hasText: 'New session' })).toHaveCount(1);

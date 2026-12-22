@@ -6,8 +6,6 @@
  * - The prepare Job checks out the commit and installs it. Its pod may reach GitHub and the npm registry, so it keeps
  *   its home, its settings and pnpm's store in an empty folder of its own, and runs nothing the agent could have left
  *   on the volume (apps/runner/src/prepare.ts).
- * - On a dependency's work item, the prepare pod also writes the move's pins before the agent starts, and prints
- *   them for the line (apps/runner/src/pins.ts).
  * - The agent Job runs the agent. Its pod reaches the gateway and the line's handback, and nothing else, and has no
  *   DNS; it holds its job token, which is not a credential anywhere else. The token is in a Secret of the step's own,
  *   which the pod reads by `secretKeyRef`, so the Job's spec, and its pod's, name the Secret and never hold the token:
@@ -234,7 +232,7 @@ function job(
 export const prepareJob = (names: JobNames, step: Step, settings: JobSettings) =>
   job(names, 'prepare', settings, { RUNNER_STEP: JSON.stringify(step) });
 
-/** The pin step after a coder's step that changed a manifest: its patch, on the pins, is in the step it is given. */
+/** The pin step after a coder's step that changed a manifest: its patch is in the step it is given. */
 export const lockfileJob = (names: JobNames, step: Step, settings: JobSettings) =>
   job(names, 'lockfile', settings, { RUNNER_STEP: JSON.stringify(step) });
 

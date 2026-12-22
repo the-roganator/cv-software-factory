@@ -25,7 +25,6 @@ import type { ActionArgs, ActionName, ActionResult, ReadArgs, ReadName, ReadResu
 import type { Handback, Step } from '../../runners/steps.ts';
 import type { Draft } from '../gates.ts';
 import type { Answer, LineAgent, WorkItemState } from '../machine.ts';
-import type { GateCounts } from '../moves.ts';
 import { outsideCode, readCode } from './code.ts';
 import type { Asked, Request, Signal } from './evidence.ts';
 
@@ -70,28 +69,12 @@ export interface StepContext {
    * since its branch left main, which are this work item's own work so far and not in the step's checkout.
    */
   change?: { pullRequest: number; files: string[] } | undefined;
-  /**
-   * For a coder's step on a dependency's work item before its pull request has the move: the move the pin step writes
-   * before the agent starts, which the step's commit is made on.
-   */
-  move?: Step['move'] | undefined;
-  /**
-   * The work item's ticket, as its public view has it, but a move's title and fingerprint, from its own payload. Throws
-   * `StepFailed` when there is none.
-   */
+  /** The work item's ticket, as its public view has it. Throws `StepFailed` when there is none. */
   ticket(): Promise<PayloadOf<'ticket.opened'>>;
   /** Martin's request for the improvement, as its public views have it. Throws `StepFailed` when there is none. */
   request(): Promise<Request>;
-  /**
-   * What each sense saw of the work item, from their public views, without a report's signal (`evidence.ts`); a
-   * dependency's newest signal alone, from its payload.
-   */
+  /** What each sense saw of the work item, from their public views, without a report's signal (`evidence.ts`). */
   signals(): Promise<Signal[]>;
-  /**
-   * What the scan gates counted on a commit of the work item's pull request, before and after, as `gate.finished`
-   * recorded them from the gates' own notices: one for each check that gave counts.
-   */
-  scanCounts(commit: string): Promise<GateCounts[]>;
   /** The flags other improvements Martin asked for have named, open or closed: never this work item's own. */
   flagsTaken(): Promise<string[]>;
   /** Reads GitHub through the worker. Reading is harmless, so a step may read as it starts. */
@@ -114,12 +97,8 @@ export interface EffectsContext extends StepContext {
   leaveSignal(key: string, signal: Omit<InboxSignal, 'observedAt'>): Promise<void>;
   /** Keeps the agent's session, for its next round to resume. */
   keepSession(session: string | null): Promise<void>;
-  /**
-   * What the pin step wrote around the agent's patch, for the GitHub worker to apply with it: the move's pins before,
-   * the lockfile after. Nothing when it wrote neither. `alone` when no agent ran: the move asks for nothing but its
-   * pins (`movesAlone`), and the line makes the commit itself.
-   */
-  pinned?: { pins?: string; lockfile?: string; alone?: true } | undefined;
+  /** The lockfile the pin step wrote after the agent's patch changed a manifest, for the GitHub worker to apply on it. */
+  lockfile?: string | undefined;
   /** The line's log, for what a result does that its events do not say in full. */
   log: Pick<Logger, 'warn'>;
 }
@@ -216,13 +195,6 @@ export function defineAgent<Input extends StepInput, Result>(
                 : `The ${agent}'s result does not fit its schema (${problems.join('; ')})`,
             );
           }
-          // A move's agents say no more than its issue: an advisory the issue does not name stays out of their words.
-          const undisclosed = movesOnly(input) ? undisclosedIn(parsed.data, advisoriesNamed(context.state)) : [];
-          if (undisclosed.length) {
-            throw new StepFailed(
-              `The ${agent}'s result names ${undisclosed.slice(0, 3).join(', ')}, which the ticket's issue does not: name no advisory the issue does not list`,
-            );
-          }
           // Whatever the result has the line say on GitHub is read as it is sent, whole (`unmentioning`).
           const act: EffectsContext['act'] = (action, args) => {
             unmentioningAll(action, args);
@@ -233,79 +205,6 @@ export function defineAgent<Input extends StepInput, Result>(
       };
     },
   };
-}
-
-/** Whether a step's work item is a dependency's move, which triage fingerprints by its name and ecosystem. */
-const movesOnly = ({ asked }: StepInput) => asked.kind === 'ticket' && 'ecosystem' in asked.ticket.fingerprint;
-
-/**
- * The advisories a move's issue names: each finding `issue.opened` last recorded of it, as the line records the issue
- * each time it writes it (`WorkItemState.issueNames`), so a scan the issue has not been written for names nothing
- * yet. A routine update's names none. Where no issue is recorded (a dry run's, which GitHub never had, and a work
- * item's from before the line recorded them) they are those of the newest dependency signal's scan
- * (`WorkItemState.scanned`), which such an issue is written from: a dry run's words reach no GitHub, and are held to
- * what its issue would name there.
- */
-export const advisoriesNamed = ({ issueNames, scanned }: Pick<WorkItemState, 'issueNames' | 'scanned'>): string[] =>
-  (issueNames ?? scanned)?.findings?.map((finding) => finding.advisory) ?? [];
-
-/** One group of a GitHub advisory's id, and what may stand between the parts of an id respelt. */
-const GROUP = '[0-9A-Z]{4}';
-const BETWEEN = String.raw`[-_\s]`;
-
-/** A CVE's id, its parts joined by hyphens or respelt with spaces, underscores or nothing between them. */
-const CVE_ID = new RegExp(String.raw`(?<![A-Z0-9])CVE${BETWEEN}*\d{4}${BETWEEN}*\d{4,}(?!\d)`, 'g');
-/** A GitHub advisory's id, respelt the same ways. */
-const GHSA_ID = new RegExp(
-  `(?<![A-Z0-9])GHSA${BETWEEN}+${GROUP}${BETWEEN}+${GROUP}${BETWEEN}+${GROUP}(?![A-Z0-9])`,
-  'g',
-);
-/**
- * A distribution's or a database's own id: a prefix in capitals before a number of four digits or more and one part
- * after it (`DSA-5123-1`, `RHSA-2026:1234`, `RUSTSEC-2026-0001`, `TEMP-0000000-ABCDEF`).
- */
-const OTHER_ID = /(?<![\w-])[A-Z][A-Z0-9]+(?:-[A-Z]+)*-\d{4,}[-:][0-9A-Z]+(?:-[0-9A-Z]+)*(?![\w-])/g;
-
-/**
- * Text as an advisory's id is looked for in it: in one case and one form of each character, every kind of dash a
- * hyphen, and without the marks Markdown reads as code or emphasis or the characters that show as nothing, any of
- * which could stand inside an id and leave it readable.
- */
-const forIds = (text: string) =>
-  text
-    .normalize('NFKC')
-    .replace(/[`*~\p{Cf}]/gu, '')
-    .replace(/[\p{Pd}−]/gu, '-')
-    .toUpperCase();
-
-/**
- * The advisories a text names that its work item's issue does not: each word shaped as an advisory's id (a CVE's, a
- * GHSA's, a distribution's own) that is none of `named`, once, in capitals with hyphens between its parts. The issue
- * is where a move's advisories are disclosed, and lists eight at most: an agent's words reach GitHub and the public
- * views, so they name no advisory the issue has not.
- *
- * Best effort, and no boundary: it finds an id as it is written and as it is plainly respelt (another dash, spaces or
- * underscores between its parts, code marks inside it, another case), and nothing cleverer. An id spelt out in words,
- * split across fields or encoded is not found. What keeps an undisclosed advisory out is that no agent is told one.
- */
-export function undisclosedAdvisories(text: string, named: readonly string[]): string[] {
-  const read = forIds(text);
-  const canonical = (id: string) => id.replace(new RegExp(`${BETWEEN}+`, 'g'), '-');
-  const disclosed = new Set(named.map((id) => canonical(forIds(id))));
-  const found = [
-    ...[...read.matchAll(CVE_ID)].map(([id]) => id.replace(/^CVE[-_\s]*(\d{4})[-_\s]*/, 'CVE-$1-')),
-    // Three words of four letters after "GHSA" are a sentence ("GHSA from that scan"), not an id.
-    ...[...read.matchAll(GHSA_ID)].map(([id]) => id).filter((id) => /[\d_-]/.test(id.slice(4).trim())),
-    ...[...read.replaceAll('_', '-').matchAll(OTHER_ID)].map(([id]) => id),
-  ].map(canonical);
-  return [...new Set(found)].filter((id) => !disclosed.has(id));
-}
-
-/** The advisories an agent's result names, in any of its words, that the issue does not (`undisclosedAdvisories`). */
-function undisclosedIn(result: unknown, named: readonly string[]): string[] {
-  if (typeof result === 'string') return undisclosedAdvisories(result, named);
-  if (result === null || typeof result !== 'object') return [];
-  return [...new Set(Object.values(result).flatMap((value) => undisclosedIn(value, named)))];
 }
 
 /**
@@ -367,10 +266,6 @@ export interface StepOf {
   seed?: string | undefined;
   /** A dry run's commits on `commit`, which GitHub never had, for the step to make before it starts. */
   commits?: { message: string; patch: string }[] | undefined;
-  /** A dependency's move, for the pin step to write before the agent starts (`apps/runner/src/pins.ts`). */
-  move?: Step['move'] | undefined;
-  /** How the scan made the move, for the pin step to make it the same (`Step['made']`). */
-  made?: Step['made'] | undefined;
 }
 
 /**
@@ -379,7 +274,7 @@ export interface StepOf {
  */
 export function stepFrom(
   definition: Pick<Agent, 'agent' | 'skill' | 'maxTurns' | 'resultFiles'>,
-  { repository, commit, base, prompt, resume, seed, commits, move, made }: StepOf,
+  { repository, commit, base, prompt, resume, seed, commits }: StepOf,
 ): Step {
   return {
     agent: definition.agent,
@@ -394,8 +289,6 @@ export function stepFrom(
     ...(seed ? { seed } : {}),
     ...(commits?.length ? { commits } : {}),
     ...(resume ? { resume } : {}),
-    ...(move ? { move } : {}),
-    ...(move && made ? { made } : {}),
   };
 }
 
@@ -553,8 +446,8 @@ export const mentions = (markdown: string) => mentionsIn(markdown).length > 0;
 /**
  * Markdown with each scoped package's name outside code put in code: `@grpc/proto-loader` is how npm names a package
  * and how GitHub mentions a team, and only in code does GitHub read it as text. In Markdown that is inline code; in an
- * HTML block, where GitHub keeps a backtick as it is, HTML's own `<code>`. A move names its packages in words, so the
- * line makes the name harmless itself rather than refuse a description over it. A user's `@name` is no package's, and
+ * HTML block, where GitHub keeps a backtick as it is, HTML's own `<code>`. A change may name its packages in words, so
+ * the line makes the name harmless itself rather than refuse a description over it. A user's `@name` is no package's, and
  * stays as written, for the rule against mentions to refuse.
  */
 export function scopedNamesInCode(markdown: string): string {
@@ -656,22 +549,5 @@ export const commitTitle = titleOf('fix|test|refactor|perf', 'a Conventional Com
  */
 export const featureTitle = titleOf('feat', 'a Conventional Commit title of type feat, of 80 characters at most');
 
-/**
- * A routine update's: a chore of the dependencies, `chore(deps): …`, and no other type or scope. No advisory asked for
- * the move, so its commit claims no fix, in the app's history or its release notes.
- */
-export const updateTitle = titleOf(
-  'chore',
-  'a Conventional Commit title of type chore, of 80 characters at most',
-).refine((title) => title.startsWith('chore(deps): '), 'a routine update’s title is `chore(deps): …`');
-
-/**
- * Whether a work item is a routine update: its newest signal from the dependency sense names an outdated dependency,
- * a pin merely behind, where a vulnerable one's names what the scan found. The newest, as the pin step moves to it.
- */
-export const routineUpdate = (signals: readonly Pick<Signal, 'sense' | 'symptom'>[]): boolean =>
-  signals.findLast((signal) => signal.sense === 'dependency')?.symptom === 'outdated-dependency';
-
-/** The title a work item's pull request takes: an improvement's, a routine update's, or a fix's. */
-export const titleFor = (asked: Asked, signals: readonly Pick<Signal, 'sense' | 'symptom'>[] = []) =>
-  asked.kind === 'request' ? featureTitle : routineUpdate(signals) ? updateTitle : commitTitle;
+/** The title a work item's pull request takes: an improvement's, or a fix's. */
+export const titleFor = (asked: Asked) => (asked.kind === 'request' ? featureTitle : commitTitle);

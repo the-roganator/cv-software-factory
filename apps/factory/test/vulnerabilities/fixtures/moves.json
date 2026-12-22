@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "repository": "the-roganator/cv-software-factory",
   "judged": "2026-11-10T04:30:00Z",
   "run": "19234567890",
@@ -7,7 +7,6 @@
     "fixed": 5,
     "moves": 4,
     "lanes": {
-      "line": 0,
       "worker": 3,
       "cluster": 1,
       "issue": 0,
@@ -20,6 +19,7 @@
       "LOW": 0,
       "UNKNOWN": 0
     },
+    "routine": 0,
     "noFix": 0,
     "excepted": 0,
     "overdue": 0,
@@ -57,8 +57,7 @@
       "deadline": "2026-11-17T04:30:00Z",
       "newToday": 2,
       "lane": "cluster",
-      "lockfile": false,
-      "days": 0
+      "lockfile": false
     },
     {
       "repository": "the-roganator/cv-software-factory",
@@ -89,8 +88,7 @@
       "deadline": "2026-11-17T04:30:00Z",
       "newToday": 1,
       "lane": "worker",
-      "lockfile": false,
-      "days": 0
+      "lockfile": false
     },
     {
       "repository": "the-roganator/cv-software-factory",
@@ -121,8 +119,7 @@
       "deadline": "2026-11-17T04:30:00Z",
       "newToday": 1,
       "lane": "worker",
-      "lockfile": true,
-      "days": 0
+      "lockfile": true
     },
     {
       "repository": "the-roganator/cv-software-factory",
@@ -153,9 +150,9 @@
       "deadline": "2026-11-17T04:30:00Z",
       "newToday": 1,
       "lane": "worker",
-      "lockfile": false,
-      "days": 0
+      "lockfile": false
     }
   ],
+  "waiting": [],
   "scanned": []
 }

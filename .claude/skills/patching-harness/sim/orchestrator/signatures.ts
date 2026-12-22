@@ -11,11 +11,11 @@
 import type { Signer } from '../../../../../apps/factory/src/github/signatures.ts';
 import type { Product } from './product.ts';
 
-/** What the simulation's build knows of an image it made: whether it signed it, and from which ref. */
-export interface SignedBy {
-  /** The ref whose `build.yml` signed it (`refs/heads/main`), or undefined if nothing did. */
-  (image: string, digest: string): { repo: string; ref: string } | undefined;
-}
+/**
+ * What the simulation's build knows of an image it made: the ref whose `build.yml` signed it (`refs/heads/main`), or
+ * undefined if nothing did.
+ */
+export type SignedBy = (image: string, digest: string) => { repo: string; ref: string } | undefined;
 
 /**
  * What the simulation's build signed, as `SignedBy`: an image `build.yml` made from a push to `main` of either

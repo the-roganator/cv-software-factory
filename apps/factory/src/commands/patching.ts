@@ -2,9 +2,8 @@
  * `factory patching`: the dependency sense (apps/factory/src/patching). As it starts, and each hour after, it asks the
  * GitHub worker for both repositories' moves and the pull requests and issues that carry them, compares the images the
  * cluster's pods run with the scan's list, and appends the day as `patching.read` when it differs from the last, or
- * when the last is 12 hours old; and it sends each of the app's moves for the line to triage's inbox
- * (`patching/sends.ts`). It connects to the store as its
- * own role, `factory_patching`, which alone may append that event, and may send only its own signals.
+ * when the last is 12 hours old. It connects to the store as its own role, `factory_patching`, which alone may append
+ * that event.
  *
  *     factory patching          the sense, until stopped
  *     factory patching --once   one pass, then out: what it appended, or why not; it exits 0 for a day read, 1 for

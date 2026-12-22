@@ -13,6 +13,7 @@
  * branch move asked of the worker can put anything else on one.
  */
 import { DEPLOYS } from './deploys.ts';
+import { PIN_PREFIX } from './pin-branch.ts';
 
 /** Where every branch the line makes starts. */
 export const FACTORY_PREFIX = 'factory/';
@@ -34,7 +35,7 @@ export const ownsBranch = (branch: string): boolean =>
   DEPLOYS.some((target) => target.branch === branch);
 
 /** Where the pin watch's branches start (`pins.ts`), and where each of its commits is made before its branch moves. */
-export const PIN_PREFIX = `${FACTORY_PREFIX}pin/`;
+export { PIN_PREFIX };
 export const PIN_NEXT_PREFIX = `${FACTORY_PREFIX}pin-next/`;
 
 /** Whether a branch is one only `commitPins` writes, or the prefix of one, which no branch of anyone else's may be. */

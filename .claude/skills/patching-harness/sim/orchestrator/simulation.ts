@@ -1,24 +1,3 @@
-/**
- * The simulation a scenario builds: one object that joins the parts (the fake GitHub, the world, the runner) to what the
- * orchestrator stands in for (the build, the checks, the cluster, Dependabot) and to the factory's own workers run in
- * this process (the GitHub worker, and for the app's tests the dependency sense, triage and the line), all on one
- * virtual clock and one event loop.
- *
- * A scenario starts it from a baseline (the harness's built clones by default, or a small one of its own), at a level,
- * takes the acts its test takes on the real thing, runs the loop until what it waits for holds, and reads the run
- * through `reader`, the core's `Reader`, as the harness reads GitHub and the cluster.
- *
- * The run's store, when it has one, reads the simulation's time as `Date` does (`store-clock.ts`).
- *
- * The other parts are handed in by `parts`, which builds them from what the orchestrator gives it (the clock, the
- * loop's `track`, the workflows the runner leaves alone, the baseline): this module names none of their constructors,
- * so it stands before they are joined. Nothing the factory's code reads points it here: the simulation names the copies'
- * repositories before the first product module loads (`product.ts`), and hands every fake to a constructor. The global
- * `fetch` of this process is fenced while it runs: 127.0.0.1 is reached as it is, and every other host is the router's,
- * which answers from a fake or refuses, so nothing in this process reaches the network.
- */
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Database } from '../../../../../packages/store/test/postgres.ts';
 import { WORK } from '../../bin/paths.ts';
@@ -30,10 +9,11 @@ import { fakeDate, VirtualClock } from './clock.ts';
 import { Cluster, inventoryReader } from './cluster.ts';
 import { Dependabot, type DependabotPull } from './dependabot.ts';
 import { SimKube } from './kube.ts';
-import { type RunProcess, SimSteps } from './line.ts';
+import { SimSteps } from './line.ts';
 import { type LogLine, Logs } from './logs.ts';
 import { EventLoop, type RunResult } from './loop.ts';
-import type { OrchestratorGitHub, OrchestratorRunner, OrchestratorWorld } from './needs.ts';
+import type { BuiltImage, OrchestratorGitHub, OrchestratorRunner, OrchestratorWorld } from './needs.ts';
+import { deployRecord, pinBaseline } from './pin.ts';
 import { loadProduct, type Product, SCRATCH, WORKTREE } from './product.ts';
 import { SimPrometheus } from './prometheus.ts';
 import { SimReader } from './reader.ts';
@@ -96,11 +76,8 @@ export interface SimulationOptions {
   pinWatchOnly?: string;
   /** The GitHub worker's poll (60 s, as the cluster's). */
   pollMs?: number;
-  /**
-   * The app's workers (the sense, triage and the line), for the app's tests: they need the store, and `run`, which runs
-   * the runner's prepare process with the simulation's environment (the runner's part).
-   */
-  appWorkers?: { run: RunProcess } | undefined;
+  /** The app's workers (the sense, triage and the line), for the app's tests: they need the store. */
+  appWorkers?: boolean | undefined;
   /** The checks' verdicts: green, unless a rule says otherwise. */
   checks?: CheckRule[];
   /** The pull requests Dependabot keeps open, as the baseline has them. */
@@ -208,6 +185,30 @@ export class Simulation {
 
       const build = new Build({ github, world, loop, repos, ...(options.buildMs ? { buildMs: options.buildMs } : {}) });
       stops.push(build.start());
+      // Each copy pinned to the build of its baseline, as copies.sh's pin-images leaves it, before anything reads main:
+      // the app's first, so the factory's refusal record names the app's own unsigned image.
+      const pin = (repo: string, refusals?: Record<string, string>) => {
+        const asDeploy = repo === repos.app;
+        const pinned = pinBaseline({
+          gitDir: github.gitDir(repo),
+          repo,
+          build: (commit) => build.buildNow(repo, commit, true),
+          ...(world.amd64 ? { amd64: (digest: string) => world.amd64?.(digest) } : {}),
+          ...(world.republish
+            ? { republish: (from: string, image: BuiltImage) => world.republish?.(from, image) }
+            : {}),
+          remember: (image) => build.remember([image]),
+          ...(refusals ? { refusals } : {}),
+          asDeploy,
+        });
+        if (pinned) github.settle?.(repo);
+        // The app's, whose deploy the worker queues only when every commit it carries is a merged pull request it may
+        // (deploy-queue.ts's `judgeCommit`), is on GitHub the App's deploy pull request the gate passed as an exact pin.
+        if (pinned && asDeploy) github.recordDeploy?.(repo, deployRecord(pinned.head, pinned.built));
+        return pinned;
+      };
+      const website = pin(repos.app)?.unsigned;
+      pin(repos.factory, website ? { website_unsigned: website } : undefined);
       const cluster = new Cluster({
         github,
         loop,
@@ -286,8 +287,6 @@ export class Simulation {
           join(root, 'apps/factory/src/github/worker-client.ts')
         )) as typeof import('../../../../../apps/factory/src/github/worker-client.ts');
         prometheus = new SimPrometheus();
-        const scratch = mkdtempSync(join(tmpdir(), 'sim-steps-'));
-        stops.push(() => rmSync(scratch, { recursive: true, force: true }));
         app = startAppWorkers({
           product: appProduct,
           loop,
@@ -299,9 +298,6 @@ export class Simulation {
           // The cluster's pods, the app's Rollout and its runs, and healthy figures, for the sense and the line's release.
           cluster: { kube: new SimKube({ cluster, clock, app: repos.app }), prometheus },
           steps: new SimSteps({
-            root,
-            scratch,
-            run: options.appWorkers.run,
             jobName: appProduct.jobs.jobName,
             log: logs.logger('runners'),
           }),
@@ -386,11 +382,6 @@ export class Simulation {
   /** A merged move put back on `main`, as Martin reverting its merge (27, 34). */
   revertOnMain(repo: string, merge: string): Promise<string> {
     return this.acts.revertOnMain(repo, merge);
-  }
-
-  /** An image's move put on `main` as another change would make it (W3b). */
-  moveOnMain(repo: string, file: string, image: string, from: string, to: string): Promise<string> {
-    return this.acts.moveOnMain(repo, file, image, from, to);
   }
 
   /** The daily scan run now on a copy's `main`, as the harness dispatches it. */

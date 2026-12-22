@@ -1,0 +1,17 @@
+Fault: the GitHub worker queues the app's local deploy of the App's moves whatever the autonomy level and the line's stop, so at Supervised, or with the line stopped, it merges with nobody touching it (rule 7 as amended). W6 stages both: its deploy is queued at Supervised, before the line runs at Guarded.
+Tests: W6
+Catches: W6
+
+diff --git a/apps/factory/src/github/deploy-queue.ts b/apps/factory/src/github/deploy-queue.ts
+index 54cd17ce..83dfd29d 100644
+--- a/apps/factory/src/github/deploy-queue.ts
++++ b/apps/factory/src/github/deploy-queue.ts
+@@ -993,7 +993,7 @@ export function deployQueueWatch(deps: DeployQueueDependencies, target: DeployTa
+     // Read before anything else of the head, so a deploy that is the line's is never written again or said of here.
+     const moves = await carries?.(pull);
+     if (moves) return state.wait(pull.number, pull.head.sha, moves);
+-    await queueOne(deps, state, repo, 'deploy', pull, ['exact-pin'], attempt, level ? { level } : {});
++    await queueOne(deps, state, repo, 'deploy', pull, ['exact-pin'], attempt, {});
+   };
+ }
+ 

@@ -7,18 +7,19 @@
  * cluster's GitHub worker and dependency sense so their passes come now and not on the hour, asking Argo CD to look at
  * git now once a watched pull request has merged (a refresh, which hastens its poll and changes nothing in the
  * cluster), `./copies.sh summon-dependabot` for the tests of Dependabot's own pull requests (20, and 22 on the
- * factory copy, between its reset and the worker's start), and, for an app test,
- * telling the line which ticket it takes. Two tests stage what they stand on as the run goes: W3b puts its image's
- * move on the app copy's main before the line takes the ticket (`./copies.sh move-on-main`), and W5 leaves a report
- * through the app's widget and deletes the store's pod. An app run with 24 tells the pin watch that test's move by name (the ConfigMap
- * `scratch-pin-watch`), as the worker opens an issue only for a move it was told. Four more are a run's own: a factory
+ * factory copy, between its reset and the worker's start). W5 stages what it stands on as the run goes: it leaves a
+ * report through the app's widget and deletes the store's pod. An app run tells the pin watch its tests' moves by name
+ * (the ConfigMap `scratch-pin-watch`, `issueWatch`). Four more are a run's own: a factory
  * run's reset holds the pin watch at no move until the scan the run stands on is in, and then gives it the batch's
  * (`./copies.sh pin-watch`); a run whose pull requests the worker queues has the scratch line running, with new work
  * off (`./stop.sh running`), as a stopped line queues no move; test 25 asks for changes on its pull request, as
  * Martin's login (`gh pr review --request-changes`); and test 27 puts a merged move's pins back on the factory copy's
  * main (`./copies.sh revert-move`), scans again, and restarts the scratch GitHub worker once that scan is in, so its
- * pin watch reads it. It never approves, queues, re-runs a check, answers a hold or sets
- * a variable (a test's `variables` are read, and confirm.sh sets them). Everything else is a read.
+ * pin watch reads it. W6 stages its own (`core/deploy-held.ts`): it stops the scratch line and sets Supervised
+ * (`./stop.sh`, `./level.sh`), adds its move to the merge queue as Martin (`gh pr merge`), and then runs the line at
+ * Supervised, stops it at Guarded, and runs it at Guarded, putting the line back Guarded and running on any end. Beyond
+ * that it never approves, queues, re-runs a check, answers a hold or sets a variable (a test's `variables` are read,
+ * and confirm.sh sets them). Everything else is a read.
  *
  *     node harness.ts factory [--only 1,2,N4] [--limit 75] [--lights-out] [--no-reset] [--no-scan] [--no-kick] [--no-forge] [--once]
  *     node harness.ts only 1,2,N4       the batch.env line for a small run of those tests
@@ -49,14 +50,15 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { APP, APP_BOT, EITHER, FACTORY, TESTS, type Test, testIds } from '../core/catalogue.ts';
-import { lineFacts, ticketFacts, ticketOfScan } from '../core/line.ts';
+import { APP, APP_BOT, EITHER, FACTORY, simulationAlone, TESTS, type Test, testIds } from '../core/catalogue.ts';
+import { heldCommands, heldNext, heldTook } from '../core/deploy-held.ts';
 import { observer, type Reader } from '../core/observe.ts';
 import { readWaits, waitsSaid } from '../core/phases.ts';
 import {
   type Cluster,
   fileOf,
   inRun,
+  issueWatchNames,
   type Move,
   type Pull,
   pinWatchNames,
@@ -66,15 +68,17 @@ import {
 } from '../core/state.ts';
 import { clock, folded, type Line, printed, verdict } from '../core/verdict.ts';
 import {
+  byWorker,
   changesToAsk,
   changesWords,
   confirmMerges,
   confirms,
   dependabotNeeds,
-  dropMajorsNotFirst,
   forgedOf,
   LIMIT_MIN,
   look,
+  majorsLook,
+  majorsToHold,
   majorToFollow,
   notTogether,
   readsWorkerLog,
@@ -84,6 +88,7 @@ import {
   watchUntil,
 } from '../core/watch.ts';
 import {
+  appMainFaults,
   type Baseline,
   baselineWords,
   type DayAsk,
@@ -94,9 +99,9 @@ import {
   factoryBusy,
   forgeFault,
   freshDayStep,
+  groupGuard,
   type KeptDay,
   LOKI_PAGE,
-  lineTooEarly,
   listingScans,
   lokiPage,
   markOf,
@@ -204,13 +209,15 @@ function graphql<T = any>(repo: string, query: string, vars: Record<string, numb
  */
 
 /**
- * For an app run with a test that ends as an issue of the worker's (24): the pin watch is told that test's move by
- * name and nothing else, in the ConfigMap the worker reads as it starts, which the run's restart of the worker then
- * gives it. An issue rolls nothing, so the factory copy stays at rest; its own scan lists no move of that name. The
- * next reset writes the ConfigMap from batch.env again.
+ * For an app run: the pin watch is told the moves of its tests, those the App makes (`pinWatchNames`) and one that
+ * ends as an issue of the worker's (24), each named for the app's copy (`issueWatchNames`), and nothing else, in the
+ * ConfigMap the worker reads as it starts, which the run's restart of the worker then gives it. The next reset writes
+ * the ConfigMap from batch.env again.
  */
 function issueWatch(state: State, tests: Test[]) {
-  const names = [...new Set(tests.filter((t) => t.campaign === 'app' && t.issue).flatMap((t) => t.moves))];
+  const app = tests.filter((t) => t.campaign === 'app');
+  const issued = issueWatchNames(app);
+  const names = [...new Set([...issued, ...pinWatchNames(app)])];
   if (state.campaign !== 'app' || !names.length) return;
   const only = names.join(',');
   try {
@@ -231,6 +238,68 @@ function issueWatch(state: State, tests: Test[]) {
     } catch {}
   }
   say(state, `told the pin watch to take ${only} alone, for the worker's issue: it reads it as the run restarts it`);
+}
+
+/**
+ * Dependabot's pull request for the factory's workflows kept closed on the app copy for an app run that does not summon
+ * it (decide.ts's `groupGuard`): each open one closed as Martin, said once, a close that fails said and asked again at
+ * the next look; and once one merged since the reset, the run's deploying tests ended with no verdict. Test 20's run
+ * closes nothing of the group.
+ */
+function guardGroup(state: State, tests: readonly Test[]) {
+  if (state.campaign !== 'app') return;
+  const summoned = TESTS.find((t) => t.campaign === 'app' && t.summons)?.pr;
+  if (summoned?.by !== 'dependabot') return;
+  let pulls: any[];
+  try {
+    // The newest page alone: the group's pull request of this run is among the newest thirty.
+    pulls = JSON.parse(
+      sh('gh', ['api', `repos/${APP}/pulls?state=all&sort=created&direction=desc&per_page=30`]),
+    ) as any[];
+  } catch (error) {
+    say(
+      state,
+      `Dependabot's pull requests on the app copy were not read, again at the next look: ${String(error).slice(0, 200)}`,
+    );
+    return;
+  }
+  const guard = groupGuard(
+    tests,
+    pulls
+      .filter((p) => p.user?.login === 'dependabot[bot]')
+      .map((p) => ({ number: p.number, title: p.title, state: p.state, mergedAt: p.merged_at ?? undefined })),
+    { group: summoned.title, since: state.resetAt ?? '', closed: state.groupClosed },
+  );
+  for (const n of guard.close) {
+    try {
+      sh('gh', [
+        'pr',
+        'close',
+        String(n),
+        '-R',
+        APP,
+        '-c',
+        "Closed for the patching tests: this run's tests need the app copy's main to take only the App's moves.",
+      ]);
+      if (guard.say.includes(n))
+        say(
+          state,
+          `closed Dependabot's #${n}, the factory's workflows: the worker would queue it, and its merge is no App move`,
+        );
+      state.groupClosed = [...new Set([...(state.groupClosed ?? []), n])];
+    } catch (error) {
+      say(
+        state,
+        `Dependabot's #${n}, the factory's workflows, did not close, asked again at the next look: ${String((error as any)?.stderr || error).slice(0, 200)}`,
+      );
+    }
+  }
+  for (const [id, why] of Object.entries(guard.noVerdict)) {
+    if (state.noVerdict?.[id]) continue;
+    state.noVerdict = { ...state.noVerdict, [id]: why };
+    say(state, `no verdict for ${id}: ${why}`);
+  }
+  save(state);
 }
 
 function preflight(state: State, appJustReset: boolean) {
@@ -270,7 +339,8 @@ function preflight(state: State, appJustReset: boolean) {
   }
   // An app run's test that ends as an issue of the worker's (24): the worker's pass over the app's repository follows
   // the same setting, so the pin watch must take its move by name, which the run wrote before this (`issueWatch`).
-  // Told otherwise, the test is dropped with no verdict beside another, and alone it stops the run.
+  // Told otherwise, the test is dropped with no verdict beside another, and alone it stops the run. The ConfigMap
+  // names an app's move `<app copy>:<name>`, so the pre-flight asks for it by that name (`issueWatchNames`).
   const issued = TESTS.filter((t) => inRun(state, t) && t.campaign === 'app' && t.issue);
   if (issued.length) {
     let told = '';
@@ -279,7 +349,7 @@ function preflight(state: State, appJustReset: boolean) {
     } catch {}
     const alone = TESTS.filter((t) => inRun(state, t)).length === issued.length;
     for (const test of issued) {
-      const lacks = pinWatchLacks(told, test.moves);
+      const lacks = pinWatchLacks(told, issueWatchNames([test]));
       if (!lacks.length) continue;
       const why = `the pin watch is told ${told || 'no move'}, not ${lacks.join(', ')}, so the worker opens no issue for it`;
       if (alone) wrong.push(`test ${test.id}: ${why}`);
@@ -431,6 +501,30 @@ function preflight(state: State, appJustReset: boolean) {
     wrong.push(
       `the store is at migration ${applied}, and the baseline's newest is ${newest}: ./copies.sh store-restore`,
     );
+  // The app copy's main at its baseline, and Dependabot's pull request for the factory's workflows closed (decide.ts's
+  // `appMainFaults`): a commit past the baseline that is no App move rides in the app's next deploy, which the worker
+  // then never queues, and the run would end "not deployed" at its limit. A reset leaves both so (copies.sh).
+  if (state.campaign === 'app') {
+    const ours = TESTS.filter((t) => inRun(state, t) && !state.dropped?.[t.id]);
+    guardGroup(state, ours);
+    const summoned = TESTS.find((t) => t.campaign === 'app' && t.summons)?.pr;
+    const compare = api<any>(APP, 'compare/baseline...main');
+    const faults = appMainFaults(
+      ours,
+      {
+        past: (compare.commits ?? []).map((c: any) => ({
+          sha: c.sha as string,
+          subject: String(c.commit?.message ?? '').split('\n')[0] ?? '',
+        })),
+        behind: Number(compare.behind_by ?? 0) > 0,
+        dependabot: api<any[]>(APP, 'pulls?state=open&per_page=100')
+          .filter((p) => p.user.login === 'dependabot[bot]')
+          .map((p) => ({ number: p.number as number, title: p.title as string })),
+      },
+      summoned?.by === 'dependabot' ? summoned.title : /$^/,
+    );
+    wrong.push(...faults);
+  }
   // The app's release whole, on the copy's main: a reset takes the app back to its baseline, which is a release through
   // the full canary, and one the canary may abort (back past an ordinary fix, its journeys fail; during a store restore
   // the traffic generator is stopped, and it has too few requests). No test judges that release: the baseline is the
@@ -482,30 +576,6 @@ function preflight(state: State, appJustReset: boolean) {
 }
 function kubectl(args: string[], timeout = 120_000): string {
   return sh('kubectl', ['--context', CONTEXT, ...args], { timeout });
-}
-/** A make target of the factory copy's, which names the scratch cluster, without the real cluster's keys. */
-function make(args: string[]): string {
-  if (!/^CLUSTER := software-factory-scratch$/m.test(readFileSync(join(WORK, 'Makefile'), 'utf8')))
-    throw new Error('work/factory does not name the scratch cluster');
-  const env = { ...process.env };
-  // As copies.sh's in_copy: nothing that names the real App's key, Pushover, a private checkout or other repositories.
-  for (const key of [
-    'GITHUB_APP_PRIVATE_KEY',
-    'PUSHOVER_APP_TOKEN',
-    'PUSHOVER_USER_KEY',
-    'PRIVATE_DIR',
-    'KUBECONFIG',
-    'FACTORY_REPOSITORY',
-    'APP_REPOSITORY',
-  ])
-    delete env[key];
-  return execFileSync('make', args, {
-    cwd: WORK,
-    env,
-    encoding: 'utf8',
-    timeout: 300_000,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
 }
 /** A read of the scratch store, as rows of text. The query holds no double quote, dollar or backtick. */
 function store(query: string): string[][] {
@@ -962,9 +1032,7 @@ function lokiLogs(state: State, until: Date) {
 
 function report(state: State) {
   const t0 = state.scan1?.createdAt;
-  console.log(
-    `\nrun ${state.id}  ${state.done ? 'finished' : 'not finished'}  limit ${state.limitMin} min${state.workItem ? `  work item #${state.workItem}` : ''}`,
-  );
+  console.log(`\nrun ${state.id}  ${state.done ? 'finished' : 'not finished'}  limit ${state.limitMin} min`);
   console.log(
     `scan ${state.scan1?.id ?? '-'} at ${t0 ?? '-'} (${state.scan1?.conclusion ?? 'running'}); next scan ${state.scan2?.id ?? 'not run'}\n`,
   );
@@ -979,11 +1047,6 @@ function report(state: State) {
     return { id: test.id, mark, title: test.title, why };
   });
   for (const line of folded(lines)) console.log(printed(line));
-  if (state.line?.events.length) console.log(`\nthe work item's events: ${state.line.events.join(' ')}`);
-  if (state.line?.dequeued?.length)
-    console.log(
-      `the merge queue took it out: ${state.line.dequeued.map((d) => `${d.reason} at ${d.commit.slice(0, 7)} ${d.failed}`).join('; ')}`,
-    );
   if (state.scan0)
     console.log(
       `the first scan after the reset, with no state: ${state.scan0.id} (${state.scan0.conclusion}), ${state.scan0.moves?.length ?? 'no'} moves; the run stands on ${state.scan1?.id}, which read its state`,
@@ -996,7 +1059,6 @@ function report(state: State) {
     console.log(
       `the revert: ${state.reverted.merge.slice(0, 7)} put back at ${state.reverted.commit?.slice(0, 7) ?? 'no commit'} (${state.reverted.at ?? 'never'}); scan ${state.scan3?.id ?? 'none'} after it; the worker restarted ${state.reverted.restartedAt ?? 'never'}; the pin watch read ${state.reverted.read ? `scan ${state.reverted.read.run} at ${state.reverted.read.at}` : 'no scan since, by its log'}; watched until ${state.reverted.watchedUntil ?? 'never'}`,
     );
-  if (state.made) console.log(`the move on main: ${state.made.said} (${state.made.at})`);
   if (state.restart) {
     const r = state.restart;
     console.log(
@@ -1055,7 +1117,8 @@ function summary(pass: string | undefined) {
       pass,
       latest,
     );
-    if (test.notRun) return { id, mark: 'NOT RUN', title, why: test.notRun };
+    const alone = simulationAlone(test);
+    if (alone) return { id, mark: 'NOT RUN', title, why: `the simulation alone proves it: ${alone}` };
     if ('notRun' in from) return { id, mark: 'NOT RUN', title, why: from.notRun };
     return summaryLine(
       from.map(({ run, level, earlier }) => {
@@ -1102,7 +1165,7 @@ function listing() {
       throw new Error(
         `${repo}'s main is at ${main.slice(0, 7)}, not its baseline, ${baseline.slice(0, 7)}: the listing is read on a baseline just built, before any batch`,
       );
-    return { repo, main, tests: TESTS.filter((t) => t.repo === repo && !t.notRun && !t.staged && !t.young) };
+    return { repo, main, tests: TESTS.filter((t) => t.repo === repo && !simulationAlone(t) && !t.staged && !t.young) };
   });
   type Copy = (typeof copies)[number];
   // A copy's scan and what it lacks; with no `scan`, none of those it may read kept a `moves.json` (`listingScans`).
@@ -1384,8 +1447,7 @@ async function run(state: State) {
   const only = state.test ? tests.find((t) => t.id === state.test) : undefined;
   if (state.campaign === 'app' && !only) throw new Error(`no app test ${state.test}`);
   const repo = state.campaign === 'app' ? APP : FACTORY;
-  const reset =
-    state.campaign === 'app' ? ['reset', 'app', ...(only?.dependency ? ['--store'] : [])] : ['reset', 'factory'];
+  const reset = state.campaign === 'app' ? ['reset', 'app'] : ['reset', 'factory'];
   const has = (flag: string) => state.flags.includes(flag);
   if (!kubectl(['config', 'get-contexts', '-o', 'name']).split('\n').includes(CONTEXT))
     throw new Error(`no kube context ${CONTEXT}`);
@@ -1432,6 +1494,14 @@ async function run(state: State) {
         .join('\n')}`,
     );
 
+  // W6 holds the line stopped and at Supervised from before the reset, so the worker queues no move from any scan,
+  // and runs it only as its staging says.
+  if (only?.deployHeld && !state.deployHeld?.start) {
+    for (const [cmd, ...args] of heldCommands({ act: 'start' })) sh(cmd as string, args, { cwd: BIN });
+    state.deployHeld = { start: new Date().toISOString() };
+    say(state, 'W6: the line stopped, at Supervised, before the reset');
+    save(state);
+  }
   // Whether this process reset the app copy, so the release in flight on its main is the baseline's (preflight).
   let appJustReset = false;
   if (!state.resetAt && !has('--no-reset')) {
@@ -1478,18 +1548,6 @@ async function run(state: State) {
     state.contentSeenDaysAgo = /^\d+$/.test(backdated ?? '') ? Number(backdated) : undefined;
     appJustReset = reset.includes('app');
     save(state);
-  }
-  // An app test's ticket is restored with the store, and the line's look as it takes a ticket, or after a release,
-  // reads the app's newest scan: the first after a reset has no state and lists no image's move, so its findings are
-  // in no move and the look would close the ticket as cleared. The line therefore stays stopped from the restore
-  // until the scan the run stands on is in, when the run starts it (below); a store saved with it running is stopped.
-  if (only?.dependency && !state.scan1 && !state.startedAt) {
-    const early = lineTooEarly(
-      store("select type from events where type in ('line.started', 'line.stopped') order by seq desc limit 1")[0]?.[0],
-    );
-    if (early) {
-      say(state, `${early}: ${make(['stop-the-line', 'REASON=a patching test waits for its scan']).trim()}`);
-    }
   }
   if (!state.scan1) issueWatch(state, tests);
   if (!state.scan1) preflight(state, appJustReset);
@@ -1575,7 +1633,7 @@ async function run(state: State) {
     }
   }
   // The first scan after a reset has no state, so every image's digest and chart's version it finds is first seen
-  // that day and waits a day: it lists none of them, and where the pin has a lesser move (an image's, to a bare version
+  // that day and waits its days: it lists none of them, and where the pin has a lesser move (an image's, to a bare version
   // of what it carries) it lists that and says the content waits. Where it lacks a move the run's tests stand on, or
   // one a forgery beside them copies (`needs`), the run stands on the scan after it, which reads the state the first
   // left, its sightings put days back by the copy's own scan (staged/factory/28-…, `SCRATCH_CONTENT_SEEN_DAYS_AGO`).
@@ -1587,7 +1645,7 @@ async function run(state: State) {
     state.scan0 = state.scan1;
     say(
       state,
-      `scan ${state.scan0.id}, the first after the reset, has no state and lacks the move of ${lacking.join(', ')}: content first seen today waits a day. The run stands on the scan after it, which reads the state it left`,
+      `scan ${state.scan0.id}, the first after the reset, has no state and lacks the move of ${lacking.join(', ')}: content first seen today waits seven days. The run stands on the scan after it, which reads the state it left`,
     );
     state.scan1 = dispatchScan(state, repo);
     save(state);
@@ -1605,12 +1663,6 @@ async function run(state: State) {
       state,
       `scan ${state.scan1.id} lacks the move of ${absent.join(', ')}${said.length ? `; it warns: ${said.join(' | ')}` : ', and warns of none of them by name'}`,
     );
-  }
-  // A test of a pin's major whose scan lists a move within the major first has no major to judge: it is dropped,
-  // with why, and the run's other tests go on. The move within the major still opens and merges, as test 2's does.
-  for (const { id, why } of dropMajorsNotFirst(state, tests)) {
-    say(state, `pre-flight, no verdict for ${id}, which is dropped from this run: ${why}`);
-    save(state);
   }
   if (!state.pods0) {
     say(state, `the clock starts at scan ${state.scan1.id}, ${state.scan1.createdAt}`);
@@ -1630,8 +1682,10 @@ async function run(state: State) {
   }
   // A stopped line queues no move and no workflow pin of Dependabot's: a run whose pull requests the worker queues,
   // and which gives the line no ticket of its own, has the line running with new work off, so it takes nothing.
-  const queues = tests.some((t) => (t.repo === FACTORY && t.pr.by !== 'none') || t.queuedBy === 'app');
-  if (queues && !only?.dependency && !state.idledAt) {
+  const queues = tests.some(
+    (t) => ((t.repo === FACTORY && t.pr.by !== 'none') || t.queuedBy === 'app' || byWorker(t)) && !t.deployHeld,
+  );
+  if (queues && !state.idledAt) {
     const line = sh(join(BIN, 'stop.sh'), ['running'], { cwd: BIN }).trim().split('\n').at(-1);
     state.idledAt = new Date().toISOString();
     say(state, `the line is ${line}, with new work off: a stopped line queues no move`);
@@ -1695,93 +1749,6 @@ async function run(state: State) {
     save(state);
   }
 
-  // An app test's move is the line's. The restored line is stopped: it is parked first (a take of Just one started
-  // afresh, on a ticket then closed, takes nothing), started so triage opens the scan's tickets, and then told the
-  // test's alone.
-  if (only?.dependency && !state.startedAt) {
-    const spare = store(
-      `select o.work_item from events o where o.type = 'work-item.opened' and o.payload->>'kind' = 'defect-fix' and exists (select 1 from events t where t.work_item = o.work_item and t.type = 'ticket.opened') and not exists (select 1 from events c where c.work_item = o.work_item and c.type = 'work-item.closed') and not exists (select 1 from line l where l.work_item = o.work_item) order by o.seq limit 1`,
-    )[0]?.[0];
-    if (!spare) throw new Error('the store has no untaken defect ticket to park the line on');
-    say(state, make(['take-the-line', 'EVERY=1']).trim());
-    say(state, make(['take-the-line', `ONLY=${spare}`]).trim());
-    say(state, make(['close-work-item', `ONLY=${spare}`, 'REASON=parks the line for a patching test']).trim());
-    say(state, make(['start-the-line', 'REASON=a patching test']).trim());
-    kubectl(['-n', 'factory', 'rollout', 'restart', 'deployment/patching']);
-    // The ticket the scan's send made or joined (core/line.ts's `ticketOfScan`). With none in four minutes (an inbox
-    // that cannot be read), the open ticket for the dependency is taken as it stands.
-    for (let i = 0; !state.workItem; i++) {
-      if (i === 25)
-        say(
-          state,
-          `no new signal on a ticket for ${only.dependency} in four minutes: taking the open ticket as it stands`,
-        );
-      state.workItem = await ticketOfScan({
-        store,
-        dependency: only.dependency,
-        scan: state.scan1,
-        moves: only.moves,
-        fresh: i <= 24,
-        say: (line) => say(state, line),
-      });
-      if (state.workItem) break;
-      if (i > 120) {
-        say(state, make(['stop-the-line', 'REASON=the patching test found no ticket']).trim());
-        throw new Error(`triage opened no ticket for ${only.dependency} from this scan within 20 minutes`);
-      }
-      sleep(10_000);
-    }
-    // W3b: the move goes onto main now, as another change would have made it, before the line takes its ticket.
-    if (only.made && !state.made) {
-      const move = (state.scan1.moves ?? []).find((m) => only.moves.includes(m.name));
-      const to = /^image (\S+)$/.exec(move?.to ?? '')?.[1];
-      const file = move?.pins[0]?.file;
-      if (!move || !to || !file) {
-        say(state, make(['stop-the-line', 'REASON=the patching test has no move to put on main']).trim());
-        throw new Error(`the scan lists no image move of ${only.moves.join(', ')} to put on main`);
-      }
-      const out = sh(join(BIN, 'copies.sh'), ['move-on-main', file, move.name, move.from, to], {
-        cwd: BIN,
-        timeout: 10 * 60_000,
-      });
-      const said = out.trim().split('\n').at(-1)?.replace(/^== /, '') ?? '';
-      state.made = { at: new Date().toISOString(), said, ticket: { workItem: state.workItem, events: [] } };
-      say(state, `put the move on main: ${said}`);
-    }
-    state.startedAt = new Date().toISOString();
-    if (state.made) state.made.ticket.takenAt = state.startedAt;
-    say(state, make(['take-the-line', `ONLY=${state.workItem}`]).trim());
-    save(state);
-  }
-  // What the store says of the work item the line was given (core/line.ts's `lineFacts`). Stuck: nothing new for ten
-  // minutes, and no step running, with the line's own log saying on what.
-  const lineNow = async () => {
-    if (!state.workItem || !state.startedAt) return;
-    state.line = await lineFacts({
-      store,
-      workItem: state.workItem,
-      startedAt: state.startedAt,
-      now: Date.now(),
-      stalled: (idleS) => {
-        if (kubectl(['-n', 'runners', 'get', 'pods', '--no-headers', '--field-selector=status.phase=Running']).trim())
-          return undefined;
-        const errors = kubectl(['-n', 'factory', 'logs', 'deployment/line', '--since=10m'], 300_000)
-          .split('\n')
-          .filter((line) => /"level":(5|6)\d\b/.test(line));
-        let why = 'its log has no error';
-        try {
-          const parsed = JSON.parse(errors.at(-1) ?? '');
-          why = `${parsed.msg}: ${parsed.err?.message ?? parsed.reason ?? ''}`.slice(0, 300);
-        } catch {}
-        return `no event for ${Math.round(idleS / 60)} minutes and no step running (the line: ${why})`;
-      },
-    });
-  };
-  // A ticket that must close with no change (W3b's), once taken: its end, its hold, its failed steps and its issue.
-  const madeNow = async () => {
-    const ticket = state.made?.ticket;
-    if (ticket?.takenAt) await ticketFacts(store, async (n) => api<any>(APP, `issues/${n}`), ticket);
-  };
   // Test 25: Martin's review, asking for changes, posted as his login the first time the watch sees the move's pull
   // request, with what its required checks were doing then: one still running means no pass of the worker could have
   // queued the head before the review, as it queues only a head whose checks are all in.
@@ -1799,13 +1766,11 @@ async function run(state: State) {
   };
 
   // The watch's rules are the core's (core/watch.ts), the simulation's too: when it ends, and what it decides.
-  const deadline = watchUntil(state, tests);
   let said = '';
   let saidAt = 0;
   while (!state.watchedUntil) {
-    await lineNow();
-    await madeNow();
     await observe(state, tests);
+    guardGroup(state, tests);
     dayOr(state, mergeDay);
     askChanges();
     const lines = tests.map((t) => `${t.id}:${verdict(state, t).why.slice(0, 60)}`).join('\n    ');
@@ -1815,39 +1780,48 @@ async function run(state: State) {
       saidAt = Date.now();
     }
     const now = Date.now();
+    const deadline = watchUntil(state, tests);
     // The worker's log, for its word on why a head waits, and on a scan it cannot read.
-    const looked = look(state, tests, { now, log: readsWorkerLog(state, tests) ? workerLog(state) : '', only });
+    const log = readsWorkerLog(state, tests) ? workerLog(state) : '';
+    const looked = look(state, tests, { now, log, only });
+    // W6's next act, the core's to decide; a queue GitHub refuses is asked again at the next look.
+    const act = only ? heldNext(state, only, { now, log }) : undefined;
+    if (act) {
+      try {
+        const began = new Date().toISOString();
+        for (const [cmd, ...args] of heldCommands(act)) sh(cmd as string, args, { cwd: BIN });
+        heldTook(state, act, began);
+        say(state, `W6: ${act.act}${act.act === 'queue-move' ? ` #${act.number}, as Martin` : ''}`);
+        save(state);
+      } catch (error) {
+        say(
+          state,
+          `W6: ${act.act} did not take, asked again at the next look: ${String((error as any)?.stderr || error).slice(0, 300)}`,
+        );
+      }
+    }
     for (const { id, head } of looked.held) say(state, `${id} is held: decided at ${head.slice(0, 7)}`);
     for (const { id, why } of looked.certain) say(state, `${id} has failed, whatever comes: ${why}`);
-    const all = looked.over;
-    const stopped =
-      Boolean(state.line?.held || state.line?.closed || state.line?.stalled || state.line?.strays.length) && !all;
-    if (all || stopped || Date.now() >= deadline || has('--once')) state.watchedUntil = new Date().toISOString();
+    if (looked.over || Date.now() >= deadline || has('--once')) state.watchedUntil = new Date().toISOString();
     else sleep(Math.min(watch.probeFailed ? SLOW_POLL_MS : POLL_MS, Math.max(1_000, deadline - Date.now())));
   }
   save(state);
   // Before the confirming scan, and before test 27 restarts the worker, whose door then answers nothing for a while.
   dayOr(state, endDay);
 
-  if (state.startedAt && !state.stoppedAt) {
-    say(state, make(['stop-the-line', 'REASON=the patching test is over']).trim());
-    state.stoppedAt = new Date().toISOString();
-    save(state);
-  }
   if (!state.scan2 && !has('--once') && confirms(state, tests)) confirmingScan(state, repo, tests);
-  await lineNow();
-  await madeNow();
   await observe(state, tests, true);
   // After every other test is read for the last time, so nothing here changes what they are judged on.
   if (!has('--once')) {
     revertNow(state, repo, tests);
     majorNow(state, repo, tests);
+    await majorsNow(state, tests);
   }
   settle(state);
   state.clean = clean(state);
   // The worker the run restarted for test 27 took its log with it, and so did each sense it restarted for a day:
   // their error lines until then count as any do.
-  for (const before of [state.reverted?.before, state.senseBefore]) {
+  for (const before of [state.reverted?.before, state.senseBefore, state.majors?.before]) {
     if (!before) continue;
     state.clean.errors.push(...before.errors);
     state.clean.errorAt?.push(...before.errorAt);
@@ -1855,6 +1829,28 @@ async function run(state: State) {
   state.done = true;
   save(state);
   report(state);
+}
+
+/**
+ * A run, and for one that staged W6, the scratch line put back Guarded and running on any end, as every other run
+ * wants it: a failure mid-stage would leave it stopped, or at Supervised.
+ */
+async function heldRun(state: State) {
+  try {
+    await run(state);
+  } finally {
+    if (state.deployHeld?.start) {
+      for (const [cmd, ...args] of heldCommands({ act: 'back' })) {
+        try {
+          sh(cmd as string, args, { cwd: BIN });
+        } catch (error) {
+          console.error(
+            `W6: ${[cmd, ...args].join(' ')} failed: put the scratch line back Guarded and running by hand: ${String((error as any)?.stderr || error).slice(0, 300)}`,
+          );
+        }
+      }
+    }
+  }
 }
 
 /** A scan after the confirming one, dispatched and read into `scan3`. */
@@ -1950,6 +1946,48 @@ function readReverted(state: State, repo: string, name: string) {
 function majorNow(state: State, repo: string, tests: Test[]) {
   const first = majorToFollow(state, tests);
   if (first) laterScan(state, repo, `for the major ${first.name} is to be followed by`);
+}
+
+/**
+ * Test 4's majors: once a scan after the merges lists each (`majorsToHold`), the GitHub worker is restarted, as its pin
+ * watch reads a scan as it starts and then once in `PIN_PASS_MS`, its error lines until then kept for the look at the
+ * cluster, and the run watches until the hold of each major's pull request is decided or broken, or one that clears a Critical
+ * has merged by itself, or the bound (`majorsLook`).
+ */
+async function majorsNow(state: State, tests: Test[]) {
+  const holding = majorsToHold(state, tests);
+  if (!holding.length) return;
+  state.majors ??= {};
+  const done = state.majors;
+  if (!done.restartedAt) {
+    const now = cluster();
+    const worker = { ...now, pods: now.pods.filter((p) => p.name.startsWith('factory/github-')) };
+    const since = new Date().toISOString();
+    done.before = errorLines(state, worker, state.scan1?.createdAt ?? state.resetAt ?? since);
+    kubectl(['-n', 'factory', 'rollout', 'restart', 'deployment/github']);
+    kubectl(['-n', 'factory', 'rollout', 'status', 'deployment/github', '--timeout=300s'], 320_000);
+    done.restartedAt = since;
+    say(
+      state,
+      `the majors of ${holding.map((t) => t.id).join(', ')} are listed: restarted the GitHub worker, whose pin watch reads the scan as it starts`,
+    );
+    save(state);
+  }
+  // Only the tests whose major is watched are read again: every other was read for the last time before this.
+  for (;;) {
+    await observe(state, holding);
+    let log = '';
+    try {
+      log = kubectl(['-n', 'factory', 'logs', 'deployment/github', `--since-time=${done.restartedAt}`], 300_000);
+    } catch {}
+    const looked = majorsLook(state, tests, { now: Date.now(), log });
+    for (const { id, head } of looked.held) say(state, `${id}'s major is held: decided at ${head.slice(0, 7)}`);
+    save(state);
+    if (looked.over) break;
+    sleep(POLL_MS);
+  }
+  done.watchedUntil = new Date().toISOString();
+  save(state);
 }
 
 /**
@@ -2140,8 +2178,7 @@ const [command, ...rest] = process.argv.slice(2);
 /** `--only 1,2,N4`: the tests a small run stands for, each one the catalogue's. */
 /**
  * `app <test> --with X1a,X1b`: forgeries in the app copy that ride beside an app test's scan (or an app test that is
- * one itself), judged by the gate alone, and tests that end as an issue of the worker's (24); the line works only the
- * test's own ticket.
+ * one itself), judged by the gate alone, and tests that end as an issue of the worker's (24).
  */
 function withOf(command: string | undefined, args: string[]): string[] | undefined {
   const at = args.indexOf('--with');
@@ -2167,6 +2204,10 @@ function onlyOf(args: string[]): string[] | undefined {
     throw new Error(
       `--only takes tests of the catalogue's, comma-separated${unknown.length ? `: not ${unknown.join(', ')}` : ''}`,
     );
+  for (const test of TESTS.filter((t) => ids.includes(t.id))) {
+    const alone = simulationAlone(test);
+    if (alone) throw new Error(`Test ${test.id} is proven by the simulation alone: ${alone}`);
+  }
   return ids;
 }
 const latestRun = () =>
@@ -2194,7 +2235,7 @@ if (command === 'factory' || command === 'app') {
   };
   save(state);
   if (TESTS.some((t) => t.id === test && t.restart)) runRestart(state);
-  else await run(state);
+  else await heldRun(state);
 } else if (command === 'batch') {
   // `only`'s line written to the state folder's batch.env, in place of any there, and read back as copies.sh reads it.
   // `batch none` writes the line with no name: the pin watch takes no move, as the app's tests need of it.
@@ -2287,7 +2328,7 @@ if (command === 'factory' || command === 'app') {
   for (const test of tests)
     for (const [name, value] of Object.entries(test.variables ?? {})) console.log(`${test.repo}\t${name}\t${value}`);
 } else if (command === 'resume') {
-  await run(load(rest[0] ?? latestRun() ?? ''));
+  await heldRun(load(rest[0] ?? latestRun() ?? ''));
 } else if (command === 'report') {
   report(load(rest[0] ?? latestRun() ?? ''));
 } else if (command === 'logs') {

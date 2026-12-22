@@ -1,26 +1,13 @@
 /**
  * The scan's making of the moves no pin's line writes (github/made.ts): vulnerabilities.yml's `pins` job runs this
- * after the scan, with the scan's state key alone, from this repository's whole checkout at the workflow's commit, on a
- * checkout of the commit the scan read, in either repository.
+ * after the scan, with the scan's state key alone, on a checkout of the commit the scan read, in either repository.
  *
- *     node scripts/pins.ts <moves.json> <state.sealed> <checkout> <out>
+ *     node scripts/pins.ts <state.sealed> <checkout> <out>
  *
- * It opens the run's state for what `moves.json` withholds, as the GitHub worker does (vulnerabilities/read-moves.ts's
- * `joined`), and makes each move the pin step makes, grouped by the files it writes, a major apart and the routine
- * updates apart (`groupOf`), each group on a worktree of its
- * own at that commit, in the order of `moves.json` (scripts/derive.ts), as of the scan's time (`judged`): in the
- * factory those of the worker's lanes, which the pin watch commits; in the app those of the line's, whose pin step makes
- * them again with the digests this step was given. The review gate makes them again on main's tip, as of the same
- * time and with the same digests. What it made is sealed with the key, for this repository and run, and written to
- * `<out>`, the artifact `pins`: it names the packages a lockfile's moves withhold.
- *
- * The key and the job's token (GH_TOKEN) are read once and taken out of the environment before anything this imports
- * is evaluated (scripts/scan-key.ts), so no tool this runs has either; the token goes on the pin step's own requests of
- * GitHub's API (scripts/derive.ts). It imports no package: Node's own modules and this repository's files, each by its
- * path (scripts/imports.test.ts), so it runs from the workflow's checkout with nothing installed.
- *
- * It prints what it made by group and count alone, and a move the step refused by its place in `moves.json`: never a
- * package or the step's words, which the sealed file keeps for the worker's log.
+ * It makes each move of the day's that rides today, by group (`riding`, `groupOf`), each on a worktree of its own, in
+ * the day's order and as of the scan's time (scripts/derive.ts), for the pin watch to commit; the review gate makes
+ * them again the same way. What it made is sealed to `<out>`, the artifact `pins`, as it names what a lockfile's moves
+ * withhold; the log gives groups and counts alone. It imports no package, and holds no key a tool it runs could read.
  */
 // First, before any other import, so it is evaluated first: it takes the key and the token out of the environment.
 import './scan-key.ts';
@@ -35,35 +22,29 @@ import {
   type Made,
   type MadeGroup,
   type MadeStep,
-  madeByLine,
   madeByStep,
+  PULL_LANES,
   refusedOf,
+  riding,
   sealMade,
   stepOf,
   strays,
 } from '../apps/factory/src/github/made.ts';
 import { APP_REPOSITORY } from '../apps/factory/src/repositories.ts';
-import { joined, movesFileOf, type ReadMove } from '../apps/factory/src/vulnerabilities/read-moves.ts';
+import { movesOf, type ReadMove } from '../apps/factory/src/vulnerabilities/read-moves.ts';
 import { open, readKey, STATE_KEY } from '../apps/factory/src/vulnerabilities/state.ts';
 import { askedList, lockedVersions, type Move as PinStepMove, refusalOf } from '../apps/runner/src/pins.ts';
 import { type Derivation, deriveOn, gitIn } from './derive.ts';
 import { SCAN_KEY, SCAN_TOKEN } from './scan-key.ts';
 
-/** The lanes whose moves the pin watch commits (github/pins.ts). */
-const PULL_LANES = new Set(['worker', 'cluster']);
-
-/** Whether the pin step makes a move: in the factory one the pin watch commits, in the app one the line makes. */
-const stepMakes = (move: ReadMove, app: boolean) =>
-  app ? move.lane === 'line' && madeByLine(move) : PULL_LANES.has(move.lane) && madeByStep(move);
-
 /** The step's words for a refusal, whatever it threw: sealed as the file may hold a reason (github/made.ts's `refusedOf`). */
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** The moves to make, by group, in the order of `moves.json`. */
-export function groupsOf(moves: readonly ReadMove[], repository: string): Map<string, ReadMove[]> {
+/** The moves to make today, by group, in the day's order: as `riding` chooses, given what the step refused (`made`). */
+export function groupsOf(moves: readonly ReadMove[], made?: Pick<Made, 'groups'>): Map<string, ReadMove[]> {
   const out = new Map<string, ReadMove[]>();
-  for (const move of moves) {
-    if (!stepMakes(move, repository === APP_REPOSITORY)) continue;
+  for (const move of riding(moves, made)) {
+    if (!PULL_LANES.has(move.lane) || !madeByStep(move)) continue;
     const key = groupKey(groupOf(move));
     out.set(key, [...(out.get(key) ?? []), move]);
   }
@@ -93,7 +74,7 @@ function stepsOf(
 /**
  * Makes one group's moves on a worktree of the checkout at its commit, as of the scan's time (`asOf`), keeping each
  * digest a tag was found at. The factory's checkout is a workspace whose projects name each other; the app's is held to
- * the registry, as its line's and the gate's are.
+ * the registry, as the gate's is.
  */
 export async function makeGroup(
   checkout: string,
@@ -102,7 +83,7 @@ export async function makeGroup(
   derive: (dir: string, steps: PinStepMove[], derivation: Derivation) => Promise<Map<string, string>> = deriveOn,
   asOf?: number,
 ): Promise<MadeGroup> {
-  const { files, major, routine } = groupOf(moves[0] as ReadMove);
+  const { files, major } = groupOf(moves[0] as ReadMove);
   const dir = join(work, 'checkout');
   await gitIn(checkout)('worktree', 'add', '--quiet', '--detach', dir, 'HEAD');
   try {
@@ -157,7 +138,6 @@ export async function makeGroup(
     return {
       files,
       major,
-      ...(routine ? { routine } : {}),
       moves: made.map(({ index }) => index),
       refused: refused.sort((a, b) => a.move - b.move),
       changed: [...changed].map(([path, text]) => ({ path, text })).sort((a, b) => (a.path < b.path ? -1 : 1)),
@@ -169,10 +149,24 @@ export async function makeGroup(
   }
 }
 
+/** Every group of the day, made; then of one whose fixes the step all refused, its routine updates (rule 8). */
+export async function makeDay(moves: readonly ReadMove[], make: (group: ReadMove[]) => Promise<MadeGroup>) {
+  const made = new Map<string, MadeGroup>();
+  for (const [key, group] of groupsOf(moves)) made.set(key, await make(group));
+  for (const [key, group] of groupsOf(moves, { groups: [...made.values()] })) {
+    const before = made.get(key);
+    const left = group.filter((move) => !before?.refused.some((each) => each.move === move.index));
+    if (!before || before.moves.length || !left.length) continue;
+    const after = await make(left);
+    made.set(key, { ...after, refused: [...before.refused, ...after.refused].sort((a, b) => a.move - b.move) });
+  }
+  return [...made.values()];
+}
+
 async function main(argv: string[]) {
-  const [movesPath, statePath, checkout, out] = argv;
-  if (!movesPath || !statePath || !checkout || !out) {
-    console.error('Usage: node scripts/pins.ts <moves.json> <state.sealed> <checkout> <out>');
+  const [statePath, checkout, out] = argv;
+  if (!statePath || !checkout || !out) {
+    console.error('Usage: node scripts/pins.ts <state.sealed> <checkout> <out>');
     process.exit(2);
   }
   if (!SCAN_KEY) throw new Error(`the pins job holds no ${STATE_KEY} to read the scan's state with`);
@@ -180,23 +174,21 @@ async function main(argv: string[]) {
   const repository = process.env.GITHUB_REPOSITORY ?? '';
   const run = process.env.GITHUB_RUN_ID ?? '';
   const scanRun = { id: Number(run), event: '', conclusion: null, headSha: '', updatedAt: '', url: '' };
-  const file = movesFileOf(repository, scanRun, readFileSync(movesPath));
   const state = open(readFileSync(statePath), key, repository, run);
-  const { moves } = joined(repository, scanRun, file, state);
+  const { moves } = movesOf(scanRun, state, key);
   const commit = (await gitIn(checkout)('rev-parse', 'HEAD')).trim();
-  const groups: MadeGroup[] = [];
-  for (const each of groupsOf(moves, repository).values()) {
+  const groups = await makeDay(moves, async (each) => {
     const work = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), 'pins-'));
     try {
-      const group = await makeGroup(checkout, each, work, deriveOn, Date.parse(file.judged));
-      groups.push(group);
+      const group = await makeGroup(checkout, each, work, deriveOn, Date.parse(state.day.judged));
       console.log(
-        `${group.files.join(', ')}${group.routine ? ' (routine)' : ''}${group.major ? ' (major)' : ''}: made ${group.moves.length} of ${each.length} moves, wrote ${group.changed.length} files${group.refused.length ? `; the step refused move ${group.refused.map((r) => r.move).join(', ')} of moves.json` : ''}.`,
+        `${group.files.join(', ')}${group.major ? ' (major)' : ''}: made ${group.moves.length} of ${each.length} moves, wrote ${group.changed.length} files${group.refused.length ? `; the step refused move ${group.refused.map((r) => r.move).join(', ')} of the day` : ''}.`,
       );
+      return group;
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
-  }
+  });
   if (!groups.length) console.log('No move of the day is one the pin step makes.');
   const made: Made = { version: MADE_VERSION, repository, run, commit, groups };
   writeFileSync(out, sealMade(made, key));

@@ -6,8 +6,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { EITHER, TESTS, testIds } from '../core/catalogue.ts';
-import { judged, linesOf, readMutant } from './mutants.ts';
+import { EITHER, harnessAlone, TESTS, testIds } from '../core/catalogue.ts';
+import { judged, linesOf, readMutant, scenarioOf } from './mutants.ts';
 
 const DIR = join(import.meta.dirname, 'mutants');
 const files = readdirSync(DIR).filter((file) => file.endsWith('.patch'));
@@ -22,9 +22,10 @@ describe('the mutants', () => {
     for (const id of testIds(mutant.tests.join(','))) {
       const test = TESTS.find((t) => t.id === id);
       expect(test, `test ${id}`).toBeDefined();
-      expect(test?.proof, `test ${id} is proven in the simulation`).toBe('both');
-      expect(test?.campaign, `test ${id} is the factory's`).toBe('factory');
+      expect(test && harnessAlone(test), `test ${id} is proven in the simulation`).toBeUndefined();
     }
+    // The factory's tests in a campaign of them, or tests that share a scenario of their own (an app's, N8b and N8c).
+    expect(scenarioOf(mutant.tests), 'its tests run in one scenario').toBeDefined();
     // Each test that must fail has a line of its own in the run: one it runs, or a test of `EITHER` whose pins it runs.
     const lined = new Set([
       ...mutant.tests.flatMap((id) => testIds(id)),

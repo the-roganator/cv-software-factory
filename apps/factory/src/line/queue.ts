@@ -45,7 +45,7 @@ import {
 } from '@software-factory/store';
 import type { Sql, TransactionSql } from 'postgres';
 import { controlsInForce, type Take } from '../../../../policy/line.ts';
-import type { Handback, Step } from '../runners/steps.ts';
+import type { Handback } from '../runners/steps.ts';
 import type { Draft } from './gates.ts';
 import type { LineAgent, QueueStage } from './machine.ts';
 import { leftStage } from './metrics.ts';
@@ -61,12 +61,10 @@ export interface Pending {
   base: string;
   handback: Handback;
   /**
-   * What the pin step wrote around the agent's patch: the move's pins before it, and the lockfile after it. The
-   * line's, read from the step's prepare pods, never the agent's handback.
+   * The lockfile the pin step wrote after the agent's patch changed a manifest: the line's, read from the step's
+   * lockfile pod, never the agent's handback.
    */
-  pinned?: { pins?: string; lockfile?: string; alone?: true };
-  /** The dependency's move the pin step wrote before the step, which the coder's input names, as it did as it started. */
-  move?: Step['move'];
+  lockfile?: string;
   /** The step's `model.called`, appended with the effects' events. */
   called: Draft[];
   /** The writes begun, and what each one done gave back, by name. */
@@ -86,11 +84,6 @@ export interface QueueItem {
   failures: number;
   failure: string | null;
   issue: number | null;
-  /**
-   * The dependency signal (its seq) a move's issue was last written from, which the issue's record discloses, or
-   * could not be written again for; 0 for none.
-   */
-  issueSignal: number | null;
   session: string | null;
   effects: Pending | null;
 }
@@ -102,7 +95,6 @@ interface Row {
   failures: number;
   failure: string | null;
   issue: number | null;
-  issue_signal: string | null;
   session: string | null;
   effects: Pending | null;
 }
@@ -114,12 +106,11 @@ const item = (row: Row): QueueItem => ({
   failures: row.failures,
   failure: row.failure,
   issue: row.issue,
-  issueSignal: row.issue_signal === null ? null : Number(row.issue_signal),
   session: row.session,
   effects: row.effects,
 });
 
-const COLUMNS = ['work_item', 'stage', 'steps', 'failures', 'failure', 'issue', 'issue_signal', 'session', 'effects'];
+const COLUMNS = ['work_item', 'stage', 'steps', 'failures', 'failure', 'issue', 'session', 'effects'];
 
 /** Where a moved row was, and for how long, as the update that moved it saw it before (`was`). */
 interface Left {
@@ -145,17 +136,6 @@ const reopenedSince = (sql: Sql) =>
  * is taken back, while it is on the line again. The row says it all, so the count reads no event.
  */
 const closedAtTake = (sql: Sql | TransactionSql) => sql`(l.stage = 'ended' and l.steps = 0 and l.issue is null)`;
-
-/**
- * A ticket's severity as a rank, 3 for `broken` down to 1, from its opening (`t`) and every rating since: the worst of
- * them (`ticketSeverity`), since a rating only ever raises it.
- */
-const severityRank = (sql: Sql | TransactionSql, t: string) => sql`(
-  select max(case s when 'broken' then 3 when 'degraded' then 2 else 1 end)
-  from (select ${sql(`${t}.payload`)}->>'severity' as s
-        union all
-        select r.payload->>'severity' from events r
-        where r.work_item = ${sql(`${t}.work_item`)} and r.type = 'ticket.rated') severities)`;
 
 /** A row (`l`) under nobody's lease. */
 const unheld = (sql: Sql) => sql`(l.held_until is null or l.held_until < clock_timestamp())`;
@@ -255,7 +235,7 @@ export class Queue {
           and not exists (select 1 from line l where l.work_item = t.work_item)
         order by ${only ? tx`array_position(${only as string[]}::text[], t.work_item),` : tx``}
                  case t.type when 'ticket.opened' then 0 else 1 end,
-                 ${severityRank(tx, 't')} desc, t.seq
+                 case t.payload->>'severity' when 'broken' then 3 when 'degraded' then 2 else 1 end desc, t.seq
         limit 1
         returning work_item`;
       return taken?.work_item;
@@ -287,7 +267,7 @@ export class Queue {
     const rows = await sql<Left[]>`
       with was as (select work_item, stage, moved_at from line where work_item = ${workItem} for update)
       update line l set stage = 'plan', moved_at = clock_timestamp(), failures = 0, failure = null, effects = null,
-                        session = null, ${forgetIssue ? sql`issue = null, issue_signal = null,` : sql``}
+                        session = null, ${forgetIssue ? sql`issue = null,` : sql``}
                         reopened = (select max(r.seq) from events r
                                     where r.work_item = l.work_item and r.type = 'work-item.reopened')
       from was
@@ -444,9 +424,9 @@ export class Queue {
       where work_item = ${workItem} and effects is not null`;
   }
 
-  /** Names the work item's issue, and for a move the dependency signal (its seq) the issue was written from. */
-  async setIssue(workItem: string, issue: number, signal: number | null = null): Promise<void> {
-    await this.#sql`update line set issue = ${issue}, issue_signal = ${signal} where work_item = ${workItem}`;
+  /** Names the work item's issue. */
+  async setIssue(workItem: string, issue: number): Promise<void> {
+    await this.#sql`update line set issue = ${issue} where work_item = ${workItem}`;
   }
 
   async setSession(workItem: string, session: string | null): Promise<void> {

@@ -89,7 +89,7 @@ test('the stations take their states as the events arrive, and keep still when m
     ['build', 'working', 'needs-you'],
     ['gates', 'blocked', null],
     ['review', 'blocked', null],
-    // The canary runs; #1321's deploy is not Martin's yet, its checks running.
+    // The canary runs.
     ['release', 'working', null],
     // #1294's flag waits for Martin to widen it.
     ['verify', 'blocked', null],
@@ -243,7 +243,7 @@ test('events from a newer factory are left out, with a note', async ({ page, req
   });
   await page.goto(consoleUrl());
   await expect(page.getByText('One event was written by a newer version of the factory')).toBeVisible();
-  await expect(page.locator('.transport .count')).toHaveText('29 of 29');
+  await expect(page.locator('.transport .count')).toHaveText('26 of 26');
   // The stream carries on after the event left out, so it is never sent, or counted, twice.
   await expect.poll(() => after).toBe(String(last.seq + 1));
 });

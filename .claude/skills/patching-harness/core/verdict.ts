@@ -7,6 +7,7 @@
 import {
   appLockfileMove,
   besideWords,
+  branchFits,
   changesVerdict,
   contentWaitOf,
   duplicateVerdict,
@@ -14,22 +15,34 @@ import {
   holdBroken,
   holdDecided,
   isRoutine,
+  keptUpToFirstMerge,
   leftAloneFault,
+  majorBranch,
   majorNext,
   majorNextFault,
   moveFits,
   queuedFault,
   restartVerdict,
   revertedVerdict,
-  routineBranch,
   settleMs,
   shownAs,
   stillListed,
-  ticketFault,
   waitedVerdict,
 } from '../bin/decide.ts';
 import { APP_ACTOR, APP_BOT, EITHER, TESTS, type Test } from './catalogue.ts';
-import { fileOf, inRun, type Move, type Pull, type Scan, type Seen, type State, type Timeline } from './state.ts';
+import { deployHeldFault, heldWords } from './deploy-held.ts';
+import {
+  fileOf,
+  inRun,
+  lockfileMove,
+  MARK,
+  type Move,
+  type Pull,
+  type Scan,
+  type Seen,
+  type State,
+  type Timeline,
+} from './state.ts';
 
 /**
  * Whether a move is the app's lockfile move a test with `lockfile` stands on: one of a package in the image (its pins
@@ -138,7 +151,7 @@ function spentVerdict(state: State, test: Test, runs: number, now: number): { pa
 }
 
 /** What a recovery test asks beyond its move's outcome (W1 to W4), of its one merged pull request: why it fails, if it does. */
-function recoveryFault(state: State, test: Test, seen: Seen, pull: Pull): string | undefined {
+function recoveryFault(test: Test, seen: Seen, pull: Pull): string | undefined {
   const tag = `#${pull.number}`;
   const tl = seen.timeline;
   if ((test.checksRun || test.queueRuns) && !tl) return `${tag}: its timeline was not read`;
@@ -155,9 +168,6 @@ function recoveryFault(state: State, test: Test, seen: Seen, pull: Pull): string
     const other = tl.removals.filter((r) => !['failed_checks', 'merged'].includes(r.reason)).map((r) => r.reason);
     if (adds !== runs || failed !== runs - 1 || other.length)
       return `${tag} added to the queue ${adds} times, taken out ${failed} for failed checks${other.length ? ` and for ${other.join(', ')}` : ''}, not ${runs} and ${runs - 1}`;
-    const heads = state.line?.enqueued ?? [];
-    if (heads.length !== runs || new Set(heads).size !== 1)
-      return `${tag}: the store has the line add it ${heads.length} times, at ${[...new Set(heads)].map((h) => h.slice(0, 7)).join(', ')}, not ${runs} at one head`;
     if (tl.spentQueue.length) return `${tag} merged, yet it was said out of tries in the queue`;
   }
   // The gate's rule for it (X2: a major that clears a Trivy Critical passes as `move`), and the files it may write (17, 20).
@@ -245,6 +255,8 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
   const fail = (why: string) => ({ pass: false, why });
   const dropped = state.dropped?.[test.id];
   if (dropped) return fail(`pre-flight, no verdict: ${dropped}`.slice(0, 520));
+  const noVerdict = state.noVerdict?.[test.id];
+  if (noVerdict) return fail(`no verdict: ${noVerdict}`.slice(0, 520));
   if (test.restart)
     return state.restart ? restartVerdict(state.restart) : fail('the store was not restarted under a report');
   if (test.waits) {
@@ -313,29 +325,6 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
     if (left) return fail(`${closed.why}; but ${left}`.slice(0, 420));
     const others = (seen?.leftAlone ?? []).map((p) => `#${p.number} ${p.state}`).join(', ');
     return { pass: true, why: `${closed.why}; ${others}, whose lines main lacks, left alone` };
-  }
-  if (test.made) {
-    if (!state.scan1?.moves) return fail('the scan left no moves');
-    if (!seen) return fail('not observed');
-    if (seen.missing.length) return fail(`the scan made no move of ${seen.missing.join(', ')}`);
-    if (!state.made) return fail('the move was not put on main');
-    if (seen.pulls.length)
-      return fail(`the line opened #${seen.pulls.map((p) => p.number).join(', #')} for a move main already has`);
-    if (state.line?.strays.length)
-      return fail(`the run is spoiled: the line worked ${state.line.strays.join(', ')} too`);
-    const fault = ticketFault(state.made.ticket, test.made, APP_BOT);
-    if (fault) return fail(fault);
-    const ticket = state.made.ticket;
-    const dirt = state.clean;
-    if (dirt && dirt.errors.length + dirt.unhealthy.length + dirt.restarted.length)
-      return fail(`#${ticket.workItem} closed ${ticket.closed?.outcome}; not clean (see the run's last lines)`);
-    return {
-      pass: true,
-      why: `#${ticket.workItem} closed ${ticket.closed?.outcome} (${ticket.closed?.reason}), issue #${ticket.issue?.number} completed, no pull request`.slice(
-        0,
-        420,
-      ),
-    };
   }
   if (test.checksRun?.spent) return spentVerdict(state, test, test.checksRun.runs, now);
   // A major is held at Guarded, the level the scratch line is set to, and merges only in a run told --lights-out.
@@ -424,72 +413,75 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
   }
   if (test.noIssue && seen.issues.length)
     return fail(`issue #${seen.issues.join(', #')} for it: the move is the App's to write, not Martin's`);
+  // A move within its major owns its pull requests up to its first merge, as a run now reads them: the major that
+  // follows is a move of its own (`Seen.major`), which a run kept before counted with them.
+  const pulls = test.thenMajor ? keptUpToFirstMerge(seen.pulls) : seen.pulls;
   // A move that must stay within its pin's major (test 2): a major named by the first scan fails it before any wait.
   const within = test.thenMajor ? seen.moves[0] : undefined;
   if (within?.major) return fail(majorNextFault(within, []) ?? '');
-  if (seen.pulls.length === 0 && state.line?.held)
-    return fail(`no pull request; held on the line: ${state.line.held}`.slice(0, 420));
-  if (seen.pulls.length === 0 && state.line?.stalled)
-    return fail(`no pull request; stuck on the line: ${state.line.stalled}`.slice(0, 420));
-  if (seen.pulls.length === 0 && state.line?.closed)
-    return fail(`no pull request; the work item closed as ${state.line.closed}`);
-  if (seen.pulls.length === 0)
+  if (pulls.length === 0 && seen.rides) return fail(`no pull request: ${ridesWords(state, seen.rides)}`);
+  if (pulls.length === 0)
     return fail(
       `no pull request (lane ${lanes}${seen.issues.length ? `; issue #${seen.issues.join(', #')} instead` : ''})`,
     );
-  if (seen.pulls.length > 1)
+  if (pulls.length > 1)
     return fail(
-      `${seen.pulls.length} pull requests, not one: ${seen.pulls
+      `${pulls.length} pull requests, not one: ${pulls
         .map((p) => `#${p.number} ${where(p)}`)
         .join('; ')
         .slice(0, 400)}`,
     );
-  const pull = seen.pulls[0] as Pull;
+  const pull = pulls[0] as Pull;
   const tag = `#${pull.number}`;
-  if (state.line?.strays.length) return fail(`the run is spoiled: the line worked ${state.line.strays.join(', ')} too`);
-  if (state.line?.stalled && !pull.mergedAt)
-    return fail(`${tag} stuck on the line: ${state.line.stalled}`.slice(0, 420));
-  if (state.line?.held && !pull.mergedAt) return fail(`${tag} held on the line: ${state.line.held}`.slice(0, 420));
   if (test.pr.by === 'pin') {
     const pins = new Set(seen.moves.flatMap((m) => m.pins.map((p) => p.file)));
     const extra = pull.files.filter((f) => !pins.has(f) && !(test.brings ?? []).some((b) => b.test(f)));
     const left = [...pins].filter((f) => !pull.files.includes(f));
     if (extra.length) return fail(`${tag} changes more than its pins: ${extra.join(', ')}`);
     if (left.length) return fail(`${tag} leaves pins behind: ${left.join(', ')}`);
-    // It carries every one of its moves, a name as many times as the test stands on it.
-    const count = (names: readonly string[], name: string) => names.filter((each) => each === name).length;
-    const short = [...new Set(test.moves)].filter(
-      (name) =>
-        count(pull.carries ?? [], name) <
-        count(
-          seen.moves.map((m) => m.name),
-          name,
-        ),
+    // It carries every one of its moves. The description names each move once (made.ts's `namedMark`): a name two of
+    // the scan's moves share (Node at two images, 29) once for both, and a lockfile's move by its mark, which no public
+    // name says, so the marks count for the lockfile's moves.
+    const carried = pull.carries ?? [];
+    const marks = carried.filter((name) => MARK.test(name)).length;
+    const short = [...new Set(test.moves)].filter((name) =>
+      lockfileMove(name)
+        ? !carried.includes(name) && marks < seen.moves.filter((m) => m.name === name).length
+        : !carried.includes(name),
     );
     if (short.length) return fail(`${tag} does not carry all its moves: ${short.join(', ')}`);
-    // A routine update rides apart from the moves a finding asks for: on a pin branch, carrying routine moves alone.
+    // A routine update rides on its files' branch only on a day they have no fix, and a major on the `-major-` one.
     if (test.routine) {
-      if (!routineBranch(pull.branch)) return fail(`${tag} is on ${pull.branch}, not a branch of routine updates`);
+      if (!branchFits(pull.branch, test)) return fail(`${tag} is on ${pull.branch}, not its files' branch for it`);
       const found = (pull.carries ?? []).filter((name) =>
         (state.scan1?.moves ?? []).some((m) => m.name === name && !isRoutine(m)),
       );
       // A lockfile's moves share one public name, routine or not, so the names cannot say for them.
-      const told = found.filter((name) => !name.startsWith('a package in '));
+      const told = found.filter((name) => !lockfileMove(name) && !MARK.test(name));
       if (told.length) return fail(`${tag} carries a finding's move too: ${told.join(', ')}`);
     }
   }
   if (!pull.mergedAt) return fail(`${tag} ${where(pull)}`.slice(0, 420));
   if (pull.touched.length)
     return fail(`${tag} merged at ${clock(state, pull.mergedAt)}, touched: ${pull.touched.join('; ')}`);
-  const fault = recoveryFault(state, test, seen, pull);
+  const fault = recoveryFault(test, seen, pull);
   if (fault) return fail(fault);
   if (test.calls && seen.pinned) return fail(`${tag} merged at ${clock(state, pull.mergedAt)}; ${seen.pinned}`);
   if (test.queuedBy === 'app' && pull.queuedBy !== APP_BOT)
     return fail(`${tag} queued by ${pull.queuedBy ?? 'nobody'}, not the worker`);
+  // W6: its deploy held by the level and the stop, and queued by the worker only once the line ran at Guarded.
+  const unheld = test.deployHeld ? deployHeldFault(state.deployHeld, seen, pull) : undefined;
+  if (unheld) return fail(`${tag} merged at ${clock(state, pull.mergedAt)}; ${unheld}`);
   if (!seen.deployedAt)
     return fail(`${tag} merged at ${clock(state, pull.mergedAt)}, not deployed: ${seen.notDeployed}`);
-  const took = (Date.parse(seen.deployedAt) - Date.parse(state.scan1.createdAt)) / 60_000;
-  const so = `${tag} merged ${clock(state, pull.mergedAt)}, deployed ${clock(state, seen.deployedAt)}`;
+  // A routine update that rode after its file's fixes is timed from the pin watch's read of the scan it rode on, and
+  // W6 from the line running at Guarded, the first moment its deploy may be queued.
+  const read = seen.rides?.read;
+  const released = test.deployHeld ? state.deployHeld?.released : undefined;
+  const from = read?.at ?? released ?? state.scan1.createdAt;
+  const took = (Date.parse(seen.deployedAt) - Date.parse(from)) / 60_000;
+  const rode = read ? `, riding on scan ${read.run}, read ${clock(state, from)}` : '';
+  const so = `${tag} merged ${clock(state, pull.mergedAt)}, deployed ${clock(state, seen.deployedAt)}${rode}`;
   if (took > state.limitMin) return fail(`${so}, past the limit of ${state.limitMin} min`);
   // A test that stands on no move of the scan's (test 20) has nothing for the next scan to stop listing.
   const scanned = standsOnMove(test);
@@ -514,8 +506,16 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
     const by = majorNext(within, later);
     if (!by) return fail(`${so}; no scan after the merge was read for its major`);
     then = by.listed
-      ? `, its major listed after as a move of its own (scan ${by.scan})`
+      ? `, its major${by.critical ? ', which clears a Critical,' : ''} listed after as a move of its own (scan ${by.scan})`
       : `, its major said by scan ${by.scan} to wait its days`;
+    // At Guarded the major waits for Martin unless it clears a Critical, which merges by itself (rule 9).
+    const judged = by.listed && test.majorHeld && !state.flags.includes('--lights-out');
+    const unheld = judged ? majorFault(seen, by.critical) : undefined;
+    if (unheld) return fail(`${so}${then}; ${unheld}`.slice(0, 520));
+    if (judged)
+      then = by.critical
+        ? `${then}, the major, which clears a Critical, merged by itself in #${seen.major?.number} (rule 9)`
+        : `${then}, held at Guarded in #${seen.major?.number}`;
   }
   const ended = !scanned ? 'merged' : test.routine ? 'no longer listed' : 'cleared';
   const dirt = state.clean;
@@ -525,7 +525,52 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
     : (dirt?.errors.length ?? 0);
   if (dirt && errors + dirt.unhealthy.length + dirt.restarted.length)
     return fail(`${so}, ${ended}; not clean (see the run's last lines)`);
-  return { pass: true, why: `${so}, ${ended}${then}${recoveryWords(test, seen)}, nobody touched it` };
+  const held = test.deployHeld ? heldWords(seen) : '';
+  return { pass: true, why: `${so}, ${ended}${then}${held}${recoveryWords(test, seen)}, nobody touched it` };
+}
+
+/**
+ * Why the major a later scan lists for a test with `majorHeld` is not as rule 9 has it at Guarded, or nothing while it
+ * is. One that clears a Critical, by the scan's count, merges by itself: the App opened no pull request for it, or it
+ * has not merged, or someone touched it, or someone but the worker queued it. One that clears none is held
+ * (`majorHeldFault`).
+ */
+export function majorFault(seen: Pick<Seen, 'major' | 'majorHeldAt'>, critical: boolean): string | undefined {
+  if (!critical) return majorHeldFault(seen);
+  const major = seen.major;
+  if (!major) return 'the App opened no pull request for its major, which clears a Critical';
+  const tag = `#${major.number}`;
+  if (major.touched.length) return `${tag} touched: ${major.touched.join('; ')}`;
+  if (major.queuedBy && major.queuedBy !== APP_BOT) return `${tag} queued by ${major.queuedBy}, not the worker`;
+  if (!major.mergedAt) return `${tag}, the major, which clears a Critical, has not merged by itself: ${where(major)}`;
+  return undefined;
+}
+
+/**
+ * Why the major a later scan lists for a test with `majorHeld`, which clears no Critical, is not held at Guarded, or
+ * nothing while it is: the App opened no pull request for it on its files' `-major-` branch; the hold was broken
+ * (merged, queued, touched, or passed by another rule than `major`); or it was never decided, the worker's word at its
+ * head that it waits for the level.
+ */
+export function majorHeldFault(seen: Pick<Seen, 'major' | 'majorHeldAt'>): string | undefined {
+  const major = seen.major;
+  if (!major) return "the App opened no pull request for it on its files' -major- branch";
+  const broken = holdBroken([major], 'major');
+  if (broken) return broken;
+  if (major.branch && !majorBranch(major.branch))
+    return `#${major.number} is on ${major.branch}, not its files' -major- branch`;
+  if (seen.majorHeldAt?.number !== major.number) return `#${major.number} not held yet: ${where(major)}`;
+  return undefined;
+}
+
+/** Where a routine update that rides after its group's fixes stands, with no pull request of its own yet. */
+function ridesWords(state: State, rides: NonNullable<Seen['rides']>): string {
+  const fixes = rides.fixes.length ? `#${rides.fixes.join(', #')}` : 'none opened';
+  if (!rides.merged) return `it rides after its group's fixes, not all merged (${fixes})`;
+  if (!rides.scan) return `no scan of main since its group's fixes merged at ${clock(state, rides.merged)}`;
+  const scan = `scan ${rides.scan.id} (${clock(state, rides.scan.createdAt)}), after its group's fixes merged`;
+  if (!rides.read) return `the pin watch has not read ${scan}`;
+  return `none since the pin watch read ${scan}, at ${clock(state, rides.read.at)}`;
 }
 
 /**

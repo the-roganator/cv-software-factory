@@ -47,7 +47,7 @@ export const READ_STALE_HOURS = 26;
 export const SCAN_MAX_AGE_HOURS = 36;
 
 /** What Martin does about a row that waits on him, in the order the sheet groups them. */
-export const PATCH_GROUPS = ['approve', 'bench', 'held', 'stuck', 'hand', 'martin'] as const;
+export const PATCH_GROUPS = ['approve', 'held', 'stuck', 'hand', 'martin'] as const;
 export type PatchGroup = (typeof PATCH_GROUPS)[number];
 
 /**
@@ -59,7 +59,6 @@ export type WaitWhy =
   | 'level'
   | 'held'
   | 'martin'
-  | 'bench'
   | 'reverted'
   | 'with-reverted'
   | 'changes-requested'
@@ -86,7 +85,6 @@ export const GROUP_OF: Record<WaitWhy, PatchGroup> = {
   level: 'approve',
   held: 'approve',
   martin: 'approve',
-  bench: 'bench',
   reverted: 'held',
   'with-reverted': 'held',
   'changes-requested': 'held',
@@ -114,9 +112,8 @@ export const GROUP_OF: Record<WaitWhy, PatchGroup> = {
 /**
  * Where a row stands. It waits on Martin, for a reason; or it moves by itself: its pull request opened and not judged
  * yet, its checks running, in the merge queue, its fix waiting its day, refused by the scan's pin step for a reason a
- * later scan ends (`later`), nothing to move to, or no pull request yet,
- * which its lane says (and, for the line's, its work item's stage); `stopped` when it would queue but the line is
- * stopped. Or it is done: the pull request that carried it merged since its scan judged it.
+ * later scan ends (`later`), nothing to move to, or no pull request yet, which its lane says; `stopped` when it would
+ * queue but the line is stopped. Or it is done: the pull request that carried it merged since its scan judged it.
  */
 export type Standing =
   | { place: 'waits'; why: WaitWhy; pull: Pull | undefined }
@@ -240,7 +237,6 @@ export function standingOf(repository: Repository, move: ScanMove): Standing {
       return waits('issue');
     case 'none':
       return unbuilt(move) ? waits('none') : moves('none');
-    case 'line':
     case 'worker':
       return moves('lane');
   }

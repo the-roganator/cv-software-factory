@@ -1,0 +1,298 @@
+# Test 15, whose routine update rides with the day's others and needs their checks green: release-please at 17.12.1 (published 14 December 2026) in the factory's manifest and lockfile, by `pnpm update` under a seven-day age with the entries it dropped beside it put back (semver 7.5.1, which 09 stages, and minimatch 11.0.3 with its @isaacs/nonrecursive-glob-match 1.0.3), and the css-select>css-what override taken out, as scripts/overrides.test.ts asks now that css-select 7.0.0 reaches css-what 8.1.0 by itself. Until the real main takes this by hand, the copy has it, so the day's routine updates pass their checks and 15 has a pull request to judge; once main has it, this stops applying and goes.
+diff --git a/apps/factory/package.json b/apps/factory/package.json
+index 0c42129d..db2fb91d 100644
+--- a/apps/factory/package.json
++++ b/apps/factory/package.json
+@@ -42,7 +42,7 @@
+     "playwright": "^1.65.0",
+     "pngjs": "^7.0.0",
+     "postgres": "^4.1.1",
+-    "release-please": "^17.11.2",
++    "release-please": "^17.12.1",
+     "yaml": "^2.9.1",
+     "zod": "^4.6.7"
+   },
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index 5d4b566d..373adbb7 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -183,7 +183,6 @@ settings:
+ 
+ overrides:
+   '@google-automations/git-file-utils>minimatch@<11.0.1': ^11.0.1
+-  css-select>css-what@<8.1.0: ^8.1.0
+ 
+ importers:
+ 
+@@ -374,8 +373,8 @@ importers:
+         specifier: ^4.1.1
+         version: 4.1.1
+       release-please:
+-        specifier: ^17.11.2
+-        version: 17.11.2(supports-color@7.2.0)
++        specifier: ^17.12.1
++        version: 17.12.1(supports-color@7.2.0)
+       yaml:
+         specifier: ^2.9.1
+         version: 2.9.1
+@@ -1577,8 +1576,9 @@ packages:
+     resolution: {integrity: sha512-Ifk1KcLrxaGt1occQagQNFNNOqRt1LFuehEnHHzB8Z6cRgIxRU1TBaiIsUiCdA+gy5PL7Y1IX31DNKkRmxtXjQ==}
+     engines: {node: '>=18'}
+ 
+-  boolbase@1.0.0:
+-    resolution: {integrity: sha512-JZOSA7Mo9sNGB8+UjSgzdLtokWAky1zbztM3WRLCbZ70/3cTANmQmOdR7y2g+J0e2WXywy1yS468tY+IruqEww==}
++  boolbase@2.0.0:
++    resolution: {integrity: sha512-DkVaaQHymRhpYEYo9x1oo7Q7B0Y6KJUsjm3c9eTyFDby4MHLBTwZ6ZDWBel5zrYxj1WsZgC5oLpiz+93MluXeA==}
++    engines: {node: '>=20.19.0'}
+ 
+   brace-expansion@5.0.12:
+     resolution: {integrity: sha512-YovQ3rzhaLMIrDjNDMkNS01tea93qhEhG5xy8f6+R0l+dw3Ki+5sCoIoI942iuLZTHWogWktgwVDhU09iNEimQ==}
+@@ -1670,8 +1670,9 @@ packages:
+     resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
+     engines: {node: '>= 8'}
+ 
+-  css-select@5.2.2:
+-    resolution: {integrity: sha512-TizTzUddG/xYLA3NXodFM0fSbNizXjOKhqiQQwvhlspadZokn1KDy0NZFS0wuEubIYAV5/c1/lAr0TaaFXEXzw==}
++  css-select@7.0.0:
++    resolution: {integrity: sha512-snmjEVXy+1LnwXdxhYvTMj1d9tOh4HxkA1YmoayVBeeyR2C14Pum7fcxJIm4SswYspVy866eYNwlH6xC3/VH5g==}
++    engines: {node: '>=20.19.0'}
+ 
+   css-what@8.1.0:
+     resolution: {integrity: sha512-P7VMq265N8+Qgb8o6dPpyGgq4oPa8kLaLKOadQva5Tk+JwPALXRh9TIqN3U4moxXJIUFrMFbgqg9D54FuWpGgQ==}
+@@ -1720,18 +1721,21 @@ packages:
+     resolution: {integrity: sha512-svtcdpS8CgJyqAjEQIXdb3OjhFVVYjzGAPO8WGCmRbrml64SPw/jJD4GoE98aR7r25A0XcgrK3F02yw9R/vhQw==}
+     engines: {node: '>=0.3.1'}
+ 
+-  dom-serializer@2.0.0:
+-    resolution: {integrity: sha512-wIkAryiqt/nV5EQKqQpo3SToSOV9J0DnbJqwK7Wv/Trc92zIAYZ4FlMu+JPFW1DfGFt81ZTCGgDEabffXeLyJg==}
++  dom-serializer@3.2.0:
++    resolution: {integrity: sha512-qSwy2wBIDAEcElArdIvo2TIarfWJuyKrtmNFPQ43l3ADeEdvXxTcmjFKb+Xw+1ryolATMQLCsecVnypTnFeHKg==}
++    engines: {node: '>=20.19.0'}
+ 
+-  domelementtype@2.3.0:
+-    resolution: {integrity: sha512-OLETBj6w0OsagBwdXnPdN0cnMfF9opN69co+7ZrbfPGrdpPVNBUj02spi6B1N7wChLQiPn4CSH/zJvXw56gmHw==}
++  domelementtype@3.0.0:
++    resolution: {integrity: sha512-umCQid3jKbDmVjx8jGaW7uUykm4DEUeyV21hPxNMo2nV955DhUThwqyOIDtreepP31hl84X7G5U9ZfsWvIB3Pg==}
++    engines: {node: '>=20.19.0'}
+ 
+-  domhandler@5.0.3:
+-    resolution: {integrity: sha512-cgwlv/1iFQiFnU96XXgROh8xTeetsnJiDsTc7TYCLFd9+/WNkIqPTxiM/8pSd8VIrhXGTf1Ny1q1hquVqDJB5w==}
+-    engines: {node: '>= 4'}
++  domhandler@6.0.1:
++    resolution: {integrity: sha512-gYzvtM72ZtxQO0T048kd6HWSbbGCNOUwcnfQ01cqIJ4X2IYKFFHZ5mKvrQETcFXxsRObZulDaKmy//R7TPtsBg==}
++    engines: {node: '>=20.19.0'}
+ 
+-  domutils@3.2.2:
+-    resolution: {integrity: sha512-6kZKyUajlDuqlHKVX1w7gyslj9MPIXzIFiz/rGu35uC1wMi+kMhQwGhl4lt9unC9Vb9INnY9Z3/ZA3+FhASLaw==}
++  domutils@4.1.2:
++    resolution: {integrity: sha512-oSgrKh9KaGyxAsJSThQksmgAExC1H+pns6jiR63KYshmOIO96L5mt77RwcjsVT9SyRH/AyjLOVqORK49HQ+XAg==}
++    engines: {node: '>=20.19.0'}
+ 
+   dot-prop@5.3.0:
+     resolution: {integrity: sha512-QM8q3zDe58hqUqjraQOmzZ1LIH9SWQJTlEKCH4kJ2oQvLZk7RbQXvtDM2XEq3fwkV9CCvvH4LA0AV+ogFsBM2Q==}
+@@ -1751,9 +1755,13 @@ packages:
+     resolution: {integrity: sha512-Q0n9HRi4m6JuGIV1eFlmvJB7ZEVxu93IrMyiMsGC0lrMJMWzRgx6WGquyfQgZVb31vhGgXnfmPNNXmxnOkRBrg==}
+     engines: {node: '>= 0.8'}
+ 
+-  entities@4.5.0:
+-    resolution: {integrity: sha512-V0hjH4dGPh9Ao5p0MoRY6BVqtwCjhz6vI5LT8AJ55H+4g9/4vbHx1I54fS0XuclLhDHArPQCiMjDxjaL8fPxhw==}
+-    engines: {node: '>=0.12'}
++  entities@8.1.0:
++    resolution: {integrity: sha512-kxL7msIffSuh9aaFAMD7rxAIuTRMAHMeBtgHW2yUdWw732ZNh4MehkF2gdjvtdmikkaIP9bFDDJOPlsvm7avrA==}
++    engines: {node: '>=20.19.0'}
++
++  entities@9.0.0:
++    resolution: {integrity: sha512-oJFNDJg3kTPwAD1cNn2+WmUq4wFoo09npc3Ydf1D7ED4smRiWrsKnaLxykrTWgyGEcusc87P5dxlAleol9kpkg==}
++    engines: {node: '>=20.19.0'}
+ 
+   error-ex@1.3.4:
+     resolution: {integrity: sha512-sqQamAnR14VgCr1A618A3sGrygcpK+HEbenA/HiEAkkUwcZIIB/tgWqHFxWgOyDh4nB4JCRimh79dR5Ywc9MDQ==}
+@@ -1909,10 +1917,6 @@ packages:
+     resolution: {integrity: sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==}
+     engines: {node: '>= 0.4'}
+ 
+-  he@1.2.0:
+-    resolution: {integrity: sha512-F/1DnUGPopORZi0ni+CvrCgHQ5FyEAHRLSApuYWMmrbSwoN2Mn/7k+Gl38gJnR7yyDZk6WLXwiGod1JOWNDKGw==}
+-    hasBin: true
+-
+   hono@4.13.12:
+     resolution: {integrity: sha512-6E2QDAc9Ick9Sq77ZrGS/dk2WUYni91aufTw6LJKpV7w8kW5/GxVUc650FOADOmlwg3K+f7Pun6XlV+pYmW6gw==}
+     engines: {node: '>=16.9.0'}
+@@ -2258,8 +2262,8 @@ packages:
+   neo-async@2.6.2:
+     resolution: {integrity: sha512-Yd3UES5mWCSqR+qNT93S3UoYUkqAZ9lLg8a7g9rimsWmYGK8cVToA4/sF3RrshdyV3sAGMXVUmpMYOw+dLpOuw==}
+ 
+-  node-html-parser@6.1.13:
+-    resolution: {integrity: sha512-qIsTMOY4C/dAa5Q5vsobRpOOvPfC4pB61UVW2uSwZNUp0QU/jCekTal1vMmbO0DgdHeLUJpv/ARmDqErVxA3Sg==}
++  node-html-parser@9.0.22:
++    resolution: {integrity: sha512-R7HD3fEyVwkK7bTGYVEZSJF6XhTOvshPDSenuDVv7wDqXlnGxddVsyT3KkWFneKuTX0n2jnru3Hq01xEDbEPXA==}
+ 
+   normalize-package-data@2.5.0:
+     resolution: {integrity: sha512-/5CMN3T0R4XTj4DcGaexo+roZSdSFW/0AOOTROrjxzCG1wrWXEsGbRKevjlIL+ZDE4sZlJr5ED4YW0yqmkK+eA==}
+@@ -2268,8 +2272,9 @@ packages:
+     resolution: {integrity: sha512-p2W1sgqij3zMMyRC067Dg16bfzVH+w7hyegmpIvZ4JNjqtGOVAIvLmjBx3yP7YTe9vKJgkoNOPjwQGogDoMXFA==}
+     engines: {node: '>=10'}
+ 
+-  nth-check@2.1.1:
+-    resolution: {integrity: sha512-lqjrjmaOoAnWfMmBPL+XNnynZh2+swxiX3WUE0s4yEHI6m+AwrK2UZOimIRl3X/4QctVqS8AiZjFqyOGrMXb/w==}
++  nth-check@3.0.1:
++    resolution: {integrity: sha512-GX0gsdbGVCgnRgbeGaubfjpBXyYRWOOCVeYh08bSQvDZqxz5ndXs1OTfAt/h36G1xvI94YIspsI0sVFqAV9+RQ==}
++    engines: {node: '>=20.19.0'}
+ 
+   object-assign@4.1.1:
+     resolution: {integrity: sha512-rJgTQnkUnH1sFw8yT6VSU3zD3sWmu6sZhIseY8VX+GRu3P6F7Fu+JNDoXfklElbLJSnc3FUQHVe4cU5hj+BcUg==}
+@@ -2468,8 +2473,8 @@ packages:
+   reflect-metadata@0.2.2:
+     resolution: {integrity: sha512-urBwgfrvVP/eAyXx4hluJivBKzuEbSQs9rKWCrCkbSxNv8mxPcUZKeuoF3Uy4mJl3Lwprp6yy5/39VWigZ4K6Q==}
+ 
+-  release-please@17.11.2:
+-    resolution: {integrity: sha512-we0+NgyHjvczxrilD6aujnRNuASd65Jem0dY5evevxSZvz8BnKnB/QRN3UzGA229fcV09lKCYbqeE9HgkXzGmA==}
++  release-please@17.12.1:
++    resolution: {integrity: sha512-kpymtLK298CtPPzkf5ZNSiZIyfUAEOK8LYPcea9DDwC50aKZvPXkYhPwY2WvlSVohz6D/hMKbzCcoQXSy6geNg==}
+     engines: {node: '>=22.0.0'}
+     hasBin: true
+ 
+@@ -3882,7 +3887,7 @@ snapshots:
+     transitivePeerDependencies:
+       - supports-color
+ 
+-  boolbase@1.0.0: {}
++  boolbase@2.0.0: {}
+ 
+   brace-expansion@5.0.12:
+     dependencies:
+@@ -3974,13 +3979,13 @@ snapshots:
+       shebang-command: 2.0.0
+       which: 2.0.2
+ 
+-  css-select@5.2.2:
++  css-select@7.0.0:
+     dependencies:
+-      boolbase: 1.0.0
++      boolbase: 2.0.0
+       css-what: 8.1.0
+-      domhandler: 5.0.3
+-      domutils: 3.2.2
+-      nth-check: 2.1.1
++      domhandler: 6.0.1
++      domutils: 4.1.2
++      nth-check: 3.0.1
+ 
+   css-what@8.1.0: {}
+ 
+@@ -4011,23 +4016,23 @@ snapshots:
+ 
+   diff@9.0.0: {}
+ 
+-  dom-serializer@2.0.0:
++  dom-serializer@3.2.0:
+     dependencies:
+-      domelementtype: 2.3.0
+-      domhandler: 5.0.3
+-      entities: 4.5.0
++      domelementtype: 3.0.0
++      domhandler: 6.0.1
++      entities: 9.0.0
+ 
+-  domelementtype@2.3.0: {}
++  domelementtype@3.0.0: {}
+ 
+-  domhandler@5.0.3:
++  domhandler@6.0.1:
+     dependencies:
+-      domelementtype: 2.3.0
++      domelementtype: 3.0.0
+ 
+-  domutils@3.2.2:
++  domutils@4.1.2:
+     dependencies:
+-      dom-serializer: 2.0.0
+-      domelementtype: 2.3.0
+-      domhandler: 5.0.3
++      dom-serializer: 3.2.0
++      domelementtype: 3.0.0
++      domhandler: 6.0.1
+ 
+   dot-prop@5.3.0:
+     dependencies:
+@@ -4045,7 +4050,9 @@ snapshots:
+ 
+   encodeurl@2.0.0: {}
+ 
+-  entities@4.5.0: {}
++  entities@8.1.0: {}
++
++  entities@9.0.0: {}
+ 
+   error-ex@1.3.4:
+     dependencies:
+@@ -4212,8 +4219,6 @@ snapshots:
+     dependencies:
+       function-bind: 1.1.2
+ 
+-  he@1.2.0: {}
+-
+   hono@4.13.12: {}
+ 
+   hosted-git-info@2.8.9: {}
+@@ -4493,10 +4498,10 @@ snapshots:
+ 
+   neo-async@2.6.2: {}
+ 
+-  node-html-parser@6.1.13:
++  node-html-parser@9.0.22:
+     dependencies:
+-      css-select: 5.2.2
+-      he: 1.2.0
++      css-select: 7.0.0
++      entities: 8.1.0
+ 
+   normalize-package-data@2.5.0:
+     dependencies:
+@@ -4512,9 +4517,9 @@ snapshots:
+       semver: 7.5.1
+       validate-npm-package-license: 3.0.4
+ 
+-  nth-check@2.1.1:
++  nth-check@3.0.1:
+     dependencies:
+-      boolbase: 1.0.0
++      boolbase: 2.0.0
+ 
+   object-assign@4.1.1: {}
+ 
+@@ -4688,7 +4693,7 @@ snapshots:
+ 
+   reflect-metadata@0.2.2: {}
+ 
+-  release-please@17.11.2(supports-color@7.2.0):
++  release-please@17.12.1(supports-color@7.2.0):
+     dependencies:
+       '@conventional-commits/parser': 0.4.1
+       '@google-automations/git-file-utils': 3.2.1
+@@ -4711,7 +4716,7 @@ snapshots:
+       https-proxy-agent: 7.0.6(supports-color@7.2.0)
+       js-yaml: 4.3.2
+       jsonpath-plus: 10.4.0
+-      node-html-parser: 6.1.13
++      node-html-parser: 9.0.22
+       parse-github-repo-url: 1.4.1
+       semver: 7.8.5
+       type-fest: 3.13.1
+diff --git a/pnpm-workspace.yaml b/pnpm-workspace.yaml
+index 0dbbfd92..2c67f672 100644
+--- a/pnpm-workspace.yaml
++++ b/pnpm-workspace.yaml
+@@ -32,12 +32,6 @@ overrides:
+   # ^10, and uses only matching, which 11 keeps; it is lifted alone, so a package written for an older minimatch is not
+   # moved to 11 unseen.
+   "@google-automations/git-file-utils>minimatch@<11.0.1": ^11.0.1
+-  # GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff, GHSA-4x64-245j-54h4: css-what before 8.1.0 overflows the stack parsing
+-  # or writing a deeply nested selector, and passes CSS's structural delimiters through. No 6.x release fixes them.
+-  # release-please reaches it through node-html-parser 6 and css-select 5, which asks for ^6; 8 changed nothing of
+-  # its interface but to be ES modules only, which css-select's require() loads on Node 24. Lifted for css-select
+-  # alone, and nothing once css-select asks for 8.1.0.
+-  "css-select>css-what@<8.1.0": ^8.1.0
+ allowBuilds:
+   lefthook: false # its postinstall only installs the git hooks, which `prepare` does
+   protobufjs: false # its postinstall only prints a version-scheme warning

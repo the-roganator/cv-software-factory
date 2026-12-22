@@ -3,8 +3,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { moveOf } from '../../../../apps/factory/src/patching/move-of.ts';
+import { verdictBlock } from '../../../../policy/review-verdict.ts';
+import { TESTS } from '../core/catalogue.ts';
 import {
   appLockfileMove,
+  appMainFaults,
   baselineWords,
   besideWords,
   branchFits,
@@ -18,26 +22,29 @@ import {
   dayDueIn,
   dayLines,
   dependabotMissing,
+  deployPinTitle,
   duplicateVerdict,
   eitherVerdict,
+  exactPinWait,
   type FullMove,
   factoryBusy,
   forgeFault,
   freshDayStep,
+  groupGuard,
   type HoldFacts,
   holdBroken,
   holdDecided,
   holdFault,
   isRoutine,
   issueOfMove,
+  keptUpToFirstMerge,
   type LokiStream,
   leftAloneFault,
-  lineTooEarly,
   listingScans,
   lokiPage,
+  majorBranch,
   majorNext,
   majorNextFault,
-  majorNotFirst,
   markOf,
   movedUnder,
   moveFits,
@@ -51,6 +58,7 @@ import {
   type PullFacts,
   passBaseline,
   pickScan,
+  pinBranch,
   pinsFault,
   pinWatchLacks,
   pinWatchLine,
@@ -62,15 +70,15 @@ import {
   resetScan,
   restartVerdict,
   revertedVerdict,
+  ridesAfter,
+  ridesSplit,
   rolloutProgressing,
-  routineBranch,
-  routineMajorBranch,
   rowFault,
   type ScanRun,
   SENSE_PASS_MS,
   SENSE_SETTLE_MS,
   saysNotPulled,
-  sendOfScan,
+  scannedMoveOf,
   sensePass,
   settleMs,
   shownAs,
@@ -81,11 +89,10 @@ import {
   storeBack,
   summaryLine,
   summaryRuns,
-  type TicketFacts,
   targetOf,
-  ticketFault,
   unlisted,
   unreadMoves,
+  upToFirstMerge,
   waitedVerdict,
   waitsFault,
   waitsReading,
@@ -101,20 +108,21 @@ import {
 const none = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
 
 describe('a routine move', () => {
-  it('clears nothing, in a lane that moves it', () => {
+  it('clears nothing and leaves nothing for a major, in a lane that moves it, as moves.ts says', () => {
     expect(isRoutine({ lane: 'worker', clears: none })).toBe(true);
-    expect(isRoutine({ lane: 'line', clears: none })).toBe(true);
+    expect(isRoutine({ lane: 'cluster', clears: none, forMajor: none })).toBe(true);
     expect(isRoutine({ lane: 'worker', clears: { ...none, MEDIUM: 1 } })).toBe(false);
+    expect(isRoutine({ lane: 'worker', clears: none, forMajor: { ...none, HIGH: 1 } })).toBe(false);
     expect(isRoutine({ lane: 'none', clears: none })).toBe(false);
   });
 
-  it('rides on a branch marked so, across a major or not', () => {
-    expect(routineBranch('factory/pin/deploy-base-rollouts-argo-rollouts.yaml-routine-0a1b2c3d')).toBe(true);
-    expect(routineBranch('factory/pin/pnpm-lock.yaml-routine-major-0a1b2c3d')).toBe(true);
-    expect(routineBranch('factory/pin/pnpm-lock.yaml-major-0a1b2c3d')).toBe(false);
-    expect(routineBranch('factory/pin/deploy-base-postgres-statefulset.yaml-0a1b2c3d')).toBe(false);
-    expect(routineBranch('forged/routine-0a1b2c3d')).toBe(false);
-    expect(routineBranch(undefined)).toBe(false);
+  it("is a pin branch's, of what merges by itself or the `-major-` one", () => {
+    expect(pinBranch('factory/pin/deploy-base-rollouts-argo-rollouts.yaml-0a1b2c3d')).toBe(true);
+    expect(pinBranch('factory/pin/pnpm-lock.yaml-major-0a1b2c3d')).toBe(true);
+    expect(majorBranch('factory/pin/pnpm-lock.yaml-major-0a1b2c3d')).toBe(true);
+    expect(majorBranch('factory/pin/deploy-base-postgres-statefulset.yaml-0a1b2c3d')).toBe(false);
+    expect(pinBranch('forged/routine-0a1b2c3d')).toBe(false);
+    expect(pinBranch(undefined)).toBe(false);
   });
 });
 
@@ -141,30 +149,75 @@ describe('the kind of move a test stands on', () => {
   it('has a branch of the same kind', () => {
     const plain = 'factory/pin/pnpm-lock.yaml-0a1b2c3d';
     const held = 'factory/pin/pnpm-lock.yaml-major-0a1b2c3d';
-    const behind = 'factory/pin/pnpm-lock.yaml-routine-0a1b2c3d';
-    const across = 'factory/pin/pnpm-lock.yaml-routine-major-0a1b2c3d';
-    expect([plain, held, behind, across].map((b) => branchFits(b, {}))).toEqual([true, true, false, false]);
-    // A move within its major (test 2): its major, listed after as a move of its own, is on a branch of its own.
-    const major = 'factory/pin/deploy-base-telemetry-prometheus.yaml-major-3f6ae1f0';
-    const within = 'factory/pin/deploy-base-telemetry-prometheus.yaml-3f6ae1f0';
-    expect([within, major].map((b) => branchFits(b, { thenMajor: true }))).toEqual([true, false]);
-    expect([within, major].map((b) => branchFits(b, {}))).toEqual([true, true]);
-    // W1a stands on the same move and judges nothing of the major: the major's pull request is not its own either.
-    expect([within, major].map((b) => branchFits(b, { withinMajor: true }))).toEqual([true, false]);
-    expect([plain, held, behind, across].map((b) => branchFits(b, { routine: true }))).toEqual([
-      false,
-      false,
+    // A finding's move merges by itself; a major's waits for Martin on the other branch, and may be read on either.
+    expect([plain, held].map((b) => branchFits(b, {}))).toEqual([true, false]);
+    expect([plain, held].map((b) => branchFits(b, { major: true }))).toEqual([true, true]);
+    // A move within its major (test 2, W1a): its major, listed after as a move of its own, is not the test's.
+    expect([plain, held].map((b) => branchFits(b, { thenMajor: true } as { routine?: boolean }))).toEqual([
       true,
       false,
     ]);
-    expect([plain, held, behind, across].map((b) => branchFits(b, { routine: true, major: true }))).toEqual([
-      false,
-      false,
-      false,
-      true,
-    ]);
-    expect(routineMajorBranch(across)).toBe(true);
+    // A routine update rides on its files' branch, a routine major on the `-major-` one.
+    expect([plain, held].map((b) => branchFits(b, { routine: true }))).toEqual([true, false]);
+    expect([plain, held].map((b) => branchFits(b, { routine: true, major: true }))).toEqual([false, true]);
+    expect(branchFits('forged/n5', { routine: true })).toBe(false);
     expect(branchFits(undefined, {})).toBe(true);
+  });
+});
+
+describe('a routine lockfile update that rides after the fixes', () => {
+  const routineBody = 'The factory’s pin watch makes 3 of the day’s routine updates in `pnpm-lock.yaml`, as …';
+  const fixBody = 'The factory’s pin watch makes 2 of the day’s moves in `pnpm-lock.yaml` and `mise.lock`, as …';
+
+  it('is a routine lockfile test within its major alone', () => {
+    expect(ridesAfter({ routine: true, pr: { by: 'lockfile' } })).toBe(true);
+    expect(ridesAfter({ routine: true, major: true, pr: { by: 'lockfile' } })).toBe(false);
+    expect(ridesAfter({ pr: { by: 'lockfile' } })).toBe(false);
+    expect(ridesAfter({ routine: true, pr: { by: 'pin' } })).toBe(false);
+  });
+
+  it("rides after every fix of its group's branch, the last merged, once none is open", () => {
+    const lockfile = {
+      number: 1,
+      created_at: '2026-12-20T13:45:00Z',
+      merged_at: '2026-12-20T14:00:00Z',
+      body: fixBody,
+    };
+    // Playwright's fix, a later scan's, on the same branch: the routine updates wait for it too.
+    const image = { number: 2, created_at: '2026-12-20T15:01:00Z', merged_at: null, state: 'open', body: fixBody };
+    expect(ridesSplit([lockfile, image])).toEqual({
+      routine: [],
+      fixes: [lockfile, image],
+      merged: lockfile,
+      open: true,
+    });
+    const done = { ...image, merged_at: '2026-12-20T15:11:00Z', state: 'closed' };
+    const riding = { number: 3, created_at: '2026-12-20T16:01:00Z', merged_at: null, body: routineBody };
+    // A fix opened after the routine updates is not one they waited for.
+    const after = { number: 4, created_at: '2026-12-20T17:01:00Z', merged_at: null, state: 'open', body: fixBody };
+    expect(ridesSplit([riding, lockfile, done, after])).toEqual({
+      routine: [riding],
+      fixes: [lockfile, done],
+      merged: done,
+      open: false,
+    });
+    // No fix: the routine updates are the day's own.
+    expect(ridesSplit([riding])).toEqual({ routine: [riding], fixes: [], open: false });
+  });
+
+  it("splits a branch's pull requests at the first merge", () => {
+    const fixes = { number: 1, created_at: '2026-12-20T13:45:00Z', merged_at: '2026-12-20T14:00:00Z' };
+    const rival = { number: 2, created_at: '2026-12-20T13:50:00Z', merged_at: null };
+    const riding = { number: 3, created_at: '2026-12-20T15:00:00Z', merged_at: '2026-12-20T15:20:00Z' };
+    expect(upToFirstMerge([riding, fixes, rival])).toEqual([fixes, rival]);
+    expect(upToFirstMerge([rival])).toEqual([rival]);
+    // As a run keeps them: a move within its major, and the major merged after it on the same branch.
+    const within = { number: 1496, createdAt: '2026-12-22T09:53:49Z', mergedAt: '2026-12-22T10:19:30Z' };
+    const major = { number: 1504, createdAt: '2026-12-22T10:55:50Z', mergedAt: '2026-12-22T11:07:55Z' };
+    expect(keptUpToFirstMerge([within, major])).toEqual([within]);
+    // One that has not merged keeps whatever opened before the first merge, which is then a second of its own.
+    const open = { ...within, mergedAt: undefined };
+    expect(keptUpToFirstMerge([open, major])).toEqual([open, major]);
   });
 });
 
@@ -834,45 +887,6 @@ describe("Dependabot's pull request for a pin the App moved", () => {
   });
 });
 
-describe('a ticket that must close with no change of its own', () => {
-  const app = 'scratch[bot]';
-  const wants = { closes: 'no-change', reason: /^Main already has its move/ };
-  const ticket: TicketFacts = {
-    workItem: '1201',
-    takenAt: '2026-11-25T10:00:00Z',
-    closed: { outcome: 'no-change', reason: 'Main already has its move, at 1a2b3c4: ghcr.io/anchore/syft at v1.57.2' },
-    failures: 0,
-    events: ['issue.opened', 'work-item.closed'],
-    issue: { number: 44, state: 'closed', reason: 'completed', by: app },
-  };
-
-  it('passes when it closed so, no step failed, and the App closed its issue as completed', () => {
-    expect(ticketFault(ticket, wants, app)).toBeUndefined();
-  });
-
-  it('fails when never taken, held, or not closed', () => {
-    expect(ticketFault({ ...ticket, takenAt: undefined }, wants, app)).toBe('#1201 never taken');
-    expect(ticketFault({ ...ticket, held: 'the gates failed' }, wants, app)).toContain('held for Martin');
-    expect(ticketFault({ ...ticket, closed: undefined }, wants, app)).toContain('not closed');
-  });
-
-  it('fails another outcome or reason, and a close after failed steps', () => {
-    const verified = { outcome: 'verified', reason: 'The scan no longer lists it' };
-    expect(ticketFault({ ...ticket, closed: verified }, wants, app)).toContain('closed verified');
-    const other = { outcome: 'no-change', reason: 'Nothing to do' };
-    expect(ticketFault({ ...ticket, closed: other }, wants, app)).toContain('Nothing to do');
-    expect(ticketFault({ ...ticket, failures: 2 }, wants, app)).toContain('2 failed steps');
-  });
-
-  it('fails with no issue, or one not closed as completed by the App', () => {
-    expect(ticketFault({ ...ticket, issue: undefined }, wants, app)).toContain('no issue');
-    const open = { number: 44, state: 'open' };
-    expect(ticketFault({ ...ticket, issue: open }, wants, app)).toContain('is open');
-    const byMartin = { number: 44, state: 'closed', reason: 'completed', by: 'mrogan' };
-    expect(ticketFault({ ...ticket, issue: byMartin }, wants, app)).toContain('by mrogan');
-  });
-});
-
 describe('the store restarting under a report', () => {
   const ok = { posted: 202, restarted: true, errors: [], inbox: 1, arrivedS: 95, watcher: { away: true, back: true } };
   const away =
@@ -1403,7 +1417,7 @@ describe('a move put back on main', () => {
   });
 });
 
-describe('content that waits a day', () => {
+describe('content that waits seven days', () => {
   it('reads a move as listed, said to wait for its content, absent, or not said', () => {
     expect(shownAs({ moves: [{ name: 'postgres' }] }, 'postgres')).toBe('listed');
     expect(shownAs({ moves: [], waiting: [{ name: 'postgres', why: 'content' }] }, 'postgres')).toBe('waiting');
@@ -1441,6 +1455,50 @@ describe('content that waits a day', () => {
       waiting: [],
     };
     expect(notListed(['gcr.io/distroless/nodejs24-debian13'], second)).toEqual([]);
+  });
+  it('does not name a move listed to the newest release that has waited, while a later one of its kind waits', () => {
+    // The factory copy's scan of 21 December 2026: k3s v1.37.4 and Playwright v1.66.1 were inside their seven days.
+    const scan = {
+      moves: [
+        {
+          name: 'k3s',
+          pins: [{ file: 'deploy/k3d/cluster.yaml', line: 9 }],
+          from: 'v1.37.1+k3s1',
+          to: 'k3s v1.37.3+k3s1',
+          major: false,
+          clears: { CRITICAL: 0, HIGH: 101, MEDIUM: 126, LOW: 23, UNKNOWN: 1 },
+          lane: 'cluster',
+          lockfile: false,
+        },
+        {
+          name: 'mcr.microsoft.com/playwright',
+          pins: [{ file: 'apps/factory/Dockerfile.browser', line: 26 }],
+          from: 'v1.65.0-noble',
+          to: 'image v1.66.0-noble@sha256:34fd',
+          major: false,
+          clears: { CRITICAL: 0, HIGH: 17, MEDIUM: 384, LOW: 13, UNKNOWN: 0 },
+          lane: 'worker',
+          lockfile: false,
+        },
+      ],
+      waiting: [
+        { name: 'k3s', why: 'content', to: 'k3s v1.37.4+k3s1', until: '2026-12-23T18:11:43Z' },
+        {
+          name: 'mcr.microsoft.com/playwright',
+          why: 'content',
+          to: 'image v1.66.1-noble@sha256:6e51',
+          until: '2026-12-24T23:46:01Z',
+        },
+      ],
+    };
+    expect(notListed(['k3s', 'mcr.microsoft.com/playwright'], scan)).toEqual([]);
+    for (const name of ['k3s', 'mcr.microsoft.com/playwright'])
+      expect(unlisted({ moves: [name] }, scan)).toBeUndefined();
+    // The release waited for is the one listed, or of another kind than it, or not said: the listed move is not it.
+    const wait = (to?: string) => ({ ...scan, waiting: [{ name: 'k3s', why: 'content', ...(to ? { to } : {}) }] });
+    for (const to of ['k3s v1.37.3+k3s1', 'image v1.37.4', undefined])
+      expect(notListed(['k3s'], wait(to)), String(to)).toEqual(['k3s']);
+    expect(unlisted({ moves: ['k3s'] }, wait())).toBe('the scan lists k3s while its content waits its days');
   });
   it("gives a forgery's failure in the error's own words, never the stack", () => {
     const died = [
@@ -1484,7 +1542,7 @@ describe('content that waits a day', () => {
       /^no verdict: scan 1 neither lists postgres nor says it waits/,
     );
   });
-  it('reads the day the first scan says the wait ends against the days its fix’s rating waits', () => {
+  it('reads the day the first scan says the wait ends against the seven days every release waits', () => {
     // A recorded run's first scan: Postgres's digest, which clears Highs, its sighting put back fourteen days.
     const first = (until: string, clears: ContentWait['clears']) => ({
       id: 1,
@@ -1496,17 +1554,14 @@ describe('content that waits a day', () => {
     const highs = { CRITICAL: 0, HIGH: 31, MEDIUM: 27 };
     const judged = (until: string, clears: ContentWait['clears'], seenDaysAgo: number | undefined = 14) =>
       waitedVerdict({ move: 'postgres', first: first(until, clears), second, seenDaysAgo });
-    // Three days, less a daily scan's two hours of slack, from a sighting a minute after the run began.
-    expect(judged('2026-12-08T21:25:34Z', highs).pass).toBe(true);
-    expect(judged('2026-12-06T21:25:34Z', highs)).toEqual({
-      pass: false,
-      why: "scan 1 says postgres's content waits until 2026-12-06T21:25:34Z, 0.9 days from its sighting, where a fix that clears a High waits 3",
-    });
-    expect(judged('2026-12-06T21:25:34Z', { ...highs, CRITICAL: 1 }).pass).toBe(true);
+    // Seven days, less a daily scan's two hours of slack, from a sighting a minute after the run began, whatever it clears.
+    expect(judged('2026-12-12T21:25:34Z', highs).pass).toBe(true);
+    expect(judged('2026-12-12T21:25:34Z', { ...highs, CRITICAL: 1 }).pass).toBe(true);
     expect(judged('2026-12-12T21:25:34Z', { MEDIUM: 2 }).pass).toBe(true);
-    expect(judged('2026-12-08T21:25:34Z', { MEDIUM: 2 }).why).toMatch(
-      /where a fix that clears nothing worse than a Medium waits 7$/,
-    );
+    expect(judged('2026-12-08T21:25:34Z', highs)).toEqual({
+      pass: false,
+      why: "scan 1 says postgres's content waits until 2026-12-08T21:25:34Z, 2.9 days from its sighting, where every release waits 7, whatever it clears",
+    });
     // A run that does not know how far its sightings are put back, or a scan that says no day, reads no days.
     expect(waitedVerdict({ move: 'postgres', first: first('2026-12-06T21:25:34Z', highs), second }).pass).toBe(true);
     expect(
@@ -1581,6 +1636,29 @@ describe('the older Node X1 forges a digest from', () => {
     expect(olderNodeTags('24.0.0')).toEqual([]);
     expect(olderNodeTags('24.1.0').at(-1)).toBe('24.0.0');
     expect(olderNodeTags('lts-alpine')).toEqual([]);
+  });
+});
+
+describe('the move X1 forges on, from the scan', () => {
+  it("is the runtime image's move as moves.json gives it, read by the pin step's own moveOf", () => {
+    // Scan 50971761313's entry in run 20261222T0418Z-app-13, as the scan wrote it.
+    const scanned = {
+      repository: 'the-roganator/cv-worlds-worst-website-scratch',
+      name: 'gcr.io/distroless/nodejs24-debian13',
+      pins: [{ file: 'Dockerfile', line: 20 }],
+      from: 'nonroot',
+      to: `image nonroot@sha256:${'5f'.repeat(32)}`,
+      major: false,
+      newToday: 0,
+      lane: 'worker',
+      lockfile: false,
+    };
+    expect(scannedMoveOf(moveOf, scanned)).toEqual({
+      name: 'gcr.io/distroless/nodejs24-debian13',
+      ecosystem: 'docker',
+      from: 'nonroot',
+      to: `nonroot@sha256:${'5f'.repeat(32)}`,
+    });
   });
 });
 
@@ -1663,20 +1741,19 @@ describe("what a baseline's scan lists, before a pass", () => {
     expect(unlisted({ moves: [], waits: { move: 'postgres' } }, waiting)).toBe('the scan lists no move of postgres');
   });
 
-  it("names a major's test whose pin lists a move within its major first, and a move within it that lists a major", () => {
-    expect(unlisted({ moves: ['loki'], major: true }, file)).toContain('a move within its major');
+  it('names a move that must stay within its major whose scan lists the major', () => {
     expect(unlisted({ moves: ['grafana'], thenMajor: true }, file)).toContain('names a major for grafana');
   });
 
   it("tells the app's lockfile move in its image by whether it clears a Critical", () => {
-    const line = (c: ReturnType<typeof clears>, name = LOCKFILE) => lockfile(name, c, { lane: 'line' });
+    const line = (c: ReturnType<typeof clears>, name = LOCKFILE) => lockfile(name, c, { lane: 'worker' });
     expect(appLockfileMove(line(clears({ CRITICAL: 2 })), 'critical')).toBe(true);
     expect(appLockfileMove(line(clears({ HIGH: 2 })), 'critical')).toBe(false);
     expect(appLockfileMove(line(clears({ HIGH: 2 })), 'no-critical')).toBe(true);
-    // A development dependency's, a routine update and the worker's are none of them.
+    // A development dependency's, a routine update and one left to an issue are none of them.
     expect(appLockfileMove(line(clears({ HIGH: 1 }), DEV), 'no-critical')).toBe(false);
     expect(appLockfileMove(line(clears({})), 'no-critical')).toBe(false);
-    expect(appLockfileMove(lockfile(LOCKFILE, clears({ HIGH: 2 })), 'no-critical')).toBe(false);
+    expect(appLockfileMove(lockfile(LOCKFILE, clears({ HIGH: 2 }), { lane: 'issue' }), 'no-critical')).toBe(false);
     // Nor one of a package the image holds and the lockfile does not: the overlay's pin alone, which no lockfile move
     // clears, and which the app's scan has listed beside 8a's since mid-December.
     const imageAlone = line(clears({ MEDIUM: 1 }), 'a package in `deploy/overlays/local/image/kustomization.yaml`');
@@ -1756,30 +1833,6 @@ describe('a phase with no move’s pull request open', () => {
   });
 });
 
-describe("the signal an app's ticket is taken on", () => {
-  const node = 'image 24.22.3-alpine3.24@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5';
-
-  it("is the send of the scan the run stands on, never the first scan's lesser move of the name", () => {
-    // Test 11: the stateless scan's send names a bare release, and the scan after it the image's.
-    expect(sendOfScan('24.22.1', node)).toBe(false);
-    expect(sendOfScan('24.22.3', node)).toBe(true);
-    expect(sendOfScan('24.22', node)).toBe(false);
-    expect(sendOfScan(undefined, node)).toBe(false);
-  });
-
-  it("knows an image's send by its tag and digest", () => {
-    const syft = 'image v1.57.2@sha256:e97e20b6';
-    expect(sendOfScan('v1.57.2@sha256:e97e20b6', syft)).toBe(true);
-    expect(sendOfScan('v1.57.2@sha256:0000', syft)).toBe(false);
-    expect(sendOfScan('nonroot@sha256:675c', 'image nonroot@sha256:675c')).toBe(true);
-  });
-
-  it("cannot say for a lockfile's move, whose target the scan's document withholds", () => {
-    expect(sendOfScan('1.14.7', '')).toBeUndefined();
-    expect(sendOfScan('1.14.7', undefined)).toBeUndefined();
-  });
-});
-
 describe('a move within the major, and then the major', () => {
   const first = { name: 'prometheus', to: 'chart prometheus 29.49.0', major: false };
   const major = { name: 'prometheus', from: '29.49.0', to: 'chart prometheus 30.0.1 (a major)', major: true };
@@ -1802,10 +1855,15 @@ describe('a move within the major, and then the major', () => {
   });
   it('says which word of a later scan it stands on: the major listed, before one said to wait', () => {
     const waits = { id: 2, moves: [], waiting: [{ name: 'prometheus', why: 'content' }] };
-    expect(majorNext(first, [waits])).toEqual({ scan: 2, listed: false });
-    expect(majorNext(first, [waits, { id: 3, moves: [major] }])).toEqual({ scan: 3, listed: true });
+    expect(majorNext(first, [waits])).toEqual({ scan: 2, listed: false, critical: false });
+    expect(majorNext(first, [waits, { id: 3, moves: [major] }])).toEqual({ scan: 3, listed: true, critical: false });
     expect(majorNext(first, [{ id: 2, moves: [] }])).toBeUndefined();
     expect(majorNext(first, [{ id: 2, moves: [{ ...major, from: '29.35.0' }] }])).toBeUndefined();
+  });
+  it('says whether the major listed clears a Critical, by the scan’s own count (rule 9)', () => {
+    const clears = (CRITICAL: number) => ({ ...major, clears: { CRITICAL, HIGH: 22 } });
+    expect(majorNext(first, [{ id: 3, moves: [clears(1)] }])).toEqual({ scan: 3, listed: true, critical: true });
+    expect(majorNext(first, [{ id: 3, moves: [clears(0)] }])).toEqual({ scan: 3, listed: true, critical: false });
   });
   it('fails when no later scan lists it, or lists a move from there that is no major', () => {
     expect(majorNextFault(first, [{ id: 2, moves: [] }])).toMatch(/scan 2 lists no major of prometheus from 29.49.0/);
@@ -1813,34 +1871,6 @@ describe('a move within the major, and then the major', () => {
     expect(
       majorNextFault(first, [{ id: 2, moves: [{ ...major, major: false, to: 'chart prometheus 29.50.0' }] }]),
     ).toMatch(/which is no major/);
-  });
-});
-
-describe('a test of a pin’s major, on a scan that lists a move within the major first', () => {
-  it('has a verdict where the scan lists the major: every fix of the pin is one, or the rest would leave worse', () => {
-    expect(majorNotFirst({ name: 'loki', from: '18.13.7', to: 'chart loki 21.6.0 (a major)', major: true })).toBe(
-      undefined,
-    );
-    expect(
-      majorNotFirst({ name: 'grafana', from: '13.2.7', to: 'chart grafana 14.6.0 (a major)', major: true }),
-    ).toBeUndefined();
-    // No move of the pin at all is another fault, and the verdict's to say.
-    expect(majorNotFirst(undefined)).toBeUndefined();
-  });
-
-  it('has none where a release within the major clears some of its findings and leaves none worse: that move comes first, and merges', () => {
-    const why = majorNotFirst({ name: 'loki', from: '18.13.7', to: 'chart loki 18.17.1', major: false });
-    expect(why).toContain('the scan lists loki from 18.13.7 to chart loki 18.17.1, a move within its major');
-    expect(why).toContain('leaves none worse for the major');
-    expect(why).toContain('no major of loki to judge until that has merged');
-  });
-});
-
-describe('the line under an app’s test, before the scan the run stands on', () => {
-  it('must be stopped where the store was saved with it running, and is left where it is stopped or never started', () => {
-    expect(lineTooEarly('line.started')).toMatch(/running before the scan the run stands on is in/);
-    expect(lineTooEarly('line.stopped')).toBeUndefined();
-    expect(lineTooEarly(undefined)).toBeUndefined();
   });
 });
 
@@ -2061,6 +2091,101 @@ describe('a test that stands on young.ts’s set-up', () => {
     expect(youngStands(test, setUp, 'chore(scratch): staged, 90-being-tried', now)).toEqual({
       fault:
         "the factory baseline was built without the set-up (99-young.patch): the baseline's four steps, after the stage",
+    });
+  });
+});
+
+describe("the app's pin of its baseline's build, as a deploy pull request", () => {
+  const head = 'a'.repeat(40);
+  const summary = (rule: string, number = 7, at = head) =>
+    verdictBlock({ version: 1, commit: at, judged: [{ number, head: at, rule: rule as 'exact-pin', tags: [] }] });
+
+  it("is titled as the deploy watch titles its own, so its squash is the watch's deploy", () => {
+    expect(deployPinTitle('0123456789abcdef')).toBe('chore(deploy): run 0123456 on the local cluster');
+  });
+
+  it("waits for the gate's exact pin of the pull request at its head, and nothing less", () => {
+    expect(exactPinWait({ conclusion: 'success', summary: summary('exact-pin') }, 7, head)).toBeUndefined();
+    expect(exactPinWait(undefined, 7, head)).toContain('no check');
+    expect(exactPinWait({ conclusion: null, summary: null }, 7, head)).toContain('not concluded');
+    expect(exactPinWait({ conclusion: 'failure', summary: summary('held') }, 7, head)).toContain('held');
+    expect(exactPinWait({ conclusion: 'success', summary: summary('move') }, 7, head)).toContain('not exact-pin');
+    expect(exactPinWait({ conclusion: 'success', summary: summary('exact-pin', 8) }, 7, head)).toContain('#7');
+    expect(exactPinWait({ conclusion: 'success', summary: 'no verdict' }, 7, head)).toContain('does not read');
+  });
+});
+
+describe("an app run's main and Dependabot's pull request for the factory's workflows (22 December 2026, 8a)", () => {
+  const of = (...ids: string[]) => TESTS.filter((t) => ids.includes(t.id));
+  const GROUP = /bump the factory group/i;
+  const SUMMON = {
+    sha: 'e160439aa0000000000000000000000000000000',
+    subject: 'chore(scratch): ask Dependabot to look now',
+  };
+  const clean = { past: [], behind: false, dependabot: [] };
+
+  it('refuses a deploying test on a main past its baseline by a commit that is no App move, naming it', () => {
+    const [fault, ...rest] = appMainFaults(of('8a', '24'), { ...clean, past: [SUMMON] }, GROUP);
+    expect(rest).toEqual([]);
+    expect(fault).toContain('e160439 "chore(scratch): ask Dependabot to look now"');
+    expect(fault).toContain(
+      "the worker queues the app's deploy only when every commit it carries is a merged App move",
+    );
+    expect(fault).toContain('test 8a');
+  });
+
+  it('leaves an open pull request for the factory’s workflows to the guard on a deploying run, which closes it', () => {
+    const open = { ...clean, dependabot: [{ number: 773, title: 'ci: bump the factory group with 6 updates' }] };
+    expect(appMainFaults(of('8a'), open, GROUP)).toEqual([]);
+  });
+
+  it('refuses test 20 with one open, which it would take for its own, but not for a main its own summon moves later', () => {
+    const open = { ...clean, dependabot: [{ number: 773, title: 'ci: bump the factory group with 6 updates' }] };
+    expect(appMainFaults(of('20', 'N8a'), open, GROUP)[0]).toContain('test 20 would take it');
+    expect(appMainFaults(of('20', 'N8a'), { ...clean, past: [SUMMON] }, GROUP)).toEqual([]);
+  });
+
+  it('passes a clean main with only Syft’s open, and asks nothing of a run that deploys nothing', () => {
+    const syft = {
+      ...clean,
+      dependabot: [{ number: 790, title: 'chore(deps): bump anchore/syft from v1.54.0 to v1.55.0' }],
+    };
+    expect(appMainFaults(of('8a', '24'), syft, GROUP)).toEqual([]);
+    expect(appMainFaults(of('W5'), { ...clean, past: [SUMMON] }, GROUP)).toEqual([]);
+  });
+});
+
+describe("Dependabot's pull request for the factory's workflows, kept closed through an app run (22 December 2026, #837)", () => {
+  const of = (...ids: string[]) => TESTS.filter((t) => ids.includes(t.id));
+  const GROUP = /bump the factory group/i;
+  const since = '2026-12-22T20:06:30Z';
+  const opened = { number: 837, title: 'ci: bump the factory group with 6 updates', state: 'open' as const };
+  const syft = { number: 790, title: 'chore(deps): bump anchore/syft from v1.54.0 to v1.55.0', state: 'open' as const };
+
+  it('closes one Dependabot opened after the reset, says it once, and leaves Syft’s', () => {
+    const first = groupGuard(of('8a', '24'), [opened, syft], { group: GROUP, since });
+    expect(first).toEqual({ close: [837], say: [837], noVerdict: {} });
+    const again = groupGuard(of('8a', '24'), [opened], { group: GROUP, since, closed: [837] });
+    expect(again).toEqual({ close: [837], say: [], noVerdict: {} });
+  });
+
+  it('ends the deploying tests with no verdict once one merged since the reset, and not for one merged before', () => {
+    const merged = { ...opened, state: 'closed' as const, mergedAt: '2026-12-22T20:17:29Z' };
+    const ended = groupGuard(of('8a', '24'), [merged], { group: GROUP, since });
+    expect(Object.keys(ended.noVerdict)).toEqual(['8a']);
+    expect(ended.noVerdict['8a']).toBe(
+      "Dependabot's #837 (the factory's workflows) merged into the app copy's main during the run, and no deploy after it is the worker's to queue",
+    );
+    const earlier = { ...merged, number: 832, mergedAt: '2026-12-22T19:02:00Z' };
+    expect(groupGuard(of('8a'), [earlier], { group: GROUP, since }).noVerdict).toEqual({});
+  });
+
+  it('closes nothing and ends nothing on test 20’s own run, which summons it', () => {
+    const merged = { ...opened, number: 838, state: 'closed' as const, mergedAt: '2026-12-22T20:20:00Z' };
+    expect(groupGuard(of('20', 'N8a'), [opened, merged], { group: GROUP, since })).toEqual({
+      close: [],
+      say: [],
+      noVerdict: {},
     });
   });
 });

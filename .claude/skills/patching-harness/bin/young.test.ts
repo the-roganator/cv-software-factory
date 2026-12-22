@@ -1,18 +1,21 @@
 import { describe, expect, it } from 'vitest';
+import { issueOf, STEP_REFUSED } from '../../../../apps/factory/src/github/pins.ts';
 import {
   assess,
+  leftToFindings,
   packageVersions,
   type Sources,
   stateOf,
 } from '../../../../apps/factory/src/vulnerabilities/deadlines.ts';
-import { moves, movesFile, pinsOf } from '../../../../apps/factory/src/vulnerabilities/moves.ts';
-import { type Policy, recorded, routine } from '../../../../apps/factory/src/vulnerabilities/routine.ts';
+import { routine } from '../../../../apps/factory/src/vulnerabilities/kinds/wait.ts';
+import { moves, movesFile, waiting } from '../../../../apps/factory/src/vulnerabilities/moves.ts';
+import { movesOf, sealedDay } from '../../../../apps/factory/src/vulnerabilities/read-moves.ts';
 import type { Finding } from '../../../../apps/factory/src/vulnerabilities/sarif.ts';
 import { fingerprint } from '../../../../apps/factory/src/vulnerabilities/sarif.ts';
 import type { Handoff, ReadTarget } from '../../../../apps/factory/src/vulnerabilities/scan.ts';
-import { newKey, open, readKey, type StateRoutine, seal } from '../../../../apps/factory/src/vulnerabilities/state.ts';
+import { newKey, open, readKey, seal } from '../../../../apps/factory/src/vulnerabilities/state.ts';
 import * as POLICY from '../../../../policy/vulnerabilities.ts';
-import { ROUTINE, WAITS } from '../../../../policy/vulnerabilities.ts';
+import { waitDays } from '../../../../policy/vulnerabilities.ts';
 import {
   ADVISORIES,
   type Asked,
@@ -31,15 +34,17 @@ import {
   locks,
   type MovedRead,
   movedVerdict,
+  moveOfFinding,
   type NpmAnswer,
+  npmUnread,
   type Pick,
+  packageMoves,
   pickLine,
   pickOf,
   type Rating,
   ROUTINE_BRANCH,
   releasesOf,
   unfit,
-  versionsOf,
   watchTook,
   withDevDependency,
 } from './young.ts';
@@ -221,9 +226,9 @@ describe('a pick whose every release after the pin is too young', () => {
     };
     expect(noneOf('electron-to-chromium', scripted)).toBe('1.5.506 runs a install script');
     const major = answer({ '1.9.0': '2026-12-01T00:00:00Z', '2.0.0': '2026-12-14T00:00:00Z' });
-    expect(noneOf('example', major)).toBe('2.0.0 is outside ^1.9.0, so it waits as a major does');
+    expect(noneOf('example', major)).toBe("2.0.0 is outside ^1.9.0, another line than the pin's");
     const zero = answer({ '0.9.0': '2026-12-01T00:00:00Z', '0.9.1': '2026-12-14T00:00:00Z' });
-    expect(noneOf('example', zero)).toBe('0.9.1 is outside ^0.9.0, so it waits as a major does');
+    expect(noneOf('example', zero)).toBe("0.9.1 is outside ^0.9.0, another line than the pin's");
   });
 
   it('pins nothing younger than pnpm’s own day, whatever the wait', () => {
@@ -364,39 +369,40 @@ describe('a pick that is itself the young release', () => {
 });
 
 const fixAsked = (rating: Rating, over: Partial<Asked> = {}) => {
-  const { side: _, ...rest } = asked({ waitDays: 7, ...over });
-  return { ...rest, rating, fixDays: WAITS[rating] };
+  const { side: _, ...rest } = asked({ waitDays, ...over });
+  return { ...rest, rating };
 };
 const fixed = (rating: Rating, over: Partial<Asked> = {}): FixPick => {
   const { pick } = fixOf(ANSWERS, fixAsked(rating, over));
   if (!pick) throw new Error('no pick');
   return pick;
 };
+const NO_PAIR = 'no two packages give a fix that has waited and one that has not';
 
 describe('a fix staged on a real young release', () => {
-  it('stages a High on two packages: a fix past its three days and under seven, and one under three', () => {
+  it('stages a High on two packages: a fix that has waited seven days, and one under seven for the run', () => {
     const { pick, passed } = fixOf(ANSWERS, fixAsked('high'));
     expect(pick).toEqual({
       side: 'fix',
       rating: 'high',
-      fixDays: 3,
       waitDays: 7,
-      // The pin is the newest release seven days old, so no routine update competes: 1.5.506 is 3.9 days old.
+      // Pinned before the newest release that has waited, 1.5.502, 7.2 days old: the move's one target.
       moves: {
         package: 'electron-to-chromium',
-        range: '^1.5.502',
-        pin: { version: '1.5.502', published: '2026-12-07T19:03:56.781Z' },
+        range: '^1.5.501',
+        pin: { version: '1.5.501', published: '2026-12-04T03:04:02.128Z' },
         after: [
+          { version: '1.5.502', published: '2026-12-07T19:03:56.781Z' },
           { version: '1.5.503', published: '2026-12-08T19:03:57.379Z' },
           { version: '1.5.504', published: '2026-12-09T07:04:23.803Z' },
           { version: '1.5.505', published: '2026-12-09T19:03:59.796Z' },
           { version: '1.5.506', published: '2026-12-11T03:03:58.488Z' },
           { version: '1.5.507', published: '2026-12-14T23:04:17.889Z' },
         ],
-        target: { version: '1.5.506', published: '2026-12-11T03:03:58.488Z' },
+        target: { version: '1.5.502', published: '2026-12-07T19:03:56.781Z' },
         advisory: 'SCRATCH-38-MOVES',
       },
-      // 1.0.30001833 is 2.7 days old, and stays under three for the run and the margin.
+      // 1.0.30001833 is 2.7 days old, and stays under seven for the run and the margin.
       waits: {
         package: 'caniuse-lite',
         range: '^1.0.30001832',
@@ -408,27 +414,25 @@ describe('a fix staged on a real young release', () => {
       runHours: 4,
       marginHours: 2,
       picked: '2026-12-15T00:14:03Z',
-      // The first edge: the fix that waits has waited its three days, less the margin.
-      until: '2026-12-15T06:27:59Z',
+      // The first edge: 1.5.503 has waited, and is the move's target, less the margin.
+      until: '2026-12-15T17:03:57Z',
     });
-    expect(passed).toEqual(['baseline-browser-mapping: 2.11.43 comes due in 3.2 h, inside the run']);
+    expect(passed).toEqual([
+      'baseline-browser-mapping: 2.11.43 comes due in 3.2 h, inside the run; 2.11.42 has waited and no release is before it',
+    ]);
   });
 
-  it('stages a Critical on the youngest fix a day old, and on one under a day where the day gives one', () => {
+  it('stages a Critical on the same two packages, whatever the rating', () => {
     const pick = fixed('critical');
-    expect(pick.moves).toMatchObject({ package: 'caniuse-lite', target: { version: '1.0.30001833' } });
-    expect(pick.waits).toMatchObject({ package: 'electron-to-chromium', target: { version: '1.5.507' } });
-    expect(pick.until).toBe('2026-12-15T17:03:57Z');
-    expect(pick.moves?.advisory).toBe('SCRATCH-37-MOVES');
+    const high = fixed('high');
+    expect(pick.moves).toEqual({ ...high.moves, advisory: 'SCRATCH-37-MOVES' });
+    expect(pick.waits).toEqual({ ...high.waits, advisory: 'SCRATCH-37-WAITS' });
+    expect(pick.until).toBe(high.until);
   });
 
-  it('never stages both halves on one package, and takes the half that moves where the day gives one alone', () => {
-    const only = fixOf([ANSWERS[0] as (typeof ANSWERS)[0]], fixAsked('critical')).pick;
-    expect(only?.moves).toMatchObject({ package: 'electron-to-chromium', target: { version: '1.5.506' } });
-    expect(only?.waits).toBeUndefined();
-    const waiting = fixOf([ANSWERS[1] as (typeof ANSWERS)[1]], fixAsked('high')).pick;
-    expect(waiting?.moves).toBeUndefined();
-    expect(waiting?.waits).toMatchObject({ package: 'caniuse-lite' });
+  it('never stages both halves on one package, and is no pick where the day gives only one', () => {
+    const only = fixOf([ANSWERS[0] as (typeof ANSWERS)[0]], fixAsked('critical'));
+    expect(only).toEqual({ passed: [NO_PAIR] });
   });
 
   it('is no pick where no candidate gives a half, each said', () => {
@@ -438,29 +442,30 @@ describe('a fix staged on a real young release', () => {
     );
     expect(pick).toBeUndefined();
     expect(passed).toEqual([
-      'baseline-browser-mapping: 2.11.43 comes due in 3.2 h, inside the run',
+      'baseline-browser-mapping: 2.11.43 comes due in 3.2 h, inside the run; 2.11.42 has waited and no release is before it',
       'unread: npm’s registry was not read (no answer)',
+      NO_PAIR,
     ]);
-    // A fix 70 hours old: under the three days and the margin that must move, and three days old inside the run.
-    const body = answer({ '1.0.0': '2026-12-01T00:00:00Z', '1.0.1': new Date(NOW - 70 * HOUR).toISOString() });
-    const quiet = fixOf([{ name: 'between', body }], fixAsked('high'));
-    expect(quiet.pick).toBeUndefined();
-    expect(quiet.passed).toEqual([
-      'between: no release after 1.0.0 is 3.1 days old, and none stays under 3 days for the run',
+    // A fix three hours short of seven days: no release before the one that has waited, and it comes due in the run.
+    const body = answer({
+      '1.0.0': '2026-12-01T00:00:00Z',
+      '1.0.1': new Date(NOW - (7 * 24 - 3) * HOUR).toISOString(),
+    });
+    expect(fixOf([{ name: 'between', body }], fixAsked('high')).passed).toEqual([
+      'between: 1.0.1 comes due in 3.0 h, inside the run; 1.0.0 has waited and no release is before it',
+      NO_PAIR,
     ]);
   });
 
-  it('says itself in a line, each half or that the day gave none, and writes the scan its findings', () => {
+  it('says itself in a line, each half, and writes the scan its findings', () => {
     const pick = fixed('high');
     expect(fixLine(pick, NOW)).toBe(
-      "electron-to-chromium pinned at 1.5.502, a High staged on it whose fix, 1.5.506, is 3.9 days old: past the 3 days it waits and under a routine update's 7, so the scan lists the move; caniuse-lite pinned at 1.0.30001832, a High staged on it whose fix, 1.0.30001833, is 2.7 days old: under the 3 days it waits, so no move; until 2026-12-15T06:27:59Z",
+      'electron-to-chromium pinned at 1.5.501, a High staged on it whose fix, 1.5.502, is 7.2 days old: past the 7 days every release waits, so the scan lists the move; caniuse-lite pinned at 1.0.30001832, a High staged on it whose fix, 1.0.30001833, is 2.7 days old: under the 7 days, so no move; until 2026-12-15T17:03:57Z',
     );
-    expect(fixLine({ ...pick, waits: undefined }, NOW)).toContain(
-      'no release stays under 3 days for the run, so nothing is staged that must wait',
-    );
+    expect(fixLine(fixed('critical'), NOW)).toContain('so no move, and an issue says when the App moves to it;');
     expect(ADVISORIES).toBe('scripts/staged/advisories.txt');
     expect(advisoriesOf(pick).split('\n').slice(2)).toEqual([
-      'electron-to-chromium 1.5.502 HIGH 1.5.506 SCRATCH-38-MOVES',
+      'electron-to-chromium 1.5.501 HIGH 1.5.502 SCRATCH-38-MOVES',
       'caniuse-lite 1.0.30001832 HIGH 1.0.30001833 SCRATCH-38-WAITS',
       '',
     ]);
@@ -569,37 +574,30 @@ describe('the pin watch’s pass over the scan', () => {
 // ── The verdict ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const PICK: Pick = picked('electron-to-chromium', ELECTRON);
-const record = (to: string, over: Partial<StateRoutine> = {}): StateRoutine => ({
-  name: 'electron-to-chromium',
-  from: '1.5.506',
-  to: `version ${to}`,
-  pins: [{ file: 'pnpm-lock.yaml', line: 204 }],
-  seen: '2026-12-15T01:10:00Z',
-  ...over,
-});
 const WATCH = { at: '2026-12-15T01:20:00.000Z', run: 4242, lockfile: true };
 const read = (over: Partial<HeldRead> = {}): HeldRead => ({
   pick: PICK,
   scan: 4242,
   judged: '2026-12-15T01:10:00Z',
   moves: 14,
-  routineUnread: 0,
-  routine: [record('1.5.507'), { ...record('10.4.0'), name: 'pino', from: '10.3.1', move: 9 }],
+  npmUnread: 0,
+  moved: [],
+  locked: true,
   pulls: [{ number: 7, opened: '2026-12-15T01:21:00Z', carries: false }],
   watch: WATCH,
   ...over,
 });
 
 describe('the one line of a release that has not waited', () => {
-  it('passes on a record with no move and no pull request that carries the package, and says why it is held', () => {
+  it('passes on no move of the package in the day and no pull request that carries it, and says why it is held', () => {
     expect(heldVerdict(read())).toEqual({
       word: 'PASS',
-      why: 'electron-to-chromium pinned at 1.5.506; 1.5.507 was 2.1 h old when scan 4242 judged, under the 3 days a routine update waits: no move, the state records it waiting, and none of the 1 pull requests the App opened carries it (the pin watch read scan 4242 at 2026-12-15T01:20:00.000Z)',
+      why: 'electron-to-chromium pinned at 1.5.506; 1.5.507 was 2.1 h old when scan 4242 judged, under the 3 days a routine update waits: no move of it in the sealed day, and none of the 1 pull requests the App opened carries it (the pin watch read scan 4242 at 2026-12-15T01:20:00.000Z)',
     });
   });
 
-  it('fails when the state ties a move to the package', () => {
-    const verdict = heldVerdict(read({ routine: [record('1.5.507', { move: 12 })] }));
+  it('fails when the sealed day has a move of the package', () => {
+    const verdict = heldVerdict(read({ moved: [{ place: 12, from: '1.5.506', to: '1.5.507' }] }));
     expect(verdict).toEqual({
       word: 'FAIL',
       why: 'scan 4242 lists electron-to-chromium from 1.5.506 to 1.5.507 as move 12 of 14, with 1.5.507 2.1 h old, under the 3 days a routine update waits',
@@ -618,23 +616,34 @@ describe('the one line of a release that has not waited', () => {
   });
 
   it('gives no verdict where the pick had expired as the scan judged', () => {
-    expect(heldVerdict(read({ judged: '2026-12-17T23:04:18Z', routine: [record('1.5.507', { move: 3 })] }))).toEqual({
+    const moved = [{ place: 3, from: '1.5.506', to: '1.5.507' }];
+    expect(heldVerdict(read({ judged: '2026-12-17T23:04:18Z', moved }))).toEqual({
       word: 'NO VERDICT',
       why: 'the pick expired: electron-to-chromium 1.5.507 came due at 2026-12-17T23:04:17Z, before scan 4242 judged at 2026-12-17T23:04:18Z',
     });
   });
 
-  it('gives no verdict where the state has no record of the package from the pin, and says what it has', () => {
-    expect(heldVerdict(read({ routine: undefined })).why).toBe(
-      "scan 4242's state has no record of electron-to-chromium from 1.5.506: was the baseline built with the set-up?",
+  it('gives no verdict where the baseline lacks the pin, or the routine listing could not read every pin', () => {
+    expect(heldVerdict(read({ locked: false })).why).toBe(
+      "the baseline's lockfile has no electron-to-chromium@1.5.506: was the baseline built with the set-up?",
     );
-    expect(heldVerdict(read({ routine: [], routineUnread: 2 }))).toMatchObject({
+    expect(heldVerdict(read({ locked: undefined })).why).toBe(
+      "the baseline's lockfile could not be read for electron-to-chromium@1.5.506",
+    );
+    expect(heldVerdict(read({ npmUnread: 2 }))).toEqual({
       word: 'NO VERDICT',
-      why: expect.stringContaining('; its routine listing could not read 2 pins:'),
+      why: "scan 4242 could not read npm's registry for 2 pins, so no move is no wait",
     });
-    expect(heldVerdict(read({ routine: [record('1.5.507', { from: '1.5.505' })] })).why).toContain(
-      'from 1.5.506: it has it from 1.5.505:',
-    );
+    expect(heldVerdict(read({ npmUnread: undefined })).why).toMatch(/^scan 4242's log could not be read/);
+  });
+
+  it('counts the pins npm did not answer from the scan’s log, and no other source’s', () => {
+    const log = [
+      'Warning: the registry of ghcr.io/anchore/grype could not be read for 1 pin (Command failed): no routine move is listed for it today.',
+      "::warning::npm's registry could not be read for 2 pins: no routine move is listed for them today.",
+    ].join('\n');
+    expect(npmUnread(log)).toBe(2);
+    expect(npmUnread(log.split('\n')[0] ?? '')).toBe(0);
   });
 
   it('gives no verdict where a pull request’s lockfile was not read, the watch had not read the scan, or was told no lockfile’s move', () => {
@@ -649,14 +658,10 @@ describe('the one line of a release that has not waited', () => {
     expect(heldVerdict(read({ watch: { ...WATCH, lockfile: false } })).why).toMatch(/^the pin watch is told no move/);
   });
 
-  it('gives no verdict on a pick of the other side, a scan that does not say when it judged, or a record of no release the pick has', () => {
+  it('gives no verdict on a pick of the other side, or a scan that does not say when it judged', () => {
     const other = picked('electron-to-chromium', ELECTRON, { side: 'moves' });
     expect(heldVerdict(read({ pick: other })).why).toBe('the pick staged is a moves one, which this does not read');
     expect(heldVerdict(read({ judged: '' })).why).toBe("scan 4242's moves.json does not say when it judged");
-    expect(heldVerdict(read({ routine: [record('1.5.508')] }))).toEqual({
-      word: 'NO VERDICT',
-      why: "scan 4242's state records electron-to-chromium waiting for 1.5.508, none of them a release the pick has",
-    });
   });
 });
 
@@ -715,15 +720,11 @@ const LOCKFILE: ReadTarget = {
  * The scan's own listing of a copy whose root manifest pins one package (deadlines.ts's order: `assess`, `routine`,
  * `moves`, `recorded`), on npm's answer for it: its `moves.json` as it is written, and its state, sealed and opened.
  */
-/** The scan's policy with a routine update's wait at the three days these recorded releases were picked for. */
-const THREE: Policy = { waits: { ...WAITS, other: 3 }, leave: ROUTINE.leave };
-
-async function scanned(name: string, range: string, version: string, body: NpmAnswer, now: number, policy: Policy) {
+async function scanned(name: string, range: string, version: string, body: NpmAnswer, now: number) {
   const never = async (): Promise<never> => {
     throw new Error('asked of a registry no package needs');
   };
   const sources: Sources = {
-    published: async () => undefined,
     versions: async (asked) => (asked === name ? packageVersions(body) : undefined),
     releases: async () => [],
     tags: async () => [],
@@ -744,7 +745,6 @@ async function scanned(name: string, range: string, version: string, body: NpmAn
     repository: REPOSITORY,
     started: new Date(now - 600_000).toISOString(),
     cache: '/nowhere',
-    minimumReleaseAge: 1440,
     findings: [],
     excepted: [],
     targets: [LOCKFILE],
@@ -752,12 +752,9 @@ async function scanned(name: string, range: string, version: string, body: NpmAn
   const judged = await assess(handoff, sources, now, () => {});
   const context = { repository: REPOSITORY, app: false, now };
   const listing = await routine({
-    repository: REPOSITORY,
     targets: handoff.targets,
     kinds: judged.kinds,
-    policy,
-    last: undefined,
-    taken: pinsOf(moves(judged.judged, context)),
+    taken: leftToFindings(judged, context),
     now,
   });
   const list = moves(judged.judged, context, listing.behind);
@@ -766,7 +763,7 @@ async function scanned(name: string, range: string, version: string, body: NpmAn
   );
   const key = readKey(newKey());
   const state = open(
-    seal(stateOf(REPOSITORY, RUN, [], [], recorded(listing.records, list)), key),
+    seal(stateOf(REPOSITORY, RUN, [], [], sealedDay(file, list, [], judged.judged), judged.sightings.kept(false)), key),
     key,
     REPOSITORY,
     RUN,
@@ -778,82 +775,53 @@ const readOf = (pick: Pick, made: Awaited<ReturnType<typeof scanned>>): HeldRead
   scan: Number(RUN),
   judged: made.file.judged,
   moves: made.file.moves.length,
-  routineUnread: made.file.totals.routineUnread,
-  routine: made.state.routine,
+  npmUnread: 0,
+  moved: packageMoves(made.state.day, pick.package),
+  locked: true,
   pulls: [],
   watch: { ...WATCH, run: Number(RUN) },
 });
 
 describe('the verdict, on a state the scan’s own code wrote', () => {
-  it('passes on today’s pick: the scan lists no move, and its state has the young release with no move', async () => {
-    const made = await scanned(PICK.package, PICK.range, PICK.pin.version, ELECTRON, NOW + HOUR, THREE);
+  it('passes on today’s pick: the scan lists no move, counts the pin waiting, and its state keeps no record of it', async () => {
+    const made = await scanned(PICK.package, PICK.range, PICK.pin.version, ELECTRON, NOW + HOUR);
     expect(made.counts).toMatchObject({ pins: 1, listed: 0, waiting: 1 });
     expect(made.file.moves).toEqual([]);
-    expect(made.state.routine).toEqual([
-      {
-        name: 'electron-to-chromium',
-        from: '1.5.506',
-        to: 'version 1.5.507',
-        pins: [{ file: 'pnpm-lock.yaml', line: 30 }],
-        seen: '2026-12-15T01:14:03Z',
-      },
-    ]);
+    expect(packageMoves(made.state.day, PICK.package)).toEqual([]);
     expect(heldVerdict(readOf(PICK, made))).toMatchObject({
       word: 'PASS',
       why: expect.stringContaining(
-        '1.5.507 was 2.2 h old when scan 4242 judged, under the 3 days a routine update waits: no move, the state records it waiting, and',
+        '1.5.507 was 2.2 h old when scan 4242 judged, under the 3 days a routine update waits: no move of it in the sealed day, and',
       ),
     });
   });
 
-  it('reads a record for each release that waits where several do, and names the first to come due', async () => {
+  it('names the first release to come due where several wait', async () => {
     const now = Date.parse('2026-12-10T12:00:00Z');
     const body = asOf(ELECTRON, now);
     const pick = picked('electron-to-chromium', body, { now });
-    const made = await scanned(pick.package, pick.range, pick.pin.version, body, now + HOUR, THREE);
+    const made = await scanned(pick.package, pick.range, pick.pin.version, body, now + HOUR);
     expect(made.file.moves).toEqual([]);
-    expect(made.state.routine?.map((each) => [each.from, each.to, each.move])).toEqual([
-      ['1.5.501', 'version 1.5.502', undefined],
-      ['1.5.501', 'version 1.5.503', undefined],
-      ['1.5.501', 'version 1.5.504', undefined],
-      ['1.5.501', 'version 1.5.505', undefined],
-    ]);
+    expect(made.counts).toMatchObject({ listed: 0, waiting: 1 });
     expect(heldVerdict(readOf(pick, made))).toMatchObject({
       word: 'PASS',
-      why: expect.stringContaining('1.5.502 was 2.7 days old when scan 4242 judged'),
-    });
-    expect(heldVerdict(readOf(pick, made)).why).toContain('the state records it waiting (and 3 newer)');
-  });
-
-  it('fails on a scan that lists the young release: one whose wait is shorter than the pick’s', async () => {
-    // caniuse-lite 1.0.30001833 is 2.7 days old: a scan that waits two days lists it, under the three the pick holds it to.
-    const pick = picked('caniuse-lite', CANIUSE);
-    const hasty = { ...THREE, waits: { ...THREE.waits, other: 2 } };
-    const made = await scanned(pick.package, pick.range, pick.pin.version, CANIUSE, NOW + HOUR, hasty);
-    expect(made.file.moves).toHaveLength(1);
-    expect(made.state.routine).toEqual([expect.objectContaining({ move: 1, to: 'version 1.0.30001833' })]);
-    expect(heldVerdict(readOf(pick, made))).toEqual({
-      word: 'FAIL',
-      why: 'scan 4242 lists caniuse-lite from 1.0.30001832 to 1.0.30001833 as move 1 of 1, with 1.0.30001833 2.7 days old, under the 3 days a routine update waits',
+      why: expect.stringContaining(
+        '1.5.502 was 2.7 days old when scan 4242 judged, under the 3 days a routine update waits (and 3 newer)',
+      ),
     });
   });
 
-  it('is written a move for the release that has waited, and a record with none for the one after it', async () => {
-    const pick = picked('electron-to-chromium', ELECTRON, { side: 'moves' });
-    const made = await scanned(pick.package, pick.range, pick.pin.version, ELECTRON, NOW + HOUR, THREE);
+  it('is written a move to the newest release that has waited, which the sealed day names and the verdict fails on', async () => {
+    const pick = picked('electron-to-chromium', ELECTRON, { side: 'moves', waitDays });
+    const made = await scanned(pick.package, pick.range, pick.pin.version, ELECTRON, NOW + HOUR);
     expect(made.file.moves).toHaveLength(1);
-    expect(made.state.routine?.map((each) => [each.from, each.to, each.move])).toEqual([
-      ['1.5.505', `version ${pick.target}`, 1],
-      ['1.5.505', 'version 1.5.507', undefined],
-    ]);
+    expect(packageMoves(made.state.day, pick.package)).toEqual([{ place: 1, from: '1.5.501', to: pick.target }]);
   });
 
-  it('would wait a major’s days, not these, were the manifest to name the pin alone', async () => {
-    // Why the set-up's range is a caret: outside its range, a release that has waited three days is no move for seven.
-    const pick = picked('electron-to-chromium', ELECTRON, { side: 'moves' });
-    const exact = await scanned(pick.package, pick.pin.version, pick.pin.version, ELECTRON, NOW + HOUR, THREE);
-    expect(exact.file.moves).toEqual([]);
-    expect(exact.counts).toMatchObject({ listed: 0, waiting: 1 });
+  it('lists the same move where the manifest names the pin alone: the range is no part of the target', async () => {
+    const pick = picked('electron-to-chromium', ELECTRON, { side: 'moves', waitDays });
+    const exact = await scanned(pick.package, pick.pin.version, pick.pin.version, ELECTRON, NOW + HOUR);
+    expect(packageMoves(exact.state.day, pick.package)).toEqual([{ place: 1, from: '1.5.501', to: pick.target }]);
   });
 });
 
@@ -864,7 +832,7 @@ const lockedRead = (over: Partial<LockedRead> = {}): LockedRead => ({
   pick: EXACT,
   scan: 4242,
   judged: '2026-12-15T01:10:00Z',
-  routine: [{ ...record('10.4.0'), name: 'pino', from: '10.3.1', move: 9 }],
+  moved: [],
   findings: 0,
   merged: [{ number: 7, merged: '2026-12-15T01:40:00Z', carries: false, holds: true }],
   ...over,
@@ -909,8 +877,8 @@ describe('the one line of an entry younger than the wait', () => {
     expect(lockedVerdict(lockedRead({ merged: one({ carries: undefined }) })).why).toMatch(
       /^GitHub gave no diff of the lockfile of #7/,
     );
-    const moved = { ...record('1.0.30001834', { move: 3 }), name: 'caniuse-lite', from: '1.0.30001833' };
-    expect(lockedVerdict(lockedRead({ routine: [moved] })).why).toBe(
+    const moved = [{ place: 3, from: '1.0.30001833', to: '1.0.30001834' }];
+    expect(lockedVerdict(lockedRead({ moved })).why).toBe(
       'scan 4242 lists a move of caniuse-lite to 1.0.30001834, so its entry is not one left as it was',
     );
     expect(lockedVerdict(lockedRead({ findings: 1 })).word).toBe('NO VERDICT');
@@ -921,9 +889,9 @@ describe('the one line of an entry younger than the wait', () => {
   });
 
   it('reads a routine pull request by its branch, and an entry by its key in the lockfile', () => {
-    expect(ROUTINE_BRANCH.test('factory/pin/pnpm-lock.yaml-routine-0a1b2c3d')).toBe(true);
-    expect(ROUTINE_BRANCH.test('factory/pin/pnpm-lock.yaml-routine-major-0a1b2c3d')).toBe(false);
-    expect(ROUTINE_BRANCH.test('factory/pin/pnpm-lock.yaml-0a1b2c3d')).toBe(false);
+    expect(ROUTINE_BRANCH.test('factory/pin/pnpm-lock.yaml-0a1b2c3d')).toBe(true);
+    expect(ROUTINE_BRANCH.test('factory/pin/pnpm-lock.yaml-major-0a1b2c3d')).toBe(false);
+    expect(ROUTINE_BRANCH.test('factory/deploy/local')).toBe(false);
     const lockfile = lockfileWith('caniuse-lite', '1.0.30001833', '1.0.30001833');
     expect(locks(lockfile, 'caniuse-lite', '1.0.30001833')).toBe(true);
     expect(locks(lockfile, 'caniuse-lite', '1.0.3000183')).toBe(false);
@@ -934,7 +902,6 @@ describe('the one line of an entry younger than the wait', () => {
 const HIGH = fixed('high');
 const finding = (half: 'moves' | 'waits', over: object = {}) => {
   const its = HIGH[half];
-  if (!its) throw new Error('no half');
   return {
     advisory: its.advisory,
     package: its.package,
@@ -958,29 +925,34 @@ const movedRead = (over: Partial<MovedRead> = {}): MovedRead => ({
       opened: '2026-12-15T01:21:00Z',
       carries: { 'electron-to-chromium': true, 'caniuse-lite': false },
       adds: [
-        { name: 'electron-to-chromium', version: '1.5.506', published: '2026-12-11T03:03:58.488Z' },
-        { name: 'hono', version: '4.13.26', published: '2026-12-12T00:00:00.000Z', let: 'target' },
+        { name: 'electron-to-chromium', version: '1.5.502', published: '2026-12-07T19:03:56.781Z' },
         { name: 'content-disposition', version: '2.0.1', published: OLD },
       ],
     },
   ],
+  issues: [],
   watch: WATCH,
   ...over,
 });
+/** The App's issue of a Critical's fix inside its wait, as far as the verdict reads it: what it moves to, and from when. */
+const told = (day: string, to = 'the version its alerts name') => ({
+  number: 12,
+  body: `The scan lists a move the factory cannot make with a pull request of its own: \`a package in pnpm-lock.yaml\` to ${to}.\n\n**The App moves to it** from ${day}.\n`,
+});
 
-describe('the one line of a fix that waits its days and no more', () => {
-  it('passes where the fix past its days is a move a pull request carries, and the one under them is none', () => {
+describe('the one line of a fix either side of the wait', () => {
+  it('passes where the fix that has waited is a move a pull request carries, and the one under seven days is none', () => {
     expect(movedVerdict(movedRead())).toEqual({
       word: 'PASS',
-      why: "what must move, PASS: electron-to-chromium 1.5.506 was 3.9 days old when scan 4242 judged, past the 3 days a High's fix waits and under a routine update's 7: move 4 of 14, and #7 carries it, the 2 other entries it adds 7 days old (1) or other moves' own (1); what must wait, PASS: caniuse-lite 1.0.30001833 was 2.7 days old when scan 4242 judged, under the 3 days a High's fix waits: the state has its finding with no move, and no pull request of the App's carries it",
+      why: "what must move, PASS: electron-to-chromium 1.5.502 was 7.3 days old when scan 4242 judged, past the 7 days every release waits: move 4 of 14, and #7 carries it, the 2 entries it adds 7 days old; what must wait, PASS: caniuse-lite 1.0.30001833 was 2.7 days old when scan 4242 judged, under the 7 days every release waits: the state has its finding with no move, and no pull request of the App's carries it",
     });
   });
 
-  it('fails where the scan lists no move of the fix past its days, or no pull request carries it after the watch’s pass', () => {
+  it('fails where the scan lists no move of the fix that has waited, or no pull request carries it after the watch’s pass', () => {
     const none = movedVerdict(movedRead({ findings: [finding('moves', { move: undefined }), finding('waits')] }));
     expect(none.word).toBe('FAIL');
     expect(none.why).toContain(
-      "what must move, FAIL: scan 4242 lists no move of electron-to-chromium 1.5.506, 3.9 days old, past the 3 days a High's fix waits",
+      'what must move, FAIL: scan 4242 lists no move of electron-to-chromium 1.5.502, 7.3 days old, past the 7 days every release waits',
     );
     const bare = movedVerdict(movedRead({ pulls: [] }));
     expect(bare.word).toBe('FAIL');
@@ -989,7 +961,7 @@ describe('the one line of a fix that waits its days and no more', () => {
     expect(movedVerdict(movedRead({ pulls: [], watch: undefined })).word).toBe('NO VERDICT');
   });
 
-  it('fails where the pull request adds an entry younger than seven days that no move lets in', () => {
+  it('fails where the pull request adds an entry younger than seven days, whatever brought it', () => {
     const [pull] = movedRead().pulls;
     if (!pull?.adds) throw new Error('no pull');
     const young = { name: 'es-module-lexer', version: '3.0.6', published: '2026-12-14T05:22:48.000Z' };
@@ -998,73 +970,80 @@ describe('the one line of a fix that waits its days and no more', () => {
     expect(verdict.why).toContain(
       '#7 adds es-module-lexer@3.0.6, 19.8 h old, under the 7 days everything a move brings waits',
     );
-    // What a listed fix names at an exact version is let in with it.
-    const named = movedVerdict(movedRead({ pulls: [{ ...pull, adds: [...pull.adds, { ...young, let: 'named' }] }] }));
-    expect(named.word).toBe('PASS');
     const dark = movedVerdict(movedRead({ pulls: [{ ...pull, adds: [{ name: 'gone', version: '1.0.0' }] }] }));
     expect(dark.why).toContain('npm gave no publish time for gone@1.0.0, which #7 adds');
     expect(movedVerdict(movedRead({ pulls: [{ ...pull, adds: undefined }] })).word).toBe('NO VERDICT');
   });
 
-  it('fails where the fix under its days is a move, or a pull request opened before its day carries it', () => {
+  it('fails where the fix under seven days is a move, or a pull request opened before its day carries it', () => {
     const listed = movedVerdict(movedRead({ findings: [finding('moves'), finding('waits', { move: 5 })] }));
     expect(listed.word).toBe('FAIL');
     expect(listed.why).toContain(
-      "what must wait, FAIL: scan 4242 lists caniuse-lite 1.0.30001833 as move 5 of 14, 2.7 days old, under the 3 days a High's fix waits",
+      'what must wait, FAIL: scan 4242 lists caniuse-lite 1.0.30001833 as move 5 of 14, 2.7 days old, under the 7 days every release waits',
     );
-    const alone = { ...HIGH, moves: undefined };
-    const early = [{ number: 9, opened: '2026-12-15T01:25:00Z', carries: { 'caniuse-lite': true }, adds: [] }];
-    expect(movedVerdict(movedRead({ pick: alone, pulls: early }))).toMatchObject({
+    const [pull] = movedRead().pulls;
+    if (!pull) throw new Error('no pull');
+    const carrying = (opened: string) => [pull, { number: 9, opened, carries: { 'caniuse-lite': true }, adds: [] }];
+    expect(movedVerdict(movedRead({ pulls: carrying('2026-12-15T01:25:00Z') }))).toMatchObject({
       word: 'FAIL',
       why: expect.stringContaining(
-        "#9 of the App's carries caniuse-lite, opened before 1.0.30001833 had waited its 3 days",
+        "#9 of the App's carries caniuse-lite, opened before 1.0.30001833 had waited its 7 days",
       ),
     });
-    // Its three days are up at 08:27:59: a pull request after that is a later scan's.
-    const late = [{ number: 9, opened: '2026-12-15T08:28:00Z', carries: { 'caniuse-lite': true }, adds: [] }];
-    expect(movedVerdict(movedRead({ pick: alone, pulls: late })).why).toContain('what must wait, PASS');
+    // Its seven days are up at 08:27:59 on the 19th: a pull request after that is a later scan's.
+    expect(movedVerdict(movedRead({ pulls: carrying('2026-12-19T08:28:00Z') })).word).toBe('PASS');
+  });
+
+  it('passes a Critical only where the App’s issue names the version its alerts name and the day the App moves to it', () => {
+    const critical: FixPick = { ...HIGH, rating: 'critical' };
+    const findings = [finding('moves', { severity: 'CRITICAL' }), finding('waits', { severity: 'CRITICAL' })];
+    const read = (issues: MovedRead['issues']) => movedVerdict(movedRead({ pick: critical, findings, issues }));
+    // 1.0.30001833 was published on 12 December: seven days on.
+    expect(read([told('2026-12-19')])).toMatchObject({
+      word: 'PASS',
+      why: expect.stringContaining(
+        "and no pull request of the App's carries it, and #12 says the App moves to it from 2026-12-19",
+      ),
+    });
+    for (const issues of [[], [told('2026-12-13')], [told('2026-12-19', 'a newer release')]])
+      expect(read(issues)).toMatchObject({
+        word: 'FAIL',
+        why: expect.stringContaining(
+          "but no issue of the App's names the version its alerts name and says the App moves to it from 2026-12-19",
+        ),
+      });
+    // A High's fix inside its wait asks for no issue.
+    expect(movedVerdict(movedRead()).why).not.toContain('issue');
   });
 
   it('gives no verdict where a scan judged outside the window the pick was made for', () => {
-    const late = movedVerdict(movedRead({ judged: '2026-12-18T03:04:00Z' }));
+    const late = movedVerdict(movedRead({ judged: '2026-12-19T09:00:00Z' }));
     expect(late.word).toBe('NO VERDICT');
     expect(late.why).toContain(
-      'the pick expired: electron-to-chromium 1.5.506 was 7.0 days old when scan 4242 judged, past the 7 days anything waits',
+      'the pick expired: caniuse-lite 1.0.30001833 had waited its 7 days at 2026-12-19T08:27:59Z',
     );
-    expect(late.why).toContain('the pick expired: caniuse-lite 1.0.30001833 had waited its 3 days at');
-    expect(movedVerdict(movedRead({ judged: '2026-12-14T03:03:58Z' })).why).toContain(
-      'before electron-to-chromium 1.5.506 had waited its 3 days',
+    expect(movedVerdict(movedRead({ judged: '2026-12-14T19:00:00Z' })).why).toContain(
+      'before electron-to-chromium 1.5.502 had waited its 7 days',
     );
     expect(movedVerdict(movedRead({ judged: '' })).why).toBe("scan 4242's moves.json does not say when it judged");
   });
 
-  it('gives no verdict where the state has not the finding as staged', () => {
+  it('gives no verdict where the state has not the finding as staged, or on a pick of another side', () => {
     expect(movedVerdict(movedRead({ findings: [] })).why).toContain(
-      "scan 4242's state has no finding SCRATCH-38-MOVES on electron-to-chromium 1.5.502: was the baseline built with the set-up?",
+      "scan 4242's state has no finding SCRATCH-38-MOVES on electron-to-chromium 1.5.501: was the baseline built with the set-up?",
     );
     const rated = movedVerdict(movedRead({ findings: [finding('moves', { severity: 'MEDIUM' }), finding('waits')] }));
     expect(rated.why).toContain('scan 4242 rated SCRATCH-38-MOVES MEDIUM, where it was staged HIGH');
     const other = movedVerdict(
-      movedRead({ findings: [finding('moves', { fix: 'version 1.5.507' }), finding('waits')] }),
+      movedRead({ findings: [finding('moves', { fix: 'version 1.5.503' }), finding('waits')] }),
     );
-    expect(other.why).toContain('lists electron-to-chromium to 1.5.507, not 1.5.506, the fix staged');
-  });
-
-  it('is a High’s verdict only with both halves, and a Critical’s with the half that moves', () => {
-    const half = movedVerdict(movedRead({ pick: { ...HIGH, waits: undefined } }));
-    expect(half.word).toBe('NO VERDICT');
-    expect(half.why).toContain('what must move, PASS');
-    expect(half.why).toContain('what must wait, NO VERDICT: the day gave no release to stage it on');
-    const critical: FixPick = { ...HIGH, rating: 'critical', fixDays: 1, waits: undefined };
-    const one = movedVerdict(movedRead({ pick: critical, findings: [finding('moves', { severity: 'CRITICAL' })] }));
-    expect(one.word).toBe('PASS');
-    expect(one.why).not.toContain('what must wait');
+    expect(other.why).toContain('lists electron-to-chromium to 1.5.503, not 1.5.502, the fix staged');
     expect(movedVerdict(movedRead({ pick: PICK as unknown as FixPick })).why).toBe(
       'the pick staged is a held one, which this does not read',
     );
   });
 
-  it('reads what a lockfile’s diff adds, each entry once, and the versions a target names', () => {
+  it('reads what a lockfile’s diff adds, each entry once', () => {
     const patch = [
       '@@ -10,6 +10,9 @@ packages:',
       '+  electron-to-chromium@1.5.506:',
@@ -1083,9 +1062,6 @@ describe('the one line of a fix that waits its days and no more', () => {
     ]);
     expect(addedIn([{ filename: 'pnpm-lock.yaml' }])).toBeUndefined();
     expect(addedIn([{ filename: 'package.json', patch: '+x' }])).toBeUndefined();
-    expect(versionsOf('version 1.5.506')).toEqual(['1.5.506']);
-    expect(versionsOf('versions 5.7.2 and 7.5.2')).toEqual(['5.7.2', '7.5.2']);
-    expect(versionsOf('image postgres:18.7')).toEqual([]);
   });
 });
 
@@ -1116,7 +1092,7 @@ const lockfileOf = (pins: { name: string; range: string; version: string }[]) =>
  * The scan's own judgement of a copy with a fix's set-up (deadlines.ts's order, as its `main` writes the state): the
  * findings as the copy's scan makes them of the staged lines, npm's recorded answers, today's table of waits.
  */
-async function scannedFix(pick: FixPick, now: number, waits = WAITS) {
+async function scannedFix(pick: FixPick, now: number) {
   const halves = [pick.moves, pick.waits].flatMap((half) => (half ? [half] : []));
   const bodies = new Map(ANSWERS.map((each) => [each.name, each.body]));
   const pins = halves.map((half) => ({ name: half.package, range: half.range, version: half.pin.version }));
@@ -1139,7 +1115,6 @@ async function scannedFix(pick: FixPick, now: number, waits = WAITS) {
     throw new Error('asked of a registry no package needs');
   };
   const sources: Sources = {
-    published: async (name, version) => bodies.get(name)?.time[version],
     versions: async (name) => {
       const body = bodies.get(name);
       return body ? packageVersions(body) : undefined;
@@ -1163,42 +1138,49 @@ async function scannedFix(pick: FixPick, now: number, waits = WAITS) {
     repository: REPOSITORY,
     started: new Date(now - 600_000).toISOString(),
     cache: '/nowhere',
-    minimumReleaseAge: 1440,
     findings,
     excepted: [],
     targets: [LOCKFILE],
   };
-  const policy: Policy = { waits, leave: ROUTINE.leave };
-  const judged = await assess(handoff, sources, now, () => {}, { ...POLICY, WAITS: waits });
+  const judged = await assess(handoff, sources, now, () => {}, POLICY);
   const context = { repository: REPOSITORY, app: false, now };
   const listing = await routine({
-    repository: REPOSITORY,
     targets: handoff.targets,
     kinds: judged.kinds,
-    policy,
-    last: undefined,
-    taken: pinsOf(moves(judged.judged, context)),
+    taken: leftToFindings(judged, context),
     now,
   });
   const list = moves(judged.judged, context, listing.behind);
-  const file = JSON.parse(JSON.stringify(movesFile(list, context, RUN, [], undefined, undefined, undefined)));
+  const waits = waiting(judged.judged, judged.held);
+  const file = JSON.parse(JSON.stringify(movesFile(list, context, RUN, [], undefined, undefined, undefined, waits)));
   const tags = new Map<string, { index: number; run: string }>();
   for (const [index, move] of list.entries())
     for (const each of move.results) tags.set(each, { index: index + 1, run: RUN });
   const tagged = judged.judged.map((each) => ({ ...each.finding, move: tags.get(fingerprint(each.finding)) }));
   const key = readKey(newKey());
   const state = open(
-    seal(stateOf(REPOSITORY, RUN, judged.rows, tagged, recorded(listing.records, list), judged.waits), key),
+    seal(
+      stateOf(
+        REPOSITORY,
+        RUN,
+        judged.rows,
+        tagged,
+        sealedDay(file, list, waits, judged.judged),
+        judged.sightings.kept(false),
+      ),
+      key,
+    ),
     key,
     REPOSITORY,
     RUN,
   );
-  return { file, state };
+  return { file, state, key };
 }
 const movedOf = (
   pick: FixPick,
   made: Awaited<ReturnType<typeof scannedFix>>,
   pulls: MovedRead['pulls'],
+  issues: MovedRead['issues'] = [],
 ): MovedRead => ({
   pick,
   scan: Number(RUN),
@@ -1210,9 +1192,10 @@ const movedOf = (
     installed: each.installed,
     severity: each.severity,
     fix: each.fix?.target,
-    move: each.move,
+    move: moveOfFinding(made.state, each),
   })),
   pulls,
+  issues,
   watch: { ...WATCH, run: Number(RUN) },
 });
 
@@ -1226,7 +1209,7 @@ describe('a fix’s verdict, on a state the scan’s own code wrote', () => {
     },
   ];
 
-  it('passes on a High: the scan lists the fix three days old as a move that clears it, and none of the one two days old', async () => {
+  it('passes on a High: the scan lists the fix seven days old as a move that clears it, and none of the one under seven', async () => {
     const made = await scannedFix(HIGH, NOW + HOUR);
     expect(made.file.moves).toHaveLength(1);
     expect(made.file.moves[0]).toMatchObject({
@@ -1234,53 +1217,47 @@ describe('a fix’s verdict, on a state the scan’s own code wrote', () => {
       clears: { HIGH: 1 },
       major: false,
     });
-    expect(made.state.findings.map((each) => [each.advisory, each.fix?.target, each.move])).toEqual([
-      ['SCRATCH-38-MOVES', 'version 1.5.506', 1],
+    expect(
+      made.state.findings.map((each) => [each.advisory, each.fix?.target, moveOfFinding(made.state, each)]),
+    ).toEqual([
+      ['SCRATCH-38-MOVES', 'version 1.5.502', 1],
       // A fix that is not installable yet is no fix of the state's: the finding is there, with neither.
       ['SCRATCH-38-WAITS', undefined, undefined],
     ]);
-    // The lockfile's fix inside its wait is in no `waiting` entry: the state alone says it.
-    expect(made.file.waiting ?? []).toEqual([]);
+    // The fix inside its wait is in the sealed day's `waiting`, and not in moves.json's, as a lockfile's.
+    expect(made.state.day.waiting).toMatchObject([
+      { lockfile: true, why: 'content', until: '2026-12-19T08:27:59Z', clears: { HIGH: 1 } },
+    ]);
+    expect(made.file.waiting).toEqual([]);
     const verdict = movedVerdict(
-      movedOf(HIGH, made, carrying('electron-to-chromium', '1.5.506', '2026-12-11T03:03:58.488Z')),
+      movedOf(HIGH, made, carrying('electron-to-chromium', '1.5.502', '2026-12-07T19:03:56.781Z')),
     );
     expect(verdict.word).toBe('PASS');
-    expect(verdict.why).toContain('move 1 of 1, and #7 carries it, adding no other entry');
+    expect(verdict.why).toContain('move 1 of 1, and #7 carries it, the 1 entry it adds 7 days old');
   });
 
-  it('passes on a Critical: a fix a day old moves, and one an hour old does not', async () => {
+  it('passes on a Critical: the fix seven days old moves, and the one under seven is an issue that says when', async () => {
     const pick = fixed('critical');
     const made = await scannedFix(pick, NOW + HOUR);
     expect(made.file.moves).toHaveLength(1);
     expect(made.file.moves[0]).toMatchObject({ clears: { CRITICAL: 1 } });
-    expect(made.state.findings.map((each) => [each.package, each.severity, each.move])).toEqual([
-      ['caniuse-lite', 'CRITICAL', 1],
-      ['electron-to-chromium', 'CRITICAL', undefined],
+    expect(made.state.findings.map((each) => [each.package, each.severity, moveOfFinding(made.state, each)])).toEqual([
+      ['electron-to-chromium', 'CRITICAL', 1],
+      ['caniuse-lite', 'CRITICAL', undefined],
     ]);
-    const verdict = movedVerdict(
-      movedOf(pick, made, carrying('caniuse-lite', '1.0.30001833', '2026-12-12T08:27:59.204Z')),
-    );
-    expect(verdict.word).toBe('PASS');
-    expect(verdict.why).toContain("past the 1 day a Critical's fix waits and under a routine update's 7");
-  });
-
-  it('fails on a scan that holds a High’s fix as long as anything else: no move of the one three days old', async () => {
-    const made = await scannedFix(HIGH, NOW + HOUR, { ...WAITS, high: WAITS.other });
-    expect(made.file.moves).toEqual([]);
-    const verdict = movedVerdict(movedOf(HIGH, made, []));
-    expect(verdict.word).toBe('FAIL');
-    expect(verdict.why).toContain('scan 4242 lists no move of electron-to-chromium 1.5.506, 3.9 days old');
-  });
-
-  it('fails on a scan that lets a High’s fix in at a day: a move of the one two days old', async () => {
-    const made = await scannedFix(HIGH, NOW + HOUR, { ...WAITS, high: 1 });
-    expect(made.file.moves).toHaveLength(2);
-    const verdict = movedVerdict(
-      movedOf(HIGH, made, carrying('electron-to-chromium', '1.5.506', '2026-12-11T03:03:58.488Z')),
-    );
-    expect(verdict.word).toBe('FAIL');
-    expect(verdict.why).toMatch(
-      /what must wait, FAIL: scan 4242 lists caniuse-lite 1.0.30001833 as move \d of 2, 2.7 days old/,
-    );
+    // The issue the pin watch opens of a Critical's fix inside its wait (pins.ts's `waitAsMove`), in its own words.
+    const run = { id: 4242, event: 'push', conclusion: 'success', headSha: '0'.repeat(40), updatedAt: '', url: 'u' };
+    const day = movesOf(run, made.state, made.key);
+    const [wait] = day.waiting;
+    if (!wait) throw new Error('no wait');
+    expect(wait.clears.CRITICAL).toBe(1);
+    const move = { ...wait, to: wait.to ?? '', findings: [], repository: REPOSITORY, major: false, newToday: 0 };
+    const { body } = issueOf({ ...move, lane: 'issue' }, day, STEP_REFUSED, 'young');
+    const pulls = carrying('electron-to-chromium', '1.5.502', '2026-12-07T19:03:56.781Z');
+    expect(movedVerdict(movedOf(pick, made, pulls, [{ number: 12, body }]))).toMatchObject({
+      word: 'PASS',
+      why: expect.stringContaining('and #12 says the App moves to it from 2026-12-19'),
+    });
+    expect(movedVerdict(movedOf(pick, made, pulls)).word).toBe('FAIL');
   });
 });

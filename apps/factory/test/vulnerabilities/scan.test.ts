@@ -332,9 +332,8 @@ describe('another’s image the registry does not serve', () => {
   });
 
   it('hands deadlines.ts every finding whole, description and all, since that step then writes the SARIF', async () => {
-    const root = checkout();
     const handed = (outcome: Awaited<ReturnType<typeof unserved>>) =>
-      handoff('the-roganator/cv-software-factory', '2026-11-10T04:20:00Z', '/cache', root, outcome, new Map()).findings;
+      handoff('the-roganator/cv-software-factory', '2026-11-10T04:20:00Z', '/cache', outcome, new Map()).findings;
     // Every image read: each title, which the state keeps, and no description.
     const whole = await scan(tools(everything()).tools, checkout(), items(), [], DB, TRACKED);
     expect(handed(whole).map((finding) => finding.title)).toEqual(

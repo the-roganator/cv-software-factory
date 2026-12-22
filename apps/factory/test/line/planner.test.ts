@@ -287,24 +287,15 @@ describe('a spec’s words the pull request’s description carries', () => {
 });
 
 describe('what shows a criterion', () => {
-  const shown = (move: boolean, ...shownBy: ('test' | 'gates' | undefined)[]) =>
-    plannerResult(PROTECTED, SOURCES, undefined, true, undefined, move).safeParse({
-      verdict: 'spec',
-      spec: { ...SPEC, criteria: shownBy.map((by) => ({ ...SPEC.criteria[0], ...(by ? { shownBy: by } : {}) })) },
-    });
-
-  it('is said of each criterion of a move’s spec: the gates, or a test the coder writes', () => {
-    expect(shown(true, 'gates', 'gates').success).toBe(true);
-    expect(shown(true, 'gates', 'test').success).toBe(true);
-    const unsaid = shown(true, 'gates', undefined);
-    expect(unsaid.success).toBe(false);
-    expect(unsaid.error?.issues[0]?.path).toEqual(['spec', 'criteria', 1, 'shownBy']);
-  });
-
-  it('is a test for any other spec’s criterion, never the gates', () => {
-    expect(shown(false, undefined).success).toBe(true);
-    expect(shown(false, 'test').success).toBe(true);
-    const gates = shown(false, 'gates');
+  it('is a test, never the gates', () => {
+    const shown = (...shownBy: ('test' | 'gates' | undefined)[]) =>
+      plannerResult(PROTECTED, SOURCES).safeParse({
+        verdict: 'spec',
+        spec: { ...SPEC, criteria: shownBy.map((by) => ({ ...SPEC.criteria[0], ...(by ? { shownBy: by } : {}) })) },
+      });
+    expect(shown(undefined).success).toBe(true);
+    expect(shown('test').success).toBe(true);
+    const gates = shown('gates');
     expect(gates.success).toBe(false);
     expect(gates.error?.issues[0]?.path).toEqual(['spec', 'criteria', 0, 'shownBy']);
   });
@@ -871,20 +862,6 @@ describe('the planner’s prompt', () => {
     );
   });
 
-  it('tells the planner of a move that came back, as of a defect, with no route', () => {
-    const reopened = {
-      sense: 'dependency' as const,
-      check: 'the vulnerability scan',
-      move: { name: 'node', ecosystem: 'docker' as const },
-      version: 'c'.repeat(40),
-      reason: 'The day’s scan found the move again',
-      dryRun: false,
-    };
-    expect(planner.prompt({ ...INPUT, reopened: [reopened] })).toContain(
-      `- The dependency saw “the vulnerability scan” again on ${'c'.repeat(40)}.`,
-    );
-  });
-
   it('describes each kind of evidence in a line or two', () => {
     expect(
       evidenceLines({
@@ -1234,18 +1211,6 @@ describe('the planner planning again', () => {
       'He sent it to you rather than running the step again: the spec is what he judges must change.',
     );
     expect(failing).toContain('So change the spec as his answer asks, and keep the rest of it as it is.');
-    // A move whose issue names another target than the spec was written for: nobody's answer, and the quotes change.
-    const retargeted = why({ cause: 'retargeted' });
-    expect(retargeted).toContain(
-      'Why it came back: the scan names another target for the move than the one your last spec was written for.',
-    );
-    expect(retargeted).toContain('a quote of the older target’s line no longer holds');
-    expect(retargeted).not.toContain('He sent it to you');
-    // Sent back by Martin from a hold while the target had moved: his reason, and the target's.
-    const both = why({ ...held, cause: 'review', reason: 'The spec names 2.0.1', retargeted: true });
-    expect(both).toContain('the change was held for Martin at review: The spec names 2.0.1.');
-    expect(both).toContain('And since your last spec the scan names another target for the move');
-    expect(why({ ...held, cause: 'review', reason: 'The spec names 2.0.1' })).not.toContain('another target');
     // Sent back from a hold whose words would have gone to the coder: the spec is what he judges wrong.
     const review = why({ ...held, approved: false, cause: 'review', reason: 'Test integrity failed' });
     expect(review).toContain('the change was held for Martin at review: Test integrity failed.');
@@ -1551,34 +1516,6 @@ describe('the words each criterion quotes', () => {
       verdict: 'spec',
       spec: { ...SPEC, criteria: [{ ...criterion, from, quote }] },
     });
-
-  it('finds a quote of a move’s versions, which its signal tells in code, with the code marks or without', () => {
-    const move: PlannerInput = {
-      ...INPUT,
-      signals: [
-        {
-          sense: 'dependency',
-          check: 'vulnerabilities',
-          version: 'd487739',
-          symptom: 'outdated-dependency',
-          move: {
-            repository: 'the-roganator/cv-worlds-worst-website',
-            name: 'invented-twice',
-            ecosystem: 'npm',
-            from: '5.7.1,7.5.1',
-            to: '5.7.2,7.5.2',
-            pins: [{ file: 'pnpm-lock.yaml', line: 120 }],
-          },
-        },
-      ],
-    };
-    const sources = sourcesOf(move);
-    expect(sources.signals[0]).toContain('from `5.7.1` and `7.5.1` to `5.7.2` and `7.5.2` or later, on');
-    expect(fits('signal 1', 'invented-twice (npm)', sources).success).toBe(true);
-    expect(fits('signal 1', 'from `5.7.1` and `7.5.1` to `5.7.2` and `7.5.2` or later', sources).success).toBe(true);
-    expect(fits('signal 1', 'from 5.7.1 and 7.5.1 to 5.7.2 and 7.5.2 or later', sources).success).toBe(true);
-    expect(fits('signal 1', 'from 5.7.1 and 7.5.1 to 5.7.3', sources).success).toBe(false);
-  });
 
   it('quotes the words, as the planner was told them, in what the criterion is from', () => {
     expect(fits('signal 1', 'new error pattern').success).toBe(true);

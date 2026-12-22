@@ -1,10 +1,9 @@
-import type { Waits } from '../../../../../policy/vulnerabilities.ts';
 import type { Chart } from '../../../src/vulnerabilities/inventory.ts';
 import { type Answers, answering, type Registries } from '../../../src/vulnerabilities/kinds/answers.ts';
-import { asking, ledger, type Updates } from '../../../src/vulnerabilities/kinds/ledger.ts';
+import { asking, routine, sightings, type Updates } from '../../../src/vulnerabilities/kinds/wait.ts';
 import type { Finding, Severity } from '../../../src/vulnerabilities/sarif.ts';
 import type { ReadTarget, TrivyReport } from '../../../src/vulnerabilities/scan.ts';
-import type { StateRoutine } from '../../../src/vulnerabilities/state.ts';
+import type { StateSeen } from '../../../src/vulnerabilities/state.ts';
 
 /**
  * What a kind's own tests read: a handful of answers written out, and nothing of the scan. Anything a test did not
@@ -14,14 +13,12 @@ export const DAY = 86_400_000;
 export const NOW = Date.parse('2026-11-10T04:30:00Z');
 export const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
 export const digest = (letter: string) => `sha256:${letter.repeat(64)}`;
-/** The tests' own table: a Critical's fix waits 1 day, a High's 3, any other 7, a major 14. */
-export const WAITS: Waits = { critical: 1, high: 3, other: 7, major: 14, slackHours: 0 };
 
 /** The registries' answers, each by what is asked. */
 export interface World {
   files?: Record<string, string>;
   tags?: Record<string, string[]>;
-  /** Each reference's index digest. */
+  /** Each reference's index digest; one asked for by a digest it does not name is one the registry no longer serves. */
   digests?: Record<string, string>;
   /** Each image as Trivy reads it: when it was made, and the findings it has, as `<package> <advisory> [severity]`. */
   images?: Record<string, { created?: string; has?: string[] }>;
@@ -64,15 +61,25 @@ export function registries(world: World): { sources: Registries; asked: string[]
     return found;
   };
   const sources: Registries = {
-    published: async (name, version) => {
-      asked.push(`published ${name}@${version}`);
+    versions: async (name) => {
+      asked.push(`versions ${name}`);
       if (world.npmDown) throw new Error("npm's registry answered 503");
-      return world.published?.[`${name}@${version}`];
+      const versions = Object.entries(world.published ?? {})
+        .filter(([key]) => key.startsWith(`${name}@`))
+        .map(([key, published]) => ({ version: key.slice(name.length + 1), published }));
+      return versions.length ? { versions } : undefined;
     },
     releases: async () => answer('releases', world.releases),
     tags: async (repository) => answer(`tags ${repository}`, world.tags?.[repository]),
     image: async (reference) => report(answer(`image ${reference}`, world.images?.[reference])),
-    digest: async (reference) => answer(`digest ${reference}`, world.digests?.[reference]),
+    digest: async (reference) => {
+      // Asked for by a digest it was not given, a registry answers that it has no such manifest.
+      if (reference.includes('@') && !world.digests?.[reference]) {
+        asked.push(`digest ${reference}`);
+        throw new Error(`HEAD ${reference}: MANIFEST_UNKNOWN: manifest unknown`);
+      }
+      return answer(`digest ${reference}`, world.digests?.[reference]);
+    },
     chartVersions: async (_repo, chart) => answer(`chart ${chart}`, world.charts?.[chart]),
     render: async (chart) =>
       `${answer(`render ${chart.chart}@${chart.version}`, world.renders?.[`${chart.chart}@${chart.version}`])
@@ -146,27 +153,28 @@ export const chartOf = (version: string, more: Partial<Chart> = {}): Chart => ({
   ...more,
 });
 
+/** The scan's first sights a last state kept (kinds/wait.ts's `sightings`), at a time: none, every one is then. */
+export const sighted = (last: StateSeen[] = [], now = NOW) => sightings(last, now);
+
 /**
- * A kind's routine updates over the targets given, each pin asked on a ledger of its own: what became of each pin,
- * the day's listing, and the records to give the next day as `last`.
+ * A kind's routine updates over the targets given, listed as the scan lists them (kinds/wait.ts's `routine`): what
+ * became of each pin, and the day's listing.
  */
 export async function updated<Part>(
   updates: Updates<Part>,
   targets: readonly ReadTarget[],
-  kept: {
-    last?: StateRoutine[];
-    now?: number;
-    left?: (what: { package: string } | { image: string }, major: boolean) => boolean;
-  } = {},
+  kept: { now?: number } = {},
 ) {
-  const book = ledger({ waits: WAITS, now: kept.now ?? NOW, last: kept.last, left: kept.left ?? (() => false) });
-  const { pins, left } = asking(updates, targets);
-  const outcomes = [];
-  for (const each of pins) outcomes.push(await each.behind(book.page(each.pin)));
-  const listing = book.listing();
-  // Each record as the state would keep it: its move's place where it was listed.
-  const records: StateRoutine[] = listing.records.map((record) =>
-    listing.behind.some((each) => each.name === record.name) ? { move: 1, ...record } : record,
+  const updating = (all: readonly ReadTarget[]) => asking(updates, all);
+  const { pins, left } = updating(targets);
+  const listing = await routine({
+    targets: [...targets],
+    kinds: { updating },
+    now: kept.now ?? NOW,
+  });
+  const { counts } = listing;
+  const outcomes = (['listed', 'waiting', 'current', 'unread'] as const).flatMap((each) =>
+    Array<typeof each>(counts[each]).fill(each),
   );
-  return { outcomes, left, pins: pins.map((each) => each.pin), ...listing, records };
+  return { outcomes, left, pins: pins.map((each) => each.pin), ...listing };
 }

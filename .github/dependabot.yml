@@ -2,31 +2,13 @@
 # change, which waits for Martin.
 #
 # The scan lists every other pin when it is merely behind, as a routine update, and the factory's App makes each move
-# once its release has waited (`WAITS` in policy/vulnerabilities.ts: seven days, fourteen for a major;
-# docs/COMPONENTS/SECURITY-SCANNING.md#routine-updates): the packages a manifest names, the images under `apps/` and
-# `deploy/`, the scanners' pins, the charts. Dependabot proposes none of those. What is left here is what the scan
-# leaves alone (`ROUTINE.leave`) or does not read: the agent SDK, the actions the workflows use, flagd's image, and the
-# dev container. Each waits as long as a routine update does, where Dependabot can tell a release's day: most
-# malicious releases are pulled within hours.
+# once its release has waited (`waitDays` in policy/vulnerabilities.ts: seven days, whatever its major;
+# docs/COMPONENTS/SECURITY-SCANNING.md#routine-updates). Dependabot proposes none of those. What is left here is what
+# the scan does not read: the actions the workflows use and the dev container. Each waits as long as a routine update
+# does, where Dependabot can tell a release's day: most malicious releases are pulled within hours.
 version: 2
 
 updates:
-  # The agent SDK alone: the scan lists no routine update of it, since its bump merges only after a bench run
-  # (`ROUTINE.leave`, AGENTS.md). Fourteen days for a major, whose first release is the one most often followed by a
-  # fix: npm is the one ecosystem here whose cooldown tells a major apart.
-  - package-ecosystem: npm
-    directory: /
-    schedule:
-      interval: weekly
-    allow:
-      - dependency-name: "@anthropic-ai/claude-agent-sdk"
-    cooldown:
-      default-days: 7
-      semver-major-days: 14
-    commit-message:
-      prefix: chore
-      include: scope
-
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -48,22 +30,6 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
-    commit-message:
-      prefix: chore
-      include: scope
-
-  # flagd (deploy/base/flagd), from OpenFeature's GHCR, which the scan leaves alone (`ROUTINE.leave`). The cooldown
-  # below does not apply: GHCR gives Dependabot no publication date for flagd's image (its pull request says so), so
-  # Martin holds a bump until its release is two weeks old. It is kept so that it applies if GHCR ever gives one. Its
-  # pin is its Deployment's alone, which `flagd-images` admits (deploy/base/admission/flagd). The FeatureFlag kind's
-  # definition beside it is vendored at the version of OpenFeature's operator API that flagd builds against, so a
-  # release that moves that moves the definition too, by hand.
-  - package-ecosystem: docker
-    directory: /deploy/base/flagd
-    schedule:
-      interval: weekly
-    cooldown:
-      default-days: 14
     commit-message:
       prefix: chore
       include: scope

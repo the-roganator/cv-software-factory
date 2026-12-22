@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { syftPin } from '../apps/factory/src/vulnerabilities/graph.ts';
 import { inventory } from '../apps/factory/src/vulnerabilities/inventory.ts';
-import { ROUTINE, WAITS } from '../policy/vulnerabilities.ts';
+import { waitDays } from '../policy/vulnerabilities.ts';
 import { ENVIRONMENTS, KEY_BRANCH, SCAN_STATE_ENVIRONMENT } from './github-settings.ts';
 
 /**
@@ -147,6 +147,31 @@ describe('codeql.yml', () => {
     const steps = (workflow as Workflow).jobs.analyze?.steps ?? [];
     const analyze = steps.find((step) => step.uses?.startsWith('github/codeql-action/analyze@'));
     expect(analyze?.with).toEqual({ category: `/language:${expression('matrix.language')}` });
+  });
+});
+
+describe("flagd's pin, in check.yml", () => {
+  const FLAGD = "Check flagd's FeatureFlag definition is the one its release builds against";
+  const DEPLOYMENT = 'deploy/base/flagd/flagd.yaml';
+  const DEFINITION = 'deploy/base/flagd/featureflag-definition.yaml';
+
+  it('checks, on every pull request and the queue’s commit but a release’s, that the vendored definition is the API flagd builds against', () => {
+    // flagd moves as any pin: this step is what fails a move to a release built against another operator API.
+    const workflow = read('check.yml');
+    expect(triggers(workflow)).toEqual(expect.arrayContaining(['pull_request', 'merge_group']));
+    const [job] = Object.values(workflow.jobs).filter((each) => each.steps?.some((step) => step.name === FLAGD));
+    // In the image builds, which skip only a release, as a release changes no pin.
+    expect(job?.if).toBe(expression("!cancelled() && needs.kind.outputs.kind != 'release'"));
+    const step = job?.steps?.find((each) => each.name === FLAGD);
+    expect(step).toMatchObject({ env: { GH_TOKEN: expression('github.token') } });
+    expect(step).not.toHaveProperty('if');
+    for (const read of [DEPLOYMENT, DEFINITION, 'flagd/go.mod', 'open-feature-operator/api'])
+      expect(step?.run).toContain(read);
+    // What it reads of each: one pin of flagd's image by its version, and the API version the definition names.
+    expect(
+      readFileSync(DEPLOYMENT, 'utf8').match(/ghcr\.io\/open-feature\/flagd:v\d+\.\d+\.\d+/g)?.length,
+    ).toBeGreaterThan(0);
+    expect(readFileSync(DEFINITION, 'utf8')).toMatch(/^#.* at api\/v\d+\.\d+\.\d+/m);
   });
 });
 
@@ -531,7 +556,7 @@ function trivyPin(dockerfile: string) {
 
 /**
  * Dependabot proposes only what the daily scan does not list: the scan lists every other pin when it is behind, and
- * the App makes the move once its release has waited (`WAITS`). A pin both proposed would arrive twice, and
+ * the App makes the move once its release has waited (`waitDays`). A pin both proposed would arrive twice, and
  * Dependabot's the sooner.
  */
 describe('Dependabot', () => {
@@ -539,41 +564,26 @@ describe('Dependabot', () => {
     'package-ecosystem': string;
     directory?: string;
     directories?: string[];
-    allow?: { 'dependency-name'?: string }[];
     cooldown?: { 'default-days'?: number; 'semver-major-days'?: number };
   }
   const config = parse(readFileSync('.github/dependabot.yml', 'utf-8')) as Record<string, unknown> & {
     updates: Update[];
   };
-  const of = (ecosystem: string) => config.updates.filter((update) => update['package-ecosystem'] === ecosystem);
-  /** The folders whose images Dependabot proposes: the dev container's base, and flagd, which the scan leaves. */
-  const DOCKER = ['/.devcontainer', '/deploy/base/flagd'];
 
-  it('keeps Dependabot to what the scan does not list', () => {
-    expect(config.updates.map((update) => update['package-ecosystem']).sort()).toEqual(
-      ['devcontainers', 'docker', 'docker', 'github-actions', 'npm'].sort(),
-    );
+  it('keeps Dependabot to what the scan does not list: the actions and the dev container', () => {
+    expect(config.updates.map((update) => [update['package-ecosystem'], update.directory])).toEqual([
+      ['github-actions', '/'],
+      ['docker', '/.devcontainer'],
+      ['devcontainers', '/'],
+    ]);
     expect(config['multi-ecosystem-groups']).toBeUndefined();
-    // Of the packages, those the scan leaves alone that anything proposes: named one by one, never a pattern.
-    const left = ROUTINE.leave.flatMap((each) => (each.package ? [each.package] : []));
-    const [npm] = of('npm');
-    const allowed = npm?.allow?.map((each) => each['dependency-name']) ?? [];
-    expect(allowed).toEqual(['@anthropic-ai/claude-agent-sdk']);
-    expect(allowed.filter((name) => !left.includes(name ?? ''))).toEqual([]);
-    // Of the images, the dev container's base and what the scan leaves alone.
-    const docker = of('docker').flatMap((update) => update.directories ?? (update.directory ? [update.directory] : []));
-    expect(docker.sort()).toEqual(DOCKER);
-    expect(ROUTINE.leave.map((each) => each.image)).toContain('ghcr.io/open-feature/flagd');
-    expect(readFileSync('deploy/base/flagd/flagd.yaml', 'utf-8')).toContain('ghcr.io/open-feature/flagd:');
   });
 
-  it('waits as long as a routine update does, and a major of a package as long as a major', () => {
-    for (const update of config.updates)
-      expect(update.cooldown?.['default-days'], update['package-ecosystem']).toBeGreaterThanOrEqual(WAITS.other);
-    expect(of('npm')[0]?.cooldown?.['semver-major-days']).toBe(WAITS.major);
-    // Only npm's cooldown tells a major apart: GitHub takes the option for no other ecosystem here.
-    for (const update of config.updates.filter((each) => each['package-ecosystem'] !== 'npm'))
+  it('waits at least as long as any release does, a major no differently', () => {
+    for (const update of config.updates) {
+      expect(update.cooldown?.['default-days'], update['package-ecosystem']).toBeGreaterThanOrEqual(waitDays);
       expect(update.cooldown?.['semver-major-days'], update['package-ecosystem']).toBeUndefined();
+    }
   });
 });
 

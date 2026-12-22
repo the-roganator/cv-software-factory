@@ -1,5 +1,5 @@
 /**
- * The samples: twenty-nine hand-written work items over eight days, with work still on the line at the end, and the
+ * The samples: twenty-six hand-written work items over eight days, with work still on the line at the end, and the
  * line's own events beside them. They cover every kind of work item but a planner's finding and a red-team attack,
  * every outcome but a close with no change and an attack's, every picture the design system draws and every station
  * state. Seven are fixes as milestone 5's line makes them: rounds of review, a wait for Martin's merge, the four ways a
@@ -15,13 +15,11 @@
  * issue it did not open, a deploy it does not own and a merge the review check held, each relayed with its signed
  * record, one of them changed after it was signed. No red-team attack: none can be launched yet (`policy/attacks.ts`), and the console's browser
  * tests bring their own (`apps/console/test/attacks`). And a run of `make guardrails` on the last morning, whose egress
- * proof did not hold, and the dependency sense's day, with a move waiting on Martin for each lane only he moves, and the line's move of
- * the app's lockfile package, named from the issue that disclosed it. The scoreboard counts them against an invented key. Nothing in them happened: the console labels
+ * proof did not hold, and the dependency sense's day, with a move waiting on Martin for each lane only he moves. The scoreboard counts them against an invented key. Nothing in them happened: the console labels
  * each as a sample.
  */
 import type { NewEvent } from '@software-factory/events';
 import { CITED, uuidFor } from './build.ts';
-import pino from './items/1262-pino.ts';
 import searchLogs from './items/1265-search-logs.ts';
 import readsOnThursday from './items/1268-reads-on-thursday.ts';
 import theLastOne from './items/1271-the-last-one.ts';
@@ -43,13 +41,11 @@ import contactMessage from './items/1314-contact-message.ts';
 import stockCount from './items/1315-stock-count.ts';
 import deliveryDays from './items/1317-delivery-dates.ts';
 import wishlist from './items/1319-wishlist.ts';
-import pino105 from './items/1321-pino.ts';
 import discountCodes from './items/1323-discount-codes.ts';
 import repeatedResult from './items/1325-repeated-result.ts';
 import searchPages from './items/1327-search-pages.ts';
 import searchByColour from './items/1329-search-by-colour.ts';
 import freeDelivery from './items/1334-free-delivery.ts';
-import parserMove from './items/1335-parser-move.ts';
 import releases from './items/line.ts';
 import { PATCHING, PATCHING_BEFORE } from './patching.ts';
 import { PROOFS } from './proofs.ts';
@@ -57,7 +53,6 @@ import lineRefusals from './refusals.ts';
 import { scoreEvents } from './score.ts';
 
 export const ITEMS = [
-  pino,
   searchLogs,
   readsOnThursday,
   theLastOne,
@@ -79,13 +74,11 @@ export const ITEMS = [
   stockCount,
   deliveryDays,
   wishlist,
-  pino105,
   discountCodes,
   repeatedResult,
   searchPages,
   searchByColour,
   freeDelivery,
-  parserMove,
 ];
 
 /** The line, running from before the first sample. */

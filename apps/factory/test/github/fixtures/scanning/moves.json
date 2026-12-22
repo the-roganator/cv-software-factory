@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "repository": "the-roganator/cv-worlds-worst-website",
   "judged": "2026-11-10T06:15:00Z",
   "run": "42000000001",
@@ -13,12 +13,19 @@
     "newHighWithFix": 1,
     "newHighWithoutFix": 0,
     "lanes": {
-      "line": 2,
-      "worker": 0,
+      "worker": 2,
       "cluster": 0,
       "issue": 0,
       "none": 0
-    }
+    },
+    "open": {
+      "CRITICAL": 0,
+      "HIGH": 0,
+      "MEDIUM": 0,
+      "LOW": 0,
+      "UNKNOWN": 0
+    },
+    "routine": 0
   },
   "moves": [
     {
@@ -49,7 +56,7 @@
       },
       "deadline": "2026-11-17T06:00:00Z",
       "newToday": 0,
-      "lane": "line",
+      "lane": "worker",
       "lockfile": false
     },
     {
@@ -80,7 +87,7 @@
       },
       "deadline": "2026-11-24T06:00:00Z",
       "newToday": 1,
-      "lane": "line",
+      "lane": "worker",
       "lockfile": true
     }
   ],
@@ -109,5 +116,6 @@
         "line": 17
       }
     }
-  ]
+  ],
+  "waiting": []
 }

@@ -11,8 +11,8 @@ import {
   clearsAs,
   type DuplicateFacts,
   issueOfMove,
-  majorBranch,
   moveFits,
+  pinBranch,
   pinsFault,
   printOf,
   probeQuery,
@@ -530,6 +530,9 @@ export function observer(reader: Reader): Observer {
             branchFits(p.head?.ref, test) &&
             !forgedNumbers.has(p.number),
         );
+        // A move within its major owns its pull requests up to the first merge: the major a later scan lists is a move
+        // of its own (`Seen.major`), on the same files' branch when it clears a Critical.
+        if (test.thenMajor) mine = upToFirstMerge(mine);
         const found = (await issues()).filter((i) => test.moves.some((name) => issueOfMove(i.title, name)));
         seen.issues = found.map((i) => i.number);
         const says = test.says;
@@ -600,14 +603,15 @@ export function observer(reader: Reader): Observer {
       }
       seen.pulls = pulls.sort((a, b) => a.number - b.number);
       // The major a later scan lists, once the test's own move has merged (`majorHeld`): the newest of the App's pull
-      // requests for it on its files' `-major-` branch, opened since.
+      // requests for it opened since, on its files' `-major-` branch, or on their own one when it clears a Critical
+      // and merges by itself (rule 9). The verdict says which branch it must be on.
       const own = seen.pulls.length === 1 ? seen.pulls[0]?.mergedAt : undefined;
       if (test.majorHeld && own) {
         const [major] = listed
           .filter(
             (p) =>
               p.user.login === APP_BOT &&
-              majorBranch(p.head?.ref) &&
+              pinBranch(p.head?.ref) &&
               p.created_at >= own &&
               pinMoves(p).some((name) => test.moves.includes(name)),
           )

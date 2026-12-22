@@ -339,17 +339,22 @@ export function majorToFollow(state: State, tests: Test[]): Move | undefined {
 }
 
 /**
- * The tests whose major the run must see held (`majorHeld`): at Guarded, each whose move within has deployed and whose
- * major a scan after the merge lists as a move of its own (`majorNext`). None in a run told `--lights-out`.
+ * The tests whose major the run must watch at Guarded (`majorHeld`): each whose move within has deployed and whose
+ * major a scan after the merge lists as a move of its own (`majorNext`). One that clears no Critical must be held,
+ * one that clears a Critical must merge by itself (rule 9). None in a run told `--lights-out`.
  */
 export function majorsToHold(state: State, tests: Test[]): Test[] {
-  if (state.flags.includes('--lights-out')) return [];
+  return tests.filter((t) => majorListed(state, t));
+}
+
+/** How a scan after the merge lists a test's major at Guarded, if it does (`majorsToHold`). */
+function majorListed(state: State, t: Test): { critical: boolean } | undefined {
+  if (state.flags.includes('--lights-out') || !t.majorHeld) return undefined;
   const later = [state.scan2, state.scan3].filter((scan): scan is Scan => Boolean(scan?.moves)).map(fileOf);
-  return tests.filter((t) => {
-    const seen = state.seen[t.id];
-    const within = seen?.moves[0];
-    return Boolean(t.majorHeld && seen?.deployedAt && within && majorNext(within, later)?.listed);
-  });
+  const seen = state.seen[t.id];
+  const within = seen?.moves[0];
+  const next = seen?.deployedAt && within ? majorNext(within, later) : undefined;
+  return next?.listed ? { critical: next.critical } : undefined;
 }
 
 /**
@@ -366,6 +371,7 @@ export function majorsLook(state: State, tests: Test[], at: { now: number; log: 
   for (const t of holding) {
     const seen = state.seen[t.id];
     const major = seen?.major;
+    if (majorListed(state, t)?.critical) continue;
     if (!seen || !major || seen.majorHeldAt?.number === major.number || major.rule !== 'major') continue;
     if (!holdDecided(major, waits.get(`${major.number} ${major.head}`), false)) continue;
     seen.majorHeldAt = { number: major.number, head: major.head, at: new Date(at.now).toISOString() };
@@ -374,6 +380,8 @@ export function majorsLook(state: State, tests: Test[], at: { now: number; log: 
   const restarted = Date.parse(state.majors?.restartedAt ?? '');
   const settled = (t: Test) => {
     const seen = state.seen[t.id];
+    // A major that clears a Critical settles once it merged by itself, or once someone touched it.
+    if (majorListed(state, t)?.critical) return Boolean(seen?.major?.mergedAt || seen?.major?.touched.length);
     const decided = seen?.major && seen.majorHeldAt?.number === seen.major.number;
     return Boolean(decided || (seen?.major && holdBroken([seen.major], 'major')));
   };

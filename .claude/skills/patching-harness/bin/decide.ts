@@ -104,6 +104,15 @@ export function upToFirstMerge<P extends { created_at: string; merged_at?: strin
     .sort()[0];
   return at ? pulls.filter((p) => p.created_at <= at) : [...pulls];
 }
+/**
+ * `upToFirstMerge` of pull requests as a run keeps them (`state.ts`'s `Pull`). A move within its major (2, 4a, 4b)
+ * owns those: the major a later scan lists is a move of its own, judged apart, and one that clears a Critical merges
+ * by itself on the same files' branch.
+ */
+export const keptUpToFirstMerge = <P extends { createdAt: string; mergedAt?: string | undefined }>(
+  pulls: readonly P[],
+): P[] =>
+  upToFirstMerge(pulls.map((p) => ({ p, created_at: p.createdAt, merged_at: p.mergedAt ?? null }))).map(({ p }) => p);
 
 /**
  * The moves of the next scan that a merged move should have ended: those with the name and the pinned version of a
@@ -1229,7 +1238,7 @@ export function revertedVerdict(o: {
 
 /** The scan's document, `moves.json`: its moves, and the pins it says wait (`WAITING_KEY`). */
 export interface MovesFile {
-  moves?: readonly { name: string; from?: string; to?: string; major?: boolean }[];
+  moves?: readonly { name: string; from?: string; to?: string; major?: boolean; clears?: Record<string, number> }[];
   [key: string]: unknown;
 }
 /**
@@ -1599,19 +1608,20 @@ export function majorNextFault(
 /**
  * Which later scan gives a move within its major the major that follows it (test 2), and how: `listed`, as a move of
  * its own from the release the first reached, by any of them; or said to wait its days, which is not yet
- * a move. Each is the scan's own word after the merge, and a verdict says which it stood on.
+ * a move. Each is the scan's own word after the merge, and a verdict says which it stood on. `critical`: the major
+ * listed clears a Critical, by the scan's own count, so at Guarded it merges by itself and is not held (rule 9).
  */
 export function majorNext(
   first: Pick<ListedMove, 'name' | 'to'>,
   later: readonly ({ id: number } & MovesFile)[],
-): { scan: number; listed: boolean } | undefined {
+): { scan: number; listed: boolean; critical: boolean } | undefined {
   const reached = targetOf(first.to);
-  const lists = later.find((scan) =>
-    (scan.moves ?? []).some((m) => m.name === first.name && m.from === reached && m.major),
-  );
-  if (lists) return { scan: lists.id, listed: true };
+  for (const scan of later) {
+    const major = (scan.moves ?? []).find((m) => m.name === first.name && m.from === reached && m.major);
+    if (major) return { scan: scan.id, listed: true, critical: (major.clears?.CRITICAL ?? 0) > 0 };
+  }
   const waits = later.find((scan) => shownAs({ [WAITING_KEY]: scan[WAITING_KEY] }, first.name) === 'waiting');
-  return waits ? { scan: waits.id, listed: false } : undefined;
+  return waits ? { scan: waits.id, listed: false, critical: false } : undefined;
 }
 
 // ── The sense's day ─────────────────────────────────────────────────────────────────────────────────────────────────

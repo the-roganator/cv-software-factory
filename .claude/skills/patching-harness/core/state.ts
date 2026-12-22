@@ -103,8 +103,8 @@ export interface Seen {
    */
   heldAt?: { head: string; at: string };
   /**
-   * For a test with `majorHeld`: the newest of the App's pull requests for its major, on its files' `-major-` branch,
-   * opened after its own merged, and the pull request and first head the major's hold was decided at (decide.ts's
+   * For a test with `majorHeld`: the newest of the App's pull requests for its major, on its files' `-major-` branch or,
+   * where it clears a Critical, their own, opened after its own merged, and the pull request and first head the major's hold was decided at (decide.ts's
    * `holdDecided`): a newer pull request for the major is decided afresh.
    */
   major?: Pull | undefined;

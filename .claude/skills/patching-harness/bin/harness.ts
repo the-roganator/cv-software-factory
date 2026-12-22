@@ -1862,8 +1862,8 @@ function majorNow(state: State, repo: string, tests: Test[]) {
 /**
  * Test 4's majors: once a scan after the merges lists each (`majorsToHold`), the GitHub worker is restarted, as its pin
  * watch reads a scan as it starts and then once in `PIN_PASS_MS`, its error lines until then kept for the look at the
- * cluster, and the run watches until the hold of each major's pull request is decided or broken, or the bound
- * (`majorsLook`).
+ * cluster, and the run watches until the hold of each major's pull request is decided or broken, or one that clears a Critical
+ * has merged by itself, or the bound (`majorsLook`).
  */
 async function majorsNow(state: State, tests: Test[]) {
   const holding = majorsToHold(state, tests);

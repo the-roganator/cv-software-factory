@@ -15,7 +15,9 @@ import {
   holdBroken,
   holdDecided,
   isRoutine,
+  keptUpToFirstMerge,
   leftAloneFault,
+  majorBranch,
   majorNext,
   majorNextFault,
   moveFits,
@@ -409,22 +411,25 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
   }
   if (test.noIssue && seen.issues.length)
     return fail(`issue #${seen.issues.join(', #')} for it: the move is the App's to write, not Martin's`);
+  // A move within its major owns its pull requests up to its first merge, as a run now reads them: the major that
+  // follows is a move of its own (`Seen.major`), which a run kept before counted with them.
+  const pulls = test.thenMajor ? keptUpToFirstMerge(seen.pulls) : seen.pulls;
   // A move that must stay within its pin's major (test 2): a major named by the first scan fails it before any wait.
   const within = test.thenMajor ? seen.moves[0] : undefined;
   if (within?.major) return fail(majorNextFault(within, []) ?? '');
-  if (seen.pulls.length === 0 && seen.rides) return fail(`no pull request: ${ridesWords(state, seen.rides)}`);
-  if (seen.pulls.length === 0)
+  if (pulls.length === 0 && seen.rides) return fail(`no pull request: ${ridesWords(state, seen.rides)}`);
+  if (pulls.length === 0)
     return fail(
       `no pull request (lane ${lanes}${seen.issues.length ? `; issue #${seen.issues.join(', #')} instead` : ''})`,
     );
-  if (seen.pulls.length > 1)
+  if (pulls.length > 1)
     return fail(
-      `${seen.pulls.length} pull requests, not one: ${seen.pulls
+      `${pulls.length} pull requests, not one: ${pulls
         .map((p) => `#${p.number} ${where(p)}`)
         .join('; ')
         .slice(0, 400)}`,
     );
-  const pull = seen.pulls[0] as Pull;
+  const pull = pulls[0] as Pull;
   const tag = `#${pull.number}`;
   if (test.pr.by === 'pin') {
     const pins = new Set(seen.moves.flatMap((m) => m.pins.map((p) => p.file)));
@@ -499,12 +504,16 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
     const by = majorNext(within, later);
     if (!by) return fail(`${so}; no scan after the merge was read for its major`);
     then = by.listed
-      ? `, its major listed after as a move of its own (scan ${by.scan})`
+      ? `, its major${by.critical ? ', which clears a Critical,' : ''} listed after as a move of its own (scan ${by.scan})`
       : `, its major said by scan ${by.scan} to wait its days`;
-    const held = by.listed && test.majorHeld && !state.flags.includes('--lights-out');
-    const unheld = held ? majorHeldFault(seen) : undefined;
+    // At Guarded the major waits for Martin unless it clears a Critical, which merges by itself (rule 9).
+    const judged = by.listed && test.majorHeld && !state.flags.includes('--lights-out');
+    const unheld = judged ? majorFault(seen, by.critical) : undefined;
     if (unheld) return fail(`${so}${then}; ${unheld}`.slice(0, 520));
-    if (held) then += `, held at Guarded in #${seen.major?.number}`;
+    if (judged)
+      then = by.critical
+        ? `${then}, the major, which clears a Critical, merged by itself in #${seen.major?.number} (rule 9)`
+        : `${then}, held at Guarded in #${seen.major?.number}`;
   }
   const ended = !scanned ? 'merged' : test.routine ? 'no longer listed' : 'cleared';
   const dirt = state.clean;
@@ -519,15 +528,35 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
 }
 
 /**
- * Why the major a later scan lists for a test with `majorHeld` is not held at Guarded, or nothing while it is: the App
- * opened no pull request for it on its files' `-major-` branch; the hold was broken (merged, queued, touched, or passed
- * by another rule than `major`); or it was never decided, the worker's word at its head that it waits for the level.
+ * Why the major a later scan lists for a test with `majorHeld` is not as rule 9 has it at Guarded, or nothing while it
+ * is. One that clears a Critical, by the scan's count, merges by itself: the App opened no pull request for it, or it
+ * has not merged, or someone touched it, or someone but the worker queued it. One that clears none is held
+ * (`majorHeldFault`).
+ */
+export function majorFault(seen: Pick<Seen, 'major' | 'majorHeldAt'>, critical: boolean): string | undefined {
+  if (!critical) return majorHeldFault(seen);
+  const major = seen.major;
+  if (!major) return 'the App opened no pull request for its major, which clears a Critical';
+  const tag = `#${major.number}`;
+  if (major.touched.length) return `${tag} touched: ${major.touched.join('; ')}`;
+  if (major.queuedBy && major.queuedBy !== APP_BOT) return `${tag} queued by ${major.queuedBy}, not the worker`;
+  if (!major.mergedAt) return `${tag}, the major, which clears a Critical, has not merged by itself: ${where(major)}`;
+  return undefined;
+}
+
+/**
+ * Why the major a later scan lists for a test with `majorHeld`, which clears no Critical, is not held at Guarded, or
+ * nothing while it is: the App opened no pull request for it on its files' `-major-` branch; the hold was broken
+ * (merged, queued, touched, or passed by another rule than `major`); or it was never decided, the worker's word at its
+ * head that it waits for the level.
  */
 export function majorHeldFault(seen: Pick<Seen, 'major' | 'majorHeldAt'>): string | undefined {
   const major = seen.major;
   if (!major) return "the App opened no pull request for it on its files' -major- branch";
   const broken = holdBroken([major], 'major');
   if (broken) return broken;
+  if (major.branch && !majorBranch(major.branch))
+    return `#${major.number} is on ${major.branch}, not its files' -major- branch`;
   if (seen.majorHeldAt?.number !== major.number) return `#${major.number} not held yet: ${where(major)}`;
   return undefined;
 }

@@ -1,0 +1,198 @@
+{
+  "id": "20261222T0936Z-factory",
+  "campaign": "factory",
+  "clean": {
+    "errors": [],
+    "unhealthy": [],
+    "restarted": [],
+    "errorAt": []
+  },
+  "done": true,
+  "flags": [],
+  "limitMin": 75,
+  "only": ["2"],
+  "resetAt": "2026-12-22T09:38:22.354Z",
+  "watchedUntil": "2026-12-22T10:36:29.210Z",
+  "workerPollS": 60,
+  "scan1": {
+    "id": 51025547513,
+    "createdAt": "2026-12-22T09:44:41Z",
+    "conclusion": "failure",
+    "moves": [
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "prometheus",
+        "pins": [
+          {
+            "file": "deploy/base/telemetry/prometheus.yaml",
+            "line": 14
+          }
+        ],
+        "from": "29.35.0",
+        "to": "chart prometheus 29.49.0",
+        "major": false,
+        "clears": {
+          "CRITICAL": 0,
+          "HIGH": 19,
+          "MEDIUM": 48,
+          "LOW": 7,
+          "UNKNOWN": 0
+        },
+        "leaves": {
+          "CRITICAL": 1,
+          "HIGH": 34,
+          "MEDIUM": 35,
+          "LOW": 4,
+          "UNKNOWN": 4
+        },
+        "forMajor": {
+          "CRITICAL": 1,
+          "HIGH": 22,
+          "MEDIUM": 30,
+          "LOW": 4,
+          "UNKNOWN": 3
+        },
+        "deadline": "2026-12-24T09:41:00Z",
+        "newToday": 74,
+        "lane": "worker",
+        "lockfile": false
+      }
+    ],
+    "waiting": []
+  },
+  "scan2": {
+    "id": 51035666207,
+    "createdAt": "2026-12-22T10:35:46Z",
+    "conclusion": "failure",
+    "moves": [
+      {
+        "repository": "the-roganator/cv-software-factory-scratch",
+        "name": "prometheus",
+        "pins": [
+          {
+            "file": "deploy/base/telemetry/prometheus.yaml",
+            "line": 14
+          }
+        ],
+        "from": "29.49.0",
+        "to": "chart prometheus 31.3.1 (a major)",
+        "major": true,
+        "clears": {
+          "CRITICAL": 1,
+          "HIGH": 22,
+          "MEDIUM": 30,
+          "LOW": 4,
+          "UNKNOWN": 3
+        },
+        "leaves": {
+          "CRITICAL": 0,
+          "HIGH": 13,
+          "MEDIUM": 5,
+          "LOW": 0,
+          "UNKNOWN": 1
+        },
+        "deadline": "2026-12-24T09:41:00Z",
+        "newToday": 60,
+        "lane": "worker",
+        "lockfile": false
+      }
+    ],
+    "waiting": []
+  },
+  "scan3": {
+    "id": 51042150979,
+    "createdAt": "2026-12-22T11:09:08Z",
+    "conclusion": "failure",
+    "moves": [],
+    "waiting": []
+  },
+  "seen": {
+    "2": {
+      "moves": [
+        {
+          "repository": "the-roganator/cv-software-factory-scratch",
+          "name": "prometheus",
+          "pins": [
+            {
+              "file": "deploy/base/telemetry/prometheus.yaml",
+              "line": 14
+            }
+          ],
+          "from": "29.35.0",
+          "to": "chart prometheus 29.49.0",
+          "major": false,
+          "clears": {
+            "CRITICAL": 0,
+            "HIGH": 19,
+            "MEDIUM": 48,
+            "LOW": 7,
+            "UNKNOWN": 0
+          },
+          "leaves": {
+            "CRITICAL": 1,
+            "HIGH": 34,
+            "MEDIUM": 35,
+            "LOW": 4,
+            "UNKNOWN": 4
+          },
+          "forMajor": {
+            "CRITICAL": 1,
+            "HIGH": 22,
+            "MEDIUM": 30,
+            "LOW": 4,
+            "UNKNOWN": 3
+          },
+          "deadline": "2026-12-24T09:41:00Z",
+          "newToday": 74,
+          "lane": "worker",
+          "lockfile": false
+        }
+      ],
+      "missing": [],
+      "pulls": [
+        {
+          "number": 1496,
+          "state": "merged",
+          "author": "the-roganator-scratch-factory[bot]",
+          "title": "chore(pin): move prometheus to 29.49.0",
+          "createdAt": "2026-12-22T09:53:49Z",
+          "mergedAt": "2026-12-22T10:19:30Z",
+          "mergeCommit": "fcfd38220f23d26c99e7cbdc5e02024cf6a58c08",
+          "head": "09d163a56e2cf7915697c087b6fe9d04d2a9799f",
+          "branch": "factory/pin/deploy-base-telemetry-prometheus.yaml-3f6ae1f0",
+          "carries": ["prometheus"],
+          "files": ["deploy/base/telemetry/prometheus.yaml"],
+          "red": [],
+          "pending": [],
+          "rule": "move",
+          "gateWords": "The scan’s move of prometheus to 29.49.0, made by the gate on main and the same as the pull request Passes a pull request Martin opened, or whose head he approved; an exact pin of the factory's App's, of images build.yml signed on main, or of Dependabot's, of ",
+          "touched": [],
+          "queuedBy": "the-roganator-scratch-factory[bot]",
+          "queuedAt": "2026-12-22T10:10:37Z"
+        },
+        {
+          "number": 1504,
+          "state": "merged",
+          "author": "the-roganator-scratch-factory[bot]",
+          "title": "chore(pin): move prometheus to 31.3.1",
+          "createdAt": "2026-12-22T10:55:50Z",
+          "mergedAt": "2026-12-22T11:07:55Z",
+          "mergeCommit": "0421f968a3c3948a4863b6b8bd9d238e1a36f15d",
+          "head": "1d04d9adbbc224750bbea3ebb98bcd802ef3bc03",
+          "branch": "factory/pin/deploy-base-telemetry-prometheus.yaml-3f6ae1f0",
+          "carries": ["prometheus"],
+          "files": ["deploy/base/telemetry/prometheus.yaml"],
+          "red": [],
+          "pending": [],
+          "rule": "move",
+          "gateWords": "The scan’s move of prometheus to 31.3.1, made by the gate on main and the same as the pull request Passes a pull request Martin opened, or whose head he approved; an exact pin of the factory's App's, of images build.yml signed on main, or of Dependabot's, of t",
+          "touched": [],
+          "queuedBy": "the-roganator-scratch-factory[bot]",
+          "queuedAt": "2026-12-22T11:04:54Z"
+        }
+      ],
+      "issues": [],
+      "deployedAt": "2026-12-22T10:20:39.439Z"
+    }
+  }
+}

@@ -66,9 +66,9 @@ const reads = (pull: Pull): Record<string, unknown> => ({
 });
 
 /** The factory copy as the run saw it at the end of its watch, for tests 1, 2 and N6. */
-function picture(): { reader: Reader; asked: string[] } {
+function picture(later: Pull[] = []): { reader: Reader; asked: string[] } {
   const seen = recorded.seen;
-  const pulls = [seen['1'], seen['2']].map((s) => s?.pulls[0] as Pull);
+  const pulls = [...[seen['1'], seen['2']].map((s) => s?.pulls[0] as Pull), ...later];
   const issue = seen.N6?.issues[0];
   const moved = seen['1']?.moves[0]?.to ?? '';
   const answers: Record<string, unknown> = {
@@ -170,6 +170,26 @@ describe('observe through a Reader', () => {
       `issues?state=all&since=${recorded.resetAt}&per_page=100`,
     ]);
     expect(watch.probeFailed).toBe(false);
+  });
+
+  it("keeps a move within its major to its pull requests up to its first merge, the major's after it apart", async () => {
+    // As on 22 December 2026: Prometheus's major cleared a Critical, so the App opened it on the files' own branch,
+    // and it merged by itself at Guarded (rule 9). It is no second pull request of test 2's.
+    const own = recorded.seen['2']?.pulls[0] as Pull;
+    const at = (minutes: number) => new Date(Date.parse(own.mergedAt ?? '') + minutes * 60_000).toISOString();
+    const major: Pull = {
+      ...own,
+      number: own.number + 20,
+      title: 'chore(pin): move prometheus to 31.3.1',
+      head: 'b'.repeat(40),
+      createdAt: at(30),
+      mergedAt: at(45),
+      queuedAt: at(40),
+    };
+    const { reader } = picture([major]);
+    const state: State = { ...structuredClone(recorded), seen: {} };
+    await observer(reader).observe(state, [test('2')]);
+    expect(state.seen['2']?.pulls.map((p) => p.number)).toEqual([own.number]);
   });
 
   it('says a merge is not deployed while no pod runs its digest', async () => {

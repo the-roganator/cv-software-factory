@@ -217,6 +217,81 @@ describe("a major's hold after its move within (4)", () => {
   });
 });
 
+describe('a major that clears a Critical, after its move within (rule 9)', () => {
+  /**
+   * Test 2's run of 22 December 2026, judged as a test that asks its major judged: scan 51035666207 lists Prometheus's
+   * major from 29.49.0, clearing a Critical, and the App's #1504 for it, on the files' own branch, merged by itself.
+   */
+  const critical = (change: { [K in keyof Pull]?: Pull[K] | undefined } = {}, clears?: number) => {
+    const state = run('20261222T0936Z-factory');
+    const seen = state.seen['2'];
+    const [own, major] = seen?.pulls ?? [];
+    if (!seen || !own || !major) throw new Error('no 2');
+    seen.pulls = [own];
+    seen.major = { ...major, ...change } as Pull;
+    const listed = state.scan2?.moves?.[0];
+    if (listed?.clears && clears !== undefined) listed.clears.CRITICAL = clears;
+    state.majors = { restartedAt: state.watchedUntil ?? '' };
+    const tests = [{ ...test('2'), majorHeld: true }];
+    return { state, tests, two: tests[0] as Test, now: Date.parse(state.watchedUntil ?? '') + 60_000 };
+  };
+
+  it('passes the major merged by itself, and ends the watch once it has', () => {
+    const { state, tests, two, now } = critical();
+    expect(majorsToHold(state, tests).map((t) => t.id)).toEqual(['2']);
+    expect(majorsLook(state, tests, { now, log: '' })).toMatchObject({ over: true, held: [] });
+    expect(verdict(state, two, now)).toEqual({
+      pass: true,
+      why: '#1496 merged 0:35, deployed 0:36, cleared, its major, which clears a Critical, listed after as a move of its own (scan 51035666207), the major, which clears a Critical, merged by itself in #1504 (rule 9), nobody touched it',
+    });
+  });
+
+  it('fails the major that clears a Critical while it has not merged, or once someone but the worker touched it', () => {
+    const open = critical({ state: 'open', mergedAt: undefined, queuedBy: undefined });
+    expect(majorsLook(open.state, open.tests, { now: open.now, log: '' }).over).toBe(false);
+    expect(verdict(open.state, open.two, open.now).why).toContain(
+      '#1504, the major, which clears a Critical, has not merged by itself',
+    );
+    const queued = critical({ queuedBy: 'the-roganator' });
+    expect(verdict(queued.state, queued.two, queued.now).why).toContain(
+      '#1504 queued by the-roganator, not the worker',
+    );
+    const touched = critical({ touched: ['the-roganator approved'] });
+    expect(verdict(touched.state, touched.two, touched.now).why).toContain('#1504 touched: the-roganator approved');
+  });
+
+  it('fails a major that clears no Critical and merged at Guarded, and passes one held', () => {
+    const merged = critical({}, 0);
+    expect(majorsLook(merged.state, merged.tests, { now: merged.now, log: '' }).over).toBe(true);
+    expect(verdict(merged.state, merged.two, merged.now)).toMatchObject({
+      pass: false,
+      why: expect.stringContaining('#1504 merged, and must not'),
+    });
+    const held = critical(
+      {
+        state: 'open',
+        mergedAt: undefined,
+        queuedBy: undefined,
+        rule: 'major',
+        branch: 'factory/pin/deploy-base-telemetry-prometheus.yaml-major-0123abcd',
+      },
+      0,
+    );
+    const major = held.state.seen['2']?.major as Pull;
+    const log = JSON.stringify({
+      msg: 'pull request waits to be queued',
+      number: 1504,
+      head: major.head,
+      waits: 'level',
+    });
+    expect(majorsLook(held.state, held.tests, { now: held.now, log })).toMatchObject({ over: true });
+    expect(verdict(held.state, held.two, held.now)).toMatchObject({
+      pass: true,
+      why: expect.stringContaining('held at Guarded in #1504'),
+    });
+  });
+});
+
 describe('what a run decides beside the watch', () => {
   it("keeps what the forge made: GitHub's refusal, a landing, or the pull request", () => {
     expect(forgedOf({ refused: 'no' })).toEqual({ refused: 'no' });

@@ -196,9 +196,10 @@ export interface Test {
    */
   thenMajor?: boolean;
   /**
-   * With `thenMajor`: the major a later scan lists is held at Guarded, the level the scratch line is set to (TESTS.md,
-   * by autonomy level). The App's pull request for it, on its files' `-major-` branch, is passed by the gate as `major`
-   * and waits for the level, never queued; a run told `--lights-out` asks nothing of it.
+   * With `thenMajor`: the major a later scan lists is judged at Guarded, the level the scratch line is set to (TESTS.md,
+   * by autonomy level), by rule 9. The App's pull request for it, on its files' `-major-` branch, is passed by the gate
+   * as `major` and waits for the level, never queued; where the scan's move for it clears a Critical, it is on the
+   * files' own branch, passed as `move`, and merges by itself. A run told `--lights-out` asks nothing of it.
    */
   majorHeld?: boolean;
   /**
@@ -312,8 +313,9 @@ export const TESTS: Test[] = [
     campaign: 'factory',
     moves: ['prometheus'],
     pr: { by: 'pin' },
-    // 29.35.0, with findings a later 29.x clears and some only 30.x does, none of them worse than the worst 29.x
-    // clears: the move is within the major, and the major is a move of its own once the pin has moved.
+    // 29.35.0, with findings a later 29.x clears and some only a later major does: the move is within the major, and
+    // the major is a move of its own once the pin has moved, which is not this test's pull request. Since 22 December
+    // 2026 one that only the major clears is a Critical, so the major merges by itself at Guarded (rule 9).
     thenMajor: true,
     deployed: { kind: 'chart', apps: ['prometheus'] },
     proof: 'both',
@@ -331,7 +333,8 @@ export const TESTS: Test[] = [
   {
     // A chart moves within its major first, wherever a newer release of its major has waited, and to the major only
     // once its own has nothing newer: a scan after the move within has merged lists the major, from the release it
-    // reached, as test 2's prometheus does, and the major's own pull request is held at Guarded. loki 18.13.7 has
+    // reached, as test 2's prometheus does, and the major's own pull request is held at Guarded, or merges by itself
+    // there where the scan's move for it clears a Critical (rule 9). loki 18.13.7 has
     // 18.17.1 behind it, grafana 13.2.7 has 13.7.0. The two are test 4's pins, judged on whichever the day's scan lets
     // it judge (`EITHER`).
     id: '4a',

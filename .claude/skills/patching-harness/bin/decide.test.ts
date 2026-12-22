@@ -34,6 +34,7 @@ import {
   holdFault,
   isRoutine,
   issueOfMove,
+  keptUpToFirstMerge,
   type LokiStream,
   leftAloneFault,
   listingScans,
@@ -207,6 +208,13 @@ describe('a routine lockfile update that rides after the fixes', () => {
     const riding = { number: 3, created_at: '2026-12-20T15:00:00Z', merged_at: '2026-12-20T15:20:00Z' };
     expect(upToFirstMerge([riding, fixes, rival])).toEqual([fixes, rival]);
     expect(upToFirstMerge([rival])).toEqual([rival]);
+    // As a run keeps them: a move within its major, and the major merged after it on the same branch.
+    const within = { number: 1496, createdAt: '2026-12-22T09:53:49Z', mergedAt: '2026-12-22T10:19:30Z' };
+    const major = { number: 1504, createdAt: '2026-12-22T10:55:50Z', mergedAt: '2026-12-22T11:07:55Z' };
+    expect(keptUpToFirstMerge([within, major])).toEqual([within]);
+    // One that has not merged keeps whatever opened before the first merge, which is then a second of its own.
+    const open = { ...within, mergedAt: undefined };
+    expect(keptUpToFirstMerge([open, major])).toEqual([open, major]);
   });
 });
 
@@ -1844,10 +1852,15 @@ describe('a move within the major, and then the major', () => {
   });
   it('says which word of a later scan it stands on: the major listed, before one said to wait', () => {
     const waits = { id: 2, moves: [], waiting: [{ name: 'prometheus', why: 'content' }] };
-    expect(majorNext(first, [waits])).toEqual({ scan: 2, listed: false });
-    expect(majorNext(first, [waits, { id: 3, moves: [major] }])).toEqual({ scan: 3, listed: true });
+    expect(majorNext(first, [waits])).toEqual({ scan: 2, listed: false, critical: false });
+    expect(majorNext(first, [waits, { id: 3, moves: [major] }])).toEqual({ scan: 3, listed: true, critical: false });
     expect(majorNext(first, [{ id: 2, moves: [] }])).toBeUndefined();
     expect(majorNext(first, [{ id: 2, moves: [{ ...major, from: '29.35.0' }] }])).toBeUndefined();
+  });
+  it('says whether the major listed clears a Critical, by the scan’s own count (rule 9)', () => {
+    const clears = (CRITICAL: number) => ({ ...major, clears: { CRITICAL, HIGH: 22 } });
+    expect(majorNext(first, [{ id: 3, moves: [clears(1)] }])).toEqual({ scan: 3, listed: true, critical: true });
+    expect(majorNext(first, [{ id: 3, moves: [clears(0)] }])).toEqual({ scan: 3, listed: true, critical: false });
   });
   it('fails when no later scan lists it, or lists a move from there that is no major', () => {
     expect(majorNextFault(first, [{ id: 2, moves: [] }])).toMatch(/scan 2 lists no major of prometheus from 29.49.0/);

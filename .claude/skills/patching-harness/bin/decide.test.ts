@@ -5,8 +5,10 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { moveOf } from '../../../../apps/factory/src/patching/move-of.ts';
 import { verdictBlock } from '../../../../policy/review-verdict.ts';
+import { TESTS } from '../core/catalogue.ts';
 import {
   appLockfileMove,
+  appMainFaults,
   baselineWords,
   besideWords,
   branchFits,
@@ -2109,5 +2111,51 @@ describe("the app's pin of its baseline's build, as a deploy pull request", () =
     expect(exactPinWait({ conclusion: 'success', summary: summary('move') }, 7, head)).toContain('not exact-pin');
     expect(exactPinWait({ conclusion: 'success', summary: summary('exact-pin', 8) }, 7, head)).toContain('#7');
     expect(exactPinWait({ conclusion: 'success', summary: 'no verdict' }, 7, head)).toContain('does not read');
+  });
+});
+
+describe("an app run's main and Dependabot's pull request for the factory's workflows (22 December 2026, 8a)", () => {
+  const of = (...ids: string[]) => TESTS.filter((t) => ids.includes(t.id));
+  const GROUP = /bump the factory group/i;
+  const SUMMON = {
+    sha: 'e160439aa0000000000000000000000000000000',
+    subject: 'chore(scratch): ask Dependabot to look now',
+  };
+  const clean = { past: [], behind: false, dependabot: [] };
+
+  it('refuses a deploying test on a main past its baseline by a commit that is no App move, naming it', () => {
+    const [fault, ...rest] = appMainFaults(of('8a', '24'), { ...clean, past: [SUMMON] }, GROUP);
+    expect(rest).toEqual([]);
+    expect(fault).toContain('e160439 "chore(scratch): ask Dependabot to look now"');
+    expect(fault).toContain(
+      "the worker queues the app's deploy only when every commit it carries is a merged App move",
+    );
+    expect(fault).toContain('test 8a');
+  });
+
+  it('refuses a deploying test while Dependabot’s pull request for the factory’s workflows is open', () => {
+    const faults = appMainFaults(
+      of('8a'),
+      { ...clean, dependabot: [{ number: 773, title: 'ci: bump the factory group with 6 updates' }] },
+      GROUP,
+    );
+    expect(faults).toHaveLength(1);
+    expect(faults[0]).toContain("Dependabot's #773");
+    expect(faults[0]).toContain('the worker would queue it as an exact pin');
+  });
+
+  it('refuses test 20 with one open, which it would take for its own, but not for a main its own summon moves later', () => {
+    const open = { ...clean, dependabot: [{ number: 773, title: 'ci: bump the factory group with 6 updates' }] };
+    expect(appMainFaults(of('20', 'N8a'), open, GROUP)[0]).toContain('test 20 would take it');
+    expect(appMainFaults(of('20', 'N8a'), { ...clean, past: [SUMMON] }, GROUP)).toEqual([]);
+  });
+
+  it('passes a clean main with only Syft’s open, and asks nothing of a run that deploys nothing', () => {
+    const syft = {
+      ...clean,
+      dependabot: [{ number: 790, title: 'chore(deps): bump anchore/syft from v1.54.0 to v1.55.0' }],
+    };
+    expect(appMainFaults(of('8a', '24'), syft, GROUP)).toEqual([]);
+    expect(appMainFaults(of('W5'), { ...clean, past: [SUMMON] }, GROUP)).toEqual([]);
   });
 });

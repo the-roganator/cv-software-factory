@@ -88,6 +88,7 @@ import {
   watchUntil,
 } from '../core/watch.ts';
 import {
+  appMainFaults,
   type Baseline,
   baselineWords,
   type DayAsk,
@@ -437,6 +438,29 @@ function preflight(state: State, appJustReset: boolean) {
     wrong.push(
       `the store is at migration ${applied}, and the baseline's newest is ${newest}: ./copies.sh store-restore`,
     );
+  // The app copy's main at its baseline, and Dependabot's pull request for the factory's workflows closed (decide.ts's
+  // `appMainFaults`): a commit past the baseline that is no App move rides in the app's next deploy, which the worker
+  // then never queues, and the run would end "not deployed" at its limit. A reset leaves both so (copies.sh).
+  if (state.campaign === 'app') {
+    const ours = TESTS.filter((t) => inRun(state, t) && !state.dropped?.[t.id]);
+    const summoned = TESTS.find((t) => t.campaign === 'app' && t.summons)?.pr;
+    const compare = api<any>(APP, 'compare/baseline...main');
+    const faults = appMainFaults(
+      ours,
+      {
+        past: (compare.commits ?? []).map((c: any) => ({
+          sha: c.sha as string,
+          subject: String(c.commit?.message ?? '').split('\n')[0] ?? '',
+        })),
+        behind: Number(compare.behind_by ?? 0) > 0,
+        dependabot: api<any[]>(APP, 'pulls?state=open&per_page=100')
+          .filter((p) => p.user.login === 'dependabot[bot]')
+          .map((p) => ({ number: p.number as number, title: p.title as string })),
+      },
+      summoned?.by === 'dependabot' ? summoned.title : /$^/,
+    );
+    wrong.push(...faults);
+  }
   // The app's release whole, on the copy's main: a reset takes the app back to its baseline, which is a release through
   // the full canary, and one the canary may abort (back past an ordinary fix, its journeys fail; during a store restore
   // the traffic generator is stopped, and it has too few requests). No test judges that release: the baseline is the

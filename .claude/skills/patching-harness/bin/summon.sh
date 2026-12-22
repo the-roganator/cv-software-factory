@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Dependabot summoned to look at a copy now (copies.sh sources this, after rulesets.sh, and gives it WORK, APP_COPY,
-# FACTORY_COPY, SUMMONED, DEPENDABOT_REMAKE_FACTORY, say and die).
+# FACTORY_COPY, SUMMONED, DEPENDABOT_REMAKE_FACTORY, DEPENDABOT_SUMMON_APP, say and die).
 #
 # Dependabot looks at a repository on its own day of the week, and at once when a push to main changes
 # .github/dependabot.yml. So, for the test of its own pull request (20), one commit on the app copy's main that
@@ -14,13 +14,15 @@
 # Postgres's) that no open pull request heads is deleted (dependabot_stale_branches). Dependabot names a proposal's
 # branch by what it proposes, and opens nothing where that branch is there and its pull request closed unmerged: on 22
 # December 2026 its run said `created` for 18.7, whose branch, from 4 December, still headed #1213, which a reset had
-# opened again and the worker closed as a duplicate, and no pull request came.
+# opened again and the worker closed as a duplicate, and no pull request came. On the app copy the same for the group
+# of the factory's workflows (DEPENDABOT_SUMMON_APP), which every reset closes and test 20's summon brings afresh.
 summon_dependabot() { # [factory|app]
   local side=${1:-app}
   [[ $side == factory || $side == app ]] || die "summon-dependabot takes factory or app, not $side"
   local dir="$WORK/$side" copy=$APP_COPY file=.github/dependabot.yml pushed=0
   [[ $side == app ]] || copy=$FACTORY_COPY
-  if [[ $side == factory ]]; then dependabot_stale_branches "$copy" "${DEPENDABOT_REMAKE_FACTORY:-^$}"; fi
+  if [[ $side == factory ]]; then dependabot_stale_branches "$copy" "${DEPENDABOT_REMAKE_FACTORY:-^$}"
+  else dependabot_stale_branches "$copy" "${DEPENDABOT_SUMMON_APP:-^$}"; fi
   git -C "$dir" fetch -q "https://github.com/$copy" main
   git -C "$dir" checkout -q -f --detach FETCH_HEAD
   perl -ni -e 'print unless /^# Dependabot was last asked to look on /' "$dir/$file"

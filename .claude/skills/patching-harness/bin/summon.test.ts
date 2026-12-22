@@ -19,6 +19,8 @@ const POSTGRES = 'dependabot/docker/deploy/base/postgres/docker-f821c1472d';
 const PLAYWRIGHT = 'dependabot/playwright-7b17d5e073';
 const ACTIONS = 'dependabot/github_actions/actions-70eb640c93';
 const REMAKE = 'bump postgres in /deploy/base/postgres';
+const GROUP = 'dependabot/github_actions/factory-3f1c0a9e2b';
+const APP = 'the-roganator/cv-worlds-worst-website-scratch';
 
 type Pull = { title: string; branch: string; open: boolean };
 
@@ -59,6 +61,7 @@ say() { printf '\\n== %s\\n' "$*"; }
 die() { printf 'copies.sh: %s\\n' "$*" >&2; exit 1; }
 WORK="${join(dir, 'work')}" FACTORY_COPY="${o.copy ?? FACTORY}" APP_COPY=the-roganator/cv-worlds-worst-website-scratch
 SUMMONED="chore(scratch): ask Dependabot to look now" DEPENDABOT_REMAKE_FACTORY='${REMAKE}'
+DEPENDABOT_SUMMON_APP='bump the factory group'
 source "${join(import.meta.dirname, 'rulesets.sh')}"
 source "${join(import.meta.dirname, 'summon.sh')}"
 git() { echo "git $3" >>"${log}"; }
@@ -127,7 +130,7 @@ describe('a summon on the factory copy, and Dependabot’s stale branches for Po
     expect(deleted(ran.log)).toEqual([POSTGRES]);
   });
 
-  it('deletes nothing on the app copy’s summon, nor on a repository whose name does not end -scratch', () => {
+  it('deletes no Postgres branch on the app copy’s summon, nor any on a repository whose name does not end -scratch', () => {
     const pulls = [{ title: 'chore(deps): bump postgres in /deploy/base/postgres', branch: POSTGRES, open: false }];
     const app = summon({ pulls, branches: [POSTGRES], side: 'app' });
     expect(app.status).toBe(0);
@@ -147,5 +150,22 @@ describe('a summon on the factory copy, and Dependabot’s stale branches for Po
     expect(ran.status).toBe(0);
     expect(ran.err).toContain(`could not delete Dependabot's branch ${POSTGRES}`);
     expect(pushAt(ran.log)).toBeGreaterThan(0);
+  });
+});
+
+describe("test 20's summon on the app copy", () => {
+  it('deletes the branch a closed pull request for the factory’s workflows left, then pushes the summon', () => {
+    const ran = summon({
+      pulls: [
+        { title: 'ci: bump the factory group with 6 updates', branch: GROUP, open: false },
+        { title: 'chore(deps): bump anchore/syft from v1.54.0 to v1.55.0', branch: 'dependabot/syft', open: false },
+      ],
+      branches: [GROUP, 'dependabot/syft'],
+      side: 'app',
+    });
+    expect(ran.status).toBe(0);
+    expect(deleted(ran.log)).toEqual([GROUP]);
+    expect(ran.log.findIndex((l) => l.includes('DELETE'))).toBeLessThan(pushAt(ran.log));
+    expect(ran.log).toContain(`ruleset ${APP} disabled`);
   });
 });

@@ -514,6 +514,56 @@ export function withoutDependabot(
   return { dropped, stop: [] };
 }
 
+/** The app copy's `main` against its baseline, and Dependabot's open pull requests there, as a run reads them. */
+export interface AppMainFacts {
+  /** The commits on `main` past the baseline, oldest first; empty when `main` is the baseline. */
+  past: readonly { sha: string; subject: string }[];
+  /** Whether `main` is behind the baseline too (a commit of the baseline is not on it). */
+  behind: boolean;
+  /** Dependabot's open pull requests on the app copy. */
+  dependabot: readonly { number: number; title: string }[];
+}
+/**
+ * Why an app run cannot start as its tests need, or nothing. The worker queues the app's deploy only when every commit
+ * it carries is a merged move of the App's, so a test whose deploy it must queue (`app-deploy`) starts on a `main` that
+ * is its baseline: a commit past it (a summon of Dependabot's, a merge of Dependabot's) rides in that deploy, which
+ * then waits until the run's limit. Nor does such a run, or test 20's, start with Dependabot's pull request for the
+ * factory's workflows (`group`) open: the worker queues it as an exact pin, its merge is no App move either, and test
+ * 20, which summons a fresh one, would take it for that one.
+ */
+export function appMainFaults(
+  tests: readonly { id: string; deployed: { kind: string }; summons?: boolean | undefined }[],
+  facts: AppMainFacts,
+  group: RegExp,
+): string[] {
+  const wrong: string[] = [];
+  const deploys = tests.filter((t) => t.deployed.kind === 'app-deploy').map((t) => t.id);
+  const why = "the worker queues the app's deploy only when every commit it carries is a merged App move";
+  if (deploys.length && facts.behind)
+    wrong.push(
+      `the app copy's main is not on its baseline, and test ${deploys.join(', ')} deploys from it: ./copies.sh reset app`,
+    );
+  else if (deploys.length && facts.past.length) {
+    const named = facts.past.map((c) => `${c.sha.slice(0, 7)} "${c.subject}"`).join(', ');
+    wrong.push(
+      `the app copy's main is past its baseline by ${named}, no App move: ${why}, so the deploy of test ${deploys.join(', ')} would wait to its limit: ./copies.sh reset app`,
+    );
+  }
+  const open = facts.dependabot.filter((p) => group.test(p.title));
+  const summons = tests.filter((t) => t.summons).map((t) => t.id);
+  if (open.length && (deploys.length || summons.length)) {
+    const named = open.map((p) => `#${p.number} (${p.title})`).join(', ');
+    wrong.push(
+      `Dependabot's ${named} is open on the app copy: ${
+        summons.length
+          ? `test ${summons.join(', ')} would take it for the fresh one its summon brings`
+          : `the worker would queue it as an exact pin, and its merge is no App move: ${why}`
+      }: ./copies.sh reset app closes it`,
+    );
+  }
+  return wrong;
+}
+
 // ── An issue that must say why ──────────────────────────────────────────────────────────────────────────────────────
 
 /** Whether an issue's title is the pin watch's for a move of this name: to a target, or off a line no longer built. */

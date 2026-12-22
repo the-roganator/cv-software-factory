@@ -275,3 +275,68 @@ describe("test 22's Dependabot entry for Postgres", () => {
     expect(entry?.cooldown).toBeUndefined();
   });
 });
+
+/**
+ * Test 15's routine update rides with the day's others, and stands on their checks passing. On 22 December 2026
+ * release-please 17.12.1 took css-select to 7.0.0, which reaches css-what 8.1.0 by itself: main's override of it went
+ * stale, and scripts/overrides.test.ts held every routine update of the file. `staged/factory/22-…` puts release-please
+ * at 17.12.1 and takes the override out, until main does; its manifest and lockfile hunks are written on the
+ * baseline's reverted release-please, so they are read here, and its pnpm-workspace.yaml hunk is applied.
+ */
+describe('release-please at 17.12.1 and no css-what override, for test 15', () => {
+  const ROOT = join(import.meta.dirname, '../../../..');
+  const PATCH = join(import.meta.dirname, '../staged/factory/22-release-please-17.12.1.patch');
+  /** The lines the patch adds (`+`) and takes away (`-`) in each file, without the mark. */
+  function changes(): Map<string, { added: string[]; removed: string[] }> {
+    const files = new Map<string, { added: string[]; removed: string[] }>();
+    let file: { added: string[]; removed: string[] } | undefined;
+    for (const line of readFileSync(PATCH, 'utf8').split('\n')) {
+      const header = /^diff --git a\/(\S+) b\//.exec(line);
+      if (header?.[1]) {
+        file = { added: [], removed: [] };
+        files.set(header[1], file);
+      } else if (line.startsWith('+') && !line.startsWith('+++ ')) file?.added.push(line.slice(1));
+      else if (line.startsWith('-') && !line.startsWith('--- ')) file?.removed.push(line.slice(1));
+    }
+    return files;
+  }
+
+  it('moves release-please to 17.12.1 in every manifest of the checkout that names it, and in the lockfile', () => {
+    const files = changes();
+    const named = spawnSync('git', ['ls-files', '*package.json'], { cwd: ROOT, encoding: 'utf8' })
+      .stdout.split('\n')
+      .filter((file) => file && /"release-please":/.test(readFileSync(join(ROOT, file), 'utf8')));
+    expect(named.length).toBeGreaterThan(0);
+    for (const manifest of named)
+      expect(
+        files.get(manifest)?.added.map((line) => line.trim()),
+        manifest,
+      ).toContain('"release-please": "^17.12.1",');
+    const lock = files.get('pnpm-lock.yaml');
+    expect(lock?.added).toEqual(
+      expect.arrayContaining(['  release-please@17.12.1:', '  release-please@17.12.1(supports-color@7.2.0):']),
+    );
+    expect(lock?.added).toContain('  css-select@7.0.0:');
+    expect(lock?.removed).toContain('  css-select>css-what@<8.1.0: ^8.1.0');
+    expect(lock?.added.filter((line) => line.includes('css-what@<'))).toEqual([]);
+  });
+
+  it('leaves no override of css-what in the checkout’s pnpm-workspace.yaml', () => {
+    const tree = mkdtempSync(join(tmpdir(), 'release-please-'));
+    dirs.push(tree);
+    writeFileSync(join(tree, 'pnpm-workspace.yaml'), readFileSync(join(ROOT, 'pnpm-workspace.yaml'), 'utf8'));
+    const apply = (...args: string[]) =>
+      spawnSync('git', ['apply', ...args, '--include=pnpm-workspace.yaml', PATCH], {
+        cwd: tree,
+        encoding: 'utf8',
+        env,
+      });
+    // On a copy, whose build put it on already, it comes off.
+    const forward = apply();
+    expect(forward.status === 0 || apply('--reverse', '--check').status === 0, forward.stderr).toBe(true);
+    const { overrides } = parse(readFileSync(join(tree, 'pnpm-workspace.yaml'), 'utf8')) as {
+      overrides?: Record<string, string>;
+    };
+    expect(Object.keys(overrides ?? {}).filter((key) => key.includes('css-what'))).toEqual([]);
+  });
+});

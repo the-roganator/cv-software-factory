@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +11,7 @@ import {
   judge,
   MARTIN,
   type MoveAnswer,
+  main,
   momentary,
   PIN_BACKOFF_MS,
   type PullRequest,
@@ -796,6 +797,90 @@ describe('judging a pull request through the API', () => {
         JSON.stringify({ [`9@${HEAD}`]: { move: 'x'.repeat(1001) } }),
       ])
         expect(readAnswers(bad), bad).toBeUndefined();
+    });
+  });
+
+  describe('the move job, which hands the gate its answers once it has judged', () => {
+    const title = 'The scan’s move of prometheus to 29.47.2, made by the gate on main and the same as the pull request';
+    /**
+     * The move job on the run of #9's head, each request to GitHub first asked of `fails`, by how many have been made:
+     * a failure to throw, a response to give instead, or nothing to let it through. The run is of the pull request's
+     * gates, or of the merge queue's commit made for it. Gives what it wrote as its output, and the reader's answer,
+     * which is each run's own: what an earlier run kept is never taken for this one's.
+     */
+    let runs = 0;
+    const job = async (fails: (tried: number) => Error | Response | undefined, queued = false) => {
+      const dir = mkdtempSync(join(tmpdir(), 'gate-move-job-'));
+      const output = join(dir, 'output');
+      const url = `https://api.github.com/repos/${APP_REPO}`;
+      const run = queued
+        ? { event: 'merge_group', head_branch: `gh-readonly-queue/main/pr-9-${HEAD}`, head_sha: EARLIER }
+        : { event: 'pull_request', pull_requests: [{ number: 9, base: { repo: { url } } }] };
+      writeFileSync(join(dir, 'event.json'), JSON.stringify({ workflow_run: run }));
+      vi.stubEnv('GITHUB_REPOSITORY', APP_REPO);
+      vi.stubEnv('GITHUB_EVENT_NAME', 'workflow_run');
+      vi.stubEnv('GITHUB_EVENT_PATH', join(dir, 'event.json'));
+      vi.stubEnv('GITHUB_OUTPUT', output);
+      github({ '/pulls/9': theirs, [`/commits/${HEAD}/pulls`]: [theirs] });
+      const answering = globalThis.fetch;
+      let tried = 0;
+      vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+        const failure = fails(++tried);
+        if (failure instanceof Error) throw failure;
+        return failure ?? answering(...args);
+      });
+      vi.useFakeTimers({ toFake: ['setTimeout'] });
+      try {
+        const said = { rule: 'move' as const, title: `${title}, run ${++runs}` };
+        const judging = main(['--moves'], async () => said).then(
+          () => 'judged',
+          (error: unknown) => error,
+        );
+        await vi.runAllTimersAsync();
+        const ended = await judging;
+        return { ended, tried, said, written: existsSync(output) ? readFileSync(output, 'utf-8') : '' };
+      } finally {
+        vi.useRealTimers();
+        vi.unstubAllEnvs();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    const lost = () => new TypeError('fetch failed', { cause: new Error('other side closed') });
+
+    it('tries again when its first request to GitHub is lost, and writes the answers of the try that judged', async () => {
+      const { ended, said, written } = await job((tried) => (tried === 1 ? lost() : undefined));
+      expect(ended).toBe('judged');
+      expect(written.match(/^answers=/gm)).toHaveLength(1);
+      expect(readAnswers(written.replace(/^answers=/, ''))?.get(`9@${HEAD}`)).toEqual(said);
+    });
+
+    it('tries again, as on the pull request, when the merge queue’s run cannot read the pull request', async () => {
+      const { ended, said, written } = await job((tried) => (tried === 1 ? lost() : undefined), true);
+      expect(ended).toBe('judged');
+      expect(readAnswers(written.replace(/^answers=/, ''))?.get(`9@${HEAD}`)).toEqual(said);
+    });
+
+    it('tries again when its second read is lost, the list at the head or the queue’s stack, never writing short of a head', async () => {
+      for (const queued of [false, true]) {
+        const { ended, said, written } = await job((tried) => (tried === 2 ? lost() : undefined), queued);
+        expect(ended).toBe('judged');
+        expect(written.match(/^answers=/gm)).toHaveLength(1);
+        expect(readAnswers(written.replace(/^answers=/, ''))?.get(`9@${HEAD}`)).toEqual(said);
+      }
+    });
+
+    it('writes no answers when every try fails, so the gate is told it has none, never to wait', async () => {
+      const { ended, tried, written } = await job(lost);
+      expect(ended).toBeInstanceOf(TypeError);
+      expect(tried).toBe(PIN_BACKOFF_MS.length + 1);
+      expect(written).not.toContain('answers=');
+    });
+
+    it('does not try again an answer a later try would not change', async () => {
+      const { ended, tried, written } = await job(() => new Response('Not Found', { status: 404 }));
+      expect(String(ended)).toContain('404 Not Found');
+      expect(tried).toBe(1);
+      expect(written).not.toContain('answers=');
     });
   });
 

@@ -21,6 +21,7 @@ import {
   type GitHubEvent,
   type HostHandler,
   isNoAnswer,
+  NO_ANSWER,
   type Permission,
   type RunnerGitHub,
   type RunRecord,
@@ -148,6 +149,7 @@ export class FakeGitHub implements RunnerGitHub {
   readonly signed = new Set<string>();
   readonly #listeners = new Set<Listener>();
   readonly #jobListeners = new Set<(job: JobChange) => void>();
+  readonly #drops = new Set<(request: Request, caller: Caller) => boolean>();
   readonly #martinEmails: Set<string>;
   #id = 1_000_000;
   #foreign: HostHandler | undefined;
@@ -905,6 +907,16 @@ export class FakeGitHub implements RunnerGitHub {
     return () => this.#jobListeners.delete(listener);
   }
 
+  /**
+   * Gives no answer to each request to the API `drop` names, by the request and who made it, as a connection the other
+   * side closed: the client's `fetch` fails as it does on GitHub when one does (8a: each move job's first request).
+   * What it puts back.
+   */
+  dropWhere(drop: (request: Request, caller: Caller) => boolean): () => void {
+    this.#drops.add(drop);
+    return () => this.#drops.delete(drop);
+  }
+
   #jobChanged(runId: number, change: Pick<JobChange, 'name' | 'status' | 'conclusion'>): void {
     if (!this.#jobListeners.size) return;
     for (const repo of this.repos.values()) {
@@ -979,6 +991,11 @@ export class FakeGitHub implements RunnerGitHub {
       else if (url.host === 'api.github.com' || url.host === 'uploads.github.com') {
         this.sync();
         caller = this.tokens.callerOf(request.headers.get('authorization'));
+        const asked = caller;
+        if ([...this.#drops].some((drop) => drop(request, asked)))
+          throw Object.assign(new Error(`api.github.com dropped ${request.method} ${url.pathname}`), {
+            name: NO_ANSWER,
+          });
         response = await this.#api(request, url, caller);
       } else response = errorResponse(404, `the fake GitHub does not stand for ${url.host}`);
     } catch (thrown) {

@@ -594,7 +594,7 @@ export const PIN_TRY_MS = COSIGN_TIMEOUT_MS + 15_000;
 export const PIN_TRIES_MS = 180_000;
 const STARTED = Date.now();
 
-/** The waits between tries of an exact pin's check that could not be made. */
+/** The waits between tries of a check that could not be made: an exact pin's, or the move job's judging. */
 export const PIN_BACKOFF_MS = [5_000, 15_000, 30_000];
 
 /**
@@ -626,7 +626,7 @@ export async function retrying<T>(
     } catch (error) {
       const wait = backoff[tried];
       if (definite(error) || wait === undefined || clock.now() + wait + tryMs > until) throw error;
-      console.log(`::notice::Trying the exact pin's check again in ${wait / 1000}s: ${cause(error)}`);
+      console.log(`::notice::Trying again in ${wait / 1000}s what could not be done: ${cause(error)}`);
       await clock.sleep(wait);
     } finally {
       clearTimeout(timer);
@@ -957,11 +957,12 @@ async function settle(
   await post(each, commit, said.pass, said.title, summaryOf(commit, judged));
 }
 
-/** Each pull request judged at its own head, each said in the run's log. */
+/** Each pull request judged at its own head, each said in the run's log; one unread fails the move job's try. */
 async function judgeEach(each: Run, prs: readonly PullRequest[]) {
   const judged = [];
   for (const pr of prs) {
     const said = await judge(each, pr);
+    if (working(each) && /^The gate could not read the pull request/.test(said.title)) throw new Error(said.title);
     const tags = said.tags.length ? ` [${said.tags.map((t) => t.tag).join(', ')}]` : '';
     console.log(
       `#${pr.number}, into ${pr.base.ref}, at ${short(pr.head.sha)}: ${said.rule}${tags}: ${said.pass ? `passes: ${said.title}` : said.title}.`,
@@ -987,6 +988,7 @@ async function judgeHead(each: Run, pr: PullRequest): Promise<void> {
     listed = await containing(repo, commit, read);
   } catch (error) {
     // Without the list, a verdict could pass a commit another open pull request holds: fail it, saying why.
+    if (working(each)) throw error;
     console.log(`::warning::${error instanceof Error ? error.message : String(error)}`);
     const title = `The gate could not list the pull requests at ${short(commit)}: re-run it`;
     if (pr.state === 'open') await post(each, commit, false, title, `No verdict without the list. ${RULE}`);
@@ -1064,9 +1066,9 @@ function asked(
 }
 
 /**
- * The gate, as review.yml runs it, or by hand; with a move's reader, as `scripts/moves.ts` runs it, whose answers are
- * written as its output once it has judged every pull request. `reading` is the token it reads GitHub with: GH_TOKEN,
- * or what `scripts/moves.ts` took from there before anything else ran (scripts/scan-key.ts).
+ * The gate, as review.yml runs it, or by hand; with a move's reader, as `scripts/moves.ts` runs it: it posts nothing,
+ * tries a failed read again while a minute is left of the 13 its job's 15 give, and writes its answers once a try has
+ * judged every pull request. `reading` is its token for GitHub: GH_TOKEN, or what `scripts/moves.ts` took from there.
  */
 export async function main(
   args: readonly string[],
@@ -1074,12 +1076,9 @@ export async function main(
   reading = process.env.GH_TOKEN ?? '',
 ): Promise<void> {
   const asking = asked(args, read, reading);
-  try {
-    await gate(asking);
-  } finally {
-    if (working(asking.each) && process.env.GITHUB_OUTPUT)
-      appendFileSync(process.env.GITHUB_OUTPUT, `answers=${writeAnswers(WORKED)}\n`);
-  }
+  if (!working(asking.each)) return gate(asking);
+  await retrying(() => gate(asking), { backoff: PIN_BACKOFF_MS, tryMs: 60_000, until: STARTED + 13 * 60_000 });
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `answers=${writeAnswers(WORKED)}\n`);
 }
 
 async function gate({ each, event, name, number, asApp }: ReturnType<typeof asked>): Promise<void> {
@@ -1125,8 +1124,8 @@ async function gate({ each, event, name, number, asApp }: ReturnType<typeof aske
   try {
     pr = await api<PullRequest>('GET', `/repos/${repo}/pulls/${target_.number}`, read);
   } catch (error) {
-    // The queue's commit always gets a verdict: without the pull request, it fails, saying to re-run.
-    if (target_.kind !== 'queue') throw error;
+    // The gate always gives the queue's commit a verdict: unread, it fails, saying to re-run. The move job tries again.
+    if (target_.kind !== 'queue' || working(each)) throw error;
     console.log(`::warning::${error instanceof Error ? error.message : String(error)}`);
     const title = `The gate could not read #${target_.number}, which the merge queue's branch names: re-run it`;
     await post(each, target_.commit, false, title, `No verdict without the pull request. ${RULE}`);
@@ -1160,6 +1159,7 @@ async function gate({ each, event, name, number, asApp }: ReturnType<typeof aske
       judged = await judgeEach({ ...each, queue: { number: pr.number, commit } }, full);
     }
   } catch (error) {
+    if (working(each)) throw error;
     console.log(`::warning::${error instanceof Error ? error.message : String(error)}`);
     stack = { reason: `the gate could not read the stack #${pr.number} heads, or judge it: re-run it` };
   }

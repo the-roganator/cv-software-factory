@@ -209,7 +209,8 @@ router calls the handler; a child process reaches it through the gateway (`runne
 127.0.0.1, by the request's original URL in the header `x-sim-url` and the run's token in `x-sim-token`. A host with no
 handler is refused with a 599 that names it. A handler for a host that gives no answer at all throws `NoAnswer`
 (`ports.ts`'s `NO_ANSWER`), which nothing between it and the client answers for: the gateway drops the connection, and
-the in-process router fails as `fetch` does on a dropped one.
+the in-process router fails as `fetch` does on a dropped one. The fake GitHub drops a request a scenario names
+(`dropWhere`, by the request and its caller) the same way: 8a's run drops the first each of the app's move jobs makes.
 
 **Time.** One `SimClock` (`orchestrator/clock.ts`): `now(): number`, moved only by the event loop. Every fake is given it
 and never reads `Date.now()` itself; in the simulation's own process `Date` reads it too (`fakeDate`), so the real time
@@ -233,7 +234,8 @@ time, which a store on the Mac's clock would make nonsense.
 `push`, `pull_request`, `pull_request_review`, `merge_group`, `workflow_run`, `workflow_dispatch`, `schedule`. `runner/`
 listens, and starts the workflows each triggers; it records each run, job and artifact in `github/` through its methods,
 so they are read back through the API as GitHub's are. `github/` also says each job as it starts and ends (`onJob`),
-which no webhook here does, for a scenario that changes the world for one job alone (40's silence, the pins job's).
+which no webhook here does, for a scenario that changes the world for one job alone (40's silence, the pins job's;
+8a's dropped request, the move job's).
 
 **Tokens.** `github/` makes every token: the App's installation tokens (the worker's), a job's `GITHUB_TOKEN` with the
 permissions its workflow and job name, and a login's (Martin's, Dependabot's) for a scenario's own acts. Each request

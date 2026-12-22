@@ -84,6 +84,8 @@ export interface AppRunOptions {
    * a set-up beyond it may stand on what that recording does not hold (33a's advisory at the staged version).
    */
   stage?: (world: World) => void;
+  /** A fault the run's own GitHub has from its start (8a's: each move job's first request dropped). */
+  fault?: (joined: Joined) => void;
 }
 
 /** Runs an app's test, and those beside it, to their verdicts. The caller stops `simulation` after. */
@@ -138,6 +140,7 @@ export async function runApp(options: AppRunOptions): Promise<CampaignResult> {
   });
   try {
     options.stage?.(joining.joined().world);
+    options.fault?.(joining.joined());
     return await course(options, {
       only,
       tests,

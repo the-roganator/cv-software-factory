@@ -245,6 +245,13 @@ export interface State {
    * on without them, and each reads "pre-flight, no verdict".
    */
   dropped?: Record<string, string>;
+  /**
+   * Tests the run ended with no verdict during the watch, each with why: Dependabot's pull request for the factory's
+   * workflows merged into the app copy's main, so no deploy after it is the worker's to queue (decide.ts's `groupGuard`).
+   */
+  noVerdict?: Record<string, string>;
+  /** Dependabot's pull requests for the factory's workflows the run closed, each said once. */
+  groupClosed?: number[];
   done?: boolean;
 }
 

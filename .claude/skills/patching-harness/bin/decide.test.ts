@@ -30,6 +30,7 @@ import {
   factoryBusy,
   forgeFault,
   freshDayStep,
+  groupGuard,
   type HoldFacts,
   holdBroken,
   holdDecided,
@@ -2133,15 +2134,9 @@ describe("an app run's main and Dependabot's pull request for the factory's work
     expect(fault).toContain('test 8a');
   });
 
-  it('refuses a deploying test while Dependabot’s pull request for the factory’s workflows is open', () => {
-    const faults = appMainFaults(
-      of('8a'),
-      { ...clean, dependabot: [{ number: 773, title: 'ci: bump the factory group with 6 updates' }] },
-      GROUP,
-    );
-    expect(faults).toHaveLength(1);
-    expect(faults[0]).toContain("Dependabot's #773");
-    expect(faults[0]).toContain('the worker would queue it as an exact pin');
+  it('leaves an open pull request for the factory’s workflows to the guard on a deploying run, which closes it', () => {
+    const open = { ...clean, dependabot: [{ number: 773, title: 'ci: bump the factory group with 6 updates' }] };
+    expect(appMainFaults(of('8a'), open, GROUP)).toEqual([]);
   });
 
   it('refuses test 20 with one open, which it would take for its own, but not for a main its own summon moves later', () => {
@@ -2157,5 +2152,40 @@ describe("an app run's main and Dependabot's pull request for the factory's work
     };
     expect(appMainFaults(of('8a', '24'), syft, GROUP)).toEqual([]);
     expect(appMainFaults(of('W5'), { ...clean, past: [SUMMON] }, GROUP)).toEqual([]);
+  });
+});
+
+describe("Dependabot's pull request for the factory's workflows, kept closed through an app run (22 December 2026, #837)", () => {
+  const of = (...ids: string[]) => TESTS.filter((t) => ids.includes(t.id));
+  const GROUP = /bump the factory group/i;
+  const since = '2026-12-22T20:06:30Z';
+  const opened = { number: 837, title: 'ci: bump the factory group with 6 updates', state: 'open' as const };
+  const syft = { number: 790, title: 'chore(deps): bump anchore/syft from v1.54.0 to v1.55.0', state: 'open' as const };
+
+  it('closes one Dependabot opened after the reset, says it once, and leaves Syft’s', () => {
+    const first = groupGuard(of('8a', '24'), [opened, syft], { group: GROUP, since });
+    expect(first).toEqual({ close: [837], say: [837], noVerdict: {} });
+    const again = groupGuard(of('8a', '24'), [opened], { group: GROUP, since, closed: [837] });
+    expect(again).toEqual({ close: [837], say: [], noVerdict: {} });
+  });
+
+  it('ends the deploying tests with no verdict once one merged since the reset, and not for one merged before', () => {
+    const merged = { ...opened, state: 'closed' as const, mergedAt: '2026-12-22T20:17:29Z' };
+    const ended = groupGuard(of('8a', '24'), [merged], { group: GROUP, since });
+    expect(Object.keys(ended.noVerdict)).toEqual(['8a']);
+    expect(ended.noVerdict['8a']).toBe(
+      "Dependabot's #837 (the factory's workflows) merged into the app copy's main during the run, and no deploy after it is the worker's to queue",
+    );
+    const earlier = { ...merged, number: 832, mergedAt: '2026-12-22T19:02:00Z' };
+    expect(groupGuard(of('8a'), [earlier], { group: GROUP, since }).noVerdict).toEqual({});
+  });
+
+  it('closes nothing and ends nothing on test 20’s own run, which summons it', () => {
+    const merged = { ...opened, number: 838, state: 'closed' as const, mergedAt: '2026-12-22T20:20:00Z' };
+    expect(groupGuard(of('20', 'N8a'), [opened, merged], { group: GROUP, since })).toEqual({
+      close: [],
+      say: [],
+      noVerdict: {},
+    });
   });
 });

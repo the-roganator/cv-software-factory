@@ -527,9 +527,9 @@ export interface AppMainFacts {
  * Why an app run cannot start as its tests need, or nothing. The worker queues the app's deploy only when every commit
  * it carries is a merged move of the App's, so a test whose deploy it must queue (`app-deploy`) starts on a `main` that
  * is its baseline: a commit past it (a summon of Dependabot's, a merge of Dependabot's) rides in that deploy, which
- * then waits until the run's limit. Nor does such a run, or test 20's, start with Dependabot's pull request for the
- * factory's workflows (`group`) open: the worker queues it as an exact pin, its merge is no App move either, and test
- * 20, which summons a fresh one, would take it for that one.
+ * then waits until the run's limit. Nor does test 20's run start with Dependabot's pull request for the factory's
+ * workflows (`group`) open, which it would take for the fresh one its summon brings; any other run closes it
+ * (`groupGuard`).
  */
 export function appMainFaults(
   tests: readonly { id: string; deployed: { kind: string }; summons?: boolean | undefined }[],
@@ -549,19 +549,52 @@ export function appMainFaults(
       `the app copy's main is past its baseline by ${named}, no App move: ${why}, so the deploy of test ${deploys.join(', ')} would wait to its limit: ./copies.sh reset app`,
     );
   }
+  // Any other run closes one it finds (`groupGuard`).
   const open = facts.dependabot.filter((p) => group.test(p.title));
   const summons = tests.filter((t) => t.summons).map((t) => t.id);
-  if (open.length && (deploys.length || summons.length)) {
+  if (open.length && summons.length) {
     const named = open.map((p) => `#${p.number} (${p.title})`).join(', ');
     wrong.push(
-      `Dependabot's ${named} is open on the app copy: ${
-        summons.length
-          ? `test ${summons.join(', ')} would take it for the fresh one its summon brings`
-          : `the worker would queue it as an exact pin, and its merge is no App move: ${why}`
-      }: ./copies.sh reset app closes it`,
+      `Dependabot's ${named} is open on the app copy: test ${summons.join(', ')} would take it for the fresh one its summon brings: ./copies.sh reset app closes it`,
     );
   }
   return wrong;
+}
+
+/** One of Dependabot's pull requests on the app copy, as the watch reads it. */
+export interface DependabotPull {
+  number: number;
+  title: string;
+  state: 'open' | 'closed';
+  /** When it merged; undefined when it has not. */
+  mergedAt?: string | undefined;
+}
+/**
+ * What an app run does about Dependabot's pull request for the factory's workflows (`group`), at the pre-flight and at
+ * each look of the watch. A run that does not summon it (every app test but 20) keeps it closed for its whole length:
+ * open, the worker queues it as an exact pin, and its merge is no App move, so every deploy of the app after it waits
+ * for good. Dependabot opens one whenever a push changes `.github/dependabot.yml`, as a reset's force-push after test
+ * 20's summon does. So each open one is closed (`close`, those not yet closed by this run said once, `say`), and once
+ * one merged since the reset, each test whose deploy the worker must queue ends with no verdict (`noVerdict`), never a
+ * FAIL at the limit. Test 20's own run closes nothing of the group, and ends nothing.
+ */
+export function groupGuard(
+  tests: readonly { id: string; deployed: { kind: string }; summons?: boolean | undefined }[],
+  pulls: readonly DependabotPull[],
+  o: { group: RegExp; since: string; closed?: readonly number[] | undefined },
+): { close: number[]; say: number[]; noVerdict: Record<string, string> } {
+  const none = { close: [], say: [], noVerdict: {} };
+  if (!tests.length || tests.some((t) => t.summons)) return none;
+  const ours = pulls.filter((p) => o.group.test(p.title));
+  const close = ours.filter((p) => p.state === 'open').map((p) => p.number);
+  const say = close.filter((n) => !o.closed?.includes(n));
+  const merged = ours.find((p) => p.mergedAt && Date.parse(p.mergedAt) >= Date.parse(o.since));
+  const noVerdict: Record<string, string> = {};
+  if (merged)
+    for (const t of tests.filter((t) => t.deployed.kind === 'app-deploy'))
+      noVerdict[t.id] =
+        `Dependabot's #${merged.number} (the factory's workflows) merged into the app copy's main during the run, and no deploy after it is the worker's to queue`;
+  return { close, say, noVerdict };
 }
 
 // ── An issue that must say why ──────────────────────────────────────────────────────────────────────────────────────

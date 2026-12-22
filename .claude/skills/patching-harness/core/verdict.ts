@@ -255,6 +255,8 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
   const fail = (why: string) => ({ pass: false, why });
   const dropped = state.dropped?.[test.id];
   if (dropped) return fail(`pre-flight, no verdict: ${dropped}`.slice(0, 520));
+  const noVerdict = state.noVerdict?.[test.id];
+  if (noVerdict) return fail(`no verdict: ${noVerdict}`.slice(0, 520));
   if (test.restart)
     return state.restart ? restartVerdict(state.restart) : fail('the store was not restarted under a report');
   if (test.waits) {

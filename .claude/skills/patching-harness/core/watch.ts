@@ -122,7 +122,7 @@ export function watchUntil(state: State, tests: Test[]): number {
  * scans alone (28), or after the watch (27), never holds it.
  */
 export function watchDone(state: State, t: Test, now: number): boolean {
-  if (t.waits || t.reverted) return true;
+  if (t.waits || t.reverted || state.noVerdict?.[t.id]) return true;
   if (t.checksRun?.spent) return verdict(state, t, now).pass;
   if (t.duplicate) return verdict(state, t, now).pass || Boolean(state.seen[t.duplicate.of]?.deployedAt);
   return Boolean(state.seen[t.id]?.deployedAt);

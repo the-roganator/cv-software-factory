@@ -99,6 +99,7 @@ import {
   factoryBusy,
   forgeFault,
   freshDayStep,
+  groupGuard,
   type KeptDay,
   LOKI_PAGE,
   listingScans,
@@ -237,6 +238,68 @@ function issueWatch(state: State, tests: Test[]) {
     } catch {}
   }
   say(state, `told the pin watch to take ${only} alone, for the worker's issue: it reads it as the run restarts it`);
+}
+
+/**
+ * Dependabot's pull request for the factory's workflows kept closed on the app copy for an app run that does not summon
+ * it (decide.ts's `groupGuard`): each open one closed as Martin, said once, a close that fails said and asked again at
+ * the next look; and once one merged since the reset, the run's deploying tests ended with no verdict. Test 20's run
+ * closes nothing of the group.
+ */
+function guardGroup(state: State, tests: readonly Test[]) {
+  if (state.campaign !== 'app') return;
+  const summoned = TESTS.find((t) => t.campaign === 'app' && t.summons)?.pr;
+  if (summoned?.by !== 'dependabot') return;
+  let pulls: any[];
+  try {
+    // The newest page alone: the group's pull request of this run is among the newest thirty.
+    pulls = JSON.parse(
+      sh('gh', ['api', `repos/${APP}/pulls?state=all&sort=created&direction=desc&per_page=30`]),
+    ) as any[];
+  } catch (error) {
+    say(
+      state,
+      `Dependabot's pull requests on the app copy were not read, again at the next look: ${String(error).slice(0, 200)}`,
+    );
+    return;
+  }
+  const guard = groupGuard(
+    tests,
+    pulls
+      .filter((p) => p.user?.login === 'dependabot[bot]')
+      .map((p) => ({ number: p.number, title: p.title, state: p.state, mergedAt: p.merged_at ?? undefined })),
+    { group: summoned.title, since: state.resetAt ?? '', closed: state.groupClosed },
+  );
+  for (const n of guard.close) {
+    try {
+      sh('gh', [
+        'pr',
+        'close',
+        String(n),
+        '-R',
+        APP,
+        '-c',
+        "Closed for the patching tests: this run's tests need the app copy's main to take only the App's moves.",
+      ]);
+      if (guard.say.includes(n))
+        say(
+          state,
+          `closed Dependabot's #${n}, the factory's workflows: the worker would queue it, and its merge is no App move`,
+        );
+      state.groupClosed = [...new Set([...(state.groupClosed ?? []), n])];
+    } catch (error) {
+      say(
+        state,
+        `Dependabot's #${n}, the factory's workflows, did not close, asked again at the next look: ${String((error as any)?.stderr || error).slice(0, 200)}`,
+      );
+    }
+  }
+  for (const [id, why] of Object.entries(guard.noVerdict)) {
+    if (state.noVerdict?.[id]) continue;
+    state.noVerdict = { ...state.noVerdict, [id]: why };
+    say(state, `no verdict for ${id}: ${why}`);
+  }
+  save(state);
 }
 
 function preflight(state: State, appJustReset: boolean) {
@@ -443,6 +506,7 @@ function preflight(state: State, appJustReset: boolean) {
   // then never queues, and the run would end "not deployed" at its limit. A reset leaves both so (copies.sh).
   if (state.campaign === 'app') {
     const ours = TESTS.filter((t) => inRun(state, t) && !state.dropped?.[t.id]);
+    guardGroup(state, ours);
     const summoned = TESTS.find((t) => t.campaign === 'app' && t.summons)?.pr;
     const compare = api<any>(APP, 'compare/baseline...main');
     const faults = appMainFaults(
@@ -1706,6 +1770,7 @@ async function run(state: State) {
   let saidAt = 0;
   while (!state.watchedUntil) {
     await observe(state, tests);
+    guardGroup(state, tests);
     dayOr(state, mergeDay);
     askChanges();
     const lines = tests.map((t) => `${t.id}:${verdict(state, t).why.slice(0, 60)}`).join('\n    ');

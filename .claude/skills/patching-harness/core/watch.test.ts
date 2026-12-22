@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { PIN_PASS_LIMIT_MS } from '../bin/decide.ts';
+import { markOf, PIN_PASS_LIMIT_MS } from '../bin/decide.ts';
 import { APP_BOT, TESTS, type Test } from './catalogue.ts';
 import { inRun, type Pull, type State } from './state.ts';
 import { verdict } from './verdict.ts';
@@ -54,6 +54,21 @@ describe("the watch's end", () => {
     expect(watchDone(state, test('28'), now)).toBe(true);
     expect(watchDone(state, test('27'), now)).toBe(true);
     expect(watchDone(state, test('25'), now)).toBe(false);
+  });
+
+  it('ends the watch on an app test ended with no verdict, which reads NO VERDICT, not FAIL (#837)', () => {
+    const state = run('20261218T0854Z-app-13');
+    const bare: State = { ...state, seen: {} };
+    const now = Date.parse(state.watchedUntil ?? '');
+    expect(look(bare, [test('13')], { now, log: '' }).over).toBe(false);
+    const why =
+      "Dependabot's #837 (the factory's workflows) merged into the app copy's main during the run, and no deploy after it is the worker's to queue";
+    const ended: State = { ...bare, noVerdict: { '13': why } };
+    expect(watchDone(ended, test('13'), now)).toBe(true);
+    expect(look(ended, [test('13')], { now, log: '' }).over).toBe(true);
+    const said = verdict(ended, test('13'));
+    expect(markOf(said)).toBe('NO VERDICT');
+    expect(said.why).toBe(`no verdict: ${why}`);
   });
 
   it('watches past the limit for a test that ends out of tries', () => {

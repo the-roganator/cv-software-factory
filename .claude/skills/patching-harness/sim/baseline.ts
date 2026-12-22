@@ -185,30 +185,15 @@ export function simBaseline(options: BaselineOptions = {}): SimBaseline {
     const base = options.base ?? git(checkout, ['merge-base', 'HEAD', 'main']).trim();
     diff = renamedDiff(git(checkout, ['diff', '--binary', base, '--', '.', `:!${LEFT_OUT}`, ...TESTS_LEFT_OUT]));
   }
-  const setUp = (file: string) => {
-    const text = readFileSync(file, 'utf8');
-    return {
-      name: basename(file, '.patch'),
-      why: /^# (.*)$/m.exec(text.split('\n')[0] ?? '')?.[1] ?? '',
-      diff: renamedDiff(text.slice(text.indexOf('diff --git '))),
-    };
-  };
   const touched = new Set(filesOf(diff));
   // A test's own set-up that writes a file the code under test changes is written on the change, as a 95- patch after a
   // local 90-being-tried one is in the harness: it goes on top of the code, its tests' files left out as the code's are.
   const own = (options.staged ?? []).map(setUp);
   const onCode = own.filter((set) => filesOf(set.diff).some((file) => touched.has(file)));
   const staged = own.filter((set) => !onCode.includes(set));
-  // A shared set-up of the built baseline that writes a file the code under test changes is taken out before the code
-  // and put back on top of it from its patch as it stands, as a baseline built from a main with the change would have
-  // it: the code goes on main's lines, and the set-up's own lines stay the harness's.
-  const shared = join(SKILL, 'staged', 'factory');
-  const restaged = readdirSync(shared)
-    .filter((file) => file.endsWith('.patch'))
-    .sort()
-    .map((file) => setUp(join(shared, file)))
-    .filter((set) => filesOf(set.diff).some((file) => touched.has(file)))
-    .filter((set) => stagedCommit(from, baselineCommit, set.name));
+  const restaged = restagedSetUps(join(SKILL, 'staged', 'factory'), touched, (name) =>
+    Boolean(stagedCommit(from, baselineCommit, name)),
+  );
   // `99-young` is in the built baseline only while young.ts's pick is staged: a baseline without it leaves nothing out.
   // Any other set-up named that the baseline lacks is a mistake.
   const names = [...new Set([...(options.unstaged ?? []), ...restaged.map((set) => set.name).reverse()])];
@@ -240,6 +225,40 @@ export function simBaseline(options: BaselineOptions = {}): SimBaseline {
     ...(mutant ? { mutant: mutant.path } : {}),
   };
 }
+
+/** A set-up patch as `staged/` holds it: a `# <why>` line, then a diff against the real repository's names. */
+interface SetUp {
+  name: string;
+  why: string;
+  diff: string;
+}
+
+/** A set-up patch, its diff renamed for the copies. */
+const setUp = (file: string): SetUp => {
+  const text = readFileSync(file, 'utf8');
+  return {
+    name: basename(file, '.patch'),
+    why: /^# (.*)$/m.exec(text.split('\n')[0] ?? '')?.[1] ?? '',
+    diff: renamedDiff(text.slice(text.indexOf('diff --git '))),
+  };
+};
+
+/**
+ * The shared set-ups (`shared`, `staged/factory/`) the built baseline has (`built`) that write a file the code under
+ * test changes, in name order. Each is taken out before the code and put back on top of it from its patch as it
+ * stands, as a baseline built from a main with the change would have it: the code goes on main's lines, and the
+ * set-up's own lines stay the harness's. It is put back without its tests' files, as the code under test is
+ * (`TESTS_LEFT_OUT`): the tests stay as the built baseline has them, and a set-up written on the change's own tests,
+ * as one named after a local 90-being-tried is in the harness, does not apply to those.
+ */
+export const restagedSetUps = (shared: string, touched: Set<string>, built: (name: string) => boolean): SetUp[] =>
+  readdirSync(shared)
+    .filter((file) => file.endsWith('.patch'))
+    .sort()
+    .map((file) => setUp(join(shared, file)))
+    .filter((set) => filesOf(set.diff).some((file) => touched.has(file)))
+    .filter((set) => built(set.name))
+    .map((set) => ({ ...set, diff: withoutTests(set.diff) }));
 
 /** The commit of the built baseline that staged a set-up, by its name, or '' where it has none. */
 const stagedCommit = (from: string, baselineCommit: string, name: string): string =>

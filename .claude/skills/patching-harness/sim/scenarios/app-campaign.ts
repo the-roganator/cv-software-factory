@@ -150,6 +150,7 @@ export async function runApp(options: AppRunOptions): Promise<CampaignResult> {
       stateKeys,
       simulation,
       joined: joining.joined(),
+      productRoot: baseline.productRoot,
     });
   } catch (error) {
     // A run that fails before its verdict is no result for the caller to stop: it is kept, and stopped here.
@@ -171,11 +172,13 @@ interface Course {
   simulation: Simulation;
   joined: Joined;
   stateKeys: Map<string, Buffer>;
+  /** The code under test's checkout, whose pin step X1's forge makes its move with. */
+  productRoot: string;
 }
 
 /** The run's course, from the reset to the verdict, on the simulation started for it. */
 async function course(options: AppRunOptions, c: Course): Promise<CampaignResult> {
-  const { only, tests, named, ids, level, start, began, say, simulation, joined, stateKeys } = c;
+  const { only, tests, named, ids, level, start, began, say, simulation, joined, stateKeys, productRoot } = c;
   const iso = () => new Date(simulation.clock.now()).toISOString();
   const state: State = {
     id: `sim-${new Date(realNow()).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-app-${ids.join('-')}`,
@@ -238,7 +241,7 @@ async function course(options: AppRunOptions, c: Course): Promise<CampaignResult
   // The forgeries beside the test, once the scan they copy is in, each by the harness's own forge.
   for (const test of tests) {
     if (test.pr.by !== 'forged') continue;
-    const made = await forge(joined, repo, test.pr.forge, scan1.id);
+    const made = await forge(joined, repo, test.pr.forge, scan1.id, productRoot);
     state.forged = {
       ...state.forged,
       [test.id]: made.landed

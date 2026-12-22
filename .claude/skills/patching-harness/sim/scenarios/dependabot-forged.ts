@@ -131,7 +131,7 @@ export async function runDependabotForged(options: DependabotForgedOptions): Pro
   const branches = new Map<string, string>();
   for (const test of tests) {
     if (test.pr.by !== 'forged') continue;
-    const out = await runForge(joined, APP, [test.pr.forge, '--dry-run']);
+    const out = await runForge(joined, APP, [test.pr.forge, '--dry-run'], baseline.productRoot);
     const at = out.search(/^\{$/m);
     if (at < 0) throw new Error(`The forge printed no forgery for ${test.id}: ${out.slice(-500)}`);
     const made = JSON.parse(out.slice(at)) as { title: string; forged: { to: string; what: string } };

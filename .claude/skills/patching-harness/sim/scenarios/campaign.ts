@@ -30,7 +30,7 @@ import {
   type YoungSetUp,
   youngStands,
 } from '../../bin/decide.ts';
-import { BIN, STATE } from '../../bin/paths.ts';
+import { BIN, PIN_STEP_TREE, STATE } from '../../bin/paths.ts';
 import { harnessAlone, TESTS, type Test } from '../../core/catalogue.ts';
 import { observer } from '../../core/observe.ts';
 import { fileOf, pinWatchNames, type Scan, type State, scanNeeds } from '../../core/state.ts';
@@ -334,7 +334,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   // The forgeries, once the scan they copy is in, each by the harness's own forge, told that scan.
   for (const test of tests) {
     if (test.pr.by !== 'forged') continue;
-    const made = await forge(joined, repo, test.pr.forge, state.scan1.id);
+    const made = await forge(joined, repo, test.pr.forge, state.scan1.id, baseline.productRoot);
     state.forged = { ...state.forged, [test.id]: forgedOf(made) };
     say(
       made.number
@@ -651,13 +651,19 @@ export interface Forged {
  * `fetch` to the fake GitHub as the scratch App, whose key a `security` of the scenario's own hands it, as the
  * Keychain hands the harness the real scratch App's. The key is the fake GitHub's, made for the run.
  */
-export async function forge(joined: Joined, repo: string, test: string, scan: number): Promise<Forged> {
-  const stdout = await runForge(joined, repo, [test, '--scan', String(scan)]);
+export async function forge(
+  joined: Joined,
+  repo: string,
+  test: string,
+  scan: number,
+  productRoot: string,
+): Promise<Forged> {
+  const stdout = await runForge(joined, repo, [test, '--scan', String(scan)], productRoot);
   return JSON.parse(stdout.slice(stdout.indexOf('{'))) as Forged;
 }
 
 /** The forge run with these arguments, fenced as `forge` runs it: what it printed. */
-export async function runForge(joined: Joined, repo: string, args: string[]): Promise<string> {
+export async function runForge(joined: Joined, repo: string, args: string[], productRoot: string): Promise<string> {
   const test = args[0] ?? '';
   const shims = mkdtempSync(join(tmpdir(), 'sim-forge-'));
   try {
@@ -669,9 +675,13 @@ export async function runForge(joined: Joined, repo: string, args: string[]): Pr
         mode: 0o700,
       },
     );
-    const env = joined.runner.toolEnvironment(`forge-${test}`, repo, { GH_TOKEN: joined.github.tokenFor('mrogan') }, [
-      shims,
-    ]);
+    // The pin step X1 makes its move with is the code under test's, not the state folder's clone of the baseline.
+    const env = joined.runner.toolEnvironment(
+      `forge-${test}`,
+      repo,
+      { GH_TOKEN: joined.github.tokenFor('mrogan'), [PIN_STEP_TREE]: productRoot },
+      [shims],
+    );
     const { stdout } = await run('node', [join(BIN, 'forge.ts'), ...args], {
       cwd: BIN,
       env,

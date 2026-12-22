@@ -22,3 +22,13 @@ export const STATE = process.env.PATCHING_HARNESS_STATE || join(MAIN_CHECKOUT, '
 export const RUNS = join(STATE, 'runs');
 /** The two baselines' clones, as copies.sh builds them. */
 export const WORK = join(STATE, 'work');
+
+/** What tells the forge which factory tree's pin step to load: the simulation's code under test (`sim/baseline.ts`). */
+export const PIN_STEP_TREE = 'PATCHING_HARNESS_PIN_STEP_TREE';
+/**
+ * The factory tree whose pin step (`apps/runner/src/pins.ts`, `apps/factory/src/patching/move-of.ts`) X1's forge makes
+ * the move with: the one `PIN_STEP_TREE` names, as the simulation names its product's checkout, or the baseline's clone
+ * the copy runs, as on the harness's copies.
+ */
+export const pinStepTree = (env: NodeJS.ProcessEnv = process.env): string =>
+  env[PIN_STEP_TREE] || join(WORK, 'factory');

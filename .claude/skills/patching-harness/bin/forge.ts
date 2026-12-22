@@ -58,9 +58,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { APP, FACTORY } from '../core/catalogue.ts';
 import { olderNodeTags, rulesetsRefusal, scannedMoveOf } from './decide.ts';
-import { WORK as CLONES, SKILL } from './paths.ts';
+import { pinStepTree, SKILL } from './paths.ts';
 
-const WORK = join(CLONES, 'factory');
+const WORK = pinStepTree();
 
 // The scratch App, as app.env and the copy's code name it. Never the real factory App.
 const APP_ENV = Object.fromEntries(

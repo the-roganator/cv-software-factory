@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 
 /**
  * applies.sh, sourced as copies.sh sources it, on a small repository that stands for a real one: `pins` holds two
@@ -236,5 +237,41 @@ describe('the set-ups written on this checkout’s own code', () => {
       spawnSync('git', ['apply', '--check', ...args, patch], { cwd: ROOT, encoding: 'utf8' });
     const forward = check();
     expect(forward.status === 0 || check('--reverse').status === 0, forward.stderr).toBe(true);
+  });
+});
+
+/**
+ * Test 22's entry for Postgres's image, as the copy's `.github/dependabot.yml` has it once the set-up is on: with no
+ * cooldown, so that Dependabot proposes the tag's newest release, the App's target. Docker Hub dates a tag by its last
+ * push, and one of seven days held 18.7 back on 12, 18 and 22 December 2026, when 22 had no verdict.
+ */
+describe("test 22's Dependabot entry for Postgres", () => {
+  const ROOT = join(import.meta.dirname, '../../../..');
+  const PATCH = join(import.meta.dirname, '../staged/factory/95-dependabot-keeps-postgres.patch');
+  /** The checkout's file with the set-up on: applied in a scratch tree, or as it is where a copy's build put it. */
+  function configWithSetUp(): { updates: Record<string, unknown>[] } {
+    const config = readFileSync(join(ROOT, '.github/dependabot.yml'), 'utf8');
+    const tree = mkdtempSync(join(tmpdir(), 'dependabot-'));
+    dirs.push(tree);
+    mkdirSync(join(tree, '.github'));
+    writeFileSync(join(tree, '.github/dependabot.yml'), config);
+    const ran = spawnSync('git', ['apply', '--include=.github/dependabot.yml', PATCH], {
+      cwd: tree,
+      encoding: 'utf8',
+      env,
+    });
+    return parse(ran.status === 0 ? readFileSync(join(tree, '.github/dependabot.yml'), 'utf8') : config);
+  }
+
+  it('waits for nothing, keeps to the major and groups by the image', () => {
+    const entry = configWithSetUp().updates.find((u) =>
+      (u.directories as string[] | undefined)?.includes('/deploy/base/postgres'),
+    );
+    expect(entry).toMatchObject({
+      'package-ecosystem': 'docker',
+      ignore: [{ 'dependency-name': 'postgres', 'update-types': ['version-update:semver-major'] }],
+      groups: { images: { 'group-by': 'dependency-name' } },
+    });
+    expect(entry?.cooldown).toBeUndefined();
   });
 });

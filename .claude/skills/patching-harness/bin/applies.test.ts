@@ -340,3 +340,18 @@ describe('release-please at 17.12.1 and no css-what override, for test 15', () =
     expect(Object.keys(overrides ?? {}).filter((key) => key.includes('css-what'))).toEqual([]);
   });
 });
+
+describe('X2’s own set-up, which a baseline with the set-up 22 and one without it both take', () => {
+  it('leans on no override beside its line in pnpm-workspace.yaml, only on allowBuilds and what follows', () => {
+    // 22 December 2026: anchored on the last override, it stopped applying on the simulation's build, which has
+    // main's css-what override after that line where the harness's baseline, with the set-up 22, has none.
+    const patch = readFileSync(
+      join(import.meta.dirname, '../staged/factory-x2/17-ejs-a-major-that-clears-a-critical.patch'),
+      'utf8',
+    );
+    const hunks = patch.slice(patch.indexOf('diff --git a/pnpm-workspace.yaml')).split('\n').slice(4);
+    const context = hunks.filter((line) => line.startsWith(' '));
+    expect(context[0]).toBe(' allowBuilds:');
+    expect(context.filter((line) => /^ {3}"|^ {3}#/.test(line))).toEqual([]);
+  });
+});

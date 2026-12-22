@@ -49,8 +49,7 @@ diff --git a/pnpm-workspace.yaml b/pnpm-workspace.yaml
 index 2c67f672..e7e1a972 100644
 --- a/pnpm-workspace.yaml
 +++ b/pnpm-workspace.yaml
-@@ -34,4 +34,5 @@ overrides:
-   "@google-automations/git-file-utils>minimatch@<11.0.1": ^11.0.1
+@@ -35,3 +35,4 @@ overrides:
  allowBuilds:
 +  ejs: false # its postinstall only prints a thank-you
    lefthook: false # its postinstall only installs the git hooks, which `prepare` does

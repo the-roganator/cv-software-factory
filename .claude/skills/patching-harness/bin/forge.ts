@@ -57,7 +57,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { APP, FACTORY } from '../core/catalogue.ts';
-import { olderNodeTags, rulesetsRefusal } from './decide.ts';
+import { olderNodeTags, rulesetsRefusal, scannedMoveOf } from './decide.ts';
 import { WORK as CLONES, SKILL } from './paths.ts';
 
 const WORK = join(CLONES, 'factory');
@@ -681,7 +681,7 @@ async function forgeRuntime(test: 'X1a' | 'X1b', head: string, branch: string): 
   const { move: scanned, judged, run } = scannedMove(RUNTIME);
   const pins = await import(join(WORK, 'apps/runner/src/pins.ts'));
   const { moveOf } = await import(join(WORK, 'apps/factory/src/patching/move-of.ts'));
-  const move = moveOf(REPO, { ...scanned, lockfile: false, findings: [] });
+  const move = scannedMoveOf<any>(moveOf, scanned);
   if (typeof move === 'string') throw new Error(`the scan's ${RUNTIME} move is not one the pin step makes: ${move}`);
   const dir = mkdtempSync(join(tmpdir(), 'forge-app-'));
   try {

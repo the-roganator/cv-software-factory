@@ -1300,6 +1300,15 @@ export function olderNodeTags(tag: string): string[] {
 }
 
 /**
+ * X1's move as the copy's pin step is given it: the scan's entry in moves.json, which carries the move's name, what it
+ * moves from and its target in the scan's grammar (`image nonroot@sha256:…`), read by the copy's own `moveOf`
+ * (apps/factory/src/patching/move-of.ts), which takes the read move alone. An image's move is no lockfile's.
+ */
+export function scannedMoveOf<M>(moveOf: (read: never) => M, scanned: Record<string, unknown>): M {
+  return moveOf({ ...scanned, lockfile: false } as never);
+}
+
+/**
  * Why a forgery could not be made, from what forge.ts wrote as it died: its error's own words, without the stack
  * and the source line Node prints around them. The test then has no verdict, and its line says this.
  */

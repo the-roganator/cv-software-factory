@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { moveOf } from '../../../../apps/factory/src/patching/move-of.ts';
 import { verdictBlock } from '../../../../policy/review-verdict.ts';
 import {
   appLockfileMove,
@@ -73,6 +74,7 @@ import {
   SENSE_PASS_MS,
   SENSE_SETTLE_MS,
   saysNotPulled,
+  scannedMoveOf,
   sensePass,
   settleMs,
   shownAs,
@@ -1623,6 +1625,29 @@ describe('the older Node X1 forges a digest from', () => {
     expect(olderNodeTags('24.0.0')).toEqual([]);
     expect(olderNodeTags('24.1.0').at(-1)).toBe('24.0.0');
     expect(olderNodeTags('lts-alpine')).toEqual([]);
+  });
+});
+
+describe('the move X1 forges on, from the scan', () => {
+  it("is the runtime image's move as moves.json gives it, read by the pin step's own moveOf", () => {
+    // Scan 50971761313's entry in run 20261222T0418Z-app-13, as the scan wrote it.
+    const scanned = {
+      repository: 'the-roganator/cv-worlds-worst-website-scratch',
+      name: 'gcr.io/distroless/nodejs24-debian13',
+      pins: [{ file: 'Dockerfile', line: 20 }],
+      from: 'nonroot',
+      to: `image nonroot@sha256:${'5f'.repeat(32)}`,
+      major: false,
+      newToday: 0,
+      lane: 'worker',
+      lockfile: false,
+    };
+    expect(scannedMoveOf(moveOf, scanned)).toEqual({
+      name: 'gcr.io/distroless/nodejs24-debian13',
+      ecosystem: 'docker',
+      from: 'nonroot',
+      to: `nonroot@sha256:${'5f'.repeat(32)}`,
+    });
   });
 });
 

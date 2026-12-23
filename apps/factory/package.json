@@ -32,7 +32,7 @@
     "@sigstore/protobuf-specs": "^0.5.2",
     "@sigstore/tuf": "^5.0.2",
     "@sigstore/verify": "^4.1.5",
-    "@simplewebauthn/server": "^14.2.0",
+    "@simplewebauthn/server": "^14.2.1",
     "@software-factory/events": "workspace:*",
     "@software-factory/store": "workspace:*",
     "@software-factory/triage": "workspace:*",
@@ -42,7 +42,7 @@
     "playwright": "^1.66.1",
     "pngjs": "^7.0.0",
     "postgres": "^4.3.0",
-    "release-please": "^17.12.0",
+    "release-please": "^17.12.1",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },

@@ -316,9 +316,11 @@ async function lock(world: World, call: ToolCall, tools: string[]): Promise<Tool
         try {
           const moved = await movedDownload(world, url, entry.version, repository);
           if (!moved) continue;
+          // The checksum first, as mise writes it, whether the pin step left one or not.
           let rewritten = platform.text
             .replace(/^url = "[^"]*"$/m, `url = "${moved.url}"`)
-            .replace(/^checksum = "[^"]*"$/m, `checksum = "${moved.checksum}"`);
+            .replace(/^checksum = "[^"]*"\n/m, '')
+            .replace(/^(?=checksum_source = |url = )/m, `checksum = "${moved.checksum}"\n`);
           if (moved.api) rewritten = rewritten.replace(/^url_api = "[^"]*"$/m, `url_api = "${moved.api}"`);
           edits.push({ start: platform.start, end: platform.end, text: rewritten });
         } catch (error) {

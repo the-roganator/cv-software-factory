@@ -594,11 +594,27 @@ describe('a tool mise pins (the factory’s moves)', () => {
     };
     await writePins(dir, { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0' }, tools(mise));
     expect(asked).toEqual([['lock', 'k3d']]);
-    // mise was asked with the version moved and its downloads still the old one's, which it writes again.
+    // mise was asked with the version moved and the old download with no checksum, or it could keep it as it is.
     expect(seen).toContain('version = "5.9.0"');
     expect(seen).toContain('/v5.8.3/');
+    expect(seen).not.toContain('checksum');
     expect(read(dir, 'mise.lock')).toBe(lockAt('5.9.0'));
     expect(read(dir, 'mise.toml')).toBe(MISE_TOML);
+  });
+
+  it('dates kubectl by its repository, where aqua names it as one of several tools there', async () => {
+    const entry = (v: string) =>
+      `[[tools.kubectl]]\nversion = "${v}"\nbackend = "aqua:kubernetes/kubernetes/kubectl"\n`;
+    const dir = checkout({ 'mise.toml': MISE_TOML, 'mise.lock': entry('1.37.3') });
+    const asked: string[] = [];
+    const get: Get = async (url) => {
+      asked.push(String(url));
+      return Response.json([{ tag_name: 'v1.37.4', published_at: '2026-10-01T00:00:00Z', assets: [] }]);
+    };
+    const move = { ecosystem: 'tool' as const, name: 'kubectl', from: '1.37.3', to: '1.37.4' };
+    await writePins(dir, move, { ...tools(async () => {}), get });
+    expect(asked).toEqual(['https://api.github.com/repos/kubernetes/kubernetes/releases?per_page=100']);
+    expect(read(dir, 'mise.lock')).toBe(entry('1.37.4'));
   });
 
   it('moves pnpm where a manifest names it too, at the checksum pnpm locks it at, as the toolchain test holds', async () => {

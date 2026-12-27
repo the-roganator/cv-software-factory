@@ -19,7 +19,7 @@ import { retried } from '../gates/retry.ts';
 import { type Alert, alertsIn, isOurs, realApi } from './alerts.ts';
 import { judge as excepting, type Policy } from './exceptions.ts';
 import { dayText, type Fix, type MoveTag, readFix, type Target, writable } from './fixes.ts';
-import type { Kind } from './inventory.ts';
+import { clusterCopy, type Kind } from './inventory.ts';
 import {
   answering,
   firstLine,
@@ -65,7 +65,16 @@ import {
   type Severity,
   sarif,
 } from './sarif.ts';
-import { apiVersionsOf, type Handoff, PULL_WAITS, type ReadTarget, realTools, targetName, trivyPin } from './scan.ts';
+import {
+  apiVersionsOf,
+  type Handoff,
+  isRefusal,
+  PULL_WAITS,
+  type ReadTarget,
+  realTools,
+  targetName,
+  trivyPin,
+} from './scan.ts';
 import {
   fixOf,
   latest,
@@ -993,6 +1002,11 @@ export function realSources(
     }
     return once;
   };
+  // What crane says of an image or a repository, its bytes, with the job's registry credentials unless told otherwise.
+  const crane = async (command: string, reference: string, env = process.env) => {
+    const options = { env, encoding: 'buffer', maxBuffer: 64 * 1024 * 1024, timeout: 5 * 60 * 1000 } as const;
+    return (await tools.retry(() => run('crane', [command, registryName(reference)], options))).stdout;
+  };
   // One HTTP read: the answer's status and text, or an error that names the source, never the package asked for (the
   // log gives counts alone), and is permanent for an answer trying again cannot change.
   const request = async (url: string, source: string, init: RequestInit = {}) => {
@@ -1025,10 +1039,7 @@ export function realSources(
     versions: packument,
     async served(reference) {
       // crane's `digest` asks with a HEAD, and with a GET only where a registry answers a HEAD with no digest.
-      const { stdout } = await tools.retry(() =>
-        run('crane', ['digest', registryName(reference)], { env: anonymous, timeout: 5 * 60 * 1000 }),
-      );
-      const digest = stdout.trim();
+      const digest = (await crane('digest', reference, anonymous)).toString().trim();
       if (!DIGEST.test(digest)) throw new Error(`crane gave no digest for ${reference}`);
       return digest;
     },
@@ -1051,10 +1062,7 @@ export function realSources(
     },
     async tags(repository) {
       // Every tag, a line each, every page of them read.
-      const { stdout } = await tools.retry(() =>
-        run('crane', ['ls', registryName(repository)], { maxBuffer: 64 * 1024 * 1024, timeout: 5 * 60 * 1000 }),
-      );
-      return stdout.split('\n').filter(Boolean);
+      return (await crane('ls', repository)).toString().split('\n').filter(Boolean);
     },
     async k3s(release) {
       const tag = encodeURIComponent(release);
@@ -1087,29 +1095,13 @@ export function realSources(
     image: (reference) =>
       tools.retry(() => tools.trivy(['image', '--scanners', 'vuln', '--image-src', 'remote', '--', reference])),
     async digest(reference) {
-      // The tag's index, as scripts/ci-images.sh's `current` reads it: the SHA-256 of the raw manifest crane gives, with
-      // no credentials.
-      const { stdout } = await tools.retry(() =>
-        run('crane', ['manifest', registryName(reference)], {
-          env: anonymous,
-          encoding: 'buffer',
-          maxBuffer: 16 * 1024 * 1024,
-          timeout: 5 * 60 * 1000,
-        }),
-      );
-      return `sha256:${createHash('sha256').update(stdout).digest('hex')}`;
+      // The tag's index, as scripts/ci-images.sh's `current` reads it: its raw manifest's SHA-256, with no credentials.
+      return manifestDigests(await crane('manifest', reference, anonymous)).digest;
     },
     async manifests(reference) {
       // The raw manifest, as the registry gives it to a pull: an index lists each platform's manifest by digest. With the
       // job's registry credentials, so an image of ours in GHCR is read as it is pulled.
-      const { stdout } = await tools.retry(() =>
-        run('crane', ['manifest', registryName(byDigest(reference))], {
-          encoding: 'buffer',
-          maxBuffer: 16 * 1024 * 1024,
-          timeout: 5 * 60 * 1000,
-        }),
-      );
-      return manifestDigests(stdout);
+      return manifestDigests(await orCopy(byDigest(reference), (each) => crane('manifest', each)));
     },
     async chartVersions(repo, chart) {
       const source = `the chart repository ${repo}`;
@@ -1264,6 +1256,15 @@ export function byDigest(reference: string) {
   return digest ? `${repository}@${digest}` : reference;
 }
 
+/** An image read from its registry, or, where that refused or failed the read, from CI's copy, as the scan reads it. */
+export async function orCopy<T>(reference: string, read: (reference: string) => Promise<T>): Promise<T> {
+  return read(reference).catch((error: unknown) => {
+    const copy = isRefusal(error) ? clusterCopy(reference) : undefined;
+    // The registry's failure is the reason given when the copy cannot be read either.
+    return copy ? read(copy).catch(() => Promise.reject(error)) : Promise.reject(error);
+  });
+}
+
 /** A raw manifest's digest, and the digests of the platform manifests it lists when it is an index. */
 export function manifestDigests(raw: Buffer) {
   const digest = `sha256:${createHash('sha256').update(raw).digest('hex')}`;
@@ -1337,10 +1338,9 @@ const lockSection = (lock: string, tool: string) => {
   return lock.slice(start, next < 0 ? undefined : next);
 };
 
-/** The GitHub repository mise.lock's aqua backend names for a tool (`aqua:pnpm/pnpm`), or undefined. */
+/** The GitHub repository mise.lock's aqua backend names for a tool (`aqua:pnpm/pnpm`), whatever it names in it. */
 export function aquaRepository(lock: string, tool: string) {
-  const backend = /^backend = "aqua:([\w.-]+\/[\w.-]+)"$/m.exec(lockSection(lock, tool) ?? '')?.[1];
-  return backend;
+  return /^backend = "aqua:([\w.-]+\/[\w.-]+)(?:\/[\w.-]+)*"$/m.exec(lockSection(lock, tool) ?? '')?.[1];
 }
 
 /** A tool's download for linux-x64 at another version, from mise.lock's at the locked one, on its publisher's releases. */

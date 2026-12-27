@@ -16,6 +16,7 @@ import {
   manifestDigests,
   NotCarried,
   npmUrl,
+  orCopy,
   realSources,
   registryName,
   rewrite,
@@ -2551,6 +2552,9 @@ describe('what fixes it', () => {
     expect(toolUrl(lock, 'pnpm', '12.17.0')).toBe(
       'https://github.com/pnpm/pnpm/releases/download/v12.17.0/pnpm-linux-x64.tar.gz',
     );
+    // One of several tools in its repository, as aqua names kubectl.
+    const kubectl = '[[tools.kubectl]]\nversion = "1.37.3"\nbackend = "aqua:kubernetes/kubernetes/kubectl"\n';
+    expect(aquaRepository(kubectl, 'kubectl')).toBe('kubernetes/kubernetes');
     expect(toolUrl(lock, 'pnpm', '12.17.0/../x')).toBeUndefined();
     expect([...miseTools(lock)]).toEqual([
       ['pnpm', '12.16.1'],
@@ -2674,6 +2678,40 @@ describe('the images scanned, in moves.json', () => {
       digests: [INDEX, AMD, ARM],
       pin: { file: 'deploy/k3d/cluster.yaml', line: 3 },
     });
+  });
+
+  it('reads an image’s manifest from CI’s copy only where its registry refused it, and gives the registry’s reason', async () => {
+    const redis = 'ecr-public.aws.com/docker/library/redis:8.6.4-alpine';
+    const copy = 'ghcr.io/the-roganator/cv-software-factory/mirror/ecr-public/docker/library/redis:8.6.4-alpine';
+    // As crane fails: what it ran first, and the registry's answer on stderr, bytes.
+    const failed = (stderr: string) =>
+      Object.assign(new Error('Command failed: crane manifest'), { stderr: Buffer.from(stderr) });
+    const refused = failed(`Error: fetching manifest ${redis}: TOOMANYREQUESTS: Data limit exceeded\n`);
+    const read = async (reference: string, answers: Record<string, string | Error>) => {
+      const asked: string[] = [];
+      const answer = await orCopy(reference, async (each) => {
+        asked.push(each);
+        const given = answers[each] ?? failed('Error: MANIFEST_UNKNOWN: manifest unknown');
+        if (given instanceof Error) throw given;
+        return given;
+      }).catch((error: unknown) => error);
+      return { asked, answer };
+    };
+    expect(await read(redis, { [redis]: 'its own', [copy]: 'the copy' })).toEqual({
+      asked: [redis],
+      answer: 'its own',
+    });
+    expect(await read(redis, { [redis]: refused, [copy]: 'the copy' })).toEqual({
+      asked: [redis, copy],
+      answer: 'the copy',
+    });
+    const neither = await read(redis, { [redis]: refused });
+    expect(neither.asked).toEqual([redis, copy]);
+    expect(neither.answer).toBe(refused);
+    // An answer (no such tag) is never covered by the copy, and GHCR's images have none.
+    expect((await read(redis, { [copy]: 'the copy' })).asked).toEqual([redis]);
+    const ours = 'ghcr.io/open-feature/flagd:v0.19.0';
+    expect(await read(ours, { [ours]: refused })).toEqual({ asked: [ours], answer: refused });
   });
 
   it('reads an index’s digest and every platform manifest it lists, and a single manifest’s digest alone', () => {

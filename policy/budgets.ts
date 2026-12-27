@@ -29,7 +29,7 @@ export const BUDGETS: Record<string, Budget> = {
   'apps/factory/src/vulnerabilities/alerts.ts': { lines: 183, function: 21, complexity: 14, comment: 12 },
   'apps/factory/src/vulnerabilities/api-versions.ts': { lines: 28, function: 10, complexity: 3, comment: 6 },
   'apps/factory/src/vulnerabilities/coverage.ts': { lines: 238, function: 84, complexity: 24, comment: 12 },
-  'apps/factory/src/vulnerabilities/deadlines.ts': { lines: 1740, function: 223, complexity: 34, comment: 12 },
+  'apps/factory/src/vulnerabilities/deadlines.ts': { lines: 1740, function: 207, complexity: 34, comment: 12 },
   'apps/factory/src/vulnerabilities/exceptions.ts': { lines: 170, function: 44, complexity: 26, comment: 7 },
   'apps/factory/src/vulnerabilities/fixes.ts': { lines: 156, function: 16, complexity: 11, comment: 12 },
   'apps/factory/src/vulnerabilities/graph.ts': { lines: 404, function: 116, complexity: 37, comment: 12 },

@@ -888,9 +888,9 @@ export type Mise = (dir: string, args: string[]) => Promise<void>;
 
 /**
  * Moves a tool mise pins: its entry's version in `mise.lock`, then `mise lock <tool>`, which writes each platform's
- * download and checksum. Within the range `mise.toml` gives it, as `mise upgrade` would. Not before the release on the
- * repository mise.lock's aqua backend names, and the newest upload of its downloads (`releasedAt`), have waited: mise's
- * `minimum_release_age` holds only its own resolution, never a version written into the lockfile.
+ * download and checksum. The old checksums go first: mise can keep a download that has one (kubectl's) at any version.
+ * Within the range `mise.toml` gives it. Not before the release on the repository mise.lock's aqua backend names, and
+ * its newest upload (`releasedAt`), have waited: mise's `minimum_release_age` holds only its own resolution.
  */
 export async function moveTool(
   dir: string,
@@ -916,9 +916,8 @@ export async function moveTool(
   if (range === undefined) throw new PinsRefused(`mise.toml names no ${move.name}.`, 'other');
   if (move.to !== range && !move.to.startsWith(`${range}.`))
     throw new PinsRefused(`${move.name} ${move.to} is outside the range mise.toml gives it, ${range}.`, 'other');
-  const next = lock.indexOf('\n[[', entry.index + 1);
-  const section = lock.slice(entry.index, next < 0 ? undefined : next);
-  const repository = /^backend = "aqua:([\w.-]+\/[\w.-]+)"$/m.exec(section)?.[1];
+  const section = lock.slice(entry.index).split(/\n(?=\[\[)/)[0] ?? '';
+  const repository = /^backend = "aqua:([\w.-]+\/[\w.-]+)(?:\/[\w.-]+)*"$/m.exec(section)?.[1];
   if (!repository)
     throw new PinsRefused(`mise.lock names no repository for ${move.name}, so its release has no day.`, 'other');
   // As the scan reads them: published, no draft or prerelease, by its tag with or without `v`, dated by its downloads.
@@ -930,7 +929,8 @@ export async function moveTool(
   if (!published)
     throw new PinsRefused(`${move.name} ${move.to} is not a published release of ${repository}'s.`, 'other');
   refuseYoung(`${move.name} ${move.to}`, published, now);
-  await writeFile(path, lock.replace(entry[0], entry[0].replace(`"${move.from}"`, `"${move.to}"`)));
+  const moved = section.replace(`"${move.from}"`, `"${move.to}"`).replace(/^checksum = .*\n/gm, '');
+  await writeFile(path, lock.replace(section, moved));
   await mise(dir, ['lock', move.name]).catch((error: unknown) => {
     throw toolRefused('mise', `${move.name}@${move.to}`, error);
   });

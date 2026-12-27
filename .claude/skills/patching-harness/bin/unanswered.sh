@@ -20,6 +20,8 @@ H="$(cd "$(dirname "$0")" && pwd)"
 STATE="${PATCHING_HARNESS_STATE:-$(dirname "$(git -C "$H" rev-parse --path-format=absolute --git-common-dir)")/scratch/patching-harness}"
 # shellcheck source=gh-retry.sh
 source "$H/gh-retry.sh"
+# shellcheck source=../app.env
+source "$H/../app.env"
 R=the-roganator/cv-software-factory-scratch
 HOST=api.github.com
 VARIABLE=SCRATCH_UNANSWERED_HOST
@@ -33,8 +35,20 @@ copies() { (cd "$H" && ./copies.sh "$@"); }
 node_() { (cd "$H" && mise exec -- node "$@"); }
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 say() { printf '%s %s\n' "$(date -u +%H:%M:%SZ)" "$*" | tee -a "$RUN/log.txt"; }
-away() { gh_retry variable delete "$VARIABLE" -R "$R" >/dev/null 2>&1 || true; }
-trap away EXIT
+# The variable taken away, once it was set: already gone is as good, and any other failure is said, as one left set keeps
+# the host from every scan of the copy after this run.
+kept=
+away() {
+  local said
+  [[ -n $kept ]] || return 0
+  said=$(gh_retry variable delete "$VARIABLE" -R "$R" 2>&1) || grep -q 'HTTP 404' <<<"$said" || {
+    echo "$said" >&2
+    echo "unanswered.sh: $VARIABLE is still set on $R: gh variable delete $VARIABLE -R $R" >&2
+    return 1
+  }
+  kept=
+}
+trap 'away || true' EXIT
 verdict() { # <40's word> <why>: its line, the worker stopped, and the exit
   copies worker 0 >/dev/null 2>&1 || true
   echo "40  $1  a registry that did not answer the pin step  $2" | tee -a "$RUN/log.txt"
@@ -87,6 +101,7 @@ node_ harness.ts batch 14b | tail -1
 
 # 1. The host kept away, the reset, and the two scans. A reset that finds main at the baseline pushes nothing, so no
 # scan starts: the first is then dispatched here.
+kept=yes
 gh_retry variable set "$VARIABLE" -R "$R" --body "$HOST" >/dev/null
 t0=$(now)
 was=$(main_at)
@@ -137,7 +152,7 @@ done
 say "issues #${issues// /, #}: each says a registry did not answer, and asks nothing; no pull request carries k3d"
 
 # 3. The host answers again, and the scan whose step makes the moves.
-away
+away || verdict 'NO VERDICT' "$VARIABLE could not be deleted, so $HOST still does not answer the step"
 for run in $(gh_retry run list -R "$R" -w vulnerabilities.yml --limit 20 --json databaseId,status --jq '.[] | select(.status != "completed") | .databaseId'); do
   gh run cancel "$run" -R "$R" >/dev/null 2>&1 || true
 done
@@ -174,6 +189,6 @@ open=${open# }
 [[ -n $pulls ]] || verdict FAIL "scan $s2's step was answered, and the worker opened no pull request that carries k3d"
 for issue in $issues; do
   by=$(gh_retry api "repos/$R/issues/$issue" --jq '.closed_by.login // "nobody"')
-  [[ $by == *'[bot]' ]] || verdict FAIL "#$issue was closed by $by, not by the App"
+  [[ $by == "${SCRATCH_APP_SLUG}[bot]" ]] || verdict FAIL "#$issue was closed by $by, not by the App"
 done
 verdict PASS "#${issues// /, #} opened on scan $s1 saying a registry did not answer, with no pull request for k3d; closed by the App on scan $s2, with #${pulls// /, #} carrying k3d"

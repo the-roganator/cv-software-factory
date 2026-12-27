@@ -948,8 +948,8 @@ export class FakeGitHub implements RunnerGitHub {
   artifact(repo: string, runId: number, name: string): ArtifactFile[] | undefined {
     return this.actions.artifact(repo, runId, name);
   }
-  uploadSarif(repo: string, upload: { commitSha: string; ref: string; sarif: unknown; category?: string }): void {
-    this.scanning.upload(this.repo(repo), { ...upload, analysisKey: undefined });
+  uploadSarif(repo: string, upload: { commitSha: string; ref: string; sarif: unknown; category?: string }): string {
+    return this.scanning.upload(this.repo(repo), { ...upload, analysisKey: undefined });
   }
   setCheck(repo: string, sha: string, check: Parameters<RunnerGitHub['setCheck']>[2]): void {
     this.checks.post(this.repo(repo), sha, check);

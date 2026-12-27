@@ -161,7 +161,7 @@ export class FakeGitHub implements RunnerGitHub {
   }
 
   uploadSarif(repo: string, upload: { commitSha: string; ref: string; sarif: unknown; category?: string }) {
-    this.sarifs.push({ repo, ...upload });
+    return `upload-${this.sarifs.push({ repo, ...upload })}`;
   }
 
   setCheck(repo: string, sha: string, check: { name: string; app: string; status: string; conclusion?: string }) {

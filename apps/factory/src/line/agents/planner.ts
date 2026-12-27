@@ -290,6 +290,9 @@ const within = (words: string, source: string) => {
   return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'u').test(plain(source).replaceAll('`', ''));
 };
 
+/** How many words a quote is: a hyphenated one is each of its parts, as a check's name (`search-takes-any-text`) is. */
+const wordCount = (words: string) => words.split(/ |(?<=[\p{L}\p{N}])-(?=[\p{L}\p{N}])/u).length;
+
 /**
  * What is wrong with a criterion's `from` and `quote`, if anything: `from` names the ticket, a signal there is by its
  * number, or Martin's answer when he has given one, and the quote, word for word, is in one of the sources it names.
@@ -335,8 +338,7 @@ export function quoteProblem(from: string, quote: string, sources: Sources): str
     sources.report &&
     named.includes(sources.asked) &&
     sources.asked.split('\n').some((line) => unquoted(line) === words);
-  if (words.split(' ').length < 2 && !whole)
-    return 'a quote is the words that ask for the criterion: two or more of them';
+  if (wordCount(words) < 2 && !whole) return 'a quote is the words that ask for the criterion: two or more of them';
   if (!named.some((source) => within(words, source)))
     return sources.report
       ? `the quote is not in ${from}: on a report’s ticket, copy the words from what the ticket points at, or from Martin’s answer, word for word`

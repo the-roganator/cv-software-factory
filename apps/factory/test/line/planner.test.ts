@@ -1539,6 +1539,19 @@ describe('the words each criterion quotes', () => {
     expect(planner.prompt(INPUT)).toContain('`quote` copies, word for word, the words there that ask for it');
   });
 
+  it('counts a hyphenated word as each of its parts, as a check’s name is', () => {
+    const check = 'search-takes-any-typed-text';
+    const sources = { ...SOURCES, signals: [`- A probe's check "${check}" on /search`] };
+    expect(fits('signal 1', check, sources).success).toBe(true);
+    expect(fits('signal 1', `“${check}”`, sources).success).toBe(true);
+    expect(fits('the ticket', 'server-error').success).toBe(true);
+    // It must still be there as it is written, hyphens and all, and a hyphen that joins nothing makes no second word.
+    expect(fits('signal 1', 'search takes any typed text', sources).success).toBe(false);
+    expect(fits('signal 1', 'search-takes-no-text', sources).success).toBe(false);
+    for (const one of ['search', 'search-', '-search', '-', '--'])
+      expect(fits('signal 1', one, sources).error?.issues[0]?.message, one).toMatch(/two or more of them/);
+  });
+
   it('refuses a spec whose quote is not in what its criterion names, before any review', () => {
     const problem = (from: string, quote?: string) => fits(from, quote).error?.issues[0];
     expect(problem('signal 1')).toMatchObject({ path: ['spec', 'criteria', 0, 'quote'] });

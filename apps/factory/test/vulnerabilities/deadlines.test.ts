@@ -2420,6 +2420,28 @@ describe('what fixes it', () => {
     expect(releasedAt({ published_at: null, assets: release.assets })).toBeUndefined();
   });
 
+  it('reads a tool’s own releases where its repository tags several modules’', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tool-releases-'));
+    const lock = '[[tools.kustomize]]\nversion = "5.8.2"\nbackend = "aqua:kubernetes-sigs/kustomize"\n';
+    writeFileSync(join(dir, 'mise.lock'), lock);
+    const published_at = '2026-10-08T00:00:00Z';
+    const tags = ['kyaml/v0.21.3', 'kustomize/v5.8.3', 'cmd/config/v0.21.3', 'api/v5.9.0'];
+    const drafts = [
+      { tag_name: 'kustomize/v5.9.0', published_at, draft: true },
+      { tag_name: 'kustomize/v5.9.1', published_at, prerelease: true },
+    ];
+    vi.stubGlobal('fetch', async () =>
+      Response.json([...tags.map((tag_name) => ({ tag_name, published_at })), ...drafts]),
+    );
+    try {
+      const sources = realSources({ cache: join(dir, 'cache') } as never, dir, 'trivy', dir, undefined);
+      expect(await sources.toolReleases('kustomize')).toEqual([{ version: '5.8.3', published: published_at }]);
+    } finally {
+      vi.unstubAllGlobals();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('waits a tool’s release seven days, whatever it clears, and takes the newest that old', async () => {
     const OURS = `ghcr.io/the-roganator/cv-software-factory/factory-runner@sha256:${'1'.repeat(64)}`;
     const ours: ReadTarget = {

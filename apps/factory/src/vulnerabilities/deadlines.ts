@@ -90,6 +90,7 @@ import {
   type StateSeen,
   seal,
 } from './state.ts';
+import { toolVersion } from './versions.ts';
 
 export { compareVersions } from './versions.ts';
 
@@ -1136,11 +1137,9 @@ export function realSources(
       return (body as { tag_name?: unknown; published_at?: unknown; draft?: unknown; prerelease?: unknown }[]).flatMap(
         (release) => {
           const published = releasedAt(release);
-          return typeof release.tag_name === 'string' &&
-            published !== undefined &&
-            release.draft !== true &&
-            release.prerelease !== true
-            ? [{ version: release.tag_name.replace(/^v/, ''), published }]
+          const version = toolVersion(String(release.tag_name), tool);
+          return version && published && release.draft !== true && release.prerelease !== true
+            ? [{ version, published }]
             : [];
         },
       );

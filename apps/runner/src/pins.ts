@@ -26,7 +26,7 @@ import {
   releasedAt,
   runsNode,
 } from '../../factory/src/vulnerabilities/registry.ts';
-import { compareVersions, fixFor, lineOf, numbersOf } from '../../factory/src/vulnerabilities/versions.ts';
+import { compareVersions, fixFor, lineOf, numbersOf, toolVersion } from '../../factory/src/vulnerabilities/versions.ts';
 import { git, gitInput } from './git.ts';
 
 const waitDays: number = typeof POLICY.waitDays === 'number' ? POLICY.waitDays : 7; // main's, else seven
@@ -920,10 +920,10 @@ export async function moveTool(
   const repository = /^backend = "aqua:([\w.-]+\/[\w.-]+)(?:\/[\w.-]+)*"$/m.exec(section)?.[1];
   if (!repository)
     throw new PinsRefused(`mise.lock names no repository for ${move.name}, so its release has no day.`, 'other');
-  // As the scan reads them: published, no draft or prerelease, by its tag with or without `v`, dated by its downloads.
+  // As the scan reads them: published, no draft or prerelease, by its tag (`toolVersion`), dated by its downloads.
   const releases = await json(get, `https://api.github.com/repos/${repository}/releases?per_page=100`);
   const release = (Array.isArray(releases) ? (releases as Record<string, unknown>[]) : []).find(
-    (each) => String(each.tag_name).replace(/^v/, '') === move.to && each.draft !== true && each.prerelease !== true,
+    (each) => toolVersion(String(each.tag_name), move.name) === move.to && !each.draft && !each.prerelease,
   );
   const published = release && releasedAt(release);
   if (!published)

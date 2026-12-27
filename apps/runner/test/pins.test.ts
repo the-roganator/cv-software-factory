@@ -617,6 +617,21 @@ describe('a tool mise pins (the factory’s moves)', () => {
     expect(read(dir, 'mise.lock')).toBe(entry('1.37.4'));
   });
 
+  it('finds kustomize’s release by its own tag, where its repository tags several modules’', async () => {
+    const entry = (v: string) => `[[tools.kustomize]]\nversion = "${v}"\nbackend = "aqua:kubernetes-sigs/kustomize"\n`;
+    const get: Get = async () =>
+      Response.json([
+        { tag_name: 'api/v5.8.4', published_at: '2026-10-01T00:00:00Z' },
+        { tag_name: 'kustomize/v5.8.3', published_at: '2026-10-01T00:00:00Z' },
+      ]);
+    const dir = checkout({ 'mise.toml': '[tools]\nkustomize = "5"\n', 'mise.lock': entry('5.8.2') });
+    const move = (to: string) =>
+      writePins(dir, { ecosystem: 'tool', name: 'kustomize', from: '5.8.2', to }, { ...tools(async () => {}), get });
+    await expect(move('5.8.4')).rejects.toThrow('kustomize 5.8.4 is not a published release');
+    await move('5.8.3');
+    expect(read(dir, 'mise.lock')).toBe(entry('5.8.3'));
+  });
+
   it('moves pnpm where a manifest names it too, at the checksum pnpm locks it at, as the toolchain test holds', async () => {
     const entry = (v: string) => `[[tools.pnpm]]\nversion = "${v}"\nbackend = "aqua:pnpm/pnpm"\n`;
     const locked = (v: string, sum: Buffer) =>

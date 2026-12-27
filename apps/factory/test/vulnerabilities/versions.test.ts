@@ -6,6 +6,7 @@ import {
   isPrerelease,
   majorOf,
   numbersOf,
+  toolVersion,
 } from '../../src/vulnerabilities/versions.ts';
 
 /**
@@ -20,6 +21,14 @@ describe('a version', () => {
     expect(compareVersions('1.2.3.4', '1.2.3.5')).toBe(-1);
     expect(compareVersions('1.2', '1.2.0')).toBe(0);
     expect(compareVersions('1.10.0', '1.9.0')).toBe(1);
+  });
+
+  it('is a tool’s by its release’s tag, a bare one or its own of several modules’', () => {
+    expect(toolVersion('v1.37.4', 'kubectl')).toBe('1.37.4');
+    expect(toolVersion('5.9.2', 'k3d')).toBe('5.9.2');
+    expect(toolVersion('kustomize/v5.8.3', 'kustomize')).toBe('5.8.3');
+    for (const tag of ['api/v0.21.3', 'cmd/config/v5.8.3', 'kustomize/api/v5.8.3', 'kustomizer/v5.8.3'])
+      expect(toolVersion(tag, 'kustomize')).toBeUndefined();
   });
 
   it('is exact past 2^53, where a number would round two versions into one', () => {

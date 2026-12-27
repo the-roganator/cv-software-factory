@@ -48,6 +48,10 @@ export function majorOf(version: string): string | undefined {
   return first === undefined ? undefined : plain(first);
 }
 
+/** A tool's version by its release's tag (`v1.37.4`, `kustomize/v5.8.3`), or undefined for another module's (`api/v0.21.3`). */
+export const toolVersion = (tag: string, tool: string): string | undefined =>
+  /^v?([^/]+)$/.exec(tag.startsWith(`${tool}/`) ? tag.slice(tool.length + 1) : tag)?.[1];
+
 /**
  * Two versions as semver orders them, with any count of numbers: by each number in turn; then a pre-release before its
  * release, its identifiers compared one by one, a number's as a number and before any word, and the shorter of two
@@ -70,13 +74,9 @@ export function compareVersions(a: string, b: string): number {
     if (q === undefined) return 1;
     if (p === q) continue;
     const [pn, qn] = [/^\d+$/.test(p), /^\d+$/.test(q)];
-    if (pn && qn) {
-      const n = compareDigits(p, q);
-      if (n) return n;
-      continue;
-    }
     if (pn !== qn) return pn ? -1 : 1;
-    return p < q ? -1 : 1;
+    const n = pn ? compareDigits(p, q) : p < q ? -1 : 1;
+    if (n) return n;
   }
   return 0;
 }

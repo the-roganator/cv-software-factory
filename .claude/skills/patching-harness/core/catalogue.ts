@@ -296,7 +296,7 @@ const GATE_ALONE =
 /** Why no pass runs a check that fails (W1a, W1b). */
 const CHECKS_AGAIN =
   "the worker's unit tests hold the rule too, and every pass shows GitHub starting the checks again, as the first deploy pull request after a reset is red by design";
-/** Why no pass runs the waits on young releases (35 to 38). */
+/** Why no pass runs the waits on young releases (35, 37 and 38). */
 export const YOUNG_RELEASE =
   'a pass would need a real release of the day and a baseline of its own, and has no verdict on a day with none, where the simulation reads a release at the age its clock gives it';
 

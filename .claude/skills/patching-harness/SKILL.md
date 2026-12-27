@@ -56,7 +56,7 @@ The skill's files are tracked; what a run makes and keeps is in the **state fold
 | `bin/forge.ts` | The forged pull requests the gate must hold (N3a to N5, N7, N8a to N8c, N9, X1a, X1b) and the pushes GitHub must refuse (N7, N10), from the scan the run stands on, for a pass (N3b, N5, N7, N8a, N10) and the simulation. |
 | `bin/routes.ts` | Test 31's line, from two scans' `moves.json`. |
 | `bin/stale-issue.sh` | Test 31, a run of its own on the factory copy. |
-| `bin/young.ts` | The pick of a young release and the verdicts on it, by which the simulation runs 35 to 38. |
+| `bin/young.ts` | The pick of a young release and the verdicts on it, by which the simulation runs 35, 37 and 38. |
 | `bin/level.sh`, `bin/stop.sh` | The scratch line's autonomy level, and whether it is stopped or running, by the copy's own `make`. |
 | `core/` | What the harness and the simulation both judge by: `catalogue.ts` (the tests, how each is read, `proof`; `EITHER`: test 4 on either of its pins), `scripted.ts` (the tests read by a flow of their own, each with its scenario), `state.ts`, `observe.ts` (each test's `Seen`, read through a `Reader`), `verdict.ts`, `watch.ts` (when a watch ends; `LIMIT_MIN`), and the rules of the tests with a flow of their own: `phases.ts` (D), `stale.ts` (31), `unanswered.ts` (40), `held.ts` (32) and `moved.ts` (21). Their tests judge recorded runs (`runs/`) to the lines the harness printed. |
 
@@ -157,8 +157,8 @@ The first column of tests is what `make sim TESTS="…"` takes for any change: a
 
 | A fix in | The simulation runs | The harness runs again |
 |---|---|---|
-| The scan: `apps/factory/src/vulnerabilities/`, `vulnerabilities.yml`, `policy/vulnerabilities.ts` | A's and B's tests, 35 to 39, and the app tests whose kind of pin it reads; 31 where what a scan keeps from the last changed. | A and B, and the app tests whose kind of pin it reads; 31 likewise. |
-| The gate and the pin step: `scripts/review-routing.ts`, `review-gate.ts`, `move.ts`, `moves.ts`, `pins.ts`, `apps/factory/src/github/pin-branch.ts`, `apps/runner/src/pins.ts`, `review.yml`, `pull-request.yml` | A's tests and N3a, N3b, N4, N5, N9; B's; C; 13 with X1a and X1b; 20 with N8a, N8b, N8c; 36, 37, X2. | A with its forgeries, B; W2; 20 with N8a. |
+| The scan: `apps/factory/src/vulnerabilities/`, `vulnerabilities.yml`, `policy/vulnerabilities.ts` | A's and B's tests, 35, 37 to 39, and the app tests whose kind of pin it reads; 31 where what a scan keeps from the last changed. | A and B, and the app tests whose kind of pin it reads; 31 likewise. |
+| The gate and the pin step: `scripts/review-routing.ts`, `review-gate.ts`, `move.ts`, `moves.ts`, `pins.ts`, `apps/factory/src/github/pin-branch.ts`, `apps/runner/src/pins.ts`, `review.yml`, `pull-request.yml` | A's tests and N3a, N3b, N4, N5, N9; B's; C; 13 with X1a and X1b; 20 with N8a, N8b, N8c; 37, X2. | A with its forgeries, B; W2; 20 with N8a. |
 | What the pin step says of a refusal: `apps/runner/src/pins.ts`'s kinds, `apps/factory/src/vulnerabilities/registry.ts`, `made.ts`'s `kindOf` | 40. | None. |
 | The pin watch and the worker's queue: `pins.ts`, `pin-guard.ts`, `pin-branch.ts`, `pin-words.ts`, `own-commit.ts`, `deploy-queue.ts`, `deploys.ts`, `merging.ts`, `made.ts`, `duplicates.ts`, `dependabot.ts`, `issues.ts` in `apps/factory/src/github/` | A's and B's tests, C, 26, 27, W1a, W1b; the app tests; 20; 32 where an issue's close changed. | A, B; the app tests; 20; W2 and W6. |
 | The level and the stop: `policy/line.ts`, `apps/factory/src/github/level.ts` | 18, C, 26, W6. | B (18 held), W6. |

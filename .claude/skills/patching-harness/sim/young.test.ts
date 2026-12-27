@@ -155,8 +155,8 @@ describe('pickOn', () => {
   });
 
   it('gives no pick on a day with none, and says why', () => {
-    const { pick, passed } = pickOn(world(), { side: 'exact' }, ['other'], workspace);
+    const { pick, passed } = pickOn(world(), { side: 'held' }, ['absent'], workspace);
     expect(pick).toBeUndefined();
-    expect(passed[0]).toMatch(/^other: 2\.0\.3, its newest release, is 8\.0 h old/);
+    expect(passed).toEqual(['absent: npm’s registry was not read (the world’s npm has no such package)']);
   });
 });

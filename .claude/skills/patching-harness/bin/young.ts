@@ -1,7 +1,7 @@
 /**
  * The waits, on a young release: the day's pick, and the verdict on what the scan, the pin step and the gate do with a
- * release that has not waited its days, and with one that has waited its own and no more (TESTS.md's 35 to 38). The
- * simulation picks and judges by these (`../sim/young.ts`, `../sim/scenarios/young.ts`).
+ * release that has not waited its days, and with one that has waited its own and no more (TESTS.md's 35, 37 and
+ * 38). The simulation picks and judges by these (`../sim/young.ts`, `../sim/scenarios/young.ts`).
  *
  * Every other test starts from a real pin at an old version, so every release it meets waited long ago. These stand on
  * a release of a package that publishes every few days, young at the time of the pick. The set-up is that package as a
@@ -9,10 +9,6 @@
  *
  * - `held` (35, `heldVerdict`): a caret range at the newest release that has waited, so every release after it is too
  *   young. The scan must list no move of it.
- * - `exact` (36, `lockedVerdict`): the package's newest release by its version alone, older than pnpm's own day and
- *   younger than the wait, so the lockfile holds an entry younger than the seven days the pin step and the gate give
- *   pnpm, and the scan has nothing to list of it. A routine update's run (test 15's) beside it is the test; the verdict
- *   says whether the entry was still young as the scan judged and as that run's pull request merged.
  * - `fix` (37 and 38, `movedVerdict`): an advisory staged on two packages, at a Critical or a High. One package's fix
  *   has waited the seven days every release waits, whatever it clears, so the scan must list it and the pull request
  *   merge untouched; the other's has not, and must be no move, and for a Critical an issue of the App's must say when
@@ -71,15 +67,12 @@ export interface Release {
 }
 
 export interface Pick {
-  /**
-   * `held`: every release after the pin is too young. `moves`: one has waited, and the scan lists it. `exact`: the pin
-   * itself is the young release, the package's newest, so the lockfile holds an entry younger than the wait.
-   */
-  side: 'held' | 'moves' | 'exact';
+  /** `held`: every release after the pin is too young. `moves`: one has waited, and the scan lists it. */
+  side: 'held' | 'moves';
   package: string;
   /**
-   * The manifest's range: a caret at the pin, or for `exact` the pin's version alone. The scan's target is the newest
-   * release on the pin's line that has waited, whatever the range, so the range changes only what pnpm writes.
+   * The manifest's range: a caret at the pin. The scan's target is the newest release on the pin's line that has
+   * waited, whatever the range, so the range changes only what pnpm writes.
    */
   range: string;
   pin: Release;
@@ -93,8 +86,7 @@ export interface Pick {
   picked: string;
   /**
    * `held`: when the pick stops holding, the margin before the first release after the pin has waited. `moves`: when
-   * the move's target becomes a later release, where one is out; the scan lists a move before and after. `exact`: the
-   * margin before the pin itself has waited, and is an entry like any other.
+   * the move's target becomes a later release, where one is out; the scan lists a move before and after.
    */
   until?: string | undefined;
 }
@@ -158,42 +150,6 @@ export function pickOf(name: string, body: NpmAnswer, asked: Asked): { pick: Pic
   const [wait, run, margin] = [waitDays * DAY, runHours * HOUR, marginHours * HOUR];
   const releases = releasesOf(body);
   const age = (each: Release) => now - Date.parse(each.published);
-  if (side === 'exact') {
-    // The newest release, pinned by its version alone: old enough for pnpm's own age, by the margin, so the copy's
-    // frozen install takes it, and younger than the wait until the run is over, by the margin again.
-    const pin = releases.at(-1);
-    if (!pin) return { none: 'npm lists no release of it' };
-    const least = asked.pnpmMinutes * 60_000 + margin;
-    if (age(pin) < least)
-      return {
-        none: `${pin.version}, its newest release, is ${ageText(age(pin))} old, under the ${ageText(least)} a frozen install wants`,
-      };
-    const left = Date.parse(pin.published) + wait - now;
-    if (left <= 0)
-      return {
-        none: `${pin.version}, its newest release, is ${ageText(age(pin))} old and has waited its ${daysText(waitDays)}`,
-      };
-    if (left < run + margin)
-      return {
-        none: `${pin.version}, its newest release, has waited its ${daysText(waitDays)} in ${ageText(left)}, inside the run`,
-      };
-    const why = unfit(body, pin.version);
-    if (why) return { none: `${pin.version} ${why}` };
-    return {
-      pick: {
-        side,
-        package: name,
-        range: pin.version,
-        pin,
-        after: [],
-        waitDays,
-        runHours,
-        marginHours,
-        picked: iso(now),
-        until: iso(Date.parse(pin.published) + wait - margin),
-      },
-    };
-  }
   // Old beyond doubt: past the scan's wait and pnpm's own, by the margin.
   const old = Math.max(wait, asked.pnpmMinutes * 60_000) + margin;
   const newestOld = releases.findLastIndex((each) => age(each) >= old);
@@ -238,7 +194,7 @@ export function pickOf(name: string, body: NpmAnswer, asked: Asked): { pick: Pic
 
 /**
  * The day's pick over the candidates' answers, and why each one passed over gave none. `held` takes the pick that
- * holds longest, so a baseline built again still stands on it, and so does `exact`; `moves` the first.
+ * holds longest, so a baseline built again still stands on it; `moves` the first.
  */
 export function chosen(
   answers: { name: string; body?: NpmAnswer | undefined; error?: string | undefined }[],
@@ -253,13 +209,13 @@ export function chosen(
   }
   const [first] = picks;
   const pick =
-    asked.side !== 'moves'
+    asked.side === 'held'
       ? picks.reduce<Pick | undefined>((a, b) => (a && (a.until ?? '') >= (b.until ?? '') ? a : b), first)
       : first;
   return { pick, passed };
 }
 
-/** Whether a pick still stands at a time: a `held` one until its first release comes due, an `exact` one until its pin has waited; a `moves` one always. */
+/** Whether a pick still stands at a time: a `held` one until its first release comes due, a `moves` one always. */
 export const holds = (pick: Pick, now: number) =>
   pick.side === 'moves' || (pick.until !== undefined && now < Date.parse(pick.until));
 
@@ -268,8 +224,6 @@ export function pickLine(pick: Pick, now: number): string {
   const age = (each: Release) => ageText(now - Date.parse(each.published));
   const head = `${pick.package} pinned at ${pick.pin.version} (${age(pick.pin)} old)`;
   const [next] = pick.after;
-  if (pick.side === 'exact')
-    return `${pick.package} pinned at ${pick.pin.version} alone, its newest release, ${age(pick.pin)} old: an entry of the lockfile younger than the ${daysText(pick.waitDays)} a move's own waits, until ${pick.until}`;
   if (pick.side === 'moves')
     return `${head}; ${pick.target} has waited the ${daysText(pick.waitDays)} a routine update waits, so the scan lists the move${pick.until ? `, to ${pick.target} until ${pick.until}` : ''}`;
   return `${head}; ${next?.version} is ${next ? age(next) : ''} old${pick.after.length > 1 ? `, and ${pick.after.length - 1} newer` : ''}, under the ${daysText(pick.waitDays)} a routine update waits, until ${pick.until}`;
@@ -571,78 +525,6 @@ export function heldVerdict(read: HeldRead): Verdict {
   };
 }
 
-/** A routine pull request of the App's that merged, as the verdict on an `exact` pick reads it. */
-export interface Merged {
-  number: number;
-  merged: string;
-  /** Whether its diff names the package; undefined where GitHub gave no diff of a manifest or the lockfile. */
-  carries: boolean | undefined;
-  /** Whether the lockfile at its merge commit holds the pin's entry; undefined where it was not read. */
-  holds: boolean | undefined;
-}
-
-/** What the verdict on an `exact` pick is read from. */
-export interface LockedRead {
-  pick: Pick;
-  scan: number;
-  judged: string;
-  /** The sealed day's moves of the package (`packageMoves`). */
-  moved: Moved[];
-  /** How many of the state's findings name the package. */
-  findings: number;
-  merged: Merged[];
-}
-
-/**
- * The one line of an `exact` pick: whether the ground a routine update's run stood on held. It passes when the pin was
- * still younger than the wait as the scan judged and as each routine pull request of the App's merged, the lockfile at
- * each merge holds the entry, the scan lists nothing of the package and no such pull request carries it: the pin step
- * and the gate then each made their lockfile with an entry younger than the wait in it. It has no failure of its own,
- * as the run it stands beside (test 15's) has the verdict: anything else is no verdict, with what was missing.
- */
-export function lockedVerdict(read: LockedRead): Verdict {
-  const { pick, scan } = read;
-  const none = (why: string): Verdict => ({ word: 'NO VERDICT', why });
-  if (pick.side !== 'exact') return none(`the pick staged is a ${pick.side} one, which this does not read`);
-  const judged = Date.parse(read.judged);
-  if (Number.isNaN(judged)) return none(`scan ${scan}'s moves.json does not say when it judged`);
-  const entry = `${pick.package}@${pick.pin.version}`;
-  const published = Date.parse(pick.pin.published);
-  const due = published + pick.waitDays * DAY;
-  const waited = `its ${daysText(pick.waitDays)}`;
-  if (due <= judged)
-    return none(
-      `the pick expired: ${entry} had waited ${waited} at ${iso(due)}, before scan ${scan} judged at ${read.judged}`,
-    );
-  const [moved] = read.moved;
-  if (moved || read.findings)
-    return none(
-      moved
-        ? `scan ${scan} lists a move of ${pick.package} to ${moved.to}, so its entry is not one left as it was`
-        : `scan ${scan} has ${read.findings} findings on ${pick.package}, so its entry is not one left as it was`,
-    );
-  if (!read.merged.length) return none(`no routine pull request of the App's has merged since the baseline`);
-  for (const each of read.merged) {
-    if (Date.parse(each.merged) >= due)
-      return none(
-        `the pick expired: ${entry} had waited ${waited} at ${iso(due)}, before #${each.number} merged at ${each.merged}`,
-      );
-    if (each.carries === undefined || each.holds === undefined)
-      return none(
-        `GitHub gave no ${each.holds === undefined ? 'lockfile at the merge' : 'diff of the lockfile'} of #${each.number}, so whether ${entry} stayed is not known`,
-      );
-    if (each.carries || !each.holds)
-      return none(
-        `#${each.number} ${each.carries ? `carries ${pick.package}` : `merged a lockfile without ${entry}`}, so its entry is not one left as it was`,
-      );
-  }
-  const last = read.merged.reduce((a, b) => (a.merged >= b.merged ? a : b));
-  return {
-    word: 'PASS',
-    why: `${entry} was ${ageText(judged - published)} old when scan ${scan} judged and ${ageText(Date.parse(last.merged) - published)} when ${read.merged.map((each) => `#${each.number}`).join(', ')} merged, under the ${daysText(pick.waitDays)} a move's own waits: the lockfile held it throughout, the scan lists nothing of it, and the routine pull ${read.merged.length === 1 ? 'request does' : 'requests do'} not carry it`,
-  };
-}
-
 /** A finding of the state's, as the verdict on a fix reads it. */
 /** A finding's move in the sealed day, found by its advisory and package: its place, from 1, or none that clears it. */
 export function moveOfFinding(
@@ -873,12 +755,6 @@ export function withDevDependency(manifest: string, name: string, range: string)
   if (!json.devDependencies) out.devDependencies = Object.fromEntries(entries);
   return `${JSON.stringify(out, null, 2)}\n`;
 }
-
-/**
- * The pull request a routine update merges in, by its branch: its files' branch of what merges by itself, which carries
- * them on a day the files have no fix (made.ts's `riding`), and not the `-major-` one.
- */
-export const ROUTINE_BRANCH = /^factory\/pin\/(?!.*-major-[0-9a-f]{8}$).+-[0-9a-f]{8}$/;
 
 /** Whether a lockfile holds an entry: its key among a document's packages. */
 export const locks = (lockfile: string, name: string, version: string) =>

@@ -31,7 +31,7 @@ or by the simulation alone, and why no pass of the harness runs it.
 | `world/` | Everything outside GitHub the scan and the pin step ask: image registries, chart repositories, npm, Node's release index and vulnerability database, tools' releases, k3s's releases, and the advisories. A world is recorded once from the real thing for a baseline, and a scenario changes it (a release published, an advisory staged, a host that stops answering). The fake tools (Trivy, Syft, cosign, crane, Helm, mise's downloads) answer from it. |
 | `runner/` | GitHub Actions: the workflow files themselves, read and run (triggers, `needs`, `if`, outputs, `env`, permissions as token scopes, environments and their secrets, concurrency), each `run:` step by bash, and the few actions the workflows use, done natively. The gateway, the preload and the shims are here. |
 | `orchestrator/` | The virtual clock, the event loop, the GitHub worker in-process, the checks that are not the scan's or the gate's (verdicts a scenario sets), the build of our images, and the cluster: what is deployed is what `main`'s pins say once its deploy has merged. |
-| `scenarios/` | One for each test the simulation runs, from the core's catalogue: a factory campaign as the harness runs one (`campaign.ts`), and an app's run of one test and those beside it (`app-campaign.ts`), each judged by the core; the tests read by a flow of their own, each by rules the core holds (`../core/scripted.ts` names them): batch D's three phases on one reset, 26 among them (`batch-d.ts`, by `phases.ts`), `stale-issue.sh`'s case for 31 (`stale.ts`, by `stale.ts`), 35 to 38, by `../bin/young.ts`'s verdicts (`young.ts`), and 40, a registry that does not answer the pin step (`unanswered.ts`, by `unanswered.ts`); the cases the harness cannot stage, each in a world that changes on demand: 32, an issue a later held target ends (`held-issue.ts`, by `held.ts`), 39, a tool's fix that has waited beside a younger one (`factory-39.test.ts`), and 21's factory side, a target that moves on under its pull request (`moved.ts`, by `moved.ts`); and a factory campaign's opening kept for the next (`opening.ts`). |
+| `scenarios/` | One for each test the simulation runs, from the core's catalogue: a factory campaign as the harness runs one (`campaign.ts`), and an app's run of one test and those beside it (`app-campaign.ts`), each judged by the core; the tests read by a flow of their own, each by rules the core holds (`../core/scripted.ts` names them): batch D's three phases on one reset, 26 among them (`batch-d.ts`, by `phases.ts`), `stale-issue.sh`'s case for 31 (`stale.ts`, by `stale.ts`), 35, 37 and 38, by `../bin/young.ts`'s verdicts (`young.ts`), and 40, a registry that does not answer the pin step (`unanswered.ts`, by `unanswered.ts`); the cases the harness cannot stage, each in a world that changes on demand: 32, an issue a later held target ends (`held-issue.ts`, by `held.ts`), 39, a tool's fix that has waited beside a younger one (`factory-39.test.ts`), and 21's factory side, a target that moves on under its pull request (`moved.ts`, by `moved.ts`); and a factory campaign's opening kept for the next (`opening.ts`). |
 | `join.ts` | The parts joined: it makes the fake GitHub, the world and the runner, and adapts each to what the orchestrator asks (`orchestrator/needs.ts`). No part names another's constructor. |
 | `baseline.ts` | The code a scenario runs: the harness's built baseline with the code under test on top. |
 | `run.ts` | A pick of tests (`make sim TESTS="1 7a"`), each with the tests the harness runs beside it, side by side. |
@@ -57,7 +57,7 @@ with no state, the scan after it. The first to run that opening keeps it (`scena
 once the second scan was in, at the same virtual times; campaigns that start together run one opening between them,
 the rest waiting for it. So a factory test alone takes about two minutes once its opening is kept (the watch, then the
 scan that confirms the merge), and the first after a change to the code under test or the simulation about three more.
-An app's run takes three to six minutes on a busy Mac, half an hour of virtual time. The tests with a flow of their own each run an opening of their own and scan more: batch D about thirteen minutes, 31 about three and 32 five, 40 about ten, and 35 to 39 five to seventeen on a busy Mac. `make sim` runs every scenario
+An app's run takes three to six minutes on a busy Mac, half an hour of virtual time. The tests with a flow of their own each run an opening of their own and scan more: batch D about thirteen minutes, 31 about three and 32 five, 40 about ten, and 35 and 37 to 39 five to seventeen on a busy Mac. `make sim` runs every scenario
 file side by side, the factory's sharing one opening: about twelve minutes in all. `SIM_PROFILE=1` writes where a run's real time went
 (`profile.ts`) beside its verdicts, as `profile.json`.
 
@@ -186,18 +186,17 @@ harness's built baseline. Its world is the shared baseline's recording, which an
 makes, but whose advisories hold none of ejs's, as that baseline has no ejs: the two the staged patch names are put
 in, as Trivy's database has them (`scenarios/factory-X2.test.ts`).
 
-**Young releases (35 to 38).** The pick is `../bin/young.ts`'s over the world's npm at the clock (`young.ts`'s
+**Young releases (35, 37 and 38).** The pick is `../bin/young.ts`'s over the world's npm at the clock (`young.ts`'s
 `pickOn`), and its set-up, `99-young`, is written against the built baseline, so a release is young by the world's word:
 a recorded one at its age at the clock, or one a scenario publishes at a chosen time (`world/scenario.ts`'s
 `npmReleaseAged`). The checkout installs offline from the Mac's pnpm store, so a pin is a release the store holds, and
 its lockfile entry is written from the world's record of it, as pnpm writes one of a release with no dependency
 (`young.test.ts`). A test whose releases do not fit the recording's own time starts its clock on an earlier day of the
-recording: 36, whose pin must be the newest release and under seven days old, which none the store holds is at the
-recording's time, and 37 and 38, whose pins must be releases the store holds either side of seven days. Kyverno's chart
-index is served as recorded on such a day, as it dates every version at the day it was written again. Each line is
+recording: 37 and 38, whose pins must be releases the store holds either side of seven days. Kyverno's chart index is
+served as recorded on such a day, as it dates every version at the day it was written again. Each line is
 `../bin/young.ts`'s verdict on what the simulation reads (`scenarios/young.ts`). 35 stands beside test 15's campaign,
-watched until the pin watch's pass has opened what it opens, and judges its own line alone (`heldVerdict`); 36 is 15's
-line and `lockedVerdict`'s; 37 and 38 are the core's line and `movedVerdict`'s.
+watched until the pin watch's pass has opened what it opens, and judges its own line alone (`heldVerdict`); 37 and 38
+are the core's line and `movedVerdict`'s.
 
 ## The contract between the parts
 

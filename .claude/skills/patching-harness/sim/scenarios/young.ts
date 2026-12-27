@@ -1,12 +1,12 @@
 /**
- * The waits on young releases (TESTS.md 35 to 38) in the simulation: the day's pick, a baseline of its own with that
- * set-up, a factory campaign (15's for 35 and 36, the test's own for 37 and 38), and then the one line of the pick's
+ * The waits on young releases (TESTS.md 35, 37 and 38) in the simulation: the day's pick, a baseline of its own with
+ * that set-up, a factory campaign (15's for 35, the test's own for 37 and 38), and then the one line of the pick's
  * verdict, read from the scan the baseline's push started, its sealed state, the pin watch's log and the App's pull
  * requests.
  *
  * 35's line is `heldVerdict`'s alone: its run watches until the pin watch has read the scan and the worker's next polls
- * have opened what it opens (`HELD_LIMIT_MIN`), and 15's line is said, not judged. 36's is 15's line and
- * `lockedVerdict`'s, 37's and 38's the core's line and `movedVerdict`'s.
+ * have opened what it opens (`HELD_LIMIT_MIN`), and 15's line is said, not judged. 37's and 38's are the core's line
+ * and `movedVerdict`'s.
  *
  * The pick is `../young.ts`'s `pickOn`, over the world's npm at the clock. A pick stands on what the world publishes
  * and when, never on the real day's npm: a release the recording holds, at the age it has at the clock, or one a
@@ -24,16 +24,13 @@ import {
   type FixPull,
   heldVerdict,
   type Issue,
-  lockedVerdict,
   locks,
-  type Merged,
   movedVerdict,
   moveOfFinding,
   type NpmAnswer,
   npmUnread,
   type Pull,
   packageMoves,
-  ROUTINE_BRANCH,
   type Staged,
   type StagedFinding,
   type Verdict,
@@ -67,13 +64,12 @@ const HELD_LIMIT_MIN = 30;
 /** The test whose line a form's verdict gives, and its title, as TESTS.md has it. */
 const READS = {
   held: { test: '35', title: 'a routine update younger than the wait is no move and no pull request' },
-  exact: { test: '36', title: 'a routine update beside an entry younger than the wait' },
   fix: { test: '', title: 'the day’s part, either side of the wait' },
 } as const;
 
 export interface YoungOptions {
   form: Form;
-  /** The campaign's tests: 15 for 35 and 36, the test itself for 37 and 38. */
+  /** The campaign's tests: 15 for 35, the test itself for 37 and 38. */
   only: string[];
   /** The virtual time the run starts at: the recording's by default. */
   start?: number;
@@ -110,7 +106,7 @@ export async function runYoung(options: YoungOptions & { store: Database; say?: 
     );
   say(`young: ${lineOfPick(pick, start)}`);
   const test = READS[pick.side === 'moves' ? 'held' : pick.side];
-  // Its line's id: 35's and 36's own, or the test of the campaign, 37's and 38's.
+  // Its line's id: 35's own, or the test of the campaign, 37's and 38's.
   const id = test.test || (options.only[0] as string);
   const dir = mkdtempSync(join(tmpdir(), 'sim-young-patch-'));
   let baseline: ReturnType<typeof simBaseline>;
@@ -176,10 +172,7 @@ export async function readYoung(run: CampaignResult, pick: Staged): Promise<Verd
       {
         number: number;
         created_at: string;
-        merged_at: string | null;
-        merge_commit_sha: string | null;
         user: { login: string };
-        head: { ref: string };
       }[]
     >(repo, 'pulls?state=all&sort=created&direction=desc&per_page=100')
   ).filter((each) => each.user.login === APP_BOT && each.created_at >= since);
@@ -218,31 +211,6 @@ export async function readYoung(run: CampaignResult, pick: Staged): Promise<Verd
         .catch(() => undefined),
       pulls,
       watch,
-    });
-  }
-
-  if (pick.side === 'exact') {
-    const merged: Merged[] = [];
-    for (const { listed: l, files } of withFiles) {
-      if (!l.merged_at || !ROUTINE_BRANCH.test(l.head.ref)) continue;
-      const lockfile = l.merge_commit_sha
-        ? await reader.file(repo, 'pnpm-lock.yaml', l.merge_commit_sha).catch(() => undefined)
-        : undefined;
-      merged.push({
-        number: l.number,
-        merged: l.merged_at,
-        carries: carries(files, pick.package),
-        holds: lockfile === undefined ? undefined : locks(lockfile, pick.package, pick.pin.version),
-      });
-    }
-    keepAs('young-merged.json', merged);
-    return lockedVerdict({
-      pick,
-      scan: scan.id,
-      judged: moves.judged ?? '',
-      moved: packageMoves(opened.day, pick.package),
-      findings: opened.findings.filter((each) => each.package === pick.package).length,
-      merged,
     });
   }
 

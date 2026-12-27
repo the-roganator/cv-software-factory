@@ -29,8 +29,6 @@ import {
   type HeldRead,
   heldVerdict,
   holds,
-  type LockedRead,
-  lockedVerdict,
   locks,
   type MovedRead,
   movedVerdict,
@@ -42,7 +40,6 @@ import {
   pickLine,
   pickOf,
   type Rating,
-  ROUTINE_BRANCH,
   releasesOf,
   unfit,
   watchTook,
@@ -301,69 +298,6 @@ describe('a pick with a release that has waited', () => {
   it('gives none where no release is before the one that has waited', () => {
     expect(noneOf('example', answer({ '1.0.0': '2026-12-01T00:00:00Z' }), { side: 'moves' })).toBe(
       '1.0.0 has waited and no release is before it',
-    );
-  });
-});
-
-describe('a pick that is itself the young release', () => {
-  const exact = (over: Partial<Asked> = {}) => ({ side: 'exact' as const, waitDays: 7, ...over });
-
-  it('pins the newest release by its version alone, where a frozen install takes it and it has not waited', () => {
-    expect(picked('caniuse-lite', CANIUSE, exact())).toEqual({
-      side: 'exact',
-      package: 'caniuse-lite',
-      range: '1.0.30001833',
-      pin: { version: '1.0.30001833', published: '2026-12-12T08:27:59.204Z' },
-      after: [],
-      waitDays: 7,
-      runHours: 4,
-      marginHours: 2,
-      picked: '2026-12-15T00:14:03Z',
-      // Seven days from npm's time, less the margin.
-      until: '2026-12-19T06:27:59Z',
-    });
-  });
-
-  it('gives none where the newest release is under pnpm’s own day and the margin, and says so', () => {
-    expect(noneOf('electron-to-chromium', ELECTRON, exact())).toBe(
-      '1.5.507, its newest release, is 1.2 h old, under the 26.0 h a frozen install wants',
-    );
-    // 26 hours to the minute is enough.
-    const at = Date.parse('2026-12-14T23:04:17.889Z') + 26 * HOUR;
-    expect(picked('electron-to-chromium', ELECTRON, exact({ now: at })).pin.version).toBe('1.5.507');
-    expect(noneOf('electron-to-chromium', ELECTRON, exact({ now: at - 1 }))).toMatch(/under the 26.0 h/);
-  });
-
-  it('gives none where the newest release has waited, or will inside the run', () => {
-    const published = Date.parse('2026-12-12T08:27:59.204Z');
-    expect(noneOf('caniuse-lite', CANIUSE, exact({ now: published + 7 * 24 * HOUR }))).toBe(
-      '1.0.30001833, its newest release, is 7.0 days old and has waited its 7 days',
-    );
-    expect(noneOf('caniuse-lite', CANIUSE, exact({ now: published + 7 * 24 * HOUR - 5 * HOUR }))).toBe(
-      '1.0.30001833, its newest release, has waited its 7 days in 5.0 h, inside the run',
-    );
-    // Six hours and a millisecond before: the run's four and the margin's two.
-    expect(picked('caniuse-lite', CANIUSE, exact({ now: published + 7 * 24 * HOUR - 6 * HOUR })).range).toBe(
-      '1.0.30001833',
-    );
-  });
-
-  it('gives none where the newest release is not fit to stand on', () => {
-    const body = { ...CANIUSE, versions: { ...CANIUSE.versions, '1.0.30001833': {} } };
-    expect(noneOf('caniuse-lite', body, exact())).toBe('1.0.30001833 has no provenance');
-  });
-
-  it('is the candidate that stays young longest, holds until its day, and says itself in a line', () => {
-    const { pick, passed } = chosen(ANSWERS, asked(exact()));
-    expect(pick).toMatchObject({ package: 'caniuse-lite', until: '2026-12-19T06:27:59Z' });
-    expect(passed).toEqual([
-      'electron-to-chromium: 1.5.507, its newest release, is 1.2 h old, under the 26.0 h a frozen install wants',
-    ]);
-    if (!pick) throw new Error('no pick');
-    expect(holds(pick, Date.parse('2026-12-19T06:27:58Z'))).toBe(true);
-    expect(holds(pick, Date.parse('2026-12-19T06:27:59Z'))).toBe(false);
-    expect(pickLine(pick, NOW)).toBe(
-      "caniuse-lite pinned at 1.0.30001833 alone, its newest release, 2.7 days old: an entry of the lockfile younger than the 7 days a move's own waits, until 2026-12-19T06:27:59Z",
     );
   });
 });
@@ -827,71 +761,8 @@ describe('the verdict, on a state the scan’s own code wrote', () => {
 
 // ── The new forms' verdicts ─────────────────────────────────────────────────────────────────────────────────────────
 
-const EXACT = picked('caniuse-lite', CANIUSE, { side: 'exact', waitDays: 7 });
-const lockedRead = (over: Partial<LockedRead> = {}): LockedRead => ({
-  pick: EXACT,
-  scan: 4242,
-  judged: '2026-12-15T01:10:00Z',
-  moved: [],
-  findings: 0,
-  merged: [{ number: 7, merged: '2026-12-15T01:40:00Z', carries: false, holds: true }],
-  ...over,
-});
-
-describe('the one line of an entry younger than the wait', () => {
-  it('passes where the entry was young as the scan judged and as the routine pull request merged, and stayed', () => {
-    expect(lockedVerdict(lockedRead())).toEqual({
-      word: 'PASS',
-      why: "caniuse-lite@1.0.30001833 was 2.7 days old when scan 4242 judged and 2.7 days when #7 merged, under the 7 days a move's own waits: the lockfile held it throughout, the scan lists nothing of it, and the routine pull request does not carry it",
-    });
-  });
-
-  it('gives no verdict where the entry had waited before the scan judged, or before the merge', () => {
-    expect(lockedVerdict(lockedRead({ judged: '2026-12-19T08:28:00Z' })).why).toBe(
-      'the pick expired: caniuse-lite@1.0.30001833 had waited its 7 days at 2026-12-19T08:27:59Z, before scan 4242 judged at 2026-12-19T08:28:00Z',
-    );
-    const late = [{ number: 7, merged: '2026-12-19T08:28:00Z', carries: false, holds: true }];
-    expect(lockedVerdict(lockedRead({ merged: late }))).toEqual({
-      word: 'NO VERDICT',
-      why: 'the pick expired: caniuse-lite@1.0.30001833 had waited its 7 days at 2026-12-19T08:27:59Z, before #7 merged at 2026-12-19T08:28:00Z',
-    });
-  });
-
-  it('gives no verdict before a routine pull request has merged', () => {
-    expect(lockedVerdict(lockedRead({ merged: [] })).why).toBe(
-      "no routine pull request of the App's has merged since the baseline",
-    );
-  });
-
-  it('gives no verdict where the entry did not stay as it was, or that was not read', () => {
-    const one = (over: object) => [{ number: 7, merged: '2026-12-15T01:40:00Z', carries: false, holds: true, ...over }];
-    expect(lockedVerdict(lockedRead({ merged: one({ carries: true }) })).why).toBe(
-      '#7 carries caniuse-lite, so its entry is not one left as it was',
-    );
-    expect(lockedVerdict(lockedRead({ merged: one({ holds: false }) })).why).toBe(
-      '#7 merged a lockfile without caniuse-lite@1.0.30001833, so its entry is not one left as it was',
-    );
-    expect(lockedVerdict(lockedRead({ merged: one({ holds: undefined }) })).why).toMatch(
-      /^GitHub gave no lockfile at the merge of #7/,
-    );
-    expect(lockedVerdict(lockedRead({ merged: one({ carries: undefined }) })).why).toMatch(
-      /^GitHub gave no diff of the lockfile of #7/,
-    );
-    const moved = [{ place: 3, from: '1.0.30001833', to: '1.0.30001834' }];
-    expect(lockedVerdict(lockedRead({ moved })).why).toBe(
-      'scan 4242 lists a move of caniuse-lite to 1.0.30001834, so its entry is not one left as it was',
-    );
-    expect(lockedVerdict(lockedRead({ findings: 1 })).word).toBe('NO VERDICT');
-    expect(lockedVerdict(lockedRead({ pick: PICK })).why).toBe(
-      'the pick staged is a held one, which this does not read',
-    );
-    expect(lockedVerdict(lockedRead({ judged: '' })).word).toBe('NO VERDICT');
-  });
-
-  it('reads a routine pull request by its branch, and an entry by its key in the lockfile', () => {
-    expect(ROUTINE_BRANCH.test('factory/pin/pnpm-lock.yaml-0a1b2c3d')).toBe(true);
-    expect(ROUTINE_BRANCH.test('factory/pin/pnpm-lock.yaml-major-0a1b2c3d')).toBe(false);
-    expect(ROUTINE_BRANCH.test('factory/deploy/local')).toBe(false);
+describe('an entry of a lockfile', () => {
+  it('is read by its key', () => {
     const lockfile = lockfileWith('caniuse-lite', '1.0.30001833', '1.0.30001833');
     expect(locks(lockfile, 'caniuse-lite', '1.0.30001833')).toBe(true);
     expect(locks(lockfile, 'caniuse-lite', '1.0.3000183')).toBe(false);

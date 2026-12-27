@@ -1,7 +1,7 @@
 /**
- * young.ts's set-up (TESTS.md 35 to 38), made on a world: the pick is `../bin/young.ts`'s (`chosen` and `fixOf`), over
- * the world's npm answers at the simulation's clock, and its patch, `99-young.patch`, is written against the harness's
- * built baseline, for `simBaseline` to stand on.
+ * young.ts's set-up (TESTS.md 35, 37 and 38), made on a world: the pick is `../bin/young.ts`'s (`chosen` and `fixOf`),
+ * over the world's npm answers at the simulation's clock, and its patch, `99-young.patch`, is written against the
+ * harness's built baseline, for `simBaseline` to stand on.
  *
  * So a young release is whatever the world says it is at the clock: one it recorded, or one a scenario published at a
  * chosen time (`world/scenario.ts`'s `npmReleaseAged`), and the tests give a verdict on any day, never reading npm. Two
@@ -35,8 +35,8 @@ import {
 import { npmDocument } from './world/hosts/npm.ts';
 import type { World } from './world/world.ts';
 
-/** What a pick is asked for: a release that has not waited (35), an exact young entry (36), a fix (37, 38). */
-export type Form = { side: 'held' } | { side: 'exact' } | { side: 'fix'; rating: Rating };
+/** What a pick is asked for: a release that has not waited (35), a fix (37, 38). */
+export type Form = { side: 'held' } | { side: 'fix'; rating: Rating };
 
 /** The pick's patch's name: the set-up `youngStands` looks for in a baseline. */
 const YOUNG = '99-young';

@@ -236,8 +236,8 @@ const anyCodeowners = fc.option(
 );
 
 describe('a scope entry', () => {
-  it('matches a path exactly when its rule says: `*` within one segment, `**` whole segments, a folder what is beneath it', () => {
-    fc.assert(
+  it('matches a path exactly when its rule says: `*` within one segment, `**` whole segments, a folder what is beneath it', async () => {
+    await fc.assert(
       fc.property(
         entry.chain((e) =>
           fc.record({
@@ -268,15 +268,15 @@ describe('a scope entry', () => {
 });
 
 describe('a plain path', () => {
-  it('is taken when it is relative and every segment is a name', () => {
-    fc.assert(
+  it('is taken when it is relative and every segment is a name', async () => {
+    await fc.assert(
       fc.property(path, (p) => {
         expect(plainPath(p)).toBe(true);
       }),
     );
   });
 
-  it('is refused with a leading or trailing slash, an empty, `.` or `..` segment, a backslash, a control, separator or format character, or more characters than an event records', () => {
+  it('is refused with a leading or trailing slash, an empty, `.` or `..` segment, a backslash, a control, separator or format character, or more characters than an event records', async () => {
     const control = fc.oneof(
       fc
         .oneof(fc.integer({ min: 0, max: 0x1f }), fc.integer({ min: 0x7f, max: 0x9f }))
@@ -300,7 +300,7 @@ describe('a plain path', () => {
         .tuple(path, fc.integer({ min: 1, max: 4096 }))
         .map(([p, over]) => `${p}/${'a'.repeat(Math.max(1, PATH_CHARS + over - p.length - 1))}`),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(spoilt, (p) => {
         expect(plainPath(p)).toBe(false);
       }),
@@ -309,16 +309,16 @@ describe('a plain path', () => {
 });
 
 describe('the paths no patch may change', () => {
-  it('take in every path a CODEOWNERS entry gives a person, however the entry is written', () => {
-    fc.assert(
+  it('take in every path a CODEOWNERS entry gives a person, however the entry is written', async () => {
+    await fc.assert(
       fc.property(codeownersOwning, ({ target, text }) => {
         expect(inScope(target, protectedFrom(text))).toBe(true);
       }),
     );
   });
 
-  it('take in nothing more than a plain entry names: from the root its path and beneath, or anywhere a segment by its name', () => {
-    fc.assert(
+  it('take in nothing more than a plain entry names: from the root its path and beneath, or anywhere a segment by its name', async () => {
+    await fc.assert(
       fc.property(segments, path, fc.boolean(), fc.nat(4), (names, other, anywhere, near) => {
         const written = anywhere ? (names.at(-1) ?? '') : names.join('/');
         // Paths near the entry's, which it may or may not take in, and now and then any path at all.
@@ -335,8 +335,8 @@ describe('the paths no patch may change', () => {
 });
 
 describe('the scope fence', () => {
-  it('lets through no workflow, deployment or code-owned path, whatever the scope says', () => {
-    fc.assert(
+  it('lets through no workflow, deployment or code-owned path, whatever the scope says', async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(
           rules.map((target) => ({ target, text: null as string | null })),

@@ -72,8 +72,8 @@ const asked = (payload: unknown, path: string[]): unknown =>
   path.reduce<unknown>((value, key) => (isRecord(value) ? value[key] : undefined), payload);
 
 describe('the settings in force, whatever the payload', () => {
-  it('are within policy, field by field', () => {
-    fc.assert(
+  it('are within policy, field by field', async () => {
+    await fc.assert(
       fc.property(profile, chosen, (p, payload) => {
         const { agents, caps } = inForce(p, payload);
         for (const agent of MODEL_AGENTS) {
@@ -101,8 +101,8 @@ describe('the settings in force, whatever the payload', () => {
     );
   });
 
-  it('are what Martin chose in every field they do not list as outside policy, and not in any they do', () => {
-    fc.assert(
+  it('are what Martin chose in every field they do not list as outside policy, and not in any they do', async () => {
+    await fc.assert(
       fc.property(profile, chosen, (p, payload) => {
         const settings = inForce(p, payload);
         const fields = [
@@ -129,8 +129,8 @@ describe('the settings in force, whatever the payload', () => {
     );
   });
 
-  it('are in force as they are once saved: a settings event of them is wholly within policy', () => {
-    fc.assert(
+  it('are in force as they are once saved: a settings event of them is wholly within policy', async () => {
+    await fc.assert(
       fc.property(profile, chosen, (p, payload) => {
         const settings = inForce(p, payload);
         expect(inForce(p, chosenOf(settings))).toEqual({ ...settings, outside: [] });
@@ -166,16 +166,16 @@ const opposite = {
 describe('a change between any two settings in force', () => {
   const pair = profile.chain((p) => fc.tuple(fc.constant(p), settingsOn(p), settingsOn(p)));
 
-  it('is nothing from settings to themselves', () => {
-    fc.assert(
+  it('is nothing from settings to themselves', async () => {
+    await fc.assert(
       fc.property(pair, ([p, before]) => {
         expect(changesBetween(p, before, before)).toEqual({ changes: [], actions: [] });
       }),
     );
   });
 
-  it('names every field that changed: applied to where it starts, it gives where it ends', () => {
-    fc.assert(
+  it('names every field that changed: applied to where it starts, it gives where it ends', async () => {
+    await fc.assert(
       fc.property(pair, ([p, before, after]) => {
         const { changes } = changesBetween(p, before, after);
         expect(applied(p, before, changes)).toEqual({ ...after, outside: [] });
@@ -183,8 +183,8 @@ describe('a change between any two settings in force', () => {
     );
   });
 
-  it('raises one way exactly where it lowers the other, so a raise is never passed off as a lowering', () => {
-    fc.assert(
+  it('raises one way exactly where it lowers the other, so a raise is never passed off as a lowering', async () => {
+    await fc.assert(
       fc.property(pair, ([p, before, after]) => {
         const there = changesBetween(p, before, after).actions;
         const back = changesBetween(p, after, before).actions;

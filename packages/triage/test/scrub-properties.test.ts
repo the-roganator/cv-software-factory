@@ -76,8 +76,8 @@ const count = (text: string, char: string) => text.split(char).length - 1;
 const digits = (text: string) => text.replace(/\D/g, '').length;
 
 describe('what leaves the cluster of a report, whatever the text', () => {
-  it('has none of the email addresses in it, however each is wrapped and whatever follows it', () => {
-    fc.assert(
+  it('has none of the email addresses in it, however each is wrapped and whatever follows it', async () => {
+    await fc.assert(
       fc.property(textWithEmails, ({ text, emails }) => {
         const scrubbed = scrub(text);
         for (const { address, domain } of emails) {
@@ -113,8 +113,8 @@ describe('what leaves the cluster of a report, whatever the text', () => {
     fc.string({ unit: 'grapheme', maxLength: 12 }).filter((s) => !/[\d\s-]$/.test(s) && !/^[\d\s-]/.test(s)),
   );
 
-  it('has none of the long numbers in it, whatever they sit beside', () => {
-    fc.assert(
+  it('has none of the long numbers in it, whatever they sit beside', async () => {
+    await fc.assert(
       fc.property(fc.array(fc.tuple(edge, longNumber), { minLength: 1, maxLength: 4 }), edge, (parts, last) => {
         const text = parts.map(([before, number]) => before + number).join('') + last;
         const scrubbed = scrub(text);
@@ -144,8 +144,8 @@ describe('what leaves the cluster of a report, whatever the text', () => {
         .map((between) => tokens.map((token, i) => ` ${between[i]}${token}${between[i]} `).join('')),
     );
 
-  it('is the text exactly as it was when it has neither', () => {
-    fc.assert(
+  it('is the text exactly as it was when it has neither', async () => {
+    await fc.assert(
       fc.property(plain, (text) => {
         expect(scrub(text)).toBe(text);
       }),
@@ -166,8 +166,8 @@ describe('what leaves the cluster of a report, whatever the text', () => {
     )
     .map((parts) => parts.join(''));
 
-  it('is the same scrubbed again: nothing it puts in is taken for something else', () => {
-    fc.assert(
+  it('is the same scrubbed again: nothing it puts in is taken for something else', async () => {
+    await fc.assert(
       fc.property(anything, (text) => {
         const once = scrub(text);
         expect(scrub(once)).toBe(once);
@@ -205,8 +205,8 @@ describe('the time scrubbing takes', () => {
    */
   const unit = fc.string({ unit: chars("@.a1 -!'(:x\n"), minLength: 1, maxLength: 8 });
 
-  it('grows with the length of the text, however hostile', { timeout: 30_000 }, () => {
-    fc.assert(
+  it('grows with the length of the text, however hostile', { timeout: 30_000 }, async () => {
+    await fc.assert(
       fc.property(unit, (piece) => {
         const short = piece.repeat(Math.ceil(64_000 / piece.length));
         const [shortTime, longTime] = timesOf(short, short.repeat(8));
@@ -278,8 +278,8 @@ describe('the page a report names, as triage may use it, whatever the page', () 
     return new TextDecoder().decode(new Uint8Array(bytes));
   };
 
-  it('has no email address in any segment, however it is encoded, and none of the query or fragment', () => {
-    fc.assert(
+  it('has no email address in any segment, however it is encoded, and none of the query or fragment', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.string({ unit: chars(`${lower}-`), maxLength: 8 }), { maxLength: 3 }),
         segmentWithEmail,
@@ -297,8 +297,8 @@ describe('the page a report names, as triage may use it, whatever the page', () 
     );
   });
 
-  it('is never longer than a route may be, and is the path itself when it has nothing private', () => {
-    fc.assert(
+  it('is never longer than a route may be, and is the path itself when it has nothing private', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.string({ unit: chars(`${lower}-._~`), maxLength: 40 }), { maxLength: 12, size: 'max' }),
         (segments) => {
@@ -311,8 +311,8 @@ describe('the page a report names, as triage may use it, whatever the page', () 
     );
   });
 
-  it('is never longer than a route may be, whatever it is given', () => {
-    fc.assert(
+  it('is never longer than a route may be, whatever it is given', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'grapheme', maxLength: 600, size: 'max' }), (page) => {
         expect(privatePath(page).length).toBeLessThanOrEqual(200);
       }),

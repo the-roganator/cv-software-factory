@@ -220,8 +220,8 @@ async function refusal(run: () => Promise<unknown>): Promise<PatchProblem | 'acc
 }
 
 describe('a patch as git writes it', () => {
-  it('reads back the paths and kinds of change it was written with', () => {
-    fc.assert(
+  it('reads back the paths and kinds of change it was written with', async () => {
+    await fc.assert(
       fc.property(patches, ({ files, patch }) => {
         expect(filesIn(patch).map((f) => [f.path, f.change])).toEqual(files.map((f) => [f.spec.path, f.spec.change]));
       }),

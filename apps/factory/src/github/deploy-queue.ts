@@ -144,6 +144,7 @@ import {
   reviewRunsPath,
   verdictOf,
 } from './merging.ts';
+import { otherBranch } from './pin-branch.ts';
 import { guardPinBranch } from './pin-guard.ts';
 import { PIN_LABEL, PIN_REPOS, type PinScope } from './pins.ts';
 import type { Watch } from './poller.ts';
@@ -1128,23 +1129,23 @@ export function pinQueueWatch(deps: PinQueueDependencies, repo: string, only: Pi
   };
 
   /**
-   * Martin's hold of a move carried across the pin watch closing its pull request and opening another (a day the scan
-   * left it out, or Dependabot took it), at any target: a closed, unmerged pull request of the App's whose `pin` label
-   * anyone but the App took off, from the same branch, or from the files' other and naming one of these moves. A merge
-   * since ends it: any from the same branch, or for one from the other, any that names a move both of them name. One
-   * that cannot be read whole holds too, saying so, as do more than `OPEN_PAGES` pages.
+   * Martin's hold of a move, kept as the pin watch closes its pull request and opens another at any target: an unmerged
+   * pull request of the App's whose `pin` label anyone but the App took off, from the same branch, or from the files'
+   * other, closed or still open, and naming one of these moves. A merge since ends it: any from the same branch, or for
+   * one from the other, any that names a move both of them name. One that cannot be read whole holds too, saying so, as
+   * do more than `OPEN_PAGES` pages.
    */
-  const heldBefore = async (pull: QueuePull): Promise<QueueWait | undefined> => {
+  const heldBefore = async (pull: QueuePull, open: readonly QueuePull[]): Promise<QueueWait | undefined> => {
     const { pulls, whole } = await closedPins(github, repo, pull.head.ref, CLOSED, OPEN_PAGES);
     const not = (why: string): QueueWait => ({ waits: 'not-a-pin', why });
     if (!whole) return not('more of its branch’s pull requests are closed than the queue reads');
+    pulls.push(...open.filter((p) => p.head.ref === otherBranch(pull.head.ref)));
     const own = (c: (typeof pulls)[number]) => c.head.ref === pull.head.ref;
     const named = (c: Pick<QueuePull, 'body'>) => namedBy(c.body)?.names ?? [];
     for (const c of pulls) {
       const held = named(c).filter((name) => named(pull).includes(name));
       if (c.merged_at || c.user?.id !== APP_USER || !(own(c) || held.length)) continue;
-      // Read each pass (a conditional request): Martin may take the label off a closed pull request, or put it back
-      // and take it off again, at any time. One that cannot be read whole holds, saying so: it fails closed.
+      // Read each pass (a conditional request): he may take the label off a closed one, or put it back, at any time.
       const { events, whole: read } = await eventsOf(c.number);
       if (!read) return not(`#${c.number}, of this move, runs past what is read`);
       if (!heldByLabel(events)) continue;
@@ -1180,7 +1181,7 @@ export function pinQueueWatch(deps: PinQueueDependencies, repo: string, only: Pi
       // Who labelled it is read last, once the gate and the checks pass it: its events are the dearest read.
       const labelled = async () => {
         const { events, whole } = await eventsOf(number);
-        return labelWait(events, whole) ?? (await heldBefore(pull));
+        return labelWait(events, whole) ?? (await heldBefore(pull, pulls));
       };
       // One pull request that cannot be read (closed since the list, an answer that does not parse) holds only itself.
       await queueOne(deps, state, repo, 'pin', pull, MOVE_RULES, attempt, {

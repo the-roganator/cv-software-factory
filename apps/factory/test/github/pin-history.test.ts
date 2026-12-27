@@ -659,6 +659,12 @@ describe('faults the rules found', () => {
       'epsilon',
       'pass; holds epsilon; merges epsilon; scan critical; scan zeta; pass',
     ],
+    [
+      'a hold by the label lasts where the pass fails before it closes the pull request he held',
+      'held',
+      'epsilon',
+      'pass; holds epsilon; scan critical; pass, request any fails',
+    ],
     ['a revert holds so too', 'reverted', 'delta', 'pass; merges delta; reverts delta; scan critical; pass'],
     ['a restarted worker knows its head while a package’s move waits', 'restart', 'lock', 'pass; top lock; restart'],
     ['a restarted worker knows its head while a chart’s move waits', 'restart', 'alpha', 'pass; top alpha; restart'],

@@ -137,29 +137,25 @@ const moves = (state: Extract<Standing, { place: 'moves' }>['state'], pull?: Pul
 const MARK = /^[0-9a-f]{12}$/;
 
 /**
- * The last of some days, oldest first, with each pull request that names a lockfile's move by its mark carrying what
- * the latest day before saw it carry. A visitor's, which has no number to be found by while it is open, takes the name
- * its file's moves have, as each is joined to all of them. One that no day saw stays as it is, and carries no move.
+ * The last of some days, oldest first, with each lockfile's move a pull request names by its mark named as the latest
+ * day that listed that mark has it, its package too. A visitor's days have no mark: theirs takes the name its file's
+ * moves have, as each is joined to all of them. One no day lists stays as it is, and carries no move.
  */
 export function namedDay(days: readonly Day[]): Day {
   const day = days.at(-1) as Day;
   const repositories = day.repositories.map((r) => {
-    const latest = <T>(found: (each: Repository) => T | undefined) => {
-      for (let i = days.length - 1; i >= 0; i--) {
-        const was = days[i]?.repositories.find((each) => each.repository === r.repository);
-        const it = was && found(was);
-        if (it) return it;
-      }
-      return undefined;
-    };
-    const pulls = r.pulls.map((pull) => {
-      const marked = (each: Pull) => each.moves.some((m) => MARK.test(m.name));
-      if (!marked(pull)) return pull;
-      const seen = latest((was) => was.pulls.find((p) => p.number && p.number === pull.number && !marked(p)));
-      const file = latest((was) => was.moves.find((m) => m.lockfile && !m.package))?.name;
-      return { ...pull, moves: seen?.moves ?? pull.moves.map((m) => (file && m.lockfile ? { ...m, name: file } : m)) };
-    });
-    return { ...r, pulls };
+    if (!r.pulls.some((pull) => pull.moves.some((m) => MARK.test(m.name)))) return r;
+    const listed = new Map<string | undefined, Pull['moves'][number]>();
+    for (const { name, lockfile, package: pkg } of days.flatMap(
+      (each) => each.repositories.find((was) => was.repository === r.repository)?.moves ?? [],
+    )) {
+      if (!lockfile) continue;
+      if (!pkg) listed.set(undefined, { name, lockfile });
+      else if (pkg.mark) listed.set(pkg.mark, { name, lockfile, package: pkg.name });
+    }
+    const named = (m: Pull['moves'][number]) =>
+      MARK.test(m.name) ? (listed.get(m.name) ?? listed.get(undefined) ?? m) : m;
+    return { ...r, pulls: r.pulls.map((pull) => ({ ...pull, moves: pull.moves.map(named) })) };
   });
   return { ...day, repositories };
 }

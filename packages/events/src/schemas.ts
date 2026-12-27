@@ -467,8 +467,8 @@ const runsIn = { namespace: kubeName, pod: kubeName, container: kubeName };
 /**
  * A move as the dependency sense reads it from the scan (`apps/factory/src/vulnerabilities/moves.ts`): what moves, every
  * pin it writes, from and to, what it clears and leaves, its deadline and its lane. A lockfile's move is named by its
- * file alone, as the scan's log names it; the package, its versions and its lines, which the alerts give, are `package`,
- * which the public view leaves out.
+ * file alone, as the scan's log names it; the package, its mark, its versions and its lines are `package`, which the
+ * public view leaves out.
  */
 const patchingMove = z
   .strictObject({
@@ -487,6 +487,11 @@ const patchingMove = z
     package: z
       .strictObject({
         name: z.string().min(1).max(214),
+        /** What a pull request's description names the move by (`markOf`); a day stored before it was kept has none. */
+        mark: z
+          .string()
+          .regex(/^[0-9a-f]{12}$/)
+          .optional(),
         /** Empty when its alerts name no installed version. */
         from: z.string().max(100),
         /** Empty when no fix its alerts name resolves to a version. */

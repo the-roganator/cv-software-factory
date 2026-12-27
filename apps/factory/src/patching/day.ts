@@ -4,7 +4,7 @@
  * rows the cluster's comparison made, and of when the sense read.
  *
  * A move keeps what `moves.json` says of it. A lockfile's move, which the artifact names by its file alone, carries its
- * package apart (`package`), from the scan's state, for the public view to leave out.
+ * package and its mark apart (`package`), from the scan's state, for the public view to leave out.
  *
  * Why a scan failed is what its own totals count: one past its deadline, one due within a day, a new High or Critical
  * with a fix; and `other` when none does, or it wrote no totals at all. The scan's log is the reason's own words; the
@@ -47,6 +47,13 @@ const counts = (from: Counts): Record<ScanSeverity, number> => ({
   unknown: from.UNKNOWN,
 });
 
+/** A lockfile's move's package and mark, apart from what the public view shows of it. */
+function packageOf({ mark, withheld }: ReadMove): Pick<DayMove, 'package'> {
+  if (!withheld) return {};
+  const { package: name, from, to, pins } = withheld;
+  return { package: { name, mark, from, to, pins: pins.slice(0, MOST_PINS) } };
+}
+
 function dayMove(move: ReadMove): DayMove {
   return {
     name: move.name,
@@ -60,16 +67,7 @@ function dayMove(move: ReadMove): DayMove {
     newToday: move.newToday,
     lane: move.lane as MoveLane,
     lockfile: move.lockfile,
-    ...(move.lockfile && move.withheld
-      ? {
-          package: {
-            name: move.withheld.package,
-            from: move.withheld.from,
-            to: move.withheld.to,
-            pins: move.withheld.pins.slice(0, MOST_PINS),
-          },
-        }
-      : {}),
+    ...(move.lockfile ? packageOf(move) : {}),
   };
 }
 

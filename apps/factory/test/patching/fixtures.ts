@@ -133,6 +133,7 @@ export function factoryMoves(scanned: ScannedImage[] = FACTORY_SCANNED): Moves {
         newToday: 1,
         lane: 'worker',
         lockfile: true,
+        mark: '3f9a1c0b7e2d',
         withheld: {
           package: 'example-parser',
           from: '1.0.0',

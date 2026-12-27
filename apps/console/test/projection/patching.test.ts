@@ -467,20 +467,20 @@ describe('a move undone on main', () => {
 
 describe('a settled lockfile pull request the worker names by marks alone, as it does once restarted', () => {
   const file = 'a package in `pnpm-lock.yaml`';
-  const lockfile = (pkg: string): Partial<Move> => ({
+  const lockfile = (pkg: string, mark?: string): Move => ({
+    ...(oneMove({}, []).repositories[0]?.moves[0] as Move),
     name: file,
     lockfile: true,
-    package: { name: pkg, from: '1.0.0', to: '1.0.1', pins: [{ file: 'pnpm-lock.yaml', line: 9 }] },
+    package: { name: pkg, mark, from: '1.0.0', to: '1.0.1', pins: [{ file: 'pnpm-lock.yaml', line: 9 }] },
   });
-  const base = oneMove({}, []).repositories[0]?.moves[0] as Move;
-  const [a, b] = ['@example/a', '@example/b'].map((pkg): Move => ({ ...base, ...lockfile(pkg) })) as [Move, Move];
-  const carried = pin({ moves: [{ name: file, lockfile: true, package: '@example/a' }] });
+  const [a, b] = [lockfile('@example/a', '0123456789ab'), lockfile('@example/b', 'ba9876543210')];
   const settled = (state: 'closed' | 'merged', fields: Partial<Pull> = {}) =>
     pin({ moves: [{ name: '0123456789ab', lockfile: true }], state, settled: '2026-10-06T04:50:00.000Z', ...fields });
-  const before = { at: Date.parse('2026-10-06T04:40:00.000Z'), day: oneMove({}, [carried], { moves: [a, b] }) };
+  // The pull request opened and settled since this day, so no day saw it open.
+  const before = { at: Date.parse('2026-10-06T04:40:00.000Z'), day: oneMove({}, [], { moves: [a, b] }) };
   const event = (ts: string, payload: Day) => ({ ...last(), ts, payload }) as PublicEvent<'patching.read'>;
 
-  it('holds the move Martin closed, by the package an earlier day saw it carry, and no other of the file', () => {
+  it('holds the move Martin closed, by its mark, and no other of the file', () => {
     const closed = oneMove({}, [settled('closed', { closedByPerson: true })], { moves: [a, b] });
     const view = read(dayView(closed, END, [before]));
     expect(view.groups.map(({ group, rows }) => [group, names(rows)])).toEqual([['held', ['@example/a']]]);
@@ -501,8 +501,9 @@ describe('a settled lockfile pull request the worker names by marks alone, as it
     expect(view.done.map((row) => [row.name, row.state.kind])).toEqual([[undefined, 'merged']]);
   });
 
-  it('is joined to no move when no earlier day saw what it carries', () => {
-    const closed = oneMove({}, [settled('closed', { closedByPerson: true })], { moves: [a, b] });
+  it('is joined to no move of a day stored before its moves had marks', () => {
+    const moves = [lockfile('@example/a'), lockfile('@example/b')];
+    const closed = oneMove({}, [settled('closed', { closedByPerson: true })], { moves });
     const view = read(dayView(closed, END));
     expect(names(view.moving)).toEqual(['@example/a', '@example/b']);
   });

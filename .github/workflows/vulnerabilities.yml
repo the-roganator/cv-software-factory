@@ -150,7 +150,7 @@ jobs:
             policy/repositories.ts
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.0
           # Without the job's token: mise.lock holds each tool's download and its checksum, so the install asks
@@ -252,7 +252,7 @@ jobs:
           fi
       # kustomize and yq for the list, helm to render its charts, cosign to verify the SBOMs of ours, crane to read the
       # registries' tags and manifests: each at the version this repository's mise.lock holds.
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.0
           github_token: ""
@@ -374,7 +374,7 @@ jobs:
             push | workflow_dispatch) [ -n "$DEFAULT_BRANCH" ] && [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ] || exit 1 ;;
             *) exit 1 ;;
           esac
-      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         timeout-minutes: 10
         if: ${{ steps.scan.outputs.sarif == 'true' && github.event_name != 'pull_request' }}
         with:
@@ -457,7 +457,7 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: factory
           persist-credentials: false
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.0
           github_token: ""
@@ -557,7 +557,7 @@ jobs:
           else
             echo "::warning::main holds no policy/vulnerabilities.ts yet: the exceptions are this commit's."
           fi
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.0
           github_token: ""
@@ -654,7 +654,7 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
       # Node to run the script, and yq for the list and the lockfile: each at the version this repository's mise.lock holds.
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.0
           github_token: ""
@@ -711,7 +711,7 @@ jobs:
             policy/repositories.ts
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.0
           github_token: ""

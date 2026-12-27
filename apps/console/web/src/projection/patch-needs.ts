@@ -471,8 +471,8 @@ const SINCE_DAYS = 28;
 
 /**
  * The sense's last day in the events, from its role, for Needs you. Since when something has waited is found walking
- * back from it, day by day, to the first with nothing waiting, and no further back than 28 days: the sense appends a
- * day each hour that anything changes, so the whole history is never read again.
+ * back from it, day by day, to the first with nothing waiting, and no further back than 28 days. Where marks name a
+ * day's pull request, every day before it is read for the moves they mark (`namedDay`).
  */
 export function patchingDay(events: readonly PublicEvent[]): PatchingDay | undefined {
   const days = events.filter(isSensesDay);

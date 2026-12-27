@@ -57,7 +57,7 @@ Each stop is read from a record GitHub or the event store keeps, never from the 
 | Asks for changes on a pull request | No rule passes it without the owner, at any head, until the owner approves it or dismisses the review | the gate |
 | Stops the line | The worker queues no move, no deploy of the app and no workflow bump, as at Supervised. This repository's local deploy pin still flows | the worker |
 | Takes a head out of the merge queue | That head stays out. A new head starts again | the worker |
-| Closes a pin pull request | It is not opened again for the same moves | the worker |
+| Closes a pin pull request | It is not opened again until one of its targets changes or another move joins it | the worker |
 | Reverts a move on `main` | The move is not made again until its target changes, and one issue says so | the worker |
 
 Two rulesets beside `main`'s back these up in each repository. By `branches`, only the owner and Dependabot may create, update or delete a branch outside the automation's own (`main`, `factory/…`, `deploy/local`, release and queue branches), and the gate passes nothing as the owner's own change from an automation branch: where the App's key can write, a pull request is judged as the App's. `tag main` forbids a tag named `main`, since the scan's runs are found by the name of the ref they ran on.

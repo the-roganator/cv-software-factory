@@ -746,24 +746,39 @@ async function queueOne(
   // the waits below may return before the level is read for the enqueue. What the queue does is unchanged.
   if (state.noting && level && !enqueues(await level(), rule)) state.levelHeld(number, head, 'level');
   const checks = checksWait(runs, required);
-  if (checks?.waits === 'failed') {
-    if (theirs !== undefined) {
-      state.note(number, head, { hold: 'checks-spent' });
-      return state.wait(number, head, { waits: 'failed', why: `${checks.why}: ${theirs}` });
-    }
-    return writeAgain(deps, state, repo, kind, pull, attempt, latestRequired(runs, required), checks);
+  const red = checks?.waits === 'failed';
+  if (red && theirs !== undefined) {
+    state.note(number, head, { hold: 'checks-spent' });
+    return state.wait(number, head, { waits: 'failed', why: `${checks.why}: ${theirs}` });
   }
-  if (checks) {
+  if (checks && !red) {
     state.note(number, head, { hold: 'checks' });
     return state.wait(number, head, checks);
   }
+  const queue = await reads.mergeQueue(repo, number);
+  const out = queue.head === head ? queue.removed : null;
+  const failed = out !== null && queueOwn(out);
+  // Taken out at this head by a person, by GitHub's record of it (or by nobody it names, for no reason of the
+  // queue's), it stays out, as a restart reads the same record, and is not written again for a check that failed there,
+  // which would queue it as a new head. Said before the head is left, once across restarts, as below.
+  if (out?.atHead && !failed) {
+    if (actions.comment && !(await spentSaid(github, repo, number, head, REMOVED_MARK)))
+      await actions.comment(repo, number, removedComment(head, out));
+    attempt.done = true;
+    state.note(number, head, { hold: 'dequeued' });
+    log.warn(
+      { repo, number, head, reason: out.reason, by: out.by },
+      `someone took the ${kind} pull request out of the merge queue: it waits for Martin`,
+    );
+    return;
+  }
+  if (checks) return writeAgain(deps, state, repo, kind, pull, attempt, latestRequired(runs, required), checks);
   if (mergeable.head !== head || mergeable.conflicts !== false) {
     const why = mergeable.conflicts ? 'it conflicts with main' : 'GitHub has not said whether it conflicts';
     // GitHub not having said yet is no conflict: it says on a later pass.
     if (mergeable.conflicts) state.note(number, head, { hold: 'conflict' });
     return state.wait(number, head, { waits: 'conflict', why });
   }
-  const queue = await reads.mergeQueue(repo, number);
   if (queue.head === head && queue.queued) {
     attempt.queued = true;
     state.note(number, head, { queued: true });
@@ -772,8 +787,6 @@ async function queueOne(
   // Out of the queue, or never in it. Taken out by the queue itself (a failed check, a group ahead that failed, a
   // stack below it that changed, a conflict that has since gone: `queueOwn`), it goes in again, up to `QUEUE_TRIES`
   // times.
-  const out = queue.head === head ? queue.removed : null;
-  const failed = out !== null && queueOwn(out);
   if (failed && out.failures >= QUEUE_TRIES) {
     // Said before the head is left, so a comment that could not be made is tried on the next pass, and only when the
     // pull request does not say it already: it is made once, across restarts.
@@ -784,20 +797,6 @@ async function queueOne(
     log.warn(
       { repo, number, head, failures: out.failures, reason: out.reason },
       `the merge queue took the ${kind} pull request out itself ${QUEUE_TRIES} times: it waits for Martin`,
-    );
-    return;
-  }
-  // Taken out at this head by a person, by GitHub's record of it (or by nobody it names, for no reason of the
-  // queue's), it stays out, as a restart reads the same record. Said before the head is left, once across restarts,
-  // as above.
-  if (out?.atHead && !failed) {
-    if (actions.comment && !(await spentSaid(github, repo, number, head, REMOVED_MARK)))
-      await actions.comment(repo, number, removedComment(head, out));
-    attempt.done = true;
-    state.note(number, head, { hold: 'dequeued' });
-    log.warn(
-      { repo, number, head, reason: out.reason, by: out.by },
-      `someone took the ${kind} pull request out of the merge queue: it waits for Martin`,
     );
     return;
   }

@@ -493,7 +493,7 @@ describe('the pin watch and its queue, over any history', () => {
     ['reverted', 'a move Martin put back on main is not made again until its target changes (3, 4)'],
   ])('%s: %s', (rule) => holds(rule, ANY, 1000), TIMEOUT);
   it.fails(
-    'restart: a worker restarted ends where one never restarted does (1, 6, 7)',
+    'restart: a worker restarted ends where one never restarted does (1, 7)',
     () => holds('restart', histories(RESTARTS), 600),
     TIMEOUT,
   );
@@ -545,13 +545,6 @@ describe('known faults', () => {
       'alpha',
       'pass; scan alpha; pass, request any is lost; pass',
     ],
-    // `queueOne` (deploy-queue.ts) reads the checks, and writes the head again, before the queue's record of it.
-    [
-      '6. a head Martin took out is written again for a failed check, and queued',
-      'restart',
-      'alpha',
-      'pass; dequeues alpha; pass; fails alpha; restart',
-    ],
     // `pinQueueWatch` (deploy-queue.ts) reads a head it is done with no more.
     [
       '7. a head out of the queue does not say Martin asked for changes since',
@@ -567,11 +560,29 @@ describe('known faults', () => {
       'pass; scan lock; removes lock; scan unmade; pass',
     ],
   ];
-  it.fails.each(faults)('%s (%s)', async (_, rule, place, events) => {
+  const breaksOf = async ([, rule, place, events]: (typeof faults)[number]) => {
     const each = events.includes('any')
       ? Array.from({ length: 40 }, (_, n) => events.replace('any', `${n}`))
       : [events];
-    const broken = each.map((one) => breaks({ places: [place], events: one.split('; ') }, rule));
-    expect((await Promise.all(broken)).flat()).toEqual([]);
+    return (await Promise.all(each.map((one) => breaks({ places: [place], events: one.split('; ') }, rule)))).flat();
+  };
+  it.fails.each(faults)('%s (%s)', async (...fault) => expect(await breaksOf(fault)).toEqual([]));
+
+  const mended: typeof faults = [
+    [
+      'a head Martin took out is not written again for a failed check, nor queued',
+      'restart',
+      'alpha',
+      'pass; dequeues alpha; pass; fails alpha; restart',
+    ],
+  ];
+  it.each(mended)('%s (%s)', async (...fault) => expect(await breaksOf(fault)).toEqual([]));
+
+  it('a head Martin took out is not written again for a check that failed before the next pass', async () => {
+    const events = ['pass', 'dequeues alpha', 'fails alpha', 'pass', 'pass'];
+    const world = await play({ places: ['alpha'], events });
+    expect(world.open.map((pull) => [world.repo.queued(pull.number), world.hold(pull)])).toEqual([
+      [undefined, 'dequeued'],
+    ]);
   });
 });

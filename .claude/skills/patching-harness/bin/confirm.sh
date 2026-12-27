@@ -168,12 +168,20 @@ why() {
 # What each copy's scan of the baseline lists, held to what every test of the shared baseline stands on
 # (`harness.ts listing`). A release published upstream since the baseline was last built can leave a test nothing to
 # judge (a chart's release that puts a move within the major first, or the major), which its own batch would say hours
-# in: here the pass stops before its first batch, with those tests named. LISTING=no goes on without the check.
+# in: here those tests are named before the first batch (exit 3), every step still runs, for the tests that have
+# something to judge, and the pass exits 1 with them named again. A listing that could not be read stops it before its
+# first batch. LISTING=no goes on without the check.
 listing() {
   [ "${LISTING:-yes}" != no ] || return 0
   echo "##### the listing: what the baseline's scans list, for every test $(date -u +%H:%MZ)"
-  (cd "$H" && set -o pipefail && mise exec -- node harness.ts listing 2>&1 | cut -c1-700) ||
-    { broke "the listing: the baseline's scans lack what those tests stand on, so no step was run"; return 1; }
+  local out status
+  out=$(cd "$H" && mise exec -- node harness.ts listing 2>&1); status=$?
+  cut -c1-700 <<<"$out"
+  case "$status" in
+    0) ;;
+    3) broke "the listing: $(tail -1 <<<"$out" | cut -c1-300)" ;;
+    *) broke "the listing: it could not be read, so no step was run"; return 1 ;;
+  esac
 }
 
 # Before a baseline is built: every revert and every set-up patch applies, each test's own folder among them
@@ -190,7 +198,7 @@ fi
 # One baseline for every step but X: every staged set-up, no STAGED_EXTRA. A batch differs from another only in the
 # moves the pin watch takes (batch): none while the baseline is built and its listing read, so the worker opens
 # nothing on it before the first batch's reset. KEEP_BASELINE=1 runs on the baseline as built. A step whose baseline
-# failed, or whose listing lacks what a test stands on, runs nothing.
+# failed, or whose listing could not be read, runs nothing.
 based=yes
 if want A || want B || want C || want D || want apps || want W; then
   if [ -z "${KEEP_BASELINE:-}" ]; then

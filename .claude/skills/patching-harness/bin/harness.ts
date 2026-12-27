@@ -1150,7 +1150,7 @@ function movesFile(repo: string, run: number): { moves?: Move[]; [key: string]: 
  * `harness.ts listing`, between a baseline and a pass's first batch: whether each copy's scan of its baseline lists
  * what every test of the shared baseline stands on (decide.ts's `unlisted`). A release published upstream since the
  * baseline was last built can leave a test nothing to judge, which its own run would say hours in: here every such
- * test is named in the pass's first half hour, and the exit status is 1. It reads the newest finished scan of the
+ * test is named in the pass's first half hour, and the exit status is 3, where 1 is a listing not read. It reads the newest finished scan of the
  * commit each copy's `main` and `baseline` are both at, once none of that commit is running. Where that one lacks
  * something, it may be the first after a reset, which has no state and lists no content first seen that day: one more
  * scan is dispatched, which reads the state the first left, and the listing is read from that scan alone; where it
@@ -1241,7 +1241,7 @@ function listing() {
   });
   if (!unstaged.length) return;
   console.log(`unstaged, with nothing to judge on this baseline today: ${unstaged.join(', ')}`);
-  process.exit(1);
+  process.exit(3);
 }
 
 // ── The sense's day ─────────────────────────────────────────────────────────────────────────────────────────────────

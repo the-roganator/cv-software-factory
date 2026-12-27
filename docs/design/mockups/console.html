@@ -4269,7 +4269,6 @@ document.addEventListener('input', (e) => {
   if (t.matches('[data-audit-item]')) { S.audit.item = t.value.trim(); $('audit-rows').innerHTML = auditRows(); $('audit-caption').textContent = auditCaption(); }
 });
 document.addEventListener('change', (e) => {
-  const t = e.target;
   if (e.target.matches('[data-audit-actor]')) { S.audit.actor = e.target.value; $('audit-rows').innerHTML = auditRows(); $('audit-caption').textContent = auditCaption(); }
 });
 document.addEventListener('keydown', (e) => {

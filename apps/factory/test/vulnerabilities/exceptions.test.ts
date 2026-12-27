@@ -102,6 +102,33 @@ describe('the policy', () => {
     expect(source).not.toMatch(/^\s*import\b|\bimport\s*\(|\brequire\s*\(/m);
   });
 
+  it("keeps every name the app's scan and gates read from it: they run an older commit's code with main's copy of this file", () => {
+    const source = readFileSync(join(ROOT, 'policy/vulnerabilities.ts'), 'utf-8');
+    const fields = /^export interface Exception \{\n(.*?)^\}/ms.exec(source)?.[1] ?? '';
+    expect(
+      {
+        exports: Object.keys(policy).sort(),
+        fields: [...fields.matchAll(/^ {2}(\w+\??):/gm)].map(([, name]) => name).sort(),
+      },
+      "a new name is added here; one goes only once the commit the app's workflows pin no longer reads it",
+    ).toEqual({
+      exports: [
+        'ADVISORY',
+        'EXCEPTIONS',
+        'MAX_DAYS',
+        'SCAN_CLOCK_SKEW_MS',
+        'SCAN_MAX_AGE_HOURS',
+        'covers',
+        'dismissal',
+        'exceptionFor',
+        'lapsed',
+        'waitDays',
+        'withoutDigest',
+      ],
+      fields: ['advisory', 'expires', 'item', 'package', 'reason', 'repository'],
+    });
+  });
+
   it("holds every entry to its rules: a reason, an expiry within 90 days, a repository of ours, an item on that repository's list, and a CVE or GHSA id", () => {
     // The app's list is read from its checkout beside this one where there is one; the daily scan of the app names an
     // entry whose item is not on its list in any case.

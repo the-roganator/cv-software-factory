@@ -7,7 +7,7 @@
  *
  * A failure prints the seed and the shrunk case that broke the property: `fc.assert(..., { seed, path })` replays it.
  */
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { applyTo, filesIn, type PatchProblem, PatchRefused } from '../../src/github/patches.ts';
 import { plainPath } from '../../src/github/paths.ts';

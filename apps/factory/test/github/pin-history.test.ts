@@ -560,12 +560,6 @@ describe('known faults', () => {
       'lock',
       'pass; top lock; scan; top lock; restart',
     ],
-    [
-      '1. the same, where main moved the pin’s line on either side of a scan',
-      'restart',
-      'alpha',
-      'pass; top alpha; scan; top alpha; restart',
-    ],
   ];
   const breaksOf = async ([, rule, place, events]: (typeof faults)[number]) => {
     const each = events.includes('any')
@@ -588,6 +582,12 @@ describe('known faults', () => {
       'closed',
       'delta',
       'pass; closes delta; scan critical; pass',
+    ],
+    [
+      'a restarted worker knows its head where main moved the pin’s line on either side of a scan',
+      'restart',
+      'alpha',
+      'pass; top alpha; scan; top alpha; restart',
     ],
     ['a revert holds so too', 'reverted', 'delta', 'pass; merges delta; reverts delta; scan critical; pass'],
     ['a restarted worker knows its head while a package’s move waits', 'restart', 'lock', 'pass; top lock; restart'],

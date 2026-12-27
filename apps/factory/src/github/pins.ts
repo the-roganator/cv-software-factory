@@ -623,6 +623,13 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     }
   };
 
+  /** A pin on its line at another commit than the scan's: the same line's, as many times down the file. */
+  const pinAt = async (pin: PinEdit, scanned: string, at: string): Promise<PinEdit> => {
+    const [then = [], now = []] = await Promise.all([linesAt(pin.file, scanned), linesAt(pin.file, at)]);
+    const same = (lines: string[]) => lines.flatMap((line, i) => (line === then[pin.line - 1] ? [i + 1] : []));
+    return { ...pin, line: same(now)[same(then).indexOf(pin.line)] ?? 0 };
+  };
+
   /**
    * Mends a pull request's label, and takes its head as the watch's own, for its queue, where this worker knows none
    * (it has started, or a request failed, since): only where the head is exactly what the guard gives back for the
@@ -637,7 +644,9 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     const { body } = await github.poll(repo, `/repos/${repo}/git/commits/${at}`, WRITTEN);
     const base = body.parents[0]?.sha ?? '';
     try {
-      const made = await pinChanges(repo, { ...asked, base }, { ...source, head: async () => base });
+      const pins = await Promise.all(asked.pins.map((pin) => pinAt(pin, asked.scanned, base)));
+      const there = { ...asked, base, scanned: base, pins };
+      const made = await pinChanges(repo, there, { ...source, head: async () => base });
       const whole = made.map((write) => ({ path: write.path, text: TEXT.decode(write.contents) }));
       if (!(await isOwnCommit(github, source, repo, asked.base, at, whole, base))) return at;
     } catch (error) {

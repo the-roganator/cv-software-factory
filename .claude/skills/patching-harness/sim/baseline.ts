@@ -95,6 +95,26 @@ const TESTS_LEFT_OUT = [
   ':(exclude,glob)apps/console/e2e/snapshots/**',
 ];
 
+/**
+ * The commits between the `main` the baseline was built from and the one the code under test starts from, but for those
+ * that change only what a simulation leaves out: the code under test's diff holds none of them, so a run is of the
+ * product without them. Newest first, each as `git log --oneline` gives it.
+ */
+export const lackedBy = (checkout: string, from: string, base: string): string[] =>
+  git(checkout, ['log', '--oneline', `${from}..${base}`, '--', '.', `:!${LEFT_OUT}`, ...TESTS_LEFT_OUT])
+    .split('\n')
+    .filter(Boolean);
+
+/** Says what the baseline lacks, on standard error, once a process: a run's verdicts are of the product without it. */
+let said = false;
+function sayLacked(commits: string[]) {
+  if (said || !commits.length) return;
+  said = true;
+  process.stderr.write(
+    `The baseline lacks ${commits.length} of main's commits, and so does what this run judges: ${commits.slice(0, 5).join('; ')}${commits.length > 5 ? '; …' : ''}. Build one from the main this checkout starts from (FACTORY_FROM in baseline.env).\n`,
+  );
+}
+
 const git = (cwd: string, args: string[], env: Record<string, string> = {}) =>
   execFileSync('git', args, {
     cwd,
@@ -183,6 +203,8 @@ export function simBaseline(options: BaselineOptions = {}): SimBaseline {
   if ((options.code ?? 'branch') === 'branch') {
     const checkout = options.checkout ?? CHECKOUT;
     const base = options.base ?? git(checkout, ['merge-base', 'HEAD', 'main']).trim();
+    const built = factoryFrom();
+    if (built) sayLacked(lackedBy(checkout, built, base));
     diff = renamedDiff(git(checkout, ['diff', '--binary', base, '--', '.', `:!${LEFT_OUT}`, ...TESTS_LEFT_OUT]));
   }
   const touched = new Set(filesOf(diff));

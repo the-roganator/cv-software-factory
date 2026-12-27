@@ -6,9 +6,9 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { restagedSetUps } from './baseline.ts';
+import { lackedBy, restagedSetUps } from './baseline.ts';
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -68,5 +68,24 @@ describe('the shared set-ups put back on top of the code under test', () => {
     writeFileSync(patch, set?.diff ?? '');
     const applied = git('apply', '--check', patch);
     expect(applied.status, applied.stderr).toBe(0);
+  });
+});
+
+describe('what main has that the built baseline lacks', () => {
+  it('is each commit since that a simulation would run, and none of tests or of the harness alone', () => {
+    const { tree, git } = fixture();
+    const commit = (file: string, subject: string) => {
+      mkdirSync(dirname(join(tree, file)), { recursive: true });
+      writeFileSync(join(tree, file), `${subject}\n`);
+      git('add', '--all');
+      git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', subject);
+      return git('rev-parse', 'HEAD').stdout.trim();
+    };
+    const built = commit('scripts/scan.ts', 'feat: the scan');
+    commit('scripts/scan.ts', 'fix: the scan');
+    commit('scripts/scan.test.ts', 'test: the scan');
+    const main = commit('.claude/skills/patching-harness/sim/run.ts', 'fix: the harness');
+    expect(lackedBy(tree, built, main).map((line) => line.replace(/^\S+ /, ''))).toEqual(['fix: the scan']);
+    expect(lackedBy(tree, main, main)).toEqual([]);
   });
 });

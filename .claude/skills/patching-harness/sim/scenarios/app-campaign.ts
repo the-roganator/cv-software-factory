@@ -69,7 +69,7 @@ export interface AppRunOptions {
   with?: string[];
   /** The run's store, `createDatabase`'s. */
   store: Database;
-  /** The level the run is judged at: Guarded, or Lights-out (33a, 33 and 34; a run told `--lights-out`). */
+  /** The level the run is judged at: Guarded, or Lights-out (`--lights-out` among its flags). */
   level?: Extract<Level, 'guarded' | 'lights-out'>;
   /** The checks' verdicts: green unless a rule says otherwise. */
   checks?: CheckRule[];

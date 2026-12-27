@@ -1,16 +1,15 @@
 /**
- * young.ts's set-up (TESTS.md 35 to 38), made on a world instead of the real day's npm. `young.ts stage` picks a real
- * young release of the day and stages it as a local patch, `99-young.patch`; here the pick is the same functions'
- * (`chosen` and `fixOf`), over the world's npm answers at the simulation's clock, and the patch is written against the
- * harness's built baseline with its own `99-young` left out, for `simBaseline` to stand on in its place.
+ * young.ts's set-up (TESTS.md 35 to 38), made on a world: the pick is `../bin/young.ts`'s (`chosen` and `fixOf`), over
+ * the world's npm answers at the simulation's clock, and its patch, `99-young.patch`, is written against the harness's
+ * built baseline, for `simBaseline` to stand on.
  *
  * So a young release is whatever the world says it is at the clock: one it recorded, or one a scenario published at a
- * chosen time (`world/scenario.ts`'s `npmReleaseAged`), and the tests give a verdict on any day, never reading npm.
- * Two things are the simulation's own. Its checkout installs offline from the Mac's pnpm store, so a pick stands only
- * on a pin the store holds: a scenario names the candidates whose pins it does. And the lockfile's entries are written
- * here, from the world's own record of each release (its integrity), where young.ts has pnpm write them against npm:
- * every candidate is a release with no dependency, no install script and no platform, whose entry is its key, its
- * integrity and its snapshot, which the checkout's frozen install then holds to the manifest.
+ * chosen time (`world/scenario.ts`'s `npmReleaseAged`), and the tests give a verdict on any day, never reading npm. Two
+ * things are the simulation's own. Its checkout installs offline from the Mac's pnpm store, so a pick stands only on a
+ * pin the store holds: a scenario names the candidates whose pins it does. And the lockfile's entries are written here,
+ * from the world's own record of each release (its integrity): every candidate is a release with no dependency, no
+ * install script and no platform, whose entry is its key, its integrity and its snapshot, which the checkout's frozen
+ * install then holds to the manifest.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -36,19 +35,19 @@ import {
 import { npmDocument } from './world/hosts/npm.ts';
 import type { World } from './world/world.ts';
 
-/** What `young.ts stage` is asked for: a release that has not waited (35), an exact young entry (36), a fix (37, 38). */
+/** What a pick is asked for: a release that has not waited (35), an exact young entry (36), a fix (37, 38). */
 export type Form = { side: 'held' } | { side: 'exact' } | { side: 'fix'; rating: Rating };
 
-/** The pick's local patch's name, as young.ts writes it: the set-up `youngStands` looks for in a baseline. */
-export const YOUNG = '99-young';
+/** The pick's patch's name: the set-up `youngStands` looks for in a baseline. */
+const YOUNG = '99-young';
 
-/** The hours a pick must hold, as `young.ts stage`'s default `--run`. */
+/** The hours a pick must hold. */
 const RUN_HOURS = 4;
 
 /**
- * The day's pick on a world, as `young.ts stage` makes it on npm: young.ts's own `chosen` or `fixOf` over each
- * candidate's document as the world's registry serves it at its clock, with young.ts's waits and margin and the
- * baseline's pnpm age. `passed` says why each candidate passed over gave none.
+ * The day's pick on a world: young.ts's `chosen` or `fixOf` over each candidate's document as the world's registry
+ * serves it at its clock, with young.ts's waits and margin and the baseline's pnpm age. `passed` says why each
+ * candidate passed over gave none.
  */
 export function pickOn(
   world: World,
@@ -72,11 +71,11 @@ export function pickOn(
     : chosen(answers, { ...common, side: form.side });
 }
 
-/** A pick in a line, as young.ts says it. */
+/** A pick in a line. */
 export const lineOfPick = (pick: Staged, now: number) =>
   pick.side === 'fix' ? fixLine(pick, now) : pickLine(pick, now);
 
-/** What a set-up pins, each package with the version locked and the manifest's range (young.ts's `pinsOf`). */
+/** What a set-up pins, each package with the version locked and the manifest's range. */
 export const pinsOfPick = (pick: Staged) =>
   (pick.side === 'fix' ? [pick.moves, pick.waits] : [pick]).map((each) => ({
     name: each.package,
@@ -179,10 +178,9 @@ const git = (cwd: string, args: string[]) =>
   });
 
 /**
- * The set-up's patch, `99-young.patch`, as `young.ts stage` writes it: the package as a development dependency of the
- * root manifest at the pick's range, the lockfile at the pin, and for a fix the staged findings in
- * `scripts/staged/advisories.txt`, made against the built baseline with its own `99-young` reverted, which is the tree
- * `simBaseline({ unstaged: ['99-young'] })` applies it to. Each entry's integrity is the world's record of the release.
+ * The set-up's patch, `99-young.patch`: the package as a development dependency of the root manifest at the pick's
+ * range, the lockfile at the pin, and for a fix the staged findings in `scripts/staged/advisories.txt`, made against
+ * the built baseline, which `simBaseline` applies it to. Each entry's integrity is the world's record of the release.
  * It is written in a folder of its own, under `dir`, and its path returned.
  */
 export function youngPatch(pick: Staged, world: World, dir: string, work = join(WORK, 'factory')): string {
@@ -192,13 +190,6 @@ export function youngPatch(pick: Staged, world: World, dir: string, work = join(
     git(tree, ['clone', '--quiet', '--no-checkout', work, '.']);
     const head = git(work, ['rev-parse', 'HEAD']).trim();
     git(tree, ['-c', 'advice.detachedHead=false', 'checkout', '--quiet', '--detach', head]);
-    const own = git(tree, ['log', '--format=%H', '--fixed-strings', `--grep=chore(scratch): staged, ${YOUNG}`, head])
-      .trim()
-      .split('\n')[0];
-    if (own) {
-      git(tree, ['revert', '--no-edit', '--no-commit', own]);
-      git(tree, ['commit', '--quiet', '--no-verify', '-m', `chore(scratch): left out, ${YOUNG}`]);
-    }
     const manifest = join(tree, 'package.json');
     const lockfile = join(tree, 'pnpm-lock.yaml');
     writeFileSync(
@@ -231,7 +222,7 @@ export function youngPatch(pick: Staged, world: World, dir: string, work = join(
       locked = lockedWith(locked, { ...each, integrity });
     }
     writeFileSync(lockfile, locked);
-    // Held to what the scan will read of it, by the scan's own reader, as young.ts holds pnpm's writing.
+    // Held to what the scan will read of it, by the scan's own reader.
     const read = directs(locked);
     for (const each of pins) {
       const found = read.filter((one) => one.name === each.name);

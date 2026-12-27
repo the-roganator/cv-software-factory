@@ -857,9 +857,9 @@ describe('the one line of an entry younger than the wait', () => {
     });
   });
 
-  it('gives no verdict before a routine pull request has merged, and says what to run', () => {
+  it('gives no verdict before a routine pull request has merged', () => {
     expect(lockedVerdict(lockedRead({ merged: [] })).why).toBe(
-      "no routine pull request of the App's has merged since the baseline: `node harness.ts factory --only 15` first",
+      "no routine pull request of the App's has merged since the baseline",
     );
   });
 

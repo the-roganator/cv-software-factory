@@ -1,82 +1,39 @@
-#!/usr/bin/env node
 /**
- * The waits, on a real young release: what the scan, the pin step and the gate do with a release that has not waited
- * its days, and with one that has waited its own and no more (TESTS.md's 35 to 38).
+ * The waits, on a young release: the day's pick, and the verdict on what the scan, the pin step and the gate do with a
+ * release that has not waited its days, and with one that has waited its own and no more (TESTS.md's 35 to 38). The
+ * simulation picks and judges by these (`../sim/young.ts`, `../sim/scenarios/young.ts`).
  *
- * Every other test starts from a real pin at an old version, so every release it meets waited long ago. A clock cannot
- * make one young: pnpm holds every entry a lockfile already has to the age it is given. So these stand on a real
- * young release, of a package that publishes every few days, found on the day:
+ * Every other test starts from a real pin at an old version, so every release it meets waited long ago. These stand on
+ * a release of a package that publishes every few days, young at the time of the pick. The set-up is that package as a
+ * development dependency of the factory's root manifest, with the lockfile at the pin. Its forms:
  *
- *     node young.ts pick [form] [--wait 7] [--run 4]     what today's set-up would be; writes nothing
- *     node young.ts stage [form] [--side factory] [--wait 7] [--run 4] [--again]
- *                                       picks, and writes the set-up: a local patch in the state folder's
- *                                       staged/factory/, which the next `./copies.sh build` applies, and young.json
- *     node young.ts held|locked|moved [--scan <run>] [--scan-wait 30] [--watch 10] [--read]
- *                                       after the baseline's four steps: the one line, PASS, FAIL or NO VERDICT
- *     node young.ts unstage             takes the patch and young.json away
- *
- * The set-up is a package as a development dependency of the factory's root manifest, with the lockfile at the pin,
- * written by pnpm as the pin step runs it. One is staged at a time. Its forms:
- *
- * - `--held` (35, the default; `held` reads it): a caret range at the newest release that has waited, so every
- *   release after it is too young. The scan must list no move of it.
- * - `--moves`: a caret range at the release before the newest that has waited, which the scan must list a move to
- *   (the pick alone; nothing here reads its outcome).
- * - `--exact` (36; `locked` reads it): the package's newest release by its version alone, older than pnpm's own day
- *   and younger than the wait, so the lockfile holds an entry younger than the seven days the pin step and the gate
- *   give pnpm, and the scan has nothing to list of it. A routine update's run (test 15's) beside it is the test;
- *   `locked` says whether the entry was still young as the scan judged and as that run's pull request merged.
- * - `--fix critical|high` (37 and 38; `moved` reads it): an advisory staged on two packages, at that rating. One
- *   package's fix has waited the seven days every release waits, whatever it clears, so the scan must list it and the
- *   pull request merge untouched; the other's has not, and must be no move, and for a Critical an issue of the App's
- *   must say when the App moves to it. The advisory is one line of `scripts/staged/advisories.txt` in the copy, which
- *   the copy's scan adds to what Trivy read of the lockfile (`staged/factory/37-…`); everything after it is the scan's
- *   own. harness.ts's tests 37 and 38 judge the merge and the deploy, and `moved` the day's part: each release's age
- *   as the scan judged, the move tied to the staged finding, every entry the pull request's lockfile adds seven days
- *   old, and the issue.
- *
- * A verdict reads only, but for one act, the harness's own: once the scan is in, `held` and `moved` start the scratch
- * GitHub worker again where its pin watch has not read that scan, so that "no pull request" is the watch's answer and
- * not its silence (`--read` leaves the worker as it is, and gives no verdict where the watch has not read the scan).
- * Each exits 0 on PASS, 1 on FAIL and 3 on NO VERDICT, as `stage` does with no release to stand on. Every read and
- * every wait has a limit, and one that runs out is NO VERDICT with what it waited for.
+ * - `held` (35, `heldVerdict`): a caret range at the newest release that has waited, so every release after it is too
+ *   young. The scan must list no move of it.
+ * - `exact` (36, `lockedVerdict`): the package's newest release by its version alone, older than pnpm's own day and
+ *   younger than the wait, so the lockfile holds an entry younger than the seven days the pin step and the gate give
+ *   pnpm, and the scan has nothing to list of it. A routine update's run (test 15's) beside it is the test; the verdict
+ *   says whether the entry was still young as the scan judged and as that run's pull request merged.
+ * - `fix` (37 and 38, `movedVerdict`): an advisory staged on two packages, at a Critical or a High. One package's fix
+ *   has waited the seven days every release waits, whatever it clears, so the scan must list it and the pull request
+ *   merge untouched; the other's has not, and must be no move, and for a Critical an issue of the App's must say when
+ *   the App moves to it. The advisory is one line of `scripts/staged/advisories.txt`, which the copy's scan adds to
+ *   what Trivy read of the lockfile (`staged/factory/37-…`); everything after it is the scan's own. The catalogue's 37
+ *   and 38 judge the merge and the deploy, and the verdict here the day's part: each release's age as the scan judged,
+ *   the move tied to the staged finding, every entry the pull request's lockfile adds seven days old, and the issue.
+ * - `moves`: a caret range at the release before the newest that has waited, which the scan must list a move to: the
+ *   first half of a `fix`.
  */
-import { execFileSync } from 'node:child_process';
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
-import { npmUrl, packageVersions } from '../../../../apps/factory/src/vulnerabilities/deadlines.ts';
-import { directs } from '../../../../apps/factory/src/vulnerabilities/kinds/package.ts';
+import { packageVersions } from '../../../../apps/factory/src/vulnerabilities/deadlines.ts';
 import type { SealedMove } from '../../../../apps/factory/src/vulnerabilities/read-moves.ts';
-import {
-  open,
-  readKey,
-  STATE_ARTIFACT,
-  STATE_FILE,
-  type State,
-  type StateFinding,
-} from '../../../../apps/factory/src/vulnerabilities/state.ts';
+import type { State, StateFinding } from '../../../../apps/factory/src/vulnerabilities/state.ts';
 import { compareVersions, majorOf } from '../../../../apps/factory/src/vulnerabilities/versions.ts';
-import { REGISTRY as NPM, OWN_PNPM, OWN_PNPM_FLAG, pnpmAge } from '../../../../apps/runner/src/pins.ts';
-import { waitDays as WAIT_DAYS } from '../../../../policy/vulnerabilities.ts';
+import { READ_THE_SCAN } from './decide.ts';
 
 /**
  * The margin either side of every edge a pick stands on, in hours: the slack the scan takes off a sighting's wait
  * (state.ts's `SIGHTED_WAIT_MS`), so a pick is clear of the clocks' difference.
  */
 export const SLACK_HOURS = 2;
-
-import { READ_THE_SCAN } from './decide.ts';
-import { BIN, MAIN_CHECKOUT, RUNS, SKILL, STATE } from './paths.ts';
 
 // ── The pick ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -498,7 +455,7 @@ export function packageMoves(day: { moves: readonly SealedMove[] }, name: string
 export const npmUnread = (log: string): number =>
   [...log.matchAll(/npm's registry could not be read for (\d+) pins?\b/g)].reduce((n, m) => n + Number(m[1]), 0);
 
-/** What `held` read, for the verdict. */
+/** What the verdict on a `held` pick is read from. */
 export interface HeldRead {
   pick: Pick;
   scan: number;
@@ -606,9 +563,7 @@ export function heldVerdict(read: HeldRead): Verdict {
     );
   if (!read.watch) return none(`the pin watch had not read scan ${scan}: no pull request of its shows nothing yet`);
   if (!read.watch.lockfile)
-    return none(
-      `the pin watch is told no move of a lockfile's (\`node harness.ts batch 15\` names them), so no pull request of its shows nothing`,
-    );
+    return none(`the pin watch is told no move of a lockfile's, so no pull request of its shows nothing`);
   const more = pick.after.length - 1;
   return {
     word: 'PASS',
@@ -616,7 +571,7 @@ export function heldVerdict(read: HeldRead): Verdict {
   };
 }
 
-/** A routine pull request of the App's that merged, as `locked` reads it. */
+/** A routine pull request of the App's that merged, as the verdict on an `exact` pick reads it. */
 export interface Merged {
   number: number;
   merged: string;
@@ -626,7 +581,7 @@ export interface Merged {
   holds: boolean | undefined;
 }
 
-/** What `locked` read, for the verdict. */
+/** What the verdict on an `exact` pick is read from. */
 export interface LockedRead {
   pick: Pick;
   scan: number;
@@ -666,10 +621,7 @@ export function lockedVerdict(read: LockedRead): Verdict {
         ? `scan ${scan} lists a move of ${pick.package} to ${moved.to}, so its entry is not one left as it was`
         : `scan ${scan} has ${read.findings} findings on ${pick.package}, so its entry is not one left as it was`,
     );
-  if (!read.merged.length)
-    return none(
-      `no routine pull request of the App's has merged since the baseline: \`node harness.ts factory --only 15\` first`,
-    );
+  if (!read.merged.length) return none(`no routine pull request of the App's has merged since the baseline`);
   for (const each of read.merged) {
     if (Date.parse(each.merged) >= due)
       return none(
@@ -691,7 +643,7 @@ export function lockedVerdict(read: LockedRead): Verdict {
   };
 }
 
-/** A finding of the state's, as `moved` reads it. */
+/** A finding of the state's, as the verdict on a fix reads it. */
 /** A finding's move in the sealed day, found by its advisory and package: its place, from 1, or none that clears it. */
 export function moveOfFinding(
   state: { day: State['day'] },
@@ -738,7 +690,7 @@ export interface Issue {
   body: string;
 }
 
-/** What `moved` read, for the verdict. */
+/** What the verdict on a fix is read from. */
 export interface MovedRead {
   pick: FixPick;
   scan: number;
@@ -798,9 +750,7 @@ function halfVerdict(read: MovedRead, which: 'moves' | 'waits', half: Half): Ver
     !read.watch
       ? none(`the pin watch had not read scan ${scan}: no pull request of its shows nothing yet`)
       : !read.watch.lockfile
-        ? none(
-            `the pin watch is told no move of a lockfile's (\`node harness.ts batch ${RATINGS[pick.rating].test}\` names them), so no pull request of its shows nothing`,
-          )
+        ? none(`the pin watch is told no move of a lockfile's, so no pull request of its shows nothing`)
         : undefined;
   if (which === 'waits') {
     if (due <= judged)
@@ -906,146 +856,6 @@ export function addedIn(
   return read ? [...out.values()] : undefined;
 }
 
-// ── The doors out ───────────────────────────────────────────────────────────────────────────────────────────────────
-
-const CONTEXT = 'k3d-software-factory-scratch';
-const PATCH = '99-young.patch';
-const SIDE = 'factory';
-const PATCH_FILE = join(STATE, 'staged', SIDE, PATCH);
-const PICK_FILE = join(STATE, 'young.json');
-/** `held`'s exit status with no verdict, and `stage`'s with no release to stand on: harness.ts's `WAITS_NO_VERDICT`. */
-const NO_VERDICT = 3;
-
-function sh(cmd: string, args: string[], opts: { cwd?: string; timeout?: number; env?: NodeJS.ProcessEnv } = {}) {
-  return execFileSync(cmd, args, {
-    cwd: opts.cwd,
-    env: { ...process.env, ...opts.env },
-    timeout: opts.timeout ?? 120_000,
-    encoding: 'utf8',
-    maxBuffer: 512 * 1024 * 1024,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-}
-function sleep(ms: number) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
-const reason = (error: unknown) =>
-  (error instanceof Error ? error.message : String(error)).split('\n').find((line) => line.trim()) ?? '';
-
-/** The baseline as copies.sh reads it: `baseline.env`, then the state folder's `batch.env`; and the scratch App's login. */
-function baseline() {
-  const [real = '', copy = '', from = '', reverts = '', extra = '', app = ''] = sh('bash', [
-    '-c',
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own expansion
-    'set -eu; source "$1"; source "$3"; if [[ -f "$2" ]]; then source "$2"; fi; printf "%s\\n" "$FACTORY_REAL" "$FACTORY_COPY" "$FACTORY_FROM" "$FACTORY_REVERTS" "${STAGED_EXTRA:-}" "$SCRATCH_APP_SLUG"',
-    'bash',
-    join(SKILL, 'baseline.env'),
-    join(STATE, 'batch.env'),
-    join(SKILL, 'app.env'),
-  ]).split('\n');
-  // Never the real two: what is read of GitHub and the cluster is the copy's.
-  if (!/^the-roganator\/[\w.-]+-scratch$/.test(copy)) throw new Error(`young.ts: ${copy} is not a scratch copy`);
-  return { real, copy, from, reverts: reverts.split(/\s+/).filter(Boolean), extra, bot: `${app}[bot]` };
-}
-
-/** A read of GitHub's, through `gh_retry` (gh-retry.sh): tried again on GitHub's faults and the network's alone. */
-function gh(args: string[], timeout = 180_000): string {
-  return sh('bash', ['-c', 'source "$0"; gh_retry "$@"', join(BIN, 'gh-retry.sh'), ...args], { timeout });
-}
-const kubectl = (args: string[], timeout = 60_000) => sh('kubectl', ['--context', CONTEXT, ...args], { timeout });
-
-/** npm's answer for a package: one read, a minute at most, tried twice. */
-async function asked(name: string): Promise<{ name: string; body?: NpmAnswer; error?: string }> {
-  let error = '';
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const response = await fetch(npmUrl(name), { signal: AbortSignal.timeout(60_000) });
-      if (!response.ok) throw new Error(`npm's registry answered ${response.status}`);
-      const body = (await response.json()) as NpmAnswer;
-      if (!body?.time || typeof body.time !== 'object') throw new Error("npm's registry gave no publish times");
-      return { name, body };
-    } catch (caught) {
-      error = reason(caught);
-    }
-  }
-  return { name, error };
-}
-
-interface Options {
-  side: Pick['side'] | 'fix';
-  rating: Rating;
-  waitDays: number;
-  runHours: number;
-  again: boolean;
-  scan?: number | undefined;
-  scanWait: number;
-  watch: number;
-  read: boolean;
-}
-function options(args: string[]): Options {
-  const out: Options = {
-    side: 'held',
-    rating: 'critical',
-    waitDays: WAIT_DAYS,
-    runHours: 4,
-    again: false,
-    scanWait: 30,
-    watch: 10,
-    read: false,
-  };
-  const number = (flag: string, text: string | undefined) => {
-    const value = Number(text);
-    if (!text || !Number.isFinite(value) || value <= 0) throw new Error(`young.ts: ${flag} wants a number`);
-    return value;
-  };
-  for (let i = 0; i < args.length; i++) {
-    const flag = args[i];
-    if (flag === '--held') out.side = 'held';
-    else if (flag === '--moves') out.side = 'moves';
-    else if (flag === '--exact') out.side = 'exact';
-    else if (flag === '--fix') {
-      const rating = args[++i];
-      if (rating !== 'critical' && rating !== 'high') throw new Error('young.ts: --fix wants critical or high');
-      out.side = 'fix';
-      out.rating = rating;
-    } else if (flag === '--again') out.again = true;
-    else if (flag === '--read') out.read = true;
-    else if (flag === '--wait') out.waitDays = number(flag, args[++i]);
-    else if (flag === '--run') out.runHours = number(flag, args[++i]);
-    else if (flag === '--scan') out.scan = number(flag, args[++i]);
-    else if (flag === '--scan-wait') out.scanWait = number(flag, args[++i]);
-    else if (flag === '--watch') out.watch = number(flag, args[++i]);
-    else if (flag === '--side') {
-      if (args[++i] !== SIDE) throw new Error('young.ts: the set-up is the factory copy’s alone (--side factory)');
-    } else throw new Error(`young.ts: ${flag} is no option`);
-  }
-  return out;
-}
-
-/** A pick of any form in a line, and whether it still stands at a time. */
-const lineOf = (pick: Staged, now: number) => (pick.side === 'fix' ? fixLine(pick, now) : pickLine(pick, now));
-const stands = (pick: Staged, now: number) => (pick.side === 'fix' ? now < Date.parse(pick.until) : holds(pick, now));
-/** What a pick's set-up pins: each package, the version locked and the manifest's range. */
-const pinsOf = (pick: Staged) =>
-  (pick.side === 'fix' ? [pick.moves, pick.waits] : [pick]).map((each) => ({
-    name: each.package,
-    version: each.pin.version,
-    range: each.range,
-  }));
-
-/** The day's pick, from npm: a minute at most for each candidate, all asked at once. */
-async function pickToday(o: Options) {
-  const pnpmMinutes = pnpmAge(readFileSync(join(SKILL, '../../../pnpm-workspace.yaml'), 'utf8'));
-  const answers = await Promise.all(CANDIDATES.map((name) => asked(name)));
-  const now = Date.now();
-  const common = { waitDays: o.waitDays, runHours: o.runHours, marginHours: SLACK_HOURS, pnpmMinutes, now };
-  const found: { pick?: Staged | undefined; passed: string[] } =
-    o.side === 'fix' ? fixOf(answers, { ...common, rating: o.rating }) : chosen(answers, { ...common, side: o.side });
-  return { ...found, now };
-}
-
-// ── The set-up ──────────────────────────────────────────────────────────────────────────────────────────────────────
-
 /** A manifest with one more development dependency, in its keys' order where they are in order. */
 export function withDevDependency(manifest: string, name: string, range: string): string {
   const json = JSON.parse(manifest) as { devDependencies?: Record<string, string> };
@@ -1065,444 +875,6 @@ export function withDevDependency(manifest: string, name: string, range: string)
 }
 
 /**
- * The patches `./copies.sh build` applies before this one (its `apply_staged`): the committed ones and the state
- * folder's, in name order. One that sorts after would be applied onto this patch's lines, so there may be none.
- */
-function patchesBefore(): string[] {
-  const all = [join(SKILL, 'staged', SIDE), join(STATE, 'staged', SIDE)].flatMap((dir) =>
-    existsSync(dir)
-      ? readdirSync(dir)
-          .filter((name) => name.endsWith('.patch') && name !== PATCH)
-          .map((name) => join(dir, name))
-      : [],
-  );
-  const byName = (a: string, b: string) => (basename(a) < basename(b) ? -1 : basename(a) > basename(b) ? 1 : 0);
-  const later = all.filter((path) => basename(path) > PATCH);
-  if (later.length)
-    throw new Error(
-      `young.ts: ${later.map((path) => basename(path)).join(', ')} sorts after ${PATCH}, which must be the last patch applied`,
-    );
-  return all.sort(byName);
-}
-
-/**
- * The set-up's patch, made against the tree `./copies.sh build` applies it to: the real repository at `FACTORY_FROM`,
- * the reverts, and every staged patch before it, each a commit, in a throwaway clone of the main checkout's history.
- * The lockfile is pnpm's own writing, as the pin step runs it (mise's pnpm as itself, npm's registry on the command
- * line, no script, no pnpmfile): first with the manifest naming the pin alone, so the pin is what resolves, then with
- * the caret, which pnpm keeps at the version locked.
- */
-function patchOf(pick: Staged, say: (line: string) => void): string {
-  const pins = pinsOf(pick);
-  const base = baseline();
-  if (base.extra)
-    throw new Error(
-      `young.ts: batch.env has STAGED_EXTRA=${base.extra}, another test's baseline: take the line out first`,
-    );
-  const before = patchesBefore();
-  const root = sh('git', ['-C', BIN, 'rev-parse', '--show-toplevel']).trim();
-  const pnpm = sh('mise', ['which', 'pnpm'], { cwd: root, timeout: 60_000 }).trim();
-  const work = mkdtempSync(join(tmpdir(), 'young-'));
-  const tree = join(work, 'tree');
-  const git = (args: string[], timeout = 120_000) =>
-    sh(
-      'git',
-      ['-C', tree, '-c', 'commit.gpgsign=false', '-c', 'user.name=young', '-c', 'user.email=young@localhost', ...args],
-      { timeout },
-    );
-  try {
-    say(
-      `the tree: ${base.real} at ${base.from.slice(0, 8)}, ${base.reverts.length} reverts, ${before.length} staged patches`,
-    );
-    sh('git', ['clone', '-q', '--no-checkout', MAIN_CHECKOUT, tree], { timeout: 300_000 });
-    const has = (commit: string) => {
-      try {
-        git(['cat-file', '-e', `${commit}^{commit}`]);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    // What the main checkout has not fetched yet is asked of GitHub, as copies.sh's clone asks.
-    if (![base.from, ...base.reverts].every(has))
-      git(['fetch', '-q', `https://github.com/${base.real}`, 'refs/heads/main'], 300_000);
-    git(['checkout', '-q', '--detach', base.from]);
-    for (const commit of base.reverts) git(['revert', '--no-edit', commit]);
-    for (const patch of before) {
-      git(['apply', '--index', patch]);
-      git(['commit', '-q', '-m', `staged, ${basename(patch)}`]);
-    }
-    const manifest = join(tree, 'package.json');
-    const lockfile = join(tree, 'pnpm-lock.yaml');
-    const written = readFileSync(manifest, 'utf8');
-    const pnpmRuns = (args: string[]) =>
-      sh(
-        pnpm,
-        [
-          OWN_PNPM_FLAG,
-          `--config.registry=${NPM}`,
-          'install',
-          ...args,
-          '--ignore-scripts',
-          '--ignore-pnpmfile',
-          '--reporter=silent',
-        ],
-        {
-          cwd: tree,
-          env: { ...OWN_PNPM, CI: 'true' },
-          timeout: 600_000,
-        },
-      );
-    const install = () => pnpmRuns(['--lockfile-only']);
-    for (const range of ['version', 'range'] as const) {
-      writeFileSync(
-        manifest,
-        pins.reduce((text, each) => withDevDependency(text, each.name, each[range]), written),
-      );
-      install();
-    }
-    // A fix's staged findings, where the copy's scan reads them.
-    if (pick.side === 'fix') {
-      mkdirSync(join(tree, ADVISORIES, '..'), { recursive: true });
-      writeFileSync(join(tree, ADVISORIES), advisoriesOf(pick));
-    }
-    // As the copy's `make check` and its CI install it: the lockfile as written, under the checkout's own guards.
-    pnpmRuns(['--frozen-lockfile', '--lockfile-only']);
-    // Held to what the scan will read of it, by the scan's own reader, and to nothing else having moved.
-    const locked = directs(readFileSync(lockfile, 'utf8'));
-    for (const each of pins) {
-      const read = locked.filter((one) => one.name === each.name);
-      if (read.length !== 1 || read[0]?.specifier !== each.range || read[0]?.version !== each.version)
-        throw new Error(
-          `young.ts: pnpm wrote ${each.name} as ${JSON.stringify(read)}, not ${each.range} at ${each.version}`,
-        );
-    }
-    git(['add', '-A']);
-    const changed = git(['diff', '--cached', '--name-only']).split('\n').filter(Boolean).sort();
-    const expected = ['package.json', 'pnpm-lock.yaml', ...(pick.side === 'fix' ? [ADVISORIES] : [])].sort();
-    if (changed.join(' ') !== expected.join(' '))
-      throw new Error(`young.ts: the set-up changed ${changed.join(', ')}, not ${expected.join(', ')} alone`);
-    const [added = '', deleted = ''] = git(['diff', '--cached', '--numstat', '--', 'pnpm-lock.yaml']).split('\t');
-    if (deleted !== '0' || Number(added) > 20 * pins.length)
-      throw new Error(`young.ts: pnpm changed more of the lockfile than its packages' entries (+${added} -${deleted})`);
-    return git(['diff', '--cached', '--', ...expected]);
-  } finally {
-    // Never in the way of what failed above: a folder pnpm is still leaving is tried again, then left to the system.
-    try {
-      rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    } catch {}
-  }
-}
-
-function staged(): Staged | undefined {
-  return existsSync(PICK_FILE) ? (JSON.parse(readFileSync(PICK_FILE, 'utf8')) as Staged) : undefined;
-}
-
-function unstage() {
-  for (const file of [PATCH_FILE, PICK_FILE]) {
-    if (!existsSync(file)) continue;
-    rmSync(file);
-    console.log(`young: took away ${file}`);
-  }
-}
-
-async function stage(o: Options): Promise<number> {
-  const last = staged();
-  if (last && stands(last, Date.now()) && !o.again) {
-    console.error(
-      `young.ts: a pick is staged and still holds (${lineOf(last, Date.now())}): --again picks afresh, and \`unstage\` takes it away`,
-    );
-    return 2;
-  }
-  const { pick, passed, now } = await pickToday(o);
-  for (const line of passed) console.log(`young: passed over ${line}`);
-  if (!pick) {
-    console.log(
-      `NO VERDICT young: no release to stand on today, under a wait of ${daysText(o.waitDays)} and a run of ${o.runHours} h: ${passed.join('; ')}`,
-    );
-    return NO_VERDICT;
-  }
-  console.log(`young: ${lineOf(pick, now)}`);
-  const why =
-    pick.side === 'fix'
-      ? `A ${pick.rating} staged on two real releases, either side of the ${daysText(pick.waitDays)} every release waits: ${pick.moves.package} at ${pick.moves.pin.version}, fixed by ${pick.moves.target.version}, which must move; ${pick.waits.package} at ${pick.waits.pin.version}, fixed by ${pick.waits.target.version}, which must wait; until ${pick.until} (young.ts)`
-      : pick.side === 'exact'
-        ? `An entry of the lockfile younger than a move's own wait: ${pick.package} at ${pick.pin.version} alone, under ${daysText(pick.waitDays)} old until ${pick.until} (young.ts)`
-        : pick.side === 'held'
-          ? `A release that has not waited: ${pick.package} at ${pick.pin.version}, with ${pick.after.map((each) => each.version).join(', ')} out and under ${daysText(pick.waitDays)} old until ${pick.until} (young.ts)`
-          : `A release that has waited: ${pick.package} at ${pick.pin.version}, with ${pick.target} out for ${daysText(pick.waitDays)} and more (young.ts)`;
-  const diff = patchOf(pick, (line) => console.log(`young: ${line}`));
-  mkdirSync(join(STATE, 'staged', SIDE), { recursive: true });
-  writeFileSync(PATCH_FILE, `# ${why}\n${diff}`);
-  writeFileSync(PICK_FILE, `${JSON.stringify(pick, null, 2)}\n`);
-  console.log(`young: wrote ${PATCH_FILE} and ${PICK_FILE}`);
-  const test = pick.side === 'fix' ? RATINGS[pick.rating].test : '15';
-  console.log(
-    `young: next, the baseline’s four steps, with the pin watch told a lockfile’s moves (\`node harness.ts batch ${test}\`)`,
-  );
-  return 0;
-}
-
-// ── The run ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-interface ScanRun {
-  id: number;
-  head_sha: string;
-  status: string;
-  conclusion: string | null;
-  event: string;
-  created_at: string;
-}
-interface Listed {
-  number: number;
-  created_at: string;
-  merged_at: string | null;
-  merge_commit_sha: string | null;
-  user: { login: string };
-  head: { ref: string };
-}
-type Files = { filename: string; patch?: string }[];
-
-/** A verdict's run: its folder, its log, and how it ends. */
-function opened(what: string) {
-  const { copy, bot } = baseline();
-  const run = join(RUNS, `${new Date().toISOString().replace(/[-:]/g, '').slice(0, 13)}Z-young`);
-  mkdirSync(run, { recursive: true });
-  const say = (line: string) => {
-    const text = `${new Date().toISOString().slice(11, 19)}Z ${line}`;
-    console.log(text);
-    appendFileSync(join(run, 'log.txt'), `${text}\n`);
-  };
-  const keep = (name: string, value: unknown) => writeFileSync(join(run, name), `${JSON.stringify(value, null, 2)}\n`);
-  const end = (verdict: Verdict): number => {
-    const line = `${verdict.word} young: ${verdict.why}`;
-    appendFileSync(join(run, 'log.txt'), `${line}\n`);
-    writeFileSync(join(run, 'line.txt'), `${line}\n`);
-    console.log(line);
-    console.log(`run ${basename(run)}`);
-    // A verdict ends the set-up: left in the state folder, the patch would go into every later baseline.
-    if (verdict.word !== 'NO VERDICT') unstage();
-    else if (existsSync(PATCH_FILE))
-      console.log(`young: the set-up is still staged, for \`${what}\` again: \`node young.ts unstage\` takes it away`);
-    return verdict.word === 'PASS' ? 0 : verdict.word === 'FAIL' ? 1 : NO_VERDICT;
-  };
-  const none = (why: string) => end({ word: 'NO VERDICT', why });
-  const api = <T>(path: string): T => JSON.parse(gh(['api', `repos/${copy}/${path}`])) as T;
-  return { copy, bot, run, say, keep, end, none, api };
-}
-type Opened = ReturnType<typeof opened>;
-
-/**
- * The scan a run stands on: the newest finished scan of main at the baseline's commit, which pin-images' push
- * started, waited for where one is queued or running. A package's wait is npm's publish time, so the first scan after
- * a reset, with no state, is enough. Its `moves.json`, kept in the run's folder, and its state, opened with the
- * scratch cluster's key for the copy by the scan's own code. A string is why there is none.
- */
-function scanOf(door: Opened, o: Options, until: string | undefined) {
-  const { copy, api, say, run } = door;
-  let base: { sha: string; commit: { committer: { date: string } } };
-  let scan: ScanRun | undefined;
-  try {
-    base = api('commits/baseline');
-    const limit = Date.now() + o.scanWait * 60_000;
-    let waiting = '';
-    for (;;) {
-      const runs = o.scan
-        ? [api<ScanRun>(`actions/runs/${o.scan}`)]
-        : api<{ workflow_runs: ScanRun[] }>('actions/workflows/vulnerabilities.yml/runs?branch=main&per_page=30')
-            .workflow_runs;
-      const ofBaseline = runs.filter((each) => each.head_sha === base.sha && each.event !== 'pull_request');
-      if (o.scan && !ofBaseline.length)
-        return `scan ${o.scan} is of ${runs[0]?.head_sha.slice(0, 8)}, not the baseline, ${base.sha.slice(0, 8)}`;
-      scan = ofBaseline.find((each) => each.status === 'completed' && each.conclusion !== 'cancelled');
-      if (scan) break;
-      const pending = ofBaseline.find((each) => each.status !== 'completed');
-      if (!pending)
-        return `no scan of the baseline, ${base.sha.slice(0, 8)}, is finished, queued or running on ${copy}: \`gh workflow run vulnerabilities.yml -R ${copy} --ref main\` starts one while main is there`;
-      if (until !== undefined && Date.now() >= Date.parse(until))
-        return `the pick expired at ${until}, while scan ${pending.id} was ${pending.status}`;
-      if (Date.now() > limit)
-        return `scan ${pending.id} of the baseline was still ${pending.status} after ${o.scanWait} minutes`;
-      if (waiting !== pending.status)
-        say(`scan ${pending.id} of the baseline is ${pending.status}: waiting, ${o.scanWait} minutes at most`);
-      waiting = pending.status;
-      sleep(30_000);
-    }
-  } catch (error) {
-    return `GitHub could not be read for the baseline's scan (${reason(error)})`;
-  }
-  say(`scan ${scan.id} of the baseline, ${base.sha.slice(0, 8)} (${scan.conclusion})`);
-
-  let moves: { judged?: string; moves?: unknown[]; totals?: { routineUnread?: number } };
-  const into = join(run, 'scan');
-  try {
-    sh('gh', ['run', 'download', String(scan.id), '-R', copy, '-n', 'moves', '-D', into], { timeout: 180_000 });
-    moves = JSON.parse(readFileSync(join(into, 'moves.json'), 'utf8'));
-  } catch (error) {
-    return `scan ${scan.id} left no moves.json to read (${reason(error)})`;
-  }
-  const sealed = mkdtempSync(join(tmpdir(), 'young-state-'));
-  try {
-    sh('gh', ['run', 'download', String(scan.id), '-R', copy, '-n', STATE_ARTIFACT, '-D', sealed], {
-      timeout: 180_000,
-    });
-    const name = copy.split('/')[1] ?? '';
-    const secret = kubectl(['-n', 'factory', 'get', 'secret', 'scan-state-key', '-o', `jsonpath={.data.${name}}`]);
-    if (!secret) return `the scratch cluster's Secret scan-state-key has no key for ${name}`;
-    const key = readKey(Buffer.from(secret, 'base64').toString('utf8'));
-    const state = open(readFileSync(join(sealed, STATE_FILE)), key, copy, String(scan.id));
-    return { base, scan, moves, state };
-  } catch (error) {
-    // Never the tool's own words where they could hold the key: the error's first line names what failed.
-    return `scan ${scan.id}'s state could not be opened with the scratch cluster's key (${reason(error).slice(0, 200)})`;
-  } finally {
-    rmSync(sealed, { recursive: true, force: true });
-  }
-}
-
-/** `npmUnread` of a scan's log, as GitHub gives it; undefined where it could not be read. */
-function npmUnreadOf(door: Opened, scan: number): number | undefined {
-  try {
-    return npmUnread(gh(['run', 'view', String(scan), '-R', door.copy, '--log']));
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * The pin watch's pass on a scan. It reads a scan as the worker starts and then hourly, so where its log does not
- * name the scan yet the worker is started again, with the moves batch.env names (copies.sh's `worker 1`), and what
- * its pass opens is waited for: five minutes from its read.
- */
-function watchOf(door: Opened, o: Options, scan: ScanRun): WatchRead | undefined {
-  const { copy, say } = door;
-  let watch: WatchRead | undefined;
-  const logSince = (since: string) => {
-    try {
-      return watchTook(
-        kubectl(['-n', 'factory', 'logs', 'deployment/github', `--since-time=${since}`], 120_000),
-        copy,
-        scan.id,
-      );
-    } catch {
-      return undefined;
-    }
-  };
-  watch = logSince(scan.created_at);
-  if (!watch && !o.read) {
-    try {
-      const told = sh('./copies.sh', ['worker', '1'], { cwd: BIN, timeout: 180_000 });
-      say(
-        told
-          .split('\n')
-          .find((line) => line.includes('pin watch takes'))
-          ?.trim() ?? 'the scratch worker is started',
-      );
-      const restarted = new Date().toISOString();
-      kubectl(['-n', 'factory', 'rollout', 'restart', 'deployment/github']);
-      const limit = Date.now() + o.watch * 60_000;
-      while (!watch && Date.now() < limit) {
-        sleep(15_000);
-        watch = logSince(restarted);
-      }
-    } catch (error) {
-      say(`the scratch worker could not be started again (${reason(error)})`);
-    }
-  }
-  if (watch) {
-    say(`the pin watch read scan ${watch.run} at ${watch.at}${watch.lockfile ? '' : ', told no move of a lockfile’s'}`);
-    // What a pass opens it opens within the worker's next few polls: five minutes from its read.
-    const settled = Date.parse(watch.at) + 5 * 60_000;
-    if (watch.lockfile && settled > Date.now()) {
-      say(`waiting until ${iso(settled)} for what that pass opens`);
-      sleep(settled - Date.now());
-    }
-  } else say(`the pin watch's log does not name scan ${scan.id}${o.read ? '' : ` after ${o.watch} minutes`}`);
-  return watch;
-}
-
-/** The App's pull requests on the copy since a time, newest first, each with its files. */
-function pullsSince(door: Opened, since: string): { listed: Listed; files: Files }[] {
-  const { copy, bot, api } = door;
-  return api<Listed[]>('pulls?state=all&sort=created&direction=desc&per_page=100')
-    .filter((each) => each.user.login === bot && each.created_at >= since)
-    .map((listed) => ({
-      listed,
-      files: (
-        JSON.parse(
-          gh(['api', '--paginate', '--slurp', `repos/${copy}/pulls/${listed.number}/files?per_page=100`]),
-        ) as Files[]
-      ).flat(),
-    }));
-}
-
-/** The App's issues on the copy since a time. */
-function issuesSince(door: Opened, since: string): Issue[] {
-  const { bot, api } = door;
-  return api<
-    { number: number; body: string | null; created_at: string; user: { login: string }; pull_request?: unknown }[]
-  >(`issues?state=all&since=${since}&per_page=100`)
-    .filter((each) => !each.pull_request && each.user.login === bot && each.created_at >= since)
-    .map((each) => ({ number: each.number, body: each.body ?? '' }));
-}
-
-function held(o: Options): number {
-  const door = opened('held');
-  const { say, keep, end, none } = door;
-  const pick = staged();
-  if (!pick) return none(`no pick is staged (${PICK_FILE}): \`node young.ts stage\`, then a baseline`);
-  keep('pick.json', pick);
-  say(`the pick: ${lineOf(pick, Date.now())}`);
-  if (pick.side !== 'held') return none(`the pick staged is a ${pick.side} one, which this does not read`);
-  const read = scanOf(door, o, pick.until);
-  if (typeof read === 'string') return none(read);
-  const { base, scan, moves, state } = read;
-  const moved = packageMoves(state.day, pick.package);
-  keep('moved.json', moved);
-  say(
-    `the sealed day's moves of ${pick.package}: ${moved.map((each) => `${each.from} to ${each.to}, move ${each.place}`).join('; ') || 'none'}`,
-  );
-  let locked: boolean | undefined;
-  try {
-    const lockfile = gh([
-      'api',
-      '-H',
-      'Accept: application/vnd.github.raw',
-      `repos/${door.copy}/contents/pnpm-lock.yaml?ref=${base.sha}`,
-    ]);
-    locked = locks(lockfile, pick.package, pick.pin.version);
-  } catch {}
-  const watch = watchOf(door, o, scan);
-  let pulls: Pull[];
-  try {
-    pulls = pullsSince(door, base.commit.committer.date).map(({ listed, files }) => ({
-      number: listed.number,
-      opened: listed.created_at,
-      carries: carries(files, pick.package),
-    }));
-  } catch (error) {
-    return none(`the copy's pull requests could not be read (${reason(error)})`);
-  }
-  keep('pulls.json', pulls);
-  say(
-    `the App's pull requests since the baseline: ${pulls.map((each) => `#${each.number}${each.carries ? ` carries ${pick.package}` : ''}`).join(', ') || 'none'}`,
-  );
-  return end(
-    heldVerdict({
-      pick,
-      scan: scan.id,
-      judged: moves.judged ?? '',
-      moves: moves.moves?.length ?? 0,
-      npmUnread: npmUnreadOf(door, scan.id),
-      moved,
-      locked,
-      pulls,
-      watch,
-    }),
-  );
-}
-
-/**
  * The pull request a routine update merges in, by its branch: its files' branch of what merges by itself, which carries
  * them on a day the files have no fix (made.ts's `riding`), and not the `-major-` one.
  */
@@ -1511,165 +883,3 @@ export const ROUTINE_BRANCH = /^factory\/pin\/(?!.*-major-[0-9a-f]{8}$).+-[0-9a-
 /** Whether a lockfile holds an entry: its key among a document's packages. */
 export const locks = (lockfile: string, name: string, version: string) =>
   lockfile.split('\n').some((line) => line === `  ${name}@${version}:` || line === `  '${name}@${version}':`);
-
-function locked(o: Options): number {
-  const door = opened('locked');
-  const { copy, say, keep, end, none } = door;
-  const pick = staged();
-  if (!pick) return none(`no pick is staged (${PICK_FILE}): \`node young.ts stage --exact\`, then a baseline`);
-  keep('pick.json', pick);
-  say(`the pick: ${lineOf(pick, Date.now())}`);
-  if (pick.side !== 'exact') return none(`the pick staged is a ${pick.side} one, which this does not read`);
-  const read = scanOf(door, o, undefined);
-  if (typeof read === 'string') return none(read);
-  const { base, scan, moves, state } = read;
-  const merged: Merged[] = [];
-  try {
-    for (const { listed, files } of pullsSince(door, base.commit.committer.date)) {
-      if (!listed.merged_at || !ROUTINE_BRANCH.test(listed.head.ref)) continue;
-      let holds: boolean | undefined;
-      try {
-        const lockfile = gh([
-          'api',
-          '-H',
-          'Accept: application/vnd.github.raw',
-          `repos/${copy}/contents/pnpm-lock.yaml?ref=${listed.merge_commit_sha}`,
-        ]);
-        holds = locks(lockfile, pick.package, pick.pin.version);
-      } catch {}
-      merged.push({ number: listed.number, merged: listed.merged_at, carries: carries(files, pick.package), holds });
-    }
-  } catch (error) {
-    return none(`the copy's pull requests could not be read (${reason(error)})`);
-  }
-  keep('merged.json', merged);
-  say(
-    `the App's routine pull requests merged since the baseline: ${merged.map((each) => `#${each.number}`).join(', ') || 'none'}`,
-  );
-  return end(
-    lockedVerdict({
-      pick,
-      scan: scan.id,
-      judged: moves.judged ?? '',
-      moved: packageMoves(state.day, pick.package),
-      findings: state.findings.filter((each) => each.package === pick.package).length,
-      merged,
-    }),
-  );
-}
-
-async function moved(o: Options): Promise<number> {
-  const door = opened('moved');
-  const { say, keep, end, none } = door;
-  const pick = staged();
-  if (!pick) return none(`no pick is staged (${PICK_FILE}): \`node young.ts stage --fix critical\`, then a baseline`);
-  keep('pick.json', pick);
-  say(`the pick: ${lineOf(pick, Date.now())}`);
-  if (pick.side !== 'fix') return none(`the pick staged is a ${pick.side} one, which this does not read`);
-  const read = scanOf(door, o, undefined);
-  if (typeof read === 'string') return none(read);
-  const { base, scan, moves, state } = read;
-  const halves = [pick.moves, pick.waits];
-  const findings: StagedFinding[] = state.findings
-    .filter((each) => halves.some((half) => half.advisory === each.advisory))
-    .map((each) => ({
-      advisory: each.advisory,
-      package: each.package,
-      installed: each.installed,
-      severity: each.severity,
-      fix: each.fix?.target,
-      move: moveOfFinding(state, each),
-    }));
-  keep('findings.json', findings);
-  say(
-    `the state's staged findings: ${findings.map((each) => `${each.advisory} on ${each.package} ${each.installed}, ${each.severity}, ${each.move === undefined ? 'no move' : `move ${each.move} to ${each.fix}`}`).join('; ') || 'none'}`,
-  );
-  const watch = watchOf(door, o, scan);
-  const pulls: FixPull[] = [];
-  let issues: Issue[];
-  try {
-    const answers = new Map<string, Promise<NpmAnswer | undefined>>();
-    const answer = (name: string) => {
-      let once = answers.get(name);
-      if (!once) {
-        once = asked(name).then((each) => each.body);
-        answers.set(name, once);
-      }
-      return once;
-    };
-    for (const { listed, files } of pullsSince(door, base.commit.committer.date)) {
-      const names = carries(files, pick.moves.package) ? addedIn(files) : [];
-      let adds: Added[] | undefined;
-      if (names) {
-        // Each added entry's day, from npm.
-        if (names.length > 60)
-          return none(`#${listed.number}'s lockfile adds ${names.length} entries, more than this reads`);
-        adds = [];
-        for (const each of names) adds.push({ ...each, published: (await answer(each.name))?.time[each.version] });
-      }
-      pulls.push({
-        number: listed.number,
-        opened: listed.created_at,
-        carries: Object.fromEntries(halves.map((half) => [half.package, carries(files, half.package)])),
-        adds,
-      });
-    }
-    issues = issuesSince(door, base.commit.committer.date);
-  } catch (error) {
-    return none(`the copy's pull requests and issues could not be read (${reason(error)})`);
-  }
-  keep('issues.json', issues);
-  keep('pulls.json', pulls);
-  say(
-    `the App's pull requests since the baseline: ${
-      pulls
-        .map((each) => {
-          const names = halves.filter((half) => each.carries[half.package]).map((half) => half.package);
-          return `#${each.number}${names.length ? ` carries ${names.join(' and ')}` : ''}`;
-        })
-        .join(', ') || 'none'
-    }`,
-  );
-  return end(
-    movedVerdict({
-      pick,
-      scan: scan.id,
-      judged: moves.judged ?? '',
-      moves: moves.moves?.length ?? 0,
-      findings,
-      pulls,
-      issues,
-      watch,
-    }),
-  );
-}
-
-if (import.meta.main) {
-  const [command, ...rest] = process.argv.slice(2);
-  try {
-    const o = options(rest);
-    if (command === 'pick') {
-      const { pick, passed, now } = await pickToday(o);
-      for (const line of passed) console.log(`young: passed over ${line}`);
-      console.log(
-        pick
-          ? `young: ${lineOf(pick, now)}`
-          : `NO VERDICT young: no release to stand on today, under a wait of ${daysText(o.waitDays)} and a run of ${o.runHours} h`,
-      );
-      process.exitCode = pick ? 0 : NO_VERDICT;
-    } else if (command === 'stage') process.exitCode = await stage(o);
-    else if (command === 'held') process.exitCode = held(o);
-    else if (command === 'locked') process.exitCode = locked(o);
-    else if (command === 'moved') process.exitCode = await moved(o);
-    else if (command === 'unstage') unstage();
-    else {
-      console.error(
-        'Usage: node young.ts pick|stage|held|locked|moved|unstage (the file’s header says what each takes)',
-      );
-      process.exitCode = 2;
-    }
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 2;
-  }
-}

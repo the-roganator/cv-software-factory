@@ -1,5 +1,5 @@
 /**
- * Test 40's verdict, held to the line `unanswered.sh` printed for a real run on the copies (2026-12-17, its
+ * Test 40's verdict, held to the line of a real run on the copies (2026-12-17, its
  * `runs/20261217T0826Z-unanswered/`), and to each rule's own word where a run goes otherwise.
  */
 import { describe, expect, it } from 'vitest';
@@ -22,7 +22,7 @@ const text = (move: string) =>
   ].join('\n');
 
 const moves = ['ghcr.io/k3d-io/k3d-tools', 'ghcr.io/k3d-io/k3d-proxy'];
-/** The run of 2026-12-17, as the script read it. */
+/** The run of 2026-12-17, as it was read. */
 const recorded: UnansweredRun = {
   first: 50010306461,
   silent: { id: 50011574702, listed: moves, silenced: true, pins: 'success' },
@@ -38,7 +38,7 @@ const recorded: UnansweredRun = {
 };
 
 describe("test 40's verdict", () => {
-  it('reads the recorded run as the script did', () => {
+  it('passes the recorded run, in its own line', () => {
     expect(unansweredLine(unansweredVerdict(recorded))).toBe(
       '40  PASS  a registry that did not answer the pin step  #1440, #1439 opened on scan 50011574702 saying a registry did not answer, with no pull request for k3d; closed by the App on scan 50013449946, with #1438 carrying k3d',
     );
@@ -97,7 +97,7 @@ describe("test 40's verdict", () => {
     );
   });
 
-  it("reads k3d's moves, its issues and a diff that writes its entry of mise.lock as the script greps them", () => {
+  it("reads k3d's moves, its issues and a diff that writes its entry of mise.lock", () => {
     expect(k3dMoves([{ name: 'postgres' }, { name: moves[0] as string }])).toEqual([moves[0]]);
     expect(k3dIssue({ title: 'Move ghcr.io/k3d-io/k3d-tools to …', body: '<!-- factory: pin-issue x -->' })).toBe(true);
     expect(k3dIssue({ title: 'Move ghcr.io/k3d-io/k3d-tools to …', body: 'no mark' })).toBe(false);

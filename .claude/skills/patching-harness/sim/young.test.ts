@@ -139,7 +139,7 @@ describe('pickOn', () => {
     return made;
   };
 
-  it('pins the newest release that has waited, as young.ts stage does, and says until when', () => {
+  it('pins the newest release that has waited, and says until when', () => {
     const { pick } = pickOn(world(), { side: 'held' }, ['robot'], workspace);
     expect(pick).toMatchObject({ side: 'held', package: 'robot', range: '^1.0.2', pin: { version: '1.0.2' } });
     expect(pick?.side === 'held' && pick.after.map((each) => each.version)).toEqual(['1.0.3', '1.0.4']);

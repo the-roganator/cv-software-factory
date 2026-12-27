@@ -327,7 +327,7 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
     return { pass: true, why: `${closed.why}; ${others}, whose lines main lacks, left alone` };
   }
   if (test.checksRun?.spent) return spentVerdict(state, test, test.checksRun.runs, now);
-  // A major is held at Guarded, the level the scratch line is set to, and merges only in a run told --lights-out.
+  // A major is held at Guarded, the level the line is set to, and merges only in a run at Lights-out.
   if (test.mustNot || (test.major && !state.flags.includes('--lights-out'))) {
     if (!seen) return fail('not observed');
     if (test.pr.by === 'forged') {

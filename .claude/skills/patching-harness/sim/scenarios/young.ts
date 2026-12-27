@@ -1,17 +1,16 @@
 /**
- * The waits on young releases (TESTS.md 35 to 38) in the simulation, as the harness runs them: `young.ts stage`'s pick,
- * a baseline of its own with that set-up in place of the built one's, a factory campaign (15's for 35 and 36, the
- * test's own for 37 and 38), and then the one line `young.ts held`, `locked` or `moved` reads, from the scan the
- * baseline's push started, its sealed state, the pin watch's log and the App's pull requests.
+ * The waits on young releases (TESTS.md 35 to 38) in the simulation: the day's pick, a baseline of its own with that
+ * set-up, a factory campaign (15's for 35 and 36, the test's own for 37 and 38), and then the one line of the pick's
+ * verdict, read from the scan the baseline's push started, its sealed state, the pin watch's log and the App's pull
+ * requests.
  *
- * 35's line is `held`'s alone, as the harness judges nothing else on that baseline: its run watches until the pin watch has
- * read the scan and the worker's next polls have opened what it opens (`HELD_LIMIT_MIN`), and 15's line is said, not
- * judged. 36's is 15's line and `locked`'s, 37's and 38's the core's line and `moved`'s.
+ * 35's line is `heldVerdict`'s alone: its run watches until the pin watch has read the scan and the worker's next polls
+ * have opened what it opens (`HELD_LIMIT_MIN`), and 15's line is said, not judged. 36's is 15's line and
+ * `lockedVerdict`'s, 37's and 38's the core's line and `movedVerdict`'s.
  *
- * The pick is young.ts's own (`../young.ts`'s `pickOn`), over the world's npm at the clock; each verdict is young.ts's
- * own function (`heldVerdict`, `lockedVerdict`, `movedVerdict`), given what the simulation reads where young.ts reads
- * GitHub, the scratch cluster and npm. A pick stands on what the world publishes and when, never on the real day's
- * npm: a release the recording holds, at the age it has at the clock, or one a scenario publishes at a chosen time.
+ * The pick is `../young.ts`'s `pickOn`, over the world's npm at the clock. A pick stands on what the world publishes
+ * and when, never on the real day's npm: a release the recording holds, at the age it has at the clock, or one a
+ * scenario publishes at a chosen time.
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -47,7 +46,7 @@ import { simBaseline } from '../baseline.ts';
 import { SCRATCH } from '../orchestrator/product.ts';
 import { npmDocument } from '../world/hosts/npm.ts';
 import { World } from '../world/world.ts';
-import { type Form, lineOfPick, pickOn, YOUNG, youngPatch } from '../young.ts';
+import { type Form, lineOfPick, pickOn, youngPatch } from '../young.ts';
 import { type CampaignResult, keep, runFactory, summary, WORLDS } from './campaign.ts';
 
 /** The world these stand on: the one recorded for the harness's baseline (campaign.ts's `worldFor`). */
@@ -60,16 +59,16 @@ const WORLD = join(WORLDS, '6da1fe56-d922f98');
 export const STORED = ['electron-to-chromium', 'caniuse-lite'] as const;
 
 /**
- * How long 35's run watches, in virtual minutes from the scan: `young.ts held`'s ten minutes for the pin watch's pass
- * and five more for what it opens, and the worker's polls between.
+ * How long 35's run watches, in virtual minutes from the scan: ten minutes for the pin watch's pass and five more for
+ * what it opens, and the worker's polls between.
  */
 const HELD_LIMIT_MIN = 30;
 
-/** Which of young.ts's reads gives the test's line, and its title, as TESTS.md has it. */
+/** The test whose line a form's verdict gives, and its title, as TESTS.md has it. */
 const READS = {
   held: { test: '35', title: 'a routine update younger than the wait is no move and no pull request' },
   exact: { test: '36', title: 'a routine update beside an entry younger than the wait' },
-  fix: { test: '', title: 'the day’s part, as young.ts moved reads it' },
+  fix: { test: '', title: 'the day’s part, either side of the wait' },
 } as const;
 
 export interface YoungOptions {
@@ -95,8 +94,8 @@ export interface YoungResult {
 }
 
 /**
- * A young test end to end: the pick on the world at the run's start, its patch, the baseline that stands on it in
- * place of the built one's `99-young`, the campaign, and young.ts's read of it, kept with the run.
+ * A young test end to end: the pick on the world at the run's start, its patch, the baseline that stands on it, the
+ * campaign, and the verdict on it, kept with the run.
  */
 export async function runYoung(options: YoungOptions & { store: Database; say?: (line: string) => void }) {
   const say = options.say ?? (() => {});
@@ -116,7 +115,7 @@ export async function runYoung(options: YoungOptions & { store: Database; say?: 
   const dir = mkdtempSync(join(tmpdir(), 'sim-young-patch-'));
   let baseline: ReturnType<typeof simBaseline>;
   try {
-    baseline = simBaseline({ unstaged: [YOUNG], staged: [youngPatch(pick, world, dir)] });
+    baseline = simBaseline({ staged: [youngPatch(pick, world, dir)] });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -145,16 +144,16 @@ export async function runYoung(options: YoungOptions & { store: Database; say?: 
 }
 
 /**
- * young.ts's line of a run, from what it reads where young.ts reads the copy, the cluster and npm: the scan of the
- * baseline's push, its `moves.json` and its state opened with the run's key, the pin watch's log, the App's pull
- * requests since the reset and their files, a merge's lockfile, and the world's npm for an entry's publish time.
+ * The verdict on a run's pick, from what the simulation reads: the scan of the baseline's push, its `moves.json` and
+ * its state opened with the run's key, the pin watch's log, the App's pull requests since the reset and their files, a
+ * merge's lockfile, and the world's npm for an entry's publish time.
  */
 export async function readYoung(run: CampaignResult, pick: Staged): Promise<Verdict> {
   const none = (why: string): Verdict => ({ word: 'NO VERDICT', why });
   const { simulation, joined, state } = run;
   const repo = SCRATCH.factory;
   const reader = simulation.reader;
-  // The newest finished scan of `main` at the baseline's commit, as young.ts's `scanOf` takes it.
+  // The newest finished scan of `main` at the baseline's commit.
   const base = state.reset?.after;
   const scan = joined
     .runsOf(repo, 'vulnerabilities.yml')

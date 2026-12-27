@@ -1,8 +1,8 @@
 /**
  * Test 40 end to end in the simulation (`unanswered.ts`): k3d's move, refused by the pin step as `unanswered` while
  * GitHub's API gives the step no answer at all, an issue of the App's for each of its moves, and once the API answers
- * again each issue closed by the App with the pull request that carries k3d. Judged by the core, as `unanswered.sh`
- * judges it, and printed as its line.
+ * again each issue closed by the App with the pull request that carries k3d. Judged by the core, and printed as its
+ * line.
  */
 import { afterAll, beforeAll, expect, inject, it } from 'vitest';
 import { createDatabase, type Database } from '../../../../../packages/store/test/postgres.ts';

@@ -31,8 +31,6 @@
 #   ./copies.sh summon-dependabot [factory|app]  have Dependabot look at a copy now, the app's by default (test 20,
 #                            and test 22 on the factory copy, whose stale Postgres branches it deletes first; the
 #                            harness calls it)
-#   ./copies.sh revert-move <merge> [factory|app]  a merged move's pins put back on a copy's main, as Martin
-#                            reverting its merge commit (test 27, the harness's)
 #   ./copies.sh pin-watch    the moves the scratch pin watch takes, from batch.env, written where the worker reads them
 #                            as it starts (the harness calls it, once the scan its run stands on is in)
 #   ./copies.sh down         delete the scratch cluster and its state
@@ -45,7 +43,7 @@
 #
 # What it makes and keeps is in the state folder, never in the tracked tree: the main checkout's git-ignored
 # scratch/patching-harness/, or PATCHING_HARNESS_STATE. There: work/ (the two clones, the logs, store-clean.dump),
-# images.env and images.prev.env (pin-images), batch.env (a batch's PIN_WATCH_ONLY and STAGED_EXTRA, read after
+# images.env and images.prev.env (pin-images), batch.env (a batch's PIN_WATCH_ONLY, read after
 # ../baseline.env), and staged/<side>/*.patch (set-ups not committed, applied in name order with ../staged/<side>/).
 set -euo pipefail
 
@@ -696,36 +694,6 @@ commit_on_main() { # <copy> <dir> <subject> <edit command…>
   say "on $copy's main at $(git -C "$dir" rev-parse --short HEAD): $subject"
 }
 
-# Test 27: a merged move's pins put back on a copy's main, as Martin reverting its merge: `git revert` of
-# the merge's one commit, signed, pushed with the ruleset off for the push alone. `[skip ci]` in the subject, so no
-# build and no deploy pin follow it, which would roll the factory, or the app, mid-test; the run dispatches the scan
-# that reads it.
-revert_move() { # <merge commit> [factory|app]
-  local merge=${1:?the merge commit of the move to put back} side=${2:-factory} dir copy pushed=0
-  case $side in
-    factory) dir="$WORK/factory" copy=$FACTORY_COPY ;;
-    app) dir="$WORK/app" copy=$APP_COPY ;;
-    *) die "revert-move takes factory or app, not $side" ;;
-  esac
-  [[ $merge =~ ^[0-9a-f]{7,40}$ ]] || die "revert-move: $merge is no commit"
-  git -C "$dir" fetch -q "https://github.com/$copy" main
-  git -C "$dir" checkout -q -f --detach FETCH_HEAD
-  git -C "$dir" merge-base --is-ancestor "$merge" HEAD || die "revert-move: $merge is not on $copy's main"
-  git -C "$dir" revert --no-commit "$merge" >/dev/null || {
-    git -C "$dir" revert --abort 2>/dev/null || true
-    die "revert-move: $merge does not revert cleanly on main"
-  }
-  if git -C "$dir" diff --cached --quiet; then die "revert-move: main no longer has what $merge changed"; fi
-  git -C "$dir" -c commit.gpgsign=true commit -q -m "chore(scratch): put back what ${merge:0:7} moved [skip ci]" \
-    -m "This reverts commit $merge." -m "Scratch copy for the patching tests: not the real repository." ||
-    die "the commit was not made (is a signing key set?): revert-move"
-  ruleset "$copy" disabled
-  git -C "$dir" push -q "https://github.com/$copy" HEAD:refs/heads/main || pushed=1
-  ruleset "$copy" active
-  [[ $pushed == 0 ]] || die "could not push the revert of $merge to $copy"
-  say "on $copy's main at $(git -C "$dir" rev-parse HEAD): put back what ${merge:0:7} moved"
-}
-
 # reset [factory|app] [--store]: both copies unless one is named; --store also puts the scratch store back to its clean
 # point (store-restore).
 reset() {
@@ -887,7 +855,6 @@ case "${1:-}" in
       '') dependabot_reopen "$FACTORY_COPY"; dependabot_reopen "$APP_COPY" ;;
       *) die "reopen-dependabot takes factory or app, not $2" ;;
     esac ;;
-  revert-move) revert_move "${2:-}" "${3:-factory}" ;;
   pin-watch) pin_watch ;;
-  *) sed -n '2,45p' "$0"; exit 2 ;;
+  *) sed -n '2,43p' "$0"; exit 2 ;;
 esac

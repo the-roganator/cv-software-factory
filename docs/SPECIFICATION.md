@@ -129,7 +129,7 @@ Risk tags that a diff can show are worked out from it by deterministic checks: a
 
 Two signals say how much may merge unattended, and the stricter wins. The line and the GitHub worker read the level from the factory's store and add a change to the merge queue only when the rule that passed it is one the level allows, but for the local deploy pin, which the worker adds at every level; the check reads Lights-out from a variable of the app's repository that only Martin can set, and only then passes the factory's other tagged changes to the app, never a release, an improvement or a code-owned path. The scan's moves are the level's alone. Neither alone merges anything.
 
-Martin's stops hold, and one that cannot be read counts as a stop: changes he asks for on a pull request hold it from every rule, at any head; a stopped line queues no move and no workflow pin, while the local deploy pin still merges; a head he takes out of the queue stays out; a pin pull request he closes is not opened again for the same edits; and a move he reverts on `main` is not made again until its target changes (ADR 0027).
+Martin's stops hold, and one that cannot be read counts as a stop: changes he asks for on a pull request hold it from every rule, at any head; a stopped line queues no move and no workflow pin, while the local deploy pin still merges; a head he takes out of the queue stays out; a pin pull request he closes is not opened again for the same moves; and a move he reverts on `main` is not made again until its target changes (ADR 0027).
 
 Development runs Supervised. Public instances run Guarded, so visitor-triggered work completes unattended.
 

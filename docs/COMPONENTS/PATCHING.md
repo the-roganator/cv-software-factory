@@ -31,7 +31,7 @@ The GitHub worker's [pin watch](GITHUB-WORKER.md#pins) makes the moves of both r
 
 Each pull request is the day's moves at a set of files, on `factory/pin/<files>`, and its description names the scan's run and those moves. The review gate makes them again on `main` and compares every byte ([a move](APPROVAL-ROUTING.md#a-move)), and passes the pull request as `move`, or as `major` where one crosses a major and clears no Critical. The worker adds it to the merge queue when Martin's autonomy level queues that rule and the line is not stopped ([the worker's part](APPROVAL-ROUTING.md#the-workers-part)).
 
-Martin stops a move in five ways, and each holds ([ADR 0027](../architecture/adr/0027-what-merges-without-the-owner.md)): changes he asks for hold it at the gate, at every head; a stopped line queues no move; a head he takes out of the queue stays out; a pull request he closes is not opened again for the same edits; and a move he reverts on `main` is not made again until its target changes, with one issue saying so.
+Martin stops a move in five ways, and each holds ([ADR 0027](../architecture/adr/0027-what-merges-without-the-owner.md)): changes he asks for hold it at the gate, at every head; a stopped line queues no move; a head he takes out of the queue stays out; a pull request he closes is not opened again for the same moves, whatever else changes in their files; and a move he reverts on `main` is not made again until its target changes, with one issue saying so.
 
 ## The dependency sense
 

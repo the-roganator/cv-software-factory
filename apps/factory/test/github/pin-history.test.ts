@@ -531,7 +531,7 @@ describe('the pin watch and its queue, over any history', () => {
 
   // Each fails for the faults below: once the last of them is mended it passes, and is made plain.
   it.fails.each([
-    ['closed', 'a pull request Martin closed is not opened again for the same moves (2, 3)'],
+    ['closed', 'a pull request Martin closed is not opened again for the same moves (3)'],
     ['reverted', 'a move Martin put back on main is not made again until its target changes (3)'],
   ])('%s: %s', (rule) => holds(rule, ANY, 1000), TIMEOUT);
   it.fails('says: the same, with restarts and requests failing (1)', () => holds('says', ANY, 1000), TIMEOUT);
@@ -569,18 +569,6 @@ describe('known faults', () => {
       'pass; top alpha; scan; top alpha; restart',
     ],
     [
-      '2. a close is forgotten once a line above the pin moves it',
-      'closed',
-      'alpha',
-      'pass; closes alpha; top alpha; scan; pass',
-    ],
-    [
-      '2. a close is forgotten once the lockfile changes elsewhere',
-      'closed',
-      'lock',
-      'pass; closes lock; end lock; scan; pass',
-    ],
-    [
       '3. a close is forgotten once a Critical moves a major to the other branch',
       'closed',
       'delta',
@@ -597,6 +585,13 @@ describe('known faults', () => {
   it.fails.each(faults)('%s (%s)', async (...fault) => expect(await breaksOf(fault)).toEqual([]));
 
   const mended: typeof faults = [
+    [
+      'a close holds once a line above the pin moves it',
+      'closed',
+      'alpha',
+      'pass; closes alpha; top alpha; scan; pass',
+    ],
+    ['a close holds once the lockfile changes elsewhere', 'closed', 'lock', 'pass; closes lock; end lock; scan; pass'],
     ['a restarted worker knows its head while a package’s move waits', 'restart', 'lock', 'pass; top lock; restart'],
     ['a restarted worker knows its head while a chart’s move waits', 'restart', 'alpha', 'pass; top alpha; restart'],
     [

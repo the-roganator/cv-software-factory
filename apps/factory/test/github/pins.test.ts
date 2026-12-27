@@ -1494,6 +1494,18 @@ describe('one pull request for the day’s moves at one file', () => {
     expect(appPulls(repo)).toHaveLength(2);
   });
 
+  it('does not open again a move Martin closed once those closed with it are gone', async () => {
+    const repo = new FakeRepo(files());
+    const scanned = repo.main;
+    let moves = four();
+    const w = harness(repo, () => day(scanned, moves));
+    await w.pass();
+    repo.close(openPins(repo)[0]?.number as number);
+    moves = four().slice(0, 1);
+    await w.pass();
+    expect(openPins(repo)).toEqual([]);
+  });
+
   it('leaves out a move whose merge was undone on main, and the rest of its file’s moves go on without it', async () => {
     const repo = new FakeRepo(files());
     const before = repo.file('main', KYVERNO) as string;

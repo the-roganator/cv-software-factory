@@ -690,9 +690,8 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
   };
 
   /**
-   * The App's closed pull requests from a branch of this repository, merged or not, newest first: every page, up to
-   * `CLOSED_PAGES`. A branch with more is not read `whole`, and no move is made on it: a close or an undone merge of
-   * Martin's past what was read would be forgotten, and the move made again.
+   * The App's closed pull requests from a branch, merged or not, newest first, up to `CLOSED_PAGES`. One with more is
+   * not read `whole`, and no move is made on it: a close or an undone merge of Martin's past them would be forgotten.
    */
   const closedOn = async (branch: string): Promise<{ pulls: Pull[]; whole: boolean }> => {
     const [owner] = repo.split('/');
@@ -713,13 +712,10 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     return { pulls, whole: false };
   };
 
-  /**
-   * Whether Martin closed, without merging it, a pull request of the App's on this branch that made the same edits.
-   * One that anyone else closed holds nothing: the watch opens the move again, and says who closed it.
-   */
-  const closedByMartin = async (branch: string, edits: string): Promise<boolean> => {
+  /** Whether Martin closed, unmerged, a pull request of the App's here that made the same moves; anyone else's close holds nothing. */
+  const closedByMartin = async (branch: string, made: readonly { mark: string }[]): Promise<boolean> => {
     for (const pull of (await closedOn(branch)).pulls) {
-      if (pull.merged_at || EDITS_MARK.exec(pull.body ?? '')?.[1] !== edits) continue;
+      if (pull.merged_at || !made.every(({ mark }) => pull.body?.includes(mark))) continue;
       const by = await closedBy(pull.number);
       if (by === 'martin') return true;
       if (by === 'other')
@@ -1162,13 +1158,13 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
   };
 
   /**
-   * Whether a group with no open pull request is committed to: not where Martin closed one for the same edits, nor
+   * Whether a group with no open pull request is committed to: not where Martin closed one for the same moves, nor
    * on a branch someone else's pull request stands on, which GitHub would refuse a second pull request from.
    */
-  const writesNew = async (pass: Pass, branch: string, hash: string, carried: readonly Carried[]) => {
-    if (await closedByMartin(branch, hash)) {
+  const writesNew = async (pass: Pass, branch: string, carried: readonly Carried[]) => {
+    if (await closedByMartin(branch, madeOf(carried, pass.writtenOf.get(branch)))) {
       say(
-        `closed ${branch} ${hash}`,
+        `closed ${branch}`,
         { branch },
         'Martin closed this pull request: the watch waits for the day’s moves there to change',
       );
@@ -1283,7 +1279,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     const asked = askedOf(pass, branch, carried, title);
     const goes = existing
       ? await writesAgain(pass, existing, asked, { title, body }, holds)
-      : await writesNew(pass, branch, hash, carried);
+      : await writesNew(pass, branch, carried);
     if (!goes) return;
     heads?.delete(repo, branch);
     const commit = await commitGroup(pass, asked, existing?.number ?? null);

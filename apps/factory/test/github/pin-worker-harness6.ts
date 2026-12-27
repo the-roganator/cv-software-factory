@@ -33,7 +33,7 @@ import {
   pinHeadsOf,
   pinQueueWatch,
 } from '../../src/github/deploy-queue.ts';
-import { APP_USER, IssueGuard, openedBy } from '../../src/github/issues.ts';
+import { APP_USER, IssueGuard, MARTIN, openedBy } from '../../src/github/issues.ts';
 import type { Merging } from '../../src/github/level.ts';
 import type { MergeQueue } from '../../src/github/merging.ts';
 import { PASS_MS, type PinScope, pinWatch } from '../../src/github/pins.ts';
@@ -46,7 +46,7 @@ import { client, quiet, type Route, type Sent } from './fake.ts';
 import { FACTORY, type FakeRepo } from './pins-harness.ts';
 
 export const REQUIRED = ['lint, types, tests', 'image builds', 'platform', 'review'];
-export const MARTIN = 49_699_333;
+export { MARTIN };
 
 export interface Options {
   realEnqueue?: boolean;
@@ -67,11 +67,11 @@ export interface Options {
   /** The level and the stop the queue reads: Guarded and running without it. */
   level?: () => Merging;
   /** The rule the gate judged a head by: `move` without it. */
-  rule?: () => GateRule;
+  rule?: (number: number) => GateRule;
   /** The merge queue's record of the pull request's last removal: the repository's without it. */
   removed?: () => MergeQueue['removed'];
   /** The reviews GitHub lists of each pull request, oldest first: none without it. */
-  reviews?: () => { user: { id: number }; state: string }[];
+  reviews?: (number: number) => { user: { id: number }; state: string }[];
 }
 
 export async function worker(
@@ -88,8 +88,26 @@ export async function worker(
   const race: { afterWrite?: (sent: Sent) => void } = {};
   /** How often each pull request's events were read. */
   const eventReads = new Map<number, number>();
-  /** Set to make the next read of a pull request's events fail. */
-  const failing = { events: false };
+  /**
+   * `events`, set to make the next read of a pull request's events fail. `after`, set to make one request of the worker's
+   * answer 502, that many after now, however often it is sent again, until `after` is unset; with `lost`, GitHub does
+   * what it asks first. `failed` is the request, once it was sent.
+   */
+  const failing: { events: boolean; after?: number | undefined; lost: boolean; failed?: string | undefined } = {
+    events: false,
+    lost: false,
+  };
+  const orFails = (route: Route): Route => ({
+    ...route,
+    answer: (request) => {
+      if (failing.after === undefined) return route.answer(request);
+      const asked = `${request.method} ${request.path} ${JSON.stringify(request.body ?? '')}`;
+      if (failing.after-- === 0) failing.failed = asked;
+      if (failing.failed !== asked) return route.answer(request);
+      if (failing.lost) route.answer(request);
+      return { status: 502, body: { message: 'Bad Gateway' } };
+    },
+  });
   const headOf = (branch: string) => repo.refs.get(branch) ?? 'c'.repeat(40);
   const sent: Sent[] = [];
   const listed: Route[] = [
@@ -125,7 +143,9 @@ export async function worker(
     {
       method: 'GET',
       path: /\/pulls\/\d+\/reviews\?per_page=100&page=\d+$/,
-      answer: ({ path }) => ({ body: path.endsWith('page=1') ? (options.reviews?.() ?? []) : [] }),
+      answer: ({ path }) => ({
+        body: path.endsWith('page=1') ? (options.reviews?.(Number(/pulls\/(\d+)/.exec(path)?.[1])) ?? []) : [],
+      }),
     },
     { method: 'POST', path: `/repos/${FACTORY}/check-runs`, answer: () => ({ status: 201, body: { id: 9001 } }) },
     { method: 'PATCH', path: new RegExp(`^/repos/${FACTORY}/check-runs/\\d+$`), answer: () => ({ body: {} }) },
@@ -170,7 +190,7 @@ export async function worker(
           draft: false,
           merged_at: p.merged_at,
           node_id: `PR_${p.number}`,
-          mergeable: p.mergeable,
+          mergeable: p.mergeable && !repo.conflicts(p.number),
           user: { login: p.user, id: p.user === APP_LOGIN ? APP_USER : 1 },
           labels: p.labels.map((name) => ({ name })),
           // With `lagAll`, this read lags too: only GitHub's own mutation then knows where the branch is.
@@ -184,7 +204,7 @@ export async function worker(
       };
     },
   };
-  const { github } = client([single, ...hooked], sent, { sleep: async () => {} });
+  const { github } = client([single, ...hooked].map(orFails), sent, { sleep: async () => {} });
   const artifacts = new DiskArtifacts(mkdtempSync(join(tmpdir(), 'redteam5-')));
   const recorder = new RefusalRecorder({ artifacts, log: quiet });
   const guard = new IssueGuard({ openedBy: openedBy(github), recorder });
@@ -223,7 +243,7 @@ export async function worker(
       head: head(number),
       check: null,
       verdict: null,
-      judged: { number, head: head(number), rule: options.rule?.() ?? 'move', tags: [] },
+      judged: { number, head: head(number), rule: options.rule?.(number) ?? 'move', tags: [] },
       problem: null,
     }),
     checkRuns: async (_repo, sha) =>

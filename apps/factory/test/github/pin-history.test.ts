@@ -1,0 +1,577 @@
+/**
+ * The pin watch's and its queue's rules, held over any history: events fast-check puts in any order, over one fake
+ * repository that remembers what GitHub does (`FakeRepo`) and the real watch, queue and actions. The other tests beside
+ * this one hold the examples. What the rules expect is written here from the design (docs/COMPONENTS/PATCHING.md, ADR
+ * 0027), never asked of the code.
+ *
+ * The seed is fixed, so a change is judged on the same histories each time. `HISTORIES=20000` tries that many of each, on
+ * another seed. A failure prints its seed and path, and the shortest history that breaks the rule, which `play` takes.
+ *
+ * A history starts at a scan that lists a move at each of its places, before any pass. Its events:
+ *
+ * - `scan` reads main, a day later, with nothing newer out; `scan x` with a newer release of `x`; `scan unmade` with
+ *   nothing made by the pin step; `scan critical` with a Critical that delta's major clears;
+ * - `pass` is an hour's pass of the watch and the queue; `pass, request 7 fails` one whose request after seven others
+ *   answers 502, and `is lost` the same where GitHub did what was asked; `restart` starts the worker again;
+ * - `top x` and `end x` change the first or the last line of the file `x` is in, on main;
+ * - `fails x` fails a required check at the head of `x`'s pull request, and `broken x` at every head of it from now on;
+ * - `merges x` and `removes x` are the merge queue's, the second for a check that failed there;
+ * - `asks x`, `stops`, `starts`, `dequeues x`, `closes x` and `reverts x` are Martin's.
+ */
+import { setImmediate } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
+import * as fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import { type MadeGroup, TOOLCHAIN_FILES } from '../../src/github/made.ts';
+import { PullStates } from '../../src/github/pull-states.ts';
+import type { Moves, ReadMove } from '../../src/github/scanning.ts';
+import { MARTIN, worker } from './pin-worker-harness6.ts';
+import { day, FACTORY, type FakePull, FakeRepo, move, trivyCritical } from './pins-harness.ts';
+
+const HISTORIES = Number(process.env.HISTORIES ?? 0);
+const TIMEOUT = HISTORIES ? 0 : 60_000;
+const DAY = 24 * 60 * 60_000;
+
+const chart = (name: string) => `spec:\n  chart: ${name}\n  targetRevision: 1.0.0\n`;
+/** Each place's file, and what it pins: a chart alone, two in one file, one whose moves are majors, and a package. */
+const PLACES = {
+  alpha: { file: 'deploy/alpha.yaml', text: `# alpha\n${chart('alpha')}# end\n`, pins: ['alpha'] },
+  beta: {
+    file: 'deploy/pair.yaml',
+    text: `# pair\n${chart('beta')}---\n${chart('gamma')}# end\n`,
+    pins: ['beta', 'gamma'],
+  },
+  delta: { file: 'deploy/delta.yaml', text: `# delta\n${chart('delta')}# end\n`, pins: ['delta'] },
+  lock: { file: 'pnpm-lock.yaml', text: '# lock\npackages:\n  lock@1.0.0: {}\n# end\n', pins: ['lock'] },
+} as const;
+type Place = keyof typeof PLACES;
+const LOCK = PLACES.lock.file;
+
+/** Where a text writes a pin's version: after a chart's name, or the package's own. */
+const written = (name: string) =>
+  name === 'lock' ? /(lock@)(\d+\.0\.0)/ : new RegExp(`(chart: ${name}\n  targetRevision: )(\\d+\\.0\\.0)`);
+const versionIn = (text: string | undefined, name: string) => written(name).exec(text ?? '')?.[2] ?? '';
+const withVersion = (text: string, name: string, version: string) => text.replace(written(name), `$1${version}`);
+
+interface Moved {
+  name: string;
+  from: string;
+  to: string;
+}
+const told = ({ name, from, to }: Moved) => `${name} ${from} to ${to}`;
+
+/** One history as it plays: the repository, the worker over it, and what a rule must know of what came before. */
+class World {
+  readonly repo: FakeRepo;
+  readonly broken: string[] = [];
+  readonly #places: readonly Place[];
+  readonly #closing: (() => void)[] = [];
+  readonly #latest = new Map<string, number>();
+  readonly #failing = new Set<string>();
+  readonly #asked = new Set<number>();
+  readonly #dequeued = new Set<string>();
+  readonly #closed = new Set<string>();
+  readonly #reverted = new Set<string>();
+  readonly #opened = new Set<number>();
+  #day!: Moves;
+  /** What the newest day a whole pass read moves each pin to. */
+  #read: Map<string, string> | undefined;
+  #critical = false;
+  #stopped = false;
+  #run = 1000;
+  #pulls!: PullStates;
+  #worker!: Awaited<ReturnType<typeof worker>>;
+
+  constructor(places: readonly Place[]) {
+    this.#places = places;
+    this.repo = new FakeRepo(Object.fromEntries(places.map((place) => [PLACES[place].file, PLACES[place].text])));
+    for (const name of this.#names) this.#latest.set(name, 2);
+    this.#scan();
+  }
+
+  get #names(): string[] {
+    return this.#places.flatMap((place) => [...PLACES[place].pins]);
+  }
+
+  /** The place a pin is at. */
+  #file(name: string): string {
+    return Object.values(PLACES).find(({ pins }) => (pins as readonly string[]).includes(name))?.file as string;
+  }
+
+  /** What a pull request's branch, or a commit, moves from where it left main. */
+  moved(head: string): Moved[] {
+    const base = this.repo.made.get(head)?.parents[0] ?? '';
+    return this.#names.flatMap((name) => {
+      const [from, to] = [base, head].map((at) => versionIn(this.repo.file(at, this.#file(name)), name)) as [
+        string,
+        string,
+      ];
+      return from === to ? [] : [{ name, from, to }];
+    });
+  }
+
+  headOf(pull: FakePull): string {
+    return this.repo.refs.get(pull.head) ?? '';
+  }
+
+  get open(): FakePull[] {
+    return this.repo.pulls.filter((pull) => pull.state === 'open');
+  }
+
+  /** The open pull request that moves a place's pins. */
+  #at(place: string): FakePull | undefined {
+    return this.open.find((pull) => this.#fileOf(pull) === PLACES[place as Place].file);
+  }
+
+  #fileOf(pull: FakePull): string | undefined {
+    const [moved] = this.moved(this.headOf(pull));
+    return moved && this.#file(moved.name);
+  }
+
+  /** The scan's day: a move for each pin of main's that is behind, and what the pin step made of the package's. */
+  #scan(made = true): void {
+    const { repo } = this;
+    const moves = this.#names.flatMap((name): ReadMove[] => {
+      const file = this.#file(name);
+      const lines = repo.file('main', file)?.split('\n') ?? [];
+      const [from, to] = [versionIn(lines.join('\n'), name), `${this.#latest.get(name)}.0.0`];
+      if (from === to) return [];
+      if (name === 'lock')
+        return [
+          move({
+            name: `a package in \`${LOCK}\``,
+            pins: [{ file: LOCK, line: 0 }],
+            from: '',
+            to: '',
+            lockfile: true,
+            lane: 'worker',
+            mark: '3f9a1c0b7e2d',
+            withheld: { package: 'lock', from, to: `version ${to}`, pins: [{ file: LOCK, line: 3 }] },
+          }),
+        ];
+      const pin = { file, line: lines.findIndex((line) => line.endsWith(`chart: ${name}`)) + 2 };
+      const major = name === 'delta';
+      const findings = major && this.#critical ? [trivyCritical(pin)] : [];
+      return [
+        move({
+          name,
+          pins: [pin],
+          from,
+          to: `chart ${name} ${to}${major ? ' (a major)' : ''}`,
+          major,
+          findings,
+          lane: 'worker',
+        }),
+      ];
+    });
+    const read = day(repo.main, moves, ++this.#run);
+    const groups = read.moves.flatMap(({ index, withheld }): MadeGroup[] => {
+      if (!withheld || !made) return [];
+      const to = `${this.#latest.get('lock')}.0.0`;
+      return [
+        {
+          files: [...TOOLCHAIN_FILES],
+          major: false,
+          moves: [index],
+          refused: [],
+          changed: [{ path: LOCK, text: withVersion(repo.file('main', LOCK) ?? '', 'lock', to) }],
+          steps: [{ move: index, ecosystem: 'npm', name: 'lock', before: [withheld.from], after: [to] }],
+        },
+      ];
+    });
+    this.#day = {
+      ...read,
+      made: { version: 1, repository: FACTORY, run: String(this.#run), commit: repo.main, groups },
+    };
+  }
+
+  /** What the scan's day moves each pin to. */
+  get #targets(): Map<string, string> {
+    const names = this.#day.moves.map((each) => each.withheld?.package ?? each.name);
+    return new Map(names.map((name) => [name, `${this.#latest.get(name)}.0.0`]));
+  }
+
+  async start(): Promise<void> {
+    this.#pulls = new PullStates({ sources: () => [] });
+    this.#worker = await worker(this.repo, '*', () => this.#day, this.#closing, {
+      realEnqueue: true,
+      pulls: this.#pulls,
+      level: () => ({ autonomy: 'lights-out', stopped: this.#stopped }),
+      rule: (number) => (this.#asked.has(number) ? 'held' : 'move'),
+      reviews: (number) => (this.#asked.has(number) ? [{ user: { id: MARTIN }, state: 'CHANGES_REQUESTED' }] : []),
+      conclusion: (head) => {
+        const branch = [...this.repo.refs].find(([, sha]) => sha === head)?.[0] ?? '';
+        return this.#failing.has(head) || this.#failing.has(branch) ? 'failure' : 'success';
+      },
+    });
+  }
+
+  end(): void {
+    for (const close of this.#closing.splice(0)) close();
+  }
+
+  /** Why a pull request is not queued, as the worker tells the console. */
+  hold(pull: FakePull) {
+    return this.#pulls.read(FACTORY).pulls.find(({ number }) => number === pull.number)?.hold;
+  }
+
+  #breaks(rule: string, why: string): void {
+    this.broken.push(`${rule}: ${why}`);
+  }
+
+  async #pass(after?: number, lost = false): Promise<void> {
+    const w = this.#worker;
+    Object.assign(w.failing, { after, lost, failed: undefined });
+    const before = w.taken.length;
+    let clean = true;
+    for (const half of [w.watchOnly, w.queueOnly]) {
+      await half().catch((error: unknown) => {
+        if (!w.failing.failed) throw error;
+      });
+      clean &&= !w.failing.failed;
+      if (half === w.watchOnly && clean) this.#read = this.#targets;
+    }
+    w.failing.after = undefined;
+    for (const { id, head } of w.taken.slice(before)) this.#queued(Number(id.replace('PR_', '')), head);
+    for (const pull of this.repo.pulls) if (!this.#opened.has(pull.number)) this.#new(pull);
+    for (const pull of this.open) {
+      const again = this.moved(this.headOf(pull)).filter(({ name, to }) => this.#reverted.has(`${name} ${to}`));
+      if (again.length) this.#breaks('reverted', `#${pull.number} makes ${again.map(told)} again`);
+      if (clean && this.repo.queued(pull.number)) this.#still(pull);
+      else if (clean && !this.hold(pull))
+        this.#breaks(
+          'says',
+          `#${pull.number}, ${this.moved(this.headOf(pull)).map(told)}, is not queued and nothing says why`,
+        );
+    }
+  }
+
+  /** Holds a pull request that stays queued to the day a whole pass has read, where that pass could write its moves. */
+  #still(pull: FakePull): void {
+    const file = this.#fileOf(pull) ?? '';
+    const scanned = this.repo.file(this.#day.run.headSha, file) === this.repo.file('main', file);
+    if (!scanned || (file === LOCK && !this.#day.made?.groups.length)) return;
+    for (const each of this.moved(this.headOf(pull)))
+      if (this.#targets.get(each.name) !== each.to)
+        this.#breaks(
+          'old',
+          `#${pull.number} is still queued at ${told(each)}, and the day moves it to ${this.#targets.get(each.name)}`,
+        );
+  }
+
+  /** Holds a pull request the worker opened to Martin's closes. */
+  #new(pull: FakePull): void {
+    this.#opened.add(pull.number);
+    const moved = this.moved(this.headOf(pull)).map(told).join();
+    if (this.#closed.has(moved)) this.#breaks('closed', `#${pull.number} opens ${moved} again`);
+  }
+
+  /** Holds a head the worker queued to the rules of the queue. */
+  #queued(number: number, head: string): void {
+    const moved = this.moved(head);
+    if (this.#asked.has(number)) this.#breaks('asked', `#${number} was queued`);
+    if (this.#stopped) this.#breaks('stopped', `#${number} was queued`);
+    if (this.#dequeued.has(head)) this.#breaks('dequeued', `#${number} was queued again at the head he took out`);
+    // Of a pass that failed, the worker may have read the day or not.
+    const days = [this.#targets, this.#read ?? this.#targets];
+    for (const each of moved)
+      if (!days.some((targets) => targets.get(each.name) === each.to))
+        this.#breaks(
+          'old',
+          `#${number} was queued at ${told(each)}, and the day moves it to ${days[1]?.get(each.name)}`,
+        );
+  }
+
+  /** Plays one event: one with nothing to act on does nothing. */
+  async play(event: string): Promise<void> {
+    const { repo } = this;
+    const [verb = '', what = ''] = event.split(' ');
+    const pull = what in PLACES ? this.#at(what) : undefined;
+    const failure = /^pass, request (\d+) (fails|is lost)$/.exec(event);
+    if (failure) return this.#pass(Number(failure[1]), failure[2] === 'is lost');
+    switch (verb) {
+      case 'scan':
+        repo.tick(DAY);
+        if (this.#latest.has(what)) this.#latest.set(what, (this.#latest.get(what) as number) + 1);
+        if (what === 'critical') this.#critical = true;
+        return this.#scan(what !== 'unmade');
+      case 'pass':
+        return this.#pass();
+      case 'restart':
+        return this.start();
+      case 'top':
+      case 'end': {
+        const { file } = PLACES[what as Place];
+        const text = repo.file('main', file) as string;
+        repo.push({ [file]: verb === 'top' ? `# more\n${text}` : `${text}# more\n` });
+        return;
+      }
+      case 'stops':
+      case 'starts':
+        this.#stopped = verb === 'stops';
+        return;
+      case 'reverts':
+        return this.#revert(PLACES[what as Place].file);
+    }
+    if (!pull) return;
+    const { number } = pull;
+    const head = this.headOf(pull);
+    if (verb === 'fails') this.#failing.add(head);
+    if (verb === 'broken') this.#failing.add(pull.head);
+    if (verb === 'asks') this.#asked.add(number);
+    if (verb === 'closes') {
+      this.#closed.add(this.moved(head).map(told).join());
+      repo.close(number);
+    }
+    if (!repo.queued(number)) return;
+    if (verb === 'merges') repo.merge(number);
+    if (verb === 'removes') repo.dequeue(number, 'FAILED_CHECKS');
+    if (verb === 'dequeues') {
+      this.#dequeued.add(head);
+      repo.dequeue(number, 'MANUAL');
+    }
+  }
+
+  /** Martin puts back what the last merge at a file moved. */
+  #revert(file: string): void {
+    const { repo } = this;
+    const last = repo.pulls.findLast((pull) => {
+      const moved = pull.merge_commit_sha ? this.moved(pull.merge_commit_sha) : [];
+      return (
+        moved.length > 0 &&
+        moved.every(({ name, to }) => this.#file(name) === file && versionIn(repo.file('main', file), name) === to)
+      );
+    });
+    if (!last) return;
+    let text = repo.file('main', file) as string;
+    for (const { name, from, to } of this.moved(last.merge_commit_sha as string)) {
+      text = withVersion(text, name, from);
+      this.#reverted.add(`${name} ${to}`);
+    }
+    repo.push({ [file]: text });
+  }
+
+  /** Where it ends, but for commits' names: main, each open pull request as it stands, and each issue. */
+  ends() {
+    const { repo } = this;
+    return {
+      main: this.#names.map((name) => versionIn(repo.file('main', this.#file(name)), name)),
+      open: this.open.map((pull) => ({
+        ...pull,
+        comments: pull.comments?.length,
+        moves: this.moved(this.headOf(pull)).map(told),
+        file: repo.file(pull.head, this.#fileOf(pull) ?? ''),
+        queued: Boolean(repo.queued(pull.number)),
+        hold: this.hold(pull),
+      })),
+      settled: repo.pulls
+        .filter((pull) => pull.state === 'closed')
+        .map(({ number, merged_at }) => ({ number, merged: Boolean(merged_at) })),
+      issues: repo.issues,
+    };
+  }
+}
+
+interface History {
+  places: Place[];
+  events: string[];
+}
+
+/** Plays a history whole. */
+async function play({ places, events }: History): Promise<World> {
+  const world = new World(places);
+  try {
+    await world.start();
+    for (const event of events) {
+      const before = world.broken.length;
+      await world.play(event);
+      for (let i = before; i < world.broken.length; i++) world.broken[i] += ` (at "${event}")`;
+    }
+    return world;
+  } finally {
+    world.end();
+    // Node frees what a history held only between turns of its loop, and nothing else here takes one.
+    await setImmediate();
+  }
+}
+
+const RESTARTS = fc.constant('restart');
+const FAILURES = fc
+  .tuple(fc.nat(70), fc.boolean())
+  .map(([after, lost]) => `pass, request ${after} ${lost ? 'is lost' : 'fails'}`);
+
+/**
+ * Histories over one place or two, of ten events, with more besides, and a pass after most of them, as there is hourly.
+ * The first event is none, which a history shrinks to.
+ */
+const histories = (...more: fc.Arbitrary<string>[]): fc.Arbitrary<History> => {
+  const at = (...verbs: string[]) => fc.tuple(fc.constantFrom(...verbs), fc.nat(1)).map((each) => each.join(' '));
+  const event = fc.oneof(
+    { withCrossShrink: true },
+    { weight: 1, arbitrary: fc.constant('') },
+    { weight: 2, arbitrary: fc.constant('pass') },
+    { weight: 6, arbitrary: at('scan') },
+    { weight: 6, arbitrary: fc.constantFrom('scan', 'scan gamma', 'scan unmade', 'scan critical') },
+    { weight: 2, arbitrary: fc.constantFrom('starts', 'stops') },
+    { weight: 6, arbitrary: at('merges') },
+    { weight: 6, arbitrary: at('top', 'end') },
+    { weight: 6, arbitrary: at('fails', 'broken', 'removes') },
+    { weight: 10, arbitrary: at('asks', 'dequeues', 'closes', 'reverts') },
+    ...more.map((arbitrary) => ({ weight: 5, arbitrary })),
+  );
+  const step = fc.tuple(event, fc.nat(4)).map(([each, pass]) => (pass > 1 ? [each, 'pass'] : [each]));
+  const names = Object.keys(PLACES) as Place[];
+  return fc
+    .record({
+      places: fc.uniqueArray(fc.constantFrom(...names), { minLength: 1, maxLength: 2 }),
+      events: fc.array(step, { minLength: 10, maxLength: 10 }),
+    })
+    .map(({ places, events }) => ({
+      places,
+      events: events
+        .flat()
+        .filter(Boolean)
+        .map((each) =>
+          each.replace(/^(\w+) ([01])$/, (_, verb, slot) => `${verb} ${places[Number(slot) % places.length]}`),
+        ),
+    }));
+};
+
+/** What breaks where a history with restarts ends unlike the same one with none, after two more passes. */
+async function unlike({ places, events }: History): Promise<string[]> {
+  const settled = [...events, 'pass', 'pass'];
+  const [restarted, never] = await Promise.all(
+    [settled, settled.filter((event) => event !== 'restart')].map((each) => play({ places, events: each })),
+  );
+  return isDeepStrictEqual(restarted?.ends(), never?.ends())
+    ? []
+    : [`restart: ends as ${JSON.stringify(restarted?.ends())}\n  and with none as ${JSON.stringify(never?.ends())}`];
+}
+
+/** What a history breaks, each history played once whichever rule asks. */
+const played = new Map<string, Promise<string[]>>();
+function breaks(history: History, rule: string): Promise<string[]> {
+  const how = rule === 'restart' ? unlike : async (each: History) => (await play(each)).broken;
+  const key = JSON.stringify([how === unlike, history]);
+  const found = played.get(key) ?? how(history).catch((error: unknown) => [`throws: ${error}`]);
+  // More than the fixed seed's are not kept: there is no end to them.
+  if (!HISTORIES) played.set(key, found);
+  return found.then((all) => all.filter((each) => each.startsWith(`${rule}: `)));
+}
+
+/** Holds a rule over so many histories of a kind. */
+const holds = (rule: string, kind: fc.Arbitrary<History>, runs: number) =>
+  fc.assert(
+    fc.asyncProperty(kind, async (history) => {
+      expect(await breaks(history, rule)).toEqual([]);
+    }),
+    HISTORIES ? { numRuns: HISTORIES } : { numRuns: runs, seed: 7 },
+  );
+
+const ANY = histories(RESTARTS, FAILURES);
+
+describe('the pin watch and its queue, over any history', () => {
+  // The seed's histories meet neither fault of `old` (5, 8): more of them do.
+  it.each([
+    ['throws', 'a pass with no request failing throws nothing'],
+    ['asked', 'a pull request Martin asked for changes on is never queued'],
+    ['stopped', 'nothing is queued while the line is stopped'],
+    ['dequeued', 'a head Martin took out of the queue is not queued again'],
+    ['old', 'a head is not queued, nor left queued, once a pass has read a later target for its pin'],
+  ])('%s: %s', (rule) => holds(rule, ANY, 1000), TIMEOUT);
+
+  it(
+    'says: every open pull request is queued or says why not, with no restart and no request failing',
+    () => holds('says', histories(), 600),
+    TIMEOUT,
+  );
+
+  // Each fails for the faults below, by their numbers: once the last of them is mended it passes, and is made plain.
+  it.fails.each([
+    ['says', 'every open pull request is queued or says why not (1)'],
+    ['closed', 'a pull request Martin closed is not opened again for the same moves (2, 3)'],
+    ['reverted', 'a move Martin put back on main is not made again until its target changes (3, 4)'],
+  ])('%s: %s', (rule) => holds(rule, ANY, 1000), TIMEOUT);
+  it.fails(
+    'restart: a worker restarted ends where one never restarted does (1, 6, 7)',
+    () => holds('restart', histories(RESTARTS), 600),
+    TIMEOUT,
+  );
+});
+
+/**
+ * The faults the rules found, each by its shortest histories, which each break the rule named. Mending a fault turns
+ * its tests red: they are then made plain, and stay. `any` is each request of the pass in turn.
+ */
+describe('known faults', () => {
+  const faults: [string, string, Place, string][] = [
+    // `takeMade` and `takeWritten` (pins.ts) keep a branch whose moves wait, and record no head for it.
+    ['1. a worker that knows no head takes none back while a move waits', 'restart', 'lock', 'pass; top lock; restart'],
+    ['1. the same, a chart’s', 'restart', 'alpha', 'pass; top alpha; restart'],
+    ['1. the same, with nothing made', 'restart', 'lock', 'stops; pass; scan unmade; restart'],
+    ['1. the same, after a request failed', 'says', 'lock', 'pass, request any is lost; end lock; pass'],
+    // `EDITS_MARK` (pin-words.ts) is of the edits' lines, or the whole files.
+    [
+      '2. a close is forgotten once a line above the pin moves it',
+      'closed',
+      'alpha',
+      'pass; closes alpha; top alpha; scan; pass',
+    ],
+    [
+      '2. a close is forgotten once the lockfile changes elsewhere',
+      'closed',
+      'lock',
+      'pass; closes lock; end lock; scan; pass',
+    ],
+    // `closedByMartin` and `undoneOn` (pins.ts) read the pull requests of the branch the move is on today.
+    [
+      '3. a close is forgotten once a Critical moves a major to the other branch',
+      'closed',
+      'delta',
+      'pass; closes delta; scan critical; pass',
+    ],
+    ['3. a revert is forgotten so too', 'reverted', 'delta', 'pass; merges delta; reverts delta; scan critical; pass'],
+    // `madeMark` (pin-words.ts) names a move by what it moves from as well.
+    [
+      '4. a target Martin put back is made again from an older pin',
+      'reverted',
+      'alpha',
+      'pass; merges alpha; scan alpha; pass; merges alpha; reverts alpha; reverts alpha; scan; pass',
+    ],
+    // `writesAgain` (pins.ts) writes the description before the commit, and takes the description's word for the head.
+    [
+      '5. a description written with its answer lost leaves the old head',
+      'old',
+      'alpha',
+      'pass; scan alpha; pass, request any is lost; pass',
+    ],
+    // `queueOne` (deploy-queue.ts) reads the checks, and writes the head again, before the queue's record of it.
+    [
+      '6. a head Martin took out is written again for a failed check, and queued',
+      'restart',
+      'alpha',
+      'pass; dequeues alpha; pass; fails alpha; restart',
+    ],
+    // `pinQueueWatch` (deploy-queue.ts) reads a head it is done with no more.
+    [
+      '7. a head out of the queue does not say Martin asked for changes since',
+      'restart',
+      'alpha',
+      'pass; dequeues alpha; pass; asks alpha; restart',
+    ],
+    // `takeMade` (pins.ts) keeps the branch, and its head stays the watch's for the queue.
+    [
+      '8. an old head is queued where the scan made nothing of its new target',
+      'old',
+      'lock',
+      'pass; scan lock; removes lock; scan unmade; pass',
+    ],
+  ];
+  it.fails.each(faults)('%s (%s)', async (_, rule, place, events) => {
+    const each = events.includes('any')
+      ? Array.from({ length: 40 }, (_, n) => events.replace('any', `${n}`))
+      : [events];
+    const broken = each.map((one) => breaks({ places: [place], events: one.split('; ') }, rule));
+    expect((await Promise.all(broken)).flat()).toEqual([]);
+  });
+});

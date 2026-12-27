@@ -124,3 +124,27 @@ describe('the merge queue', () => {
     expect(repo.times.get(pull.number)).toEqual({ closed_at: at });
   });
 });
+
+describe('a request that fails', () => {
+  const writes = (sent: { method: string; path: string }[]) => sent.filter((each) => each.method === 'PATCH').length;
+
+  it.each([false, true])(
+    'is one of the worker’s, however often it is sent, and is lost where GitHub acts (%s)',
+    async (lost) => {
+      const { repo, w, pull } = await begun();
+      let sent = 0;
+      // Each request of a pass in turn, until the one that puts its title back.
+      for (let after = 0; !w.failing.failed?.startsWith('PATCH'); after++) {
+        pull.title = 'renamed';
+        sent = w.sent.length;
+        Object.assign(w.failing, { after, lost, failed: undefined });
+        await expect(w.watchOnly()).rejects.toThrow('502');
+      }
+      expect(writes(w.sent.slice(sent))).toBe(4);
+      expect(repo.pulls[0]?.title === 'renamed').toBe(!lost);
+      w.failing.after = undefined;
+      await w.watchOnly();
+      expect(repo.pulls[0]?.title).not.toBe('renamed');
+    },
+  );
+});

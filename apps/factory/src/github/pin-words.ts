@@ -270,7 +270,7 @@ const WAITS: Record<string, string> = {
   [REVERTED]:
     'The factory made this move, and its merge was then undone on `main`: the pin is back at what it moved from. The watch leaves it unmade until its target changes. To have it made as it is, put its merge back on `main`, or move it in a pull request of your own.',
   [WITH_REVERTED]:
-    'The scan’s pin step makes it together with a move whose merge was undone on `main`, in the same files, and the watch commits what the step made whole or not at all: it waits until that move’s target changes, or its merge is put back on `main`. Or move it in a pull request of your own.',
+    'The scan’s pin step makes it together with a move you closed, or whose merge was undone on `main`, in the same files, and the watch commits what the step made whole or not at all: it waits until that move’s target changes, or its merge is put back on `main`. Or move it in a pull request of your own.',
   [BRANCH_HELD]:
     'A pull request the App did not open is open from the branch the watch makes this move on, and the watch writes no branch another’s pull request stands on. Close that pull request, and the watch makes the move on its next pass.',
   [HISTORY_UNREAD]:

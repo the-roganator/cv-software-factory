@@ -149,6 +149,7 @@ import { PIN_LABEL, PIN_REPOS, type PinScope } from './pins.ts';
 import type { Watch } from './poller.ts';
 import {
   checksAt,
+  closedPins,
   gateHold,
   type PullSource,
   type PullStates,
@@ -1043,6 +1044,7 @@ const CLOSED = z.array(
     number: z.number().int().positive(),
     title: z.string(),
     user: z.object({ id: z.number().int() }).nullable(),
+    body: z.string().nullable().optional(),
     head: z.object({ ref: z.string(), repo: z.object({ full_name: z.string() }).nullable() }),
     merged_at: z.string().nullable().optional(),
     closed_at: z.string().nullable().optional(),
@@ -1119,51 +1121,32 @@ export function pinQueueWatch(deps: PinQueueDependencies, repo: string, only: Pi
 
   /**
    * Martin's hold of a move carried across the pin watch closing its pull request and opening another (a day the scan
-   * left it out, or Dependabot took it), at any target: an earlier closed, unmerged pull request of the App's from the
-   * same branch whose `pin` label anyone but the App took off holds this one, unless a pull request from the branch
-   * merged after it closed: a merge ends every hold before it. Without GitHub's times, a merge listed newer (they are
-   * read newest first) ends it. One that cannot be read whole holds too, saying so, as do more than `OPEN_PAGES` pages.
+   * left it out, or Dependabot took it), at any target: a closed, unmerged pull request of the App's whose `pin` label
+   * anyone but the App took off, from the same branch, or from the files' other and naming one of these moves. A merge
+   * since ends it: any from the same branch, or for one from the other, any that names one of these moves. One that
+   * cannot be read whole holds too, saying so, as do more than `OPEN_PAGES` pages.
    */
   const heldBefore = async (pull: QueuePull): Promise<QueueWait | undefined> => {
-    const [owner] = repo.split('/');
-    const head = `${owner}:${encodeURIComponent(pull.head.ref)}`;
-    const closed: z.infer<typeof CLOSED> = [];
-    for (let page = 1; ; page++) {
-      const { body } = await github.poll(
-        repo,
-        `/repos/${repo}/pulls?state=closed&sort=created&direction=desc&per_page=100&page=${page}&head=${head}`,
-        CLOSED,
-      );
-      closed.push(...body.filter((c) => c.head.repo?.full_name === repo && c.head.ref === pull.head.ref));
-      if (body.length < 100) break;
-      if (page === OPEN_PAGES) {
-        return { waits: 'not-a-pin', why: 'more of its branch’s pull requests are closed than the queue reads' };
-      }
-    }
-    const merges = closed.filter((c) => c.merged_at);
-    const lastMerged = merges
-      .map((c) => c.merged_at as string)
-      .sort()
-      .at(-1);
-    for (const [i, c] of closed.entries()) {
-      if (c.merged_at || c.user?.id !== APP_USER) continue;
+    const { pulls, whole } = await closedPins(github, repo, pull.head.ref, CLOSED, OPEN_PAGES);
+    const not = (why: string): QueueWait => ({ waits: 'not-a-pin', why });
+    if (!whole) return not('more of its branch’s pull requests are closed than the queue reads');
+    const names = namedBy(pull.body)?.names ?? [];
+    const own = (c: (typeof pulls)[number]) => c.head.ref === pull.head.ref;
+    const namesOne = (c: (typeof pulls)[number]) => namedBy(c.body)?.names.some((name) => names.includes(name));
+    for (const c of pulls) {
+      if (c.merged_at || c.user?.id !== APP_USER || !(own(c) || namesOne(c))) continue;
       // Read each pass (a conditional request): Martin may take the label off a closed pull request, or put it back
       // and take it off again, at any time. One that cannot be read whole holds, saying so: it fails closed.
-      const { events, whole } = await eventsOf(c.number);
-      const held = !whole ? 'unread' : heldByLabel(events) ? { since: heldSince(events) } : false;
-      if (held === 'unread') return { waits: 'not-a-pin', why: `#${c.number}, of this move, runs past what is read` };
-      if (!held) continue;
-      // A merge from the branch after Martin took the label off ends the hold: by when he took it off, which may be
-      // after the pull request closed; without GitHub's time for it, by when it closed, or else by the list's order.
-      const since = held.since ?? c.closed_at ?? undefined;
-      const ended =
-        lastMerged !== undefined &&
-        (since !== undefined ? since < lastMerged : closed.slice(0, i).some((newer) => newer.merged_at));
-      if (ended) continue;
-      return {
-        waits: 'not-a-pin',
-        why: `Martin held this move on #${c.number} by taking its ${PIN_LABEL} label off, and nothing has merged since`,
-      };
+      const { events, whole: read } = await eventsOf(c.number);
+      if (!read) return not(`#${c.number}, of this move, runs past what is read`);
+      if (!heldByLabel(events)) continue;
+      // By when he took it off, which may be after it closed; else by when it closed, or by which was opened first.
+      const since = heldSince(events) ?? c.closed_at ?? undefined;
+      const ends = (m: typeof c) => m.merged_at && (since !== undefined ? since < m.merged_at : c.number < m.number);
+      if (pulls.some((m) => ends(m) && (own(c) ? own(m) : namesOne(m)))) continue;
+      return not(
+        `Martin held this move on #${c.number} by taking its ${PIN_LABEL} label off, and nothing merged since`,
+      );
     }
     return undefined;
   };

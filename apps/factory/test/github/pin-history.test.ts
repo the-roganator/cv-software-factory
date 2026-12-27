@@ -520,6 +520,8 @@ describe('the pin watch and its queue, over any history', () => {
     ['asked', 'a pull request Martin asked for changes on is never queued'],
     ['stopped', 'nothing is queued while the line is stopped'],
     ['dequeued', 'a head Martin took out of the queue is not queued again'],
+    ['closed', 'a pull request Martin closed is not opened again for the same moves'],
+    ['reverted', 'a move Martin put back on main is not made again until its target changes'],
     ['old', 'a head is not queued, nor left queued, once a pass has read a later target for its pin'],
   ])('%s: %s', (rule) => holds(rule, ANY, 1000), TIMEOUT);
 
@@ -530,10 +532,6 @@ describe('the pin watch and its queue, over any history', () => {
   );
 
   // Each fails for the faults below: once the last of them is mended it passes, and is made plain.
-  it.fails.each([
-    ['closed', 'a pull request Martin closed is not opened again for the same moves (3)'],
-    ['reverted', 'a move Martin put back on main is not made again until its target changes (3)'],
-  ])('%s: %s', (rule) => holds(rule, ANY, 1000), TIMEOUT);
   it.fails('says: the same, with restarts and requests failing (1)', () => holds('says', ANY, 1000), TIMEOUT);
   it.fails(
     'restart: a worker restarted ends where one never restarted does (1)',
@@ -568,13 +566,6 @@ describe('known faults', () => {
       'alpha',
       'pass; top alpha; scan; top alpha; restart',
     ],
-    [
-      '3. a close is forgotten once a Critical moves a major to the other branch',
-      'closed',
-      'delta',
-      'pass; closes delta; scan critical; pass',
-    ],
-    ['3. a revert is forgotten so too', 'reverted', 'delta', 'pass; merges delta; reverts delta; scan critical; pass'],
   ];
   const breaksOf = async ([, rule, place, events]: (typeof faults)[number]) => {
     const each = events.includes('any')
@@ -592,6 +583,13 @@ describe('known faults', () => {
       'pass; closes alpha; top alpha; scan; pass',
     ],
     ['a close holds once the lockfile changes elsewhere', 'closed', 'lock', 'pass; closes lock; end lock; scan; pass'],
+    [
+      'a close holds once a Critical moves a major to the other branch',
+      'closed',
+      'delta',
+      'pass; closes delta; scan critical; pass',
+    ],
+    ['a revert holds so too', 'reverted', 'delta', 'pass; merges delta; reverts delta; scan critical; pass'],
     ['a restarted worker knows its head while a package’s move waits', 'restart', 'lock', 'pass; top lock; restart'],
     ['a restarted worker knows its head while a chart’s move waits', 'restart', 'alpha', 'pass; top alpha; restart'],
     [

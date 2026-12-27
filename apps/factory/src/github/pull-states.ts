@@ -30,6 +30,7 @@ import { APP_LOGIN, checksRunOf } from './actions.ts';
 import type { GitHub } from './client.ts';
 import { DEPENDABOT, type DependencyPull, groupMovesTo } from './dependabot.ts';
 import type { ReviewVerdict } from './merging.ts';
+import { otherBranch } from './pin-branch.ts';
 import { type CheckRun, finished, outcomeOf } from './reads.ts';
 import type { ReadMove } from './scanning.ts';
 
@@ -476,6 +477,26 @@ export async function settledPulls(github: GitHub, repo: string, gone: readonly 
     });
   }
   return out;
+}
+
+/** The closed pull requests, merged or not, from a pin branch and from its files' other: `whole`, up to so many pages of each. */
+export async function closedPins<T extends { head: { ref: string; repo: { full_name: string } | null } }>(
+  github: GitHub,
+  repo: string,
+  branch: string,
+  shape: z.ZodType<T[]>,
+  pages: number,
+): Promise<{ pulls: T[]; whole: boolean }> {
+  const pulls: T[] = [];
+  for (const ref of new Set([branch, otherBranch(branch)]))
+    for (let page = 1, more = true; more; page++) {
+      if (page > pages) return { pulls, whole: false };
+      const listed = `state=closed&sort=created&direction=desc&per_page=100&page=${page}&head=${repo.split('/')[0]}`;
+      const { body } = await github.poll(repo, `/repos/${repo}/pulls?${listed}:${encodeURIComponent(ref)}`, shape);
+      pulls.push(...body.filter((pull) => pull.head.repo?.full_name === repo && pull.head.ref === ref));
+      more = body.length === 100;
+    }
+  return { pulls, whole: true };
 }
 
 export type { PatchIssue, PinRefusal };

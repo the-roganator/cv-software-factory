@@ -87,6 +87,7 @@ import { type PinCommit, type PinSource, pinBranchFor, pinChanges, segmentOf, tr
 import type { Watch } from './poller.ts';
 import {
   closedByPerson,
+  closedPins,
   dependabotCarries,
   dependabotHold,
   isMark,
@@ -233,6 +234,10 @@ const ISSUES = z.array(
 const AS_PULL = z.object({ merged_at: z.string().nullable().optional() });
 type Pull = z.infer<typeof PULLS>[number];
 type Issue = z.infer<typeof ISSUES>[number];
+
+/** The marks of the moves a pull request of the App's made (`MADE_MARK`); none of anyone else's. */
+const madeIn = ({ body, user }: Pull): string[] =>
+  (user?.login === APP_LOGIN && MADE_MARK.exec(body ?? '')?.[1]?.split(',')) || [];
 
 /** The most pages of open pull requests, and of the watch's issues, read. */
 const PAGES = 10;
@@ -690,42 +695,23 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
   };
 
   /**
-   * The App's closed pull requests from a branch, merged or not, newest first, up to `CLOSED_PAGES`. One with more is
-   * not read `whole`, and no move is made on it: a close or an undone merge of Martin's past them would be forgotten.
+   * Which moves Martin closed a pull request of without merging it, by the marks that name them (`MADE_MARK`), whatever
+   * else has changed in their files. One that anyone else closed holds nothing: the watch says who closed it.
    */
-  const closedOn = async (branch: string): Promise<{ pulls: Pull[]; whole: boolean }> => {
-    const [owner] = repo.split('/');
-    const pulls: Pull[] = [];
-    for (let page = 1; page <= CLOSED_PAGES; page++) {
-      const { body } = await github.poll(
-        repo,
-        `/repos/${repo}/pulls?state=closed&per_page=100&head=${owner}:${encodeURIComponent(branch)}&page=${page}`,
-        PULLS,
-      );
-      pulls.push(
-        ...body.filter(
-          (pull) => pull.user?.login === APP_LOGIN && pull.head.repo?.full_name === repo && pull.head.ref === branch,
-        ),
-      );
-      if (body.length < 100) return { pulls, whole: true };
-    }
-    return { pulls, whole: false };
-  };
-
-  /** Whether Martin closed, unmerged, a pull request of the App's here that made the same moves; anyone else's close holds nothing. */
-  const closedByMartin = async (branch: string, made: readonly { mark: string }[]): Promise<boolean> => {
-    for (const pull of (await closedOn(branch)).pulls) {
-      if (pull.merged_at || !made.every(({ mark }) => pull.body?.includes(mark))) continue;
-      const by = await closedBy(pull.number);
-      if (by === 'martin') return true;
+  const closedByMartin = async (pulls: readonly Pull[], marks: readonly string[]) => {
+    const closed = new Map<string, number>();
+    for (const pull of pulls) {
+      const again = pull.merged_at ? [] : marks.filter((mark) => madeIn(pull).includes(mark));
+      const by = again.length ? await closedBy(pull.number) : undefined;
+      if (by === 'martin') for (const mark of again) closed.set(mark, pull.number);
       if (by === 'other')
         say(
           `closed by another ${pull.number}`,
-          { branch, number: pull.number },
+          { branch: pull.head.ref, number: pull.number },
           'someone but Martin closed this pin pull request: the watch opens its move again',
         );
     }
-    return false;
+    return closed;
   };
 
   /** Whether a commit is in `main`'s history at a head: GitHub's merge base of the two is the commit itself. */
@@ -741,17 +727,16 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
   };
 
   /**
-   * Which of the moves a branch's pull request would make today were undone on `main`, each with the merged pull
-   * request that made it: a merged pull request of the App's from the branch names the very move (`MADE_MARK`), and
-   * its merge is still in `main`'s history. That the watch can make the move again at all says `main` holds what it
-   * moved from, so `main` took the move and someone put it back. Read from GitHub, so a restart finds the same.
+   * Which of a group's moves were undone on `main`, by their marks, each with the merged pull request that made it: one
+   * of the App's from either of its files' branches names the very move (`MADE_MARK`), and its merge is still in
+   * `main`'s history. That the watch can make the move again at all says `main` holds what it moved from, so `main`
+   * took the move and someone put it back. Read from GitHub, so a restart finds the same.
    */
-  const undoneOn = async (branch: string, marks: readonly string[], head: string): Promise<Map<string, number>> => {
+  const undoneOn = async (pulls: readonly Pull[], marks: readonly string[], head: string) => {
     const undone = new Map<string, number>();
-    for (const pull of (await closedOn(branch)).pulls) {
+    for (const pull of pulls) {
       if (!pull.merged_at || !pull.merge_commit_sha) continue;
-      const made = (MADE_MARK.exec(pull.body ?? '')?.[1] ?? '').split(',');
-      const again = marks.filter((mark) => made.includes(mark) && !undone.has(mark));
+      const again = marks.filter((mark) => madeIn(pull).includes(mark) && !undone.has(mark));
       if (!again.length || !(await inMain(pull.merge_commit_sha, head))) continue;
       for (const mark of again) undone.set(mark, pull.number);
     }
@@ -1076,13 +1061,15 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
   };
 
   /**
-   * A move whose merge was undone on main is left unmade, said once and as its issue; the rest of its files' moves
-   * go on, but for a group the pin step made, which is committed whole or not at all.
+   * A move whose merge was undone on main is left unmade, said once and as its issue, and so, with no issue, is one
+   * Martin closed on its files' other branch; the rest of its files' moves go on, but for a group the pin step made,
+   * which is committed whole or not at all.
    */
   const leaveUndone = async (pass: Pass, branch: string, carried: readonly Carried[]) => {
     // A branch whose closed pull requests are not read whole may hide Martin's close or an undone merge: nothing is
     // made there, its open pull request is left as it is, and each of its moves says so as its issue.
-    if (!(await closedOn(branch)).whole) {
+    const { pulls, whole } = await closedPins(github, repo, branch, PULLS, CLOSED_PAGES);
+    if (!whole) {
       if (!said.has(`history ${branch}`))
         log.warn(
           { repo, branch, pages: CLOSED_PAGES },
@@ -1096,20 +1083,19 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     }
     const written = pass.writtenOf.get(branch);
     const made = madeOf(carried, written);
-    const undone = await undoneOn(
-      branch,
-      made.map((each) => each.mark),
-      pass.head,
-    );
-    if (!undone.size) return;
-    const left = new Set(made.filter((each) => undone.has(each.mark)).map((each) => each.move));
+    const marks = made.map((each) => each.mark);
+    const undone = await undoneOn(pulls, marks, pass.head);
+    const others = pulls.filter((pull) => pull.head.ref !== branch);
+    const stopped = new Map([...(await closedByMartin(others, marks)), ...undone]);
+    if (!stopped.size) return;
+    const left = new Map(made.flatMap(({ mark, move }) => (stopped.has(mark) ? [[move, undone.get(mark)]] : [])));
     for (const { move } of carried.filter((each) => left.has(each.move.index))) {
-      const merged = undone.get(made.find((each) => each.move === move.index && undone.has(each.mark))?.mark ?? '');
-      if (pass.day.moves.includes(move)) want(pass, move, REVERTED);
+      const merged = left.get(move.index);
+      if (merged && pass.day.moves.includes(move)) want(pass, move, REVERTED);
       say(
-        `undone ${move.lockfile ? (move.mark ?? move.index) : move.name} ${move.to}`,
+        `undone ${nameOf(move)} ${move.to}`,
         { move: move.lockfile ? move.index : move.name, branch, merged },
-        'this move’s merge was undone on main: the watch leaves it unmade until its target changes',
+        `${merged ? 'this move’s merge was undone on main' : 'Martin closed this move on its files’ other branch'}: the watch leaves it unmade until its target changes`,
       );
     }
     const rest = carried.filter((each) => !left.has(each.move.index));
@@ -1158,11 +1144,14 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
   };
 
   /**
-   * Whether a group with no open pull request is committed to: not where Martin closed one for the same moves, nor
-   * on a branch someone else's pull request stands on, which GitHub would refuse a second pull request from.
+   * Whether a group with no open pull request is committed to: not where Martin closed each of its moves, nor on a
+   * branch someone else's pull request stands on, which GitHub would refuse a second pull request from.
    */
   const writesNew = async (pass: Pass, branch: string, carried: readonly Carried[]) => {
-    if (await closedByMartin(branch, madeOf(carried, pass.writtenOf.get(branch)))) {
+    const marks = madeOf(carried, pass.writtenOf.get(branch)).map((each) => each.mark);
+    const { pulls } = await closedPins(github, repo, branch, PULLS, CLOSED_PAGES);
+    const closed = await closedByMartin(pulls, marks);
+    if (marks.length && marks.every((mark) => closed.has(mark))) {
       say(
         `closed ${branch}`,
         { branch },

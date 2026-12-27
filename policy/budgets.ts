@@ -18,7 +18,7 @@ export const BUDGETS: Record<string, Budget> = {
   'apps/factory/src/github/made.ts': { lines: 436, function: 43, complexity: 31, comment: 12 },
   'apps/factory/src/github/pin-words.ts': { lines: 560, function: 45, complexity: 27, comment: 8 },
   'apps/factory/src/github/pin-guard.ts': { lines: 480, function: 27, complexity: 33, comment: 12 },
-  'apps/factory/src/github/pins.ts': { lines: 1416, function: 678, complexity: 28, comment: 8 },
+  'apps/factory/src/github/pins.ts': { lines: 1405, function: 663, complexity: 28, comment: 8 },
   'apps/factory/src/patching/compare.ts': { lines: 144, function: 49, complexity: 22, comment: 12 },
   'apps/factory/src/patching/day.ts': { lines: 241, function: 20, complexity: 7, comment: 12 },
   'apps/factory/src/patching/move-of.ts': { lines: 71, function: 17, complexity: 10, comment: 7 },

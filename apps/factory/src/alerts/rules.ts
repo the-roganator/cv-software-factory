@@ -665,8 +665,9 @@ export const PHONE_OFF = 'PhoneOff';
 export const PHONE_OFF_RECORD = 'alerts:phone_off';
 /**
  * Prometheus has been running for five minutes, by its own scrapes of itself, one a minute, with none missed: six, as
- * they span five. Until then it has just started, or the machine under it has just woken, and a worker it has no sample from is not a worker
- * gone. One missed is a gap already: any fewer asked for would take a minute's sleep for the workers' silence.
+ * they span five. Until then it has just started, or the machine under it has just woken, and a worker it has no sample
+ * from is not a worker gone. One missed is a gap already: any fewer asked for would take a minute's sleep for the
+ * workers' silence.
  */
 const SETTLED = 'max(count_over_time(up{job="prometheus"}[6m])) >= 6';
 /**
@@ -679,7 +680,8 @@ const REMEMBERED = '30d';
 
 /**
  * Whether the phone is off (`PHONE_OFF_RECORD`): 1 while the admin service and the line both say so, each from a sample
- * in the last two minutes; what was recorded last, while Prometheus has not `SETTLED` and neither says on; and otherwise 0.
+ * in the last two minutes; what was recorded last, while Prometheus has not `SETTLED` and neither says on; and
+ * otherwise 0.
  */
 export function phoneRecording(): Recording {
   const says = (series: string, value: 0 | 1) => `max(last_over_time(${series}[${PHONE_FRESH}])) == ${value}`;

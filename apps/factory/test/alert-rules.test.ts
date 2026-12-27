@@ -519,8 +519,8 @@ describe('the alerts to Martin', () => {
     for (const rule of rulesFor(objectives)) expect(Object.keys(rule.labels)).not.toContain('level');
   });
 
-  it('are in the rules file, in a group of their own', () => {
+  it('are in the rules file, after `PhoneOff`, in the one group of the alerts to Martin', () => {
     const text = readFileSync(RULES_FILE, 'utf8');
-    expect(text).toContain('      - name: martin\n        rules:\n          - alert: SecurityEvent\n');
+    expect(text).toContain('      - name: martin\n        rules:\n          - record: alerts:phone_off\n');
   });
 });

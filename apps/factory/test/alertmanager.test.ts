@@ -12,6 +12,7 @@ import {
   martinRules,
   PHONE_KINDS,
   PHONE_OFF,
+  phoneRule,
   rulesFor,
 } from '../src/alerts/rules.ts';
 import { APP_REPOSITORY } from '../src/line/worker.ts';
@@ -427,14 +428,14 @@ describe('Alertmanager’s inhibitions: a cause pages, and what follows from it 
   const rules = async () => (await values()).alertmanager.config.inhibit_rules ?? [];
   /** An alert as a rule raises it: its name, its rule's labels, and those its series give it. */
   const alert = (name: string, labels: Record<string, string> = {}) => {
-    const rule = [...factoryRules(), ...martinRules(), ...flagRules()].find((r) => r.alert === name);
+    const rule = [phoneRule(), ...factoryRules(), ...martinRules(), ...flagRules()].find((r) => r.alert === name);
     if (!rule) throw new Error(`No rule ${name}`);
     return { alertname: name, ...rule.labels, ...labels };
   };
   const crashLooping = (worker: string) => alert('WorkerCrashLooping', { pod: `${worker}-7d9f8b6c4-x2b7q`, worker });
 
   it('name only alerts the rules raise', async () => {
-    const names = new Set([...factoryRules(), ...martinRules(), ...flagRules()].map((r) => r.alert));
+    const names = new Set([phoneRule(), ...factoryRules(), ...martinRules(), ...flagRules()].map((r) => r.alert));
     for (const rule of await rules()) {
       for (const matcher of [...rule.source_matchers, ...rule.target_matchers]) {
         const [, op, value] = /^alertname(=~|=|!=)"(.*)"$/.exec(matcher) ?? [];

@@ -321,8 +321,8 @@ export const PHONE_KINDS = ['phone-off', 'phone-on'] as const satisfies readonly
 /**
  * How long a pushed series' last sample is believed. The workers send their metrics over OTLP, which leaves Prometheus
  * no staleness marker, so a worker that has gone would be read for the five minutes Prometheus looks back. They send
- * every 15 seconds, so a minute always holds a live worker's latest. `PhoneOff` and `AdminActionUncounted` read their
- * workers' word through it.
+ * every 15 seconds, so a minute always holds a live worker's latest. `AdminActionUncounted` reads the
+ * line's word through it.
  */
 export const PUSHED_FRESH = '1m';
 
@@ -658,6 +658,56 @@ const { admin: AUTO_ROLLBACK, line: LINE_AUTO_ROLLBACK } = AUTO_ROLLBACK_SERIES;
 /** The alert that mutes every alert with a level in Alertmanager while it fires. */
 export const PHONE_OFF = 'PhoneOff';
 
+/**
+ * Whether the phone is off, 1 or 0, recorded at every evaluation just before `PhoneOff` reads it, and so remembered.
+ * One series, where the workers' own are one for each pod there has been, each with its own last word.
+ */
+export const PHONE_OFF_RECORD = 'alerts:phone_off';
+/**
+ * Prometheus has been running for five minutes, by its own scrapes of itself, one a minute, with none missed: six, as
+ * they span five. Until then it has just started, or the machine under it has just woken, and a worker it has no sample
+ * from is not a worker gone. One missed is a gap already: any fewer asked for would take a minute's sleep for the
+ * workers' silence.
+ */
+const SETTLED = 'max(count_over_time(up{job="prometheus"}[6m])) >= 6';
+/**
+ * How long a worker's last word on the phone is believed. Longer than `PUSHED_FRESH`: Prometheus can restart within a
+ * minute, missing no scrape of its own, and a worker's next report still come more than a minute after its last.
+ */
+const PHONE_FRESH = '2m';
+/** How far back the switch is remembered over a gap: longer than Prometheus keeps its samples, so all it has. */
+const REMEMBERED = '30d';
+
+/**
+ * Whether the phone is off (`PHONE_OFF_RECORD`): 1 while the admin service and the line both say so, each from a sample
+ * in the last two minutes; what was recorded last, while Prometheus has not `SETTLED` and neither says on; and
+ * otherwise 0.
+ */
+export function phoneRecording(): Recording {
+  const says = (series: string, value: 0 | 1) => `max(last_over_time(${series}[${PHONE_FRESH}])) == ${value}`;
+  return {
+    record: PHONE_OFF_RECORD,
+    // Both at 0 is a 0, and one more is the 1 recorded.
+    expr: `((${says(PHONE, 0)} and on () ${says(LINE_PHONE, 0)}) + 1) or on () (min(last_over_time(${PHONE_OFF_RECORD}[${REMEMBERED}])) unless on () (${SETTLED}) unless on () (${says(PHONE, 1)}) unless on () (${says(LINE_PHONE, 1)})) or on () vector(0)`,
+  };
+}
+
+/** `PhoneOff`: no level, so it reaches no one, and Alertmanager mutes every alert with a level while it fires. */
+export function phoneRule(): Rule {
+  return {
+    alert: PHONE_OFF,
+    // The lowest of any series by that name: the group records its own just before, so another can only say on.
+    expr: `min(${PHONE_OFF_RECORD}) == 1`,
+    for: '0s',
+    labels: {},
+    annotations: {
+      summary: 'Alerts are not reaching your phone',
+      description:
+        "Alerts to your phone are switched off in the console's Controls, or have not been switched on on this profile: Alertmanager sends none of them, and Grafana's Alerts dashboard shows them all.",
+    },
+  };
+}
+
 /** How far back an alert to Martin looks for a new event: one or several in it are one message. */
 const RECENT = '5m';
 
@@ -683,11 +733,6 @@ const RECENT = '5m';
  *   from Martin, and nothing here makes one. A silence that matches this alert keeps it quiet too: the limit the dead
  *   man's switch covers (milestone 10). The rule takes the highest of any series by that name, so another can only page
  *   him more, never less;
- * - `PhoneOff`, with no level, while both the admin service and the line say alerts do not reach his phone (`PHONE`,
- *   `LINE_PHONE`): Alertmanager mutes every alert with a level while it fires, but for switching the phone itself
- *   (`PHONE_KINDS`). The admin service appends the switch, so its word alone is not enough; the line reads only what
- *   Martin's roles stored. The highest of each one's replicas' is taken, so any that says on is enough, and either
- *   saying nothing leaves every alert reaching the phone;
  * - a notification for each hold that waits for him, once, whoever started it, naming its work item, which Alertmanager
  *   links to its sheet in the console and, with its pull request, to that on GitHub (`holdRule`). Only a line that
  *   takes work reports the holds that wait; while none does, a hold triage starts is told by its cause alone, from the
@@ -794,22 +839,6 @@ export function martinRules(): Rule[] {
       annotations: {
         summary: 'Alerts are silenced',
         description: 'Alertmanager has a silence in place, which keeps the alerts it matches from your phone.',
-      },
-    },
-    {
-      // No level, so it reaches no one; Alertmanager mutes every alert with a level while it fires. Only while both the
-      // admin service and the line say off: neither alone can keep alerts from Martin, and with either's series
-      // missing (down, or not yet scraped) it cannot fire, and every alert reaches the phone.
-      alert: PHONE_OFF,
-      // Each from a sample in the last minute (four of the workers' exports): pushed metrics leave no stale marker, so a
-      // worker gone would otherwise go on saying off for the five minutes Prometheus looks back.
-      expr: `max(last_over_time(${PHONE}[${PUSHED_FRESH}])) == 0 and on () max(last_over_time(${LINE_PHONE}[${PUSHED_FRESH}])) == 0`,
-      for: '0s',
-      labels: {},
-      annotations: {
-        summary: 'Alerts are not reaching your phone',
-        description:
-          "Alerts to your phone are switched off in the console's Controls, or have not been switched on on this profile: Alertmanager sends none of them, and Grafana's Alerts dashboard shows them all.",
       },
     },
     ...HOLD_CAUSES.map(holdRule),
@@ -1276,6 +1305,10 @@ export function render(o: Objectives, stuck = STUCK): string {
 ${map(rule.annotations, '              ')}`,
       )
       .join('\n');
+  // One group for every alert with a level, `PhoneOff` first. Prometheus evaluates a group's rules in order, sending each
+  // one's alerts as it goes, and each group at its own moment of the minute: in another group, an alert could reach
+  // Alertmanager, and the phone, up to a minute before the `PhoneOff` that mutes it.
+  const toMartin = [phoneRule(), ...martinRules(), ...flagRules(), ...factoryRules()];
   const recordings = (group: Recording[]) =>
     group
       .map(
@@ -1294,13 +1327,8 @@ serverFiles:
 ${alerts(rulesFor(o))}
       - name: martin
         rules:
-${alerts(martinRules())}
-      - name: flags
-        rules:
-${alerts(flagRules())}
-      - name: factory
-        rules:
-${alerts(factoryRules())}
+${recordings([phoneRecording()])}
+${alerts(toMartin)}
   recording_rules.yml:
     groups:
       - name: routes

@@ -30,6 +30,15 @@ serverFiles:
               threshold: "1"
       - name: martin
         rules:
+          - record: alerts:phone_off
+            expr: '((max(last_over_time(admin_alerts_phone{k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="admin"}[2m])) == 0 and on () max(last_over_time(line_alerts_phone{k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="line"}[2m])) == 0) + 1) or on () (min(last_over_time(alerts:phone_off[30d])) unless on () (max(count_over_time(up{job="prometheus"}[6m])) >= 6) unless on () (max(last_over_time(admin_alerts_phone{k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="admin"}[2m])) == 1) unless on () (max(last_over_time(line_alerts_phone{k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="line"}[2m])) == 1)) or on () vector(0)'
+          - alert: PhoneOff
+            expr: "min(alerts:phone_off) == 1"
+            for: 0s
+            labels: {}
+            annotations:
+              summary: "Alerts are not reaching your phone"
+              description: "Alerts to your phone are switched off in the console's Controls, or have not been switched on on this profile: Alertmanager sends none of them, and Grafana's Alerts dashboard shows them all."
           - alert: SecurityEvent
             expr: 'max(increase(line_security_events_total{kind="sign-in", k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="line"}[5m])) > 0'
             for: 0s
@@ -420,13 +429,6 @@ serverFiles:
             annotations:
               summary: "Alerts are silenced"
               description: "Alertmanager has a silence in place, which keeps the alerts it matches from your phone."
-          - alert: PhoneOff
-            expr: 'max(last_over_time(admin_alerts_phone{k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="admin"}[1m])) == 0 and on () max(last_over_time(line_alerts_phone{k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="line"}[1m])) == 0'
-            for: 0s
-            labels: {}
-            annotations:
-              summary: "Alerts are not reaching your phone"
-              description: "Alerts to your phone are switched off in the console's Controls, or have not been switched on on this profile: Alertmanager sends none of them, and Grafana's Alerts dashboard shows them all."
           - alert: HoldWaits
             expr: '((max by (work_item, cause, pull_request) (label_replace(line_hold_age_seconds{cause="suggestion", work_item=~"[1-9][0-9]*", pull_request=~"|[1-9][0-9]*", k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="line"}, "pull_request", "", "pull_request", "[1-9][0-9]{9,}")) > 0 < 1800) unless (max by (work_item, cause, pull_request) (label_replace(line_hold_age_seconds{cause="suggestion", work_item=~"[1-9][0-9]*", pull_request=~"|[1-9][0-9]*", k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="line"} offset 30m, "pull_request", "", "pull_request", "[1-9][0-9]{9,}")) == max by (work_item, cause, pull_request) (label_replace(line_hold_age_seconds{cause="suggestion", work_item=~"[1-9][0-9]*", pull_request=~"|[1-9][0-9]*", k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="line"}, "pull_request", "", "pull_request", "[1-9][0-9]{9,}")))) or (max by (work_item, cause, pull_request) (label_replace(line_hold_age_seconds{cause="suggestion", work_item=~"[1-9][0-9]*", pull_request=~"|[1-9][0-9]*", k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="line"}, "pull_request", "", "pull_request", "[1-9][0-9]{9,}")) > 0 unless max by (work_item, cause, pull_request) (label_replace(line_hold_age_seconds{cause="suggestion", work_item=~"[1-9][0-9]*", pull_request=~"|[1-9][0-9]*", k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="line"} offset 30m, "pull_request", "", "pull_request", "[1-9][0-9]{9,}")) > 0)'
             for: 0s
@@ -655,8 +657,6 @@ serverFiles:
             annotations:
               summary: "The shop's pod is 25 days old"
               description: "Its container logs on the node may hold a visitor's report, and they go only with the pod. Release the shop (merge a pending update, or its deploy pull request), so a new pod replaces it before a report in its logs is 30 days old. With none pending, restart its Rollout: with one replica, the shop is down until the new pod is ready."
-      - name: flags
-        rules:
           - alert: FlagsNotTaken
             expr: 'max(admin_flags_narrowing_seconds{k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="admin"}) > 60'
             for: 0s
@@ -691,8 +691,6 @@ serverFiles:
             annotations:
               summary: "The flags the app holds are not being checked"
               description: "For more than 5 minutes the admin service has not been able to ask every pod of the app which flags it holds, so a change of a flag that did not reach the app would not be told."
-      - name: factory
-        rules:
           - alert: ConsoleDown
             expr: 'max by (address) (increase(probes_checks_total{target="console", outcome="answered", k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="probes"}[2m])) == 0 and on (address) max by (address) (increase(probes_checks_total{target="console", outcome="failed", k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="probes"}[2m])) > 0 and on (address) max by (address) (count_over_time(probes_checks_total{target="console", k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="probes"}[1m])) > 0'
             for: 1m

@@ -214,10 +214,11 @@ describe('an image’s pin that is behind', () => {
     };
     const first = await listed({ targets: [PINNED], ...rebuilt });
     expect(first.routine).toEqual([]);
-    // Each digest by its tag: what the pin holds, and what the tag serves now.
-    expect(first.sighted).toEqual(
-      ['a', 'c'].map((letter) => ({ what: `example/image:2.17.0@${digest(letter)}`, seen: '2026-11-10T04:30:00Z' })),
-    );
+    // Each digest by its tag: what the pin holds, a second before what the tag serves now.
+    expect(first.sighted).toEqual([
+      { what: `example/image:2.17.0@${digest('a')}`, seen: '2026-11-10T04:29:59Z' },
+      { what: `example/image:2.17.0@${digest('c')}`, seen: '2026-11-10T04:30:00Z' },
+    ]);
     const later = await listed({ targets: [PINNED], ...rebuilt, last: first.sighted }, NOW + 7 * DAY);
     expect(later.routine[0]?.to).toEqual({ kind: 'image', tag: '2.17.0', digest: digest('c') });
     // The digest alone is asked, with the request no registry counts as a pull: no manifest, and no configuration.

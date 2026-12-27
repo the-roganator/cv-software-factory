@@ -107,7 +107,7 @@ What the scan keeps between runs (`apps/factory/src/vulnerabilities/state.ts`, [
 
 - each finding as the run judged it, with the day it was first seen, its fix, the day that became installable, and what makes the same result again on a run that cannot read its image;
 - the day's moves and what waits, whole, a lockfile's package among them (`SealedDay`, `read-moves.ts`);
-- the day the scan first saw each image digest a tag served (`<repository>:<tag>@<digest>`) and each chart version (`chart <name> <version>`), which only the scan can date. A tag pushed again keeps each digest it served, each dated by its own first sight, so an image moves to the newest digest of its tag that has waited, even once the tag points at a newer one.
+- the day the scan first saw each image digest a tag served (`<repository>:<tag>@<digest>`) and each chart version (`chart <name> <version>`), which only the scan can date. A tag pushed again keeps each digest it served, each dated by its own first sight, so an image moves to the newest digest of its tag that has waited, even once the tag points at a newer one. The digest a pin holds is dated at least a second before the one its tag serves, where they differ, as it came out first: so a scan that first sees both at once never takes the older for the newer.
 
 Everyone who acts on a move reads it from here alone: the GitHub worker ([`moves`](GITHUB-WORKER.md#for-patching)), the scan's `pins` job ([the pin step](#the-pin-step)) and the review gate's `move` job ([a move](APPROVAL-ROUTING.md#a-move)). `moves.json`, uploaded beside it, is its public view, and nothing acts on it.
 

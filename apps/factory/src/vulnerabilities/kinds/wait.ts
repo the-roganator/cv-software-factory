@@ -106,15 +106,15 @@ export function sightings(last: readonly StateSeen[], now: number) {
      */
     digests(tag: string, serves: string, pinned?: readonly string[]) {
       const held = pinned ? (pinned.length ? pinned : [serves]) : [];
-      for (const what of [serves, ...held]) day(`${tag}@${what}`);
       const first = (digest: string) => today.get(`${tag}@${digest}`) ?? before.get(`${tag}@${digest}`) ?? now;
-      // What the pin holds is never newer than what the tag serves, and on a day's tie what the tag serves is first.
-      const at = (digest: string) => (held.includes(digest) ? Math.min(first(digest), first(serves)) : first(digest));
-      const rank = (digest: string) => Number(digest !== serves) + Number(held.includes(digest));
+      day(`${tag}@${serves}`);
+      // What the pin holds came out before what its tag serves, so one scan's first sight of both is no tie.
+      for (const digest of held.filter((each) => each !== serves))
+        today.set(`${tag}@${digest}`, Math.min(first(digest), first(serves) - 1000));
       const newest = [...new Set([...today.keys(), ...before.keys()])]
         .filter((what) => what.startsWith(`${tag}@`))
         .map((what) => what.slice(tag.length + 1))
-        .sort((a, b) => at(b) - at(a) || rank(a) - rank(b));
+        .sort((a, b) => first(b) - first(a) || Number(held.includes(b)) - Number(held.includes(a)));
       const out: { digest: string; day: number }[] = [];
       for (const digest of newest) {
         if (held.includes(digest)) break;

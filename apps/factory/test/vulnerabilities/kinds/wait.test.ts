@@ -174,4 +174,20 @@ describe('the scan’s first sights', () => {
         .map((each) => each.digest),
     ).toEqual(['newer', 'new']);
   });
+
+  it('offers two pins of one tag, at two digests first seen together, only what the tag serves since', () => {
+    const tag = 'example:1.0';
+    const on = (digest: string, days: number) => ({
+      what: `${tag}@${digest}`,
+      seen: new Date(ago(days)).toISOString(),
+    });
+    for (const pins of [
+      ['one', 'other'],
+      ['other', 'one'],
+    ]) {
+      const book = sightings([on('one', 7.5), on('other', 7.5), on('new', 2.5)], NOW);
+      const offered = pins.map((held) => book.digests(tag, 'new', [held]).map((each) => each.digest));
+      expect(offered).toEqual([['new'], ['new']]);
+    }
+  });
 });

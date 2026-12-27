@@ -114,8 +114,9 @@ had to be written again waited for the next scan.
 (#1413, `css-what` to 8.1.0) listed the factory's two base images "to version 8.1.0", a fix it had kept through npm for
 copies now only in images built before the move, and the watch opened #1312 and #1313 again for a move nothing can
 write. #1313 then stayed open, with its words on the console, while the scan held Playwright's pin for v1.66.0's
-content. 32 needs such an issue, which a scan that passes 31 never gives: its baseline is one of its own
-(`STAGED_EXTRA=32`), whose scan keeps a fix on any route.
+content. 32 needs such an issue, which a scan that passes 31 never gives: it stands on Postgres's move put back on
+`main`, whose issue the App keeps until its target changes, with an advisory and a newer release staged in the
+simulation's world, so that the scan holds the pin for a later target.
 
 33a stands on a package staged on the line behind (`staged/app-33/`): a fix takes the newest release its manifest's
 range admits, which leaves the newest outside it for a later scan to list as a routine update.
@@ -135,11 +136,12 @@ by hand, as the next day's scan would make it. It is a kind of its own (`unanswe
 a 403 that says to wait), with an issue that asks nothing and ends by itself. No real host stops answering on demand, so
 the simulation's world does, for the step alone; the step, the seal, the watch and the issue are the real code.
 
-21 is proven by the line's unit tests alone: no real package gives a second target without advisories of its own, so a
-live run ends at the scan's gates, short of the merge. 22 is Dependabot's pull request for Postgres's image beside
-test 1, and the one left alone its pull request for Playwright on a base from before the baseline, some two hundred
-files `main` never has every line of. Dependabot may close its own pull request before the worker's pass does, or move
-to another line than the App did: the run then says which and gives no verdict, as that shows nothing of the worker.
+21 is proven by the line's unit tests, and on the factory's side by the simulation, whose world publishes a release
+under test 1's open pull request: no real package gives a second target without advisories of its own, so a live run
+ends at the scan's gates, short of the merge. 22 is Dependabot's pull request for Postgres's image beside test 1, and
+the one left alone its pull request for Playwright on a base from before the baseline, some two hundred files `main`
+never has every line of. Dependabot may close its own pull request before the worker's pass does, or move to another
+line than the App did: the run then says which and gives no verdict, as that shows nothing of the worker.
 
 N2, a move that makes the findings worse, is dropped (Martin, 17 November 2026): a fix does not normally make things
 worse, and the next daily scan picks up whatever a move brought, as it would any finding.

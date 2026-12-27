@@ -31,7 +31,7 @@ A pass's timings are part of its verdict: keep the Mac quiet while one runs.
 ## Starting a run
 
 1. Nobody else is on it, and the runners are free.
-2. `./copies.sh status`, root's line, and the state folder: `batch.env` (a `STAGED_EXTRA` left there goes into the next baseline) and `staged/` (so does a local patch). `./copies.sh applies` says in seconds whether a baseline would build, every revert and set-up patch, each test's own folder and a local one among them, and names each that does not apply; with a local patch it tries each own folder on the committed set-ups and beside the local patches, and says which tree failed. `runs/` has every earlier run, newest last by name, and `node harness.ts summary <pass>` its verdicts.
+2. `./copies.sh status`, root's line, and the state folder: `batch.env` and `staged/` (a local patch there goes into the next baseline). `./copies.sh applies` says in seconds whether a baseline would build, every revert and set-up patch, each test's own folder and a local one among them, and names each that does not apply; with a local patch it tries each own folder on the committed set-ups and beside the local patches, and says which tree failed. `runs/` has every earlier run, newest last by name, and `node harness.ts summary <pass>` its verdicts.
 3. `baseline.env` names the `main` to test. Where a change to patching has merged since `FACTORY_FROM`, or `main` has moved a pin a test stands on, take the newer `main` first (below).
 4. A baseline (its four steps, and root on the `pinned:` commit), then the listing, then the tests: the whole pass, or the rows of "A fix during a pass" for a fix.
 5. Wait in the background, never past 50 minutes at a time, so each turn lands within the prompt cache's hour, and at each look hold the log's last time against the clock: a log that has stood still past its run's limits is stuck, not slow.
@@ -56,16 +56,16 @@ The skill's files are tracked; what a run makes and keeps is in the **state fold
 | `bin/forge.ts` | The forged pull requests the gate must hold (N3a to N5, N7, N8a to N8c, N9, X1a, X1b) and the pushes GitHub must refuse (N7, N10), from the scan the run stands on, for a pass (N3b, N5, N7, N8a, N10) and the simulation. |
 | `bin/routes.ts` | Test 31's line, from two scans' `moves.json`. |
 | `bin/stale-issue.sh` | Test 31, a run of its own on the factory copy. |
-| `bin/young.ts`, `bin/unanswered.sh` | 35 to 38 on a real young release, and 40 on a host kept from answering. No pass runs either: the simulation proves these, picking and judging 35 to 38 by `young.ts`'s own functions. |
+| `bin/young.ts` | The pick of a young release and the verdicts on it, by which the simulation runs 35 to 38. |
 | `bin/level.sh`, `bin/stop.sh` | The scratch line's autonomy level, and whether it is stopped or running, by the copy's own `make`. |
-| `core/` | What the harness and the simulation both judge by: `catalogue.ts` (the tests, how each is read, `proof`; `EITHER`: test 4 on either of its pins), `scripted.ts` (the tests read by a flow of their own, each with its scenario), `state.ts`, `observe.ts` (each test's `Seen`, read through a `Reader`), `verdict.ts`, `watch.ts` (when a watch ends; `LIMIT_MIN`), and each script's rules: `phases.ts` (D), `stale.ts` (31), `unanswered.ts` (40), `held.ts` (32) and `moved.ts` (21). Their tests judge recorded runs (`runs/`) to the lines the harness printed. |
+| `core/` | What the harness and the simulation both judge by: `catalogue.ts` (the tests, how each is read, `proof`; `EITHER`: test 4 on either of its pins), `scripted.ts` (the tests read by a flow of their own, each with its scenario), `state.ts`, `observe.ts` (each test's `Seen`, read through a `Reader`), `verdict.ts`, `watch.ts` (when a watch ends; `LIMIT_MIN`), and the rules of the tests with a flow of their own: `phases.ts` (D), `stale.ts` (31), `unanswered.ts` (40), `held.ts` (32) and `moved.ts` (21). Their tests judge recorded runs (`runs/`) to the lines the harness printed. |
 
 | In the state folder | |
 |---|---|
 | `runs/<run>/` | A run's `log.txt`, `state.json`, scans, every factory pod's log (`logs/`) and the dependency sense's days it kept (`days/`). |
 | `work/` | The two baselines' clones, the scripts' logs, and `store-clean.dump` (Martin's passkey's public key and his sessions: it never leaves the Mac). |
 | `images.env`, `images.prev.env`, `images.built` | The images each copy's own build made, from `pin-images`, the last baseline's beside them, and the commits they are of. |
-| `batch.env` | A batch's `PIN_WATCH_ONLY`, which a reset gives the scratch worker, and a baseline's `STAGED_EXTRA`, read after `baseline.env`. `harness.ts batch` and `confirm.sh` write it, and no test of a pass needs a `STAGED_EXTRA`; nothing writes a tracked file. |
+| `batch.env` | A batch's `PIN_WATCH_ONLY`, which a reset gives the scratch worker, read after `baseline.env`. `harness.ts batch` writes it, for `confirm.sh` too; nothing writes a tracked file. |
 | `staged/<side>/*.patch` | Set-ups not committed (one being tried): `build` applies them in name order with the committed ones. |
 
 ## The copies and the scratch cluster
@@ -78,7 +78,7 @@ A copy is the real repository at the baseline's commit with the vulnerable pins 
 
 ## A baseline
 
-A baseline is a real commit of each repository (`FACTORY_FROM`, `APP_FROM`), the merged moves reverted so their pins are vulnerable again (`*_REVERTS`), and the patches in `staged/`, each a commit, applied after the reverts and before the rename. `STAGED_EXTRA` in `batch.env` names a test's own folder (`x2`, `33`), applied after the rest, for that baseline alone; the simulation puts those two on by itself. A local patch is any file in the state folder's `staged/<side>/`, applied with the committed ones on every baseline and kept by no commit.
+A baseline is a real commit of each repository (`FACTORY_FROM`, `APP_FROM`), the merged moves reverted so their pins are vulnerable again (`*_REVERTS`), and the patches in `staged/`, each a commit, applied after the reverts and before the rename. A test's own folder (`factory-x2/`, `app-33/`) is on no baseline of the harness's: the simulation puts it on for its test alone. A local patch is any file in the state folder's `staged/<side>/`, applied with the committed ones on every baseline and kept by no commit.
 
 ```sh
 ./copies.sh build       # about 4 minutes; ends "== built: factory …, app …"

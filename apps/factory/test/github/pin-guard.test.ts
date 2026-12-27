@@ -163,8 +163,8 @@ describe('the pin guard', () => {
     await refuses(repo, { branch }, BranchRefused, /not a pin move's branch/);
   });
 
-  it('makes of any files a branch under factory/pin/, of one segment the guard takes, the majors’ apart', () => {
-    fc.assert(
+  it('makes of any files a branch under factory/pin/, of one segment the guard takes, the majors’ apart', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.string({ maxLength: 200 }), { minLength: 1, maxLength: 4 }),
         fc.boolean(),

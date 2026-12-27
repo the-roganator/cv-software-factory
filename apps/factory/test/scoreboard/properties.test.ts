@@ -93,8 +93,8 @@ describe('the key', () => {
       }),
   );
 
-  it('takes any key with each id and fingerprint once, as written, its passages trimmed', () => {
-    fc.assert(
+  it('takes any key with each id and fingerprint once, as written, its passages trimmed', async () => {
+    await fc.assert(
       fc.property(validKey, (key) => {
         const trimmed = key.map((e) =>
           'text' in e.fingerprint ? { ...e, fingerprint: { ...e.fingerprint, text: e.fingerprint.text.trim() } } : e,
@@ -104,8 +104,8 @@ describe('the key', () => {
     );
   });
 
-  it('refuses a key that is not valid, saying where and never a word of what it holds', () => {
-    fc.assert(
+  it('refuses a key that is not valid, saying where and never a word of what it holds', async () => {
+    await fc.assert(
       fc.property(invalidText, (text) => {
         let message = '';
         try {
@@ -181,8 +181,8 @@ describe('the figures', () => {
   const published = (events: readonly ScoreEvent[], entries: readonly KeyEntry[]) =>
     figures(tickets(events), entries, lastBoundary(Date.parse(events.at(-1)?.ts ?? new Date(T0).toISOString())));
 
-  it('never count more verified than found, nor more found than there are entries, nor a fix in less than no time', () => {
-    fc.assert(
+  it('never count more verified than found, nor more found than there are entries, nor a fix in less than no time', async () => {
+    await fc.assert(
       fc.property(log, key, (events, entries) => {
         // A fix's time starts no later than its ticket opened, whenever its first signal comes.
         for (const { verifiedAt, startedAt, openedAt } of tickets(events)) {
@@ -199,10 +199,10 @@ describe('the figures', () => {
     );
   });
 
-  it('never take an entry back from found as events come in or time passes, though a reopening takes it from verified', () => {
+  it('never take an entry back from found as events come in or time passes, though a reopening takes it from verified', async () => {
     // Often before every ticket, where only verifications count.
     const boundary = fc.oneof(fc.constant(T0), fc.integer({ min: T0, max: END }));
-    fc.assert(
+    await fc.assert(
       fc.property(log, key, boundary, boundary, (events, entries, a, b) => {
         const [then, now] = [Math.min(a, b), Math.max(a, b)];
         // Found after each event in turn, as of the earlier boundary, and then all of them as of the later.
@@ -216,8 +216,8 @@ describe('the figures', () => {
     );
   });
 
-  it('do not depend on the order the tickets are counted in', () => {
-    fc.assert(
+  it('do not depend on the order the tickets are counted in', async () => {
+    await fc.assert(
       fc.property(
         log.chain((events) => {
           const all = tickets(events);
@@ -232,8 +232,8 @@ describe('the figures', () => {
     );
   });
 
-  it('take a median within the times it is of, whatever their order', () => {
-    fc.assert(
+  it('take a median within the times it is of, whatever their order', async () => {
+    await fc.assert(
       fc.property(fc.array(fc.integer({ min: 0, max: 30 * 86_400_000 }), { minLength: 1 }), (times) => {
         const middle = median(times);
         expect(middle).toBeGreaterThanOrEqual(Math.min(...times));
@@ -245,8 +245,8 @@ describe('the figures', () => {
     );
   });
 
-  it('move found only on the cadence’s boundaries, which fall on the same hours every day', () => {
-    fc.assert(
+  it('move found only on the cadence’s boundaries, which fall on the same hours every day', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: Date.parse('2100-01-01T00:00:00Z') }),
         fc.constantFrom(1, 2, 3, 4, 6, 8, 12, 24),

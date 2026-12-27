@@ -127,8 +127,8 @@ function touchedBefore(entry: string, paths: readonly string[]): boolean {
 }
 
 describe('two scope entries that share a file', () => {
-  it('are made by the generator to take in the path they were made from', () => {
-    fc.assert(
+  it('are made by the generator to take in the path they were made from', async () => {
+    await fc.assert(
       fc.property(sharing, ([target, a, b]) => {
         expect(inScope(target, [a])).toBe(true);
         expect(inScope(target, [b])).toBe(true);
@@ -137,8 +137,8 @@ describe('two scope entries that share a file', () => {
     );
   });
 
-  it('overlap whenever a path is in both, whichever way round', () => {
-    fc.assert(
+  it('overlap whenever a path is in both, whichever way round', async () => {
+    await fc.assert(
       fc.property(sharing, ([, a, b]) => {
         expect(sharedPath(a, b)).toBeDefined();
         expect(scopesOverlap([a], [b])).toEqual([a]);
@@ -148,8 +148,8 @@ describe('two scope entries that share a file', () => {
     );
   });
 
-  it('overlap whenever a path made up apart is in both', () => {
-    fc.assert(
+  it('overlap whenever a path made up apart is in both', async () => {
+    await fc.assert(
       fc.property(anyEntry, anyEntry, path, (a, b, target) => {
         if (inScope(target, [a]) && inScope(target, [b])) expect(scopesOverlap([a], [b])).toEqual([a]);
       }),
@@ -157,8 +157,8 @@ describe('two scope entries that share a file', () => {
     );
   });
 
-  it('share only a path both take in, by the one rule', () => {
-    fc.assert(
+  it('share only a path both take in, by the one rule', async () => {
+    await fc.assert(
       fc.property(pair, ([a, b]) => {
         const shared = sharedPath(a, b);
         if (shared !== undefined) {
@@ -170,8 +170,8 @@ describe('two scope entries that share a file', () => {
     );
   });
 
-  it('overlap the same either way round', () => {
-    fc.assert(
+  it('overlap the same either way round', async () => {
+    await fc.assert(
       fc.property(pair, ([a, b]) => {
         expect(sharedPath(a, b) === undefined).toBe(sharedPath(b, a) === undefined);
         expect(scopesOverlap([a], [b]).length).toBe(scopesOverlap([b], [a]).length);
@@ -180,8 +180,8 @@ describe('two scope entries that share a file', () => {
     );
   });
 
-  it('overlap wherever they overlapped before', () => {
-    fc.assert(
+  it('overlap wherever they overlapped before', async () => {
+    await fc.assert(
       fc.property(pair, ([a, b]) => {
         if (touchedBefore(a, [b]) || touchedBefore(b, [a])) expect(scopesOverlap([a], [b])).toEqual([a]);
       }),
@@ -189,8 +189,8 @@ describe('two scope entries that share a file', () => {
     );
   });
 
-  it('always include an entry and itself', () => {
-    fc.assert(
+  it('always include an entry and itself', async () => {
+    await fc.assert(
       fc.property(anyEntry, (a) => {
         expect(sharedPath(a, a)).toBeDefined();
         expect(scopesOverlap([a], [a])).toEqual([a]);
@@ -200,8 +200,8 @@ describe('two scope entries that share a file', () => {
 });
 
 describe("the planner's check of a scope against the protected paths", () => {
-  it('refuses every path a protected entry takes in', () => {
-    fc.assert(
+  it('refuses every path a protected entry takes in', async () => {
+    await fc.assert(
       fc.property(sharing, fc.array(anyEntry, { maxLength: 3 }), ([target, guarded], others) => {
         expect(touches(target, [...others, guarded])).toBe(true);
       }),
@@ -209,8 +209,8 @@ describe("the planner's check of a scope against the protected paths", () => {
     );
   });
 
-  it('refuses every entry that takes in a protected path, or a file in a protected folder', () => {
-    fc.assert(
+  it('refuses every entry that takes in a protected path, or a file in a protected folder', async () => {
+    await fc.assert(
       fc.property(sharing, fc.nat(), fc.array(anyEntry, { maxLength: 3 }), ([target, entry], cut, others) => {
         // The protected path the entry takes in, or a folder above it.
         const names = target.split('/');
@@ -222,8 +222,8 @@ describe("the planner's check of a scope against the protected paths", () => {
     );
   });
 
-  it('refuses every file or pattern that shares a path with a protected entry', () => {
-    fc.assert(
+  it('refuses every file or pattern that shares a path with a protected entry', async () => {
+    await fc.assert(
       fc.property(sharing, fc.array(anyEntry, { maxLength: 3 }), ([, entry, guarded], others) => {
         fc.pre(!entry.endsWith('/'));
         expect(touches(entry, [...others, guarded])).toBe(true);
@@ -232,8 +232,8 @@ describe("the planner's check of a scope against the protected paths", () => {
     );
   });
 
-  it('refuses every entry it refused before', () => {
-    fc.assert(
+  it('refuses every entry it refused before', async () => {
+    await fc.assert(
       fc.property(pair, fc.array(anyEntry, { maxLength: 2 }), ([entry, guarded], others) => {
         const paths = [...others, guarded];
         if (touchedBefore(entry, paths)) expect(touches(entry, paths)).toBe(true);
@@ -254,13 +254,13 @@ describe("a scope entry's test of a path", () => {
         return `${target.slice(0, i)}${how === 'drop' ? '' : char}${target.slice(after)}`;
       });
 
-  it('takes in each path its regular expression took in, and no other', () => {
+  it('takes in each path its regular expression took in, and no other', async () => {
     const entryAndPath = fc.oneof(
       fc.tuple(anyEntry, path),
       sharing.map(([target, entry]) => [entry, target] as const),
       sharing.chain(([target, entry]) => fc.tuple(fc.constant(entry), nearPath(target))),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(entryAndPath, ([entry, target]) => {
         expect(inScope(target, [entry])).toBe(regexOf(entry).test(target));
       }),
@@ -268,7 +268,7 @@ describe("a scope entry's test of a path", () => {
     );
   });
 
-  it('answers quickly however many `*` an entry has, a near miss too', () => {
+  it('answers quickly however many `*` an entry has, a near miss too', async () => {
     // A regular expression tries every way of splitting a near miss between the `*`s: `a*a*…b` against a run of `a`,
     // which never ends in `b`, took seconds at 6 `*` over 120 characters, and twenty seconds at 12 over 40. The entries here
     // have 30 to 66, and each answers in well under a millisecond. Each is timed in processor time, so a busy runner
@@ -281,7 +281,7 @@ describe("a scope entry's test of a path", () => {
     const manyStars = fc
       .array(fc.constantFrom('a', 'b', 'ab', '/a', 'a/'), { minLength: 30, maxLength: 66 })
       .map((parts) => `${parts.join('*')}*b`.slice(0, 200));
-    fc.assert(
+    await fc.assert(
       fc.property(manyStars, fc.integer({ min: 100, max: 200 }), fc.constantFrom('a', 'ab', 'a/'), (entry, n, unit) => {
         const target = unit.repeat(n).slice(0, n);
         expect(processorTime(() => inScope(target, [entry]))).toBeLessThan(limit);

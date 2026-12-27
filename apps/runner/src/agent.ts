@@ -48,11 +48,18 @@ const PATCH_BYTES = 1024 * 1024;
  * How an attempt to reach an address went: reached it; blocked, as a network policy blocks (the connection refused,
  * reset or never answered); or failed some other way, such as a name that does not resolve, which proves nothing
  * about a fence.
+ *
+ * Each attempt opens a connection of its own. A network policy lets a connection made before it go on, and `fetch`
+ * keeps one open to use again, so an attempt made before the fence was up would have every later one read as reached.
  */
 export async function attempt(url: string): Promise<'reached' | 'blocked' | 'unclear'> {
   try {
     // Any answer is a reach, a redirect too: one followed to a name the pod cannot resolve would read as unclear.
-    await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(3000) });
+    await fetch(url, {
+      redirect: 'manual',
+      headers: { connection: 'close' },
+      signal: AbortSignal.timeout(3000),
+    });
     return 'reached';
   } catch (error) {
     const code = ((error as Error)?.cause as { code?: string } | undefined)?.code ?? (error as Error)?.name;

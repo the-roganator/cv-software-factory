@@ -253,21 +253,21 @@ describe('what Patching’s rows say', () => {
   });
 });
 
-describe('the words of a pull request the gate held, one that conflicts, and one out of its check runs', () => {
+describe('the words of a pull request or issue that holds a move', () => {
   const sample = SAMPLES.findLast((e) => e.type === 'patching.read');
   if (sample?.type !== 'patching.read') throw new Error('the samples have no patching.read');
   const factory = sample.payload.repositories[0];
   const move = factory?.moves.find((m) => m.name === 'example-traces');
   if (!factory || !move) throw new Error('the samples have no example-traces');
-  const rowWith = (hold: 'held' | 'conflict' | 'checks-spent', kind: 'pin' | 'dependabot' = 'pin') => {
-    const pull = {
-      kind,
+  type Pull = (typeof factory.pulls)[number];
+  const rowOf = (fields: Partial<Pull>) => {
+    const pull: Pull = {
+      kind: 'pin',
       number: 1400,
       moves: [{ name: 'example-traces', lockfile: false }],
       opened: '2026-10-06T04:30:00.000Z',
-      state: 'open' as const,
-      rule: 'move' as const,
-      hold,
+      state: 'open',
+      ...fields,
     };
     const day = {
       ...sample.payload,
@@ -279,6 +279,8 @@ describe('the words of a pull request the gate held, one that conflicts, and one
     if (!row) throw new Error('no row');
     return row;
   };
+  const rowWith = (hold: 'held' | 'conflict' | 'checks-spent', kind: 'pin' | 'dependabot' = 'pin') =>
+    rowOf({ kind, rule: 'move', hold });
 
   it('leaves a held one for Martin to add to the queue, even once approved', () => {
     expect(wayOf(rowWith('held'))?.does).toBe(
@@ -302,6 +304,21 @@ describe('the words of a pull request the gate held, one that conflicts, and one
     expect(wayOf(row)?.does).toBe(
       'Read the run. Run it again there if it was the runner, or put the cause right on main: the worker writes it again a day on, and queues it once its checks pass.',
     );
+  });
+
+  it('says one a person closed holds its moves until a target or its files’ moves change', () => {
+    const row = rowOf({ state: 'closed', settled: '2026-10-06T04:50:00.000Z', closedByPerson: true });
+    expect(whyWords(row, { martin: true })).toBe(
+      'You closed #1400 without a merge, so the worker does not open it again for the same moves. A new target, or another move in the same files, opens it again.',
+    );
+  });
+
+  it('says a move made with one Martin stopped waits for that one, whether he closed it or undid its merge', () => {
+    const row = rowOf({ kind: 'issue', issue: 'with-reverted' });
+    expect(whyWords(row, { martin: false })).toBe(
+      'It is made together with a move Martin closed, or whose merge was undone on main, in the same files, so it waits until that move’s target changes. Issue #1400 says so.',
+    );
+    expect(wayOf(row)?.does).toMatch(/^Put that move’s merge back on main if it was undone, or move this one/);
   });
 
   it('says of Dependabot’s, which the worker never writes, only that it stopped trying', () => {

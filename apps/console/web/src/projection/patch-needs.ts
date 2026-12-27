@@ -251,7 +251,7 @@ export const unbuilt = (move: Pick<ScanMove, 'to'>) => move.to.startsWith('anoth
  * Where a move of the day stands, from its lane and the pull requests and issues that carry it. A merged one is done
  * once it merged after its scan judged the move, which a later scan then no longer lists; a scan judged after the merge
  * that still lists it lists it again, at a new target. One a person closed holds it, for the worker opens none again
- * for the same edits.
+ * for the same moves.
  */
 export function standingOf(repository: Repository, move: ScanMove): Standing {
   const pkg = move.lockfile ? move.package?.name : undefined;

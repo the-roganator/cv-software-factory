@@ -285,7 +285,7 @@ const STEPS = [
 <li>The sense compares what runs with what was scanned.</li>
 <li>The rules themselves change only with Martin's approval.</li>
 </ol>
-<p><b>To stop one move:</b> ask for changes on its pull request, which holds it at every head; take its <code>pin</code> label off; take its head out of the queue, which holds that head; close it, and it is not opened again for the same edits; or revert it on <code>main</code>, and it is not made again until its target changes. <b>To stop them merging:</b> Supervised, or stop the line; the factory's local deploy pin still merges. <b>To stop them opening:</b> unset <code>PIN_WATCH_ONLY</code>.</p>
+<p><b>To stop one move:</b> ask for changes on its pull request, which holds it at every head; take its <code>pin</code> label off; take its head out of the queue, which holds that head; close it, and it is not opened again for the same moves until the target of one changes or another joins them; or revert it on <code>main</code>, and it is not made again until its target changes. <b>To stop them merging:</b> Supervised, or stop the line; the factory's local deploy pin still merges. <b>To stop them opening:</b> unset <code>PIN_WATCH_ONLY</code>.</p>
 <details><summary>In the docs</summary><p><a href="${DOCS}/GUARDRAILS.md">Guardrails</a>; <a href="${DOCS}/PATCHING.md">patching</a>.</p></details>`,
   },
 ];

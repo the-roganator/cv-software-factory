@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { APP_LOGIN } from '../../src/github/actions.ts';
 import { PASS_MS, readPinScope } from '../../src/github/pins.ts';
 import { PullStates } from '../../src/github/pull-states.ts';
-import { MARTIN, type Options, worker } from './pin-worker-harness6.ts';
+import { MARTIN, type Options, worker } from './pin-worker-harness.ts';
 import { day, FACTORY, FakeRepo, FILES, factoryMoves, pinBranchOf } from './pins-harness.ts';
 
 const closing: (() => void)[] = [];

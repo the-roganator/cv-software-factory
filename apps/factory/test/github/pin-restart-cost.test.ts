@@ -10,7 +10,7 @@ import { APP_LOGIN } from '../../src/github/actions.ts';
 import { PIN_NEXT_PREFIX, PIN_PREFIX } from '../../src/github/branches.ts';
 import { readPinScope } from '../../src/github/pins.ts';
 import { calls } from './fake.ts';
-import { heldByMartin, worker } from './pin-worker-harness6.ts';
+import { heldByMartin, worker } from './pin-worker-harness.ts';
 import { day, FACTORY, FakeRepo, FILES, factoryMoves, pinBranchOf, writes } from './pins-harness.ts';
 
 const closing: (() => void)[] = [];

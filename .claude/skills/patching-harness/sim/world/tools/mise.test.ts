@@ -92,6 +92,34 @@ describe('mise lock', () => {
     return movesInLock(moved);
   });
 
+  it('moves a tool whose releases are tagged by its own name, as kustomize’s are', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sim-mise-'));
+    const url = (version: string) =>
+      `https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize/v${version}/kustomize_v${version}_linux_amd64.tar.gz`;
+    const lock = (version: string, checksum: string, api: string) =>
+      `[[tools.kustomize]]\nversion = "${version}"\nbackend = "aqua:kubernetes-sigs/kustomize"\n\n[tools.kustomize."platforms.linux-x64"]\nchecksum = "${checksum}"\nurl = "${url(version)}"\nurl_api = "${api}"\n`;
+    writeFileSync(join(dir, 'mise.toml'), '[tools]\nkustomize = "5"\n');
+    writeFileSync(join(dir, 'mise.lock'), lock('5.8.3', 'sha256:old', 'https://api.github.com/old'));
+    const world = World.empty(clock);
+    const release = world.publishRelease('kubernetes-sigs/kustomize', 'kustomize/v5.8.4', {
+      at: at - 10 * DAY,
+      assets: [{ name: 'kustomize_v5.8.4_linux_amd64.tar.gz' }],
+    });
+    // Another module's release of the same repository, at the same version.
+    world.publishRelease('kubernetes-sigs/kustomize', 'api/v5.8.4', { at: at - 9 * DAY, assets: [] });
+    const move = { ecosystem: 'tool' as const, name: 'kustomize', from: '5.8.3', to: '5.8.4' };
+    await moveTool(dir, move, miseOf(world), worldFetch(world), at);
+    const [asset] = release.assets;
+    expect(asset?.browser_download_url).toBe(url('5.8.4'));
+    expect(readFileSync(join(dir, 'mise.lock'), 'utf-8')).toBe(
+      lock(
+        '5.8.4',
+        String(asset?.digest),
+        `https://api.github.com/repos/kubernetes-sigs/kustomize/releases/assets/${asset?.id}`,
+      ),
+    );
+  });
+
   it('fails as mise does where the release has no such download: the step’s refusal of a lock', async () => {
     const { world, dir, move } = setUp();
     world.publishRelease('argoproj/argo-cd', `v${move.to}`, {

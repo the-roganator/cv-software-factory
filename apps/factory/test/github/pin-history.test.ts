@@ -83,7 +83,8 @@ class World {
   #critical = false;
   #stopped = false;
   #run = 1000;
-  #started = 0;
+  /** Whether a worker may have forgotten a head: one has started since the first, or a request failed. */
+  #forgets = false;
   #pulls!: PullStates;
   #worker!: Awaited<ReturnType<typeof worker>>;
 
@@ -197,7 +198,7 @@ class World {
   }
 
   async start(): Promise<void> {
-    this.#started++;
+    this.#forgets = this.#pulls !== undefined;
     this.#pulls = new PullStates({ sources: () => [] });
     this.#worker = await worker(this.repo, '*', () => this.#day, this.#closing, {
       realEnqueue: true,
@@ -235,6 +236,7 @@ class World {
         if (!w.failing.failed) throw error;
       });
       clean &&= !w.failing.failed;
+      this.#forgets ||= !clean;
       if (half !== w.watchOnly || !clean) continue;
       this.#read = this.#targets;
       if (!this.#unmade) this.#made.add(this.#read.get('lock'));
@@ -250,7 +252,7 @@ class World {
       );
       if (again.length) this.#breaks('reverted', `#${pull.number} makes ${again.map(told)} again`);
       if (clean && this.repo.queued(pull.number)) this.#still(pull);
-      else if (clean && !this.hold(pull) && !(this.#started > 1 && this.#outrun(pull)))
+      else if (clean && !this.hold(pull) && !(this.#forgets && this.#outrun(pull)))
         this.#breaks(
           'says',
           `#${pull.number}, ${this.moved(this.headOf(pull)).map(told)}, is not queued and nothing says why`,
@@ -481,9 +483,9 @@ const histories = (...more: fc.Arbitrary<string>[]): fc.Arbitrary<History> => {
     }));
 };
 
-/** What breaks where a history with restarts ends unlike the same one with none, after two more passes. */
+/** What breaks where a history with restarts ends unlike the same one with none, after four more passes: enough for a head's three runs. */
 async function unlike({ places, events }: History): Promise<string[]> {
-  const settled = [...events, 'pass', 'pass'];
+  const settled = [...events, 'pass', 'pass', 'pass', 'pass'];
   const [restarted, never] = await Promise.all(
     [settled, settled.filter((event) => event !== 'restart')].map((each) => play({ places, events: each })),
   );

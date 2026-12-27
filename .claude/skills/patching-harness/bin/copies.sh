@@ -554,21 +554,21 @@ pin_images() {
 # shellcheck source=dependabot.sh
 source "$HERE/dependabot.sh"
 
-# The App's pull requests a reset closed, changed so the watches forget them: the pin watch opens no pull request for a
-# file's moves while a closed, unmerged one of the App's on that branch carries the same edits' mark in its description
-# and the App did not close it (closedByMartin in apps/factory/src/github/pins.ts),
-# and a reset closes them as Martin's login. So the title becomes `chore(reset): <its subject>`, which the deploy watch's title (`chore(deploy): …`) no longer matches and the title check still passes, and the mark loses its hash. A pull request
-# cannot be deleted.
+# The App's pull requests a reset closed, changed so the watches forget them: the pin watch opens no pull request for
+# moves that a closed, unmerged one of the App's names by their `pin-made` mark, when the App did not close it
+# (closedByMartin in apps/factory/src/github/pins.ts), and a reset closes them as Martin's login. So its marks lose
+# their hashes, and the title becomes `chore(reset): <its subject>`, which the deploy watch's title
+# (`chore(deploy): …`) does not match and the title check still passes. A pull request cannot be deleted.
 forget_closed() { # <copy>
   local copy=$1
   # shellcheck source=/dev/null
   source "$SKILL/app.env"
   gh_retry pr list -R "$copy" --author "app/$SCRATCH_APP_SLUG" --state closed --limit 500 --json number,title,mergedAt,body \
-    --jq '.[] | select(.mergedAt == null) | select((((.title | startswith("chore(reset): ")) or (.title | startswith("[reset] "))) | not) or (.body | test("<!-- factory: pin-edits [0-9a-f]{64} -->"))) | "\(.number)\t\(.title)"' |
+    --jq '.[] | select(.mergedAt == null) | select((((.title | startswith("chore(reset): ")) or (.title | startswith("[reset] "))) | not) or (.body | test("<!-- factory: pin-(edits|made) [0-9a-f,]{64,} -->"))) | "\(.number)\t\(.title)"' |
     while IFS=$'\t' read -r n title; do
       # The body in a file, not a pipe, so the edit can be made again (gh_retry).
       local body; body=$(mktemp)
-      gh_retry pr view "$n" -R "$copy" --json body --jq .body | sed -E 's/<!-- factory: pin-edits [0-9a-f]{64} -->/<!-- factory: pin-edits reset -->/' >"$body" &&
+      gh_retry pr view "$n" -R "$copy" --json body --jq .body | sed -E 's/<!-- factory: pin-(edits|made) [0-9a-f,]{64,} -->/<!-- factory: pin-\1 reset -->/' >"$body" &&
         gh_retry pr edit "$n" -R "$copy" --title "chore(reset): $(printf %s "${title#\[reset\] }" | sed -E "s/^[a-z]+(\\([a-z0-9-]+\\))?!?: //")" --body-file "$body" >/dev/null && echo "  retitled #$n, closed by a reset"
       rm -f "$body"
     done

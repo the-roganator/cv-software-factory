@@ -32,7 +32,7 @@ const committed = () => {
   const values = parse(readFileSync(RULES_FILE, 'utf8')) as {
     serverFiles: { 'alerting_rules.yml': { groups: { name: string; rules: Rule[] }[] } };
   };
-  return values.serverFiles['alerting_rules.yml'].groups.filter((group) => group.name === 'flags');
+  return values.serverFiles['alerting_rules.yml'].groups.filter((group) => group.name === 'martin');
 };
 
 /** A series by its name, as the admin service's pod sends it, or as another pod's. */
@@ -84,10 +84,10 @@ const each = (...values: (number | '_')[]) => values.join(' ');
 const DIFFERING_UP = each(0, 0, 60, 120, 180, 240, 300, 360, 420);
 
 describe('the alerts on the flags the app holds', PROMTOOL, () => {
-  it('are the rules file’s, generated from the policy, in a group of their own', () => {
-    expect(committed().flatMap((group) => group.rules.map((rule) => rule.alert))).toEqual(
-      flagRules().map((rule) => rule.alert),
-    );
+  it('are the rules file’s, generated from the policy, in the group of every alert to Martin', () => {
+    const names = flagRules().map((rule) => rule.alert);
+    const inGroup = committed().flatMap((group) => group.rules.map((rule) => rule.alert));
+    expect(inGroup.filter((name) => names.includes(name))).toEqual(names);
     // Only the admin service's own series, by what the collector stamps on them.
     for (const series of [FLAGS_DIFFERING, FLAGS_NARROWING, FLAGS_CHECKED, FLAGS_SET]) {
       expect(series).toContain(METRICS_FROM_THE_ADMIN_SERVICE);

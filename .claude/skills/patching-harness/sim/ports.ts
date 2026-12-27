@@ -129,8 +129,11 @@ export interface RunnerGitHub {
   uploadArtifact(runId: number, name: string, files: ArtifactFile[]): void;
   /** An artifact of a run, by name; undefined when the run kept none of that name. */
   artifact(repo: string, runId: number, name: string): ArtifactFile[] | undefined;
-  /** As `github/codeql-action/upload-sarif` sends a SARIF file: an analysis, and the alerts it opens and fixes. */
-  uploadSarif(repo: string, upload: { commitSha: string; ref: string; sarif: unknown; category?: string }): void;
+  /**
+   * As `github/codeql-action/upload-sarif` sends a SARIF file: an analysis for each run, and the alerts they open and
+   * fix. Gives the upload's id, which its analyses are listed by.
+   */
+  uploadSarif(repo: string, upload: { commitSha: string; ref: string; sarif: unknown; category?: string }): string;
   /** A check run on a commit, posted as the App named (`github-actions` for a job's own). */
   setCheck(
     repo: string,

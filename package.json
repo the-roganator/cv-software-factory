@@ -18,7 +18,7 @@
     "@software-factory/testing": "workspace:*",
     "@types/node": "^24.19.5",
     "@types/pngjs": "^6.0.5",
-    "fast-check": "^4.11.1",
+    "fast-check": "^5.0.1",
     "lefthook": "^2.3.3",
     "pixelmatch": "^8.0.0",
     "pngjs": "^7.0.0",

@@ -26,7 +26,7 @@ export const BUDGETS: Record<string, Budget> = {
   'apps/factory/src/patching/schedule.ts': { lines: 59, function: 11, complexity: 3, comment: 7 },
   'apps/factory/src/patching/sense.ts': { lines: 302, function: 73, complexity: 24, comment: 12 },
   'apps/factory/src/patching/worker.ts': { lines: 64, function: 25, complexity: 10, comment: 6 },
-  'apps/factory/src/vulnerabilities/alerts.ts': { lines: 183, function: 21, complexity: 14, comment: 12 },
+  'apps/factory/src/vulnerabilities/alerts.ts': { lines: 183, function: 18, complexity: 14, comment: 11 },
   'apps/factory/src/vulnerabilities/api-versions.ts': { lines: 28, function: 10, complexity: 3, comment: 6 },
   'apps/factory/src/vulnerabilities/coverage.ts': { lines: 238, function: 84, complexity: 24, comment: 12 },
   'apps/factory/src/vulnerabilities/deadlines.ts': { lines: 1740, function: 207, complexity: 34, comment: 12 },

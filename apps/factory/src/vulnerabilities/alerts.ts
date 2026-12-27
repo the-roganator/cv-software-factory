@@ -1,17 +1,17 @@
 /**
- * The scan's alerts held to the policy, once code scanning has the upload: each open alert of the scan's own categories
- * (`vulnerabilities/01` to `vulnerabilities/20`, never CodeQL's or Scorecard's) that an exception in force excepts is
- * dismissed as won't fix, its comment the entry's reason and expiry; one dismissed with no exception in force, by
- * anyone, is reopened; one whose exception's comment changed is reopened and dismissed again. So those categories'
- * state is policy/vulnerabilities.ts's and nothing else's.
+ * The scan's alerts held to the policy, once code scanning has the whole upload: each open alert of the scan's own
+ * categories (never CodeQL's or Scorecard's) that an exception in force excepts is dismissed as won't fix, its comment
+ * the entry's reason and expiry; one dismissed with no exception in force, by anyone, is reopened; one whose exception's
+ * comment changed is reopened and dismissed again. So those categories' state is policy/vulnerabilities.ts's alone.
  *
- *     node apps/factory/src/vulnerabilities/alerts.ts <exceptions.json>
+ *     SARIF_ID=<the upload's id> node apps/factory/src/vulnerabilities/alerts.ts <exceptions.json>
  *
  * The file is scan.ts's, beside its SARIF: each excepted result's comment by its alert's key (sarif.ts's `alertKey`).
  * GH_TOKEN needs `security-events: write`. The log names counts and alert numbers, never a package or an advisory.
  */
 import { readFileSync } from 'node:fs';
-import { CATEGORY } from './sarif.ts';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { category, LIMITS } from './sarif.ts';
 
 /** An alert as code scanning's API gives it, as far as this reads it. */
 export interface Alert {
@@ -33,21 +33,16 @@ export interface Alert {
 
 export type Change = { number: number; to: 'dismissed'; comment: string } | { number: number; to: 'open' };
 
-/** The scan's own categories, and only those. */
-const OURS = new RegExp(`^${CATEGORY}/(0[1-9]|1[0-9]|20)$`);
+/** The scan's own categories, `vulnerabilities/01` to `vulnerabilities/20`, and only those. */
+const OURS = Array.from({ length: LIMITS.runs }, (_, index) => category(index));
 
 /** Whether an alert is the scan's: Trivy's, in one of its categories. */
 export const isOurs = (alert: Alert) =>
-  alert.tool?.name === 'Trivy' && OURS.test(alert.most_recent_instance?.category ?? '');
+  alert.tool?.name === 'Trivy' && OURS.includes(alert.most_recent_instance?.category ?? '');
 
 /** An alert's key, as sarif.ts's `alertKey` gives a result's: its rule, its file and line, and its message. */
-export const keyOf = (alert: Alert) =>
-  JSON.stringify([
-    alert.rule?.id ?? '',
-    alert.most_recent_instance?.location?.path ?? '',
-    alert.most_recent_instance?.location?.start_line ?? 0,
-    alert.most_recent_instance?.message?.text ?? '',
-  ]);
+export const keyOf = ({ rule, most_recent_instance: at }: Alert) =>
+  JSON.stringify([rule?.id ?? '', at?.location?.path ?? '', at?.location?.start_line ?? 0, at?.message?.text ?? '']);
 
 export const WONT_FIX = "won't fix";
 
@@ -99,6 +94,21 @@ export async function alertsIn(
 }
 
 /**
+ * Waits until every category has an analysis of the upload with no error, and throws when one still has none after five
+ * minutes: code scanning can drop part of an upload and call its processing complete.
+ */
+export async function processed(api: Api, repository: string, upload: string, wait = () => sleep(30_000)) {
+  for (let tries = 10; ; tries--) {
+    const { body } = await api.get(`/repos/${repository}/code-scanning/analyses?sarif_id=${upload}&per_page=100`);
+    const kept = (body as { category: string; error: string }[]).filter(({ error }) => !error);
+    const lost = OURS.filter((ours) => !kept.some(({ category }) => category === ours));
+    if (!lost.length) return;
+    if (tries === 1) throw new Error(`code scanning kept no analysis of this upload in ${lost.join(', ')}`);
+    await wait();
+  }
+}
+
+/**
  * Holds the repository's alerts to the comments by key: reads the dismissed alerts, and the open ones only when
  * something is excepted, then makes each change. A change that fails stops the run with the rest unmade.
  */
@@ -125,59 +135,49 @@ export async function hold(api: Api, repository: string, excepted: Record<string
 
 /** The API through fetch, with the token, following each `Link: rel="next"`. */
 export function realApi(token: string, base = process.env.GITHUB_API_URL ?? 'https://api.github.com'): Api {
-  const headers = {
-    accept: 'application/vnd.github+json',
-    authorization: `Bearer ${token}`,
-    'x-github-api-version': '2022-11-28',
-  };
-  const url = (path: string) => (path.startsWith('http') ? path : `${base}${path}`);
-  const answer = async (response: Response, what: string) => {
-    if (!response.ok) throw new Error(`${what}: ${response.status} ${(await response.text()).slice(0, 300)}`);
-    return response.json();
+  const ask = async (method: string, path: string, body?: Record<string, string>) => {
+    const response = await fetch(path.startsWith('http') ? path : `${base}${path}`, {
+      method,
+      headers: {
+        accept: 'application/vnd.github+json',
+        authorization: `Bearer ${token}`,
+        'x-github-api-version': '2022-11-28',
+        'content-type': 'application/json',
+      },
+      ...(body && { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${(await response.text()).slice(0, 300)}`);
+    return { body: await response.json(), link: response.headers.get('link') ?? '' };
   };
   return {
     async get(path) {
-      const response = await fetch(url(path), { headers, signal: AbortSignal.timeout(60_000) });
-      const body = await answer(response, `GET ${path}`);
-      const next = /<([^>]+)>;\s*rel="next"/.exec(response.headers.get('link') ?? '')?.[1];
-      return { body, next };
+      const { body, link } = await ask('GET', path);
+      return { body, next: /<([^>]+)>;\s*rel="next"/.exec(link)?.[1] };
     },
-    async patch(path, body) {
-      const response = await fetch(url(path), {
-        method: 'PATCH',
-        headers: { ...headers, 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(60_000),
-      });
-      return answer(response, `PATCH ${path}`);
-    },
+    patch: async (path, body) => (await ask('PATCH', path, body)).body,
   };
 }
 
-export async function main(args: string[]): Promise<number> {
-  const [file] = args;
-  const token = process.env.GH_TOKEN;
-  if (!file || !token) {
-    console.error('Usage: GH_TOKEN=<token> alerts.ts <exceptions.json>');
+export async function main([file]: string[]): Promise<number> {
+  const { GH_TOKEN: token, SARIF_ID: upload } = process.env;
+  if (!file || !token || !upload) {
+    console.error("Usage: GH_TOKEN=<token> SARIF_ID=<the upload's id> alerts.ts <exceptions.json>");
     return 2;
   }
-  const { repository, excepted } = JSON.parse(readFileSync(file, 'utf-8')) as {
-    repository?: string;
-    excepted?: Record<string, string>;
-  };
-  if (!repository || !excepted) {
-    console.error(`::error::${file} names no repository or no exceptions.`);
-    return 1;
-  }
   try {
-    await hold(realApi(token), repository, excepted);
+    const { repository, excepted } = JSON.parse(readFileSync(file, 'utf-8')) as {
+      repository: string;
+      excepted: Record<string, string>;
+    };
+    const api = realApi(token);
+    await processed(api, repository, upload);
+    await hold(api, repository, excepted);
+    return 0;
   } catch (error) {
-    console.error(
-      `::error::The alerts could not be held to the policy: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    console.error(`::error::The alerts could not be held to the policy: ${(error as Error).message}`);
     return 1;
   }
-  return 0;
 }
 
 if (import.meta.main) process.exitCode = await main(process.argv.slice(2));

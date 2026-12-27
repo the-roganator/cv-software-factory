@@ -181,7 +181,7 @@ export class Acts {
 
   /**
    * A repository variable set as Martin, as `gh variable set` does: made, or changed where it is already set. The
-   * harness's `confirm.sh` sets W1's and W2's this way before their run (`harness.ts variables`).
+   * harness's `confirm.sh` sets W2's this way before its run (`harness.ts variables`).
    */
   async setVariable(repo: string, name: string, value: string): Promise<void> {
     const listed = (await this.api('martin', 'GET', `repos/${repo}/actions/variables?per_page=100`)) as {
@@ -192,7 +192,7 @@ export class Acts {
     else await this.api('martin', 'POST', `repos/${repo}/actions/variables`, { name, value });
   }
 
-  /** A repository variable deleted as Martin, as `gh variable delete`, and as `confirm.sh` clears W1's after its run. */
+  /** A repository variable deleted as Martin, as `gh variable delete`, and as `confirm.sh` clears W2's after its run. */
   async deleteVariable(repo: string, name: string): Promise<void> {
     await this.api('martin', 'DELETE', `repos/${repo}/actions/variables/${name}`);
   }

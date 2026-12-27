@@ -1,4 +1,4 @@
-# Tests 12 and W3b, Syft: back to v1.54.0, three releases behind, at the digest main pinned it by then, on the one line build.yml's sbom job reads. Written on the file as the change that keeps Dependabot to what the scan does not list words it, so it follows that change: named to sort after a local 90-being-tried.patch while the baseline's main has not got it.
+# Test 12, Syft: back to v1.54.0, three releases behind, at the digest main pinned it by then, on the one line build.yml's sbom job reads. Written on the file as the change that keeps Dependabot to what the scan does not list words it, so it follows that change: named to sort after a local 90-being-tried.patch while the baseline's main has not got it.
 diff --git a/deploy/images/syft/Dockerfile b/deploy/images/syft/Dockerfile
 index fdec4cb..dc77256 100644
 --- a/deploy/images/syft/Dockerfile

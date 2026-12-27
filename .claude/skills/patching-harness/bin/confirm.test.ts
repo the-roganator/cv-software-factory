@@ -27,7 +27,6 @@ function confirm(listing: { exit: number; says: string }) {
   const scripts = {
     'copies.sh': 'exit 0',
     'level.sh': 'exit 0',
-    'stop.sh': 'exit 0',
     gh: 'exit 0',
     // Root as `await_root` asks for it: Synced and Healthy, on the commit just pushed.
     kubectl: `case "$*" in *sync.status*) echo "Synced Healthy" ;; *sync.revision*) echo ${HEAD} ;; esac`,
@@ -44,7 +43,7 @@ if [ "$1" = listing ]; then printf '%s\\n' "$SAYS"; exit "$LISTED"; fi`,
       PATH: `${dir}:${process.env.PATH}`,
       PATCHING_HARNESS_STATE: state,
       STEPS: 'apps',
-      APP_TESTS: '8a 10',
+      APP_TESTS: '8a 12',
       KEEP_BASELINE: '',
       LISTING: '',
       LIMIT: '',
@@ -56,7 +55,7 @@ if [ "$1" = listing ]; then printf '%s\\n' "$SAYS"; exit "$LISTED"; fi`,
   return { status: ran.status, out: ran.stdout, apps: asked.filter((call) => call.startsWith('app ')) };
 }
 
-const APPS = ['app 8a --with 24 --limit 60', 'app 10 --limit 60'];
+const APPS = ['app 8a --with 24 --limit 60', 'app 12 --limit 60'];
 
 describe('a pass, by what its listing says', () => {
   it('runs every step where every test has something to judge', () => {

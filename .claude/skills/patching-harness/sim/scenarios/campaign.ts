@@ -79,7 +79,7 @@ const LOOK_MS = 2 * MINUTE;
 const CONTENT_SEEN_DAYS_AGO = 14;
 
 export interface CampaignOptions {
-  /** The tests, by id: each a factory test the simulation proves (`proof: 'both'`). */
+  /** The tests, by id: each a factory test the simulation proves. */
   only: string[];
   /** The run's store, `createDatabase`'s. */
   store: Database;
@@ -96,8 +96,7 @@ export interface CampaignOptions {
   /** The run's folder, its bare repositories and every job's files, kept after it; a temporary one, removed, by default. */
   root?: string;
   /**
-   * The level Lights-out and the run's flag `--lights-out`, as `confirm.sh`'s batch C sets `level.sh lights-out` and
-   * runs `campaign --lights-out`: the majors are then to merge. Guarded otherwise.
+   * The level Lights-out and the run's flag `--lights-out` (batch C): the majors are then to merge. Guarded otherwise.
    */
   lightsOut?: boolean;
   /**
@@ -265,7 +264,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   profileTo(join(RUNS, state.id));
 
   // The switches of the title check that fails on purpose (W1a, W1b), set as Martin before the reset, as confirm.sh
-  // sets what `harness.ts variables` prints, once the copy's title check is seen to read each.
+  // sets W2's (`harness.ts variables`), once the copy's title check is seen to read each.
   await setVariables(simulation, repo, tests, say);
 
   // The pull requests of Dependabot's the run's tests are judged on or beside, wanted open before the reset's push, as

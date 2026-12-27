@@ -749,8 +749,8 @@ reset() {
     local copy=$FACTORY_COPY; [[ $side == app ]] && copy=$APP_COPY
     reset_one "$copy" "$WORK/$side"
   done
-  # KEEP_WORKER_DOWN=1 leaves the worker stopped (confirm.sh's batch D, which starts it once main is on a commit the
-  # merge queue ran: `./copies.sh worker 1`), or it opens the deploy pull request on the pushed baseline at once.
+  # KEEP_WORKER_DOWN=1 leaves the worker stopped (stale-issue.sh, and a run with test 22, each of which starts it
+  # later: `./copies.sh worker 1`), or it opens the deploy pull request on the pushed baseline at once.
   [[ -n ${KEEP_WORKER_DOWN:-} ]] || worker 1
   [[ -z $store ]] || store_restore
   say "reset done (${sides[*]}${store:+, and the store}): factory $(cat "$WORK/factory.sha"), app $(cat "$WORK/app.sha")"

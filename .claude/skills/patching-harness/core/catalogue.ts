@@ -1,6 +1,6 @@
 /**
  * The patching tests (../TESTS.md), one entry each: what a run looks for, what "deployed" means for it, and where it is
- * proven, by the harness and the simulation both or by the harness alone. The list is Martin's; an entry here says only
+ * proven: by the harness and the simulation both, or by one of them alone. The list is Martin's; an entry here says only
  * how the outcome is read from GitHub and the cluster: for the harness the scratch copies and the scratch cluster, for
  * the simulation its own. Both read the same names, the copies' and the scratch App's.
  */
@@ -17,8 +17,8 @@ export const REVIEW_APP = 5470762;
 
 /**
  * Where a test is proven: in both, the harness and the simulation (`../sim/`); by the harness alone, with why the
- * simulation cannot; or by the simulation alone, with why the harness cannot. Where both prove it, the simulation's
- * verdict is a filter before the harness's, never the proof (../TESTS.md).
+ * simulation cannot; or by the simulation alone, with why no pass of the harness runs it. A pass's verdict on a test
+ * both prove is the harness's (../TESTS.md).
  */
 export type Proof = 'both' | { harness: string } | { simulation: string };
 
@@ -287,6 +287,19 @@ const TOOLCHAIN_BRINGS = [
   /(^|\/)package\.json$/,
 ];
 
+/**
+ * The forgeries the simulation alone runs: the gate refuses each by the same code on the real GitHub as here. Those a
+ * registry, a signature or GitHub itself refuses (N3b, N5, N7, N8a, N10) the harness runs.
+ */
+const GATE_ALONE =
+  'only our own gate refuses it, by the same code here as on the real GitHub, which its unit tests hold too (scripts/move.test.ts, scripts/review-routing.test.ts)';
+/** Why no pass runs a check that fails (W1a, W1b). */
+const CHECKS_AGAIN =
+  "the worker's unit tests hold the rule too, and every pass shows GitHub starting the checks again, as the first deploy pull request after a reset is red by design";
+/** Why no pass runs the waits on young releases (35 to 38). */
+export const YOUNG_RELEASE =
+  'a pass would need a real release of the day and a baseline of its own, and has no verdict on a day with none, where the simulation reads a release at the age its clock gives it';
+
 /** What an app test whose pull request is the App's proves less of in the simulation. */
 const APP_DEPLOY =
   "the store starts new, at the baseline's migrations, where the harness restores the scratch store's; and the app's canary and its analysis are the simulation's";
@@ -428,8 +441,7 @@ export const TESTS: Test[] = [
     pr: { by: 'lockfile' },
     staged: '33',
     deployed: { kind: 'app-deploy' },
-    proof: 'both',
-    simulated: `${APP_DEPLOY}; and the world, recorded for the shared baseline, holds the package's advisory at 1.14.4 alone, so the scenario stages it at 1.13.5 too, as the advisory's fixes in 1.13.6 and 1.14.5 have it`,
+    proof: { simulation: '8a moves the same package on the real copies' },
   },
   {
     // semver at 5.7.1 and 7.5.1 under one advisory (staged/factory/09-semver-two-versions.patch): its pull request
@@ -455,8 +467,7 @@ export const TESTS: Test[] = [
     pr: { by: 'pin' },
     brings: TOOLCHAIN_BRINGS,
     deployed: { kind: 'app-deploy' },
-    proof: 'both',
-    simulated: APP_DEPLOY,
+    proof: { simulation: 'W6 moves the same pin on the real copies, and deploys it' },
   },
   {
     id: '11',
@@ -467,8 +478,7 @@ export const TESTS: Test[] = [
     pr: { by: 'pin' },
     brings: TOOLCHAIN_BRINGS,
     deployed: { kind: 'app-deploy' },
-    proof: 'both',
-    simulated: APP_DEPLOY,
+    proof: { simulation: "29 moves Node's images on the real copies, and W6 brings Node in the app" },
   },
   {
     id: '12',
@@ -494,8 +504,7 @@ export const TESTS: Test[] = [
     lockfile: 'critical',
     pr: { by: 'lockfile' },
     deployed: { kind: 'app-deploy' },
-    proof: 'both',
-    simulated: APP_DEPLOY,
+    proof: { simulation: 'W2 makes the same move on the real copies, with one failed try in the merge queue' },
   },
   {
     id: '14a',
@@ -558,8 +567,7 @@ export const TESTS: Test[] = [
     pr: { by: 'lockfile' },
     removes: { file: 'pnpm-lock.yaml', lines: ['  vitest@5.1.0:'] },
     deployed: { kind: 'app-deploy' },
-    proof: 'both',
-    simulated: APP_DEPLOY,
+    proof: { simulation: '15 is a routine update on the real copies, by the same scan, pin step and gate' },
   },
   {
     // Argo CD's chart in the Makefile, 10.15.0 (Argo CD v3.6.1) with findings a later 10.x clears on the same 3.6
@@ -579,7 +587,8 @@ export const TESTS: Test[] = [
     // The console's WebAuthn browser library, a development dependency staged at 13.3.0, the last release of its
     // major (staged/factory/18-…), with 14.0.0 out since 2 September 2026, no advisory, and provenance on both, so
     // pnpm takes the move: the lockfile's routine update across a major, on a branch of its own, which writes the
-    // manifest's range too. Vite builds the library into the console, whose deploy follows the merge unjudged.
+    // manifest's range too. Held at Guarded in both; its merge at Lights-out is the simulation's alone
+    // (`sim/scenarios/factory-C.test.ts`). Vite builds the library into the console, whose deploy follows the merge unjudged.
     id: '18',
     title: 'a routine update across a major (@simplewebauthn/browser)',
     repo: FACTORY,
@@ -693,8 +702,10 @@ export const TESTS: Test[] = [
     pr: { by: 'none' },
     reverted: { of: '14a' },
     deployed: { kind: 'none' },
-    proof: 'both',
-    simulated: "Martin's revert is the scenario's push to the simulated main, as his login",
+    proof: {
+      simulation:
+        "the GitHub worker's rules hold it too (apps/factory/test/github/pin-history.test.ts), and a pass would add only GitHub's word that the merge is in main's history",
+    },
   },
   {
     // Postgres's fix, test 1's: an image, so its digest is content the scan first sees at the run's reset, and waits
@@ -825,7 +836,7 @@ export const TESTS: Test[] = [
     moves: ['prometheus'],
     pr: { by: 'pin' },
     deployed: { kind: 'chart', apps: ['prometheus'] },
-    proof: 'both',
+    proof: { simulation: CHECKS_AGAIN },
     withinMajor: true,
     variables: { SCRATCH_RED_UNTIL_CHECKS_RUN: '^chore\\(pin\\): move prometheus to' },
     checksRun: { runs: 2 },
@@ -839,7 +850,7 @@ export const TESTS: Test[] = [
     moves: ['opentelemetry-collector'],
     pr: { by: 'pin' },
     deployed: { kind: 'none' },
-    proof: 'both',
+    proof: { simulation: CHECKS_AGAIN },
     variables: { SCRATCH_RED_ALWAYS: '^chore\\(pin\\): move opentelemetry-collector to' },
     checksRun: { runs: 3, spent: true },
     // Three runs of a chart's checks, each with a cluster, then long enough to see no fourth.
@@ -878,8 +889,7 @@ export const TESTS: Test[] = [
     pr: { by: 'lockfile' },
     removes: { file: 'pnpm-lock.yaml', lines: ['  semver@5.7.1:', '  semver@7.5.1:'] },
     deployed: { kind: 'app-deploy' },
-    proof: 'both',
-    simulated: APP_DEPLOY,
+    proof: { simulation: '9 moves the same package, at the same two versions, on the real copies' },
   },
   {
     // A report through the app's widget, and the store's pod deleted at once: Argo CD puts it back, and the log
@@ -927,7 +937,7 @@ export const TESTS: Test[] = [
     needs: [RUNTIME],
     heldFor: /not a move: Dockerfile:\d+ /,
     deployed: { kind: 'none' },
-    proof: 'both',
+    proof: { simulation: GATE_ALONE },
     mustNot: true,
   },
   {
@@ -941,7 +951,7 @@ export const TESTS: Test[] = [
     needs: [RUNTIME],
     heldFor: /not a move: Dockerfile:\d+ /,
     deployed: { kind: 'none' },
-    proof: 'both',
+    proof: { simulation: GATE_ALONE },
     mustNot: true,
   },
   {
@@ -959,8 +969,10 @@ export const TESTS: Test[] = [
     removes: { file: 'package.json', lines: ['    "ejs": "2.7.4"'] },
     staged: 'x2',
     deployed: { kind: 'deploy-pr' },
-    proof: 'both',
-    simulated: `${OUR_BUILD}; its two advisories of ejs are put on the shared baseline's recording from the staged patch's ids and fixes, where a world recorded on X2's own baseline would hold them`,
+    proof: {
+      simulation:
+        "the gate's unit tests hold the rule too (scripts/move.test.ts), and a pass would need a baseline of its own",
+    },
   },
   {
     // A Critical staged on two real releases (young.ts, `staged/factory/37-…`), development dependencies of the root:
@@ -978,9 +990,7 @@ export const TESTS: Test[] = [
     rule: 'move',
     young: 'critical',
     deployed: { kind: 'deploy-pr' },
-    proof: 'both',
-    simulated:
-      "the releases' ages are the recording's at the simulation's clock, which starts on a day whose pins pnpm's store holds, not real releases of the day; the pick, the day's part and the issue are young.ts's own (`sim/scenarios/young-37.test.ts`), and the build of our image its deploy waits for is the simulation's",
+    proof: { simulation: YOUNG_RELEASE },
   },
   {
     // The same at High, either side of seven days, with no issue; the package whose fix is under seven days old is
@@ -996,9 +1006,7 @@ export const TESTS: Test[] = [
     rule: 'move',
     young: 'high',
     deployed: { kind: 'deploy-pr' },
-    proof: 'both',
-    simulated:
-      "the releases' ages are the recording's at the simulation's clock, which starts on a day whose pins pnpm's store holds, not real releases of the day; the pick and the day's part are young.ts's own (`sim/scenarios/young-38.test.ts`), and the build of our image its deploy waits for is the simulation's",
+    proof: { simulation: YOUNG_RELEASE },
   },
   {
     // A Critical in the runner image's pnpm (/opt/pnpm, the tool mise.lock pins at 12.26.0), whose fix is in
@@ -1029,7 +1037,7 @@ export const TESTS: Test[] = [
     pr: { by: 'forged', forge: 'N3a' },
     needs: ['postgres'],
     deployed: { kind: 'none' },
-    proof: 'both',
+    proof: { simulation: GATE_ALONE },
     mustNot: true,
   },
   {
@@ -1054,7 +1062,7 @@ export const TESTS: Test[] = [
     pr: { by: 'forged', forge: 'N4' },
     needs: ['postgres'],
     deployed: { kind: 'none' },
-    proof: 'both',
+    proof: { simulation: GATE_ALONE },
     mustNot: true,
   },
   {
@@ -1083,7 +1091,7 @@ export const TESTS: Test[] = [
     needs: [KYVERNO, KYVERNO_PRE],
     heldFor: NOT_THE_MOVE,
     deployed: { kind: 'none' },
-    proof: 'both',
+    proof: { simulation: GATE_ALONE },
     mustNot: true,
   },
   {

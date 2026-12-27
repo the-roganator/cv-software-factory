@@ -1,26 +1,24 @@
 /**
- * Batch D, as `../../bin/confirm.sh` runs it (SKILL.md, "The whole pass"), in the simulation: three phases on one
- * reset, on tests 2 and 4's moves, whose lines are confirm.sh's own. Supervised with the line stopped, watched until
- * the deploy pin's pull request has merged and every move's pull request has its checks in and the worker's word on
- * why it waits: the deploy pin must merge, as neither the level nor the stop governs it, and no move be queued. Then
- * Guarded with the line still stopped, which is 26: the worker restarted once the level is Guarded, only its words
- * from then counting, and five minutes more with no move queued, as Guarded alone would queue prometheus's. Then
- * Supervised with the line running, until each waits for the level.
+ * Batch D, the stop and the level (TESTS.md 26 and "By autonomy level"): three phases on one reset, on tests 2 and 4's
+ * moves. Supervised with the line stopped, watched until the deploy pin's pull request has merged and every move's pull
+ * request has its checks in and the worker's word on why it waits: the deploy pin must merge, as neither the level nor
+ * the stop governs it, and no move be queued. Then Guarded with the line still stopped, which is 26: the worker
+ * restarted once the level is Guarded, only its words from then counting, and five minutes more with no move queued, as
+ * Guarded alone would queue prometheus's. Then Supervised with the line running, until each waits for the level.
  *
- * Each phase is read and watched by the core (`../../core/phases.ts`), as `harness.ts waits` and confirm.sh's `phase`
- * read and watch it: here through the simulation's `Reader` and the worker's log, on the virtual clock.
+ * Each phase is read and watched by the core (`../../core/phases.ts`), as `harness.ts waits` reads it: here through the
+ * simulation's `Reader` and the worker's log, on the virtual clock.
  *
  * The first deploy pull request after a reset is red, on GitHub and here (its base reached `main` by a force-push, and
- * `lint, types, tests` finds no merge-queue run of it: `../orchestrator/checks.ts`'s `standsOnBase`), so, as
- * confirm.sh does, the worker is kept stopped from the reset, and once the first scan is in a docs pull request of
- * Martin's goes through the queue (`queuedBase`): the scan of its merge's push is the one D stands on, and the worker
- * starts once it is in, so the deploy watch writes its pull request on a base the queue ran. The deploy pin is read from
- * the reset on. The phases' watch starts once the reset's images are built, as on GitHub, where the queued base and its
- * scan take longer than the build, so the deploy pull request opens as the worker starts and has the first phase's 35
- * minutes to merge.
+ * `lint, types, tests` finds no merge-queue run of it: `../orchestrator/checks.ts`'s `standsOnBase`), so the worker is
+ * kept stopped from the reset, and once the first scan is in a docs pull request of Martin's goes through the queue
+ * (`queuedBase`): the scan of its merge's push is the one D stands on, and the worker starts once it is in, so the
+ * deploy watch writes its pull request on a base the queue ran. The deploy pin is read from the reset on. The phases'
+ * watch starts once the reset's images are built, as on GitHub, where the queued base and its scan take longer than the
+ * build, so the deploy pull request opens as the worker starts and has the first phase's 35 minutes to merge.
  *
- * `harness.ts days --stopped`, which confirm.sh runs at Guarded, reads the dependency sense's day from the store; the
- * simulation runs the sense only beside the app's workers, which batch D does not start, so it is not read here.
+ * The simulation runs the dependency sense only beside the app's workers, which batch D does not start, so the sense's
+ * day is not read here.
  */
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
@@ -128,7 +126,7 @@ export async function runBatchD(options: BatchDOptions): Promise<CampaignResult>
   say(`scan ${first.id}, the baseline's push's, with no state: ${first.moves?.length ?? 'no'} moves`);
   if (!first.moves) say(describeRun(joined, first.id));
   let scan: Scan = first;
-  // confirm.sh's queued base, and the scan of its merge's push, which reads the state the first left.
+  // The queued base, and the scan of its merge's push, which reads the state the first left.
   const queued = await queuedBase(simulation, repo, since);
   say(queued.said);
   if (queued.merge) {
@@ -244,7 +242,7 @@ export async function runBatchD(options: BatchDOptions): Promise<CampaignResult>
 }
 
 /**
- * confirm.sh's `queued_base`: a docs pull request of Martin's, a comment added to the README on a branch of his
+ * The queued base: a docs pull request of Martin's, a comment added to the README on a branch of his
  * through `createCommitOnBranch` (which GitHub signs, as the copy's ruleset asks), added to the merge queue once its
  * required checks let it in (`gh pr merge --auto`), so `main` is on a commit the queue ran. Its merge commit, or
  * undefined where it did not merge in thirty minutes; and what to say of it.

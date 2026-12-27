@@ -1,5 +1,5 @@
 /**
- * Batch D's phases read and watched as confirm.sh reads and watches them: the moves' pull requests through a Reader
+ * Batch D's phases read and watched: the moves' pull requests through a Reader
  * double, `harness.ts waits`'s reading again while a target moved, a phase's watch and hold on a clock of the test's
  * own, and the deploy pin's line.
  */
@@ -182,7 +182,7 @@ describe('a phase of batch D', () => {
     lines: ['#1 at aaaaaaa: waits for stopped (…)', last],
   });
 
-  it('ends once every move waits, holds, reads again, and prints confirm.sh’s line', async () => {
+  it('ends once every move waits, holds, reads again, and prints its line', async () => {
     const time = clock();
     let asks = 0;
     const phase = await watchPhase({
@@ -249,7 +249,7 @@ describe('a phase of batch D', () => {
     expect(asks).toBe(2);
   });
 
-  it('cuts each line to confirm.sh’s 300 characters', async () => {
+  it('cuts each line to 300 characters', async () => {
     const phase = await watchPhase({
       label: 'x',
       ask: async () => ({ status: 1, lines: ['y'.repeat(400), 'z'.repeat(400)] }),

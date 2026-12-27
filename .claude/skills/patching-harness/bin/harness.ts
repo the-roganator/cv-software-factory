@@ -21,16 +21,16 @@
  * that it never approves, queues, re-runs a check, answers a hold or sets a variable (a test's `variables` are read,
  * and confirm.sh sets them). Everything else is a read.
  *
- *     node harness.ts factory [--only 1,2,N4] [--limit 75] [--lights-out] [--no-reset] [--no-scan] [--no-kick] [--no-forge] [--once]
- *     node harness.ts only 1,2,N4       the batch.env line for a small run of those tests
- *     node harness.ts variables W1a,W1b the repository variables those tests need, for confirm.sh to set
- *     node harness.ts app X1a --with X1b   an app run, and the app's forgeries beside its test
+ *     node harness.ts factory [--only 1,2,N5] [--limit 75] [--lights-out] [--no-reset] [--no-scan] [--no-kick] [--no-forge] [--once]
+ *     node harness.ts only 1,2,N5       the batch.env line for a small run of those tests
+ *     node harness.ts variables W2      the repository variables that test needs, for confirm.sh to set
+ *     node harness.ts app 20 --with N8a an app run, and the app's forgeries beside its test
  *     node harness.ts app W5            the store restarted under a report: no reset, no scan
  *     node harness.ts batch 1,2 | none  the pin watch's moves for those tests, or none, written to batch.env
  *     node harness.ts listing           whether each copy's scan of its baseline lists what every test stands on
  *     node harness.ts days [<run>]      the dependency sense's days the run kept, judged against GitHub
  *     node harness.ts waits <since> stopped|supervised|either   whether every move's pull request opened since waits
- *                                       as that says, by the worker's own word (confirm.sh's batch D asks)
+ *                                       as that says, by the worker's own word (batch D's question)
  *     node harness.ts resume <run>      carry on a run that was stopped
  *     node harness.ts report [<run>]    the lines of a run (the latest by default)
  *     node harness.ts logs [<run>]      every factory pod's log for a run, from Loki, beside those it kept
@@ -2179,9 +2179,8 @@ function runRestart(state: State) {
 // ── The command line ────────────────────────────────────────────────────────────────────────────────────────────────
 
 const [command, ...rest] = process.argv.slice(2);
-/** `--only 1,2,N4`: the tests a small run stands for, each one the catalogue's. */
 /**
- * `app <test> --with X1a,X1b`: forgeries in the app copy that ride beside an app test's scan (or an app test that is
+ * `app <test> --with N8a`: forgeries in the app copy that ride beside an app test's scan (or an app test that is
  * one itself), judged by the gate alone, and tests that end as an issue of the worker's (24).
  */
 function withOf(command: string | undefined, args: string[]): string[] | undefined {
@@ -2197,8 +2196,17 @@ function withOf(command: string | undefined, args: string[]): string[] | undefin
     throw new Error(
       `--with takes the app's forgeries and its tests that end as an issue, comma-separated, on an app run${wrong.length ? `: not ${wrong.join(', ')}` : ''}`,
     );
+  runnable(ids);
   return ids;
 }
+/** Refuses a test no pass runs, saying why (`proof`). */
+function runnable(ids: string[]): void {
+  for (const test of TESTS.filter((t) => ids.includes(t.id))) {
+    const alone = simulationAlone(test);
+    if (alone) throw new Error(`Test ${test.id} is proven by the simulation alone: ${alone}`);
+  }
+}
+/** `--only 1,2,N5`: the tests a small run stands for, each one the catalogue's. */
 function onlyOf(args: string[]): string[] | undefined {
   const at = args.indexOf('--only');
   if (at < 0) return undefined;
@@ -2208,10 +2216,7 @@ function onlyOf(args: string[]): string[] | undefined {
     throw new Error(
       `--only takes tests of the catalogue's, comma-separated${unknown.length ? `: not ${unknown.join(', ')}` : ''}`,
     );
-  for (const test of TESTS.filter((t) => ids.includes(t.id))) {
-    const alone = simulationAlone(test);
-    if (alone) throw new Error(`Test ${test.id} is proven by the simulation alone: ${alone}`);
-  }
+  runnable(ids);
   return ids;
 }
 const latestRun = () =>
@@ -2223,6 +2228,7 @@ mkdirSync(RUNS, { recursive: true });
 if (command === 'factory' || command === 'app') {
   const limit = rest.indexOf('--limit');
   const test = command === 'app' ? rest[0] : undefined;
+  if (test) runnable([test]);
   const id = `${new Date().toISOString().replace(/[-:]/g, '').slice(0, 13)}Z-${test ? `app-${test}` : 'factory'}`;
   mkdirSync(dirOf(id), { recursive: true });
   const state: State = {

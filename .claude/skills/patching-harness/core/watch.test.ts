@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { markOf, PIN_PASS_LIMIT_MS } from '../bin/decide.ts';
 import { APP_BOT, TESTS, type Test } from './catalogue.ts';
-import { inRun, type Pull, type State } from './state.ts';
+import type { Pull, State } from './state.ts';
 import { verdict } from './verdict.ts';
 import {
   changesToAsk,
@@ -34,7 +34,11 @@ const test = (id: string): Test => {
   if (!found) throw new Error(`no test ${id}`);
   return found;
 };
-const testsOf = (state: State) => TESTS.filter((t) => inRun(state, t) && !state.dropped?.[t.id]);
+/** The tests a recorded run judged, by its own word: those the simulation alone proves among them. */
+const testsOf = (state: State) => {
+  const ids = state.only ?? [state.test, ...(state.with ?? [])];
+  return TESTS.filter((t) => ids.includes(t.id) && !state.dropped?.[t.id]);
+};
 const HOUR = 3_600_000;
 
 describe("the watch's end", () => {

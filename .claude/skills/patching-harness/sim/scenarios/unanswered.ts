@@ -1,5 +1,5 @@
 /**
- * Test 40 in the simulation, as `../../bin/unanswered.sh` runs it on the copies: a move the scan's pin step could not
+ * Test 40, as `../../bin/unanswered.sh` would run it on the copies: a move the scan's pin step could not
  * make because a registry did not answer it, and the same move once it does. It is k3d's (14b's), whose release the
  * step dates by GitHub's API, at Guarded with the line running and the pin watch told k3d's move.
  *
@@ -16,7 +16,7 @@
  * 4. The world answers again, `main` is scanned, and the worker started on that scan: each issue must be closed by the
  *    App, with the pull request that carries k3d opened, nobody touching anything.
  *
- * Judged by the core (`../../core/unanswered.ts`), the script's rules, and printed as its line.
+ * Judged by the core (`../../core/unanswered.ts`), and printed as its line.
  */
 import { randomBytes } from 'node:crypto';
 import { writeFileSync } from 'node:fs';

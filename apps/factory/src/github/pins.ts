@@ -1125,9 +1125,8 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     const { branch } = asked;
     const { title, body } = words;
     if (!existing.labels.some((l) => l.name === PIN_LABEL)) await actions.addLabels(repo, existing.number, [PIN_LABEL]);
-    // Its branch at any commit but the one the watch wrote (moved by anyone, or not yet written by this worker): the
-    // watch writes its own again, and its queue adds nothing meanwhile.
-    // Read from the branch itself, as GitHub's list of pull requests may name a head a push since has moved.
+    // At any commit but the one the watch wrote, it writes its own again, and its queue adds nothing meanwhile. Read
+    // from the branch itself, as GitHub's list of pull requests may name a head a push since has moved.
     const at = heads === undefined ? undefined : await branchAt(branch);
     let ours = heads === undefined || at === heads.get(repo, branch);
     // A worker that has written nothing to it since it started takes, as its own, a head that is already the commit
@@ -1147,7 +1146,9 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
         'the pin branch is already the commit the watch would write: the watch takes it as its own',
       );
     }
-    // The description first, so the review run the commit's push starts reads the moves it carries.
+    // The description first, so the review run the commit's push starts reads the moves it carries. The head is
+    // forgotten before it names other edits, which are not made until the commit lands.
+    if (!holds) heads?.delete(repo, branch);
     if (existing.title !== title || (existing.body ?? '') !== body)
       await actions.updatePullRequest(repo, existing.number, { title, body });
     if (!ours) {
@@ -1285,7 +1286,6 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
       ? await writesAgain(pass, existing, asked, { title, body }, holds)
       : await writesNew(pass, branch, hash, carried);
     if (!goes) return;
-    // Forgotten until the commit lands: its description may name these edits already, which are not made until then.
     heads?.delete(repo, branch);
     const commit = await commitGroup(pass, asked, existing?.number ?? null);
     if (commit === undefined) return;

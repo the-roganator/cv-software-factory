@@ -471,7 +471,7 @@ const holds = (rule: string, kind: fc.Arbitrary<History>, runs: number) =>
 const ANY = histories(RESTARTS, FAILURES);
 
 describe('the pin watch and its queue, over any history', () => {
-  // The seed's histories meet neither fault of `old` (5, 8): more of them do.
+  // The seed's histories do not meet the fault of `old` (8): more of them do.
   it.each([
     ['throws', 'a pass with no request failing throws nothing'],
     ['asked', 'a pull request Martin asked for changes on is never queued'],
@@ -538,13 +538,6 @@ describe('known faults', () => {
       'alpha',
       'pass; merges alpha; scan alpha; pass; merges alpha; reverts alpha; reverts alpha; scan; pass',
     ],
-    // `writesAgain` (pins.ts) writes the description before the commit, and takes the description's word for the head.
-    [
-      '5. a description written with its answer lost leaves the old head',
-      'old',
-      'alpha',
-      'pass; scan alpha; pass, request any is lost; pass',
-    ],
     // `pinQueueWatch` (deploy-queue.ts) reads a head it is done with no more.
     [
       '7. a head out of the queue does not say Martin asked for changes since',
@@ -569,6 +562,12 @@ describe('known faults', () => {
   it.fails.each(faults)('%s (%s)', async (...fault) => expect(await breaksOf(fault)).toEqual([]));
 
   const mended: typeof faults = [
+    [
+      'a head is not left queued where the answer to its new description was lost',
+      'old',
+      'alpha',
+      'pass; scan alpha; pass, request any is lost; pass',
+    ],
     [
       'a head Martin took out is not written again for a failed check, nor queued',
       'restart',

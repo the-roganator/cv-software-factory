@@ -43,15 +43,12 @@ import {
   rawEntries,
   type ScanMove,
 } from './move.ts';
-import { type GitHub, type MoveAnswer, main, type PullRequest, type Run } from './review-gate.ts';
+import { cause, type GitHub, type MoveAnswer, main, type PullRequest, type Run } from './review-gate.ts';
 import { SCAN_KEY, SCAN_TOKEN } from './scan-key.ts';
 
 /** When every move's reads have ended, from the job's start: inside the job's time, with room for its answers. */
 export const MOVES_MS = 12 * 60_000;
 const STARTED = Date.now();
-
-const cause = (error: unknown) =>
-  (error instanceof Error ? error.message : String(error)).split('\n')[0]?.slice(0, 200) ?? '';
 
 /** The scan's moves of a repository, and what the gate makes them as of: see the module's comment. */
 export interface ScanDay {
@@ -147,8 +144,10 @@ export async function scanMoves(
   };
 }
 
-/** Each repository's moves, read once a run of this job. */
-const read = new Map<string, Promise<ScanDay>>();
+/** Each repository's moves, once a try of this job has read them. */
+const read = new Map<string, ScanDay>();
+/** Each move a try of this job proved, by the moves and the merge it was proved on: a later try keeps that alone. */
+const proofs = new Map<string, MoveAnswer>();
 
 /**
  * What a merge is judged on: a pull request's head merged onto main's tip, from their merge base; or the merge queue's
@@ -244,6 +243,28 @@ export async function mergeOf(each: Run, pr: PullRequest, github: GitHub): Promi
   return { base, mergeBase, head: pr.head.sha };
 }
 
+/** The move a pull request's merge is by the newest scan, in `work`; it throws where it cannot read what it needs. */
+async function proveOn(each: Run, pr: PullRequest, github: GitHub, work: string): Promise<MoveAnswer> {
+  const mark = namedBy(pr.body);
+  if (!mark) return { none: 'its description names no run of the scan and no moves of it' };
+  const day = read.get(each.repo) ?? (await scanMoves(each.repo, each.read));
+  read.set(each.repo, day);
+  const named = namedMoves(day.moves, mark.names, carriedOn(pr.head.ref, day.made));
+  if (!Array.isArray(named)) return named;
+  const merge = await mergeOf(each, pr, github);
+  const key = JSON.stringify([each.repo, merge, named]);
+  const kept = proofs.get(key);
+  if (kept) return byAge(kept, day.judged);
+  const two = await sides(each.repo, merge, work, day);
+  // Every file an edit pins, at main's tip: a pin the change leaves unmoved is read from there.
+  const files = [...new Set(named.flatMap((move) => move.pins.map((pin) => pin.file)))];
+  const texts = new Map(await Promise.all(files.map(async (path) => [path, await two.base(path)] as const)));
+  const base = (path: string) => texts.get(path);
+  const said = await proveMove(two.changed, named, { base, derive: two.derive, scanned: day.scanned });
+  if ('rule' in said) proofs.set(key, said);
+  return byAge(said, day.judged);
+}
+
 /** The move a pull request is, proved (`move.ts`), or why it is not. Into main alone, as the merge makes it. */
 export async function readMove(each: Run, pr: PullRequest, github: GitHub): Promise<MoveAnswer> {
   if (pr.base.ref !== 'main') return { none: `it is into ${pr.base.ref}, and a move is judged into main alone` };
@@ -253,30 +274,9 @@ export async function readMove(each: Run, pr: PullRequest, github: GitHub): Prom
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expired = new Promise<never>((_, fail) => {
     timer = setTimeout(() => fail(new Error('the move job ran out of time')), left);
-    timer.unref?.();
   });
   try {
-    return await Promise.race([
-      (async (): Promise<MoveAnswer> => {
-        const mark = namedBy(pr.body);
-        if (!mark) return { none: 'its description names no run of the scan and no moves of it' };
-        if (!read.has(each.repo)) read.set(each.repo, scanMoves(each.repo, each.read));
-        const day = (await read.get(each.repo)) as ScanDay;
-        const named = namedMoves(day.moves, mark.names, carriedOn(pr.head.ref, day.made));
-        if (!Array.isArray(named)) return named;
-        const two = await sides(each.repo, await mergeOf(each, pr, github), work, day);
-        // Every file an edit pins, at main's tip: a pin the change leaves unmoved is read from there.
-        const files = [...new Set(named.flatMap((move) => move.pins.map((pin) => pin.file)))];
-        const texts = new Map(await Promise.all(files.map(async (path) => [path, await two.base(path)] as const)));
-        const said = await proveMove(two.changed, named, {
-          base: (path) => texts.get(path),
-          derive: two.derive,
-          scanned: day.scanned,
-        });
-        return byAge(said, day.judged);
-      })(),
-      expired,
-    ]);
+    return await Promise.race([proveOn(each, pr, github, work), expired]);
   } catch (error) {
     // One line, cut, and never a workflow command. What failed is git, GitHub or the scan's artifacts: the pin step's
     // own failure, whose words may name a package, is said by the rule without them.

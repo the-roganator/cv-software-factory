@@ -2,9 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { withChecksRun } from '../apps/factory/src/github/actions.ts';
-import { type Made, sealMade } from '../apps/factory/src/github/made.ts';
+import { type Made, namedMark, sealMade } from '../apps/factory/src/github/made.ts';
 import { APP_REPOSITORY, FACTORY_REPOSITORY } from '../apps/factory/src/repositories.ts';
 import { newKey, readKey, type State, type StateApi, seal } from '../apps/factory/src/vulnerabilities/state.ts';
 import { zipOf } from '../apps/factory/test/vulnerabilities/zip-of.ts';
@@ -530,5 +530,86 @@ describe('the scan’s moves as the gate reads them', () => {
     // A newer run that kept no state is passed over.
     const none = await scanMoves(APP, 'token', text, github(fixture('state.json'), { [NEWER]: null }));
     expect(none.moves.map((move) => move.lane)).toEqual(['worker', 'worker']);
+  });
+
+  describe('on a later try of the job', () => {
+    const pinned = (tag: string, c: string, note = 'Two') =>
+      `# One.\n# ${note}.\nFROM ghcr.io/example/base:${tag}@${digest(c)}\n`;
+    const base = commit('image', undefined, { Dockerfile: pinned('1.2.0', '2') });
+    const head = commit('image-head', base, { Dockerfile: pinned('1.2.1', '1') });
+    const forged = commit('image-forged', base, { Dockerfile: pinned('1.2.1', '9') });
+    const later = commit('image-later', base, { Dockerfile: pinned('1.2.0', '2'), 'later.txt': 'later\n' });
+    const pull: PullRequest = {
+      number: 7,
+      state: 'open',
+      user: { id: 1 },
+      head: { sha: head, ref: 'factory/pin/image', repo: { full_name: APP } },
+      base: { ref: 'main', repo: { full_name: APP } },
+      body: namedMark(Number(RUN), ['ghcr.io/example/base']),
+    };
+    const run: Run = { repo: APP, read: 't', token: '', autonomy: '', print: true };
+    const onto = (tip: string): GitHub =>
+      ({ api: async () => ({ merge_base_commit: { sha: base }, base_commit: { sha: tip } }) }) as unknown as GitHub;
+    /** The reader as a job of its own loads it, with the scan's key, its scans while `up`, and git reading `origin`. */
+    const reader = async (up: { scans: boolean }) => {
+      const state: State = fixture('state.json');
+      state.day.judged = new Date().toISOString().replace(/\.\d+Z/, 'Z');
+      const scans = github(state);
+      vi.stubEnv('SCAN_STATE_KEY', text);
+      vi.stubEnv('GIT_CONFIG_COUNT', '1');
+      vi.stubEnv('GIT_CONFIG_KEY_0', `url.${SOURCE}.insteadOf`);
+      vi.stubEnv('GIT_CONFIG_VALUE_0', `https://github.com/${APP}.git`);
+      vi.stubEnv('GIT_ALLOW_PROTOCOL', 'file');
+      vi.stubGlobal('fetch', async (url: string) => {
+        // A refusal, which the scan's own reads do not try again, so no test waits.
+        if (!up.scans) return new Response('no', { status: 403 });
+        const path = url.replace('https://api.github.com', '');
+        return path.endsWith('/zip')
+          ? new Response(new Uint8Array((await scans.bytes(path)) as Buffer))
+          : Response.json(await scans.json(path));
+      });
+      vi.resetModules();
+      return (await import('./moves.ts')).readMove;
+    };
+    /** GitHub's copy of the repository stops answering git. */
+    const gitDown = () => vi.stubEnv('GIT_ALLOW_PROTOCOL', 'none');
+    const unread = { reason: expect.stringContaining('the gate could not read what it proves a move by') };
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    });
+
+    it('reads the scan again where it could not be read, and keeps what it read', async () => {
+      const up = { scans: false };
+      const read = await reader(up);
+      expect(await read(run, pull, onto(base))).toEqual(unread);
+      up.scans = true;
+      expect(await read(run, pull, onto(base))).toMatchObject({ rule: 'move' });
+      up.scans = false;
+      expect(await read(run, pull, onto(later))).toMatchObject({ rule: 'move' });
+    });
+
+    it('keeps a move it proved, for the same moves on the same merge alone', async () => {
+      const read = await reader({ scans: true });
+      const proof = await read(run, pull, onto(base));
+      expect(proof).toMatchObject({ rule: 'move' });
+      gitDown();
+      expect(await read(run, pull, onto(base))).toEqual(proof);
+      // Main's tip, the queue's commit, the head or the moves named being others, it is worked out again.
+      expect(await read(run, pull, onto(later))).toEqual(unread);
+      expect(await read({ ...run, queue: { number: 7, commit: head } }, pull, onto(base))).toEqual(unread);
+      expect(await read(run, { ...pull, head: { ...pull.head, sha: forged } }, onto(base))).toEqual(unread);
+      const [, lockfile] = (await scanMoves(APP, 't', text, github(fixture('state.json')))).moves;
+      const both = ['ghcr.io/example/base', lockfile?.mark ?? ''];
+      expect(await read(run, { ...pull, body: namedMark(Number(RUN), both) }, onto(base))).toEqual(unread);
+    });
+
+    it('keeps no refusal', async () => {
+      const read = await reader({ scans: true });
+      const bad = { ...pull, head: { ...pull.head, sha: forged } };
+      expect(await read(run, bad, onto(base))).toEqual({ reason: expect.stringContaining('Dockerfile:3') });
+      gitDown();
+      expect(await read(run, bad, onto(base))).toEqual(unread);
+    });
   });
 });

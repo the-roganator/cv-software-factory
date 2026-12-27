@@ -121,6 +121,7 @@ export async function worker(
               .map((p) => ({
                 number: p.number,
                 title: p.title,
+                body: p.body,
                 draft: false,
                 user: { id: p.user === APP_LOGIN ? APP_USER : 1 },
                 labels: p.labels.map((name) => ({ name })),

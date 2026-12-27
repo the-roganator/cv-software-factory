@@ -122,12 +122,18 @@ describe('the hold of a major a Critical moves to its file’s other branch', ()
     return { repo, w, first };
   }
 
+  /** A pull request's description, naming these moves in place of its own. */
+  const naming = (body: string, ...names: string[]) =>
+    body.replace(/pin-moves (\d+) \S+/, `pin-moves $1 ${encodeURIComponent(JSON.stringify(names))}`);
+
   it('is kept, until a pull request that names the move merges', async () => {
     const { repo, w, first } = await moved();
     await w.queueOnly();
     expect(w.enqueued).toEqual([]);
-    // Another move of the file's merged since: it is not the one he held.
-    const merged = repo.addPull({ head: BRANCH, state: 'closed', title: 'another', body: '' });
+    // Another move of the file's merged since, and is listed again beside his: it is not the one he held.
+    const [today] = open(repo);
+    if (today) today.body = naming(today.body, 'another', plain.name);
+    const merged = repo.addPull({ head: BRANCH, state: 'closed', body: naming(first.body, 'another') });
     w.times.set(merged.number, { closed_at: '2026-11-12T10:00:00Z', merged_at: '2026-11-12T10:00:00Z' });
     await w.queueOnly();
     expect(w.enqueued).toEqual([]);
@@ -138,7 +144,7 @@ describe('the hold of a major a Critical moves to its file’s other branch', ()
 
   it('holds no other move of the file', async () => {
     const { w, first } = await moved();
-    first.body = first.body.replace(/pin-moves (\d+) \S+/, `pin-moves $1 ${encodeURIComponent('["another"]')}`);
+    first.body = naming(first.body, 'another');
     await w.queueOnly();
     expect(w.enqueued).toHaveLength(1);
   });

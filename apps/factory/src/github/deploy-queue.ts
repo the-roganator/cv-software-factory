@@ -1131,18 +1131,18 @@ export function pinQueueWatch(deps: PinQueueDependencies, repo: string, only: Pi
    * Martin's hold of a move carried across the pin watch closing its pull request and opening another (a day the scan
    * left it out, or Dependabot took it), at any target: a closed, unmerged pull request of the App's whose `pin` label
    * anyone but the App took off, from the same branch, or from the files' other and naming one of these moves. A merge
-   * since ends it: any from the same branch, or for one from the other, any that names one of these moves. One that
-   * cannot be read whole holds too, saying so, as do more than `OPEN_PAGES` pages.
+   * since ends it: any from the same branch, or for one from the other, any that names a move both of them name. One
+   * that cannot be read whole holds too, saying so, as do more than `OPEN_PAGES` pages.
    */
   const heldBefore = async (pull: QueuePull): Promise<QueueWait | undefined> => {
     const { pulls, whole } = await closedPins(github, repo, pull.head.ref, CLOSED, OPEN_PAGES);
     const not = (why: string): QueueWait => ({ waits: 'not-a-pin', why });
     if (!whole) return not('more of its branch’s pull requests are closed than the queue reads');
-    const names = namedBy(pull.body)?.names ?? [];
     const own = (c: (typeof pulls)[number]) => c.head.ref === pull.head.ref;
-    const namesOne = (c: (typeof pulls)[number]) => namedBy(c.body)?.names.some((name) => names.includes(name));
+    const named = (c: Pick<QueuePull, 'body'>) => namedBy(c.body)?.names ?? [];
     for (const c of pulls) {
-      if (c.merged_at || c.user?.id !== APP_USER || !(own(c) || namesOne(c))) continue;
+      const held = named(c).filter((name) => named(pull).includes(name));
+      if (c.merged_at || c.user?.id !== APP_USER || !(own(c) || held.length)) continue;
       // Read each pass (a conditional request): Martin may take the label off a closed pull request, or put it back
       // and take it off again, at any time. One that cannot be read whole holds, saying so: it fails closed.
       const { events, whole: read } = await eventsOf(c.number);
@@ -1151,7 +1151,7 @@ export function pinQueueWatch(deps: PinQueueDependencies, repo: string, only: Pi
       // By when he took it off, which may be after it closed; else by when it closed, or by which was opened first.
       const since = heldSince(events) ?? c.closed_at ?? undefined;
       const ends = (m: typeof c) => m.merged_at && (since !== undefined ? since < m.merged_at : c.number < m.number);
-      if (pulls.some((m) => ends(m) && (own(c) ? own(m) : namesOne(m)))) continue;
+      if (pulls.some((m) => ends(m) && (own(c) ? own(m) : named(m).some((name) => held.includes(name))))) continue;
       return not(
         `Martin held this move on #${c.number} by taking its ${PIN_LABEL} label off, and nothing merged since`,
       );

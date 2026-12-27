@@ -10,13 +10,14 @@
  * A history starts at a scan that lists a move at each of its places, before any pass. Its events:
  *
  * - `scan` reads main, a day later, with nothing newer out; `scan x` with a newer release of `x`; `scan unmade` with
- *   nothing made by the pin step; `scan critical` with a Critical that delta's major clears;
+ *   nothing made by the pin step; `scan critical` with a Critical that a major clears;
  * - `pass` is an hour's pass of the watch and the queue; `pass, request 7 fails` one whose request after seven others
  *   answers 502, and `is lost` the same where GitHub did what was asked; `restart` starts the worker again;
  * - `top x` and `end x` change the first or the last line of the file `x` is in, on main;
  * - `fails x` fails a required check at the head of `x`'s pull request, and `broken x` at every head of it from now on;
  * - `merges x` and `removes x` are the merge queue's, the second for a check that failed there;
- * - `asks x`, `stops`, `starts`, `dequeues x`, `closes x` and `reverts x` are Martin's.
+ * - `asks x`, `stops`, `starts`, `dequeues x`, `closes x` and `reverts x` are Martin's, and `holds x`: he takes the label
+ *   off `x`'s pull request, and it out of the queue.
  */
 import { setImmediate } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
@@ -33,7 +34,7 @@ const TIMEOUT = HISTORIES ? 0 : 60_000;
 const DAY = 24 * 60 * 60_000;
 
 const chart = (name: string) => `spec:\n  chart: ${name}\n  targetRevision: 1.0.0\n`;
-/** Each place's file, and what it pins: a chart alone, two in one file, one whose moves are majors, and a package. */
+/** Each place's file, and what it pins: a chart alone, two in one file, one whose moves are majors, one whose first pin's are, and a package. */
 const PLACES = {
   alpha: { file: 'deploy/alpha.yaml', text: `# alpha\n${chart('alpha')}# end\n`, pins: ['alpha'] },
   beta: {
@@ -42,6 +43,11 @@ const PLACES = {
     pins: ['beta', 'gamma'],
   },
   delta: { file: 'deploy/delta.yaml', text: `# delta\n${chart('delta')}# end\n`, pins: ['delta'] },
+  epsilon: {
+    file: 'deploy/mixed.yaml',
+    text: `# mixed\n${chart('epsilon')}---\n${chart('zeta')}# end\n`,
+    pins: ['epsilon', 'zeta'],
+  },
   lock: { file: 'pnpm-lock.yaml', text: '# lock\npackages:\n  lock@1.0.0: {}\n# end\n', pins: ['lock'] },
 } as const;
 type Place = keyof typeof PLACES;
@@ -73,6 +79,8 @@ class World {
   readonly #asked = new Set<number>();
   readonly #dequeued = new Set<string>();
   readonly #closed = new Set<string>();
+  /** The moves he holds by the label, each until a pull request that makes it merges. */
+  readonly #holding = new Set<string>();
   readonly #reverted = new Map<string, number[]>();
   readonly #opened = new Set<number>();
   #day!: Moves;
@@ -129,9 +137,10 @@ class World {
     return this.repo.pulls.filter((pull) => pull.state === 'open');
   }
 
-  /** The open pull request that moves a place's pins. */
+  /** The open pull request that moves a place's pins, one in the merge queue before another. */
   #at(place: string): FakePull | undefined {
-    return this.open.find((pull) => this.#fileOf(pull) === PLACES[place as Place].file);
+    const pulls = this.open.filter((pull) => this.#fileOf(pull) === PLACES[place as Place].file);
+    return pulls.find(({ number }) => this.repo.queued(number)) ?? pulls[0];
   }
 
   #fileOf(pull: FakePull): string | undefined {
@@ -161,7 +170,7 @@ class World {
           }),
         ];
       const pin = { file, line: lines.findIndex((line) => line.endsWith(`chart: ${name}`)) + 2 };
-      const major = name === 'delta';
+      const major = name === 'delta' || name === 'epsilon';
       const findings = major && this.#critical ? [trivyCritical(pin)] : [];
       return [
         move({
@@ -339,6 +348,8 @@ class World {
   /** Holds a head the worker queued to the rules of the queue. */
   #queued(number: number, head: string): void {
     const moved = this.moved(head);
+    const holding = moved.filter(({ name }) => this.#holding.has(name));
+    if (holding.length) this.#breaks('held', `#${number} was queued at ${holding.map(told)}`);
     if (this.#asked.has(number)) this.#breaks('asked', `#${number} was queued`);
     if (this.#stopped) this.#breaks('stopped', `#${number} was queued`);
     if (this.#dequeued.has(head)) this.#breaks('dequeued', `#${number} was queued again at the head he took out`);
@@ -397,10 +408,17 @@ class World {
       this.#closed.add(this.moved(head).map(told).join());
       repo.close(number);
     }
+    if (verb === 'holds') {
+      for (const { name } of this.moved(head)) this.#holding.add(name);
+      repo.label(number, 'unlabeled', 'pin', MARTIN);
+    }
     if (!repo.queued(number)) return;
-    if (verb === 'merges') repo.merge(number);
+    if (verb === 'merges') {
+      for (const { name } of this.moved(head)) this.#holding.delete(name);
+      repo.merge(number);
+    }
     if (verb === 'removes') repo.dequeue(number, 'FAILED_CHECKS');
-    if (verb === 'dequeues') {
+    if (verb === 'dequeues' || verb === 'holds') {
       this.#dequeued.add(head);
       repo.dequeue(number, 'MANUAL');
     }
@@ -486,11 +504,14 @@ const FAILURES = fc
   .tuple(fc.nat(70), fc.boolean())
   .map(([after, lost]) => `pass, request ${after} ${lost ? 'is lost' : 'fails'}`);
 
+/** The places a history is over: `epsilon`, whose file may have two pull requests at once, only for a hold's. */
+const EACH: Place[] = ['alpha', 'beta', 'delta', 'lock'];
+
 /**
  * Histories over one place or two, of ten events, with more besides, and a pass after most of them, as there is hourly.
  * The first event is none, which a history shrinks to.
  */
-const histories = (...more: fc.Arbitrary<string>[]): fc.Arbitrary<History> => {
+const histories = (more: fc.Arbitrary<string>[] = [], names = EACH): fc.Arbitrary<History> => {
   const at = (...verbs: string[]) => fc.tuple(fc.constantFrom(...verbs), fc.nat(1)).map((each) => each.join(' '));
   const event = fc.oneof(
     { withCrossShrink: true },
@@ -506,7 +527,6 @@ const histories = (...more: fc.Arbitrary<string>[]): fc.Arbitrary<History> => {
     ...more.map((arbitrary) => ({ weight: 5, arbitrary })),
   );
   const step = fc.tuple(event, fc.nat(4)).map(([each, pass]) => (pass > 1 ? [each, 'pass'] : [each]));
-  const names = Object.keys(PLACES) as Place[];
   return fc
     .record({
       places: fc.uniqueArray(fc.constantFrom(...names), { minLength: 1, maxLength: 2 }),
@@ -569,7 +589,11 @@ const holds = (rule: string, kind: fc.Arbitrary<History>, runs: number) =>
     HISTORIES ? { numRuns: HISTORIES } : { numRuns: runs, seed: 7 },
   );
 
-const ANY = histories(RESTARTS, FAILURES);
+const ANY = histories([RESTARTS, FAILURES]);
+const HOLDS = histories(
+  [RESTARTS, FAILURES, ...['holds epsilon', 'merges epsilon', 'scan zeta', 'scan critical'].map(fc.constant)],
+  ['epsilon'],
+);
 
 describe('the pin watch and its queue, over any history', () => {
   it.each([
@@ -581,6 +605,12 @@ describe('the pin watch and its queue, over any history', () => {
     ['reverted', 'a move Martin put back on main is not made again until its target changes'],
     ['old', 'a head is not queued, nor left queued, once a pass has read a later target for its pin'],
   ])('%s: %s', (rule) => holds(rule, ANY, 1000), TIMEOUT);
+
+  it(
+    'held: a move Martin holds by its label is not queued until a pull request that makes it merges',
+    () => holds('held', HOLDS, 200),
+    TIMEOUT,
+  );
 
   it(
     'says: every open pull request is queued or says why not, with no restart and no request failing',
@@ -596,7 +626,7 @@ describe('the pin watch and its queue, over any history', () => {
 
   it(
     'restart: a worker restarted ends where one never restarted does, but for what is left as it is',
-    () => holds('restart', histories(RESTARTS), 400),
+    () => holds('restart', histories([RESTARTS]), 400),
     TIMEOUT,
   );
 });
@@ -622,6 +652,12 @@ describe('faults the rules found', () => {
       'restart',
       'alpha',
       'pass; top alpha; scan; top alpha; restart',
+    ],
+    [
+      'a hold by the label lasts while another move of its file merges',
+      'held',
+      'epsilon',
+      'pass; holds epsilon; merges epsilon; scan critical; scan zeta; pass',
     ],
     ['a revert holds so too', 'reverted', 'delta', 'pass; merges delta; reverts delta; scan critical; pass'],
     ['a restarted worker knows its head while a package’s move waits', 'restart', 'lock', 'pass; top lock; restart'],

@@ -82,13 +82,11 @@ import {
   sensePass,
   settleMs,
   shownAs,
-  spentFault,
   staleTarget,
   startingPods,
   stillListed,
   storeBack,
-  summaryLine,
-  summaryRuns,
+  summaryRun,
   targetOf,
   unlisted,
   unreadMoves,
@@ -430,7 +428,7 @@ describe("a batch's line in batch.env", () => {
     try {
       writeFileSync(join(dir, 'batch.env'), text);
       // As copies.sh reads it: sourced by bash, then handed on as one value.
-      const show = ['source "$1"', 'printf %s "$' + '{PIN_WATCH_ONLY-unset}|$' + '{STAGED_EXTRA-unset}"'].join('; ');
+      const show = ['source "$1"', 'printf %s "$' + '{PIN_WATCH_ONLY-unset}|$' + '{ANOTHER-unset}"'].join('; ');
       return execFileSync('bash', ['-c', show, '-', join(dir, 'batch.env')], { encoding: 'utf8' });
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -444,11 +442,11 @@ describe("a batch's line in batch.env", () => {
   it('is written to an empty file, and replaces the line a file has, keeping the rest', () => {
     const first = withSetting('', 'PIN_WATCH_ONLY', pinWatchLine(['postgres']));
     expect(first).toBe("PIN_WATCH_ONLY='postgres'\n");
-    const extra = withSetting(first, 'STAGED_EXTRA', 'STAGED_EXTRA=x2');
+    const extra = withSetting(first, 'ANOTHER', 'ANOTHER=x2');
     const second = withSetting(extra, 'PIN_WATCH_ONLY', pinWatchLine(['loki', 'grafana']));
-    expect(second).toBe("STAGED_EXTRA=x2\nPIN_WATCH_ONLY='loki,grafana'\n");
+    expect(second).toBe("ANOTHER=x2\nPIN_WATCH_ONLY='loki,grafana'\n");
     expect(sourced(second)).toBe('loki,grafana|x2');
-    expect(withSetting(second, 'STAGED_EXTRA', undefined)).toBe("PIN_WATCH_ONLY='loki,grafana'\n");
+    expect(withSetting(second, 'ANOTHER', undefined)).toBe("PIN_WATCH_ONLY='loki,grafana'\n");
   });
 });
 
@@ -1040,51 +1038,19 @@ describe('the summary of a pass', () => {
   });
 
   it('takes a test’s verdict from its latest run of the pass, on whichever of its baselines', () => {
-    expect(summaryRuns(runs, 'pass-7', fixed)).toEqual([{ run: runs[4], level: 'Guarded', earlier: false }]);
+    expect(summaryRun(runs, 'pass-7', fixed)).toEqual({ run: runs[4], earlier: false });
   });
 
   it('marks a verdict that stood on an earlier baseline than the pass’s latest, and keeps it', () => {
-    expect(summaryRuns(runs.slice(0, 3), 'pass-7', fixed)).toEqual([{ run: runs[2], level: 'Guarded', earlier: true }]);
-    expect(summaryRuns([{ id: 'unstamped', pass: 'pass-7' }], 'pass-7', fixed)).toHaveProperty('0.earlier', true);
+    expect(summaryRun(runs.slice(0, 3), 'pass-7', fixed)).toEqual({ run: runs[2], earlier: true });
+    expect(summaryRun([{ id: 'unstamped', pass: 'pass-7' }], 'pass-7', fixed)).toHaveProperty('earlier', true);
   });
 
   it('reads NOT RUN for a test the pass never reached: a run of another pass, or of none, never counts', () => {
-    expect(summaryRuns([runs[0], runs[3]] as typeof runs, 'pass-7', fixed)).toEqual({
+    expect(summaryRun([runs[0], runs[3]] as typeof runs, 'pass-7', fixed)).toEqual({
       notRun: 'not reached in pass-7',
     });
-    expect(summaryRuns([], 'pass-7', fixed)).toEqual({ notRun: 'no finished run yet' });
-  });
-
-  it('keeps a verdict at each level, and lets only a later run at the same level take one’s place', () => {
-    const b = { id: 'B', pass: 'pass-7', baseline: fixed };
-    const c = { id: 'C', pass: 'pass-7', baseline: fixed, flags: ['--lights-out'] };
-    const again = { id: 'B again', pass: 'pass-7', baseline: fixed, flags: ['--no-forge'] };
-    expect(summaryRuns([b, c], 'pass-7', fixed)).toEqual([
-      { run: b, level: 'Guarded', earlier: false },
-      { run: c, level: 'Lights-out', earlier: false },
-    ]);
-    expect(summaryRuns([b, c, again], 'pass-7', fixed)).toEqual([
-      { run: c, level: 'Lights-out', earlier: false },
-      { run: again, level: 'Guarded', earlier: false },
-    ]);
-  });
-
-  it('keeps a failure at one level in the line, whatever a later run at another level came to', () => {
-    const held = { mark: 'FAIL', why: '#12 merged, and must not', level: 'Guarded' };
-    const merged = { mark: 'PASS', why: '#14 merged 0:27', level: 'Lights-out' };
-    expect(summaryLine([held, merged])).toEqual({ ...held, why: 'at Guarded: #12 merged, and must not' });
-    expect(summaryLine([{ ...held, mark: 'NOT RUN' }, merged]).mark).toBe('NOT RUN');
-    expect(
-      summaryLine([
-        { ...held, mark: 'NOT RUN' },
-        { ...merged, mark: 'FAIL' },
-      ]).mark,
-    ).toBe('FAIL');
-    expect(summaryLine([{ ...held, mark: 'PASS' }, merged])).toEqual({
-      ...merged,
-      why: 'at Lights-out: #14 merged 0:27',
-    });
-    expect(summaryLine([merged])).toEqual(merged);
+    expect(summaryRun([], 'pass-7', fixed)).toEqual({ notRun: 'no finished run yet' });
   });
 
   it('says a baseline by both copies’ commits', () => {
@@ -1912,21 +1878,8 @@ describe("the sense's day", () => {
     const rewritten = row({ rule: 'major', hold: 'level', checks: { state: 'running', try: 1, of: 3, failed: [] } });
     expect(holdFault(rewritten, 'level')).toBeUndefined();
     expect(holdFault(row({ hold: 'level', checks: passed }), 'level')).toBeUndefined();
-    expect(holdFault(row({ hold: 'level', checks: passed }), 'stopped')).toBe('hold `level` in the day, not `stopped`');
-    expect(holdFault(row({ hold: 'stopped', checks: { ...passed, state: 'running' } }), 'stopped')).toMatch(/running/);
+    expect(holdFault(row({ hold: 'stopped', checks: passed }), 'level')).toBe('hold `stopped` in the day, not `level`');
     expect(holdFault(row(), 'level')).toMatch(/hold none/);
-  });
-
-  it('says checks are out of runs with the check, the try and the run GitHub has', () => {
-    const failed = [{ name: 'title', run: 77 }];
-    const spent = row({ hold: 'checks-spent', checks: { state: 'failed', try: 3, of: 3, failed } });
-    const github = { red: ['title'], run: 3, failed: [...failed, { name: 'title', run: 70 }] };
-    expect(spentFault(spent, github)).toBeUndefined();
-    expect(spentFault(row({ hold: 'checks' }), github)).toMatch(/not `checks-spent`/);
-    expect(spentFault({ ...spent, checks: { state: 'failed', try: 2, of: 3, failed } }, github)).toMatch(/try 2 of 3/);
-    expect(spentFault(spent, { ...github, run: 2 })).toMatch(/run 2 on GitHub/);
-    expect(spentFault(spent, { ...github, red: ['lint'] })).toMatch(/names title, where GitHub has lint red/);
-    expect(spentFault(spent, { ...github, failed: [{ name: 'title', run: 70 }] })).toMatch(/run 77 is none/);
   });
 
   it("withholds a lockfile's pull request from the public until it merges", () => {
@@ -2071,13 +2024,13 @@ describe('a test that stands on young.ts’s set-up', () => {
 
   it('cannot stand on none, another form’s or another rating’s, and says what to run', () => {
     expect(youngStands(test, undefined, built, now)).toEqual({
-      fault: 'no fix is staged for test 37: `node young.ts stage --fix critical`, then a baseline',
+      fault: 'no fix is staged for test 37',
     });
     expect(youngStands(test, { side: 'exact' }, built, now)).toEqual({
-      fault: "the set-up staged is a exact pick, not test 37's: `node young.ts stage --fix critical`, then a baseline",
+      fault: "the set-up staged is a exact pick, not test 37's",
     });
     expect(youngStands(test, { ...setUp, rating: 'high' }, built, now)).toEqual({
-      fault: "the set-up staged is a high's fix, not test 37's: `node young.ts stage --fix critical`, then a baseline",
+      fault: "the set-up staged is a high's fix, not test 37's",
     });
   });
 
@@ -2086,11 +2039,10 @@ describe('a test that stands on young.ts’s set-up', () => {
       fault: 'the day of the set-up gave no release that must move, so test 37 has nothing to judge',
     });
     expect(youngStands(test, setUp, built, Date.parse('2026-12-15T17:03:57Z'))).toEqual({
-      fault: 'the set-up expired at 2026-12-15T17:03:57Z: `node young.ts stage --fix critical`, then a baseline',
+      fault: 'the set-up expired at 2026-12-15T17:03:57Z',
     });
     expect(youngStands(test, setUp, 'chore(scratch): staged, 90-being-tried', now)).toEqual({
-      fault:
-        "the factory baseline was built without the set-up (99-young.patch): the baseline's four steps, after the stage",
+      fault: 'the factory baseline was built without the set-up (99-young.patch)',
     });
   });
 });

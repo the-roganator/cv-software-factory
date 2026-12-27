@@ -21,7 +21,7 @@ import type { MergeQueue } from '../../src/github/merging.ts';
 import { PASS_MS, readPinScope, SPENT_REMAKE_MS } from '../../src/github/pins.ts';
 import { PullStates } from '../../src/github/pull-states.ts';
 import { client, quiet } from './fake.ts';
-import { type Options, worker } from './pin-worker-harness6.ts';
+import { type Options, worker } from './pin-worker-harness.ts';
 import { day, FACTORY, FakeRepo, FILES, factoryMoves, pinBranchOf, writes } from './pins-harness.ts';
 
 const closing: (() => void)[] = [];

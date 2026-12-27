@@ -68,8 +68,6 @@ apply_staged() { # <side> <dir>
     done | LC_ALL=C sort)
   local twice; twice=$(for p in ${patches[@]+"${patches[@]}"}; do basename "$p"; done | sort | uniq -d)
   [[ -z $twice ]] || die "staged in both ../staged/$side/ and $STATE/staged/$side/: $twice"
-  # A test's own set-up, for a baseline of its own (STAGED_EXTRA in batch.env: ../staged/<side>-<extra>/), after the rest.
-  [[ -n ${STAGED_EXTRA:-} && -d "$SKILL/staged/$side-$STAGED_EXTRA" ]] && patches+=("$SKILL/staged/$side-$STAGED_EXTRA"/*.patch)
   for p in ${patches[@]+"${patches[@]}"}; do
     [[ -e "$p" ]] || continue
     if [[ $p == "$SKILL/staged/$side/"* ]] && follows "$p"; then
@@ -82,9 +80,9 @@ apply_staged() { # <side> <dir>
 
 # Everything a baseline of a side can hold, on its clone at the real commit: the reverts, then the set-ups of every
 # baseline (staged/<side>/), then each test's own folder (staged/<side>-*/) in turn, on the tree as those left it, which
-# is each STAGED_EXTRA's baseline. Where the state folder has local patches of the side, all of it is put on twice
-# from the reverts: on the committed set-ups alone, and again with the local ones among them, as the next build takes
-# them. A failure says which tree it is on, and one on both is named once.
+# is that test's baseline in the simulation. Where the state folder has local patches of the side, all of it is put on
+# twice from the reverts: on the committed set-ups alone, and again with the local ones among them, as the next build
+# takes them. A failure says which tree it is on, and one on both is named once.
 ALONE=()
 BESIDE=''
 applies_side() { # <side> <dir> <commits…>
@@ -100,7 +98,7 @@ applies_side() { # <side> <dir> <commits…>
     if [[ -z $BESIDE ]]; then STATE="$dir/.git/no-state" FOLLOWS=$first; else STATE=$state FOLLOWS=''; fi
     if [[ -n $locals ]]; then echo "  ${BESIDE:-on the committed set-ups}:"; fi
     git -C "$dir" reset -q --hard "$reverted"
-    STAGED_EXTRA='' apply_staged "$side" "$dir"
+    apply_staged "$side" "$dir"
     base=$(git -C "$dir" rev-parse HEAD)
     for folder in "$SKILL/staged/$side"-*/; do
       [[ -d $folder ]] || continue

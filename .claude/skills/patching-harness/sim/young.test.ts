@@ -139,7 +139,7 @@ describe('pickOn', () => {
     return made;
   };
 
-  it('pins the newest release that has waited, as young.ts stage does, and says until when', () => {
+  it('pins the newest release that has waited, and says until when', () => {
     const { pick } = pickOn(world(), { side: 'held' }, ['robot'], workspace);
     expect(pick).toMatchObject({ side: 'held', package: 'robot', range: '^1.0.2', pin: { version: '1.0.2' } });
     expect(pick?.side === 'held' && pick.after.map((each) => each.version)).toEqual(['1.0.3', '1.0.4']);
@@ -155,8 +155,8 @@ describe('pickOn', () => {
   });
 
   it('gives no pick on a day with none, and says why', () => {
-    const { pick, passed } = pickOn(world(), { side: 'exact' }, ['other'], workspace);
+    const { pick, passed } = pickOn(world(), { side: 'held' }, ['absent'], workspace);
     expect(pick).toBeUndefined();
-    expect(passed[0]).toMatch(/^other: 2\.0\.3, its newest release, is 8\.0 h old/);
+    expect(passed).toEqual(['absent: npm’s registry was not read (the world’s npm has no such package)']);
   });
 });

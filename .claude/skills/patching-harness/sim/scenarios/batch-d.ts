@@ -6,8 +6,8 @@
  * restarted once the level is Guarded, only its words from then counting, and five minutes more with no move queued, as
  * Guarded alone would queue prometheus's. Then Supervised with the line running, until each waits for the level.
  *
- * Each phase is read and watched by the core (`../../core/phases.ts`), as `harness.ts waits` reads it: here through the
- * simulation's `Reader` and the worker's log, on the virtual clock.
+ * Each phase is read and watched by the core (`../../core/phases.ts`), through the simulation's `Reader` and the
+ * worker's log, on the virtual clock.
  *
  * The first deploy pull request after a reset is red, on GitHub and here (its base reached `main` by a force-push, and
  * `lint, types, tests` finds no merge-queue run of it: `../orchestrator/checks.ts`'s `standsOnBase`), so the worker is
@@ -154,7 +154,7 @@ export async function runBatchD(options: BatchDOptions): Promise<CampaignResult>
   state.startedAt = iso();
   say(`the worker takes ${pinWatchNames(tests).join(',')} from scan ${scan.id}, ${state.kickedAt}`);
 
-  // `harness.ts waits <since> <want> [<said since>]`, through the simulation's reader and the worker's log.
+  // A phase's question, through the simulation's reader and the worker's log.
   const newestMoves = async () => {
     const runs =
       (
@@ -208,7 +208,6 @@ export async function runBatchD(options: BatchDOptions): Promise<CampaignResult>
   const saidSince = iso();
   await simulation.kick();
   print(await watchPhase({ ...PHASES.guarded, ask: ask(PHASES.guarded.want, saidSince), time }));
-  say('days --stopped: not read: the simulation runs the dependency sense only beside the app’s workers');
 
   // Supervised, and the line running: each waits for the level, in new words.
   await simulation.setLevel('supervised');

@@ -7,15 +7,13 @@
 #   APP_TESTS="12 20" names the app tests the apps step runs, in that order (all three by default).
 #   LIMIT=90 gives every run that limit in place of its own, 75 minutes for a factory batch and 60 for an app's test.
 #   A limit is a cap, not a wait: a run ends once every test is decided.
-# It prints one section a step, and `harness.ts summary` at the end. One baseline (every staged set-up, no
-# STAGED_EXTRA) serves them all: a batch differs only in the moves the pin watch takes, which the harness's reset of the
-# factory copy gives the scratch worker. A batch's PIN_WATCH_ONLY is written to the state folder's batch.env (copies.sh),
-# never to a tracked file. The app's tests run with the factory copy at rest: at its baseline, the pin watch taking no
+# It prints one section a step, and `harness.ts summary` at the end. One baseline (every staged set-up)
+# serves them all: a batch differs only in the moves the pin watch takes, which the harness's reset of the factory copy
+# gives the scratch worker. A batch's PIN_WATCH_ONLY is written to the state folder's batch.env (copies.sh), never to a
+# tracked file. The app's tests run with the factory copy at rest: at its baseline, the pin watch taking no
 # move (at_rest).
 H="$(cd "$(dirname "$0")" && pwd)"
 STATE="${PATCHING_HARNESS_STATE:-$(dirname "$(git -C "$H" rev-parse --path-format=absolute --git-common-dir)")/scratch/patching-harness}"
-BATCH="$STATE/batch.env"
-mkdir -p "$STATE" && touch "$BATCH"
 R=the-roganator/cv-software-factory-scratch
 APP_COPY=the-roganator/cv-worlds-worst-website-scratch
 LOGS=${1:?a directory for the baseline logs}
@@ -70,11 +68,6 @@ trap 'exit 143' TERM HUP
 batch() { # <tests>
   # Written by the harness, which reads the line back as copies.sh will before it says so.
   (cd "$H" && mise exec -- node harness.ts batch "$1") || { broke "batch $1"; return 1; }
-}
-# No STAGED_EXTRA in batch.env: this baseline is the shared one. Written whole, as a filter that reads no line of an
-# empty file appends none to it.
-no_extra() {
-  { grep -v '^STAGED_EXTRA=' "$BATCH" || true; } >"$BATCH.new" && mv "$BATCH.new" "$BATCH"
 }
 # A baseline: built, checked, reset and pinned, then root Synced and Healthy.
 baseline() { # <log>
@@ -178,7 +171,7 @@ if [ -z "${KEEP_BASELINE:-}" ]; then
   }
 fi
 
-# One baseline for every step: every staged set-up, no STAGED_EXTRA. A batch differs from another only in the
+# One baseline for every step: every staged set-up. A batch differs from another only in the
 # moves the pin watch takes (batch): none while the baseline is built and its listing read, so the worker opens
 # nothing on it before the first batch's reset. KEEP_BASELINE=1 runs on the baseline as built. A step whose baseline
 # failed, or whose listing could not be read, runs nothing.
@@ -186,7 +179,6 @@ based=yes
 if want A || want B || want apps || want W; then
   if [ -z "${KEEP_BASELINE:-}" ]; then
     echo "##### the baseline $(date -u +%H:%MZ)"
-    no_extra
     { batch none && baseline "$LOGS/confirm-baseline.log" && listing; } || based=
   fi
 fi

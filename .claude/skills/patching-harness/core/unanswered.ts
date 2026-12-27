@@ -1,9 +1,8 @@
 /**
  * Test 40's verdict (TESTS.md 40): a move the scan's pin step could not make because a registry did not answer it, and
  * the same move once it does. It is k3d's (14b's: one pin of `mise.lock`, the scan's two moves), whose release the step
- * dates by GitHub's API, kept from answering the step's job alone. These are the rules `../bin/unanswered.sh` reads its
- * line by on the copies, in the order it reads them, as one function the simulation judges by too, from what its run
- * saw at each stage; the script reads the same things with `gh`, and stops at the first rule that decides.
+ * dates by GitHub's API, kept from answering the step's job alone. The simulation judges by it, from what its run saw
+ * at each stage; the first rule that decides gives the line.
  *
  * A stage the run never reached, or a wait that ran out, is no verdict, saying what it waited for; what the code did
  * wrong is a failure.
@@ -41,10 +40,7 @@ export interface UnansweredScan {
   id: number;
   /** k3d's moves it lists; undefined where it left no `moves.json`. */
   listed: string[] | undefined;
-  /**
-   * Whether its pins job ran with the host kept from answering: on the copies, the staged step that does so ran and
-   * succeeded; in the simulation, the world was silent for that job.
-   */
+  /** Whether its pins job ran with the host kept from answering: the world was silent for that job. */
   silenced: boolean;
   /** Its pins job's conclusion. */
   pins: string;
@@ -79,10 +75,7 @@ export function unansweredVerdict(run: UnansweredRun): { mark: string; why: stri
   if (!s1) return none(`the scan after ${run.first} did not finish in ${scanMin} minutes`);
   if (!s1.listed) return none(`scan ${s1.id} left no moves.json`);
   if (!s1.listed.length) return none(`scan ${s1.id} lists no move of k3d's: nothing for the step to be refused`);
-  if (!s1.silenced)
-    return none(
-      `scan ${s1.id}'s pins job did not keep ${host} away: the baseline lacks the set-up (staged/factory/95-a-host-that-does-not-answer.patch), or the variable was not read`,
-    );
+  if (!s1.silenced) return none(`scan ${s1.id}'s pins job did not keep ${host} away`);
   if (s1.pins !== 'success')
     return none(
       `scan ${s1.id}'s pins job did not end well with ${host} away, so it sealed nothing: a refusal must cost the day's other moves nothing`,
@@ -127,6 +120,6 @@ export function unansweredVerdict(run: UnansweredRun): { mark: string; why: stri
   };
 }
 
-/** Test 40's line, as `unanswered.sh` prints it. */
+/** Test 40's line. */
 export const unansweredLine = (verdict: { mark: string; why: string }) =>
   `40  ${verdict.mark}  ${UNANSWERED_TITLE}  ${verdict.why}`;

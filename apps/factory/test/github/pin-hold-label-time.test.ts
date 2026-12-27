@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { readPinScope } from '../../src/github/pins.ts';
 import type { ReadMove } from '../../src/github/scanning.ts';
-import { heldByMartin, labelledByApp, worker } from './pin-worker-harness6.ts';
+import { heldByMartin, labelledByApp, worker } from './pin-worker-harness.ts';
 import { day, FakeRepo, FILES, factoryMoves, pinBranchOf } from './pins-harness.ts';
 
 const closing: (() => void)[] = [];

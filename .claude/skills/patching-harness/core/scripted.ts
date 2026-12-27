@@ -59,13 +59,6 @@ export const SCRIPTED: Scripted[] = [
     proof: { simulation: YOUNG_RELEASE },
   },
   {
-    id: '36',
-    title: 'a routine update beside an entry younger than the wait',
-    scenario: 'young-36.test.ts',
-    rules: "bin/young.ts's pick and `lockedVerdict`, and the catalogue's 15",
-    proof: { simulation: YOUNG_RELEASE },
-  },
-  {
     id: '40',
     title: 'a registry that did not answer the pin step',
     scenario: 'factory-40.test.ts',

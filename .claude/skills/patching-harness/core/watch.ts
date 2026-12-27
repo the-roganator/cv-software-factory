@@ -345,7 +345,7 @@ export function majorToFollow(state: State, tests: Test[]): Move | undefined {
 /**
  * The tests whose major the run must watch at Guarded (`majorHeld`): each whose move within has deployed and whose
  * major a scan after the merge lists as a move of its own (`majorNext`). One that clears no Critical must be held,
- * one that clears a Critical must merge by itself (rule 9). None in a run told `--lights-out`.
+ * one that clears a Critical must merge by itself (rule 9). None in a run at Lights-out (`--lights-out`).
  */
 export function majorsToHold(state: State, tests: Test[]): Test[] {
   return tests.filter((t) => majorListed(state, t));

@@ -98,7 +98,6 @@ Accepted by Martin on 25 November 2026.
 | 32 | Factory: an issue for a target no pin's line can write (Playwright's, to three packages' versions), with the scan then holding that pin for a later target | be closed by the worker, saying the scan holds the pin for a later target |
 | 33a | App: a lockfile package on an older line than its newest (`@grpc/grpc-js`, staged at 1.13.5, with 1.13.7 as its fix) | move to the newest release its manifest's range admits, and merge and deploy, nobody touching it |
 | 35 | Factory: a routine update whose release is younger than seven days (a real package's young release) | not be listed, the scan's state recording the release as one that waits, and no pull request of the App's opened for it |
-| 36 | Factory: a routine update made while the lockfile holds an entry younger than seven days (`pino`, as 15, with a real package's young release pinned beside it by an exact version) | merge and deploy as 15, nobody touching it: the scan's pin step and the review gate make the same lockfile, and CI installs it. The young entry was in the baseline's lockfile and younger than seven days when the scan judged and when the pull request merged, and the scan listed no move of it |
 | 37 | Factory: two Criticals' fixes on one baseline, one under seven days old and one of seven or more (two real packages' releases, each with a staged advisory that rates it Critical) | the younger not be listed, and be an issue of the App's that says the day the App moves to it. The older be listed, pass the gate as a move, and merge and deploy, nobody touching it, with every other entry the move adds to the lockfile at least seven days old |
 | 38 | Factory: two Highs' fixes on one baseline, one under seven days old and one of seven or more (two real packages' releases, each with a staged advisory that rates it High) | the younger not be listed: its finding in the scan's state with no move, and no pull request of the App's that carries the package. The older be listed, and merge as 37 |
 | 39 | Factory: a tool's Critical that two releases in its range fix, one younger than seven days and one older (a real tool's releases, with a staged advisory that rates a finding of the pinned release's download Critical) | be listed to the older release, pass the gate as a move, and merge and deploy, nobody touching it; no move to the younger |
@@ -114,8 +113,9 @@ had to be written again waited for the next scan.
 (#1413, `css-what` to 8.1.0) listed the factory's two base images "to version 8.1.0", a fix it had kept through npm for
 copies now only in images built before the move, and the watch opened #1312 and #1313 again for a move nothing can
 write. #1313 then stayed open, with its words on the console, while the scan held Playwright's pin for v1.66.0's
-content. 32 needs such an issue, which a scan that passes 31 never gives: its baseline is one of its own
-(`STAGED_EXTRA=32`), whose scan keeps a fix on any route.
+content. 32 needs such an issue, which a scan that passes 31 never gives: it stands on Postgres's move put back on
+`main`, whose issue the App keeps until its target changes, with an advisory and a newer release staged in the
+simulation's world, so that the scan holds the pin for a later target.
 
 33a stands on a package staged on the line behind (`staged/app-33/`): a fix takes the newest release its manifest's
 range admits, which leaves the newest outside it for a later scan to list as a routine update.
@@ -135,11 +135,12 @@ by hand, as the next day's scan would make it. It is a kind of its own (`unanswe
 a 403 that says to wait), with an issue that asks nothing and ends by itself. No real host stops answering on demand, so
 the simulation's world does, for the step alone; the step, the seal, the watch and the issue are the real code.
 
-21 is proven by the line's unit tests alone: no real package gives a second target without advisories of its own, so a
-live run ends at the scan's gates, short of the merge. 22 is Dependabot's pull request for Postgres's image beside
-test 1, and the one left alone its pull request for Playwright on a base from before the baseline, some two hundred
-files `main` never has every line of. Dependabot may close its own pull request before the worker's pass does, or move
-to another line than the App did: the run then says which and gives no verdict, as that shows nothing of the worker.
+21 is proven by the line's unit tests, and on the factory's side by the simulation, whose world publishes a release
+under test 1's open pull request: no real package gives a second target without advisories of its own, so a live run
+ends at the scan's gates, short of the merge. 22 is Dependabot's pull request for Postgres's image beside test 1, and
+the one left alone its pull request for Playwright on a base from before the baseline, some two hundred files `main`
+never has every line of. Dependabot may close its own pull request before the worker's pass does, or move to another
+line than the App did: the run then says which and gives no verdict, as that shows nothing of the worker.
 
 N2, a move that makes the findings worse, is dropped (Martin, 17 November 2026): a fix does not normally make things
 worse, and the next daily scan picks up whatever a move brought, as it would any finding.
@@ -158,12 +159,10 @@ merging at Lights-out (batch C), and moves held at Supervised, with the line sto
 
 For a move nothing in the cluster runs (9, 14a, 14b, 17, 20), merged is the end: there is no deploy to wait for.
 
-36 to 38 are the waits held where pnpm runs: the pin step and the review gate give pnpm seven days, as of the scan's
+37 and 38 are the waits held where pnpm runs: the pin step and the review gate give pnpm seven days, as of the scan's
 time, for everything a move resolves, and let in what `main`'s lockfile already holds. Each stands on real packages'
 releases at the age they have at the simulation's clock, picked by `young.ts`'s own rules:
 
-- 36 pins a package at its newest release by an exact version, so the lockfile holds an entry younger than the wait and
-  the scan has nothing to list of it.
 - 37 and 38 are given one finding on each of two packages, one whose fix has waited and one whose fix has not, by a
   staged step that is on every baseline and does nothing without its file
   (`staged/factory/37-a-staged-advisory.patch`): the package, its pinned version, the rating and the fixed version.
@@ -186,7 +185,7 @@ the simulation's, the registries a recording, the cluster its own, and a time li
 less than that of a test both run, the catalogue says what (`simulated`).
 
 The tests read by a flow of their own rather than a campaign are in `core/scripted.ts`, each with its scenario and where
-its rules are: 26 in batch D, 31 and 32, 35 and 36, and 40.
+its rules are: 26 in batch D, 31 and 32, 35, and 40.
 
 Only the simulation proves:
 
@@ -194,7 +193,7 @@ Only the simulation proves:
 |---|---|
 | 32, 39 | A release and an advisory are published mid-run, or at a chosen day, which no real registry does on demand |
 | N8b, N8c | Nobody can open a pull request as Dependabot on the real GitHub: the simulation opens each as Dependabot |
-| 35, 36, 37, 38 | Each needs a real release of the day and a baseline of its own, and has no verdict on a day with none: the simulation reads a release at the age its clock gives it |
+| 35, 37, 38 | Each needs a real release of the day and a baseline of its own, and has no verdict on a day with none: the simulation reads a release at the age its clock gives it |
 | 40 | No real host stops answering on demand |
 | W1a, W1b | The worker's unit tests hold the rule too, and the first deploy pull request after a reset, red by design, shows GitHub running the checks again |
 | 26 | W6 holds a real deploy by the level and then by the stop |

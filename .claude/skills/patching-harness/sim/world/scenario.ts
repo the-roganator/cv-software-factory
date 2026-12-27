@@ -1,8 +1,8 @@
 /**
- * What the harness stages with patches and real young releases (TESTS.md 19, 28, 35–40), staged on a world instead:
+ * What the harness stages with patches and real young releases (TESTS.md 19, 28, 35, 37–40), staged on a world instead:
  * a release of a given age, an advisory at a rating, a registry that will not serve an image, GitHub's API kept from
- * answering, and content the scan first saw days ago. Each is a few of the world's own edits (world.ts), named for
- * what a test needs, so a scenario reads as its test does.
+ * answering, and content the scan first saw days ago. Each is a few of the world's own edits (world.ts), named for what
+ * a test needs, so a scenario reads as its test does.
  *
  * The scan's sightings are not the world's: they are in its sealed state, an artifact of its last run, which the
  * scan reads back the next day. `ageSightings` moves them back, on the state opened with the repository's key, as if
@@ -20,7 +20,7 @@ const DAY = 86_400_000;
 /** A time some days before the world's now. */
 export const daysAgo = (world: World, days: number) => world.clock.now() - days * DAY;
 
-/** A package's release published some days ago (35, 36, 37, 38): its age is what each test turns on. */
+/** A package's release published some days ago (35, 37, 38): its age is what each test turns on. */
 export function npmReleaseAged(
   world: World,
   name: string,
@@ -66,7 +66,7 @@ export function toolReleasesAged(
  * A chart repository's index served as the recording has it, whatever the clock: each version the index dates after
  * the clock's now is dated now. For a repository that writes its index again whole and dates every version then
  * (kyverno's, recorded with every version made on 18 December 2026), which a clock started before that day would serve
- * as having no version at all, the baseline's pin among them (36, whose young entry is of an earlier day).
+ * as having no version at all, the baseline's pin among them (37 and 38, whose releases are of an earlier day).
  */
 export function chartsAsRecorded(world: World, repo: string) {
   const now = world.iso();

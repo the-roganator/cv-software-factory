@@ -26,7 +26,7 @@ import { describe, expect, it } from 'vitest';
 import { type MadeGroup, TOOLCHAIN_FILES } from '../../src/github/made.ts';
 import { PullStates } from '../../src/github/pull-states.ts';
 import type { Moves, ReadMove } from '../../src/github/scanning.ts';
-import { MARTIN, worker } from './pin-worker-harness6.ts';
+import { MARTIN, worker } from './pin-worker-harness.ts';
 import { day, FACTORY, type FakePull, FakeRepo, move, trivyCritical } from './pins-harness.ts';
 
 const HISTORIES = Number(process.env.HISTORIES ?? 0);

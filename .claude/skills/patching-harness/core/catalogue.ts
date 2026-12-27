@@ -69,7 +69,7 @@ export interface Test {
   lockfile?: 'critical' | 'no-critical';
   /** A move that must not merge: the test passes when it is refused, held or never opened. */
   mustNot?: boolean;
-  /** A major that clears no Critical: held at Guarded, merged at Lights-out (a run's `--lights-out`). */
+  /** A major that clears no Critical: held at Guarded, merged at Lights-out (`--lights-out` among a run's flags). */
   major?: boolean;
   deployed: Deployed;
   /** Where it is proven (`Proof`). */
@@ -117,14 +117,14 @@ export interface Test {
   /** Moves the pin watch must take beside the test's own, as one group with them (`harness.ts only`), not judged. */
   alsoTakes?: string[];
   /**
-   * The folder of staged patches its baseline adds (`staged/<side>-<name>/`, copies.sh's `STAGED_EXTRA`): a set-up
-   * that would change other tests, so a baseline of its own.
+   * The folder of staged patches its baseline adds (`staged/<side>-<name>/`): a set-up that would change other tests,
+   * so a baseline of its own.
    */
   staged?: string;
   /**
-   * It stands on young.ts's set-up of the day (`node young.ts stage --fix <rating>`): an advisory staged on a real
-   * young release, at this rating, on a baseline of its own. The lockfile's entry its pull request must take out is
-   * the day's, read from the state folder's `young.json` (decide.ts's `youngStands`); in a run only by name.
+   * It stands on young.ts's set-up of the day: an advisory staged on a real young release, at this rating, on a
+   * baseline of its own. The lockfile's entry its pull request must take out is the day's (decide.ts's `youngStands`);
+   * in a run only by name.
    */
   young?: 'critical' | 'high';
   /**
@@ -179,7 +179,7 @@ export interface Test {
   asksChanges?: boolean;
   /**
    * After the move of test `of` has merged and the run's confirming scan is read, the run puts that merge's pins back
-   * on main as Martin (`./copies.sh revert-move`) and scans again: the scan lists the move again, the worker opens no
+   * on main as Martin and scans again: the scan lists the move again, the worker opens no
    * pull request for it, and an issue of the App's says the move was undone on main.
    */
   reverted?: { of: string };
@@ -199,7 +199,7 @@ export interface Test {
    * With `thenMajor`: the major a later scan lists is judged at Guarded, the level the scratch line is set to (TESTS.md,
    * by autonomy level), by rule 9. The App's pull request for it, on its files' `-major-` branch, is passed by the gate
    * as `major` and waits for the level, never queued; where the scan's move for it clears a Critical, it is on the
-   * files' own branch, passed as `move`, and merges by itself. A run told `--lights-out` asks nothing of it.
+   * files' own branch, passed as `move`, and merges by itself. A run at Lights-out asks nothing of it.
    */
   majorHeld?: boolean;
   /**
@@ -296,7 +296,7 @@ const GATE_ALONE =
 /** Why no pass runs a check that fails (W1a, W1b). */
 const CHECKS_AGAIN =
   "the worker's unit tests hold the rule too, and every pass shows GitHub starting the checks again, as the first deploy pull request after a reset is red by design";
-/** Why no pass runs the waits on young releases (35 to 38). */
+/** Why no pass runs the waits on young releases (35, 37 and 38). */
 export const YOUNG_RELEASE =
   'a pass would need a real release of the day and a baseline of its own, and has no verdict on a day with none, where the simulation reads a release at the age its clock gives it';
 
@@ -977,7 +977,7 @@ export const TESTS: Test[] = [
   {
     // A Critical staged on two real releases (young.ts, `staged/factory/37-…`), development dependencies of the root:
     // one fix under seven days old, which the scan does not list and an issue of the App's says the day the App moves
-    // to; one of seven or more, which is listed and merges untouched. `node young.ts moved` reads the day's part: each
+    // to; one of seven or more, which is listed and merges untouched. young.ts's `movedVerdict` reads the day's part: each
     // release's age as the scan judged, the issue, and that every entry the pull request's lockfile adds has waited.
     id: '37',
     title: 'a Critical’s fix a day old is an issue, then a move at seven days (real releases, staged)',
@@ -994,7 +994,7 @@ export const TESTS: Test[] = [
   },
   {
     // The same at High, either side of seven days, with no issue; the package whose fix is under seven days old is
-    // `young.ts moved`'s alone to read, as a move that must not be there has no pull request.
+    // `movedVerdict`'s alone to read, as a move that must not be there has no pull request.
     id: '38',
     title: 'two High fixes either side of seven days: the younger is no move, the older merges (real releases, staged)',
     repo: FACTORY,

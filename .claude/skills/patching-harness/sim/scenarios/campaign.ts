@@ -121,8 +121,8 @@ export interface CampaignOptions {
     say: (line: string) => void;
   }) => Promise<void>;
   /**
-   * young.ts's set-up the baseline carries (its `young.json`), for a test that stands on it (37, 38): the pre-flight
-   * reads it as the harness's does (decide.ts's `youngStands`), and the entry its pull request must take out with it.
+   * young.ts's set-up the baseline carries, for a test that stands on it (37, 38): the pre-flight
+   * reads it (decide.ts's `youngStands`), and the entry its pull request must take out with it.
    */
   young?: YoungSetUp;
   /**
@@ -168,7 +168,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   const baseline = options.baseline ?? simBaseline();
   const worldDir = options.world ?? worldFor(baseline);
   const opened = options.start ?? World.recordedAt(worldDir);
-  // The pre-flight of a test that stands on young.ts's set-up, as the harness's: staged at its rating, inside its
+  // The pre-flight of a test that stands on young.ts's set-up: staged at its rating, inside its
   // time, built into the baseline; the lockfile's entry its pull request must take out is the day's.
   const young: NonNullable<State['young']> = {};
   const named = options.only.map((id) => {

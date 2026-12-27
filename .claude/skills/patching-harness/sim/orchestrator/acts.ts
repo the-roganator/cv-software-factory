@@ -1,9 +1,9 @@
 /**
  * The acts a scenario takes, each as the harness takes it on the real thing: Martin's controls in the store (the level
- * as `level.sh` writes it, the stop and start as `make stop-the-line` and `make start-the-line` append them), his review
- * through the API as his login (`gh pr review`), and a commit on a copy's `main` as `copies.sh` makes one, its branch
- * rulesets off for the one push and on again after (`revert-move`, `move-on-main`). Nothing here reaches past the
- * simulation: the store is the run's own database, and GitHub the fake, through the in-process router.
+ * as `level.sh` writes it, the stop and start as `make stop-the-line` and `make start-the-line` append them), his
+ * review through the API as his login (`gh pr review`), and a commit on a copy's `main` as `copies.sh` makes one, its
+ * branch rulesets off for the one push and on again after. Nothing here reaches past the simulation: the store is the
+ * run's own database, and GitHub the fake, through the in-process router.
  *
  * Product modules are imported when an act is taken, never as this module loads: the simulation names the copies'
  * repositories before the first product module is loaded (`product.ts`).
@@ -203,7 +203,7 @@ export class Acts {
   }
 
   /**
-   * A merged move's pins put back on `main`, as Martin reverting its merge (tests 27 and 34, `copies.sh revert-move`):
+   * A merged move's pins put back on `main`, as Martin reverting its merge (test 27):
    * `git revert` of the merge's one commit, `[skip ci]` in the subject. The new `main`.
    */
   async revertOnMain(repo: string, merge: string): Promise<string> {
@@ -212,7 +212,7 @@ export class Acts {
       try {
         git(clone, 'revert', '--no-commit', merge);
       } catch (error) {
-        throw new Error(`revert-move: ${merge} does not revert cleanly on main: ${String(error)}`);
+        throw new Error(`${merge} does not revert cleanly on main: ${String(error)}`);
       }
       return `This reverts commit ${merge}.`;
     });

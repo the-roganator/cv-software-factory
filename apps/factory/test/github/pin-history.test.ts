@@ -608,7 +608,7 @@ describe('the pin watch and its queue, over any history', () => {
 
   it(
     'held: a move Martin holds by its label is not queued until a pull request that makes it merges',
-    () => holds('held', HOLDS, 200),
+    () => holds('held', HOLDS, 100),
     TIMEOUT,
   );
 

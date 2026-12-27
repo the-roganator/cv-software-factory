@@ -505,11 +505,26 @@ describe('the pin watch and its queue, over any history', () => {
  */
 describe('known faults', () => {
   const faults: [string, string, Place, string][] = [
-    // `takeMade` and `takeWritten` (pins.ts) keep a branch whose moves wait, and record no head for it.
-    ['1. a worker that knows no head takes none back while a move waits', 'restart', 'lock', 'pass; top lock; restart'],
-    ['1. the same, a chart’s', 'restart', 'alpha', 'pass; top alpha; restart'],
-    ['1. the same, with nothing made', 'restart', 'lock', 'stops; pass; scan unmade; restart'],
-    ['1. the same, after a request failed', 'says', 'lock', 'pass, request any is lost; end lock; pass'],
+    // `takeBack` (pins.ts) takes only a head that makes the day's moves at the day's lines. It has nothing to hold one
+    // to where the scan made nothing, and nothing says why a head it leaves is not queued.
+    [
+      '1. a worker that knows no head takes none back where the scan made nothing',
+      'restart',
+      'lock',
+      'stops; pass; scan unmade; restart',
+    ],
+    [
+      '1. the same, where main changed before a pass had read a later target',
+      'restart',
+      'alpha',
+      'pass; scan alpha; top alpha; restart',
+    ],
+    [
+      '1. the same, where main moved the pin’s line on either side of a scan',
+      'restart',
+      'alpha',
+      'pass; top alpha; scan; top alpha; restart',
+    ],
     // `EDITS_MARK` (pin-words.ts) is of the edits' lines, or the whole files.
     [
       '2. a close is forgotten once a line above the pin moves it',
@@ -562,6 +577,14 @@ describe('known faults', () => {
   it.fails.each(faults)('%s (%s)', async (...fault) => expect(await breaksOf(fault)).toEqual([]));
 
   const mended: typeof faults = [
+    ['a restarted worker knows its head while a package’s move waits', 'restart', 'lock', 'pass; top lock; restart'],
+    ['a restarted worker knows its head while a chart’s move waits', 'restart', 'alpha', 'pass; top alpha; restart'],
+    [
+      'a pull request a lost answer left unlabelled is labelled while its move waits',
+      'says',
+      'lock',
+      'pass, request any is lost; end lock; pass',
+    ],
     [
       'a head is not left queued where the answer to its new description was lost',
       'old',

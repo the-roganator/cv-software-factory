@@ -133,6 +133,37 @@ const moves = (state: Extract<Standing, { place: 'moves' }>['state'], pull?: Pul
   stopped,
 });
 
+/** A lockfile move's mark: all the worker knows of what a settled pull request carried, once it has restarted. */
+const MARK = /^[0-9a-f]{12}$/;
+
+/**
+ * The last of some days, oldest first, with each pull request that names a lockfile's move by its mark carrying what
+ * the latest day before saw it carry. A visitor's, which has no number to be found by while it is open, takes the name
+ * its file's moves have, as each is joined to all of them. One that no day saw stays as it is, and carries no move.
+ */
+export function namedDay(days: readonly Day[]): Day {
+  const day = days.at(-1) as Day;
+  const repositories = day.repositories.map((r) => {
+    const latest = <T>(found: (each: Repository) => T | undefined) => {
+      for (let i = days.length - 1; i >= 0; i--) {
+        const was = days[i]?.repositories.find((each) => each.repository === r.repository);
+        const it = was && found(was);
+        if (it) return it;
+      }
+      return undefined;
+    };
+    const pulls = r.pulls.map((pull) => {
+      const marked = (each: Pull) => each.moves.some((m) => MARK.test(m.name));
+      if (!marked(pull)) return pull;
+      const seen = latest((was) => was.pulls.find((p) => p.number && p.number === pull.number && !marked(p)));
+      const file = latest((was) => was.moves.find((m) => m.lockfile && !m.package))?.name;
+      return { ...pull, moves: seen?.moves ?? pull.moves.map((m) => (file && m.lockfile ? { ...m, name: file } : m)) };
+    });
+    return { ...r, pulls };
+  });
+  return { ...day, repositories };
+}
+
 /** Whether a pull request or issue carries a move: by its name, and a lockfile's by its package where both have one. */
 export function carriesMove(pull: Pull, name: string, lockfile: boolean, pkg: string | undefined): boolean {
   return pull.moves.some(
@@ -448,20 +479,20 @@ const SINCE_DAYS = 28;
  * day each hour that anything changes, so the whole history is never read again.
  */
 export function patchingDay(events: readonly PublicEvent[]): PatchingDay | undefined {
-  let i = events.length - 1;
-  while (i >= 0 && !isSensesDay(events[i] as PublicEvent)) i--;
-  const lastEvent = events[i] as PublicEvent<'patching.read'> | undefined;
+  const days = events.filter(isSensesDay);
+  const lastEvent = days.at(-1);
   if (!lastEvent) return undefined;
-  const rows = waitingRows(lastEvent.payload);
+  const rowsAt = (i: number) => waitingRows(namedDay(days.slice(0, i + 1).map(({ payload }) => payload)));
+  const rows = rowsAt(days.length - 1);
   let since: number | undefined;
   if (rows.length > 0) {
     since = Date.parse(lastEvent.ts);
     const from = since - SINCE_DAYS * DAY;
-    for (let j = i - 1; j >= 0; j--) {
-      const event = events[j] as PublicEvent;
-      if (!isSensesDay(event)) continue;
+    for (let i = days.length - 2; i >= 0; i--) {
+      const event = days[i] as PublicEvent<'patching.read'>;
       const at = Date.parse(event.ts);
-      if (at < from || waitingRows(event.payload).length === 0) break;
+      // Read with its pull requests' names only when nothing else of it waits, as that reads the days before it.
+      if (at < from || (waitingRows(event.payload).length === 0 && rowsAt(i).length === 0)) break;
       since = at;
     }
   }

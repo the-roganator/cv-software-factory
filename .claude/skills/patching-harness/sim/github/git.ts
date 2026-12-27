@@ -330,17 +330,17 @@ export class GitRepo {
     }
   }
 
+  /** A commit by its sha, or the commit an annotated tag names by the tag's: each by the commit's own sha. */
   commit(sha: string): Commit | undefined {
     const kept = this.#commits.get(sha);
     if (kept) return kept;
-    let raw: string;
-    try {
-      raw = this.text(['cat-file', 'commit', sha]);
-    } catch {
-      return undefined;
-    }
-    const commit = parseCommit(sha, raw);
-    if (commit) this.#commits.set(sha, commit);
+    // `<sha> commit <size>`, then the commit; `<name> missing` alone where there is none.
+    const out = this.text(['cat-file', '--batch'], { input: `${sha}^{commit}\n` });
+    const end = out.indexOf('\n');
+    const [own = '', type] = out.slice(0, end).split(' ');
+    if (type !== 'commit') return undefined;
+    const commit = parseCommit(own, out.slice(end + 1, -1));
+    if (commit) this.#commits.set(own, commit);
     return commit;
   }
 

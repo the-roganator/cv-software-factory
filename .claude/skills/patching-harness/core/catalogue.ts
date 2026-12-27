@@ -110,7 +110,7 @@ export interface Test {
   /** Exactly the files its pull request may write (17: the Makefile alone). */
   files?: string[];
   /**
-   * The target each of its moves must name, as `moves.json` writes one (39: `tool pnpm 12.29.0`, the newest of the
+   * The target each of its moves must name, as `moves.json` writes one (39: `tool pnpm 12.30.1`, the newest of the
    * releases that fix its finding that has waited a routine update's seven days, where younger ones fix it too).
    */
   target?: string;
@@ -1001,15 +1001,14 @@ export const TESTS: Test[] = [
       "the releases' ages are the recording's at the simulation's clock, which starts on a day whose pins pnpm's store holds, not real releases of the day; the pick and the day's part are young.ts's own (`sim/scenarios/young-38.test.ts`), and the build of our image its deploy waits for is the simulation's",
   },
   {
-    // A Critical in the runner image's pnpm (/opt/pnpm, the tool mise.lock pins at 12.26.0), whose fix is in every
-    // release from 12.29.0, ten days old, to 12.30.1, under three: the scan must take 12.29.0, the newest that has
-    // waited seven days, not the newest that has waited a Critical's one.
+    // A Critical in the runner image's pnpm (/opt/pnpm, the tool mise.lock pins at 12.26.0), whose fix is in
+    // 12.30.1, ten days old, and 12.31.0, under three: the scan must take 12.30.1, the one that has waited seven days.
     id: '39',
     title: "a tool's Critical moves to its fix that has waited seven days (pnpm)",
     repo: FACTORY,
     campaign: 'factory',
     moves: ['pnpm'],
-    target: 'tool pnpm 12.29.0',
+    target: 'tool pnpm 12.30.1',
     pr: { by: 'pin' },
     // pnpm is in the toolchain's group, whose one pull request writes every toolchain file, `package.json`'s
     // `packageManager` among them.

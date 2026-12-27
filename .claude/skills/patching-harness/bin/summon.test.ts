@@ -135,7 +135,7 @@ describe('a summon on the factory copy, and Dependabot’s stale branches for Po
     const app = summon({ pulls, branches: [POSTGRES], side: 'app' });
     expect(app.status).toBe(0);
     expect(deleted(app.log)).toEqual([]);
-    const real = summon({ pulls, branches: [POSTGRES], copy: 'the-roganator/cv-software-factory' });
+    const real = summon({ pulls, branches: [POSTGRES], copy: 'the-roganator/not-a-copy' });
     expect(real.status).toBe(1);
     expect(real.log).toEqual([]);
     expect(real.err).toContain('does not look like a scratch copy; refusing');

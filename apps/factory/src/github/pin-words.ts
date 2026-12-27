@@ -247,8 +247,8 @@ const REFUSED = Object.fromEntries(
 
 /** Why a move the watch made before is left unmade: its merge was undone on `main`. */
 export const REVERTED = 'its merge was undone on main';
-/** Why a move the pin step makes waits beside one undone on `main`: the step makes their files whole. */
-export const WITH_REVERTED = 'a move made with it was undone on main';
+/** Why a move the pin step makes waits beside one Martin closed, or undone on `main`: the step makes their files whole. */
+export const WITH_REVERTED = 'a move made with it was closed by Martin, or undone on main';
 /** Why a move waits whose branch a pull request of someone else's stands on. */
 export const BRANCH_HELD = 'a pull request the App did not open stands on its branch';
 /** Why a move waits whose pull request GitHub would not open. */

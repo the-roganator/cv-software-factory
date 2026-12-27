@@ -176,6 +176,22 @@ describe("a step's environment", () => {
 });
 
 describe("the Mac's mise tools", () => {
+  it('stop at once, naming the checkout, where it holds no files or the Mac lacks a tool that is needed', () => {
+    const origin = join(root, 'origin');
+    mkdirSync(origin);
+    writeFileSync(join(origin, 'mise.toml'), '[tools]\nnode = "0.0.1"\n');
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@sim.invalid', ...args], { cwd: origin });
+    git('init', '-q');
+    git('add', '--all');
+    git('commit', '-q', '--no-verify', '-m', 'a baseline');
+    const clone = join(root, 'no-files');
+    git('clone', '-q', '--no-checkout', origin, clone);
+    expect(() => macTools(clone)).toThrow(`${clone} has no mise.toml, so it pins no tools`);
+    expect(macTools(origin).filter((folder) => folder.includes('/node/'))).toEqual([]);
+    expect(() => macTools(origin, ['node'])).toThrow(`This Mac has no node at the version ${origin} pins`);
+  });
+
   it('are at the versions the checkout pins, whatever a checkout around it does, and none where the Mac lacks it', () => {
     const data = join(root, 'mise-data');
     for (const version of ['12.26.0', '12.30.1'])

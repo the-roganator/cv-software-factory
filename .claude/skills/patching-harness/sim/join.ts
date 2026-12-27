@@ -97,7 +97,7 @@ export function joinParts(options: JoinOptions): {
 } {
   let made: Joined | undefined;
   const parts = async (wiring: Wiring) => {
-    const { clock, repos, baseline } = wiring;
+    const { clock, repos, baseline, productRoot } = wiring;
     const ownRoot = options.root === undefined;
     const root = options.root ?? mkdtempSync(join(tmpdir(), 'sim-run-'));
     const world = options.world(clock);
@@ -132,7 +132,8 @@ export function joinParts(options: JoinOptions): {
       world,
       clock,
       root,
-      toolPaths: macTools(baseline.factory),
+      // From the code under test's checkout: an app's run makes the factory from a clone with no files.
+      toolPaths: macTools(productRoot, ['node', 'pnpm']),
       hosts: github.handlers(),
       // A stubbed job's verdict is the scenario's, given as it starts, and it takes the time it takes in CI.
       stubs: async (job) => {

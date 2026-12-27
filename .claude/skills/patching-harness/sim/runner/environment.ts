@@ -88,8 +88,13 @@ export function miseDataDir(): string {
   return join(data, 'mise');
 }
 
-/** The folders of the Mac's mise tools at the versions a checkout pins; one the Mac lacks is left out. */
-export function macTools(checkout: string): string[] {
+/**
+ * The folders of the Mac's mise tools at the versions a checkout pins. One the Mac lacks is left out, or throws when it
+ * is `needed`; so does a checkout that pins none, such as a clone made with no files.
+ */
+export function macTools(checkout: string, needed: string[] = []): string[] {
+  if (!existsSync(join(checkout, 'mise.toml')))
+    throw new Error(`${checkout} has no mise.toml, so it pins no tools: take them from a checkout that has its files.`);
   const out = execFileSync(findMise(), ['bin-paths'], {
     cwd: checkout,
     encoding: 'utf8',
@@ -104,7 +109,11 @@ export function macTools(checkout: string): string[] {
       MISE_YES: '1',
     },
   });
-  return out.split('\n').filter(Boolean);
+  const folders = out.split('\n').filter(Boolean);
+  const missing = needed.filter((tool) => !folders.some((folder) => existsSync(join(folder, tool))));
+  if (missing.length > 0)
+    throw new Error(`This Mac has no ${missing.join(', ')} at the version ${checkout} pins: run mise install there.`);
+  return folders;
 }
 
 /** A path quoted for `NODE_OPTIONS`, which splits on spaces and reads double quotes. */

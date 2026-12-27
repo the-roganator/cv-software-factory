@@ -35,6 +35,8 @@ export interface Wiring {
   repos: Repos;
   /** The two clones each repository is made from, `main` as each baseline left it. */
   baseline: Repos;
+  /** The checkout whose factory code runs in this process. */
+  productRoot: string;
   /** Each workflow run the runner starts, handed to the loop, which moves the clock on only once it has ended. */
   track: <T>(name: string, work: Promise<T>) => Promise<T>;
   /** `track`, for work started here, whose sleeps are its own (`EventLoop.trackRun`): an event's runs. */
@@ -175,6 +177,7 @@ export class Simulation {
         logs,
         repos,
         baseline: options.baseline ?? HARNESS_BASELINE,
+        productRoot: root,
         track: (name, work) => loop.track(name, work),
         trackRun: (name, start) => loop.trackRun(name, start),
         checks,

@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { simBaseline } from '../baseline.ts';
+import { appSides, simBaseline } from '../baseline.ts';
 import { type Joined, joinParts } from '../join.ts';
 import { SCRATCH } from '../orchestrator/product.ts';
 import { Simulation } from '../orchestrator/simulation.ts';
@@ -31,7 +31,8 @@ beforeAll(async () => {
   simulation = await Simulation.start({
     parts: joining.parts,
     start: World.load(dir, { now: () => 0 }).data.recordedAt,
-    baseline: { factory: baseline.factory, app: baseline.app },
+    // An app's run's, whose factory is a clone with no files.
+    baseline: appSides(baseline),
     productRoot: baseline.productRoot,
     stateKeys: keys,
   });

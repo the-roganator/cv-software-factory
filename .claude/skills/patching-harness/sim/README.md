@@ -119,16 +119,16 @@ kept until the package changes in the world or the clock reaches its next releas
 by package, the index made again whenever the world puts a new list of them in place. Every Node process the
 simulation starts shares Node's compile cache, which checks each entry against the file's own bytes.
 
-**Toolchain moves.** mise downloads nothing. A job runs the Mac's installs of the versions the
-baseline pins, and after `jdx/mise-action` those its checkout pins, where the Mac has them (`macTools`,
-`runner/environment.ts`). `mise exec <tool>@<version>` runs the world's shim for a tool the world
-answers for (pnpm, Helm…), whatever the version, and for any other tool (Node, k3d) the Mac's own install of that
-version, put first on `PATH`; a version the Mac lacks fails, naming it, rather than running another in its place
+**Toolchain moves.** mise downloads nothing. A job runs the Mac's installs of the versions the baseline pins, and after
+`jdx/mise-action` those its checkout pins, where the Mac has them (`macTools`, `runner/environment.ts`); a run stops at
+its start when the Mac lacks the baseline's Node or pnpm. `mise exec <tool>@<version>` runs the world's shim for a tool
+the world answers for (pnpm, Helm…), whatever the version, and for any other tool (Node, k3d) the Mac's own install of
+that version, put first on `PATH`; a version the Mac lacks fails, naming it, rather than running another in its place
 (`world/tools/mise.ts`). The workflows' only `mise exec` of a version is pnpm's; a move of Node or k3d (14b, 29, 30) is
-made by `mise lock`, which the world answers from its releases, and the steps after it run the tools the job has. pnpm's
-move runs `pnpm self-update`, which fetches the release's tarball from npm whatever the store holds: the world's npm
-serves pnpm's tarballs alone, which the recording keeps, each release of the major a checkout's `packageManager` names
-from it on (`world/record/tarballs.ts`, which adds them to a world already recorded too).
+made by `mise lock`, which the world answers from its releases, and the steps after it run the tools the job has.
+pnpm's move runs `pnpm self-update`, which fetches the release's tarball from npm whatever the store holds: the world's
+npm serves pnpm's tarballs alone, which the recording keeps, each release of the major a checkout's `packageManager`
+names from it on (`world/record/tarballs.ts`, which adds them to a world already recorded too).
 
 **Bash.** GitHub's runners have bash 5; this Mac has only `/bin/bash` 3.2, and neither mise nor Homebrew gives it
 another. The runner runs every step on 3.2, and the drift test refuses any step that runs for real (here, or in the

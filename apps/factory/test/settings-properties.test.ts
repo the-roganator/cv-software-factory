@@ -6,7 +6,7 @@
  * A failure prints the seed and the shrunk payload that broke the property: `fc.assert(..., { seed, path })`
  * replays it.
  */
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { EFFORTS, MODEL_AGENTS, MODELS } from '../../../policy/models.ts';
 import {

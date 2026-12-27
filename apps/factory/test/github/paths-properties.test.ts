@@ -11,7 +11,7 @@
  * A failure prints the seed and the shrunk counterexample: `fc.assert(..., { seed, path })` replays it.
  */
 import { PATH_CHARS } from '@software-factory/events';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { guard } from '../../src/github/actions.ts';
 import { PatchRefused } from '../../src/github/patches.ts';

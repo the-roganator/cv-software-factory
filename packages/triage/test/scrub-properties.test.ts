@@ -10,7 +10,7 @@
  * A failure prints the seed and the shrunk text that broke the property: `fc.assert(..., { seed, path })` replays it.
  */
 import { processorTime } from '@software-factory/testing';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { privatePath, scrub } from '../src/scrub.ts';
 

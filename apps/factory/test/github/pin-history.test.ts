@@ -631,6 +631,12 @@ describe('faults the rules found', () => {
       'alpha',
       'pass; scan alpha; pass, request any is lost; pass',
     ],
+    ...(['alpha', 'lock'] as const).map((place): [string, string, Place, string] => [
+      'a head written again for a failed check is known where the answer to it was lost',
+      'says',
+      place,
+      `pass; top ${place}; fails ${place}; pass, request any is lost; pass`,
+    ]),
     [
       'a head Martin took out is not written again for a failed check, nor queued',
       'restart',

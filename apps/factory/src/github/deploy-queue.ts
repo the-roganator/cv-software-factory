@@ -483,6 +483,8 @@ async function spentSaid(github: GitHub, repo: string, number: number, head: str
 
 /** A commit's message, as git's data API gives it. */
 const MESSAGE = z.object({ message: z.string() });
+/** The commit a branch is at. */
+const REF = z.object({ object: z.object({ sha: z.string() }) });
 
 /**
  * What the queues do with a head of the App's own move, which the gate passed, whose required checks failed: once
@@ -536,6 +538,11 @@ async function writeAgain(
   try {
     again = await actions.commitAgain(repo, pull.head.ref, head, run + 1);
   } catch (error) {
+    // GitHub may have moved the branch and its answer been lost: unless it is read still at this head, the record is
+    // forgotten, so the watch looks whether the head there is its own, as it does once restarted.
+    const ref = `/repos/${repo}/git/ref/heads/${pull.head.ref}`;
+    const at = await github.poll(repo, ref, REF).catch(() => undefined);
+    if (at?.body.object.sha !== head && heads.get(repo, pull.head.ref) === head) heads.delete?.(repo, pull.head.ref);
     if (error instanceof GitHubError && PASSING.includes(error.kind) && ++attempt.failures < MAX_TRIES) {
       log.info({ repo, number, head, err: error }, `the ${kind} pull request's head was not written again yet`);
       return;
@@ -573,9 +580,10 @@ export interface DeployQueueDependencies {
   /**
    * The commit each watch last wrote to its branch (`WatchedHeads`): a pull request is added only at that commit, the
    * watch's own work for its move or build, however its branch got anywhere else. A commit the queue writes again for
-   * a failed check is recorded there as the watch's (`set`); without `set`, none is written.
+   * a failed check is recorded there as the watch's (`set`); without `set`, none is written. One that may have been
+   * written, its answer lost, is forgotten there (`delete`).
    */
-  heads: Pick<WatchedHeads, 'get'> & Partial<Pick<WatchedHeads, 'set'>>;
+  heads: Pick<WatchedHeads, 'get'> & Partial<Pick<WatchedHeads, 'set' | 'delete'>>;
   /** Where the pin and workflow pin queues say what they decided of each pull request, for the read `pulls`. */
   pulls?: PullStates | undefined;
   /** The deploy watch's open proposals, which say what the app's deploy runs and what it runs now (`movesOnlyWait`). */

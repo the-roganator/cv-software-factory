@@ -120,6 +120,21 @@ describe('mise lock', () => {
     );
   });
 
+  it('asks for a download outside GitHub by its own name with the version moved, its platform kept', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sim-mise-'));
+    writeFileSync(join(dir, 'mise.toml'), '[tools]\nhelm = "4"\n');
+    writeFileSync(
+      join(dir, 'mise.lock'),
+      '[[tools.helm]]\nversion = "4.3.2"\nbackend = "aqua:helm/helm"\n\n[tools.helm."platforms.linux-arm64"]\nurl = "https://get.helm.sh/helm-v4.3.2-linux-arm64.tar.gz"\n',
+    );
+    // The world has the release and serves nothing at get.helm.sh, so the refusal names what mise asked for.
+    const world = World.empty(clock);
+    world.publishRelease('helm/helm', 'v4.3.3', { at: at - 10 * DAY, assets: [{ name: 'helm.asc' }] });
+    const move = { ecosystem: 'tool' as const, name: 'helm', from: '4.3.2', to: '4.3.3' };
+    const error = await moveTool(dir, move, miseOf(world), worldFetch(world), at).catch((thrown: unknown) => thrown);
+    expect((error as Error).message).toContain('https://get.helm.sh/helm-v4.3.3-linux-arm64.tar.gz');
+  });
+
   it('fails as mise does where the release has no such download: the step’s refusal of a lock', async () => {
     const { world, dir, move } = setUp();
     world.publishRelease('argoproj/argo-cd', `v${move.to}`, {

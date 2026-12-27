@@ -287,7 +287,8 @@ async function movedDownload(
       api: `https://api.github.com/repos/${repository}/releases/assets/${asset.id}`,
     };
   }
-  const oldVersion = /\d+\.\d+\.\d+(?:-[\w.]+)?/.exec(new URL(url).pathname)?.[0];
+  // What follows a hyphen is a pre-release only by its word: in helm's names it is the platform (`-linux-arm64`).
+  const oldVersion = /\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)[\w.]*)?/.exec(new URL(url).pathname)?.[0];
   if (!oldVersion || oldVersion === version) return undefined;
   const moved = url.split(oldVersion).join(version);
   return { url: moved, checksum: await checksumOf(world, { browser_download_url: moved }) };

@@ -4,9 +4,9 @@
  * own reads going to the fakes. Seconds, not minutes: nothing here waits for a workflow's run to end.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { simBaseline } from '../baseline.ts';
 import { type Joined, joinParts } from '../join.ts';
@@ -43,6 +43,13 @@ afterAll(async () => {
 });
 
 describe('the join', () => {
+  it('gives the runners the tools the baseline pins, whatever this checkout does', () => {
+    const lock = readFileSync(join(simBaseline().productRoot, 'mise.lock'), 'utf8');
+    const pinned = /^\[\[tools\.pnpm\]\]\nversion = "([^"]+)"$/m.exec(lock)?.[1];
+    const path = (joined.runner.toolEnvironment('tools', SCRATCH.factory).PATH ?? '').split(':');
+    expect(path.filter((dir) => dir.includes('/installs/pnpm/')).map((dir) => basename(dir))).toEqual([pinned]);
+  });
+
   it('sets the copies up as copies.sh does: settings, variables and each environment’s keys', async () => {
     const { github } = joined;
     expect(github.variables(SCRATCH.app)).toMatchObject({

@@ -29,7 +29,7 @@ import { baseInQueue, checkMs, standsOnBase } from './orchestrator/checks.ts';
 import type { BuiltImage, OrchestratorGitHub, OrchestratorRunner, OrchestratorWorld } from './orchestrator/needs.ts';
 import type { Wiring } from './orchestrator/simulation.ts';
 import type { GitHubEvent, HostHandler, SimClock } from './ports.ts';
-import { type RunDetail, Runner } from './runner/index.ts';
+import { macTools, type RunDetail, Runner } from './runner/index.ts';
 import { RELEASE_PATH, releasesApi } from './world/hosts/releases.ts';
 import type { Contents } from './world/model.ts';
 import { parseReference } from './world/oci.ts';
@@ -132,6 +132,7 @@ export function joinParts(options: JoinOptions): {
       world,
       clock,
       root,
+      toolPaths: macTools(baseline.factory),
       hosts: github.handlers(),
       // A stubbed job's verdict is the scenario's, given as it starts, and it takes the time it takes in CI.
       stubs: async (job) => {

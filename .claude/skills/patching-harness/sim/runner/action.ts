@@ -28,6 +28,8 @@ export interface ActionContext {
   inputs: Record<string, string>;
   /** The job's `PATH`, for an action that looks for a tool on it. */
   path: string;
+  /** Puts folders on the `PATH` of the job's later steps, before what it holds, as `core.addPath` does. */
+  addPaths(dirs: string[]): void;
   /** The folder holding each bare repository, `owner/name.git`, which `https://github.com/` is rewritten to. */
   gitRoot: string;
   /** The fakes, by host, in this process: never the network. */

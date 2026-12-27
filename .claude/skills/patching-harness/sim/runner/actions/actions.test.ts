@@ -68,6 +68,7 @@ class GitHubDouble implements RunnerGitHub {
 }
 
 interface Seen {
+  paths: string[];
   logs: string[];
   warnings: string[];
   masks: string[];
@@ -80,7 +81,7 @@ let jobs = 0;
 /** A job's context: folders of its own, the run's GitHub and state, and the inputs given. */
 function job(inputs: Record<string, string>, over: Partial<ActionContext> = {}): ActionContext & Seen {
   const folder = join(root, 'jobs', String(++jobs));
-  const seen: Seen = { logs: [], warnings: [], masks: [] };
+  const seen: Seen = { paths: [], logs: [], warnings: [], masks: [] };
   for (const name of ['workspace', 'temp', 'home']) mkdirSync(join(folder, name), { recursive: true });
   return {
     repo: 'owner/app',
@@ -98,6 +99,7 @@ function job(inputs: Record<string, string>, over: Partial<ActionContext> = {}):
     token: 'job-token',
     inputs,
     path: '',
+    addPaths: (dirs) => seen.paths.push(...dirs),
     gitRoot,
     fetch: () => Promise.reject(new Error('no fetch in this test')),
     log: (line) => seen.logs.push(line),
@@ -233,6 +235,26 @@ describe('jdx/mise-action', () => {
     const context = job({ install_args: 'node', version: '2026.12.0' }, { path: `/nowhere:${bin}` });
     expect(await run('jdx/mise-action', context)).toEqual({ 'cache-hit': 'false' });
     expect(context.logs.join('\n')).toContain(join(bin, 'node'));
+  });
+
+  it("puts the tools its checkout pins before the job's own", async () => {
+    const data = join(root, 'mise-data');
+    const held = join(data, 'installs', 'pnpm', '12.30.1');
+    mkdirSync(held, { recursive: true });
+    writeFileSync(join(held, 'pnpm'), '#!/bin/sh\n', { mode: 0o755 });
+    const context = job({ install_args: 'node pnpm', working_directory: 'factory' }, { path: bin });
+    mkdirSync(join(context.workspace, 'factory'));
+    writeFileSync(join(context.workspace, 'factory', 'mise.toml'), '[tools]\npnpm = "12.30.1"\n');
+    const was = process.env.MISE_DATA_DIR;
+    process.env.MISE_DATA_DIR = data;
+    try {
+      await run('jdx/mise-action', context);
+    } finally {
+      if (was === undefined) delete process.env.MISE_DATA_DIR;
+      else process.env.MISE_DATA_DIR = was;
+    }
+    expect(context.paths).toEqual([held]);
+    expect(context.logs.join('\n')).toContain(join(held, 'pnpm'));
   });
 
   it("fails naming a tool the Mac's mise does not put on PATH", async () => {

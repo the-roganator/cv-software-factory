@@ -5,6 +5,7 @@ import {
   fixFor,
   isPrerelease,
   majorOf,
+  miseRange,
   numbersOf,
   toolVersion,
 } from '../../src/vulnerabilities/versions.ts';
@@ -72,6 +73,27 @@ describe('a version', () => {
     expect(majorOf('latest')).toBeUndefined();
     expect(numbersOf('v1.02.3-rc.1+build')).toEqual(['1', '2', '3']);
     expect(numbersOf('0.18')).toEqual(['0', '18']);
+  });
+});
+
+describe('a tool’s range', () => {
+  it('is what mise.toml’s [tools] gives it, a quoted name and a comment after it read as mise does', () => {
+    const toml = `[env]
+kubectl = "1.36"
+
+[tools] # the toolchain
+node = "24.22.2"
+kubectl = "1.37" # patch releases only
+"aqua:pnpm/pnpm" = "12"
+
+[alias]
+yq = "4"
+`;
+    expect(miseRange(toml, 'kubectl')).toBe('1.37');
+    expect(miseRange(toml, 'node')).toBe('24.22.2');
+    expect(miseRange(toml, 'aqua:pnpm/pnpm')).toBe('12');
+    expect(miseRange(toml, 'yq')).toBeUndefined();
+    expect(miseRange(undefined, 'kubectl')).toBeUndefined();
   });
 });
 

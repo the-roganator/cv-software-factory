@@ -25,6 +25,17 @@ function compareNumbers(a: string[], b: string[]) {
   return 0;
 }
 
+/** Two lists part by part, the shorter of two that agree first. */
+function compareParts(a: string[], b: string[], compare: (p: string, q: string) => number) {
+  for (const [i, p] of a.entries()) {
+    const q = b[i];
+    if (q === undefined) return 1;
+    const d = compare(p, q);
+    if (d) return d;
+  }
+  return a.length < b.length ? -1 : 0;
+}
+
 /** A version's release and its pre-release: the `v` and the build left off, and the rest split at its first hyphen. */
 function parts(version: string) {
   const [core = ''] = version.trim().replace(/^v/, '').split('+');
@@ -52,6 +63,12 @@ export function majorOf(version: string): string | undefined {
 export const toolVersion = (tag: string, tool: string): string | undefined =>
   /^v?([^/]+)$/.exec(tag.startsWith(`${tool}/`) ? tag.slice(tool.length + 1) : tag)?.[1];
 
+/** A tool's range in mise.toml's `[tools]` (`pnpm = "12"`), or undefined. */
+export function miseRange(toml: string | undefined, tool: string): string | undefined {
+  const tools = toml?.split(/^\s*\[\s*tools\s*\]/m)[1]?.split(/^\s*\[/m)[0] ?? '';
+  return [...tools.matchAll(/^\s*"?([\w.:/-]+)"?\s*=\s*"([^"]+)"/gm)].find((each) => each[1] === tool)?.[2];
+}
+
 /**
  * Two versions as semver orders them, with any count of numbers: by each number in turn; then a pre-release before its
  * release, its identifiers compared one by one, a number's as a number and before any word, and the shorter of two
@@ -65,20 +82,11 @@ export function compareVersions(a: string, b: string): number {
   if (x.pre === y.pre) return 0;
   if (x.pre === undefined) return 1;
   if (y.pre === undefined) return -1;
-  const xs = x.pre.split('.');
-  const ys = y.pre.split('.');
-  for (let i = 0; i < Math.max(xs.length, ys.length); i++) {
-    const p = xs[i];
-    const q = ys[i];
-    if (p === undefined) return -1;
-    if (q === undefined) return 1;
-    if (p === q) continue;
+  return compareParts(x.pre.split('.'), y.pre.split('.'), (p, q) => {
     const [pn, qn] = [/^\d+$/.test(p), /^\d+$/.test(q)];
     if (pn !== qn) return pn ? -1 : 1;
-    const n = pn ? compareDigits(p, q) : p < q ? -1 : 1;
-    if (n) return n;
-  }
-  return 0;
+    return pn ? compareDigits(p, q) : p < q ? -1 : p > q ? 1 : 0;
+  });
 }
 
 /** A version's line, as a caret range keeps it: its major, or below 1.0 its minor. */
@@ -110,15 +118,7 @@ export function compareTags(a: string, b: string): number {
   };
   const x = split(a);
   const y = split(b);
-  const d = compareNumbers(x.numbers, y.numbers);
-  if (d) return d;
-  for (let i = 0; i < Math.max(x.rest.length, y.rest.length); i++) {
-    const p = x.rest[i];
-    const q = y.rest[i];
-    if (p === undefined) return -1;
-    if (q === undefined) return 1;
-    const n = /^\d/.test(p) && /^\d/.test(q) ? compareDigits(p, q) : p < q ? -1 : p > q ? 1 : 0;
-    if (n) return n;
-  }
-  return 0;
+  const rest = (p: string, q: string) =>
+    /^\d/.test(p) && /^\d/.test(q) ? compareDigits(p, q) : p < q ? -1 : p > q ? 1 : 0;
+  return compareNumbers(x.numbers, y.numbers) || compareParts(x.rest, y.rest, rest);
 }

@@ -15,10 +15,9 @@ import { repositoryOf } from '../reference.ts';
 import { libraryOf } from '../registry.ts';
 import type { Finding } from '../sarif.ts';
 import { lockfileLine, type ReadTarget } from '../scan.ts';
-import { compareVersions, fixFor, lineOf, majorOf } from '../versions.ts';
+import { compareVersions, fixFor, lineOf, majorOf, miseRange } from '../versions.ts';
 import { type Answers, time } from './answers.ts';
 import type { Found, Where } from './release.ts';
-import { miseRange } from './tool.ts';
 import { fixOf, type Newer, type Updates } from './wait.ts';
 
 /** A version with no prerelease, and a manifest's range the pin step moves: `^`, `~` or a version. */

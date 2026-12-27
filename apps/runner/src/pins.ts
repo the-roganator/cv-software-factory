@@ -26,7 +26,7 @@ import {
   releasedAt,
   runsNode,
 } from '../../factory/src/vulnerabilities/registry.ts';
-import { compareVersions, fixFor, lineOf, numbersOf, toolVersion } from '../../factory/src/vulnerabilities/versions.ts';
+import { compareVersions, fixFor, lineOf, miseRange, toolVersion } from '../../factory/src/vulnerabilities/versions.ts';
 import { git, gitInput } from './git.ts';
 
 const waitDays: number = typeof POLICY.waitDays === 'number' ? POLICY.waitDays : 7; // main's, else seven
@@ -363,13 +363,8 @@ export function admits(spec: string, version: string): boolean {
   const base = `${floor[0]}.${floor[1]}.${floor[2]}${floor[3] ?? ''}`;
   if (op === '') return compareVersions(version, base) === 0;
   if (compareVersions(version, base) < 0) return false;
-  // Each number as its digits (versions.ts), so none is rounded.
-  const [major, minor] = numbersOf(version);
-  const [floorMajor, floorMinor] = numbersOf(base);
-  if (op === '~') return major === floorMajor && minor === floorMinor;
-  if (floorMajor !== '0') return major === floorMajor;
-  if (floorMinor !== '0') return major === '0' && minor === floorMinor;
-  return compareVersions(version, base) === 0;
+  if (op === '~') return `${version}.`.startsWith(`${floor[0]}.${floor[1]}.`);
+  return lineOf(version) === lineOf(base) && (lineOf(base) !== '0.0' || compareVersions(version, base) === 0);
 }
 
 /** The same range, moved to a version: its operator kept, so it never admits a major the version does not need. */
@@ -911,8 +906,7 @@ export async function moveTool(
   if (entry[1] === move.to) return;
   if (entry[1] !== move.from)
     throw new PinsRefused(`mise.lock's ${move.name} is ${entry[1]}, not ${move.from}.`, 'other');
-  const miseToml = await readFile(join(dir, 'mise.toml'), 'utf8');
-  const range = new RegExp(`^${escaped(move.name)}\\s*=\\s*"([^"]+)"\\s*$`, 'm').exec(miseToml)?.[1];
+  const range = miseRange(await readFile(join(dir, 'mise.toml'), 'utf8'), move.name);
   if (range === undefined) throw new PinsRefused(`mise.toml names no ${move.name}.`, 'other');
   if (move.to !== range && !move.to.startsWith(`${range}.`))
     throw new PinsRefused(`${move.name} ${move.to} is outside the range mise.toml gives it, ${range}.`, 'other');

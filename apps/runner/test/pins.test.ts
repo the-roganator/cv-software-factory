@@ -632,6 +632,31 @@ describe('a tool mise pins (the factory’s moves)', () => {
     expect(read(dir, 'mise.lock')).toBe(entry('5.8.3'));
   });
 
+  it('reads the range the scan reads: a comment after it, a quoted name, and never another table’s key', async () => {
+    const entry = (v: string) => `[[tools.k3d]]\nversion = "${v}"\nbackend = "aqua:k3d-io/k3d"\n`;
+    for (const toml of [
+      '[tools]\nk3d = "5" # the cluster\n',
+      '[tools]\n  "k3d" = "5"\n',
+      '[env]\nk3d = "4"\n\n[tools]\nk3d = "5"\n',
+    ]) {
+      const dir = checkout({ 'mise.toml': toml, 'mise.lock': entry('5.8.3') });
+      await writePins(
+        dir,
+        { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0' },
+        tools(async () => {}),
+      );
+      expect(read(dir, 'mise.lock'), toml).toBe(entry('5.9.0'));
+    }
+    const dir = checkout({ 'mise.toml': '[tools]\nhelm = "4"\n\n[env]\nk3d = "5"\n', 'mise.lock': entry('5.8.3') });
+    await expect(
+      writePins(
+        dir,
+        { ecosystem: 'tool', name: 'k3d', from: '5.8.3', to: '5.9.0' },
+        tools(async () => {}),
+      ),
+    ).rejects.toThrow('mise.toml names no k3d.');
+  });
+
   it('moves pnpm where a manifest names it too, at the checksum pnpm locks it at, as the toolchain test holds', async () => {
     const entry = (v: string) => `[[tools.pnpm]]\nversion = "${v}"\nbackend = "aqua:pnpm/pnpm"\n`;
     const locked = (v: string, sum: Buffer) =>

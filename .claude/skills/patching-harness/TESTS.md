@@ -36,7 +36,7 @@ the real merge queue, a real deploy and the next real scan.
 | 13 | App: a Critical fix | none; `make drill-vulnerability` stages one |
 | 14 | Either: what mise or the Makefile pins; k3s | none open |
 | 15 | Factory: a routine update, a pin behind with no advisory | none real; `pino` staged at 10.3.1, with 10.4.0 out |
-| 16 | App: a routine update, made by the line | `vitest` 5.1.0 to 5.1.1, in Dependabot's app #74 |
+| 16 | App: a routine update, made by the App | `vitest` 5.1.0 to 5.1.1, in Dependabot's app #74 |
 | 17 | Factory: a Makefile pin with a finding | Argo CD's chart, `ARGOCD_CHART` 10.15.0 to 10.18.3 |
 | 18 | Either: a routine update that crosses a major | none real; `@simplewebauthn/browser` staged at 13.3.0, with 14.0.0 out |
 | 19 | The scan, with one image the registry will not serve | none; a registry's limit on pulls has failed a whole run |

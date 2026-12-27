@@ -83,7 +83,10 @@ class World {
   #critical = false;
   #stopped = false;
   #run = 1000;
-  /** The heads the worker may not know: there when it started again, or written as a request failed, and not known since. */
+  /**
+   * The heads the worker may not know, and has not known since: there when it started again, or whose commit or words
+   * it was writing as a request failed, as it forgets a head before it writes other words.
+   */
   readonly #forgotten = new Set<string>();
   /** The pull requests the last pass left as they stand (`#left`). */
   standing: readonly number[] = [];
@@ -240,7 +243,11 @@ class World {
       });
       clean &&= !w.failing.failed;
       for (const pull of clean ? [] : this.open)
-        if (words.get(this.headOf(pull)) !== pull.body) this.#forgotten.add(this.headOf(pull));
+        if (
+          words.get(this.headOf(pull)) !== pull.body ||
+          w.failing.failed?.startsWith(`PATCH /repos/${FACTORY}/pulls/${pull.number} `)
+        )
+          this.#forgotten.add(this.headOf(pull));
       if (half !== w.watchOnly || !clean) continue;
       for (const pull of this.open) if (!this.#unknowable(pull)) this.#forgotten.delete(this.headOf(pull));
       this.#read = this.#targets;
@@ -658,6 +665,29 @@ describe('faults the rules found', () => {
     expect(world.open.map((pull) => [world.repo.queued(pull.number), world.hold(pull)])).toEqual([
       [undefined, 'dequeued'],
     ]);
+  });
+
+  it('left as it is: an old head forgotten for words that failed, where main then changed its file', async () => {
+    const events = 'pass; removes alpha; scan alpha; pass, request 8 fails; top alpha; pass'.split('; ');
+    const world = await play({ places: ['alpha'], events });
+    expect([world.broken, world.standing.length]).toEqual([[], 1]);
+    const next = await play({ places: ['alpha'], events: [...events, 'scan', 'pass'] });
+    expect(next.open.map((pull) => [Boolean(next.repo.queued(pull.number)), next.hold(pull)])).toEqual([
+      [true, undefined],
+    ]);
+  });
+
+  // Not mended: `editsAt` (pins.ts) reads a pin's line by its number, and where main's line there is now another
+  // chart's at the same version, it takes the move for one that cannot be made, not one that waits for the next scan.
+  const shifted = ['top beta', 'top beta', 'top beta', 'top beta'];
+  it.fails('a restarted worker knows its head where main moved another chart’s line onto its pin’s', async () => {
+    const events = ['pass', 'top beta', 'merges beta', ...shifted.slice(1), 'restart', 'pass'];
+    expect(await breaks({ places: ['beta'], events }, 'says')).toEqual([]);
+  });
+  it.fails('a pull request stays open, with no issue, where main moved another chart’s line onto its pin’s', async () => {
+    const events = ['pass', 'merges beta', 'scan gamma', 'pass', ...shifted, 'pass'];
+    const { open, repo } = await play({ places: ['beta'], events });
+    expect([open.length, repo.issues.length]).toEqual([1, 0]);
   });
 
   // `World.#left` says why each is left, and until when.

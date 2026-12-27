@@ -767,6 +767,7 @@ describe('the day, made from the reads', () => {
     ]);
     expect(parsed?.moves[1]?.package).toEqual({
       name: lockfile.withheld?.package,
+      mark: lockfile.mark,
       from: lockfile.withheld?.from,
       to: lockfile.withheld?.to,
       pins: lockfile.withheld?.pins,
@@ -778,6 +779,7 @@ describe('the day, made from the reads', () => {
       artifacts: [],
     });
     expect(JSON.stringify(view)).not.toContain(lockfile.withheld?.package);
+    expect(JSON.stringify(view)).not.toContain(lockfile.mark);
     // A move that is a fix one day and merely behind the next is another day.
     expect(sameDay(day, dayOf(read(), 0, [], at))).toBe(false);
   });

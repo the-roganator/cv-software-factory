@@ -3,10 +3,10 @@
  * the queue are the real ones; GitHub's `closed_at` and `merged_at` are set by each test.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { readPinScope } from '../../src/github/pins.ts';
+import { branchOf, readPinScope } from '../../src/github/pins.ts';
 import type { ReadMove } from '../../src/github/scanning.ts';
 import { heldByMartin, labelledByApp, worker } from './pin-worker-harness.ts';
-import { day, FakeRepo, FILES, factoryMoves, pinBranchOf } from './pins-harness.ts';
+import { day, FakeRepo, FILES, factoryMoves, pinBranchOf, trivyCritical } from './pins-harness.ts';
 
 const closing: (() => void)[] = [];
 afterEach(() => {
@@ -94,6 +94,53 @@ describe('the hold by branch, held', () => {
     ]);
     await w.queueOnly();
     expect(w.enqueued).toEqual([]);
+  });
+});
+
+describe('the hold of a major a Critical moves to its file’s other branch', () => {
+  const [plain] = movesTo('14.0.0').filter((m) => m.name === 'example-dashboards') as [ReadMove];
+  const major: ReadMove = { ...plain, major: true, findings: [] };
+  const critical: ReadMove = { ...major, findings: [trivyCritical(plain.pins[0] as ReadMove['pins'][number])] };
+  const other = branchOf(major);
+
+  /** The major's pull request, held, and the plain one the watch opens in its place. */
+  async function moved() {
+    const repo = new FakeRepo(FILES);
+    const scanned = repo.main;
+    const at = { move: major };
+    const w = await worker(repo, readPinScope('example-dashboards'), () => day(scanned, [at.move]), closing);
+    await w.watchOnly();
+    const [first] = repo.pulls;
+    if (!first) throw new Error('the pin watch opened nothing');
+    expect(first.head).toBe(other);
+    w.events.set(first.number, heldByMartin());
+    w.times.set(first.number, { closed_at: '2026-11-12T09:00:00Z' });
+    at.move = critical;
+    await w.watchOnly();
+    expect(first.state).toBe('closed');
+    expect(open(repo)).toHaveLength(1);
+    return { repo, w, first };
+  }
+
+  it('is kept, until a pull request that names the move merges', async () => {
+    const { repo, w, first } = await moved();
+    await w.queueOnly();
+    expect(w.enqueued).toEqual([]);
+    // Another move of the file's merged since: it is not the one he held.
+    const merged = repo.addPull({ head: BRANCH, state: 'closed', title: 'another', body: '' });
+    w.times.set(merged.number, { closed_at: '2026-11-12T10:00:00Z', merged_at: '2026-11-12T10:00:00Z' });
+    await w.queueOnly();
+    expect(w.enqueued).toEqual([]);
+    merged.body = first.body;
+    await w.queueOnly();
+    expect(w.enqueued).toHaveLength(1);
+  });
+
+  it('holds no other move of the file', async () => {
+    const { w, first } = await moved();
+    first.body = first.body.replace(/pin-moves (\d+) \S+/, `pin-moves $1 ${encodeURIComponent('["another"]')}`);
+    await w.queueOnly();
+    expect(w.enqueued).toHaveLength(1);
   });
 });
 

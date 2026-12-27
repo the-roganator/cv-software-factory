@@ -133,6 +133,33 @@ const moves = (state: Extract<Standing, { place: 'moves' }>['state'], pull?: Pul
   stopped,
 });
 
+/** A lockfile move's mark: all the worker knows of what a settled pull request carried, once it has restarted. */
+const MARK = /^[0-9a-f]{12}$/;
+
+/**
+ * The last of some days, oldest first, with each lockfile's move a pull request names by its mark named as the latest
+ * day that listed that mark has it, its package too. A visitor's days have no mark: theirs takes the name its file's
+ * moves have, as each is joined to all of them. One no day lists stays as it is, and carries no move.
+ */
+export function namedDay(days: readonly Day[]): Day {
+  const day = days.at(-1) as Day;
+  const repositories = day.repositories.map((r) => {
+    if (!r.pulls.some((pull) => pull.moves.some((m) => MARK.test(m.name)))) return r;
+    const listed = new Map<string | undefined, Pull['moves'][number]>();
+    for (const { name, lockfile, package: pkg } of days.flatMap(
+      (each) => each.repositories.find((was) => was.repository === r.repository)?.moves ?? [],
+    )) {
+      if (!lockfile) continue;
+      if (!pkg) listed.set(undefined, { name, lockfile });
+      else if (pkg.mark) listed.set(pkg.mark, { name, lockfile, package: pkg.name });
+    }
+    const named = (m: Pull['moves'][number]) =>
+      MARK.test(m.name) ? (listed.get(m.name) ?? listed.get(undefined) ?? m) : m;
+    return { ...r, pulls: r.pulls.map((pull) => ({ ...pull, moves: pull.moves.map(named) })) };
+  });
+  return { ...day, repositories };
+}
+
 /** Whether a pull request or issue carries a move: by its name, and a lockfile's by its package where both have one. */
 export function carriesMove(pull: Pull, name: string, lockfile: boolean, pkg: string | undefined): boolean {
   return pull.moves.some(
@@ -220,7 +247,7 @@ export const unbuilt = (move: Pick<ScanMove, 'to'>) => move.to.startsWith('anoth
  * Where a move of the day stands, from its lane and the pull requests and issues that carry it. A merged one is done
  * once it merged after its scan judged the move, which a later scan then no longer lists; a scan judged after the merge
  * that still lists it lists it again, at a new target. One a person closed holds it, for the worker opens none again
- * for the same edits.
+ * for the same moves.
  */
 export function standingOf(repository: Repository, move: ScanMove): Standing {
   const pkg = move.lockfile ? move.package?.name : undefined;
@@ -448,20 +475,20 @@ const SINCE_DAYS = 28;
  * day each hour that anything changes, so the whole history is never read again.
  */
 export function patchingDay(events: readonly PublicEvent[]): PatchingDay | undefined {
-  let i = events.length - 1;
-  while (i >= 0 && !isSensesDay(events[i] as PublicEvent)) i--;
-  const lastEvent = events[i] as PublicEvent<'patching.read'> | undefined;
+  const days = events.filter(isSensesDay);
+  const lastEvent = days.at(-1);
   if (!lastEvent) return undefined;
-  const rows = waitingRows(lastEvent.payload);
+  const rowsAt = (i: number) => waitingRows(namedDay(days.slice(0, i + 1).map(({ payload }) => payload)));
+  const rows = rowsAt(days.length - 1);
   let since: number | undefined;
   if (rows.length > 0) {
     since = Date.parse(lastEvent.ts);
     const from = since - SINCE_DAYS * DAY;
-    for (let j = i - 1; j >= 0; j--) {
-      const event = events[j] as PublicEvent;
-      if (!isSensesDay(event)) continue;
+    for (let i = days.length - 2; i >= 0; i--) {
+      const event = days[i] as PublicEvent<'patching.read'>;
       const at = Date.parse(event.ts);
-      if (at < from || waitingRows(event.payload).length === 0) break;
+      // Read with its pull requests' names only when nothing else of it waits, as that reads the days before it.
+      if (at < from || (waitingRows(event.payload).length === 0 && rowsAt(i).length === 0)) break;
       since = at;
     }
   }

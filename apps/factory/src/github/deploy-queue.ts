@@ -149,6 +149,7 @@ import { PIN_LABEL, PIN_REPOS, type PinScope } from './pins.ts';
 import type { Watch } from './poller.ts';
 import {
   checksAt,
+  closedPins,
   gateHold,
   type PullSource,
   type PullStates,
@@ -482,6 +483,8 @@ async function spentSaid(github: GitHub, repo: string, number: number, head: str
 
 /** A commit's message, as git's data API gives it. */
 const MESSAGE = z.object({ message: z.string() });
+/** The commit a branch is at. */
+const REF = z.object({ object: z.object({ sha: z.string() }) });
 
 /**
  * What the queues do with a head of the App's own move, which the gate passed, whose required checks failed: once
@@ -535,6 +538,11 @@ async function writeAgain(
   try {
     again = await actions.commitAgain(repo, pull.head.ref, head, run + 1);
   } catch (error) {
+    // GitHub may have moved the branch and its answer been lost: unless it is read still at this head, the record is
+    // forgotten, so the watch looks whether the head there is its own, as it does once restarted.
+    const ref = `/repos/${repo}/git/ref/heads/${pull.head.ref}`;
+    const at = await github.poll(repo, ref, REF).catch(() => undefined);
+    if (at?.body.object.sha !== head && heads.get(repo, pull.head.ref) === head) heads.delete?.(repo, pull.head.ref);
     if (error instanceof GitHubError && PASSING.includes(error.kind) && ++attempt.failures < MAX_TRIES) {
       log.info({ repo, number, head, err: error }, `the ${kind} pull request's head was not written again yet`);
       return;
@@ -572,9 +580,10 @@ export interface DeployQueueDependencies {
   /**
    * The commit each watch last wrote to its branch (`WatchedHeads`): a pull request is added only at that commit, the
    * watch's own work for its move or build, however its branch got anywhere else. A commit the queue writes again for
-   * a failed check is recorded there as the watch's (`set`); without `set`, none is written.
+   * a failed check is recorded there as the watch's (`set`); without `set`, none is written. One that may have been
+   * written, its answer lost, is forgotten there (`delete`).
    */
-  heads: Pick<WatchedHeads, 'get'> & Partial<Pick<WatchedHeads, 'set'>>;
+  heads: Pick<WatchedHeads, 'get'> & Partial<Pick<WatchedHeads, 'set' | 'delete'>>;
   /** Where the pin and workflow pin queues say what they decided of each pull request, for the read `pulls`. */
   pulls?: PullStates | undefined;
   /** The deploy watch's open proposals, which say what the app's deploy runs and what it runs now (`movesOnlyWait`). */
@@ -746,24 +755,39 @@ async function queueOne(
   // the waits below may return before the level is read for the enqueue. What the queue does is unchanged.
   if (state.noting && level && !enqueues(await level(), rule)) state.levelHeld(number, head, 'level');
   const checks = checksWait(runs, required);
-  if (checks?.waits === 'failed') {
-    if (theirs !== undefined) {
-      state.note(number, head, { hold: 'checks-spent' });
-      return state.wait(number, head, { waits: 'failed', why: `${checks.why}: ${theirs}` });
-    }
-    return writeAgain(deps, state, repo, kind, pull, attempt, latestRequired(runs, required), checks);
+  const red = checks?.waits === 'failed';
+  if (red && theirs !== undefined) {
+    state.note(number, head, { hold: 'checks-spent' });
+    return state.wait(number, head, { waits: 'failed', why: `${checks.why}: ${theirs}` });
   }
-  if (checks) {
+  if (checks && !red) {
     state.note(number, head, { hold: 'checks' });
     return state.wait(number, head, checks);
   }
+  const queue = await reads.mergeQueue(repo, number);
+  const out = queue.head === head ? queue.removed : null;
+  const failed = out !== null && queueOwn(out);
+  // Taken out at this head by a person, by GitHub's record of it (or by nobody it names, for no reason of the
+  // queue's), it stays out, as a restart reads the same record, and is not written again for a check that failed there,
+  // which would queue it as a new head. Said before the head is left, once across restarts, as below.
+  if (out?.atHead && !failed) {
+    if (actions.comment && !(await spentSaid(github, repo, number, head, REMOVED_MARK)))
+      await actions.comment(repo, number, removedComment(head, out));
+    attempt.done = true;
+    state.note(number, head, { hold: 'dequeued' });
+    log.warn(
+      { repo, number, head, reason: out.reason, by: out.by },
+      `someone took the ${kind} pull request out of the merge queue: it waits for Martin`,
+    );
+    return;
+  }
+  if (checks) return writeAgain(deps, state, repo, kind, pull, attempt, latestRequired(runs, required), checks);
   if (mergeable.head !== head || mergeable.conflicts !== false) {
     const why = mergeable.conflicts ? 'it conflicts with main' : 'GitHub has not said whether it conflicts';
     // GitHub not having said yet is no conflict: it says on a later pass.
     if (mergeable.conflicts) state.note(number, head, { hold: 'conflict' });
     return state.wait(number, head, { waits: 'conflict', why });
   }
-  const queue = await reads.mergeQueue(repo, number);
   if (queue.head === head && queue.queued) {
     attempt.queued = true;
     state.note(number, head, { queued: true });
@@ -772,8 +796,6 @@ async function queueOne(
   // Out of the queue, or never in it. Taken out by the queue itself (a failed check, a group ahead that failed, a
   // stack below it that changed, a conflict that has since gone: `queueOwn`), it goes in again, up to `QUEUE_TRIES`
   // times.
-  const out = queue.head === head ? queue.removed : null;
-  const failed = out !== null && queueOwn(out);
   if (failed && out.failures >= QUEUE_TRIES) {
     // Said before the head is left, so a comment that could not be made is tried on the next pass, and only when the
     // pull request does not say it already: it is made once, across restarts.
@@ -784,20 +806,6 @@ async function queueOne(
     log.warn(
       { repo, number, head, failures: out.failures, reason: out.reason },
       `the merge queue took the ${kind} pull request out itself ${QUEUE_TRIES} times: it waits for Martin`,
-    );
-    return;
-  }
-  // Taken out at this head by a person, by GitHub's record of it (or by nobody it names, for no reason of the
-  // queue's), it stays out, as a restart reads the same record. Said before the head is left, once across restarts,
-  // as above.
-  if (out?.atHead && !failed) {
-    if (actions.comment && !(await spentSaid(github, repo, number, head, REMOVED_MARK)))
-      await actions.comment(repo, number, removedComment(head, out));
-    attempt.done = true;
-    state.note(number, head, { hold: 'dequeued' });
-    log.warn(
-      { repo, number, head, reason: out.reason, by: out.by },
-      `someone took the ${kind} pull request out of the merge queue: it waits for Martin`,
     );
     return;
   }
@@ -1044,6 +1052,7 @@ const CLOSED = z.array(
     number: z.number().int().positive(),
     title: z.string(),
     user: z.object({ id: z.number().int() }).nullable(),
+    body: z.string().nullable().optional(),
     head: z.object({ ref: z.string(), repo: z.object({ full_name: z.string() }).nullable() }),
     merged_at: z.string().nullable().optional(),
     closed_at: z.string().nullable().optional(),
@@ -1120,51 +1129,32 @@ export function pinQueueWatch(deps: PinQueueDependencies, repo: string, only: Pi
 
   /**
    * Martin's hold of a move carried across the pin watch closing its pull request and opening another (a day the scan
-   * left it out, or Dependabot took it), at any target: an earlier closed, unmerged pull request of the App's from the
-   * same branch whose `pin` label anyone but the App took off holds this one, unless a pull request from the branch
-   * merged after it closed: a merge ends every hold before it. Without GitHub's times, a merge listed newer (they are
-   * read newest first) ends it. One that cannot be read whole holds too, saying so, as do more than `OPEN_PAGES` pages.
+   * left it out, or Dependabot took it), at any target: a closed, unmerged pull request of the App's whose `pin` label
+   * anyone but the App took off, from the same branch, or from the files' other and naming one of these moves. A merge
+   * since ends it: any from the same branch, or for one from the other, any that names one of these moves. One that
+   * cannot be read whole holds too, saying so, as do more than `OPEN_PAGES` pages.
    */
   const heldBefore = async (pull: QueuePull): Promise<QueueWait | undefined> => {
-    const [owner] = repo.split('/');
-    const head = `${owner}:${encodeURIComponent(pull.head.ref)}`;
-    const closed: z.infer<typeof CLOSED> = [];
-    for (let page = 1; ; page++) {
-      const { body } = await github.poll(
-        repo,
-        `/repos/${repo}/pulls?state=closed&sort=created&direction=desc&per_page=100&page=${page}&head=${head}`,
-        CLOSED,
-      );
-      closed.push(...body.filter((c) => c.head.repo?.full_name === repo && c.head.ref === pull.head.ref));
-      if (body.length < 100) break;
-      if (page === OPEN_PAGES) {
-        return { waits: 'not-a-pin', why: 'more of its branch’s pull requests are closed than the queue reads' };
-      }
-    }
-    const merges = closed.filter((c) => c.merged_at);
-    const lastMerged = merges
-      .map((c) => c.merged_at as string)
-      .sort()
-      .at(-1);
-    for (const [i, c] of closed.entries()) {
-      if (c.merged_at || c.user?.id !== APP_USER) continue;
+    const { pulls, whole } = await closedPins(github, repo, pull.head.ref, CLOSED, OPEN_PAGES);
+    const not = (why: string): QueueWait => ({ waits: 'not-a-pin', why });
+    if (!whole) return not('more of its branch’s pull requests are closed than the queue reads');
+    const names = namedBy(pull.body)?.names ?? [];
+    const own = (c: (typeof pulls)[number]) => c.head.ref === pull.head.ref;
+    const namesOne = (c: (typeof pulls)[number]) => namedBy(c.body)?.names.some((name) => names.includes(name));
+    for (const c of pulls) {
+      if (c.merged_at || c.user?.id !== APP_USER || !(own(c) || namesOne(c))) continue;
       // Read each pass (a conditional request): Martin may take the label off a closed pull request, or put it back
       // and take it off again, at any time. One that cannot be read whole holds, saying so: it fails closed.
-      const { events, whole } = await eventsOf(c.number);
-      const held = !whole ? 'unread' : heldByLabel(events) ? { since: heldSince(events) } : false;
-      if (held === 'unread') return { waits: 'not-a-pin', why: `#${c.number}, of this move, runs past what is read` };
-      if (!held) continue;
-      // A merge from the branch after Martin took the label off ends the hold: by when he took it off, which may be
-      // after the pull request closed; without GitHub's time for it, by when it closed, or else by the list's order.
-      const since = held.since ?? c.closed_at ?? undefined;
-      const ended =
-        lastMerged !== undefined &&
-        (since !== undefined ? since < lastMerged : closed.slice(0, i).some((newer) => newer.merged_at));
-      if (ended) continue;
-      return {
-        waits: 'not-a-pin',
-        why: `Martin held this move on #${c.number} by taking its ${PIN_LABEL} label off, and nothing has merged since`,
-      };
+      const { events, whole: read } = await eventsOf(c.number);
+      if (!read) return not(`#${c.number}, of this move, runs past what is read`);
+      if (!heldByLabel(events)) continue;
+      // By when he took it off, which may be after it closed; else by when it closed, or by which was opened first.
+      const since = heldSince(events) ?? c.closed_at ?? undefined;
+      const ends = (m: typeof c) => m.merged_at && (since !== undefined ? since < m.merged_at : c.number < m.number);
+      if (pulls.some((m) => ends(m) && (own(c) ? own(m) : namesOne(m)))) continue;
+      return not(
+        `Martin held this move on #${c.number} by taking its ${PIN_LABEL} label off, and nothing merged since`,
+      );
     }
     return undefined;
   };

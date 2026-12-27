@@ -296,7 +296,7 @@ export function whyWords(row: PatchingRow, who: Who): string {
       case 'reverted':
         return `Its merge was undone on main, so the factory leaves it unmade until its target changes. Issue ${named(pull)} says so.${row.held.length ? ` Its pull request makes ${row.held.length === 1 ? 'another move' : `${count(row.held.length)} other moves`} with it, so it holds ${row.held.length === 1 ? 'that one' : 'them'} with it.` : ''}`;
       case 'with-reverted':
-        return `It is made together with a move whose merge was undone on main, in the same files, so it waits until that move’s target changes. Issue ${named(pull)} says so.`;
+        return `It is made together with a move ${you(who)} closed, or whose merge was undone on main, in the same files, so it waits until that move’s target changes. Issue ${named(pull)} says so.`;
       case 'changes-requested':
         return `${You(who)} asked for changes on ${named(pull)}, so the review gate holds it at this head and every later one until ${you(who)} approve${who.martin ? '' : 's'} it or dismiss${who.martin ? '' : 'es'} ${who.martin ? 'your' : 'his'} review.`;
       case 'dequeued':
@@ -304,7 +304,7 @@ export function whyWords(row: PatchingRow, who: Who): string {
       case 'label':
         return `Someone took the App’s label off ${named(pull)}, so the worker no longer carries it.`;
       case 'closed':
-        return `${You(who)} closed ${named(pull)} without a merge, so the worker does not open it again for the same edits. A new target opens it again.`;
+        return `${You(who)} closed ${named(pull)} without a merge, so the worker does not open it again for the same moves. A new target, or another move in the same files, opens it again.`;
       case 'checks-spent':
         return `${passed ? capital(passed) : opener(pull as Pull)}, and its required checks failed ${pull?.checks ? `on each of its ${count(pull.checks.of)} tries` : 'on every try'}, so the worker stopped trying${remade(pull) ? ' this head. It writes the pull request again a day on, once main has moved' : ''}. What failed is in the run.`;
       case 'queue-spent':
@@ -376,7 +376,7 @@ function doneWords(row: PatchingRow, who: Who): string {
   }
   if (pull.kind === 'issue') return `Issue ${named(pull)} closed${day}.`;
   if (pull.closedByPerson)
-    return `${You(who)} closed ${named(pull)}${day} without a merge, so the worker does not open it again for the same edits.`;
+    return `${You(who)} closed ${named(pull)}${day} without a merge, so the worker does not open it again for the same moves.`;
   return `The worker closed ${named(pull)}${day}: the scan no longer lists it at that target.${row.goesOn ? ` The move goes on under its new target, ${row.goesOn}.` : ''}`;
 }
 
@@ -420,8 +420,12 @@ export function wayOf(row: PatchingRow): Way | undefined {
         'Review',
         `Merge it there once its checks pass.${row.deadline === undefined ? ' Nothing is due: it can wait for a quiet moment.' : ''}`,
       );
-    case 'reverted':
     case 'with-reverted':
+      return at(
+        'Open',
+        'Put that move’s merge back on main if it was undone, or move this one in a pull request of your own. A new target for that move makes them by itself.',
+      );
+    case 'reverted':
       return at(
         'Open',
         'Put its merge back on main, or move it in a pull request of your own. A new target makes it again by itself.',

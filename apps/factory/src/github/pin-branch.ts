@@ -36,3 +36,7 @@ export function pinBranchFor(files: readonly string[], major = false): string {
   const path = segmentOf(sorted[0] ?? '', MAX_SEGMENT - 15);
   return `${PIN_PREFIX}${[path, ...(major ? ['major'] : []), digest].filter(Boolean).join('-')}`;
 }
+
+/** The other of a set of files' two branches, which a move goes to as the gate begins or ceases to name it `major`. */
+export const otherBranch = (branch: string): string =>
+  branch.replace(/(-major)?(-[0-9a-f]{8})$/, (_, major, digest) => (major ? digest : `-major${digest}`));

@@ -9,12 +9,13 @@
  * their guards, with `pinHeads`. The gate's verdict and the required checks are stubbed as passing at whatever head a
  * pull request has: what is under test is what the queue and the door add to the gate, not the gate.
  *
- * Closed pull requests are listed with GitHub's `closed_at` and `merged_at`, which a test sets (`times`).
+ * What GitHub keeps is the repository's, so a second worker over it is this one restarted: the clock, which each pass
+ * of the watch moves on an hour and `wait` by as long as a test says, the label events, the times a pull request closed
+ * and merged (each of which a test may set), and, with `queue`, the merge queue.
  *
- * The repository's commits are made at the worker's clock, which each pass of the watch moves on an hour and `wait`
- * by as long as a test says. With `pulls`, the queue says what it decides of each head there and the watch reads it,
- * as in service.ts; `level`, `rule`, `reviews` and `removed` are then what the queue reads of the level, the gate,
- * Martin's reviews and the merge queue's own record.
+ * With `pulls`, the queue says what it decides of each head there and the watch reads it, as in service.ts; `level`,
+ * `rule`, `reviews` and `removed` are then what the queue reads of the level, the gate, Martin's reviews and, in place
+ * of the repository's own, the merge queue's record of a removal.
  */
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,12 +33,12 @@ import {
   pinHeadsOf,
   pinQueueWatch,
 } from '../../src/github/deploy-queue.ts';
-import { APP_USER, IssueGuard, openedBy } from '../../src/github/issues.ts';
+import { APP_USER, IssueGuard, MARTIN, openedBy } from '../../src/github/issues.ts';
 import type { Merging } from '../../src/github/level.ts';
 import type { MergeQueue } from '../../src/github/merging.ts';
 import { PASS_MS, type PinScope, pinWatch } from '../../src/github/pins.ts';
 import type { PullStates } from '../../src/github/pull-states.ts';
-import type { PullRequestState, Reads } from '../../src/github/reads.ts';
+import { LiveReads, type PullRequestState, type Reads } from '../../src/github/reads.ts';
 import { RefusalRecorder } from '../../src/github/refusals.ts';
 import type { Moves } from '../../src/github/scanning.ts';
 import { createWorkerServer } from '../../src/github/server.ts';
@@ -45,15 +46,15 @@ import { client, quiet, type Route, type Sent } from './fake.ts';
 import { FACTORY, type FakeRepo } from './pins-harness.ts';
 
 export const REQUIRED = ['lint, types, tests', 'image builds', 'platform', 'review'];
-export const MARTIN = 49_699_333;
-
-export interface Times {
-  closed_at?: string | null;
-  merged_at?: string | null;
-}
+export { MARTIN };
 
 export interface Options {
   realEnqueue?: boolean;
+  /**
+   * Each enqueue goes into the repository's merge queue, as `realEnqueue`'s always does, so the pull request reads as
+   * queued until it leaves. Without it, an enqueue is only listed (`enqueued`), and a restarted worker makes it again.
+   */
+  queue?: boolean;
   /**
    * How each required check concluded at a head (`null` while it runs); without it, every one passed. A failed one
    * has the queue write the watch's commit again through the live action (`commitAgain`).
@@ -66,11 +67,11 @@ export interface Options {
   /** The level and the stop the queue reads: Guarded and running without it. */
   level?: () => Merging;
   /** The rule the gate judged a head by: `move` without it. */
-  rule?: () => GateRule;
-  /** The merge queue's record of the pull request's last removal: none without it. */
+  rule?: (number: number) => GateRule;
+  /** The merge queue's record of the pull request's last removal: the repository's without it. */
   removed?: () => MergeQueue['removed'];
   /** The reviews GitHub lists of each pull request, oldest first: none without it. */
-  reviews?: () => { user: { id: number }; state: string }[];
+  reviews?: (number: number) => { user: { id: number }; state: string }[];
 }
 
 export async function worker(
@@ -85,13 +86,28 @@ export async function worker(
   const lagging = { all: false };
   /** Called after each write the worker sent GitHub. */
   const race: { afterWrite?: (sent: Sent) => void } = {};
-  const events = new Map<number, LabelEvents>();
-  /** GitHub's times for each closed pull request, by number. */
-  const times = new Map<number, Times>();
   /** How often each pull request's events were read. */
   const eventReads = new Map<number, number>();
-  /** Set to make the next read of a pull request's events fail. */
-  const failing = { events: false };
+  /**
+   * `events`, set to make the next read of a pull request's events fail. `after`, set to make one request of the worker's
+   * answer 502, that many after now, however often it is sent again, until `after` is unset; with `lost`, GitHub does
+   * what it asks first. `failed` is the request, once it was sent.
+   */
+  const failing: { events: boolean; after?: number | undefined; lost: boolean; failed?: string | undefined } = {
+    events: false,
+    lost: false,
+  };
+  const orFails = (route: Route): Route => ({
+    ...route,
+    answer: (request) => {
+      if (failing.after === undefined) return route.answer(request);
+      const asked = `${request.method} ${request.path} ${JSON.stringify(request.body ?? '')}`;
+      if (failing.after-- === 0) failing.failed = asked;
+      if (failing.failed !== asked) return route.answer(request);
+      if (failing.lost) route.answer(request);
+      return { status: 502, body: { message: 'Bad Gateway' } };
+    },
+  });
   const headOf = (branch: string) => repo.refs.get(branch) ?? 'c'.repeat(40);
   const sent: Sent[] = [];
   const listed: Route[] = [
@@ -115,80 +131,37 @@ export async function worker(
       }),
     },
     {
-      // The queue's own read of a branch's closed pull requests, newest first, with GitHub's times.
-      method: 'GET',
-      path: /\/pulls\?state=closed&sort=created&direction=desc&per_page=100&page=\d+&head=/,
-      answer: ({ path }) => {
-        const q = new URLSearchParams(path.split('?')[1]);
-        const head = q.get('head')?.split(':')[1];
-        const all = repo.pulls
-          .filter((p) => p.state === 'closed' && p.head === head)
-          .sort((a, b) => b.number - a.number)
-          .map((p) => ({
-            number: p.number,
-            title: p.title,
-            user: { id: p.user === APP_LOGIN ? APP_USER : MARTIN },
-            head: { ref: p.head, repo: { full_name: p.from ?? FACTORY } },
-            merged_at: times.get(p.number)?.merged_at ?? p.merged_at,
-            closed_at: times.get(p.number)?.closed_at,
-          }));
-        const page = Number(q.get('page'));
-        return { body: all.slice((page - 1) * 100, page * 100) };
-      },
-    },
-    {
       method: 'GET',
       path: /\/issues\/\d+\/events\?per_page=100&page=\d+$/,
       answer: ({ path }) => {
         const [, number, page] = /issues\/(\d+)\/events\?per_page=100&page=(\d+)/.exec(path) ?? [];
         if (failing.events) return { status: 502, body: { message: 'Bad Gateway' } };
         eventReads.set(Number(number), (eventReads.get(Number(number)) ?? 0) + 1);
-        const pull = repo.pulls.find((p) => p.number === Number(number));
-        const all =
-          events.get(Number(number)) ??
-          (pull?.labels ?? []).map((name) => ({ event: 'labeled', actor: { id: APP_USER }, label: { name } }));
-        return { body: page === '1' ? all : [] };
-      },
-    },
-    {
-      method: 'POST',
-      path: /\/issues\/\d+\/labels$/,
-      answer: ({ path, body }) => {
-        const number = Number(path.split('/').at(-2));
-        const pull = repo.pulls.find((p) => p.number === number);
-        for (const name of (body as { labels: string[] }).labels) {
-          pull?.labels.push(name);
-          const kept = events.get(number);
-          if (kept) kept.push({ event: 'labeled', actor: { id: APP_USER }, label: { name } });
-        }
-        return { body: [] };
+        return { body: page === '1' ? repo.labelEvents(Number(number)) : [] };
       },
     },
     {
       method: 'GET',
       path: /\/pulls\/\d+\/reviews\?per_page=100&page=\d+$/,
-      answer: ({ path }) => ({ body: path.endsWith('page=1') ? (options.reviews?.() ?? []) : [] }),
+      answer: ({ path }) => ({
+        body: path.endsWith('page=1') ? (options.reviews?.(Number(/pulls\/(\d+)/.exec(path)?.[1])) ?? []) : [],
+      }),
     },
     { method: 'POST', path: `/repos/${FACTORY}/check-runs`, answer: () => ({ status: 201, body: { id: 9001 } }) },
     { method: 'PATCH', path: new RegExp(`^/repos/${FACTORY}/check-runs/\\d+$`), answer: () => ({ body: {} }) },
   ];
   const repoRoutes = repo.routes();
-  const commitOnBranch = repoRoutes.find((r) => r.method === 'POST' && r.path === '/graphql');
+  const inRepo = repoRoutes.find((r) => r.method === 'POST' && r.path === '/graphql') as Route;
   /** What GitHub's own enqueue took: the pull request's id and the head it was taken at. */
   const taken: { id: string; head: string }[] = [];
   const graphql: Route = {
-    method: 'POST',
-    path: '/graphql',
+    ...inRepo,
     answer: (request) => {
+      const answer = inRepo.answer(request);
       const { query, variables } = request.body as { query: string; variables: { input: Record<string, string> } };
-      if (!query.includes('enqueuePullRequest(')) return (commitOnBranch as Route).answer(request);
-      const number = Number(String(variables.input.pullRequestId).replace('PR_', ''));
-      const pull = repo.pulls.find((p) => p.number === number);
-      // GitHub takes it only at the head the branch is at (`expectedHeadOid`).
-      if (!pull || headOf(pull.head) !== variables.input.expectedHeadOid)
-        return { body: { errors: [{ type: 'UNPROCESSABLE', message: 'Head sha was not expected' }] } };
-      taken.push({ id: variables.input.pullRequestId as string, head: variables.input.expectedHeadOid as string });
-      return { body: { data: { enqueuePullRequest: { mergeQueueEntry: { position: 1, state: 'QUEUED' } } } } };
+      if (query.includes('enqueuePullRequest(') && !(answer.body as { errors?: unknown }).errors)
+        taken.push({ id: variables.input.pullRequestId as string, head: variables.input.expectedHeadOid as string });
+      return answer;
     },
   };
   const hooked = [...listed, graphql, ...repoRoutes].map(
@@ -217,7 +190,7 @@ export async function worker(
           draft: false,
           merged_at: p.merged_at,
           node_id: `PR_${p.number}`,
-          mergeable: p.mergeable,
+          mergeable: p.mergeable && !repo.conflicts(p.number),
           user: { login: p.user, id: p.user === APP_LOGIN ? APP_USER : 1 },
           labels: p.labels.map((name) => ({ name })),
           // With `lagAll`, this read lags too: only GitHub's own mutation then knows where the branch is.
@@ -231,18 +204,11 @@ export async function worker(
       };
     },
   };
-  const { github } = client([single, ...hooked], sent, { sleep: async () => {} });
+  const { github } = client([single, ...hooked].map(orFails), sent, { sleep: async () => {} });
   const artifacts = new DiskArtifacts(mkdtempSync(join(tmpdir(), 'redteam5-')));
   const recorder = new RefusalRecorder({ artifacts, log: quiet });
   const guard = new IssueGuard({ openedBy: openedBy(github), recorder });
   const actions = new LiveActions(github, { guard });
-  let clock = Date.parse('2026-11-12T07:00:00Z');
-  /** Moves the clock on, and with it the time the repository gives a commit. */
-  const tick = (ms: number) => {
-    clock += ms;
-    repo.at = new Date(clock).toISOString();
-  };
-  tick(0);
   // One record of the watch's commits for both, as service.ts gives it.
   const heads = new WatchedHeads();
   const watch = pinWatch(
@@ -255,7 +221,7 @@ export async function worker(
       recorder,
       heads,
       log: quiet,
-      now: () => clock,
+      now: () => repo.now,
       only,
       pulls: options.pulls,
       level: async () => options.level?.() ?? ({ autonomy: 'guarded', stopped: false } as const),
@@ -269,13 +235,15 @@ export async function worker(
   };
   /** Each enqueue the queue made: the pull request and the head GitHub would take it at. */
   const enqueued: { number: number; head: string }[] = [];
+  // The queue as GitHub gives it, read apart from what the worker is seen to send (`sent`).
+  const live = new LiveReads(client(repo.routes()).github);
   const queueReads: DeployQueueDependencies['reads'] = {
     reviewVerdict: async (_repo, number) => ({
       number,
       head: head(number),
       check: null,
       verdict: null,
-      judged: { number, head: head(number), rule: options.rule?.() ?? 'move', tags: [] },
+      judged: { number, head: head(number), rule: options.rule?.(number) ?? 'move', tags: [] },
       problem: null,
     }),
     checkRuns: async (_repo, sha) =>
@@ -294,16 +262,16 @@ export async function worker(
         title: null,
       })),
     requiredChecks: async () => REQUIRED,
-    mergeability: async (_repo, number) => ({ number, head: head(number), conflicts: false, state: 'clean' }),
-    mergeQueue: async (_repo, number) => ({
+    mergeability: async (_repo, number) => ({
       number,
       head: head(number),
-      state: 'open',
-      queued: null,
-      added: null,
-      removed: options.removed?.() ?? null,
-      checks: [],
+      conflicts: repo.conflicts(number),
+      state: 'clean',
     }),
+    mergeQueue: async (_repo, number) => {
+      const queue = await live.mergeQueue(FACTORY, number);
+      return { ...queue, head: head(number), removed: options.removed?.() ?? queue.removed };
+    },
   };
   /** Set to make the next enqueue fail as a failure that may pass (a 502). */
   const failEnqueue = { times: 0 };
@@ -323,6 +291,8 @@ export async function worker(
             throw new GitHubError('server', 'GraphQL answered 502', 502);
           }
           enqueued.push({ number, head: at });
+          if (options.queue && !repo.enqueue(number, at))
+            throw new GitHubError('conflict', 'GitHub did not take it at this head', 422);
           return { position: 1, state: 'QUEUED' };
         },
         comment: (repo: string, number: number, body: string) => actions.comment(repo, number, body),
@@ -378,23 +348,23 @@ export async function worker(
     race,
     taken,
     sent,
-    events,
-    times,
+    events: repo.events,
+    times: repo.times,
     eventReads,
     failing,
     failEnqueue,
     enqueued,
     ask,
-    wait: tick,
+    wait: (ms: number) => repo.tick(ms),
     watchOnly: async () => {
-      tick(PASS_MS);
+      repo.tick(PASS_MS);
       await watch();
     },
     queueOnly: async () => {
       await queue();
     },
     pass: async () => {
-      tick(PASS_MS);
+      repo.tick(PASS_MS);
       await watch();
       await queue();
     },

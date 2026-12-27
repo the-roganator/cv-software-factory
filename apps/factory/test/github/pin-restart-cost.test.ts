@@ -1,10 +1,9 @@
 /**
  * What a restart costs. A worker that starts again knows no commit; its first pass takes, as its own, each open pin
- * pull request's head that is already the commit it would write (`alreadyWritten`): one commit of the App's, on a
- * commit of main whose files it writes are as at main's head, writing exactly what the guard gives back for the day's
- * moves, and nothing else. Such a pull request keeps its head, its checks and its place, however far main has moved
- * elsewhere; any other head is written again, as before. Measured over the fixture day's five pull-request moves, with
- * every move taken.
+ * pull request's head that is already the commit it would write (`takeBack`): one commit of the App's, on a commit of
+ * main, writing exactly what the guard gives back for the day's moves there, and nothing else. Such a pull request
+ * keeps its head, its checks and its place, however far main has moved elsewhere; any other head is written again, as
+ * before. Measured over the fixture day's five pull-request moves, with every move taken.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { APP_LOGIN } from '../../src/github/actions.ts';
@@ -98,9 +97,9 @@ describe('what a restart costs', () => {
     }
   });
 
-  it('a restart writes again a branch whose file main has changed since, and only that one', async () => {
+  it('a restart writes again a branch whose file main has changed since where the two conflict, and only that one', async () => {
     const { repo, today, pull, written } = await opened();
-    // main changes the pinned file on another line: the branch's change onto main is no longer the watch's commit.
+    // main changes the pinned file on another line, which the fake repository, by whole file, says conflicts.
     repo.push({ [DASHBOARDS_FILE]: (repo.file('main', DASHBOARDS_FILE) as string).replace('spec:', 'spec: # moved') });
     const next = await restarted(repo, today);
     const again = repo.refs.get(DASHBOARDS) as string;
@@ -108,6 +107,18 @@ describe('what a restart costs', () => {
     expect(repo.file(again, DASHBOARDS_FILE)).toContain('spec: # moved');
     expect(repo.file(again, DASHBOARDS_FILE)).toContain('targetRevision: 13.7.2');
     expect(next.enqueued).toEqual([{ number: pull.number, head: again }]);
+  });
+
+  it('a restart keeps a head Martin took out where main has changed its file elsewhere, and does not queue it', async () => {
+    const { repo, today, pull, written } = await opened();
+    repo.enqueue(pull.number, written);
+    repo.dequeue(pull.number, 'MANUAL');
+    repo.push({ [DASHBOARDS_FILE]: (repo.file('main', DASHBOARDS_FILE) as string).replace('spec:', 'spec: # moved') });
+    // As GitHub says of two changes far enough apart.
+    repo.conflicts = () => false;
+    const next = await restarted(repo, today);
+    expect(repo.refs.get(DASHBOARDS)).toBe(written);
+    expect(next.enqueued).toEqual([]);
   });
 
   it('a restart writes again a head that is not one commit of the App’s making exactly the day’s edits', async () => {

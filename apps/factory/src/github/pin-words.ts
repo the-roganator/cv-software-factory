@@ -22,18 +22,15 @@ export const TARGET_MARK = /<!-- factory: pin-target ([A-Za-z0-9%._~!*'()-]*) --
 export const targetMark = (target: string) => encodeURIComponent(target);
 /** With pin-edit.ts's two, the reasons the watch cannot write a move on its pins' lines that are its target's, not the line's (`endedBy`). */
 export const NOT_WRITABLE = "is not a version or digest a pin's line writes";
-/**
- * The mark that says which edits a pull request's branch was committed with: a change of them commits again, and a pull
- * request Martin closed is found again by it.
- */
+/** The mark that says which edits a pull request's branch was committed with: a change of them commits again. */
 export const EDITS_MARK = /<!-- factory: pin-edits ([0-9a-f]{64}) -->/;
 export const editsHash = (edits: readonly PinEdit[]) =>
   createHash('sha256').update(JSON.stringify(edits)).digest('hex');
 
 /**
  * The mark that names each move a pull request makes, by a digest of the move's name, what it moves from and what it
- * moves to (`madeMark`): a merged pull request's says which moves `main` took by it, so one put back on `main` since
- * is known again, whatever else its files' moves are that day.
+ * moves to (`madeMark`): so one put back on `main` since a merged pull request made it, or that Martin closed, is known
+ * again, whatever else has changed in its files.
  */
 export const MADE_MARK = /<!-- factory: pin-made ([0-9a-f]{64}(?:,[0-9a-f]{64})*) -->/;
 const madeMark = (name: string, from: string | readonly string[], to: string | readonly string[]) =>
@@ -250,8 +247,8 @@ const REFUSED = Object.fromEntries(
 
 /** Why a move the watch made before is left unmade: its merge was undone on `main`. */
 export const REVERTED = 'its merge was undone on main';
-/** Why a move the pin step makes waits beside one undone on `main`: the step makes their files whole. */
-export const WITH_REVERTED = 'a move made with it was undone on main';
+/** Why a move the pin step makes waits beside one Martin closed, or undone on `main`: the step makes their files whole. */
+export const WITH_REVERTED = 'a move made with it was closed by Martin, or undone on main';
 /** Why a move waits whose branch a pull request of someone else's stands on. */
 export const BRANCH_HELD = 'a pull request the App did not open stands on its branch';
 /** Why a move waits whose pull request GitHub would not open. */
@@ -273,7 +270,7 @@ const WAITS: Record<string, string> = {
   [REVERTED]:
     'The factory made this move, and its merge was then undone on `main`: the pin is back at what it moved from. The watch leaves it unmade until its target changes. To have it made as it is, put its merge back on `main`, or move it in a pull request of your own.',
   [WITH_REVERTED]:
-    'The scan’s pin step makes it together with a move whose merge was undone on `main`, in the same files, and the watch commits what the step made whole or not at all: it waits until that move’s target changes, or its merge is put back on `main`. Or move it in a pull request of your own.',
+    'The scan’s pin step makes it together with a move you closed, or whose merge was undone on `main`, in the same files, and the watch commits what the step made whole or not at all: it waits until that move’s target changes, or its merge is put back on `main`. Or move it in a pull request of your own.',
   [BRANCH_HELD]:
     'A pull request the App did not open is open from the branch the watch makes this move on, and the watch writes no branch another’s pull request stands on. Close that pull request, and the watch makes the move on its next pass.',
   [HISTORY_UNREAD]:

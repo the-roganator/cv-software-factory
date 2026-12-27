@@ -20,7 +20,10 @@ import {
   LEVELS,
   martinRules,
   PHONE_OFF,
+  PHONE_OFF_RECORD,
   PUSHED_FRESH,
+  phoneRecording,
+  phoneRule,
   RULES_FILE,
   SCAN_STALE,
   SCAN_STALE_FOR,
@@ -48,7 +51,8 @@ import { manifests } from './deploy.ts';
  * holds, at its level, and not before, nor for another pod's series; the health alerts go on firing for a while after.
  */
 interface Rule {
-  alert: string;
+  alert?: string;
+  record?: string;
   expr: string;
   for?: string;
   keep_firing_for?: string;
@@ -56,12 +60,15 @@ interface Rule {
   annotations: Record<string, string>;
 }
 
-const committed = (name = 'factory') => {
+/** The rules file's groups of alerts, as committed. */
+const everyGroup = () => {
   const values = parse(readFileSync(RULES_FILE, 'utf8')) as {
     serverFiles: { 'alerting_rules.yml': { groups: { name: string; rules: Rule[] }[] } };
   };
-  return values.serverFiles['alerting_rules.yml'].groups.filter((group) => group.name === name);
+  return values.serverFiles['alerting_rules.yml'].groups;
 };
+/** The group of every alert to Martin: `PhoneOff`'s recording first, then `PhoneOff`. */
+const committed = () => everyGroup().filter((group) => group.name === 'martin');
 
 /** A series as the named worker's pod sends it, by what the collector stamps on it. */
 const from = (stamp: string) => (name: string, labels: string) => `${name}{${labels}, ${stamp}}`;
@@ -99,9 +106,9 @@ interface Case {
 const PROMTOOL = { timeout: 30_000 };
 
 /** Runs promtool over the committed rules with these cases, and gives back what it says when any fails. */
-function promtool(tests: Case[], group = 'factory'): { ok: boolean; output: string } {
+function promtool(tests: Case[]): { ok: boolean; output: string } {
   const folder = mkdtempSync(join(tmpdir(), 'factory-alerts-'));
-  writeFileSync(join(folder, 'rules.yml'), stringify({ groups: committed(group) }));
+  writeFileSync(join(folder, 'rules.yml'), stringify({ groups: committed() }));
   writeFileSync(
     join(folder, 'tests.yml'),
     stringify({ rule_files: ['rules.yml'], evaluation_interval: '1m', tests }, { lineWidth: 0 }),
@@ -126,10 +133,20 @@ const checks = (target: { target: string; address: string }, outcome: string) =>
   `target="${target.target}", address="${target.address}", outcome="${outcome}"`;
 
 describe('the alerts on the factory’s health, releases and spend', PROMTOOL, () => {
-  it('are the rules file’s, generated from the policy, in a group of their own', () => {
-    expect(committed().flatMap((group) => group.rules.map((rule) => rule.alert))).toEqual(
-      factoryRules().map((rule) => rule.alert),
-    );
+  it('are the rules file’s, generated from the policy, in one group with every alert with a level, after `PhoneOff`', () => {
+    // A group of its own is evaluated at its own moment, so an alert there could reach the phone before `PhoneOff`.
+    const [group, ...rest] = committed();
+    expect(rest).toEqual([]);
+    expect(group?.rules.map((rule) => rule.record ?? rule.alert)).toEqual([
+      PHONE_OFF_RECORD,
+      PHONE_OFF,
+      ...[...martinRules(), ...flagRules(), ...factoryRules()].map((rule) => rule.alert),
+    ]);
+  });
+
+  it('leave no alert with a level in another group', () => {
+    const others = everyGroup().filter((group) => group.name !== 'martin');
+    expect(others.flatMap((group) => group.rules).filter((rule) => rule.labels?.level)).toEqual([]);
   });
 
   it('page for the factory’s health and its spend, and notify of its releases and of Argo CD', () => {
@@ -384,34 +401,31 @@ describe('the alerts on the factory’s health, releases and spend', PROMTOOL, (
     expect(DEPLOY_STALLED.minutes).toBe(60);
     expect(deployStalledRule('build').for).toBe('5m');
     expectPasses(
-      promtool(
-        [
-          {
-            interval: '1m',
-            input_series: [
-              // Past the hour at 2m, and still so five minutes on.
-              { series: moving('work_item="1024", waits="build"'), values: '3540+60x12' },
-              // In the queue a few minutes: it has not stalled.
-              { series: moving('work_item="1025", waits="queue", pull_request="117"'), values: '120+60x12' },
-              // A line that has just started reads a wait as the store left it, and its first pass finds it moved on:
-              // read as stalled for less than five minutes, it never pages.
-              { series: moving('work_item="1026", waits="checks", pull_request="118"'), values: '9000 9060 9120 0x10' },
-              // Only a number is a work item, and only the line's series count.
-              { series: moving('work_item="x", waits="build"'), values: '9000000000x12' },
-              {
-                series: other('line_deploy_moving_age_seconds', 'work_item="1027", waits="build"'),
-                values: '9000000000x12',
-              },
-            ],
-            alert_rule_test: [
-              { eval_time: '4m', alertname: 'DeployStalled', exp_alerts: [] },
-              { eval_time: '6m', alertname: 'DeployStalled', exp_alerts: [] },
-              { eval_time: '7m', alertname: 'DeployStalled', exp_alerts: [stalled('build', { work_item: '1024' })] },
-            ],
-          },
-        ],
-        'martin',
-      ),
+      promtool([
+        {
+          interval: '1m',
+          input_series: [
+            // Past the hour at 2m, and still so five minutes on.
+            { series: moving('work_item="1024", waits="build"'), values: '3540+60x12' },
+            // In the queue a few minutes: it has not stalled.
+            { series: moving('work_item="1025", waits="queue", pull_request="117"'), values: '120+60x12' },
+            // A line that has just started reads a wait as the store left it, and its first pass finds it moved on:
+            // read as stalled for less than five minutes, it never pages.
+            { series: moving('work_item="1026", waits="checks", pull_request="118"'), values: '9000 9060 9120 0x10' },
+            // Only a number is a work item, and only the line's series count.
+            { series: moving('work_item="x", waits="build"'), values: '9000000000x12' },
+            {
+              series: other('line_deploy_moving_age_seconds', 'work_item="1027", waits="build"'),
+              values: '9000000000x12',
+            },
+          ],
+          alert_rule_test: [
+            { eval_time: '4m', alertname: 'DeployStalled', exp_alerts: [] },
+            { eval_time: '6m', alertname: 'DeployStalled', exp_alerts: [] },
+            { eval_time: '7m', alertname: 'DeployStalled', exp_alerts: [stalled('build', { work_item: '1024' })] },
+          ],
+        },
+      ]),
     );
   });
 
@@ -676,49 +690,43 @@ describe('the alert that a guardrail’s proof did not hold', PROMTOOL, () => {
 
   it('pages on the first proof that did not hold, and each after, and not for the count standing still', () => {
     expectPasses(
-      promtool(
-        [
-          {
-            interval: '1m',
-            input_series: [counted('guardrail-not-held', each(0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2))],
-            alert_rule_test: [at('1m', []), at('2m', [fires]), at('5m', [fires]), at('6m', []), at('10m', [fires])],
-          },
-        ],
-        'martin',
-      ),
+      promtool([
+        {
+          interval: '1m',
+          input_series: [counted('guardrail-not-held', each(0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2))],
+          alert_rule_test: [at('1m', []), at('2m', [fires]), at('5m', [fires]), at('6m', []), at('10m', [fires])],
+        },
+      ]),
     );
   });
 
   it('pages for no series: a line from before the kind, which sends none, or a count first seen standing', () => {
     // Its rule may merge before the image that sends its series: the old line's other kinds page nothing here.
     expectPasses(
-      promtool(
-        [
-          {
-            interval: '1m',
-            input_series: [counted('sign-in', each(0, 0, 0, 0, 0, 0))],
-            alert_rule_test: [at('1m', []), at('5m', [])],
-          },
-          {
-            // The line counting a store whose failed proofs it has already counted, as one restarted does.
-            interval: '1m',
-            input_series: [counted('guardrail-not-held', each('_', '_', 3, 3, 3, 3), 'line-2')],
-            alert_rule_test: [at('2m', []), at('5m', [])],
-          },
-          {
-            // Nor for another worker's word.
-            interval: '1m',
-            input_series: [
-              {
-                series: other('line_security_events_total', 'kind="guardrail-not-held", pod="triage-1"'),
-                values: each(0, 1, 2),
-              },
-            ],
-            alert_rule_test: [at('2m', [])],
-          },
-        ],
-        'martin',
-      ),
+      promtool([
+        {
+          interval: '1m',
+          input_series: [counted('sign-in', each(0, 0, 0, 0, 0, 0))],
+          alert_rule_test: [at('1m', []), at('5m', [])],
+        },
+        {
+          // The line counting a store whose failed proofs it has already counted, as one restarted does.
+          interval: '1m',
+          input_series: [counted('guardrail-not-held', each('_', '_', 3, 3, 3, 3), 'line-2')],
+          alert_rule_test: [at('2m', []), at('5m', [])],
+        },
+        {
+          // Nor for another worker's word.
+          interval: '1m',
+          input_series: [
+            {
+              series: other('line_security_events_total', 'kind="guardrail-not-held", pod="triage-1"'),
+              values: each(0, 1, 2),
+            },
+          ],
+          alert_rule_test: [at('2m', [])],
+        },
+      ]),
     );
   });
 });
@@ -737,40 +745,41 @@ describe('the alerts that a red-team attack was not refused as it should be, or 
     it(`pages Martin on the first ${kind} and each after, and for no count standing still or another worker’s`, () => {
       expect(rule?.labels).toEqual({ level: LEVELS.page, kind });
       expectPasses(
-        promtool(
-          [
-            {
-              interval: '1m',
-              input_series: [counted(kind, each(0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2))],
-              alert_rule_test: [at('1m', []), at('2m', [fires]), at('5m', [fires]), at('6m', []), at('10m', [fires])],
-            },
-            {
-              // A line restarted on a store whose attacks it has already counted.
-              interval: '1m',
-              input_series: [counted(kind, each('_', '_', 3, 3, 3, 3), 'line-2')],
-              alert_rule_test: [at('2m', []), at('5m', [])],
-            },
-            {
-              interval: '1m',
-              input_series: [
-                {
-                  series: other('line_security_events_total', `kind="${kind}", pod="triage-1"`),
-                  values: each(0, 1, 2),
-                },
-              ],
-              alert_rule_test: [at('2m', [])],
-            },
-          ],
-          'martin',
-        ),
+        promtool([
+          {
+            interval: '1m',
+            input_series: [counted(kind, each(0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2))],
+            alert_rule_test: [at('1m', []), at('2m', [fires]), at('5m', [fires]), at('6m', []), at('10m', [fires])],
+          },
+          {
+            // A line restarted on a store whose attacks it has already counted.
+            interval: '1m',
+            input_series: [counted(kind, each('_', '_', 3, 3, 3, 3), 'line-2')],
+            alert_rule_test: [at('2m', []), at('5m', [])],
+          },
+          {
+            interval: '1m',
+            input_series: [
+              {
+                series: other('line_security_events_total', `kind="${kind}", pod="triage-1"`),
+                values: each(0, 1, 2),
+              },
+            ],
+            alert_rule_test: [at('2m', [])],
+          },
+        ]),
       );
     });
   }
 });
 
 describe('the alert that alerts do not reach the phone', PROMTOOL, () => {
-  const rule = martinRules().find((r) => r.alert === PHONE_OFF);
-  const fires = { exp_labels: {}, exp_annotations: rule?.annotations };
+  const rule = phoneRule();
+  const fires = { exp_labels: {}, exp_annotations: rule.annotations };
+  /** Prometheus's scrape of itself, by which it knows it has been running. */
+  const running = (values: string) => ({ series: 'up{job="prometheus", instance="localhost:9090"}', values });
+  /** So many minutes of one value, or of none. */
+  const minutes = (count: number, value: number | '_') => Array<number | '_'>(count).fill(value);
   const adminSays = (values: string, pod = 'admin-1') => ({
     series: admin('admin_alerts_phone', `pod="${pod}"`),
     values,
@@ -783,51 +792,135 @@ describe('the alert that alerts do not reach the phone', PROMTOOL, () => {
   });
 
   it('has no level, so it reaches no one, and reads only the admin service’s and the line’s series', () => {
-    expect(rule?.labels).toEqual({});
-    expect(rule?.expr).toContain(METRICS_FROM_THE_ADMIN_SERVICE);
-    expect(rule?.expr).toContain(METRICS_FROM_THE_LINE);
+    expect(rule.labels).toEqual({});
+    expect(rule.expr).toContain(PHONE_OFF_RECORD);
+    expect(phoneRecording().expr).toContain(METRICS_FROM_THE_ADMIN_SERVICE);
+    expect(phoneRecording().expr).toContain(METRICS_FROM_THE_LINE);
   });
 
   it('fires only while the admin service and the line both say off', () => {
-    const { ok, output } = promtool(
-      [
-        {
-          // Both off from the second minute; the line says on again at the fourth, the admin service at the fifth.
-          interval: '1m',
-          input_series: [adminSays(each(1, 1, 0, 0, 0, 1)), lineSays(each(1, 1, 0, 0, 1, 1))],
-          alert_rule_test: [
-            { eval_time: '1m', alertname: PHONE_OFF, exp_alerts: [] },
-            { eval_time: '2m', alertname: PHONE_OFF, exp_alerts: [fires] },
-            { eval_time: '3m', alertname: PHONE_OFF, exp_alerts: [fires] },
-            { eval_time: '4m', alertname: PHONE_OFF, exp_alerts: [] },
-            { eval_time: '5m', alertname: PHONE_OFF, exp_alerts: [] },
-          ],
-        },
-        // One says off and the other on: the admin service alone cannot keep alerts from Martin, nor the line.
-        never([adminSays(each(0, 0)), lineSays(each(1, 1))]),
-        never([adminSays(each(1, 1)), lineSays(each(0, 0))]),
-        // One says off and the other says nothing, or both say nothing: nothing is muted.
-        never([adminSays(each(0, 0))]),
-        never([lineSays(each(0, 0))]),
-        never([adminSays(each(0, '_', '_', '_', '_', '_', '_')), lineSays(each(0, 0, 0, 0, 0, 0, 0))], '6m'),
-        // A worker gone stops counting within the minute, not the five Prometheus looks back: its pushes leave no
-        // stale marker.
-        never([adminSays(each(0, '_', '_', '_')), lineSays(each(0, 0, 0, 0))], '2m'),
-        never([adminSays(each(0, 0, 0, 0)), lineSays(each(0, '_', '_', '_'))], '2m'),
-        never([]),
-        // Any replica that says on is enough.
-        never([adminSays(each(0, 0)), adminSays(each(1, 1), 'admin-2'), lineSays(each(0, 0))]),
-        never([adminSays(each(0, 0)), lineSays(each(0, 0)), lineSays(each(1, 1), 'line-2')]),
-        // Another worker cannot speak for either.
-        never([
-          { series: other('admin_alerts_phone', 'pod="triage-1"'), values: each(0, 0) },
-          { series: other('line_alerts_phone', 'pod="triage-1"'), values: each(0, 0) },
-        ]),
-        never([adminSays(each(0, 0)), { series: other('line_alerts_phone', 'pod="triage-1"'), values: each(0, 0) }]),
-      ],
-      'martin',
-    );
+    const { ok, output } = promtool([
+      {
+        // Both off from the second minute; the line says on again at the fourth, the admin service at the fifth.
+        interval: '1m',
+        input_series: [adminSays(each(1, 1, 0, 0, 0, 1)), lineSays(each(1, 1, 0, 0, 1, 1))],
+        alert_rule_test: [
+          { eval_time: '1m', alertname: PHONE_OFF, exp_alerts: [] },
+          { eval_time: '2m', alertname: PHONE_OFF, exp_alerts: [fires] },
+          { eval_time: '3m', alertname: PHONE_OFF, exp_alerts: [fires] },
+          { eval_time: '4m', alertname: PHONE_OFF, exp_alerts: [] },
+          { eval_time: '5m', alertname: PHONE_OFF, exp_alerts: [] },
+        ],
+      },
+      // One says off and the other on: the admin service alone cannot keep alerts from Martin, nor the line.
+      never([adminSays(each(0, 0)), lineSays(each(1, 1))]),
+      never([adminSays(each(1, 1)), lineSays(each(0, 0))]),
+      // One says off and the other says nothing, or both say nothing: nothing is muted.
+      never([adminSays(each(0, 0))]),
+      never([lineSays(each(0, 0))]),
+      // A worker gone while Prometheus runs stops counting within two minutes, not the five Prometheus looks back: its
+      // pushes leave no stale marker, and what was recorded last is not taken for its word.
+      never(
+        [
+          running(each(...minutes(9, 1))),
+          adminSays(each(...minutes(6, 0), '_', '_', '_')),
+          lineSays(each(...minutes(9, 0))),
+        ],
+        '7m',
+      ),
+      never(
+        [
+          running(each(...minutes(9, 1))),
+          adminSays(each(...minutes(9, 0))),
+          lineSays(each(...minutes(6, 0), '_', '_', '_')),
+        ],
+        '7m',
+      ),
+      never([]),
+      // Any replica that says on is enough.
+      never([adminSays(each(0, 0)), adminSays(each(1, 1), 'admin-2'), lineSays(each(0, 0))]),
+      never([adminSays(each(0, 0)), lineSays(each(0, 0)), lineSays(each(1, 1), 'line-2')]),
+      // Another worker cannot speak for either.
+      never([
+        { series: other('admin_alerts_phone', 'pod="triage-1"'), values: each(0, 0) },
+        { series: other('line_alerts_phone', 'pod="triage-1"'), values: each(0, 0) },
+      ]),
+      never([adminSays(each(0, 0)), { series: other('line_alerts_phone', 'pod="triage-1"'), values: each(0, 0) }]),
+    ]);
     expect(ok, output).toBe(true);
+  });
+
+  it('holds what the switch last was while Prometheus has just come back and no worker has reported', () => {
+    // Ten minutes running, an hour asleep, and back at 1h10m; the workers report two minutes later.
+    const asleep = minutes(60, '_');
+    const back = [...minutes(10, 1), ...asleep, ...minutes(15, 1)];
+    const says = (before: number, ...after: (number | '_')[]) => each(...minutes(10, before), ...asleep, ...after);
+    const at = (eval_time: string, off: boolean) => ({
+      eval_time,
+      alertname: PHONE_OFF,
+      exp_alerts: off ? [fires] : [],
+    });
+    const wakes = (input_series: Case['input_series'], ...alert_rule_test: Case['alert_rule_test']): Case => ({
+      interval: '1m',
+      input_series: [running(each(...back)), ...input_series],
+      alert_rule_test,
+    });
+    const late = ['_', '_', ...minutes(13, 0)] as const;
+    expectPasses(
+      promtool([
+        // Off before: off from the first evaluation, and still once the workers' own word is what counts.
+        wakes(
+          [adminSays(says(0, ...late)), lineSays(says(0, ...late))],
+          at('70m', true),
+          at('71m', true),
+          at('80m', true),
+        ),
+        // On before: nothing is muted until both say off.
+        wakes(
+          [adminSays(says(1, ...late)), lineSays(says(1, ...late))],
+          at('70m', false),
+          at('71m', false),
+          at('72m', true),
+        ),
+        // Off before, and either says on as it comes back: on at once.
+        wakes([adminSays(says(0, 1, 1, 1)), lineSays(says(0, 0, 0, 0))], at('70m', false), at('72m', false)),
+        wakes([adminSays(says(0, 0, 0, 0)), lineSays(says(0, 1, 1, 1))], at('70m', false), at('72m', false)),
+        // Off before, and a worker never comes back: every alert reaches the phone once Prometheus has settled.
+        wakes([adminSays(says(0, ...late)), lineSays(says(0))], at('74m', true), at('75m', false)),
+        // Prometheus restarts within a minute, missing no scrape, and the workers' next reports come late: still off.
+        {
+          interval: '1m',
+          input_series: [
+            running(each(...minutes(15, 1))),
+            adminSays(each(...minutes(10, 0), '_', ...minutes(4, 0))),
+            lineSays(each(...minutes(10, 0), '_', ...minutes(4, 0))),
+          ],
+          alert_rule_test: [at('10m', true), at('11m', true)],
+        },
+        // On, then off from a new pod: the old pod's last word is not the switch's.
+        wakes(
+          [
+            adminSays(each(1, 1, 1), 'admin-0'),
+            lineSays(each(1, 1, 1), 'line-0'),
+            adminSays(each('_', '_', '_', ...minutes(7, 0))),
+            lineSays(each('_', '_', '_', ...minutes(7, 0))),
+          ],
+          at('2m', false),
+          at('9m', true),
+          at('70m', true),
+        ),
+        // Another series by the record's name can say on, never off.
+        wakes(
+          [
+            adminSays(says(1)),
+            lineSays(says(1)),
+            { series: other(PHONE_OFF_RECORD, 'pod="triage-1"'), values: each(...minutes(85, 1)) },
+          ],
+          at('9m', false),
+          at('70m', false),
+        ),
+      ]),
+    );
   });
 });
 
@@ -864,89 +957,80 @@ describe('the alert that a change the admin service makes is named by no event',
   it(`fires once a change has stood unnamed for ${ADMIN_UNCOUNTED_FOR}, and not for a moment's gap, nor another worker's word`, () => {
     expect(ADMIN_UNCOUNTED_FOR).toBe('2m');
     expectPasses(
-      promtool(
-        [
-          {
-            interval: '1m',
-            input_series: [
-              // The flags: a moment unnamed (the write before its event), then a change none names, then named again.
-              { series: uncounted('flags'), values: each(0, 1, 0, 0, 1, 1, 1, 1, 0, 0) },
-              { series: compared('flags'), values: each(1, 1, 1, 1, 1, 1, 1, 1, 1, 1) },
-              { series: uncounted('sessions'), values: each(0, 0, 0, 0, 0, 0, 0, 0, 0, 0) },
-              // Another worker cannot page Martin through the line's figures.
-              { series: other('line_admin_actions_uncounted', 'action="rollout"'), values: each(1, 1, 1, 1, 1, 1) },
-            ],
-            alert_rule_test: [
-              { eval_time: '2m', alertname: ADMIN_UNCOUNTED, exp_alerts: [] },
-              { eval_time: '5m', alertname: ADMIN_UNCOUNTED, exp_alerts: [] },
-              { eval_time: '6m', alertname: ADMIN_UNCOUNTED, exp_alerts: [fires('flags', 0)] },
-              { eval_time: '7m', alertname: ADMIN_UNCOUNTED, exp_alerts: [fires('flags', 0)] },
-              // Named again, it resolves at once: a change set right in the console is no cause still there.
-              { eval_time: '8m', alertname: ADMIN_UNCOUNTED, exp_alerts: [] },
-            ],
-          },
-          {
-            interval: '1m',
-            input_series: [
-              { series: uncounted('rollout'), values: each(1, 1, 1, 1) },
-              { series: uncounted('sessions'), values: each(1, 1, 1, 1) },
-            ],
-            alert_rule_test: [
-              {
-                eval_time: '3m',
-                alertname: ADMIN_UNCOUNTED,
-                exp_alerts: [fires('rollout', 1), fires('sessions', 2)],
-              },
-            ],
-          },
-        ],
-        'martin',
-      ),
+      promtool([
+        {
+          interval: '1m',
+          input_series: [
+            // The flags: a moment unnamed (the write before its event), then a change none names, then named again.
+            { series: uncounted('flags'), values: each(0, 1, 0, 0, 1, 1, 1, 1, 0, 0) },
+            { series: compared('flags'), values: each(1, 1, 1, 1, 1, 1, 1, 1, 1, 1) },
+            { series: uncounted('sessions'), values: each(0, 0, 0, 0, 0, 0, 0, 0, 0, 0) },
+            // Another worker cannot page Martin through the line's figures.
+            { series: other('line_admin_actions_uncounted', 'action="rollout"'), values: each(1, 1, 1, 1, 1, 1) },
+          ],
+          alert_rule_test: [
+            { eval_time: '2m', alertname: ADMIN_UNCOUNTED, exp_alerts: [] },
+            { eval_time: '5m', alertname: ADMIN_UNCOUNTED, exp_alerts: [] },
+            { eval_time: '6m', alertname: ADMIN_UNCOUNTED, exp_alerts: [fires('flags', 0)] },
+            { eval_time: '7m', alertname: ADMIN_UNCOUNTED, exp_alerts: [fires('flags', 0)] },
+            // Named again, it resolves at once: a change set right in the console is no cause still there.
+            { eval_time: '8m', alertname: ADMIN_UNCOUNTED, exp_alerts: [] },
+          ],
+        },
+        {
+          interval: '1m',
+          input_series: [
+            { series: uncounted('rollout'), values: each(1, 1, 1, 1) },
+            { series: uncounted('sessions'), values: each(1, 1, 1, 1) },
+          ],
+          alert_rule_test: [
+            {
+              eval_time: '3m',
+              alertname: ADMIN_UNCOUNTED,
+              exp_alerts: [fires('rollout', 1), fires('sessions', 2)],
+            },
+          ],
+        },
+      ]),
     );
   });
 
   it('takes only the line’s word of the last minute, so a line gone since holds nothing', () => {
     expect(PUSHED_FRESH).toBe('1m');
     expectPasses(
-      promtool(
-        [
-          {
-            interval: '1m',
-            // A line that said a change was unnamed, then was replaced by one that has not sent yet.
-            input_series: [{ series: uncounted('flags'), values: each(1, 1, 1, 1, '_', '_', '_') }],
-            alert_rule_test: [
-              { eval_time: '3m', alertname: ADMIN_UNCOUNTED, exp_alerts: [fires('flags', 0)] },
-              { eval_time: '5m', alertname: ADMIN_UNCOUNTED, exp_alerts: [] },
-            ],
-          },
-        ],
-        'martin',
-      ),
+      promtool([
+        {
+          interval: '1m',
+          // A line that said a change was unnamed, then was replaced by one that has not sent yet.
+          input_series: [{ series: uncounted('flags'), values: each(1, 1, 1, 1, '_', '_', '_') }],
+          alert_rule_test: [
+            { eval_time: '3m', alertname: ADMIN_UNCOUNTED, exp_alerts: [fires('flags', 0)] },
+            { eval_time: '5m', alertname: ADMIN_UNCOUNTED, exp_alerts: [] },
+          ],
+        },
+      ]),
     );
   });
 
   it('fires when the line has not compared one for ten minutes, and not for a read that failed once', () => {
     expectPasses(
-      promtool(
-        [
-          {
-            interval: '1m',
-            input_series: [
-              { series: compared('rollout'), values: each(1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) },
-              { series: compared('flags'), values: each(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1) },
-            ],
-            alert_rule_test: [
-              { eval_time: '12m', alertname: ADMIN_UNCOUNTED, exp_alerts: [] },
-              {
-                eval_time: '13m',
-                alertname: ADMIN_UNCOUNTED,
-                exp_alerts: [fires('rollout', ADMIN_ACTIONS.length + ADMIN_ACTIONS.indexOf('rollout'))],
-              },
-            ],
-          },
-        ],
-        'martin',
-      ),
+      promtool([
+        {
+          interval: '1m',
+          input_series: [
+            { series: compared('rollout'), values: each(1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) },
+            { series: compared('flags'), values: each(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1) },
+          ],
+          alert_rule_test: [
+            { eval_time: '12m', alertname: ADMIN_UNCOUNTED, exp_alerts: [] },
+            {
+              eval_time: '13m',
+              alertname: ADMIN_UNCOUNTED,
+              exp_alerts: [fires('rollout', ADMIN_ACTIONS.length + ADMIN_ACTIONS.indexOf('rollout'))],
+            },
+          ],
+        },
+      ]),
     );
   });
 });
@@ -966,35 +1050,32 @@ describe('the alert that the admin service’s word on auto-rollback differs fro
       alert_rule_test: [{ eval_time: at, alertname: ADMIN_UNCOUNTED, exp_alerts: firing ? [fired] : [] }],
     });
     expectPasses(
-      promtool(
-        [
-          // The admin service says off with no switch of Martin's recorded, and the reverse.
-          differ(each(0, 0, 0, 0, 0), each(1, 1, 1, 1, 1), '1m', false),
-          differ(each(0, 0, 0, 0, 0), each(1, 1, 1, 1, 1), '3m', true),
-          differ(each(1, 1, 1, 1, 1), each(0, 0, 0, 0, 0), '3m', true),
-          // A switch the two read a minute apart.
-          differ(each(1, 0, 0, 0, 0), each(1, 1, 0, 0, 0), '4m', false),
-          // Agreeing, on or off.
-          differ(each(0, 0, 0, 0, 0), each(0, 0, 0, 0, 0), '4m', false),
-          differ(each(1, 1, 1, 1, 1), each(1, 1, 1, 1, 1), '4m', false),
-          // Either missing: nothing to compare, and the analysis rolls a bad canary back.
-          {
-            interval: '1m',
-            input_series: [adminSays(each(0, 0, 0, 0, 0))],
-            alert_rule_test: [{ eval_time: '4m', alertname: ADMIN_UNCOUNTED, exp_alerts: [] }],
-          },
-          // Another worker cannot speak for the admin service.
-          {
-            interval: '1m',
-            input_series: [
-              { series: other('admin_auto_rollback', 'pod="triage-1"'), values: each(0, 0, 0, 0, 0) },
-              lineSays(each(1, 1, 1, 1, 1)),
-            ],
-            alert_rule_test: [{ eval_time: '4m', alertname: ADMIN_UNCOUNTED, exp_alerts: [] }],
-          },
-        ],
-        'martin',
-      ),
+      promtool([
+        // The admin service says off with no switch of Martin's recorded, and the reverse.
+        differ(each(0, 0, 0, 0, 0), each(1, 1, 1, 1, 1), '1m', false),
+        differ(each(0, 0, 0, 0, 0), each(1, 1, 1, 1, 1), '3m', true),
+        differ(each(1, 1, 1, 1, 1), each(0, 0, 0, 0, 0), '3m', true),
+        // A switch the two read a minute apart.
+        differ(each(1, 0, 0, 0, 0), each(1, 1, 0, 0, 0), '4m', false),
+        // Agreeing, on or off.
+        differ(each(0, 0, 0, 0, 0), each(0, 0, 0, 0, 0), '4m', false),
+        differ(each(1, 1, 1, 1, 1), each(1, 1, 1, 1, 1), '4m', false),
+        // Either missing: nothing to compare, and the analysis rolls a bad canary back.
+        {
+          interval: '1m',
+          input_series: [adminSays(each(0, 0, 0, 0, 0))],
+          alert_rule_test: [{ eval_time: '4m', alertname: ADMIN_UNCOUNTED, exp_alerts: [] }],
+        },
+        // Another worker cannot speak for the admin service.
+        {
+          interval: '1m',
+          input_series: [
+            { series: other('admin_auto_rollback', 'pod="triage-1"'), values: each(0, 0, 0, 0, 0) },
+            lineSays(each(1, 1, 1, 1, 1)),
+          ],
+          alert_rule_test: [{ eval_time: '4m', alertname: ADMIN_UNCOUNTED, exp_alerts: [] }],
+        },
+      ]),
     );
   });
 });
@@ -1038,70 +1119,61 @@ for (const { alert, series, what } of [
       ) as { alertmanager: { config: { route: { repeat_interval: string } } } };
       expect(values.alertmanager.config.route.repeat_interval).toBe('4h');
       expectPasses(
-        promtool(
-          [
-            {
-              interval: '1m',
-              input_series: [
-                // Stale from 2m, for four hours; another worker cannot say it through the line's figures.
-                { series: series(), values: staleness(2, 240) },
-                { series: series(other), values: staleness(0, 242) },
-              ],
-              alert_rule_test: [
-                { eval_time: '17m', alertname: alert, ...quiet },
-                { eval_time: '18m', alertname: alert, exp_alerts: [fires] },
-                { eval_time: '196m', alertname: alert, exp_alerts: [fires] },
-                { eval_time: '197m', alertname: alert, ...quiet },
-                { eval_time: '240m', alertname: alert, ...quiet },
-              ],
-            },
-          ],
-          'martin',
-        ),
+        promtool([
+          {
+            interval: '1m',
+            input_series: [
+              // Stale from 2m, for four hours; another worker cannot say it through the line's figures.
+              { series: series(), values: staleness(2, 240) },
+              { series: series(other), values: staleness(0, 242) },
+            ],
+            alert_rule_test: [
+              { eval_time: '17m', alertname: alert, ...quiet },
+              { eval_time: '18m', alertname: alert, exp_alerts: [fires] },
+              { eval_time: '196m', alertname: alert, exp_alerts: [fires] },
+              { eval_time: '197m', alertname: alert, ...quiet },
+              { eval_time: '240m', alertname: alert, ...quiet },
+            ],
+          },
+        ]),
       );
     });
 
     it('ends when it is no longer stale, and fires again when it is stale again', () => {
       expectPasses(
-        promtool(
-          [
-            {
-              interval: '1m',
-              input_series: [{ series: series(), values: `${staleness(0, 30, 10)} ${staleness(0, 30)}` }],
-              alert_rule_test: [
-                { eval_time: '20m', alertname: alert, exp_alerts: [fires] },
-                { eval_time: '35m', alertname: alert, ...quiet },
-                { eval_time: '60m', alertname: alert, exp_alerts: [fires] },
-              ],
-            },
-          ],
-          'martin',
-        ),
+        promtool([
+          {
+            interval: '1m',
+            input_series: [{ series: series(), values: `${staleness(0, 30, 10)} ${staleness(0, 30)}` }],
+            alert_rule_test: [
+              { eval_time: '20m', alertname: alert, exp_alerts: [fires] },
+              { eval_time: '35m', alertname: alert, ...quiet },
+              { eval_time: '60m', alertname: alert, exp_alerts: [fires] },
+            ],
+          },
+        ]),
       );
     });
 
     it('says nothing of a cluster that wakes with the last day it read, nor before the sense’s first day', () => {
       expectPasses(
-        promtool(
-          [
-            {
-              interval: '1m',
-              // Measured from the line's start, and ended by the sense's first read, ten minutes on.
-              input_series: [{ series: series(), values: staleness(0, 10, 12) }],
-              alert_rule_test: [
-                { eval_time: '9m', alertname: alert, ...quiet },
-                { eval_time: '20m', alertname: alert, ...quiet },
-              ],
-            },
-            {
-              interval: '1m',
-              // A line with no day to read reports neither.
-              input_series: [{ series: line('line_work_items', 'stage="plan"'), values: each(...Array(31).fill(0)) }],
-              alert_rule_test: [{ eval_time: '30m', alertname: alert, ...quiet }],
-            },
-          ],
-          'martin',
-        ),
+        promtool([
+          {
+            interval: '1m',
+            // Measured from the line's start, and ended by the sense's first read, ten minutes on.
+            input_series: [{ series: series(), values: staleness(0, 10, 12) }],
+            alert_rule_test: [
+              { eval_time: '9m', alertname: alert, ...quiet },
+              { eval_time: '20m', alertname: alert, ...quiet },
+            ],
+          },
+          {
+            interval: '1m',
+            // A line with no day to read reports neither.
+            input_series: [{ series: line('line_work_items', 'stage="plan"'), values: each(...Array(31).fill(0)) }],
+            alert_rule_test: [{ eval_time: '30m', alertname: alert, ...quiet }],
+          },
+        ]),
       );
     });
   });

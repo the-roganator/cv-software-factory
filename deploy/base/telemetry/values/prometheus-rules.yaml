@@ -31,7 +31,7 @@ serverFiles:
       - name: martin
         rules:
           - record: alerts:phone_off
-            expr: '((max(last_over_time(admin_alerts_phone{k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="admin"}[1m])) == 0 and on () max(last_over_time(line_alerts_phone{k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="line"}[1m])) == 0) + 1) or on () (min(last_over_time(alerts:phone_off[30d])) unless on () (max(count_over_time(up{job="prometheus"}[5m])) >= 5) unless on () (max(last_over_time(admin_alerts_phone{k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="admin"}[1m])) == 1) unless on () (max(last_over_time(line_alerts_phone{k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="line"}[1m])) == 1)) or on () vector(0)'
+            expr: '((max(last_over_time(admin_alerts_phone{k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="admin"}[2m])) == 0 and on () max(last_over_time(line_alerts_phone{k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="line"}[2m])) == 0) + 1) or on () (min(last_over_time(alerts:phone_off[30d])) unless on () (max(count_over_time(up{job="prometheus"}[6m])) >= 6) unless on () (max(last_over_time(admin_alerts_phone{k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="admin"}[2m])) == 1) unless on () (max(last_over_time(line_alerts_phone{k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="line"}[2m])) == 1)) or on () vector(0)'
           - alert: PhoneOff
             expr: "min(alerts:phone_off) == 1"
             for: 0s

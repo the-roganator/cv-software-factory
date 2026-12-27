@@ -818,7 +818,7 @@ describe('the alert that alerts do not reach the phone', PROMTOOL, () => {
       // One says off and the other says nothing, or both say nothing: nothing is muted.
       never([adminSays(each(0, 0))]),
       never([lineSays(each(0, 0))]),
-      // A worker gone while Prometheus runs stops counting within the minute, not the five Prometheus looks back: its
+      // A worker gone while Prometheus runs stops counting within two minutes, not the five Prometheus looks back: its
       // pushes leave no stale marker, and what was recorded last is not taken for its word.
       never(
         [
@@ -886,7 +886,17 @@ describe('the alert that alerts do not reach the phone', PROMTOOL, () => {
         wakes([adminSays(says(0, 1, 1, 1)), lineSays(says(0, 0, 0, 0))], at('70m', false), at('72m', false)),
         wakes([adminSays(says(0, 0, 0, 0)), lineSays(says(0, 1, 1, 1))], at('70m', false), at('72m', false)),
         // Off before, and a worker never comes back: every alert reaches the phone once Prometheus has settled.
-        wakes([adminSays(says(0, ...late)), lineSays(says(0))], at('72m', true), at('74m', false)),
+        wakes([adminSays(says(0, ...late)), lineSays(says(0))], at('74m', true), at('75m', false)),
+        // Prometheus restarts within a minute, missing no scrape, and the workers' next reports come late: still off.
+        {
+          interval: '1m',
+          input_series: [
+            running(each(...minutes(15, 1))),
+            adminSays(each(...minutes(10, 0), '_', ...minutes(4, 0))),
+            lineSays(each(...minutes(10, 0), '_', ...minutes(4, 0))),
+          ],
+          alert_rule_test: [at('10m', true), at('11m', true)],
+        },
         // On, then off from a new pod: the old pod's last word is not the switch's.
         wakes(
           [

@@ -321,8 +321,8 @@ export const PHONE_KINDS = ['phone-off', 'phone-on'] as const satisfies readonly
 /**
  * How long a pushed series' last sample is believed. The workers send their metrics over OTLP, which leaves Prometheus
  * no staleness marker, so a worker that has gone would be read for the five minutes Prometheus looks back. They send
- * every 15 seconds, so a minute always holds a live worker's latest. `phoneRecording` and `AdminActionUncounted` read their
- * workers' word through it.
+ * every 15 seconds, so a minute always holds a live worker's latest. `AdminActionUncounted` reads the
+ * line's word through it.
  */
 export const PUSHED_FRESH = '1m';
 
@@ -664,20 +664,25 @@ export const PHONE_OFF = 'PhoneOff';
  */
 export const PHONE_OFF_RECORD = 'alerts:phone_off';
 /**
- * Prometheus has been running for five minutes, by its own scrapes of itself, one a minute, with none missed. Until
- * then it has just started, or the machine under it has just woken, and a worker it has no sample from is not a worker
+ * Prometheus has been running for five minutes, by its own scrapes of itself, one a minute, with none missed: six, as
+ * they span five. Until then it has just started, or the machine under it has just woken, and a worker it has no sample from is not a worker
  * gone. One missed is a gap already: any fewer asked for would take a minute's sleep for the workers' silence.
  */
-const SETTLED = 'max(count_over_time(up{job="prometheus"}[5m])) >= 5';
+const SETTLED = 'max(count_over_time(up{job="prometheus"}[6m])) >= 6';
+/**
+ * How long a worker's last word on the phone is believed. Longer than `PUSHED_FRESH`: Prometheus can restart within a
+ * minute, missing no scrape of its own, and a worker's next report still come more than a minute after its last.
+ */
+const PHONE_FRESH = '2m';
 /** How far back the switch is remembered over a gap: longer than Prometheus keeps its samples, so all it has. */
 const REMEMBERED = '30d';
 
 /**
  * Whether the phone is off (`PHONE_OFF_RECORD`): 1 while the admin service and the line both say so, each from a sample
- * in the last minute; what was recorded last, while Prometheus has not `SETTLED` and neither says on; and otherwise 0.
+ * in the last two minutes; what was recorded last, while Prometheus has not `SETTLED` and neither says on; and otherwise 0.
  */
 export function phoneRecording(): Recording {
-  const says = (series: string, value: 0 | 1) => `max(last_over_time(${series}[${PUSHED_FRESH}])) == ${value}`;
+  const says = (series: string, value: 0 | 1) => `max(last_over_time(${series}[${PHONE_FRESH}])) == ${value}`;
   return {
     record: PHONE_OFF_RECORD,
     // Both at 0 is a 0, and one more is the 1 recorded.

@@ -45,4 +45,4 @@ index ad6e0841..49380e4a 100644
 +url_api = "https://api.github.com/repos/k3d-io/k3d/releases/assets/229450076"
  
  [[tools.kubectl]]
- version = "1.37.3"
+ version = "1.37.4"

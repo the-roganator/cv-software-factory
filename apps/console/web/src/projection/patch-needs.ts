@@ -138,23 +138,23 @@ const MARK = /^[0-9a-f]{12}$/;
 
 /**
  * The last of some days, oldest first, with each lockfile's move a pull request names by its mark named as the latest
- * day that listed that mark has it, its package too. A visitor's days have no mark: theirs takes the name its file's
- * moves have, as each is joined to all of them. One no day lists stays as it is, and carries no move.
+ * day that listed that mark has it, its package too. A visitor's days have no mark: theirs takes the one name every
+ * lockfile's move has. Where they have two, or no day lists it, it stays as it is, and carries no move.
  */
 export function namedDay(days: readonly Day[]): Day {
   const day = days.at(-1) as Day;
   const repositories = day.repositories.map((r) => {
     if (!r.pulls.some((pull) => pull.moves.some((m) => MARK.test(m.name)))) return r;
-    const listed = new Map<string | undefined, Pull['moves'][number]>();
+    const [listed, unmarked] = [new Map<string, Pull['moves'][number]>(), new Set<string>()];
     for (const { name, lockfile, package: pkg } of days.flatMap(
       (each) => each.repositories.find((was) => was.repository === r.repository)?.moves ?? [],
     )) {
-      if (!lockfile) continue;
-      if (!pkg) listed.set(undefined, { name, lockfile });
-      else if (pkg.mark) listed.set(pkg.mark, { name, lockfile, package: pkg.name });
+      if (lockfile && !pkg) unmarked.add(name);
+      if (lockfile && pkg?.mark) listed.set(pkg.mark, { name, lockfile, package: pkg.name });
     }
+    const [only, another] = unmarked;
     const named = (m: Pull['moves'][number]) =>
-      MARK.test(m.name) ? (listed.get(m.name) ?? listed.get(undefined) ?? m) : m;
+      MARK.test(m.name) ? (listed.get(m.name) ?? (only && !another ? { name: only, lockfile: true } : m)) : m;
     return { ...r, pulls: r.pulls.map((pull) => ({ ...pull, moves: pull.moves.map(named) })) };
   });
   return { ...day, repositories };

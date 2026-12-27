@@ -501,6 +501,17 @@ describe('a settled lockfile pull request the worker names by marks alone, as it
     expect(view.done.map((row) => [row.name, row.state.kind])).toEqual([[undefined, 'merged']]);
   });
 
+  it('joins a visitor’s to no row where the lockfile’s moves have two names, as its mark is of either', () => {
+    const image = 'a package in `deploy/k3d/images.yaml` and `pnpm-lock.yaml`';
+    const day = oneMove({}, [settled('merged')], { moves: [a, { ...b, name: image }] });
+    expect(names(read(dayView(day, END)).moving)).toEqual(['@example/b']);
+    const visitors = publicView('patching.read', { ...last(), payload: day }).payload as Day;
+    const view = read(dayView(visitors, END));
+    expect(view.moving).toHaveLength(2);
+    expect(view.done.map((row) => [row.name, row.state.kind])).toEqual([[undefined, 'merged']]);
+    expect(JSON.stringify(view)).not.toContain('@example');
+  });
+
   it('is joined to no move of a day stored before its moves had marks', () => {
     const moves = [lockfile('@example/a'), lockfile('@example/b')];
     const closed = oneMove({}, [settled('closed', { closedByPerson: true })], { moves });

@@ -2,8 +2,9 @@
 
 The patching tests of [`TESTS.md`](../TESTS.md), run in minutes on the Mac, against a simulated GitHub, simulated
 registries and a simulated runner, by the real code: the real workflows' steps, the real scan, pin step, review gate and
-GitHub worker. It is the filter a change to patching passes before the harness; the harness, on the real GitHub, the real
-registries and the scratch cluster, stays the proof.
+GitHub worker. With the rules (`history.test.ts`, `pin-history.test.ts`) it proves a change to patching; the harness, on
+the real GitHub, the real registries and the scratch cluster, is run once for a body of work (`../SKILL.md`, "Which
+proof, when").
 
 Both are judged by one core (`../core/`): the tests' catalogue, what a run observes of a test (`Seen`), and the verdict
 read from it. Each test says where it is proven (`proof`): in both; by the harness alone, and why the simulation cannot;

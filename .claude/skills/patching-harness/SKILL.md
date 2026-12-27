@@ -1,15 +1,21 @@
 ---
 name: patching-harness
-description: Prove patching end to end on two scratch copies of the repositories and a scratch cluster of their own — make or check the copies, build a baseline from a real commit, reset, run one test, a batch or the whole pass, read a verdict, take a newer main. Use before any patching change opens a pull request, and when reading or re-running a test of TESTS.md.
+description: Prove a change to patching by its rules and its simulation, and a finished body of work once by the harness, on two scratch copies of the repositories and a scratch cluster of their own — make or check the copies, build a baseline from a real commit, reset, run one test, a batch or the whole pass, read a verdict, take a newer main. Use for any change to patching, to pick its proof (never the harness for a small change), and when reading or re-running a test of TESTS.md.
 ---
 
 # The patching harness
 
-Patching is proven on the real thing, not on its own tests: a real scan, real pull requests, the real gate and merge queue, a real deploy and the next scan. That happens on two public scratch copies, `the-roganator/cv-software-factory-scratch` and `the-roganator/cv-worlds-worst-website-scratch`, and a k3d cluster of their own, `software-factory-scratch`, which the copies' `main` deploys. [`TESTS.md`](TESTS.md) is what must pass: it is Martin's, and changes only with him. A change to patching passes the simulation first ([`sim/`](sim/README.md)), then the tests it touches here, then the whole pass, before its pull request opens.
+The harness runs patching on the real thing: a real scan, real pull requests, the real gate and merge queue, a real deploy and the next scan. That happens on two public scratch copies, `the-roganator/cv-software-factory-scratch` and `the-roganator/cv-worlds-worst-website-scratch`, and a k3d cluster of their own, `software-factory-scratch`, which the copies' `main` deploys. [`TESTS.md`](TESTS.md) is what must pass: it is Martin's, and changes only with him.
 
-Each test says where it is proven (`proof`, in `core/catalogue.ts` and `core/scripted.ts`): in both, the simulation a filter before the harness, which is the proof; by the harness alone, where only the real GitHub or cluster shows it (N7, N10, W5); or by the simulation alone, where what the test stands on cannot be made to happen on demand (32, 39, N8b, N8c). `catalogue.test.ts` holds that list to TESTS.md.
+Each test says where it is proven (`proof`, in `core/catalogue.ts` and `core/scripted.ts`): in both, where a pass's verdict is the harness's; by the harness alone, where only the real GitHub or cluster shows it (N7, N10, W5); or by the simulation alone, where what the test stands on cannot be made to happen on demand (32, 39, N8b, N8c). `catalogue.test.ts` holds that list to TESTS.md.
 
 The scan makes every move, in both repositories, and the App opens it; the gate passes it as `move`, and the GitHub worker queues and merges it. The worker also queues each copy's local deploy pull request once the gate passed its head as `exact-pin`: the factory's at every level, the app's when every commit it deploys is a merged App move (`movesOnlyWait`, `apps/factory/src/github/deploy-queue.ts`). The line takes no move: a run keeps it running with new work off, as a stopped line queues no move.
+
+## Which proof, when
+
+- **Any change to patching: the rules and the simulation.** The rules hold what patching must do over any history, in `make check`: `apps/factory/test/vulnerabilities/history.test.ts` the scan's, `apps/factory/test/github/pin-history.test.ts` the GitHub worker's. `HISTORIES=20000 pnpm exec vitest run --project database <file>` tries that many of each, on another seed. [The simulation](sim/README.md) runs the tests in minutes: `make sim TESTS="1 7a"`, with those the table in "A fix during a pass" names for the files changed.
+- **A body of work, finished: the harness, once,** before its pull request opens, after `make check` and the whole of `make sim`. Never for a small change: a pass takes hours.
+- **A fault the harness finds** is first a gap in the rules or the simulation: make one of them fail on it, mend the fault, then run again only the tests the mend touches. Only what neither can show (GitHub, a registry or a cluster behaving in a way not known) is mended from the harness alone, and the simulation then learns it.
 
 ## Never
 
@@ -27,11 +33,11 @@ A pass's timings are part of its verdict: keep the Mac quiet while one runs.
 1. Nobody else is on it, and the runners are free.
 2. `./copies.sh status`, root's line, and the state folder: `batch.env` (a `STAGED_EXTRA` left there goes into the next baseline) and `staged/` (so does a local patch). `./copies.sh applies` says in seconds whether a baseline would build, every revert and set-up patch, each test's own folder and a local one among them, and names each that does not apply; with a local patch it tries each own folder on the committed set-ups and beside the local patches, and says which tree failed. `runs/` has every earlier run, newest last by name, and `node harness.ts summary <pass>` its verdicts.
 3. `baseline.env` names the `main` to test. Where a change to patching has merged since `FACTORY_FROM`, or `main` has moved a pin a test stands on, take the newer `main` first (below).
-4. A baseline (its four steps, and root on the `pinned:` commit), then the listing, then the tests: the whole pass, or the rows of "A fix during a pass" for a change.
+4. A baseline (its four steps, and root on the `pinned:` commit), then the listing, then the tests: the whole pass, or the rows of "A fix during a pass" for a fix.
 5. Wait in the background, never past 50 minutes at a time, so each turn lands within the prompt cache's hour, and at each look hold the log's last time against the clock: a log that has stood still past its run's limits is stuck, not slow.
 6. When no run follows: `node harness.ts batch none` and `./copies.sh worker 0`, so the scratch worker opens nothing.
 
-Something a run trips on is mended in these files, in the same pull request as the change being proven: a script in `bin/`, a patch in `staged/`, a line under Traps. Every wait a script makes has a limit, and says what it waited for when it runs out.
+Something a run trips on is mended in these files, in the same pull request as the work being proven: a script in `bin/`, a patch in `staged/`, a line under Traps. Every wait a script makes has a limit, and says what it waited for when it runs out.
 
 ## What is where
 
@@ -153,7 +159,7 @@ Believe a verdict only once GitHub and the cluster say the same. A run checks wh
 
 ## Taking a newer main
 
-A change to patching is proven on a baseline from the `main` before it, with its diff as a local patch in the state folder's `staged/factory/` (`{ echo "# Being tried: …"; git diff --binary <main> <branch>; }`: without `--binary` a changed binary file leaves a patch `git apply` refuses). Once it has merged, the next run takes the merged `main` and deletes those patches, in a pull request of its own (`test(patching): the harness's baseline starts from both merged mains`).
+A pass runs on a baseline from the `main` the work starts from, with the work's diff as a local patch in the state folder's `staged/factory/` (`{ echo "# Being tried: …"; git diff --binary <main> <branch>; }`: without `--binary` a changed binary file leaves a patch `git apply` refuses). Once it has merged, the next run takes the merged `main` and deletes those patches, in a pull request of its own (`test(patching): the harness's baseline starts from both merged mains`).
 
 1. Set `FACTORY_FROM` and `APP_FROM` in `baseline.env` to the new commits; `./copies.sh applies` names every revert and staged patch that does not apply. Work the reverts out in a throwaway clone: `git revert --no-edit` of each, newest first, every merge `main` made since of a pin a test stands on (`git log --format='%h %s' <old>..<new> --grep='chore(pin)'`), then the old list. A lockfile revert that conflicts wants the later commit that rewrote its lines reverted before it, and so does a revert that deletes a file a later commit changed. Each new revert gets its line in `baseline.env`'s comment (the pin, what it goes back to, the test, the pull request); a revert `main` undid itself goes; a patch that no longer applies is written again. Done when `applies` ends `== applies: …`.
 2. Check each test still starts from a vulnerable pin (`catalogue.ts` names each test's pins).
@@ -165,6 +171,8 @@ A change to patching is proven on a baseline from the `main` before it, with its
 ## A fix during a pass
 
 A fix to a script in `bin/` needs no baseline: run the step again. A fix to a patch in `staged/`, or to the product, needs new images: a baseline (about 20 minutes), then only the tests the fix touches. The others keep their verdicts from the baseline before, and the summary says so of each.
+
+The table names the tests of any change for `make sim TESTS="…"` too: a batch as its tests ("The whole pass"), D as 26.
 
 | A fix in | Runs again |
 |---|---|

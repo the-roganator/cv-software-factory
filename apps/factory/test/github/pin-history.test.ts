@@ -85,6 +85,8 @@ class World {
   #run = 1000;
   /** The heads the worker may not know: there when it started again, or written as a request failed, and not known since. */
   readonly #forgotten = new Set<string>();
+  /** The pull requests the last pass left as they stand (`#left`). */
+  standing: readonly number[] = [];
   #pulls!: PullStates;
   #worker!: Awaited<ReturnType<typeof worker>>;
 
@@ -247,6 +249,7 @@ class World {
     w.failing.after = undefined;
     for (const { id, head } of w.taken.slice(before)) this.#queued(Number(id.replace('PR_', '')), head);
     for (const pull of this.repo.pulls) if (!this.#opened.has(pull.number)) this.#new(pull);
+    this.standing = this.open.filter((pull) => this.#left(pull)).map(({ number }) => number);
     for (const pull of this.open) {
       // Left as it is: a target he put back is made again from a pin older than any it was put back to, as the mark of
       // a move (`madeMark`, pin-words.ts) names what it is from too.
@@ -255,7 +258,7 @@ class World {
       );
       if (again.length) this.#breaks('reverted', `#${pull.number} makes ${again.map(told)} again`);
       if (clean && this.repo.queued(pull.number)) this.#still(pull);
-      else if (clean && !this.hold(pull) && !this.left(pull))
+      else if (clean && !this.hold(pull) && !this.standing.includes(pull.number))
         this.#breaks(
           'says',
           `#${pull.number}, ${this.moved(this.headOf(pull)).map(told)}, is not queued and nothing says why`,
@@ -292,15 +295,20 @@ class World {
    * no reason shown, until a scan makes its moves. That is usually a day and nothing wrong merges,
    * so the mend, to know the head by its description's marks, is not worth its code.
    */
-  left(pull: FakePull): boolean {
+  #left(pull: FakePull): boolean {
     return !this.hold(pull) && this.#forgotten.has(this.headOf(pull)) && this.#unknowable(pull);
   }
 
-  /** Whether an event is the merge queue's, for a pull request that is out of it only by what is left as it is. */
-  misses(event: string): boolean {
+  /**
+   * Whether an event is the merge queue's, for a pull request that stands by what is left as it is and is in the queue
+   * here or in another world, not in both: this worker did not queue it, or did not write a head that failed again.
+   */
+  misses(event: string, other: World): boolean {
     const [verb = '', what = ''] = event.split(' ');
     const pull = ['merges', 'removes', 'dequeues'].includes(verb) ? this.#at(what) : undefined;
-    return pull !== undefined && !this.repo.queued(pull.number) && this.left(pull);
+    if (!pull || !this.standing.includes(pull.number)) return false;
+    const there = other.#at(what);
+    return Boolean(this.repo.queued(pull.number)) !== Boolean(there && other.repo.queued(there.number));
   }
 
   /** Holds a pull request that stays queued to the day a whole pass has read, where that pass could write its moves. */
@@ -419,11 +427,6 @@ class World {
     return both && (hold === 'dequeued' || hold === 'changes-requested') ? 'dequeued, and changes requested' : hold;
   }
 
-  /** The pull requests that stand by what is left as it is. */
-  get standing(): number[] {
-    return this.open.filter((pull) => this.left(pull)).map(({ number }) => number);
-  }
-
   /**
    * Where it ends, but for commits' names: main, each open pull request as it stands, and each issue. Of those `left`,
    * not whether they are queued, nor why not; of those that ever were (`once`), not the comments, as one that was due
@@ -515,8 +518,8 @@ const histories = (...more: fc.Arbitrary<string>[]): fc.Arbitrary<History> => {
 
 /**
  * What breaks where a history with restarts ends unlike the same one with none, after four more passes: enough for a
- * head's three runs. The two play side by side. What the merge queue does to a pull request that only the worker never
- * restarted has there, by what is left as it is, happens in neither, so the rest of the history is still compared.
+ * head's three runs. The two play side by side. What the merge queue does to a pull request that only one of them has
+ * there, by what is left as it is, happens in neither, so the rest of the history is still compared.
  */
 async function unlike({ places, events }: History): Promise<string[]> {
   const [restarted, never] = [new World(places), new World(places)];
@@ -526,7 +529,7 @@ async function unlike({ places, events }: History): Promise<string[]> {
     await Promise.all(both.map((world) => world.start()));
     for (const event of [...events, 'pass', 'pass', 'pass', 'pass']) {
       if (event === 'restart') await restarted.start();
-      else if (!restarted.misses(event)) await Promise.all(both.map((world) => world.play(event)));
+      else if (!restarted.misses(event, never)) await Promise.all(both.map((world) => world.play(event)));
       for (const number of restarted.standing) once.add(number);
     }
     const [ends, expected] = both.map((world) => world.ends(restarted.standing, once));
@@ -651,7 +654,7 @@ describe('faults the rules found', () => {
     ]);
   });
 
-  // `World.left` says why each is left, and until when.
+  // `World.#left` says why each is left, and until when.
   it.each([
     ['the scan made nothing', 'stops; pass; scan unmade; restart; starts; pass', undefined],
     [

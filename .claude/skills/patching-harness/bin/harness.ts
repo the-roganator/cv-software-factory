@@ -1814,6 +1814,10 @@ async function run(state: State) {
   // After every other test is read for the last time, so nothing here changes what they are judged on.
   if (!has('--once')) {
     revertNow(state, repo, tests);
+    await watch.mergedMajors(state, tests, async (of, run) => {
+      const file = movesFile(of, run);
+      return file && { moves: file.moves, waiting: file[WAITING_KEY] };
+    });
     majorNow(state, repo, tests);
     await majorsNow(state, tests);
   }

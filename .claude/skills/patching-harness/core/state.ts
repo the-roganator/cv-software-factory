@@ -29,6 +29,9 @@ export const fileOf = (scan: Scan): { id: number } & MovesFile => ({
   ...(scan.moves ? { moves: scan.moves } : {}),
   ...(scan.waiting === undefined ? {} : { [WAITING_KEY]: scan.waiting }),
 });
+/** The scans a move within its major is followed by, oldest first, as far as each was read. */
+export const scansAfter = (state: State, seen: Seen | undefined) =>
+  [seen?.majorScan, state.scan2, state.scan3].filter((scan): scan is Scan => Boolean(scan?.moves)).map(fileOf);
 export interface Move {
   name: string;
   lane: string;
@@ -108,6 +111,11 @@ export interface Seen {
    * `holdDecided`): a newer pull request for the major is decided afresh.
    */
   major?: Pull | undefined;
+  /**
+   * For a test with `thenMajor` whose major merged before the confirming scan: the scan of `main`, after its own merge,
+   * that listed the major the App then opened `major` for. The confirming scan can no longer list it.
+   */
+  majorScan?: Scan | undefined;
   /**
    * For a test with `deployHeld` (W6): the newest of the App's deploy pull requests for a build of its move's merge, as
    * the last look read it.

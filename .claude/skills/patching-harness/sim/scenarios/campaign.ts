@@ -388,6 +388,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   // Test 27, after every other test is read for the last time, so nothing it does changes what they are judged on.
   await revertNow(simulation, joined, repo, state, tests, say);
   // Test 2's major, where the confirming scan does not list it yet: one more scan, which reads the state that one left.
+  await watch.mergedMajors(state, tests, (of, id) => scanOf(simulation, joined, of, id));
   const major = majorToFollow(state, tests);
   if (major) {
     const before = new Set(joined.runsOf(repo, 'vulnerabilities.yml').map((r) => r.id));

@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { markOf } from '../bin/decide.ts';
 import { TESTS } from './catalogue.ts';
-import type { State } from './state.ts';
+import type { Pull, State } from './state.ts';
 import { verdict } from './verdict.ts';
 
 const run = (id: string): State =>
@@ -101,6 +101,39 @@ describe('the verdict on recorded runs', () => {
     expect(line(run('20261222T0936Z-factory'), '2')).toBe(
       '2 PASS #1496 merged 0:35, deployed 0:36, cleared, its major, which clears a Critical, listed after as a move of its own (scan 51035666207), nobody touched it',
     );
+  });
+
+  describe('a major that merged before the confirming scan (2)', () => {
+    /** The run of 22 December 2026, had #1504 merged before a confirming scan, the scan that listed it read apart. */
+    const early = (change: { [K in keyof Pull]?: Pull[K] | undefined } = {}, critical = 1) => {
+      const state = run('20261222T0936Z-factory');
+      const seen = state.seen['2'];
+      const [own, major] = seen?.pulls ?? [];
+      const listed = state.scan2;
+      if (!seen || !own || !major || !listed?.moves?.[0]?.clears) throw new Error('no 2');
+      listed.moves[0].clears.CRITICAL = critical;
+      seen.pulls = [own];
+      seen.major = { ...major, ...change } as Pull;
+      seen.majorScan = listed;
+      state.scan2 = { ...listed, id: 9, moves: [] };
+      delete state.scan3;
+      return state;
+    };
+
+    it('passes one a scan listed after the move within, clearing a Critical, that merged by itself', () => {
+      expect(line(early(), '2')).toBe(
+        '2 PASS #1496 merged 0:35, deployed 0:36, cleared, its major, which clears a Critical, listed after as a move of its own (scan 51035666207), the major, which clears a Critical, merged by itself in #1504 (rule 9), nobody touched it',
+      );
+    });
+
+    it('fails one no scan listed, one that clears no Critical, and one that did not merge by itself', () => {
+      const unlisted = early();
+      delete unlisted.seen['2']?.majorScan;
+      expect(line(unlisted, '2')).toContain('scan 9 lists no major of prometheus from 29.49.0');
+      expect(line(early({}, 0), '2')).toContain('#1504 merged, and must not');
+      expect(line(early({ touched: ['the-roganator approved'] }), '2')).toContain('#1504 touched');
+      expect(line(early({ queuedBy: 'the-roganator' }), '2')).toContain('#1504 queued by the-roganator');
+    });
   });
 
   it('holds a move to the target its test names, and fails one to another release (39)', () => {

@@ -100,9 +100,9 @@ export function sightings(last: readonly StateSeen[], now: number) {
   return {
     day,
     /**
-     * The digests a tag serves today and served before, each dated by its own first sight, newest first, down to the
-     * first that has waited or what the pin holds (on its own tag; one with no digest holds what the tag serves): a tag
-     * pushed again within the wait has an earlier digest that has waited.
+     * The digest a tag serves and those first seen before it, by first sight, newest first, down to the first that has
+     * waited or what the pin holds (on its own tag; one with no digest holds what the tag serves): a tag pushed again
+     * within the wait has an earlier one that has waited, and one pointed back at a digest withdrew those seen since.
      */
     digests(tag: string, serves: string, pinned?: readonly string[]) {
       const held = pinned ? (pinned.length ? pinned : [serves]) : [];
@@ -116,7 +116,7 @@ export function sightings(last: readonly StateSeen[], now: number) {
         .map((what) => what.slice(tag.length + 1))
         .sort((a, b) => first(b) - first(a) || Number(held.includes(b)) - Number(held.includes(a)));
       const out: { digest: string; day: number }[] = [];
-      for (const digest of newest) {
+      for (const digest of newest.filter((each) => first(each) <= first(serves))) {
         if (held.includes(digest)) break;
         const when = day(`${tag}@${digest}`);
         out.push({ digest, day: when });

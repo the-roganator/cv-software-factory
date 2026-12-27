@@ -190,4 +190,22 @@ describe('the scan’s first sights', () => {
       expect(offered).toEqual([['new'], ['new']]);
     }
   });
+
+  it('offers nothing of a digest its publisher withdrew, by pointing the tag back at the one before', () => {
+    const tag = 'example:1.0';
+    /** The digests a pin behind them all is offered on each day, the tag serving each in turn. */
+    const offered = (...serves: string[]) => {
+      let last: ReturnType<ReturnType<typeof sightings>['kept']> = [];
+      return serves.map((each, day) => {
+        const book = sightings(last, NOW + day * DAY);
+        const digests = book.digests(tag, each, ['old']).map((one) => one.digest);
+        last = book.kept(false);
+        return digests.join(' ');
+      });
+    };
+    expect(offered('a', 'b', 'a')).toEqual(['a', 'b a', 'a']);
+    // Nor once the tag has gone on to another; and one it is pointed at again waits from that day.
+    expect(offered('a', 'b', 'a', 'c')).toEqual(['a', 'b a', 'a', 'c a']);
+    expect(offered('a', ...Array(6).fill('b'), 'a', 'b').slice(-2)).toEqual(['a', 'b a']);
+  });
 });

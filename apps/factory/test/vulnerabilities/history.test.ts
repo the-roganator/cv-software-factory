@@ -49,34 +49,52 @@ interface Today {
   down: Down;
 }
 
-/**
- * The releases newer than what a name pins, oldest first: later on its line, or its own tag pushed since. None is
- * expected of a tag pointed back at an earlier digest: the scan orders its digests by first sight, not by push.
- */
-function newer({ world, pins, now }: Today, name: string): Release[] {
-  const all = out(world, name, now);
-  const pin = pins[name] as Release;
-  if (pin.digest && new Set(all.map((each) => each.digest)).size < all.length) return [];
-  return all
-    .filter((each) => (compareVersions(each.version, pin.version) || each.at - pin.at) > 0)
-    .sort((a, b) => compareVersions(a.version, b.version) || a.at - b.at);
+/** A release a pin could move to, and the day its wait counts from. */
+interface Dated {
+  release: Release;
+  day: number;
 }
 
-/** The day the wait counts from: a registry's own, or for an image the first scan that saw it, none where none did. */
-function dated({ world, down }: Today, release: Release) {
-  if (!release.digest) return release.at;
-  let day = Math.max(0, Math.ceil((release.at - START) / DAY));
-  while (down[release.name]?.includes(day)) day++;
-  const seen = START + day * DAY;
-  const serves = out(world, release.name, seen).findLast((each) => each.version === release.version);
-  return serves === release ? seen : Number.POSITIVE_INFINITY;
+/**
+ * The digests a tag has stood at, oldest first, as the daily scans saw them: each dated by the first scan that saw it.
+ * A tag pointed back at one withdraws every digest it served since. But the scan forgets a digest the pin does not hold
+ * once a later one has waited, so one the tag is pointed back at after that is new to it, and withdraws nothing.
+ */
+function stood({ world, pins, now, down }: Today, name: string, version: string) {
+  const pin = pins[name] as Release;
+  let seen = pin.version === version ? [{ release: pin, day: 0, last: 0 }] : [];
+  for (let day = 0; START + day * DAY <= now; day++) {
+    const last = START + day * DAY;
+    const release = out(world, name, last).findLast((each) => each.version === version);
+    if (!release || down[name]?.includes(day)) continue;
+    const at = seen.findIndex((each) => each.release.digest === release.digest);
+    seen = at < 0 ? [...seen, { release, day: last, last }] : seen.slice(0, at + 1);
+    (seen.at(-1) as { last: number }).last = last;
+    const waited = seen.findLastIndex((each) => each.day + WAIT <= last);
+    seen = seen.filter((each, index) => index >= waited || each.release.digest === pin.digest);
+  }
+  return seen;
+}
+
+/** The releases newer than what a name pins, oldest first: later on its line, or what its own tag has served since. */
+function newer(today: Today, name: string): Dated[] {
+  const all = out(today.world, name, today.now);
+  const pin = today.pins[name] as Release;
+  const later = (each: Release) => compareVersions(each.version, pin.version);
+  if (!pin.digest) return all.filter((each) => later(each) > 0).map((release) => ({ release, day: release.at }));
+  const pushed = all.findLast((each) => each.version === pin.version && each.digest === pin.digest)?.at ?? 0;
+  return [...new Set(all.map((each) => each.version))]
+    .sort(compareVersions)
+    .flatMap((version) => stood(today, name, version))
+    .filter(({ release, last }) => later(release) > 0 || (later(release) === 0 && last > pushed))
+    .filter(({ release }) => release.digest !== pin.digest);
 }
 
 /** The release a pin should be at: the newest of its own major that has waited, or, with none newer there, of the next. */
 function due(today: Today, name: string) {
   const all = newer(today, name);
-  const own = all.filter((each) => majorOf(each.version) === majorOf((today.pins[name] as Release).version));
-  return (own.length ? own : all).findLast((each) => dated(today, each) + WAIT <= today.now);
+  const own = all.filter(({ release }) => majorOf(release.version) === majorOf((today.pins[name] as Release).version));
+  return (own.length ? own : all).findLast((each) => each.day + WAIT <= today.now)?.release;
 }
 
 /** How many known advisories a release has at each severity, worst first: the lesser text is the better release. */
@@ -103,12 +121,16 @@ const rules: Record<string, (today: Today) => string[]> = {
       return to.at + WAIT > now ? `moves to ${told(to)}` : [];
     }),
 
-  /** No image moves to an older digest, unless its publisher pointed the tag back at it. */
-  older: ({ world, pins, now, scan }) =>
-    scan.moves.flatMap((move) => {
+  /** No image moves to an older digest, unless its publisher pointed the tag back at it, nor to a withdrawn one. */
+  older: (today) =>
+    today.scan.moves.flatMap((move) => {
+      const { world, pins, now } = today;
       const pin = pins[move.name] as Release;
       const to = releaseOf(world, move.name, move.to);
-      if (!to?.digest || compareVersions(to.version, pin.version) > 0) return [];
+      if (!to?.digest) return [];
+      const stands = stood(today, move.name, to.version).some((each) => each.release.digest === to.digest);
+      if (!stands) return `moves to ${told(to)}, which its publisher withdrew`;
+      if (compareVersions(to.version, pin.version) > 0) return [];
       const served = out(world, move.name, now);
       const first = served.find((each) => each.version === pin.version && each.digest === pin.digest) as Release;
       const last = served.findLast((each) => each.version === to.version && each.digest === to.digest) as Release;
@@ -131,10 +153,10 @@ const rules: Record<string, (today: Today) => string[]> = {
   accounted: (today) =>
     today.scan.judged.flatMap(({ finding, name }) => {
       const all = newer(today, name);
-      const newest = all.at(-1);
+      const newest = all.at(-1)?.release;
       const index = advisoryOf(finding);
       if (!newest || !clears(today, newest, index)) return [];
-      const young = all.filter((each) => dated(today, each) + WAIT > today.now).length;
+      const young = all.filter((each) => each.day + WAIT > today.now).length;
       if (newest.digest ? young > 3 : !reaches(today.world, today.pins[name] as Release, newest, index)) return [];
       const named = [...today.scan.moves, ...today.scan.waits].some((each) => each.name === name);
       return named ? [] : `${finding.advisory} of ${name}, which ${told(newest)} clears, is in no move and no wait`;

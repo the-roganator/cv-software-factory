@@ -9,8 +9,10 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { listenLocal } from '@software-factory/testing';
 import { describe, expect, it } from 'vitest';
 import { attempt } from '../src/agent.ts';
 import { namedPnpm, prepare, SEED_MESSAGE, samePnpmMajor } from '../src/prepare.ts';
@@ -220,5 +222,25 @@ describe('the fence check', () => {
     // Nothing listens on this port (fetch refuses some low ports outright, so it is not one of those).
     expect(await attempt('http://127.0.0.1:49151')).toBe('blocked');
     expect(await attempt('http://no-such-host.invalid')).toBe('unclear');
+  });
+
+  it('opens a connection for each attempt, as a policy lets one made before it go on', async () => {
+    let connections = 0;
+    const server = createServer((_, response) => response.end('here'));
+    server.on('connection', () => {
+      connections += 1;
+    });
+    const { url } = await listenLocal(server);
+    try {
+      for (let made = 1; made <= 3; made += 1) {
+        expect(await attempt(url)).toBe('reached');
+        // Room for a connection kept open to be free to use again.
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(connections).toBe(made);
+      }
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 });

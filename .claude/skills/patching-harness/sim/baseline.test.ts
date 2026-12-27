@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { lackedBy, restagedSetUps } from './baseline.ts';
+import { lackedBy, localSetUps, restagedSetUps } from './baseline.ts';
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -68,6 +68,26 @@ describe('the shared set-ups put back on top of the code under test', () => {
     writeFileSync(patch, set?.diff ?? '');
     const applied = git('apply', '--check', patch);
     expect(applied.status, applied.stderr).toBe(0);
+  });
+});
+
+describe('the local patches a built baseline has', () => {
+  it('are taken out where they write a file the code changes, their tests left, and the tracked set-ups are not', () => {
+    const { tree, git } = fixture();
+    const commit = (subject: string) => {
+      git('add', '--all');
+      git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', subject);
+    };
+    commit('feat: main');
+    writeFileSync(join(tree, 'config.yml'), 'updates:\n  - tried\n');
+    writeFileSync(join(tree, 'scripts/config.test.ts'), "expect(updates).toEqual(['tried']);\n");
+    commit('chore(scratch): staged, 90-being-tried');
+    writeFileSync(join(tree, 'config.yml'), 'updates:\n  - tried\n  - postgres\n');
+    commit('chore(scratch): staged, 95-dependabot-keeps-postgres');
+    const taken = (file: string) => localSetUps(tree, 'HEAD', new Set([file]));
+    expect(taken('config.yml').map((set) => set.name)).toEqual(['90-being-tried']);
+    expect(taken('config.yml')[0]?.diff).not.toContain('config.test.ts');
+    expect(taken('other')).toEqual([]);
   });
 });
 

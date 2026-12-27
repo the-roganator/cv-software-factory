@@ -73,6 +73,8 @@ it; `node mutants.ts [--jobs <n>] [<mutant>...]` runs each on top of the code un
 this checkout's diff against the `main` it starts from (tracked files as they stand, the harness's own folder left out,
 as the copies never run it), renames it as `copies.sh` renames a baseline (`bin/rename.pl`, then `bin/cluster.pl`; the
 lockfile as it is), and commits it on the factory's built baseline, dated as the baseline is, so one diff is one commit.
+A baseline built with the change as its local patch, as a pass's is, has that patch taken out first (`localSetUps`), so
+the code judged is the checkout's as it stands, whatever the baseline was built with.
 That checkout, its dependencies installed from pnpm's store alone, is kept in the state folder's `sim/product/`, and is
 both what the fake GitHub's factory repository is made from and what the simulation's own process loads (the GitHub
 worker, the line), so the workflows, the worker and the catalogue all name the copies and the scratch App. A diff that

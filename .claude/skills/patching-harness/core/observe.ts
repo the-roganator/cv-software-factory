@@ -11,6 +11,8 @@ import {
   clearsAs,
   type DuplicateFacts,
   issueOfMove,
+  majorNext,
+  majorNextFault,
   moveFits,
   pinBranch,
   pinsFault,
@@ -24,7 +26,17 @@ import {
 } from '../bin/decide.ts';
 import { APP_ACTOR, APP_BOT, REVIEW_APP, type Test } from './catalogue.ts';
 import { HELD_TOUCH } from './deploy-held.ts';
-import { type Cluster, lockfileMove, MARK, type Pull, type Seen, type State, type Timeline } from './state.ts';
+import {
+  type Cluster,
+  fileOf,
+  lockfileMove,
+  MARK,
+  type Pull,
+  type Scan,
+  type Seen,
+  type State,
+  type Timeline,
+} from './state.ts';
 import { appLockfile } from './verdict.ts';
 
 /**
@@ -64,11 +76,19 @@ export interface Observer {
    * only the pull requests that changed since the last; a `final` one reads everything again.
    */
   observe(state: State, tests: Test[], final?: boolean): Promise<void>;
+  /**
+   * For each test with `thenMajor` whose major the confirming scan does not list because it merged before that scan:
+   * the major's pull request and the scan that listed it (`Seen.major`, `Seen.majorScan`), its moves read by `moves`.
+   */
+  mergedMajors(state: State, tests: Test[], moves: (repo: string, run: number) => Promise<ScanMoves>): Promise<void>;
   /** A pull request as GitHub has it now, from the list's entry for it. */
   readPull(repo: string, listed: any): Promise<Pull>;
   /** Whether the last look's cheap probe failed, so every open pull request was read in full. */
   readonly probeFailed: boolean;
 }
+
+/** What a finished scan's `moves.json` lists and says waits; undefined where it left none. */
+type ScanMoves = { moves?: Scan['moves'] | undefined; waiting?: unknown } | undefined;
 
 /**
  * The moves a pin pull request carries: the names its description marks (made.ts's `namedMark`, after the scan's run;
@@ -690,8 +710,69 @@ export function observer(reader: Reader): Observer {
     }
   }
 
+  async function mergedMajors(
+    state: State,
+    tests: Test[],
+    moves: (repo: string, run: number) => Promise<ScanMoves>,
+  ): Promise<void> {
+    const confirming = state.scan2;
+    if (!confirming?.moves) return;
+    for (const test of tests.filter((t) => t.thenMajor)) {
+      const seen = state.seen[test.id];
+      const first = seen?.moves[0];
+      const own = seen?.pulls.length === 1 ? seen.pulls[0] : undefined;
+      if (!seen || !first || !own?.mergedAt || !own.mergeCommit) continue;
+      if (!majorNextFault(first, [fileOf(confirming)])) continue;
+      const since = own.mergedAt;
+      // Merged before the confirming scan was made, so that scan is of a `main` the major is already on.
+      const major = (
+        await reader.firstPage<any[]>(test.repo, 'pulls?state=all&sort=created&direction=desc&per_page=100')
+      )
+        .filter(
+          (p) =>
+            p.user.login === APP_BOT &&
+            pinBranch(p.head?.ref) &&
+            p.created_at >= since &&
+            p.merged_at &&
+            p.merged_at <= confirming.createdAt &&
+            pinMoves(p).includes(first.name),
+        )
+        .sort((a, b) => a.number - b.number)[0];
+      if (!major) continue;
+      const runs: any[] =
+        (await reader.firstPage<any>(test.repo, 'actions/workflows/vulnerabilities.yml/runs?branch=main&per_page=100'))
+          .workflow_runs ?? [];
+      // The newest that lists it, of those made between the two: the App opens a pull request on a scan's word alone.
+      for (const run of runs
+        .filter(
+          (r) =>
+            r.event !== 'pull_request' &&
+            r.status === 'completed' &&
+            r.created_at >= since &&
+            r.created_at <= major.created_at,
+        )
+        .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))) {
+        if (!(await reader.past(test.repo, own.mergeCommit, run.head_sha))) continue;
+        const read = await moves(test.repo, run.id);
+        if (!read?.moves) continue;
+        const scan: Scan = {
+          id: run.id,
+          createdAt: run.created_at,
+          conclusion: run.conclusion,
+          moves: read.moves,
+          waiting: read.waiting,
+        };
+        if (!majorNext(first, [fileOf(scan)])?.listed) continue;
+        seen.major = await readPull(test.repo, major);
+        seen.majorScan = scan;
+        break;
+      }
+    }
+  }
+
   return {
     observe,
+    mergedMajors,
     readPull,
     get probeFailed() {
       return probeFailed;

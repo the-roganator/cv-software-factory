@@ -32,7 +32,7 @@ import { type Target, targetText } from '../../src/vulnerabilities/fixes.ts';
 import { severityOf } from '../../src/vulnerabilities/kinds/answers.ts';
 import { dockerfileOf, runtimeStage, UNBUILT_DAYS } from '../../src/vulnerabilities/kinds/image.ts';
 import { k3sLine, k3sReleaseOf } from '../../src/vulnerabilities/kinds/k3s.ts';
-import { miseRange, miseTools, toolOf } from '../../src/vulnerabilities/kinds/tool.ts';
+import { miseTools, toolOf } from '../../src/vulnerabilities/kinds/tool.ts';
 import { fewer, type Worth } from '../../src/vulnerabilities/kinds/worth.ts';
 import { type Judged, moves, movesFile, publicWaiting, waiting } from '../../src/vulnerabilities/moves.ts';
 import { movesOf, type ScanRun, sealedDay } from '../../src/vulnerabilities/read-moves.ts';
@@ -2420,6 +2420,28 @@ describe('what fixes it', () => {
     expect(releasedAt({ published_at: null, assets: release.assets })).toBeUndefined();
   });
 
+  it('reads a tool’s own releases where its repository tags several modules’', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tool-releases-'));
+    const lock = '[[tools.kustomize]]\nversion = "5.8.2"\nbackend = "aqua:kubernetes-sigs/kustomize"\n';
+    writeFileSync(join(dir, 'mise.lock'), lock);
+    const published_at = '2026-10-08T00:00:00Z';
+    const tags = ['kyaml/v0.21.3', 'kustomize/v5.8.3', 'cmd/config/v0.21.3', 'api/v5.9.0'];
+    const drafts = [
+      { tag_name: 'kustomize/v5.9.0', published_at, draft: true },
+      { tag_name: 'kustomize/v5.9.1', published_at, prerelease: true },
+    ];
+    vi.stubGlobal('fetch', async () =>
+      Response.json([...tags.map((tag_name) => ({ tag_name, published_at })), ...drafts]),
+    );
+    try {
+      const sources = realSources({ cache: join(dir, 'cache') } as never, dir, 'trivy', dir, undefined);
+      expect(await sources.toolReleases('kustomize')).toEqual([{ version: '5.8.3', published: published_at }]);
+    } finally {
+      vi.unstubAllGlobals();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('waits a tool’s release seven days, whatever it clears, and takes the newest that old', async () => {
     const OURS = `ghcr.io/the-roganator/cv-software-factory/factory-runner@sha256:${'1'.repeat(64)}`;
     const ours: ReadTarget = {
@@ -2609,21 +2631,6 @@ describe('what fixes it, kept and checked', () => {
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ name: 'node', to: { kind: 'image', tag: '24.23.0-trixie-slim' } });
     expect(list[0]?.clears.HIGH).toBe(2);
-  });
-
-  it('takes a tool’s release within mise.toml’s range for it', () => {
-    const toml = [
-      '[settings]',
-      'lockfile = true',
-      '',
-      '[tools]',
-      'node = "24.22.2"',
-      'kubectl = "1.37"',
-      'pnpm = "12"',
-    ].join('\n');
-    expect(miseRange(toml, 'kubectl')).toBe('1.37');
-    expect(miseRange(toml, 'pnpm')).toBe('12');
-    expect(miseRange(toml, 'yq')).toBeUndefined();
   });
 });
 

@@ -74,8 +74,8 @@ export interface GitHubEvent {
 /**
  * Whether a commit's message keeps a push's workflows from starting, as GitHub reads it of a push's head commit
  * ("Skipping workflow runs"): any of its five words. The runner starts no `push` workflow for it, and the build of our
- * images, `build.yml`'s, makes none: `copies.sh revert-move` writes `[skip ci]`, so the merge it puts back is scanned only
- * when the harness asks.
+ * images, `build.yml`'s, makes none: the revert of a merged move (`acts.ts`'s `revertOnMain`) says `[skip ci]`, so it
+ * is scanned only when the campaign asks.
  */
 export const skipsWorkflows = (message: string): boolean =>
   /\[(skip ci|ci skip|no ci|skip actions|actions skip)\]/i.test(message);
@@ -129,8 +129,11 @@ export interface RunnerGitHub {
   uploadArtifact(runId: number, name: string, files: ArtifactFile[]): void;
   /** An artifact of a run, by name; undefined when the run kept none of that name. */
   artifact(repo: string, runId: number, name: string): ArtifactFile[] | undefined;
-  /** As `github/codeql-action/upload-sarif` sends a SARIF file: an analysis, and the alerts it opens and fixes. */
-  uploadSarif(repo: string, upload: { commitSha: string; ref: string; sarif: unknown; category?: string }): void;
+  /**
+   * As `github/codeql-action/upload-sarif` sends a SARIF file: an analysis for each run, and the alerts they open and
+   * fix. Gives the upload's id, which its analyses are listed by.
+   */
+  uploadSarif(repo: string, upload: { commitSha: string; ref: string; sarif: unknown; category?: string }): string;
   /** A check run on a commit, posted as the App named (`github-actions` for a job's own). */
   setCheck(
     repo: string,

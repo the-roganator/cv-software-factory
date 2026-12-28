@@ -12,11 +12,11 @@
  *   the App, its committer `web-flow`, its signature verified;
  * - it changes the files the watch would write and nothing else, each modified, none added, removed or renamed;
  * - each of those files is, at the head, exactly the text the watch would write, in the mode it has at `main`'s head;
- * - each is the same, text and mode, at the commit's parent as at `main`'s head.
+ * - each is the same, text and mode, at the commit's parent as where the watch worked it out: `main`'s head, or for the
+ *   pin watch the parent itself.
  *
- * The last three make the head's change onto `main`, file for file, the commit the watch would write on `main`'s head,
- * which is what the review gate, merging the head onto main's tip, judges. Anything else, or a head that cannot be
- * read so, is not the watch's, and the watch writes its own.
+ * The last three make the head the commit the watch would write there; the review gate judges it on `main`. Anything
+ * else, or a head that cannot be read so, is not the watch's, and the queue leaves it.
  */
 import { z } from 'zod';
 import { APP_LOGIN } from './actions.ts';
@@ -51,8 +51,8 @@ export interface WholeFile {
 }
 
 /**
- * Whether `at` is exactly the commit that writes `writes` on `base` (`main`'s head), as above. A head GitHub does not
- * know, or a tree it cuts short, is not.
+ * Whether `at` is exactly the commit that writes `writes`, as above: `base` is `main`'s head, and `on` the commit they
+ * were worked out on. A head GitHub does not know, or a tree it cuts short, is not.
  */
 export async function isOwnCommit(
   github: Pick<GitHub, 'poll'>,
@@ -61,6 +61,7 @@ export async function isOwnCommit(
   base: string,
   at: string,
   writes: readonly WholeFile[],
+  on = base,
 ): Promise<boolean> {
   if (!writes.length) return false;
   let compared: Compared;
@@ -96,7 +97,7 @@ export async function isOwnCommit(
       const [there, before, main] = await Promise.all([
         source.file(repo, at, write.path),
         source.file(repo, parent, write.path),
-        source.file(repo, base, write.path),
+        source.file(repo, on, write.path),
       ]);
       if (!there || !before || !main) return false;
       if (before.text !== main.text || before.mode !== main.mode || there.mode !== main.mode) return false;

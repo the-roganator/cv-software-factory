@@ -2,15 +2,17 @@
  * Test 39, a tool's Critical that releases of two ages fix, in the simulation alone (no script of the harness's stages
  * a tool's releases of the day). The runner image carries the pnpm mise.lock pins, 12.26.0, under `/opt/pnpm`, and in
  * it confbox 0.3.2, on which the world stages a Critical. pnpm's releases after the pin are its recorded ones at their
- * recorded days, each with a download for the scan to read: 12.27.0 and 12.28.0 still carry confbox 0.3.2, and every
- * release from 12.29.0, ten days old at the recording, carries 0.3.3, as do 12.30.0 and 12.30.1, under three days.
+ * recorded days, each with a download for the scan to read: those up to 12.30.0 still carry confbox 0.3.2, and two
+ * carry 0.3.3: 12.30.1, ten days old at the recording, and 12.31.0, under three. The days are the recording's, so a
+ * world recorded on another day may need other releases named, here and as the catalogue's target: `staged` says so.
  *
- * The scan must list pnpm's move to 12.29.0, the newest fix that has also waited a routine update's seven days, and
- * not to 12.30.1, the newest that has waited a Critical's one; the gate must pass it as `move`, and it merges, nobody
- * touching it. A tool's pin runs nowhere in the cluster, so merged is the end. Judged by the core, as the harness would.
+ * The scan must list pnpm's move to 12.30.1, the fix that has waited its seven days, and not to 12.31.0, the newer one
+ * that has not; the gate must pass it as `move`, and it merges, nobody touching it. A tool's pin runs nowhere in the cluster, so merged is the end. Judged by the core, as the harness would.
  */
 
+import { waitDays } from '../../../../../policy/vulnerabilities.ts';
 import { advisoryOn, toolReleasesAged } from '../world/scenario.ts';
+import { compareSemver } from '../world/versions.ts';
 import type { World } from '../world/world.ts';
 import { factoryScenario } from './scenario.ts';
 
@@ -19,8 +21,8 @@ const DAY = 86_400_000;
 /** The download whose contents the recording holds for the pin, which every staged release's starts from. */
 const PINNED = 'https://github.com/pnpm/pnpm/releases/download/v12.26.0/pnpm-linux-x64.tar.gz';
 /** The releases after the pin, in mise.toml's range, and the first that fixes the staged finding. */
-const AFTER = ['12.27.0', '12.28.0', '12.29.0', '12.30.0', '12.30.1'];
-const FIXED_FROM = '12.29.0';
+const AFTER = ['12.27.0', '12.28.0', '12.29.0', '12.30.0', '12.30.1', '12.31.0'];
+const FIXED_FROM = '12.30.1';
 
 /** The staged Critical, and pnpm's releases after the pin with their downloads, each fixing it or not. */
 function staged(world: World) {
@@ -36,16 +38,17 @@ function staged(world: World) {
     if (!release?.published_at) throw new Error(`the recording has no release v${version} of ${PNPM}`);
     return Date.parse(release.published_at);
   };
-  const order = (version: string) => Number(version.split('.')[1]);
-  toolReleasesAged(
-    world,
-    PNPM,
-    AFTER.map((version) => ({
-      version,
-      days: (world.clock.now() - published(version)) / DAY,
-      contents: order(version) >= order(FIXED_FROM) ? fixed : pinned,
-    })),
-  );
+  const releases = AFTER.map((version) => ({
+    version,
+    days: (world.clock.now() - published(version)) / DAY,
+    contents: compareSemver(version, FIXED_FROM) >= 0 ? fixed : pinned,
+  }));
+  const fixes = releases.filter((each) => each.contents === fixed);
+  if (!fixes.every((each) => (each.version === FIXED_FROM) === each.days >= waitDays))
+    throw new Error(
+      `test 39 wants one fix that has waited ${waitDays} days and a newer one that has not, and in this recording they are ${fixes.map((each) => `${each.version}, ${each.days.toFixed(1)} days`).join('; ')}: name others of ${PNPM}'s here, and as 39's target in the catalogue`,
+    );
+  toolReleasesAged(world, PNPM, releases);
 }
 
 factoryScenario('passes test 39: a tool’s Critical moves to its fix that has waited seven days', ['39'], {

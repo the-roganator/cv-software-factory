@@ -79,7 +79,7 @@ const LOOK_MS = 2 * MINUTE;
 const CONTENT_SEEN_DAYS_AGO = 14;
 
 export interface CampaignOptions {
-  /** The tests, by id: each a factory test the simulation proves (`proof: 'both'`). */
+  /** The tests, by id: each a factory test the simulation proves. */
   only: string[];
   /** The run's store, `createDatabase`'s. */
   store: Database;
@@ -96,8 +96,7 @@ export interface CampaignOptions {
   /** The run's folder, its bare repositories and every job's files, kept after it; a temporary one, removed, by default. */
   root?: string;
   /**
-   * The level Lights-out and the run's flag `--lights-out`, as `confirm.sh`'s batch C sets `level.sh lights-out` and
-   * runs `campaign --lights-out`: the majors are then to merge. Guarded otherwise.
+   * The level Lights-out and the run's flag `--lights-out` (batch C): the majors are then to merge. Guarded otherwise.
    */
   lightsOut?: boolean;
   /**
@@ -122,8 +121,8 @@ export interface CampaignOptions {
     say: (line: string) => void;
   }) => Promise<void>;
   /**
-   * young.ts's set-up the baseline carries (its `young.json`), for a test that stands on it (37, 38): the pre-flight
-   * reads it as the harness's does (decide.ts's `youngStands`), and the entry its pull request must take out with it.
+   * young.ts's set-up the baseline carries, for a test that stands on it (37, 38): the pre-flight
+   * reads it (decide.ts's `youngStands`), and the entry its pull request must take out with it.
    */
   young?: YoungSetUp;
   /**
@@ -169,7 +168,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   const baseline = options.baseline ?? simBaseline();
   const worldDir = options.world ?? worldFor(baseline);
   const opened = options.start ?? World.recordedAt(worldDir);
-  // The pre-flight of a test that stands on young.ts's set-up, as the harness's: staged at its rating, inside its
+  // The pre-flight of a test that stands on young.ts's set-up: staged at its rating, inside its
   // time, built into the baseline; the lockfile's entry its pull request must take out is the day's.
   const young: NonNullable<State['young']> = {};
   const named = options.only.map((id) => {
@@ -265,7 +264,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   profileTo(join(RUNS, state.id));
 
   // The switches of the title check that fails on purpose (W1a, W1b), set as Martin before the reset, as confirm.sh
-  // sets what `harness.ts variables` prints, once the copy's title check is seen to read each.
+  // sets W2's (`harness.ts variables`), once the copy's title check is seen to read each.
   await setVariables(simulation, repo, tests, say);
 
   // The pull requests of Dependabot's the run's tests are judged on or beside, wanted open before the reset's push, as
@@ -388,6 +387,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   // Test 27, after every other test is read for the last time, so nothing it does changes what they are judged on.
   await revertNow(simulation, joined, repo, state, tests, say);
   // Test 2's major, where the confirming scan does not list it yet: one more scan, which reads the state that one left.
+  await watch.mergedMajors(state, tests, (of, id) => scanOf(simulation, joined, of, id));
   const major = majorToFollow(state, tests);
   if (major) {
     const before = new Set(joined.runsOf(repo, 'vulnerabilities.yml').map((r) => r.id));

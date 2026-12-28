@@ -1,12 +1,10 @@
 /**
- * The tests the harness reads by a script of its own rather than by a campaign (../TESTS.md): batch D's phases in
- * `confirm.sh`, `stale-issue.sh`, `unanswered.sh` and `young.ts`'s readings. They have no entry in the catalogue
- * (`catalogue.ts`), whose verdict a campaign reads, so they are listed here, each with the script that runs it on the
- * real thing, the scenario that runs it in the simulation, and the rules both judge it by: one core, so the two do not
- * drift. Where a script decides in bash, its rule is ported to the module named, which the simulation calls; the
- * script keeps its own words until it calls the module too.
+ * The tests read by a flow of their own rather than by a campaign (../TESTS.md). They have no entry in the catalogue
+ * (`catalogue.ts`), whose verdict a campaign reads, so they are listed here, each with the scenario that runs it in the
+ * simulation, the rules it is judged by, and, where a pass of the harness runs it too, the script that does. Where that
+ * script decides in bash, its rule is ported to the module named, which the simulation calls.
  */
-import type { Proof } from './catalogue.ts';
+import { type Proof, YOUNG_RELEASE } from './catalogue.ts';
 
 export interface Scripted {
   id: string;
@@ -26,12 +24,9 @@ export const SCRIPTED: Scripted[] = [
   {
     id: '26',
     title: 'the line stopped, at Guarded',
-    script: "confirm.sh's batch D, with `harness.ts waits`",
     scenario: 'factory-D.test.ts',
-    rules: 'core/phases.ts, which `harness.ts waits` calls',
-    proof: 'both',
-    simulated:
-      "the dependency sense's day (`harness.ts days --stopped`) is the harness's alone, as the simulation runs the sense only beside the app's workers",
+    rules: 'core/phases.ts',
+    proof: { simulation: 'W6 holds a real deploy by the level and then by the stop, set in the scratch store' },
   },
   {
     id: '31',
@@ -59,31 +54,18 @@ export const SCRIPTED: Scripted[] = [
     // the scan for every pin.
     id: '35',
     title: 'a routine update younger than the wait is no move and no pull request',
-    script: '`young.ts held`',
     scenario: 'young-35.test.ts',
     rules: "bin/young.ts's pick and `heldVerdict`",
-    proof: 'both',
-    simulated:
-      "the release's age is the recording's at the simulation's clock, not a real release of the day, so it gives a verdict on any day",
-  },
-  {
-    id: '36',
-    title: 'a routine update beside an entry younger than the wait',
-    script: "`young.ts locked`, after 15's run",
-    scenario: 'young-36.test.ts',
-    rules: "bin/young.ts's pick and `lockedVerdict`, and the catalogue's 15",
-    proof: 'both',
-    simulated:
-      "the entry's age is the recording's at a clock started on the day the harness's own 36 ran, not a real release of the day, so it gives a verdict on any day",
+    proof: { simulation: YOUNG_RELEASE },
   },
   {
     id: '40',
     title: 'a registry that did not answer the pin step',
-    script: 'unanswered.sh',
     scenario: 'factory-40.test.ts',
     rules: 'core/unanswered.ts',
-    proof: 'both',
-    simulated:
-      "the silence is the world's, GitHub's API giving no answer for k3d's releases while each scan's pins job runs, not the copy's staged step and its variable",
+    proof: {
+      simulation:
+        "no real host stops answering on demand: a pass would stage the silence, which the simulation's world does",
+    },
   },
 ];

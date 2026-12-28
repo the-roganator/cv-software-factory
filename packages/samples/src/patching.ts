@@ -17,7 +17,7 @@
  * digest, date and number is made up. No package or advisory of a finding open on any real day is in it.
  */
 import type { NewEvent } from '@software-factory/events';
-import { commitFor, digestFor, uuidFor } from './build.ts';
+import { commitFor, digestFor, recordFor, uuidFor } from './build.ts';
 import { WITHHELD } from './patching-withheld.ts';
 
 type Day = NewEvent<'patching.read'>['payload'];
@@ -60,7 +60,13 @@ const lockfile = (
   newToday: 0,
   lockfile: true,
   ...fields,
-  package: { name: pkg.name, from: pkg.from, to: pkg.to, pins: [{ file: 'pnpm-lock.yaml', line: pkg.line }] },
+  package: {
+    name: pkg.name,
+    mark: recordFor(pkg.name).slice(0, 12),
+    from: pkg.from,
+    to: pkg.to,
+    pins: [{ file: 'pnpm-lock.yaml', line: pkg.line }],
+  },
 });
 /** A pull request's or issue's move, by the day's name, whether it is a lockfile's, and a lockfile's package apart. */
 const carries = (name: string, pkg?: string) => ({ name, lockfile: pkg !== undefined, ...(pkg && { package: pkg }) });

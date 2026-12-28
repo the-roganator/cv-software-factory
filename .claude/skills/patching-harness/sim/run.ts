@@ -15,14 +15,15 @@
  * and a test whose world, baseline or opener a campaign as it is does not give it) runs as that scenario file, under
  * vitest, beside the groups, once however many of its tests are named.
  *
- * It runs the factory's tests that the simulation proves (`proof: 'both'`), and those with a scenario of their own; any
- * other it names, with why, and runs none.
+ * It runs every test the simulation proves, whether a pass of the harness runs it too or not; one the harness alone
+ * proves it names, with why, and runs none.
  */
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { createDatabase, createTemplate, startPostgres } from '../../../../packages/store/test/postgres.ts';
 import { EITHER, harnessAlone, TESTS, type Test, testIds } from '../core/catalogue.ts';
 import { SCRIPTED } from '../core/scripted.ts';
+import { apart } from '../core/state.ts';
 import { runFactory, summary } from './scenarios/campaign.ts';
 
 /**
@@ -36,7 +37,7 @@ const TOGETHER: readonly (readonly string[])[] = [['6', '7a', '9']];
  * or a campaign with a world staged (39), a baseline of its own and young.ts's set-up (37, 38), a baseline of its own
  * and its world's advisories (X2), Dependabot as the opener (N8b, N8c) or its pull requests kept (22, beside 1), the
  * title check's variables set (W1a, W1b), or a release published under a pull request (21, which the catalogue does
- * not hold). Batch C, by its name, is the majors' campaign at Lights-out, as `confirm.sh` runs it.
+ * not hold). Batch C, by its name, is the majors' campaign at Lights-out.
  */
 export const OWN: Readonly<Record<string, string>> = {
   ...Object.fromEntries(SCRIPTED.map((test) => [test.id, test.scenario])),
@@ -69,6 +70,15 @@ export const OWN: Readonly<Record<string, string>> = {
   X2: 'factory-X2.test.ts',
 };
 
+/**
+ * The tests of the whole factory campaign (`scenarios/factory-campaign.test.ts`): every factory test the simulation
+ * proves, whether a pass of the harness runs it too or not, but those run only by name (`apart`) and 39, whose
+ * scenario stages a world of its own.
+ */
+export const CAMPAIGN: readonly string[] = TESTS.filter(
+  (test) => test.campaign === 'factory' && !harnessAlone(test) && !apart(test) && test.id !== '39',
+).map((test) => test.id);
+
 /** The tests named split into the pick's campaigns and the scenario files of their own, each file once. */
 export function pickOf(named: readonly string[]): { groups: string[][]; files: string[] } {
   const ids = named.flatMap((id) => testIds(id));
@@ -79,12 +89,6 @@ export function pickOf(named: readonly string[]): { groups: string[][]; files: s
 
 /** How long a group may run before it is stopped and said to have: a campaign's own limit, and the opening's wait. */
 const GROUP_LIMIT_MS = 45 * 60_000;
-
-/**
- * A test the harness runs only by name, never beside another of the same move: it turns a check red, asks for changes,
- * stands on a baseline of its own, or on a release that has not waited (`core/state.ts`'s `inRun`).
- */
-const apart = (test: Test) => Boolean(test.variables || test.staged || test.asksChanges || test.young);
 
 /** The groups the named tests are run in: each test with every test the harness runs beside it. */
 export function groupsOf(named: readonly string[], catalogue: readonly Test[] = TESTS): string[][] {

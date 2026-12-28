@@ -1,10 +1,8 @@
 /**
- * Batch D's three phases (TESTS.md 26 and "By autonomy level"), as `confirm.sh` watches them and both runs read them:
- * whether every move's pull request the App opened since a time waits as a phase wants (`harness.ts waits`, decide.ts's
- * `waitsReading`), how a phase is watched until it settles and then held (confirm.sh's `phase` and `d_settled`), and
- * the deploy pin's line. The harness reads the scratch copy with `gh` and the scratch cluster's worker's log with
- * `kubectl`, the simulation its own fakes: each through a `Reader`, a log and a clock handed in, so both read by the
- * same rules and print the same lines.
+ * Batch D's three phases (TESTS.md 26 and "By autonomy level"), which the simulation runs
+ * (`../sim/scenarios/batch-d.ts`): whether every move's pull request the App opened since a time waits as a phase wants
+ * (`waitsSaid`, decide.ts's `waitsReading`), how a phase is watched until it settles and then held, and the deploy
+ * pin's line. GitHub is read through a `Reader`, and the worker's log and the clock are handed in.
  */
 // biome-ignore-all lint/suspicious/noExplicitAny: it reads GitHub's JSON as each gives it, untyped, as observe does
 import {
@@ -23,18 +21,18 @@ import type { Reader } from './observe.ts';
 export type Want = 'stopped' | 'supervised' | 'either';
 export type Reading = ReturnType<typeof waitsReading>;
 
-/** How often a phase, and a reading that waits for a moved target's new head, looks again: confirm.sh's `sleep 20`. */
+/** How often a phase, and a reading that waits for a moved target's new head, looks again. */
 export const LOOK_MS = 20_000;
-/** The longest line of `harness.ts waits` a phase keeps, as confirm.sh's `cut -c1-300` keeps it. */
+/** The longest line of `waitsSaid` a phase keeps. */
 const LINE = 300;
 
-/** The clock a phase is watched by: the real one for the harness, the virtual one for the simulation. */
+/** The clock a phase is watched by. */
 export interface Time {
   now(): number;
   sleep(ms: number): Promise<void>;
 }
 
-/** One reading of the moves' pull requests, as `harness.ts waits` makes it. */
+/** One reading of the moves' pull requests. */
 export interface WaitsRead {
   pulls: WaitingPull[];
   words: Map<string, QueueWord>;
@@ -91,14 +89,14 @@ export async function readWaits(o: {
   return { pulls, words, reading: waitsReading(pulls, words, o.want, held ? await o.newestMoves() : undefined) };
 }
 
-/** `harness.ts waits`'s exit status for a phase with no verdict, which confirm.sh's `phase` marks so. */
+/** `waitsSaid`'s status for a phase with no verdict. */
 export const WAITS_NO_VERDICT = 3;
 
 /**
- * `harness.ts waits`: a reading, made again every `LOOK_MS` while the only pull requests that do not wait are those a
+ * What a phase asks: a reading, made again every `LOOK_MS` while the only pull requests that do not wait are those a
  * target moved under, for `MOVED_WAIT_MS` at most (the worker's word on the head for the new target may yet come), and
- * then said. Its lines, a pull request a line and the reading's word last, and its exit status: 0 when every one waits,
- * 1 for a fault, and `WAITS_NO_VERDICT` for a target moved with no word in time, or no move's pull request open.
+ * then said. Its lines, a pull request a line and the reading's word last, and its status: 0 when every one waits, 1
+ * for a fault, and `WAITS_NO_VERDICT` for a target moved with no word in time, or no move's pull request open.
  */
 export async function waitsSaid(
   read: () => Promise<WaitsRead>,
@@ -119,16 +117,16 @@ export async function waitsSaid(
   return { status: reading.reads === 'waits' ? 0 : reading.reads === 'fault' ? 1 : WAITS_NO_VERDICT, lines };
 }
 
-/** A phase's line, confirm.sh's: `<label>: PASS|FAIL|NO VERDICT, <the reading's word>`, then each pull request's. */
+/** A phase's line: `<label>: PASS|FAIL|NO VERDICT, <the reading's word>`, then each pull request's. */
 export interface PhaseSaid {
   mark: 'PASS' | 'FAIL' | 'NO VERDICT';
   line: string;
-  /** What the worker said of each pull request, indented as confirm.sh indents it. */
+  /** What the worker said of each pull request, indented. */
   details: string[];
 }
 
 /**
- * A phase of batch D, watched as confirm.sh watches one (its `phase`, and `d_settled` for the first): every `LOOK_MS`
+ * A phase of batch D, watched: every `LOOK_MS`
  * until every move's pull request waits as the phase wants and `settled` holds too where it is given (the first
  * phase's: the deploy pin's pull request has merged), or `limitMs` has passed; then `holdMs` more, in which none may be
  * queued; then read once more, and marked by what that reading says: PASS when every one waits, NO VERDICT when no
@@ -136,7 +134,7 @@ export interface PhaseSaid {
  */
 export async function watchPhase(o: {
   label: string;
-  /** One `harness.ts waits` of the phase's want. */
+  /** One `waitsSaid` of the phase's want. */
   ask: () => Promise<{ status: number; lines: string[] }>;
   limitMs: number;
   holdMs: number;
@@ -178,7 +176,7 @@ export function deployMerged(pulls: readonly ListedPull[], since: string): boole
 }
 
 /**
- * The deploy pin's line, confirm.sh's: PASS where the newest deploy pull request opened after `since` has merged, at
+ * The deploy pin's line: PASS where the newest deploy pull request opened after `since` has merged, at
  * Supervised with the line stopped, as neither governs it; FAIL where it has not, or none was opened.
  */
 export function deployLine(pulls: readonly ListedPull[], since: string): { pass: boolean; line: string } {
@@ -203,7 +201,7 @@ export async function listedPulls(reader: Reader, repo: string): Promise<ListedP
   }));
 }
 
-/** The three phases' limits and holds, as confirm.sh gives them. */
+/** The three phases' limits and holds. */
 export const PHASES = {
   /** Supervised and stopped: watched until the deploy pin has merged and every move waits, 35 minutes at most. */
   stopped: { label: 'no move queued, Supervised and stopped', want: 'either', limitMs: 35 * 60_000, holdMs: 0 },

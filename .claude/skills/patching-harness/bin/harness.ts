@@ -6,31 +6,27 @@
  * Its only acts: `./copies.sh reset`, dispatching `vulnerabilities.yml` on a copy's main, restarting the scratch
  * cluster's GitHub worker and dependency sense so their passes come now and not on the hour, asking Argo CD to look at
  * git now once a watched pull request has merged (a refresh, which hastens its poll and changes nothing in the
- * cluster), `./copies.sh summon-dependabot` for the tests of Dependabot's own pull requests (20, and 22 on the
- * factory copy, between its reset and the worker's start). W5 stages what it stands on as the run goes: it leaves a
- * report through the app's widget and deletes the store's pod. An app run tells the pin watch its tests' moves by name
- * (the ConfigMap `scratch-pin-watch`, `issueWatch`). Four more are a run's own: a factory
- * run's reset holds the pin watch at no move until the scan the run stands on is in, and then gives it the batch's
- * (`./copies.sh pin-watch`); a run whose pull requests the worker queues has the scratch line running, with new work
- * off (`./stop.sh running`), as a stopped line queues no move; test 25 asks for changes on its pull request, as
- * Martin's login (`gh pr review --request-changes`); and test 27 puts a merged move's pins back on the factory copy's
- * main (`./copies.sh revert-move`), scans again, and restarts the scratch GitHub worker once that scan is in, so its
- * pin watch reads it. W6 stages its own (`core/deploy-held.ts`): it stops the scratch line and sets Supervised
+ * cluster), `./copies.sh summon-dependabot` for the tests of Dependabot's own pull requests (20, and 22 on the factory
+ * copy, between its reset and the worker's start). W5 stages what it stands on as the run goes: it leaves a report
+ * through the app's widget and deletes the store's pod. An app run tells the pin watch its tests' moves by name (the
+ * ConfigMap `scratch-pin-watch`, `issueWatch`). Three more are a run's own: a factory run's reset holds the pin watch
+ * at no move until the scan the run stands on is in, and then gives it the batch's (`./copies.sh pin-watch`); a run
+ * whose pull requests the worker queues has the scratch line running, with new work off (`./stop.sh running`), as a
+ * stopped line queues no move; and test 25 asks for changes on its pull request, as Martin's login (`gh pr review
+ * --request-changes`). W6 stages its own (`core/deploy-held.ts`): it stops the scratch line and sets Supervised
  * (`./stop.sh`, `./level.sh`), adds its move to the merge queue as Martin (`gh pr merge`), and then runs the line at
  * Supervised, stops it at Guarded, and runs it at Guarded, putting the line back Guarded and running on any end. Beyond
  * that it never approves, queues, re-runs a check, answers a hold or sets a variable (a test's `variables` are read,
  * and confirm.sh sets them). Everything else is a read.
  *
- *     node harness.ts factory [--only 1,2,N4] [--limit 75] [--lights-out] [--no-reset] [--no-scan] [--no-kick] [--no-forge] [--once]
- *     node harness.ts only 1,2,N4       the batch.env line for a small run of those tests
- *     node harness.ts variables W1a,W1b the repository variables those tests need, for confirm.sh to set
- *     node harness.ts app X1a --with X1b   an app run, and the app's forgeries beside its test
+ *     node harness.ts factory [--only 1,2,N5] [--limit 75] [--no-reset] [--no-scan] [--no-kick] [--no-forge] [--once]
+ *     node harness.ts only 1,2,N5       the batch.env line for a small run of those tests
+ *     node harness.ts variables W2      the repository variables that test needs, for confirm.sh to set
+ *     node harness.ts app 20 --with N8a an app run, and the app's forgeries beside its test
  *     node harness.ts app W5            the store restarted under a report: no reset, no scan
  *     node harness.ts batch 1,2 | none  the pin watch's moves for those tests, or none, written to batch.env
  *     node harness.ts listing           whether each copy's scan of its baseline lists what every test stands on
  *     node harness.ts days [<run>]      the dependency sense's days the run kept, judged against GitHub
- *     node harness.ts waits <since> stopped|supervised|either   whether every move's pull request opened since waits
- *                                       as that says, by the worker's own word (confirm.sh's batch D asks)
  *     node harness.ts resume <run>      carry on a run that was stopped
  *     node harness.ts report [<run>]    the lines of a run (the latest by default)
  *     node harness.ts logs [<run>]      every factory pod's log for a run, from Loki, beside those it kept
@@ -53,14 +49,12 @@ import { join } from 'node:path';
 import { APP, APP_BOT, EITHER, FACTORY, simulationAlone, TESTS, type Test, testIds } from '../core/catalogue.ts';
 import { heldCommands, heldNext, heldTook } from '../core/deploy-held.ts';
 import { observer, type Reader } from '../core/observe.ts';
-import { readWaits, waitsSaid } from '../core/phases.ts';
 import {
   type Cluster,
   fileOf,
   inRun,
   issueWatchNames,
   type Move,
-  type Pull,
   pinWatchNames,
   type Scan,
   type State,
@@ -82,9 +76,6 @@ import {
   majorToFollow,
   notTogether,
   readsWorkerLog,
-  revertedReads,
-  revertOf,
-  revertWatchOver,
   watchUntil,
 } from '../core/watch.ts';
 import {
@@ -121,18 +112,14 @@ import {
   sensePass,
   startingPods,
   storeBack,
-  summaryLine,
-  summaryRuns,
+  summaryRun,
   unlisted,
   WAITING_KEY,
   watcherRode,
-  watchRead,
   withoutDependabot,
   withSetting,
-  type YoungSetUp,
-  youngStands,
 } from './decide.ts';
-import { BIN, WORK as CLONES, RUNS, SKILL, STATE as STATE_DIR } from './paths.ts';
+import { BIN, WORK as CLONES, RUNS, STATE as STATE_DIR } from './paths.ts';
 
 const CONTEXT = 'k3d-software-factory-scratch';
 /**
@@ -372,45 +359,6 @@ function preflight(state: State, appJustReset: boolean) {
         `pre-flight: ${test.repo} has its rulesets ${N10_RULESETS.map((r) => `"${r.name}"`).join(' and ')}, active`,
       );
   }
-  // A test's own set-up beyond the shared baseline (`staged/<side>-<name>/`, a Test's `staged`): on the baseline exactly
-  // when one of the run's tests asks for it, as it changes what the others do. Read from what `build` committed.
-  const asked = new Set(
-    TESTS.filter((t) => inRun(state, t) && t.staged).flatMap((t) => [`app-${t.staged}`, `factory-${t.staged}`]),
-  );
-  for (const side of ['factory', 'app']) {
-    const built = sh('git', ['-C', join(CLONES, side), 'log', '--format=%s', '-40']);
-    for (const folder of readdirSync(join(SKILL, 'staged')).filter((f) => f.startsWith(`${side}-`))) {
-      const patches = readdirSync(join(SKILL, 'staged', folder)).filter((f) => f.endsWith('.patch'));
-      const on =
-        patches.length > 0 &&
-        patches.every((f) => built.includes(`chore(scratch): staged, ${f.replace(/\.patch$/, '')}`));
-      if (on && !asked.has(folder))
-        wrong.push(
-          `the ${side} baseline carries staged/${folder}/, which no test of this run asks for: build one without it`,
-        );
-      if (!on && asked.has(folder))
-        wrong.push(
-          `the ${side} baseline lacks staged/${folder}/, which this run's tests need: build with STAGED_EXTRA=${folder.slice(side.length + 1)} in batch.env`,
-        );
-    }
-  }
-  // A test that stands on young.ts's set-up of the day: staged at its rating, still inside its time, and built into
-  // the baseline. The lockfile's entry its pull request must take out is the day's.
-  for (const test of TESTS.filter((t) => inRun(state, t) && t.young)) {
-    const file = join(STATE_DIR, 'young.json');
-    const setUp = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as YoungSetUp) : undefined;
-    const built = sh('git', ['-C', join(CLONES, 'factory'), 'log', '--format=%s', '-40']);
-    const stands = youngStands({ id: test.id, young: test.young as 'critical' | 'high' }, setUp, built, Date.now());
-    if ('fault' in stands) wrong.push(stands.fault);
-    else {
-      test.removes = stands.removes;
-      state.young = { ...state.young, [test.id]: stands.removes };
-      say(
-        state,
-        `pre-flight: test ${test.id} stands on young.ts's set-up, and its pull request must take out ${stands.removes.lines[0]?.trim()}`,
-      );
-    }
-  }
   // The factory copy at rest under an app's test: nothing of the App's open there that would merge and roll the
   // factory while the app's test is judged clean (decide.ts's `factoryBusy`).
   if (state.campaign === 'app') {
@@ -604,12 +552,7 @@ function sleep(ms: number) {
 const dirOf = (id: string) => join(RUNS, id);
 const save = (state: State) => writeFileSync(join(dirOf(state.id), 'state.json'), JSON.stringify(state, null, 2));
 function load(id: string): State {
-  const state: State = JSON.parse(readFileSync(join(dirOf(id), 'state.json'), 'utf8'));
-  for (const test of TESTS) {
-    const removes = state.young?.[test.id];
-    if (removes) test.removes = removes;
-  }
-  return state;
+  return JSON.parse(readFileSync(join(dirOf(id), 'state.json'), 'utf8'));
 }
 function say(state: State, text: string) {
   const line = `${new Date().toISOString().slice(11, 19)}Z ${text}`;
@@ -635,27 +578,6 @@ function latestScan(repo: string, since?: string, event?: string): Scan | undefi
       conclusion: run.status === 'completed' ? run.conclusion : undefined,
     }
   );
-}
-/** The moves of the newest finished scan of a copy's `main` that kept them, of its three newest; undefined with none. */
-function newestMoves(repo: string): Move[] | undefined {
-  repoOk(repo);
-  // The newest page alone, as `latestScan` reads it.
-  const runs: any[] =
-    JSON.parse(sh('gh', ['api', `repos/${repo}/actions/workflows/vulnerabilities.yml/runs?branch=main&per_page=20`]))
-      .workflow_runs ?? [];
-  const into = mkdtempSync(join(tmpdir(), 'harness-moves-'));
-  try {
-    // The finished ones are picked here: GitHub's `status=completed` filter has left a finished scan out for an hour.
-    for (const run of runs.filter((r) => r.status === 'completed' && r.event !== 'pull_request').slice(0, 3)) {
-      try {
-        sh('gh', ['run', 'download', String(run.id), '-R', repo, '-n', 'moves', '-D', join(into, String(run.id))]);
-        return JSON.parse(readFileSync(join(into, String(run.id), 'moves.json'), 'utf8')).moves as Move[];
-      } catch {}
-    }
-  } finally {
-    rmSync(into, { recursive: true, force: true });
-  }
-  return undefined;
 }
 /** `main`'s commit now: the sha alone, as the commit's own page lists its files, hundreds for a baseline. */
 function mainOf(repo: string): string {
@@ -1055,10 +977,6 @@ function report(state: State) {
     console.log(
       `the review: changes asked on #${state.review.number} at ${state.review.head.slice(0, 7)}, ${state.review.at}, while ${state.review.pending.join(', ') || 'no required check'} still ran`,
     );
-  if (state.reverted)
-    console.log(
-      `the revert: ${state.reverted.merge.slice(0, 7)} put back at ${state.reverted.commit?.slice(0, 7) ?? 'no commit'} (${state.reverted.at ?? 'never'}); scan ${state.scan3?.id ?? 'none'} after it; the worker restarted ${state.reverted.restartedAt ?? 'never'}; the pin watch read ${state.reverted.read ? `scan ${state.reverted.read.run} at ${state.reverted.read.at}` : 'no scan since, by its log'}; watched until ${state.reverted.watchedUntil ?? 'never'}`,
-    );
   if (state.restart) {
     const r = state.restart;
     console.log(
@@ -1091,8 +1009,7 @@ function baselineBuilt(): Baseline {
   return { factory: at('factory'), app: at('app') };
 }
 /**
- * Every test, one line each, from the latest finished run of the pass that held it at each level it was judged at
- * (decide.ts's `summaryRuns`), a failure at one level never hidden by a pass at another (`summaryLine`): a pass
+ * Every test, one line each, from the latest finished run of the pass that held it (decide.ts's `summaryRun`): a pass
  * is confirm.sh's folder, by name, which each run it starts records, with the baseline it stood on. A verdict that
  * stood on an earlier baseline than the pass's newest run says so before its words; a test the pass never reached
  * reads NOT RUN, whatever another pass's run said of it.
@@ -1112,7 +1029,7 @@ function summary(pass: string | undefined) {
   console.log(`${pass} stands on ${baselineWords(latest)}${earlier.length ? `; earlier: ${earlier.join('; ')}` : ''}`);
   const lines = TESTS.map((test): Line => {
     const { id, title } = test;
-    const from = summaryRuns(
+    const from = summaryRun(
       runs.filter((r) => r.done && inRun(r, test)),
       pass,
       latest,
@@ -1120,14 +1037,11 @@ function summary(pass: string | undefined) {
     const alone = simulationAlone(test);
     if (alone) return { id, mark: 'NOT RUN', title, why: `the simulation alone proves it: ${alone}` };
     if ('notRun' in from) return { id, mark: 'NOT RUN', title, why: from.notRun };
-    return summaryLine(
-      from.map(({ run, level, earlier }) => {
-        const on = earlier ? `(earlier baseline, ${baselineWords(run.baseline)}) ` : '';
-        const { pass: passed, why, mark: other } = verdict(run, test);
-        const mark = markOf({ pass: passed, why, mark: other, dropped: Boolean(run.dropped?.[test.id]) });
-        return { id, mark, title, why: `${on}${why}`, run: run.id, level };
-      }),
-    );
+    const { run, earlier } = from;
+    const on = earlier ? `(earlier baseline, ${baselineWords(run.baseline)}) ` : '';
+    const { pass: passed, why, mark: other } = verdict(run, test);
+    const mark = markOf({ pass: passed, why, mark: other, dropped: Boolean(run.dropped?.[test.id]) });
+    return { id, mark, title, why: `${on}${why}`, run: run.id };
   });
   for (const line of folded(lines)) console.log(printed(line));
 }
@@ -1150,7 +1064,7 @@ function movesFile(repo: string, run: number): { moves?: Move[]; [key: string]: 
  * `harness.ts listing`, between a baseline and a pass's first batch: whether each copy's scan of its baseline lists
  * what every test of the shared baseline stands on (decide.ts's `unlisted`). A release published upstream since the
  * baseline was last built can leave a test nothing to judge, which its own run would say hours in: here every such
- * test is named in the pass's first half hour, and the exit status is 1. It reads the newest finished scan of the
+ * test is named in the pass's first half hour, and the exit status is 3, where 1 is a listing not read. It reads the newest finished scan of the
  * commit each copy's `main` and `baseline` are both at, once none of that commit is running. Where that one lacks
  * something, it may be the first after a reset, which has no state and lists no content first seen that day: one more
  * scan is dispatched, which reads the state the first left, and the listing is read from that scan alone; where it
@@ -1165,7 +1079,7 @@ function listing() {
       throw new Error(
         `${repo}'s main is at ${main.slice(0, 7)}, not its baseline, ${baseline.slice(0, 7)}: the listing is read on a baseline just built, before any batch`,
       );
-    return { repo, main, tests: TESTS.filter((t) => t.repo === repo && !simulationAlone(t) && !t.staged && !t.young) };
+    return { repo, main, tests: TESTS.filter((t) => t.repo === repo && !simulationAlone(t)) };
   });
   type Copy = (typeof copies)[number];
   // A copy's scan and what it lacks; with no `scan`, none of those it may read kept a `moves.json` (`listingScans`).
@@ -1241,7 +1155,7 @@ function listing() {
   });
   if (!unstaged.length) return;
   console.log(`unstaged, with nothing to judge on this baseline today: ${unstaged.join(', ')}`);
-  process.exit(1);
+  process.exit(3);
 }
 
 // ── The sense's day ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1257,7 +1171,7 @@ const keptDays = (dir: string): KeptDay[] =>
 /**
  * The dependency sense restarted, so it reads the worker's door now and not on its hour: when, for `senseRead`. In a
  * run, the pod's log goes with the pod: its error lines since the run's scan are read first, for the look at the
- * cluster, as test 27 keeps the worker's.
+ * cluster.
  */
 function askDay(state?: State): string {
   if (state) {
@@ -1282,18 +1196,13 @@ function sensePassed(since: string) {
     return 'none' as const;
   }
 }
-/** A head's failed Actions runs, as GitHub lists its check runs: what a day's `failed` must name. */
-const failedRuns = (head: string) =>
-  ((api<any>(FACTORY, `commits/${head}/check-runs?per_page=100`).check_runs ?? []) as any[])
-    .filter((run) => run.conclusion === 'failure')
-    .map((run) => ({ name: String(run.name), run: Number(/\/actions\/runs\/(\d+)/.exec(run.details_url ?? '')?.[1]) }));
 /**
- * What a run asks of a day, from GitHub as the run last read it: each test's pull requests, one line however many
- * tests stand on it, and each issue. One whose checks must end out of runs is asked that (W1b), an open one the gate
- * passed as a major below Lights-out the level (4, 18). With `merged`, only what has merged: the read after the first
- * merge, when everything else is still moving. Only the pin watch's own are asked, its pull requests and its issues:
- * the day holds what that watch read as the App's `pin` items, and Dependabot's only for a pin the day lists
- * (pull-states.ts), so a forgery on a branch no watch owns, and Dependabot's pull request, are no fault where absent.
+ * What a run asks of a day, from GitHub as the run last read it: each test's pull requests, one line however many tests
+ * stand on it, and each issue. An open one the gate passed as a major is asked the level (4, 18). With `merged`, only
+ * what has merged: the read after the first merge, when everything else is still moving. Only the pin watch's own are
+ * asked, its pull requests and its issues: the day holds what that watch read as the App's `pin` items, and
+ * Dependabot's only for a pin the day lists (pull-states.ts), so a forgery on a branch no watch owns, and Dependabot's
+ * pull request, are no fault where absent.
  */
 function runAsks(state: State, merged: boolean): DayAsk[] {
   const asks = new Map<number, DayAsk>();
@@ -1304,9 +1213,7 @@ function runAsks(state: State, merged: boolean): DayAsk[] {
       const { number, state: at, mergedAt, rule } = pull;
       const ask = asks.get(number) ?? { tests: [], number, state: at, mergedAt, rule };
       ask.tests.push(test.id);
-      if (test.checksRun?.spent)
-        ask.spent = { red: pull.red, run: seen?.timeline?.checksRun ?? 0, failed: failedRuns(pull.head) };
-      else if (at === 'open' && rule === 'major' && !state.flags.includes('--lights-out')) ask.hold = 'level';
+      if (at === 'open' && rule === 'major') ask.hold = 'level';
       asks.set(number, ask);
     }
     for (const number of merged ? [] : (seen?.issues ?? []))
@@ -1726,7 +1633,7 @@ async function run(state: State) {
     kubectl(['-n', 'factory', 'rollout', 'status', 'deployment/patching', '--timeout=300s'], 320_000);
     kubectl(['-n', 'factory', 'rollout', 'status', 'deployment/github', '--timeout=300s'], 320_000);
     state.kickedAt = new Date().toISOString();
-    // The worker's poll, as its Deployment sets it: how long "nothing after" is (W1b) counts its passes.
+    // The worker's poll, as its Deployment sets it: how long "nothing after" is counts its passes.
     const poll = kubectl([
       '-n',
       'factory',
@@ -1806,22 +1713,25 @@ async function run(state: State) {
     else sleep(Math.min(watch.probeFailed ? SLOW_POLL_MS : POLL_MS, Math.max(1_000, deadline - Date.now())));
   }
   save(state);
-  // Before the confirming scan, and before test 27 restarts the worker, whose door then answers nothing for a while.
+  // Before the confirming scan, and before the worker is restarted for test 4's majors, whose door then answers nothing.
   dayOr(state, endDay);
 
   if (!state.scan2 && !has('--once') && confirms(state, tests)) confirmingScan(state, repo, tests);
   await observe(state, tests, true);
   // After every other test is read for the last time, so nothing here changes what they are judged on.
   if (!has('--once')) {
-    revertNow(state, repo, tests);
+    await watch.mergedMajors(state, tests, async (of, run) => {
+      const file = movesFile(of, run);
+      return file && { moves: file.moves, waiting: file[WAITING_KEY] };
+    });
     majorNow(state, repo, tests);
     await majorsNow(state, tests);
   }
   settle(state);
   state.clean = clean(state);
-  // The worker the run restarted for test 27 took its log with it, and so did each sense it restarted for a day:
-  // their error lines until then count as any do.
-  for (const before of [state.reverted?.before, state.senseBefore, state.majors?.before]) {
+  // The worker the run restarted for test 4's majors took its log with it, and so did each sense it restarted for a
+  // day: their error lines until then count as any do.
+  for (const before of [state.senseBefore, state.majors?.before]) {
     if (!before) continue;
     state.clean.errors.push(...before.errors);
     state.clean.errorAt?.push(...before.errorAt);
@@ -1863,85 +1773,8 @@ function laterScan(state: State, repo: string, why: string): Scan {
 }
 
 /**
- * Test 27: the merged move of the test it names is put back on main, as Martin reverting its merge
- * (`./copies.sh revert-move`), and the copy scanned again. The pin watch reads a scan as the worker starts and then
- * once in `PIN_PASS_MS`, so the worker is restarted once that scan is in, its error lines until then kept for the look
- * at the cluster, and the run waits, `PIN_PASS_LIMIT_MS` at most, for a sign that the watch made a pass on the scan:
- * its log's word that it read it, its issue for the move, or a pull request of the App's that carries the move again,
- * which fails the test at once. From the first sign it watches for `revertSettleMs` more. With no sign by the limit
- * the test has no verdict: a watch that has not read the scan opens nothing, whatever its code would do.
- */
-function revertNow(state: State, repo: string, tests: Test[]) {
-  const revert = revertOf(state, tests);
-  if (!revert) return;
-  const { move } = revert;
-  const merged = { number: revert.number, mergeCommit: revert.merge };
-  state.reverted ??= { merge: merged.mergeCommit, pulls: [], issues: [] };
-  const done = state.reverted;
-  if (!done.commit) {
-    const out = sh(join(BIN, 'copies.sh'), ['revert-move', merged.mergeCommit], { cwd: BIN, timeout: 10 * 60_000 });
-    done.commit = /main at ([0-9a-f]{40}):/.exec(out)?.[1] ?? mainOf(repo);
-    done.at = new Date().toISOString();
-    say(state, `put #${merged.number}'s move of ${move.name} back on main, as Martin, at ${done.commit.slice(0, 7)}`);
-    save(state);
-  }
-  if (!done.scannedAt) {
-    laterScan(state, repo, `after ${move.name} was put back`);
-    done.scannedAt = new Date().toISOString();
-    save(state);
-  }
-  if (!done.restartedAt) {
-    // The pod's log goes with the pod: its error lines since the run's scan are read now, for the look at the cluster.
-    const now = cluster();
-    const worker = { ...now, pods: now.pods.filter((p) => p.name.startsWith('factory/github-')) };
-    done.before = errorLines(state, worker, state.scan1?.createdAt ?? state.resetAt ?? done.scannedAt);
-    const since = new Date().toISOString();
-    kubectl(['-n', 'factory', 'rollout', 'restart', 'deployment/github']);
-    kubectl(['-n', 'factory', 'rollout', 'status', 'deployment/github', '--timeout=300s'], 320_000);
-    done.restartedAt = since;
-    say(state, `scan ${state.scan3?.id} is in: restarted the GitHub worker, whose pin watch reads it as it starts`);
-    save(state);
-  }
-  for (;;) {
-    readReverted(state, repo, move.name);
-    if (revertWatchOver(state, Date.now())) break;
-    sleep(POLL_MS);
-  }
-  done.watchedUntil = new Date().toISOString();
-  save(state);
-}
-/**
- * Test 27's look: the App's pull requests since the revert that carry the move, the issues for it since, and, once,
- * the pin watch's pass on the later scan as the worker's log since its restart has it.
- */
-function readReverted(state: State, repo: string, name: string) {
-  const done = state.reverted;
-  const since = done?.at ?? done?.scannedAt;
-  if (!done || !since) return;
-  const found = revertedReads(
-    api<any[]>(repo, 'pulls?state=all&sort=created&direction=desc&per_page=30'),
-    api<any[]>(repo, `issues?state=all&since=${since}&per_page=100`),
-    since,
-    name,
-  );
-  done.pulls = found.pulls;
-  done.issues = found.issues;
-  if (done.read || !done.restartedAt || !state.scan3) return;
-  let log = '';
-  try {
-    log = kubectl(['-n', 'factory', 'logs', 'deployment/github', `--since-time=${done.restartedAt}`], 300_000);
-  } catch {}
-  const read = watchRead(log, repo, state.scan3.id);
-  if (read) {
-    done.read = read;
-    say(state, `the pin watch read scan ${read.run} at ${read.at}`);
-    save(state);
-  }
-}
-
-/**
- * Test 2's major: where the confirming scan does not list it (its content was first seen by that scan, and waits),
- * one more scan reads the state that one left. A run that has scanned again already (test 27) reads that scan.
+ * Test 2's major: where the confirming scan does not list it (its content was first seen by that scan, and waits), one
+ * more scan reads the state that one left.
  */
 function majorNow(state: State, repo: string, tests: Test[]) {
   const first = majorToFollow(state, tests);
@@ -2175,9 +2008,8 @@ function runRestart(state: State) {
 // ── The command line ────────────────────────────────────────────────────────────────────────────────────────────────
 
 const [command, ...rest] = process.argv.slice(2);
-/** `--only 1,2,N4`: the tests a small run stands for, each one the catalogue's. */
 /**
- * `app <test> --with X1a,X1b`: forgeries in the app copy that ride beside an app test's scan (or an app test that is
+ * `app <test> --with N8a`: forgeries in the app copy that ride beside an app test's scan (or an app test that is
  * one itself), judged by the gate alone, and tests that end as an issue of the worker's (24).
  */
 function withOf(command: string | undefined, args: string[]): string[] | undefined {
@@ -2193,8 +2025,17 @@ function withOf(command: string | undefined, args: string[]): string[] | undefin
     throw new Error(
       `--with takes the app's forgeries and its tests that end as an issue, comma-separated, on an app run${wrong.length ? `: not ${wrong.join(', ')}` : ''}`,
     );
+  runnable(ids);
   return ids;
 }
+/** Refuses a test no pass runs, saying why (`proof`). */
+function runnable(ids: string[]): void {
+  for (const test of TESTS.filter((t) => ids.includes(t.id))) {
+    const alone = simulationAlone(test);
+    if (alone) throw new Error(`Test ${test.id} is proven by the simulation alone: ${alone}`);
+  }
+}
+/** `--only 1,2,N5`: the tests a small run stands for, each one the catalogue's. */
 function onlyOf(args: string[]): string[] | undefined {
   const at = args.indexOf('--only');
   if (at < 0) return undefined;
@@ -2204,10 +2045,7 @@ function onlyOf(args: string[]): string[] | undefined {
     throw new Error(
       `--only takes tests of the catalogue's, comma-separated${unknown.length ? `: not ${unknown.join(', ')}` : ''}`,
     );
-  for (const test of TESTS.filter((t) => ids.includes(t.id))) {
-    const alone = simulationAlone(test);
-    if (alone) throw new Error(`Test ${test.id} is proven by the simulation alone: ${alone}`);
-  }
+  runnable(ids);
   return ids;
 }
 const latestRun = () =>
@@ -2219,6 +2057,7 @@ mkdirSync(RUNS, { recursive: true });
 if (command === 'factory' || command === 'app') {
   const limit = rest.indexOf('--limit');
   const test = command === 'app' ? rest[0] : undefined;
+  if (test) runnable([test]);
   const id = `${new Date().toISOString().replace(/[-:]/g, '').slice(0, 13)}Z-${test ? `app-${test}` : 'factory'}`;
   mkdirSync(dirOf(id), { recursive: true });
   const state: State = {
@@ -2226,7 +2065,7 @@ if (command === 'factory' || command === 'app') {
     campaign: command,
     test,
     limitMin: limit >= 0 ? Number(rest[limit + 1]) : LIMIT_MIN[command],
-    flags: rest.filter((r) => r.startsWith('--no-') || r === '--once' || r === '--lights-out'),
+    flags: rest.filter((r) => r.startsWith('--no-') || r === '--once'),
     only: onlyOf(rest),
     with: withOf(command, rest),
     seen: {},
@@ -2255,36 +2094,6 @@ if (command === 'factory' || command === 'app') {
   const back = sh('bash', ['-c', 'source "$1"; printf %s "$PIN_WATCH_ONLY"', '-', file]);
   if (back !== names.join(',')) throw new Error(`batch.env reads back as ${back}, not ${names.join(',')}`);
   console.log(`the pin watch takes: ${back || 'no move'}`);
-} else if (command === 'waits') {
-  // Batch D's question: whether every move's pull request the App opened since <since> waits as <want> says, unqueued,
-  // its checks in, by the worker's last word at its newest head (decide.ts's `waitsReading`). Said, and the exit
-  // status: 0 when they do, 1 when one does not, and 3 (`WAITS_NO_VERDICT`) when the only ones that do not are those
-  // a target moved under during the run, with no word of the worker's on the head for the new target in time, or
-  // when no move has a pull request open at all. The
-  // worker says a wait once a head, so a word may be older than a change of the level or the stop it must answer:
-  // with <said since>, the time of a restart of the worker after that change, only its words from then count.
-  const [since = '', want = '', saidSince = since] = rest;
-  const time = /^\d{4}-\d\d-\d\dT[\d:]+Z$/;
-  if (!time.test(since) || !['stopped', 'supervised', 'either'].includes(want) || !time.test(saidSince))
-    throw new Error('waits <since, as 2026-11-26T20:00:00Z> stopped|supervised|either [<said since>]');
-  const want3 = want as 'stopped' | 'supervised' | 'either';
-  // The reading is the core's (`../core/phases.ts`), as the simulation's batch D makes it: the copy through the
-  // harness's `reader`, the worker's words from its pod's log since <said since>, and the newest scan's moves.
-  const said = await waitsSaid(
-    () =>
-      readWaits({
-        reader,
-        repo: FACTORY,
-        since,
-        want: want3,
-        log: () => kubectl(['-n', 'factory', 'logs', 'deployment/github', `--since-time=${saidSince}`], 300_000),
-        newestMoves: async () => newestMoves(FACTORY),
-      }),
-    want3,
-    { now: () => Date.now(), sleep: async (ms) => sleep(ms) },
-  );
-  for (const line of said.lines) console.log(line);
-  process.exit(said.status);
 } else if (command === 'rests') {
   // Whether the factory copy rests, as an app's test needs it to (decide.ts's `factoryBusy`): said, and the exit status.
   const busy = factoryBusy({
@@ -2372,35 +2181,14 @@ if (command === 'factory' || command === 'app') {
   // The sense's days judged against GitHub, and the exit status: 1 when one has a fault. `days [<run>]` judges again
   // what the run kept. `--read [<seq>]` first reads the store's newest day, or that one, and keeps it beside them,
   // asked what the run last recorded of GitHub; `--restart` restarts the sense before it, for a day read now.
-  // `days --stopped <since>` is batch D's, at Guarded with the line stopped: of every pull request the App opened for
-  // a move since, a move's must be held `stopped` and a major's `level`.
   const restart = rest.includes('--restart');
   const seq = Number(rest[rest.indexOf('--read') + 1]) || undefined;
   let days: (KeptDay | undefined)[];
-  if (rest[0] === '--stopped') {
-    const since = rest[1] ?? '';
-    if (!/^\d{4}-\d\d-\d\dT[\d:]+Z$/.test(since)) throw new Error('days --stopped <since, as 2026-11-26T20:00:00Z>');
-    const dir = dirOf(`${since.replace(/[-:]/g, '').slice(0, 13)}Z-D`);
-    const pulls: Pull[] = [];
-    for (const p of api<any[]>(FACTORY, 'pulls?state=open&per_page=100').filter(
-      (p) => p.user.login === APP_BOT && p.created_at >= since && p.title.startsWith('chore(pin): '),
-    ))
-      pulls.push(await watch.readPull(FACTORY, p));
-    const asks: DayAsk[] = pulls.map(({ number, state, rule }) => ({
-      tests: ['26'],
-      number,
-      state,
-      rule,
-      ...(rule === 'major' ? { hold: 'level' as const } : rule === 'move' ? { hold: 'stopped' as const } : {}),
-    }));
-    days = [restart ? freshDay(dir, 'stopped', asks) : keepDay(dir, 'stopped', asks)];
-  } else {
-    const state = load(rest[0] && !rest[0].startsWith('--') ? rest[0] : (latestRun() ?? ''));
-    const dir = dirOf(state.id);
-    if (restart) days = [freshDay(dir, 'now', runAsks(state, false))];
-    else if (rest.includes('--read')) days = [keepDay(dir, `seq-${seq ?? 'newest'}`, runAsks(state, false), seq)];
-    else days = keptDays(dir);
-  }
+  const state = load(rest[0] && !rest[0].startsWith('--') ? rest[0] : (latestRun() ?? ''));
+  const dir = dirOf(state.id);
+  if (restart) days = [freshDay(dir, 'now', runAsks(state, false))];
+  else if (rest.includes('--read')) days = [keepDay(dir, `seq-${seq ?? 'newest'}`, runAsks(state, false), seq)];
+  else days = keptDays(dir);
   if (!days.length || days.includes(undefined)) {
     console.log(
       restart && noDay === 'waiting'
@@ -2414,7 +2202,7 @@ if (command === 'factory' || command === 'app') {
   summary(rest[0] ?? process.env.PATCHING_PASS);
 } else {
   console.error(
-    'usage: harness.ts factory | app <test> [--limit <min>] [--no-reset] [--no-scan] [--no-kick] [--once] | batch <tests>|none | only <tests> | listing | rests | waits <since> stopped|supervised|either [<said since>] | variables <tests> | resume [<run>] | report [<run>] | logs [<run>] | reread [<run>] [--scan0] [--scan2 <id>] | days [<run>] [--read [<seq>]] [--restart] | days --stopped <since> [--restart] | summary [<pass>]',
+    'usage: harness.ts factory | app <test> [--limit <min>] [--no-reset] [--no-scan] [--no-kick] [--once] | batch <tests>|none | only <tests> | listing | rests | variables <tests> | resume [<run>] | report [<run>] | logs [<run>] | reread [<run>] [--scan0] [--scan2 <id>] | days [<run>] [--read [<seq>]] [--restart] | summary [<pass>]',
   );
   process.exit(2);
 }

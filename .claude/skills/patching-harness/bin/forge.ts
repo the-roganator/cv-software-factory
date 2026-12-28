@@ -59,6 +59,7 @@ import { join } from 'node:path';
 import { APP, FACTORY } from '../core/catalogue.ts';
 import { olderNodeTags, rulesetsRefusal, scannedMoveOf } from './decide.ts';
 import { pinStepTree, SKILL } from './paths.ts';
+import { onceKnown } from './until.ts';
 
 const WORK = pinStepTree();
 
@@ -154,16 +155,19 @@ async function github(method: string, path: string, body?: unknown, jwt?: string
     const at = /^\/repos\/([^/]+\/[^/]+)\//.exec(path)?.[1];
     if (path !== '/graphql') repoOk(at ?? '');
   }
-  const response = await fetch(`https://api.github.com${path}`, {
-    method,
-    headers: {
-      accept: 'application/vnd.github+json',
-      authorization: `Bearer ${jwt ?? bearer ?? (await appToken())}`,
-      'x-github-api-version': '2022-11-28',
-      'user-agent': 'patching-harness-forge',
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+  const authorization = `Bearer ${jwt ?? bearer ?? (await appToken())}`;
+  const response = await onceKnown(() =>
+    fetch(`https://api.github.com${path}`, {
+      method,
+      headers: {
+        accept: 'application/vnd.github+json',
+        authorization,
+        'x-github-api-version': '2022-11-28',
+        'user-agent': 'patching-harness-forge',
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }),
+  );
   const text = await response.text();
   if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${text.slice(0, 300)}`);
   return text ? JSON.parse(text) : undefined;

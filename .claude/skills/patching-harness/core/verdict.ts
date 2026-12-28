@@ -38,9 +38,9 @@ import {
   MARK,
   type Move,
   type Pull,
-  type Scan,
   type Seen,
   type State,
+  scansAfter,
   type Timeline,
 } from './state.ts';
 
@@ -327,7 +327,7 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
     return { pass: true, why: `${closed.why}; ${others}, whose lines main lacks, left alone` };
   }
   if (test.checksRun?.spent) return spentVerdict(state, test, test.checksRun.runs, now);
-  // A major is held at Guarded, the level the scratch line is set to, and merges only in a run told --lights-out.
+  // A major is held at Guarded, the level the line is set to, and merges only in a run at Lights-out.
   if (test.mustNot || (test.major && !state.flags.includes('--lights-out'))) {
     if (!seen) return fail('not observed');
     if (test.pr.by === 'forged') {
@@ -499,7 +499,7 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
   // The major it leaves for another day: listed by a scan after the merge, as a move of its own.
   let then = '';
   if (within) {
-    const later = [state.scan2, state.scan3].filter((scan): scan is Scan => Boolean(scan?.moves)).map(fileOf);
+    const later = scansAfter(state, seen);
     const fault = majorNextFault(within, later);
     if (fault) return fail(`${so}; ${fault}`.slice(0, 520));
     // Either is the scan's own word, after the merge: the major as a move, or its pin said to wait for its content.
@@ -508,8 +508,9 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
     then = by.listed
       ? `, its major${by.critical ? ', which clears a Critical,' : ''} listed after as a move of its own (scan ${by.scan})`
       : `, its major said by scan ${by.scan} to wait its days`;
-    // At Guarded the major waits for Martin unless it clears a Critical, which merges by itself (rule 9).
-    const judged = by.listed && test.majorHeld && !state.flags.includes('--lights-out');
+    // At Guarded the major waits for Martin unless it clears a Critical, which merges by itself (rule 9): asked of a
+    // test with `majorHeld`, and of any whose major merged before the confirming scan could list it.
+    const judged = by.listed && (test.majorHeld || seen.majorScan) && !state.flags.includes('--lights-out');
     const unheld = judged ? majorFault(seen, by.critical) : undefined;
     if (unheld) return fail(`${so}${then}; ${unheld}`.slice(0, 520));
     if (judged)

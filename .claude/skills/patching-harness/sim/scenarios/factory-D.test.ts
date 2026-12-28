@@ -1,6 +1,6 @@
 /**
- * Batch D in the simulation (TESTS.md 26 and "By autonomy level"; SKILL.md, "The whole pass"): three phases on one
- * reset, on tests 2 and 4's moves, each line confirm.sh's own and each passing as the harness's must.
+ * Batch D (TESTS.md 26 and "By autonomy level"): three phases on one reset, on tests 2 and 4's moves, each line
+ * passing.
  */
 import { afterAll, beforeAll, expect, inject, it } from 'vitest';
 import { createDatabase, type Database } from '../../../../../packages/store/test/postgres.ts';

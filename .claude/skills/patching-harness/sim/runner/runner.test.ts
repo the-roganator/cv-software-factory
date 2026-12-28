@@ -6,11 +6,12 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GitHubEvent } from '../ports.ts';
 import { FakeGitHub, FakeWorld, FixedClock, Repository } from './doubles.ts';
-import { SHIMS } from './environment.ts';
+import { macTools, SHIMS } from './environment.ts';
 import { WorkflowError } from './errors.ts';
-import { macTools, type RunDetail, Runner, type RunnerOptions } from './runner.ts';
+import { type RunDetail, Runner, type RunnerOptions } from './runner.ts';
 
-const TOOLS = macTools();
+const ROOT = join(import.meta.dirname, '../../../../..');
+const TOOLS = macTools(ROOT);
 const NOW = Date.parse('2027-03-04T05:06:07Z');
 const started: { runner: Runner; root: string }[] = [];
 

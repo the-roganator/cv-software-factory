@@ -1,6 +1,5 @@
 /**
- * Test 33a, as confirm.sh runs it: on the baseline with `staged/app-33/`, the App's move of `@grpc/grpc-js`, at
- * Guarded. Its line must pass, as the harness's must.
+ * Test 33a, on the baseline with `staged/app-33/`, the App's move of `@grpc/grpc-js`, at Guarded. Its line must pass.
  */
 import { afterAll, beforeAll, expect, inject, it } from 'vitest';
 import { createDatabase, type Database } from '../../../../../packages/store/test/postgres.ts';

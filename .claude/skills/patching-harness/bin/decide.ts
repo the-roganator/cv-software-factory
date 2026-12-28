@@ -874,48 +874,23 @@ export interface PassRun {
   id: string;
   pass?: string | undefined;
   baseline?: Baseline | undefined;
-  /** The run's flags: `--lights-out` is the level it was judged at. */
-  flags?: readonly string[];
 }
 /** The baseline a pass stands on now: its newest run's, the runs oldest first. */
 export const passBaseline = (runs: readonly PassRun[], pass: string): Baseline | undefined =>
   runs.findLast((r) => r.pass === pass)?.baseline;
-/** The level a run judged its tests at: Lights-out where it was told so, and otherwise Guarded, the line's own. */
-export const levelOf = (run: Pick<PassRun, 'flags'>) =>
-  run.flags?.includes('--lights-out') ? 'Lights-out' : 'Guarded';
 /**
- * The runs the summary takes a test's verdict from, oldest first: of the finished runs that held it and were of the
- * pass, the latest at each level, on whichever of the pass's baselines, and whether that is an earlier one than the
- * pass stands on now (`latest`), as a verdict from before a fix is. A test judged at Guarded in one batch and at
- * Lights-out in another has a verdict at each, and neither stands for the other; a later run at the same level is
- * the test run again, as after a fix, and takes the earlier one's place. A run of another pass, or of none, never
- * counts: with none of this pass the test reads NOT RUN, whatever an older run said of it.
+ * The run the summary takes a test's verdict from, the runs oldest first: the pass's latest finished one that held it,
+ * on whichever of its baselines, and whether that is an earlier one than the pass stands on now (`latest`). A run of
+ * another pass, or of none, never counts.
  */
-export function summaryRuns<R extends PassRun>(
+export function summaryRun<R extends PassRun>(
   runs: readonly R[],
   pass: string,
   latest: Baseline | undefined,
-): { run: R; level: string; earlier: boolean }[] | { notRun: string } {
-  const ours = runs.filter((r) => r.pass === pass);
-  if (!ours.length) return { notRun: runs.length ? `not reached in ${pass}` : 'no finished run yet' };
-  return ours
-    .filter((run, i) => !ours.slice(i + 1).some((later) => levelOf(later) === levelOf(run)))
-    .map((run) => ({
-      run,
-      level: levelOf(run),
-      earlier: run.baseline?.factory !== latest?.factory || run.baseline?.app !== latest?.app,
-    }));
-}
-/**
- * A test's one line in the summary from its line at each level, oldest first: a failure at any level before all
- * else, then any other that did not pass, and only then the pass, the latest's. The level is said wherever another
- * level's line is left out, so a pass at Lights-out never reads as the test's whole.
- */
-export function summaryLine<L extends { mark: string; why: string; level: string }>(lines: readonly L[]): L {
-  const last = lines.at(-1);
-  if (!last) throw new Error('a summary line needs a run');
-  const said = lines.find((l) => l.mark === 'FAIL') ?? lines.find((l) => l.mark !== 'PASS') ?? last;
-  return lines.length > 1 ? { ...said, why: `at ${said.level}: ${said.why}` } : said;
+): { run: R; earlier: boolean } | { notRun: string } {
+  const run = runs.findLast((r) => r.pass === pass);
+  if (!run) return { notRun: runs.length ? `not reached in ${pass}` : 'no finished run yet' };
+  return { run, earlier: run.baseline?.factory !== latest?.factory || run.baseline?.app !== latest?.app };
 }
 
 // ── The scan the listing reads ──────────────────────────────────────────────────────────────────────────────────────
@@ -1204,7 +1179,7 @@ export function rulesetsRefusal(o: {
 export const REVERTED_SAYS = /its merge was then undone on `main`/;
 /**
  * What the App's issue says of a move a registry did not answer the scan's pin step for (apps/factory/src/github/
- * pins.ts's `REFUSED.unanswered`), which unanswered.sh reads test 40 by; words.test.ts holds the three together.
+ * pins.ts's `REFUSED.unanswered`), which test 40 is read by; words.test.ts holds the two together.
  */
 export const UNANSWERED_SAYS = 'a registry did not answer when the step asked it. Nothing is asked of you';
 /** The mark of a line that is neither a pass nor a failure: the run could not judge, for no fault of the code's. */
@@ -1534,7 +1509,7 @@ export function waitedVerdict(o: {
 
 // ── A test that stands on young.ts's set-up ─────────────────────────────────────────────────────────────────────────
 
-/** young.ts's set-up as a run reads it, from the state folder's `young.json`. */
+/** young.ts's set-up as a run reads it. */
 export interface YoungSetUp {
   side?: string;
   rating?: string;
@@ -1553,18 +1528,17 @@ export function youngStands(
   built: string,
   now: number,
 ): { removes: { file: string; lines: string[] } } | { fault: string } {
-  const stage = `\`node young.ts stage --fix ${test.young}\`, then a baseline`;
-  if (!setUp) return { fault: `no fix is staged for test ${test.id}: ${stage}` };
+  if (!setUp) return { fault: `no fix is staged for test ${test.id}` };
   if (setUp.side !== 'fix' || setUp.rating !== test.young)
     return {
-      fault: `the set-up staged is ${setUp.side === 'fix' ? `a ${setUp.rating}'s fix` : `a ${setUp.side} pick`}, not test ${test.id}'s: ${stage}`,
+      fault: `the set-up staged is ${setUp.side === 'fix' ? `a ${setUp.rating}'s fix` : `a ${setUp.side} pick`}, not test ${test.id}'s`,
     };
   if (!setUp.moves)
     return { fault: `the day of the set-up gave no release that must move, so test ${test.id} has nothing to judge` };
-  if (setUp.until && now >= Date.parse(setUp.until)) return { fault: `the set-up expired at ${setUp.until}: ${stage}` };
+  if (setUp.until && now >= Date.parse(setUp.until)) return { fault: `the set-up expired at ${setUp.until}` };
   if (!built.split('\n').includes('chore(scratch): staged, 99-young'))
     return {
-      fault: `the factory baseline was built without the set-up (99-young.patch): the baseline's four steps, after the stage`,
+      fault: `the factory baseline was built without the set-up (99-young.patch)`,
     };
   return { removes: { file: 'pnpm-lock.yaml', lines: [`  ${setUp.moves.package}@${setUp.moves.pin.version}:`] } };
 }
@@ -1723,15 +1697,9 @@ export interface DayRow {
   issue?: string;
   withheld?: boolean;
 }
-/** What GitHub says of a head whose checks are out of runs: the required checks red, its `Checks-run:`, its failed runs. */
-export interface SpentFacts {
-  red: string[];
-  run: number;
-  failed: { name: string; run: number }[];
-}
 /**
  * One thing a day is asked: a pull request as GitHub had it when the day was read, the tests it stands for, and how it
- * must wait where a test says (`hold`, `spent`); or an issue of the App's, which must only be there.
+ * must wait where a test says (`hold`); or an issue of the App's, which must only be there.
  */
 export interface DayAsk {
   tests: string[];
@@ -1740,8 +1708,7 @@ export interface DayAsk {
   state?: string;
   mergedAt?: string | undefined;
   rule?: string | undefined;
-  hold?: 'level' | 'stopped';
-  spent?: SpentFacts;
+  hold?: 'level';
 }
 /** A day as a run keeps it: the factory copy's rows as the store has them and as the public is served them, and what is asked. */
 export interface KeptDay {
@@ -1767,30 +1734,12 @@ export function rowFault(row: DayRow | undefined, pull: Pick<DayAsk, 'state' | '
   return undefined;
 }
 /**
- * Why an open row does not wait for the level or the stop. The stop is asked last, its checks through; the level's
- * hold of a rule it never queues is said first and stands whatever the checks do (deploy-queue.ts's `levelHeld`), as
- * when the pin watch writes a held major's head again and its checks run anew.
+ * Why an open row does not wait for the level. The level's hold of a rule it never queues is said first and stands
+ * whatever the checks do (deploy-queue.ts's `levelHeld`), as when the pin watch writes a held major's head again and
+ * its checks run anew.
  */
-export function holdFault(row: DayRow, hold: 'level' | 'stopped') {
-  if (row.hold !== hold) return `hold ${said(row.hold)} in the day, not ${said(hold)}`;
-  if (hold === 'stopped' && row.checks?.state !== 'passed')
-    return `hold ${said(hold)} with its checks ${row.checks?.state ?? 'unsaid'}`;
-  return undefined;
-}
-/**
- * Why a row does not say its checks are out of runs as GitHub has them: the hold, the checks failed on the last try,
- * that try the head's own run, a failed check named that GitHub has red, and each named with a failed run of the head's.
- */
-export function spentFault(row: DayRow, github: SpentFacts) {
-  const checks = row.checks;
-  if (row.hold !== 'checks-spent') return `hold ${said(row.hold)} in the day, not \`checks-spent\``;
-  if (checks?.state !== 'failed' || checks.try !== checks.of || checks.try !== github.run)
-    return `checks ${checks?.state ?? 'unsaid'} on try ${checks?.try} of ${checks?.of} in the day, not failed on the last, which is run ${github.run} on GitHub`;
-  if (!checks.failed.some((f) => github.red.includes(f.name)))
-    return `the day names ${checks.failed.map((f) => f.name).join(', ') || 'no check'}, where GitHub has ${github.red.join(', ') || 'none'} red`;
-  const stray = checks.failed.find((f) => !github.failed.some((g) => g.name === f.name && g.run === f.run));
-  return stray ? `${stray.name}'s run ${stray.run} is none of the head's failed runs on GitHub` : undefined;
-}
+export const holdFault = (row: DayRow, hold: 'level') =>
+  row.hold === hold ? undefined : `hold ${said(row.hold)} in the day, not ${said(hold)}`;
 /**
  * Why the public's row is not the store's as a visitor may read it (packages/events/src/public.ts's `publicPull`): no
  * move's package ever; one with a lockfile's move and not merged is `withheld`, with no number, its times to the day,
@@ -1883,7 +1832,6 @@ export function dayLines(day: KeptDay): { lines: string[]; faults: number } {
     const row = day.rows[at];
     const fault =
       (ask.issue ? (row ? undefined : 'not in the day') : rowFault(row, ask)) ??
-      (row && ask.spent ? spentFault(row, ask.spent) : undefined) ??
       (row && ask.hold ? holdFault(row, ask.hold) : undefined) ??
       (row ? withheldFault(row, day.public[at]) : undefined);
     const words = [
@@ -1892,9 +1840,6 @@ export function dayLines(day: KeptDay): { lines: string[]; faults: number } {
         : row?.state,
       row?.rule && `rule ${said(row.rule)}`,
       row?.hold && `hold ${said(row.hold)}`,
-      ask.spent &&
-        row?.checks &&
-        `${row.checks.failed.map((f) => `${f.name} (run ${f.run})`).join(', ')} failed on try ${row.checks.try} of ${row.checks.of}`,
       day.public[at]?.withheld && 'withheld from the public',
     ].filter(Boolean);
     line(

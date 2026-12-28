@@ -9,6 +9,7 @@
  * baseline holds it as the real `main` the baseline starts from had it. The commit is dated as the baseline is, so the
  * same diff on the same baseline is the same commit, and its checkout is made once and kept, in the state folder's
  * `sim/product/`, with its dependencies installed from pnpm's store and nothing else (`--offline`).
+ * A baseline built with the change as its local patch, as a pass's is, has that patch taken out first (`localSetUps`).
  *
  * That one checkout is both what the fake GitHub's factory repository is made from and the code the simulation runs in
  * its own process (the GitHub worker, the line), so the workflows, the worker and the catalogue all name the copies
@@ -56,25 +57,17 @@ export interface BaselineOptions {
   products?: string;
   /**
    * Set-ups a test stands on that the built baseline lacks, as `staged/` holds them (a `# <why>` line, then a diff
-   * against the real repository's names): a test's own folder (`staged/factory-x2/`, copies.sh's `STAGED_EXTRA`), or
+   * against the real repository's names): a test's own folder (`staged/factory-x2/`), or
    * one a scenario writes. Each is renamed for the copies and committed on the baseline, in order, before the code
    * under test, as `applies.sh` commits each.
    */
   staged?: string[];
-  /**
-   * Set-ups the built baseline has that this one leaves out, by name (`99-young`, the state folder's local patch of
-   * `young.ts`): each staged commit of that name is reverted, before `staged`, as a baseline built without it has none.
-   */
-  unstaged?: string[];
   /**
    * A patch applied on top of the code under test, as it stands for the copies (`SIM_MUTANT` by default): a fault put
    * in on purpose, which a scenario must fail on (`mutants.ts`).
    */
   mutant?: string;
 }
-
-/** The one set-up a scenario may ask to leave out that the built baseline need not have: young.ts's local patch. */
-const OPTIONAL_UNSTAGED = '99-young';
 
 /** The real `main` the factory's baseline starts from (baseline.env's `FACTORY_FROM`). */
 export const factoryFrom = (): string | undefined => settings().FACTORY_FROM || undefined;
@@ -94,6 +87,26 @@ const TESTS_LEFT_OUT = [
   // The console's visual snapshots, which no simulated step reads either.
   ':(exclude,glob)apps/console/e2e/snapshots/**',
 ];
+
+/**
+ * The commits between the `main` the baseline was built from and the one the code under test starts from, but for those
+ * that change only what a simulation leaves out: the code under test's diff holds none of them, so a run is of the
+ * product without them. Newest first, each as `git log --oneline` gives it.
+ */
+export const lackedBy = (checkout: string, from: string, base: string): string[] =>
+  git(checkout, ['log', '--oneline', `${from}..${base}`, '--', '.', `:!${LEFT_OUT}`, ...TESTS_LEFT_OUT])
+    .split('\n')
+    .filter(Boolean);
+
+/** Says what the baseline lacks, on standard error, once a process: a run's verdicts are of the product without it. */
+let said = false;
+function sayLacked(commits: string[]) {
+  if (said || !commits.length) return;
+  said = true;
+  process.stderr.write(
+    `The baseline lacks ${commits.length} of main's commits, and so does what this run judges: ${commits.slice(0, 5).join('; ')}${commits.length > 5 ? '; …' : ''}. Build one from the main this checkout starts from (FACTORY_FROM in baseline.env).\n`,
+  );
+}
 
 const git = (cwd: string, args: string[], env: Record<string, string> = {}) =>
   execFileSync('git', args, {
@@ -183,6 +196,8 @@ export function simBaseline(options: BaselineOptions = {}): SimBaseline {
   if ((options.code ?? 'branch') === 'branch') {
     const checkout = options.checkout ?? CHECKOUT;
     const base = options.base ?? git(checkout, ['merge-base', 'HEAD', 'main']).trim();
+    const built = factoryFrom();
+    if (built) sayLacked(lackedBy(checkout, built, base));
     diff = renamedDiff(git(checkout, ['diff', '--binary', base, '--', '.', `:!${LEFT_OUT}`, ...TESTS_LEFT_OUT]));
   }
   const touched = new Set(filesOf(diff));
@@ -194,16 +209,11 @@ export function simBaseline(options: BaselineOptions = {}): SimBaseline {
   const restaged = restagedSetUps(join(SKILL, 'staged', 'factory'), touched, (name) =>
     Boolean(stagedCommit(from, baselineCommit, name)),
   );
-  // `99-young` is in the built baseline only while young.ts's pick is staged: a baseline without it leaves nothing out.
-  // Any other set-up named that the baseline lacks is a mistake.
-  const names = [...new Set([...(options.unstaged ?? []), ...restaged.map((set) => set.name).reverse()])];
+  const unstaged: TakenOut[] = [
+    ...restaged.map(({ name }) => ({ name, commit: stagedCommit(from, baselineCommit, name) })),
+    ...localSetUps(from, baselineCommit, touched),
+  ].sort((a, b) => (a.name < b.name ? 1 : -1));
   restaged.push(...onCode.map((set) => ({ ...set, diff: withoutTests(set.diff) })));
-  const unstaged = names.flatMap((name) => {
-    const commit = stagedCommit(from, baselineCommit, name);
-    if (commit) return [{ name, commit }];
-    if (name === OPTIONAL_UNSTAGED) return [];
-    throw new Error(`The baseline ${baselineCommit.slice(0, 7)} has no staged set-up ${name} to leave out.`);
-  });
   const mutantPath = options.mutant ?? (process.env.SIM_MUTANT || undefined);
   const mutant = mutantPath ? { path: resolve(mutantPath), text: readFileSync(mutantPath, 'utf8') } : undefined;
   const key = createHash('sha256')
@@ -260,6 +270,34 @@ export const restagedSetUps = (shared: string, touched: Set<string>, built: (nam
     .filter((set) => built(set.name))
     .map((set) => ({ ...set, diff: withoutTests(set.diff) }));
 
+/** A set-up taken out of the built baseline: its commit, and for a local one the diff that is reversed. */
+interface TakenOut {
+  name: string;
+  commit: string;
+  diff?: string;
+}
+
+/**
+ * The local patches the built baseline has (the state folder's `staged/factory/`, in no folder of the tracked `staged/`)
+ * that write a file the code under test changes: the change itself, as it stood when the baseline was built. Each is
+ * taken out before the code goes on, or its lines would be put on twice; its diff is renamed as the baseline is, and
+ * leaves out what the code under test's does.
+ */
+export function localSetUps(from: string, baselineCommit: string, touched: Set<string>): Required<TakenOut>[] {
+  const tracked = readdirSync(join(SKILL, 'staged'), { recursive: true, encoding: 'utf8' }).map((file) =>
+    basename(file, '.patch'),
+  );
+  return git(from, ['log', '--format=%H %s', '--grep=^chore(scratch): staged, ', baselineCommit])
+    .split('\n')
+    .flatMap((line) => {
+      const [, commit, name] = /^(\S+) chore\(scratch\): staged, (.+)$/.exec(line) ?? [];
+      if (!commit || !name || tracked.includes(name)) return [];
+      const changes = ['diff', '--binary', `${commit}^`, commit, '--', '.', `:!${LEFT_OUT}`, ...TESTS_LEFT_OUT];
+      const diff = renamedDiff(git(from, changes));
+      return filesOf(diff).some((file) => touched.has(file)) ? [{ name, commit, diff }] : [];
+    });
+}
+
 /** The commit of the built baseline that staged a set-up, by its name, or '' where it has none. */
 const stagedCommit = (from: string, baselineCommit: string, name: string): string =>
   git(from, ['log', '--format=%H', '--fixed-strings', `--grep=chore(scratch): staged, ${name}`, baselineCommit])
@@ -270,7 +308,7 @@ const stagedCommit = (from: string, baselineCommit: string, name: string): strin
 function make(
   from: string,
   baselineCommit: string,
-  unstaged: { name: string; commit: string }[],
+  unstaged: TakenOut[],
   staged: { name: string; why: string; diff: string }[],
   diff: string,
   dir: string,
@@ -296,7 +334,11 @@ function make(
     };
     for (const set of unstaged) {
       try {
-        git(building, ['revert', '--no-edit', '--no-commit', set.commit]);
+        if (set.diff) {
+          const patch = join(building, '.git', `${set.name}.patch`);
+          writeFileSync(patch, set.diff);
+          git(building, ['apply', '--reverse', '--index', '--whitespace=nowarn', patch]);
+        } else git(building, ['revert', '--no-edit', '--no-commit', set.commit]);
       } catch (error) {
         throw new Error(
           `The staged set-up ${set.name} does not come out of the baseline ${baselineCommit.slice(0, 7)} cleanly.\n${String((error as { stderr?: unknown }).stderr ?? error)}`,
@@ -422,8 +464,8 @@ export interface AppSides {
  *
  * - the app's calls of the factory's workflows moved to the commit the code under test is, as copies.sh pins the
  *   factory's baseline commit, which holds a change being tried, so the app's scan and gates run the code under test;
- * - the test's own set-up beyond the shared baseline committed on the app's (`staged/app-<name>/`, copies.sh's
- *   `STAGED_EXTRA`), as copies.sh applies it;
+ * - the test's own set-up beyond the shared baseline committed on the app's (`staged/app-<name>/`), as copies.sh
+ *   applies a set-up;
  * - the factory's `main` one commit past the commit the app calls, as the copy's is past its baseline by the pins of
  *   its images, so Dependabot has the factory's workflows to move to a later commit (test 20). The commit changes no
  *   file.

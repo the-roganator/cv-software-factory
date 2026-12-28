@@ -41,7 +41,7 @@ import type { Cluster } from '../orchestrator/cluster.ts';
 import type { LogLine } from '../orchestrator/logs.ts';
 import type { BuiltImage } from '../orchestrator/needs.ts';
 import type { Simulation } from '../orchestrator/simulation.ts';
-import { macTools, type RunDetail } from '../runner/runner.ts';
+import { macTools, type RunDetail } from '../runner/index.ts';
 import { World, type WorldState } from '../world/world.ts';
 
 /** Where openings are kept. */
@@ -120,7 +120,7 @@ export function openingKey(baseline: SimBaseline, appCommit: string, world: stri
   for (const file of filesUnder(HARNESS)) add(relative(HARNESS, file), readFileSync(file));
   add('node', process.version);
   add('git', execFileSync('git', ['--version'], { encoding: 'utf8' }));
-  add('tools', macTools().join('\n'));
+  add('tools', macTools(baseline.factory).join('\n'));
   add('settings', JSON.stringify(settings));
   return hash.digest('hex').slice(0, 16);
 }

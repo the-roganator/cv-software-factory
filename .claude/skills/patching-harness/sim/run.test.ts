@@ -5,7 +5,9 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { groupsOf, OWN, pickOf } from './run.ts';
+import { harnessAlone, TESTS } from '../core/catalogue.ts';
+import { SCRIPTED } from '../core/scripted.ts';
+import { CAMPAIGN, groupsOf, OWN, pickOf } from './run.ts';
 
 it('runs each test named with the tests the harness runs beside it', () => {
   expect(groupsOf(['1', '7a'])).toEqual([['1'], ['6', '7a', '9']]);
@@ -13,6 +15,17 @@ it('runs each test named with the tests the harness runs beside it', () => {
   expect(groupsOf(['15'])).toEqual([['15', '18']]);
   expect(groupsOf(['4'])).toEqual([['4a', '4b']]);
   expect(groupsOf(['N3a', 'N4'])).toEqual([['N3a'], ['N4']]);
+});
+
+it('runs every test the simulation proves in a scenario, whether a pass of the harness runs it or not', () => {
+  const scenario = (id: string) =>
+    existsSync(join(import.meta.dirname, 'scenarios', OWN[id] ?? `factory-${id}.test.ts`));
+  const proven = [...TESTS, ...SCRIPTED].filter((test) => !harnessAlone(test)).map((test) => test.id);
+  expect(proven.filter((id) => !CAMPAIGN.includes(id) && !scenario(id))).toEqual([]);
+  // Each is asked for by its number, too (`make sim TESTS=…`).
+  for (const id of proven) expect(() => pickOf([id]), id).not.toThrow();
+  // In the campaign, those no pass runs among them.
+  for (const id of ['27', 'N3a', 'N4', 'N9']) expect(CAMPAIGN).toContain(id);
 });
 
 it('runs a test that stands on another with it, and that one alone without it', () => {

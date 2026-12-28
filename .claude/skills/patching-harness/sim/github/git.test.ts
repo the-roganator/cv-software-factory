@@ -91,6 +91,14 @@ it('reads a ref’s commit as rev-parse reads it, a tag peeled, a ref that is no
   for (const ref of asked) expect(repo.resolve(ref), ref).toBe(revParse(ref));
 });
 
+it('reads an annotated tag’s commit as that commit, never by the tag’s own sha', () => {
+  const tag = run('rev-parse', 'refs/tags/v2');
+  expect(tag).not.toBe(shas[2]);
+  expect(repo.commit(tag)).toEqual(repo.commit(shas[2] as string));
+  expect(repo.commit(tag)?.sha).toBe(shas[2]);
+  expect(repo.commit('f'.repeat(40))).toBeUndefined();
+});
+
 it('reads a listing’s commits, and keeps what it works out of commits named by sha alone', () => {
   const [a, , , , e] = shas as [string, string, string, string, string];
   expect(repo.log(e)).toEqual(run('rev-list', '--max-count=1000', e).split('\n'));

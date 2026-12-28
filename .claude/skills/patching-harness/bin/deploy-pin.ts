@@ -22,7 +22,7 @@ import { appCommit } from './app-commit.ts';
 import { deployPinTitle, exactPinWait } from './decide.ts';
 import { SKILL } from './paths.ts';
 import { started } from './pull-started.ts';
-import { until } from './until.ts';
+import { onceKnown, until } from './until.ts';
 
 const [copy, clone, built] = process.argv.slice(2);
 if (copy !== APP || !clone || !/^[0-9a-f]{40}$/.test(built ?? ''))
@@ -58,16 +58,18 @@ interface CheckRun {
 }
 
 async function github<T>(method: string, path: string, token: string, body?: unknown): Promise<T> {
-  const response = await fetch(`https://api.github.com${path}`, {
-    method,
-    headers: {
-      accept: 'application/vnd.github+json',
-      authorization: `Bearer ${token}`,
-      'x-github-api-version': '2022-11-28',
-      'user-agent': 'patching-harness-deploy-pin',
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+  const response = await onceKnown(() =>
+    fetch(`https://api.github.com${path}`, {
+      method,
+      headers: {
+        accept: 'application/vnd.github+json',
+        authorization: `Bearer ${token}`,
+        'x-github-api-version': '2022-11-28',
+        'user-agent': 'patching-harness-deploy-pin',
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }),
+  );
   const text = await response.text();
   if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${text.slice(0, 300)}`);
   return (text ? JSON.parse(text) : undefined) as T;

@@ -260,6 +260,20 @@ describe("the day's moves", () => {
     expect(schema.safeParse({ ...DAY, repositories: [pullRequestRun] }).success).toBe(false);
   });
 
+  it('takes a lockfile move’s mark, reads a day stored without one, and never shows it', () => {
+    const [factory, app] = DAY.repositories;
+    const marked = (mark: string) => {
+      const moves = factory.moves.map((m: { package?: object }) =>
+        m.package ? { ...m, package: { ...m.package, mark } } : m,
+      );
+      return { ...DAY, repositories: [{ ...factory, moves }, app] };
+    };
+    expect(schema.safeParse(DAY).success).toBe(true);
+    expect(schema.safeParse(marked('3f9a1c0b7e2d')).success).toBe(true);
+    expect(schema.safeParse(marked('example-parser')).success).toBe(false);
+    expect(view(marked('3f9a1c0b7e2d'))).toEqual(view(DAY));
+  });
+
   it('never shows a lockfile move’s package', () => {
     const lockfile = (payload: unknown) =>
       (payload as typeof DAY).repositories[0].moves.find((m: { lockfile: boolean }) => m.lockfile);

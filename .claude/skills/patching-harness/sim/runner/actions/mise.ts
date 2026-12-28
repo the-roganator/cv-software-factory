@@ -1,11 +1,14 @@
 /**
- * `jdx/mise-action`, which installs nothing here: the job's `PATH` already holds the Mac's own mise tools, so the
- * action checks that each tool it is asked to install is on it, and names the binary each step will run. A tool the
- * Mac's mise lacks fails the step, naming it, rather than letting a later step find another of that name or none.
+ * `jdx/mise-action`, which installs nothing here: the job's `PATH` already holds the Mac's own mise tools at the
+ * baseline's versions, and the action puts before them those the checkout it works in pins, as a merged move of a tool
+ * leaves it; a version the Mac lacks stays the baseline's. It checks that each tool it is asked to install is there, and
+ * names the binary each step will run. A tool the Mac's mise lacks at both fails the step, naming it, rather than
+ * letting a later step find another of that name or none.
  */
-import { accessSync, constants, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { accessSync, constants, existsSync, statSync } from 'node:fs';
+import { delimiter, join, resolve } from 'node:path';
 import { ActionFailed, type NativeAction } from '../action.ts';
+import { macTools } from '../environment.ts';
 import { input } from './inputs.ts';
 
 /** The first executable of that name on a `PATH`, or undefined. */
@@ -57,15 +60,19 @@ export const mise: NativeAction = {
     const tools = input(context, 'install_args')
       .split(/\s+/)
       .filter((tool) => tool && !tool.startsWith('-'));
+    const checkout = resolve(context.workspace, input(context, 'working_directory', '.'));
+    const pinned = existsSync(join(checkout, 'mise.toml')) ? macTools(checkout) : [];
+    context.addPaths(pinned);
+    const path = [...pinned, context.path].join(delimiter);
     const missing: string[] = [];
     for (const tool of tools) {
-      const found = which(binary(tool), context.path);
+      const found = which(binary(tool), path);
       if (found) context.log(`${tool}: ${found}, the Mac's own; nothing installed.`);
       else missing.push(binary(tool));
     }
     if (missing.length > 0) {
       throw new ActionFailed(
-        `the Mac's mise has no ${missing.join(', ')} on PATH: run mise install in the simulation's checkout`,
+        `the Mac's mise has no ${missing.join(', ')} on PATH: run mise install in the baseline's checkout`,
       );
     }
     if (tools.length === 0) context.log("Nothing named to install: the Mac's mise tools are on PATH.");

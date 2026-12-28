@@ -3,6 +3,9 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { processed, realApi } from '../../../../../../apps/factory/src/vulnerabilities/alerts.ts';
+import { LIMITS, sarif as scanned } from '../../../../../../apps/factory/src/vulnerabilities/sarif.ts';
+import { FACTORY, world } from '../../github/fixture.ts';
 import type { ArtifactFile, RunnerGitHub } from '../../ports.ts';
 import type { ActionContext, NativeAction } from '../action.ts';
 import { git, gitEnvironment } from '../git.ts';
@@ -57,7 +60,7 @@ class GitHubDouble implements RunnerGitHub {
   };
   artifact = (repo: string, runId: number, name: string) => this.artifacts.get(`${repo}#${runId}/${name}`);
   uploadSarif = (repo: string, upload: { commitSha: string; ref: string; sarif: unknown; category?: string }) => {
-    this.sarifs.push({ repo, upload });
+    return `upload-${this.sarifs.push({ repo, upload })}`;
   };
   setCheck = () => {};
   secrets = () => ({});
@@ -65,6 +68,7 @@ class GitHubDouble implements RunnerGitHub {
 }
 
 interface Seen {
+  paths: string[];
   logs: string[];
   warnings: string[];
   masks: string[];
@@ -77,7 +81,7 @@ let jobs = 0;
 /** A job's context: folders of its own, the run's GitHub and state, and the inputs given. */
 function job(inputs: Record<string, string>, over: Partial<ActionContext> = {}): ActionContext & Seen {
   const folder = join(root, 'jobs', String(++jobs));
-  const seen: Seen = { logs: [], warnings: [], masks: [] };
+  const seen: Seen = { paths: [], logs: [], warnings: [], masks: [] };
   for (const name of ['workspace', 'temp', 'home']) mkdirSync(join(folder, name), { recursive: true });
   return {
     repo: 'owner/app',
@@ -95,6 +99,7 @@ function job(inputs: Record<string, string>, over: Partial<ActionContext> = {}):
     token: 'job-token',
     inputs,
     path: '',
+    addPaths: (dirs) => seen.paths.push(...dirs),
     gitRoot,
     fetch: () => Promise.reject(new Error('no fetch in this test')),
     log: (line) => seen.logs.push(line),
@@ -230,6 +235,26 @@ describe('jdx/mise-action', () => {
     const context = job({ install_args: 'node', version: '2026.12.0' }, { path: `/nowhere:${bin}` });
     expect(await run('jdx/mise-action', context)).toEqual({ 'cache-hit': 'false' });
     expect(context.logs.join('\n')).toContain(join(bin, 'node'));
+  });
+
+  it("puts the tools its checkout pins before the job's own", async () => {
+    const data = join(root, 'mise-data');
+    const held = join(data, 'installs', 'pnpm', '12.30.1');
+    mkdirSync(held, { recursive: true });
+    writeFileSync(join(held, 'pnpm'), '#!/bin/sh\n', { mode: 0o755 });
+    const context = job({ install_args: 'node pnpm', working_directory: 'factory' }, { path: bin });
+    mkdirSync(join(context.workspace, 'factory'));
+    writeFileSync(join(context.workspace, 'factory', 'mise.toml'), '[tools]\npnpm = "12.30.1"\n');
+    const was = process.env.MISE_DATA_DIR;
+    process.env.MISE_DATA_DIR = data;
+    try {
+      await run('jdx/mise-action', context);
+    } finally {
+      if (was === undefined) delete process.env.MISE_DATA_DIR;
+      else process.env.MISE_DATA_DIR = was;
+    }
+    expect(context.paths).toEqual([held]);
+    expect(context.logs.join('\n')).toContain(join(held, 'pnpm'));
   });
 
   it("fails naming a tool the Mac's mise does not put on PATH", async () => {
@@ -382,7 +407,8 @@ describe('github/codeql-action/upload-sarif', () => {
   it("sends a file for the run's commit and ref, or those it names", async () => {
     const context = job({ sarif_file: 'results.sarif' });
     writeFileSync(join(context.workspace, 'results.sarif'), sarif('vulnerabilities/01'));
-    await run('github/codeql-action/upload-sarif', context);
+    const out = await run('github/codeql-action/upload-sarif', context);
+    expect(out).toEqual({ 'sarif-id': `upload-${github.sarifs.length}` });
     expect(github.sarifs.at(-1)).toEqual({
       repo: 'owner/app',
       upload: { commitSha: commits.c3, ref: 'refs/heads/main', sarif: JSON.parse(sarif('vulnerabilities/01')) },
@@ -407,6 +433,31 @@ describe('github/codeql-action/upload-sarif', () => {
     await expect(run('github/codeql-action/upload-sarif', job({ sarif_file: 'none.sarif' }))).rejects.toThrow(
       'Path does not exist',
     );
+  });
+
+  it("gives the id by which the scan's own check reads what code scanning kept of that upload alone", async () => {
+    const w = world();
+    const real = globalThis.fetch;
+    globalThis.fetch = (url, init) => w.fetch(String(url), init);
+    try {
+      const upload = async (runs: number) => {
+        const context = job({ sarif_file: 'results.sarif' }, { github: w.gh, repo: FACTORY });
+        const file = scanned([], '0.58.0', { ...LIMITS, runs });
+        writeFileSync(join(context.workspace, 'results.sarif'), JSON.stringify(file));
+        return (await run('github/codeql-action/upload-sarif', context))['sarif-id'] as string;
+      };
+      const api = realApi(w.gh.jobToken(FACTORY, { 'security-events': 'write' }, 1), 'https://api.github.com');
+      const kept = async (id: string) => processed(api, FACTORY, id, async () => {});
+      const whole = await upload(LIMITS.runs);
+      await kept(whole);
+      // The same commit's next upload lacks the last category: the whole one before it does not count for it.
+      const part = await upload(LIMITS.runs - 1);
+      await expect(kept(part)).rejects.toThrow(/in vulnerabilities\/20$/);
+      await kept(whole);
+    } finally {
+      globalThis.fetch = real;
+      w.close();
+    }
   });
 });
 

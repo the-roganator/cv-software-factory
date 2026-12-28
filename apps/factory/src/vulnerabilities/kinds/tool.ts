@@ -12,7 +12,7 @@
  */
 import type { Kind } from '../inventory.ts';
 import type { Finding } from '../sarif.ts';
-import { compareVersions } from '../versions.ts';
+import { compareVersions, miseRange } from '../versions.ts';
 import { type Answers, findingKey, time } from './answers.ts';
 import type { Found, Where } from './release.ts';
 import { fixOf, type Newer, type Updates } from './wait.ts';
@@ -34,18 +34,6 @@ export function miseTools(lock: string | undefined) {
     if (tool && version && !found.has(tool)) found.set(tool, version);
   }
   return found;
-}
-
-/** A tool's range in mise.toml (`pnpm = "12"`), or undefined. */
-export function miseRange(toml: string | undefined, tool: string) {
-  let inTools = false;
-  for (const line of (toml ?? '').split('\n')) {
-    const section = /^\s*\[([^\]]+)\]\s*$/.exec(line)?.[1];
-    if (section !== undefined) inTools = section.trim() === 'tools';
-    const m = /^\s*"?([\w.:/-]+)"?\s*=\s*"([^"]+)"/.exec(line);
-    if (inTools && m?.[1] === tool) return m[2];
-  }
-  return undefined;
 }
 
 type ToolReading = { answers: Pick<Answers, 'file' | 'toolReleases' | 'toolScanned'>; now: number };

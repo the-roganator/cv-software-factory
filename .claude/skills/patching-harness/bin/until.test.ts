@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Asked, until } from './until.ts';
+import { type Asked, onceKnown, until } from './until.ts';
 
 /** A clock that only sleeping moves. */
 function clock() {
@@ -38,5 +38,26 @@ describe('a bounded wait', () => {
       '#7 merged within 1 minutes: it is OPEN, asked 4 times',
     );
     expect(time.slept).toEqual([15_000, 15_000, 15_000, 15_000]);
+  });
+});
+
+describe('a request about a pull request GitHub made a moment ago', () => {
+  const answer = (status: number, message: string) => new Response(JSON.stringify({ message }), { status });
+  const notYet = () => answer(422, "Could not resolve to a node with the global id of 'PR_1'.");
+
+  it('is asked again until GitHub knows it', async () => {
+    const time = clock();
+    const answers = [notYet(), notYet(), answer(200, 'labelled')];
+    expect((await onceKnown(async () => answers.shift() as Response, time.sleep)).status).toBe(200);
+    expect(time.slept).toEqual([1000, 2000]);
+  });
+
+  it('gives GitHub’s answer after four, and any other refusal at once, its words unread', async () => {
+    const time = clock();
+    expect(await (await onceKnown(async () => notYet(), time.sleep)).text()).toContain('global id');
+    expect(time.slept).toEqual([1000, 2000, 4000]);
+    const refused = await onceKnown(async () => answer(422, 'Validation Failed'), time.sleep);
+    expect(await refused.text()).toContain('Validation Failed');
+    expect(time.slept).toHaveLength(3);
   });
 });

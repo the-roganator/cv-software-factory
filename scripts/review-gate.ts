@@ -407,21 +407,19 @@ async function paged<T>(path: string, token: string, key?: string): Promise<T[]>
 const openFrom = (repo: string, owner: string, branch: string, token: string) =>
   paged<PullRequest>(`/repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}`, token);
 
-/** CODEOWNERS as `main` has it, where GitHub looks for it, never as a pull request has it. */
-const ownersOnMain = new Map<string, Promise<OwnerRule[]>>();
-function owners(run: Run): Promise<OwnerRule[]> {
-  let read = ownersOnMain.get(run.repo);
-  if (!read) {
-    read = (async () => {
-      for (const path of ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS']) {
-        const text = await fileAt(run.repo, path, 'main', run.read);
-        if (text !== undefined) return codeOwners(text);
-      }
-      throw new Error(`${run.repo} has no CODEOWNERS on main: the gate cannot tell which paths are Martin's`);
-    })();
-    ownersOnMain.set(run.repo, read);
+/** CODEOWNERS as `main` has it, where GitHub looks for it, never as a pull request has it: kept once it is read. */
+const ownersOnMain = new Map<string, OwnerRule[]>();
+async function owners(run: Run): Promise<OwnerRule[]> {
+  const kept = ownersOnMain.get(run.repo);
+  if (kept) return kept;
+  for (const path of ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS']) {
+    const text = await fileAt(run.repo, path, 'main', run.read);
+    if (text === undefined) continue;
+    const rules = codeOwners(text);
+    ownersOnMain.set(run.repo, rules);
+    return rules;
   }
-  return read;
+  throw new Error(`${run.repo} has no CODEOWNERS on main: the gate cannot tell which paths are Martin's`);
 }
 
 // An exact pin's checks, which read GHCR anonymously, cosign and the compare API.
@@ -574,7 +572,7 @@ async function verifiedAt(repo: string, revision: string, image: string, digest:
 }
 
 /** An error's first line, at most 200 characters: a cause, not a log. */
-const cause = (error: unknown) =>
+export const cause = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).split('\n')[0]?.slice(0, 200) ?? '';
 
 /** How long one cosign verify may take. */
@@ -957,12 +955,14 @@ async function settle(
   await post(each, commit, said.pass, said.title, summaryOf(commit, judged));
 }
 
-/** Each pull request judged at its own head, each said in the run's log; one unread fails the move job's try. */
+/** Each pull request judged at its own head and said in the log; one of the App's unread fails the move job's try. */
 async function judgeEach(each: Run, prs: readonly PullRequest[]) {
   const judged = [];
   for (const pr of prs) {
     const said = await judge(each, pr);
-    if (working(each) && /^The gate could not read the pull request/.test(said.title)) throw new Error(said.title);
+    // Anyone else's is no move, so that job owes no answer for it: the gate reads it itself, and holds what it cannot.
+    const unread = /^The gate could not read the pull request/.test(said.title);
+    if (working(each) && appOpened(pr) && unread) throw new Error(said.title);
     const tags = said.tags.length ? ` [${said.tags.map((t) => t.tag).join(', ')}]` : '';
     console.log(
       `#${pr.number}, into ${pr.base.ref}, at ${short(pr.head.sha)}: ${said.rule}${tags}: ${said.pass ? `passes: ${said.title}` : said.title}.`,
@@ -1068,7 +1068,7 @@ function asked(
 /**
  * The gate, as review.yml runs it, or by hand; with a move's reader, as `scripts/moves.ts` runs it: it posts nothing,
  * tries a failed read again while a minute is left of the 13 its job's 15 give, and writes its answers once a try has
- * judged every pull request. `reading` is its token for GitHub: GH_TOKEN, or what `scripts/moves.ts` took from there.
+ * read every one of the App's. `reading` is its token for GitHub: GH_TOKEN, or what `scripts/moves.ts` took from there.
  */
 export async function main(
   args: readonly string[],

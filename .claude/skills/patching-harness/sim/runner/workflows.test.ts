@@ -11,13 +11,14 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { GitHubEvent } from '../ports.ts';
 import { FakeGitHub, FakeWorld, FixedClock, Repository } from './doubles.ts';
-import { macTools, type RunDetail, Runner } from './runner.ts';
+import { macTools } from './environment.ts';
+import { type RunDetail, Runner } from './runner.ts';
 
 const ROOT = fileURLToPath(new URL('../../../../../', import.meta.url));
 const FILES = ['.github/workflows/pull-request.yml', 'scripts/commit-msg.ts', 'mise.toml', 'mise.lock'];
 const FACTORY = 'the-roganator/cv-software-factory-scratch';
 const APP = 'the-roganator/cv-worlds-worst-website-scratch';
-const TOOLS = macTools();
+const TOOLS = macTools(ROOT);
 const cleanups: (() => Promise<void>)[] = [];
 
 afterEach(async () => {

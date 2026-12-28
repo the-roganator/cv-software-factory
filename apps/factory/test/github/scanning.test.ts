@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { GitHub, GitHubError } from '../../src/github/client.ts';
 import { branchPin, ecosystemsOf, groupMovesTo, rewrittenLines } from '../../src/github/dependabot.ts';
@@ -941,6 +942,101 @@ describe('the scan’s moves, kept for each run', () => {
     first.moves.length = 0;
     expect((await reads.moves(REPO)).moves).toHaveLength(2);
   });
+});
+
+/** A run of the scan on main: `done` is the last of its attempts that finished and kept a state. */
+interface Scanned {
+  id: number;
+  attempt: number;
+  done: number;
+  status: 'in_progress' | 'completed';
+  conclusion: 'success' | 'cancelled' | null;
+}
+
+/**
+ * Plays a history of the scan's runs on main under one reader, and says each read that broke the rule: a read is of the
+ * newest run that finished and was not cancelled, at its last attempt, and never of an older run than the reader has
+ * read while GitHub still has that one. `old` has the next read's list be the first GitHub ever gave.
+ */
+async function readRuns(events: readonly string[]): Promise<string[]> {
+  const finished = (id: number): Scanned => ({ id, attempt: 1, done: 1, status: 'completed', conclusion: 'success' });
+  let runs = [finished(RUN)];
+  let next = RUN;
+  const listed = () => {
+    const [shape] = fixture('runs.json').workflow_runs.slice(-1);
+    return {
+      workflow_runs: [...runs].reverse().map(({ id, attempt, status, conclusion }) => {
+        return { ...shape, id, status, conclusion, updated_at: `2026-11-10T07:${10 + attempt}:00Z` };
+      }),
+    };
+  };
+  const first = listed();
+  const day: Day = {};
+  const judged = (attempt: number) => `2026-11-10T06:${10 + attempt}:00Z`;
+  const answer: Route['answer'] = (request) => {
+    if (request.path === `/repos/${REPO}`) return { body: { default_branch: 'main' } };
+    if (request.path === RUNS_PATH) return { body: day.runs ?? listed() };
+    const id = Number(/(?:runs|artifacts?)\/(\d+)/.exec(request.path)?.[1]);
+    const run = runs.find((each) => each.id === id);
+    if (!run) return { status: 404, body: { message: 'Not Found' } };
+    if (request.path === `/repos/${REPO}/actions/runs/${id}`) return { body: { id } };
+    const kept = { ...withDay((d) => (d.judged = judged(run.done))), run: String(id) };
+    const routes = artifactRoutes(id, { moves: 0, state: id }, { state: run.done ? kept : null });
+    return (routes.find((route) => route.path === request.path) as Route).answer(request);
+  };
+  const reads = new ScanReads(client([{ method: 'GET', path: /./, answer }]).github, { keys });
+  const broken: string[] = [];
+  let last = 0;
+  for (const event of events) {
+    const going = runs.filter(({ status }) => status === 'in_progress');
+    const ended = runs.filter(({ status }) => status === 'completed');
+    if (event === 'push') runs.push({ id: ++next, attempt: 1, done: 0, status: 'in_progress', conclusion: null });
+    if (event === 'finishes' && going[0])
+      Object.assign(going[0], { status: 'completed', conclusion: 'success', done: going[0].attempt });
+    if (event === 'cancels') Object.assign(going.at(-1) ?? {}, { status: 'completed', conclusion: 'cancelled' });
+    if (event === 'reruns' && ended.length) {
+      const run = ended.at(-1) as Scanned;
+      Object.assign(run, { status: 'in_progress', conclusion: null, attempt: run.attempt + 1 });
+    }
+    if (event === 'deletes') runs = runs.filter((run) => run !== ended.at(-1));
+    if (event === 'old') day.runs = first;
+    if (event !== 'read') continue;
+    const good = ended.filter(({ conclusion }) => conclusion === 'success').at(-1)?.id ?? 0;
+    if (!runs.some(({ id }) => id === last)) last = 0;
+    const read = await reads.moves(REPO).catch((error: GitHubError) => error);
+    const got = read instanceof Error ? 0 : read.run.id;
+    const run = runs.find(({ id }) => id === got);
+    if (got < last || (!day.runs && got !== Math.max(good, last)))
+      broken.push(`read ${got || read}, where ${good} is the newest and ${last} was read`);
+    else if (
+      run?.conclusion === 'success' &&
+      !day.runs &&
+      !(read instanceof Error) &&
+      read.file?.judged !== judged(run.done)
+    )
+      broken.push(`read ${got} as it was at ${read.file?.judged}, and it has ended again since`);
+    last = got || last;
+    day.runs = undefined;
+  }
+  return broken;
+}
+
+describe('the run the scan’s moves are read of', () => {
+  it('is the newest that finished and was not cancelled, over any history, and never one before it', async () => {
+    const event = fc.constantFrom('push', 'finishes', 'cancels', 'reruns', 'deletes', 'old', 'read', 'read');
+    const history = fc.array(event, { minLength: 4, maxLength: 14 });
+    const holds = fc.asyncProperty(history, async (events) => {
+      expect(await readRuns(events)).toEqual([]);
+    });
+    await fc.assert(holds, { numRuns: 1000, seed: 7 });
+  });
+
+  it.each([
+    ['a list days old', 'push; finishes; read; old; read'],
+    ['a run cancelled as it waited', 'push; cancels; read'],
+    ['a run being run again, and run again', 'read; reruns; read; finishes; read'],
+    ['the run read last deleted', 'push; finishes; read; deletes; read'],
+  ])('holds with %s (%s)', async (_, events) => expect(await readRuns(events.split('; '))).toEqual([]));
 });
 
 describe('the moves the scan made with the pin step, in the factory', () => {

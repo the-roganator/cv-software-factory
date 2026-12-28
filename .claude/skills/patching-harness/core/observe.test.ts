@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { APP_BOT, FACTORY, REVIEW_APP, TESTS, type Test } from './catalogue.ts';
 import { observer, pinMoves, type Reader } from './observe.ts';
-import type { Cluster, Pull, Seen, State } from './state.ts';
+import type { Cluster, Move, Pull, Seen, State } from './state.ts';
 
 const recorded: State = JSON.parse(
   readFileSync(join(import.meta.dirname, 'fixtures', 'runs', '20261218T0932Z-factory.json'), 'utf8'),
@@ -190,6 +190,72 @@ describe('observe through a Reader', () => {
     const state: State = { ...structuredClone(recorded), seen: {} };
     await observer(reader).observe(state, [test('2')]);
     expect(state.seen['2']?.pulls.map((p) => p.number)).toEqual([own.number]);
+  });
+
+  it('finds the scan that listed a major merged before the confirming scan, by the scans between the two', async () => {
+    const own = recorded.seen['2']?.pulls[0] as Pull;
+    const at = (minutes: number) => new Date(Date.parse(own.mergedAt ?? '') + minutes * 60_000).toISOString();
+    const major: Pull = {
+      ...own,
+      number: own.number + 20,
+      title: 'chore(pin): move prometheus to 31.3.1',
+      head: 'b'.repeat(40),
+      createdAt: at(30),
+      mergedAt: at(45),
+      queuedAt: at(40),
+    };
+    const { reader } = picture([major]);
+    const next = {
+      ...(recorded.seen['2']?.moves[0] as Move),
+      from: '29.49.0',
+      to: 'chart prometheus 31.3.1 (a major)',
+      major: true,
+    };
+    const scans: Record<number, { minutes: number; head: string; moves: Move[] }> = {
+      1: { minutes: -5, head: 'before', moves: [next] },
+      2: { minutes: 5, head: 'later', moves: [next] },
+      3: { minutes: 10, head: 'other', moves: [next] },
+      4: { minutes: 15, head: 'later', moves: [] },
+      5: { minutes: 35, head: 'later', moves: [next] },
+    };
+    const withRuns: Reader = {
+      ...reader,
+      firstPage: async (repo: string, path: string): Promise<any> =>
+        path.startsWith('actions/workflows/vulnerabilities.yml/runs')
+          ? {
+              workflow_runs: Object.entries(scans).map(([id, scan]) => ({
+                id: Number(id),
+                event: 'push',
+                status: 'completed',
+                conclusion: 'success',
+                created_at: at(scan.minutes),
+                head_sha: scan.head,
+              })),
+            }
+          : reader.firstPage(repo, path),
+    };
+    const look = async (confirming: { minutes: number; moves: Move[] }) => {
+      const state: State = { ...structuredClone(recorded), seen: {} };
+      const watch = observer(withRuns);
+      await watch.observe(state, [test('2')]);
+      state.scan2 = { id: 9, createdAt: at(confirming.minutes), moves: confirming.moves };
+      delete state.scan3;
+      const read: number[] = [];
+      await watch.mergedMajors(state, [test('2')], async (_repo, id) => {
+        read.push(id);
+        return { moves: scans[id]?.moves };
+      });
+      return { read, seen: state.seen['2'] };
+    };
+    const found = await look({ minutes: 60, moves: [] });
+    expect(found.read).toEqual([4, 2]);
+    expect(found.seen?.majorScan?.id).toBe(2);
+    expect(found.seen?.major?.number).toBe(major.number);
+    // One the confirming scan lists needs no other, and one merged after that scan is no reason it was not listed.
+    expect(await look({ minutes: 60, moves: [next] })).toMatchObject({ read: [] });
+    const after = await look({ minutes: 40, moves: [] });
+    expect(after.read).toEqual([]);
+    expect(after.seen?.majorScan).toBeUndefined();
   });
 
   it('says a merge is not deployed while no pod runs its digest', async () => {

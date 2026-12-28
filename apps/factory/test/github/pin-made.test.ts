@@ -1231,7 +1231,7 @@ describe('a move the pin step made, whose merge was undone on main', () => {
     const open = repo.issues.filter((i) => i.state === 'open');
     expect(open.map((i) => i.body.includes('its merge was then undone on `main`')).sort()).toEqual([false, true]);
     expect(open.find((i) => !i.body.includes('its merge was then undone'))?.body).toContain(
-      'together with a move whose merge was undone on `main`',
+      'together with a move you closed, or whose merge was undone on `main`',
     );
     expect(w.lines.filter((line) => String(line.msg).includes('undone on main'))).toHaveLength(1);
 
@@ -1241,6 +1241,27 @@ describe('a move the pin step made, whose merge was undone on main', () => {
     await w.pass();
     expect(openPins(repo).map((p) => p.head)).toEqual([LOCK_BRANCH]);
     expect(repo.issues.filter((i) => i.state === 'open')).toEqual([]);
+  });
+
+  it('holds it so too for a major Martin closed that a Critical moves into it', async () => {
+    const repo = new FakeRepo(files());
+    const scanned = repo.main;
+    const [first, second] = scan() as [ReadMove, ReadMove];
+    let moves = [{ ...first, major: true }];
+    let group = lockGroup({ major: true, moves: [1] });
+    group.steps = group.steps.slice(0, 1);
+    const w = harness(repo, () => made(scanned, moves, [group]));
+    await w.pass();
+    const [pull] = openPins(repo);
+    expect(pull?.head).toBe(pinBranchFor(TOOLCHAIN_FILES, true));
+    repo.close(pull?.number as number);
+    moves = [{ ...first, major: true, findings: [trivyCritical({ file: 'pnpm-lock.yaml', line: 5 })] }, second];
+    group = lockGroup();
+    await w.pass();
+    expect(openPins(repo)).toEqual([]);
+    expect(repo.issues.filter((i) => i.state === 'open').map((i) => i.body.includes('a move you closed'))).toEqual([
+      true,
+    ]);
   });
 });
 

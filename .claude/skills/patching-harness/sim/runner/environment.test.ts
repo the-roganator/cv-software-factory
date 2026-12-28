@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ENV, REFUSED_STATUS } from '../ports.ts';
 import {
   findMise,
+  macTools,
   PRELOAD,
   type ProcessEnvironmentOptions,
   processEnvironment,
@@ -171,5 +172,54 @@ describe("a step's environment", () => {
     const ssh = await step('git ls-remote ssh://git@example.com/x', env);
     expect(ssh.code).not.toBe(0);
     expect(ssh.out).toContain("transport 'ssh' not allowed");
+  });
+});
+
+describe("the Mac's mise tools", () => {
+  it('stop at once, naming the checkout, where it holds no files or the Mac lacks a tool that is needed', () => {
+    const origin = join(root, 'origin');
+    mkdirSync(origin);
+    writeFileSync(join(origin, 'mise.toml'), '[tools]\nnode = "0.0.1"\n');
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@sim.invalid', ...args], { cwd: origin });
+    git('init', '-q');
+    git('add', '--all');
+    git('commit', '-q', '--no-verify', '-m', 'a baseline');
+    const clone = join(root, 'no-files');
+    git('clone', '-q', '--no-checkout', origin, clone);
+    expect(() => macTools(clone)).toThrow(`${clone} has no mise.toml, so it pins no tools`);
+    expect(macTools(origin).filter((folder) => folder.includes('/node/'))).toEqual([]);
+    expect(() => macTools(origin, ['node'])).toThrow(`This Mac has no node at the version ${origin} pins`);
+  });
+
+  it('are at the versions the checkout pins, whatever a checkout around it does, and none where the Mac lacks it', () => {
+    const data = join(root, 'mise-data');
+    for (const version of ['12.26.0', '12.30.1'])
+      mkdirSync(join(data, 'installs', 'pnpm', version), { recursive: true });
+    const around = join(root, 'around');
+    const pins = (dir: string, pnpm: string) => {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'mise.toml'), `[tools]\npnpm = "${pnpm}"\n`);
+      return dir;
+    };
+    pins(around, '12.30.1');
+    const was = process.env.MISE_DATA_DIR;
+    const bin = process.env.MISE_INSTALL_PATH;
+    process.env.MISE_INSTALL_PATH = findMise();
+    process.env.MISE_DATA_DIR = data;
+    const pnpms = (dir: string) => macTools(dir).filter((folder) => folder.includes('/pnpm/'));
+    try {
+      expect(pnpms(around)).toEqual([join(data, 'installs', 'pnpm', '12.30.1')]);
+      expect(pnpms(pins(join(around, 'older'), '12.26.0'))).toEqual([join(data, 'installs', 'pnpm', '12.26.0')]);
+      expect(pnpms(pins(join(around, 'lacking'), '12.29.0'))).toEqual([]);
+      mkdirSync(join(around, 'none'));
+      writeFileSync(join(around, 'none', 'mise.toml'), '');
+      expect(pnpms(join(around, 'none'))).toEqual([]);
+    } finally {
+      for (const [name, value] of Object.entries({ MISE_DATA_DIR: was, MISE_INSTALL_PATH: bin })) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
   });
 });

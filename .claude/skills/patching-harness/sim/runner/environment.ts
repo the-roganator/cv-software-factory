@@ -16,9 +16,10 @@
  * Whatever a workflow sets goes on top, but for the fences above, which it cannot move: the preload stays in
  * `NODE_OPTIONS`, and the proxies, git's protocols and the simulation's own names are this module's.
  */
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { COMPILE_CACHE, ENV } from '../ports.ts';
 
@@ -85,6 +86,34 @@ export function miseDataDir(): string {
   if (process.env.MISE_DATA_DIR) return process.env.MISE_DATA_DIR;
   const data = process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share');
   return join(data, 'mise');
+}
+
+/**
+ * The folders of the Mac's mise tools at the versions a checkout pins. One the Mac lacks is left out, or throws when it
+ * is `needed`; so does a checkout that pins none, such as a clone made with no files.
+ */
+export function macTools(checkout: string, needed: string[] = []): string[] {
+  if (!existsSync(join(checkout, 'mise.toml')))
+    throw new Error(`${checkout} has no mise.toml, so it pins no tools: take them from a checkout that has its files.`);
+  const out = execFileSync(findMise(), ['bin-paths'], {
+    cwd: checkout,
+    encoding: 'utf8',
+    env: {
+      HOME: process.env.HOME ?? '',
+      PATH: '/usr/bin:/bin',
+      MISE_DATA_DIR: miseDataDir(),
+      MISE_TRUSTED_CONFIG_PATHS: checkout,
+      // A checkout in the state folder is inside the real one, whose own mise.toml is not to be read with it.
+      MISE_CEILING_PATHS: dirname(checkout),
+      MISE_OFFLINE: '1',
+      MISE_YES: '1',
+    },
+  });
+  const folders = out.split('\n').filter(Boolean);
+  const missing = needed.filter((tool) => !folders.some((folder) => existsSync(join(folder, tool))));
+  if (missing.length > 0)
+    throw new Error(`This Mac has no ${missing.join(', ')} at the version ${checkout} pins: run mise install there.`);
+  return folders;
 }
 
 /** A path quoted for `NODE_OPTIONS`, which splits on spaces and reads double quotes. */

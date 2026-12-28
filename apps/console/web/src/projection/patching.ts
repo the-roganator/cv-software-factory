@@ -23,6 +23,7 @@ import {
   GROUP_OF,
   heldWith,
   isSensesDay,
+  namedDay,
   PATCH_GROUPS,
   type PatchGroup,
   type Pull,
@@ -627,7 +628,8 @@ export function patchingView(events: readonly PublicEvent[], t: number): Patchin
 }
 
 /** One day's view, appended at `at` and its pull requests read at `read`: what it says holds whatever the time. */
-export function dayView(day: Day, at: number, earlier: readonly Earlier[] = [], read = at): PatchingView {
+export function dayView(last: Day, at: number, earlier: readonly Earlier[] = [], read = at): PatchingView {
+  const day = namedDay([...earlier.map((each) => each.day), last]);
   const keys = rowKeys(day);
   const standings = day.repositories.map((r) => r.moves.map((move) => standingOf(r, move)));
   const folded = heldWith(day, standings);

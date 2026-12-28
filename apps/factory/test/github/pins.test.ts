@@ -1494,6 +1494,39 @@ describe('one pull request for the day’s moves at one file', () => {
     expect(appPulls(repo)).toHaveLength(2);
   });
 
+  it('does not open again a move Martin closed once those closed with it are gone', async () => {
+    const repo = new FakeRepo(files());
+    const scanned = repo.main;
+    let moves = four();
+    const w = harness(repo, () => day(scanned, moves));
+    await w.pass();
+    repo.close(openPins(repo)[0]?.number as number);
+    moves = four().slice(0, 1);
+    await w.pass();
+    expect(openPins(repo)).toEqual([]);
+  });
+
+  it('leaves out a major Martin closed that a Critical moves in with the rest, which go on without it', async () => {
+    const repo = new FakeRepo(files());
+    const scanned = repo.main;
+    let moves = [...four(), major()];
+    const w = harness(repo, () => day(scanned, moves));
+    await w.pass();
+    const closed = openPins(repo).find((pull) => pull.head !== BRANCH);
+    repo.close(closed?.number as number);
+    moves = [...four(), major(1)];
+    await w.pass();
+    expect(openPins(repo).map((pull) => carriedBy(pull.body))).toEqual([
+      four()
+        .map((each) => each.name)
+        .sort(),
+    ]);
+    // Its next target is another move.
+    moves = [...four(), { ...major(1), to: 'chart kyverno 4.0.1 (a major)' }];
+    await w.pass();
+    expect(openPins(repo).map((pull) => carriedBy(pull.body).length)).toEqual([5]);
+  });
+
   it('leaves out a move whose merge was undone on main, and the rest of its file’s moves go on without it', async () => {
     const repo = new FakeRepo(files());
     const before = repo.file('main', KYVERNO) as string;

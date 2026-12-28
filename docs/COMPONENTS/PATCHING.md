@@ -31,7 +31,7 @@ The GitHub worker's [pin watch](GITHUB-WORKER.md#pins) makes the moves of both r
 
 Each pull request is the day's moves at a set of files, on `factory/pin/<files>`, and its description names the scan's run and those moves. The review gate makes them again on `main` and compares every byte ([a move](APPROVAL-ROUTING.md#a-move)), and passes the pull request as `move`, or as `major` where one crosses a major and clears no Critical. The worker adds it to the merge queue when Martin's autonomy level queues that rule and the line is not stopped ([the worker's part](APPROVAL-ROUTING.md#the-workers-part)).
 
-Martin stops a move in five ways, and each holds ([ADR 0027](../architecture/adr/0027-what-merges-without-the-owner.md)): changes he asks for hold it at the gate, at every head; a stopped line queues no move; a head he takes out of the queue stays out; a pull request he closes is not opened again for the same edits; and a move he reverts on `main` is not made again until its target changes, with one issue saying so.
+Martin stops a move in five ways, and each holds ([ADR 0027](../architecture/adr/0027-what-merges-without-the-owner.md)): changes he asks for hold it at the gate, at every head; a stopped line queues no move; a head he takes out of the queue stays out; a pull request he closes is not opened again until the target of one of its moves changes or another move joins them; and a move he reverts on `main` is not made again until its target changes, with one issue saying so.
 
 ## The dependency sense
 
@@ -45,7 +45,7 @@ A read that fails appends nothing, logs which read failed, and is tried an hour 
 
 ### The day
 
-`patching.read` (`packages/events/src/schemas.ts`) holds, for each repository: the scan's run it was read from, when the scan judged its moves, why the run failed by its own totals, its totals and moves as the scan's public view gives them, a lockfile move's package (which the public view withholds), what waits (a lockfile's pin marked, which the public view leaves out, as `moves.json` does), and `pulls`: every pull request and issue that carries one of its moves, open or settled in the last 28 days, with the review gate's rule at its head, its required checks (each failure by its name and run, never its log), whether it is queued and why not (`PATCH_HOLDS`, `PATCH_ISSUES` and the pin step's refusal kinds in `packages/events/src/vocabulary.ts`). Nothing of a pull request's title, body or comments is copied. The public view of a day leaves out a lockfile's package, and keeps of a pull request or issue that carries one only what it is and where it stands.
+`patching.read` (`packages/events/src/schemas.ts`) holds, for each repository: the scan's run it was read from, when the scan judged its moves, why the run failed by its own totals, its totals and moves as the scan's public view gives them, a lockfile move's package, with the mark its pull request's description names it by (both of which the public view withholds; a day stored before the mark was kept has none), what waits (a lockfile's pin marked, which the public view leaves out, as `moves.json` does), and `pulls`: every pull request and issue that carries one of its moves, open or settled in the last 28 days, with the review gate's rule at its head, its required checks (each failure by its name and run, never its log), whether it is queued and why not (`PATCH_HOLDS`, `PATCH_ISSUES` and the pin step's refusal kinds in `packages/events/src/vocabulary.ts`). Nothing of a pull request's title, body or comments is copied. The public view of a day leaves out a lockfile's package, and keeps of a pull request or issue that carries one only what it is and where it stands.
 
 Only the sense's role appends it, by a restrictive policy every role's insert must meet (`0050_patching.sql`), so no worker that untrusted input had turned can write a day in which nothing waits.
 
@@ -90,7 +90,9 @@ What Martin sees of patching comes from the sense's last day alone, which says w
 
 - **`apps/factory/test/patching/path.test.ts`** carries each kind of move the scan can make of the app through the real code of every step: the scan's judgement and moves, the sealed state, the worker's read, the pin step, the guard and the review gate.
 - **`node scripts/rehearse-pin-moves.ts --moves <moves.json>`** runs the pin watch itself on a day's public view, in a repository of its own, and gives a row for each pull request it would open, with the files it changes and the tests that fail on it that pass on the base. It makes only what a pin's line writes: the pin step's moves are rows it does not make. `--branches` rehearses the pin branches origin has.
-- **The patching harness** proves a change to patching end to end on scratch copies of both repositories and a cluster of their own, before its pull request opens (the `patching-harness` skill).
+- **The rules** hold the scan (`apps/factory/test/vulnerabilities/history.test.ts`) and the GitHub worker (`apps/factory/test/github/pin-history.test.ts`) over any history, in `make check`. `HISTORIES=20000` tries that many of each, on another seed.
+- **The simulation** (`make sim`) runs the patching tests in minutes against a simulated GitHub, registries and cluster. It and the rules prove a change to patching.
+- **The patching harness** runs those tests on scratch copies of both repositories and a cluster of their own, once for a body of work, before its pull request opens (the `patching-harness` skill).
 
 ## Budgets
 

@@ -17,7 +17,7 @@ import {
   inventory,
 } from '../../../../../../apps/factory/src/vulnerabilities/inventory.ts';
 import { k3sLine } from '../../../../../../apps/factory/src/vulnerabilities/kinds/k3s.ts';
-import { miseRange, miseTools } from '../../../../../../apps/factory/src/vulnerabilities/kinds/tool.ts';
+import { miseTools } from '../../../../../../apps/factory/src/vulnerabilities/kinds/tool.ts';
 import { NODE_DATABASE } from '../../../../../../apps/factory/src/vulnerabilities/node.ts';
 import { PROOF } from '../../../../../../apps/factory/src/vulnerabilities/proof.ts';
 import { splitReference } from '../../../../../../apps/factory/src/vulnerabilities/reference.ts';
@@ -32,7 +32,7 @@ import {
   readOurs,
   trivyPin,
 } from '../../../../../../apps/factory/src/vulnerabilities/scan.ts';
-import { compareVersions } from '../../../../../../apps/factory/src/vulnerabilities/versions.ts';
+import { compareVersions, miseRange } from '../../../../../../apps/factory/src/vulnerabilities/versions.ts';
 import { advisoriesFromFindings, type TrivyVulnerability } from '../advisories.ts';
 import type { ChartVersion, Release, RepositoryData, Signature } from '../model.ts';
 import { HUB_HOST, isIndex, parseReference, type Reference } from '../oci.ts';

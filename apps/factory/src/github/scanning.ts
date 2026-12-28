@@ -3,10 +3,11 @@
  * learns of a vulnerability.
  *
  * `moves` takes the state the scan kept from the last finished run of `vulnerabilities.yml` on the default branch, by
- * schedule, push or hand (a pull request's run of the same workflow is never read, and a run still going is passed
- * over), with that run's conclusion: sealed with the repository's key (vulnerabilities/state.ts, ADR 0026), it holds
- * the day's moves whole, and each pin with somewhere to go and no move that day (`waiting`). `moves.json`, their public
- * view, is not read. Nor is any alert: code scanning is where findings are shown, not where the worker learns them.
+ * schedule, push or hand (a pull request's run of the same workflow is never read, and a run still going, or cancelled,
+ * is passed over), with that run's conclusion: sealed with the repository's key (vulnerabilities/state.ts, ADR 0026),
+ * it holds the day's moves whole, and each pin with somewhere to go and no move that day (`waiting`). `moves.json`,
+ * their public view, is not read. Nor is any alert: code scanning is where findings are shown, not where the worker
+ * learns them.
  *
  * A second, `pins`, sealed the same way, holds the moves the run made with the pin step (github/made.ts), where it
  * made any, for the pin watch to commit. Absent, there are none; there and not opening for that run and its commit, the read fails.
@@ -19,8 +20,8 @@
  * What the App lacks is named: a read refused for want of `actions: read` says so, and a worker with no key for a
  * repository's state says which.
  *
- * A whole read is kept, one for each repository, and served again while the last finished run is the same one and its
- * artifacts are there to read: an artifact never changes, so each call asks only which run is the last finished.
+ * A whole read is kept, one for each repository, and served again while the last finished run is the same one, not run
+ * again since, and its artifacts are there to read: each call asks only which run is the last finished.
  * Callers at once share one read in flight. A read that fails is never kept.
  */
 import { z } from 'zod';
@@ -117,9 +118,11 @@ export class ScanReads {
   readonly #github: GitHub;
   readonly #keys: StateKeys;
   /** Each repository's last whole read, the run it is of, and until when its artifacts are there to read again. */
-  readonly #kept = new Map<string, { run: number; until: number; moves: Moves }>();
+  readonly #kept = new Map<string, { run: string; until: number; moves: Moves }>();
   /** Each repository's read in flight, which a caller asking of the same run waits for. */
-  readonly #reading = new Map<string, { run: number; read: Promise<{ until: number; moves: Moves }> }>();
+  readonly #reading = new Map<string, { run: string; read: Promise<{ until: number; moves: Moves }> }>();
+  /** The newest run read of each repository. */
+  readonly #newest = new Map<string, ScanRun>();
   readonly #now: () => number;
 
   /** `keys` gives each repository's key; `now` is for a test of the clock. */
@@ -155,11 +158,13 @@ export class ScanReads {
       const lacks = lacking(error, '`actions: read`');
       throw lacks ? lacksError(repo, [lacks]) : error;
     }
+    // A run that is run again keeps its id, and ends at another time.
+    const ended = `${run.id} ${run.updatedAt}`;
     const kept = this.#kept.get(repo);
-    if (kept && kept.run === run.id && this.#now() < kept.until) return structuredClone(kept.moves);
+    if (kept && kept.run === ended && this.#now() < kept.until) return structuredClone(kept.moves);
     let reading = this.#reading.get(repo);
-    if (!reading || reading.run !== run.id) {
-      const own = { run: run.id, read: this.#read(repo, run) };
+    if (!reading || reading.run !== ended) {
+      const own = { run: ended, read: this.#read(repo, run) };
       reading = own;
       this.#reading.set(repo, own);
       // Kept once whole, unless a later run's read was asked for meanwhile; a read that fails is never kept.
@@ -167,7 +172,7 @@ export class ScanReads {
         ({ until, moves }) => {
           if (this.#reading.get(repo) !== own) return;
           this.#reading.delete(repo);
-          this.#kept.set(repo, { run: run.id, until, moves });
+          this.#kept.set(repo, { run: ended, until, moves });
         },
         () => {
           if (this.#reading.get(repo) === own) this.#reading.delete(repo);
@@ -221,23 +226,29 @@ export class ScanReads {
   }
 
   /**
-   * The last finished run of the scan on the default branch, by schedule, push or hand. Every run is asked for, and
-   * the finished ones picked here: GitHub's own `status=completed` filter has left a run out for the better part of
-   * an hour after it finished, while the unfiltered list had it, and the worker then read the scan before it.
+   * The last finished run of the scan on the default branch, by schedule, push or hand, but one cancelled: it was
+   * replaced as it waited its turn, and holds no day. Every run is asked for, and the finished ones picked here:
+   * GitHub's own `status=completed` filter has left a run out for the better part of an hour after it finished, while
+   * the unfiltered list had it, and the worker then read the scan before it.
+   *
+   * The unfiltered list has itself been days old. So a run older than the last one read is taken only where GitHub has
+   * that one no more.
    */
   async #run(repo: string, branch: string): Promise<ScanRun> {
-    for (let page = 1; page <= RUN_PAGES; page++) {
+    let listed: ScanRun | undefined;
+    for (let page = 1; page <= RUN_PAGES && !listed; page++) {
       const path = `/repos/${repo}/actions/workflows/${SCAN_WORKFLOW}/runs?branch=${encodeURIComponent(branch)}&exclude_pull_requests=true&per_page=${RUNS_PER_PAGE}&page=${page}`;
       const { body } = await this.#github.poll(repo, path, RUNS);
       const found = body.workflow_runs.find(
         (run) =>
           run.status === 'completed' &&
+          run.conclusion !== 'cancelled' &&
           SCAN_EVENTS.includes(run.event) &&
           run.head_branch === branch &&
           run.head_repository?.full_name === repo,
       );
       if (found)
-        return {
+        listed = {
           id: found.id,
           event: found.event,
           conclusion: found.conclusion,
@@ -247,7 +258,23 @@ export class ScanReads {
         };
       if (body.workflow_runs.length < RUNS_PER_PAGE) break;
     }
-    throw new GitHubError('not-found', `${repo} has no finished run of ${SCAN_WORKFLOW} on ${branch} to read.`, 404);
+    const last = this.#newest.get(repo);
+    if (last && last.id > (listed?.id ?? 0) && (await this.#has(repo, last))) return last;
+    if (!listed)
+      throw new GitHubError('not-found', `${repo} has no finished run of ${SCAN_WORKFLOW} on ${branch} to read.`, 404);
+    this.#newest.set(repo, listed);
+    return listed;
+  }
+
+  /** Whether GitHub still has a run: one deleted is a 404. */
+  async #has(repo: string, run: ScanRun): Promise<boolean> {
+    try {
+      await this.#github.poll(repo, `/repos/${repo}/actions/runs/${run.id}`, z.unknown());
+      return true;
+    } catch (error) {
+      if (error instanceof GitHubError && error.status === 404) return false;
+      throw error;
+    }
   }
 
   /** One file of one of the run's artifacts, and when the artifact expires, or undefined when the run uploaded none. */

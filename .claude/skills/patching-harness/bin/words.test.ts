@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { levelWait } from '../../../../apps/factory/src/github/deploy-queue.ts';
 import { strayed } from '../../../../apps/factory/src/github/pin-edit.ts';
@@ -92,9 +91,6 @@ describe('the worker’s words, as the harness reads them', () => {
     // The step's refusal of any other kind does not say so.
     for (const kind of ['other', 'lock', 'young', 'resolved'] as const)
       expect(issueOf(move, moves, STEP_REFUSED, kind).body, kind).not.toContain(UNANSWERED_SAYS);
-    // The script reads the same words.
-    const script = readFileSync(new URL('./unanswered.sh', import.meta.url), 'utf8');
-    expect(script).toContain(`SAYS='${UNANSWERED_SAYS}'`);
   });
 
   it('reads the pin watch’s pass on a scan in its log, and waits for it by the watch’s own period (27)', () => {

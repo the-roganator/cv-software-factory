@@ -71,7 +71,7 @@ function doubles() {
       annotate: () => {},
       uploadArtifact: () => {},
       artifact: () => undefined,
-      uploadSarif: () => {},
+      uploadSarif: () => 'upload',
       setCheck: (repo, sha, check) => github.setCheck(repo, sha, check),
       secrets: () => ({}),
       variables: () => ({}),

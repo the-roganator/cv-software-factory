@@ -1,12 +1,12 @@
 /**
- * Where each test is proven, as the catalogue says it and as TESTS.md tells Martin: every test in exactly one class
+ * Where each test is proven, as the catalogue says it and as TESTS.md does: every test in exactly one class
  * (both, the harness alone, the simulation alone), and the tables of its section "In the simulation" naming exactly
  * those the catalogue gives the harness alone and the simulation alone, so neither can drift.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { EITHER, harnessAlone, simulationAlone, TESTS } from './catalogue.ts';
+import { EITHER, harnessAlone, simulationAlone, TESTS, testIds } from './catalogue.ts';
 import { SCRIPTED } from './scripted.ts';
 
 /**
@@ -50,15 +50,25 @@ describe('where each test is proven', () => {
     expect(tableAfter('Only the harness proves:')?.sort()).toEqual(harness.sort());
   });
 
-  it("gives the simulation alone exactly the tests TESTS.md names as the simulation's, once its table is there", () => {
+  it("gives the simulation alone exactly the tests TESTS.md names as the simulation's", () => {
     const simulation = ALL.filter((t) => simulationAlone(t)).map((t) => t.id);
-    expect(simulation.sort()).toEqual(['32', '39', 'N8b', 'N8c']);
-    // The table is Martin's to add (scratch/patching-simplify/tests-md-draft.md, stage 8): held to it from then.
-    const table = tableAfter('Only the simulation proves:');
-    if (table) expect(table.sort()).toEqual(simulation.sort());
+    expect(tableAfter('Only the simulation proves:')?.sort()).toEqual(simulation.sort());
   });
 
-  it('says why the other cannot prove each test one alone proves, and notes only on those both prove', () => {
+  it('has confirm.sh name every test a pass runs, and none the simulation alone proves', () => {
+    const script = readFileSync(join(import.meta.dirname, '..', 'bin', 'confirm.sh'), 'utf8');
+    const lists = [
+      ...[...script.matchAll(/campaign --only (\S+)/g)].map((m) => m[1]),
+      ...[...script.matchAll(/for test in \$\{\w+:-([^}]+)\}/g)].map((m) => m[1]?.replaceAll(' ', ',')),
+      ...[...script.matchAll(/--with ([\w,]+)\)/g)].map((m) => m[1]),
+    ];
+    const named = lists.flatMap((list) => testIds(list ?? ''));
+    // 31 is read from B's run by routes.ts.
+    const run = ALL.filter((t) => !simulationAlone(t) && t.id !== '31').map((t) => t.id);
+    expect([...new Set(named)].sort()).toEqual(run.sort());
+  });
+
+  it('says why the other does not prove each test one alone proves, and notes only on those both prove', () => {
     for (const test of ALL) {
       if (test.proof === 'both') continue;
       expect(harnessAlone(test) ?? simulationAlone(test), test.id).toMatch(/\S/);
@@ -66,7 +76,7 @@ describe('where each test is proven', () => {
     }
   });
 
-  it('lists each test a script of the harness reads once, beside the catalogue, with its row in TESTS.md and its scenario', () => {
+  it('lists each test read by a flow of its own once, beside the catalogue, with its row in TESTS.md and its scenario', () => {
     const text = readFileSync(join(import.meta.dirname, '..', 'TESTS.md'), 'utf8');
     for (const test of SCRIPTED) {
       expect(

@@ -3,13 +3,13 @@ Tests: 1
 Catches: 1
 
 diff --git a/apps/factory/src/github/scanning.ts b/apps/factory/src/github/scanning.ts
-index 4eb7767b..75851b48 100644
+index 33a33d8b..e45c272e 100644
 --- a/apps/factory/src/github/scanning.ts
 +++ b/apps/factory/src/github/scanning.ts
-@@ -241,7 +241,7 @@ export class ScanReads {
-    */
+@@ -237,7 +237,7 @@ export class ScanReads {
    async #run(repo: string, branch: string): Promise<ScanRun> {
-     for (let page = 1; page <= RUN_PAGES; page++) {
+     let listed: ScanRun | undefined;
+     for (let page = 1; page <= RUN_PAGES && !listed; page++) {
 -      const path = `/repos/${repo}/actions/workflows/${SCAN_WORKFLOW}/runs?branch=${encodeURIComponent(branch)}&exclude_pull_requests=true&per_page=${RUNS_PER_PAGE}&page=${page}`;
 +      const path = `/repos/${repo}/actions/workflows/${SCAN_WORKFLOW}/runs?branch=${encodeURIComponent(branch)}&status=completed&exclude_pull_requests=true&per_page=${RUNS_PER_PAGE}&page=${page}`;
        const { body } = await this.#github.poll(repo, path, RUNS);

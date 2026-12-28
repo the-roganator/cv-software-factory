@@ -303,6 +303,23 @@ describe('the client', () => {
     });
   });
 
+  it('sends a POST again where GitHub does not know yet what it has just made, and no other it refuses', async () => {
+    const labels = `/repos/${REPO}/issues/7/labels`;
+    const answers = (times: number, why: string) => {
+      const sent: Sent[] = [];
+      const refusal = { status: 422, body: { message: 'Validation Failed', errors: [{ message: why }] } };
+      const answer = () => (calls(sent).length > times ? { body: [] } : refusal);
+      const { github } = client([{ method: 'POST', path: labels, answer }], sent);
+      const asked = github.write(REPO, 'POST', labels, { labels: ['pin'] }).catch((e: GitHubError) => e.kind);
+      return asked.then((kind) => [kind, calls(sent).length]);
+    };
+    const unknown = "Could not resolve to a node with the global id of 'PR_kwDOVvixrc8AAAABayX_Gg'.";
+    expect(await answers(2, unknown)).toEqual([undefined, 3]);
+    // Still unknown after four: a failure that may pass, never GitHub refusing it.
+    expect(await answers(9, unknown)).toEqual(['server', 4]);
+    expect(await answers(9, 'Label is not allowed')).toEqual(['conflict', 1]);
+  });
+
   it('does not send a POST again after a server error: it may have made its issue already', async () => {
     const sent: Sent[] = [];
     const { github } = client(

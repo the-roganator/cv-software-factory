@@ -803,29 +803,39 @@ describe('judging a pull request through the API', () => {
   describe('the move job, which hands the gate its answers once it has judged', () => {
     const title = 'The scan’s move of prometheus to 29.47.2, made by the gate on main and the same as the pull request';
     /**
-     * The move job on the run of #9's head, each request to GitHub first asked of `fails`, by how many have been made:
-     * a failure to throw, a response to give instead, or nothing to let it through. The run is of the pull request's
-     * gates, or of the merge queue's commit made for it. Gives what it wrote as its output, and the reader's answer,
-     * which is each run's own: what an earlier run kept is never taken for this one's.
+     * The move job on the run of #9's head, each request to GitHub first asked of `fails`, by how many have been made
+     * and its path: a failure to throw, a response to give instead, or nothing to let it through. The run is of the
+     * pull request's gates, or of the merge queue's commit made for it, in `repo`, with GitHub's answers as `over`
+     * changes them. Gives what it wrote as its output, and the reader's answer, which is each run's own: what an
+     * earlier run kept is never taken for this one's.
      */
     let runs = 0;
-    const job = async (fails: (tried: number) => Error | Response | undefined, queued = false) => {
+    const job = async (
+      fails: (tried: number, path: string) => Error | Response | undefined,
+      queued = false,
+      { repo = APP_REPO, over = {} }: { repo?: string; over?: Record<string, unknown> } = {},
+    ) => {
       const dir = mkdtempSync(join(tmpdir(), 'gate-move-job-'));
       const output = join(dir, 'output');
-      const url = `https://api.github.com/repos/${APP_REPO}`;
+      const url = `https://api.github.com/repos/${repo}`;
+      const nine: PullRequest = {
+        ...theirs,
+        head: { ...theirs.head, repo: { full_name: repo } },
+        base: { ...theirs.base, repo: { full_name: repo } },
+      };
       const run = queued
         ? { event: 'merge_group', head_branch: `gh-readonly-queue/main/pr-9-${HEAD}`, head_sha: EARLIER }
         : { event: 'pull_request', pull_requests: [{ number: 9, base: { repo: { url } } }] };
       writeFileSync(join(dir, 'event.json'), JSON.stringify({ workflow_run: run }));
-      vi.stubEnv('GITHUB_REPOSITORY', APP_REPO);
+      vi.stubEnv('GITHUB_REPOSITORY', repo);
       vi.stubEnv('GITHUB_EVENT_NAME', 'workflow_run');
       vi.stubEnv('GITHUB_EVENT_PATH', join(dir, 'event.json'));
       vi.stubEnv('GITHUB_OUTPUT', output);
-      github({ '/pulls/9': theirs, [`/commits/${HEAD}/pulls`]: [theirs] });
+      github({ '/pulls/9': nine, [`/commits/${HEAD}/pulls`]: [nine], ...over });
       const answering = globalThis.fetch;
       let tried = 0;
       vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
-        const failure = fails(++tried);
+        const failure = fails(++tried, String(args[0]));
         if (failure instanceof Error) throw failure;
         return failure ?? answering(...args);
       });
@@ -867,6 +877,43 @@ describe('judging a pull request through the API', () => {
         expect(written.match(/^answers=/gm)).toHaveLength(1);
         expect(readAnswers(written.replace(/^answers=/, ''))?.get(`9@${HEAD}`)).toEqual(said);
       }
+    });
+
+    it('reads CODEOWNERS again when its first read of it is lost', async () => {
+      let lostOnce = false;
+      const { ended, said, written } = await job(
+        (_, path) => {
+          if (lostOnce || !path.includes('CODEOWNERS')) return undefined;
+          lostOnce = true;
+          return new Response('no', { status: 502 });
+        },
+        false,
+        // A repository no other test reads, as its CODEOWNERS is kept once read.
+        { repo: 'o/owners-lost-once' },
+      );
+      expect(lostOnce).toBe(true);
+      expect(ended).toBe('judged');
+      expect(readAnswers(written.replace(/^answers=/, ''))?.get(`9@${HEAD}`)).toEqual(said);
+    });
+
+    it('answers for the App’s when anyone else’s at the head cannot be read, and never while the App’s own cannot', async () => {
+      const other: PullRequest = {
+        ...theirs,
+        number: 10,
+        user: { id: 42 },
+        head: { ...theirs.head, ref: 'fix/x' },
+        base: { ...theirs.base, ref: 'feat/below' },
+      };
+      const over = { '/pulls/10': other, [`/commits/${HEAD}/pulls`]: [other, theirs] };
+      const unread = (number: number) => (_: number, path: string) =>
+        path.includes(`/pulls/${number}/reviews`) ? new Response('no', { status: 502 }) : undefined;
+      const { ended, said, written } = await job(unread(10), false, { over });
+      expect(ended).toBe('judged');
+      // The other has no answer: the gate reads it itself, and holds the head while it cannot.
+      expect(readAnswers(written.replace(/^answers=/, ''))).toEqual(new Map([[`9@${HEAD}`, said]]));
+      const own = await job(unread(9), false, { over });
+      expect(String(own.ended)).toContain('could not read the pull request');
+      expect(own.written).not.toContain('answers=');
     });
 
     it('writes no answers when every try fails, so the gate is told it has none, never to wait', async () => {

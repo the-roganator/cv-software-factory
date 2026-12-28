@@ -30,8 +30,8 @@
 #   the state the next run reads, uploaded before the results, so every upload has its state. A registry or a release
 #   index that does not answer costs the results that asked it, which keep the fix the last run gave them, and the
 #   run fails on it after the upload, naming it; the state or the alerts not read fails the run before the upload,
-#   so no message loses its day. After the upload it holds its
-#   categories' alerts to policy/vulnerabilities.ts, read from this repository's main alone: each excepted result's
+#   so no message loses its day. After the upload it fails unless code scanning kept every category of it, then holds
+#   its categories' alerts to policy/vulnerabilities.ts, read from this repository's main alone: each excepted result's
 #   alert dismissed as won't fix, and any dismissed with no exception in force reopened (alerts.ts). Then the run
 #   fails on a new High or Critical with a fix, one due within a day, or one past its deadline, its last lines naming
 #   the moves that hold them, and on an image or a source not read, naming each. One scan at a time uploads, so no two uploads'
@@ -374,7 +374,8 @@ jobs:
             push | workflow_dispatch) [ -n "$DEFAULT_BRANCH" ] && [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ] || exit 1 ;;
             *) exit 1 ;;
           esac
-      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+      - id: upload
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         timeout-minutes: 10
         if: ${{ steps.scan.outputs.sarif == 'true' && github.event_name != 'pull_request' }}
         with:
@@ -390,12 +391,15 @@ jobs:
           sha: ${{ github.sha }}
           # The alerts are held to the policy once code scanning has processed the upload.
           wait-for-processing: true
-      # Each excepted result's alert dismissed, and each of the scan's categories' alerts dismissed with no exception in
-      # force reopened (alerts.ts), with the job's token.
+      # First, that code scanning kept the whole upload: it can drop categories and call the processing complete, so the
+      # step fails unless each has an analysis of this upload, by its id, with no error, waiting five minutes for them.
+      # Then each excepted result's alert dismissed, and each of the scan's categories' alerts dismissed with no exception
+      # in force reopened (alerts.ts), with the job's token.
       - name: Hold the alerts to the policy
         if: ${{ steps.scan.outputs.sarif == 'true' && github.event_name != 'pull_request' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          SARIF_ID: ${{ steps.upload.outputs.sarif-id }}
         run: node factory/apps/factory/src/vulnerabilities/alerts.ts "$RUNNER_TEMP/scan/exceptions.json"
       # The verdict judged before the upload, once each new finding's alert exists: fails on a new High or Critical with
       # a fix, one due within a day, or one past its deadline, naming the moves that hold them; and on an image the

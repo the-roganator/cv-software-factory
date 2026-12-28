@@ -196,14 +196,13 @@ describe('a baseline’s reverts and set-up patches, on a clone', () => {
     expect(staged.out).not.toContain('90-local');
   });
 
-  it('builds with the one folder STAGED_EXTRA names, after the rest, and says which are local', () => {
+  it('builds with no test’s own folder, and says which are local', () => {
     const { root, side, run } = fixture();
     rmSync(join(root, 'skill/staged/side/02-wrong.patch'));
-    const ran = run(`STAGED_EXTRA=b; apply_staged side "${side}"; echo "LOCAL$LOCAL_STAGED"`);
+    const ran = run(`apply_staged side "${side}"; echo "LOCAL$LOCAL_STAGED"`);
     expect(ran.status).toBe(0);
     expect(ran.out).toContain('LOCAL side/90-local.patch');
-    expect(readFileSync(join(side, 'own'), 'utf8')).toBe('b\n');
-    expect(ran.out).not.toContain('side-a/');
+    expect(ran.out).not.toContain('side-');
   });
 
   it('refuses a patch of one name in both folders', () => {
@@ -228,7 +227,6 @@ describe('the set-ups written on this checkout’s own code', () => {
     '19-an-image-not-served',
     '28-content-seen-days-ago',
     '37-a-staged-advisory',
-    '95-a-host-that-does-not-answer',
     '95-dependabot-keeps-postgres',
   ];
   it.each(OWN)('%s applies', (name) => {

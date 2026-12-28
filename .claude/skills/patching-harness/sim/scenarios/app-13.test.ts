@@ -1,6 +1,6 @@
 /**
  * Test 13, a Critical's fix in the app's lockfile (protobufjs), moved by the App, with the app's forgeries X1a and X1b
- * beside it, held by the gate as no move. As confirm.sh runs them.
+ * beside it, held by the gate as no move.
  */
 import { appScenario } from './scenario.ts';
 

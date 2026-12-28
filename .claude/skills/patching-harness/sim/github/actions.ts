@@ -106,6 +106,12 @@ export const STATUS_FILTER_LAG_MS = 50 * 60_000;
 
 export class Actions {
   readonly #gh: FakeGitHub;
+  /**
+   * Set by a test, for the next list of runs asked for: the list as it stood when this run was the newest. GitHub's own,
+   * with no filter, has once been six days behind (28 December 2026, on the factory's copy), and had been right minutes
+   * before.
+   */
+  behind: number | undefined;
   /** Each workflow's next run number, by its id, so a deleted run's number is never given again. */
   readonly #numbers = new Map<number, number>();
   readonly #grants = new Map<string, Grant>();
@@ -719,7 +725,9 @@ export class Actions {
     };
     const listRuns = (call: Call, repo: Repository, runs: Run[]) => {
       const q = call.query;
-      let out = runs;
+      const { behind = Number.POSITIVE_INFINITY } = this;
+      this.behind = undefined;
+      let out = runs.filter((r) => r.id <= behind);
       const branch = q.get('branch');
       const event = q.get('event');
       const status = q.get('status');

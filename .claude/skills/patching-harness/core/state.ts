@@ -29,6 +29,9 @@ export const fileOf = (scan: Scan): { id: number } & MovesFile => ({
   ...(scan.moves ? { moves: scan.moves } : {}),
   ...(scan.waiting === undefined ? {} : { [WAITING_KEY]: scan.waiting }),
 });
+/** The scans a move within its major is followed by, oldest first, as far as each was read. */
+export const scansAfter = (state: State, seen: Seen | undefined) =>
+  [seen?.majorScan, state.scan2, state.scan3].filter((scan): scan is Scan => Boolean(scan?.moves)).map(fileOf);
 export interface Move {
   name: string;
   lane: string;
@@ -108,6 +111,11 @@ export interface Seen {
    * `holdDecided`): a newer pull request for the major is decided afresh.
    */
   major?: Pull | undefined;
+  /**
+   * For a test with `thenMajor` whose major merged before the confirming scan: the scan of `main`, after its own merge,
+   * that listed the major the App then opened `major` for. The confirming scan can no longer list it.
+   */
+  majorScan?: Scan | undefined;
   /**
    * For a test with `deployHeld` (W6): the newest of the App's deploy pull requests for a build of its move's merge, as
    * the last look read it.
@@ -269,20 +277,23 @@ export interface Cluster {
 }
 
 /**
- * Whether a run stands for a test: one of its campaign's, the one an app run names and the forgeries it carries
- * (`--with`), or one a small run names. A test that turns a check red on purpose (`variables`) stands on a move another
- * test has too (W1a on test 2's), so does one Martin asks for changes on (25 on 14b's), and one that needs a baseline
- * of its own (`staged`) changes what others do: a factory run has each only by name, and the first two never beside a
- * test of the same move.
+ * A test run only by name, never beside another of the same move: it turns a check red, asks for changes, stands on a
+ * baseline of its own, or on a release that has not waited.
+ */
+export const apart = (test: Test): boolean => Boolean(test.variables || test.staged || test.asksChanges || test.young);
+
+/**
+ * Whether a run of the harness stands for a test: one of its campaign's, the one an app run names and the forgeries it
+ * carries (`--with`), or one a small run names; never one the simulation alone proves. A test that turns a check red on
+ * purpose (`variables`) stands on a move another test has too (W1a on test 2's), so does one Martin asks for changes on
+ * (25 on 14b's), and one that needs a baseline of its own (`staged`) changes what others do: a factory run has each
+ * only by name, and the first two never beside a test of the same move.
  */
 export function inRun(state: Pick<State, 'campaign' | 'test' | 'only' | 'with'>, test: Test): boolean {
   if (test.campaign !== state.campaign || simulationAlone(test)) return false;
   if (state.with?.includes(test.id)) return true;
   if (state.test && test.id !== state.test) return false;
-  // One that turns a check red or stands on a baseline of its own is in a run only by name.
-  return state.only
-    ? state.only.includes(test.id)
-    : Boolean(state.test) || !(test.variables || test.staged || test.asksChanges || test.young);
+  return state.only ? state.only.includes(test.id) : Boolean(state.test) || !apart(test);
 }
 
 /**

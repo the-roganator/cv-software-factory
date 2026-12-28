@@ -22,7 +22,7 @@ import {
 import { APP_BOT, type Test } from './catalogue.ts';
 import { HELD_HOLD_MS, HELD_WORD_MS } from './deploy-held.ts';
 import { pinMoves } from './observe.ts';
-import { fileOf, type Move, type Pull, type Scan, type State } from './state.ts';
+import { type Move, type Pull, type State, scansAfter } from './state.ts';
 import { decidedHeld, revertSettleMs, standsOnMove, verdict, verdictSoFar, workerWaits } from './verdict.ts';
 
 const MINUTE = 60_000;
@@ -331,17 +331,21 @@ export function revertWatchOver(state: State, now: number): boolean {
  */
 export function majorToFollow(state: State, tests: Test[]): Move | undefined {
   if (!state.scan2?.moves || state.scan3) return undefined;
-  const firsts = tests.filter((t) => t.thenMajor).flatMap((t) => state.seen[t.id]?.moves[0] ?? []);
+  const firsts = tests
+    .filter((t) => t.thenMajor)
+    .flatMap((t) => {
+      const seen = state.seen[t.id];
+      return seen?.moves[0] ? [{ move: seen.moves[0], later: scansAfter(state, seen) }] : [];
+    });
   if (!firsts.length || tests.some((t) => t.thenMajor && state.seen[t.id]?.moves[0] && !state.seen[t.id]?.deployedAt))
     return undefined;
-  const scan2 = fileOf(state.scan2);
-  return firsts.find((first) => majorNextFault(first, [scan2]) !== undefined);
+  return firsts.find(({ move, later }) => majorNextFault(move, later) !== undefined)?.move;
 }
 
 /**
  * The tests whose major the run must watch at Guarded (`majorHeld`): each whose move within has deployed and whose
  * major a scan after the merge lists as a move of its own (`majorNext`). One that clears no Critical must be held,
- * one that clears a Critical must merge by itself (rule 9). None in a run told `--lights-out`.
+ * one that clears a Critical must merge by itself (rule 9). None in a run at Lights-out (`--lights-out`).
  */
 export function majorsToHold(state: State, tests: Test[]): Test[] {
   return tests.filter((t) => majorListed(state, t));
@@ -350,8 +354,8 @@ export function majorsToHold(state: State, tests: Test[]): Test[] {
 /** How a scan after the merge lists a test's major at Guarded, if it does (`majorsToHold`). */
 function majorListed(state: State, t: Test): { critical: boolean } | undefined {
   if (state.flags.includes('--lights-out') || !t.majorHeld) return undefined;
-  const later = [state.scan2, state.scan3].filter((scan): scan is Scan => Boolean(scan?.moves)).map(fileOf);
   const seen = state.seen[t.id];
+  const later = scansAfter(state, seen);
   const within = seen?.moves[0];
   const next = seen?.deployedAt && within ? majorNext(within, later) : undefined;
   return next?.listed ? { critical: next.critical } : undefined;

@@ -3,13 +3,19 @@
  * pull requests and issues, and Dependabot's pull requests, which the watch leaves alone, answered as GitHub answers the calls the watch and its
  * guard make. `createCommitOnBranch` makes a commit as GitHub would, on the branch's head alone.
  *
+ * What GitHub remembers is kept here, so a worker started again over the repository finds it: the clock, each pull
+ * request's label events and the times it closed and merged, and the merge queue, which a test merges from (`merge`)
+ * or takes a pull request out of (`dequeue`).
+ *
  * The fixture day (`factoryDay`) is invented: each name is the kind of thing the factory pins, under `example`, and
  * each version, digest, count and date is made up.
  */
 import { createHash } from 'node:crypto';
 import { APP_LOGIN } from '../../src/github/actions.ts';
 import { DEPENDABOT } from '../../src/github/dependabot.ts';
+import type { LabelEvents } from '../../src/github/deploy-queue.ts';
 import { APP_USER, MARTIN } from '../../src/github/issues.ts';
+import { QUEUE_BOTS } from '../../src/github/merging.ts';
 import { branchOf } from '../../src/github/pins.ts';
 import type { Moves, ReadMove } from '../../src/github/scanning.ts';
 import type { MovesFile } from '../../src/vulnerabilities/moves.ts';
@@ -58,6 +64,23 @@ export interface FakeIssue {
   closed_by?: string;
 }
 
+/** GitHub's times for a closed pull request. */
+export interface Times {
+  closed_at?: string | null;
+  merged_at?: string | null;
+}
+
+/** One time a pull request went into the merge queue, at a head, or came out of it, for GitHub's reason. */
+interface QueueTime {
+  at: string;
+  by: string;
+  head: string;
+  reason?: 'FAILED_CHECKS' | 'MANUAL' | 'MERGE_CONFLICT' | 'MERGED';
+}
+
+/** The merge queue's own bot, as GitHub names it on a removal of its own. */
+const QUEUE_BOT = QUEUE_BOTS[0] as string;
+
 const sha1 = (text: string) => createHash('sha1').update(text).digest('hex');
 
 export class FakeRepo {
@@ -69,8 +92,21 @@ export class FakeRepo {
   readonly made = new Map<string, { parents: string[]; author: string; committer: string }>();
   /** Each commit's message, where it was given one: the App's, as `createCommitOnBranch` was asked for it. */
   readonly messages = new Map<string, string>();
-  /** The time each commit made from now on is given as its committer's, which a test moves on; and each commit's. */
-  at = '2026-11-12T07:00:00Z';
+  /** Each pull request's label events: the App's for each of its labels, where nothing is kept. */
+  readonly events = new Map<number, LabelEvents>();
+  /** When each closed pull request closed, and merged: a test may set them. */
+  readonly times = new Map<number, Times>();
+  /** Every time each pull request went into the merge queue or came out, oldest first. */
+  readonly #queue = new Map<number, QueueTime[]>();
+  /**
+   * Set, the first label asked for a pull request the worker opened answers 422, as GitHub has: its labels did not know
+   * yet the pull request it had just made.
+   */
+  slow = false;
+  readonly #unknown = new Set<number>();
+  /** GitHub's clock, which `tick` moves on. */
+  now = Date.parse('2026-11-12T07:00:00Z');
+  /** The time each commit was made, by that clock. */
   readonly dates = new Map<string, string>();
   #next = 100;
   #commits = 0;
@@ -88,6 +124,15 @@ export class FakeRepo {
     this.made.set(sha, { parents, author, committer });
     this.dates.set(sha, this.at);
     return sha;
+  }
+
+  /** The clock as GitHub writes a time, to the second. */
+  get at(): string {
+    return new Date(this.now).toISOString().replace(/\.\d+Z$/, 'Z');
+  }
+
+  tick(ms: number): void {
+    this.now += ms;
   }
 
   get main(): string {
@@ -132,6 +177,20 @@ export class FakeRepo {
     return out;
   }
 
+  /** The commit two histories last shared. */
+  #mergeBase(base: string, head: string): string {
+    const behind = new Set(this.#ancestors(base));
+    return this.#ancestors(head).find((sha) => behind.has(sha)) ?? '';
+  }
+
+  /** The files that differ from one commit to another. */
+  #changed(base: string, head: string): { filename: string; status: string }[] {
+    const [from, to] = [this.commits.get(base), this.commits.get(head)];
+    return [...new Set([...(from?.keys() ?? []), ...(to?.keys() ?? [])])]
+      .filter((p) => from?.get(p)?.text !== to?.get(p)?.text || from?.get(p)?.mode !== to?.get(p)?.mode)
+      .map((p) => ({ filename: p, status: !from?.has(p) ? 'added' : !to?.has(p) ? 'removed' : 'modified' }));
+  }
+
   /** A file as a commit or a branch has it. */
   file(ref: string, path: string): string | undefined {
     return this.commits.get(this.refs.get(ref) ?? ref)?.get(path)?.text;
@@ -158,6 +217,141 @@ export class FakeRepo {
     return made;
   }
 
+  #pull(number: number): FakePull {
+    const pull = this.pulls.find((p) => p.number === number);
+    if (!pull) throw new Error(`There is no pull request #${number}.`);
+    return pull;
+  }
+
+  /** Closes a pull request unmerged, as Martin unless another login is given. */
+  close(number: number, by = 'mrogan'): void {
+    Object.assign(this.#pull(number), { state: 'closed', closed_by: by });
+    this.times.set(number, { closed_at: this.at });
+  }
+
+  labelEvents(number: number): LabelEvents {
+    const labels = this.pulls.find((p) => p.number === number)?.labels ?? [];
+    return (
+      this.events.get(number) ?? labels.map((name) => ({ event: 'labeled', actor: { id: APP_USER }, label: { name } }))
+    );
+  }
+
+  /** Puts a label on a pull request, or takes it off, as the App or as Martin. */
+  label(number: number, event: 'labeled' | 'unlabeled', name: string, by: number): void {
+    const pull = this.#pull(number);
+    this.events.set(number, [
+      ...this.labelEvents(number),
+      { event, actor: { id: by }, label: { name }, created_at: this.at },
+    ]);
+    pull.labels = [...pull.labels.filter((each) => each !== name), ...(event === 'labeled' ? [name] : [])];
+  }
+
+  /** Keeps one time of the queue's, and moves the clock on a second, so no two things of the queue's share a time. */
+  #queueTime(number: number, time: QueueTime): void {
+    this.#queue.set(number, [...(this.#queue.get(number) ?? []), time]);
+    this.tick(1000);
+  }
+
+  /**
+   * A pull request's entry in the merge queue. As GitHub does, the queue has dropped one whose branch moved since, for
+   * whoever moved it, and one closed since, in its own bot's name.
+   */
+  queued(number: number): QueueTime | undefined {
+    const entry = this.#queue.get(number)?.at(-1);
+    if (!entry || entry.reason) return undefined;
+    const pull = this.#pull(number);
+    const head = this.refs.get(pull.head) ?? '';
+    if (pull.state === 'open' && head === entry.head) return entry;
+    const pushed = pull.state === 'open' ? this.made.get(head) : undefined;
+    const at = pushed ? this.dates.get(head) : this.times.get(number)?.closed_at;
+    this.#queueTime(number, {
+      at: at ?? this.at,
+      by: pushed?.author ?? QUEUE_BOT,
+      head: entry.head,
+      reason: 'MANUAL',
+    });
+    return undefined;
+  }
+
+  /** Adds a pull request to the merge queue, if it is open, not in it, and at the head expected. */
+  enqueue(number: number, head: string, by = APP_LOGIN): boolean {
+    const pull = this.pulls.find((p) => p.number === number);
+    if (pull?.state !== 'open' || this.refs.get(pull.head) !== head || this.queued(number)) return false;
+    this.#queueTime(number, { at: this.at, by, head });
+    return true;
+  }
+
+  /** Takes a pull request out of the merge queue: by the queue itself, or for `MANUAL` by Martin. */
+  dequeue(number: number, reason: NonNullable<QueueTime['reason']>): void {
+    const entry = this.queued(number);
+    if (!entry) throw new Error(`#${number} is not in the merge queue.`);
+    const by = reason === 'MANUAL' ? 'mrogan' : QUEUE_BOT;
+    this.#queueTime(number, { at: this.at, by, head: entry.head, reason });
+  }
+
+  /** Whether main and a pull request's branch have each changed a file since they parted, differently. */
+  conflicts(number: number): boolean {
+    const head = this.refs.get(this.#pull(number).head);
+    if (!head) return false;
+    const base = this.#mergeBase(this.main, head);
+    return this.#changed(base, head).some(({ filename }) => {
+      const now = this.file(this.main, filename);
+      return now !== this.file(base, filename) && now !== this.file(head, filename);
+    });
+  }
+
+  /**
+   * Merges a queued pull request, as the queue does: its changes on main in one commit, and its branch deleted. One
+   * that conflicts leaves the queue unmerged, and has no commit.
+   */
+  merge(number: number): string | undefined {
+    const pull = this.#pull(number);
+    const conflicts = this.conflicts(number);
+    this.dequeue(number, conflicts ? 'MERGE_CONFLICT' : 'MERGED');
+    if (conflicts) return undefined;
+    const head = this.refs.get(pull.head) as string;
+    const tree = new Map(this.commits.get(this.main));
+    for (const { filename } of this.#changed(this.#mergeBase(this.main, head), head)) {
+      const file = this.commits.get(head)?.get(filename);
+      if (file) tree.set(filename, file);
+      else tree.delete(filename);
+    }
+    const sha = this.#commit(tree, [this.main]);
+    this.refs.set('main', sha);
+    this.refs.delete(pull.head);
+    Object.assign(pull, { state: 'closed', merged_at: this.at, merge_commit_sha: sha });
+    this.times.set(number, { closed_at: this.at, merged_at: this.at });
+    return sha;
+  }
+
+  /** A pull request's place in the merge queue, as GitHub's GraphQL gives it (`LiveReads.mergeQueue`). */
+  #mergeQueue(number: number) {
+    const pull = this.#pull(number);
+    const entry = this.queued(number);
+    const head = this.refs.get(pull.head);
+    const date = this.dates.get(head ?? '');
+    const ahead = [...this.#queue.keys()].filter((n) => (this.queued(n)?.at ?? this.at) < (entry?.at ?? ''));
+    return {
+      headRefOid: head ?? 'c'.repeat(40),
+      state: pull.merged_at ? 'MERGED' : pull.state.toUpperCase(),
+      ...(date ? { commits: { nodes: [{ commit: { committedDate: date } }] } } : {}),
+      mergeQueueEntry: entry
+        ? { position: ahead.length + 1, state: 'QUEUED', enqueuedAt: entry.at, headCommit: null }
+        : null,
+      timelineItems: {
+        nodes: (this.#queue.get(number) ?? []).slice(-20).map(({ at, by, reason }) => ({
+          __typename: reason ? 'RemovedFromMergeQueueEvent' : 'AddedToMergeQueueEvent',
+          createdAt: at,
+          ...(reason ? { reason, beforeCommit: null } : {}),
+          actor: {
+            __typename: by === QUEUE_BOT || by.endsWith('[bot]') ? 'Bot' : 'User',
+            login: by.replace(/\[bot\]$/, ''),
+          },
+        })),
+      },
+    };
+  }
+
   addIssue(issue: Partial<FakeIssue>): FakeIssue {
     const made: FakeIssue = {
       number: this.number(),
@@ -182,14 +376,15 @@ export class FakeRepo {
       title: p.title,
       state: p.state,
       body: p.body,
-      merged_at: p.merged_at,
+      merged_at: this.times.get(p.number)?.merged_at ?? p.merged_at,
+      closed_at: this.times.get(p.number)?.closed_at,
       merge_commit_sha: p.merge_commit_sha ?? null,
       draft: false,
       created_at: '2026-11-11T00:00:00Z',
       user: { login: p.user, id: p.user === APP_LOGIN ? APP_USER : 1 },
       labels: p.labels.map((name) => ({ name })),
       head: { ref: p.head, sha: this.refs.get(p.head) ?? 'c'.repeat(40), repo: { full_name: p.from ?? repo } },
-      mergeable: p.mergeable,
+      mergeable: p.mergeable && !this.conflicts(p.number),
     });
     const byNumber = (n: string) =>
       this.pulls.find((p) => p.number === Number(n)) ?? this.issues.find((i) => i.number === Number(n));
@@ -247,11 +442,7 @@ export class FakeRepo {
           if (!this.made.has(base) || !this.made.has(head)) return notFound;
           const behind = new Set(this.#ancestors(base));
           const ahead = this.#ancestors(head).filter((sha) => !behind.has(sha));
-          const mergeBase = this.#ancestors(head).find((sha) => behind.has(sha)) ?? '';
-          const [from, to] = [this.commits.get(mergeBase), this.commits.get(head)];
-          const files = [...new Set([...(from?.keys() ?? []), ...(to?.keys() ?? [])])]
-            .filter((p) => from?.get(p)?.text !== to?.get(p)?.text || from?.get(p)?.mode !== to?.get(p)?.mode)
-            .map((p) => ({ filename: p, status: !from?.has(p) ? 'added' : !to?.has(p) ? 'removed' : 'modified' }));
+          const mergeBase = this.#mergeBase(base, head);
           return {
             body: {
               ahead_by: ahead.length,
@@ -266,7 +457,7 @@ export class FakeRepo {
                   commit: { verification: { verified: true } },
                 };
               }),
-              files,
+              files: this.#changed(mergeBase, head),
             },
           };
         },
@@ -279,14 +470,11 @@ export class FakeRepo {
           const sha = path.split('/').at(-1) ?? '';
           const made = this.made.get(sha);
           if (!made) return notFound;
-          const [from, to] = [this.commits.get(made.parents[0] ?? ''), this.commits.get(sha)];
-          const files = [...new Set([...(from?.keys() ?? []), ...(to?.keys() ?? [])])]
-            .filter((p) => from?.get(p)?.text !== to?.get(p)?.text || from?.get(p)?.mode !== to?.get(p)?.mode)
-            .map((p) => ({
-              filename: p,
-              status: !from?.has(p) ? 'added' : !to?.has(p) ? 'removed' : 'modified',
-              sha: sha1(`blob ${(to?.get(p) ?? from?.get(p))?.text}`),
-            }));
+          const parent = made.parents[0] ?? '';
+          const files = this.#changed(parent, sha).map((f) => ({
+            ...f,
+            sha: sha1(`blob ${this.file(sha, f.filename) ?? this.file(parent, f.filename)}`),
+          }));
           return {
             body: {
               sha,
@@ -365,7 +553,20 @@ export class FakeRepo {
         method: 'POST',
         path: '/graphql',
         answer: ({ body }) => {
-          const { input } = (body as { variables: unknown }).variables as {
+          const { query, variables } = body as { query: string; variables: unknown };
+          if (query.includes('mergeQueueEntry { position state enqueuedAt')) {
+            const { number } = variables as { number: number };
+            return { body: { data: { repository: { pullRequest: this.#mergeQueue(number) } } } };
+          }
+          if (query.includes('enqueuePullRequest(')) {
+            const { pullRequestId, expectedHeadOid } = (variables as { input: Record<string, string> }).input;
+            const number = Number(pullRequestId?.replace('PR_', ''));
+            // GitHub takes it only at the head the branch is at.
+            if (!this.enqueue(number, expectedHeadOid ?? ''))
+              return { body: { errors: [{ type: 'UNPROCESSABLE', message: 'Head sha was not expected' }] } };
+            return { body: { data: { enqueuePullRequest: { mergeQueueEntry: { position: 1, state: 'QUEUED' } } } } };
+          }
+          const { input } = variables as {
             input: {
               branch: { branchName: string };
               expectedHeadOid: string;
@@ -412,6 +613,7 @@ export class FakeRepo {
         answer: ({ body }) => {
           const draft = body as { head: string; title: string; body: string };
           const made = this.addPull({ head: draft.head, title: draft.title, body: draft.body });
+          if (this.slow) this.#unknown.add(made.number);
           return {
             status: 201,
             body: {
@@ -447,7 +649,7 @@ export class FakeRepo {
           if (!pull) return notFound;
           Object.assign(pull, body);
           // Every write is the App's.
-          if ((body as { state?: string }).state === 'closed') pull.closed_by = APP_LOGIN;
+          if ((body as { state?: string }).state === 'closed') this.close(pull.number, APP_LOGIN);
           return { body: {} };
         },
       },
@@ -456,7 +658,13 @@ export class FakeRepo {
         path: new RegExp(`^${at}/issues/\\d+/labels$`),
         answer: ({ path, body }) => {
           const made = byNumber(path.split('/').at(-2) ?? '');
-          made?.labels.push(...(body as { labels: string[] }).labels);
+          const { labels } = body as { labels: string[] };
+          if (made && this.#unknown.delete(made.number)) {
+            const message = `Could not resolve to a node with the global id of 'PR_${made.number}'.`;
+            return { status: 422, body: { message: 'Validation Failed', errors: [{ message }] } };
+          }
+          if (made && 'head' in made) for (const name of labels) this.label(made.number, 'labeled', name, APP_USER);
+          else made?.labels.push(...labels);
           return { body: [] };
         },
       },
@@ -495,7 +703,10 @@ export class FakeRepo {
         path: new RegExp(`^${at}/issues/\\d+/(comments|events)`),
         answer: ({ path }) => {
           const made = byNumber(/issues\/(\d+)/.exec(path)?.[1] ?? '');
-          if (path.includes('/events')) return { body: [] };
+          if (path.includes('/events'))
+            return {
+              body: made && (/[?&]page=(\d+)/.exec(path)?.[1] ?? '1') === '1' ? this.labelEvents(made.number) : [],
+            };
           // A pull request's comments are the App's, said through the actions: GitHub names who made each.
           if (made && 'head' in made)
             return { body: (made.comments ?? []).map((body) => ({ body, user: { login: APP_LOGIN, id: APP_USER } })) };
@@ -525,7 +736,7 @@ export class FakeRepo {
             body: {
               number: made.number,
               state: made.state,
-              closed_at: null,
+              closed_at: this.times.get(made.number)?.closed_at ?? null,
               user: { id: made.user === APP_LOGIN ? APP_USER : 49_699_333 },
               closed_by:
                 made.state === 'closed'

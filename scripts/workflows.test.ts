@@ -780,6 +780,10 @@ describe('vulnerabilities.yml', () => {
     // The verdict fails the run after the upload and the exceptions, so each new finding's alert exists.
     expect(at('Deadlines')).toBeGreaterThan(at('Hold the alerts to the policy'));
     expect(at('Hold the alerts to the policy')).toBeGreaterThan(upload);
+    // The alerts are held once this run's own upload has an analysis in every category.
+    expect(steps[at('Hold the alerts to the policy')]?.env?.SARIF_ID).toBe(
+      expression(`steps.${steps[upload]?.id}.outputs.sarif-id`),
+    );
     expect(steps[at('Deadlines')]?.run).toContain('deadlines.ts --verdict');
     const proving = jobs.prove?.steps ?? [];
     const judged = proving.find((step) => step.name === 'Deadlines and moves, failing on none');

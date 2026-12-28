@@ -270,12 +270,13 @@ async function movedDownload(
   version: string,
   repository: string,
 ): Promise<{ url: string; checksum: string; api?: string } | undefined> {
-  const download = /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\/([^/]+)\/(.+)$/.exec(url);
+  const download = /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\/(.+)\/([^/]+)$/.exec(url);
   if (download) {
     const [, oldTag = '', oldAsset = ''] = download;
-    const oldVersion = oldTag.replace(/^v/, '');
+    // A tag may start with its tool's own name, as kustomize's do (`kustomize/v5.8.3`).
+    const [, module = '', v = '', oldVersion = ''] = /^(.*\/)?(v?)(.*)$/.exec(oldTag) ?? [];
     if (oldVersion === version) return undefined;
-    const tags = oldTag.startsWith('v') ? [`v${version}`, version] : [version, `v${version}`];
+    const tags = (v ? [`v${version}`, version] : [version, `v${version}`]).map((tag) => `${module}${tag}`);
     const release = await releaseOf(world, repository, tags);
     const name = oldAsset.split(oldVersion).join(version);
     const asset = release.assets.find((each) => each.name === name);
@@ -286,7 +287,8 @@ async function movedDownload(
       api: `https://api.github.com/repos/${repository}/releases/assets/${asset.id}`,
     };
   }
-  const oldVersion = /\d+\.\d+\.\d+(?:-[\w.]+)?/.exec(new URL(url).pathname)?.[0];
+  // What follows a hyphen is a pre-release only by its word: in helm's names it is the platform (`-linux-arm64`).
+  const oldVersion = /\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)[\w.]*)?/.exec(new URL(url).pathname)?.[0];
   if (!oldVersion || oldVersion === version) return undefined;
   const moved = url.split(oldVersion).join(version);
   return { url: moved, checksum: await checksumOf(world, { browser_download_url: moved }) };

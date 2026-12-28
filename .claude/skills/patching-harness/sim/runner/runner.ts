@@ -16,18 +16,16 @@
  * Anything a workflow asks that the runner does not do fails loudly with a `WorkflowError` naming the file, the line and
  * the construct, rather than run differently from GitHub.
  */
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, globSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { GitHubEvent, HostHandler, Permission, RunnerGitHub, RunRecord, SimClock, WorldPort } from '../ports.ts';
 import { timed } from '../profile.ts';
 import { ActionFailed } from './action.ts';
 import { ACTIONS, actionName } from './actions/index.ts';
 import { type Annotation, CommandReader, mask, readPairs, readPath } from './commands.ts';
 import { Concurrency } from './concurrency.ts';
-import { findMise, PRELOAD, processEnvironment, SHIMS } from './environment.ts';
+import { PRELOAD, processEnvironment, SHIMS } from './environment.ts';
 import { type Where, WorkflowError } from './errors.ts';
 import { condition, interpolate, type Scope, type Status, stringify, value } from './expressions.ts';
 import { Gateway, RefusingProxy } from './gateway.ts';
@@ -61,8 +59,8 @@ export interface RunnerOptions {
   stubbed?: StubRule[];
   /** Fakes beyond the world's, by host: the fake GitHub's `api.github.com` among them. */
   hosts?: Map<string, HostHandler>;
-  /** The Mac's mise tools' folders; `mise bin-paths` in the simulation's own checkout when not given. */
-  toolPaths?: string[];
+  /** The Mac's mise tools' folders, as the factory's baseline pins them (`macTools`). */
+  toolPaths: string[];
   /** Where the runner says what it does, a line at a time; nowhere when not given. */
   log?: (line: string) => void;
   /**
@@ -117,7 +115,6 @@ export interface RunDetail extends RunRecord {
   jobs: JobDetail[];
 }
 
-const ROOT = fileURLToPath(new URL('../../../../../', import.meta.url));
 const ARCH = process.arch === 'arm64' ? 'ARM64' : 'X64';
 /** GitHub's limit on a job that names none, in minutes. */
 const JOB_TIMEOUT_MINUTES = 360;
@@ -131,16 +128,6 @@ const CALL_DEPTH = 10;
  * clock behind `Date`, and a step's offset is the virtual time less this.
  */
 const realNow = () => performance.timeOrigin + performance.now();
-
-/** The Mac's mise tools, as the simulation's own checkout resolves them. */
-export function macTools(cwd = ROOT): string[] {
-  const out = execFileSync(findMise(), ['bin-paths'], {
-    cwd,
-    encoding: 'utf8',
-    env: { HOME: process.env.HOME ?? '', PATH: '/usr/bin:/bin', MISE_OFFLINE: '1', MISE_YES: '1' },
-  });
-  return out.split('\n').filter(Boolean);
-}
 
 /** A reusable workflow a job calls, read where its `uses:` says. */
 interface Resolved {
@@ -229,7 +216,7 @@ export class Runner {
     this.root = join(options.root, 'runner');
     this.stubs = options.stubs ?? (() => ({ conclusion: 'success' }));
     this.stubbed = options.stubbed ?? STUBBED;
-    this.toolPaths = options.toolPaths ?? macTools();
+    this.toolPaths = options.toolPaths;
     this.say = options.log ?? (() => {});
     this.strands = options.strands ?? PLAIN;
     this.hosts = options.hosts ?? new Map();
@@ -1358,6 +1345,7 @@ export class Runner {
                 token,
                 inputs,
                 path: processEnv.PATH ?? '',
+                addPaths: (dirs) => extraPath.unshift(...dirs),
                 gitRoot: this.gitRoot(repo),
                 fetch: this.gateway.fetch,
                 log: (line) => onLine(line),

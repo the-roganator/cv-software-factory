@@ -1,22 +1,20 @@
 /**
- * Test 40 in the simulation, as `../../bin/unanswered.sh` runs it on the copies: a move the scan's pin step could not
- * make because a registry did not answer it, and the same move once it does. It is k3d's (14b's), whose release the
- * step dates by GitHub's API, at Guarded with the line running and the pin watch told k3d's move.
+ * Test 40: a move the scan's pin step could not make because a registry did not answer it, and the same move once it
+ * does. It is k3d's (14b's), whose release the step dates by GitHub's API, at Guarded with the line running and the pin
+ * watch told k3d's move.
  *
- * 1. The silence: on the copies a staged step keeps `api.github.com` from the pins job's runner alone, so the scan
- *    job, which reads k3d's releases to list its moves, is answered. Here GitHub's API is the world's, which every job
- *    shares, so the world is silent on k3d's releases (`releasesUnanswered`) for each pins job of the scan and answers
- *    again as that job ends: the same silence, for the same job alone. The copies' variable stays unset, so the staged
- *    step does nothing. The run stands on no answer at all (`none`), the connection dropped as the harness's is; a
- *    rate limit's 403 or a 5xx is the same kind to the step and the watch (`../world/core.test.ts`).
+ * 1. The silence: GitHub's API is the world's, which every job shares, so the world is silent on k3d's releases
+ *    (`releasesUnanswered`) for each pins job of the scan and answers again as that job ends. The scan job, which reads
+ *    k3d's releases to list its moves, is answered. The run stands on no answer at all (`none`), the connection
+ *    dropped; a rate limit's 403 or a 5xx is the same kind to the step and the watch (`../world/core.test.ts`).
  * 2. The reset's scan with no state and the scan after it, which must list k3d's moves, its pins job silenced and still
  *    ending well, sealing the day's other moves.
  * 3. The worker, started on it, must open an issue for each of k3d's moves in the kind's own words, and no pull request
- *    that writes k3d's entry of `mise.lock`; then it is stopped, as the script stops it.
+ *    that writes k3d's entry of `mise.lock`; then it is stopped.
  * 4. The world answers again, `main` is scanned, and the worker started on that scan: each issue must be closed by the
  *    App, with the pull request that carries k3d opened, nobody touching anything.
  *
- * Judged by the core (`../../core/unanswered.ts`), the script's rules, and printed as its line.
+ * Judged by the core (`../../core/unanswered.ts`), and printed as its line.
  */
 import { randomBytes } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
@@ -47,7 +45,7 @@ const MINUTE = 60_000;
 /** k3d's repository, whose releases the step asks GitHub's API for. */
 const K3D = 'k3d-io/k3d';
 const SCAN = '.github/workflows/vulnerabilities.yml';
-/** The waits the script gives each stage, in virtual time here. */
+/** The waits each stage is given, in virtual time. */
 const ISSUES_MS = 15 * MINUTE;
 const AFTER_NAMED_MS = 10 * MINUTE;
 
@@ -180,7 +178,7 @@ export async function runUnanswered(options: UnansweredOptions): Promise<Unanswe
   say(
     `issues #${open.map((i) => i.number).join(', #') || 'none'}; pull requests carrying k3d: ${run.opened.pulls.length}`,
   );
-  // The worker stopped until the scan with the host answering is in, as the script stops it: a pull request this pass
+  // The worker stopped until the scan with the host answering is in: a pull request this pass
   // opened for the day's other moves of mise.lock merges no sooner, so that scan reads the main they were made on.
   await simulation.worker.pause();
 

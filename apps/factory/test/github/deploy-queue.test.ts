@@ -1264,7 +1264,7 @@ describe('the pin queue watch', () => {
     const ended = pinHarness({ closed: () => [merged, closed()], events });
     await ended.pass();
     expect(ended.enqueued).toEqual([[1040, PIN_HEAD]]);
-    const before = pinHarness({ closed: () => [closed(), merged], events });
+    const before = pinHarness({ closed: () => [closed(), { ...merged, number: 1000 }], events });
     await before.pass();
     expect(before.enqueued).toEqual([]);
 

@@ -1,6 +1,8 @@
 import { asksNothing, type PayloadOf, PIN_REFUSALS, type PublicEvent } from '@software-factory/events';
+import { publicView } from '@software-factory/events/public';
 import { describe, expect, it } from 'vitest';
 import { own } from '../../e2e/full.ts';
+import { patchingDay } from '../../web/src/projection/patch-needs.ts';
 import {
   byDeadline,
   dayView,
@@ -460,6 +462,61 @@ describe('a move undone on main', () => {
     const view = read(dayView(day, END));
     expect(names(view.rows)).toEqual(['@example/a', '@example/b']);
     expect(view.rows[0]?.held.map((row) => row.name)).toEqual(['@example/c']);
+  });
+});
+
+describe('a settled lockfile pull request the worker names by marks alone, as it does once restarted', () => {
+  const file = 'a package in `pnpm-lock.yaml`';
+  const lockfile = (pkg: string, mark?: string): Move => ({
+    ...(oneMove({}, []).repositories[0]?.moves[0] as Move),
+    name: file,
+    lockfile: true,
+    package: { name: pkg, mark, from: '1.0.0', to: '1.0.1', pins: [{ file: 'pnpm-lock.yaml', line: 9 }] },
+  });
+  const [a, b] = [lockfile('@example/a', '0123456789ab'), lockfile('@example/b', 'ba9876543210')];
+  const settled = (state: 'closed' | 'merged', fields: Partial<Pull> = {}) =>
+    pin({ moves: [{ name: '0123456789ab', lockfile: true }], state, settled: '2026-10-06T04:50:00.000Z', ...fields });
+  // The pull request opened and settled since this day, so no day saw it open.
+  const before = { at: Date.parse('2026-10-06T04:40:00.000Z'), day: oneMove({}, [], { moves: [a, b] }) };
+  const event = (ts: string, payload: Day) => ({ ...last(), ts, payload }) as PublicEvent<'patching.read'>;
+
+  it('holds the move Martin closed, by its mark, and no other of the file', () => {
+    const closed = oneMove({}, [settled('closed', { closedByPerson: true })], { moves: [a, b] });
+    const view = read(dayView(closed, END, [before]));
+    expect(view.groups.map(({ group, rows }) => [group, names(rows)])).toEqual([['held', ['@example/a']]]);
+    expect(names(view.moving)).toEqual(['@example/b']);
+    const events = [event('2026-10-06T04:40:00.000Z', before.day), event('2026-10-06T05:00:00.000Z', closed)];
+    expect(patchingDay(events)?.rows.map((row) => row.name)).toEqual(['@example/a']);
+  });
+
+  it('says a merged one merged, once, under its package', () => {
+    const view = read(dayView(oneMove({}, [settled('merged')], { moves: [b] }), END, [before]));
+    expect(view.done.map((row) => [row.name, row.state.kind])).toEqual([['@example/a', 'merged']]);
+  });
+
+  it('joins a visitor’s to the file’s, whose packages the public view leaves out', () => {
+    const publicOf = (day: Day) => publicView('patching.read', { ...last(), payload: day }).payload as Day;
+    const day = publicOf(oneMove({}, [settled('merged')], { moves: [] }));
+    const view = read(dayView(day, END, [{ ...before, day: publicOf(before.day) }]));
+    expect(view.done.map((row) => [row.name, row.state.kind])).toEqual([[undefined, 'merged']]);
+  });
+
+  it('joins a visitor’s to no row where the lockfile’s moves have two names, as its mark is of either', () => {
+    const image = 'a package in `deploy/k3d/images.yaml` and `pnpm-lock.yaml`';
+    const day = oneMove({}, [settled('merged')], { moves: [a, { ...b, name: image }] });
+    expect(names(read(dayView(day, END)).moving)).toEqual(['@example/b']);
+    const visitors = publicView('patching.read', { ...last(), payload: day }).payload as Day;
+    const view = read(dayView(visitors, END));
+    expect(view.moving).toHaveLength(2);
+    expect(view.done.map((row) => [row.name, row.state.kind])).toEqual([[undefined, 'merged']]);
+    expect(JSON.stringify(view)).not.toContain('@example');
+  });
+
+  it('is joined to no move of a day stored before its moves had marks', () => {
+    const moves = [lockfile('@example/a'), lockfile('@example/b')];
+    const closed = oneMove({}, [settled('closed', { closedByPerson: true })], { moves });
+    const view = read(dayView(closed, END));
+    expect(names(view.moving)).toEqual(['@example/a', '@example/b']);
   });
 });
 

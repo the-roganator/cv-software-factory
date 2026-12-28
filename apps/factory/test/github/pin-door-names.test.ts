@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { readPinScope } from '../../src/github/pins.ts';
-import { worker } from './pin-worker-harness6.ts';
+import { worker } from './pin-worker-harness.ts';
 import { day, FakeRepo, FILES, factoryMoves, pinBranchOf, writes } from './pins-harness.ts';
 
 const closing: (() => void)[] = [];

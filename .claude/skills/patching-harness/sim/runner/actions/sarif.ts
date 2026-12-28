@@ -1,9 +1,9 @@
 /**
  * `github/codeql-action/upload-sarif`, through the simulated GitHub's code scanning: a SARIF file, or a folder's
  * `*.sarif` files with their runs combined into one upload, sent for the commit and ref the step names (the run's when
- * it names none), which the simulated GitHub turns into an analysis and the alerts it opens and fixes.
+ * it names none), which the simulated GitHub turns into analyses and the alerts they open and fix. Its `sarif-id` is
+ * the id that GitHub lists the upload's analyses by.
  */
-import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { ActionFailed, type NativeAction } from '../action.ts';
@@ -47,11 +47,11 @@ export const uploadSarif: NativeAction = {
     const category = input(context, 'category');
     const commitSha = input(context, 'sha', context.sha);
     const ref = input(context, 'ref', context.ref);
-    context.github.uploadSarif(
+    const id = context.github.uploadSarif(
       context.repo,
       category ? { commitSha, ref, sarif, category } : { commitSha, ref, sarif },
     );
     context.log(`Uploaded ${sarif.runs.length} run(s) of SARIF for ${commitSha} on ${ref}.`);
-    return { 'sarif-id': randomUUID() };
+    return { 'sarif-id': id };
   },
 };

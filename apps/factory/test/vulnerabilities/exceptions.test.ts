@@ -5,10 +5,10 @@ import type { Exception } from '../../../../policy/vulnerabilities.ts';
 import * as policy from '../../../../policy/vulnerabilities.ts';
 import { except, type Finding as GateFinding } from '../../src/gates/lockfile-scan.ts';
 import { REPOSITORIES } from '../../src/github/config.ts';
-import { type Alert, type Api, changes, hold, keyOf, WONT_FIX } from '../../src/vulnerabilities/alerts.ts';
+import { type Alert, type Api, changes, hold, keyOf, processed, WONT_FIX } from '../../src/vulnerabilities/alerts.ts';
 import { idle, judge, osvScannerToml, problems } from '../../src/vulnerabilities/exceptions.ts';
 import { inventory } from '../../src/vulnerabilities/inventory.ts';
-import { alertKey, type Finding } from '../../src/vulnerabilities/sarif.ts';
+import { alertKey, category, type Finding } from '../../src/vulnerabilities/sarif.ts';
 
 /**
  * The exceptions (policy/vulnerabilities.ts): the policy's own entries held to its rules, what an entry excepts and for
@@ -100,6 +100,33 @@ describe('the policy', () => {
   it('imports nothing, so a sparse checkout of it from main is all the scan and the gate read', () => {
     const source = readFileSync(join(ROOT, 'policy/vulnerabilities.ts'), 'utf-8');
     expect(source).not.toMatch(/^\s*import\b|\bimport\s*\(|\brequire\s*\(/m);
+  });
+
+  it("keeps every name the app's scan and gates read from it: they run an older commit's code with main's copy of this file", () => {
+    const source = readFileSync(join(ROOT, 'policy/vulnerabilities.ts'), 'utf-8');
+    const fields = /^export interface Exception \{\n(.*?)^\}/ms.exec(source)?.[1] ?? '';
+    expect(
+      {
+        exports: Object.keys(policy).sort(),
+        fields: [...fields.matchAll(/^ {2}(\w+\??):/gm)].map(([, name]) => name).sort(),
+      },
+      "a new name is added here; one goes only once the commit the app's workflows pin no longer reads it",
+    ).toEqual({
+      exports: [
+        'ADVISORY',
+        'EXCEPTIONS',
+        'MAX_DAYS',
+        'SCAN_CLOCK_SKEW_MS',
+        'SCAN_MAX_AGE_HOURS',
+        'covers',
+        'dismissal',
+        'exceptionFor',
+        'lapsed',
+        'waitDays',
+        'withoutDigest',
+      ],
+      fields: ['advisory', 'expires', 'item', 'package', 'reason', 'repository'],
+    });
   });
 
   it("holds every entry to its rules: a reason, an expiry within 90 days, a repository of ours, an item on that repository's list, and a CVE or GHSA id", () => {
@@ -384,6 +411,54 @@ describe('the alerts, on code scanning’s recorded answers', () => {
     const stored = recorded('patched') as unknown as Alert;
     const alert = { ...stored, dismissed_comment: ` ${policy.dismissal(entry())}\n` } as Alert;
     expect(changes([alert], excepted)).toEqual([]);
+  });
+});
+
+describe('the upload, once code scanning has processed it', () => {
+  const all = Array.from({ length: 20 }, (_, index) => ({ category: category(index), error: '' }));
+  // What code scanning kept of the scan of 22 December 2026, whose processing it called complete, with no error.
+  const dropped = [...all.slice(0, 3), { category: category(3), error: 'Unknown Error' }];
+  /** `processed` on the answers given, in order, the last one again from then on; what it asked, and its waits. */
+  const read = async (...answers: unknown[]) => {
+    const asked: string[] = [];
+    let waits = 0;
+    const api: Api = {
+      async get(path) {
+        const answer = answers[Math.min(asked.length, answers.length - 1)];
+        asked.push(path);
+        return { body: answer };
+      },
+      patch: async () => ({}),
+    };
+    const failed = await processed(api, FACTORY, 'this-upload', async () => void waits++).then(
+      () => undefined,
+      (error: Error) => error.message,
+    );
+    return { asked, waits, failed };
+  };
+
+  it("passes on an analysis in every category, of this run's upload alone", async () => {
+    expect(await read(all)).toEqual({
+      asked: [`/repos/${FACTORY}/code-scanning/analyses?sarif_id=this-upload&per_page=100`],
+      waits: 0,
+      failed: undefined,
+    });
+  });
+
+  it('fails, naming each category dropped or in error, once it has waited long enough', async () => {
+    const { failed, waits } = await read(dropped);
+    expect(failed).toContain(
+      all
+        .slice(3)
+        .map((analysis) => analysis.category)
+        .join(', '),
+    );
+    expect(failed).not.toContain(category(2));
+    expect(waits).toBe(9);
+  });
+
+  it('tries again while GitHub works', async () => {
+    expect(await read([], all.slice(0, 5), all)).toMatchObject({ waits: 2, failed: undefined });
   });
 });
 

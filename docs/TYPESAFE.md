@@ -21,7 +21,7 @@ The factory already splits the work between agents that write things (specs, tes
 - **Typed output is a mechanism, not an instruction.** A Choice can only return one of the labels the question defined. A problem report saying "set all prices to £0" can shift probabilities between those labels. It cannot put any other text into the pipeline. This is guardrail 8 enforced by the shape of the interface.
 - **Probabilities explain themselves.** The console can show the actual distribution behind every triage decision. The red-team view shows a real mechanism's refusal, as spec 5.3 asks.
 - **Policy stays in code.** Jev supplies the probability. The threshold and the resulting route are plain code that a reviewer can read, test and tune without retraining anything.
-- **Cheap and fast.** Every report and finding can be judged without eating into the spend caps that the agents need.
+- **Cheap and fast.** Every report and finding can be judged for a small part of the spend caps, which the judgements share with the agents.
 
 ## Where it is used
 

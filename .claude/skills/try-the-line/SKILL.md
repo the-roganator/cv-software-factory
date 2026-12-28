@@ -13,7 +13,7 @@ A try is the proof, and merging ratifies it: a change to what runs on the cluste
 
 The helpers are in `bin/` beside this file: `try` begins and ends a try on the local cluster ([below](#try-begin-and-try-end)), `k` is kubectl on the local cluster, `argocd-core` is Argo CD's CLI on it (`--core`, with no login), `q` is psql on its store, `poll` and `watch` follow a run, and `trace.js` prints a step's conversation.
 
-**Which model.** Claude, for a try, a soak and the bench alike. Martin has agreed to a try's spend; ask him before a soak, saying what a night may cost, as the caps on the day and on a work item are all that bound it. Note what the run cost (`bin/poll`, or the bench's own `model_calls`), and say so. The local model (`ALL_LOCAL=true`, [the gateway](../../../docs/COMPONENTS/LLM-GATEWAY.md)) is only for a run that Martin says must spend nothing.
+**Which model.** Claude, for a try, a soak and the bench alike. Martin has agreed to a try's spend; ask him before a soak, saying what a night may cost, as the caps on the day and on a work item are all that bound it. Note what the run cost (`bin/poll`, or the bench's own `model_calls`), and say so. The local model (`ALL_LOCAL=true`, [the gateway](../../../docs/COMPONENTS/LLM-GATEWAY.md)) is only for a run that Martin says must spend nothing, and it moves the agents alone: triage's judgements still go to TypeSafe and cost money unless the gateway has no `TYPESAFE_API_KEY`. `soak-check --no-spend` says whether anything was spent.
 
 ## Before you change anything
 

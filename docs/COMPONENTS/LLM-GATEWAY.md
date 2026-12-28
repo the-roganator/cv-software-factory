@@ -100,7 +100,7 @@ His choice is a `settings.changed` event, which the [admin service](ADMIN-SERVIC
 
 - **From an agent's next step.** A job runs under the settings in force when its token was issued, read at its first call and kept for the job, never changed part-way through it. The step's `model.called` records the model and effort.
 - **The caps** are read again at every check, a few seconds old at most, so a cap Martin raises or lowers applies from the next call, and a day's or month's cap raised past the spend clears its `spend.capped` at the next call or within a minute, which wakes the line. Patching Postgres restarts it: a count that could not reach the store, while it has been away under a minute, is a warning in the gateway's log, and the count that reaches it again says how long it was away; away for longer, and any other failure, is an error.
-- **`ALL_LOCAL=true`** sends every agent to the profile's local model whatever the settings say, and spends nothing.
+- **`ALL_LOCAL=true`** sends every agent to the profile's local model whatever the settings say, so no agent spends anything. Triage's judgements still go to TypeSafe, and cost money, while the gateway has its key.
 
 ## Spend
 

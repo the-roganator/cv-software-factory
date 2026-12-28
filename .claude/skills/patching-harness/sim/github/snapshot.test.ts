@@ -163,7 +163,10 @@ const NOT_KEPT: Record<string, Record<string, string>> = {
   'checks.ts': { gh: 'the fake it is part of' },
   'dependabot.ts': { gh: 'the fake it is part of' },
   'graphql.ts': { gh: 'the fake it is part of' },
-  'pulls.ts': { gh: 'the fake it is part of' },
+  'pulls.ts': {
+    gh: 'the fake it is part of',
+    unknown: 'good only for the second a pull request is opened in',
+  },
   'queue.ts': { gh: 'the fake it is part of', settling: 'set only while the queue settles, inside one call' },
   'scanning.ts': { gh: 'the fake it is part of' },
   'git.ts': {

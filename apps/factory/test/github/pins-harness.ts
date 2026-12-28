@@ -98,6 +98,12 @@ export class FakeRepo {
   readonly times = new Map<number, Times>();
   /** Every time each pull request went into the merge queue or came out, oldest first. */
   readonly #queue = new Map<number, QueueTime[]>();
+  /**
+   * Set, the first label asked for a pull request the worker opened answers 422, as GitHub has: its labels did not know
+   * yet the pull request it had just made.
+   */
+  slow = false;
+  readonly #unknown = new Set<number>();
   /** GitHub's clock, which `tick` moves on. */
   now = Date.parse('2026-11-12T07:00:00Z');
   /** The time each commit was made, by that clock. */
@@ -607,6 +613,7 @@ export class FakeRepo {
         answer: ({ body }) => {
           const draft = body as { head: string; title: string; body: string };
           const made = this.addPull({ head: draft.head, title: draft.title, body: draft.body });
+          if (this.slow) this.#unknown.add(made.number);
           return {
             status: 201,
             body: {
@@ -652,6 +659,10 @@ export class FakeRepo {
         answer: ({ path, body }) => {
           const made = byNumber(path.split('/').at(-2) ?? '');
           const { labels } = body as { labels: string[] };
+          if (made && this.#unknown.delete(made.number)) {
+            const message = `Could not resolve to a node with the global id of 'PR_${made.number}'.`;
+            return { status: 422, body: { message: 'Validation Failed', errors: [{ message }] } };
+          }
           if (made && 'head' in made) for (const name of labels) this.label(made.number, 'labeled', name, APP_USER);
           else made?.labels.push(...labels);
           return { body: [] };

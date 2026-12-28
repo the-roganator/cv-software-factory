@@ -104,6 +104,7 @@ class World {
   constructor(places: readonly Place[]) {
     this.#places = places;
     this.repo = new FakeRepo(Object.fromEntries(places.map((place) => [PLACES[place].file, PLACES[place].text])));
+    this.repo.slow = true;
     for (const name of this.#names) this.#latest.set(name, 2);
     this.#scan();
   }

@@ -16,7 +16,8 @@
  *
  * A request is tried again after a rate limit, which GitHub answers before doing anything. After a timeout or a
  * server error it is tried again only if doing it twice is harmless: a GET, PATCH, PUT or DELETE. A POST that timed
- * out may have made its issue, comment or commit already.
+ * out may have made its issue, comment or commit already. GitHub's 422 for something it made a moment ago and does not
+ * know yet (`NOT_YET`: a new pull request's label) did nothing, so it is a `server` error tried again whatever it asks.
  *
  * Failures are `GitHubError`s with a kind the caller can act on. They carry GitHub's own message, which says what
  * was refused and why; a token never appears in one, or in a log line.
@@ -50,6 +51,7 @@ export interface GitHubOptions {
 /** The longest the client waits for a rate limit to lift before it gives up and lets the caller try later. */
 const MAX_WAIT_MS = 60_000;
 const BACKOFF_MS = 1_000;
+const NOT_YET = /Could not resolve to a node with the global id/;
 /**
  * Conditional answers kept, and their text in all, in UTF-16 code units: the polled set is small, so these are guards
  * against a leak and not working limits. Paths that name a commit (its commits, a pinned file at it) are new with each
@@ -329,7 +331,8 @@ export class GitHub {
       const failure = await errorOf(method, path, response, this.#now());
       const wait = failure.kind === 'rate-limited' ? failure.waitMs : BACKOFF_MS * 2 ** attempt;
       const retry =
-        (failure.kind === 'rate-limited' || (failure.kind === 'server' && repeatable)) && wait <= MAX_WAIT_MS;
+        (failure.kind === 'rate-limited' || (failure.kind === 'server' && (repeatable || failure.status === 422))) &&
+        wait <= MAX_WAIT_MS;
       if (retry && attempt < this.#maxRetries) {
         this.#log.warn({ method, path, status: response.status, waitMs: wait }, 'github asked us to wait');
         await this.#sleep(wait);
@@ -360,7 +363,7 @@ async function errorOf(method: string, path: string, response: Response, now: nu
     return Object.assign(new GitHubError('rate-limited', text, status), { waitMs });
   }
   const kind: GitHubErrorKind =
-    status >= 500
+    status >= 500 || (status === 422 && NOT_YET.test(message))
       ? 'server'
       : status === 404
         ? 'not-found'

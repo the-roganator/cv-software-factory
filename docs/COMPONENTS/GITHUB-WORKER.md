@@ -164,7 +164,7 @@ The other workers call it with `github/worker-client.ts`, over `fetch`, every ca
 ## Talking to GitHub
 
 - Every answer from GitHub and GHCR is read through a Zod schema.
-- A request is retried after a rate limit, and after a timeout or server error only if repeating it is harmless (never a POST).
+- A request is retried after a rate limit, and after a timeout or server error only if repeating it is harmless (never a POST). GitHub can answer 422 to the label of a pull request it has only just opened, as it does not know it yet: it did nothing, so that request is retried too, and one still unknown after the retries waits for the next pass. Any other 422 is a refusal.
 
 ## Watches
 

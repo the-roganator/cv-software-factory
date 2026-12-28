@@ -384,6 +384,13 @@ export class Pulls {
     this.#emitPull(repo, issue, draft ? 'converted_to_draft' : 'ready_for_review', actor);
   }
 
+  /**
+   * The pull requests just opened through the API that GitHub's labels do not know yet. It has once answered 422 to the
+   * label of one it had made a second before (28 December 2026, on the factory's copy). The fake does so every time, to
+   * the first label asked for in the second a pull request is opened, so code that takes it for a refusal fails here.
+   */
+  readonly #unknown = new Set<Issue>();
+
   addLabels(repo: Repository, issue: Issue, names: string[], actor: Account): void {
     for (const name of names) {
       if (issue.labels.includes(name)) continue;
@@ -725,6 +732,7 @@ export class Pulls {
             },
             actor,
           );
+          this.#unknown.add(issue);
           return json(this.shape(repo, issue), 201);
         },
       },
@@ -998,6 +1006,10 @@ export class Pulls {
         about: 'label an issue or pull request',
         handler: (call) => {
           const { repo, issue, actor } = writeIssue(call);
+          if (this.#unknown.delete(issue) && this.#gh.now() - issue.createdAt < 1000)
+            throw new Refusal(422, 'Validation Failed', [
+              { message: `Could not resolve to a node with the global id of '${issue.nodeId}'.` },
+            ]);
           const body = call.body;
           const names = (Array.isArray(body) ? body : ((bodyOf(call).labels as unknown[]) ?? [])).map((l) =>
             typeof l === 'string' ? l : String((l as { name?: unknown }).name),

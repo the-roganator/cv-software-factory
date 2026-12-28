@@ -22,8 +22,7 @@ import {
 import type { Finding, Severity } from '../../src/vulnerabilities/sarif.ts';
 
 /**
- * The day's results grouped into moves (moves.ts), on invented results: the plan's tests for it
- * (docs/PLAN/M07-ADMIN-AND-GUARDRAILS.md, task 31) that a pure function can show.
+ * The day's results grouped into moves (moves.ts), on invented results.
  */
 const NOW = Date.parse('2026-11-10T04:30:00Z');
 const DAY = 86_400_000;

@@ -4,6 +4,7 @@ One rule for both public repositories, out of the app repository's reach. Part o
 
 - **v1:** reusable workflows in this repository, called from the app's repository at a pinned commit:
   - the title check;
+  - the review gate (`review.yml`, [approval routing](APPROVAL-ROUTING.md#the-gate));
   - CodeQL;
   - Scorecard;
   - the daily scan (`vulnerabilities.yml`), whose results reach the caller's own code scanning ([security scanning](SECURITY-SCANNING.md#the-daily-scan));

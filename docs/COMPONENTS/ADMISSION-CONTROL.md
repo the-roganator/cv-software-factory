@@ -2,7 +2,7 @@
 
 Refuses unsigned images. Part of the [runtime plane](README.md#runtime-plane).
 
-- **v1:** Kyverno 1.19 (ADR 0010), installed by Argo CD from its chart at a pinned version, its images by digest, before anything it guards.
+- **v1:** Kyverno ([ADR 0010](../architecture/adr/0010-admission-control.md)), installed by Argo CD from its chart at a pinned version, its images by digest, before anything it guards.
 
 ## The policy
 

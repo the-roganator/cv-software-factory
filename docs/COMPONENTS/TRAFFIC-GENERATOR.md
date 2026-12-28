@@ -35,6 +35,6 @@ The code being judged must not label its own figures, so the generator measures 
 | Metric | Labels |
 |---|---|
 | `factory_traffic_requests_total` | `status`: the status that answered, or `none` |
-| `factory_traffic_request_duration_seconds` | `share_id`: the id it carried, or `none` without the key; `status_class`: `2xx` to `5xx`, or `none` when no answer came. From sending to the end of the answer, or to giving up after ten seconds, in buckets from 25 ms to 10 s, finest around the tenth of a second by which a canary's slower tail fails |
+| `factory_traffic_request_duration_seconds` | `share_id`: the id it carried, or `none` without the key; `status_class`: `2xx` to `5xx`, or `none` when no answer came. From sending to the end of the answer, or to giving up after ten seconds, in buckets from 25 ms to 10 s |
 
 It does not work out sides. Verify, which knows from the admin service's events which flag is at the share stage and its share, maps each id to its side with flagd's own `fractional` rule, and compares the two sides on these figures ([Verify by variant](RELEASE-AND-VERIFY.md#share)). With 101 ids, five status classes and twelve buckets, the histogram is at most about 7,000 series.

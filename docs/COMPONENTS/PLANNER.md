@@ -50,6 +50,7 @@ It has the fields a fix's has, and the schema refuses one without these:
 
 - **`title`:** what the work item is, in a few words; it names the work item from then on, in place of the one made from Martin's first sentence.
 - **`flag`:** a flag's name as the app names them, lower-case words joined by hyphens: never `flag-set-revision`, and none another improvement has named; planned again, the one its last spec named.
+- **A `scope` that takes in `src/flag-names.ts`,** the app's typed list of the flags it asks about, where the coder adds the flag's name.
 - **`pages`:** one to six pages a visitor opens to see the change, by their paths, which Verify pictures with the flag off and on.
 - **`withFlag` on each criterion:** the side of the flag it holds on, with at least one on each: `on` for what the change does, and `off` for the app as it is now, which is what keeps the change from reaching anyone until Martin turns the flag on.
 - **Each criterion from what Martin asked:** `from` names the request or his answer, and the quote is there; an ask in his answer about the change itself is a criterion too.

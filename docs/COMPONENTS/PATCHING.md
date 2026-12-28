@@ -6,7 +6,7 @@ A **move** is one pin (a package, an image, Node, a tool, a chart, k3s) going fr
 
 ## The rules
 
-1. **One list.** Each kind of pin answers one question: the releases it could move to, newest first, each with a date its publisher did not write. A package's is npm's publish time; k3s's and a tool's, GitHub's publication; Node's, its release index's; an image's digest and a chart's version, the scan's first sight of it ([deadlines](SECURITY-SCANNING.md#deadlines)).
+1. **One list.** Each kind of pin answers one question: the releases it could move to, newest first, each with a date its publisher did not write. A package's is npm's publish time; k3s's, GitHub's publication; a tool's, the later of that and its newest download's upload; Node's, its release index's; an image's digest and a chart's version, the scan's first sight of it ([deadlines](SECURITY-SCANNING.md#deadlines)).
 2. **One wait.** A release can be moved to once it is seven days old, whatever it clears and whatever its major (`waitDays`, `policy/vulnerabilities.ts`). pnpm's `minimumReleaseAge` and mise's `minimum_release_age` say the same in both repositories, so one wait holds the App, CI, the coder and Martin. A younger release gets in only by a line in `pnpm-workspace.yaml` that names it and says why ([waits](SECURITY-SCANNING.md#waits)).
 3. **One target.** A pin moves to the newest release that has waited on the major it is on, and to the next major only once its own has nothing newer. The scan names the target exactly. A package only a parent brings in is the exception pnpm forces: pnpm picks its version, and the pin step refuses the move unless every copy reaches its own line's fix.
 4. **A finding changes the urgency, never the target or the wait.** It gives the move a deadline and puts it first. The day a Critical's fix is released, an issue tells Martin the release and the day the App will move to it.
@@ -41,7 +41,7 @@ Martin stops a move in five ways, and each holds ([ADR 0027](../architecture/adr
 - lists the images every pod runs, its init and ephemeral containers too, by the reference its spec names and the digest its runtime resolved, in every namespace but two ([below](#the-namespaces-it-reads));
 - compares the two, and appends the day as one event, `patching.read`, when it differs from the last, or when the last is 12 hours old though nothing changed (`KEEP_DAY_HOURS`), so a quiet day reads apart from a sense that has stopped ([`PatchingSenseStale`](ALERTING.md#moves)).
 
-A read that fails appends nothing, logs which read failed, and is tried an hour later. One refused at the worker's door, or by the store (`ECONNREFUSED`, as while a deploy restarts the worker beside it), is tried again fifteen seconds later, up to some five minutes, then counts as a failure. `--once` exits 0 for a day read, 1 for a read that failed, and 75 for a pass refused or one that waits for a row to settle.
+A read that fails appends nothing, logs which read failed, and is tried an hour later. One refused at the worker's door, or by the store (`ECONNREFUSED`, as while a deploy restarts the worker beside it), or that the worker cannot answer yet (`not-read-yet`), is tried again fifteen seconds later, up to some five minutes, then counts as a failure. `--once` exits 0 for a day read, 1 for a read that failed, and 75 for a pass refused or one that waits for a row to settle.
 
 ### The day
 
@@ -54,10 +54,10 @@ Only the sense's role appends it, by a restrictive policy every role's insert mu
 Each is a row of the day, with no target, since each means the list or the cluster is wrong (`apps/factory/src/patching/compare.ts`):
 
 - **`unscanned-digest`**: a container runs a reference the list has, at a digest the scan never read: a tag pushed again since the scan, or since the pod pulled it.
-- **`unlisted-image`**: a container runs an image no item of either repository names.
+- **`unlisted-image`**: a container runs an image no item of either repository names, or one they name at another reference while every reference they list of it runs.
 - **`not-running`**: a pin `main` holds that the cluster does not run yet, while it runs another reference of the same image: Argo CD after a merge, or a k3s move not yet applied.
 
-A rollout or a scan in flight makes `not-running` and `unlisted-image` rows for a while, so such a row is reported only once it has stood half an hour (`SETTLED_MS`); until then the pass appends nothing and reads again in five minutes. A reference is compared by its repository, normalised as Docker does, then by its digest, or else its tag. With a repository's list missing, the cluster is not compared (`compared: false`).
+A rollout or a scan in flight makes `not-running` and `unlisted-image` rows for a while, so a new row of either is reported only once it has stood half an hour (`SETTLED_MS`), but for an `unlisted-image` whose repository no item names, which is no rollout's; until then the pass appends nothing and reads again in five minutes. A reference is compared by its repository, normalised as Docker does, then by its digest, or else its tag. With a repository's list missing, the cluster is not compared (`compared: false`).
 
 ### The namespaces it reads
 

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LiveActions } from '../../../../../apps/factory/src/github/actions.ts';
 import { GitHub, GitHubError } from '../../../../../apps/factory/src/github/client.ts';
 import { LiveReads } from '../../../../../apps/factory/src/github/reads.ts';
+import { ScanReads } from '../../../../../apps/factory/src/github/scanning.ts';
 import { FACTORY, type World, world } from './fixture.ts';
 
 /** The real App's identity, as this checkout's worker knows it (`APP_LOGIN`, `APP_USER`). */
@@ -112,6 +113,26 @@ describe('the worker against the fake', () => {
     expect(after.removed?.reason).toBe('MERGED');
     // The branch went with the merge, as the repository's settings ask.
     expect(w.gh.repo(FACTORY).git.resolve('refs/heads/factory/1-readme')).toBeUndefined();
+  });
+
+  it('reads the newest scan that ended, past a list of runs that is behind', async () => {
+    const scan = () => {
+      const { id } = w.gh.createRun(FACTORY, {
+        workflowPath: '.github/workflows/vulnerabilities.yml',
+        name: 'vulnerabilities',
+        event: 'push',
+        headSha: w.gh.repo(FACTORY).git.resolve('refs/heads/main') as string,
+        headBranch: 'main',
+        actor: 'mrogan',
+      });
+      w.gh.completeRun(id, 'failure');
+      return id;
+    };
+    const reads = new ScanReads(github);
+    const [older, newer] = [scan(), scan()];
+    expect((await reads.moves(FACTORY)).run.id).toBe(newer);
+    w.gh.actions.behind = older;
+    expect((await reads.moves(FACTORY)).run.id).toBe(newer);
   });
 
   it('takes a pull request out of the queue when a required check fails on its commit', async () => {

@@ -24,6 +24,7 @@ An improvement's spec is held to Martin's request and his answers in the same wa
 - anything a visitor or a caller could see change with the flag off, since the change ships off;
 - a criterion that no test shows on its side of the flag;
 - the flag read any way but `await request.flag('<flag>')`, or another flag read;
+- any other name added to or taken from the app's list of flag names, `src/flag-names.ts`, or the flag's own missing from it;
 - anything kept on a visitor's device;
 - a change to the app's flag context, `src/flags/`.
 
@@ -44,7 +45,7 @@ The line posts it through the [GitHub worker](GITHUB-WORKER.md) (`line/review.ts
 
 1. the check run `factory review`, which no ruleset requires: a signal, never a gate;
 2. a comment review, with a finding the diff does not show in its body;
-3. in a later review, a reply on the thread of each earlier finding it finds answered, naming the commit reviewed (`Answered in`, or `Taken in` for a suggestion), and the thread resolved. So is the thread of every finding before it that it held again, back to the first: a finding given again in new words has a thread of its own. The app's `main` merges nothing with a review thread open, so a finding put right no longer waits for Martin to resolve it by hand. A thread is found by its first comment, the App's, as the review wrote it, on the line it was made on; one the review gives again word for word stays open. GitHub refusing to resolve one does not hold the work item: Martin resolves it by hand.
+3. in a later review, a reply on the thread of each earlier finding it finds answered, naming the commit reviewed (`Answered in`, or `Taken in` for a suggestion), and the thread resolved. So is the thread of every finding before it that it held again, back to the first: a finding given again in new words has a thread of its own. The app's `main` merges nothing with a review thread open, so without this a finding put right would wait for Martin to resolve it by hand. A thread is found by its first comment, the App's, as the review wrote it, on the line it was made on; one the review gives again word for word stays open. GitHub refusing to resolve one does not hold the work item: Martin resolves it by hand.
 
 Each is done in that order, so GitHub failing part way through never runs the reviewer again, and tries only what is left.
 

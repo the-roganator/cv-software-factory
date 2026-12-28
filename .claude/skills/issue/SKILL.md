@@ -59,7 +59,7 @@ One type label, from the ones that exist: `bug` (something does not work as desc
 
 ## Milestones
 
-The GitHub milestones are the plan's: `Milestone 6: Shipping safely` is milestone 6 in `docs/PLAN/README.md`, and its number in GitHub is 6 too. Set the one an issue waits for (`--milestone "Milestone 6: Shipping safely"`). An issue that waits for a trigger rather than a milestone ("before the Agent SDK is next updated") has none, and says when it matters in its body. A milestone added to the plan gets its GitHub milestone in the same change: `gh api repos/the-roganator/cv-software-factory/milestones -f title="Milestone 12: …" -f description="<its outcome>"`.
+The milestones are GitHub's: `gh api 'repos/the-roganator/cv-software-factory/milestones?state=all'` lists them, each with its outcome. Set the one an issue waits for (`--milestone "Milestone 6: Shipping safely"`). An issue that waits for a trigger rather than a milestone ("before the Agent SDK is next updated") has none, and says when it matters in its body. Martin adds a milestone, with: `gh api repos/the-roganator/cv-software-factory/milestones -f title="Milestone 12: …" -f description="<its outcome>"`.
 
 ## How to file one
 

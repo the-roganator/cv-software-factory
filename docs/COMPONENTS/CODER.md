@@ -21,7 +21,7 @@ An agent: writes the fix, or builds an improvement behind its flag. Part of the 
 For an improvement, Martin's words in place of the ticket, and the spec with its flag, its pages and each criterion's side of the flag, and:
 
 - **Every new behaviour behind the flag,** read as `await request.flag('<flag>')`, as the app's `AGENTS.md` says, and nowhere else, so that with it off the app is as it was.
-- **The flag defined nowhere:** one the flag service does not name is off, so the change ships off.
+- **The flag's name on the app's typed list,** `FLAG_NAMES` in `src/flag-names.ts`, since `request.flag` takes only a name there, and no other name added or taken away. The flag is defined nowhere else: one the flag service does not name is off, so the change ships off.
 - **Each criterion's test with the flag as its side says,** stubbing the request's `flag` as the app's own tests do (`flag: async () => false`, or true for the flag named).
 - **Never the flag context, `src/flags/`,** and nothing kept on a visitor's device.
 

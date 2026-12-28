@@ -56,7 +56,7 @@ GitHub's dependency graph, and so Dependabot's alerts, read a repository's manif
 
 A release found to be malicious is reported by Dependabot's malware alerts, switched on in both repositories. GitHub's Advisory Database takes in the OpenSSF malicious-packages feed (OSV's `MAL-` records) and alerts on each advisory GitHub has reviewed; since `main` submits every package its lockfile resolves ([the dependency graph](#the-dependency-graph)), an alert covers an indirect dependency as much as a direct one.
 
-- **Trivy reads no malware advisory.** The pinned Trivy, on a lockfile holding three releases OSV records as malicious and one with CVEs, reports the CVEs alone. So neither the lockfile gate nor the daily scan sees a malicious release, and the alerts are what does.
+- **Trivy reads no malware advisory.** So neither the lockfile gate nor the daily scan sees a malicious release, and the alerts are what does.
 - **They tell; they hold nothing.** An alert is raised against the default branch, after a merge, and goes to Martin from GitHub. No pull request fails on one, and nothing in the factory reads them.
 - **What keeps one out before that** is the [waits](#waits), since most malicious releases are pulled within hours and a pulled release does not install; pnpm's refusal of a provenance downgrade and of a dependency's install scripts; and `--frozen-lockfile` on every install in CI.
 - **What is left** is a pull request that adds a package long known to be malicious, which is found on `main`, not before. A gate on the feed in the lockfile gate and the daily scan would close that: a verdict of its own, since such a record has no severity for a deadline and usually no fixed version to move to, with a second source of advisories and exceptions of its own.
@@ -169,7 +169,7 @@ The lane says who makes a move, worked out in this order:
 
 A major is in the lane it would be in without its major: the review gate names it `major`, and the autonomy level decides whether it is queued ([approval routing](APPROVAL-ROUTING.md#the-workers-part)). In the app, the deploy that runs only the App's moves is queued by the worker as an exact pin, as the level and the line's stop allow; any other deploy of the app is the line's.
 
-**The public view.** The log, the step summary and the artifact `moves`, `moves.json` (`MovesFile`, `MOVES_VERSION`), give the day's moves, what waits, the totals the Patching panel shows, and `scanned`, every image the scan read with its digests, which the dependency sense compares with what the cluster runs. A lockfile's move there is "a package in `pnpm-lock.yaml`", with no package, version or line, which a public lockfile would turn into its name; the state and `pins` hold the rest, sealed. Nothing acts on this file: the day's moves are the state's.
+**The public view.** The log, the step summary and the artifact `moves`, `moves.json` (`MovesFile`, `MOVES_VERSION`), give the day's moves, what waits but a lockfile's, the totals the Patching panel shows, and `scanned`, every image the scan read with its digests, which the dependency sense compares with what the cluster runs. A lockfile's move there is "a package in `pnpm-lock.yaml`", with no package, version or line, which a public lockfile would turn into its name; the state and `pins` hold the rest, sealed. Nothing acts on this file: the day's moves are the state's.
 
 ### The pin step
 
@@ -184,7 +184,7 @@ Moves that write the same files are one group, made in order, each on what the o
 
 ## Routine updates
 
-A pin that is merely behind, with no finding a newer release would clear, is a move too, so nothing stays on an old version for want of an advisory (rule 6, [patching](PATCHING.md#the-rules)). It clears nothing, has no deadline and raises no alert; it is worked out (`isRoutine`: a move that clears nothing), never a field. Every pin the scan lists is behind when its kind answers a newer release that has waited, and moves to [its one target](#moves), as a fix does:
+A pin that is merely behind, with no finding a newer release would clear, is a move too, so nothing stays on an old version for want of an advisory (rule 6, [patching](PATCHING.md#the-rules)). It clears nothing, has no deadline and raises no alert; it is worked out (`isRoutine`: a move with a target that clears nothing and leaves nothing for a major), never a field. Every pin the scan lists is behind when its kind answers a newer release that has waited, and moves to [its one target](#moves), as a fix does:
 
 - **A package** a manifest names directly; one only a parent brings moves with its parent or for a finding. `@types/node` is offered only releases of the Node major `mise.toml` pins. Playwright's library packages move with Playwright's image where a repository pins it.
 - **An image** under `deploy/`, a Dockerfile's stage, the runtime stage of an image of ours, a value's pin, or an image a workflow names: a newer tag on its line, or the same tag at a newer digest. Its Node and library must have waited too.
@@ -201,7 +201,8 @@ Nothing lands the day it is released. Every release is as likely to be malicious
 | --- | --- |
 | A package | npm's publish time |
 | Node | Node's release index |
-| A tool mise pins, k3s | the release's publication on GitHub |
+| k3s | the release's publication on GitHub |
+| A tool mise pins | the later of the release's publication on GitHub and its newest download's upload (`releasedAt`, `registry.ts`) |
 | An image's digest, a chart's version | the scan's first sight of it, less two hours' slack for a daily scan GitHub starts early |
 | An image that brings a Node or Playwright's library | that Node's or that release's own day, as well as its own |
 

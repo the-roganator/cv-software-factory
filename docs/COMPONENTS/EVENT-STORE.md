@@ -7,7 +7,7 @@ An append-only record of every step, with captured artifacts (spec 5.1). Part of
 
 ## The table
 
-- **Migrations** are numbered, and a hook Job applies them before the console starts. It waits for the store first, up to five minutes (the network policy has refused a new pod for up to 2.5 on a new cluster), trying about once a second while the connection is refused, cut, timed out, ended by a restart, short of free connections or told Postgres is starting, saying each code as it first comes, a line every fifteen seconds while it waits, and how long it waited; a wrong password or an error in a migration fails it at once.
+- **Migrations** are numbered, and a hook Job applies them before the console starts. It waits for the store first, up to five minutes (a new cluster's network policy can refuse a new pod for a few minutes), trying about once a second while the connection is refused, cut, timed out, ended by a restart, short of free connections or told Postgres is starting, saying each code as it first comes, a line every fifteen seconds while it waits, and how long it waited; a wrong password or an error in a migration fails it at once. The workers start after it, so the versions it replaces still run against the migrated store: a migration must work with the code before it, and one that moves rows waits for the code that understands them.
 - **Append-only.** A trigger refuses every delete and truncate, and every update but one: taking the text out of a visitor's report, once it has been [kept as long as it may be](TRIAGE.md#how-long-a-report-is-kept). That changes only the payload, which stays valid at its version, and never the public view, which never had the text. Appends commit in `seq` order and notify listeners.
 - **Idempotent appends.** An event appended again with the same `id` and content is stored once, so a worker can retry. The same `id` with different content is refused.
 - **Samples or real.** The store records once whether it holds [samples](SAMPLES.md) or real events, and numbers real work items from 1000.
@@ -33,8 +33,8 @@ What it lacks is telemetry of OpenTelemetry's own, which instruments `pg` and no
 | Role | May |
 |---|---|
 | Each worker's own | What that worker uses and nothing else, and append and read events, but Martin's commands, through a role they share. Of the tables of signing in, the line reads when each session started, and nothing else, to compare with his sign-ins ([alerting](ALERTING.md#changes-no-event-records)) |
-| Martin's command line (`factory_operator`) | Append any event, his commands among them, and read them: `make stop-the-line`, `make start-the-line` and `make samples` |
-| The admin service's (`factory_admin`) | Append Martin's commands and nothing else but the opening of an improvement he asks for, or of an attack he launches, each numbered from the work items' sequence, read the full events, and keep the tables of signing in ([admin service](ADMIN-SERVICE.md)) |
+| Martin's command line (`factory_operator`) | Append any event, his commands among them, but those only the line may append, which it appends only as samples; read them, and which work items the line has taken: `make stop-the-line`, `make start-the-line`, `make take-the-line`, `make new-work`, `make close-work-item`, `make samples` and `make real-store` |
+| The admin service's (`factory_admin`) | Append Martin's commands and nothing else but the opening of an improvement he asks for, or of an attack he launches, and his close of a work item as a discard, each opening numbered from the work items' sequence, read the full events, and keep the tables of signing in ([admin service](ADMIN-SERVICE.md)) |
 | The enrolment's (`factory_enrol`) | Add an enrolment code, revoke passkeys and their sessions, and append the revocations; nothing else, and of the events it reads only those |
 | The proofs' (`factory_proofs`) | Append a guardrail's proof (`guardrail.proved`) and nothing else, for `make guardrails`; read its own proofs, Martin's stops and starts of the line, the line's record of a canary aborted or rolled back, and when each work item was taken onto the line, each from the role that alone appends it, and nothing more |
 | The red-team harness's (`factory_redteam`) | Append how an attack ended (`attack.finished`), which no other role may, the refusals it relays for its attacks, and its work item's close as the attack ended, each only on a work item one of Martin's roles launched an attack on; read his launches and the work items they opened, triage's typed judgements and admission control's refusals, each from a role that may append it, and its own events, and nothing more ([red-team harness](RED-TEAM-HARNESS.md)) |
@@ -88,4 +88,4 @@ Event types, their Zod schemas, public views and upcasters are `packages/events`
 
 ## Artifacts
 
-Files named by the SHA-256 of their contents: local disk on a volume, or Spaces or S3 by profile.
+Files named by the SHA-256 of their contents: local disk on a volume (`DiskArtifacts`, `packages/store/src/artifacts.ts`). Spaces and S3, for the cloud profiles, are not built.

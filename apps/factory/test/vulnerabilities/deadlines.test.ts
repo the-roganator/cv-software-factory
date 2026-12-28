@@ -43,7 +43,7 @@ import { open, type State, seal } from '../../src/vulnerabilities/state.ts';
 
 /**
  * Each finding's deadline (deadlines.ts), on invented findings, alerts in the shape code scanning's API gives them, and
- * the registries' answers: the plan's list of tests (docs/PLAN/M07-ADMIN-AND-GUARDRAILS.md, task 30), in its order.
+ * the registries' answers.
  */
 const DAY = 86_400_000;
 /** A release's wait, and the slack a first sight is counted with (kinds/wait.ts's `SLACK`). */
@@ -2011,8 +2011,7 @@ describe('the parts', () => {
 });
 
 /**
- * What fixes each finding, as its message ends (fixes.ts), and the day that never moves forward: task 31's first pull
- * request (docs/PLAN/M07-ADMIN-AND-GUARDRAILS.md).
+ * What fixes each finding, as its message ends (fixes.ts), and the day that never moves forward.
  */
 describe('what fixes it', () => {
   const tags = { node: ['24.22.1-trixie-slim', '24.23.0-trixie-slim'] };

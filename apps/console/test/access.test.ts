@@ -32,8 +32,8 @@ const doc = (path: string) => readFileSync(new URL(`../../../${path}`, import.me
 
 /**
  * Each thing spec section 5.4 says needs the passkey again, and the entries that are it. Widening a flag's stage is
- * every widening but Off to Checks (`flag.to-checks`), which shows a change to nobody but the factory's own checks, as
- * the plan's list says, and turning a flag back on for everyone.
+ * every widening but Off to Checks (`flag.to-checks`), which shows a change to nobody but the factory's own checks, and
+ * turning a flag back on for everyone.
  */
 const SPEC_STEP_UP: Record<string, Name[]> = {
   'raising a cap or a setting that raises spend': ['caps.raise', 'agent.raise', 'take.widen'],

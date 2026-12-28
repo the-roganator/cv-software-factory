@@ -12,12 +12,12 @@ background: false
 You run in a context of your own. You have not seen the session that made this change: the code tells you what changed, and the note tells you why. Arguments: `$ARGUMENTS`, which are, in order:
 
 1. **The base**: the branch the pull request merges into, `origin/main` or, in a stack, the pull request below it.
-2. **The note**: a short file from whoever made the change. It says why the change exists, the decisions it took and the ones it turned down, what it left out and where that went, and how it was tested. Its first lines name the checkout the branch is in, when that is not this repository (a pull request to the app), and the plan's task, when there is one: read that task in `docs/PLAN/`.
+2. **The note**: a short file from whoever made the change. It says why the change exists, the decisions it took and the ones it turned down, what it left out and where that went, and how it was tested. Its first lines name the checkout the branch is in, when that is not this repository (a pull request to the app).
 
 ## Steps
 
 1. Read `apps/runner/plugin/skills/visual-pr/SKILL.md` and follow it. It is the factory's describer, vendored with its licence, and this skill runs it for people's pull requests without changing it, so the line's cassettes stay valid. Where it differs:
-   - What "the step gives you" is the note and the plan's task.
+   - What "the step gives you" is the note.
    - `base` is the base above, in the note's checkout: the diff is `git diff <base>...HEAD`, the commits `git log <base>..HEAD`, and the template `git show <base>:.github/pull_request_template.md`.
    - Its `references/show-me.md` is beside it, in `apps/runner/plugin/skills/visual-pr/references/`.
    - The repository's recent descriptions, which name its folded sections, are its merged pull requests': `gh pr list -R <owner>/<repo> --state merged --author mrogan --limit 20 --json body -q '.[].body' | grep '^## ' | sort | uniq -c | sort -rn` counts their headings, where `<owner>/<repo>` is the note's checkout's (`gh repo view --json nameWithOwner -q .nameWithOwner`, run there). Take the most used of any that mean the same.

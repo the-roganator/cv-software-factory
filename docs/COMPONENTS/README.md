@@ -55,16 +55,16 @@ flowchart TB
 | [GitHub worker](GITHUB-WORKER.md) | The only pod with the App's key, and so the only thing that acts in GitHub as the factory |
 | [Scoreboard](SCOREBOARD.md) | Matches tickets to answer-key fingerprints |
 | [Patching](PATCHING.md) | The scan's moves, and the dependency sense that reads them each day beside what the cluster runs |
-| [Defect injector](DEFECT-INJECTOR.md) | Opens regression pull requests from the private catalogue |
+| Defect injector | Opens regression pull requests from the private catalogue (spec 3.3); not built |
 | [Red-team harness](RED-TEAM-HARNESS.md) | Runs curated attacks against real mechanisms and records the refusals |
 | [Guardrails](GUARDRAILS.md) | `make guardrails`: takes every guardrail's proof outside an attack, and records each |
 | [Console](CONSOLE.md) | The UI for visitors and admin (spec 5) |
 | [Admin service](ADMIN-SERVICE.md) | Martin's sign-in with a passkey, his sessions, and the one write path a browser reaches (spec 5.4) |
 | [Workers and images](WORKERS-AND-IMAGES.md) | Where the workers run, and the three images |
 | [Network policies](NETWORK-POLICIES.md) | Each pod reaches only what it needs |
-| [Factory command](FACTORY-COMMAND.md) | `factory`: events, probes, crawler, GitHub, gates, the line and traffic (spec 5.6) |
+| [Factory command](FACTORY-COMMAND.md) | `factory`: the command line, and the entry point of each worker (spec 5.6) |
 | [Samples](SAMPLES.md) | What the console shows in development and in its tests, where there is no real work |
-| [Visitor access](VISITOR-ACCESS.md) | Keys, usage tracking, rate limits, visitor budget (spec 5.6) |
+| Visitor access | Keys, usage tracking, rate limits, visitor budget (spec 5.6); not built |
 
 ### Agents
 
@@ -92,8 +92,8 @@ flowchart TB
 
 | Component | Purpose |
 |---|---|
-| [Ingress](INGRESS.md) | Public entry to `do` and `aws` |
-| [Registry](REGISTRY.md) | Signed images, referenced by digest |
+| Ingress | Public entry to `do` and `aws`, by Cloudflare Tunnel; not built. The local cluster's is Traefik ([the local cluster](../LOCAL-CLUSTER.md)) |
+| [Registry](SUPPLY-CHAIN.md) | GHCR, for every profile: signed images, referenced by digest |
 | [GitOps](GITOPS.md) | Cluster state reconciled from git |
 | [Admission control](ADMISSION-CONTROL.md) | Refuses unsigned images |
 | [Progressive delivery](PROGRESSIVE-DELIVERY.md) | Canary against baseline; automatic promote or roll back |
@@ -106,6 +106,8 @@ flowchart TB
 | [The app](THE-APP.md) | The World's Worst Website (spec 3) |
 
 ## What changes per profile
+
+Only `local` is built (`deploy/overlays/local`); the others are as specified.
 
 | | `local` | `demo` | `pages` | `do` | `aws` |
 |---|---|---|---|---|---|
@@ -127,7 +129,7 @@ The guardrails are defined in spec section 6. This table shows which component h
 | 4 | No agent writes to production | Argo CD pulls from git ([GitOps](GITOPS.md)); runners have no cluster credentials; telemetry access is read-only, through a [proxy](TELEMETRY.md#reading-it) that passes queries alone; no service account of the factory's may change a Rollout or the app's [feature flags](FEATURE-FLAGS.md#the-stages) but the admin service's, for Martin's controls and stages, held by admission policies to the fields they set and the stages' shapes |
 | 5 | Sandboxes are disposable and fenced | Kubernetes Jobs ([agent runners](AGENT-RUNNERS.md)); NetworkPolicy egress allowlist ([network policies](NETWORK-POLICIES.md)); no secrets mounted |
 | 6 | One gateway for all model access | Only the [gateway](LLM-GATEWAY.md) holds model credentials |
-| 7 | Hard spend caps | The [gateway](LLM-GATEWAY.md#spend)'s caps per day and month, across every provider, and the [line](ORCHESTRATOR.md#spend)'s per work item; Martin sets each up to a ceiling policy sets, and raising one needs his passkey again. A visitor budget comes with [visitor access](VISITOR-ACCESS.md) |
+| 7 | Hard spend caps | The [gateway](LLM-GATEWAY.md#spend)'s caps per day and month, across every provider, and the [line](ORCHESTRATOR.md#spend)'s per work item; Martin sets each up to a ceiling policy sets, and raising one needs his passkey again. A visitor budget comes with visitor access (spec 5.6) |
 | 8 | Inputs are untrusted | Typed Jev answers in [triage](TRIAGE.md); no log message reaches an agent's prompt, which a test holds for each agent ([planner](PLANNER.md)), and the [bench](AGENT-RUNNERS.md#trying-a-runner)'s fixtures plant instructions in log lines and in a page for an agent to leave alone; gates, scope fences and approval routing, not prompts |
 | 9 | Everything is reversible | Argo Rollouts rolls back a canary its analysis fails; Martin aborts a canary from the console's Canary panel ([progressive delivery](PROGRESSIVE-DELIVERY.md#rolling-back-and-stopping)); Stop the line (the console's header, or `make stop-the-line`, which needs neither the console nor the admin service) stops the agents and aborts a release in flight ([orchestrator](ORCHESTRATOR.md#stopping-the-line)) |
 | 10 | Public means hostile | The GitHub worker acts only on the App's own issues and pull requests, replies once to an outside issue, and does two things to a pull request it did not open, each to one of Dependabot's and by a watch of its own: it adds to the merge queue one that only moves the commit the app calls the factory's workflows at, once the review gate passed it as exactly that ([the workflow pin queue](GITHUB-WORKER.md#the-workflow-pin-queue)), and closes, with one comment, one whose every change `main` already has ([Dependabot's duplicates](GITHUB-WORKER.md#dependabots-duplicates)); `pull_request` only; GitHub-hosted runners |

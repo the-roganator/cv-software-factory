@@ -51,9 +51,9 @@ Everything is denied in and out, then each pod is allowed what it needs.
 | Pod | Reaches | Reached by |
 |---|---|---|
 | Every pod | DNS | |
-| Every worker but the GitHub worker and the traffic generator | Postgres and the collector | |
+| Every worker but the traffic generator | Postgres and the collector | |
 | Gateway | The internet | Triage, the runners' agent pods, and the egress attack's pod in `red-team` |
-| GitHub worker | The collector and the internet | The line, only |
+| GitHub worker | The internet | The line; the red-team harness, on its attack door (8082); the dependency sense, on its door for reads (8083) |
 | Triage | The gateway; the probes' page reader; Prometheus, Loki and Tempo, through the read-only proxy | |
 | Intake | Prometheus and Loki, through the read-only proxy | Alertmanager |
 | Log watcher | Prometheus, Loki and Tempo, through the read-only proxy | |
@@ -62,6 +62,7 @@ Everything is denied in and out, then each pod is allowed what it needs.
 | Line | The GitHub worker, the Kubernetes API, the probes' verify port, and Prometheus, Loki and Tempo through the read-only proxy | The runners' agent pods, with their handbacks |
 | Traffic generator | Traefik and the collector, and nothing else but DNS | |
 | Red-team harness | Postgres, the collector, Traefik (the app's front door), the Kubernetes API, and the GitHub worker's attack door | Nothing |
+| Dependency sense | Postgres, the collector, the Kubernetes API, and the GitHub worker's door for its reads | Nothing |
 | Console | Postgres and the collector | Traefik, and the probes |
 | Admin service | Postgres, the collector and the Kubernetes API, for Martin's controls of the canary and his flags' stages; the app's pods on 8080, each at its own address, to ask which flags it holds | Traefik, only |
 | Migrations (the hook Job) | Postgres | Nothing |
@@ -145,7 +146,7 @@ It starts a pod labelled like each fenced part, and shows what each reaches and 
 - the Postgres exporter, which reaches Postgres and nothing else;
 - a pod in `telemetry` that is none of its backends, answering on their ports, which no reader of telemetry reaches, and which itself reaches neither Prometheus nor any of the platform's metrics.
 
-The workers' own checks (the gateway, the GitHub worker, triage, the intake, the log watcher, the line, the traffic generator, the probes, the crawler and the scoreboard) run from a short-lived probe pod made from each worker's live Deployment, never inside the worker, whose memory a second Node beside its own could exhaust. The probe pod keeps everything a network policy selects on or that decides where the pod can reach (namespace, labels, DNS, hosts, image, security contexts) and idles in place of the worker's code, with its own small memory limit and no service account token. It is never ready, so the worker's Service sends it nothing. So the checks prove the worker's fences, and not that the worker's own code keeps to them.
+The workers' own checks (the gateway, the GitHub worker, triage, the intake, the log watcher, the line, the traffic generator, the probes, the crawler, the admin service and the scoreboard) run from a short-lived probe pod made from each worker's live Deployment, never inside the worker, whose memory a second Node beside its own could exhaust. The probe pod keeps everything a network policy selects on or that decides where the pod can reach (namespace, labels, DNS, hosts, image, security contexts) and idles in place of the worker's code, with its own small memory limit and no service account token. It is never ready, so the worker's Service sends it nothing. So the checks prove the worker's fences, and not that the worker's own code keeps to them.
 
 Each reader of telemetry queries the backends it reads through the proxy, and through it cannot push metrics or logs, have Prometheus reload or flush Tempo; Prometheus, asked directly by Argo Rollouts' controller, will not reload either.
 

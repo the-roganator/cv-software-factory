@@ -4,7 +4,7 @@ Synthetic journeys and site checks, with screenshots for the event store, the ch
 
 - **v1:** Playwright on a schedule, on the `factory-browser` image ([workers and images](WORKERS-AND-IMAGES.md)).
 
-`factory probes run` serves four things on the probes worker:
+`factory probes run` serves five things on the probes worker:
 
 | What | Where | Who may call it |
 |---|---|---|

@@ -83,7 +83,7 @@ Accepted by Martin on 25 November 2026.
 | 24 | App: a move nobody can make (the devcontainer's base) | be an issue in the app's repository, and no pull request |
 | W1a | Factory: a move with a required check that fails once (prometheus's, as 2) | have its checks run again by the worker, once, and then merge and deploy, nobody touching it |
 | W1b | Factory: a move with a required check that fails every time (the otel-collector's, as 3) | have its checks run three times and no more, never merge, and be said once to be out of runs |
-| W2 | App: the line's own pull request, with a check that fails the first time the merge queue tests it (protobufjs's, as 13) | be queued again by the line, and merge and deploy, nobody touching it |
+| W2 | App: the App's own pull request, with a check that fails the first time the merge queue tests it (protobufjs's, as 13) | be queued again by the GitHub worker, and merge and deploy, nobody touching it |
 | W4 | App: a lockfile package at two versions under one advisory (`semver`, staged) | merge as one pull request that moves both copies, and deploy, nobody touching it |
 | W5 | The store restarting under the log watcher's send | no worker logs an error, and the report arrives once |
 | W6 | App: an App move merged while the line is stopped, or at Supervised | its deploy pull request not be queued by the worker; once the line runs at Guarded, be queued and deploy, nobody touching it |

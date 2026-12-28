@@ -226,8 +226,10 @@ function openStanding(pull: Pull, lane: MoveLane): Standing {
     case 'checks-spent':
     case 'queue-spent':
       return waits(pull.hold, pull);
-    // The pin watch commits the move again on main's head within the hour: nothing for Martin to do.
+    // The pin watch commits the move again on main's head, within the hour for a conflict, and from the next scan at
+    // the latest for a head it does not know: nothing for Martin to do.
     case 'conflict':
+    case 'unrecognised':
       return moves('opened', pull);
     case 'verdict':
       return moves('opened', pull);

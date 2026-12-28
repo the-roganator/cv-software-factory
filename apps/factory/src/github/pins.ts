@@ -24,7 +24,7 @@ import {
 // The kind of a refusal is read beside the record that holds it (made.ts), and named here as it always was.
 export { kindOf, pastOf, type RefusalKind } from './made.ts';
 
-import { isOwnCommit } from './own-commit.ts';
+import { isOwnPin, linesAt } from './own-commit.ts';
 import { PatchRefused } from './patches.ts';
 import {
   BRANCH_HELD,
@@ -83,7 +83,7 @@ export {
 } from './pin-words.ts';
 
 import { ownEdit, type PinEdit } from './pin-edit.ts';
-import { type PinCommit, type PinSource, pinBranchFor, pinChanges, segmentOf, treeSource } from './pin-guard.ts';
+import { type PinCommit, type PinSource, pinBranchFor, segmentOf, treeSource } from './pin-guard.ts';
 import type { Watch } from './poller.ts';
 import {
   closedByPerson,
@@ -168,7 +168,7 @@ export interface PinWatchDependencies {
   /** The level and the line's stop, and whether a required check has failed at a head, as the pin queue reads each
    * (`deploy-queue.ts`): read before a head out of its check runs is written again, which without both it never is. */
   level?: LevelReader | undefined;
-  failed?: ((repo: string, head: string) => Promise<boolean>) | undefined;
+  failed?: ((repo: string, number: number, head: string) => Promise<boolean>) | undefined;
 }
 
 /** Which of the day's moves the watch takes: every one, or those named. */
@@ -216,8 +216,6 @@ const WRITTEN = z.object({
   committer: z.object({ date: z.string() }),
 });
 const BRANCH = z.object({ object: z.object({ sha: z.string() }) });
-/** A file's bytes as text, every byte kept, as the guard reads a file from git (`treeSource`). */
-const TEXT = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const ISSUES = z.array(
   z.object({
     number: z.number().int().positive(),
@@ -597,21 +595,6 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
       .catch((err: unknown) => log.error({ repo, branch, err }, 'could not keep a refusal'));
   };
 
-  /**
-   * A file's lines at a commit, from git's tree as the guard reads it, or undefined for one that is not an ordinary
-   * file there: the watch's edit and the guard's reading of it are of the same file.
-   */
-  const linesAt = async (path: string, ref: string): Promise<string[] | undefined> => {
-    try {
-      const file = await source.file(repo, ref, path);
-      if (!file || (file.mode !== '100644' && file.mode !== '100755')) return undefined;
-      return file.text.split('\n');
-    } catch (error) {
-      if (error instanceof PatchRefused) return undefined;
-      throw error;
-    }
-  };
-
   /** The commit a branch is at, or undefined when there is none. */
   const branchAt = async (branch: string): Promise<string | undefined> => {
     try {
@@ -623,36 +606,23 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     }
   };
 
-  /** A pin on its line at another commit than the scan's: the same line's, as many times down the file. */
-  const pinAt = async (pin: PinEdit, scanned: string, at: string): Promise<PinEdit> => {
-    const [then = [], now = []] = await Promise.all([linesAt(pin.file, scanned), linesAt(pin.file, at)]);
-    const same = (lines: string[]) => lines.flatMap((line, i) => (line === then[pin.line - 1] ? [i + 1] : []));
-    return { ...pin, line: same(now)[same(then).indexOf(pin.line)] ?? 0 };
-  };
-
   /**
-   * Mends a pull request's label, and takes its head as the watch's own, for its queue, where this worker knows none
-   * (it has started, or a request failed, since): only where the head is exactly what the guard gives back for the
-   * day's moves on the commit it was made on, one of main's (`own-commit.ts`). Gives the head: the branch's own, as
-   * GitHub's list of pull requests may name one a push since has moved.
+   * Takes a pull request's head as the watch's own where this worker knows none (it started, or a request failed,
+   * since): only where it is exactly what the guard gives for the day's moves on the commit of main's it was made on
+   * (`own-commit.ts`) or, with none, for its own files, those its description was written with. Gives the head: the
+   * branch's own, as GitHub's list of pull requests may name one a push since has moved.
    */
-  const takeBack = async ({ number, labels }: Pull, asked: PinCommit): Promise<string | undefined> => {
+  const takeBack = async (
+    { number, body: words }: Pull,
+    asked: PinCommit,
+    carried: readonly Carried[],
+  ): Promise<string | undefined> => {
     const { branch } = asked;
-    if (!labels.some((l) => l.name === PIN_LABEL)) await actions.addLabels(repo, number, [PIN_LABEL]);
     const at = heads && (await branchAt(branch));
-    if (!at || heads.get(repo, branch) !== undefined) return at;
+    if (!at || heads.seen(repo, branch, at)) return at;
     const { body } = await github.poll(repo, `/repos/${repo}/git/commits/${at}`, WRITTEN);
-    const base = body.parents[0]?.sha ?? '';
-    try {
-      const pins = await Promise.all(asked.pins.map((pin) => pinAt(pin, asked.scanned, base)));
-      const there = { ...asked, base, scanned: base, pins };
-      const made = await pinChanges(repo, there, { ...source, head: async () => base });
-      const whole = made.map((write) => ({ path: write.path, text: TEXT.decode(write.contents) }));
-      if (!(await isOwnCommit(github, source, repo, asked.base, at, whole, base))) return at;
-    } catch (error) {
-      if (error instanceof BranchRefused || error instanceof PatchRefused) return at;
-      throw error;
-    }
+    const head = { at, on: body.parents[0]?.sha ?? '', mark: EDITS_MARK.exec(words ?? '')?.[1] };
+    if (!(await isOwnPin(github, source, repo, asked, carried, head))) return at;
     heads.set(repo, branch, at);
     log.info({ repo, number, branch, commit: at }, 'the pin branch is already the commit the watch would write');
     return at;
@@ -662,8 +632,8 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
    * Whether a head of the watch's that holds the day's edits is out of its check runs and due to be written again: the
    * pin queue last said so of this very head, the branch's own now (`checks-spent`: nothing else it says of a head, a
    * hold of Martin's among them, is written over), it was made on another commit than `main`'s head (`main`), and
-   * `SPENT_REMAKE_MS` ago or more. Then, read now: the line is not stopped, and a required check has failed there
-   * still, so a head Martin has since run again is left to its run. A head the queue has said nothing of since the
+   * `SPENT_REMAKE_MS` ago or more. Then, read now: the line is not stopped, and a required check has failed there,
+   * or not answered, still, so a head Martin has since run again is left to its run. A head the queue has said nothing of since the
    * worker started, or a commit whose parent or time cannot be read, is left as it is.
    */
   const spent = async (number: number, at: string | undefined, main: string): Promise<boolean> => {
@@ -672,7 +642,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     const [parent] = body.parents;
     if (body.parents.length !== 1 || parent?.sha === main) return false;
     if (!(now() - Date.parse(body.committer.date) >= SPENT_REMAKE_MS)) return false;
-    return (await deps.level?.())?.stopped === false && (await deps.failed?.(repo, at)) === true;
+    return (await deps.level?.())?.stopped === false && (await deps.failed?.(repo, number, at)) === true;
   };
 
   /**
@@ -887,13 +857,18 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     const edits: PinEdit[] = [];
     let waits = false;
     for (const file of filesOf(move)) {
-      const [atHead, atScan] = await Promise.all([linesAt(file, pass.head), linesAt(file, pass.scanned)]);
+      const [atHead, atScan] = await Promise.all(
+        [pass.head, pass.scanned].map((ref) => linesAt(source, repo, file, ref)),
+      );
       if (!atHead || !atScan) return { why: `${file} is not a file the watch can read` };
       for (const pin of move.pins.filter((each) => each.file === file)) {
         const line = atHead[pin.line - 1];
-        waits ||= line === undefined || line !== atScan[pin.line - 1];
         // The line must be the move's own pin, by the check the review gate makes the move again by.
-        const edit = ownEdit(move, pin, waits ? atScan : atHead, target, pass.images);
+        const own = (lines: string[]) => ownEdit(move, pin, lines, target, pass.images);
+        waits ||= line === undefined || line !== atScan[pin.line - 1];
+        // The same text may be another chart's line now: main has changed it as much.
+        waits ||= 'reason' in own(atHead) && !('reason' in own(atScan));
+        const edit = own(waits ? atScan : atHead);
         if (!('reason' in edit)) edits.push(edit);
         else if (!waits) return { why: edit.reason };
       }
@@ -1040,14 +1015,11 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
       return;
     }
     if (!same) {
+      const why = 'a file the scan’s pin step wrote has changed since: its moves wait for the next scan';
       pass.keep.add(branch);
-      say(
-        `waits ${run} ${branch} ${head}`,
-        { branch, head },
-        'a file the scan’s pin step wrote has changed since: its moves wait for the next scan',
-      );
+      return say(`waits ${run} ${branch} ${head}`, { branch, head }, why);
     }
-    (same ? pass.groups : pass.waits).set(
+    pass.groups.set(
       branch,
       made.moves.flatMap((index) => moves.filter((move) => move.index === index)).map((move) => ({ move, edits: [] })),
     );
@@ -1123,14 +1095,14 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     asked: PinCommit,
     words: { title: string; body: string },
     holds: boolean,
+    carried: readonly Carried[],
   ): Promise<boolean> => {
     const { branch } = asked;
     const { title, body } = words;
     // At any commit but the one the watch wrote, it writes its own again, and its queue adds nothing meanwhile.
-    const at = await takeBack(existing, asked);
-    const ours = at === heads?.get(repo, branch);
-    // The description first, so the review run the commit's push starts reads the moves it carries. The head is
-    // forgotten before it names other edits, which are not made until the commit lands.
+    const at = await takeBack(existing, asked, carried);
+    const ours = at === undefined ? heads?.get(repo, branch) === undefined : heads?.has(repo, branch, at);
+    // The description first, for the review run the push starts; the head is forgotten before it names other edits.
     if (!holds) heads?.delete(repo, branch);
     if (existing.title !== title || (existing.body ?? '') !== body)
       await actions.updatePullRequest(repo, existing.number, { title, body });
@@ -1179,9 +1151,14 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
   };
 
   /** The group's commit on main's head, through the guard; undefined where the guard refused it or main moved. */
-  const commitGroup = async (pass: Pass, asked: PinCommit, number: number | null): Promise<string | undefined> => {
+  const commitGroup = async (
+    pass: Pass,
+    asked: PinCommit,
+    number: number | null,
+    moving: (sha: string) => void,
+  ): Promise<string | undefined> => {
     try {
-      return await actions.commitPins(repo, asked);
+      return await actions.commitPins(repo, asked, moving);
     } catch (error) {
       if (error instanceof BranchRefused || (error instanceof PatchRefused && error.kind === 'protected')) {
         await refused(pass.run, asked.branch, error, number);
@@ -1254,11 +1231,20 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     return { branch, base, scanned, message, pins: editsOf(carried), ...(files ? { files } : {}) };
   };
 
+  /** The label on each pull request that stays, whether or not its moves can be written today. */
+  const mendLabels = async ({ open, groups, waits, keep }: Pass) => {
+    for (const { number, labels, head } of open)
+      if ([groups, waits, keep].some((stays) => stays.has(head.ref)) && !labels.some((l) => l.name === PIN_LABEL))
+        await actions.addLabels(repo, number, [PIN_LABEL]);
+  };
+
   /** The open pull requests whose moves all wait: nothing is written to their branches. */
   const takeWaiting = async (pass: Pass) => {
     for (const pull of pass.open) {
-      const carried = pass.groups.has(pull.head.ref) ? undefined : pass.waits.get(pull.head.ref);
-      if (carried) await takeBack(pull, askedOf(pass, pull.head.ref, carried));
+      const { ref } = pull.head;
+      const waits = pass.keep.has(ref) && !pass.groups.has(ref);
+      const carried = pass.waits.get(ref) ?? [];
+      if (waits) await takeBack(pull, askedOf(pass, ref, carried), carried);
     }
   };
 
@@ -1276,11 +1262,14 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     const holds = EDITS_MARK.exec(existing?.body ?? '')?.[1] === hash;
     const asked = askedOf(pass, branch, carried, title);
     const goes = existing
-      ? await writesAgain(pass, existing, asked, { title, body }, holds)
+      ? await writesAgain(pass, existing, asked, { title, body }, holds, carried)
       : await writesNew(pass, branch, carried);
     if (!goes) return;
+    // One still known holds these very edits: forgotten above otherwise.
+    const before = heads?.get(repo, branch);
     heads?.delete(repo, branch);
-    const commit = await commitGroup(pass, asked, existing?.number ?? null);
+    const moving = (sha: string) => heads?.set(repo, branch, sha, before);
+    const commit = await commitGroup(pass, asked, existing?.number ?? null, moving);
     if (commit === undefined) return;
     recorded.set(branch, fingerprint);
     heads?.set(repo, branch, commit);
@@ -1398,6 +1387,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
     for (const move of pass.day.moves) if (ISSUE_LANES.has(move.lane)) want(pass, move);
     await takeGroups(pass);
     for (const [branch, carried] of [...pass.groups]) await leaveUndone(pass, branch, carried);
+    await mendLabels(pass);
     for (const [branch, carried] of pass.groups) await writeGroup(pass, branch, carried);
     await takeWaiting(pass);
     await closeGonePulls(pass);

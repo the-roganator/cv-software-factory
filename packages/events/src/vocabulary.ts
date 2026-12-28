@@ -583,9 +583,10 @@ export type PatchPullState = (typeof PATCH_PULL_STATES)[number];
  * review gate has not judged its head yet (`verdict`), or held it as code-owned or risky (`held`), or held it because
  * Martin asked for changes, which lasts at every head (`changes-requested`); it passed by a rule the autonomy level does
  * not queue, as a major below Lights-out (`level`); the line is stopped (`stopped`); its checks are running (`checks`);
- * its required checks failed on every try the worker gives a head (`checks-spent`), or the queue took it out on every
+ * its required checks failed, or never answered, on every try the worker gives a head (`checks-spent`), or the queue took it out on every
  * try (`queue-spent`); a person took its head out of the queue (`dequeued`); it conflicts with `main` (`conflict`);
- * someone but the App took its label off (`label`); or it is Martin's to merge at every level, as a pull request of
+ * someone but the App took its label off (`label`); the worker does not know its head as one it wrote, and makes the
+ * move again there by itself, from the next scan at the latest (`unrecognised`); or it is Martin's to merge at every level, as a pull request of
  * Dependabot's for a workflow's pin the scan lists is (`martin`).
  */
 export const PATCH_HOLDS = [
@@ -600,6 +601,7 @@ export const PATCH_HOLDS = [
   'dequeued',
   'conflict',
   'label',
+  'unrecognised',
   'martin',
 ] as const;
 export type PatchHold = (typeof PATCH_HOLDS)[number];

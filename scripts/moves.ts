@@ -12,10 +12,11 @@
 // First, before any other import, so it is evaluated first: it takes the key and the token out of the environment.
 import './scan-key.ts';
 
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempDisposableSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { askedIn, MADE_ARTIFACT, MADE_FILE, type Made, namedBy, openMade } from '../apps/factory/src/github/made.ts';
+import { SCAN_SETTLES } from '../apps/factory/src/github/pin-branch.ts';
 import { APP_REPOSITORY } from '../apps/factory/src/repositories.ts';
 import type { MovesFile } from '../apps/factory/src/vulnerabilities/moves.ts';
 import { movesOf } from '../apps/factory/src/vulnerabilities/read-moves.ts';
@@ -24,15 +25,17 @@ import {
   latest,
   MAX_SEALED_BYTES,
   openKept,
+  Refused,
   readKey,
   realStateApi,
   STATE_KEY,
   type StateApi,
+  StateError,
 } from '../apps/factory/src/vulnerabilities/state.ts';
 import { zipEntry } from '../apps/factory/src/vulnerabilities/zip.ts';
 import type { Move as PinStepMove } from '../apps/runner/src/pins.ts';
 import { SCAN_CLOCK_SKEW_MS, SCAN_MAX_AGE_HOURS } from '../policy/vulnerabilities.ts';
-import { askedKey, type Derivation, deriveOn, gitBytesIn, gitIn } from './derive.ts';
+import { askedKey, deriveOn, gitBytesIn, gitIn } from './derive.ts';
 import {
   type Changed,
   carriedOn,
@@ -43,7 +46,18 @@ import {
   rawEntries,
   type ScanMove,
 } from './move.ts';
-import { cause, type GitHub, type MoveAnswer, main, type PullRequest, type Run } from './review-gate.ts';
+import {
+  Answered,
+  cause,
+  definite,
+  type GitHub,
+  type MoveAnswer,
+  main,
+  PIN_BACKOFF_MS,
+  type PullRequest,
+  type Run,
+  retrying,
+} from './review-gate.ts';
 import { SCAN_KEY, SCAN_TOKEN } from './scan-key.ts';
 
 /** When every move's reads have ended, from the job's start: inside the job's time, with room for its answers. */
@@ -69,13 +83,12 @@ export interface ScanDay {
  * never grow old.
  */
 export function tooOld(judged: number, now = Date.now()): string | undefined {
-  const next = "the next scan's moves settle it";
   if (judged - now > SCAN_CLOCK_SKEW_MS)
-    return `the scan of main it would pass by says it was judged at a time still to come, which is no judgement: ${next}`;
+    return `the scan of main it would pass by says it was judged at a time still to come, which is no judgement: ${SCAN_SETTLES}`;
   const hours = (now - judged) / 3_600_000;
   if (hours <= SCAN_MAX_AGE_HOURS) return undefined;
   const ago = Number.isFinite(hours) ? `${Math.floor(hours)} hours ago` : 'at no time the gate can read';
-  return `the scan of main it would pass by was judged ${ago}, and one judged more than ${SCAN_MAX_AGE_HOURS} hours ago is no judgement: ${next}`;
+  return `the scan of main it would pass by was judged ${ago}, and one judged more than ${SCAN_MAX_AGE_HOURS} hours ago is no judgement: ${SCAN_SETTLES}`;
 }
 
 /**
@@ -83,8 +96,8 @@ export function tooOld(judged: number, now = Date.now()): string | undefined {
  * refusal still.
  */
 export function byAge(said: MoveAnswer, judged: number, now = Date.now()): MoveAnswer {
-  const old = 'rule' in said ? tooOld(judged, now) : undefined;
-  return old ? { pending: old } : said;
+  const pending = 'rule' in said && tooOld(judged, now);
+  return pending ? { pending } : said;
 }
 
 /** What a run's step made (github/made.ts), or undefined where the run kept nothing, as its step failed. */
@@ -107,11 +120,7 @@ export const askedOf = (made: Made | undefined): Map<string, string> =>
  * What the gate's derivation of these moves is made with, in either repository: as of the scan's time, with the digests
  * its step was given, and each image's target the digest the scan named for its tag, whatever the registry answers now.
  */
-export function derivationOf(
-  repo: string,
-  day: ScanDay,
-  moves: readonly PinStepMove[],
-): Pick<Derivation, 'workspace' | 'asOf' | 'asked'> {
+export function derivationOf(repo: string, day: ScanDay, moves: readonly PinStepMove[]) {
   const asked = new Map(day.asked);
   for (const move of moves) {
     const [tag, digest] = move.ecosystem === 'docker' ? move.to.split('@') : [];
@@ -122,27 +131,22 @@ export function derivationOf(
 }
 
 /** The moves of the newest scan of `main` in a repository: see the module's comment. */
-export async function scanMoves(
-  repo: string,
-  token: string,
-  keyText = SCAN_KEY,
-  api: StateApi = realStateApi(token),
-): Promise<ScanDay> {
-  if (!keyText) throw new Error(`the move job holds no ${STATE_KEY} to read the scan's state with`);
+export async function scanMoves(repo: string, token: string, keyText = SCAN_KEY, api: StateApi = realStateApi(token)) {
+  if (!keyText) throw new StateError(`the move job holds no ${STATE_KEY} to read the scan's state with`);
   const key = readKey(keyText);
   const kept = await latest(api, repo, 'main');
-  if (!kept) throw new Error(`no finished scan of main in ${repo} kept a state`);
+  if (!kept) throw new StateError(`no finished scan of main in ${repo} kept a state`);
   const state = openKept(kept, key, repo);
   const at = { id: Number(kept.run), event: '', conclusion: null, headSha: '', updatedAt: '', url: '' };
   const made = await madeIn(api, repo, kept.run, key);
-  return {
-    moves: movesOf(at, state, key).moves,
-    judged: Date.parse(state.day.judged),
-    asked: askedOf(made),
-    made: made?.groups,
-    scanned: state.day.scanned,
-  };
+  const { moves } = movesOf(at, state, key);
+  const { judged, scanned } = state.day;
+  return { moves, judged: Date.parse(judged), asked: askedOf(made), made: made?.groups, scanned };
 }
+
+/** A failed read of the scan, as an answer where no later try would change it: a 403 or 404, or a state not opened. */
+const lasting = (error: unknown) =>
+  Promise.reject(error instanceof Refused || error instanceof StateError ? new Answered(cause(error)) : error);
 
 /** Each repository's moves, once a try of this job has read them. */
 const read = new Map<string, ScanDay>();
@@ -154,6 +158,10 @@ const proofs = new Map<string, MoveAnswer>();
  * commit for it, onto the commit it was made on, main's tip with every entry ahead of it in the queue.
  */
 export type Merge = { base: string; mergeBase: string; head: string } | { queue: string };
+
+/** Why git made no tree of a merge: it exits 1 for a conflict alone, which is an answer; anything else is its failure. */
+const unmerged = (error: { code?: unknown }, base: string) =>
+  error.code === 1 ? new Answered(`the head does not merge onto ${base.slice(0, 7)} without a conflict`) : error;
 
 /**
  * The two sides of what the merge makes, fetched as data from `source`, GitHub's copy of the repository: the commit it
@@ -179,8 +187,7 @@ export async function sides(
     if (!/^[0-9a-f]{40}$/.test(said)) throw new Error(`git names no commit ${rev}`);
     return said;
   };
-  let base: string;
-  let tree: string;
+  let [base, tree] = ['', ''];
   if ('queue' in merge) {
     // What the queue merges is its commit's own tree, on its first parent: the entries ahead of it are in that parent,
     // so the moves are made on what they leave, and a combination nothing derived is no move.
@@ -191,9 +198,7 @@ export async function sides(
     // What the merge makes: the head's change onto the base's tip, from their merge base. A conflict is no move.
     tree = await git('merge-tree', '--write-tree', `--merge-base=${merge.mergeBase}`, merge.base, merge.head)
       .then((stdout) => stdout.trim().split('\n')[0] ?? '')
-      .catch(() => {
-        throw new Error(`the head does not merge onto ${merge.base.slice(0, 7)} without a conflict`);
-      });
+      .catch((error) => Promise.reject(unmerged(error, merge.base)));
     if (!/^[0-9a-f]{40}$/.test(tree)) throw new Error('git wrote no tree of the merge');
   }
   // Each blob as git stores it, its bytes: no filter or driver runs, and nothing is decoded but strictly
@@ -230,24 +235,22 @@ export async function sides(
  */
 export async function mergeOf(each: Run, pr: PullRequest, github: GitHub): Promise<Merge> {
   if (each.queue?.number === pr.number) return { queue: each.queue.commit };
-  const compare = await github.api<{ merge_base_commit?: { sha?: string }; base_commit?: { sha?: string } }>(
-    'GET',
-    // Open, against main as it is now; closed (a replay by hand), against the tip it was judged on then.
-    `/repos/${each.repo}/compare/${pr.state === 'open' || !pr.base.sha ? pr.base.ref : pr.base.sha}...${pr.head.sha}`,
-    each.read,
-  );
-  const mergeBase = compare.merge_base_commit?.sha;
-  const base = compare.base_commit?.sha;
+  // Open, against main as it is now; closed (a replay by hand), against the tip it was judged on then.
+  const onto = pr.state === 'open' || !pr.base.sha ? pr.base.ref : pr.base.sha;
+  const path = `/repos/${each.repo}/compare/${onto}...${pr.head.sha}`;
+  type Compared = { merge_base_commit?: { sha?: string }; base_commit?: { sha?: string } };
+  const compared = await github.api<Compared>('GET', path, each.read);
+  const [mergeBase, base] = [compared.merge_base_commit?.sha, compared.base_commit?.sha];
   if (!mergeBase || !base || ![mergeBase, base].every((sha) => /^[0-9a-f]{40}$/.test(sha)))
     throw new Error('GitHub named no tip and merge base to judge the move from');
   return { base, mergeBase, head: pr.head.sha };
 }
 
-/** The move a pull request's merge is by the newest scan, in `work`; it throws where it cannot read what it needs. */
-async function proveOn(each: Run, pr: PullRequest, github: GitHub, work: string): Promise<MoveAnswer> {
+/** The move a pull request's merge is by the newest scan, in a folder of its own; it throws where it cannot read what it needs. */
+async function proveOn(each: Run, pr: PullRequest, github: GitHub): Promise<MoveAnswer> {
   const mark = namedBy(pr.body);
   if (!mark) return { none: 'its description names no run of the scan and no moves of it' };
-  const day = read.get(each.repo) ?? (await scanMoves(each.repo, each.read));
+  const day = read.get(each.repo) ?? (await scanMoves(each.repo, each.read).catch(lasting));
   read.set(each.repo, day);
   const named = namedMoves(day.moves, mark.names, carriedOn(pr.head.ref, day.made));
   if (!Array.isArray(named)) return named;
@@ -255,7 +258,8 @@ async function proveOn(each: Run, pr: PullRequest, github: GitHub, work: string)
   const key = JSON.stringify([each.repo, merge, named]);
   const kept = proofs.get(key);
   if (kept) return byAge(kept, day.judged);
-  const two = await sides(each.repo, merge, work, day);
+  using work = mkdtempDisposableSync(join(process.env.RUNNER_TEMP ?? tmpdir(), 'move-'));
+  const two = await sides(each.repo, merge, work.path, day);
   // Every file an edit pins, at main's tip: a pin the change leaves unmoved is read from there.
   const files = [...new Set(named.flatMap((move) => move.pins.map((pin) => pin.file)))];
   const texts = new Map(await Promise.all(files.map(async (path) => [path, await two.base(path)] as const)));
@@ -265,27 +269,21 @@ async function proveOn(each: Run, pr: PullRequest, github: GitHub, work: string)
   return byAge(said, day.judged);
 }
 
-/** The move a pull request is, proved (`move.ts`), or why it is not. Into main alone, as the merge makes it. */
-export async function readMove(each: Run, pr: PullRequest, github: GitHub): Promise<MoveAnswer> {
+/**
+ * The move a pull request is, proved (`move.ts`), or why it is not. Into main alone, as the merge makes it. A read that
+ * failed is tried again while the job has time, and is then a wait, never a pass; an answer no later try changes, as a
+ * conflict or a 404, is a refusal at once.
+ */
+export async function readMove(each: Run, pr: PullRequest, github: GitHub, backoff = PIN_BACKOFF_MS) {
   if (pr.base.ref !== 'main') return { none: `it is into ${pr.base.ref}, and a move is judged into main alone` };
-  const left = STARTED + MOVES_MS - Date.now();
-  if (left < 30_000) return { reason: 'the move job had no time left to work it out' };
-  const work = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), 'move-'));
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const expired = new Promise<never>((_, fail) => {
-    timer = setTimeout(() => fail(new Error('the move job ran out of time')), left);
-  });
-  try {
-    return await Promise.race([proveOn(each, pr, github, work), expired]);
-  } catch (error) {
+  const limits = { backoff, tryMs: 30_000, until: STARTED + MOVES_MS };
+  return retrying(() => proveOn(each, pr, github), limits).catch((error): MoveAnswer => {
     // One line, cut, and never a workflow command. What failed is git, GitHub or the scan's artifacts: the pin step's
     // own failure, whose words may name a package, is said by the rule without them.
     console.log(`::warning::${cause(error).replace(/::/g, ': :')}`);
-    return { reason: `the gate could not read what it proves a move by (${cause(error)})` };
-  } finally {
-    clearTimeout(timer);
-    rmSync(work, { recursive: true, force: true });
-  }
+    const why = `the gate could not read what it proves a move by (${cause(error)})`;
+    return definite(error) ? { reason: why } : { pending: why };
+  });
 }
 
 if (import.meta.main) {

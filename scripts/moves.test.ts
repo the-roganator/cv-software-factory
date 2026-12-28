@@ -569,11 +569,15 @@ describe('the scan’s moves as the gate reads them', () => {
           : Response.json(await scans.json(path));
       });
       vi.resetModules();
-      return (await import('./moves.ts')).readMove;
+      const { readMove } = await import('./moves.ts');
+      return (...[each, pr, github, backoff = []]: Parameters<typeof readMove>) => readMove(each, pr, github, backoff);
     };
     /** GitHub's copy of the repository stops answering git. */
     const gitDown = () => vi.stubEnv('GIT_ALLOW_PROTOCOL', 'none');
-    const unread = { reason: expect.stringContaining('the gate could not read what it proves a move by') };
+    const why = expect.stringContaining('the gate could not read what it proves a move by');
+    /** A read refused, which a later try would not change; and one that failed, which it may. */
+    const refused = { reason: why };
+    const unread = { pending: why };
     afterEach(() => {
       vi.unstubAllEnvs();
       vi.unstubAllGlobals();
@@ -582,7 +586,7 @@ describe('the scan’s moves as the gate reads them', () => {
     it('reads the scan again where it could not be read, and keeps what it read', async () => {
       const up = { scans: false };
       const read = await reader(up);
-      expect(await read(run, pull, onto(base))).toEqual(unread);
+      expect(await read(run, pull, onto(base))).toEqual(refused);
       up.scans = true;
       expect(await read(run, pull, onto(base))).toMatchObject({ rule: 'move' });
       up.scans = false;
@@ -602,6 +606,31 @@ describe('the scan’s moves as the gate reads them', () => {
       const [, lockfile] = (await scanMoves(APP, 't', text, github(fixture('state.json')))).moves;
       const both = ['ghcr.io/example/base', lockfile?.mark ?? ''];
       expect(await read(run, { ...pull, body: namedMark(Number(RUN), both) }, onto(base))).toEqual(unread);
+    });
+
+    it('tries a read that failed again, and is a wait, never a pass, once its tries run out', async () => {
+      const read = await reader({ scans: true });
+      let asked = 0;
+      const github = (fails: number, error: Error) =>
+        ({
+          api: async () => {
+            if (asked++ < fails) throw error;
+            return { merge_base_commit: { sha: base }, base_commit: { sha: base } };
+          },
+        }) as unknown as GitHub;
+      const busy = new Error('GET /compare: 502');
+      expect(await read(run, pull, github(9, busy), [1, 1])).toEqual(unread);
+      expect(asked).toBe(3);
+      asked = 0;
+      expect(await read(run, pull, github(2, busy), [1, 1])).toMatchObject({ rule: 'move' });
+    });
+
+    it('is a refusal at once where the head conflicts with main', async () => {
+      const read = await reader({ scans: true });
+      const other = commit('image-other', base, { Dockerfile: pinned('1.3.0', '3') });
+      expect(await read(run, pull, onto(other), [60_000])).toEqual({
+        reason: expect.stringContaining('without a conflict'),
+      });
     });
 
     it('keeps no refusal', async () => {

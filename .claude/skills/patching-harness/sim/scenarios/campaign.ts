@@ -120,6 +120,8 @@ export interface CampaignOptions {
     state: State;
     say: (line: string) => void;
   }) => Promise<void>;
+  /** A fault the run's own GitHub has from its start (a head Actions starts nothing for). */
+  fault?: (joined: Joined) => void;
   /**
    * young.ts's set-up the baseline carries, for a test that stands on it (37, 38): the pre-flight
    * reads it (decide.ts's `youngStands`), and the entry its pull request must take out with it.
@@ -127,7 +129,7 @@ export interface CampaignOptions {
   young?: YoungSetUp;
   /**
    * Whether the opening is taken up where one is kept, and kept where none is (`opening.ts`): yes, unless false, or
-   * unless the run changes its ground otherwise than the opening's key says (`start`, `edit`, `during`, `young`,
+   * unless the run changes its ground otherwise than the opening's key says (`start`, `edit`, `during`, `fault`, `young`,
    * `lightsOut`, `dependabot`, a test's `variables`).
    */
   opening?: boolean;
@@ -198,6 +200,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     options.start === undefined &&
     !options.edit &&
     !options.during &&
+    !options.fault &&
     !options.young &&
     !options.lightsOut &&
     !options.dependabot?.length &&
@@ -245,6 +248,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     throw error;
   });
   const joined = joining.joined();
+  options.fault?.(joined);
   mark('the simulation started');
   const repo = SCRATCH.factory;
   const iso = () => new Date(simulation.clock.now()).toISOString();

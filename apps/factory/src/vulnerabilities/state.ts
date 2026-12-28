@@ -352,7 +352,7 @@ export function openKept(kept: Kept, key: Buffer, repository: string): State {
 }
 
 /** An answer of GitHub's that asking again cannot change: any status but a 429 or a 5xx. */
-class Refused extends Error {}
+export class Refused extends Error {}
 
 /**
  * The API through fetch, with the token: a download follows GitHub's redirect to where the archive is. A dropped

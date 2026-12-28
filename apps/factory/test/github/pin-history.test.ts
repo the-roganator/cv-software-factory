@@ -15,6 +15,7 @@
  *   answers 502, and `is lost` the same where GitHub did what was asked; `restart` starts the worker again;
  * - `top x` and `end x` change the first or the last line of the file `x` is in, on main;
  * - `fails x` fails a required check at the head of `x`'s pull request, and `broken x` at every head of it from now on;
+ * - `silent x`: GitHub starts nothing at that head; `unread x`: the gate could not read what it judges that head by;
  * - `merges x` and `removes x` are the merge queue's, the second for a check that failed there;
  * - `asks x`, `stops`, `starts`, `dequeues x`, `closes x` and `reverts x` are Martin's, and `holds x`: he takes the label
  *   off `x`'s pull request, and it out of the queue.
@@ -26,7 +27,7 @@ import { describe, expect, it } from 'vitest';
 import { type MadeGroup, TOOLCHAIN_FILES } from '../../src/github/made.ts';
 import { PullStates } from '../../src/github/pull-states.ts';
 import type { Moves, ReadMove } from '../../src/github/scanning.ts';
-import { MARTIN, worker } from './pin-worker-harness.ts';
+import { MARTIN, REQUIRED, worker } from './pin-worker-harness.ts';
 import { day, FACTORY, type FakePull, FakeRepo, move, trivyCritical } from './pins-harness.ts';
 
 const HISTORIES = Number(process.env.HISTORIES ?? 0);
@@ -76,6 +77,8 @@ class World {
   readonly #closing: (() => void)[] = [];
   readonly #latest = new Map<string, number>();
   readonly #failing = new Set<string>();
+  readonly #silent = new Set<string>();
+  readonly #unread = new Set<string>();
   readonly #asked = new Set<number>();
   readonly #dequeued = new Set<string>();
   readonly #closed = new Set<string>();
@@ -92,10 +95,13 @@ class World {
   #stopped = false;
   #run = 1000;
   /**
-   * The heads the worker may not know, and has not known since: there when it started again, or whose commit or words
-   * it was writing as a request failed, as it forgets a head before it writes other words.
+   * The heads the worker may not know, and has not known since: there when it started again, or whose words it was
+   * writing as a request failed, as it forgets a head before it writes other words. One it moved a branch to it knows,
+   * whatever failed.
    */
   readonly #forgotten = new Set<string>();
+  /** The lockfile's heads whose description names a later target, the commit of it not made. */
+  readonly #reworded = new Set<string>();
   /** The pull requests the last pass left as they stand (`#left`). */
   standing: readonly number[] = [];
   #pulls!: PullStates;
@@ -206,6 +212,11 @@ class World {
     };
   }
 
+  /** Whether the day's move of a pin waits on its file's branch for majors. */
+  #onMajors(name: string): boolean {
+    return this.#day.moves.some((each) => each.name === name && each.major && !each.findings.length);
+  }
+
   /** What the scan's day moves each pin to. */
   get #targets(): Map<string, string> {
     const names = this.#day.moves.map((each) => each.withheld?.package ?? each.name);
@@ -213,7 +224,9 @@ class World {
   }
 
   async start(): Promise<void> {
-    if (this.#pulls) for (const pull of this.open) this.#forgotten.add(this.headOf(pull));
+    // A lockfile's head is known again by its own files and its description, unless the words were changed over it.
+    if (this.#pulls)
+      for (const pull of this.open) if (this.#fileOf(pull) !== LOCK) this.#forgotten.add(this.headOf(pull));
     this.#pulls = new PullStates({ sources: () => [] });
     this.#worker = await worker(this.repo, '*', () => this.#day, this.#closing, {
       realEnqueue: true,
@@ -221,6 +234,8 @@ class World {
       level: () => ({ autonomy: 'lights-out', stopped: this.#stopped }),
       rule: (number) => (this.#asked.has(number) ? 'held' : 'move'),
       reviews: (number) => (this.#asked.has(number) ? [{ user: { id: MARTIN }, state: 'CHANGES_REQUESTED' }] : []),
+      absent: (head) => (this.#silent.has(head) ? REQUIRED : []),
+      pending: (head) => (this.#unread.has(head) ? 'unread' : undefined),
       conclusion: (head) => {
         const branch = [...this.repo.refs].find(([, sha]) => sha === head)?.[0] ?? '';
         return this.#failing.has(head) || this.#failing.has(branch) ? 'failure' : 'success';
@@ -252,12 +267,16 @@ class World {
         if (!w.failing.failed) throw error;
       });
       clean &&= !w.failing.failed;
-      for (const pull of clean ? [] : this.open)
+      for (const pull of clean ? [] : this.open) {
+        const head = this.headOf(pull);
+        const old = this.moved(head).some(({ name, to }) => name === 'lock' && to !== this.#targets.get(name));
+        if (old && words.has(head) && words.get(head) !== pull.body) this.#reworded.add(head);
         if (
-          words.get(this.headOf(pull)) !== pull.body ||
+          (words.get(this.headOf(pull)) ?? pull.body) !== pull.body ||
           w.failing.failed?.startsWith(`PATCH /repos/${FACTORY}/pulls/${pull.number} `)
         )
           this.#forgotten.add(this.headOf(pull));
+      }
       if (half !== w.watchOnly || !clean) continue;
       for (const pull of this.open) if (!this.#unknowable(pull)) this.#forgotten.delete(this.headOf(pull));
       this.#read = this.#targets;
@@ -265,6 +284,19 @@ class World {
     }
     w.failing.after = undefined;
     for (const { id, head } of w.taken.slice(before)) this.#queued(Number(id.replace('PR_', '')), head);
+    for (const pull of clean ? this.open : []) {
+      // A head the gate or a check has not answered at within two hours is written again, or told of.
+      const head = this.headOf(pull);
+      const age = this.repo.now - Date.parse(this.repo.dates.get(head) ?? '');
+      const waits = this.#silent.has(head) || this.#unread.has(head);
+      if (
+        waits &&
+        age > 2 * 60 * 60_000 &&
+        ['verdict', 'checks'].includes(this.hold(pull) ?? '') &&
+        !this.repo.conflicts(pull.number)
+      )
+        this.#breaks('answers', `#${pull.number} still waits for an answer, ${age / 60_000} minutes on`);
+    }
     for (const pull of this.repo.pulls) if (!this.#opened.has(pull.number)) this.#new(pull);
     this.standing = this.open.filter((pull) => this.#left(pull)).map(({ number }) => number);
     for (const pull of this.open) {
@@ -275,11 +307,13 @@ class World {
       );
       if (again.length) this.#breaks('reverted', `#${pull.number} makes ${again.map(told)} again`);
       if (clean && this.repo.queued(pull.number)) this.#still(pull);
-      else if (clean && !this.hold(pull) && !this.standing.includes(pull.number))
+      else if (clean && !this.hold(pull))
         this.#breaks(
           'says',
           `#${pull.number}, ${this.moved(this.headOf(pull)).map(told)}, is not queued and nothing says why`,
         );
+      else if (clean && this.hold(pull) === 'unrecognised' && !this.standing.includes(pull.number))
+        this.#breaks('knows', `#${pull.number} is at a head the worker wrote, and it does not know it`);
     }
   }
 
@@ -303,17 +337,19 @@ class World {
     if (this.#writable(file)) return false;
     const text = this.repo.file(this.headOf(pull), file);
     if (file === LOCK) return this.#day.made?.groups[0]?.changed[0]?.text !== text;
-    return [...this.#targets].some(([name, to]) => this.#file(name) === file && versionIn(text, name) !== to);
+    const major = this.moved(this.headOf(pull)).some(({ name }) => this.#onMajors(name));
+    return [...this.#targets].some(
+      ([name, to]) => this.#file(name) === file && this.#onMajors(name) === major && versionIn(text, name) !== to,
+    );
   }
 
   /**
-   * Left as it is: a worker that started, or whose request failed, since it knew a head takes it back only by what the
-   * scan's day makes there. Where that is nothing, or something else, the pull request stands, not queued again and with
-   * no reason shown, until a scan makes its moves. That is usually a day and nothing wrong merges,
-   * so the mend, to know the head by its description's marks, is not worth its code.
+   * Left as it is: a request failed as the worker gave a pull request the words of a later target, so its head is no
+   * longer what they say, and no pass this day can write the head they do. It says it does not know the head
+   * (`unrecognised`), which a later scan ends: queued under those words, it would merge what they do not name.
    */
   #left(pull: FakePull): boolean {
-    return !this.hold(pull) && this.#forgotten.has(this.headOf(pull)) && this.#unknowable(pull);
+    return this.hold(pull) === 'unrecognised' && this.#forgotten.has(this.headOf(pull)) && this.#unknowable(pull);
   }
 
   /**
@@ -351,6 +387,7 @@ class World {
     const moved = this.moved(head);
     const holding = moved.filter(({ name }) => this.#holding.has(name));
     if (holding.length) this.#breaks('held', `#${number} was queued at ${holding.map(told)}`);
+    if (this.#reworded.has(head)) this.#breaks('old', `#${number} was queued at a head its description does not name`);
     if (this.#asked.has(number)) this.#breaks('asked', `#${number} was queued`);
     if (this.#stopped) this.#breaks('stopped', `#${number} was queued`);
     if (this.#dequeued.has(head)) this.#breaks('dequeued', `#${number} was queued again at the head he took out`);
@@ -403,6 +440,8 @@ class World {
     const { number } = pull;
     const head = this.headOf(pull);
     if (verb === 'fails') this.#failing.add(head);
+    if (verb === 'silent' && !repo.queued(number)) this.#silent.add(head);
+    if (verb === 'unread' && !repo.queued(number)) this.#unread.add(head);
     if (verb === 'broken') this.#failing.add(pull.head);
     if (verb === 'asks') this.#asked.add(number);
     if (verb === 'closes') {
@@ -449,7 +488,11 @@ class World {
     const hold = this.hold(pull);
     // Left as it is: a worker done with a head Martin took out reads it no more, and one started since says that he
     // asked for changes. Both hold it.
-    const both = this.#asked.has(pull.number) && this.#dequeued.has(this.headOf(pull));
+    const head = this.headOf(pull);
+    const both = this.#asked.has(pull.number) && this.#dequeued.has(head);
+    // So does one that reads no answer there, and says so.
+    const mute = this.#dequeued.has(head) && (this.#unread.has(head) || this.#silent.has(head));
+    if (mute && (hold === 'dequeued' || hold === 'verdict')) return 'dequeued, and unanswered';
     return both && (hold === 'dequeued' || hold === 'changes-requested') ? 'dequeued, and changes requested' : hold;
   }
 
@@ -505,8 +548,8 @@ const FAILURES = fc
   .tuple(fc.nat(70), fc.boolean())
   .map(([after, lost]) => `pass, request ${after} ${lost ? 'is lost' : 'fails'}`);
 
-/** The places a history is over: `epsilon`, whose file may have two pull requests at once, only for a hold's. */
-const EACH: Place[] = ['alpha', 'beta', 'delta', 'lock'];
+/** The places a history is over. */
+const EACH: Place[] = ['alpha', 'beta', 'delta', 'epsilon', 'lock'];
 
 /**
  * Histories over one place or two, of ten events, with more besides, and a pass after most of them, as there is hourly.
@@ -523,7 +566,7 @@ const histories = (more: fc.Arbitrary<string>[] = [], names = EACH): fc.Arbitrar
     { weight: 2, arbitrary: fc.constantFrom('starts', 'stops') },
     { weight: 6, arbitrary: at('merges') },
     { weight: 6, arbitrary: at('top', 'end') },
-    { weight: 6, arbitrary: at('fails', 'broken', 'removes') },
+    { weight: 6, arbitrary: at('fails', 'broken', 'removes', 'silent', 'unread') },
     { weight: 10, arbitrary: at('asks', 'dequeues', 'closes', 'reverts') },
     ...more.map((arbitrary) => ({ weight: 5, arbitrary })),
   );
@@ -604,6 +647,7 @@ describe('the pin watch and its queue, over any history', () => {
     ['dequeued', 'a head Martin took out of the queue is not queued again'],
     ['closed', 'a pull request Martin closed is not opened again for the same moves'],
     ['reverted', 'a move Martin put back on main is not made again until its target changes'],
+    ['answers', 'a head nothing answers at is written again, or said to be out of runs, within two hours'],
     ['old', 'a head is not queued, nor left queued, once a pass has read a later target for its pin'],
   ])('%s: %s', (rule) => holds(rule, ANY, 1000), TIMEOUT);
 
@@ -613,17 +657,12 @@ describe('the pin watch and its queue, over any history', () => {
     TIMEOUT,
   );
 
-  it(
-    'says: every open pull request is queued or says why not, with no restart and no request failing',
-    () => holds('says', histories(), 300),
-    TIMEOUT,
-  );
+  it.each([
+    ['says', 'every open pull request is queued or says why not'],
+    ['knows', 'the worker knows each head it wrote, whatever failed or restarted, but for what is left as it is'],
+  ])('%s: %s', (rule) => holds(rule, ANY, 1000), TIMEOUT);
 
-  it(
-    'says: the same, with restarts and requests failing, but for what is left as it is',
-    () => holds('says', ANY, 1000),
-    TIMEOUT,
-  );
+  it('says: the same, with no restart and no request failing', () => holds('says', histories(), 300), TIMEOUT);
 
   it(
     'restart: a worker restarted ends where one never restarted does, but for what is left as it is',
@@ -670,8 +709,32 @@ describe('faults the rules found', () => {
     ['a restarted worker knows its head while a package’s move waits', 'restart', 'lock', 'pass; top lock; restart'],
     ['a restarted worker knows its head while a chart’s move waits', 'restart', 'alpha', 'pass; top alpha; restart'],
     [
+      'a restarted worker knows its lockfile’s head where the scan made nothing',
+      'restart',
+      'lock',
+      'stops; pass; scan unmade; restart; starts; pass',
+    ],
+    [
+      'a restarted worker knows its lockfile’s head where the file changed on either side of a scan',
+      'restart',
+      'lock',
+      'pass; top lock; scan; top lock; removes lock; restart; pass',
+    ],
+    [
+      'a lockfile’s head is known where a read failed as it was written again, and the scan then made nothing',
+      'knows',
+      'lock',
+      'pass; broken lock; pass; pass, request any fails; scan unmade; pass',
+    ],
+    [
+      'an old lockfile’s head is not queued where its description names the moves of a commit that failed',
+      'old',
+      'lock',
+      'pass; removes lock; scan lock; pass, request any fails; scan unmade; pass',
+    ],
+    [
       'a pull request a lost answer left unlabelled is labelled while its move waits',
-      'says',
+      'knows',
       'lock',
       'pass, request any is lost; end lock; pass',
     ],
@@ -683,10 +746,50 @@ describe('faults the rules found', () => {
     ],
     ...(['alpha', 'lock'] as const).map((place): [string, string, Place, string] => [
       'a head written again for a failed check is known where the answer to it was lost',
-      'says',
+      'knows',
       place,
       `pass; top ${place}; fails ${place}; pass, request any is lost; pass`,
     ]),
+    ...(['fails', 'is lost'] as const).flatMap((how): [string, string, Place, string][] => [
+      [
+        'a head not written again for a failed check is known where main then waits for a scan',
+        'knows',
+        'alpha',
+        `pass; scan alpha; top alpha; removes alpha; fails alpha; pass, request any ${how}; pass`,
+      ],
+      [
+        'a head made again once its file’s major merged is known',
+        'knows',
+        'epsilon',
+        `pass; merges epsilon; pass, request any ${how}; top epsilon; pass`,
+      ],
+    ]),
+    ...(['fails', 'is lost'] as const).map((how): [string, string, Place, string] => [
+      'a lockfile’s head is known, and labelled, where a scan then makes nothing',
+      'knows',
+      'lock',
+      `pass, request any ${how}; scan unmade; pass`,
+    ]),
+    ...['18 fails; pass, request 15', '18 fails; pass, request 16', '19 fails; pass, request 15'].map(
+      (two): [string, string, Place, string] => [
+        'a head is known where two passes in turn failed to write over it',
+        'knows',
+        'alpha',
+        `pass; removes alpha; end alpha; scan; pass, request ${two} fails; top alpha; pass`,
+      ],
+    ),
+    [
+      'a restarted worker knows its head where its file’s major merged between a scan and it',
+      'knows',
+      'epsilon',
+      'pass; merges epsilon; pass; top epsilon; removes epsilon; restart; pass',
+    ],
+    [
+      'a restarted worker knows its head beside a major that merged, where main then changed the file',
+      'restart',
+      'epsilon',
+      'pass; scan critical; merges epsilon; pass; restart; top epsilon',
+    ],
     [
       'a head Martin took out is not written again for a failed check, nor queued',
       'restart',
@@ -698,7 +801,11 @@ describe('faults the rules found', () => {
     const each = events.includes('any')
       ? Array.from({ length: 40 }, (_, n) => events.replace('any', `${n}`))
       : [events];
-    const broken = await Promise.all(each.map((one) => breaks({ places: [place], events: one.split('; ') }, rule)));
+    // A head it knows, on a pull request nothing is said of, is no better known.
+    const rules = rule === 'knows' ? ['knows', 'says'] : [rule];
+    const broken = await Promise.all(
+      each.flatMap((one) => rules.map((of) => breaks({ places: [place], events: one.split('; ') }, of))),
+    );
     expect(broken.flat()).toEqual([]);
   });
 
@@ -713,45 +820,22 @@ describe('faults the rules found', () => {
   it('left as it is: an old head forgotten for words that failed, where main then changed its file', async () => {
     const events = 'pass; removes alpha; scan alpha; pass, request 8 fails; top alpha; pass'.split('; ');
     const world = await play({ places: ['alpha'], events });
-    expect([world.broken, world.standing.length]).toEqual([[], 1]);
+    expect([world.broken, world.open.map((pull) => world.hold(pull))]).toEqual([[], ['unrecognised']]);
     const next = await play({ places: ['alpha'], events: [...events, 'scan', 'pass'] });
     expect(next.open.map((pull) => [Boolean(next.repo.queued(pull.number)), next.hold(pull)])).toEqual([
       [true, undefined],
     ]);
   });
 
-  // Not mended: `editsAt` (pins.ts) reads a pin's line by its number, and where main's line there is now another
-  // chart's at the same version, it takes the move for one that cannot be made, not one that waits for the next scan.
+  // A chart's line names no chart: main's line at a pin's number may be another chart's, at the same version.
   const shifted = ['top beta', 'top beta', 'top beta', 'top beta'];
-  it.fails('a restarted worker knows its head where main moved another chart’s line onto its pin’s', async () => {
+  it('a restarted worker knows its head where main moved another chart’s line onto its pin’s', async () => {
     const events = ['pass', 'top beta', 'merges beta', ...shifted.slice(1), 'restart', 'pass'];
-    expect(await breaks({ places: ['beta'], events }, 'says')).toEqual([]);
+    expect(await breaks({ places: ['beta'], events }, 'knows')).toEqual([]);
   });
-  it.fails('a pull request stays open, with no issue, where main moved another chart’s line onto its pin’s', async () => {
+  it('a pull request stays open, with no issue, where main moved another chart’s line onto its pin’s', async () => {
     const events = ['pass', 'merges beta', 'scan gamma', 'pass', ...shifted, 'pass'];
     const { open, repo } = await play({ places: ['beta'], events });
     expect([open.length, repo.issues.length]).toEqual([1, 0]);
   });
-
-  // `World.#left` says why each is left, and until when.
-  it.each([
-    ['the scan made nothing', 'stops; pass; scan unmade; restart; starts; pass', undefined],
-    [
-      'the lockfile changed on either side of a scan',
-      'pass; top lock; scan; top lock; removes lock; restart; pass',
-      'conflict',
-    ],
-  ])(
-    'left as it is: a restarted worker says nothing of a lockfile’s head where %s, until a scan makes it',
-    async (_, history, known) => {
-      const events = history.split('; ');
-      const stands = async (each: string[]) => {
-        const world = await play({ places: ['lock'], events: each });
-        return world.open.map((pull) => [Boolean(world.repo.queued(pull.number)), world.hold(pull)]);
-      };
-      expect(await stands(events.filter((event) => event !== 'restart'))).toEqual([[known === undefined, known]]);
-      expect(await stands(events)).toEqual([[false, undefined]]);
-      expect(await stands([...events, 'scan', 'pass'])).toEqual([[true, undefined]]);
-    },
-  );
 });

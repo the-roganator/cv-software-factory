@@ -368,7 +368,7 @@ export const momentary = (status: number) => status === 408 || status === 429 ||
  * An answer from GitHub or GHCR that a later try would not change (a 403 or a 404, say), or a fault of the gate's own,
  * such as cosign missing: no reason to try again, unlike a check that could not be made.
  */
-class Answered extends Error {}
+export class Answered extends Error {}
 
 /** The error for an answer that was not ok: `Answered` unless a later try may succeed. */
 const failed = (status: number, said: string) => (momentary(status) ? new Error(said) : new Answered(said));

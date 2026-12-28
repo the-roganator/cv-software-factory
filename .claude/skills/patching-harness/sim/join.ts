@@ -80,6 +80,11 @@ export interface Joined {
    * which starts the scan the run stands on.
    */
   pushBaseline(repo: string): void;
+  /**
+   * Has Actions start no run for each event `holds` names, as GitHub does now and then, saying nothing of it. What it
+   * puts back.
+   */
+  startNothing(holds: (event: GitHubEvent) => boolean): () => void;
   /** The runs of a workflow file in a repository, oldest first, as the runner ran them. */
   runsOf(repo: string, workflow: string): RunDetail[];
   /** A run's artifact's file, as text, or undefined. */
@@ -96,6 +101,7 @@ export function joinParts(options: JoinOptions): {
   joined: () => Joined;
 } {
   let made: Joined | undefined;
+  const unstarted = new Set<(event: GitHubEvent) => boolean>();
   const parts = async (wiring: Wiring) => {
     const { clock, repos, baseline, productRoot } = wiring;
     const ownRoot = options.root === undefined;
@@ -216,6 +222,7 @@ export function joinParts(options: JoinOptions): {
         // Every event the fake says, handed to the runner; each run it starts is work the loop waits for, a piece of
         // its own, asleep only while one of its own stubbed jobs is.
         const off = github.onEvent((event) => {
+          if ([...unstarted].some((holds) => holds(event))) return;
           void wiring.trackRun(`${event.name} on ${event.repo}`, () => runner.handle(event));
         });
         return () => {
@@ -243,6 +250,10 @@ export function joinParts(options: JoinOptions): {
         const real = repo === repos.factory ? factoryFrom() : undefined;
         const parent = (real && record.git.resolve(real)) ?? record.git.resolve(`${head}^`) ?? '0'.repeat(40);
         github.emit('push', record, github.pushPayload(record, 'refs/heads/main', parent, head, MARTIN), MARTIN);
+      },
+      startNothing: (holds) => {
+        unstarted.add(holds);
+        return () => unstarted.delete(holds);
       },
       runsOf: (repo, workflow) =>
         runner.runs().filter((r) => r.repo === repo && r.workflow === `.github/workflows/${workflow}`),

@@ -199,7 +199,7 @@ describe('the door, asked for actions that name no pull request', () => {
         github,
         reads,
         actions: none,
-        heads: { get: () => undefined },
+        heads: { has: () => false },
         level: async () => ({ autonomy: 'guarded', stopped: false }) as const,
         log: quiet,
       },

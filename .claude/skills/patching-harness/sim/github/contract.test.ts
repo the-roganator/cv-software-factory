@@ -115,8 +115,8 @@ describe('the worker against the fake', () => {
     expect(w.gh.repo(FACTORY).git.resolve('refs/heads/factory/1-readme')).toBeUndefined();
   });
 
-  it('reads the newest scan that ended, past a list of runs that is behind', async () => {
-    const scan = () => {
+  it('reads the newest scan that ended, past one cancelled as it waited and a list of runs that is behind', async () => {
+    const scan = (conclusion: 'failure' | 'cancelled') => {
       const { id } = w.gh.createRun(FACTORY, {
         workflowPath: '.github/workflows/vulnerabilities.yml',
         name: 'vulnerabilities',
@@ -125,11 +125,13 @@ describe('the worker against the fake', () => {
         headBranch: 'main',
         actor: 'mrogan',
       });
-      w.gh.completeRun(id, 'failure');
+      w.gh.completeRun(id, conclusion);
       return id;
     };
     const reads = new ScanReads(github);
-    const [older, newer] = [scan(), scan()];
+    const [older, newer] = [scan('failure'), scan('failure')];
+    expect((await reads.moves(FACTORY)).run.id).toBe(newer);
+    scan('cancelled');
     expect((await reads.moves(FACTORY)).run.id).toBe(newer);
     w.gh.actions.behind = older;
     expect((await reads.moves(FACTORY)).run.id).toBe(newer);

@@ -3,8 +3,8 @@
  * learns of a vulnerability.
  *
  * `moves` takes the state the scan kept from the last finished run of `vulnerabilities.yml` on the default branch, by
- * schedule, push or hand (a pull request's run of the same workflow is never read, and a run still going is
- * passed over), with that run's conclusion: sealed with the repository's key (vulnerabilities/state.ts, ADR 0026),
+ * schedule, push or hand (a pull request's run of the same workflow is never read, and a run still going, or cancelled,
+ * is passed over), with that run's conclusion: sealed with the repository's key (vulnerabilities/state.ts, ADR 0026),
  * it holds the day's moves whole, and each pin with somewhere to go and no move that day (`waiting`). `moves.json`,
  * their public view, is not read. Nor is any alert: code scanning is where findings are shown, not where the worker
  * learns them.
@@ -226,7 +226,8 @@ export class ScanReads {
   }
 
   /**
-   * The last finished run of the scan on the default branch, by schedule, push or hand. Every run is asked for, and the finished ones picked here:
+   * The last finished run of the scan on the default branch, by schedule, push or hand, but one cancelled: it was
+   * replaced as it waited its turn, and holds no day. Every run is asked for, and the finished ones picked here:
    * GitHub's own `status=completed` filter has left a run out for the better part of an hour after it finished, while
    * the unfiltered list had it, and the worker then read the scan before it.
    *
@@ -241,6 +242,7 @@ export class ScanReads {
       const found = body.workflow_runs.find(
         (run) =>
           run.status === 'completed' &&
+          run.conclusion !== 'cancelled' &&
           SCAN_EVENTS.includes(run.event) &&
           run.head_branch === branch &&
           run.head_repository?.full_name === repo,

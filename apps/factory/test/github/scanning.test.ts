@@ -1023,7 +1023,7 @@ async function readRuns(events: readonly string[]): Promise<string[]> {
 
 describe('the run the scan’s moves are read of', () => {
   it('is the newest that finished and was not cancelled, over any history, and never one before it', async () => {
-    const event = fc.constantFrom('push', 'finishes', 'reruns', 'deletes', 'old', 'read', 'read');
+    const event = fc.constantFrom('push', 'finishes', 'cancels', 'reruns', 'deletes', 'old', 'read', 'read');
     const history = fc.array(event, { minLength: 4, maxLength: 14 });
     const holds = fc.asyncProperty(history, async (events) => {
       expect(await readRuns(events)).toEqual([]);
@@ -1033,6 +1033,7 @@ describe('the run the scan’s moves are read of', () => {
 
   it.each([
     ['a list days old', 'push; finishes; read; old; read'],
+    ['a run cancelled as it waited', 'push; cancels; read'],
     ['a run being run again, and run again', 'read; reruns; read; finishes; read'],
     ['the run read last deleted', 'push; finishes; read; deletes; read'],
   ])('holds with %s (%s)', async (_, events) => expect(await readRuns(events.split('; '))).toEqual([]));

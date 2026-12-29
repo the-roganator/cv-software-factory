@@ -1,6 +1,6 @@
 # GitHub worker
 
-The only pod with the [App](GITHUB-APP.md)'s key, and so the only thing that acts in GitHub as the factory. Part of the [factory plane](README.md#factory-plane).
+The only pod with the [App](GITHUB-APP.md)'s key, and so the only thing in the cluster that acts in GitHub as the factory. Part of the [factory plane](README.md#factory-plane).
 
 - **v1:** `apps/factory/src/github`, run by `factory github run`.
 

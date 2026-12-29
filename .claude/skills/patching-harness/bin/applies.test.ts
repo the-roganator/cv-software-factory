@@ -279,8 +279,8 @@ describe("test 22's Dependabot entry for Postgres", { timeout: 30_000 }, () => {
  * Test 15's routine update rides with the day's others, and stands on their checks passing. On 22 December 2026
  * release-please 17.12.1 took css-select to 7.0.0, which reaches css-what 8.1.0 by itself: main's override of it went
  * stale, and scripts/overrides.test.ts held every routine update of the file. `staged/factory/22-…` puts release-please
- * at 17.12.1 and takes the override out, until main does; its manifest and lockfile hunks are written on the
- * baseline's reverted release-please, so they are read here, and its pnpm-workspace.yaml hunk is applied.
+ * at 17.12.1 and takes the override out, as main did in #1494, which the baseline reverts; its manifest and lockfile
+ * hunks are written on that reverted release-please, so they are read here, and its pnpm-workspace.yaml hunk applied.
  */
 describe('release-please at 17.12.1 and no css-what override, for test 15', { timeout: 30_000 }, () => {
   const ROOT = join(import.meta.dirname, '../../../..');

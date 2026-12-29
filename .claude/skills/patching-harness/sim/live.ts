@@ -12,7 +12,7 @@
  * file says, is running, and the next to look takes the others away.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { STATE } from '../bin/paths.ts';
 
@@ -102,6 +102,24 @@ export function live(folder = LIVE): Live[] {
 
 /** Whether a running process reads `path`. */
 export const inUse = (path: string, folder = LIVE): boolean => live(folder).some((each) => each.uses.includes(path));
+
+/**
+ * Takes a folder away unless a running process reads it. It goes by a rename first, which one process alone can make,
+ * and is looked for among the running again once it has: one that said it reads it just before the rename has it put
+ * back, and one that says so after finds no folder, and makes its own.
+ */
+export function takeAway(dir: string, going: string, folder = LIVE): void {
+  if (inUse(dir, folder)) return;
+  try {
+    renameSync(dir, going);
+  } catch (error) {
+    // Another process is taking it away.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+  if (inUse(dir, folder) && !existsSync(dir)) renameSync(going, dir);
+  else rmSync(going, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
 
 if (import.meta.main) {
   for (const { pid, what } of live()) console.log(`${pid}  ${what}`);

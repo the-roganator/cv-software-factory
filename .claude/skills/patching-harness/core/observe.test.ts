@@ -143,7 +143,7 @@ const as = (seen: Seen | undefined): Seen => {
   const kept = structuredClone(seen) as Seen;
   if (kept.deployedAt) kept.deployedAt = new Date(NOW).toISOString();
   if (kept.issuedAt) kept.issuedAt = new Date(NOW).toISOString();
-  // The recorded words are the first 260 characters, which may end at a space.
+  // The words are kept to a length (`GATE_WORDS`), which may end at a space.
   for (const pull of kept.pulls) if (pull.gateWords) pull.gateWords = pull.gateWords.trimEnd();
   return kept;
 };

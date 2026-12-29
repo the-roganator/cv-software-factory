@@ -8,6 +8,7 @@
  *     Fault: <what the code then does wrong>
  *     Tests: <the tests the run is of, as SIM_ONLY takes them>
  *     Catches: <the tests whose line must read FAIL, as the run prints them>
+ *     Missed: <only where no test of the simulation catches it: why, and what holds it instead>
  *
  * For each mutant named, or every one, it puts the patch on top of the code under test (`baseline.ts`'s `SIM_MUTANT`),
  * runs the scenario of those tests (`scenarios/only.test.ts`, or for an app's the file of their own, `run.ts`'s `OWN`),
@@ -19,7 +20,8 @@
  *     node .claude/skills/patching-harness/sim/mutants.ts --list
  *
  * Every patch chosen is tried first on the checkout the simulation runs, and where any does not apply the command names
- * them all and runs none. It exits non-zero unless every mutant was caught; one that could not be set up is said, and
+ * them all and runs none. It exits non-zero unless every mutant was caught, or missed
+ * where its header says it is; one that could not be set up is said, and
  * the others still run. The mutants share one Postgres, the command's own (or `TEST_DATABASE_URL`'s): vitest leaves its
  * container behind when a signal ends it, so the command, stopped by one, ends its runs and removes the container itself.
  *
@@ -68,6 +70,8 @@ export interface Mutant {
   fault: string;
   tests: string[];
   catches: string[];
+  /** Why no test of the simulation catches it, where none does: it must then be missed. */
+  missed?: string;
 }
 
 export interface Outcome {
@@ -101,7 +105,8 @@ export function readMutant(path: string, text: string): Mutant {
   const catches = list(field('Catches'));
   if (!fault || !tests.length || !catches.length || !text.includes('diff --git '))
     throw new Error(`The mutant ${name} needs a Fault, Tests and Catches line, then its diff.`);
-  return { name, path, fault, tests, catches };
+  const missed = field('Missed');
+  return { name, path, fault, tests, catches, ...(missed ? { missed } : {}) };
 }
 
 /** Each test's line in a run's output (`core/verdict.ts`'s `printed`), by its id. */
@@ -187,6 +192,9 @@ export function runGroup(
     else options.stop.addEventListener('abort', end, { once: true });
   });
 }
+
+/** Whether a mutant ended as its header says: caught, or missed where it gives why no test catches it. */
+export const asExpected = ({ mutant, result }: Outcome): boolean => result === (mutant.missed ? 'missed' : 'caught');
 
 /** One mutant's run, on the command's Postgres. It throws where the mutant cannot be set up. */
 async function run(mutant: Mutant, databaseUrl: string, stop: AbortSignal): Promise<Outcome> {
@@ -317,11 +325,17 @@ async function main(args: string[]) {
     console.error(`\nStopped by ${stopped}, with ${outcomes.length} of ${chosen.length} mutants started.`);
     return 128 + constants.signals[stopped];
   }
-  const notCaught = outcomes.filter((o) => o.result !== 'caught');
+  const caught = outcomes.filter((o) => o.result === 'caught').length;
+  const unexpected = outcomes.filter((o) => !asExpected(o));
+  const known = outcomes.filter((o) => asExpected(o) && o.mutant.missed).map((o) => o.mutant.name);
   console.log(
-    `\n${outcomes.length - notCaught.length} of ${outcomes.length} caught${notCaught.length ? `; not caught: ${notCaught.map((o) => `${o.mutant.name} (${o.result})`).join(', ')}` : ''}`,
+    `\n${caught} of ${outcomes.length} caught${known.length ? `; missed, as their headers say: ${known.join(', ')}` : ''}`,
   );
-  return notCaught.length ? 1 : 0;
+  for (const { mutant, result } of unexpected)
+    console.log(
+      `${mutant.name}: ${result}${mutant.missed && result === 'caught' ? ', though its header says it is missed: take its Missed line out' : ''}`,
+    );
+  return unexpected.length ? 1 : 0;
 }
 
 if (import.meta.main) process.exit(await main(process.argv.slice(2)));

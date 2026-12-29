@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { EITHER, harnessAlone, TESTS, testIds } from '../core/catalogue.ts';
 import { CHECKOUT } from './baseline.ts';
 import {
+  asExpected,
   judged,
   linesOf,
   type Mutant,
@@ -77,6 +78,18 @@ describe('a run', () => {
   it('is caught when every test it must fail fails, and missed when one passes', () => {
     expect(judged(mutant, linesOf(output))).toBe('caught');
     expect(judged({ ...mutant, catches: ['N3a', 'N4'] }, linesOf(output))).toBe('missed');
+  });
+
+  it('ends as its header says when caught, or when missed where the header gives why, and only then', () => {
+    const known = { ...mutant, missed: 'no test stages it' };
+    const ended = (each: Mutant, result: Outcome['result']) =>
+      asExpected({ mutant: each, result, lines: [], realMs: 0 });
+    expect([ended(mutant, 'caught'), ended(known, 'missed')]).toEqual([true, true]);
+    expect([ended(mutant, 'missed'), ended(known, 'caught'), ended(known, 'no verdict')]).toEqual([
+      false,
+      false,
+      false,
+    ]);
   });
 
   it('gives no verdict where a test it must fail has no line, or none to judge', () => {

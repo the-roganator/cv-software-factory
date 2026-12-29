@@ -173,6 +173,7 @@ pin_watch() {
 }
 
 # The simulation reads work/ all through a run (../sim/live.ts), so what writes it says no while one is under way.
+# One that starts while this writes is void at its end: the clones' commits are among what it holds still (../sim/inputs.ts).
 not_read() {
   local running
   running=$(cd "$REPO" && mise exec -- node "$SKILL/sim/live.ts") || die "could not tell whether a simulation is running"

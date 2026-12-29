@@ -86,7 +86,8 @@ Whether the simulation fails on a fault it should catch is `mutants.ts`'s, by ha
 fault put in the code under test on purpose (a past fix put back, a guard taken out), with the tests that must fail on
 it; `node mutants.ts [--jobs <n>] [<mutant>...]` runs each on top of the code under test (`SIM_MUTANT`) through
 `scenarios/only.test.ts` (`SIM_ONLY`, a few tests by id), or for the app's tests the scenario file they share
-(`run.ts`'s `OWN`, `SIM_APP_CHECKOUT` as for any app run), and says whether each was caught. `--list` names them.
+(`run.ts`'s `OWN`, `SIM_APP_CHECKOUT` as for any app run), and says whether each was caught. One whose header has a
+`Missed` line, which says why no test of the simulation catches it, must be missed. `--list` names them.
 
 ## How it is joined, and why
 

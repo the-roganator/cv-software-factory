@@ -15,9 +15,22 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
-import { inUse, live, use } from './live.ts';
+import { afterEach, expect, it, vi } from 'vitest';
+import { inUse, live, takeAway, use } from './live.ts';
 import { prune } from './scenarios/opening.ts';
+
+/** What another process does just before the next rename. */
+const onRename = vi.hoisted((): { now?: (() => void) | undefined } => ({}));
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>();
+  return {
+    ...fs,
+    renameSync: (from: string, to: string) => {
+      onRename.now?.();
+      fs.renameSync(from, to);
+    },
+  };
+});
 
 const dirs: string[] = [];
 const temp = () => {
@@ -105,4 +118,16 @@ it('stops copies.sh writing work/ while a simulation reads it, naming the run', 
     env,
   });
   expect(asked).toBe('');
+});
+
+it('puts a folder back when a process says it reads it as it is taken away', () => {
+  const [root, folder] = [temp(), temp()];
+  const [dir, going] = [join(root, 'kept'), join(root, 'kept.pruning')];
+  mkdirSync(dir);
+  onRename.now = () => {
+    onRename.now = undefined;
+    use(dir, folder);
+  };
+  takeAway(dir, going, folder);
+  expect(readdirSync(root)).toEqual(['kept']);
 });

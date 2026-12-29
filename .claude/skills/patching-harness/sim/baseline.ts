@@ -33,7 +33,7 @@ import {
 } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { BIN, SKILL, STATE, WORK } from '../bin/paths.ts';
-import { inUse, running, use } from './live.ts';
+import { running, takeAway, use } from './live.ts';
 
 /** The checkout this module is in, whose diff is the code under test by default. */
 export const CHECKOUT = resolve(import.meta.dirname, '../../../..');
@@ -534,12 +534,8 @@ export function prune(products: string, current: string): void {
     );
     for (const each of kept) {
       const dir = join(products, each.name);
-      if (newest.includes(each) || Date.now() - each.used < KEEP_MS || inUse(dir, liveBeside(products))) continue;
-      attempt(each.name, () => {
-        const going = `${dir}.${process.pid}.pruning`;
-        renameSync(dir, going);
-        rmSync(going, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-      });
+      if (newest.includes(each) || Date.now() - each.used < KEEP_MS) continue;
+      attempt(each.name, () => takeAway(dir, `${dir}.${process.pid}.pruning`, liveBeside(products)));
     }
   });
 }

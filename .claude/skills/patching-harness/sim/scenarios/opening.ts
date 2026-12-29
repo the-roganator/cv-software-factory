@@ -36,7 +36,7 @@ import type { SimBaseline } from '../baseline.ts';
 import type { GitHubState } from '../github/github.ts';
 import { filesUnder } from '../inputs.ts';
 import { cloneTree, type Joined, type Resumed } from '../join.ts';
-import { inUse, running, use } from '../live.ts';
+import { running, takeAway, use } from '../live.ts';
 import type { PendingBuild } from '../orchestrator/build.ts';
 import type { ChecksState } from '../orchestrator/checks.ts';
 import type { Cluster } from '../orchestrator/cluster.ts';
@@ -318,16 +318,6 @@ export function prune(openings = OPENINGS, live?: string): void {
       return at === undefined ? [] : [{ dir: join(openings, name), at }];
     })
     .sort((a, b) => b.at - a.at);
-  for (const { dir } of kept.slice(KEEP)) {
-    if (inUse(dir, live)) continue;
-    const going = join(openings, `.${basename(dir)}.${process.pid}.pruning`);
-    try {
-      renameSync(dir, going);
-    } catch (error) {
-      // Another campaign is taking it away.
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
-      throw error;
-    }
-    rmSync(going, { recursive: true, force: true });
-  }
+  for (const { dir } of kept.slice(KEEP))
+    takeAway(dir, join(openings, `.${basename(dir)}.${process.pid}.pruning`), live);
 }

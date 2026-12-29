@@ -1,4 +1,5 @@
-Fault: the scan judges no target worse than the pin, so a target that still has the pin's finding and more besides is the pin's routine update, and the pin moves to it rather than waiting `no-better` (rule 5 as amended). Missed: no test stages a target that clears none of a pin's findings and is worse (every image, chart and k3s test's target clears its findings), so only the scan's unit tests (apps/factory/test/vulnerabilities/kinds/image.test.ts, chart.test.ts, k3s.test.ts, routine.test.ts) hold it; a test of TESTS.md would catch it live, which is Martin's to add.
+Fault: the scan judges no target worse than the pin, so a target that still has the pin's finding and more besides is the pin's routine update, and the pin moves to it rather than waiting `no-better` (rule 5 as amended).
+Missed: no test stages a target that clears none of a pin's findings and is worse (every image, chart and k3s test's target clears its findings), so only the scan's unit tests (apps/factory/test/vulnerabilities/kinds/image.test.ts, chart.test.ts, k3s.test.ts, routine.test.ts) hold it; a test of TESTS.md would catch it live, which is Martin's to add.
 Tests: 1
 Catches: 1
 

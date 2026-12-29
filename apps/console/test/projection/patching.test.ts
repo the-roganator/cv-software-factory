@@ -417,6 +417,39 @@ describe('a pin that waits', () => {
     expect(only(waiting('no-better')).row).toMatchObject({ waits: true, group: 'stuck', to: undefined });
   });
 
+  /** The same pin's fix inside its wait, with what differs, and what carries it. */
+  const held = (fields: Partial<Day['repositories'][number]['waiting'][number]>, pulls: Pull[] = []) => {
+    const day = waiting('content');
+    return {
+      ...day,
+      repositories: day.repositories.map((r) => ({
+        ...r,
+        waiting: r.waiting.map((each) => ({ ...each, ...fields })),
+        pulls: r.waiting.length ? pulls : r.pulls,
+      })),
+    };
+  };
+  const carried = (name: string) => [{ name, lockfile: false }];
+
+  it('is inside its wait with the issue that tells of a Critical’s, never refused by the pin step', () => {
+    const told = issue('refused', { refusal: 'young', moves: carried('example/cache') });
+    const { row, view } = only(held({}, [told]));
+    expect(row).toMatchObject({ waits: false, state: { kind: 'day' }, pull: { number: told.number } });
+    expect(view.waitDay).toEqual({ count: 1, name: 'example/cache' });
+  });
+
+  it('is the cluster’s where it is k3s: nothing asked inside its wait, but a pull request already open is his', () => {
+    const k3s = { name: 'k3s', from: 'v1.34.4+k3s1', to: 'k3s v1.34.5+k3s1' };
+    expect(only(held(k3s)).row).toMatchObject({
+      waits: false,
+      state: { kind: 'day' },
+      source: { kind: 'waiting', cluster: true },
+    });
+    expect(only(held({})).row).toMatchObject({ source: { cluster: false } });
+    const open = pin({ rule: 'move', moves: carried('k3s') });
+    expect(only(held(k3s, [open])).row).toMatchObject({ group: 'hand', state: { kind: 'waits', why: 'cluster' } });
+  });
+
   it('says a major clears the rest where it leaves anything', () => {
     const leaves = { critical: 0, high: 2, medium: 0, low: 0, unknown: 0 };
     expect(only(waiting('content', leaves)).row?.leaves).toEqual(leaves);

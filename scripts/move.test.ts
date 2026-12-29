@@ -607,6 +607,22 @@ describe('a lockfile’s move, made by the line’s pin step on main (tests 8a a
     });
   });
 
+  it('counts a lockfile’s packages in its title rather than name the file for each, two copies of one as one', async () => {
+    const both = change({
+      [LOCK]: lockfile('1.14.7', '7.6.6'),
+      'package.json': swap('package.json', '1.14.5', '1.14.7'),
+    });
+    expect(await proveApp(both, ['@grpc/grpc-js', 'protobufjs'])).toEqual({
+      rule: 'move',
+      title:
+        'The scan’s 2 moves of 2 packages in `pnpm-lock.yaml`, made by the gate on main and the same as the pull request',
+    });
+    const copies = [APP_SCAN[0] as ScanMove, { ...(APP_SCAN[0] as ScanMove), index: 50 }];
+    expect(await proveMove(change(grpc), copies, io(step()))).toMatchObject({
+      title: expect.stringContaining('The scan’s 2 moves of a package in `pnpm-lock.yaml`, made'),
+    });
+  });
+
   it('refuses any other bytes, and never says the package or version the scan withholds', async () => {
     for (const forged of [
       { ...grpc, [LOCK]: lockfile('1.14.8', '7.6.5') },

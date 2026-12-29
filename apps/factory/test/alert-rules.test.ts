@@ -305,6 +305,8 @@ describe('the alerts to Martin', () => {
     expect(stopped?.labels.level).toBe('notify');
     expect(stopped?.annotations.description).toContain('Tried and stopped');
     expect(stopped?.annotations.description).not.toMatch(/#\d|\{\{/);
+    // A conflict stops nothing: the pin watch makes the move again on main (`STOPPED_HOLDS`).
+    expect(stopped?.annotations.description).not.toContain('conflict');
   });
 
   it('page for what loosens a guardrail or finds one not held, an attack not refused as it should be or not finished, changes who can sign in or keeps alerts from the phone, notify of what widens the line’s work or a flag or acts on a release, and inform of the rest', () => {

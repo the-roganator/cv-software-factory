@@ -1,4 +1,5 @@
 import type { PublicEvent } from '@software-factory/events';
+import { waitDays } from '@software-factory/policy/vulnerabilities';
 import { describe, expect, it } from 'vitest';
 import { own } from '../e2e/full.ts';
 import { countsLabel, lastAttack, lastProof, runningWords, waitWords } from '../web/src/components/panel-words.ts';
@@ -173,6 +174,25 @@ describe('what Patching’s rows say', () => {
     expect(failedOf(row(mine, 'example/store-cache'))?.label).toBe('Why no target');
     expect(whyWords(row(mine, 'example/sidecar'), MARTIN)).toBe(
       'The review gate passed #1348 as the scan’s move, and its required checks failed on each of its 3 tries, so the worker stopped trying this head. It writes the pull request again a day on, once main has moved. What failed is in the run.',
+    );
+  });
+
+  it('says of a fix inside its wait that every release waits the same, when it is listed, and whose it is then', () => {
+    const cache = row(mine, 'example/cache');
+    const waits = `A fix exists, but its release is inside its wait. Every release waits ${waitDays === 7 ? 'seven' : waitDays} days before it is a move, whatever it clears, so one pulled soon after it is published never runs here. It is listed from `;
+    expect(whyWords(cache, MARTIN).startsWith(waits)).toBe(true);
+    expect(routeWords(cache, MARTIN)).toBe('After its wait');
+    const told = {
+      ...cache,
+      pull: { kind: 'issue', number: 1400, issue: 'refused', refusal: 'young' } as typeof cache.pull,
+    };
+    expect(whyWords(told, MARTIN).startsWith(waits)).toBe(true);
+    expect(whyWords(told, MARTIN)).toMatch(/ Issue #1400 says so, and asks nothing\.$/);
+    expect(whyWords(told, MARTIN)).not.toContain('pin step');
+    const k3s = { ...cache, source: { ...cache.source, cluster: true } as typeof cache.source };
+    expect(routeWords(k3s, MARTIN)).toBe('Your cluster');
+    expect(whyWords(k3s, VISITOR)).toMatch(
+      / Nothing is asked of Martin until then; the move is then Martin’s, as only the cluster’s own command applies k3s\.$/,
     );
   });
 

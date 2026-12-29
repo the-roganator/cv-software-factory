@@ -30,6 +30,7 @@ import {
   unbuilt,
   type WaitWhy,
   waitingStanding,
+  waitsForCluster,
 } from './patch-needs.ts';
 
 export {
@@ -102,7 +103,7 @@ export type MoveState =
 /** What a row moves: a pin of the scan's list, a pin that waits, or a row the sense made of what the cluster runs. */
 export type RowSource =
   | { kind: 'move'; lane: MoveLane; lockfile: boolean; major: boolean; unbuilt: boolean; routine: boolean }
-  | { kind: 'waiting'; why: Waiting['why']; routine: boolean }
+  | { kind: 'waiting'; why: Waiting['why']; routine: boolean; cluster: boolean }
   | { kind: 'unlisted-image' }
   | { kind: 'unscanned-digest' }
   | { kind: 'not-running' };
@@ -332,7 +333,12 @@ function waitingRow(r: Repository, waiting: Waiting, standing: Standing, key: st
   return {
     key,
     repository: r.repository,
-    source: { kind: 'waiting', why: waiting.why, routine: waiting.routine === true },
+    source: {
+      kind: 'waiting',
+      why: waiting.why,
+      routine: waiting.routine === true,
+      cluster: waitsForCluster(waiting),
+    },
     state,
     waits,
     group: waits ? state.group : undefined,

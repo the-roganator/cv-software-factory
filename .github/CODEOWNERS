@@ -10,6 +10,7 @@
 # The move rule, the job that reads the scan's moves for it, and their tests
 /scripts/move.ts             @mrogan
 /scripts/move.test.ts        @mrogan
+/scripts/move-names.ts       @mrogan
 /scripts/moves.ts            @mrogan
 /scripts/derive.ts           @mrogan
 /scripts/pins.ts             @mrogan

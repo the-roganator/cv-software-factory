@@ -1,17 +1,13 @@
 /**
- * `factory scoreboard`: the only reader of the answer key (spec section 3.2). It counts the store's tickets against
- * the key and appends `score.updated` when a figure it publishes changes (`scoreboard/`).
+ * `factory scoreboard`: the only reader of the answer key (spec section 3.2). It counts the store's tickets against the
+ * key and appends `score.updated` when a figure it publishes changes (docs/COMPONENTS/SCOREBOARD.md). Its settings are
+ * docs/COMPONENTS/FACTORY-COMMAND.md#settings.
  *
- *     factory scoreboard
- *     factory scoreboard --print
+ *     factory scoreboard          until stopped
+ *     factory scoreboard --print  counts once, now, and prints the four figures, false positives too, for the results:
+ *                                 never an id, a fingerprint or a ticket
  *
- * Runs until stopped, looking again whenever an event is appended and every minute, so found moves at its cadence's
- * boundary with nothing appended. `--print` counts once, now, and prints the four figures, false positives too, for
- * the results; never an id, a fingerprint or a ticket. In the cluster, Martin runs it in the scoreboard's own pod.
- *
- * ANSWER_KEY_FILE is the key's path, a JSON file of `[{id, fingerprint}]`; with no file there, the scoreboard is off
- * and says so once. It connects with DATABASE_URL, or the PG* variables, as the scoreboard's own role, which may read
- * the events and append them and do nothing else. It sends no telemetry: its pod reaches Postgres alone.
+ * It sends no telemetry: its pod may reach nothing but Postgres and DNS.
  */
 import { parseArgs } from 'node:util';
 import { connect, DiskArtifacts, EventWriter, listen, storeKind } from '@software-factory/store';

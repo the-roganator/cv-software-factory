@@ -1,21 +1,7 @@
 /**
- * Martin's close of a work item nothing holds for him, from the console (`POST /admin/work-items/:workItem/close`) or
- * his command line (`make close-work-item`): a discard, `work-item.closed` with outcome `discarded`, appended as his,
- * whether the line has taken the work item or not. The line acts on it whatever it takes: it closes the work item's
- * pull request, unmerged, and its issue, stops a step in hand, and ends its row (`line/worker.ts`). The store lets his
- * roles append a close only as a discard (`0053_martin-closes.sql`).
- *
- * - **Not where a hold is open.** A held work item closes from its card, by Close (his rejection), whose answer the
- *   line or triage acts on as the hold's cause says; this is refused there, as the card says what closing does.
- * - **Not once its change has merged, or while it waits in the merge queue.** The release carries a merged change, and
- *   Release and Verify end it; one in the queue may merge before the line could close its pull request, which his
- *   close, recorded first, could then not stop.
- * - **Not an attack's.** A red-team attack's work item ends as its attack does, which the harness records.
- * - **His words, but not about a visitor's report.** The reason is public, in the close's public view and the comment
- *   on its pull request. On a work item a visitor's report opened, words about it would pass any redactor, so a reason
- *   is refused there and the close says only that he closed it, as his answers keep his words his there.
- * - **One at a time**, under the lock every append takes, read from the events alone: a close, a hold or a merge
- *   appended meanwhile is seen.
+ * Martin's close of a work item nothing holds for him, from the console or his command line (`factory line close`): a
+ * discard, appended as his, whether the line has taken the work item or not. Why each close is refused, and what the
+ * line does with one, is docs/COMPONENTS/ADMIN-SERVICE.md#closing-a-work-item.
  */
 import { MARTIN_CLOSE_CHARS } from '@software-factory/events';
 import { lastEnd, lockAppends } from '@software-factory/store';
@@ -34,8 +20,8 @@ export const CLOSE = z.strictObject({ words: z.string().trim().min(1).max(CLOSE_
 export type ClosedFrom = 'console' | 'command line';
 
 /**
- * Martin's close of the work item, as an event to append in the caller's transaction, after its lock, or a refusal,
- * having changed nothing.
+ * Martin's close of the work item, as an event to append in the caller's transaction, or a refusal, having changed
+ * nothing. Called after the lock every append takes, so a close, a hold or a merge appended meanwhile is seen.
  */
 export async function decideClose(
   tx: TransactionSql,
@@ -58,6 +44,7 @@ export async function decideClose(
   if (state.kind === 'red-team') {
     throw new Refused('attack', 409, `#${workItem} is an attack’s: it ends as its attack does.`);
   }
+  // The queue may merge it before the line could close it, and his close, recorded first, could not then stop that.
   if (state.queue === 'pull-request.enqueued') {
     throw new Refused(
       'queued',

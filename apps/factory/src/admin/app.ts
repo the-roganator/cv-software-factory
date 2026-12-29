@@ -1,42 +1,12 @@
 /**
  * The admin service's HTTP handler: Martin's one way to change the factory from a browser, behind `/admin/` on the
- * console's host. It answers the routes `policy/access.ts` gives it and nothing else, each held to what the table
- * says (`guard.ts`), and every answer is JSON or the full-event stream, never stored by a browser or a proxy.
+ * console's host (docs/COMPONENTS/ADMIN-SERVICE.md#who-may-do-what). It answers the routes `policy/access.ts` gives it
+ * and nothing else, each held to what the table says (`guard.ts`), and every answer is JSON or the full-event stream,
+ * never stored by a browser or a proxy.
  *
- * - Enrolling: `POST /admin/enrol/options` with the code from `factory admin enrol`, then `POST /admin/enrol` with the
- *   new passkey, which signs in.
- * - Signing in: `POST /admin/sign-in/options`, then `POST /admin/sign-in` with the passkey's answer.
- * - The passkey again: `POST /admin/step-up/options`, then `POST /admin/step-up`, for the next five minutes, and
- *   `POST /admin/step-up/end` to end them early.
- * - `POST /admin/sign-out`, `POST /admin/sign-out-everywhere` and `POST /admin/passkeys/:id/revoke`.
- * - The Canary panel's controls (`rollout.ts`): `POST /admin/release/promote` (with `fully` to send the canary all of
- *   the traffic), `/pause`, `/resume`, `/abort` and `/retry`, each naming the release the panel showed.
- * - Stop the line and Start the line (`line.ts`): `POST /admin/line/stop` and `/start`, each with Martin's reason; the
- *   stop aborts the canary in flight, and the start needs the passkey again.
- * - The line's controls (`line.ts`): `POST /admin/line/controls` with one change of the autonomy level, the switches
- *   or what the line takes, within policy, with the passkey again when it loosens.
- * - Alerts to the phone (`phone.ts`): `POST /admin/alerts/phone` with whether they reach it, with the passkey again to
- *   switch them off.
- * - The settings (`settings.ts`): `POST /admin/settings` with what the save changes, each agent's model and effort and
- *   the spend caps, within policy, with the passkey again when anything in it raises.
- * - The feature flags' stages (`flags.ts`): `POST /admin/flags/:flag/stage` with the stage the slider showed, the one
- *   chosen and, to turn it off, Martin's reason, with the passkey again when the move widens past Checks.
- * - `GET /admin/flags/held`, public: whether the app holds the flags as set (`flags-held.ts`), as last checked.
- * - Needs you (`holds.ts`): `POST /admin/holds/:workItem/approve`, `/reject`, `/answer` and `/replan` (both with his
- *   words), each naming the hold the card showed, with the passkey again to approve a guardrail's, or an improvement's
- *   spec.
- * - Closing a work item no hold is open on (`close.ts`): `POST /admin/work-items/:workItem/close`, with his reason or
- *   none, which the line acts on whatever it takes.
- * - The "+" (`improvements.ts`): `POST /admin/improvements` with Martin's words and the request's id, with the passkey
- *   again, which opens a work item of kind improvement with his request.
- * - A red-team attack (`attacks.ts`): `POST /admin/attacks/:attack`, one at a time and with no passkey, which opens a
- *   work item of kind red-team with his launch.
- * - `GET /admin/session`, with the token the session's writes carry and the deployment's tools Martin's menu links to,
- *   and `GET /admin/events/stream`.
- * - `GET /admin/health`.
- *
- * The session is a cookie, `__Host-session`, holding a random id the store keeps the hash of. Each action is recorded
- * as an event in the same transaction as the action; a control of the canary, once its patch of the Rollout is made.
+ * The session is a cookie (`COOKIE`), holding a random id the store keeps only the hash of. What Martin changes in the
+ * store is recorded as an event in the same transaction. A change to Kubernetes, a control of the canary or a flag's
+ * stage, is recorded once it is made.
  */
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';

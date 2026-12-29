@@ -1,20 +1,11 @@
 /**
  * Saving Martin's settings from the console: each agent's model and effort, and the spend caps, within policy
- * (`policy/settings.ts`). One save is one route, `POST /admin/settings`, and one `settings.changed` event, carrying every
- * setting as it now stands and each field the save changed, with its value before and after.
+ * (`policy/settings.ts`). One save is one `settings.changed` event, carrying every setting as it now stands and each
+ * field the save changed (docs/COMPONENTS/ADMIN-SERVICE.md#the-settings).
  *
- * - A save gives only what it changes; the rest stays as it is in force.
- * - A save outside policy is refused whole, having changed nothing: a model the agent may not use on this profile, more
- *   effort than its most, an effort for a local model (LM Studio sets that), or a cap that is not a figure above
- *   nothing and at most its ceiling. The gateway and the line check what they read again, whatever is written here.
- * - What a save does is the access table's (`policy/access.ts`): a dearer model or more effort is `agent.raise`, and
- *   raising a cap `caps.raise`, which need the passkey again; lowering either does not. One save that raises anything
- *   and lowers the rest asks for it.
- * - Raising a work item's cap answers each `spend` hold the new cap clears: a `hold.answered` approving it, in the same
- *   transaction as the settings, saying the cap was raised. The line then carries on with that work item. Raising the
- *   day's or the month's cap answers nothing: the gateway clears its own `spend.capped` once spend is under the new cap.
- *
- * Saves are taken one at a time, each against the settings in force as it is taken.
+ * Raising a work item's cap also answers each `spend` hold the new cap clears, in the same transaction, so the line
+ * carries on with that work item. Raising the day's or the month's cap answers nothing: the gateway clears its own
+ * `spend.capped` once spend is under the new cap.
  */
 import { randomUUID } from 'node:crypto';
 import { type NewEvent, VERSIONS } from '@software-factory/events';

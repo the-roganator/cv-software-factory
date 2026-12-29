@@ -1,31 +1,11 @@
 /**
- * `factory probes`: the journeys a visitor takes, run against the app.
+ * `factory probes`: the journeys a visitor takes, run against the app, and all else the probes worker serves
+ * (docs/COMPONENTS/PROBES-AND-CRAWLER.md). Its settings are docs/COMPONENTS/FACTORY-COMMAND.md#settings.
  *
- *     factory probes run
- *     factory probes once
- *
- * `run` looks at the app every few minutes, and at once when its version changes, and leaves a signal in the inbox
- * for each check that has failed twice in a row. `once` runs every check one time and prints what each found,
- * writing nothing to the inbox: for developing a probe. Its requests carry `UNMEASURED`, so on the app's Service they
- * count in none of the app's figures: the objectives and a canary's analysis judge the visitors' requests and the
- * traffic generator's alone. Through Traefik, whose public route removes the header, as from the host, they count like
- * a visitor's.
- *
- * `run` also serves the page reader for triage (`POST /v1/pages` with a path, and `GET /health`) on PORT, 8080 by
- * default; and for the line's Verify, on VERIFY_PORT, 8081 by default, runs a ticket's probe or crawl again
- * (`POST /v1/verify`, `probes/verify.ts`), and checks a feature flag at its stage with the probes, picturing its pages
- * in light and dark (`POST /v1/flag-check`, `probes/flag-check.ts`), one run at a time. Given CANARY_URL, the canary
- * Service's address, it pictures every page on the stable version and on the canary while a canary runs, and compares
- * them (`pictures/take.ts`), with requests that carry `UNMEASURED` too. After each release, it deletes the pictures no release needs any more.
- * And every fifteen seconds it asks whether the console and the app answer, at each address HEALTH_CHECKS names, and
- * counts each answer or failure for the alerts that page Martin when either stops answering (`probes/health.ts`).
- *
- * Settings, from the environment: APP_URL, the app's address; ARTIFACTS_DIR, the artifact store's folder (`once`
- * uses a temporary one without it); DATABASE_URL or the PG* variables, the store's Postgres, as its own role
- * (`factory_probes`); PROBE_INTERVAL, seconds between runs, 300 by default; VERSION_POLL, seconds between looks at the app's
- * version, 15 by default; CRAWL_LIMIT, the most resources a crawl that Verify asks for reads, 150 by default;
- * CANARY_URL, unset by default, when no pictures are taken; HEALTH_CHECKS, the addresses whose answers it counts, as
- * `console=<address> app=<address>` and more of either, none by default.
+ *     factory probes run     looks at the app every few minutes, and at once when its version changes, and leaves a
+ *                            signal in the inbox for each check that has failed twice in a row
+ *     factory probes once    runs every check one time and prints what each found, writing nothing to the inbox: for
+ *                            developing a probe
  */
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

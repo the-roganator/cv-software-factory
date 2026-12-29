@@ -1,17 +1,13 @@
 /**
- * `factory events`: moving event-log folders in and out of the store.
+ * `factory events`: moving event-log folders in and out of the store (docs/COMPONENTS/FACTORY-COMMAND.md).
  *
  *     factory events load <log>  [--only 1296,1302] [--except 1302]
  *     factory events play <log>  [--speed 60] [--max-pause 5] [--only …] [--except …]
  *     factory events export <work item> <folder>
  *     factory events export --all <folder>
  *
- * `load` appends a log's events with their times moved so the last one is now. `play` appends them at their
- * recorded pace, sped up, so the console can be watched live. Both refuse a store that holds the other kind of
- * event: samples and real work never mix. `export` writes a work item's public events and artifacts to a log, or with `--all` every public event in the store.
- *
- * Connects with DATABASE_URL, or the PG* variables: as Martin's own role to load (`make samples`), which may append
- * every event a log holds. Artifacts go in, and come out of, ARTIFACTS_DIR.
+ * `load` moves the events' times so the last one is now. `play` appends them at their recorded pace, sped up, so the
+ * console can be watched live. `export` writes public events. Artifacts go in, and come out of, ARTIFACTS_DIR.
  */
 import { parseArgs } from 'node:util';
 import { connect, DiskArtifacts } from '@software-factory/store';

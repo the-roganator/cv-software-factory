@@ -1,20 +1,12 @@
 /**
- * `factory triage`: the triage worker (`packages/triage`), wired to the gateway, the page reader and the store.
+ * `factory triage`: the triage worker (`packages/triage`), wired to the gateway, the page reader and the store. It
+ * takes signals from the inbox until it is stopped (docs/COMPONENTS/TRIAGE.md). Its settings are
+ * docs/COMPONENTS/FACTORY-COMMAND.md#settings.
  *
  *     factory triage
  *
- * Takes signals from the inbox until it is stopped. Settings come from the environment: GATEWAY_URL (the model
- * gateway), JUDGEMENTS_TOKEN (the caller token the gateway takes judgements with: the same value the gateway is
- * given), PAGES_URL (the probes' page reader, for a report's screenshot and the page's text; without it a report is
- * judged with neither), ARTIFACTS_DIR (where screenshots are), and DATABASE_URL or the PG* variables for the store,
- * which it connects to as its own role (`factory_triage`).
- *
- * PROMETHEUS_URL, LOKI_URL and TEMPO_URL are what the senses read besides the app, which triage looks at before it
- * trusts a sense's new problem (`ENVIRONMENT` in policy/triage.ts); the disk is read through Prometheus. Triage looks
- * only at those it has an address for, and with none it looks at nothing and holds nothing for the environment.
- *
  * As it starts, and every `INBOX.pruneMinutes` after, it deletes the inbox's repeats older than
- * `INBOX.keepCountedDays` (`pruneInbox` in packages/store), and forgets the visitors' reports older than
+ * `INBOX.keepCountedDays`, but for the two kinds `pruneInbox` keeps, and forgets the visitors' reports older than
  * `REPORT_TEXT.keepDays` (`forgetReports`).
  */
 import type { Counter } from '@opentelemetry/api';

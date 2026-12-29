@@ -12,8 +12,9 @@ import { ENROLMENT_CODE, PASSKEYS, STEP_UP } from '../../../../policy/access.ts'
 import { sha256 } from './secrets.ts';
 
 /**
- * The events the admin service appends, all of them Martin's: his commands, and the opening of the improvement his
- * request opens and of the attack his launch opens, the only work items it opens.
+ * The events `adminEvent` makes, all of them Martin's: his commands, but his `hold.answered`, which `holds.ts` and
+ * `settings.ts` make; and the opening of the improvement his request opens and of the attack his launch opens, the only
+ * work items the admin service opens.
  */
 export type AdminEvent =
   | 'attack.launched'

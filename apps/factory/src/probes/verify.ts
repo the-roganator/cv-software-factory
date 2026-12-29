@@ -6,9 +6,9 @@
  *       ->  202 while it runs; then 200 { "outcome": "cleared" | "persists" | "unsure", "version": "<commit>",
  *                                           "runs": [...], "evidence"?: <Evidence> }
  *
- * A crawl run several times takes longer than an HTTP client waits for an answer, so asking starts the verification, and
- * asking again gives the answer once there is one (`Jobs`). It is served on a port of its own (`verifyServer`), so the
- * line may reach it and not the page reader, which would show it any page of the app.
+ * A crawl run several times takes longer than an HTTP client waits for an answer, so asking starts the verification,
+ * and asking again gives the answer once there is one (`Jobs`). It is served on a port of its own (`verifyServer`), so
+ * the line may reach it and not the page reader, which would show it any page of the app.
  */
 import { createServer, type Server } from 'node:http';
 import { context, ROOT_CONTEXT } from '@opentelemetry/api';

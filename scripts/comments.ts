@@ -2,7 +2,7 @@
  * Every tracked file's longest block of comment, which `policy/comments.ts` holds to a limit and
  * `scripts/comments.test.ts` checks (CONTRIBUTING.md#comments).
  *
- *     node scripts/comments.ts        # the files over the limit, as policy/comments.ts writes them
+ *     node scripts/comments.ts        # each file over the limit, and its longest block's lines
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -47,5 +47,5 @@ export function over(): Record<string, number> {
 }
 
 if (import.meta.main) {
-  for (const [file, lines] of Object.entries(over())) console.log(`  '${file}': ${lines},`);
+  for (const [file, lines] of Object.entries(over())) console.log(`${file}: ${lines}`);
 }

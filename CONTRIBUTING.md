@@ -36,7 +36,7 @@ Patching's files have budgets, each file's lines, its longest and most complex f
 
 ### Comments
 
-A comment says what the code beneath it cannot: a reason, a constraint, or what a name means to its caller. `make check` holds every block of comment to twelve lines (`policy/comments.ts`); `node scripts/comments.ts` lists the files still over it, each with a number that only comes down.
+A comment says what the code beneath it cannot: a reason, a constraint, or what a name means to its caller. `make check` holds every block of comment to twelve lines (`policy/comments.ts`), and `node scripts/comments.ts` names a file that is over it.
 
 - **It is about the code it sits on.** What another file does is said in that file, and how the parts work together in [`docs/COMPONENTS`](docs/COMPONENTS), which a comment links and never retells.
 - **A file's header** says what the file is for, how to run it if it is run, and links its component's doc. A reason stays beside the line it explains, not gathered in the header.

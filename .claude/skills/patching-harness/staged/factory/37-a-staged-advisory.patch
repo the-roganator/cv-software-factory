@@ -16,7 +16,7 @@ index 2ec74a1a..3f20fe63 100644
 + * `scripts/staged/advisories.txt` names, as Trivy would report it of the root lockfile, while that lockfile holds the
 + * package at the version named. A line is a package, the version pinned, a rating, the version that fixes it and an
 + * id. A fix's wait is counted from a real release's own day, and no real advisory has a fix published this week, so
-+ * the advisory is staged on a release the simulation dates and everything after this report is the scan's own. A repository
++ * the advisory is staged on a real young release and everything after this report is the scan's own. A repository
 + * with no such file, as every real one, has none.
 + */
 +export const STAGED_ADVISORIES = 'scripts/staged/advisories.txt';

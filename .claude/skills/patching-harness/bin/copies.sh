@@ -84,7 +84,7 @@ second_cluster() {
   source "$SKILL/app.env"
   git grep -lzI -e k3d-software-factory -e 'CLUSTER := ' -e 'name: software-factory' -e cluster.lock -e localhost:8080 \
     -e localhost:8443 -e 127.0.0.1:8 -e 6550 -e factory-github-app-key -e pushover- -e mrogan-software-factory \
-    -e Iv23liE1Dj3iYkwWX59z -e 5187559 -e 337765427 -e 5_187_559 -e 337_765_427 -e 1543 -e PRIVATE_DIR -e '^options:' -- . ':!pnpm-lock.yaml' |
+    -e Iv23liE1Dj3iYkwWX59z -e 5187559 -e 337765427 -e 5_187_559 -e 337_765_427 -e 1543 -e PRIVATE_DIR -- . ':!pnpm-lock.yaml' |
     SLUG=$SCRATCH_APP_SLUG APP_ID=$SCRATCH_APP_ID CLIENT_ID=$SCRATCH_APP_CLIENT_ID BOT_ID=$SCRATCH_APP_BOT_ID \
       xargs -0 perl -pi "$HERE/cluster.pl"
 }
@@ -454,6 +454,11 @@ up() {
   security find-generic-password -s scratch-factory-github-app-key >/dev/null 2>&1 ||
     die "no scratch-factory-github-app-key in the Keychain: ./copies.sh app"
   in_copy pnpm install --frozen-lockfile --silent
+  # A memory limit on the node, so the scratch cluster can never take the real one's share of Docker's VM. Docker sets
+  # it, on the node before anything is deployed to it: k3d's own `serversMemory` also mounts a file over the node's
+  # /proc/meminfo, which OrbStack 2.3 refuses, and a node made with it does not start again.
+  in_copy make cluster-node
+  docker update --memory 10g --memory-swap 20g "$SCRATCH_CONTEXT-server-0" >/dev/null || die "could not limit the node's memory"
   in_copy make up
   scan_state_keys
 }

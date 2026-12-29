@@ -9,6 +9,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { BUDGETS, type Budget } from '../policy/budgets.ts';
+import { longestComment } from './comments.ts';
 
 const ROOT = resolve(import.meta.dirname, '..');
 
@@ -31,22 +32,6 @@ interface Diagnostic {
   category: string;
   message: string;
   location: { path: string };
-}
-
-/** The longest run of lines that hold only comment. */
-export function longestComment(text: string): number {
-  let longest = 0;
-  let run = 0;
-  let inBlock = false;
-  for (const raw of text.split('\n')) {
-    const line = raw.trim();
-    const comment = inBlock || line.startsWith('//') || line.startsWith('/*');
-    if (line.startsWith('/*') && !line.includes('*/')) inBlock = true;
-    else if (inBlock && line.includes('*/')) inBlock = false;
-    run = comment ? run + 1 : 0;
-    longest = Math.max(longest, run);
-  }
-  return longest;
 }
 
 /** Biome's report of every function in the files: its complexity, and its length. */

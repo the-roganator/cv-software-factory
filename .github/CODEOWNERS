@@ -51,6 +51,9 @@
 # Patching's budgets are policy/budgets.ts; the measure and the test that hold the code to them
 /scripts/budgets.ts          @mrogan
 /scripts/budgets.test.ts     @mrogan
+# The limit on a block of comment is policy/comments.ts; its measure and its test
+/scripts/comments.ts         @mrogan
+/scripts/comments.test.ts    @mrogan
 /AGENTS.md                   @mrogan
 
 # What ships, and what may be installed

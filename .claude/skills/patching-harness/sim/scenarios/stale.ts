@@ -23,7 +23,7 @@ import { realNow } from '../orchestrator/clock.ts';
 import { SCRATCH } from '../orchestrator/product.ts';
 import { Simulation } from '../orchestrator/simulation.ts';
 import { World } from '../world/world.ts';
-import { type CampaignResult, describeRun, keep, RUNS, runId, scanOf, worldFor } from './campaign.ts';
+import { type CampaignResult, describeRun, keep, RUNS, resetCommits, runId, scanOf, worldFor } from './campaign.ts';
 
 export const MINUTE = 60_000;
 /** How often a wait looks, in virtual time. */
@@ -103,10 +103,10 @@ export async function startCase(options: CaseOptions, name: string, only: string
     }
   };
   const created = new Map<number, string>();
-  /** The first finished scan of `main` made at or after a time, its id: the script's `scan_after`. */
   /**
-   * The first scan of `main` started at `since` or later that finished, past the run `past`: two dispatched at one
-   * virtual time are told apart by their ids, so a step's scan is never an earlier step's.
+   * The id of the first scan of `main` started at `since` or later that finished (the script's `scan_after`), past the
+   * run `past`: two dispatched at one virtual time are told apart by their ids, so a step's scan is never an earlier
+   * step's.
    */
   const scanAfter = (since: number, minutes: number, past = 0) =>
     within(minutes * MINUTE, async () => {
@@ -165,10 +165,9 @@ export async function startCase(options: CaseOptions, name: string, only: string
   const reset = async (): Promise<{ s1: number; moves: string; t0: number } | { ranOut: string }> => {
     await simulation.worker.pause();
     const t0 = now();
-    const main = await simulation.reader.main(repo);
-    const parent = await simulation.reader.api<{ parents: { sha: string }[] }>(repo, `commits/${main}`);
+    const commits = await resetCommits(simulation, repo);
     state.resetAt = iso();
-    state.reset = { startedAt: iso(), before: parent.parents[0]?.sha ?? main, after: main };
+    state.reset = { startedAt: iso(), ...commits };
     joined.pushBaseline(repo);
     const s0 = await scanAfter(t0, 25);
     if (s0 === undefined) return { ranOut: 'no scan of main finished in 25 minutes of the reset' };
@@ -225,6 +224,9 @@ export async function startCase(options: CaseOptions, name: string, only: string
     mergedSince,
   };
 }
+
+/** A case under way, as `startCase` frames it. */
+export type Case = Awaited<ReturnType<typeof startCase>>;
 
 /** Runs 31's case to its verdict. The caller stops `simulation` after. */
 export async function runStale(options: CaseOptions): Promise<CaseResult> {

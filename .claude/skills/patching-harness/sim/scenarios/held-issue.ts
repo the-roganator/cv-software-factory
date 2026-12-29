@@ -12,17 +12,23 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: it reads GitHub's JSON as the fake gives it, untyped
 import { type HeldScan, heldIssue, PIN, type Seen } from '../../core/held.ts';
 import type { Contents } from '../world/model.ts';
-import { type CaseOptions, type CaseResult, MINUTE, startCase } from './stale.ts';
+import type { World } from '../world/world.ts';
+import { type Case, type CaseOptions, type CaseResult, MINUTE, startCase } from './stale.ts';
 
 /** The advisory staged on the package T1 brings: Alpine's, rated Critical, fixed at the release T2 carries. */
 const ADVISORY = 'CVE-2026-320032';
 const PACKAGE = 'llvm22-libs';
 const FIXED = '22.1.4-r0';
 
+/** A step whose wait ran out, or that had nothing to go on: what it waited for or lacked, as the case's line says it. */
+interface RanOut {
+  ranOut: string;
+}
+
 /** Runs 32's case to its verdict. The caller stops `simulation` after. */
 export async function runHeld(options: CaseOptions): Promise<CaseResult> {
   const c = await startCase(options, 'held-issue', ['32']);
-  const { simulation, joined, repo } = c;
+  const { simulation } = c;
   const seen: Seen = {};
   const finish = () => c.finish([heldIssue(seen).line], seen);
   const noVerdict = (why: string) => {
@@ -45,18 +51,46 @@ export async function runHeld(options: CaseOptions): Promise<CaseResult> {
   if (!merged) return noVerdict(`${PIN}'s move did not merge in an hour of scan ${s1}`);
   c.say(`#${merged.number} merged at ${merged.merged_at}, as ${merged.merge_commit_sha}`);
 
-  // 3. The merge put back, the scan that lists the move again, and the issue the watch opens for it.
-  const reverted = await simulation.revertOnMain(repo, merged.merge_commit_sha);
-  c.say(`on ${repo}'s main at ${reverted}: put back what ${String(merged.merge_commit_sha).slice(0, 7)} moved`);
-  const t2 = c.now();
-  await simulation.dispatchScan(repo);
-  const s2 = await c.scanAfter(t2, 25, s1);
-  if (s2 === undefined) return noVerdict('the scan after the merge was put back did not finish in 25 minutes');
-  if (!(await c.movesOf(s2, 'scan2'))) return noVerdict(`scan ${s2} left no moves.json`);
-  c.state.scan2 = await c.scan(s2);
-  await simulation.kick();
+  // 3. The merge put back, and the issue the watch opens for the move listed again.
+  const putBack = await putBackMerge(c, merged.merge_commit_sha, s1);
+  if ('ranOut' in putBack) return noVerdict(putBack.ranOut);
+  const issue = await issueOpened(c, putBack.scan);
+  if ('ranOut' in issue) return noVerdict(issue.ranOut);
+  seen.issue = issue;
+
+  // 4. The world changes: T1 no better than the pin, T2 its fix, published now; and the scan of it.
+  const changed = changeWorld(c.joined.world, t1);
+  if ('ranOut' in changed) return noVerdict(changed.ranOut);
+  c.say(changed.said);
+  const held = await scanOfChange(c, putBack.scan);
+  if ('ranOut' in held) return noVerdict(held.ranOut);
+  seen.held = held;
+  c.say(`scan ${held.id}, after the world changed`);
+  if (heldIssue(seen).done) return finish();
+
+  // 5. The worker's pass on that scan.
+  seen.ended = await issueAfterPass(c, issue.number, held.id);
+  return finish();
+}
+
+/** The merge put back on `main`, and the scan after it, past the scan `past`, which lists the move again: its id. */
+async function putBackMerge(c: Case, merge: string, past: number): Promise<{ scan: number } | RanOut> {
+  const reverted = await c.simulation.revertOnMain(c.repo, merge);
+  c.say(`on ${c.repo}'s main at ${reverted}: put back what ${String(merge).slice(0, 7)} moved`);
+  const since = c.now();
+  await c.simulation.dispatchScan(c.repo);
+  const scan = await c.scanAfter(since, 25, past);
+  if (scan === undefined) return { ranOut: 'the scan after the merge was put back did not finish in 25 minutes' };
+  if (!(await c.movesOf(scan, 'scan2'))) return { ranOut: `scan ${scan} left no moves.json` };
+  c.state.scan2 = await c.scan(scan);
+  return { scan };
+}
+
+/** The worker started on a scan until it opens the pin's issue, then stopped: the issue, and the target it names. */
+async function issueOpened(c: Case, scan: number): Promise<NonNullable<Seen['issue']> | RanOut> {
+  await c.simulation.kick();
   const issue = await c.within(15 * MINUTE, async () => {
-    const open = await simulation.reader.api<any[]>(repo, 'issues?state=open&per_page=100');
+    const open = await c.simulation.reader.api<any[]>(c.repo, 'issues?state=open&per_page=100');
     return open.find(
       (i) =>
         !i.pull_request &&
@@ -64,21 +98,25 @@ export async function runHeld(options: CaseOptions): Promise<CaseResult> {
         String(i.title).startsWith(`Move ${PIN} `),
     );
   });
-  await simulation.worker.pause();
-  if (!issue) return noVerdict(`the worker opened no issue for ${PIN} in 15 minutes of its start on scan ${s2}`);
+  await c.simulation.worker.pause();
+  if (!issue) return { ranOut: `the worker opened no issue for ${PIN} in 15 minutes of its start on scan ${scan}` };
   const written = /factory: pin-target ([^ ]*) -->/.exec(issue.body ?? '')?.[1] ?? '';
-  seen.issue = { number: issue.number, written };
   c.files['issue.txt'] = `${issue.title}\n${issue.body ?? ''}\n`;
   c.say(`issue #${issue.number}: ${issue.title} (pin-target ${written})`);
+  return { number: issue.number, written };
+}
 
-  // 4. The world changes: T1 no better than the pin, T2 its fix, published now; and the scan of it.
-  const world = joined.world;
+/**
+ * An advisory staged on a package the target `t1` brings, and a later image published now with the package at its fix:
+ * what to say of it, or what the world lacks for it.
+ */
+function changeWorld(world: World, t1: string): { said: string } | RanOut {
   const index = world.digestOf(`${PIN}:${t1}`);
   const manifest = index ? world.platformManifest(index) : undefined;
   const contents = manifest && index ? world.contentsOf(manifest, index) : undefined;
-  if (!contents?.os) return noVerdict(`the world holds no contents for ${PIN}:${t1}`);
+  if (!contents?.os) return { ranOut: `the world holds no contents for ${PIN}:${t1}` };
   const brought = contents.results.some((r) => r.packages.some((p) => p.name === PACKAGE));
-  if (!brought) return noVerdict(`${PIN}:${t1} brings no ${PACKAGE} for the advisory to be on`);
+  if (!brought) return { ranOut: `${PIN}:${t1} brings no ${PACKAGE} for the advisory to be on` };
   const [family, release] = [contents.os.family, contents.os.name.split('.').slice(0, 2).join('.')];
   world.stageAdvisory({
     id: ADVISORY,
@@ -92,39 +130,49 @@ export async function runHeld(options: CaseOptions): Promise<CaseResult> {
     for (const pkg of result.packages) if (pkg.name === PACKAGE) Object.assign(pkg, { version: FIXED });
   const later = t1.replace(/^(\d+)\.(\d+)/, (_, major: string, minor: string) => `${major}.${Number(minor) + 1}`);
   world.publishImage(`${PIN}:${later}`, { contents: fixed });
-  c.say(`${ADVISORY} on ${PACKAGE} below ${FIXED}, Critical, which ${PIN}:${t1} brings; ${PIN}:${later} published`);
-  const t3 = c.now();
-  // Run by hand, so it asks the registry afresh: a push's scan takes the answers kept earlier in the day, before T2.
-  await simulation.dispatchScan(repo);
-  const s3 = await c.scanAfter(t3, 25, s2);
-  if (s3 === undefined) return noVerdict('the scan after the world changed did not finish in 25 minutes');
-  const scan3 = await c.movesOf(s3, 'scan3');
-  if (!scan3) return noVerdict(`scan ${s3} left no moves.json`);
-  c.state.scan3 = await c.scan(s3);
-  const file = JSON.parse(scan3) as Omit<HeldScan, 'id'>;
-  seen.held = { id: s3, moves: file.moves ?? [], ...(file.waiting ? { waiting: file.waiting } : {}) };
-  c.say(`scan ${s3}, after the world changed`);
-  if (heldIssue(seen).done) return finish();
+  return {
+    said: `${ADVISORY} on ${PACKAGE} below ${FIXED}, Critical, which ${PIN}:${t1} brings; ${PIN}:${later} published`,
+  };
+}
 
-  // 5. The worker's pass on that scan: ten minutes after its log names the scan, an open issue is one it left.
+/** The scan of the changed world, past the scan `past`: what it lists, and what it says waits. */
+async function scanOfChange(c: Case, past: number): Promise<(HeldScan & { id: number }) | RanOut> {
+  const since = c.now();
+  // Run by hand, so it asks the registry afresh: a push's scan takes the answers kept earlier in the day, before T2.
+  await c.simulation.dispatchScan(c.repo);
+  const id = await c.scanAfter(since, 25, past);
+  if (id === undefined) return { ranOut: 'the scan after the world changed did not finish in 25 minutes' };
+  const text = await c.movesOf(id, 'scan3');
+  if (!text) return { ranOut: `scan ${id} left no moves.json` };
+  c.state.scan3 = await c.scan(id);
+  const file = JSON.parse(text) as Omit<HeldScan, 'id'>;
+  return { id, moves: file.moves ?? [], ...(file.waiting ? { waiting: file.waiting } : {}) };
+}
+
+/**
+ * The issue once the worker, started now, has passed on a scan: closed, or as it stands ten minutes after the worker's
+ * log names the scan, or fifteen after its start.
+ */
+async function issueAfterPass(c: Case, issue: number, scan: number): Promise<NonNullable<Seen['ended']>> {
+  const { simulation, repo } = c;
   await simulation.kick();
   const kicked = c.now();
   let deadline = c.now() + 15 * MINUTE;
   let read: any;
   for (;;) {
     await simulation.run(() => false, 0);
-    read = await simulation.reader.firstPage(repo, `issues/${issue.number}`);
+    read = await simulation.reader.firstPage(repo, `issues/${issue}`);
     if (read.state === 'closed' || c.now() >= deadline) break;
-    if (deadline - c.now() > 10 * MINUTE && simulation.reader.workerLog('github', kicked).includes(String(s3)))
+    if (deadline - c.now() > 10 * MINUTE && simulation.reader.workerLog('github', kicked).includes(String(scan)))
       deadline = c.now() + 10 * MINUTE;
     await simulation.advance(Math.min(MINUTE, deadline - c.now()));
   }
-  const comments = await simulation.reader.api<any[]>(repo, `issues/${issue.number}/comments?per_page=100`);
-  seen.ended = {
+  const comments = await simulation.reader.api<any[]>(repo, `issues/${issue}/comments?per_page=100`);
+  const ended: NonNullable<Seen['ended']> = {
     state: read.state === 'closed' ? 'CLOSED' : 'OPEN',
     comments: comments.map((each) => `${each.user?.login}: ${each.body}`),
   };
   c.files['issue-after.txt'] =
-    `${seen.ended.state} ${read.state_reason ?? ''}\n${seen.ended.comments.map((each) => `${each}\n`).join('')}`;
-  return finish();
+    `${ended.state} ${read.state_reason ?? ''}\n${ended.comments.map((each) => `${each}\n`).join('')}`;
+  return ended;
 }

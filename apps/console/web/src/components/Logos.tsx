@@ -1,17 +1,11 @@
 /**
  * Logos for the packages and providers the console names, and the places the footer links to, from theSVG (MIT; the
- * marks belong to their owners). Bundled with the console and never fetched, and defined once, as symbols that each
- * use refers to. GitHub's and LinkedIn's, and the tools' (OpenTelemetry, Trivy, Anthropic), are drawn in the text
- * colour, so they follow the theme; a package's own logo keeps its colours. The tools in Martin's menu have theirs in
- * `ToolLogos.tsx`, which only he loads.
+ * marks belong to their owners). Each is defined once, as a symbol in the page, and never fetched. Those drawn in the
+ * text colour follow the theme; the others keep their own colours.
  *
- * The tool marks beside the evidence (`ToolMark`) are images rather than code: one-colour drawings in `../marks/`, used
- * as a CSS mask over the text colour, so the browser fetches each only when the page shows something its tool made.
- * Kubernetes', Argo's (Argo CD's and Argo Rollouts' alike), Prometheus' and Playwright's are theSVG's one-colour
- * versions, the last Simple Icons' (CC0); Loki's, Kyverno's (its symbol, without the name) and Sigstore's are theSVG's
- * drawings in one colour. Tempo's is selfh.st's (`selfhst:grafana-tempo` on Iconify, CC BY 4.0), in one colour.
- * GitHub's is the footer's drawing, beside a pull request GitHub holds. Claude's is Simple Icons' (CC0), beside
- * Martin's link to a Claude Code session.
+ * A tool's mark (`ToolMark`) is a one-colour drawing in `../marks/`, used as a CSS mask over the text colour, so the
+ * browser fetches each only when the page shows it. Most are theSVG's. Playwright's and Claude's are Simple Icons'
+ * (CC0), and Tempo's is selfh.st's (`selfhst:grafana-tempo` on Iconify, CC BY 4.0), in one colour.
  */
 
 type Logo = 'node' | 'otel' | 'trivy' | 'dependabot' | 'anthropic' | 'jev' | 'github' | 'linkedin';

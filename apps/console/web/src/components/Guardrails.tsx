@@ -1,22 +1,7 @@
 /**
  * Guardrails' sheet: spec 6's eleven as a checklist, whole, for everyone, opened from its summary in the bottom row
- * (`Summaries.tsx`), from Controls, or at a row by the address (`?open=`). Its kicker says how many hold; each row is
- * one line and a button, Held or Did not hold, the guardrail's number and name, and how old its last proof is, in two
- * columns from 1180 up and one below. One row opens at a time, in place under it, with `aria-expanded`: what holds it,
- * its last proof, what it refused in the last seven days, and, for the five a red-team attack proves, that attack with
- * its last run and Launch (`projection/guardrails.ts` and `projection/refusals.ts` read each from the events).
- *
- * Its refusals are the last three, a line each: when, the mechanism in `attn` mono, what was refused in a few words,
- * and its work item, which opens its sheet, or the audit log where it has none. Their own words are on the work item,
- * not here. A relayed refusal whose signature does not check out says so, and is not counted; one whose public words
- * are redacted says that the line checked it when it was recorded. Where nothing refused, the row says None; the
- * row the last rollback proves says what that rollback was, and that auto-rollback is off while it is.
- *
- * Launch opens the attack's dialog (`AttackDialog.tsx`, which arrives when it first opens). Attacks run one at a time:
- * while one is in flight its Launch reads Running and every other is dashed and disabled, saying which is running. For
- * a visitor, Launch is a label, which opens the same dialog read-only: what the attack does, and that Martin launches
- * it, with only Close. An attack not available yet has no Launch at all, for anyone: its card says so, with what it
- * tries.
+ * (`Summaries.tsx`), from Controls, or at a row by the address (docs/COMPONENTS/CONSOLE.md#what-it-draws,
+ * "Guardrails"). `projection/guardrails.ts` and `projection/refusals.ts` read each row from the events.
  */
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import type { Admin } from '../admin.ts';
@@ -102,7 +87,10 @@ const STANDING: Record<Exclude<Standing, 'counted'>, [words: string, tone: strin
   checking: ['Checking its signature.', ''],
 };
 
-/** One refusal: when, its mechanism, what was refused, and where it is. */
+/**
+ * One refusal: when, its mechanism, what was refused, and a link to where it is: its work item's sheet, or the audit
+ * log where it has none. The mechanism's own output is not drawn here.
+ */
 function Refusal({ line, now, onOpen }: { line: RefusalLine; now: number; onOpen: (item: string) => void }) {
   const said = line.standing === 'counted' ? undefined : STANDING[line.standing];
   return (

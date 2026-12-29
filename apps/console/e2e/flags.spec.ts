@@ -1,16 +1,7 @@
 /**
- * The feature flags in the console (milestone 7, task 16), against the samples, with the admin service stood in for
- * (`adminService`, and each route of the flags answered here): last-one on for everyone, and delivery-dates at Preview
- * with a canary in flight, so Share can't be taken.
- *
- * A visitor sees every flag read-only, its card in Needs you as Waiting on Martin, and whether the app holds the
- * flags. Martin opens each confirmation from a stop, a drag or a card: widening, with the passkey and Share's choice of
- * share, Preview skipped, to Checks with no passkey, narrowing, turning off with a reason, turning back on, and a stop
- * that can't be taken, which says why and only closes. The move he confirms is what the console sends. Dragging the
- * handle renders nothing until it is let go. The line under the flags says each state of the admin service's check.
- * An improvement's sheet carries the same slider and the flag's card: Martin moves the flag there as in Flags, and
- * a visitor reads both, as the sheet of any held work item heads with its card, read-only.
- * Snapshots are `visual.spec.ts`'s, and axe's look is `quality.spec.ts`'s.
+ * The feature flags in the console, against the samples, with the admin service stood in for (`adminService`, and each
+ * route of the flags answered here): last-one is on for everyone, and delivery-dates at Preview with a canary in
+ * flight, so Share can't be taken. Snapshots are `visual.spec.ts`'s, and axe's look is `quality.spec.ts`'s.
  */
 import type { Locator, Page, Request } from '@playwright/test';
 import type { RawEvent } from '@software-factory/events';

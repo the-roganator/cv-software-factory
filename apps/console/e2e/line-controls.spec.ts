@@ -1,18 +1,11 @@
 /**
- * The line's controls, end to end: Stop the line and Start the line in the header, and Controls' autonomy level,
- * switches and take, against the real admin service on a throwaway store holding the samples (at Guarded, taking the
- * next five), on one origin behind a proxy standing in for Traefik (`admin.ts`), with a virtual passkey. The app's
- * Rollout is the harness's stand-in, at the samples' release in flight, which the store records as the line would.
+ * The line's controls, end to end: Stop the line and Start the line in the header, and the controls that the Controls
+ * panel and the settings both draw, against the real admin service on a throwaway store holding the samples, on one
+ * origin behind a proxy standing in for Traefik (`admin.ts`), with a virtual passkey. The app's Rollout is the
+ * harness's stand-in, at the samples' release in flight, which the store records as the line would.
  *
- * A visitor sees every control read-only, and no Stop or Start. Martin stops the line with a reason, which aborts the
- * canary in flight, and the header says why for everyone; starting it asks for his passkey in its own dialog. Then he
- * tightens autonomy at once, loosens it with the passkey again, turns agents' new work off and on, widens and narrows
- * what the line takes, asks for the next few again once they are all taken, and a take the service refuses says why
- * under it. Nothing under Autonomy moves as the level changes, on a phone or a desktop, in Controls or in the settings,
- * which draw the same controls: a change made in one shows in the other. He sends alerts to his phone, and stops them
- * with his passkey again, and turns auto-rollback off with his passkey again, which the Canary panel's last line then
- * says, and on at once. Snapshots are `visual.spec.ts`'s, and axe's look is `quality.spec.ts`'s. Needs Postgres:
- * TEST_DATABASE_URL, or Docker.
+ * Snapshots are `visual.spec.ts`'s, and axe's look is `quality.spec.ts`'s. Needs Postgres: TEST_DATABASE_URL, or
+ * Docker.
  */
 import { randomUUID } from 'node:crypto';
 import type { Locator, Page } from '@playwright/test';

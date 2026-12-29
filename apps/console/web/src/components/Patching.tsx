@@ -1,25 +1,11 @@
 /**
- * Patching's sheet: what must move, and who moves it, whole, for everyone (the design system's README, "Patching"),
- * opened from its summary in the bottom row (`Summaries.tsx`), from Needs you's Patching card, or at a row by the
- * address (`?move=`). What waits on Martin first, grouped by what he does (Yours to approve, Held by you, Tried and
- * stopped, Yours to do by hand; a visitor's withheld rows in Waits on Martin), each group by earliest deadline; then
- * what moves by itself; then Done in the last 28 days, closed until opened. A row is Guardrails'
- * row with more columns, opening in place, one at a time: its state as a glyph and a word, what moves and where its pin
- * is, from and to, what it clears by severity, its deadline and who moves it, with its pull request's or issue's number.
- * Opened, it says why it waits or where it is, what failed and its run (never its log), the one way forward on GitHub
- * and what it does, what happens if it is left, what it clears and every pin. Above the rows, the day's scan in a line,
- * when each repository's scan judged and the pull requests were read in another, and a banner when the sense has not
- * read for a while or a scan is too old for its moves to pass; the Clears column under the headers C, H, M and L, and
- * under the rows what is open in each repository, the factory's and the app's, each of Martin's counts a link to that
- * repository's code scanning at its severity; under them, four figures for the findings no row can clear.
+ * Patching's sheet: what must move, who moves it and what Martin does about it, whole, for everyone, opened from its
+ * summary in the bottom row (`Summaries.tsx`), from Needs you's Patching card, or at a row by the address
+ * (docs/COMPONENTS/CONSOLE.md#what-it-draws, "Patching").
  *
  * It is a chunk of its own, with its stylesheet, which the console loads when the sheet first opens: neither the first
- * view nor the summary carries it. The view is the summary's, worked out once for both (`patching-view.ts`), kept while
- * what it reads is the same, so an event that changes nothing here renders nothing here. Its words are
- * `patching-words.ts`'s.
- *
- * A visitor reads all of it, read-only, with "Martin" for "you", no link into code scanning, and a lockfile's package
- * withheld, as the public view withholds it, and of one that waits on Martin, what it waits for.
+ * view nor the summary carries it. The view is the summary's, worked out once for both (`patching-view.ts`) and kept
+ * while what it reads is the same, so an event that changes nothing here renders nothing here.
  */
 import { memo, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import type { Admin } from '../admin.ts';

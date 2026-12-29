@@ -1,13 +1,9 @@
 /**
- * Patching's and Guardrails' summaries, in the bottom row: Patching's under Needs you, and Guardrails' between Flags and
- * Spend (the design system's README, "Patching" and "Guardrails", "The summary"). Each answers "do I need to look?" in
- * a few lines, then opens its panel whole in a sheet of its own (`Patching.tsx`, `Guardrails.tsx`), whose code arrives
- * only then: a press anywhere on the summary opens it, as its link does.
+ * Patching's and Guardrails' summaries, in the bottom row. Each answers "do I need to look?" in a few lines, and opens
+ * its panel whole in a sheet of its own (docs/COMPONENTS/CONSOLE.md#what-it-draws, "The summary").
  *
- * One needs Martin when a move waits on him, a deadline is within a day or past, the scan failed, the dependency sense
- * has not read for 26 hours or a scan is past its 36, or a guardrail did not hold: then it takes Needs you's `attn` rule down its left edge, and each reason is in `attn`, in words. A
- * Critical count and a guardrail not proved yet are not reasons. The same for a visitor, with "Martin" for "you"; a
- * summary holds no control, so it carries no "Read only".
+ * A summary is ruled in `attn` only when something in it needs Martin, and says each reason in `attn`. A Critical count
+ * and a guardrail not proved yet are not reasons. A summary holds no control, so it carries no "Read only".
  *
  * A chunk of its own, with its stylesheet and Patching's projection, loaded with the bottom row's and drawn with it.
  */

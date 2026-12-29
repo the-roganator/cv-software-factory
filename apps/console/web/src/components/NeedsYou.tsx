@@ -1,30 +1,11 @@
 /**
- * Needs you, the left of the bottom row: one card per hold, the line's and triage's, oldest first, so what has waited
- * longest is on top. Each says what the hold is, shows the one piece of evidence that explains it, and lists each
- * answer it takes beside what that answer does, from the line's own table. The buttons are all outlined: the console
- * does not suggest an answer. A merge or a deploy, which Martin ends on GitHub, heads its answers with the way there:
- * "Merge", "Deploy" or "Review" and GitHub's mark, a button as wide as the others and bolder, since it is the way
- * forward and the answers are the ways back, with what it does beside it. Under the cards, Martin's answers today.
+ * Needs you, the left of the bottom row: a card for each hold, flag and paused canary that waits on Martin, and one for
+ * all of Patching's, oldest first, and under them his answers today (docs/COMPONENTS/CONSOLE.md#what-it-draws, "Needs
+ * you"). A visitor reads the same cards as Waiting on Martin, each answer a label. A work item's sheet heads with the
+ * same cards for it (`WaitsOnMartin`), so answering there is answering here.
  *
- * For Martin, each answer is a write to the admin service, naming the hold the card showed, so the service answers
- * that hold or none. Approving a guardrail's hold asks for his passkey again (the key shows while it is not fresh);
- * the service decides, from the stored hold. An answered card moves to Answered today as its event arrives: there is
- * no toast. A visitor sees the same cards, titled Waiting on Martin and speaking of him rather than to him, each answer a
- * label beside what it does.
- *
- * A canary paused for Martin (auto-rollback off, judged bad) has a card among them (`CanaryCard`), one for the release,
- * whatever work items it carries: the analysis's words, what it judged bad, and the Canary panel's own controls,
- * Promote fully with the key and Abort, which counts as a rollback.
- *
- * A flag waiting for Martin to widen it has a card among them (`FlagCard`): Widen to the next stage, dashed with its
- * reason when it can't be taken now, and Turn off, each opening the slider's confirmation (`Flags.tsx`).
- *
- * Patching has one card among them at most (`PatchingCard`), while anything of the dependency sense's day waits on
- * Martin or the day is stale: how many patches wait, counted by what he does, the first deadline among them, and a
- * foot that opens Patching's sheet, where each is answered on GitHub or the cluster. A move is not a work item.
- *
- * A work item's sheet heads with the same cards for it (`WaitsOnMartin`), drawn by the same components, so answering
- * there is answering here; only the title, which the sheet has already, and "Open the work item" are left off.
+ * A hold's answers are outlined alike: the console does not suggest one. Only the way to a merge or a deploy on GitHub
+ * stands out, as it is the way forward and the answers are the ways back.
  */
 import { type HoldAnswer, MARTIN_ANSWER_CHARS } from '@software-factory/events';
 import { Fragment, type ReactNode, Suspense, useEffect, useId, useRef, useState } from 'react';
@@ -389,7 +370,8 @@ function Kick({ need, martin }: { need: Need; martin: boolean }) {
 /**
  * Martin's card: his answers, the words field of the one he opens, and what the service said if it refused. One field
  * is open at a time, and what he has written stays as he moves it from one answer to the other. On a work item a
- * visitor's report opened, answering in words shares them, with the passkey again, and the field says so.
+ * visitor's report opened, answering in words shares them, with the passkey again, and the field says so. Each answer
+ * names the hold the card showed, so the service answers that hold or none.
  */
 function MartinsCard({ need, token, onOpen }: { need: Need; token: string } & Placed) {
   const id = useId();
@@ -861,10 +843,10 @@ export function NeedsYou({ needs, flags, admin, app, now, onOpen, onPatching, on
 }
 
 /**
- * What waits on Martin for one work item, at the head of its sheet: its hold's card and its flag's, the same cards as
- * in Needs you, untitled, since the sheet's title is the work item's. A visitor reads them as Waiting on Martin. A
- * deploy moving by itself, which Needs you leaves out, has its card here alone, headed for what it is: nothing waits on
- * him, and Reject is still his.
+ * What waits on Martin for one work item, at the head of its sheet: its hold's card, its canary's and its flag's, the
+ * same cards as in Needs you, untitled, since the sheet's title is the work item's. A visitor reads them as Waiting on
+ * Martin. A deploy moving by itself, which Needs you leaves out, has its card here alone, headed for what it is:
+ * nothing waits on him, and Reject is still his.
  */
 export function WaitsOnMartin({
   hold,

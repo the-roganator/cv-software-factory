@@ -1,7 +1,8 @@
 /*
  * The canary bird out of its cage (components/Bird.tsx): the Release station's own drawing, with legs, a wing for
- * flight, tufts for when it is ruffled and a pose lying on its back. It moves only by Web Animations; script places it
- * at the ends of a flight, a walk or a pause.
+ * flight, tufts for when it is ruffled and a pose lying on its back. Its wing, the bob of its walk and a turn on the
+ * panel move by the rules here, and the rest by Web Animations; script places it at the ends of a flight, a walk or a
+ * pause.
  */
 
 /* A layer of no height before the line: the bird, its notes and its feathers are placed from its top left. */

@@ -1,15 +1,11 @@
 /**
  * The feature flags, as everyone sees them: each flag an improvement ships behind, the stage Martin set it at, and what
- * each stop of its slider would take now, judged by the rules the admin service refuses a move by
- * (`policy/flag-moves.ts`), so the console says why a stop can't be taken in the service's own words.
+ * each stop of its slider would take now (docs/COMPONENTS/CONSOLE.md#what-it-draws, "Flags"). The stops are judged by
+ * the rules the admin service refuses a move by (`policy/flag-moves.ts`), so the console says why one can't be taken in
+ * the service's own words.
  *
- * A flag's stage is read from Martin's `flag.staged` events, as the admin service records each move, Verify's
- * `flag.compared` at Share and its `flag.checked` at Checks and Preview; which flag is whose, from the latest spec of
- * each improvement. The service judges a move from the stage `flags` holds, and refuses one that the events have run
- * behind: the console only draws.
- *
- * A flag shows once its release is out, or once Martin has staged it. Waiting for Martin to widen, it is a card in
- * Needs you, but while Verify is still checking it at Checks or Preview, or comparing its two sides at Share.
+ * The console only draws: the service judges each move again, from the stage `flags` holds, which the events may be
+ * behind.
  */
 import { inBothSchemes, type PayloadOf, type PublicEvent, type Screenshot } from '@software-factory/events';
 import {

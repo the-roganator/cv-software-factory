@@ -1,19 +1,12 @@
 /**
- * Patching, as a pure function of the events: the dependency sense's last `patching.read`, which only its role may
- * append (`PATCHING_ONLY_TYPES`), and Martin's command line's as a sample, and the days it read in the 28 before it. One
- * row for each move, each pin that waits and each row the sense made of what the cluster runs:
- * what waits on Martin, grouped by what he does, each group by earliest deadline; then what moves by itself, by earliest
- * deadline; then what was done in the last 28 days, newest first. The day's scan in a line, and when each repository's
- * scan judged and the pull requests were read in another; every open finding and what the moves clear, by severity;
- * and four figures for the findings no row can clear.
+ * Patching's summary and sheet, as a pure function of the events: the dependency sense's last day, and the days before
+ * it (docs/COMPONENTS/CONSOLE.md#what-it-draws, "Patching"). Where a row stands is `patch-needs.ts`'s, which Needs
+ * you's card counts by too.
  *
- * It says only what the events say. Where a row stands is `patch-needs.ts`'s, which Needs you's card counts by too: its
- * pull request's or issue's state, as the GitHub worker read it, or its lane while nothing carries it. Done is worked
- * out from the days the console already has: the pull requests the last day says settled, and the moves an earlier day
- * listed that the last one does not, with nothing settled that carried them. No event of its own.
+ * It says only what the events say. Done has no event of its own: `doneOf` works it out from the sense's days, which
+ * the console already holds.
  *
- * Patching's summary and its sheet read it, in chunks the first view does not carry: plain TypeScript, which Node
- * tests directly.
+ * It is in the summary's and the sheet's chunks, never the first view's. Plain TypeScript, so Node tests it directly.
  */
 import type { MoveLane, PayloadOf, PublicEvent, ScanFailure } from '@software-factory/events';
 import { REPOSITORIES } from '../repositories.ts';

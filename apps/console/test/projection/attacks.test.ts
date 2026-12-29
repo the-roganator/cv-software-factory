@@ -14,10 +14,7 @@ import { ATTACKS, ATTACKS_END, work } from './support.ts';
 
 const START = Date.parse('2026-10-03T09:00:00Z');
 
-/**
- * Every attack available, as the harness and the GitHub worker's door now make them; `() => false` below reads one
- * (`policy/attacks.ts`), and an attack's run is read the same way then.
- */
+/** Every attack available, as policy has them now (`policy/attacks.ts`); `() => false` below holds every one back. */
 const ALL = () => true;
 const MINUTE = 60_000;
 

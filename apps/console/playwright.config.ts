@@ -1,8 +1,7 @@
 /**
- * The console's browser tests, against the production build, fed from the samples' event log with no Postgres
- * behind it, from the red-team attacks' test data by a third (no attack can be launched yet, so the samples hold none),
- * and from the milestone 4 test data by a second server (the live test and the sign-in test, which need a
- * store, start their own). Snapshots are taken in the pinned Playwright
+ * The console's browser tests, against the production build, fed from the samples' event log with no Postgres behind
+ * it, from the milestone 4 test data by a second server, and from the red-team attacks' test data by a third, as the
+ * samples hold no attack. The tests that need a store start their own. Snapshots are taken in the pinned Playwright
  * image, so they match from one machine to the next: `make e2e` runs them there.
  */
 import { defineConfig, devices } from '@playwright/test';

@@ -313,7 +313,7 @@ const fixed = (rating: Rating, over: Partial<Asked> = {}): FixPick => {
 };
 const NO_PAIR = 'no two packages give a fix that has waited and one that has not';
 
-describe('a fix staged on a real young release', () => {
+describe('a fix staged on a young release', () => {
   it('stages a High on two packages: a fix that has waited seven days, and one under seven for the run', () => {
     const { pick, passed } = fixOf(ANSWERS, fixAsked('high'));
     expect(pick).toEqual({

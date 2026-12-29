@@ -22,6 +22,7 @@ const POSTGRES = 'deploy/base/postgres/statefulset.yaml';
 
 const CHECK = '.github/workflows/check.yml';
 const CONSOLE = 'apps/console';
+const VITEST = 'vitest.config.ts';
 
 const tracked = new Set(execFileSync('git', ['ls-files'], { encoding: 'utf-8' }).split('\n').filter(Boolean));
 /** A file's text, its CRLF line endings read as LF. */
@@ -71,6 +72,8 @@ function references(file: string, text: string) {
       : [/\b(?:from|import)\s*\(?\s*['"`]([^'"`]+)['"`]/g];
   const found = patterns.flatMap((pattern) => [...text.matchAll(pattern)].map(([, specifier = '']) => specifier));
   if (!CODE.test(file)) return found;
+  // vitest's config names every project's set-up, and only the browser project's runs with these tests: `entries` has it.
+  if (file === VITEST) return found;
   // A script it starts (a server, a worker), named as a file: from where it is, or from its package's folder, which is
   // where a test starts one.
   const scripts = [...text.matchAll(/['"`]((?:\.{0,2}\/)?[\w./-]+\.(?:ts|tsx|mts|js|mjs))['"`]/g)].map(
@@ -129,7 +132,7 @@ function deployPaths(text: string, yaml = false) {
 
 /** Where check.yml's browser tests start. */
 function entries() {
-  const config = read('vitest.config.ts');
+  const config = read(VITEST);
   const browser = config.match(/name: 'browser',[\s\S]*?include: \[([^\]]*)\]/)?.[1] ?? '';
   const globs = [...browser.matchAll(/'([^']+)'/g)].map(([, glob = '']) => glob);
   const playwright = read(`${CONSOLE}/playwright.config.ts`);
@@ -143,7 +146,7 @@ function entries() {
   const root = read(`${CONSOLE}/vite.config.ts`).match(/root: '([^']+)'/)?.[1] ?? '';
   return {
     vitest: [
-      'vitest.config.ts',
+      VITEST,
       ...[...tracked].filter((file) => globs.some((glob) => matchesGlob(file, glob))),
       ...setup(config.match(/name: 'browser',[\s\S]*?\n {6}\},/)?.[0] ?? '', '.'),
     ],

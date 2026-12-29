@@ -1,22 +1,13 @@
 /**
- * A runner's Kubernetes objects, in the `runners` namespace: a volume per work item, and two Jobs per step.
+ * A runner's Kubernetes objects, in the `runners` namespace (docs/COMPONENTS/AGENT-RUNNERS.md#the-jobs): a volume for
+ * each work item, and for each step a prepare Job, an agent Job and the Secret that holds its job token. After a
+ * coder's step that changed a manifest, there is a lockfile Job too.
  *
- * - The volume lives as long as the work item's work, so the checkout, its dependencies and the agent's session are there
- *   for the next step: the coder resumes its own session after review.
- * - The prepare Job checks out the commit and installs it. Its pod may reach GitHub and the npm registry, so it keeps
- *   its home, its settings and pnpm's store in an empty folder of its own, and runs nothing the agent could have left
- *   on the volume (apps/runner/src/prepare.ts).
- * - The agent Job runs the agent. Its pod reaches the gateway and the line's handback, and nothing else, and has no
- *   DNS; it holds its job token, which is not a credential anywhere else. The token is in a Secret of the step's own,
- *   which the pod reads by `secretKeyRef`, so the Job's spec, and its pod's, name the Secret and never hold the token:
- *   whatever may list pods in `runners` reads no live token (`agentSecret`).
- * - After a coder's step that changed a manifest, a lockfile Job, a prepare pod by its label and its fence, writes
- *   the lockfile for it with pnpm, and prints it for the line (`runner lockfile`). It holds no token either, and has no
- *   part of the work item's volume, which the agent, handed back but perhaps not ended, may still write to.
- * - The volume goes when the work item merges, or is over unmerged (`Runners.finish`).
+ * The volume takes the checkout from the prepare pod to the agent's, and keeps the agent's session from one step to the
+ * next, so the coder resumes its own after review.
  *
- * Both run the `factory-runner` image under the restricted Pod Security Standard, with no service account token and
- * a read-only root file system, and each pod has a deadline.
+ * Every pod runs the `factory-runner` image under the restricted Pod Security Standard, with no service account token,
+ * a read-only root file system and a deadline.
  */
 import { RED_TEAM_LABEL } from '../../../../policy/attacks.ts';
 import type { Step } from '../../../runner/src/step.ts';
@@ -232,7 +223,7 @@ function job(
 export const prepareJob = (names: JobNames, step: Step, settings: JobSettings) =>
   job(names, 'prepare', settings, { RUNNER_STEP: JSON.stringify(step) });
 
-/** The pin step after a coder's step that changed a manifest: its patch is in the step it is given. */
+/** The lockfile step after a coder's step that changed a manifest: the coder's patch is in the step it is given. */
 export const lockfileJob = (names: JobNames, step: Step, settings: JobSettings) =>
   job(names, 'lockfile', settings, { RUNNER_STEP: JSON.stringify(step) });
 

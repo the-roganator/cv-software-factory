@@ -1,36 +1,14 @@
 /**
  * Agents' calls: the gateway's Messages API, `POST /v1/messages` in Anthropic's own shape, streaming included, for
- * runners. A runner's Agent SDK points `ANTHROPIC_BASE_URL` here, with its job token where an API key would go.
+ * runners (docs/COMPONENTS/LLM-GATEWAY.md#agents). A runner's Agent SDK points `ANTHROPIC_BASE_URL` here, with its job
+ * token where an API key would go.
  *
- * For each call the gateway:
+ * A call writes one audit row in `model_calls`, answered or not, unless the gateway refuses it before taking its
+ * request (for its token, its agent, a stopped line, a beta or its body) or fails itself, or a reply that is not a
+ * stream, an error's included, breaks off as it is read.
  *
- * 1. Takes the job token (`x-api-key`, or `Authorization: Bearer`) and finds the job it was made for, while the job
- *    has not ended: that names the work item and the agent. It refuses every call while the line is stopped. Only
- *    then does it read the body. The store notifies every append on its `events` channel, and the gateway, listening
- *    there, reads the line's state again before it answers the next call, so a stop is refused from the first call
- *    after it is heard. Otherwise it keeps the state it read for a few seconds (`LINE_FRESH_MS`), which is how long a
- *    stop goes unseen when a notification is lost: while the listening connection is down, until the client listens
- *    again, which it keeps trying to; or, when it could not listen as it started, which it logs, until it has.
- * 2. Takes only what it knows: the request's fields, its betas and its tools are allow-listed (`REQUEST`, `BETAS`).
- *    A server tool, such as web search, would let a fenced agent reach the web through the gateway and would cost
- *    what the caps do not count, so only the runner's own tools are allowed.
- * 3. Sends the call where the settings in force say (Martin's, within `policy/models.ts`; `settings.ts`): the provider,
- *    the pinned model and, for Claude, the effort, whatever the runner asked for. A job runs under the settings in force
- *    when its token was issued, read at its first call and kept for it, so a change applies from an agent's next step,
- *    never part-way through one. `ALL_LOCAL` sends every agent to the profile's local model, whatever the settings say.
- *    The local model is sent no effort: LM Studio's own setting decides it.
- * 4. Answers from a cassette, keyed as `agent-cassettes.ts` says, when its mode replays; otherwise checks the spend
- *    caps, asks the provider, relays the answer as it arrives, and records a cassette.
- * 5. Writes one audit row in `model_calls` for every call, answered or not, with its tokens, cache use and cost. A
- *    stream that breaks off is audited at what it had cost by then: the provider bills what it generated. The same
- *    figures go on the call's `model call` span, a child of the step's span the job token keeps (`spans.ts`).
- * 6. Records each refusal of a guardrail on the job's work item (`refusals.ts`): an agent that calls no model, the
- *    line stopped, a provider capped for its credit or its workspace's limit, a spend cap reached.
- *
- * Prompt caching passes through untouched: the runner's `cache_control` markers reach the provider as sent.
- *
- * Errors keep Anthropic's shape (`{ type: "error", error: { type, message } }`), so the Agent SDK reads them as it
- * would Anthropic's: it retries a 429 after `retry-after`, and gives up on a 4xx.
+ * Errors keep Anthropic's shape (`apiError`), so the Agent SDK reads them as it would Anthropic's: it tries a 429 again
+ * after `retry-after`, and gives up on a 400 or a 403.
  */
 
 import { context, propagation, ROOT_CONTEXT, type Span, SpanStatusCode, trace } from '@opentelemetry/api';
@@ -88,7 +66,10 @@ export const BETAS = new Set([
   'thinking-display-updates-2026-08-18',
 ]);
 
-/** A tool the runner runs itself. A server tool has a `type` (`web_search_…`, `code_execution_…`), and is refused. */
+/**
+ * A tool the runner runs itself. A server tool has a `type` (`web_search_…`, `code_execution_…`), and is refused: a
+ * fenced agent would reach the web through one, and it would cost what the caps do not count.
+ */
 const clientTool = z.looseObject({
   name: z.string().min(1).max(128),
   input_schema: z.record(z.string(), z.unknown()),
@@ -121,7 +102,10 @@ export interface AgentCallsOptions {
   spend: Spend;
   caps: ProviderCaps;
   cassettes: AgentCassettes;
-  /** What was asked for. A provider the gateway has no way to reach is replayed only. */
+  /**
+   * What was asked for. A call to a provider the gateway has no way to reach is replayed where the mode replays, and
+   * refused where it does not.
+   */
   mode: Mode;
   profile: Profile;
   /** Every agent to the profile's local model, whatever the settings say. */

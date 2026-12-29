@@ -1,16 +1,13 @@
 /**
- * Counting spend against the caps in force (Martin's settings within `policy/spend.ts`, or its defaults), from the
- * `model_calls` table, so it survives a restart. The caps are read again at each check, so one Martin changes applies
- * from the next call.
+ * Counting spend against the caps in force (docs/COMPONENTS/LLM-GATEWAY.md#spend), from the `model_calls` table, so it
+ * survives a restart.
  *
- * A window is a UTC day or a UTC calendar month. Before a provider call, `check` refuses when the day's, the
- * month's or the work item's spend has reached its cap. The check and the call are not one step, so calls already
- * in flight when a cap is reached finish and may take the total a little past it.
+ * A window is a UTC day or a UTC calendar month. Before a provider call, `check` refuses when the day's, the month's or
+ * the work item's spend has reached its cap. The check and the call are not one step, so calls already in flight when a
+ * cap is reached finish and may take the total a little past it.
  *
- * The line hears of a day or month cap too: `spend.capped` is appended once when one is reached, and
- * `spend.cleared` when it no longer is (the window moved on, or the cap was raised). Which caps are marked is
- * read from the store at start, so a restart neither repeats nor forgets. A work item's cap writes no line event:
- * the caller deals with it.
+ * The line hears of a day's or month's cap as `spend.capped` and `spend.cleared` (`reconcile`). A work item's cap
+ * appends neither: the caller deals with it.
  */
 import type { NewEvent } from '@software-factory/events';
 import type { EventWriter } from '@software-factory/store';

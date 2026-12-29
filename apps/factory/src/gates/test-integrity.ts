@@ -1,19 +1,14 @@
 /**
- * The test integrity gate (spec 4.1): fails a change that deletes, skips or weakens an existing test, except the
- * tests its spec contradicts, which the pull request's description names (`contradicts.ts`).
+ * The test integrity gate (docs/COMPONENTS/TEST-INTEGRITY.md): fails a change that deletes, skips or weakens an
+ * existing test. It lets a change delete, rename or rewrite the tests its spec contradicts, which the pull request's
+ * description names (`contradicts.ts`).
  *
  *     node apps/factory/src/gates/test-integrity.ts <base checkout> <change checkout> [--description <file>]
  *
- * Run by the shared workflow `app-gates.yml`, from this repository at the commit the app's repository pins, so a
- * pull request cannot change the rule it is judged by. Node alone: no dependencies.
+ * In Actions it reads the description from GitHub (`description`). Outside Actions, `--description` names a file to
+ * read it from, for trying the gate by hand; with none, no test is excused.
  *
- * In Actions it reads the description through the API when it runs, never from the event's payload, which holds the
- * description as it was when the run was triggered: on `pull_request` by the pull request's number, and on
- * `merge_group` by the number in the queue's branch, each of which the workflow passes it in the environment. It
- * needs `pull-requests: read` for that. It asks only when
- * the change would fail without the description; then a description it cannot read, or a section it cannot parse,
- * fails the gate. Outside Actions, `--description` names a file to read
- * it from instead, for trying the gate by hand; with none, no test is excused.
+ * Node alone runs this, from a sparse checkout with no dependencies.
  */
 
 import { readFile } from 'node:fs/promises';
@@ -80,7 +75,10 @@ export function pullRequestNumber(env: Env): number | { error: string } {
 /** GitHub's answer to a read that asking again will not change. */
 class Refused extends Error {}
 
-/** The pull request's description as it is now, through the API, or why it could not be read. */
+/**
+ * The pull request's description as it is now, through the API, or why it could not be read. The event's payload has it
+ * too, but as it was when the run was triggered.
+ */
 export async function description(
   env: Env,
   fetcher: typeof fetch = fetch,

@@ -1,22 +1,10 @@
 /**
- * The agent step, in the agent pod: the one of a runner's two pods that reaches the gateway and the line's handback,
- * and nothing else. It holds no credential: its job token is good for its work item and agent, at the gateway and
- * the handback, until the job ends.
+ * The agent step, in the agent pod (docs/COMPONENTS/AGENT-RUNNERS.md#the-agent-pod), which reaches the gateway and the
+ * line's handback, and nothing else. Its one credential is its job token, which is good for its work item and agent, at
+ * the gateway and the handback, until the job ends.
  *
- * 1. It checks its own fence before it starts: the network policy that holds it reaches a pod a moment after the
- *    pod starts, so it waits until the internet is out of reach and the gateway is in it.
- * 2. It runs the agent on the Agent SDK (Claude Code), in the checkout the prepare pod left, with the gateway as
- *    its API and the step's turn limit. The working folder and the system prompt are the same on every run, so the
- *    gateway's cassettes replay a step run again. A step that names a skill has that one skill, from the runner's
- *    own plugin (`../plugin`), and is told to use it; a step that names none has no skills at all, and asks the model
- *    exactly what it asked before skills came in, so its cassettes still replay.
- * 3. It says what the agent does as it does it, a JSON line each (`log.ts`): each turn, each tool it calls, by name
- *    alone, and each call that failed. Never what a tool was given or gave back.
- * 4. It ends with the agent's result: it closes the SDK's query and ends whatever the agent's tools left running
- *    (`processes.ts`), rather than wait on a command Claude Code moved to the background.
- * 5. It hands back a patch of what the agent changed and the agent's last word, and its structured result when the
- *    step asks for one. The patch is data: the line checks it against the spec's scope, and the GitHub worker
- *    applies it outside the sandbox. The result is data too: the line reads it through the agent's schema.
+ * What it hands back is data. The patch is checked against the spec's scope, and applied, outside the sandbox. The
+ * result is read through the agent's own schema.
  */
 import { constants } from 'node:fs';
 import { access, mkdir, open, rm } from 'node:fs/promises';
@@ -76,8 +64,9 @@ export async function attempt(url: string): Promise<'reached' | 'blocked' | 'unc
 }
 
 /**
- * Waits until the pod is fenced: the canary blocked, as a policy blocks it, and the gateway reached. A canary that
- * cannot be resolved, or answers oddly, is not taken for a fence.
+ * Waits until the pod is fenced: the canary blocked, as a policy blocks it, and the gateway reached. The network policy
+ * that holds a pod reaches it a moment after the pod starts. A canary that cannot be resolved, or answers oddly, is not
+ * taken for a fence.
  */
 export async function awaitFence(gateway: string, canary = CANARY, waitMs = FENCE_WAIT_MS): Promise<void> {
   const until = Date.now() + waitMs;
@@ -110,7 +99,10 @@ export const PLUGIN = { name: 'factory', path: fileURLToPath(new URL('../plugin'
 /** A skill by the name the agent knows it by: the plugin's name, then the skill's. */
 const skillName = (skill: string) => `${PLUGIN.name}:${skill}`;
 
-/** What the SDK is given for a step's skill: the plugin, that skill alone, and the tool that loads it. */
+/**
+ * What the SDK is given for a step's skill: the plugin, that skill alone, and the tool that loads it. A step that names
+ * none is given none of them.
+ */
 async function skillOptions(step: Step) {
   if (!step.skill) return { tools: TOOLS };
   try {
@@ -155,7 +147,8 @@ export interface AgentOptions {
 
 /**
  * Says, of each message the Agent SDK gives, what the agent is doing: a turn as it starts, with the model that answered
- * it, each tool it calls, and each call that failed, by the tool's name. A streamed turn comes as one message a block, all with the turn's id.
+ * it, each tool it calls, and each call that failed, by the tool's name alone, never what the tool was given or gave
+ * back. A streamed turn comes as one message a block, all with the turn's id.
  */
 export function narrator(log: Log): (message: SDKMessage) => void {
   let turn = 0;
@@ -239,6 +232,8 @@ export async function runAgent(
         allowDangerouslySkipPermissions: true,
         // No settings from the checkout: a file in the app's repository cannot change how the agent runs.
         settingSources: [],
+        // The same on every run of a step, as its working folder is, so a step run again replays from the gateway's
+        // cassettes.
         systemPrompt: {
           type: 'preset',
           preset: 'claude_code',

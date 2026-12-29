@@ -1,23 +1,12 @@
 /**
- * The tests a change's spec contradicts, as a section of its pull request's description: the one way test integrity
- * learns which existing tests a change may delete, rename or rewrite. The line writes the section with `render`, and
- * the gate reads it with `parse`, so what one writes is what the other reads. A person can type it too:
+ * The tests a change's spec contradicts, as a section of its pull request's description, which is the one way test
+ * integrity learns which existing tests a change may delete, rename or rewrite
+ * (docs/COMPONENTS/TEST-INTEGRITY.md#tests-the-spec-contradicts has an example). The GitHub worker writes the section
+ * with `render` and the gate reads it with `parse`, so what one writes the other can read. A person can type it too.
  *
- *     ## Tests the spec contradicts
+ * Anything between the markers that `parse` cannot read is an error, which fails the gate rather than have it guess.
  *
- *     The spec's criteria contradict these existing tests, so this change may delete, rename or rewrite them, and no other.
- *     Test integrity names each one in its summary.
- *
- *     <!-- factory:contradicts -->
- *     - `test/app.test.ts`: files > keeps nothing of the other files
- *     <!-- /factory:contradicts -->
- *
- * Only what lies between the markers is read. Each line there is a test file's path in backticks, `: `, then the
- * test's full name, its `describe` names and its own joined with " > ", as `tests.ts` names it. A name that holds a
- * scoped package's (`@grpc/proto-loader`), which GitHub would read as a team's mention, is written whole as inline
- * code, where it is only text, and read back as the name inside. A line in any other
- * form, more than one pair of markers, or more than `MOST_CONTRADICTED` tests is malformed, and the gate fails on it
- * rather than guess. Node alone: the gates run from a sparse checkout, and the line imports this.
+ * Node alone: the gates run from a sparse checkout, and the line and the GitHub worker import this.
  */
 
 /** A test the spec contradicts, by its file and its full name. */
@@ -69,8 +58,9 @@ function codeOf(written: string): string | undefined {
 }
 
 /**
- * A test's name as the section writes it: as it is, or whole as inline code when it names a scoped package, and when
- * it is itself one span of code, which would otherwise be read back as the name inside.
+ * A test's name as the section writes it: as it is, or whole as inline code when it names a scoped package, which
+ * GitHub would read as a team's mention, and when it is itself one span of code, which would otherwise be read back as
+ * the name inside.
  */
 const written = (test: string) => (test.search(SCOPED) >= 0 || codeOf(test) !== undefined ? coded(test) : test);
 

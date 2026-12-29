@@ -1,6 +1,6 @@
 /**
- * The test files in a checkout, and the files a pull request changed. Node alone, so the gates run from a sparse
- * checkout of this repository.
+ * The test files in a checkout, and the files in its test folders that they may import. Node alone, so the gates run
+ * from a sparse checkout of this repository.
  */
 import { glob, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';

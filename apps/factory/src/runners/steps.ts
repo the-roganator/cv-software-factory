@@ -1,29 +1,13 @@
 /**
- * Running one step of one work item in a runner, and taking its handback.
+ * Running one step of one work item in a runner, and taking its handback (docs/COMPONENTS/AGENT-RUNNERS.md).
  *
  *     token → volume → prepare Job → agent Job → handback → lockfile Job → token ended
  *
- * (or a Job failing, or its deadline). After a coder's patch that changes a `package.json`, a lockfile Job writes the
- * lockfile for it on a fresh checkout and prints it, and the line reads it from its log. It holds no job token. Its
- * patch goes beside the agent's in the outcome, for the GitHub worker to apply on it (`PatchCommit`), and is never
- * part of it.
+ * The lockfile Job runs only after a patch that changes a manifest (`#lockfile`). However a step ends, its token is
+ * ended, so the gateway and the handback refuse it from then on, and its Jobs and their pods are deleted.
  *
- * The job token is made before the agent pod starts and ended when the step is over, however it ends, so the gateway
- * and the handback refuse it from then on. The agent pod reads it from a Secret the line makes for the step just before
- * the agent Job, and deletes with its Jobs: the line may make and delete Secrets in `runners`, and read none. The token
- * keeps the step's span, the one active as `run` is called, so the gateway's spans for the job's calls join the work
- * item's trace (`spans.ts`). The Jobs are deleted afterwards, and their pods with them, so first each pod's log is read
- * and kept with the step (`logs.ts`). The volume stays for the next step, until the work item merges or is over
- * (`finish`).
- *
- * The handback (`POST /v1/handback`) takes a job's result with its token, checked with Zod at the door, and hands it
- * to the step waiting for it. A job hands back once.
- *
- * Each attempt at a step has a job of its own, named by the agent, the round and the step's number within the work
- * item: a job's name, and so its token, is used once, and a retry never finds the Jobs of the attempt before it.
- * `cancel` deletes the Jobs of every step in hand, for the line stopping, as aborting a step's own `signal` deletes its
- * Jobs; each of those steps ends `stopped`, and nothing it did counts. A step whose signal has aborted before it
- * starts never starts.
+ * The line numbers each attempt at a step within its work item (`Queue.startStep`), and the number ends the job's name
+ * (`jobName`). So the name, and its token, is used once, and a retry never finds the Jobs of the attempt before it.
  */
 import { lookup } from 'node:dns/promises';
 import type { IncomingMessage, RequestListener } from 'node:http';
@@ -96,10 +80,13 @@ export type StepOutcome =
       kind: 'handed-back';
       job: string;
       handback: Handback;
-      /** The lockfile the pin step wrote after the agent's patch changed a manifest, which goes on that patch. */
+      /**
+       * The lockfile's change, as a patch, after an agent's patch that changed a manifest. It is never part of the
+       * agent's: the GitHub worker applies it on that patch.
+       */
       lockfile?: string;
     }
-  /** The prepare or agent pod failed, or ran out of time, without handing anything back. */
+  /** The step could not be finished, for the reason given: one of its pods failed or ran out of time, say. */
   | { kind: 'failed'; job: string; reason: string }
   /** The line stopped while the step ran: its Jobs were deleted, and nothing it did counts. */
   | { kind: 'stopped'; job: string };
@@ -308,8 +295,8 @@ export class Runners {
   }
 
   /**
-   * The lockfile for a patch that changes a manifest, written by the pin step in a Job of its own: its patch, empty
-   * when the lockfile needs no change, or the step's failure. None for a patch that changes no manifest, or one that
+   * The lockfile for a patch that changes a manifest, written in a Job of its own: its patch, empty when the lockfile
+   * needs no change, or the step's failure. None for a patch that changes no manifest, or one that
    * also changes a lockfile or pnpm's settings, which the scope fence refuses whole.
    */
   async #lockfile(

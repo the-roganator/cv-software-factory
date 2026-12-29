@@ -1,17 +1,13 @@
 /**
- * The tests-first gate: did the change's tests fail before its fix? Its new and changed tests are run against the
- * base's source. A fix whose tests all pass there proves nothing it claims to fix. This check is not required: the line
- * records it and the console shows it, and holds nothing on it yet (docs/COMPONENTS/ORCHESTRATOR.md). A change that
- * adds or changes no test, a move of pins among them, has nothing to run, and the workflow skips the check (`tests
- * changed`).
+ * The tests-first gate (docs/COMPONENTS/TEST-INTEGRITY.md#tests-first): did the change's tests fail before its fix? A
+ * fix whose tests all pass on the base's source proves nothing it claims to fix.
  *
  *     node apps/factory/src/gates/tests-first.ts prepare <base> <change> <manifest.json>
  *     node apps/factory/src/gates/tests-first.ts report <manifest.json> <vitest results.json>
  *
- * `prepare` copies the change's new and changed test files, and what changed beside them in test folders, into the
- * base's checkout, writes which tests to look for to the manifest, and prints the test files to run. The workflow
- * then runs Vitest there with its JSON reporter, and `report` says which of those tests failed on the base. It exits
- * 0 when at least one did, and 1 when none did or there were none.
+ * `prepare` copies the test files, and every other file in a test folder, that the change added or changed into the
+ * base's checkout, writes which tests to look for to the manifest, and prints the test files to run. The workflow runs
+ * Vitest there, and `report` says which of those tests failed: it exits 0 when at least one did, and 1 otherwise.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';

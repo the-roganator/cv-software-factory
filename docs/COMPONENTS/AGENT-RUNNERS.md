@@ -75,7 +75,7 @@ The coder reaches no registry, by design, so it never writes a lockfile. After a
 
 The line (`factory line serve`):
 
-- starts the Jobs with a service account that may create Jobs and volumes in `runners`, create and delete the Secrets that hold the steps' tokens but read none, list their pods and read their logs, and nothing else;
+- starts the Jobs with a service account that in `runners` may create, read and delete Jobs and volumes, create and delete the Secrets that hold the steps' tokens but read none, list pods and read their logs, and nothing else (`deploy/base/runners/line-access.yaml`);
 - keeps each pod's log with the step, however it ended, before it deletes the step's Jobs, since their pods go with them (below);
 - takes handbacks at `POST /v1/handback`, checked with Zod, each token once;
 - fences each patch to the spec's scope (`runners/scope.ts`), and never lets one change `.github/`, `deploy/`, a lockfile, pnpm's settings (`.npmrc`, `pnpm-workspace.yaml`, a pnpmfile, `patches/`) or a path the app's CODEOWNERS gives a person at the step's commit, which the line reads through the GitHub worker. The coder's prompt says so: it changes a dependency's range in `package.json` alone, and [the lockfile step](#the-lockfile-step) writes the lockfile after it. It tests each path against each entry by stepping it through the entry's automaton (`pattern` in the events package), in at most the path's length times the entry's, however many `*` the planner wrote, so no scope can stall the fence or the console that marks a spec's paths the same way.

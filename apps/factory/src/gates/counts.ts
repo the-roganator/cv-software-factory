@@ -1,15 +1,12 @@
 /**
  * What a scan gate counted, before and after the change, by severity: the notice the lockfile scan and the image scan
- * each write on their check run, and the only place the line takes the counts it records on `gate.finished` from
- * (`../line/gates.ts`), never a number a pull request or an agent states of itself.
- *
- * The notice is counts alone, never a package or an advisory, so it says nothing on a public run that code scanning
- * does not already. It is written and parsed here, by one fixed grammar:
+ * each write on their check run, and the only source of the counts the line records on `gate.finished`
+ * (docs/COMPONENTS/SECURITY-SCANNING.md#what-the-scans-counted). It is written and parsed here, by one fixed grammar:
  *
  *     Lockfile scan counted, before: critical 0, high 2, medium 5, low 11, unknown 0; after: critical 0, high 0, …
  *
- * A message that does not fit it exactly is no counts, never zero. A gate writes it only when it read every side it
- * compares: a lockfile it could not judge, or a report it could not read, leaves the run with no notice at all.
+ * It holds counts alone, never a package or an advisory. A message that does not fit it exactly is no counts, never
+ * zero.
  *
  * Node alone: the gates run from a sparse checkout with no dependencies.
  */

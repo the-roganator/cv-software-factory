@@ -1,37 +1,39 @@
 /**
- * The gateway's settings, read from the environment.
- *
- *     GATEWAY_MODE      live, record, replay or replay-record (default replay)
- *     TYPESAFE_API_KEY  the provider's key. Without it the gateway replays, whatever the mode
- *     TYPESAFE_URL      the provider's address, for a stand-in (default https://api.typesafe.ai)
- *     CASSETTES_DIR     where cassettes are recorded; also read
- *     CASSETTES_READ    more folders to read, separated by colons, such as the committed evaluation cassettes
- *     FACTORY_PROFILE   local, do or aws (default local), which chooses the bounds in policy/spend.ts and
- *                       policy/models.ts that Martin's settings are held to, and their defaults
- *     ANTHROPIC_API_KEY Anthropic's key, for agents. Without it, agents' calls to Claude replay only
- *     ANTHROPIC_URL     Anthropic's address, for a stand-in (default https://api.anthropic.com)
- *     LOCAL_MODELS_URL  LM Studio's address, where the profile has a local model (default http://127.0.0.1:1234)
- *     ALL_LOCAL         true: every agent to the profile's local model, whatever the settings say, for unattended runs
- *     JUDGEMENTS_TOKEN  triage's caller token, which every judgement must carry; without it, every judgement is 401
- *     PORT              default 8080
- *     DATABASE_URL, or the PG* variables, for the store
+ * The gateway's settings, read from the environment (docs/ON-THE-HOST.md#the-workers-and-the-gateway). `GatewayConfig`
+ * names the variable behind each, and `configFromEnv` holds the defaults. `DATABASE_URL`, or the `PG*` variables, name
+ * the store (`service.ts`).
  */
 import { MODELS } from '../../../../policy/models.ts';
 import { PROFILES, type Profile } from '../../../../policy/spend.ts';
 import { MODES, type Mode } from './gateway.ts';
 
 export interface GatewayConfig {
+  /** `GATEWAY_MODE`: one of `MODES`. */
   mode: Mode;
+  /** `TYPESAFE_API_KEY`: TypeSafe's key, for judgements. Without it they are replayed, whatever the mode. */
   apiKey: string | undefined;
+  /** `TYPESAFE_URL`: the address of a stand-in for TypeSafe; unset, TypeSafe's own. */
   typesafeUrl: string | undefined;
+  /** `CASSETTES_DIR`: the folder cassettes are recorded in, which is also read. */
   cassettesDir: string | undefined;
+  /** `CASSETTES_READ`: more folders to read, separated by colons, such as the committed evaluation cassettes. */
   cassettesRead: string[];
+  /** `FACTORY_PROFILE`: which bounds in `policy/` Martin's settings are held to, and which defaults they have. */
   profile: Profile;
+  /** `PORT`. */
   port: number;
+  /**
+   * `ANTHROPIC_API_KEY`: Anthropic's key, for agents. Without it, their calls to Claude are replayed where the mode
+   * replays, and refused where it does not.
+   */
   anthropicKey: string | undefined;
+  /** `ANTHROPIC_URL`: the address of a stand-in for Anthropic; unset, Anthropic's own. */
   anthropicUrl: string | undefined;
+  /** `LOCAL_MODELS_URL`: LM Studio's address, for a profile with a local model. */
   localModelsUrl: string;
+  /** `ALL_LOCAL`, `true` for every agent to go to the profile's local model whatever the settings say. */
   allLocal: boolean;
+  /** `JUDGEMENTS_TOKEN`: triage's caller token, which every judgement must carry. Without it, every one is 401. */
   judgementsToken: string | undefined;
 }
 

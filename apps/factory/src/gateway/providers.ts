@@ -1,21 +1,7 @@
 /**
- * The providers behind the gateway's Messages API: Anthropic, and LM Studio on Martin's Mac, which speaks the same
- * API. Bedrock joins in milestone 11. Each takes a request body as the runner sent it (with the model and effort the
- * policy chose), and returns the provider's response untouched, so a stream can be relayed as it arrives and a
- * cassette keeps the bytes that came over the wire.
- *
- * LM Studio is sent one thing differently: the system messages the Agent SDK puts among the turns (the environment,
- * the tokens left, a nudge) go into the user's turn where they stand, each as a `<system-reminder>`, as Claude Code
- * writes such things where a model takes no system message there (`systemInPlace`). Qwen's chat template takes a
- * system message only at the start, so LM Studio moves each one to the top of the prompt, which then changes on every
- * call a few thousand tokens in. The model is hybrid: most of its layers keep a running state that cannot be wound
- * back to an earlier token, so LM Studio reuses a cached prompt only up to a checkpoint before the first token that
- * differs, and every call read all but the first 2,048 or 4,096 tokens again. In place, each request extends the one
- * before it. The cassette keeps the request as the runner sent it, so a replay is unchanged.
- *
- * `capOf` reads a refusal for a cap the factory does not own: the account's credit spent, the workspace's spend
- * limit reached, or (for the local model) nothing listening. Anthropic signals billing by its error's type where it
- * can (`billing_error`, a 402); credit and the workspace's limit are otherwise told apart only by the message.
+ * The providers behind the gateway's Messages API (docs/COMPONENTS/LLM-GATEWAY.md#providers): Anthropic, and LM Studio
+ * on Martin's Mac, which speaks the same API. Each returns the provider's response untouched, so a stream can be
+ * relayed as it arrives and a cassette keeps the bytes that came over the wire.
  */
 import { cutTo, type ProviderCap } from '@software-factory/events';
 
@@ -69,7 +55,10 @@ export class Anthropic implements MessagesProvider {
   }
 }
 
-/** LM Studio's Anthropic-compatible endpoint. It takes no key, and costs nothing. */
+/**
+ * LM Studio's Anthropic-compatible endpoint. It takes no key, and costs nothing. It is sent the system messages among a
+ * request's turns in another place (`systemInPlace`), which a cassette, keyed before that, does not show.
+ */
 export class LocalModels implements MessagesProvider {
   readonly name = 'local';
   readonly #base: string;
@@ -105,6 +94,10 @@ const blocksOf = (content: unknown): Block[] =>
  * A request with each system message among its turns moved into the user's turn beside it, as a `<system-reminder>`
  * text block where it stood, so that the prompt a local model reads only grows from one call to the next. A tool's
  * results stay first in their turn, as the API asks. The request's own `system` and every other message are as sent.
+ *
+ * Qwen's chat template takes a system message only at the start, so LM Studio would move each one to the top of the
+ * prompt, which would then change near its start on every call. LM Studio can reuse a cached prompt only up to a
+ * checkpoint before the first token that differs, so each call would read almost all of it again.
  */
 export function systemInPlace<R extends { messages?: unknown }>(request: R): R {
   if (!Array.isArray(request.messages) || !request.messages.some((m: Message) => m?.role === 'system')) return request;
@@ -147,7 +140,11 @@ export class ProviderRefusal {
   }
 }
 
-/** Reads an error response for a cap the factory does not own, or undefined for any other failure. */
+/**
+ * Reads an error response for a cap the factory does not own (the account's credit spent, or the workspace's limit
+ * reached), or undefined for any other failure. Anthropic marks billing by its error's type where it can
+ * (`billing_error`, a 402); otherwise only the message tells either cap.
+ */
 export function capOf(status: number, body: string): ProviderRefusal | undefined {
   let type = '';
   let message = '';

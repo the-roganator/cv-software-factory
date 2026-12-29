@@ -1,10 +1,8 @@
 /**
- * The exceptions as the app's three dependency gates read them: the lockfile scan, the image scan and dependency
- * review. Each takes the entries of `policy/vulnerabilities.ts` from this repository's `main` (the workflow puts
- * `main`'s in place of the checkout's before anything runs) and asks this one function which of its findings an entry
- * in force excepts, for the repository the gate judges (GITHUB_REPOSITORY) and the item it reads: a lockfile by its
- * path, the app's image by its reference in GHCR. An expired entry, or one for another item or repository, excepts
- * nothing in any of them, so the three agree on what is excepted and none has a bypass of its own.
+ * The exceptions as the app's three dependency gates read them, from `policy/vulnerabilities.ts`
+ * (docs/COMPONENTS/SECURITY-SCANNING.md#on-the-apps-pull-requests). The lockfile scan and the image scan ask `except`
+ * which of their findings an entry in force excepts, and dependency review allows the advisories of the entries
+ * `lockfileEntries` gives. An expired entry, or one for another repository, excepts nothing in any of the three.
  *
  * Node runs this with no dependencies, from a sparse checkout of this repository.
  */

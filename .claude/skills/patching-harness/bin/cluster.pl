@@ -41,5 +41,3 @@ s{(?<![\d._])337_765_427(?![\d_])}{grouped($bot)}ge;
 s{\b1543([23])\b}{2543$1}g if $ARGV =~ m{Makefile$};
 # No private checkout, ever: no answer key, so the scoreboard is off.
 s{^PRIVATE_DIR \?= .*$}{override PRIVATE_DIR := /nonexistent/the-scratch-cluster-has-no-private-checkout} if $ARGV =~ m{Makefile$};
-# A memory limit on the node, so the scratch cluster can never take the real one's share of Docker's VM.
-s{^options:\n}{options:\n  runtime:\n    serversMemory: 10g\n} if $ARGV =~ m{deploy/k3d/cluster\.yaml$};

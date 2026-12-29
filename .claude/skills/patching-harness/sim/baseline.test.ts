@@ -3,12 +3,13 @@
  * that stands for the built baseline once the code is on it: its tests as the baseline has them, as the code under test
  * leaves its tests out, and its config file as the code leaves it.
  */
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { lackedBy, localSetUps, restagedSetUps } from './baseline.ts';
+import { lackedBy, localSetUps, prune, restagedSetUps } from './baseline.ts';
+import { use } from './live.ts';
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -107,5 +108,75 @@ describe('what main has that the built baseline lacks', () => {
     const main = commit('.claude/skills/patching-harness/sim/run.ts', 'fix: the harness');
     expect(lackedBy(tree, built, main).map((line) => line.replace(/^\S+ /, ''))).toEqual(['fix: the scan']);
     expect(lackedBy(tree, main, main)).toEqual([]);
+  });
+});
+
+describe('the checkouts kept', () => {
+  const HOUR = 60 * 60_000;
+  /** A folder of checkouts, each used so many hours ago, as `simBaseline` and `appSides` name them. */
+  function kept(used: Record<string, number>) {
+    const root = mkdtempSync(join(tmpdir(), 'kept-'));
+    dirs.push(root);
+    const products = join(root, 'product');
+    for (const [name, hours] of Object.entries(used)) {
+      const ready = join(products, name, ...(name.includes('-app-') ? [] : ['.git']), 'sim-ready');
+      mkdirSync(dirname(ready), { recursive: true });
+      writeFileSync(ready, 'when it was made\n');
+      const at = new Date(Date.now() - hours * HOUR);
+      utimesSync(ready, at, at);
+    }
+    return { products, left: () => readdirSync(products).sort() };
+  }
+  const of = (baseline: string, n: number, app = '') => `${baseline}-${app}${String(n).repeat(12)}`;
+
+  it('are the newest few of the built baseline, any used in the last day, and any a running process reads', () => {
+    const ours = [1, 2, 3, 4, 5, 6, 7].map((n) => of('aaaaaaaa', n));
+    const { products, left } = kept({
+      ...Object.fromEntries(ours.map((name, i) => [name, 30 + i])),
+      [of('aaaaaaaa', 1, 'app-')]: 90,
+      [of('bbbbbbbb', 1)]: 2,
+      [of('bbbbbbbb', 2)]: 40,
+      [of('bbbbbbbb', 3)]: 50,
+      [of('bbbbbbbb', 1, 'app-')]: 40,
+    });
+    use(join(products, of('bbbbbbbb', 3)), join(products, '..', 'live'));
+    prune(products, 'aaaaaaaa');
+    expect(left()).toEqual(
+      [...ours.slice(0, 5), of('aaaaaaaa', 1, 'app-'), of('bbbbbbbb', 1), of('bbbbbbbb', 3)].sort(),
+    );
+  });
+
+  it('lose what a process that has gone left half made, and not what one is making', () => {
+    const gone = spawnSync(process.execPath, ['-e', '']).pid;
+    const half = [`${of('aaaaaaaa', 1)}.${gone}.building`, `${of('aaaaaaaa', 2)}.${gone}.pruning`];
+    const making = `${of('aaaaaaaa', 3)}.${process.pid}.building`;
+    const { products, left } = kept({});
+    for (const name of [...half, making]) mkdirSync(join(products, name), { recursive: true });
+    prune(products, 'aaaaaaaa');
+    expect(left()).toEqual([making]);
+  });
+
+  it('are pruned by two runs at once with neither failing, and a folder that is not there fails none', async () => {
+    const names = Array.from({ length: 40 }, (_, i) => `bbbbbbbb-${String(i).padStart(12, '0')}`);
+    const { products, left } = kept(Object.fromEntries(names.map((name) => [name, 48])));
+    const script = `import(${JSON.stringify(join(import.meta.dirname, 'baseline.ts'))}).then(({ prune }) =>
+      prune(${JSON.stringify(products)}, 'aaaaaaaa'))`;
+    const pruned = await Promise.all(
+      [1, 2].map(
+        () =>
+          new Promise<string>((done) => {
+            const child = spawn(process.execPath, ['--no-warnings', '-e', script]);
+            let said = '';
+            child.stderr.on('data', (chunk) => {
+              said += String(chunk);
+            });
+            child.on('close', (code) => done(`${code}${said}`));
+          }),
+      ),
+    );
+    expect(pruned).toEqual(['0', '0']);
+    expect(left()).toEqual([]);
+    expect(existsSync(join(products, 'none'))).toBe(false);
+    expect(() => prune(join(products, 'none'), 'aaaaaaaa')).not.toThrow();
   });
 });

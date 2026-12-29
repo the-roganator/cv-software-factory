@@ -10,6 +10,7 @@
  */
 import type { HostHandler } from '../../ports.ts';
 import type { NpmPackage } from '../model.ts';
+import { lockDocuments, packagesOf } from '../tools/lockfile.ts';
 import { compareSemver } from '../versions.ts';
 import type { World } from '../world.ts';
 import { answer, serveDownload } from './downloads.ts';
@@ -43,6 +44,24 @@ const shown = (pkg: NpmPackage, version: string, now: number) => {
   const at = pkg.time[version];
   return at === undefined || Date.parse(at) <= now;
 };
+
+/**
+ * Refuses a start before a release the baseline pins was out, naming each: npm, as of the clock, would not have it, and
+ * the pin step's pnpm would refuse the whole lockfile for it, hours into a run.
+ */
+export function refuseUnpublished(world: World, lockfile: string) {
+  const now = world.clock.now();
+  const names = lockDocuments(lockfile)
+    .flatMap(packagesOf)
+    .flatMap(({ name, version }) => {
+      const pkg = world.npmPackage(name);
+      return pkg && !shown(pkg, version, now) ? [`${name}@${version} (${pkg.time[version]})`] : [];
+    });
+  if (names.length)
+    throw new Error(
+      `the run starts at ${world.iso()}, before these entries of the baseline's lockfile were published: ${[...new Set(names)].join(', ')}`,
+    );
+}
 
 /** A manifest as the registry gives it, its tarball's URL the one a client without headers follows. */
 function served(world: World, manifest: Manifest): Manifest {

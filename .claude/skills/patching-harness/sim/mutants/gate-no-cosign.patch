@@ -1,0 +1,17 @@
+Fault: the review gate starts cosign with no PATH to find it on, so it never asks whether an image of ours is signed on main, and holds every exact pin, a signed one too, for want of cosign.
+Tests: N5
+Catches: N5
+
+diff --git a/scripts/review-gate.ts b/scripts/review-gate.ts
+index ed98951..f384226 100644
+--- a/scripts/review-gate.ts
++++ b/scripts/review-gate.ts
+@@ -479,7 +479,7 @@ const run = promisify(execFile);
+  */
+ const cosignEnv = (): NodeJS.ProcessEnv =>
+   Object.fromEntries(
+-    ['PATH', 'HOME'].flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]])),
++    ['HOME'].flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]])),
+   );
+ 
+ /** Whether cosign verifies an image as signed by `build.yml` on main at a commit: it throws as `execFile` does. */

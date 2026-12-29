@@ -35,6 +35,8 @@ or by the simulation alone, and why no pass of the harness runs it.
 | `join.ts` | The parts joined: it makes the fake GitHub, the world and the runner, and adapts each to what the orchestrator asks (`orchestrator/needs.ts`). No part names another's constructor. |
 | `baseline.ts` | The code a scenario runs: the harness's built baseline with the code under test on top. |
 | `run.ts` | A pick of tests (`make sim TESTS="1 7a"`), each with the tests the harness runs beside it, side by side. |
+| `changed.ts` | The one map from the files a change touches to the tests that judge it (`make sim CHANGED=1`). |
+| `inputs.ts`, `live.ts` | What a run reads, held still or the run is void; and which processes are reading the state folder now, so nothing takes it from under them. |
 | `profile.ts` | Where a run's real time goes, with `SIM_PROFILE=1`: every run, job, step, gateway request, tool call and git command. |
 
 ## Running it
@@ -50,6 +52,25 @@ campaign as it is does not give, or an app's test, with the tests its file runs 
 world recorded for it (`world/record.ts`, into the state folder's `sim/worlds/<factory>-<app>/`). Each run is kept in
 the state folder's `sim/runs/<id>/`: its verdict lines, its `state.json` (the harness's shape), every workflow run's
 log and the workers' logs; a campaign given a `root` keeps its bare repositories and every job's files there too.
+
+`make sim CHANGED=1` picks the tests from the files this branch changes since it left `origin/main`, uncommitted and new
+ones too (`changed.ts`): it prints each row that matched and its tests, and names each file of patching's no row matches,
+for which it picks nothing. `run.ts` runs one group or file for each two cores and each 4 GB of the Mac's at once, or
+`JOBS=<n>`; the rest wait, and a group's limit counts from its own start. `make sim` alone is limited by vitest.
+
+Runs go side by side on purpose, from one worktree or several: each has its own checkouts, database and folders, and
+nothing makes one wait for another but an opening they share. What a run must have is that its files stand still, so it
+takes what it reads as it starts and again as it ends, and is void, whatever its tests said, where a file differs, each
+named (`inputs.ts`): the harness's code, settings and scenarios, the mutant it is of, the files and the diff the code
+under test is made from (the app's too, with `SIM_APP_CHECKOUT`), and the commits `work/` is at. A file written during
+the run counts though it is back as it was. It cannot see a file put back with its old time (`cp -p`, or moved away and
+back), one made and taken away within the run, or a change to the recorded world, `node_modules/` or the Mac's tools.
+`copies.sh build` and `pin-images` refuse while a simulation reads `work/`, naming it (`live.ts`); a run that was killed
+holds nothing.
+
+The state folder keeps the newest few checkouts (`sim/product/`) and openings: making one takes away the older, and
+the checkouts of any other built baseline, but none a running process reads, and no checkout used in the last day.
+`sim/runs/` and `sim/worlds/` are never pruned.
 
 Every factory campaign that stands on the scan dispatched after the baseline's opens alike: the reset's push, the scan
 with no state, the scan after it. The first to run that opening keeps it (`scenarios/opening.ts`, in the state folder's
@@ -188,17 +209,22 @@ harness's built baseline. Its world is the shared baseline's recording, which an
 makes, but whose advisories hold none of ejs's, as that baseline has no ejs: the two the staged patch names are put
 in, as Trivy's database has them (`scenarios/factory-X2.test.ts`).
 
-**Young releases (35, 37 and 38).** The pick is `../bin/young.ts`'s over the world's npm at the clock (`young.ts`'s
-`pickOn`), and its set-up, `99-young`, is written against the built baseline, so a release is young by the world's word:
-a recorded one at its age at the clock, or one a scenario publishes at a chosen time (`world/scenario.ts`'s
-`npmReleaseAged`). The checkout installs offline from the Mac's pnpm store, so a pin is a release the store holds, and
-its lockfile entry is written from the world's record of it, as pnpm writes one of a release with no dependency
-(`young.test.ts`). A test whose releases do not fit the recording's own time starts its clock on an earlier day of the
-recording: 37 and 38, whose pins must be releases the store holds either side of seven days. Kyverno's chart index is
-served as recorded on such a day, as it dates every version at the day it was written again. Each line is
-`../bin/young.ts`'s verdict on what the simulation reads (`scenarios/young.ts`). 35 stands beside test 15's campaign,
-watched until the pin watch's pass has opened what it opens, and judges its own line alone (`heldVerdict`); 37 and 38
-are the core's line and `movedVerdict`'s.
+**Young releases (35, 37 and 38).** Each stands on the world recorded for the baseline in use, from the time it was
+recorded, with real packages pinned at real releases and the releases after each pin the simulation's own: the recorded
+ones are taken out, and one is published three days old (35's, and the fix of 37 and 38 that waits) or eight (the fix
+that has waited) (`young.ts`'s `stageReleases`). The checkout installs offline from the Mac's pnpm store, so a pin is a
+release the store holds (`PINNED`; `pnpm store add <package>@<version>` puts back one it lacks), and its lockfile entry
+is written from the world's record of it, as pnpm writes one of a release with no dependency (`young.test.ts`). A
+published release is only resolved, by the pin step's and the gate's pnpm, which write the lockfile alone, so its
+manifest is all they need. The pick is `../bin/young.ts`'s over the world's npm at the clock (`pickOn`), and its set-up,
+`99-young`, is written against the built baseline. Each line is `../bin/young.ts`'s verdict on what the simulation
+reads (`scenarios/young.ts`). 35 stands beside test 15's campaign, watched until the pin watch's pass has opened what it
+opens, and judges its own line alone (`heldVerdict`); 37 and 38 are the core's line and `movedVerdict`'s.
+
+**A run's start.** A factory campaign starts when its world was recorded, unless a test names a later time (21). An
+earlier one is no start: npm would not have what the baseline pins by then, so the run refuses it, naming each such
+entry of the lockfiles (`refuseUnpublished`, `world/hosts/npm.ts`), and a chart repository that writes its index again
+whole, dating every version then (Kyverno's), would serve no version at all.
 
 ## The contract between the parts
 

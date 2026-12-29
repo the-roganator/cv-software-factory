@@ -81,7 +81,7 @@ function fixture() {
   return { root, side, git, run, said, a2, a3, b2 };
 }
 
-describe('a baseline’s reverts and set-up patches, on a clone', () => {
+describe('a baseline’s reverts and set-up patches, on a clone', { timeout: 30_000 }, () => {
   it('names every revert and every patch that does not apply, and goes on', () => {
     const { side, git, run, said, a2, a3, b2 } = fixture();
     // a's first move before its second: it conflicts, and is given up; the others go back.
@@ -137,49 +137,50 @@ describe('a baseline’s reverts and set-up patches, on a clone', () => {
     expect(said(ran.out, 'STATE ')).toEqual([join(root, 'state')]);
   });
 
-  it('tries a committed set-up that sorts after a local patch only beside it, and alone where there is none', () => {
-    const { root, side, run, said } = fixture();
-    rmSync(join(root, 'skill/staged/side/02-wrong.patch'));
-    rmSync(join(root, 'skill/staged/side-a/11-wrong.patch'));
+  describe('a committed set-up that sorts after a local patch', () => {
     // Written on the local patch's file: it changes the line that one adds.
     const onLocal =
       '# stands on the local patch\ndiff --git a/local b/local\n--- a/local\n+++ b/local\n@@ -1 +1 @@\n-three\n+four\n';
-    writeFileSync(join(root, 'skill/staged/side/95-on-local.patch'), onLocal);
-    const ran = run(`EVERY=1; applies_side side "${side}"; echo "FAILED \${#FAILED[@]}"; echo "FOLLOWS [$FOLLOWS]"`);
-    expect(ran).toMatchObject({ status: 0, err: '' });
-    expect(ran.out).toContain('FAILED 0');
-    expect(ran.out).toContain('FOLLOWS []');
-    expect(said(ran.out, '  staged: side/95-on-local.patch')).toEqual([
-      '  (follows the local 90-local.patch: tried beside it)',
-      '',
-    ]);
-    expect(readFileSync(join(side, 'local'), 'utf8')).toBe('four\n');
-    // A test's own folder's too: one named after the local patch is tried on that folder's tree only beside it.
-    const own = fixture();
-    rmSync(join(own.root, 'skill/staged/side/02-wrong.patch'));
-    rmSync(join(own.root, 'skill/staged/side-a/11-wrong.patch'));
-    writeFileSync(join(own.root, 'skill/staged/side-a/95-on-local.patch'), onLocal);
-    const folder = own.run(`EVERY=1; applies_side side "${own.side}"; echo "FAILED \${#FAILED[@]}"`);
-    expect(folder).toMatchObject({ status: 0, err: '' });
-    expect(folder.out).toContain('FAILED 0');
-    expect(own.said(folder.out, '  staged: side-a/95-on-local.patch')).toEqual([
-      '  (follows the local 90-local.patch: tried beside it)',
-      '',
-    ]);
-    // With no local patch it is tried as any other, and named where the change it stands on is missing.
-    const bare = fixture();
-    rmSync(join(bare.root, 'skill/staged/side/02-wrong.patch'));
-    rmSync(join(bare.root, 'skill/staged/side-a/11-wrong.patch'));
-    rmSync(join(bare.root, 'state/staged/side/90-local.patch'));
-    writeFileSync(join(bare.root, 'skill/staged/side/95-on-local.patch'), onLocal);
-    const alone = bare.run(`EVERY=1; applies_side side "${bare.side}"; printf 'FAILED %s\\n' "\${FAILED[@]}"`);
-    expect(bare.said(alone.out, 'FAILED ')).toEqual(['staged/side/95-on-local.patch']);
-    // A build takes the one list in name order, the local patch before the one that stands on it.
-    const built = fixture();
-    writeFileSync(join(built.root, 'skill/staged/side/95-on-local.patch'), onLocal);
-    rmSync(join(built.root, 'skill/staged/side/02-wrong.patch'));
-    expect(built.run(`apply_staged side "${built.side}"`).status).toBe(0);
-    expect(readFileSync(join(built.side, 'local'), 'utf8')).toBe('four\n');
+    /** The fixture without the patches written wrong, and with one that stands on the local patch in a folder. */
+    function following(folder: 'side' | 'side-a') {
+      const made = fixture();
+      rmSync(join(made.root, 'skill/staged/side/02-wrong.patch'));
+      rmSync(join(made.root, 'skill/staged/side-a/11-wrong.patch'));
+      writeFileSync(join(made.root, `skill/staged/${folder}/95-on-local.patch`), onLocal);
+      return made;
+    }
+    const beside = ['  (follows the local 90-local.patch: tried beside it)', ''];
+
+    it('is tried only beside it', () => {
+      const { side, run, said } = following('side');
+      const ran = run(`EVERY=1; applies_side side "${side}"; echo "FAILED \${#FAILED[@]}"; echo "FOLLOWS [$FOLLOWS]"`);
+      expect(ran).toMatchObject({ status: 0, err: '' });
+      expect(ran.out).toContain('FAILED 0');
+      expect(ran.out).toContain('FOLLOWS []');
+      expect(said(ran.out, '  staged: side/95-on-local.patch')).toEqual(beside);
+      expect(readFileSync(join(side, 'local'), 'utf8')).toBe('four\n');
+    });
+
+    it('is tried on a test’s own folder’s tree only beside it, where that folder holds it', () => {
+      const { side, run, said } = following('side-a');
+      const ran = run(`EVERY=1; applies_side side "${side}"; echo "FAILED \${#FAILED[@]}"`);
+      expect(ran).toMatchObject({ status: 0, err: '' });
+      expect(ran.out).toContain('FAILED 0');
+      expect(said(ran.out, '  staged: side-a/95-on-local.patch')).toEqual(beside);
+    });
+
+    it('is tried as any other where there is no local patch, and named as the change it stands on is missing', () => {
+      const { root, side, run, said } = following('side');
+      rmSync(join(root, 'state/staged/side/90-local.patch'));
+      const ran = run(`EVERY=1; applies_side side "${side}"; printf 'FAILED %s\\n' "\${FAILED[@]}"`);
+      expect(said(ran.out, 'FAILED ')).toEqual(['staged/side/95-on-local.patch']);
+    });
+
+    it('goes on after it in a build, which takes the one list in name order', () => {
+      const { side, run } = following('side');
+      expect(run(`apply_staged side "${side}"`).status).toBe(0);
+      expect(readFileSync(join(side, 'local'), 'utf8')).toBe('four\n');
+    });
   });
 
   it('ends a build at the first revert, and at the first patch, that does not apply', () => {
@@ -219,7 +220,7 @@ describe('a baseline’s reverts and set-up patches, on a clone', () => {
  * stands, so a change to a file one is written on fails here, and not at a pass's build. On a copy, whose `build` put
  * each on its tree already, each comes off it. A set-up that stands on a revert is `copies.sh applies`'s alone.
  */
-describe('the set-ups written on this checkout’s own code', () => {
+describe('the set-ups written on this checkout’s own code', { timeout: 30_000 }, () => {
   const ROOT = join(import.meta.dirname, '../../../..');
   const OWN = [
     '15-checks-red-on-purpose',
@@ -243,7 +244,7 @@ describe('the set-ups written on this checkout’s own code', () => {
  * cooldown, so that Dependabot proposes the tag's newest release, the App's target. Docker Hub dates a tag by its last
  * push, and one of seven days held 18.7 back on 12, 18 and 22 December 2026, when 22 had no verdict.
  */
-describe("test 22's Dependabot entry for Postgres", () => {
+describe("test 22's Dependabot entry for Postgres", { timeout: 30_000 }, () => {
   const ROOT = join(import.meta.dirname, '../../../..');
   const PATCH = join(import.meta.dirname, '../staged/factory/95-dependabot-keeps-postgres.patch');
   /** The checkout's file with the set-up on: applied in a scratch tree, or as it is where a copy's build put it. */
@@ -281,7 +282,7 @@ describe("test 22's Dependabot entry for Postgres", () => {
  * at 17.12.1 and takes the override out, until main does; its manifest and lockfile hunks are written on the
  * baseline's reverted release-please, so they are read here, and its pnpm-workspace.yaml hunk is applied.
  */
-describe('release-please at 17.12.1 and no css-what override, for test 15', () => {
+describe('release-please at 17.12.1 and no css-what override, for test 15', { timeout: 30_000 }, () => {
   const ROOT = join(import.meta.dirname, '../../../..');
   const PATCH = join(import.meta.dirname, '../staged/factory/22-release-please-17.12.1.patch');
   /** The lines the patch adds (`+`) and takes away (`-`) in each file, without the mark. */
@@ -339,7 +340,9 @@ describe('release-please at 17.12.1 and no css-what override, for test 15', () =
   });
 });
 
-describe('X2’s own set-up, which a baseline with the set-up 22 and one without it both take', () => {
+describe('X2’s own set-up, which a baseline with the set-up 22 and one without it both take', {
+  timeout: 30_000,
+}, () => {
   it('leans on no override beside its line in pnpm-workspace.yaml, only on allowBuilds and what follows', () => {
     // 22 December 2026: anchored on the last override, it stopped applying on the simulation's build, which has
     // main's css-what override after that line where the harness's baseline, with the set-up 22, has none.

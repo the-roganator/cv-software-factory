@@ -1,5 +1,5 @@
 /**
- * What the harness stages with patches and real young releases (TESTS.md 19, 28, 35, 37–40), staged on a world instead:
+ * What a test needs of the world beyond its recording (TESTS.md 19, 28, 35, 37–40), staged on it:
  * a release of a given age, an advisory at a rating, a registry that will not serve an image, GitHub's API kept from
  * answering, and content the scan first saw days ago. Each is a few of the world's own edits (world.ts), named for what
  * a test needs, so a scenario reads as its test does.
@@ -13,6 +13,7 @@ import type { Severity } from './advisories.ts';
 import { FAULTS } from './faults.ts';
 import type { Contents } from './model.ts';
 import { parseReference } from './oci.ts';
+import { compareSemver } from './versions.ts';
 import type { World } from './world.ts';
 
 const DAY = 86_400_000;
@@ -29,6 +30,30 @@ export function npmReleaseAged(
   options: { dependencies?: Record<string, string>; provenance?: 'trusted' | 'attested' | 'none' } = {},
 ) {
   world.publishNpm(name, version, { ...options, at: daysAgo(world, days) });
+}
+
+/**
+ * A package's releases after one of its own, as a test sets them (35, 37, 38): every later version the world has taken
+ * out, then one published at each age in days, in the order given, each the next patch, its build proven as the
+ * package's own releases are (a trusted publisher's). What the package published lately then changes nothing.
+ */
+export function npmReleasesAfter(world: World, name: string, pin: string, ages: readonly number[]) {
+  const pkg = world.npmPackage(name);
+  if (!pkg?.versions[pin]) throw new Error(`the world’s npm has no ${name}@${pin}`);
+  const kept = <T>(byVersion: Record<string, T>) =>
+    Object.fromEntries(
+      Object.entries(byVersion).filter(([version]) => !pkg.versions[version] || compareSemver(version, pin) <= 0),
+    );
+  world.setNpmPackage({
+    ...pkg,
+    versions: kept(pkg.versions),
+    time: kept(pkg.time),
+    'dist-tags': { latest: pin },
+  });
+  const [, line, patch] = /^(\d+\.\d+)\.(\d+)$/.exec(pin) ?? [];
+  if (!line) throw new Error(`${name}@${pin} is no release a patch follows`);
+  for (const [i, days] of ages.entries())
+    npmReleaseAged(world, name, `${line}.${Number(patch) + 1 + i}`, days, { provenance: 'trusted' });
 }
 
 /**
@@ -60,18 +85,6 @@ export function toolReleasesAged(
       at: daysAgo(world, release.days),
       ...(release.contents ? { contents: release.contents } : {}),
     });
-}
-
-/**
- * A chart repository's index served as the recording has it, whatever the clock: each version the index dates after
- * the clock's now is dated now. For a repository that writes its index again whole and dates every version then
- * (kyverno's, recorded with every version made on 18 December 2026), which a clock started before that day would serve
- * as having no version at all, the baseline's pin among them (37 and 38, whose releases are of an earlier day).
- */
-export function chartsAsRecorded(world: World, repo: string) {
-  const now = world.iso();
-  for (const versions of Object.values(world.chartRepository(repo) ?? {}))
-    for (const version of versions) if (Date.parse(version.created) > world.clock.now()) version.created = now;
 }
 
 /**

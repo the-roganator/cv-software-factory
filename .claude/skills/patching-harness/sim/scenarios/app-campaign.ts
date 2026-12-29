@@ -48,6 +48,7 @@ import {
   forge,
   keep,
   RUNS,
+  runId,
   worldFor,
 } from './campaign.ts';
 
@@ -184,7 +185,7 @@ async function course(options: AppRunOptions, c: Course): Promise<CampaignResult
   const { only, tests, named, ids, level, start, began, say, simulation, joined, stateKeys, productRoot } = c;
   const iso = () => new Date(simulation.clock.now()).toISOString();
   const state: State = {
-    id: `sim-${new Date(realNow()).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-app-${ids.join('-')}`,
+    id: runId(`app-${ids.join('-')}`),
     campaign: 'app',
     test: only.id,
     ...(options.with?.length ? { with: options.with } : {}),
@@ -455,10 +456,7 @@ async function pinStagedImage(
 
 /** What a run that failed leaves to read: every workflow run's account and the workers' logs, in its folder. */
 function keepFailed(simulation: Simulation, joined: Joined, ids: string[], error: unknown): void {
-  const folder = join(
-    RUNS,
-    `sim-${new Date(realNow()).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-app-${ids.join('-')}-failed`,
-  );
+  const folder = join(RUNS, runId(`app-${ids.join('-')}-failed`));
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, 'error.txt'), `${String((error as Error)?.stack ?? error)}\n`);
   writeFileSync(join(folder, 'workers.log'), `${simulation.logs.lines.map((l) => JSON.stringify(l)).join('\n')}\n`);

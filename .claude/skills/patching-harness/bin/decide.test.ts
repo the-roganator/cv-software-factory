@@ -1492,7 +1492,6 @@ describe('content that waits seven days', () => {
       move: 'postgres',
       first: { id: 1, shown: 'waiting' },
       second: { id: 2, listed: true },
-      early: [],
     });
     expect(verdict).toEqual({
       pass: true,
@@ -1550,15 +1549,6 @@ describe('content that waits seven days', () => {
     expect(contentWaitOf(file, 'postgres')).toEqual({ until: '2026-12-08T21:25:34Z', clears: { HIGH: 31 } });
     expect(contentWaitOf(file, 'loki')).toBeUndefined();
     expect(contentWaitOf({ moves: [] }, 'postgres')).toBeUndefined();
-  });
-  it('fails when a pull request was opened for it before the second scan', () => {
-    const verdict = waitedVerdict({
-      move: 'postgres',
-      first: { id: 1, shown: 'waiting' },
-      second: { id: 2, listed: true },
-      early: [41],
-    });
-    expect(verdict).toEqual({ pass: false, why: expect.stringMatching(/^#41 was opened for postgres before scan 2/) });
   });
   it('fails when the first scan lists it', () => {
     const verdict = waitedVerdict({

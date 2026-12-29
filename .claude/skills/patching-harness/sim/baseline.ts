@@ -8,7 +8,7 @@
  * committed on the factory's baseline. The harness's own folder is left out: the copies never run it, and the
  * baseline holds it as the real `main` the baseline starts from had it. The commit is dated as the baseline is, so the
  * same diff on the same baseline is the same commit, and its checkout is made once and kept, in the state folder's
- * `sim/product/`, with its dependencies installed from pnpm's store and nothing else (`--offline`).
+ * `sim/product/`, with its dependencies installed from pnpm's store and nothing else (`--offline`), until `prune`.
  * A baseline built with the change as its local patch, as a pass's is, has that patch taken out first (`localSetUps`).
  *
  * That one checkout is both what the fake GitHub's factory repository is made from and the code the simulation runs in
@@ -20,9 +20,20 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { BIN, SKILL, STATE, WORK } from '../bin/paths.ts';
+import { inUse, running, use } from './live.ts';
 
 /** The checkout this module is in, whose diff is the code under test by default. */
 export const CHECKOUT = resolve(import.meta.dirname, '../../../..');
@@ -49,7 +60,7 @@ export interface BaselineOptions {
   code?: 'branch' | 'baseline';
   /** The checkout whose diff is the code under test: this one by default. */
   checkout?: string;
-  /** The ref its diff is taken from: the merge base of its `HEAD` and `main` by default. */
+  /** The ref its diff is taken from: the merge base of its `HEAD` and `origin/main` by default. */
   base?: string;
   /** The harness's clones (`work/` in the state folder by default). */
   work?: string;
@@ -72,6 +83,13 @@ export interface BaselineOptions {
 /** The real `main` the factory's baseline starts from (baseline.env's `FACTORY_FROM`). */
 export const factoryFrom = (): string | undefined => settings().FACTORY_FROM || undefined;
 
+/** The app's (`APP_FROM`), which the app's code under test is a checkout's diff against. */
+export function appFrom(): string {
+  const from = settings().APP_FROM;
+  if (!from) throw new Error("baseline.env names no APP_FROM to take the app checkout's diff from.");
+  return from;
+}
+
 /** What the harness leaves out of the code under test: its own folder, which only the Mac runs. */
 const LEFT_OUT = '.claude/skills/patching-harness';
 /**
@@ -79,7 +97,7 @@ const LEFT_OUT = '.claude/skills/patching-harness';
  * `runner/stubs.ts`) and which the built baseline has written again for the copies' names (a lockfile move's mark,
  * a sealed state's bytes), so a change to one would not apply there.
  */
-const TESTS_LEFT_OUT = [
+export const TESTS_LEFT_OUT = [
   ':(exclude,glob)**/test/**',
   ':(exclude,glob)**/*.test.ts',
   // The console's sample logs, which no simulated step reads, and which the copies' renames write again.
@@ -87,6 +105,14 @@ const TESTS_LEFT_OUT = [
   // The console's visual snapshots, which no simulated step reads either.
   ':(exclude,glob)apps/console/e2e/snapshots/**',
 ];
+/** The factory's files that are the code under test, as git's paths name them. */
+export const PRODUCT = ['.', `:!${LEFT_OUT}`, ...TESTS_LEFT_OUT];
+
+/**
+ * The commit a checkout's code under test is its diff against: where it left GitHub's `main`, as last fetched. A local
+ * `main` can be behind it, and would count what has merged since as the checkout's own.
+ */
+export const codeBase = (checkout: string): string => git(checkout, ['merge-base', 'HEAD', 'origin/main']).trim();
 
 /**
  * The commits between the `main` the baseline was built from and the one the code under test starts from, but for those
@@ -94,7 +120,7 @@ const TESTS_LEFT_OUT = [
  * product without them. Newest first, each as `git log --oneline` gives it.
  */
 export const lackedBy = (checkout: string, from: string, base: string): string[] =>
-  git(checkout, ['log', '--oneline', `${from}..${base}`, '--', '.', `:!${LEFT_OUT}`, ...TESTS_LEFT_OUT])
+  git(checkout, ['log', '--oneline', `${from}..${base}`, '--', ...PRODUCT])
     .split('\n')
     .filter(Boolean);
 
@@ -166,7 +192,6 @@ export function renamedDiff(diff: string): string {
     .join('');
 }
 
-/** The files a diff changes. */
 /** A diff without its tests' files, which no simulated step runs (`TESTS_LEFT_OUT`). */
 const withoutTests = (diff: string) =>
   diff
@@ -174,6 +199,7 @@ const withoutTests = (diff: string) =>
     .filter((section) => !/^diff --git a\/(\S*\/test\/\S*|\S*\.test\.ts) /.test(section))
     .join('');
 
+/** The files a diff changes. */
 const filesOf = (diff: string) => [...diff.matchAll(/^diff --git a\/(\S+) b\//gm)].map((m) => m[1] as string);
 
 /**
@@ -195,10 +221,10 @@ export function simBaseline(options: BaselineOptions = {}): SimBaseline {
   let diff = '';
   if ((options.code ?? 'branch') === 'branch') {
     const checkout = options.checkout ?? CHECKOUT;
-    const base = options.base ?? git(checkout, ['merge-base', 'HEAD', 'main']).trim();
+    const base = options.base ?? codeBase(checkout);
     const built = factoryFrom();
     if (built) sayLacked(lackedBy(checkout, built, base));
-    diff = renamedDiff(git(checkout, ['diff', '--binary', base, '--', '.', `:!${LEFT_OUT}`, ...TESTS_LEFT_OUT]));
+    diff = renamedDiff(git(checkout, ['diff', '--binary', base, '--', ...PRODUCT]));
   }
   const touched = new Set(filesOf(diff));
   // A test's own set-up that writes a file the code under test changes is written on the change, as a 95- patch after a
@@ -224,7 +250,13 @@ export function simBaseline(options: BaselineOptions = {}): SimBaseline {
     .slice(0, 12);
   const dir = join(products, `${baselineCommit.slice(0, 8)}-${key}`);
   const ready = join(dir, '.git', 'sim-ready');
-  if (!existsSync(ready)) make(from, baselineCommit, unstaged, staged, diff, dir, ready, mutant, restaged);
+  use(dir, liveBeside(products));
+  if (!existsSync(ready)) {
+    process.stderr.write(`Making the checkout the simulation runs, its dependencies installed: ${dir}\n`);
+    make(from, baselineCommit, unstaged, staged, diff, dir, ready, mutant, restaged);
+    prune(products, baselineCommit.slice(0, 8));
+  }
+  usedNow(ready);
   return {
     factory: dir,
     app,
@@ -292,7 +324,7 @@ export function localSetUps(from: string, baselineCommit: string, touched: Set<s
     .flatMap((line) => {
       const [, commit, name] = /^(\S+) chore\(scratch\): staged, (.+)$/.exec(line) ?? [];
       if (!commit || !name || tracked.includes(name)) return [];
-      const changes = ['diff', '--binary', `${commit}^`, commit, '--', '.', `:!${LEFT_OUT}`, ...TESTS_LEFT_OUT];
+      const changes = ['diff', '--binary', `${commit}^`, commit, '--', ...PRODUCT];
       const diff = renamedDiff(git(from, changes));
       return filesOf(diff).some((file) => touched.has(file)) ? [{ name, commit, diff }] : [];
     });
@@ -451,6 +483,67 @@ function make(
   }
 }
 
+/** How many of the built baseline's checkouts are kept, the newest by when each was last used, and as many app clones. */
+const KEEP = 5;
+/** How long a checkout is kept after its last use, whatever else there is. */
+const KEEP_MS = 24 * 60 * 60_000;
+
+/** Where the processes that read a folder of checkouts say so (`live.ts`): the state folder's, for its own. */
+const liveBeside = (products: string) => join(products, '..', 'live');
+
+/** Marks a checkout used now, by its `sim-ready`'s time alone: what the file says is when it was made (`mutants.ts`). */
+function usedNow(ready: string) {
+  const now = new Date();
+  utimesSync(ready, now, now);
+}
+
+/**
+ * Takes away the checkouts and app clones nothing will take up again: those of another built baseline, and all but the
+ * newest few of `current`'s, by its short commit; never one used in the last day, or one a running process reads. With
+ * them go the folders of a process that ended before it had made its checkout, or taken one away. Each goes by a rename first,
+ * which one process alone can make, so runs pruning at once never take the same one, and none is found half gone. What
+ * will not go is said, and stays: a run never fails for it.
+ */
+export function prune(products: string, current: string): void {
+  const attempt = (what: string, act: () => void) => {
+    try {
+      act();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+        process.stderr.write(`Not pruned, and left: ${what}: ${String(error)}\n`);
+    }
+  };
+  attempt(products, () => {
+    const names = readdirSync(products);
+    for (const name of names) {
+      const maker = /\.(\d+)\.(?:building|pruning)$/.exec(name)?.[1];
+      if (maker && !running(Number(maker)))
+        attempt(name, () => rmSync(join(products, name), { recursive: true, force: true }));
+    }
+    const kept = names
+      .flatMap((name) => {
+        const [, of, app] = /^([0-9a-f]{8})-(app-)?[0-9a-f]{12}$/.exec(name) ?? [];
+        if (!of) return [];
+        const ready = join(products, name, ...(app ? [] : ['.git']), 'sim-ready');
+        const used = statSync(ready, { throwIfNoEntry: false })?.mtimeMs;
+        return used === undefined ? [] : [{ name, of, app: Boolean(app), used }];
+      })
+      .sort((a, b) => b.used - a.used);
+    const newest = [false, true].flatMap((app) =>
+      kept.filter((each) => each.of === current && each.app === app).slice(0, KEEP),
+    );
+    for (const each of kept) {
+      const dir = join(products, each.name);
+      if (newest.includes(each) || Date.now() - each.used < KEEP_MS || inUse(dir, liveBeside(products))) continue;
+      attempt(each.name, () => {
+        const going = `${dir}.${process.pid}.pruning`;
+        renameSync(dir, going);
+        rmSync(going, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      });
+    }
+  });
+}
+
 /** The two clones an app's run makes its repositories from (`appSides`). */
 export interface AppSides {
   factory: string;
@@ -488,7 +581,13 @@ export function appSides(
     .slice(0, 12);
   const dir = join(products, `${baseline.baselineCommit.slice(0, 8)}-app-${key}`);
   const ready = join(dir, 'sim-ready');
-  if (!existsSync(ready)) makeSides(baseline, code, patches, dir, ready);
+  use(dir, liveBeside(products));
+  if (!existsSync(ready)) {
+    process.stderr.write(`Making the app's run's two clones: ${dir}\n`);
+    makeSides(baseline, code, patches, dir, ready);
+    prune(products, baseline.baselineCommit.slice(0, 8));
+  }
+  usedNow(ready);
   return { factory: join(dir, 'factory'), app: join(dir, 'app'), called: baseline.commit };
 }
 
@@ -512,9 +611,7 @@ function stagedPatches(name: string): string[] {
  */
 export function appCode(checkout: string | undefined): string {
   if (!checkout) return '';
-  const base = settings().APP_FROM;
-  if (!base) throw new Error("baseline.env names no APP_FROM to take the app checkout's diff from.");
-  return renamedDiff(git(checkout, ['diff', '--binary', base, '--', '.', ...TESTS_LEFT_OUT]));
+  return renamedDiff(git(checkout, ['diff', '--binary', appFrom(), '--', '.', ...TESTS_LEFT_OUT]));
 }
 
 function makeSides(baseline: SimBaseline, code: string, patches: string[], dir: string, ready: string): void {

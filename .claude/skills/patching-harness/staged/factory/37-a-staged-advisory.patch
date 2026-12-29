@@ -1,4 +1,4 @@
-# Tests 37 and 38, a fix that waits its days and no more: a fix's wait is counted from a real release's own day, and no real advisory has a fix published this week. So the copies' scan adds to Trivy's report of the root lockfile each finding scripts/staged/advisories.txt names, while the lockfile holds that package at that version; young.ts writes the file in its set-up, on a real young release, and everything after the report is the scan's own. With no such file, as on every other baseline, it adds nothing.
+# Tests 37 and 38, a fix that waits its days and no more: a fix's wait is counted from a real release's own day, and no real advisory has a fix published this week. So the copies' scan adds to Trivy's report of the root lockfile each finding scripts/staged/advisories.txt names, while the lockfile holds that package at that version; young.ts writes the file in its set-up, on a release the simulation dates, and everything after the report is the scan's own. With no such file, as on every other baseline, it adds nothing.
 diff --git a/apps/factory/src/vulnerabilities/scan.ts b/apps/factory/src/vulnerabilities/scan.ts
 index 2ec74a1a..3f20fe63 100644
 --- a/apps/factory/src/vulnerabilities/scan.ts
@@ -16,7 +16,7 @@ index 2ec74a1a..3f20fe63 100644
 + * `scripts/staged/advisories.txt` names, as Trivy would report it of the root lockfile, while that lockfile holds the
 + * package at the version named. A line is a package, the version pinned, a rating, the version that fixes it and an
 + * id. A fix's wait is counted from a real release's own day, and no real advisory has a fix published this week, so
-+ * the advisory is staged on a real young release and everything after this report is the scan's own. A repository
++ * the advisory is staged on a release the simulation dates and everything after this report is the scan's own. A repository
 + * with no such file, as every real one, has none.
 + */
 +export const STAGED_ADVISORIES = 'scripts/staged/advisories.txt';

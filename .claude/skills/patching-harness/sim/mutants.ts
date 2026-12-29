@@ -18,15 +18,23 @@
  *     node .claude/skills/patching-harness/sim/mutants.ts [--jobs <n>] [<mutant>...]
  *     node .claude/skills/patching-harness/sim/mutants.ts --list
  *
- * It exits non-zero unless every mutant run was caught. A mutant's checkout is removed once its run ends, by the run
- * that made it; one a run found made is another's, which may still be running on it, and is left.
+ * Every patch chosen is tried first on the checkout the simulation runs, and where any does not apply the command names
+ * them all and runs none. It exits non-zero unless every mutant was caught; one that could not be set up is said, and
+ * the others still run. The mutants share one Postgres, the command's own (or `TEST_DATABASE_URL`'s): vitest leaves its
+ * container behind when a signal ends it, so the command, stopped by one, ends its runs and removes the container itself.
+ *
+ * A mutant's checkout is removed once its run ends, by the run that made it; one a run found made is another's, which
+ * may still be running on it, and is left.
  */
-import { execFile } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
+import { constants } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { startPostgres } from '../../../../packages/store/test/postgres.ts';
 import { TESTS, testIds } from '../core/catalogue.ts';
 import { CHECKOUT, simBaseline } from './baseline.ts';
+import { isVoid } from './inputs.ts';
 import { OWN } from './run.ts';
 
 const MUTANTS = join(import.meta.dirname, 'mutants');
@@ -51,6 +59,9 @@ export function scenarioOf(tests: readonly string[]): string | undefined {
  */
 const RUN_LIMIT_MS = 45 * 60_000;
 
+/** How long a stopped run is given to end before it is killed. */
+const GRACE_MS = 10_000;
+
 export interface Mutant {
   name: string;
   path: string;
@@ -61,12 +72,16 @@ export interface Mutant {
 
 export interface Outcome {
   mutant: Mutant;
-  /** `caught`: every test under `Catches` failed; `missed`: one passed; `no verdict`: the run gave no line for one. */
-  result: 'caught' | 'missed' | 'no verdict';
+  /**
+   * `caught`: every test under `Catches` failed; `missed`: one passed; `no verdict`: the run gave no line for one,
+   * or was void;
+   * `not run`: the mutant could not be set up.
+   */
+  result: 'caught' | 'missed' | 'no verdict' | 'not run';
   /** Each test's line, as the run printed it. */
   lines: string[];
   realMs: number;
-  /** The end of the run's output, where it gave no line for a test it should have. */
+  /** The end of the run's output, where it gave no line for a test it should have; or why it was not run. */
   tail?: string;
 }
 
@@ -107,49 +122,147 @@ export function judged(mutant: Mutant, lines: Map<string, { mark: string }>): Ou
   return 'no verdict';
 }
 
-function run(mutant: Mutant): Promise<Outcome> {
+/** The patches that do not apply to a checkout's files as they stand, each with git's reason. */
+export function unapplied(patches: readonly Pick<Mutant, 'name' | 'path'>[], checkout: string) {
+  return patches.flatMap(({ name, path }) => {
+    const tried = spawnSync('git', ['apply', '--check', '--whitespace=nowarn', path], {
+      cwd: checkout,
+      encoding: 'utf8',
+    });
+    return tried.status === 0 ? [] : [{ name, why: (tried.stderr || String(tried.error ?? '')).trim() }];
+  });
+}
+
+/**
+ * Runs a command to its end and gives its output. It leads a process group of its own, so that on `stop`, or past
+ * `limitMs`, all it started in that group ends with it: asked to first, and killed `graceMs` later.
+ */
+export function runGroup(
+  command: string,
+  args: readonly string[],
+  options: { cwd: string; env: NodeJS.ProcessEnv; limitMs: number; stop: AbortSignal; graceMs?: number },
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      cwd: options.cwd,
+      env: options.env,
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const signal = (name: NodeJS.Signals) => {
+      try {
+        if (child.pid !== undefined) process.kill(-child.pid, name);
+      } catch {
+        // The group has ended.
+      }
+    };
+    let killer: NodeJS.Timeout | undefined;
+    const end = () => {
+      signal('SIGTERM');
+      killer ??= setTimeout(() => signal('SIGKILL'), options.graceMs ?? GRACE_MS);
+    };
+    const limit = setTimeout(end, options.limitMs);
+    const settled = () => {
+      clearTimeout(limit);
+      clearTimeout(killer);
+      options.stop.removeEventListener('abort', end);
+    };
+    let out = '';
+    let err = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      out += chunk;
+    });
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      err += chunk;
+    });
+    child.on('error', (error) => {
+      settled();
+      reject(error);
+    });
+    child.on('close', () => {
+      settled();
+      resolve(`${out}\n${err}`);
+    });
+    if (options.stop.aborted) end();
+    else options.stop.addEventListener('abort', end, { once: true });
+  });
+}
+
+/** One mutant's run, on the command's Postgres. It throws where the mutant cannot be set up. */
+async function run(mutant: Mutant, databaseUrl: string, stop: AbortSignal): Promise<Outcome> {
   const scenario = scenarioOf(mutant.tests);
   if (!scenario) throw new Error(`The mutant ${mutant.name}'s tests run in no one scenario.`);
   const began = performance.now();
   const madeAfter = Date.now();
-  // The checkout made here, once, so a patch that does not apply says so before vitest starts.
+  // The checkout made here, once, so what stops it being made says so before vitest starts.
   const baseline = simBaseline({ mutant: mutant.path });
   const ready = Date.parse(readFileSync(join(baseline.productRoot, '.git', 'sim-ready'), 'utf8').trim());
   const ours = ready >= madeAfter;
-  return new Promise((done) => {
-    execFile(
-      'pnpm',
-      [
-        'exec',
-        'vitest',
-        'run',
-        '--project',
-        'simulation',
-        `--testTimeout=${RUN_LIMIT_MS - 60_000}`,
-        `--hookTimeout=${RUN_LIMIT_MS - 60_000}`,
-        scenario,
-      ],
-      {
-        cwd: CHECKOUT,
-        env: { ...process.env, SIM_MUTANT: mutant.path, SIM_ONLY: mutant.tests.join(',') },
-        timeout: RUN_LIMIT_MS,
-        maxBuffer: 256 * 1024 * 1024,
+  const limit = RUN_LIMIT_MS - 60_000;
+  const vitest = ['exec', 'vitest', 'run', '--project', 'simulation'];
+  try {
+    const output = await runGroup('pnpm', [...vitest, `--testTimeout=${limit}`, `--hookTimeout=${limit}`, scenario], {
+      cwd: CHECKOUT,
+      env: {
+        ...process.env,
+        SIM_MUTANT: mutant.path,
+        SIM_ONLY: mutant.tests.join(','),
+        TEST_DATABASE_URL: databaseUrl,
       },
-      (_error, stdout, stderr) => {
-        const output = `${stdout}\n${stderr}`;
-        const lines = linesOf(output);
-        const result = judged(mutant, lines);
-        if (ours) rmSync(baseline.productRoot, { recursive: true, force: true });
-        done({
+      limitMs: RUN_LIMIT_MS,
+      stop,
+    });
+    const lines = linesOf(output);
+    // A run whose inputs changed under it (`inputs.ts`) shows nothing of the mutant, whatever its lines say.
+    const result = isVoid(output) ? 'no verdict' : judged(mutant, lines);
+    return {
+      mutant,
+      result,
+      lines: [...lines.values()].map((each) => each.line),
+      realMs: performance.now() - began,
+      ...(result === 'no verdict' ? { tail: output.trim().split('\n').slice(-40).join('\n') } : {}),
+    };
+  } finally {
+    if (ours) rmSync(baseline.productRoot, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Runs each mutant, `jobs` at a time, and says each as it ends. One that throws is that mutant's own outcome, and the
+ * others go on; once stopped, no other starts.
+ */
+export async function runEach(
+  chosen: readonly Mutant[],
+  jobs: number,
+  runOne: (mutant: Mutant) => Promise<Outcome>,
+  stop: AbortSignal,
+  say: (line: string) => void = console.log,
+): Promise<Outcome[]> {
+  const outcomes: Outcome[] = [];
+  const queue = [...chosen];
+  const worker = async () => {
+    while (!stop.aborted) {
+      const mutant = queue.shift();
+      if (!mutant) return;
+      const began = performance.now();
+      say(`${mutant.name}: tests ${mutant.tests.join(', ')}, must fail ${mutant.catches.join(', ')}`);
+      const outcome = await runOne(mutant).catch(
+        (error: unknown): Outcome => ({
           mutant,
-          result,
-          lines: [...lines.values()].map((each) => each.line),
+          result: 'not run',
+          lines: [],
           realMs: performance.now() - began,
-          ...(result === 'no verdict' ? { tail: output.trim().split('\n').slice(-40).join('\n') } : {}),
-        });
-      },
-    );
-  });
+          tail: error instanceof Error ? error.message : String(error),
+        }),
+      );
+      outcomes.push(outcome);
+      say(`${mutant.name}: ${outcome.result}, ${(outcome.realMs / 60_000).toFixed(1)} min`);
+      for (const line of outcome.lines) say(`  ${line}`);
+      if (outcome.tail) say(outcome.tail.replace(/^/gm, '  | '));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(jobs, chosen.length) }, worker));
+  return outcomes;
 }
 
 function mutants(): Mutant[] {
@@ -173,19 +286,37 @@ async function main(args: string[]) {
   if (unknown.length) throw new Error(`No mutant ${unknown.join(', ')}: --list names them.`);
   const chosen = named.length ? all.filter((m) => named.includes(m.name)) : all;
 
-  const outcomes: Outcome[] = [];
-  const queue = [...chosen];
-  const worker = async () => {
-    for (let next = queue.shift(); next; next = queue.shift()) {
-      console.log(`${next.name}: tests ${next.tests.join(', ')}, must fail ${next.catches.join(', ')}`);
-      const outcome = await run(next);
-      outcomes.push(outcome);
-      console.log(`${next.name}: ${outcome.result}, ${(outcome.realMs / 60_000).toFixed(1)} min`);
-      for (const line of outcome.lines) console.log(`  ${line}`);
-      if (outcome.tail) console.log(outcome.tail.replace(/^/gm, '  | '));
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(jobs, chosen.length) }, worker));
+  // With no mutant, the checkout every simulation of this code runs in, which is made once and kept.
+  const { productRoot } = simBaseline({ mutant: '' });
+  const stale = unapplied(chosen, productRoot);
+  if (stale.length) {
+    console.error(`${stale.length} of ${chosen.length} do not apply to the code under test, so none was run:`);
+    for (const { name, why } of stale) console.error(`${name}\n${why.replace(/^/gm, '  | ')}`);
+    console.error(
+      'Write each again on the code as it stands, its header still true. Where mutants.test.ts passes, it is the baseline that is behind: build one from the main this checkout starts from.',
+    );
+    return 1;
+  }
+
+  const stop = new AbortController();
+  let stopped: NodeJS.Signals | undefined;
+  for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
+    process.on(name, () => {
+      stopped ??= name;
+      stop.abort();
+    });
+  const given = process.env.TEST_DATABASE_URL;
+  const server = given ? { url: given, stop: () => {} } : await startPostgres();
+  let outcomes: Outcome[];
+  try {
+    outcomes = await runEach(chosen, jobs, (mutant) => run(mutant, server.url, stop.signal), stop.signal);
+  } finally {
+    server.stop();
+  }
+  if (stopped) {
+    console.error(`\nStopped by ${stopped}, with ${outcomes.length} of ${chosen.length} mutants started.`);
+    return 128 + constants.signals[stopped];
+  }
   const notCaught = outcomes.filter((o) => o.result !== 'caught');
   console.log(
     `\n${outcomes.length - notCaught.length} of ${outcomes.length} caught${notCaught.length ? `; not caught: ${notCaught.map((o) => `${o.mutant.name} (${o.result})`).join(', ')}` : ''}`,

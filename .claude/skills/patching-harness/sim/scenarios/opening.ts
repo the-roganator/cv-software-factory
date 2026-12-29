@@ -27,14 +27,16 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
 import type { Database } from '../../../../../packages/store/test/postgres.ts';
 import { STATE } from '../../bin/paths.ts';
 import type { Scan, State } from '../../core/state.ts';
 import type { SimBaseline } from '../baseline.ts';
 import type { GitHubState } from '../github/github.ts';
+import { filesUnder } from '../inputs.ts';
 import { cloneTree, type Joined, type Resumed } from '../join.ts';
+import { inUse, running, use } from '../live.ts';
 import type { PendingBuild } from '../orchestrator/build.ts';
 import type { ChecksState } from '../orchestrator/checks.ts';
 import type { Cluster } from '../orchestrator/cluster.ts';
@@ -46,7 +48,7 @@ import { World, type WorldState } from '../world/world.ts';
 
 /** Where openings are kept. */
 export const OPENINGS = join(STATE, 'sim', 'openings');
-/** How many are kept, the newest by when each was last taken up: each is some 450 MB, most of it the bare repositories. */
+/** How many are kept, the newest by when each was last taken up, beside those a running process reads: each is some 450 MB, most of it the bare repositories. */
 const KEEP = 3;
 /** How long a campaign waits for another's opening before it runs its own: longer than an opening takes, loaded. */
 const WAIT_MS = 15 * 60_000;
@@ -125,19 +127,6 @@ export function openingKey(baseline: SimBaseline, appCommit: string, world: stri
   return hash.digest('hex').slice(0, 16);
 }
 
-/** The harness's code and settings, in a stable order: every file but its tests, their fixtures and its prose. */
-function filesUnder(dir: string): string[] {
-  const out: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (!['node_modules', 'fixtures'].includes(entry.name) && !entry.name.startsWith('.'))
-        out.push(...filesUnder(path));
-    } else if (entry.isFile() && !/\.test\.ts$|\.md$/.test(entry.name)) out.push(path);
-  }
-  return out;
-}
-
 /** The checks' rules as the key reads them: their predicates by their source. */
 export function rulesText(rules: unknown): unknown {
   return JSON.parse(JSON.stringify(rules ?? [], (_, value) => (typeof value === 'function' ? String(value) : value)));
@@ -152,6 +141,8 @@ export async function findOpening(key: string, say: (line: string) => void): Pro
   const dir = join(OPENINGS, key);
   const lock = `${dir}.lock`;
   const deadline = performance.now() + WAIT_MS;
+  // Before it is looked for, so another campaign's prune leaves it while this one copies it.
+  use(dir);
   let waited = false;
   for (;;) {
     if (existsSync(join(dir, 'ready'))) return take(key, dir);
@@ -311,11 +302,32 @@ export function keep(
   prune();
 }
 
-/** Takes away all but the newest kept openings, by when each was last kept or taken up. */
-function prune(): void {
-  const kept = readdirSync(OPENINGS, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && existsSync(join(OPENINGS, entry.name, 'ready')))
-    .map((entry) => ({ dir: join(OPENINGS, entry.name), at: statSync(join(OPENINGS, entry.name, 'ready')).mtimeMs }))
+/**
+ * Takes away all but the newest kept openings, by when each was last kept or taken up, and never one a running process
+ * reads: a campaign copies the one it takes up as it starts. Each goes by a rename first, so none is found half gone.
+ */
+export function prune(openings = OPENINGS, live?: string): void {
+  for (const name of readdirSync(openings)) {
+    const pid = /\.(\d+)\.pruning$/.exec(name)?.[1];
+    if (pid && !running(Number(pid))) rmSync(join(openings, name), { recursive: true, force: true });
+  }
+  const kept = readdirSync(openings)
+    .filter((name) => /^[0-9a-f]{16}$/.test(name))
+    .flatMap((name) => {
+      const at = statSync(join(openings, name, 'ready'), { throwIfNoEntry: false })?.mtimeMs;
+      return at === undefined ? [] : [{ dir: join(openings, name), at }];
+    })
     .sort((a, b) => b.at - a.at);
-  for (const { dir } of kept.slice(KEEP)) rmSync(dir, { recursive: true, force: true });
+  for (const { dir } of kept.slice(KEEP)) {
+    if (inUse(dir, live)) continue;
+    const going = join(openings, `.${basename(dir)}.${process.pid}.pruning`);
+    try {
+      renameSync(dir, going);
+    } catch (error) {
+      // Another campaign is taking it away.
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw error;
+    }
+    rmSync(going, { recursive: true, force: true });
+  }
 }

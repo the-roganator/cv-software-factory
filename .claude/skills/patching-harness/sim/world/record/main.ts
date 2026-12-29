@@ -1157,6 +1157,8 @@ export async function record(options: RecordOptions) {
     missed: r.missed,
   };
   writeFileSync(join(options.out, 'record.json'), `${JSON.stringify(summary, null, 2)}\n`);
+  // Trivy's databases, 3.4 GB: a world is read without them, and a recording made again pulls the day's.
+  rmSync(cache, { recursive: true, force: true });
   r.log(`Done in ${summary.minutes} min: ${JSON.stringify(summary.counts)}`);
   r.log(`${r.missed.length} things not recorded: see ${join(options.out, 'record.json')}`);
   return summary;

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { npmUrl, packageVersions } from '../../../../../../apps/factory/src/vulnerabilities/deadlines.ts';
 import { FAULTS } from '../faults.ts';
 import { NoAnswer, npmTarball, World } from '../world.ts';
+import { refuseUnpublished } from './npm.ts';
 
 const DAY = 86_400_000;
 const START = Date.parse('2026-12-01T12:00:00Z');
@@ -163,5 +164,20 @@ describe("npm's registry", () => {
     w.fault({ ...FAULTS.serverError('registry.npmjs.org', '/left-pad'), times: 1 });
     expect((await fetchVia(w)('https://registry.npmjs.org/left-pad')).status).toBe(503);
     expect((await fetchVia(w)('https://registry.npmjs.org/left-pad')).status).toBe(200);
+  });
+});
+
+describe('the start of a run', () => {
+  const lockfile = (...entries: string[]) =>
+    `lockfileVersion: '9.0'\n\npackages:\n\n${entries.map((entry) => `  '${entry}':\n    resolution: {integrity: sha512-x}\n`).join('\n')}`;
+
+  it('is refused before an entry of the lockfile was published, naming each', () => {
+    const { w, clock } = world();
+    const locked = lockfile('left-pad@1.1.0', 'left-pad@2.0.0', '@scope/pkg@3.0.0');
+    expect(() => refuseUnpublished(w, locked)).toThrow(
+      `the run starts at 2026-12-01T12:00:00.000Z, before these entries of the baseline's lockfile were published: left-pad@2.0.0 (2026-12-02T12:00:00.000Z)`,
+    );
+    clock.at = START + DAY;
+    expect(() => refuseUnpublished(w, locked)).not.toThrow();
   });
 });

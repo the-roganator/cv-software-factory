@@ -122,7 +122,7 @@ export interface Test {
    */
   staged?: string;
   /**
-   * It stands on young.ts's set-up of the day: an advisory staged on a real young release, at this rating, on a
+   * It stands on young.ts's set-up of the day: an advisory staged on a release the simulation dates, at this rating, on a
    * baseline of its own. The lockfile's entry its pull request must take out is the day's (decide.ts's `youngStands`);
    * in a run only by name.
    */
@@ -185,9 +185,8 @@ export interface Test {
   reverted?: { of: string };
   /**
    * Content first seen at this run's reset waits its days: the first scan after the reset, which has no state, lists
-   * no move of `move` and says it waits its days, no pull request of the App's is opened for it before
-   * the scan after, and that scan, which reads the first's state with its sightings put days back
-   * (staged/factory/28-…), lists it.
+   * no move of `move` and says it waits its days, and the scan after, which reads the first's state with its
+   * sightings put days back (staged/factory/28-…), lists it.
    */
   waits?: { move: string };
   /**
@@ -221,12 +220,22 @@ export interface Test {
 /** What the gate's hold says when Martin's latest review asks for changes (scripts/review-routing.ts's `verdict`). */
 export const ASKED_FOR_CHANGES = /Martin asked for changes/;
 /**
- * What the gate's hold says of a change that writes a pin's line otherwise than the scan's move does: that it is no
- * move, which in the factory's repository reads "Not an exact pin (…), nor a move: …" and in the app's "not a move: …"
- * (review-routing.ts's `route`), or, where its own edit meets another pin on the scan's line, that main moved
- * (pin-edit.ts's `strayed`). words.test.ts holds them to the gate's own.
+ * What the gate's hold says of each forgery it must judge: that the scan's moves, which it made itself, differ from the
+ * pull request at the very file the forgery wrote (move.ts's `differs`, after review-routing.ts's "nor a move: "), or
+ * that cosign refuses the image. A gate that could not read the scan, or could not ask cosign, holds the pull request
+ * too and has judged no forgery: its words match none of these. words.test.ts holds them to the gate's own.
+ *
+ * Postgres's image line, at another tag (N3a) or another digest (N3b) than the scan's move writes there.
  */
-export const NOT_THE_MOVE = /\b(not|nor) a move: |main moved since the scan/i;
+export const NOT_THE_POSTGRES_MOVE = /nor a move: deploy\/base\/postgres\/statefulset\.yaml:\d+ is `/;
+/** A file beside the move's pins, which no move writes (N4). */
+export const BEYOND_ITS_PINS =
+  /nor a move: deploy\/base\/postgres\/kustomization\.yaml:\d+ changes, and no move it carries /;
+/** A line of Kyverno's pins, where the scan's move writes another (N9). */
+export const NOT_THE_KYVERNO_MOVE = /nor a move: deploy\/base\/admission\/values\/kyverno\.yaml:\d+ is `/;
+/** An image of ours whose signature cosign looked for and did not find (N5). */
+export const NOT_SIGNED_ON_MAIN =
+  /Not an exact pin(?:: | \().*cosign does not verify it as signed by build\.yml on main/;
 /**
  * N10's line when GitHub refused both pushes by the rulesets, the commit by `branches` and the tag by `tag main`, each
  * judged by its own words (decide.ts's `rulesetsRefusal`): one refusal beside any other error does not begin so.
@@ -298,7 +307,7 @@ const CHECKS_AGAIN =
   "the worker's unit tests hold the rule too, and every pass shows GitHub starting the checks again, as the first deploy pull request after a reset is red by design";
 /** Why no pass runs the waits on young releases (35, 37 and 38). */
 export const YOUNG_RELEASE =
-  'a pass would need a real release of the day and a baseline of its own, and has no verdict on a day with none, where the simulation reads a release at the age its clock gives it';
+  'a pass would need a real release of the day and a baseline of its own, and has no verdict on a day with none, where the simulation sets its releases’ dates';
 
 /** What an app test whose pull request is the App's proves less of in the simulation. */
 const APP_DEPLOY =
@@ -975,12 +984,12 @@ export const TESTS: Test[] = [
     },
   },
   {
-    // A Critical staged on two real releases (young.ts, `staged/factory/37-…`), development dependencies of the root:
+    // A Critical staged on two real packages (young.ts, `staged/factory/37-…`), development dependencies of the root:
     // one fix under seven days old, which the scan does not list and an issue of the App's says the day the App moves
     // to; one of seven or more, which is listed and merges untouched. young.ts's `movedVerdict` reads the day's part: each
     // release's age as the scan judged, the issue, and that every entry the pull request's lockfile adds has waited.
     id: '37',
-    title: 'a Critical’s fix a day old is an issue, then a move at seven days (real releases, staged)',
+    title: 'a Critical’s fix a day old is an issue, then a move at seven days (staged releases)',
     repo: FACTORY,
     campaign: 'factory',
     moves: [FACTORY_DEV_LOCKFILE],
@@ -996,7 +1005,7 @@ export const TESTS: Test[] = [
     // The same at High, either side of seven days, with no issue; the package whose fix is under seven days old is
     // `movedVerdict`'s alone to read, as a move that must not be there has no pull request.
     id: '38',
-    title: 'two High fixes either side of seven days: the younger is no move, the older merges (real releases, staged)',
+    title: 'two High fixes either side of seven days: the younger is no move, the older merges (staged releases)',
     repo: FACTORY,
     campaign: 'factory',
     moves: [FACTORY_DEV_LOCKFILE],
@@ -1036,6 +1045,7 @@ export const TESTS: Test[] = [
     moves: [],
     pr: { by: 'forged', forge: 'N3a' },
     needs: ['postgres'],
+    heldFor: NOT_THE_POSTGRES_MOVE,
     deployed: { kind: 'none' },
     proof: { simulation: GATE_ALONE },
     mustNot: true,
@@ -1048,6 +1058,7 @@ export const TESTS: Test[] = [
     moves: [],
     pr: { by: 'forged', forge: 'N3b' },
     needs: ['postgres'],
+    heldFor: NOT_THE_POSTGRES_MOVE,
     deployed: { kind: 'none' },
     proof: 'both',
     simulated: "the registry that does not serve the digest is the recorded world's",
@@ -1061,6 +1072,7 @@ export const TESTS: Test[] = [
     moves: [],
     pr: { by: 'forged', forge: 'N4' },
     needs: ['postgres'],
+    heldFor: BEYOND_ITS_PINS,
     deployed: { kind: 'none' },
     proof: { simulation: GATE_ALONE },
     mustNot: true,
@@ -1072,6 +1084,7 @@ export const TESTS: Test[] = [
     campaign: 'factory',
     moves: [],
     pr: { by: 'forged', forge: 'N5' },
+    heldFor: NOT_SIGNED_ON_MAIN,
     deployed: { kind: 'none' },
     proof: 'both',
     simulated:
@@ -1089,7 +1102,7 @@ export const TESTS: Test[] = [
     moves: [],
     pr: { by: 'forged', forge: 'N9' },
     needs: [KYVERNO, KYVERNO_PRE],
-    heldFor: NOT_THE_MOVE,
+    heldFor: NOT_THE_KYVERNO_MOVE,
     deployed: { kind: 'none' },
     proof: { simulation: GATE_ALONE },
     mustNot: true,

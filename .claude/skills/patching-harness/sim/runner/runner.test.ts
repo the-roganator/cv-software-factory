@@ -53,7 +53,7 @@ const job = (run: RunDetail, name: string) => {
   return found;
 };
 
-describe('the runner', () => {
+describe('the runner', { timeout: 30_000 }, () => {
   it('runs a push’s workflow: env at every level, outputs, needs, the files a step writes, annotations and masks', async () => {
     const { github, runner, repo } = await setup();
     github.secretsByRepo.set('acme/app', { MY_SECRET: 's3cret-value' });

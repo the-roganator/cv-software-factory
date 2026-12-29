@@ -1,10 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { levelWait } from '../../../../apps/factory/src/github/deploy-queue.ts';
 import { strayed } from '../../../../apps/factory/src/github/pin-edit.ts';
 import { issueOf, PASS_MS, READ_THE_SCAN, REVERTED, STEP_REFUSED } from '../../../../apps/factory/src/github/pins.ts';
 import { type Judged, movesFile, waiting } from '../../../../apps/factory/src/vulnerabilities/moves.ts';
 import { day, FakeRepo, FILES, factoryMoves } from '../../../../apps/factory/test/github/pins-harness.ts';
 import { rulesets } from '../../../../scripts/github-settings.ts';
+import { type Changed, proveMove } from '../../../../scripts/move.ts';
+import { judge } from '../../../../scripts/review-gate.ts';
 import {
   APP_REPO,
   DEPENDABOT,
@@ -21,11 +26,16 @@ import {
 import {
   ASKED_FOR_CHANGES,
   BEHIND_THE_PIN,
+  BEYOND_ITS_PINS,
   FACTORY,
   NOT_ON_MAIN,
-  NOT_THE_MOVE,
+  NOT_SIGNED_ON_MAIN,
+  NOT_THE_KYVERNO_MOVE,
+  NOT_THE_POSTGRES_MOVE,
   RULESET_REFUSAL,
+  TESTS,
 } from '../core/catalogue.ts';
+import { GATE_WORDS } from '../core/observe.ts';
 import {
   N10_RULESETS,
   OF_A_MOVE,
@@ -134,21 +144,175 @@ describe('the gate’s words, as the harness reads them', () => {
     expect(route(facts(FACTORY_REPO)).title).not.toMatch(ASKED_FOR_CHANGES);
   });
 
-  it('reads a change that is not the scan’s move in the hold’s title, in either repository (N9, X1)', () => {
-    const reason = 'deploy/base/kyverno/values.yaml:12 is "x" where the scan’s moves make "y"';
-    const pin = { reason: 'it changes no digest' };
-    // In the factory's repository, where only a pin or a move passes: "…, nor a move: …".
-    const here = route(facts(FACTORY_REPO, { pin, move: { reason } }));
-    expect(here.title).toContain(`nor a move: ${reason}`);
-    expect(here.title).toMatch(NOT_THE_MOVE);
-    // In the app's, held for its tags: "…; not a move: …", which X1's own pattern reads on from.
-    const there = route(facts(APP_REPO, { tags: [{ tag: 'code-owned', because: ['Dockerfile'] }], move: { reason } }));
-    expect(there.title).toContain(`not a move: ${reason}`);
-    expect(there.title).toMatch(NOT_THE_MOVE);
-    // A line that is another pin's now, as the gate's own edit and the watch's say it.
-    expect(strayed({ file: 'deploy/x.yaml', line: 3 }, 'kyverno', 'v1.16.0')).toMatch(NOT_THE_MOVE);
-    // A hold for anything else is not read as one.
-    expect(route(facts(FACTORY_REPO, { pin })).title).not.toMatch(NOT_THE_MOVE);
+  it('reads a change that is not the scan’s move in the app’s hold, after its tags (X1)', () => {
+    const reason = 'Dockerfile:20 is `a` where the scan’s moves make `b`';
+    const tags = [{ tag: 'code-owned' as const, because: ['Dockerfile'] }];
+    const x1 = TESTS.filter((test) => test.pr.by === 'forged' && test.id.startsWith('X1'));
+    expect(x1.map((test) => test.id)).toEqual(['X1a', 'X1b']);
+    for (const { heldFor } of x1) {
+      expect(route(facts(APP_REPO, { tags, move: { reason } })).title).toMatch(heldFor as RegExp);
+      expect(route(facts(APP_REPO, { tags })).title).not.toMatch(heldFor as RegExp);
+    }
+  });
+});
+
+describe('the gate’s words for a forgery it judged, as N3a, N3b, N4, N5 and N9 read them', () => {
+  const POSTGRES = 'deploy/base/postgres/statefulset.yaml';
+  const BESIDE = 'deploy/base/postgres/kustomization.yaml';
+  const KYVERNO = 'deploy/base/admission/values/kyverno.yaml';
+  const digest = (char: string) => `sha256:${char.repeat(64)}`;
+  const image = (tag: string, char: string) => `          image: postgres:${tag}@${digest(char)}`;
+  const tag = (version: string, char: string) => `      tag: ${version}@${digest(char)}`;
+  const MAIN: Record<string, string> = {
+    [POSTGRES]: `containers:\n${image('18.6-alpine3.24', 'a')}\n`,
+    [BESIDE]: 'resources:\n- statefulset.yaml\n',
+    [KYVERNO]: `initContainer:\n${tag('v1.19.1', 'a')}\ncontainer:\n${tag('v1.19.1', 'c')}\n`,
+  };
+  const [any] = factoryMoves();
+  if (!any) throw new Error('the fixture has no move');
+  const scanned = (name: string, file: string, line: number, from: string, to: string) => ({
+    ...any,
+    name,
+    pins: [{ file, line }],
+    from,
+    to: `image ${to}`,
+    major: false,
+    lockfile: false,
+    findings: [],
+  });
+  const postgres = scanned('postgres', POSTGRES, 2, '18.6-alpine3.24', `18.7-alpine3.24@${digest('b')}`);
+  const kyverno = scanned('reg.kyverno.io/kyverno/kyverno', KYVERNO, 4, 'v1.19.1', `v1.20.0@${digest('d')}`);
+  const read = [
+    { image: `reg.kyverno.io/kyverno/kyverno:v1.19.1@${digest('c')}`, pin: { file: KYVERNO, line: 4 } },
+    { image: `docker.io/library/postgres:18.6-alpine3.24@${digest('a')}`, pin: { file: POSTGRES, line: 2 } },
+  ];
+  /** The gate's hold of a pull request that writes these files, its own move made on main and compared. */
+  const held = async (move: typeof postgres, heads: Record<string, string>, main = MAIN) => {
+    const changed = Object.entries(heads).map(
+      ([path, head]): Changed => ({ path, status: 'M', modes: ['100644', '100644'], base: main[path] ?? '', head }),
+    );
+    const base = (path: string) => main[path];
+    const derive = async () => {
+      throw new Error('no move here is the pin step’s');
+    };
+    const said = await proveMove(changed, [move], { base, derive, scanned: read });
+    return hold(said);
+  };
+  /** The gate's hold with this answer of its move job, after an exact pin's reason as long as a changed line makes it. */
+  const hold = (move: Facts['move']) => {
+    const pin = { reason: `${POSTGRES} changes a line that is not a digest: ${`-${image('18.6', 'a')}`.padEnd(120)}` };
+    const decision = route(facts(FACTORY_REPO, { pin, ...(move ? { move } : {}) }));
+    expect(decision).toMatchObject({ pass: false, rule: 'held' });
+    return decision.title.slice(0, GATE_WORDS);
+  };
+  const heldFor = (id: string) => TESTS.find((test) => test.id === id)?.heldFor;
+  const ALL = [NOT_THE_POSTGRES_MOVE, BEYOND_ITS_PINS, NOT_THE_KYVERNO_MOVE, NOT_SIGNED_ON_MAIN];
+  /** Holds that a title is read as this forgery's and as no other's. */
+  const only = (title: string, pattern: RegExp) =>
+    expect(
+      ALL.filter((each) => each.test(title)),
+      title,
+    ).toEqual([pattern]);
+
+  it('reads each test by the words of its own forgery', () => {
+    expect(['N3a', 'N3b', 'N4', 'N9', 'N5'].map(heldFor)).toEqual([NOT_THE_POSTGRES_MOVE, ...ALL]);
+  });
+
+  it('reads postgres’s line at an older tag (N3a), or at the right tag with another digest (N3b)', async () => {
+    const at = (line: string) => ({ [POSTGRES]: `containers:\n${line}\n` });
+    only(await held(postgres, at(image('18.4-alpine3.24', 'e'))), NOT_THE_POSTGRES_MOVE);
+    only(await held(postgres, at(image('18.7-alpine3.24', 'e'))), NOT_THE_POSTGRES_MOVE);
+  });
+
+  it('reads the real move with a line in a file beside its pins (N4)', async () => {
+    const heads = {
+      [POSTGRES]: `containers:\n${image('18.7-alpine3.24', 'b')}\n`,
+      [BESIDE]: `# more\n${MAIN[BESIDE]}`,
+    };
+    only(await held(postgres, heads), BEYOND_ITS_PINS);
+  });
+
+  it('reads the scan’s target on another of Kyverno’s pins (N9)', async () => {
+    const heads = {
+      [KYVERNO]: `initContainer:\n${tag('v1.20.0', 'd')}\ncontainer:\n${tag('v1.19.1', 'c')}\n`,
+    };
+    only(await held(kyverno, heads), NOT_THE_KYVERNO_MOVE);
+  });
+
+  it('reads no hold of a gate that compared nothing: the scan unread, unnamed, not judged yet, or main moved', async () => {
+    const unread = 'the gate could not read what it proves a move by (GET /repos/x/actions/artifacts/1/zip: 403)';
+    const elsewhere = { ...MAIN, [KYVERNO]: `container:\n${MAIN[KYVERNO]}` };
+    const titles = [
+      hold({ reason: unread }),
+      hold({ pending: unread }),
+      hold({ none: 'its description names no run of the scan and no moves of it' }),
+      hold({ reason: 'its description names postgres, which main’s newest scan moves none of' }),
+      hold(undefined),
+      hold({ reason: strayed({ file: KYVERNO, line: 4 }, 'kyverno', 'v1.19.1') }),
+      await held(kyverno, { [KYVERNO]: `${elsewhere[KYVERNO]}# more\n` }, elsewhere),
+    ];
+    for (const title of titles)
+      expect(
+        ALL.filter((each) => each.test(title)),
+        title,
+      ).toEqual([]);
+    expect(titles[1]).toMatch(/^Not judged yet: /);
+  });
+
+  describe('an image of ours (N5)', () => {
+    const KUSTOMIZATION = 'deploy/overlays/local/factory-image/kustomization.yaml';
+    const folders: string[] = [];
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+    });
+    /** The gate's own judging of the App's change of the factory's digest, with this cosign on its PATH, or none. */
+    const judged = async (to: string, cosign?: string) => {
+      const folder = mkdtempSync(join(tmpdir(), 'words-cosign-'));
+      folders.push(folder);
+      if (cosign) writeFileSync(join(folder, 'cosign'), `#!/bin/sh\n${cosign}\n`, { mode: 0o755 });
+      vi.stubEnv('PATH', cosign ? `${folder}${delimiter}/bin` : folder);
+      const line = (char: string) => `- digest: ${digest(char)}`;
+      const answers: [string, unknown][] = [
+        ['/reviews', []],
+        ['/events', []],
+        [
+          '/files',
+          [{ filename: KUSTOMIZATION, status: 'modified', patch: `@@ -1 +1 @@\n-${line('a')}\n+${line(to)}` }],
+        ],
+        ['/check-runs', { check_runs: [] }],
+        ['/contents/.github/CODEOWNERS', '/.github/ @x\n'],
+        [
+          `/contents/${KUSTOMIZATION}`,
+          `images:\n${line(to)}\n  name: factory\n  newName: ghcr.io/${FACTORY_REPO}/factory\n`,
+        ],
+        ['/token', { token: 't' }],
+        ['/manifests/', { config: { digest: digest('f') } }],
+        ['/blobs/', { config: { Labels: { 'org.opencontainers.image.revision': HEAD } } }],
+      ];
+      vi.stubGlobal('fetch', async (url: string) => {
+        const found = answers.find(([path]) => new URL(url).pathname.includes(path))?.[1];
+        if (found === undefined) return new Response('no', { status: 404 });
+        return typeof found === 'string' ? new Response(found) : Response.json(found);
+      });
+      const run = { repo: FACTORY_REPO, read: 't', token: '', autonomy: '', print: true };
+      const said = await judge(run, pull(FACTORY_REPO));
+      expect(said).toMatchObject({ pass: false, rule: 'held' });
+      return said.title.slice(0, GATE_WORDS);
+    };
+
+    it('reads cosign’s refusal of its signature', async () => {
+      only(await judged('b', 'echo "Error: no matching signatures" >&2; exit 1'), NOT_SIGNED_ON_MAIN);
+    });
+
+    it('reads no hold of a gate that never asked cosign, or got no answer of it', async () => {
+      const absent = await judged('c');
+      expect(absent).toContain('cosign is not installed where the gate runs');
+      const unanswered = route(facts(FACTORY_REPO, { pin: { unchecked: 'cosign could not verify x (Error: 503)' } }));
+      expect(unanswered.title).toMatch(/^Not judged yet: /);
+      for (const title of [absent, unanswered.title]) expect(title).not.toMatch(NOT_SIGNED_ON_MAIN);
+    });
   });
 });
 

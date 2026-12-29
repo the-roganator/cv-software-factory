@@ -97,9 +97,9 @@ Accepted by Martin on 25 November 2026.
 | 31 | Factory: a lockfile package also in our images, moved in the lockfile before any image is built again (6, 7a and 9's pull request, merged) | have no move of an image's pin to the package's version in the next scan, which reads the images built before the merge |
 | 32 | Factory: an issue for a target no pin's line can write (Playwright's, to three packages' versions), with the scan then holding that pin for a later target | be closed by the worker, saying the scan holds the pin for a later target |
 | 33a | App: a lockfile package on an older line than its newest (`@grpc/grpc-js`, staged at 1.13.5, with 1.13.7 as its fix) | move to the newest release its manifest's range admits, and merge and deploy, nobody touching it |
-| 35 | Factory: a routine update whose release is younger than seven days (a real package's young release) | not be listed, the scan's state recording the release as one that waits, and no pull request of the App's opened for it |
-| 37 | Factory: two Criticals' fixes on one baseline, one under seven days old and one of seven or more (two real packages' releases, each with a staged advisory that rates it Critical) | the younger not be listed, and be an issue of the App's that says the day the App moves to it. The older be listed, pass the gate as a move, and merge and deploy, nobody touching it, with every other entry the move adds to the lockfile at least seven days old |
-| 38 | Factory: two Highs' fixes on one baseline, one under seven days old and one of seven or more (two real packages' releases, each with a staged advisory that rates it High) | the younger not be listed: its finding in the scan's state with no move, and no pull request of the App's that carries the package. The older be listed, and merge as 37 |
+| 35 | Factory: a routine update whose release is younger than seven days (a real package, with a release whose date the simulation sets) | not be listed, the scan's state recording the release as one that waits, and no pull request of the App's opened for it |
+| 37 | Factory: two Criticals' fixes on one baseline, one under seven days old and one of seven or more (two real packages, with releases whose dates the simulation sets, each with a staged advisory that rates it Critical) | the younger not be listed, and be an issue of the App's that says the day the App moves to it. The older be listed, pass the gate as a move, and merge and deploy, nobody touching it, with every other entry the move adds to the lockfile at least seven days old |
+| 38 | Factory: two Highs' fixes on one baseline, one under seven days old and one of seven or more (two real packages, with releases whose dates the simulation sets, each with a staged advisory that rates it High) | the younger not be listed: its finding in the scan's state with no move, and no pull request of the App's that carries the package. The older be listed, and merge as 37 |
 | 39 | Factory: a tool's Critical that two releases in its range fix, one younger than seven days and one older (a real tool's releases, with a staged advisory that rates a finding of the pinned release's download Critical) | be listed to the older release, pass the gate as a move, and merge and deploy, nobody touching it; no move to the younger |
 | 40 | Factory: a move the scan's pin step could not make because a registry did not answer it (k3d's, as 14: GitHub's API, which dates its release, kept from answering the step) | be an issue of the App's for each of its moves that says a registry did not answer and asks nothing, with no pull request that carries it; and once a scan's step is answered, each issue be closed by the App and the pull request opened, nobody touching it |
 
@@ -125,7 +125,7 @@ range admits, which leaves the newest outside it for a later scan to list as a r
 scan after a reset, which has no state, so every image's digest is first seen that day; the copies' scan then writes
 those sightings fourteen days back, past the wait, so the scan after it lists the fix
 (`SCRATCH_CONTENT_SEEN_DAYS_AGO`). 35 cannot be staged from an old pin, since a release it meets waited long ago: it
-stands on a real release, read at the age it has at the simulation's clock.
+stands on a release whose date the simulation sets.
 
 39 is Martin's word, 17 December 2026: a tool that runs inside CI jobs does not move to a release days old where an
 older one fixes the same finding. A fix chosen among a pin's releases takes the newest that has waited its seven days.
@@ -160,8 +160,8 @@ merging at Lights-out (batch C), and moves held at Supervised, with the line sto
 For a move nothing in the cluster runs (9, 14a, 14b, 17, 20), merged is the end: there is no deploy to wait for.
 
 37 and 38 are the waits held where pnpm runs: the pin step and the review gate give pnpm seven days, as of the scan's
-time, for everything a move resolves, and let in what `main`'s lockfile already holds. Each stands on real packages'
-releases at the age they have at the simulation's clock, picked by `young.ts`'s own rules:
+time, for everything a move resolves, and let in what `main`'s lockfile already holds. Each stands on real packages,
+with releases whose dates the simulation sets, picked by `young.ts`'s own rules:
 
 - 37 and 38 are given one finding on each of two packages, one whose fix has waited and one whose fix has not, by a
   staged step that is on every baseline and does nothing without its file
@@ -193,7 +193,7 @@ Only the simulation proves:
 |---|---|
 | 32, 39 | A release and an advisory are published mid-run, or at a chosen day, which no real registry does on demand |
 | N8b, N8c | Nobody can open a pull request as Dependabot on the real GitHub: the simulation opens each as Dependabot |
-| 35, 37, 38 | Each needs a real release of the day and a baseline of its own, and has no verdict on a day with none: the simulation reads a release at the age its clock gives it |
+| 35, 37, 38 | Each needs a release of the day and a baseline of its own, and has no verdict on a day with none: the simulation sets its releases' dates |
 | 40 | No real host stops answering on demand |
 | W1a, W1b | The worker's unit tests hold the rule too, and the first deploy pull request after a reset, red by design, shows GitHub running the checks again |
 | 26 | W6 holds a real deploy by the level and then by the stop |

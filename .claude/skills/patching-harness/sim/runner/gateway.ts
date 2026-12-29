@@ -1,19 +1,12 @@
 /**
- * The one door between a simulated process and the fakes (README.md, "Hosts"): an HTTP server on 127.0.0.1 alone, on a
- * free port, that answers only a request carrying the run's token, and hands it, as the request its client meant to
- * send, to the fake registered for the host it was meant for. A host no fake stands for is refused with
- * `REFUSED_STATUS`, naming it, so nothing a simulated process asks for reaches the network, and what it tried is said.
+ * The one way a simulated process reaches the fakes by HTTP (README.md, "Hosts"): a server on 127.0.0.1 alone that
+ * answers only a request carrying the run's token, and hands it to the fake registered for the host it was meant for. A
+ * host no fake stands for is refused, naming it, so nothing asked of it reaches the network, and what a process tried
+ * is said.
  *
  * A client reaches it in one of two forms: its own URL in `x-sim-url` and the token in `x-sim-token` (the preload's
  * `fetch`), or the path `/_sim/<token>/<host>/<path>` (pnpm, Helm and anything else that only takes a base URL). A
- * request in neither form, such as a proxy's absolute-form request or a `CONNECT` from a tool that took the gateway for
- * a proxy, is refused, naming the host it asked for.
- *
- * The simulation's own process uses the same routing without a socket: `Gateway.fetch`, which needs no token, as
- * nothing outside the process can call it.
- *
- * `RefusingProxy` is what `HTTP_PROXY` and `HTTPS_PROXY` name in a simulated process: a tool that ignores the preload and
- * honours the proxy is told, by the host it asked for, that it may not go there.
+ * request in neither form is refused, naming the host it asked for.
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -144,8 +137,9 @@ export class Gateway {
   }
 
   /**
-   * The in-process router: the same routing as the server's, for the simulation's own process alone. A host that gives
-   * no answer fails it as `fetch` fails on a dropped connection.
+   * The in-process router: the same routing as the server's, for the simulation's own process. It needs no token, as
+   * nothing outside the process can call it. A host that gives no answer fails it as `fetch` fails on a dropped
+   * connection.
    */
   fetch = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const request = new Request(input, init);

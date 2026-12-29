@@ -1,20 +1,13 @@
 /**
- * Test 40: a move the scan's pin step could not make because a registry did not answer it, and the same move once it
- * does. It is k3d's (14b's), whose release the step dates by GitHub's API, at Guarded with the line running and the pin
- * watch told k3d's move.
+ * Test 40: a move the scan's pin step could not make because a registry did not answer it, k3d's (14b's), and the same
+ * move once it does. On a scan whose pin step GitHub's API, which dates k3d's release, did not answer, the worker must
+ * open an issue for each of k3d's moves, and no pull request that writes its entry of `mise.lock`. On a later scan
+ * whose step it answered, the App must close each issue and open the pull request, nobody touching anything. It is
+ * judged by the core (`../../core/unanswered.ts`).
  *
- * 1. The silence: GitHub's API is the world's, which every job shares, so the world is silent on k3d's releases
- *    (`releasesUnanswered`) for each pins job of the scan and answers again as that job ends. The scan job, which reads
- *    k3d's releases to list its moves, is answered. The run stands on no answer at all (`none`), the connection
- *    dropped; a rate limit's 403 or a 5xx is the same kind to the step and the watch (`../world/core.test.ts`).
- * 2. The reset's scan with no state and the scan after it, which must list k3d's moves, its pins job silenced and still
- *    ending well, sealing the day's other moves.
- * 3. The worker, started on it, must open an issue for each of k3d's moves in the kind's own words, and no pull request
- *    that writes k3d's entry of `mise.lock`; then it is stopped.
- * 4. The world answers again, `main` is scanned, and the worker started on that scan: each issue must be closed by the
- *    App, with the pull request that carries k3d opened, nobody touching anything.
- *
- * Judged by the core (`../../core/unanswered.ts`), and printed as its line.
+ * Every job shares the world that answers for k3d's releases, so it is silent (`releasesUnanswered`) only while a
+ * scan's pins job runs: the scan job, which reads the same releases to list its moves, is answered. The run stands on
+ * no answer at all (`none`): a rate limit's 403 or a 5xx is the same kind to the step (`../world/core.test.ts`).
  */
 import { randomBytes } from 'node:crypto';
 import { writeFileSync } from 'node:fs';

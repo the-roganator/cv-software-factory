@@ -1,23 +1,11 @@
 /**
- * An app's run, as the harness runs one (`../../bin/harness.ts app <test> [--with …]`), in the simulation: one test of
- * the app's, and the forgeries and the issue that ride beside it, on the joined simulation's real app pipeline. The app
- * copy's workflows call the factory copy's at a pinned commit, and its own files are the app's code under test
- * (`../baseline.ts`'s `appSides`); the scan's pins job makes the moves, the GitHub worker's pin watch opens them and
- * its pin queue queues them; the review gate runs for real, the merge queue merges, the build makes the app's image,
- * the worker opens its deploy pull request, and the cluster walks the canary.
+ * An app's run, as the harness runs one (`../../bin/harness.ts app <test> [--with …]`), in the simulation (README.md,
+ * "The app's runs"): one test of the app's, and the forgeries and the issue that ride beside it, from the reset to the
+ * verdict. What it observes and how it judges are the core's (`../../core/`), into the harness's `State`.
  *
- * Its course is the harness's own:
- *
- * - the reset: the copies at their baseline, the store a new one at the baseline's migrations (the harness's restore),
- *   the app's release of its baseline whole and Healthy, the level Guarded (or Lights-out, as a run is told), the pin
- *   watch told no move but the move of a test that ends as an issue of the worker's (24);
- * - the line stopped from the restore until the scan the run stands on is in: the baseline's push starts the scan with
- *   no state, and a test whose move that one lacks stands on the scan after it, dispatched once the first is in;
- * - the forgeries beside the test, the worker and the sense restarted so their passes come now, Dependabot summoned for
- *   its own pull request (20), and the line running with new work off, as a stopped line lets the worker queue no
- *   move;
- * - the watch, until the test is done or the limit; the confirming scan;
- *   and the verdict, by the core's `observe` and `verdict`, into the harness's `State`.
+ * The run's store is a new one, whose line was never started, which stops the worker's queue as a stopped line does. So
+ * the worker queues no move until the run sets the line running, once the scan it stands on is in; W6's staging says
+ * when that is, and has Martin queue one before it (`../../core/deploy-held.ts`).
  */
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';

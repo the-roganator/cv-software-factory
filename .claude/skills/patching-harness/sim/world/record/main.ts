@@ -1,7 +1,7 @@
 /**
  * The recording itself (record.ts starts it): a world made from the real registries for a harness baseline, read-only
  * and anonymously, by the scan's own readers wherever it has one, so each answer kept has the shape the real host
- * gave. Each step says what it reads and with what; everything fetched is kept under `<out>/.cache/`, so a recording
+ * gave. Each step says what it reads and with what; answers and reports are kept under `<out>/.cache/`, so a recording
  * stopped part way starts again where it stopped, and every wait has an end: a time limit on each request and each
  * process, and one on the whole, past which what is left is said and passed over.
  */

@@ -1,16 +1,11 @@
 /**
- * Test 31 in the simulation: `../../bin/stale-issue.sh`'s case on the factory copy, step for step, judged after each
- * step by the core's `staleIssue` (`../../core/stale.ts`), which holds the script's rules.
+ * Test 31 in the simulation: `../../bin/stale-issue.sh`'s case on the factory copy, judged by the core's `staleIssue`
+ * (`../../core/stale.ts`), which holds the script's rules. 6, 7a and 9's one pull request carries Playwright's move
+ * with the lockfile's, and merges. The first scan after the merge reads the images built before it: 31 is that scan.
  *
- *   1. A reset with the worker stopped, the scan with no state its push starts, and the scan after it, which lists the
- *      moves.
- *   2. The worker started on that second scan, its pin watch taking 6, 7a, 9 and 15's moves (`harness.ts only`), so
- *      6, 7a and 9's one pull request carries Playwright's move with the lockfile's, and merges, nobody touching it.
- *      The first scan after the merge reads the images built before it: 31 is that scan, read by `routes.ts`.
- *
- * Every wait has the script's limit, in virtual time, and one that runs out ends the case with NO VERDICT and what it
- * waited for. The run is kept as a campaign's is, with the script's own files beside it (its scans' `moves.json` and
- * its log). `startCase` is the case's frame, which 32's case (`held-issue.ts`) stands on too.
+ * A wait that runs out, in virtual time, ends the case with NO VERDICT and what it waited for. The run is kept as a
+ * campaign's is, with the script's own files beside it (its scans' `moves.json` and its log). `startCase` is the case's
+ * frame, which 32's case (`held-issue.ts`) stands on too.
  */
 // biome-ignore-all lint/suspicious/noExplicitAny: it reads GitHub's JSON as the fake gives it, untyped
 import { randomBytes } from 'node:crypto';

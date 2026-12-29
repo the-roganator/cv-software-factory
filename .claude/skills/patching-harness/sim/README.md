@@ -64,7 +64,8 @@ takes what it reads as it starts and again as it ends, and is void, whatever its
 named (`inputs.ts`): the harness's code, settings and scenarios, the mutant it is of, the files and the diff the code
 under test is made from (the app's too, with `SIM_APP_CHECKOUT`), and the commits `work/` is at. A file written during
 the run counts though it is back as it was. It cannot see a file put back with its old time (`cp -p`, or moved away and
-back), one made and taken away within the run, or a change to the recorded world, `node_modules/` or the Mac's tools.
+back), one made and taken away within the run, or a change to the recorded world, `node_modules/`, the Mac's tools or
+a file of the product's that git does not track, which no run reads.
 `copies.sh build` and `pin-images` refuse while a simulation reads `work/`, naming it (`live.ts`); a run that was killed
 holds nothing.
 
@@ -87,7 +88,8 @@ fault put in the code under test on purpose (a past fix put back, a guard taken 
 it; `node mutants.ts [--jobs <n>] [<mutant>...]` runs each on top of the code under test (`SIM_MUTANT`) through
 `scenarios/only.test.ts` (`SIM_ONLY`, a few tests by id), or for the app's tests the scenario file they share
 (`run.ts`'s `OWN`, `SIM_APP_CHECKOUT` as for any app run), and says whether each was caught. One whose header has a
-`Missed` line, which says why no test of the simulation catches it, must be missed. `--list` names them.
+`Missed` line, which says why no test of the simulation catches it, must be missed. The command exits 0 only when each
+ended as its header says. `--list` names them.
 
 ## How it is joined, and why
 
@@ -167,8 +169,8 @@ exactly that (`runner/runner.ts`, a called workflow's secrets), and the workflow
 another repository the documentation does not say; the runner reads the caller's, the repository the run is in.
 
 **GitHub's command line.** The real `gh` is a Go binary that honours only the refusing proxy, so the runner's own `gh`
-(`runner/gh-cli.ts`) answers `gh api` and `gh run download` from the fake, as the workflows and the harness's forge
-call them.
+(`runner/gh-cli.ts`) answers `gh api` and `gh run download` from the fake, and `gh auth token` from its environment, as
+the workflows and the harness's forge call them.
 
 **The app's runs.** An app's move is the App's, as the factory's is (`app-campaign.ts`): the app's scan's pins job makes
 it, and the GitHub worker's pin watch opens it and its pin queue queues it, each taking the run's tests' moves by name

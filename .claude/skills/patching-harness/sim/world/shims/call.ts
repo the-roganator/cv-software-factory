@@ -1,21 +1,12 @@
 /**
- * What every shim runs: the tool's call (its arguments, its folder, the part of its environment the fake tools read,
- * and the real binary of each tool it stands in front of) posted to the simulation's gateway for the world's internal
- * host, which answers with what the tool wrote, written here byte for byte with its exit code, or with a real binary
- * to run in this process's place, with the caller's stdio and environment.
+ * What every shim runs: the tool's call posted to the simulation's gateway, for the world's internal host. The answer
+ * is what the tool wrote, written here byte for byte with its exit code, or a real binary to run in this process's
+ * place, with the caller's stdio and environment.
  *
  *     SIM_SHIM_FROM=<the shims' folder> exec env -u NODE_OPTIONS node --no-warnings <tracked>/call.ts <tool> <args…>
  *
- * Each world's shims are a folder of its own outside the tracked tree (tools/shim-dir.ts), marked as shims, each
- * naming its folder and this script. It reaches the gateway and nothing else: the gateway's address must be
- * 127.0.0.1's, and without one it fails at once, saying so. The address and the run's token are `SIM_GATEWAY` and
- * `SIM_TOKEN` in the environment; a caller that runs a tool with an environment of its own (the pin step's pnpm and
- * mise, the scan's Helm, the gate's cosign) keeps only `PATH` and `HOME`, so they are also read from
- * `sim-gateway.json` (`{ "gateway", "token" }`) in the shims' folder, which the world writes there
- * (`World.setGateway`), or in any folder on `PATH`.
- *
- * It imports nothing of the world's, and nothing but Node's own modules: it runs in the caller's environment, with no
- * preload, and its shapes are tools/protocol.ts's, written again here.
+ * It imports nothing but Node's own modules, as it runs in the caller's environment, with no preload: its shapes are
+ * tools/protocol.ts's, written again here.
  */
 
 import { accessSync, constants, readFileSync, realpathSync, statSync } from 'node:fs';
@@ -92,7 +83,10 @@ function pastShims(name: string): string | undefined {
   return undefined;
 }
 
-/** The gateway and the run's token: from the environment, or the runner's file beside the job's shims. */
+/**
+ * The gateway and the run's token: from the environment, or, for a caller that runs a tool with an environment of its
+ * own (tools/shim-dir.ts), from the file the world writes in the shims' folder, or from one in any folder on `PATH`.
+ */
 function gateway(): { gateway: string; token: string } {
   const { SIM_GATEWAY, SIM_TOKEN } = process.env;
   if (SIM_GATEWAY && SIM_TOKEN) return { gateway: SIM_GATEWAY, token: SIM_TOKEN };

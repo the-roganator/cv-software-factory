@@ -1,18 +1,12 @@
 /**
- * A move's target that moves on after its pull request opened (TESTS.md 21, on the factory's side, as SKILL.md's batch
- * D reads it), in the simulation: test 1's move, Postgres's, which no real registry republishes on demand.
+ * A move's target that moves on after its pull request opened (TESTS.md 21, on the factory's side), in the simulation:
+ * test 1's move, Postgres's, which no real registry republishes on demand.
  *
- * The run is test 1's campaign (`campaign.ts`), nobody touching anything, with one thing the world does mid-run: once
- * the move's pull request is open and the day has turned (`movedOnStart`), its checks and the merge queue still to
- * come, the registry publishes the next release on Postgres's line, holding what the target holds, so it is the newest that is better than the pin. Its
- * content waits its days from the scan that first sees it, and the copies' scan writes that sighting days back
- * (`SCRATCH_CONTENT_SEEN_DAYS_AGO`, staged/factory/28-…), so the scan that sees it lists it not, and the scan after it
- * does: both run at once, as the daily scan, on `main`. From then the run stands on that second scan, the one the gate
- * makes the move from, and test 1 is judged on it. At each look the watch reads why the worker says the pull request's
- * head waits, and decide.ts's `movedUnder` on it against that scan, until it reads the target moved under the head;
- * where the gate passed the head as it opened, the merge queue's run of the gate is what holds it.
- *
- * Judged by the core (`../../core/moved.ts`), with test 1's own verdict.
+ * The run is test 1's campaign (`campaign.ts`), with one thing the world does mid-run: once the move's pull request is
+ * open and the day has turned (`movedOnStart`), the registry publishes the next release on Postgres's line. Its content
+ * waits its days from the scan that first sees it, so that scan does not list it. The copies' scan writes the sighting
+ * days back (`SCRATCH_CONTENT_SEEN_DAYS_AGO`), so the scan after does. From then the run stands on that second scan,
+ * the one the gate makes the move from. It is judged by the core (`../../core/moved.ts`), with test 1's own verdict.
  */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -90,6 +84,7 @@ export async function runMovedOn(options: {
         const manifest = now && world.platformManifest(now);
         const contents = manifest && world.contentsOf(manifest, now);
         if (!contents) throw new Error(`the world has no contents for ${PIN}:${from}`);
+        // It holds what the target holds, so it is the newest release that is better than the pin.
         record.published = nextOnLine(from);
         world.publishImage(`${PIN}:${record.published}`, { contents });
         say(`#${seen.number} is open at ${seen.head.slice(0, 7)} for ${from}: ${PIN}:${record.published} published`);
@@ -115,7 +110,8 @@ export async function runMovedOn(options: {
         }
         return;
       }
-      // decide.ts's reading of the head while it names the old target and the newest scan lists the new.
+      // decide.ts's reading of the head while it names the old target and the newest scan lists the new. Where the gate
+      // passed the head as it opened, its run in the merge queue is what holds it.
       if (!record.listed || !listing?.moves) return;
       const live = await simulation.reader.api<{ head: { sha: string }; title: string }>(repo, `pulls/${seen.number}`);
       const pull = { number: seen.number, head: live.head.sha, title: live.title };

@@ -1,18 +1,11 @@
 /**
- * GitHub Actions as GitHub keeps it, apart from running anything: the workflows a repository's default branch holds, the
- * runs the runner (`runner/`) records of them, their jobs, annotations, logs and artifacts, and the settings that are
- * Actions' (variables, secrets, environments, permissions), answered through REST in GitHub's own shapes.
+ * GitHub Actions as GitHub keeps it, apart from running anything: the workflows a repository's default branch holds,
+ * the runs the runner (`runner/`) records of them, their jobs, annotations, logs and artifacts, and the settings that
+ * are Actions' (variables, secrets, environments, permissions), answered through REST in GitHub's own shapes.
  *
- * The runner says what happened through the methods here, and GitHub's part follows as GitHub's does: a run has a check
- * suite of GitHub Actions' and a job a check run of the job's own id, a run that ends takes back its jobs' tokens, and
- * each change of a run's status is said as `workflow_run`. A dispatch is checked against the workflow file at the ref
- * and said as `workflow_dispatch`, for the runner to start.
- *
- * An artifact's or a log's download is answered as GitHub answers it, a 302 to its storage with a link that carries its
- * own grant for a minute of real time, and the storage (`ARTIFACT_HOST`) is answered here too (`serveBlob`), so a reader that
- * follows the link without the token, as the factory's client does, reads the bytes.
- *
- * Time is the simulation clock's alone, but for that link's minute.
+ * The runner says what happened through the methods here, and what GitHub does of itself follows: a job has a check
+ * run, each change of a run's status is said as `workflow_run`, and a run that ends takes back its jobs' tokens. A
+ * dispatch is said as `workflow_dispatch`, for the runner to start.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { parse } from 'yaml';
@@ -424,7 +417,10 @@ export class Actions {
     return this.#gh.repo(repoName).artifacts.find((a) => a.runId === runId && a.name === name)?.files;
   }
 
-  /** A link to storage that stands for an artifact or a log, good for a minute. */
+  /**
+   * A link to storage that stands for an artifact or a log, good for `GRANT`. It carries its own grant, as GitHub's
+   * does, so a reader that follows it without the token, as the factory's client does, reads the bytes.
+   */
   #grant(repo: Repository, what: { artifact: number } | { log: number }): string {
     const token = randomBytes(24).toString('base64url');
     this.#grants.set(token, { repo: repo.fullName, expiresAt: performance.now() + GRANT, ...what });

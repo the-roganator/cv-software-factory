@@ -1,19 +1,14 @@
 /**
  * Records a world (model.ts's `WorldData`, written by `World.save`) for a harness baseline from the real registries,
- * read-only and anonymously: the one part of the simulation that reaches the network, run by hand, never by a test.
+ * read-only and anonymously. It reaches the network, so it is run by hand, never by a test.
  *
  *     mise exec -- node .claude/skills/patching-harness/sim/world/record.ts <checkout>… --out <dir> [--name <name>]
  *         [--tool-contents none|pinned|all-in-range] [--minutes <n>] [--npm <n>] [--concurrency <n>] [--newer <n>]
  *         [--also <reference>]…
  *
- * The checkouts are the baseline's two clones (the harness's `work/factory` and `work/app`), read and never changed;
- * the world is written to `--out` alone, and what it fetched kept under `<out>/.cache/`, so a second run takes up
- * where the first stopped. It runs under `mise exec`, for the factory's kustomize, yq, Helm and cosign, with Docker
- * for the pinned Trivy. Each step is in record/main.ts.
- *
- * The scan reads the copies' images of ours as the copies' own scan does, with the repositories named as the copies
- * (`FACTORY_REPOSITORY`, `APP_REPOSITORY`), which repositories.ts reads once as it is first imported: so they are set
- * here, before anything of the scan's is.
+ * The checkouts are the baseline's two clones (the harness's `work/factory` and `work/app`), read and never changed.
+ * Answers and reports are kept under `<out>/.cache/`, so a run stopped part way starts again where it stopped. It needs
+ * the tools the factory pins (`mise exec`), and Docker for the pinned Trivy.
  */
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
@@ -41,6 +36,8 @@ if (!values.out || !positionals.length || !['none', 'pinned', 'all-in-range'].in
   );
   process.exit(2);
 }
+// Set before record/main.ts is imported: the factory's repositories.ts reads them once, as it is first imported, and
+// the scan reads the images of ours by them, as the copies' own scan does.
 process.env.FACTORY_REPOSITORY = values.factory;
 process.env.APP_REPOSITORY = values.app;
 for (const name of ['GH_TOKEN', 'GITHUB_TOKEN', 'NPM_TOKEN', 'NODE_AUTH_TOKEN', 'DOCKER_AUTH_CONFIG'])

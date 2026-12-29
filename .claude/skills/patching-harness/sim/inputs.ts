@@ -1,20 +1,14 @@
 /**
- * Whether what a run reads stood still while it ran. A run reads the harness's files, the checkout's diff and the built
- * baseline all through (each scenario takes its own baseline, `baseline.ts`, and each process loads its own code), so
- * one whose files were edited under it judged no one thing. It is void, whatever its tests said: `begin` as it starts,
- * and what that gives, called at its end, throws and names each file that changed.
+ * Whether what a run reads stood still while it ran (README.md, "Running it"). Each scenario takes its own baseline
+ * (`baseline.ts`), and each process loads its own code, so a run whose files were edited under it judged no one thing.
+ * It is void, whatever its tests said: `begin` is called as it starts, and what that gives, called at its end, throws
+ * and names each input that changed.
  *
  * Every way of running the simulation has it: `run.ts` round its whole pick, and vitest's `simulation` project as its
- * global set-up, so `make sim`, a scenario file by itself, and the run of each mutant. It costs a fraction of a second.
+ * global set-up, so `make sim`, a scenario file by itself, and the run of each mutant.
  *
- * What it reads: the harness's code, settings and scenarios; the mutant being run; every file the code under test is
- * taken from, with its diff; the app's, where `SIM_APP_CHECKOUT` names a checkout; and the commits `work/` is at. A
- * file is held to its bytes and to when it was last written, so an edit undone before the end is seen too, and so is
+ * A file is held to its bytes and to when it was last written, so an edit undone before the end is seen too, and so is
  * one written again with the same bytes, which cannot be told from it.
- *
- * What it cannot see: a file put back with its old time as well as its bytes (`cp -p`, or moved away and back), one
- * made and taken away again inside the run, and what is outside these files: the recorded world, `node_modules/`, the
- * Mac's tools, and the product's files git does not track, which no run reads.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';

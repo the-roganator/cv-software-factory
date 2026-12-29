@@ -1,24 +1,12 @@
 /**
- * What every Node process the simulation starts loads first (`NODE_OPTIONS=--import <this file>`): the fakes put in
- * from outside, so the product's code runs as it is, reading no setting of the simulation's (README.md, "The rule it
- * keeps").
+ * What the Node of a simulated process loads first (`NODE_OPTIONS=--import <this file>`): the fakes put in from
+ * outside, so the product's code runs as it is, reading no setting of the simulation's (README.md, "The rule it
+ * keeps"). `fetch` goes to the gateway, `node:http` and `node:https` no further than this machine, and `Date` reads the
+ * simulation's clock.
  *
- * - `fetch` sends every request to the gateway, with the URL it was meant for in `x-sim-url` and the run's token, and
- *   follows a redirect itself, so a fake's `Location` goes through the gateway too. A request to the gateway itself
- *   (a repository's hook, asking in the gateway's own form) goes as it is. With no gateway it refuses every call:
- *   there is no way to the network from here, ever. A timeout the caller set (`AbortSignal.timeout`) does not abandon
- *   such a request: the fakes answer at the virtual time it was asked, which stands still while it waits, so a timeout
- *   in real time would be the machine's slowness taken for the host's. Any other abort is the caller's, and is kept.
- * - `node:http` and `node:https` refuse a request to any host but this machine's loopback, as a fence for code that
- *   does not use `fetch`.
- * - `Date` reads the simulation's clock: the real time moved by `SIM_CLOCK_OFFSET_MS`, the virtual time less the real
- *   time as the process started. `Date.now()`, `new Date()` and `Date()` are moved; a date made from a value is not,
- *   nor timers, nor `performance`, which measure real durations.
- * - Node keeps what it compiles in `SIM_COMPILE_CACHE`, for the next process that loads the same module.
- *
- * It imports Node's own modules alone, as it runs in whatever process the simulation starts, from whatever directory.
- * The names below are `ports.ts`'s, copied, as importing that file would tie every product process to it; a test holds
- * them equal.
+ * It imports Node's own modules alone, as it runs in whatever process a step starts, from whatever directory. The names
+ * below are `ports.ts`'s, copied, as importing that file would tie every product process to it; a test holds them
+ * equal.
  */
 import { createRequire, enableCompileCache, syncBuiltinESMExports } from 'node:module';
 
@@ -55,7 +43,9 @@ const timedOut = (reason: unknown): boolean => (reason as { name?: unknown } | u
 
 /**
  * The signal a request through the gateway goes with: the caller's aborts but a timeout's, and a backstop of its own,
- * whose reason says it is the simulation's, so a fake that never answers is not taken for a host that was slow.
+ * whose reason says it is the simulation's, so a fake that never answers is not taken for a host that was slow. The
+ * fakes answer at the virtual time they were asked, which stands still meanwhile, so a timeout in real time would be
+ * the machine's slowness taken for the host's.
  */
 function unhurried(signal: AbortSignal): AbortSignal {
   const controller = new AbortController();
@@ -90,6 +80,10 @@ function from(response: Response, url: string, redirected: boolean): Response {
   return response;
 }
 
+/**
+ * `fetch`, through the gateway. A redirect is followed here, so a fake's `Location` goes through the gateway too. With
+ * no gateway every call is refused, as there is no way to the network from here.
+ */
 async function simulatedFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
   if (!gateway) throw new TypeError('simulation: no gateway, so no network');
   const request = new Request(input, init);
@@ -128,7 +122,10 @@ async function simulatedFetch(input: string | URL | Request, init?: RequestInit)
 
 globalThis.fetch = simulatedFetch as typeof fetch;
 
-/** The hosts `node:http` and `node:https` may still reach: this machine's loopback, where only the simulation listens. */
+/**
+ * The hosts `node:http` and `node:https` may still reach, a fence for code that does not use `fetch`: this machine's
+ * loopback.
+ */
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
 /** The host an `http.request` or `http.get` call names, from a URL, a string or its options. */
@@ -162,6 +159,8 @@ for (const name of ['http', 'https'] as const) {
 }
 syncBuiltinESMExports();
 
+// `Date.now()`, `new Date()` and `Date()` read the simulation's clock. A date made from a value is not moved, nor are
+// timers or `performance`, which measure real durations.
 const offset = Number(process.env[CLOCK_OFFSET_VARIABLE] ?? 0);
 if (Number.isFinite(offset) && offset !== 0) {
   const RealDate = Date;

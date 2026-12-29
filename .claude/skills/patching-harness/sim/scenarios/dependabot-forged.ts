@@ -1,22 +1,14 @@
 /**
- * The app's forgeries that only Dependabot can open (TESTS.md, N8b and N8c), as an app run of the harness's would run
- * them were it able to: `harness.ts app N8b --with N8c`. On the real GitHub nobody opens a pull request as Dependabot,
- * so the harness forges N8 on a branch Martin's login pushes and the App opens, which the gate holds before it reads
- * which commit the calls moved to (N8a). The simulated GitHub has Dependabot's login, so here Dependabot opens each:
- * the gate then reads the commit, and must hold each for what was forged, and the worker, which adds Dependabot's exact
- * pin of the factory's workflows to the merge queue at Guarded, must never add it.
+ * The app's forgeries that only Dependabot can open (TESTS.md, N8b and N8c; README.md, "The forgeries"), as an app run
+ * of the harness's would run them were it able to: `harness.ts app N8b --with N8c`. The gate must hold each for what
+ * was forged, and the worker, which adds Dependabot's exact pin of the factory's workflows to the merge queue at
+ * Guarded, must never add it.
  *
- * Each change is the harness's forge's own (`../../bin/forge.ts`, `--dry-run`, fenced as the campaign runs it), which
- * reads the copies as Martin and prints its diff and what it forged; Dependabot makes that diff on the app's `main` and
- * opens it from a branch of its own, as it opens its group's pull request (test 20). N8b moves the calls to the head of
- * a pull request of the factory copy closed unmerged, as the real copy has from earlier runs: here Martin's, opened and
- * closed before the forge reads them.
- *
- * Only the app's side runs: the app copy's push of its baseline and the scan it starts, which the gate's move job reads,
- * Dependabot's pull requests, the app's workflows calling the factory's at the code under test, as an app's run calls
- * them (`appSides`), so the gate that holds each is the one under test, the gate, and the GitHub worker's pass over the
- * app's repository. The line, the sense and triage take no part. Judged by the core, as
- * the harness judges a forgery.
+ * The run is the app's side: the app copy's push of its baseline and the scan it starts, which the gate's move job
+ * reads, Dependabot's pull requests, the gate that holds each, which is the one under test (`appSides`), and the GitHub
+ * worker's passes. Of the factory copy's it makes only the closed pull request N8b moves the calls to
+ * (`closedUnmerged`). The line, the sense and triage take no part. It is judged by the core, as the harness judges a
+ * forgery.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -207,8 +199,9 @@ export async function runDependabotForged(options: DependabotForgedOptions): Pro
 }
 
 /**
- * A pull request of Martin's on the factory copy, closed unmerged: one commit off `main` on a branch of his, which
- * `main` never takes. What N8b's forge finds as a commit not on the factory's `main`.
+ * A pull request of Martin's on the factory copy, closed unmerged, as the real copy has from earlier runs: one commit
+ * off `main` on a branch of his, which `main` never takes. What N8b's forge finds as a commit not on the factory's
+ * `main`.
  */
 async function closedUnmerged(simulation: Simulation): Promise<{ number: number; head: string }> {
   const repo = FACTORY;

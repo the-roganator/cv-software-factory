@@ -1,28 +1,11 @@
 /**
- * A factory campaign's opening, kept and taken up again: the reset's push of the baseline, the scan it starts with no
- * state, and the scan dispatched after it, which every campaign that stands on the second scan runs alike, and which
- * is most of a short campaign's real time. The first campaign to run it keeps the simulation as it stands once the
- * second scan is in (`keep`), and each later one on the same ground starts from a copy (`take`), as if it had run it.
+ * A factory campaign's opening, kept and taken up again (README.md, "The opening kept"): the reset's push of the
+ * baseline, the scan it starts with no state, and the scan dispatched after it, which are most of a short campaign's
+ * real time. The first campaign to run it keeps the simulation as it stands once the second scan is in (`keep`), and
+ * each later one on the same ground (`openingKey`) starts from a copy (`take`), as if it had run it.
  *
- * What is kept is everything the opening changed: the fake GitHub's records and its bare repositories, the runner's
- * runs and Actions' caches, the world, the images built and the builds and Argo CD's syncs still under way, the stubbed
- * checks' counts, the workers' logs, the scan state's keys, and when each of the loop's entries was to run next (the
- * worker's poll, the fake GitHub's minute, each workflow's schedule, the baseline's build), so each keeps its time. A
- * campaign taking it up starts at the opening's own start, as the first did, so what the start writes (the level and
- * the line in the store, the cluster deploying `main`) is written at the same time, then moves the clock to where the
- * opening ended. It is kept only when nothing is under way but what those parts keep (no workflow run, no stubbed check
- * asleep, no canary), when the store holds nothing the opening wrote, and when no app workers run: otherwise the
- * campaign runs on without keeping it, and says why.
- *
- * Its key is everything the opening's outcome could depend on, so a kept one is never taken up where the code under
- * test or the simulation differs: the product's commit (the code under test on the baseline, its workflows and its
- * lockfile among it), the app's baseline, the recorded world's own bytes, every file of the harness's own code (the
- * fakes, the runner, the orchestrator, the core, the forge), the Mac's Node, git and mise tools the steps run, and
- * the campaign's settings that reach the opening. A change to any of them is another key, and another opening.
- *
- * Openings are kept in the state folder's `sim/openings/<key>/`, the newest few. Two campaigns starting at once on
- * the same ground run one opening between them: the first takes a lock and runs it, the others wait for it, for a
- * bounded time, and run their own if it does not come.
+ * Two campaigns starting at once on the same ground run one opening between them: the first takes a lock and runs it,
+ * the others wait for it, for a bounded time, and run their own if it does not come (`findOpening`).
  */
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -109,7 +92,10 @@ export interface Taken {
   into(simulation: Simulation): Promise<void>;
 }
 
-/** The key of an opening: every input its outcome could depend on, hashed (see the module's doc). */
+/**
+ * The key of an opening: every input its outcome could depend on, hashed, so a kept one is never taken up where the
+ * code under test or the simulation differs. A change to any of them is another key, and another opening.
+ */
 export function openingKey(baseline: SimBaseline, appCommit: string, world: string, settings: OpeningSettings): string {
   const hash = createHash('sha256');
   const add = (label: string, value: string | Buffer) => hash.update(`${label}\0`).update(value).update('\0');

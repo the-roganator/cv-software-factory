@@ -1,7 +1,7 @@
 /**
  * The GitHub worker over HTTP, for the other workers in the cluster (docs/COMPONENTS/GITHUB-WORKER.md#actions).
  *
- *     POST /v1/actions/<action>   one of `Actions`, with its arguments as JSON; its result out
+ *     POST /v1/actions/<action>   one of `Actions` but the watches' own (`WatchOnly`), as JSON; its result out
  *     POST /v1/reads/<read>       one of `Reads`, with its arguments as JSON; what GitHub says out
  *     GET  /health                whether it can write, whether it is a dry run, and what it is watching
  *

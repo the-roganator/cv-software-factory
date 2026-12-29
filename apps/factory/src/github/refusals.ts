@@ -2,7 +2,8 @@
  * What the GitHub worker refuses, and what GitHub refuses it, kept and signed
  * (docs/COMPONENTS/GITHUB-WORKER.md#its-refusals-signed). The worker may append nothing to the event store, so the
  * worker that asked records each refusal there. It is signed, so that worker cannot make one up
- * (`../signed-refusals.ts`).
+ * (`../signed-refusals.ts`). A refusal of one of the worker's own watches has no worker that asked: it is kept and
+ * logged, and no event records it.
  */
 
 import type { KeyObject } from 'node:crypto';

@@ -1,7 +1,8 @@
 /**
- * Every action the factory takes in GitHub, as the App (docs/COMPONENTS/GITHUB-WORKER.md#actions). `LiveActions` takes
- * them through the client. `DryRunActions` records each in the artifact store instead, and remembers what it would have
- * made, for the dry run's reads to answer from (docs/COMPONENTS/GITHUB-WORKER.md#dry-run).
+ * The actions the factory takes in GitHub, as the App (docs/COMPONENTS/GITHUB-WORKER.md#actions), but for releases
+ * (`releases.ts`) and closing Dependabot's duplicates (`duplicates.ts`). `LiveActions` takes them through the client.
+ * `DryRunActions` records each in the artifact store instead, and remembers what it would have made, for the dry run's
+ * reads to answer from (docs/COMPONENTS/GITHUB-WORKER.md#dry-run).
  *
  * Both hold an action to the same guards before anything is written: its branch (`branches.ts`), its issue or pull
  * request (`issues.ts`), a patch's paths (`guard`) and a pin move's lines (`pin-guard.ts`).

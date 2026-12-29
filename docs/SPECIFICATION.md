@@ -119,7 +119,7 @@ A first-class factory capability, though not the centre of the visitor demo.
 
 ### 4.3 Autonomy
 
-- **Supervised:** Martin merges every change, but the factory's own local deploy pin, which runs only what he already merged.
+- **Supervised:** Martin merges every change, but the factory's own local deploy pin, which runs only what is already on `main`.
 - **Guarded:** the factory's untagged changes to the app, exact pins and the vulnerability scan's moves merge unattended; a risk-tagged change waits for Martin, and so does a move that crosses a major and clears no Critical by the scanner's own rating.
 - **Lights-out:** those majors and the factory's other tagged changes to the app merge too; a release, an improvement and a code-owned path still wait for him.
 

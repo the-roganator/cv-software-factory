@@ -7,7 +7,7 @@
  * Kept in memory, per repository. After a restart the read fails until each watch that writes a repository has made a
  * pass (`PullsUnread`), as an empty list there would say nothing is open.
  *
- * It holds nothing of a title, a body or a comment, the App's or Dependabot's.
+ * It holds nothing of a title, a body or a comment, the App's or Dependabot's, but the moves the App's own marks name.
  */
 import type { GateRule, PatchHold, PatchIssue, PayloadOf, PinRefusal } from '@software-factory/events';
 import { MOST_PULLS, SETTLED_DAYS } from '@software-factory/events/schemas';

@@ -1,8 +1,8 @@
 /**
- * The crawler against a small site made for the test (crawl-site.ts): once on a site that is right, where nothing
- * is found, and once for each fault, where the crawler finds it on the route and in the class a fair observer would
- * name. A class found on every page is one finding on `*`. These tests need Chromium, so they run in the pinned
- * Playwright image.
+ * The crawler against a small site made for the test (crawl-site.ts): on a site that is right, where nothing is found;
+ * with each fault of `CASES`, which it finds on the route and in the class a fair observer would name; and with faults
+ * that leave it unable to tell, which are trouble and not a pass. A class found on every page is one finding on `*`.
+ * These tests need Chromium, so they run in the pinned Playwright image.
  */
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';

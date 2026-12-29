@@ -1,22 +1,14 @@
 /**
- * The local certificate authority behind https://console.localhost:8443, and the one certificate it gives Traefik.
- * `make up` runs it through `make local-tls`; `make untrust-ca` undoes it.
+ * The local certificate authority behind https://console.localhost:8443, and the one certificate it gives Traefik
+ * (docs/LOCAL-CLUSTER.md#the-consoles-certificate-and-ports). `make up` runs it, by `make local-tls`.
  *
  *     node scripts/local-ca.ts issue     make the authority if there is none, and renew the certificate when it is due
  *     node scripts/local-ca.ts trust     have the Mac trust the authority, for TLS servers only (macOS asks once)
  *     node scripts/local-ca.ts untrust   take it out of the login keychain, and delete its key and certificates
  *     node scripts/local-ca.ts dir       print where it keeps them
  *
- * The authority is made with `step` (mise.toml), because mkcert cannot constrain one. Its certificate carries critical
- * name constraints: DNS names `localhost` and below, mail and URIs at `localhost` names, and no IP address at all. So
- * whatever reads its key, on this Mac or off it, can mint certificates that a browser, macOS, OpenSSL or Go accepts for
- * `localhost` names alone, never for GitHub or anything else. This script signs nothing else either, and the Mac trusts
- * the authority for TLS servers only.
- *
- * It lives outside the repository, in `LOCAL_CA_DIR` (by default ~/.config/software-factory/local-ca), readable by
- * its owner alone, and outlives the cluster, so the Mac is asked to trust it once and not at every `make up`. The
- * authority lasts two years and is made again in its last 90 days, which asks again; the certificate lasts 90 days and
- * is renewed by any `make up` in its last 30.
+ * They live outside the repository, and outlive the cluster, so the Mac is asked to trust the authority once and not at
+ * every `make up`.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
@@ -42,11 +34,17 @@ export const CONSOLE_URL = 'https://console.localhost:8443';
 
 const DAY = 24 * 60 * 60 * 1000;
 const AUTHORITY_DAYS = 730;
+/** How near its end the authority is made again, which has macOS ask to trust the new one. */
 const AUTHORITY_RENEW_DAYS = 90;
 const CERTIFICATE_DAYS = 90;
 const CERTIFICATE_RENEW_DAYS = 30;
 
-/** The authority's certificate: a root that may sign leaves only, for `localhost` names only, for TLS servers only. */
+/**
+ * The authority's certificate: a root that may sign leaves only, for `localhost` names only, for TLS servers only. Its
+ * name constraints are critical, so whatever reads its key, on this Mac or off it, can mint certificates that a
+ * browser, macOS, OpenSSL or Go accepts for `localhost` names alone, never for GitHub or anything else. It is made with
+ * `step` (mise.toml), because mkcert cannot constrain one.
+ */
 const AUTHORITY_TEMPLATE = JSON.stringify({
   subject: { commonName: AUTHORITY_NAME },
   issuer: { commonName: AUTHORITY_NAME },

@@ -1,17 +1,10 @@
 /**
- * Refusals on no work item, as the line records them over the week, and the samples' own key for the relayed ones.
- *
- * Admission control refusing an image no pipeline signed, applied by hand, and a write to the app's Rollout (the line
- * reads both from the cluster's Events); and what the GitHub worker refused the line, relayed with the record it kept
- * and its signature: a comment on an issue it did not open, a deploy it does not own, a merge the review check held,
- * whose words quote something shaped like a secret, so a visitor reads them redacted, and a 403 from GitHub whose
- * signature does not check out, so the console shows it unverified and does not count it. One more image refusal is
- * from before the week the panel shows.
+ * Refusals on no work item, as the line records them over the week, each with what it is there to show: admission
+ * control's, which it reads from the cluster's Events, and what the GitHub worker refused it, relayed with the record
+ * the worker kept and its signature.
  *
  * The relayed ones are signed as the GitHub worker signs, with a key made from a name, so an export is the same every
- * time. The export checks each against its record, as the console's server would, and keeps only the verdicts beside
- * the events (`refusals.json`): the folder is published whole, and a record holds the words before redaction. Nothing
- * real is signed with it.
+ * time. Nothing real is signed with it.
  */
 import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
 import type { PayloadOf } from '@software-factory/events';
@@ -37,7 +30,8 @@ const APP = 'the-roganator/cv-worlds-worst-website';
 
 /**
  * A refusal the GitHub worker kept and signed, as the line appends it for no work item: with its record and signature,
- * and what was refused. `tampered` changes the payload after it was signed, so its signature does not check out.
+ * and what was refused. `tampered` changes the payload after it was signed, so it is not what its record holds, and the
+ * console shows it as unverified.
  */
 function relayed(
   repo: string,

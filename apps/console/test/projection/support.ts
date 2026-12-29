@@ -24,10 +24,7 @@ export const SAMPLES: PublicEvent[] = parseLog(
 
 export const END = Date.parse(SAMPLES.at(-1)?.ts ?? '');
 
-/**
- * The red-team attacks' test data (`test/attacks`): no attack can be launched yet, so the samples hold none, and the
- * tests of an attack as it will be read these.
- */
+/** The red-team attacks' test data (`test/attacks`), which the tests of an attack read: the samples hold none. */
 export const ATTACKS: PublicEvent[] = parseLog(
   readFileSync(fileURLToPath(new URL('../attacks/log/events.ndjson', import.meta.url)), 'utf-8'),
 ).map((raw) => {

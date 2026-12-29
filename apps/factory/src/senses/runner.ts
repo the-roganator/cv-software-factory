@@ -1,16 +1,11 @@
 /**
- * Runs a sense on a schedule, and again at once when the app's version changes, and turns what it finds into
- * signals. The rules are the milestone's decisions:
+ * Runs a sense on a schedule, and again at once when the app's version changes, and turns what it finds into signals
+ * (docs/COMPONENTS/PROBES-AND-CRAWLER.md#the-sense-runner). A check that fails becomes a signal only when it has failed
+ * twice in a row, on the same route with the same symptom, so one blip opens nothing; after that each failing run sends
+ * another. A check that passes writes nothing, and ends its streak. One that could not tell writes nothing either, and
+ * leaves its streak as it was.
  *
- * - A check that passes writes nothing, and ends its streak.
- * - A check that fails becomes a signal only when it has failed twice in a row, so one blip opens nothing. After
- *   that each failing run sends another, which triage counts without making an event of it.
- * - Never two runs at once, and a run that the app changed under is thrown away and repeated.
- * - A signal the inbox could not take because the store is away, as it is for the seconds a patch restarts Postgres,
- *   is kept and handed over again at each poll until the store has it. Any other signal the inbox refuses is dropped.
- *
- * The clock and the polling are the caller's: `tick()` does one poll of the version, and `start()` calls it on a
- * timer. Tests call `tick()` themselves.
+ * `tick()` does one poll of the version, and `start()` calls it on a timer. Tests call `tick()` themselves.
  */
 import { cutTo, type InboxSignal } from '@software-factory/events';
 import { storeAway } from '@software-factory/store';

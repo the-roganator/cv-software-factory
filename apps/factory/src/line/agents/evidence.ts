@@ -1,15 +1,13 @@
 /**
- * What the senses saw, as an agent's prompt tells it: each signal by its typed fields, one line per piece of
- * evidence. An agent reads a ticket's evidence, or Martin's request for an improvement, through this module, so every
- * agent sees it alike.
+ * What the senses saw, as an agent's prompt tells it: each signal by its typed fields. An agent reads a ticket's
+ * evidence, or Martin's request for an improvement, through this module, so every agent sees it alike.
  *
- * Never a visitor's words. A visitor's report is left out whole, by the type and by the line, which never reads a
- * report's signal. A log line is the one piece of evidence that can carry what a visitor typed: an app may log the
- * path or the query it was sent, in the line or in the exception it attaches, quoted or not. Taking the varying parts
- * out (the log watcher's `reduce`) leaves unquoted words standing, so no log message reaches a prompt at all: a log
- * signal is told by its route, how many requests it covers and how many lines it holds at each level, and its trace
- * by its id and timings. Every route an agent is told is cut at its query. Everything else the senses keep is the
- * app's answer to a request the sense made itself.
+ * Never a visitor's words. A visitor's report is left out whole, by the type and by the line, which passes on no
+ * report's signal. A log line can carry what a visitor typed too: an app may log the path or the query it was sent, in
+ * the line or in the exception it attaches, quoted or not. Taking the varying parts out (the log watcher's `reduce`)
+ * leaves unquoted words standing, so no log message reaches a prompt at all: a log signal is told by its route, its
+ * count of requests and of lines at each level, and its trace's id and timings. Every route an agent is told is cut at
+ * its query. The rest is a sense's own figures and words, or what the app answered a request the sense made itself.
  */
 import { elementWords, GIVEAWAY_WORDS, type PayloadOf, SECURITY_HEADER_ASKS } from '@software-factory/events';
 import { CANARY_ANY_ROUTE } from '@software-factory/triage/events';

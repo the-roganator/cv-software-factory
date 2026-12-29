@@ -7,16 +7,14 @@ import { compareVersions } from '../apps/factory/src/vulnerabilities/versions.ts
 
 /**
  * Each override in pnpm-workspace.yaml lifts one parent's copy of a package past a fix the parent's own range does not
- * reach: `parent>child@<fix`, as pnpm reads it, applies where the parent declares a range for the child that admits a
- * version below the fix. Once the parent's release asks for the fix itself, the override matches nothing, and pnpm only
- * warns of that when it resolves the whole graph, which CI's frozen install never does. And where the parent comes to
- * ask for a range that reaches past the fix and below it too, the override still applies, and holds the parent to the
- * override's own range, which may be behind what the parent asks for.
+ * reach: `parent>child@<fix` applies where the parent declares a range for the child that admits a version below the
+ * fix. Once the parent asks for the fix itself, the override matches nothing, and pnpm only warns of that when it
+ * resolves the whole graph, which CI's frozen install never does. Where the parent's range comes to reach past the fix
+ * and below it too, the override still applies, and may hold the parent behind what it asks for.
  *
- * So each override must name its fix and lift to a range that starts at it, and every version of its parent the lockfile
- * has must still declare a range that stays wholly below the fix: one that cannot reach it by itself. When a release of
- * the parent moves, the pull request that moves it fails here, and takes the override out (or narrows its parent to the
- * versions that still need it).
+ * So every version of an override's parent in the lockfile must still declare a range that stays wholly below the fix.
+ * The pull request that moves the parent past that fails here, and takes the override out, or narrows its parent to the
+ * versions that still need it.
  */
 
 /** An override's selector, as written: a parent, perhaps a range of the parent's versions, the child, and its fix. */

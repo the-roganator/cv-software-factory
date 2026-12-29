@@ -1,16 +1,7 @@
 /**
- * Whether the console and the app answer, asked by the probes from inside the cluster every fifteen seconds, and
- * counted by target and address (`probes.checks`), for the alerts that page Martin when either stops answering
- * (`alerts/rules.ts`, `ConsoleDown` and `AppDown`). The probes are a factory worker like any other, so Prometheus
- * watches separately that they report at all (`ProbesDown`).
- *
- * The addresses are the profile's (HEALTH_CHECKS on the probes' Deployment, each overlay's to change): every profile
- * asks each Service in the cluster, and a public one adds its public addresses beside them, each one checked, and
- * counted, on its own. Every request carries `UNMEASURED`, so a check is never a visit to the app.
- *
- * A check answers when the address gives a 2xx status within ten seconds; anything else, no answer in time included,
- * has failed. Each count starts at 0 for every target, address and outcome as the checks start, so the first failure
- * after a restart is counted too.
+ * Whether the console and the app answer, for the alerts that page Martin when either stops
+ * (docs/COMPONENTS/PROBES-AND-CRAWLER.md#who-answers). The probes ask each address `HEALTH_CHECKS` names, from inside
+ * the cluster, and count how each check ended, by target and address (`probes.checks`).
  */
 import { metrics } from '@opentelemetry/api';
 import { UNMEASURED } from '../senses/http.ts';
@@ -86,8 +77,9 @@ export async function check(url: string, fetcher: typeof fetch = fetch): Promise
 }
 
 /**
- * Starts the checks: every count from 0, then each address asked at once and every `every` after, each on its own so a
- * slow one holds up no other. Gives back what stops them, which waits for the checks in hand.
+ * Starts the checks: every count from 0, so the first failure after a restart is counted, then each address asked at
+ * once and every `every` after, each on its own so a slow one holds up no other. Gives back what stops them, which
+ * waits for the checks in hand.
  */
 export function startHealthChecks(
   list: readonly HealthCheck[],

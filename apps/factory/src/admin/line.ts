@@ -1,44 +1,11 @@
 /**
- * Stopping and starting the line from the console's header, each with Martin's reason, for the audit log.
+ * Martin's commands to the line: stopping and starting it, from the console's header
+ * (docs/COMPONENTS/ADMIN-SERVICE.md#stopping-and-starting-the-line), and changing its controls, from the console's
+ * Controls or his command line (docs/COMPONENTS/ADMIN-SERVICE.md#the-lines-controls).
  *
- * - **Stop the line** (`POST /admin/line/stop`) appends `line.stopped`, the same event as `make stop-the-line`, which
- *   every worker heeds: each agent stops at the end of its step, and nothing new is taken. Then it aborts the canary in
- *   flight, if there is one, through the admin service's own Role on the app's Rollout (`rollout.ts`), as
- *   `scripts/abort-canaries.sh` does with Martin's credentials. The stop is appended first, so the agents stop even if
- *   Kubernetes cannot be reached; if the abort fails, the line stays stopped, and the answer says that the canary was
- *   not aborted and that `make stop-the-line` will abort it. A canary whose stable version has no pod ready to serve is
- *   left alone, and the answer says so: aborting it would leave nothing to serve the app. It never asks for the passkey
- *   again: it tightens.
- * - **Start the line** (`POST /admin/line/start`) appends `line.started`, and needs the passkey again (`line.start` in
- *   the access table). A release stopped with the line stays stopped until Martin retries it from the Canary panel.
- *
- * Each is refused, having appended nothing, when the line is already as asked: stopped, or running. A new store's line
- * has not started, and waits for Martin's first Start: Start starts it, and Stop is refused, with nothing to stop. They
- * are taken one at a time, under the lock every append takes, so two presses cannot both stop or both start it.
- *
- * `make stop-the-line` keeps its own path, which needs neither the console nor the admin service.
- *
- * **The line's controls** (`POST /admin/line/controls`), from the console's Controls: the autonomy level, whether
- * agents take new work, what the line takes, and auto-rollback, within policy (`policy/line.ts`). One change a request,
- * and one `controls.changed` event, carrying every control as it now stands and the one changed, with its value before
- * and after. A request to switch auto-merge, which the line no longer has, is refused (400) as any other unknown.
- *
- * - Which action a change is (`autonomy.loosen`, `take.widen`, …) is decided from the controls in force as it is taken,
- *   read from the store under the lock every append takes, never from the request's word: the passkey again for one
- *   that loosens, asked again after the lock.
- * - A change outside policy is refused (422), having changed nothing: the next few beyond its most, or a work item
- *   added to Just one that is neither an open ticket nor an open improvement Martin asked for. The line checks what it
- *   reads again, whatever is written here.
- * - Just one changes by one work item at a time: one added joins those chosen before that are still open, or starts
- *   the list when the line took something else; one taken back leaves it, but only before the line has taken it, as
- *   once taken it is carried to its end. Each change drops from the list those that have closed since.
- * - The next few count from when Martin chose them: any number chosen, larger, smaller or the same, counts again from
- *   then, so "the next two" are two from now.
- * - A change to what is already so records nothing.
- * - Auto-rollback switched off overrides a guardrail, so it needs the passkey again, and the line pages Martin from its
- *   event. It reaches the canary's analysis only through the two series the admin service and the line report of it
- *   (`auto-rollback.ts`, `release/analysis.ts`). Stopping the line still aborts a canary, whatever it says, as long as
- *   its stable version has a pod to take its traffic back.
+ * Each is taken under the lock every append takes, so two presses cannot both stop or both start the line. What a
+ * change does, and so whether it needs the passkey again, is decided from the controls in force, never from the
+ * request's word.
  */
 import { AUTONOMY } from '@software-factory/events';
 import { PAYLOADS } from '@software-factory/events/schemas';
@@ -108,7 +75,11 @@ export const NO_ROLLOUT =
   'The line is stopped. The admin service controls no Rollout, so it aborted no canary: if one is in flight, ' +
   '`make stop-the-line` will abort it.';
 
-/** Stops the line with Martin's reason, then aborts the canary in flight; or refuses a line already stopped. */
+/**
+ * Stops the line with Martin's reason, then aborts the canary in flight; or refuses a line already stopped, or not yet
+ * started. The stop is appended first, so the agents stop even when Kubernetes cannot be reached. An abort that fails
+ * leaves the line stopped, and the answer says so.
+ */
 export async function stopLine(
   store: AdminStore,
   controls: ReleaseControls | undefined,

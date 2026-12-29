@@ -1,34 +1,14 @@
 /**
- * Verify: after a release is promoted, the sense that saw a ticket's defect looks again, at the new version alone, and
- * says whether the defect has cleared. Which sense is the ticket's first signal's:
- *
- * - A probe or the crawler: its check, run again against the stable Service by the probes worker, which has the
- *   browser the line's image lacks (`probes/verify.ts`), passes twice in a row. Failing as often, it persists.
- * - An alert on an objective: the alert's expression, over the new version's requests to the route alone, stays inside
- *   the objective for a window with enough requests. Outside it for as long as the alert waits before it fires, it
- *   persists.
- * - The log watcher's new error pattern: no error record of it from the new version for a window in which the new
- *   version served enough requests. Any such record, and it persists. The signal kept the lines, not the pattern, so
- *   the pattern is rebuilt from them as the watcher builds it (`logs/patterns.ts`).
- * - The log watcher's agreement check (a `missing-log` or `wrong-metric` ticket): the check itself, over the route's
- *   requests in the metrics, the log and the traces, for a window after the promotion (`logs/agreement.ts`). The
- *   records agree on every one of the route's paths, and it has cleared; the one the ticket named is the odd one out
- *   again on any, and it persists. A log silent for every route (`*`) persists while it is silent, and clears once it
- *   counts the requests again for every route; metrics wrong on every route (`*`) persist while they are wrong on
- *   any route, and clear once every route judged has its three records agree.
- * - The canary: the release that carries the fix, or a later one that carries it too, was promoted with the measure
- *   that failed passing at its last step. A promoted release passed every step, so this clears at once, saying so; a
- *   release found live, which no analysis judged, holds for Martin.
- * - A visitor's report, or the planner's finding, alone: no sense can look again. The work item holds for Martin.
+ * Verify: after a release is promoted, the sense that saw a ticket's defect looks again, at the version the stable
+ * Service runs and no other, and says whether the defect has cleared. The sense is the ticket's first signal's.
+ * How each looks is in docs/COMPONENTS/RELEASE-AND-VERIFY.md#verify, and the windows, counts and runs are
+ * `policy/release.ts`'s `verify`.
  *
  * A look that cannot tell yet (too soon after the promotion, too little traffic, a check that could not finish, a
  * backend that did not answer) says so, and the line looks again later. It never clears on too little.
  *
- * The version looked at is the stable one: the release that carried the fix, or a later one promoted since, which
- * carries it too. A dry run's release never shipped, so no sense can look at it: in a dry run, the dry run's word
- * clears it, and says so.
- *
- * The windows, counts and runs are `policy/release.ts`'s `verify`.
+ * A dry run's release never shipped, so no sense can look at it: in a dry run, the dry run's word clears it, and says
+ * so.
  */
 import { setTimeout as wait } from 'node:timers/promises';
 import { context, ROOT_CONTEXT } from '@opentelemetry/api';
@@ -79,11 +59,15 @@ export interface FirstSignal {
   evidence: Evidence[];
 }
 
-/** The release to verify: the version the stable Service runs, which carries the fix, and when it was promoted. */
+/**
+ * The release to look at: the version the stable Service runs, and when it was promoted. At Verify it carries the fix.
+ * In a look again at a held or waiting work item, or at an open ticket, it carries no fix from the work item's present
+ * pass, though an earlier fix of its own or another's may have cleared it.
+ */
 export interface Target {
   version: string;
   at: Date;
-  /** The version before the fix, which the release replaced. */
+  /** The version a look compares it with: at Verify the one before the fix, else the one it replaced. */
   against: string;
   dryRun: boolean;
   /**
@@ -211,7 +195,10 @@ function finished(signal: FirstSignal, target: Target, outcome: 'cleared' | 'per
   };
 }
 
-/** A probe's check, or the crawler's, run again against the stable Service by the probes worker. */
+/**
+ * A probe's check, or the crawler's, run again against the stable Service by the probes worker, which has the browser
+ * the line's image lacks.
+ */
 async function byCheck(signal: FirstSignal, target: Target, c: Context): Promise<Look> {
   if (!c.probes) return { kind: 'wait', why: 'the line has no way to the probes (PROBES_URL)' };
   const sense = signal.sense === 'crawler' ? 'crawler' : 'probe';
@@ -337,7 +324,10 @@ export function judgeObjective(
 /** The most error records one look reads. */
 const MAX_RECORDS = 5_000;
 
-/** The log watcher's pattern, in the new version's error records since the promotion. */
+/**
+ * The log watcher's pattern, in the new version's error records since the promotion. The signal kept the lines, not the
+ * pattern, so a record is matched against them as the watcher groups its own (`logs/patterns.ts`).
+ */
 async function byPattern(signal: FirstSignal, target: Target, c: Context): Promise<Look> {
   if (!c.loki) return { kind: 'wait', why: 'the line has no way to Loki (LOKI_URL)' };
   const o = c.objectives;

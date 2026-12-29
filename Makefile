@@ -10,7 +10,7 @@ TRAEFIK_CONFIG := /var/lib/rancher/k3s/server/manifests/custom/traefik-config.ya
 GATEWAY_API_CRD_CONFIG := /var/lib/rancher/k3s/server/manifests/custom/gateway-api-crd-config.yaml
 KUBECTL := kubectl --context $(CONTEXT)
 # mise.toml holds Argo CD's CLI to the minor release this chart runs (its appVersion): move them together.
-ARGOCD_CHART := 10.20.12
+ARGOCD_CHART := 10.20.13
 # The Postgres the console's live browser tests run beside, as in CI: the cluster's, whose one pin is its StatefulSet's.
 POSTGRES := $(shell sed -nE 's/^ +image: (postgres:[^ ]+@sha256:[0-9a-f]{64})$$/\1/p' deploy/base/postgres/statefulset.yaml | head -1)
 # The branch, or commit, Argo CD deploys this repository's deploy/ from, the charts' values with it (root's patch, in
@@ -25,7 +25,8 @@ PLATFORM_CHECK ?=
 K3D_REGISTRIES ?=
 # The private checkout, which holds the answer key: `make up` gives the scoreboard each entry's id and fingerprint.
 PRIVATE_DIR ?= $(CURDIR)/../cv-software-factory-private
-# The workers that connect to the store, each as a role of its own (packages/store/migrations/0022_worker-roles.sql).
+# The workers whose store roles, one each, are members of `factory_worker`
+# (packages/store/migrations/0022_worker-roles.sql).
 STORE_WORKERS := triage line gateway probes crawler intake logs
 # The local certificate authority behind the console's HTTPS, outside the repository (scripts/local-ca.ts).
 LOCAL_CA = $(or $(shell node scripts/local-ca.ts dir),$(error node cannot say where the local CA is: run 'mise install'))
@@ -170,7 +171,8 @@ up: cluster-node ## Create the local cluster; Argo CD then deploys everything fr
 	@$(call password,factory,postgres-redteam)
 	@# The dependency sense's role, which is no member of the workers' either; the migrate Job sets it.
 	@$(call password,factory,postgres-patching)
-	@# The GitHub worker's role, which reads the autonomy level and nothing else; the migrate Job sets it.
+	@# The GitHub worker's role, which reads the autonomy level and whether the line is stopped, and nothing else; the
+	@# migrate Job sets it.
 	@$(call password,factory,postgres-github)
 	@$(MAKE) --no-print-directory worker-secrets
 	@$(MAKE) --no-print-directory gateway-key
@@ -226,9 +228,10 @@ untrust-ca: ## Stop the Mac trusting the local certificate authority, and delete
 	@node scripts/local-ca.ts untrust
 
 # The gateway's keys, TypeSafe's and Anthropic's, from the environment or the macOS Keychain, go to the cluster and
-# nowhere else: each is piped through stdin, never written to a file or put on a command line. Without one there is no
-# Secret, and the gateway replays that provider's cassettes only. Restart the gateway after changing a key: it reads
-# them when it starts.
+# nowhere else: each is piped through stdin, never written to a file or put on a command line. Without one this makes no
+# Secret, and leaves one made before. A gateway with no TypeSafe key replays every judgement, and one with no Anthropic
+# key refuses agents' calls to Claude, as it runs in `record` here (docs/COMPONENTS/LLM-GATEWAY.md). Restart the gateway
+# after changing a key: it reads them when it starts.
 gateway-key:
 	@key="$${TYPESAFE_API_KEY:-$$(security find-generic-password -s typesafe-api-key -w 2>/dev/null)}"; \
 		if [ -n "$$key" ]; then \

@@ -1,22 +1,12 @@
 /**
- * The image scan gate: Trivy's findings on the change's image, less those already on the base's. The app's image
- * may carry known vulnerabilities in its base image or dependencies that no change made; a change fails this gate
- * only for a high or critical vulnerability it brings in.
+ * The image scan gate (docs/COMPONENTS/SECURITY-SCANNING.md#on-the-apps-pull-requests): fails on a high or critical
+ * vulnerability the change's image has and the base's does not, unless an entry of `policy/vulnerabilities.ts` in force
+ * excepts it. The app's image may carry vulnerabilities, in its base image or its dependencies, that no change made.
  *
  *     node apps/factory/src/gates/image-scan.ts <base trivy.json> <change trivy.json>
  *
- * A vulnerability is known by its id and the package it is in, so moving a package to another version that has the
- * same vulnerability brings nothing new.
- *
- * Its exceptions are the lockfile scan's and dependency review's: the entries of `policy/vulnerabilities.ts` in force,
- * read from this repository's `main` alone (the workflow puts `main`'s in place of the checkout's), for the repository
- * the gate judges (GITHUB_REPOSITORY) and its own image, matched by the same function the other two use
- * (./exceptions.ts). A finding
- * one excepts is named in the summary and fails nothing. Nothing is read from the change that could except anything.
- *
- * Its notice gives what each image has in all, by severity, each vulnerability once (./counts.ts): the counts the line
- * records. It writes none unless both reports are Trivy's own, `SchemaVersion` 2 with a list of results: a report of
- * another shape fails nothing here, so it must not count as an image with nothing in it.
+ * GITHUB_REPOSITORY names the repository the gate judges. The workflow puts `main`'s policy in place of the checkout's
+ * before this runs, so nothing in the change can except anything.
  */
 import { readFile } from 'node:fs/promises';
 import { EXCEPTIONS, type Exception } from '../../../../policy/vulnerabilities.ts';
@@ -40,6 +30,10 @@ interface TrivyReport {
 
 const FAILING = new Set(['HIGH', 'CRITICAL']);
 
+/**
+ * What a vulnerability is known by. Not its version, so a package moved to another version with the same vulnerability
+ * brings nothing new.
+ */
 const key = (v: Vulnerability) => `${v.VulnerabilityID} ${v.PkgName}`;
 
 export function vulnerabilities(report: TrivyReport): Vulnerability[] {
@@ -52,7 +46,8 @@ export function vulnerabilities(report: TrivyReport): Vulnerability[] {
 
 /**
  * A report Trivy wrote, as far as counting it goes: its own schema, with a list of results, each vulnerability in them
- * an object with its severity in words.
+ * an object with its severity in words. A report of another shape fails nothing here, so it must not be counted as an
+ * image with nothing in it.
  */
 function countable(report: TrivyReport): boolean {
   const object = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;

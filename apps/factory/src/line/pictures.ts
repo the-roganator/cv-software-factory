@@ -1,17 +1,11 @@
 /**
- * The pictures at Verify: the pages the probes worker compared while the release that carried the fix ran as a canary
- * beside the version before (`pictures/take.ts`), as a verification's "every page against the version before". A page
- * is intended when it is the ticket's own: the page its signal's screenshot was taken on, or else a page of its route.
- * A page that is not the ticket's own but another work item's the release carried names that work item: a release that
- * carries several changes each one's page, and the verification says whose change it was.
+ * The pictures at Verify (docs/COMPONENTS/RELEASE-AND-VERIFY.md#pictures): the pages the probes worker compared while
+ * the release that carried the fix ran as a canary beside the version before, as a verification names them. A page is
+ * intended when it is the ticket's own.
  *
  * The screenshots go on the event as its artifacts, in a fixed order, for the sheet to show: for each page in `pages`,
  * the page on the version before and then on the canary (whose hash `pages` names); then, for each intended page with
  * a box, the page again after the rollout. The ticket's page at its signal is on its `signal.received`.
- *
- * A page is pictured with the boxes of every check that boxed something on it lately, whichever ticket they belong to.
- * Each screenshot named keeps only the boxes of the ticket's own check, and only on its own page: a ticket whose sense
- * boxes nothing (the logs, the metrics, the canary) has none on any page, nor a page after the rollout.
  */
 import { cutAt, type PayloadOf, type Screenshot } from '@software-factory/events';
 import type { Picture, Shot } from '../pictures/index.ts';

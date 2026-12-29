@@ -1,63 +1,12 @@
 /**
- * Martin's controls of the app's release, from the console's Canary panel: the admin service reads the app's Rollout
- * and patches it, as its own service account, whose Role names that Rollout alone
- * (deploy/base/analysis/admin-controls-release.yaml), and whose every patch an admission policy holds to the fields
- * below (deploy/base/admission/website/rollout-controls.yaml). Each is the patch `kubectl argo rollouts` makes:
+ * Martin's controls of the app's release, from the console's Canary panel
+ * (docs/COMPONENTS/ADMIN-SERVICE.md#the-canarys-controls), and Stop the line's abort of the canary in flight
+ * (docs/COMPONENTS/ADMIN-SERVICE.md#stopping-and-starting-the-line). Each patches the app's Rollout, in the fields an
+ * admission policy allows. There is no rollback: that stays the analysis's, or Martin's abort of a canary it judged
+ * bad.
  *
- * - **Promote**, to the next step's weight: the status's step moved on to the next step that sets a weight short of
- *   100%, and its pauses cleared, wherever the canary is in the step it is at (setting its weight, pausing, or being
- *   analysed): the analysis of a step it leaves is stopped, as Argo Rollouts stops one for any step left behind.
- * - **Promote fully**: `status.promoteFull`, which sends the canary all of the traffic at once, skipping what is left.
- * - **Pause** and **Resume**: `spec.paused`. A paused canary keeps its weight until Martin resumes, promotes or aborts
- *   it; resuming gives it back to its own analysis, as it was, and promotes nothing. A promotion resumes a paused
- *   canary too, as `kubectl argo rollouts promote` does.
- * - **Abort**: `status.abort`, and the pause cleared if Martin had paused it, so none outlives its canary. The version
- *   before takes all of the traffic at once. Nothing failed, so it is no signal; the line records `release.aborted`
- *   with `by: martin`, from this control's event.
- * - **Retry**: `status.abort` cleared, and any pause left set cleared too, for a release that was stopped (by Martin, by
- *   stopping the line, or by an analysis error) or rolled back, which starts again from its first step, judged by its
- *   analysis afresh: with auto-rollback on, a canary judged bad rolls back again by itself. Not while the line is
- *   stopped, which starts no canary.
- *
- * **Paused for Martin** (auto-rollback off, the analysis judged the canary bad, `pauseConditions` naming
- * `InconclusiveAnalysisRun`): only Promote fully, past the analysis's verdict, and Abort, which the line records as a
- * rollback (`release/watch.ts`). Promote to the next step, Pause and Resume are refused: each would give the canary
- * past the verdict a step at a time, or leave it where it is.
- *
- * There is no rollback: that stays the analysis's, or Martin's abort of a canary it judged bad.
- *
- * **Stop the line** aborts whatever canary is in flight as the line stops (`line.ts`), named by nothing: the same abort,
- * recorded with a mark that it came with the stop, so the line records `release.aborted` with `by: stop` from it. A
- * release the line has not recorded yet has no version to record: it is aborted all the same, and the line tells who
- * aborted it by time, from the line's stop just before, as it tells `make stop-the-line`'s. A canary whose stable
- * version has no pod ready to serve is left alone, and the answer says so: aborting it would send every request to a version
- * that cannot serve one, as on the first release after the app is reset, whose stable version is one admission never
- * let run. Its pods are read from the app's EndpointSlices, which the admin service lists already to find the app's
- * pods (`flags-held.ts`), so it reads nothing more of the cluster for this: a pod of the stable version that is a
- * ready endpoint is one that can take the traffic back. A read that fails aborts nothing, as a read of the Rollout
- * failing does.
- *
- * The Rollout is read through the line's own schema and `observe` (`release/rollout.ts`), and the release in it named
- * as the line names it (`namedReleases`), from the line's records of every release of its pod hash, read with the
- * line's own queries (`release/recorded.ts`): a release the line recorded under another name than the Rollout's is the
- * one controlled.
- *
- * Each control names the release the panel showed Martin, and is refused if another is in flight now. The first patch
- * is conditional on the Rollout being as it was read (its `resourceVersion`), so a release that moved on in between is
- * read again, and the control decided again, rather than applied to what Martin did not see.
- * A resume that follows a status patch is conditional too, and tried again while the Rollout keeps changing; one that
- * still cannot be made leaves the control made, and its answer tells Martin his pause is still set.
- *
- * The control's event, `release.controlled`, is checked before the patch and appended once the first is made, before
- * any resume, in a transaction of its own, so a patch that fails leaves no event, no connection to the store waits on
- * Kubernetes, and the line finds the control as soon as the Rollout acts on it. A patch whose answer never came is
- * read back, and counts as made if the Rollout shows it, or shows the controller has acted on it (a promotion's
- * canary at or past its step, or all of the traffic). An append that fails is tried once more (`appendMade`), and if
- * that fails too, the control is logged as made without its event. The feature flags' stages are written and recorded
- * the same way (`flags.ts`).
- *
- * **A canary in flight** is also what a feature flag waits for before it may go to Share (`inFlight`): the two
- * versions would mix the flag's two sides.
+ * A control's event is checked before its first patch and appended once that patch is made, before any resume. So a
+ * first patch that Kubernetes refuses leaves no event, and no connection to the store waits on Kubernetes.
  */
 import type { NewEvent, ReleaseControl } from '@software-factory/events';
 import { lineStopped } from '@software-factory/store';
@@ -427,7 +376,10 @@ export class ReleaseControls {
     return resumed ? controlled : { ...controlled, warning: STILL_PAUSED };
   }
 
-  /** Stop the line's abort, once; with `last`, a canary whose stable version has no pod ready is left, not looked at again. */
+  /**
+   * Stop the line's abort, once. A canary whose stable version has no pod ready to serve is left alone, as aborting it
+   * would leave nothing to serve the app; unless this is the `last` look, it is looked at again first.
+   */
   async #stopOnce(last: boolean): Promise<StopAbort> {
     const { canary, record, names, stable } = await this.#read();
     if (!canary.inFlight) return { canary: 'none' };

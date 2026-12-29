@@ -197,7 +197,7 @@ describe('the gateway', () => {
       await failure(h.gateway.judge({ ...request({ model: 'jev-latest', workItem }), questionSet } as never));
     }
     await h.refusals.stop();
-    // A caller needs no token to ask for a judgement: what it varies opens no fold of its own.
+    // What a caller can vary opens no fold of its own.
     expect((await h.refused()).map((row) => row.payload.count ?? 1)).toEqual([1, 2]);
     await h.database.end();
   });

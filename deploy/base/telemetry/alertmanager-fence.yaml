@@ -1,14 +1,9 @@
-# Who reaches Alertmanager, and what it reaches. Anything that reached its port could make a silence, and a silence
-# keeps a page from Martin's phone, so it lets in only:
+# Who reaches Alertmanager, and what it reaches (docs/COMPONENTS/ALERTING.md#who-reaches-alertmanager). Anything that
+# reached its port could make a silence, and a silence keeps a page from Martin's phone.
 #
-# - Prometheus's server, which sends it alerts and scrapes its metrics, on 9093;
-# - Grafana, on the same port.
-#
-# Out, it reaches DNS, the intake, which turns the app's objective alerts into signals, and Pushover (api.pushover.net)
-# on 443. Pushover's addresses are not ours to list, so, as for Kyverno's admission controller
+# Pushover's addresses are not ours to list, so, as for Kyverno's admission controller
 # (deploy/base/admission/network-policies.yaml), the rule is the internet on 443 with the cluster's, the local
-# network's and the host's addresses excepted, until egress by host name (#176). Not Postgres, the gateway, the admin
-# service or the Kubernetes API, and not the internet on any other port.
+# network's and the host's addresses excepted, until egress by host name (#176).
 #
 # A port-forward, and the kubelet's probes, reach it from the node, as they do Prometheus.
 apiVersion: networking.k8s.io/v1

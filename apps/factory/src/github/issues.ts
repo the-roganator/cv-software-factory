@@ -1,36 +1,8 @@
 /**
  * Guardrail 10 (public means hostile), as the GitHub worker keeps it: the factory acts only on the issues and pull
- * requests it opened, and reads no issue as work. Martin asks the line for work with the console's "+"; no issue, and
- * no label on one, does.
- *
- * - **The guard.** Any action on an issue or pull request the App did not open (commenting, labelling, closing,
- *   reopening; updating, describing, readying or drafting, reviewing, resolving threads, adding to the merge queue)
- *   is refused before GitHub is asked to change anything, whoever asks: the line through the worker's step API, or a
- *   watch. Each refusal is kept, logged and signed as `github-guard` (`refusals.ts`), and the action fails with
- *   `IssueRefused`, carrying it, which the worker answers 403, as GitHub answers an issue the App may not change. A
- *   pull request is an issue to GitHub, so one the App opened passes, as its issues do.
- * - **Dependabot's workflow pins.** One action passes on a pull request GitHub's Dependabot opened: adding it to the
- *   merge queue, in a repository that calls the factory's workflows (`WORKFLOW_PIN_REPOS`) and in no other, asked by
- *   the worker's own watch (`workflowPinQueueWatch`) and by nothing else, so no worker that
- *   asks over the door, the line among them, adds one; and then only from its `dependabot/github_actions/` branch of
- *   the repository into `main`, which the queue's guard holds (`guardQueue`, `merging.ts`). Such a pull request can move the commit the factory's own
- *   workflows are called at, which the App, with no `workflows` permission, cannot write. The guard holds who opened
- *   it, from where and into what, and nothing of what it changes: whether it is that bump and nothing else is the
- *   review gate's verdict (`exact-pin`), and whether one is queued is Martin's autonomy level, both of which the
- *   watch that asks reads (`workflowPinQueueWatch`, `deploy-queue.ts`), and GitHub's queue takes none without the
- *   gate's check.
- * - **Dependabot's duplicates.** One more passes on a pull request Dependabot opened, in any repository: closing it,
- *   asked by the worker's own watch of them (`duplicateWatch`, `duplicates.ts`) and by nothing else, which closes one,
- *   with one comment, only when `main` already has every change it makes (`closeDuplicate`, which holds where it is
- *   from and into, reads what it changes from GitHub, and holds each change to `main`'s files as they stand). Every
- *   other action on Dependabot's pull request is refused, as on anyone's.
- * - **The reply.** An issue opened by anyone but Martin or the App gets one comment, `OUTSIDE_REPLY`, the one
- *   exception the guard makes, and only with those words: it echoes nothing of the issue, so nothing anyone writes
- *   in one is repeated by the App. Nothing else is done to it.
- * - **The watch.** Once a minute, with a conditional request, the worker reads each repository's newest open issues,
- *   and replies to each outside one it has not answered. It keeps no cursor: the worker touches no store. Saying it
- *   once is the memory (the live actions read an issue's comments before commenting), so a restarted worker reads
- *   the comments of each open outside issue once more, and says nothing twice.
+ * requests the App opened, but for the exceptions `IssueGuard.check` names, and reads no issue as work
+ * (docs/COMPONENTS/GITHUB-WORKER.md#its-issues-and-pull-requests-only). `IssueGuard` holds every action that names one,
+ * whoever asks. `outsideIssuesWatch` replies once to each issue opened by anyone but Martin or the App.
  *
  * People are known by their numeric ids, which an account keeps when it is renamed, never by their logins.
  */
@@ -122,7 +94,10 @@ const ISSUE = z.object({
   pull_request: z.unknown().optional(),
 });
 
-/** Who opened an issue or pull request, read from GitHub. One it does not have is GitHub's 404, and refuses nothing. */
+/**
+ * Who opened an issue or pull request, which is an issue to GitHub too. One GitHub does not have is its 404, and
+ * refuses nothing.
+ */
 export function openedBy(github: GitHub): OpenedBy {
   return async (repo, number) => {
     const issue = await github.read(repo, `/repos/${repo}/issues/${number}`, ISSUE);

@@ -1,38 +1,13 @@
 /**
- * The lockfile gate: Trivy's findings on each tracked lockfile of the change, less those already on the base's. It
- * fails on any vulnerability, at any severity, that the change's lockfiles have and the base's do not.
+ * The lockfile gate (docs/COMPONENTS/SECURITY-SCANNING.md#the-lockfile-gate): fails on any vulnerability, at any
+ * severity, that the change's lockfiles have and the base's do not, unless an entry of `policy/vulnerabilities.ts` in
+ * force excepts it. It fails too on a lockfile of either side it cannot judge, which could hold anything.
  *
  *     node apps/factory/src/gates/lockfile-scan.ts <base checkout> <change checkout> --trivy-pin <Dockerfile>
  *
- * - Each lockfile is every `pnpm-lock.yaml` and `pnpm-lock.<name>.yaml` (a branch's, which pnpm reads or merges) git
- *   tracks, at any depth, fixtures included: whatever points pnpm at one (`lockfileDir` in any spelling, a flag, a
- *   variable), the one a frozen install reads is tracked, so it is read here. Each YAML document in it is scanned
- *   alone, from a directory holding only it, development dependencies included: pnpm reads a lockfile's second
- *   document, where Trivy reads only its first. A lockfile only the change has is compared with none, so all its
- *   findings are new.
- * - A vulnerability is known by its lockfile, its advisory, its package, and whether a production dependency reaches
- *   it (Trivy's `Dev` on the package), so a package moved to another vulnerable version brings nothing new, and one a
- *   production dependency newly reaches does. One the base reaches from production and the change from development
- *   alone is less reached, not new.
- * - A lockfile, or a document of one, Trivy reads no packages from, on either side, fails unless it holds nothing but
- *   its `lockfileVersion`:
- *   an unread lockfile would otherwise pass for one with nothing in it. So does one whose report is empty or cannot be
- *   parsed, and a `pnpm-lock.yaml` git tracks as anything but a regular file: pnpm follows a symbolic link, which
- *   could stand in for a vulnerable tree. So does any other symbolic link git tracks: `lockfileDir` pointed through a
- *   link to a directory installs from a lockfile outside the checkout, which nothing reads.
- * - A lockfile the same on both sides, byte for byte, is scanned once, as both.
- * - Its notice gives what each side has in all, by severity, each finding once, excepted ones too (./counts.ts): the
- *   counts the line records. It writes none when any lockfile on either side could not be judged.
- *
- * Its exceptions are the daily scan's: the entries of `policy/vulnerabilities.ts` in force, read from this repository's
- * `main` alone (the workflow puts `main`'s in place of the checkout's), for the repository the gate judges
- * (GITHUB_REPOSITORY), each for one lockfile, package and advisory, matched by the same function the image scan and
- * dependency review use (./exceptions.ts). A finding one excepts is named in the summary and fails nothing, so a fix whose release also brings in an
- * excepted finding is not held by it. Nothing is read from the change that could except anything.
- *
- * Both checkouts are data: nothing in them runs. Trivy runs in its pinned image, the advisory database pulled once,
- * with retries, and both sides read against that one database, so an advisory published during the run cannot make
- * the base look clean. Node alone runs this, from a sparse checkout with no dependencies.
+ * GITHUB_REPOSITORY names the repository the gate judges. The workflow puts `main`'s policy in place of the checkout's
+ * before this runs, so nothing in the change can except anything. Both checkouts are data: nothing in them runs. Node
+ * runs this from a sparse checkout, with no dependencies, and Trivy runs in its pinned image, through Docker.
  */
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -117,6 +92,10 @@ export function findingsOf(lockfile: string, scanned: Scanned): Finding[] | stri
   );
 }
 
+/**
+ * What a finding is known by. Not its version, so a package moved to another vulnerable version brings nothing new; and
+ * whether production reaches it, so one that a production dependency newly reaches is new.
+ */
 const key = (f: Finding) => JSON.stringify([f.lockfile, f.advisory, f.pkg, f.dev]);
 
 interface Unread {
@@ -162,9 +141,9 @@ export function judge(base: Map<string, Scanned>, change: Map<string, Scanned>) 
 }
 
 /**
- * What the change brings in, split into what fails and what an exception in force for the repository excepts, each
- * for its own lockfile, by the shared reading the image scan and dependency review use too (./exceptions.ts): the
- * entries of policy/vulnerabilities.ts, which the workflow takes from `main`, or others, for the tests.
+ * What the change brings in, split into what fails and what an exception in force for the repository excepts, each for
+ * its own lockfile (./exceptions.ts): the entries of policy/vulnerabilities.ts, which the workflow takes from `main`,
+ * or others, for the tests.
  */
 export function except(
   added: Finding[],
@@ -361,6 +340,7 @@ function trivy(image: string, cache: string) {
       { maxBuffer: 64 * 1024 * 1024 },
     );
   return {
+    /** Pulled once, for both sides, so an advisory published while the gate runs does not seem new in the change. */
     async database() {
       await retried(
         () => docker([], ['image', '--cache-dir', '/cache', '--quiet', '--download-db-only', '--db-repository', DB]),
@@ -370,7 +350,10 @@ function trivy(image: string, cache: string) {
         },
       );
     },
-    /** One lockfile, each YAML document of it alone in a directory of its own, the reports as one. */
+    /**
+     * One lockfile, each YAML document of it alone in a directory of its own, the reports as one: pnpm reads a
+     * lockfile's later documents, where Trivy reads only its first.
+     */
     async scan(root: string, lockfile: string): Promise<Scanned> {
       const text = readFileSync(join(root, lockfile), 'utf-8');
       const docs = documents(text);

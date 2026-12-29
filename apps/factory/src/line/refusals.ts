@@ -1,32 +1,13 @@
 /**
- * The refusals the line records for mechanisms with no role of their own in the store (deviation 5, 7), as
- * `action.refused`, folded (`../refusal-log.ts`):
+ * The refusals the line records for the GitHub worker and for admission control, neither of which can append an event
+ * itself (docs/COMPONENTS/ORCHESTRATOR.md#refusals-it-records-for-others), as `action.refused`, repeats folded
+ * (`../refusal-log.ts`): the GitHub worker's, relayed from its signed answers to the line's own requests
+ * (`LineRefusals`), and admission control's, read from the cluster's Events (`AdmissionReader`).
  *
- * - **Relayed from the GitHub worker** (`github-guard`, `token-permission`): each refusal it answers one of the line's
- *   own requests with, signed (`../signed-refusals.ts`). The line verifies it against the worker's public key, the
- *   ConfigMap `refusal-key`, before it appends it, with its record and signature, on the work item the request was
- *   for, or with what was refused when none. One that does not verify, or with no key to verify it, is logged and not
- *   appended. Relaying changes nothing the line does with the answer: the action fails as it would have.
- * - **Admission control's** (`admission-control`), read from the cluster's Events (`AdmissionReader`): a request
- *   Kyverno blocked in a guarded namespace, and a pod a controller could not make because a policy or Pod Security
- *   refused it. Its output is what the Event says, the refusal's message verbatim within it; its guardrails 3 for an
- *   image and 4 for the rest. It goes on the work item when the refused object is a runner's Job, and always names the object.
- *
- * Where each Event is, as Kyverno 1.19 makes them:
- *
- * - Kyverno records a request it blocked on the policy that blocked it, with the refused object as the Event's related
- *   object. Its policies are cluster-wide, so the Event is in `default`, never in the namespace of what it refused.
- *   It records none for an object with no name yet: a pod a controller makes, named from `generateName`.
- * - So a pod a ReplicaSet, a Job or the app's Rollout could not make is recorded by its controller, as `FailedCreate`
- *   in the controller's namespace, with the webhook's answer in its message, or Pod Security's, which refuses before
- *   any webhook and names the level the namespace enforces; the controller tries again, and each try adds to that
- *   one Event's count, so the line records each try, folded.
- * - The cluster's own ValidatingAdmissionPolicies (the Rollout's controls, the flags, the flags' stages, the share
- *   key) record no Event at all: their refusals reach only whoever asked, and are not recorded here.
- *
- * Events are kept for an hour. The line lists them every few seconds, and remembers each one's count, so each try is
- * recorded once while it runs; when it starts, it takes only what came after the last admission refusal it recorded,
- * and what came in that same second that it had not recorded: an Event's time is to the second, so two can share one.
+ * Kubernetes keeps an Event for an hour by default, and a denial tried again adds to its Event's count, so the reader
+ * remembers each count, and records each try once. When it starts, it takes only what came after the last admission
+ * refusal the line recorded, and what came in that same second that it had not recorded: an Event's time is to the
+ * second, so two can share one.
  */
 import type { KeyObject } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -258,7 +239,8 @@ const subjectOf = (namespace: string, kind: string, name: string, uid: string | 
 /**
  * The denial an Event records, or undefined for any other Event: Kyverno's own record of a request it blocked in a
  * guarded namespace, or a controller's of a pod admission would not let it make there, whether a webhook, a
- * ValidatingAdmissionPolicy or Pod Security refused it. Pure.
+ * ValidatingAdmissionPolicy or Pod Security refused it. Kyverno records none for an object with no name yet, as a pod a
+ * controller makes has none, so only the controller's Event says of that. Pure.
  */
 export function denialOf(event: KubeEvent): Omit<Denial, 'at'> | undefined {
   const output = event.message?.trim();

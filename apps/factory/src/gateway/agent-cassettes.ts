@@ -1,18 +1,13 @@
 /**
- * Cassettes for agents' calls: a Messages API response, recorded so that a runner's step can be replayed exactly,
- * call by call, and a step run again after a change pays only from the first call that differs.
+ * Cassettes for agents' calls (docs/COMPONENTS/LLM-GATEWAY.md#modes-and-cassettes): a Messages API response, recorded
+ * so that a runner's step can be replayed exactly, call by call, and a step run again after a change pays only from the
+ * first call that differs.
  *
- * Two runs of the same agent on the same work send requests that differ in a few places: the request's metadata (a
- * session id); the date written into the prompt; the times the tools the agent runs print, such as how long Vitest
- * and Biome took and when the checkout's files were written; and the order of the results of tools the agent ran at
- * once, which come back as each finishes. The key leaves out the first three, without the colours a tool printed
- * them in, and puts those results in the order of their ids. Runners work in a fixed folder, on a seed committed at
- * a fixed time, so everything else that reaches the key is the work itself. A tool's time the key does not know
- * ends a replay at the call it reaches. The provider is part of the key, so a local model's recording never stands
- * in for Claude's.
+ * Two runs of one step on the same work send requests that differ in a few places, which the key leaves out or puts in
+ * order (`keyedRequest`). The provider is part of the key, so a local model's recording never stands in for Claude's.
  *
- * A cassette is `<key>.json` beside the judgements' cassettes, and holds the request as keyed and the response body
- * as it came over the wire: JSON, or the server-sent events of a stream.
+ * A cassette is `<key>.json` beside the judgements' cassettes, and holds the request as keyed and the response body as
+ * it came over the wire: JSON, or the server-sent events of a stream.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -40,7 +35,8 @@ export class CassetteDamaged extends Error {
 
 /**
  * What changes from one run to the next and nothing else does, as it appears in a request's JSON, and what stands in
- * for it. A tool's output is a string in the JSON, so a line of it ends at `\\n` or at the string's end.
+ * for it. A tool's output is a string in the JSON, so a line of it ends at `\\n` or at the string's end. A tool's time
+ * that is not matched here ends a replay at the call it reaches.
  */
 const UNSTEADY: [RegExp, string][] = [
   // A terminal's colours, as `\u001b[34m`: they fall between the words a pattern below looks for.
@@ -74,7 +70,10 @@ interface Block {
   tool_use_id?: unknown;
 }
 
-/** A message with its tools' results in the order of their ids, each in a place a result held. */
+/**
+ * A message with its tools' results in the order of their ids, each in a place a result held: the results of tools run
+ * at once come back as each finishes.
+ */
 function resultsInOrder(message: unknown): unknown {
   const content = (message as { content?: unknown } | null)?.content;
   if (!Array.isArray(content)) return message;

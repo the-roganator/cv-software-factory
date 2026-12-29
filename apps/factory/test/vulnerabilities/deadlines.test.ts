@@ -3246,7 +3246,7 @@ describe('a day’s moves.json', () => {
     images: [`docker.io/rancher/mirrored-coredns-coredns:${tag}`],
   });
   /**
-   * One day with a move of each kind: a package in two versions, an image, a chart to a later major, k3s; with the
+   * One day with a move of four kinds: a package in two versions, an image, a chart to a later major, k3s; with the
    * image's and the chart's content first seen a wait before, or, `sighted` false, today.
    */
   const day = (over: Partial<World> = {}, sighted = true) =>

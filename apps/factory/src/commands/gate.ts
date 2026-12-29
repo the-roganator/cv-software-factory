@@ -1,18 +1,13 @@
 /**
- * `factory gate`: the gates that need the factory's senses, run in the app's CI from the `factory-browser` image at
- * the digest this repository pins (`.github/workflows/app-gates.yml`).
+ * `factory gate`: the gates that need the factory's senses, run in the app's CI
+ * (docs/COMPONENTS/CI-PIPELINE.md#journeys) and, aimed at the cluster, by the canary's analysis
+ * (docs/COMPONENTS/PROGRESSIVE-DELIVERY.md#the-journeys).
  *
  *     factory gate journeys --base <url> --change <url> [--summary <file>]
  *
- * `journeys` runs the probes and the crawler against the base's app and the change's, and fails on a check that
- * passes on the base and fails on the change twice (`gates/journeys.ts`). It observes the two apps at once; the second
- * time, it runs only the probes that failed, and the crawl only when one of its checks did. It writes its summary as
- * Markdown to the file, or prints it. CRAWL_LIMIT caps the crawl, 150 by default. With COMPARISON_FILE set, it also
- * writes the checks that regressed there as JSON, with how many passed of how many ran on each app
- * (`comparisonMessage`): the canary's analysis sets it to the Job's termination message, which the line reads at each
- * step for the counts, and when the journeys fail a release for the checks. Its requests carry `UNMEASURED`, so
- * that in a canary's analysis they do not count in the errors and latency it judges. Each probe also answers
- * `<probe>/device`: anything on the device by its end, or another origin its pages asked (`senses/observe.ts`).
+ * `journeys` compares the base's app with the change's, and adds its summary to the file as Markdown, or prints it. It
+ * exits 1 when a check regressed. CRAWL_LIMIT caps the resources a crawl asks for, 150 by default. With COMPARISON_FILE
+ * set, it also writes there, as JSON, what the line reads of a canary's journeys (`comparisonMessage`).
  */
 import { appendFile, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

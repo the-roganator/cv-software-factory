@@ -1,24 +1,14 @@
 /**
  * A rehearsal of this repository's pin moves, on the Mac, pushing nothing: for each pull request the pin watch would
- * open (the day's moves at one file) one row, and one for each move it would not make, with the files it
- * changes and which of the repository's unit and database tests fail on it that pass on the base. The review gate's
- * verdict is not rehearsed: it makes the same moves with the watch's own edit (scripts/move.ts), so a move the watch
- * makes from a day's `moves.json` is that day's `move`.
+ * open, or has open, the files it changes, and which of the unit and database tests fail on it that pass on the base.
  *
- *     node scripts/rehearse-pin-moves.ts --branches [--base origin/main]
- *     node scripts/rehearse-pin-moves.ts --moves <moves.json> [--base origin/main] [--scanned <ref>] [--compare]
+ *     node scripts/rehearse-pin-moves.ts --branches              the pin branches origin has now
+ *     node scripts/rehearse-pin-moves.ts --moves <moves.json>    a day's moves, made as the watch would (`fromMoves`)
  *
- * `--branches` rehearses the pin branches origin has now (`factory/pin/*`, fetched first unless `--no-fetch`).
- * `--moves` makes each move of a day's `moves.json` as the pin watch would: the watch itself runs (`pins.ts`'s
- * `pinWatch`), told a GitHub with no pull request and no issue open, reading the local checkout through a `PinSource`
- * of git's, and its `commitPins` is the guard's own `pinChanges` (`pin-guard.ts`), whose files become a local commit on
- * the base. `--compare` then says whether each such tree is the tree of origin's branch of the same name.
- *
- * Also: `--only <name>` (a move's name, or a branch's last segment; may repeat), `--no-tests`,
- * `--work <dir>` (default `scratch/rehearse`), `--scanned <ref>` (the commit the scan read; default the base).
- *
- * Everything is made in a repository of its own under the work directory, which borrows this checkout's objects and
- * changes nothing of it.
+ * Either takes `--base <ref>` (default `origin/main`), `--only <name>` (a move, or a branch's last segment; may
+ * repeat), `--no-tests`, `--no-fetch` and `--work <dir>` (default `scratch/rehearse`). `--moves` also takes
+ * `--scanned <ref>`, the commit the scan read (default the base), and `--compare`: is each tree that of origin's branch
+ * of the name?
  */
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -117,7 +107,10 @@ interface Row extends Candidate {
   compared?: string;
 }
 
-/** The repository everything is made in: its own refs, index and tree, this checkout's objects. */
+/**
+ * The repository everything is made in, under the work directory: its own refs, index and tree, and this checkout's
+ * objects, which it borrows. Making it changes nothing of this checkout.
+ */
 function workRepository(work: string) {
   const dir = join(work, 'repo');
   const git = (...args: string[]) =>
@@ -172,7 +165,8 @@ function localSource(head: string): PinSource {
 
 /**
  * A day's moves made as the pin watch makes them: `pinWatch` run once on a GitHub that has nothing of the watch's open,
- * each `commitPins` answered by the guard's `pinChanges` and committed here.
+ * each `commitPins` answered by the guard's `pinChanges` and committed here. A move it makes nothing of is a row that
+ * says why. The review gate's verdict is not rehearsed.
  */
 async function fromMoves(o: Options, work: Work, base: string): Promise<Candidate[]> {
   const file = JSON.parse(readFileSync(o.moves as string, 'utf-8')) as {
@@ -182,7 +176,9 @@ async function fromMoves(o: Options, work: Work, base: string): Promise<Candidat
   };
   if (file.repository !== REPO) throw new Error(`${o.moves} is ${file.repository}'s, and the watch moves ${REPO}'s.`);
   const scanned = here('rev-parse', '--verify', `${o.scanned ?? base}^{commit}`);
-  // moves.json alone, without the scan's sealed state: no finding, which the watch never reads to make a pull request.
+  // `moves.json` alone, without the scan's sealed state, so no move has its findings. The watch reads them to choose a
+  // move's branch (`groupOf`) and to write its description: here a major that clears a Critical goes on the `major`
+  // branch, where the watch would put it with the rest.
   const moves: ReadMove[] = file.moves.map((move, i) => ({ ...move, index: i + 1, findings: [] }));
   const { moves: _, ...rest } = file;
   const day: Moves = {

@@ -4,12 +4,9 @@
 #
 # Argo CD refreshes an Application when a resource it tracks changes, and finds the Application from the resource's
 # tracking label, which it does not put on a CRD (controller/cache/cache.go in Argo CD 3.6). So a CRD becoming
-# Established refreshes nothing: an Application whose CRDs were Progressing at its last refresh stays Progressing until
-# something else changes, or until Argo CD's own reconciliation, every two to three minutes. Kyverno and Argo Rollouts
-# are the first sync waves, and each held the platform check's whole cluster so, for three and a half to four minutes
-# (scripts/platform-timeline.sh named the CRDs). A normal refresh (the `argocd.argoproj.io/refresh` annotation, which
-# Argo CD removes once it has refreshed) reads each resource's health again, from what its cache already holds; it
-# changes nothing in the cluster, and root follows a child's health within a second.
+# Established refreshes nothing: an Application whose CRDs were Progressing at its last refresh stays so, and holds the
+# sync waves after it, until something else changes or Argo CD reconciles it of itself, minutes later. A normal refresh
+# reads each resource's health again from what Argo CD's cache already holds, and changes nothing in the cluster.
 #
 # KUBECTL is the kubectl command, with its context (the Makefile's).
 set -uo pipefail

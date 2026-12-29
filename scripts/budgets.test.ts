@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BUDGETS } from '../policy/budgets.ts';
-import { longestComment, measure } from './budgets.ts';
+import { measure } from './budgets.ts';
 import { SCRATCH_COPY } from './scratch-copy.ts';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -33,11 +33,5 @@ describe('patching’s budgets (policy/budgets.ts)', () => {
       .split('\n')
       .filter((file) => file && !file.endsWith('.test.ts'));
     expect(files.filter((file) => !(file in BUDGETS))).toEqual([]);
-  });
-
-  it('counts a block of comment by its lines, of either kind', () => {
-    expect(longestComment('const a = 1;\n// one\n// two\nconst b = 2;\n')).toBe(2);
-    expect(longestComment('/**\n * one\n * two\n */\nexport const c = 3; // not a block\n')).toBe(4);
-    expect(longestComment('/* one line */\n// and one\nx();\n')).toBe(2);
   });
 });

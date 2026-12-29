@@ -1,16 +1,12 @@
 /**
- * `factory github`: the GitHub worker, the only pod with the factory's App key, and so the only thing that acts in
- * GitHub as the factory.
+ * `factory github`: the GitHub worker, the only pod with the factory's App key (docs/COMPONENTS/GITHUB-WORKER.md). Its
+ * settings are in `github/config.ts`.
  *
  *     factory github run
  *     factory github workflow-refusal [--repo <owner/name>]... [--out <file>]
  *
- * `run` serves the worker's actions to the other workers (`github/server.ts`) and polls GitHub and GHCR. Settings
- * come from the environment (`github/config.ts`); with no key it reads and writes nothing, and with GITHUB_DRY_RUN
- * it records what it would have done in the artifact store.
- *
- * `workflow-refusal` has the App try to add a workflow to each repository (both, by default), which GitHub must
- * refuse, and writes GitHub's answers as JSON to the file (or prints them). It exits 1 if GitHub accepted one.
+ * `workflow-refusal` has the App try to add a workflow to each repository (both, by default), which GitHub must refuse,
+ * and writes GitHub's answers as JSON to the file (or prints them). It exits 1 if GitHub accepted one.
  */
 import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';

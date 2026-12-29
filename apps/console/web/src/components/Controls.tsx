@@ -1,23 +1,11 @@
 /**
- * Controls and Spend, the first and the last of the bottom row's right column, beside Needs you (`NeedsYou.tsx`), for
- * everyone: Controls, then Flags (`Flags.tsx`), Guardrails' summary (`Summaries.tsx`), then Spend. Controls holds the
- * line's controls (Autonomy, Switches, What the line takes) and Alerts, with a key to the key and a link to the audit
- * log; Spend, its meters and a link to the settings, which a press anywhere on the panel follows. The settings page
- * draws the line's controls (`LineControls`) and Spend's meters from here too.
+ * Controls and Spend, the first and the last of the bottom row's right column, for everyone
+ * (docs/COMPONENTS/CONSOLE.md#what-it-draws, "Controls" and "Spend"). The settings page draws the line's controls
+ * (`LineControls`) and Spend's meters from here too.
  *
- * The line's controls are Martin's, in force as the latest `controls.changed` and policy's check say
- * (`projection/controls.ts`). Each change is one write to the admin service (`POST /admin/line/controls`), which
- * decides from what is in force whether it loosens, and so asks for the passkey again; the key is drawn where it will.
- * What a change did shows as its event arrives: the control moves. A visitor, or Martin previewing as one, sees every
- * control in its read-only form: the choice filled, a switch's track faded, nothing to press.
- *
- * Alerts is one switch, whether alerts reach the phone through Pushover (`policy/phone.ts`): his latest `alerts.switched`, or the
- * profile's default, off on the laptop. Each switch is one write (`POST /admin/alerts/phone`); off asks for the
- * passkey again.
- *
- * Spend is three meters in ink, since spend is no fault: the models today against the day's cap, this month against
- * the month's, and the dearest work item today against a work item's cap, with when the day resets, in UTC. A meter at
- * its cap turns `attn`.
+ * Each change of the line's controls is one write to the admin service, which decides from what is in force whether it
+ * loosens, and so asks for the passkey again; the key is drawn where it will. What a change did shows as its event
+ * arrives: the control moves.
  */
 import {
   type Autonomy,
@@ -64,7 +52,10 @@ function SpendMeter({ label, meter, note }: { label: string; meter: Meter; note?
   );
 }
 
-/** The three meters, today, this month and the dearest work item today, as the Spend panel and the settings draw them. */
+/**
+ * The three meters, today, this month and the dearest work item today, as the Spend panel and the settings draw them.
+ * Each is in ink, since spend is no fault, and turns `attn` at its cap.
+ */
 function SpendMeters({ spend }: { spend: SpendView }) {
   return (
     <>

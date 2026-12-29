@@ -6,8 +6,8 @@ import { newIn, summary } from '../../src/gates/image-scan.ts';
 import { except, type Finding } from '../../src/gates/lockfile-scan.ts';
 
 /**
- * The app's three dependency gates over one fixture policy, of invented entries: what an entry in force excepts, the
- * lockfile scan, the image scan and dependency review agree on, and an expired entry, or one for another item or
+ * The app's three dependency gates (the lockfile scan, the image scan and dependency review) over one fixture policy,
+ * of invented entries: each excepts the finding an entry in force names, and an expired entry, or one for another
  * repository, excepts nothing in any of them.
  */
 const APP = 'the-roganator/cv-worlds-worst-website';

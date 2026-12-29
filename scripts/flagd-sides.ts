@@ -1,20 +1,10 @@
 /**
- * Records which side of a flag at the share stage each of the traffic generator's ids is on, from flagd itself, and
- * keeps it in apps/factory/test/line/flagd-sides.json, which apps/factory/test/line/compare.test.ts holds Verify's own
- * sides to (`apps/factory/src/line/compare.ts`).
+ * Records which side of a flag at the share stage each of the traffic generator's ids is on, by flagd's evaluation
+ * library, from the flag set the cluster's flagd image hands out (`recordAt`), in
+ * apps/factory/test/line/flagd-sides.json, which compare.test.ts there holds Verify's own sides to
+ * (docs/COMPONENTS/FEATURE-FLAGS.md#which-side-an-id-is-on).
  *
  *     node scripts/flagd-sides.ts
- *
- * It runs the flagd image the cluster runs, by the digest deploy/base/flagd/flagd.yaml pins, in Docker, once for each
- * share, reading a file that holds `policy/flags.ts`'s render of two flags at that share, exactly what the admin service
- * writes. For each id it records two answers:
- *
- * - **in-process**: the flag set as flagd's sync service hands it out (`FetchAllFlags`, the payload the app's in-process
- *   provider streams), evaluated with flagd's evaluation library, the one the app evaluates with, in the context the
- *   app builds for a signed request. This is the side the app puts the id on, and the one the test holds Verify to.
- * - **rpc**: flagd's own answer over its evaluation service, which the app does not ask: another implementation of the
- *   `fractional` rule, which a flagd release may change apart from the library. It is kept for contrast; Verify works out
- *   the sides with the library, not by asking flagd.
  *
  * Run it whenever the evaluation library's version, `policy/flags.ts` or the generator's ids change; a new flagd image
  * changes only `rpcOn`, which nothing holds. It needs Docker, and the ports 18013 and 18015 free on 127.0.0.1.
@@ -104,6 +94,14 @@ async function rpc(flag: string, id: string): Promise<string> {
 
 type Recorded = Record<string, Record<Share, { on: string[]; rpcOn: string[] }>>;
 
+/**
+ * Records the two sides of every id at a share, from a flagd that reads `policy/flags.ts`'s render of the two flags
+ * there, as the admin service writes them:
+ * - `on`, the ids the app puts on: the flag set as flagd's sync service hands it out, evaluated with the library and in
+ *   the context the app evaluates a signed request with. The test holds Verify to these.
+ * - `rpcOn`, the ids flagd's own evaluation service puts on, which the app does not ask: another implementation of the
+ *   `fractional` rule, which a flagd release may change apart from the library. Kept for contrast.
+ */
 async function recordAt(share: Share, recorded: Recorded): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'flagd-sides-'));
   const spec = flagsSpec(Object.fromEntries(FLAGS.map((flag) => [flag, { stage: 'share', share }])), 'r0');

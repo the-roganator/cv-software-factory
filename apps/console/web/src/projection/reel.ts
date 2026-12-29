@@ -38,7 +38,7 @@ export type Tag = 'BEFORE' | 'BROKEN' | 'FIXED' | 'AFTER' | 'NOW' | 'SEEN';
 
 /**
  * The probability of holding instructions at which triage quarantines a report: `REPORTS.quarantine` in
- * policy/triage.ts. The console's image is built without policy/, so it keeps this copy, and a test holds the two
+ * policy/triage.ts. The console's image is built without that file, so it keeps this copy, and a test holds the two
  * together.
  */
 export const QUARANTINE_AT = 0.5;

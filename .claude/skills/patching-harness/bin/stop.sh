@@ -1,17 +1,15 @@
 #!/usr/bin/env bash
-# Stop or start the scratch cluster's line, as Martin's own commands do: the factory copy's `make stop-the-line`,
-# `make start-the-line`, `make new-work OFF=1` and `make take-the-line EVERY=1`, in work/factory (copies.sh's `line`),
-# which append the events through the code the real ones go through. Only the scratch store, as level.sh.
+# Stop or start the scratch cluster's line, as Martin's own commands do: by the factory copy's `make`, in work/factory
+# (copies.sh's `line`). Only the scratch store, as level.sh.
 # ./stop.sh stopped|running
-#   stopped  the line is stopped: the GitHub worker queues no move and no workflow pin of Dependabot's while it is. A
-#            line never started is stopped already, to every worker: nothing is appended there.
-#   running  the line runs, with new work off, so it takes no ticket and starts no step, and taking every work item, as
-#            a line at Just one says nothing of what a deploy carries and the worker then queues no deploy of the
-#            app's: what a run whose pull requests the worker queues needs. A store restore puts back what the clean
-#            point held; `make new-work ON=1` in work/factory puts new work back on.
-# It reads the store first and runs nothing the store already says; then reads it again, and prints the line as it
-# stands, `stopped` or `running`, alone on standard output. It exits 1, saying how the line stands, when the store
-# does not read as asked afterwards: the caller must not go on as if it did.
+#   stopped  the GitHub worker queues no move while it is. A line never started is stopped already, to every worker.
+#   running  with new work off, so it takes no new ticket and starts no agent's step, and taking every work item, as a
+#            line at Just one says nothing of what a deploy carries and the worker then queues no deploy of the app's. A
+#            store restore puts back what the clean point held; `make new-work ON=1` in work/factory puts new work back
+#            on.
+# It runs nothing the store already says, then prints the line as it stands, `stopped` or `running`, alone on standard
+# output. It exits 1, saying how the line stands, when the store does not read as asked: the caller must not go on as if
+# it did.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 case "${1:?stopped or running}" in

@@ -1,53 +1,12 @@
 /**
  * Whether the line adds a change that passed its gates and review to the merge queue itself, or holds it for Martin's
- * merge, and why (spec 4.3, ADR 0014). A pure function of the work item's state and what GitHub says of its pull
- * request now (`MergeFacts`), which the line reads through the GitHub worker about once a minute while the change waits
+ * merge, and why (docs/COMPONENTS/ORCHESTRATOR.md#the-merge). A pure function of the work item's state and what GitHub
+ * says of its pull request now (`MergeFacts`), which the line reads every `gatesEveryMs` while the change waits
  * (`worker.ts`), so a verdict judged again, a conflict or a push is heard by polling, as the gates are.
  *
- * The line adds it to the queue, at the head the review gate judged, only when every one of these holds:
- *
- * - the review App's own `review` check on the pull request's head concluded, with a verdict for that head (the GitHub
- *   worker reads it from that check alone, `github/merging.ts`): never the factory's reviewer's check, whose words a
- *   model wrote;
- * - that head is the one the line's own gates passed and its reviewer passed (`review.submitted` names the head it was
- *   given): the gate does not read the factory's reviewer, so `review` alone is never enough;
- * - the gate's rule is one the autonomy level lets the line merge by (`ENQUEUES`, `policy/line.ts`);
- * - it is not a change that is never the line's: an improvement, a release, a red-team branch, or a work item whose
- *   spec was ever tagged `out-of-scope`, whatever the rule;
- * - it does not conflict with main, the queue has not taken it out at that head, and GitHub has not refused to add it.
- *   A head the queue took out because a check failed on the queue's commit is added again, `QUEUE_TRIES` times in all,
- *   counted from the store (`pull-request.dequeued`), as the GitHub worker adds its own (`github/deploy-queue.ts`):
- *   main's checks can fail for a reason that is not the change's, and a change that breaks main fails every time. The
- *   last time, the hold says so, and the line says so on the pull request, once, with the checks that failed.
- *
- * Otherwise it is held for Martin (`hold.started`, cause `merge`), with the gate's rule, its tags and its words, and
- * why the line does not add it (`MERGE_HOLDS`), so Needs you can say so. A hold that would say the same is not made
- * again. Where Martin's approval of the head on GitHub would let the line add it (Guarded or Lights-out, not a change
- * that is never the line's), the hold says so (`approving`): the gate then passes it as `martin-approved-head`, and
- * the line adds it. A push after his approval fails the gate again, and the line holds it again.
- *
- * Only a pull request the gate refused (rule `held`) is a refusal: it is recorded once for each head it held, as
- * `action.refused` with mechanism `review-gate`, signed by the GitHub worker and verified by the line, before the hold.
- * A change held only because the level does not let the line add it is Martin's ordinary merge, and no
- * refusal.
- *
- * While the review App's check on the head has not concluded, or there is none yet, the change waits at Review for the
- * gate, as for any gate: nothing is held for a verdict about to come.
- *
- * Nor while the gate's verdict on the head is a hold it marked `pending` (`policy/review-verdict.ts`): one it made only
- * because test integrity's run had not finished at the head (as when a pull request opens), with no tag the level would
- * not pass, or because it could not check an exact pin. That is a wait, not a refusal: nothing is refused or held, and
- * the change waits at Review for the gate to judge again. The gate marks a hold pending conservatively, and the line,
- * which has a clock, bounds the wait: should the verdict still be pending `PENDING_LIMIT_MS` after the later of the
- * line's own gates passing at the head (by the store's time for that event) and the pending check's conclusion (so a
- * re-run of test integrity, which has the gate judge again, starts it again), the change is held for Martin as having
- * no verdict (`no-verdict`), saying what the gate waits for, with nothing refused. With no record of the gates passing
- * at the head (read only with a hold in force, as after Martin's push), it is timed from the check alone. Before its
- * gates pass, a change is not at the merge, and one whose gates never finish is the stuck alert's (`policy/stuck.ts`,
- * Gates). No hold made while the verdict is pending, a conflict or the queue's among them, carries its words, rule,
- * tags or check, and a conflict's or the queue's hold is not made again when the verdict resolves. A passing verdict is
- * never stale: `low-risk` already needs test integrity's completed, successful run, and Martin's approval and an exact
- * pin do not depend on it.
+ * It queues only what no rule in `mergeHold` holds. While the review gate has not judged the head, nothing is held for
+ * a verdict about to come; but one the gate leaves `pending` past `PENDING_LIMIT_MS` is held for Martin
+ * (docs/COMPONENTS/APPROVAL-ROUTING.md#the-lines-part).
  */
 import type { Autonomy, GateRule, PayloadOf } from '@software-factory/events';
 import { cutTo, PATH_CHARS } from '@software-factory/events';
@@ -137,8 +96,9 @@ export function heldTags(tags: Judged['tags']): Merge['tags'] {
 const tagWords = (judged: Judged) => judged.tags.map((t) => t.tag).join(', ');
 
 /**
- * What the line does with a change ready to merge: add it to the queue, record the gate's refusal of its head, wait for
- * the gate, or hold it for Martin. `undefined` from a hold that says what the one in force says: nothing new.
+ * What the line does with a change ready to merge: add it to the queue, wait for the queue it is already in at this
+ * head, record the gate's refusal of its head, wait for the gate, or hold it for Martin. `undefined` is nothing new:
+ * there is no pull request, or the hold in force stands, as it says the same or the gate is still judging the head.
  */
 export function mergeDecision(s: WorkItemState, m: MergeFacts): Decision | undefined {
   const pr = s.pullRequest;
@@ -246,6 +206,7 @@ export function mergeHold(s: WorkItemState, m: MergeFacts): Hold | 'pending' | u
       `Pull request #${number} was reviewed before the line recorded which head its reviewer passed: it waits for Martin to merge it`,
     );
   }
+  // The review gate does not read the factory's reviewer, so the review gate's pass alone is never enough.
   if (s.review?.commit !== m.head || s.gates?.commit !== m.head || !s.gatesPassed) {
     return held(
       'unreviewed',

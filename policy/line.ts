@@ -1,18 +1,12 @@
 /**
- * Martin's controls of the line, within policy: the autonomy level, which alone decides what the line and the GitHub
- * worker add to the merge queue themselves (`ENQUEUES`), whether agents take new work, what the line takes, and whether a
- * canary the analysis judges bad rolls back by itself, as he chose them in the console (`controls.changed`). This is the
- * one check: the line and the admin service each turn the latest controls event into the controls in force with
- * `controlsInForce`, and the console's Controls is to as well, so all agree on what is in force.
+ * Martin's controls of the line, within policy, as he chose them in the console (`controls.changed`): the autonomy
+ * level, whether agents take new work, what the line takes, and whether a canary the analysis judges bad rolls back by
+ * itself.
  *
- * Controls are checked where they are read, not only where they are written: whatever an event says, anything outside
- * policy is not in force, and policy's default is, control by control. With no take set, or one outside policy, the
- * line takes every ticket, as it does before Martin sets one.
- *
- * And which of the access table's actions a change is (`policy/access.ts`), so the admin service asks for the passkey
- * again for one that loosens, and the line counts each as a security event, from the change alone. The next few,
- * chosen again, count again from then, whatever their number: policy cannot see how many the line has taken, so that
- * may let it take more, and is wider.
+ * `controlsInForce` is the one check of them: the line, the GitHub worker, the admin service and the console each read
+ * the latest controls event with it, so all agree on what is in force. `controlAction` says which of the access table's
+ * actions (`access.ts`) a change is, from the change alone, so the admin service asks for the passkey again for one
+ * that loosens, and the line counts each as a security event.
  *
  * Human-owned: see `README.md`.
  */
@@ -28,7 +22,7 @@ import type { Rule } from './review-verdict.ts';
  * (`martin-opened`) is his to merge, at every level. The gate passes by a rule only when its own reading of the diff
  * allows it, so the stricter of the two always wins.
  *
- * The level governs new change. The factory's local deploy pin, which runs only what Martin already merged, is not new
+ * The level governs new change. The factory's local deploy pin, which runs only what is already on `main`, is not new
  * change: the GitHub worker queues it at every level (`apps/factory/src/github/deploy-queue.ts`).
  */
 export const ENQUEUES: Readonly<Record<Autonomy, readonly Rule[]>> = {
@@ -144,8 +138,9 @@ export function takeOf(value: unknown): Take | undefined {
 export const takeSet = (chosen?: unknown): boolean => isRecord(chosen) && takeOf(chosen.take) !== undefined;
 
 /**
- * The controls in force, from the latest controls event's payload (or none). The payload is read as anything at all:
- * what is outside policy, or not there, is not in force, and policy's default is.
+ * The controls in force, from the latest controls event's payload (or none). They are checked here, where they are
+ * read, and not only where they are written, so the payload is read as anything at all: what is outside policy, or not
+ * there, is not in force, and policy's default is, control by control.
  */
 export function controlsInForce(chosen?: unknown): ControlsInForce {
   if (!isRecord(chosen)) return { ...DEFAULT_CONTROLS, outside: [] };

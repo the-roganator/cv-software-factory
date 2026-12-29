@@ -1,119 +1,12 @@
 /**
- * What the line does next with a work item, decided from its events alone. A pure function, so a test drives it with
- * a list of events, and a line that stopped or crashed carries on from the last event it appended: nothing about a
- * work item's progress lives anywhere else.
+ * What the line does next with a work item, decided from its events and the little the line knows beside them
+ * (`Facts`): how it goes round is in docs/COMPONENTS/ORCHESTRATOR.md#the-line, and past its merge in
+ * docs/COMPONENTS/RELEASE-AND-VERIFY.md. Pure, so a test drives it with a list of events, and a line that stopped or
+ * crashed carries on from the last event it appended.
  *
- *     ticket → [issue] → planner → spec → coder → pull request → gates → reviewer → describer → the merge
- *                                            ▲                      │          │
- *                                            └──── work returned ───┴──────────┘
- *
- * A visitor's report's ticket that points at nothing narrower than its page waits at Plan for Martin to describe what is
- * wrong, before its issue opens and before every plan of it (`undescribed`): no agent reads a report, so the planner
- * would have only the route and the kind of problem. His words, shared, carry it on to the planner, which may quote
- * them; his rejection closes it.
- *
- * The coder's patch passes the scope fence before it reaches GitHub. One the fence refuses goes back to the coder
- * once, with the fence's output, and stays in Build; a second refusal holds the work item for Martin. A scope the
- * coder keeps straying from is the planner's to fix, so his answer sends the work item back to Plan, and the planner
- * is told what the fence printed and what he said. A coder that cannot meet the criteria without a file outside the
- * scope (an existing test the change rightly makes wrong) says so instead, naming each file and why, and the work
- * item holds the same way at once, with nothing of its round pushed (`needsHold`): the planner is told the files.
- *
- * A review that blocks sends the work back to the coder, whose next round resumes its session with the blocking
- * findings and the suggestions, and the gates and a fresh reviewer run again on what it pushes. A review that still
- * blocks after the second holds the work item for Martin, as does one the reviewer escalates. His approval of a held
- * review stands in for the reviewer's: before the change goes on, the line answers the thread of each finding it
- * blocked on, and of each suggestion it sends on with no round, saying he accepted it, and resolves it
- * (`review.accepted`), so he resolves none by hand. His words leave the threads open for the coder he sends the work
- * back to.
- *
- * A review that approves and leaves suggestions sends the work back to the coder once in a pass
- * (`LIMITS.suggestions`), before the describer writes the change up, to take each or decline it with a reason, as the
- * factory asks of agents answering a review; the app's `main` merges nothing with a review thread open. A coder that
- * takes any pushes, and the gates and a fresh reviewer run again; the review after that goes on whatever it suggests,
- * so suggestions never send the work round again on their own. That review counts toward `LIMITS.reviews` like any
- * other, and is at least the second: one that blocks after the coder's change for a suggestion holds for Martin, since
- * the change the reviewer approved is what the suggestion broke. One that declines them all changes nothing, and the
- * approval stands (`suggestions.answered`). Martin's approval sends the change on as it is, with no such round.
- *
- * A coder the work came back to may change nothing, and say why: a gate failed on a defect its change uncovered and
- * did not cause, or its change already does what was asked. That is an outcome, not a failed step: the work item
- * holds for Martin with the coder's reason, under the cause of what sent the work back (`gates` or `review`), so his
- * answer means what it would have meant there (`unchangedHold`). A first round that changes nothing questions the
- * spec instead, and holds as `nothing-to-fix`.
- *
- * A spec tagged with a risk that always needs a person (`ALWAYS_HELD`: a fix that changes behaviour beyond its
- * ticket) holds for Martin's approval before the coder starts, whatever the autonomy and whatever the round: every
- * spec so tagged, a rewritten one too. Approving carries on to Build; answering sends it back to the planner with what
- * he said.
- *
- * A review whose findings cite the ticket (the spec or the change goes beyond what it asks, or the spec lacks what
- * Martin's answer asks) holds as `beyond-ticket`:
- * the coder cannot put a spec right, so his answer sends it back to the planner, and his approval stands in for the
- * reviewer's. A spec written again once there is a pull request sends the work back to the coder, held to the new one.
- *
- * A work item that has spent as much on models as one may holds before its next step, since the gateway would refuse
- * every call that step made.
- *
- * A change that passed its gates and review merges through the merge queue: the line adds it to the queue itself when
- * the review gate's verdict on its head and the autonomy level allow, and otherwise holds it for Martin's
- * merge, saying why (`merging.ts`). The queue taking it out is recorded, and holds it too. The merge, the line's or
- * Martin's, answers whatever held the change before it, and the work item goes on to Release and Verify:
- *
- *     merged → [waits for a deploy] → release started → promoted → verify → cleared → closed, verified
- *                       ▲                    │                       │
- *                       └─ rolled back, ─────┘                       └─ persists → back to Plan, once; then held
- *                          erred or aborted
- *
- * A merged change waits at Release, held for Martin (`deploy`), until a release that carries it starts: the deploy
- * pull request that carries it is his to merge, and the release's start ends the hold by itself. A release that rolls
- * back holds it again, for the next; so does one whose analysis erred, or that Martin aborted, until he retries it,
- * which starts it again, or a later release carries the change. With auto-rollback off, a canary the analysis judges
- * bad pauses for Martin, and the release watch holds the work item (`canary`) until the release ends: promoted fully,
- * it goes on to Verify; aborted by him, it rolled back, and is held for the next, or for his retry, as any rollback. A dry run's merge, which no deploy can carry, is not
- * held: it waits at Release for the dry run's release. One that promotes moves it to Verify, where the sense that saw
- * the defect looks again (`verify.ts`). A signal that has cleared closes the work item as verified. One that persists
- * sends the work back to Plan, with the verification for the planner: a fresh pass, with a new spec, a new pull
- * request, its own gates, review, merge and release. A second that persists holds for Martin, as does a ticket only a visitor's report saw,
- * which no sense can look at again: approving closes it as verified, answering sends it back to Plan with his words.
- *
- * A verified ticket whose signal comes back reopens (triage decides it): the same defect regressed. The work item
- * starts a fresh pass at Plan, as after a return to Plan, and the planner is told what came back. A ticket a dry run
- * verified reopens the same way when the line runs live (`dryRunLeft`), with nothing come back to tell.
- *
- * The events are folded into where the work item is (`fold`), and `decide` turns that into one next action. Each
- * action either appends events, which moves the work item on, or waits for something outside the line: the gates
- * (GitHub's checks, which the line reads and appends as events) or Martin. The bounds a step has (its turns and
- * deadline) are each agent's (`agents/`); the bounds on the loop are `LIMITS`.
- *
- * A hold waits for Martin's answer, and what the answer does depends on why the work item is held: `ANSWERS` has a
- * rule for each cause and each answer. An answer in words to one of triage's holds leaves it standing
- * (`WORDS_LEAVE_HELD`): only his approval or his rejection settles those.
- *
- * An improvement Martin asked for (`improvement.requested`, the console's "+") comes onto the line as a ticket does,
- * and goes the same way to his merge, with three differences. Its spec is held for his approval before any code, every
- * spec of it, rewritten or not, whatever its risks: an improvement widens what the app does. It has no signal, so no
- * sense looks at it again, and a wait on overlapping work ends when that work closes. And once a release that carries
- * it is promoted, the line hands it over (`hand-over`): its change is in the app behind its flag, off, and the flag
- * pass (`flags.ts`) judges it from there, at each stage Martin widens the flag to. A rollback, or a release that erred
- * or was aborted, holds it for the next deploy as a fix is held.
- *
- * A held work item's defect may go some other way: another work item's fix, Martin's own commit, a dependency update.
- * So after each real release is promoted, and once as a hold starts, the sense that saw it looks again at the version
- * the stable Service runs (`lookDue`), unless a signal on that version already says the defect is there. A hold the
- * line made because its steps, gates or cap stopped the work (`closesWhenCleared`) closes as verified when the signal
- * has cleared; one that waits on Martin's judgement stays, and says the signal cleared, and his closing its pull request
- * then closes it as verified. A signal since, or a later look that finds it, ends the clearance.
- *
- * So may an open ticket's, before the line takes it. As it takes one whose signal was last seen on a version before
- * the one the stable Service runs, before its issue opens and the planner starts (`atTake`), the sense looks again the
- * same way: cleared, it closes as verified, with no issue opened and nothing spent; otherwise it goes on to Plan.
- *
- * Two tickets can be one defect, which shows only once the planner names the files. After Plan, a work item whose
- * spec's scope shares a file with the spec of work in flight waits (`wait.started`), before the coder starts and before
- * a spec that always needs Martin is held for him, until each of those work items is verified or closed. Then its
- * sense looks again: cleared, it closes as verified; otherwise it goes on to Build with its spec as written. While it
- * waits, each release is looked at as for a hold. A work item never waits on one that waits on it.
+ * `fold` turns the events into where the work item is, and `decide` turns that into one next action (`Next`). What
+ * Martin's answer to a hold does depends on why it was held: `ANSWERS` has a rule for each cause and each answer. The
+ * bounds on the loop are `LIMITS`; those on one step, its turns and its deadline, are its agent's (`agents/`).
  */
 import {
   ALWAYS_HELD,
@@ -431,7 +324,7 @@ const forgetLook = (state: WorkItemState) => Object.assign(state, { rechecked: u
 
 /**
  * Ends the wait for a merge, whether its hold still stands or Martin answered it to wait: the head it waited to merge
- * is not one to merge, as its gates failed after they passed, or its pins are an older target's.
+ * is not one to merge, as its gates failed after they passed.
  */
 function endMergeWait(state: WorkItemState): void {
   if (state.hold?.cause !== 'merge' && state.answer?.cause !== 'merge') return;
@@ -799,7 +692,8 @@ function endCanaryHold(state: WorkItemState): void {
  * pull request, with its own gates, review, merge and release. Only the ticket or the request, the hold, Martin's
  * answers, the verifications that persisted and the reopenings carry over: the planner should not forget an answer,
  * nor a fix that did not work or did not last. So do the ticket's signals, the last spec, which still says what it is
- * about, whether its change shipped, and why the work came back.
+ * about, whether its change shipped, and why the work came back; and what is so in every pass: its issue's record, that
+ * it has begun, and whether any spec of it was tagged out-of-scope.
  */
 function startAgain(state: WorkItemState): void {
   const { ticket, request, hold, answer, answers, persisted, reopened, persistedBefore, closed } = state;

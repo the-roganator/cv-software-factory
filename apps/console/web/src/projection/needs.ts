@@ -1,23 +1,13 @@
 /**
- * Needs you: one card per hold that has something for Martin to do, the line's and triage's, oldest first, with what
- * the hold is, the one piece of evidence that explains it, and each answer it takes beside what that answer does; and
- * under them, Martin's answers today. A visitor reads the same, as Waiting on Martin.
+ * Needs you: a card per hold, with the evidence that explains it and each answer it takes; one card for a canary paused
+ * for Martin, in place of its holds' (`canaryNeed`); and his answers today (docs/COMPONENTS/CONSOLE.md#what-it-draws,
+ * "Needs you").
  *
- * The line holds every merged fix for its deploy, and most of that wait moves by itself: `needsView` gives each hold a
- * card and marks which have something for him (`forMartin`), the panel lists and counts only those, and a work item's
- * sheet draws the other as where its deploy stands.
+ * A hold whose deploy moves by itself has a card too, marked as nothing for Martin to do (`forMartin`): Needs you
+ * leaves it out, and the work item's sheet draws it as where its deploy stands.
  *
  * What each answer does is the line's own table, `ANSWERS` in the events package, so the two cannot drift; only the
- * words are the console's. An answer that would do nothing is left off (`answersTo`): a fix waiting for Martin's
- * deploy takes only his rejection, and two that take no words and do the same are one, named for what it does. On a
- * work item a visitor's report opened, answering in words shares them, with the passkey again, as no agent reads them
- * otherwise; on triage's holds there his words stay his.
- *
- * A canary paused for Martin (auto-rollback off, judged bad) has one card of its own, drawn from the release's events
- * (`release.ts`'s `judgedBad`), whether or not it carries a work item: Martin's drill releases a change that carries
- * none, which the line holds nothing for. Where it carries some, the line's `canary` hold on each is the same card, not
- * another. Its answers are the Canary panel's own controls, through `/admin/release/*`: no answer of the holds' does
- * anything to it.
+ * words are the console's. An answer that would do nothing is left off (`answersTo`).
  */
 import {
   ANSWERS,
@@ -83,7 +73,7 @@ interface AnswerRow {
    * an agent only shared, so answering in words there shares them, with the passkey again (`hold.share-words`).
    */
   share: boolean;
-  /** Whether it asks for the passkey again: approving a guardrail's hold, or an improvement's spec. */
+  /** Whether it asks for the passkey again: approving a guardrail's hold or an improvement's spec, or sharing words. */
   stepUp: boolean;
 }
 
@@ -625,7 +615,12 @@ const linkOf = (item: ItemState, cause: HoldCause): Need['link'] => {
 /** How long something has waited, to its largest unit: "1d", "50min". */
 export const waited = (ms: number) => duration(Math.max(1000, ms)).split(/\s/)[0] ?? '';
 
-/** The card of a canary paused for Martin: the release in flight, when its analysis judged it bad. */
+/**
+ * The card of a canary paused for Martin: the release in flight, when its analysis judged it bad. It is drawn from the
+ * release's events, not from the line's `canary` hold on each work item it carries: Martin's drill releases a change
+ * that carries none, which the line holds nothing for. Its answers are the Canary panel's own controls, since every
+ * answer of that hold only waits.
+ */
 function canaryNeed(flight: Release | undefined, t: number): CanaryNeed | undefined {
   const judged = flight?.judgedBad;
   if (!flight || !judged) return undefined;

@@ -1,16 +1,10 @@
 /**
- * The waits on young releases (TESTS.md 35, 37 and 38) in the simulation: the day's pick, a baseline of its own with
- * that set-up, a factory campaign (15's for 35, the test's own for 37 and 38), and then the one line of the pick's
- * verdict, read from the scan the baseline's push started, its sealed state, the pin watch's log and the App's pull
- * requests.
+ * The waits on young releases (TESTS.md 35, 37 and 38; README.md, "Young releases") in the simulation: the day's pick,
+ * a baseline of its own with that set-up, a factory campaign (15's for 35, the test's own for 37 and 38), and then the
+ * one line of the pick's verdict (`readYoung`).
  *
- * 35's line is `heldVerdict`'s alone: its run watches until the pin watch has read the scan and the worker's next polls
- * have opened what it opens (`HELD_LIMIT_MIN`), and 15's line is said, not judged. 37's and 38's are the core's line
- * and `movedVerdict`'s.
- *
- * The run stands on the world recorded for the baseline in use and starts when that was recorded, as every campaign
- * does. The releases it turns on are published on that world at their ages then (`../young.ts`'s `stageReleases`), and
- * the pick is `pickOn`'s over them.
+ * 35's line is `heldVerdict`'s alone: 15's, whose campaign it stands beside, is said, not judged. 37's and 38's are the
+ * core's line and `movedVerdict`'s.
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -127,9 +121,10 @@ export async function runYoung(options: YoungOptions & { store: Database; say?: 
 }
 
 /**
- * The verdict on a run's pick, from what the simulation reads: the scan of the baseline's push, its `moves.json` and
- * its state opened with the run's key, the pin watch's log, the App's pull requests since the reset and their files, a
- * merge's lockfile, and the world's npm for an entry's publish time.
+ * The verdict on a run's pick, from what the simulation reads: the newest scan of the baseline's commit (its
+ * `moves.json`, its state opened with the run's key, its jobs' logs), the pin watch's log, the App's issues and pull
+ * requests since the reset with the pull requests' files, the baseline's lockfile, and the world's npm for an entry's
+ * publish time.
  */
 export async function readYoung(run: CampaignResult, pick: Staged): Promise<Verdict> {
   const none = (why: string): Verdict => ({ word: 'NO VERDICT', why });

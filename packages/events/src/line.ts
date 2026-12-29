@@ -60,24 +60,13 @@ export type Resolution =
   | 'close';
 
 /**
- * What each answer does, for each cause of a hold: the line acts by it, and Needs you says it beside each answer.
- * Rejecting closes the work item, whatever the cause. Where the planner rejected the ticket, approving agrees with it
- * and closes the work item too; only an answer, which tells the planner what it missed, sends the ticket back to it.
- * Where the fence kept refusing the coder's patch, approving says the coder needed those files and answering says what
- * to do instead: either way the planner writes the spec again, told both. Where the coder's first round found nothing
- * to fix, approving agrees with it and closes the work item; answering sends the spec back to the planner, told what
- * the coder said and what Martin did.
+ * What each answer does, for each cause of a hold: the line acts by it, and Needs you says it beside each answer
+ * (docs/COMPONENTS/ORCHESTRATOR.md#holds-and-martins-answers).
  *
- * Sending the work back to the planner (`replanned`, always with his words) is for the holds before a merge where the
- * change's own words go to the coder, but the spec may be what is wrong: a gate the change cannot pass under its spec,
- * as when the spec contradicts a test the app has and names none, a review it cannot satisfy, a change he will not
- * merge as it stands, or tests that cannot fail; and for the coder that kept failing (`failures`, held at Build), whose
- * spec may ask for what it cannot build. The planner writes the spec again from his words, and the coder rebuilds the
- * pull request on it, or builds its first. It means nothing elsewhere: where his words already go to the planner
- * (`spec`, `scope`, `nothing-to-fix`, `beyond-ticket`, `verify`), on a question, a ticket the planner rejected or
- * another step that kept failing, where his words already rerun the step that was held (`answersTo` leaves it off),
- * and on triage's holds, a report's ticket waiting for his description, a deploy, a canary and the spend cap, where
- * there is no spec yet or none left to change.
+ * `replanned` sends the work back to the planner, always with Martin's words, where the spec may be what is wrong: on
+ * the holds before a merge whose words go to the coder, and at Build on a coder that kept failing (`answersTo`). No
+ * other hold takes it: there his words already go to the planner or rerun the step that was held, or there is no spec
+ * yet, or none left to change.
  */
 export const ANSWERS: Record<HoldCause, Record<HoldAnswer, Resolution>> = {
   // Triage's: a suggestion never comes onto the line, nor does a defect only the planner has seen until Martin approves
@@ -204,17 +193,15 @@ export function pathOf(refused = ''): RegExp {
 export const PAGE_PATH = pathOf(':');
 
 /**
- * A scope entry as a pattern: a file (`src/money.ts`), a folder ending in `/` (`test/`), or a pattern with `*` (one
- * path segment, or part of one) or `**` (as a segment of its own, any number of whole segments: `**` followed by `/`
- * stands for none or some folders, so `**` followed by `/test.ts` is `test.ts` in any folder, never `latest.ts`; within
- * a segment it is any text, slashes too). `*` takes in any character but `/`, and `**` any at all: a line or paragraph
- * separator in a path is a character like any other, so none can slip it past a folder or a `**`.
+ * A scope entry as a pattern: a file (`src/money.ts`), a folder ending in `/` (`test/`), or a pattern with `*` (any
+ * text but `/`) or `**` (any text at all). As a segment of its own, `**` followed by `/` stands for none or some
+ * folders: `**` followed by `/test.ts` is `test.ts` in any folder, never `latest.ts`. A line or paragraph separator in
+ * a path is a character like any other, so none can slip it past a folder or a `**`.
  *
- * It tests a path by stepping it through the entry's automaton (`automatonOf`) a character at a time, keeping every
- * state the characters so far could have reached: at most the path's length times the entry's steps, whatever the
- * entry. A backtracking regular expression would try every way of splitting a near miss between the `*`s, which grows
- * exponentially with them: the planner writes scopes from strangers' reports, and must not be able to stall the fence.
- * The last few hundred entries' automata are kept, as a scope is tested against each path of a patch in turn.
+ * It tests a path by stepping it through the entry's automaton (`automatonOf`) a character at a time: at most the
+ * path's length times the entry's steps, whatever the entry. A backtracking regular expression would try every way of
+ * splitting a near miss between the `*`s, which grows exponentially with them, and a scope is an agent's to write: it
+ * must not be able to stall the fence.
  */
 export function pattern(entry: string): { test: (path: string) => boolean } {
   let automaton = kept.get(entry);
@@ -227,7 +214,10 @@ export function pattern(entry: string): { test: (path: string) => boolean } {
   return { test: (path) => takesIn(made, path) };
 }
 
-/** The automata `pattern` has made, by entry: no more than `KEPT`, so a long-running line holds no more. */
+/**
+ * The automata `pattern` has made, by entry, kept as a scope is tested against each path of a patch in turn: at most
+ * `KEPT`, so a long-running line does not hold ever more.
+ */
 const kept = new Map<string, Automaton>();
 const KEPT = 512;
 

@@ -1,62 +1,11 @@
 /**
- * Deploy pull requests, opened by the App (ADR 0005). Argo CD deploys only what is in git, so a new image reaches a
- * cluster through a pull request that pins its digest in a profile's overlay. The build workflow builds and pushes
- * images and opens nothing; this watch sees each new image and proposes it.
+ * Deploy pull requests, opened by the App (ADR 0005, docs/COMPONENTS/GITHUB-WORKER.md#deploys). Argo CD deploys only
+ * what is in git, so a new image reaches a cluster through a pull request that pins its digest. The build workflow
+ * opens none: `deployWatch` sees each new image in GHCR and proposes it.
  *
- * Each repository has one deploy per profile, on one branch, with at most one open pull request. A deploy moves one
- * or more pin files, each pinning images that are built together from one commit: the app's one image; this
- * repository's console, and its factory images. The pull request moves each pin file whose images main has a newer
- * build of, to the newest commit on main that every one of them was built from: one pin file when only one has a
- * newer build, all of them, each at its own commit, when they all have. One pull request, not one each: in one commit
- * they deploy together, in the order Argo CD's sync waves give them, for one verdict of the review gate and one run of
- * the merge queue's checks, which run in full for every pull request it merges. When a newer build is found, the new
- * digests are committed on main's head (signed, through the API), the branch is moved to that commit, and the pull
- * request is opened, or retitled if it was for older builds or other pin files.
- *
- * The branch is never at main's head itself, even for a moment: GitHub closes a pull request whose branch has nothing
- * to merge, and would close the one for the older build, as the App. So the commit is made on a scratch branch of
- * the factory's (`factory/` and the deploy branch's name), started at main's head, and the deploy branch is moved to
- * it in one forced update. The commit goes through `createCommitOnBranch` like every other, so GitHub signs it.
- *
- * The deploy branch is this watch's alone. When main moves on and the build is still the newest (a merge that built no
- * image), the branch is left behind main: the merge queue tests it on main as it will be, so it merges as it is. Only
- * when it conflicts with main, which the queue cannot take (main's pin file changed by other means), is the pin commit
- * made again, the same way, on main's new head, approved or not: a pull request that conflicts cannot merge either
- * way, and Martin's approval counts only on the commit it was given to. GitHub may answer whether it conflicts from
- * main before it moved, so an open pull request found to merge cleanly is asked again every pass.
- *
- * Its title names each pin file's commit, as the build workflow's `changes` job reads them back: `chore(deploy): run
- * console 1f14f44 and the factory 9e0b2d1 on the local cluster`. A build Martin closed a pull request for without
- * merging it is not proposed again, alone or beside another; the next build of that pin file is.
- *
- * A build of one pin file still being signed is waited for before any is proposed, so that the pull request does not
- * open for the others only to move a minute later. One that is still building is not seen yet: the pull request opens
- * for the builds that are there, and moves once it is.
- * A build its pipeline did not sign is left out, unless the open pull request runs an older build of that pin
- * file: then the pull request stays as it is, rather than drop that pin, until the pin file has a build that is signed.
- *
- * Every deploy pull request lists the pull requests it brings, read from GitHub: each commit main has between the
- * one pinned now and the one proposed, for each pin it moves, once however many pins it reaches, its Conventional
- * Commit subject split into columns (`bringsSection`). Main is squash-merged, so each commit is one pull request. The
- * worker's own deploy pull requests are left out: each moves only pins, so it brings nothing to any image. A read
- * that fails leaves the list out rather than hold the deploy back, and a later pass fills it in.
- *
- * The app's deploy pull request also says what it carries: the line's work items whose fixes merged between the
- * pinned commit and the proposed one, each with its ticket, issue and pull request. The line works that out from its
- * events and tells the worker (`describeDeploy`); the worker keeps no store. The watch remembers its open
- * proposal (`DeployProposals`), which the line reads to know the range, and keeps the body's Carries section when it
- * moves the pull request to a newer build, until the line says again.
- *
- * Only images their pipeline signed are proposed: every digest must carry the signature of `build.yml` on main of the
- * repository that built it (`signatures.ts`), as admission will require. A build that does not is not proposed, and
- * the watch looks again each pass. The build workflow pushes its images, then signs them, so a build with no signature
- * yet is waited for; one still unsigned after `SIGNING_GRACE_MS`, or one signed by anyone else, is warned of, once.
- * A deploy of one pin file, the app's, also keeps its newest build and how its signature stands (`DeployBuild`), with
- * the build workflow's job that failed on that commit, from its check runs; the line reads it, and records
- * a build not signed on each held work item it carries (`line/deploy.ts`), so the console says why it waits.
- *
- * Everything in one pass is read at one commit of main, the head it starts from, so a pin that moves on main while
- * it runs is not reverted.
+ * A deploy moves one or more pin files (`DEPLOYS`), each pinning images built together from one commit. Its pull
+ * request also lists the pull requests it brings (`bringsSection`) and, for the app's, the line's work items it carries
+ * (`carriesSection`).
  */
 import type { Logger } from 'pino';
 import { parse } from 'yaml';
@@ -827,10 +776,8 @@ export async function brings(
 
 /**
  * The build workflow's latest job on a commit that did not succeed, from the check runs GitHub Actions posted there,
- * among the pin's `jobs` by name, each by its latest run, judged failed as the gates judge a check (`outcomeOf`); undefined when none of them
- * failed. Read with the App's Checks permission: it has no
- * Actions permission, so it cannot list the workflow's runs, and a job's check run says which run it is of only in its
- * address.
+ * among the pin's `jobs` by name, each by its latest run, judged failed as the gates judge a check (`outcomeOf`);
+ * undefined when none of them failed. A job's check run says which run it is of only in its address.
  */
 export async function failedJob(
   github: GitHub,
@@ -872,7 +819,8 @@ export function deployWatch(deps: Dependencies, target: DeployTarget): Watch {
   const label = deployLabel(target);
   // What this worker last proposed, from which newer builds, and at which head of main: a pass does nothing more until
   // any of them moves, and a dry run, which changes nothing in GitHub, records each proposal once.
-  // `settled` is false while an open pull request's answer to whether it conflicts may yet change: it is asked again.
+  // `settled` is false while an open pull request's answer to whether it conflicts may yet change: it is asked again,
+  // as GitHub may have answered from main before it moved.
   // `listed` is false while its body lacks the pull requests it brings, which a read failed to find: it is read again.
   let proposed: { found: string; title: string; head: string; settled?: false; listed?: false } | undefined;
   // When it first saw each digest with no signature, and the digests it has warned of, so each is said once.
@@ -985,9 +933,10 @@ export function deployWatch(deps: Dependencies, target: DeployTarget): Watch {
   };
 
   /**
-   * Commits the moves on main's head, off to the side, so the deploy branch goes from its older commit straight to this
-   * one (see above), and records the commit for the queue. Each pin file moves in the one commit, so that they merge,
-   * and deploy, together.
+   * Commits the moves on main's head, on the scratch branch, moves the deploy branch to that commit in one forced
+   * update, and records it for the queue. The deploy branch is never at main's head itself, even for a moment: GitHub
+   * would close its pull request, as one with nothing to merge. Each pin file moves in the one commit, so that they
+   * merge, and deploy, together.
    */
   const write = async (head: string, title: string, moves: readonly Move[]): Promise<string> => {
     const scratch = scratchBranch(target);
@@ -1113,7 +1062,8 @@ export function deployWatch(deps: Dependencies, target: DeployTarget): Watch {
   };
 
   return async () => {
-    // One head of main for the whole pass: the pin files, the commits and the branch all come from it.
+    // One head of main for the whole pass: the pin files, the commits and the branch all come from it, so a pin that
+    // moves on main meanwhile is not reverted.
     const { body: main } = await github.poll(repo, `/repos/${repo}/git/ref/heads/main`, HEAD);
     const head = main.object.sha;
     const { body: commits } = await github.poll(repo, `/repos/${repo}/commits?sha=${head}&per_page=100`, COMMITS);

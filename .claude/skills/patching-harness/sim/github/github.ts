@@ -1,18 +1,13 @@
 /**
  * The simulation's GitHub: one stateful fake of the parts of GitHub the factory, its workflows and the harness use,
- * answering REST and GraphQL in GitHub's own shapes, with each repository a real bare git repository on disk.
+ * answering REST and GraphQL in GitHub's own shapes, with each repository a real bare git repository on disk. It is a
+ * `RunnerGitHub` for the runner, a handler for each of GitHub's hosts (`handlers`), and a stage for a scenario: seed
+ * the copies, act as Martin or Dependabot, read what happened.
  *
- * It is a `RunnerGitHub` for the runner (runs, jobs, artifacts, check runs, SARIF, tokens, events), a set of
- * `HostHandler`s for the gateway and the in-process worker (`handlers()`), and a stage for a scenario: seed the copies,
- * act as Martin or Dependabot, read what happened.
- *
- * Every change it makes goes through one place for each kind of thing, so GitHub's rules hold whoever asks: a ref
- * moves only through `writeRef` (the token's permissions, the App's lack of `workflows`, the rulesets), or by GitHub
- * itself (the merge queue, a squash merge); a ref a process moved by `git push` is checked by the repository's
- * pre-receive hook, which asks here, and noticed by `sync()` before every request. Each change is said as GitHub's
- * webhook events say it, in order, to every listener.
- *
- * Time is the simulation clock's alone; nothing here sleeps.
+ * GitHub's rules hold whoever asks: a caller moves a ref only through `writeRef`, and GitHub itself (a merge, the
+ * queue) through `moveRef`, which asks no rule. A `git push` with the gateway in its environment is checked by the
+ * repository's pre-receive hook, which asks here (`receive`), and said as a push at once by its post-receive hook. One
+ * without it is the simulation's own process writing, which no rule checks and `sync()` notices (`hooks.ts`).
  */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';

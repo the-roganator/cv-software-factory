@@ -1,69 +1,14 @@
-# The daily scan (docs/COMPONENTS/SECURITY-SCANNING.md), and the dependency graph
-# (docs/COMPONENTS/SECURITY-SCANNING.md#the-dependency-graph), both read from the scanned repository's list.
+# The daily scan (docs/COMPONENTS/SECURITY-SCANNING.md#the-daily-scan) and the dependency graph (#the-dependency-graph
+# there), both read from the scanned repository's list, apps/factory/src/vulnerabilities/inventory.ts.
 #
-# The scan: every item on the scanned repository's list
-# (apps/factory/src/vulnerabilities/inventory.ts) read with Trivy against the day's advisories, each finding an alert in
-# that repository's code scanning, at the line that pins it, in one of the categories `vulnerabilities/01` to
-# `vulnerabilities/20`: the file has a run for each, no run over the 5,000 results code scanning keeps of one.
+# cv-worlds-worst-website calls this workflow at a pinned commit, and grants `actions: read`, `contents: write`,
+# `packages: read` and `security-events: write`, of which each job takes what it names below. The scripts, and Trivy's
+# and Syft's pins, come from this repository at the workflow's own commit, and the exceptions from its main alone; the
+# scanned repository's checkout is data, and nothing in it runs.
 #
-# Shared: cv-worlds-worst-website calls this workflow at a pinned commit, grants `actions: read`, `contents: write`,
-# `packages: read` and `security-events: write`, and passes SCAN_STATE_KEY by name; each job takes only what it names
-# below of that. Its results reach its own code scanning and its snapshot its own graph, since the upload and the
-# submission name the calling repository. The scripts (the lockfile gate's reading of a lockfile
-# among them, which the scan shares) and Trivy's and Syft's pins come from this repository at the workflow's own commit, and the
-# exceptions (policy/vulnerabilities.ts) from its main alone; the scanned repository's checkout is data, and nothing in
-# it runs.
-#
-# - coverage: proves Trivy reads every package `pnpm list` gives of each lockfile. Its only output is whether it passed.
-# - scan: needs coverage. A run that cannot read an item, or whose advisory database was built more than a day ago,
-#   fails and uploads nothing, so no alert closes because its item went unread. One item is contained: another's
-#   image Trivy could not read (the registry did not serve it, or its read failed) costs that image alone, its findings carried into the upload from the last
-#   run's state, so none of its alerts closes (deadlines.ts's `carried`), or the run fails as for any other where
-#   they cannot be. Before the upload, deadlines.ts finds
-#   what fixes each finding and since when, reading the state the last run kept for each finding's days (state.ts, ADR
-#   0021: the artifact `state` of the newest earlier run on the default branch, sealed with the key in the environment
-#   `scan-state`, which only main may use), or the alerts where there is none it can open, ends each result's message
-#   with its fix (`Fixed by <target>, first seen <day>.`), judges each deadline and groups the results into moves,
-#   and after them lists each pin that is merely behind as a routine update, once its release has waited
-#   (routine.ts), which changes no verdict and fails no run:
-#   their table is in the log and the step summary, and `moves.json`, the artifact `moves`, holds the same. It seals
-#   the state the next run reads, uploaded before the results, so every upload has its state. A registry or a release
-#   index that does not answer costs the results that asked it, which keep the fix the last run gave them, and the
-#   run fails on it after the upload, naming it; the state or the alerts not read fails the run before the upload,
-#   so no message loses its day. After the upload it fails unless code scanning kept every category of it, then holds
-#   its categories' alerts to policy/vulnerabilities.ts, read from this repository's main alone: each excepted result's
-#   alert dismissed as won't fix, and any dismissed with no exception in force reopened (alerts.ts). Then the run
-#   fails on a new High or Critical with a fix, one due within a day, or one past its deadline, its last lines naming
-#   the moves that hold them, and on an image or a source not read, naming each. One scan at a time uploads, so no two uploads'
-#   alerts interleave.
-# - pins: needs scan. The moves no pin's line writes (a lockfile's package, what mise pins, an image that brings another
-#   pin with it), made by the pin step on the commit the scan read and sealed with the scan's key, the artifact `pins`
-#   (scripts/pins.ts), for the GitHub worker's pin watch to commit, in either repository. It commits nothing; the review
-#   gate makes them again on main from what it sealed.
-# - scan proof: on a pull request that changes the scan or the graph, the same scan of the base's checkout, with no
-#   permission to upload: it fails as the real one would, on an unreadable item, a stale database, or the proof image
-#   not showing CVE-2026-111497, and on an image not read, which it has no state to carry, and its log carries the counts, the deadlines' and the moves' too, read against the
-#   repository's alerts, as a scan with no state reads them (it holds no key), and failing on none of them; its `moves.json` is uploaded as the artifact `moves`. Every job
-#   that writes refuses any event but a push to the default branch, the schedule or a run by hand there; this one writes
-#   nothing, and runs on a pull request alone, from a branch of this repository: its first step refuses a fork's, whose
-#   token would read the alerts, which are not public. A fork supplies its own copy of this file, so the step binds a
-#   fork that keeps it; the repository's approval of fork runs, which no fork can change, binds one that does not.
-# - graph: on a push to the default branch alone, with `contents: write` and nothing else: every package each lockfile
-#   on the list resolves, indirect ones included, submitted to GitHub's dependency submission API, so the graph and
-#   Dependabot's alerts hold the whole lockfile and not only what a manifest names. Each lockfile is copied alone into
-#   an empty directory, which Syft's image reads, read-only and with no network (apps/factory/src/vulnerabilities/graph.ts).
-#   Each snapshot names the commit, the ref and the graph's correlator, so it replaces the one before it.
-# - graph proof: on a pull request that changes the scan or the graph, with `contents: read` alone. It makes the same
-#   snapshot of the base's checkout and submits nothing, then installs each lockfile as coverage does, and fails if the
-#   snapshot lacks a package `pnpm list --depth Infinity` names, calls one direct or indirect where pnpm lists it the
-#   other way, or names no indirect package. Its log carries the counts.
-#
-# Neither graph job names the scan's key or its environment, or shares its concurrency group.
-#
-# Kept between runs, by the default branch's runs alone (a pull request's restores): Trivy's analysis of each layer,
-# keyed by Trivy's pin, and the day's lookups of registries and releases (memo.ts). Neither is what a verdict depends
-# on: the advisory databases are pulled afresh every run, and the exceptions are read every run. The state is no cache:
-# it is an artifact of its run, sealed, which only a run on the default branch reads or writes.
+# Every job that writes, or holds the scan's key, refuses any event but a push to the default branch, the schedule or a
+# run by hand there. On a pull request that changes the scan or the graph, the proof jobs run both on the pull
+# request's base, with no permission to write.
 name: vulnerabilities
 
 on:
@@ -96,6 +41,7 @@ on:
 permissions: {}
 
 jobs:
+  # Proves Trivy reads every package `pnpm list` gives of each lockfile, before the scan trusts what it reads.
   coverage:
     name: coverage
     runs-on: ubuntu-24.04
@@ -171,6 +117,8 @@ jobs:
             "$GITHUB_WORKSPACE/scanned" --trivy-pin "$GITHUB_WORKSPACE/factory/deploy/images/trivy/Dockerfile" \
             --out "$RUNNER_TEMP"
 
+  # The scan. It uploads nothing when it cannot read an item, but for another's image, whose findings it carries from
+  # the last run's state, so that no alert closes because its item went unread.
   scan:
     name: scan
     needs: coverage
@@ -303,15 +251,13 @@ jobs:
           node factory/apps/factory/src/vulnerabilities/scan.ts scanned \
             --trivy-pin factory/deploy/images/trivy/Dockerfile --out "$RUNNER_TEMP/scan" --upload \
             --repository "$GITHUB_REPOSITORY" --cache "$RUNNER_TEMP/trivy"
-      # What fixes each finding and since when, ended into each result's message before the upload, each deadline, and the
-      # moves (deadlines.ts, moves.ts). It reads the state the last run kept, with the job's token and the key, for each
-      # finding's days (code scanning's alerts, where there is none it can open), and seals the next. It reads npm's registry, Node's release index, k3s's releases, the charts' repositories, the tools'
-      # releases, and the newer images on each line with a fixed finding (crane for the tags and the index digests,
-      # Trivy on the scan's database): one that does not answer costs the results that asked it, which keep the last
-      # run's fix, and fails the run at its end. It fails, and nothing is uploaded, when the state and the alerts cannot be read, or an image was
-      # not read and its findings cannot be carried from the state. For the pins that are merely behind (routine.ts)
-      # it reads the same, and a package's releases and a tag's digest, with no layer pulled: one of those that does
-      # not answer costs that pin's routine update for the day.
+      # What fixes each finding and since when, ended into each result's message before the upload, each deadline, and
+      # the moves (deadlines.ts, moves.ts). It reads the state the last run kept, with the job's token and the key, for
+      # each finding's days (code scanning's alerts, where there is none it can open), and seals the next. A registry or
+      # a release index that does not answer costs the results that asked it, which keep the last run's fix, and fails
+      # the run at its end. It fails, and nothing is uploaded, when GitHub does not give it the state or those alerts,
+      # or an image was not read and its findings cannot be carried from the state. For a pin that is merely behind
+      # (kinds/wait.ts), a source that does not answer costs that pin's routine update for the day.
       - name: Deadlines and moves
         if: ${{ steps.scan.outputs.sarif == 'true' }}
         env:

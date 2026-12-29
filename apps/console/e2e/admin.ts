@@ -48,8 +48,8 @@ export interface Harness {
 /**
  * Starts the store, the admin service, the console's server and the proxy, with the proxy listening on `port`. With
  * `release`, the admin service controls that Rollout, through a stand-in for Kubernetes. The store holds the samples;
- * with `attacks`, the attacks' test data instead, and the service lets every attack be launched, as the flag will; with
- * `empty`, nothing at all, as a new cluster's store does before Martin first starts the line.
+ * with `attacks`, the attacks' test data instead, and the service lets every attack be launched, whatever policy holds
+ * back; with `empty`, nothing at all, as a new cluster's store does before Martin first starts the line.
  */
 export async function startHarness(
   port: number,

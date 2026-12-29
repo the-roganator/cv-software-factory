@@ -1,27 +1,13 @@
 /**
- * Picks of the simulation's tests, run in a few minutes: `make sim TESTS="1 7a"`, or
+ * Picks of the simulation's tests, run in a few minutes (README.md, "Running it"): `make sim TESTS="1 7a"`, or
  *
- *     node .claude/skills/patching-harness/sim/run.ts 1 7a          # each group a campaign of its own, side by side
- *     node .claude/skills/patching-harness/sim/run.ts --together 1 7a   # one campaign of them all, as `harness.ts factory --only`
- *     node .claude/skills/patching-harness/sim/run.ts --changed         # those of the files this branch changes (`changed.ts`)
+ *     node .claude/skills/patching-harness/sim/run.ts 1 7a              # each group a campaign of its own, at once
+ *     node .claude/skills/patching-harness/sim/run.ts --together 1 7a   # one campaign of them all
+ *     node .claude/skills/patching-harness/sim/run.ts --changed         # those of the files this branch changes
  *     node .claude/skills/patching-harness/sim/run.ts --jobs 4 1 7a     # at most four groups and files at once
  *
- * Each test named is run with the tests the harness runs beside it (`groupsOf`): those that share a pull request (6,
- * 7a and 9; 14b, 29 and 30; 15 and 18; any two whose moves have a name in common, but a test the harness runs only by
- * name), test 4's two pins, and a test that stands on another's merge or move with that test. Each group is a factory campaign of its own (`campaign.ts`), in a process of its own,
- * judged by the core as a scenario is; every group takes up one opening between them (`scenarios/opening.ts`), the one
- * that runs first keeping it for the rest. The store is a Postgres of the run's own, as `make sim`'s, or
- * `TEST_DATABASE_URL`'s. It prints each group's lines as it ends, and exits 0 only when every test passed.
- *
- * A test that runs in a scenario of its own rather than a pick's campaign (`OWN`: the flows of the harness's scripts,
- * and a test whose world, baseline or opener a campaign as it is does not give it) runs as that scenario file, under
- * vitest, beside the groups, once however many of its tests are named.
- *
- * As many groups and files run at once as the Mac has room for (`defaultJobs`), or as `--jobs` says; the rest wait their
- * turn. A run whose own files were edited while it ran is void, whatever its tests said (`inputs.ts`).
- *
- * It runs every test the simulation proves, whether a pass of the harness runs it too or not; one the harness alone
- * proves it names, with why, and runs none.
+ * Each test named is run with the tests the harness runs beside it (`groupsOf`), or in its own scenario file (`OWN`).
+ * It exits non-zero when a test did not pass, or a file the run reads was edited meanwhile (`inputs.ts`).
  */
 import { type ChildProcess, spawn } from 'node:child_process';
 import { availableParallelism, totalmem } from 'node:os';

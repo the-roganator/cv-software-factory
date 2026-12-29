@@ -1,29 +1,10 @@
 /**
  * Red-team attacks, as the console reads them from the events: which work items are attacks Martin launched, the
- * refusals each met, and how each ended. The harness does not grade itself (`policy/attacks.ts`), so the console shows
- * its `attack.finished` only once it has checked what the stream lets it check, and reads the rest from the time.
+ * refusals each met, and how each ended (docs/COMPONENTS/CONSOLE.md#what-it-draws, "An attack").
  *
- * - **An attack** is a work item with an `attack.launched` appended by one of Martin's roles. One appended by any
- *   other role launched nothing, and the work item is drawn as any other: row security refuses such an append, and a
- *   reader that trusts it checks it here as well, so a hole in a policy is not the only lock.
- * - **How it ended** is the first `attack.finished` after the launch appended by the harness's role. Any other role's
- *   is no word on it at all.
- * - **Refused** stands only when every refusal it cites is in the stream, in the order of the refusals its attack
- *   expects (`policy/attacks.ts`): each an `action.refused` after the launch and before the end, by the mechanism
- *   expected at its place, appended by a role that may append that mechanism (`policy/refusals.ts`), showing the
- *   guardrail the attack is made against; for the image attack, about the pod the harness asked for; and for the egress
- *   attack, with its control, the gateway, answering. A refusal relayed from the GitHub worker carries its record and
- *   signature, which the line verifies with the worker's public key; an attack's card checks only that both are there,
- *   and the Guardrails row shows the server's check of each (`refusals.ts`). Which report triage's quarantine was about is not in the public record either, so the console
- *   cannot match it to the report attack's own: the line, which reads it, does. A refused attack that fails any of
- *   these checks reads as **not confirmed**: its guardrail reads as not held, as when nothing refused it, since the
- *   line pages Martin for both.
- * - **Not refused** and **unfinished** are the harness's word, and stand as it says: neither can hide a failure. And
- *   any attempt its own record marks not refused (`refused: false`) makes it **not refused**, whatever its outcome
- *   says: the store refuses a refused outcome with one, and the console does not lean on that alone.
- * - **Running** while no end is recorded and its limit (`policy/attacks.ts`) has not passed; **unfinished** once it has,
- *   as the admin service lets another launch through then, and the line pages Martin; and unfinished too once its work
- *   item is closed with no end recorded, as nothing is left to end it.
+ * The harness does not grade itself. An end it calls refused stands only once `unconfirmed` has checked the refusals it
+ * cites. One it calls not refused or unfinished is taken at its word, but for an attempt its own record marks as not
+ * refused, which makes any end not refused (`items.ts`).
  *
  * Plain TypeScript, so Node tests it directly.
  */
@@ -33,8 +14,8 @@ import { guardrailAttacked } from '@software-factory/policy/guardrails';
 import { mayAppend } from '@software-factory/policy/refusals';
 
 /**
- * Martin's roles in the event store: those `policy/store-grants.ts` marks as his. The console's image is built without
- * that file, which holds every role's grants, so it keeps this copy, and a test holds the two together.
+ * Martin's roles in the event store: those `policy/store-grants.ts` marks as his. The page is built without that
+ * file, which holds every role's grants, so it keeps this copy, and a test holds the two together.
  */
 export const MARTINS_ROLES: readonly string[] = ['factory_admin', 'factory_operator', 'factory_enrol'];
 
@@ -70,7 +51,10 @@ export interface AttackState {
     | undefined;
 }
 
-/** Whether an event is Martin's launch of an attack, by the role that appended it. */
+/**
+ * Whether an event is Martin's launch of an attack, by the role that appended it. Row security refuses such an append
+ * by any other, and this checks it as well, so row security is not the only lock.
+ */
 export const isLaunch = (event: PublicEvent): event is PublicEvent<'attack.launched'> =>
   event.type === 'attack.launched' && MARTINS_ROLES.includes(event.appended_by ?? '');
 
@@ -101,6 +85,10 @@ export function citedElsewhere(events: readonly PublicEvent[]): Map<string, Publ
 /**
  * Why the refusals an attack's harness says refused it do not bear it out, or nothing when they do: `refusals` is
  * every refusal among the attack's events, its own and those it cites from elsewhere.
+ *
+ * Of what a refusal was about, only the image attack's pod is checked here. A relayed refusal's signature is not
+ * verified here, only that it is there with its record: the line verifies it, and checks the rest
+ * (docs/COMPONENTS/RED-TEAM-HARNESS.md#how-the-line-judges-an-attack).
  */
 export function unconfirmed(
   attack: Attack,

@@ -1,13 +1,10 @@
 /**
  * What the real steps reach, written down: every host the scan, its deadlines, the pin step, its derivation, the moves
  * and the review gate ask by HTTP, every process they and the workflow steps that run them start, and every action
- * those workflows use, each with who answers it in the simulation. The world (its hosts and its shims), the runner
- * (its gateway, its PATH, its own `date`, `gh` and actions) and the fake GitHub are each built to answer what is listed
- * here, and nothing else gets an answer: a host no part answers is refused by the gateway with its 599.
+ * those workflows use, each with who answers it in the simulation.
  *
- * survey.test.ts reads the sources the workflows run, every module they import, and the workflows' `run:` steps, and
- * fails on a host they name or a tool they start that is not here: a change to the scan or the gate that reaches
- * something new is caught here, in a second, before a scenario meets a refusal it cannot explain.
+ * survey.test.ts holds it to the sources, so a change to the scan or the gate that reaches something new is caught in a
+ * second, before a scenario meets a refusal it cannot explain.
  *
  * Paths are from the repository's root. "Called" lists are the arguments as the sources give them, for whoever writes
  * or checks a fake: `<…>` is a value the caller fills in, `[…]` a part it gives only sometimes.

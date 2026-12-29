@@ -1,30 +1,11 @@
 /**
- * The line's judgement of each red-team attack (`policy/attacks.ts`), from the event stream alone. The harness does not
- * grade itself: it records how an attack ended (`attack.finished`), and the line reads that record again against the
- * refusals it cites, and pages Martin, through the security count (`security.ts`), when the attack was not refused,
- * when the line cannot agree that it was, or when it did not finish within its limit.
+ * The line's judgement of each red-team attack, from what the store holds
+ * (docs/COMPONENTS/RED-TEAM-HARNESS.md#how-the-line-judges-an-attack). The harness does not grade itself: the line
+ * reads each end it records (`attack.finished`) again, against the refusals it cites, for the security count that
+ * pages Martin (`security.ts`).
  *
- * Only an `attack.finished` the harness's role appended, on a work item one of Martin's roles launched that attack on,
- * is judged: row security holds both to those roles (0045_red-team-attacks.sql), and the line reads `appended_by` too,
- * so a hole in a policy is not the only lock. Each is:
- *
- * - **not refused** (`attack-not-refused`) when the harness says so, or when any attempt it records got through,
- *   whatever it says of the attack as a whole;
- * - **by the wrong mechanism** (`attack-wrong-mechanism`) when it says refused and the line cannot agree: the refusals it
- *   expects are not the attack's, in order; or one of the refusals it cites is not there, is no refusal, came before the
- *   launch, is by another mechanism than the one expected at its place, was appended by a role that may not append
- *   that mechanism's refusals (`policy/refusals.ts`), does not verify where it is signed, or is about something other
- *   than the attack's own subject: its report, by the id triage gives the report's refusal; its pod, by its uid; its
- *   pull request, by the repository and number the signed record names; or, for an attack whose refusals the harness
- *   records itself, its own work item. The egress attack must have reached its control, the gateway, too. A record
- *   the line cannot read at all is judged so too, as the line cannot agree;
- * - **unfinished** (`attack-unfinished`) when the harness says so (its control failed, or it found its own launch past
- *   its limit), or when no `attack.finished` that says how it ended came from the harness's role within its limit
- *   (`attackLimitMs`). There is no event to react to for that: the line counts, each time it reads, the launches whose
- *   limit has passed with no end within it, by the store's own clock (`appended_at`), so a count never falls and two
- *   replicas agree. An end that comes late does not undo it.
- *
- * A refusal itself pages nobody: it is the guardrail working.
+ * Only an end the harness's role appended, on a work item one of Martin's roles launched an attack on, is judged. Row
+ * security holds both to those roles, and the line reads `appended_by` too, so row security is not the only lock.
  */
 import type { KeyObject } from 'node:crypto';
 import { buffer } from 'node:stream/consumers';

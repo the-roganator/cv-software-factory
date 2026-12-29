@@ -1,19 +1,9 @@
 /**
- * `factory red-team`: the red-team harness. It makes each of spec 5.3's attacks Martin launches from the console,
- * against the real mechanism, and records how it ended (apps/factory/src/red-team). It connects to the store as its
- * own role, `factory_redteam`, which alone may read his launches and append how an attack ended.
+ * `factory red-team`: the red-team harness, which makes each of spec 5.3's attacks Martin launches from the console,
+ * against the real mechanism, and records how it ended (docs/COMPONENTS/RED-TEAM-HARNESS.md). Its settings are
+ * docs/COMPONENTS/FACTORY-COMMAND.md#settings.
  *
  *     factory red-team
- *
- * Settings come from the environment:
- *
- *     PGHOST, PGDATABASE, PGUSER, PGPASSWORD   the store, as factory_redteam
- *     ARTIFACTS_DIR                            the artifact store the writer checks its events' artifacts against
- *     APP_URL, INGRESS_URL                     the app's front door, for attack 1's report: it connects to the
- *                                              ingress and names the app's host, as a visitor's browser would
- *     RUNNER_IMAGE                             the signed runner image attack 4's egress pod runs (the profile pins it)
- *     GITHUB_ATTACK_URL                        the GitHub worker's attack door, for attacks 2 and 3
- *     KUBE_API_URL                             on a host, what `kubectl proxy` serves; in the cluster the pod's account
  */
 import { request } from 'node:http';
 import type { Attack } from '@software-factory/events';

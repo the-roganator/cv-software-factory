@@ -1,21 +1,13 @@
 /**
  * The store's client: postgres.js, with metrics of its own, since OpenTelemetry's `pg` instrumentation does not cover
- * it. Every worker, the console and the store's own commands make their client here, so the series cover each once.
+ * it (docs/COMPONENTS/TELEMETRY.md#what-each-client-of-the-store-sees). Every worker, the console and the store's own
+ * commands make their client here, so the series cover each once.
  *
- * - `store.query.duration`, in seconds, by `operation` (the statement's first word: `select`, `insert`, `begin`,
- *   or `other`) and `outcome` (`ok` or `error`), with the error's `code` when it failed: Postgres's SQLSTATE, such as
- *   `23505`, or the client's own, such as `CONNECTION_CLOSED` or `ECONNREFUSED`. It runs from when the query is asked
- *   for to its answer, so a wait for a free connection counts too.
- * - `store.connections`: the connections the client holds open now.
- * - `store.connection.attempts`, by `outcome`: `connected`, or `failed` for one that never became ready to take a
- *   query: refused, closed, timed out or turned away at login.
+ * No series carries a work item, a row or a statement's text: they would make a series of each, and a statement's text
+ * or parameters can hold what a visitor wrote.
  *
- * Never a work item, a row or the statement's text: they would make a series of each, and a statement's text or
- * parameters can hold what a visitor wrote. Until `telemetry.ts` starts an SDK, the instruments are no-ops.
- *
- * postgres.js publishes what it does on Node's diagnostics channels, and the counts are read from there. The channels
- * are the process's, so they count every client of postgres.js in it from the first `connect` on: the clients made
- * here, the connection each keeps for `listen`, and any made otherwise.
+ * The counts are read from Node's diagnostics channels, where postgres.js publishes what it does. The channels are the
+ * process's, so from the first `connect` on they count every client of postgres.js in it, any made otherwise too.
  */
 import { subscribe } from 'node:diagnostics_channel';
 import { metrics } from '@opentelemetry/api';

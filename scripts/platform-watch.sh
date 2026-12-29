@@ -1,27 +1,14 @@
 #!/usr/bin/env bash
-# Watches the cluster platform.yml makes while `make up` waits for it, and says when to stop waiting: the platform
-# check's ceiling, and the two faults that waiting longer will not mend. It prints one line and exits 1 on the first of:
+# Watches the cluster platform.yml makes while `make up` waits for it, and says when to stop waiting
+# (docs/COMPONENTS/CI-PIPELINE.md#the-platform-check). It prints a line and exits 1 on the first of:
 #
-#   ceiling      DEADLINE seconds (default 720) have passed since it started: the cluster did not come up in time. Its
-#                line names what root's sync was doing (Argo CD names the hook it waits on); then each Application not
-#                yet Synced and Healthy, and each of its resources that is not.
-#   comparison   an Application has a ComparisonError (Argo CD could not render it: a chart or its values that do not
-#                render, a revision it cannot fetch) that outlasts a hard refresh. Argo CD keeps the condition, and the
-#                repo server the failed render, until its next resync, minutes later; so on first seeing one it asks
-#                for a hard refresh, which renders again now, and stops only if the error is still there once
-#                `reconciledAt` has moved past it. A fetch that failed once while the repo server started clears.
-#   degraded     an Application has stayed Degraded for DEGRADED seconds (default 300). While a cluster comes up a pod
-#                may crash until what it needs is ready; its Deployment is Progressing meanwhile, and Degraded only
-#                once its progress deadline has passed, so one Degraded for five more minutes is not coming up.
-#                Restarts are not counted: a pod that cannot pull its image has none.
-#                The website's health is its release's, and root's rolls it up (scripts/wait-deployed.sh): neither is
-#                judged so.
+#   ceiling      DEADLINE seconds (default 720) have passed since it started
+#   comparison   an Application has a ComparisonError (Argo CD cannot render it) that outlasts a hard refresh
+#   degraded     an Application but `website` or `root` has stayed Degraded for DEGRADED seconds (default 300)
 #
-# After the line it stops on, it names root's sync and each Job not complete or with failed attempts: how many failed,
-# and the last log line of the last that did (scripts/platform-pods.sh passes over a completed Job's failed attempts).
-#
-# On first seeing a ComparisonError it says so, and that it asked for a refresh, on stderr, with when Argo CD compared.
-# It exits 0 once WATCHED, the process it watches, has ended. KUBECTL is the kubectl command with its context.
+# With that line it names root's sync, each Job not complete or with failed attempts, and, at the ceiling, each
+# Application not yet Synced and Healthy. It exits 0 once WATCHED, the process it watches, has ended. KUBECTL is the
+# kubectl command with its context.
 set -uo pipefail
 
 read -r -a kubectl <<<"${KUBECTL:-kubectl --context k3d-software-factory}"
@@ -98,6 +85,9 @@ while [ -z "${WATCHED:-}" ] || kill -0 "$WATCHED" 2>/dev/null; do
     "\(.metadata.name) \(.status.health.status // "Unknown") \($errors | length) \(.status.reconciledAt // "never") \($errors[0] // "")"' || true)
   while read -r app health errors compared message; do
     [ -n "$app" ] || continue
+    # Argo CD keeps a ComparisonError, and its repo server the failed render, until its next resync, minutes later. So
+    # on first seeing one this asks for a hard refresh, which renders again now, and stops only if the error is still
+    # there once `reconciledAt` has moved: a fetch that failed once while the repo server started clears.
     if [ "$errors" -gt 0 ]; then
       if [ -e "$seen/$app.compared" ] && [ "$(<"$seen/$app.compared")" != "$compared" ]; then
         echo "comparison: Argo CD cannot render $app:"
@@ -113,6 +103,9 @@ while [ -z "${WATCHED:-}" ] || kill -0 "$WATCHED" 2>/dev/null; do
     else
       rm -f "$seen/$app.compared"
     fi
+    # While a pod crashes until what it needs is ready, its Deployment is Progressing, and Degraded only once its
+    # progress deadline has passed: one Degraded this much longer is not coming up. The website's health is its
+    # release's, and root's rolls it up (scripts/wait-deployed.sh), so neither is judged.
     if [ "$health" = Degraded ] && [ "$app" != website ] && [ "$app" != root ]; then
       [ -e "$seen/$app.degraded" ] || echo "$SECONDS" >"$seen/$app.degraded"
       since=$(<"$seen/$app.degraded")

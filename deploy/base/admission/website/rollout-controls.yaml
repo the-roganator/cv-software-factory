@@ -1,24 +1,13 @@
-# The admin service may change the app's Rollout only as the Canary panel's controls do (milestone 7). Its Role
-# (deploy/base/analysis/admin-controls-release.yaml) may get and patch the Rollout and its status, by name; a Role names
-# objects, not fields, so this policy holds each of the admin service's changes to the fields the controls set, the
-# same patches `kubectl argo rollouts` makes:
-#
-#   pause, resume            spec.paused
-#   abort, retry             status.abort, true or false
-#   promote, to a weight     status.currentStepIndex, forward only, and status.pauseConditions and
-#                            status.controllerPause, cleared
-#   promote fully            status.promoteFull, set
-#
-# Anything else in the spec or the status, and the Rollout's labels, annotations, finalizers and owners, must be as they
-# were, and nothing may be made or deleted. So a fault in the admin service, or anyone holding its token, cannot change
-# the image, the steps, the analysis or the routing. What it can do with those fields is the service's to hold: the
-# Rollout's status does not tell a rollback from an abort, so this policy admits `status.abort` cleared in either, and
-# only the service refuses to retry a release the analysis rolled back.
+# The admin service may change the app's Rollout only as the Canary panel's controls do
+# (docs/COMPONENTS/ADMISSION-CONTROL.md#the-admin-services-hold-on-the-rollout). Its Role
+# (deploy/base/analysis/admin-controls-release.yaml) names objects, not fields, so this policy holds each of its changes
+# to the fields the controls set. So a fault in the admin service, or anyone holding its token, cannot change the image,
+# the steps, the analysis or the routing.
 #
 # A ValidatingAdmissionPolicy, Kubernetes's own, rather than a Kyverno policy as the app's routes are (routes.yaml):
 # the API server evaluates it in process, so it holds whether or not Kyverno is up, and needs no webhook. It matches
-# the admin service's service account alone: the line only reads, Argo Rollouts' controller writes the status all the
-# time, and Argo CD writes the spec from the app's repository, and none of them is held here.
+# the admin service's service account alone: Argo Rollouts' controller writes the status all the time, and Argo CD the
+# spec from the app's repository, and neither is held here.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:

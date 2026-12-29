@@ -1,18 +1,14 @@
 /**
  * The advisories dependency review allows: the GHSA id of each entry of `policy/vulnerabilities.ts` in force for one of
- * the repository's lockfiles (./exceptions.ts), as the lockfile scan excepts each for its own lockfile.
+ * the repository's lockfiles (docs/COMPONENTS/SECURITY-SCANNING.md#on-the-apps-pull-requests).
  *
  *     node apps/factory/src/gates/dependency-allow.ts
  *
- * It reads GITHUB_REPOSITORY, the repository the gate judges, and writes `ghsas`, the ids comma-separated, to
- * GITHUB_OUTPUT, for the action's `allow-ghsas`. Dependency review knows a vulnerability by its GHSA id alone, where an
- * entry names the advisory as Trivy does, often by its CVE id, so each entry's id is looked up in GitHub's advisory
- * database (`GET /advisories`, with GITHUB_TOKEN), for the entry's package in npm: an advisory that does not affect
- * that package allows nothing, and an id the database does not hold is named in a warning. The action allows an id
- * whatever package and lockfile it is found in; the lockfile scan, beside it, still holds each entry to its own.
+ * It reads GITHUB_REPOSITORY, the repository the gate judges, and GITHUB_TOKEN, to ask GitHub's advisory database. It
+ * writes `ghsas`, the ids comma-separated, to GITHUB_OUTPUT, for the action's `allow-ghsas`. The workflow puts `main`'s
+ * policy in place of the checkout's before this runs, so nothing in the change allows anything.
  *
- * The workflow puts `main`'s policy in place of the checkout's before this runs, so nothing in the change allows
- * anything. Node alone runs this, from a sparse checkout with no dependencies.
+ * Node alone runs this, from a sparse checkout with no dependencies.
  */
 import { appendFileSync } from 'node:fs';
 import { ADVISORY, EXCEPTIONS, type Exception } from '../../../../policy/vulnerabilities.ts';
@@ -29,7 +25,11 @@ class Unread extends Error {
   }
 }
 
-/** The GHSA ids of the advisories with an id (a CVE or GHSA id) that affect a package in npm. */
+/**
+ * The GHSA ids of the advisories with an id (a CVE or GHSA id) that affect a package in npm. Dependency review knows an
+ * advisory by its GHSA id alone, where an entry names it as Trivy does, often by its CVE id. The entry's package is
+ * asked for too, so an advisory that does not affect it allows nothing.
+ */
 export type Lookup = (advisory: string, pkg: string) => Promise<string[]>;
 
 const GHSA = /^GHSA(-[23456789cfghjmpqrvwx]{4}){3}$/;

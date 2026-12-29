@@ -29,22 +29,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Which checks can see what a change makes (scripts/check-kind.sh). A skipped job counts as passed for the ruleset, so
-  # only these skip any, each tested on the exact files and lines that change:
-  # - `release` and `deploy`: the factory's App opened it, into main, so the test is the author too, and the lines that
-  #   change: for a release, only the changelog, the release manifest and package.json's version; for a deploy, only
-  #   the digests of the images the local profile's two pin files pin. Neither runs the tests: nothing they read
-  #   changes (scripts/release-files.test.ts, scripts/deploy-files.test.ts), so the commit it is made on passing them
-  #   in the merge queue stands for it.
-  # - `manifests`: anyone's, changing only files under deploy/. No image copies anything from there
-  #   (scripts/dockerfiles.test.ts), and nothing the browser tests run reads it (scripts/browser-tests.test.ts), but
-  #   for the Postgres the console's run beside: a change to its pin is `code`.
-  # In the merge queue, whose event names no pull request, `deploy` and `manifests` are told, by the same tests on the
-  # change from the commit the queue's entry is made on: a deploy with the author and base of the pull request its
-  # branch names, read from the API, and manifests by the files alone. A release there, anything else, or this job
-  # failing, is `code` and runs everything: the job writes the kind last, once it has it, so a job that fails has none.
-  # A manifests entry made on one ahead skips the browser tests that entry runs for itself, which stands because the
-  # queue merges a group only once every entry's run has passed (ALLGREEN, scripts/github-settings.ts).
+  # Which checks can see what a change makes (scripts/check-kind.sh says what each kind is). A skipped job counts as
+  # passed for the ruleset, so only these kinds skip any:
+  # - `release` and `deploy`, the factory's App's alone, run no tests: nothing the tests read changes
+  #   (scripts/release-files.test.ts, scripts/deploy-files.test.ts), so the commit it is made on passing them in the
+  #   merge queue stands for it.
+  # - `manifests` builds no image, since none copies anything from deploy/ (scripts/dockerfiles.test.ts), and runs no
+  #   browser test, since none reads it (scripts/browser-tests.test.ts) but Postgres's pin, whose change is `code`.
+  # Anything else, a release in the merge queue or this job failing is `code` and runs everything: the job writes the
+  # kind last, once it has it, so a job that fails has none.
   kind:
     name: which checks apply
     runs-on: ubuntu-24.04
@@ -79,7 +72,7 @@ jobs:
       - id: postgres
         run: echo "image=$(scripts/ci-images.sh postgres)" >> "$GITHUB_OUTPUT"
       # The Playwright image the browser tests run in, from CI's copy of it (scripts/ci-images.sh). Its one pin is
-      # Dockerfile.browser's, which Dependabot moves with the library.
+      # Dockerfile.browser's, which the scan moves with the library.
       - id: playwright
         run: echo "image=$(scripts/ci-images.sh resolve "$(grep -oE 'mcr\.microsoft\.com/playwright:\S+' apps/factory/Dockerfile.browser)")" >> "$GITHUB_OUTPUT"
       - id: which

@@ -1,34 +1,13 @@
 /**
- * Whether every change the admin service makes is named by an event (docs/COMPONENTS/ALERTING.md, "Changes no event
- * names"). The security events are counted from the store, so an action the admin service took without appending its
- * event would be counted nowhere. The line compares what the admin service changes with the events that name each
- * change, for the alert that pages Martin when one is not: the line, as it counts the security events, since a
- * compromised admin service can neither reach the line nor change an event once stored.
+ * Whether each change the admin service makes to the flags, the Rollout's pause and full promotion, and Martin's
+ * sessions is named by an event (docs/COMPONENTS/ALERTING.md#changes-no-event-records). The security events are counted
+ * from the store, so an action the admin service took without its event would be counted nowhere. The line makes
+ * the comparison, not the admin service: a compromised admin service can neither reach the line nor change an event
+ * once stored.
  *
- * - **The flags** (`flags` in `flagd`, FEATURE_FLAGS): each flag at the stage Martin's latest move of it put it, every
- *   other flag off, none in a shape no stage has, and the flag set's revision one a move of his wrote. A move's
- *   `flag.staged` names the revision it wrote and the stage it set, and any flag it dropped.
- * - **The Rollout's controls** (RELEASE_ROLLOUT): the fields a control sets that nothing else does. `spec.paused` is set
- *   only after his latest pause or resume was a pause, and cleared only after something that clears it (a resume, a
- *   promotion, an abort, a retry or the line stopped) has followed his latest pause; `status.promoteFull` is set only
- *   after a full promotion of his of the release the line recorded starting last. Gone, either is named only before
- *   any move or release of it. The status's abort and step are
- *   written by Argo Rollouts' controller too, so the Rollout cannot say who moved them: admission holds the admin
- *   service to the moves the controls make, and the line records what each release did.
- * - **Sessions:** every session signed in within the last hour has a sign-in of its own (`admin.signed-in`), appended
- *   in the same transaction, so at or within a minute after the session's start, each sign-in naming one session. An
- *   hour, so a session made and ended at once is still compared, and the alert resolves an hour after.
- *
- * Only events one of Martin's roles appended name a change, and never a sample's. The admin service appends its
- * event once the change is made, checked before it so the store takes it (`admin/flags.ts`, `admin/rollout.ts`), so a
- * change stands unnamed for the moment between the two, and for good if the append fails twice; Kubernetes is read
- * first, then the store, and the alert waits two minutes, so only one never recorded pages. A change that failed after
- * its event was checked has no event, and changes nothing to name.
- *
- * Each is compared each time the SDK collects, and reported as `line.admin_actions.uncounted` (1 if a change is not
- * named, 0 if every one is) and `line.admin_actions.compared` (1 if this comparison was made, 0 if a read failed), by
- * `action`. A comparison that cannot be made reports nothing new of what it compares (the SDK sends the last figure
- * again), and is logged once until it can; a change no event names is logged once until it is named.
+ * Only events one of Martin's roles appended name a change, and never a sample's. Kubernetes is read first, then the
+ * store: the admin service appends an event just after its change, so a store read first could lack the event of a
+ * change Kubernetes already shows.
  */
 import { type BatchObservableResult, metrics } from '@opentelemetry/api';
 import { upcast } from '@software-factory/events';
@@ -124,9 +103,7 @@ export type ControlEvent =
  *   service names it; any of his full promotions, before the line has recorded one;
  * - not there at all, only before the line has recorded a release of it.
  *
- * Of a pause, it cannot tell his own pause cleared by a later control and set again by hand, or one cleared by hand
- * after a control that could not clear it: either reads as his. A pause holds a canary where it is, and the audit log
- * has his controls either side.
+ * It cannot tell every pause set or cleared by hand from his: the doc this file's header links says which it cannot.
  */
 export function rolloutNamed(rollout: RolloutControls | undefined, events: readonly ControlEvent[]): boolean {
   const releases = events.filter((e) => e.type === 'release.started');

@@ -739,11 +739,10 @@ export const PAYLOADS = {
   }),
   'work-item.closed': z.strictObject({
     /**
-     * How it ended. Triage ends a report it quarantines or discards; anything else ends after the line. An improvement
-     * whose flag Martin turned off, at any stage, closes as turned off, with his reason: its code stays in the app, off,
-     * and nothing is rolled back. One whose flag he widened to Everyone closes as verified, and its flag stays his. A
-     * red-team attack never reaches the line: the harness closes its work item as its `attack.finished` says it ended,
-     * refused, not refused or unfinished, in the same append.
+     * How it ended. An improvement still open when Martin turns its flag off closes as turned off, with his reason: its
+     * code stays in the app, off, and nothing is rolled back. One whose flag he widened to Everyone closes as verified,
+     * and its flag stays his. A red-team attack never reaches the line: the harness closes its work item as its
+     * `attack.finished` says it ended, refused, not refused or unfinished, in the same append.
      */
     outcome: z.enum([
       'verified',
@@ -2033,22 +2032,14 @@ export const PAYLOADS = {
     reason: text(300).optional(),
   }),
   /**
-   * Verify checked a flag with the probes (task 17), on the improvement's work item, against the stable Service, whose
-   * every probe request carries the mark and so sees the flag on from Checks; each run saw the flag set Martin's latest
-   * move wrote (`revision`), before and after. The journeys and the `/device` check, and pictures of the spec's pages
-   * (the front page, while a spec names none), each in both colour schemes, light and dark, as the browser says it
-   * prefers, the screenshots the event's artifacts:
+   * Verify checked a flag with the probes, on the improvement's work item: the journeys and the `/device` check, and at
+   * Off and Checks pictures of the pages, which are the event's artifacts
+   * (docs/COMPONENTS/RELEASE-AND-VERIFY.md#the-probes-checks).
    *
-   * - `off`, the baseline: once for each stable version while the flag is at Off, the run the later stages compare with.
-   *   It names each check that did not pass cleanly, as the journeys gate's base.
-   * - `checks`: at Checks, the journeys compared with that run by the journeys gate's rule, the `/device` check among
-   *   them, and each page with the flag on against the page with it off. Its pictures are the work item's evidence.
-   * - `preview`: at Preview, the same, after a probe asked to preview the flag: it passes only when the `/device` check
-   *   allowed the preview cookie and kept nothing the run with the flag off did not.
+   * - `off`: with the flag off, the baseline the later stages are compared with.
+   * - `checks` and `preview`: of one of Martin's moves there, which `moveRevision` names.
    *
-   * One for each of Martin's moves to Checks or Preview, naming the revision that move wrote (`moveRevision`), beside
-   * the revision the run saw (`revision`, which a later move of another flag makes newer); unsure when there was no run
-   * with the flag off to compare with, or one that names fewer of its failing checks than failed.
+   * `revision` is the flag set's revision the run saw: newer than `moveRevision` when another flag has moved since.
    */
   'flag.checked': z.discriminatedUnion('stage', [
     z.strictObject({
@@ -2108,10 +2099,10 @@ export const PAYLOADS = {
     steppedUp: z.boolean(),
   }),
   /**
-   * The dependency sense's day (`factory patching`): both repositories' moves, as the GitHub worker read them from each
-   * scan's last finished run on the default branch, checked against its alerts, and each row its comparison of the
-   * images the cluster's pods run with the scan's list made. Appended only when it differs from the last, never from a
-   * read that failed, and only by the sense's role (`0050_patching.sql`).
+   * The dependency sense's day (docs/COMPONENTS/PATCHING.md#the-day): both repositories' moves, as the GitHub worker
+   * read them from each scan's last finished run on the default branch, and a row for each image or pin where what the
+   * cluster runs differs from the scans' lists. Only the sense's role appends it (`0050_patching.sql`), save samples
+   * from Martin's command line.
    */
   'patching.read': z
     .strictObject({

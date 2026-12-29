@@ -1,27 +1,10 @@
 /**
- * Whether the app holds the flags as Martin set them. flagd's readiness follows its first read of `flags`, not its
- * watch, so a watch broken after start leaves it ready and serving the last flags it read, and a kill switch would not
- * reach the app. The app tells a marked request the revision of the flag set it holds (`x-flags-revision`,
- * docs/COMPONENTS/FEATURE-FLAGS.md), so this asks it, from outside, and compares it with the revision in `flags`.
+ * Whether the app holds the flags as Martin set them. flagd can be ready and still serve flags it read long ago, so a
+ * kill switch might not reach the app. So this asks each of the app's pods, from outside, for the revision of the flag
+ * set it holds, and compares it with the one in `flags`
+ * (docs/COMPONENTS/ADMIN-SERVICE.md#whether-the-app-holds-the-flags).
  *
- * - **Every pod, every minute.** The app's pods are the ready endpoints of its Rollout's stable and canary Services,
- *   read through the admin service's own Roles (the Rollout, by name; the EndpointSlices in the app's namespace, which
- *   Kubernetes names by generated names, so they are listed). Each is asked at its own address, never through a
- *   Service, which would answer from one pod of several: `GET /health`, with the mark (`x-unmeasured`), which the app
- *   keeps no record of, for the header alone.
- * - **How long it has differed,** as one figure for the app: from the first check in an unbroken run that did not find
- *   every pod holding the revision in `flags`, or from a write of `flags`, whichever came first, until one does. So a
- *   pod that differs, goes, and another that differs, never starts the count again. `flags` holding no revision is
- *   the app saying `none`: not a difference.
- * - **A check that cannot ask** (no `flags`, no Rollout, no ready pod, a pod that does not answer or answers without the
- *   header) is no proof the app holds them: the count goes on, and the figures say it could not ask.
- * - **After a narrowing or Off,** written through `FlagStages`, it asks every ten seconds for two minutes, and counts
- *   from that write until a check finds the app holding the flags as set: past a minute, Martin is paged.
- * - **A narrowing or Off it did not write,** made before it started or by the pod a deploy replaces while both run, is
- *   read from the store before each check (`narrowed`), each once, so no pod's end forgets one.
- *
- * Its figures are gauges the SDK reads each time it collects (`observeHeld`), which Prometheus's rules judge
- * (`apps/factory/src/alerts/rules.ts`); its view is public (`GET /admin/flags/held`), with no pod's address or name.
+ * In this file, a narrowing or Off is also a write that dropped a flag in no stage's shape, which turns that flag off.
  */
 import { type BatchObservableResult, metrics } from '@opentelemetry/api';
 import type { Logger } from 'pino';

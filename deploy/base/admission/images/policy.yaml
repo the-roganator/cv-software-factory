@@ -1,26 +1,10 @@
-# Only images the pipeline signed run (ADR 0010). A pod's images, its init and ephemeral containers' and its image
-# volumes' too, must each be
+# Which images may run (docs/COMPONENTS/ADMISSION-CONTROL.md#the-policy; docs/architecture/adr/0010-admission-control.md
+# says why). Four copies of this policy (../factory, ../website, ../scoreboard, ../flagd) say where it applies, which of
+# our images run there and what else may.
 #
-# 1. referenced by digest, so what was checked is what runs;
-# 2. one of ours, from GHCR, that this copy runs, or one of the few others it names by digest, each with its reason;
-# 3. and, if ours, signed by `build.yml` on `main` of the repository that builds it, keyless, with GitHub's OIDC
-#    identity compared whole, never as a pattern.
-#
-# The SBOM that workflow attests is not checked here: the deploy pull requests' checks require it of every pin, and
-# verifying it here would mean parsing the whole SPDX document as pods start (ADR 0010).
-#
-# Four copies of this policy, `factory-images`, `website-images`, `scoreboard-images` and `flagd-images` (../factory,
-# ../website, ../scoreboard, ../flagd), say where it applies, which of our images run there and what else may.
 # Enforcing, Kyverno fails closed: if it cannot verify an image (GHCR or Sigstore out of reach, or Kyverno itself down),
-# the pod is refused.
-# While a copy only audits, an image it cannot verify is reported and admitted, but Kyverno being down still refuses the
-# pod. A refusal names the policy, the check and the images that failed it.
-#
-# Pods are checked as they are made, when a change to one changes its images, and when a debug container is added to
-# one; a change to a pod's labels or finalizers is not, so a pod already running is never held up by an outage of
-# GHCR. Kyverno would also check the Deployments and Jobs that make pods, so a refusal showed where the change was made,
-# but only for a policy that matches pods alone; a debug container's image is a way in, so pods it is, and a refusal is
-# in the events of the ReplicaSet or Job that asked for the pod.
+# the pod is refused. While a copy only audits, an image it cannot verify is reported and admitted, but Kyverno being
+# down still refuses the pod.
 apiVersion: policies.kyverno.io/v1
 kind: ImageValidatingPolicy
 metadata:
@@ -51,10 +35,12 @@ spec:
       - apiGroups: [""]
         apiVersions: [v1]
         operations: [CREATE, UPDATE]
-        # A debug container brings an image too.
+        # A debug container brings an image too. Kyverno would also check the Deployments and Jobs that make pods, so a
+        # refusal showed where the change was made, but only for a policy that matches pods alone.
         resources: [pods, pods/ephemeralcontainers]
   matchConditions:
-    # A new pod, or a change to a pod's images. Every list of images is compared, or a change to the one left out
+    # A new pod, or a change to a pod's images: a change to its labels or finalizers is not checked, so a pod already
+    # running is never held up by an outage of GHCR. Every list of images is compared, or a change to the one left out
     # would pass unchecked.
     - name: images-change
       expression: >-

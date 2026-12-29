@@ -1,20 +1,12 @@
 /**
- * ZAP's baseline scan of the console with Martin's session (ADR 0012), as CI runs it and `make zap` does on the Mac:
+ * ZAP's baseline scan of the console with Martin's session (docs/COMPONENTS/CI-PIPELINE.md#zaps-baseline-scan), as CI
+ * runs it and `make zap` does on the Mac:
  *
  *     node apps/console/zap/scan.ts [zap-baseline.py's own options, such as -d]
  *
- * It starts the console's server and the admin service on one origin behind a proxy standing in for Traefik, on a
- * throwaway store (`../e2e/admin.ts`; TEST_DATABASE_URL names a Postgres, or Docker runs one). A browser enrols a
- * passkey with a code from `factory admin enrol` and signs in as Martin's would, with a virtual authenticator, so no
- * sign-in path made for tests exists anywhere. ZAP's baseline scan (`zap-baseline.py`: its spider, then its passive
- * rules, which read what the servers answer and send nothing of their own) then runs in its pinned image, every request
- * carrying the session (`hooks.py`).
- *
- * Its image's pull and ZAP's start are each bounded and tried again (`start.ts`).
- *
- * Every finding fails the scan unless `rules.tsv` keeps an exception for it, with its reason beside it. The report is
- * written to `apps/console/zap-report/`. The console must be built first (`pnpm --filter @software-factory/console
- * build`).
+ * It needs Docker, and the console built first (`pnpm --filter @software-factory/console build`). TEST_DATABASE_URL
+ * names a Postgres for its throwaway store, or Docker runs one. Every finding fails the scan unless `rules.tsv` keeps
+ * an exception for it, with its reason beside it. The report is written to `apps/console/zap-report/`.
  */
 import { spawn } from 'node:child_process';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -27,7 +19,7 @@ import { enrolThroughTheDoor, startHarness, virtualPasskey } from '../e2e/admin.
 import { NEVER_STARTED, pullImage, runStarted } from './start.ts';
 
 /**
- * ZAP 2.17.0, by digest, moved by hand. It caps the rules but does not fix them: zap-baseline.py, started without
+ * ZAP, by digest, moved by hand. It caps the rules but does not fix them: zap-baseline.py, started without
  * `-silent`, updates ZAP's add-ons and installs the beta passive rules as it starts, so each scan takes the newest rules
  * this ZAP can run (docs/COMPONENTS/CI-PIPELINE.md).
  */

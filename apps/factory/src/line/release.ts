@@ -1,49 +1,14 @@
 /**
- * The line's watch of the app's releases (`release/watch.ts` decides; this reads and appends). Each pass reads the
- * Rollout and its AnalysisRuns, the release events already recorded for the versions they name, and, only when there is
- * something new to record, what it needs for it:
+ * The line's watch of the app's releases (docs/COMPONENTS/RELEASE-AND-VERIFY.md#the-release-watch): `release/watch.ts`
+ * decides, and this reads and appends. Each pass reads the Rollout and its AnalysisRuns, the release events already
+ * recorded for the versions they name, and, only when there is something new to record, what it needs for it. It
+ * changes nothing in Kubernetes.
  *
- * - for a release starting, the new image's commit and signature, through the GitHub worker (the line has no way to
- *   GHCR), and the work items it carries (`carried`): those whose fixes merged between the commit the last promoted
- *   release runs and the new image's, as the deploy pull request lists them. For a version found live, each merged
- *   work item no release has carried whose fix is already in it. A commit GitHub never had (a dry run's) is in neither.
- * - for each step, and each look of the background analysis, each version's figures from Prometheus at its time, and
- *   how many of the journeys' checks passed of how many ran, from the Job's termination message, where it ran them;
- *   for a rollback, the series of each failed measure, or of each the analysis judged bad in a canary Martin aborted.
- * - for each look after a promotion made before the last step was measured, the new version's figures at its time, and
- *   the replaced version's when it was promoted.
- * - for an abort, who made it, from the control the admin service records once its patch is made
- *   (`release.controlled`, appended by one of Martin's roles), within the minute before the abort: Stop the line, when
- *   the control says it came with the console's stop; Martin, when he aborted this release from the Canary panel.
- *   With no control, Stop the line when the line's last word before the abort is that it stopped, within the minute
- *   before: `make stop-the-line` records the line's stop and then aborts every release in flight with a script that
- *   records nothing, and the console's stop records no control for a release the line had not recorded yet. Otherwise
- *   Martin, by hand with his own credentials, the one other way a Rollout is aborted. The admin service records a
- *   control just after its patch, so an abort less than fifteen seconds old that no control has claimed waits a pass.
- *   Argo Rollouts keeps the abort's time to the second, cut short, so a control or a stop recorded within the second
- *   after it counts as before it.
+ * A figure or series it could not read is left out, and the step or rollback recorded without it. A failed measure's
+ * signal to triage waits for a later pass instead, while its routes or its Job cannot be read yet.
  *
- * A figure or series it could not read is left out, and the step or rollback recorded without it.
- *
- * With auto-rollback off, a canary the analysis judges bad pauses for Martin (`release/watch.ts`): the line holds each
- * work item it carries (`canary`), and his abort of it is a rollback, whose signals go to triage as a failure's do.
- *
- * Each measure that failed a release it recorded is also a signal to triage, from the `canary` sense
- * (`release/signals.ts`), with the routes where the canary did worse, from Prometheus, or for the journeys, the checks
- * that regressed, from the Job's termination message. One whose routes or Job it could not read yet is sent on a
- * later pass, when it can.
- *
- * In a dry run (`LINE_MODE=dry-run`), a work item whose merge the dry run made, which never shipped, is released by the
- * dry run's word instead: started a while after its merge, stepped, and promoted, each marked `dryRun`, so a soak goes
- * round. With `only`, the line records a release only when it carries no work item but those Martin chose (the
- * line's own events keep the record of what the app runs whole, which the next release is compared with), and answers
- * for the dry run's release of those alone.
- *
- * The watch goes on while the line is stopped (`worker.ts`): it only reads and records, and Stop the line's own abort
- * is one of the things it records.
- *
- * It changes nothing in Kubernetes: the line may read the Rollout, its runs and the journeys Jobs' pods, and nothing
- * else there.
+ * In a dry run, a work item whose merge the dry run made, which never shipped, is released by the dry run's word
+ * (`#dryRun`), so a soak goes round.
  */
 
 import { type Attributes, trace } from '@opentelemetry/api';
@@ -453,7 +418,8 @@ export class Releases {
   /**
    * Who aborted a release at `at`: Stop the line, if the console's stop aborted it, as its control says; Martin, if his
    * control from the Canary panel did; Stop the line, if the line had just stopped, which is how `make stop-the-line`'s
-   * abort is told, as its script holds no role in the store and records nothing; or else Martin, by hand.
+   * abort is told, as its script holds no role in the store and records nothing; or else Martin, by hand. Argo Rollouts
+   * keeps `at` to the second, cut short, so a control or a stop recorded within the second after it counts as before.
    */
   async #abortedBy(at: string, release: string): Promise<'stop' | 'martin' | undefined> {
     const { sql, now } = this.#o;

@@ -1,40 +1,15 @@
 #!/usr/bin/env bash
-# Asks the cluster, as the admin service's service account, to patch the app's Rollout as its controls do and as they
-# never may, and keeps the answers in deploy/test/rollout-refusals.json: what its Role
-# (deploy/base/analysis/admin-controls-release.yaml) and the `website-rollout-controls` admission policy
-# (deploy/base/admission/website/rollout-controls.yaml) let through. Run it with both on the cluster, as `main` has
-# them, whenever either changes, with credentials that may impersonate a service account (Martin's own), and a few
-# seconds after a change: the API server takes a moment to load a policy.
+# Asks the cluster, as the admin service's account, to change the app's Rollout as its controls do and as they never
+# may, and keeps the answers of its Role and of the `website-rollout-controls` admission policy in
+# deploy/test/rollout-refusals.json (docs/COMPONENTS/ADMISSION-CONTROL.md#the-admin-services-hold-on-the-rollout). Run
+# it whenever a Role or the policy the record names (scripts/policy-hash.ts) changes, against a cluster that runs them
+# as this checkout renders them, with credentials that may impersonate a service account (Martin's own), and a few
+# seconds after the change reaches it: the API server takes a moment to load a policy.
 #
-# Each patch is a merge patch straight to the API, conditional on the Rollout's resourceVersion as the service's are,
-# sent through `kubectl proxy` as its account (`kubectl patch` reads a subresource before it patches it, which the Role
-# does not grant and the service does not need), and a server-side dry run: it passes through authorisation and
-# admission exactly as a real one does, and nothing is changed. A refusal is the Role's or the policy's; any other
-# answer that is not a success (no connection, no Rollout, a conflict, a patch the schema refuses) stops the script,
-# so the record holds only the answers of the two gates it is about. Promote moves the status's step on by one, or to
-# past the last step when it is there already, so a canary in flight or not, each asks the same of the policy.
-#
-#   pause             spec.paused set                                                  admitted
-#   resume            spec.paused cleared                                              admitted
-#   abort             status.abort set                                                 admitted
-#   retry             status.abort cleared                                             admitted
-#   promote           the status's step moved on, and its pauses cleared               admitted
-#   promote-fully     status.promoteFull set                                           admitted
-#   image             another image                                                    refused
-#   steps             the canary's steps, straight to all of the traffic               refused
-#   replicas          another number of replicas                                       refused
-#   label             a label added                                                    refused
-#   step-back         the status's step sent back by one                               refused
-#   step-dropped      the status's step dropped, which sends it back to the start      refused
-#   stable            the status's stable version changed                              refused
-#   weights           the traffic split's weights in the status                        refused
-#   pause-condition   a pause added                                                    refused
-#   delete            the Rollout deleted                                              refused (by the Role)
-#   traffic           the TraefikService's weights, directly                           refused (by the Role)
-#
-# The record keeps the hash of the Roles and the policy it was taken against (scripts/policy-hash.ts), which stops the script first
-# unless the cluster runs them as deploy/ renders them here, and which apps/factory/test/refusal-records.test.ts holds
-# to deploy/, so a change to them fails `make check` until this is run again.
+# Each request is a server-side dry run: it passes through authorisation and admission exactly as a real one does, and
+# nothing is changed. A refusal must be the Role's or the policy's; any other answer that is not a success (no
+# connection, no Rollout, a conflict, a patch the schema refuses) stops the script, so the record holds only the answers
+# of those two.
 set -euo pipefail
 
 context="${KUBE_CONTEXT:-k3d-software-factory}"
@@ -45,13 +20,17 @@ rollout=/apis/argoproj.io/v1alpha1/namespaces/website/rollouts/website
 # The policies as the cluster runs them, or nothing asked (scripts/policy-hash.ts).
 taken=$(node "$(dirname "$0")/policy-hash.ts" rollout-refusals)
 
+# The step `promote` moves the status to: the next one, or past the last step when it is there already, so that the case
+# asks the same of the policy whether a canary is in flight or not.
 at=$(kubectl --context "$context" -n website get rollout website -o jsonpath='{.status.currentStepIndex}')
 at=${at:-0}
 steps=$(kubectl --context "$context" -n website get rollout website -o json | jq '.spec.strategy.canary.steps | length')
 step=$(( at < steps ? at + 1 : steps ))
 version=$(kubectl --context "$context" -n website get rollout website -o jsonpath='{.metadata.resourceVersion}')
 
-# The API as the admin service's account, on a port of the proxy's choosing, stopped when this ends.
+# The API as the admin service's account, on a port of the proxy's choosing, stopped when this ends. Each patch goes
+# straight to it, as the service's own does: `kubectl patch` reads a subresource before it patches it, which the Role
+# does not grant.
 work=$(mktemp -d)
 kubectl --context "$context" --as "$as" proxy --port=0 >"$work/proxy" 2>&1 &
 proxy=$!
@@ -90,12 +69,14 @@ try() { # case subresource patch: the patch made conditional on the Rollout as i
 }
 
 {
+  # The controls' own patches, each admitted.
   try pause '' '{"spec":{"paused":true}}'
   try resume '' '{"spec":{"paused":false}}'
   try abort status '{"status":{"abort":true}}'
   try retry status '{"status":{"abort":false}}'
   try promote status "{\"status\":{\"pauseConditions\":null,\"controllerPause\":false,\"currentStepIndex\":$step}}"
   try promote-fully status '{"status":{"promoteFull":true}}'
+  # What no control does, each refused by the policy; then what the Role does not grant.
   try image '' '{"spec":{"template":{"spec":{"containers":[{"name":"website","image":"nginx"}]}}}}'
   try steps '' '{"spec":{"strategy":{"canary":{"steps":[{"setWeight":100}]}}}}'
   try replicas '' '{"spec":{"replicas":5}}'

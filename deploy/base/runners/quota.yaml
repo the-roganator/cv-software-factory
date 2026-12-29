@@ -1,6 +1,7 @@
 # What runners may take of the node, together: a few steps at a time. A loop in the line, or a flood of steps, stops
-# here rather than filling the node. The quota counts memory and CPU limits, so the LimitRange gives every container
-# that sets none a default limit and request: the Jobs set their own (runners/jobs.ts), a pod made by hand gets these.
+# here rather than filling the node. The quota counts memory and CPU limits, so the LimitRange gives a default to every
+# container that sets none: the Jobs set their memory (runners/jobs.ts) and take the default CPU limit, without which
+# the quota would refuse their pods.
 apiVersion: v1
 kind: ResourceQuota
 metadata:

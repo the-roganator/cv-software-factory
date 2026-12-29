@@ -4,19 +4,9 @@
  * and `isRefusal`). It runs inside the fake `docker run` (docker.ts), and reads and writes the job's files through the
  * container's mounts.
  *
- * - `image --download-db-only` and `--download-java-db-only`: the database's manifest read from its registry, so a
- *   fault there fails the download as it fails Trivy's, and its metadata written to the cache, built when the world
- *   says (`World.databaseBuiltAt`).
- * - Any other read with `--skip-db-update` refuses where the cache holds no database, as Trivy does on a first run.
- * - `image`: the image pulled through the world's registry (tag, index, the platform's manifest, its configuration),
- *   and what the world says it holds (`World.contentsOf`).
- * - `fs`: every `pnpm-lock.yaml` under the path, each package under `packages:` (lockfile.ts).
- * - `sbom`: an SPDX document's packages by their purls, as Syft wrote them (`spdxOf` makes one for the world's builds).
- * - `rootfs`: a tool's download unpacked, known by the marker the world's download holds (world.ts's `TOOL_MARKER`).
- *
- * Every package is matched against the world's advisories (advisories.ts's `findingsFor`) as the scan runs, so an
- * advisory a scenario stages is found in whatever holds the package, and a lockfile the pin step rewrote is judged on
- * what it now holds.
+ * Each package it reports is matched against the world's advisories as the scan runs (`findingsFor`), so an advisory a
+ * scenario stages is found in whatever holds the package, and a lockfile the pin step rewrote is judged on what it now
+ * holds.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';

@@ -1,16 +1,12 @@
 /**
  * A factory campaign, as the harness runs one (`../../bin/harness.ts factory`, a small run of `--only` tests), in the
- * simulation: the copies at their baseline, the level Guarded and the line running with new work off, the pin watch
- * held at no move. The baseline's push starts the scan with no state; the run stands on the scan after it, dispatched
- * once the first is in, which reads the state it left with its sightings put back (`SCRATCH_CONTENT_SEEN_DAYS_AGO`),
- * and gives the pin watch the run's moves then, its worker started again so it reads the scan at once. Then nobody
- * touches anything: the run watches until each test is done (deployed, held for good, or an issue with no pull
- * request beside it), reads the next scan on a commit that holds every merge, and judges each test.
+ * simulation, from the copies at their baseline to each test's line. The baseline's push starts the scan with no state.
+ * Where that lacks a move the tests need, the run stands on the scan dispatched after it, which reads the state it left
+ * with its sightings put back (`SCRATCH_CONTENT_SEEN_DAYS_AGO`). The pin watch is held at no move until then.
  *
- * What it observes, how it watches and how it judges are the core's, the harness's own (`../../core/`): `observe`
- * through the simulation's `Reader`, the watch's rules (`watch.ts`: when a test is decided, a hold decided once, a
- * major dropped, the scans that confirm), then `verdict`, into the same `State` and the same lines. What it does on
- * them (a scan dispatched, Martin's review posted, the clock moved on) is the simulation's.
+ * What it observes, how it watches and how it judges are the core's, the harness's own (`../../core/`), into the same
+ * `State` and the same lines. What it does on them (a scan dispatched, Martin's review posted, the clock moved on) is
+ * the simulation's.
  */
 import { execFile, execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';

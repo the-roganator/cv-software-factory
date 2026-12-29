@@ -1,25 +1,13 @@
 /**
- * The state of every pull request and issue that carries one of the scan's moves, as the GitHub worker last saw it, for
- * the dependency sense (`patching.read`'s `pulls`, served on the patching door as the read `pulls`): the App's pin pull
- * requests and issues, and Dependabot's pull requests for a pin the day lists.
+ * The state of every pull request and issue that carries one of the scan's moves, as the GitHub worker last saw it:
+ * what the read `pulls` gives the dependency sense (docs/COMPONENTS/GITHUB-WORKER.md#for-patching). The pin watch
+ * writes what it read (`saw`), and the queues what they decided of each head (`say`), so the read asks GitHub for
+ * nothing.
  *
- * Nothing here asks GitHub for anything of its own accord: the watches that decide write what they decided, each at the
- * point it decides it, and the read serves the last of it.
+ * Kept in memory, per repository. After a restart the read fails until each watch that writes a repository has made a
+ * pass (`PullsUnread`), as an empty list there would say nothing is open.
  *
- * - **The pin watch** (`pins.ts`) writes, once a pass, every pin pull request and issue of the App's it read: the open
- *   ones, with the moves each carries by the day's names (a lockfile's package apart), and those merged or closed in
- *   the last `SETTLED_DAYS`, from the list of the App's `pin` items it reads anyway. An issue says why it was opened
- *   (`PATCH_ISSUES`), and for one the scan's pin step refused, the kind of refusal. It writes Dependabot's open pull
- *   requests for a pin the day lists, too, and each that has since left the open list as merged or closed.
- * - **The queues** (`deploy-queue.ts`) write what they decide of each open pull request at its head: the review gate's
- *   rule there, its required checks (their state, the try and how many the worker gives, and each that failed by its
- *   name and its Actions run), whether it is in the merge queue, and why not (`PATCH_HOLDS`).
- *
- * Kept in memory, per repository. After a restart, until each watch that writes a repository has made one pass over
- * it, the read fails (`PullsUnread`): an empty list there would say nothing is open.
- *
- * Only the factory's own words, and GitHub's numbers and times: nothing of a pull request's title, body or comments,
- * nor of Dependabot's. A body is read only for the marks the App wrote in it.
+ * It holds nothing of a title, a body or a comment, the App's or Dependabot's, but the moves the App's own marks name.
  */
 import type { GateRule, PatchHold, PatchIssue, PayloadOf, PinRefusal } from '@software-factory/events';
 import { MOST_PULLS, SETTLED_DAYS } from '@software-factory/events/schemas';
@@ -458,7 +446,7 @@ const PULL = z.object({
 
 /**
  * What pull requests last seen open became, once gone from the open list: merged or closed, when, and whether by a
- * person; one GitHub no longer has, or still says is open, is left out. One conditional read of each.
+ * person. One GitHub still says is open is left out. A read that fails, as of one GitHub no longer has, fails the call.
  */
 export async function settledPulls(github: GitHub, repo: string, gone: readonly Seen[]): Promise<Seen[]> {
   const out: Seen[] = [];

@@ -1,16 +1,12 @@
 /**
- * The page reader, for triage: it is given the path of a page of the app, and says what the page looks like, what it
- * says and what it holds. A screenshot goes in the artifact store; the visible text comes back as passages, and the
- * page's links, images, form fields and buttons as elements, for Jev to choose from; the status says whether the page
- * was there, and is none when it ended at another path. The text of a page is never logged, and its requests carry `UNMEASURED`, as the senses' do.
+ * The page reader, for triage (docs/COMPONENTS/PROBES-AND-CRAWLER.md#the-page-reader): given the path of a page of the
+ * app, it answers with a screenshot, the page's visible text in passages, and its links, images, form fields and
+ * buttons as elements. The page is loaded fresh, at its path alone, so nothing a visitor typed into it is on it. Its
+ * text is never logged.
  *
  *     POST /v1/pages   { "path": "/about" }
  *       ->  { "status": 200, "screenshot": <Screenshot>, "passages": ["…"], "elements": [<PageElement>, …] }
  *     GET  /health
- *
- * The page is loaded fresh, at its path alone, so nothing on it is what a visitor typed. An element is the app's own
- * markup: a link or an image by its path on the app, with no query or fragment, and a field by its label, its name and
- * its type, never its value.
  */
 import { createServer, type Server } from 'node:http';
 import { appPath, cutAt, elementsOf, type PageElement, pathOf } from '@software-factory/events';

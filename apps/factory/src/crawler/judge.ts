@@ -1,19 +1,14 @@
 /**
- * Judging a crawl: what is wrong with the pages and assets it reached, by the checks any site should pass. Each
- * issue names the route it belongs on, as a template, and the page to screenshot.
+ * Judging a crawl: what is wrong with the pages and assets it reached, by the checks any site should pass. Each issue
+ * names the route it belongs on, as a template, and the page to screenshot:
  *
- * Where an issue belongs:
- * - what is wrong with a page itself (its headers, its console, its accessibility, its speed) belongs on that
- *   page's route, and is `scope: 'page'`: a class found on every page crawled is one signal for `*`. A page is
- *   opened only at its own address (`crawl.ts`), so a page reached through a redirect is judged where it landed;
- * - a broken link or image belongs on the route of the page that holds it, where a visitor meets it;
- * - a server error, a redirect loop, a slow answer or an uncached asset belongs on the route that was asked for. An
- *   asset's caching is judged on the answer a visitor gets (`visitor` in `crawl.ts`), not on the crawl's marked one.
+ * - what is wrong with a page itself (its headers, its console, its accessibility, its speed): that page's route, with
+ *   `scope: 'page'`, so a class found on every page crawled can be one finding on `*`;
+ * - a broken link or image: the route of the page that holds it, where a visitor meets it;
+ * - a server error, a redirect loop, a slow answer that is not a page's, an uncached asset, or an error page that gives
+ *   away its workings: the route that was asked for.
  *
- * The classes in `OF_A_PAGE` are told only by opening a page. On a route where a link led to no page that could be
- * opened (it looped, or answered with an error, or the page would not open), they can be neither passed nor
- * failed, so they are trouble there. On a route where no page could be, such as an asset's or a redirect's that
- * landed on a page elsewhere, they are not checked at all.
+ * How redirects and pages that would not open are judged: docs/COMPONENTS/PROBES-AND-CRAWLER.md#routes.
  */
 import {
   type Evidence,
@@ -53,8 +48,9 @@ export interface Trouble {
 }
 
 /**
- * What opening a page in a browser tells of: its headers, its console, its accessibility, and the links and images
- * it holds. These checks cannot be made where no page was opened.
+ * What opening a page in a browser tells of: its headers, its console, its accessibility, and the links and images it
+ * holds. Where no page was opened, these checks can be neither passed nor failed: they are trouble on a route whose
+ * link led to no page that could be opened, and not asked on one where no page could be, such as an asset's.
  */
 export const OF_A_PAGE: readonly SymptomClass[] = [
   'missing-header',

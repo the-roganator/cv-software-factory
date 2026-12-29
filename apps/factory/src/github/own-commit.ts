@@ -1,22 +1,10 @@
 /**
  * Whether a branch's head is already the commit one of the worker's watches would write now, though this worker did not
- * write it (it has started since): what lets a restarted worker keep a pull request's head, its checks and its place in
- * the merge queue, rather than write the same change again on `main`'s head. The pin watch (`pins.ts`) and the deploy
- * watch (`deploys.ts`) each work out the files they would write; this says whether the head is exactly them.
+ * write it (docs/COMPONENTS/GITHUB-WORKER.md#the-deploy-queue). It lets a restarted worker keep a pull request's head,
+ * its checks and its place in the merge queue, rather than write the same change again on `main`'s head.
  *
- * A head is the watch's commit only when all of these hold, read from one comparison of `main`'s head with it and from
- * git's trees:
- *
- * - it is one commit on a commit of `main`: GitHub counts one commit ahead, whose one parent is the merge base;
- * - it is the App's, made and signed by GitHub as every commit of the App's is (`createCommitOnBranch`): its author is
- *   the App, its committer `web-flow`, its signature verified;
- * - it changes the files the watch would write and nothing else, each modified, none added, removed or renamed;
- * - each of those files is, at the head, exactly the text the watch would write, in the mode it has at `main`'s head;
- * - each is the same, text and mode, at the commit's parent as where the watch worked it out: `main`'s head, or for the
- *   pin watch the parent itself.
- *
- * The last three make the head the commit the watch would write there; the review gate judges it on `main`. Anything
- * else, or a head that cannot be read so, is not the watch's, and the queue leaves it.
+ * The pin watch and the deploy watch each work out the files they would write; this says whether the head is exactly
+ * them.
  */
 import { z } from 'zod';
 import { readTarget } from '../vulnerabilities/fixes.ts';
@@ -56,8 +44,15 @@ export interface WholeFile {
 }
 
 /**
- * Whether `at` is exactly the commit that writes `writes`, as above: `base` is `main`'s head, and `on` the commit they
- * were worked out on. A head GitHub does not know, or a tree it cuts short, is not.
+ * Whether `at` is exactly the commit that writes `writes`: `base` is `main`'s head, and `on` the commit they were
+ * worked out on. All of these must hold:
+ *
+ * - it is one commit on a commit of `main`, the App's, made and signed by GitHub;
+ * - it changes the files of `writes` and nothing else, each modified, none added, removed or renamed;
+ * - each file is, at the head, exactly the text to write, in the mode it has at `on`;
+ * - each file is the same, text and mode, at the commit's parent as at `on`.
+ *
+ * A head GitHub does not know, or a tree it cuts short, is not that commit.
  */
 export async function isOwnCommit(
   github: Pick<GitHub, 'poll'>,

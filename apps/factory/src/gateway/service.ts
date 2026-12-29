@@ -90,7 +90,7 @@ export async function startGateway(config: GatewayConfig, env: NodeJS.ProcessEnv
       outputTokens: 0,
     };
     if (!response.ok) await response.body?.cancel();
-    // Every call is audited and counted, the gateway's own included.
+    // The gateway's own call is audited and counted too, once the provider has answered it.
     await sql`
       insert into model_calls (id, agent, provider, model, question_set, input_tokens, output_tokens, cost_usd,
                                duration_ms, outcome)

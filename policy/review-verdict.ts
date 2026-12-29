@@ -1,36 +1,13 @@
 /**
- * The review gate's verdict, as its `review` check's summary carries it (`scripts/review-gate.ts`, ADR 0014): the rule
- * that decided, the risk tags the gate found in the diff with what gave each, and the head it judged. The gate writes
- * the block with `verdictBlock` and the line reads it with `readVerdict`, so the two cannot drift apart.
+ * The review gate's verdict, as its `review` check's summary carries it
+ * (docs/COMPONENTS/APPROVAL-ROUTING.md#the-verdict). The gate writes it with `verdictBlock` and it is read with
+ * `readVerdict`, so the two cannot drift apart.
  *
- * The block is an HTML comment, which GitHub does not show, beside the words Needs you shows:
- *
- *     <!-- review-verdict v1
- *     {"commit":"<sha>","judged":[{"number":7,"head":"<sha>","rule":"low-risk","tags":[]}]}
- *     -->
- *
- * `commit` is the commit the check is on: a pull request's head, or the merge queue's commit for it. `judged` has one
- * entry for each pull request the verdict covers, since a check on a commit is every open pull request's whose head it
- * is, and the queue's commit for a stacked pull request carries those below it: each with the head it was judged at.
- * The check passes only when every entry's rule passes.
- *
- * An entry held only to wait for test integrity carries `pending`, at most `PENDING_LIMIT` code points saying what it
- * waits for: GitHub Actions' run of `gates / test integrity` missing for the head (a run only another app posted counts
- * as none), or its latest not yet completed, with no tag found that the level would not pass. Test integrity's
- * workflow runs on every push and its completion runs the gate again, so the reading it waits for comes. So does one
- * held only because the gate could not check its exact pin (GitHub, GHCR or Sigstore not answering), which is no
- * judgement of it: any later run of the gate (a push, a review, a re-run) settles it, and nothing else runs one, so
- * the line's bound is what ends that wait. It is never
- * set beside a passing rule, nor on any other hold: a tag the level does not pass, a removed risk label, a change under
- * `.github/`, a stacked base, a run that failed or was cancelled, a read of GitHub that failed. The gate marks it
- * conservatively; the line, which has a clock, bounds the wait. The field is optional, so a block without it, or a
- * reader that knows nothing of it, is still version 1.
- *
- * Read it only from the check run named `review` that the review App (5470762) posted, for the pull request's current
- * head: the factory's App can post check runs too, and its text could say anything.
+ * Read it only from the check run named `review` that the review App (`REVIEW_APP` in `scripts/review-routing.ts`)
+ * posted, for the pull request's current head: the factory's App can post check runs too, and its text could say
+ * anything.
  *
  * Plain TypeScript with no imports: the gate runs it from a sparse checkout, with Node and nothing installed.
- *
  * Human-owned: see `README.md`.
  */
 
@@ -94,7 +71,10 @@ export interface Judged {
   head: string;
   rule: Rule;
   tags: Found[];
-  /** With rule `held` only: what the gate waits to read before it judges again. */
+  /**
+   * With rule `held`, and only on the holds docs/COMPONENTS/APPROVAL-ROUTING.md#the-verdict names: what the gate waits
+   * to read before it judges again. It is optional, so a block without it is still version 1.
+   */
   pending?: string;
 }
 
@@ -102,6 +82,10 @@ export interface Verdict {
   version: 1;
   /** The commit the check is on. */
   commit: string;
+  /**
+   * One for each pull request the check covers: a check on a commit is every open pull request's whose head it is, and
+   * the merge queue's commit for a stacked pull request carries those below it.
+   */
   judged: Judged[];
 }
 
@@ -132,8 +116,14 @@ export function found(tag: Tag, because: readonly string[]): Found {
 }
 
 /**
- * The block for a summary. `<` and `>` are written as their JSON escapes, so nothing in a path or a test's name can
- * end the comment early or open a second block.
+ * The block for a summary, an HTML comment, which GitHub does not show:
+ *
+ *     <!-- review-verdict v1
+ *     {"commit":"<sha>","judged":[{"number":7,"head":"<sha>","rule":"low-risk","tags":[]}]}
+ *     -->
+ *
+ * Within it `<` and `>` are written as their JSON escapes, so nothing in a path or a test's name can end the comment
+ * early or open a second block.
  */
 export function verdictBlock(verdict: Verdict): string {
   const json = JSON.stringify({ commit: verdict.commit, judged: verdict.judged })

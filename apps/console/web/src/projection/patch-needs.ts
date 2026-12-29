@@ -1,20 +1,10 @@
 /**
- * Where each move of the dependency sense's day stands, and what of it waits on Martin, as Needs you shows it: one
- * Patching card at most, counting what waits by what he does, with the first deadline among them, while anything waits
- * or the day is stale. A pure function of the events; the card's staleness and its deadline's words are said at t.
+ * Where each move of the dependency sense's day stands, and what of it waits on Martin, for Needs you's one Patching
+ * card (docs/COMPONENTS/CONSOLE.md#what-it-draws, "Patching's card"). A pure function of the events; the card's
+ * staleness and its deadline's words are said at t.
  *
- * It is in the first view, as the rest of `project()` is, so it is kept small: the sense's day, its role, where a move
- * stands and why, a row's key and a deadline's words, which Patching's summary and sheet import from here rather than
- * carrying a second copy. Everything else of the day stays in that chunk (`patching.ts`).
- *
- * Where a move stands is what the day says of it and of the pull requests and issues that carry it (`pulls`, the
- * GitHub worker's read of them): it waits on Martin when he alone can move it on, grouped by what he does; it moves by
- * itself while the factory carries it, as it does a move the scan's pin step refused for a reason that asks nothing of
- * him (`ASKS_NOTHING`), whatever issue says so; and it is done once the pull request that carried it merged. A move is joined to
- * a pull request by its name, and a lockfile's by its package too, which the public view leaves out of both: a visitor's
- * lockfile move is joined to every one of its repository's lockfile pull requests, and one the view withholds, which
- * waits on Martin, makes it wait on him, saying nothing of why. A withheld issue for a refusal that asks nothing of him
- * keeps its kind, and its row moves by itself for a visitor as it does for Martin.
+ * It is in the first view, as the rest of `project()` is, so it is kept small. Patching's summary and sheet import from
+ * here rather than carry a second copy, and the rest of the day's projection is in their chunks (`patching.ts`).
  */
 import { asksNothing, type MoveLane, type PayloadOf, type PublicEvent } from '@software-factory/events';
 
@@ -160,7 +150,11 @@ export function namedDay(days: readonly Day[]): Day {
   return { ...day, repositories };
 }
 
-/** Whether a pull request or issue carries a move: by its name, and a lockfile's by its package where both have one. */
+/**
+ * Whether a pull request or issue carries a move: by its name, and a lockfile's by its package where both have one. The
+ * public view leaves the package out of both, so a visitor's lockfile move is carried by any that carries a lockfile's
+ * move of that name.
+ */
 export function carriesMove(pull: Pull, name: string, lockfile: boolean, pkg: string | undefined): boolean {
   return pull.moves.some(
     (m) =>

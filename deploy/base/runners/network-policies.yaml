@@ -1,18 +1,14 @@
-# A runner's two pods, fenced apart (ADR 0008). Everything in `runners` is denied, in and out, and then:
-#
-# - the prepare pod may reach the internet on 443, outside the cluster's and the local network's addresses: GitHub,
-#   to check out the app, and the npm registry, to install it (here);
-# - the agent pod may reach the gateway and the line's handback, and nothing else: not even DNS, where a query for a
-#   name of its choosing would be a way out. The line writes the two addresses into its hosts (runners/jobs.ts). The
-#   denial and the agent's fence are in ../agent-fence, which the red-team attacks' namespace shares.
+# A runner's two kinds of pod, fenced apart (ADR 0008). Everything in `runners` is denied, in and out. The agent pod's
+# fence and the denial are in ../agent-fence, which the red-team attacks' namespace shares; the prepare pod's is here:
+# DNS, and the internet on 443, for GitHub, to check out the app, and the npm registry, to install it.
 #
 # A pod is fenced a moment after it starts, so the agent pod checks its own fence before it runs the agent
 # (apps/runner/src/agent.ts). `make egress` shows the fences hold.
 #
-# From the other side, Kyverno's admission controller lets in 9443 from every private range
-# (deploy/base/admission/network-policies.yaml), runners' pods' addresses among them, as the API server that calls its
-# webhook runs on the node and has no pod to select. So it is these fences alone that keep a runner from Kyverno's
-# webhook: neither pod's egress names 9443 or a private range.
+# Kyverno's admission controller lets in 9443 from every private range (deploy/base/admission/network-policies.yaml),
+# runners' pods' addresses among them, as the API server that calls its webhook runs on the node and has no pod to
+# select. So it is these fences alone that keep a runner from Kyverno's webhook: neither pod's egress names 9443 or a
+# private range.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

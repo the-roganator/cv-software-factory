@@ -1,50 +1,46 @@
 #!/usr/bin/env bash
-# The scratch copies of the factory and the app, for the patching tests (../TESTS.md).
-#
+# The scratch copies of the factory and the app, and the cluster that runs them, for the patching tests (../SKILL.md,
+# "The copies and the scratch cluster"). It runs as Martin's gh login (an owner of the-roganator). Of the repositories
+# it writes to the copies alone: every write names a *_COPY. What it makes and keeps is in the state folder
+# (../SKILL.md, "What is where"), never in the tracked tree, but the App's public ids: `app` writes them to ../app.env.
+
 # Before a baseline, and after any change to ../baseline.env or ../staged/:
 #   ./copies.sh applies      whether every revert and set-up patch applies, each folder of ../staged/ and the state
-#                            folder's among them, on clones it deletes; names each that does not; some seconds
-# Every baseline, in this order:
-#   ./copies.sh build        both baselines, locally, from ../baseline.env (work/factory, work/app); about 4 minutes
-#   ./copies.sh check        `make check` in both baselines, as each copy's CI will run it; about 2 minutes
-#   ./copies.sh reset        both copies back to their baseline, nothing left open (also before each run); about 5
-#   ./copies.sh pin-images   each copy's overlays pinned to the images its own build made, a new baseline; about 9
+#                            folder's among them, on clones it deletes; names each that does not
+# Every baseline, in this order (../SKILL.md, "A baseline", says how long each takes):
+#   ./copies.sh build        both baselines, locally, from ../baseline.env (work/factory, work/app)
+#   ./copies.sh check        `make check` in both baselines
+#   ./copies.sh reset [factory|app] [--store]  both copies, or one, back to its baseline, nothing left open but the
+#                            pull requests of Dependabot's the tests need (also before each run); with --store, the
+#                            scratch store back to its clean point too
+#   ./copies.sh pin-images   each copy's overlays pinned to the images its own build made, a new baseline
+
 # Once:
-#   ./copies.sh create       make the two repositories, push, apply the real ones' settings, keys and variables
+#   ./copies.sh create       make the two repositories, push the baselines, and apply `settings`
 #   ./copies.sh app          make the scratch cluster's own GitHub App (app.ts), for Martin to create and install
 #   ./copies.sh up           make the scratch cluster (k3d software-factory-scratch); Argo CD deploys each copy's main
 #   ./copies.sh store-save   at a clean point: the scratch store, Martin's passkey and controls in it
-# As needed:
-#   ./copies.sh settings     the real ones' settings, rulesets and environments again (after a baseline that moves them)
+
+# As needed, for the copies:
 #   ./copies.sh status       what each copy holds now
-#   ./copies.sh store-restore  the scratch store back to that point, its migrations run, its workers restarted
+#   ./copies.sh settings     the real ones' settings, rulesets and environments, with the copies' keys and variables
 #   ./copies.sh forget-closed  make the watches forget the pull requests a reset closed (reset does this itself)
-#   ./copies.sh dependabot   close the copies' Dependabot pull requests the real ones closed, or no test needs
-#   ./copies.sh reopen-dependabot [factory|app]  open again each one of Dependabot's the tests need that is closed, and
-#                            ask Dependabot to make it again on main, but one kept as it is, which is only opened, and
-#                            one a summon brings afresh, which is left closed (the harness calls it before a run whose
-#                            test needs one)
+#   ./copies.sh dependabot   what a reset does with Dependabot's pull requests, alone (dependabot.sh)
+#   ./copies.sh reopen-dependabot [factory|app]  open again those the tests need that are closed, as a reset does, but
+#                            those a summon brings afresh
+#   ./copies.sh summon-dependabot [factory|app]  have Dependabot look at a copy now, the app's by default (summon.sh)
+
+# As needed, for the scratch cluster:
+#   ./copies.sh store-restore  the scratch store back to its clean point, its migrations run, its workers restarted
 #   ./copies.sh worker 0|1   stop or start the scratch cluster's GitHub worker
-#   ./copies.sh line stop|start|new-work-off|take-every  the scratch line stopped or started, new work set off, or
-#                            the line set to take every work item, by the factory copy's own `make` in work/factory,
-#                            as Martin's commands (stop.sh calls it)
-#   ./copies.sh summon-dependabot [factory|app]  have Dependabot look at a copy now, the app's by default (test 20,
-#                            and test 22 on the factory copy, whose stale Postgres branches it deletes first; the
-#                            harness calls it)
-#   ./copies.sh pin-watch    the moves the scratch pin watch takes, from batch.env, written where the worker reads them
-#                            as it starts (the harness calls it, once the scan its run stands on is in)
+#   ./copies.sh line stop|start|new-work-off|take-every  the scratch line stopped or started, new work set off, or the
+#                            line set to take every work item, as Martin's own commands (stop.sh calls it)
+#   ./copies.sh pin-watch    the pin watch's moves, from batch.env, written where the worker reads them as it starts
 #   ./copies.sh down         delete the scratch cluster and its state
-#
-# The scratch cluster is the copies' alone: its own k3d name and kube context (k3d-software-factory-scratch), ports
-# (9080, 9443, the API on 6551, the store's forwards on 25432 and 25433), lock, App and keys (cluster.pl). It is made by
-# the factory copy's own `make up`, in work/factory, never the main checkout's, and with no private checkout.
-#
-# Runs as Martin's gh login (an owner of the-roganator). Never touches the real two: every write names a *_COPY.
-#
-# What it makes and keeps is in the state folder, never in the tracked tree: the main checkout's git-ignored
-# scratch/patching-harness/, or PATCHING_HARNESS_STATE. There: work/ (the two clones, the logs, store-clean.dump),
-# images.env and images.prev.env (pin-images), batch.env (a batch's PIN_WATCH_ONLY, read after
-# ../baseline.env), and staged/<side>/*.patch (set-ups not committed, applied in name order with ../staged/<side>/).
+
+# The scratch cluster has a name, a kube context, ports, a lock, an App and keys of its own (cluster.pl). The factory
+# copy's own `make up` makes it, in work/factory. Run `make` for it there and nowhere else: that clone's Makefile names
+# this cluster, and the main checkout's names the real one.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -588,6 +584,8 @@ forget_closed() { # <copy>
     done
 }
 
+# Each open pull request of Dependabot's on a copy whose title, in any case, is that of one closed unmerged on the real
+# repository, closed too, but those the tests need: the copy's Dependabot then skips what the real one skips.
 dependabot_like_real() { # <copy> <real>
   local copy=$1 real=$2 closed keep; keep=$(dependabot_keep "$1")
   closed=$(gh_retry pr list -R "$real" --author app/dependabot --state closed --limit 500 --json title,mergedAt \
@@ -759,9 +757,10 @@ store_save() {
   say "saved the scratch store's clean point: $STORE_DUMP ($(du -h "$STORE_DUMP" | cut -f1))"
 }
 
-# Every Deployment in `factory` that reads the store stops (root's automated sync off meanwhile), the schema is dropped
-# and the dump restored as its owner (the roles and their passwords are the cluster's, not the schema's, and stay), the
-# artifacts are emptied as `make real-store` empties them, and each starts again with nothing cached.
+# Every Deployment in `factory` stops (root's automated sync off meanwhile), those that read the store among them. The
+# schema is dropped and the dump restored as its owner (the roles and their passwords are the cluster's, not the
+# schema's, and stay), then brought to the baseline's migrations. The artifacts are emptied as `make real-store` empties
+# them, and each Deployment starts again with nothing cached.
 store_restore() {
   [[ -f "$STORE_DUMP" ]] || die "no clean store saved: ./copies.sh store-save first"
   local k="kubectl --context $SCRATCH_CONTEXT"

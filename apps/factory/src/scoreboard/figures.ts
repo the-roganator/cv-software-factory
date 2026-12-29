@@ -1,22 +1,7 @@
 /**
- * The scoreboard's figures: the store's tickets counted against the answer key, by the rule in `policy/scoreboard.ts`.
- * Pure functions of the events and the key, recomputed whole on every pass, so nothing about which ticket found which
- * entry is kept anywhere: it lives for the length of a call.
- *
- * - **found:** entries a ticket has found. A ticket counts once it is before the last boundary of the slow cadence,
- *   and an entry verified fixed counts at once, so found is never below verified, and stays found if its ticket
- *   reopens.
- * - **verified:** entries a ticket that found them is verified fixed, now: the last of its work item's closes and
- *   reopenings is a close as `verified`, and its last verification, if it has one, is not a dry run's. A Verify hold
- *   Martin approved closes as verified with no verification, and counts. A reopened ticket drops out until it is
- *   verified again.
- * - **median:** for each verified entry, the quickest of its verified tickets, from the first signal on the ticket's
- *   work item, or its `ticket.opened` when that is sooner (a ticket Martin approved has no signal until one joins it,
- *   maybe after its close), to its verified close; the median of those, in milliseconds. The signal's time is
- *   triage's, when it made the event: a sense saw it moments before.
- * - **false positives:** tickets that found no entry. A dependency's ticket, a move's, counts for nothing, found or false
- *   positive (`counts`). They are never published as they change, which would say of
- *   each new ticket whether it was real; `factory scoreboard --print` prints them for the results.
+ * The scoreboard's figures: the store's tickets counted against the answer key, by the rule in `policy/scoreboard.ts`
+ * (docs/COMPONENTS/SCOREBOARD.md#the-figures). Pure functions of the events and the key, recomputed whole on every
+ * pass, so nothing about which ticket found which entry is kept anywhere: it lives for the length of a call.
  */
 import type { PayloadOf } from '@software-factory/events';
 import { counts, type Fingerprint, type KeyEntry, matches, SCOREBOARD } from '../../../../policy/scoreboard.ts';
@@ -44,9 +29,16 @@ export const SCORE_TYPES = [
 export interface Ticket {
   fingerprint: PayloadOf<'ticket.opened'>['fingerprint'];
   openedAt: number;
-  /** Its first signal, or its opening when that is sooner or it has none: where its time to a fix starts. */
+  /**
+   * Its first signal, as triage recorded it, or its opening when that is sooner or it has none: where its time to a fix
+   * starts. A ticket Martin approved has no signal until one joins it, maybe after its close.
+   */
   startedAt: number;
-  /** Its verified close while it counts as verified, or null. */
+  /**
+   * Its verified close while it counts as verified, or null. It counts while its last close or reopening is a close as
+   * `verified`, and its last verification, if it has one, is not a dry run's, unless a look again has cleared it since.
+   * A Verify hold Martin approved closes as verified with no verification that cleared, and counts.
+   */
   verifiedAt: number | null;
   /** Whether it was ever verified: it found its entry, if any, though it has reopened since. */
   everVerified: boolean;
@@ -96,6 +88,7 @@ export interface Figures {
   found: number;
   verified: number;
   medianMs: number | null;
+  /** Tickets that count and found no entry. Never published: a change would say whether a new ticket was real. */
   falsePositives: number;
 }
 

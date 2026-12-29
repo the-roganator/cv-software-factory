@@ -1,15 +1,11 @@
 /**
- * The scope fence: a runner's patch may change only the files its spec's scope names. The line checks every patch
- * before the GitHub worker sees it, so a patch outside its scope never reaches GitHub. It is deterministic, and the
- * agent's own words have no part in it.
+ * The scope fence (docs/COMPONENTS/AGENT-RUNNERS.md#the-lines-side): a runner's patch may change only the files its
+ * spec's scope names. The line fences a patch before the GitHub worker is given it, so one outside its scope never
+ * reaches GitHub. The fence is deterministic, and the agent's own words have no part in it.
  *
  * A scope entry is a file (`src/money.ts`), a folder ending in `/` (`test/`), or a pattern with `*` (one path
- * segment) or `**` (any number). Whatever the scope says, a patch may never change the workflows, the deployment, a
- * path the repository's CODEOWNERS gives a person, a lockfile, or pnpm's settings: the pin step writes the lockfile
- * after a patch that changes a manifest (`apps/runner/src/pins.ts`), and an agent never does.
- *
- * Its output is what a reader of a refusal needs to judge it: the scope, then each file the patch changes, allowed or
- * refused, with the lines it adds and removes.
+ * segment) or `**` (any number). Whatever the scope says, a patch may never change what `fence` forbids. A lockfile is
+ * among that: the lockfile step writes it after a patch that changes a manifest, and an agent never does.
  */
 import { filesIn } from '../github/patches.ts';
 import { inScope, LOCKFILES, NEVER, ownedPaths, PNPM_SETTINGS } from '../github/paths.ts';
@@ -33,7 +29,8 @@ const OUTPUT_CHARS = 4000;
 
 /**
  * The fence's verdict on a patch. `owned` are the paths the repository's CODEOWNERS gives a person at the patch's
- * commit, beside the workflows and the deployment, which are refused whatever it says.
+ * commit. They are refused whatever the scope says, as the workflows, the deployment, the lockfiles and pnpm's settings
+ * always are.
  */
 export function fence(patch: string, scope: readonly string[], owned: readonly string[] = []): Fenced {
   const forbidden = [...NEVER, ...owned, ...LOCKFILES, ...PNPM_SETTINGS];

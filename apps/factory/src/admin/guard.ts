@@ -1,13 +1,8 @@
 /**
  * What a request must carry to reach each of the admin service's routes, from the access table (`policy/access.ts`)
- * alone, so a route the table gives a role is held to that role, and an action the table marks needs the passkey again.
- *
- * - A visitor's read takes nothing.
- * - Martin's read takes his session.
- * - Enrolling takes the code, which its handler checks, and the console's `Origin`.
- * - Signing in takes a passkey in place of a session, which its handler checks, and the console's `Origin`.
- * - Every other write takes the console's `Origin`, his session, the session's token in a header, and, where the
- *   table marks it, the passkey given within the last five minutes.
+ * alone, so a route the table gives a role is held to that role, and one the table marks needs the passkey again
+ * (docs/COMPONENTS/ADMIN-SERVICE.md#who-may-do-what). The handler of a route that may be any of several actions, such
+ * as `settings.save`, asks for the passkey itself when the one it does needs it.
  *
  * Every write is a `POST` (the table has no other), with a JSON body, which no form can send.
  */
@@ -15,6 +10,10 @@ import { ACCESS, type Access, type ServedBy } from '../../../../policy/access.ts
 import { same, tokenOf } from './secrets.ts';
 import type { Session } from './store.ts';
 
+/**
+ * `code` and `passkey` take the console's `Origin` and no session: their handlers check the enrolment code or the
+ * passkey that stands in for one. `write` takes what `refuseWrite` checks.
+ */
 export type Guard = 'none' | 'session' | 'code' | 'passkey' | 'write';
 
 /** What each of the admin service's routes takes, from its entry in the access table. */

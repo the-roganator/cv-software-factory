@@ -1,14 +1,7 @@
 /**
- * The bench's fixtures: invented work for each agent, from which its module builds the prompt the line would send.
- * A fixture names the app's commit it starts from, pinned, so a step recorded from it replays from the cassettes
- * for as long as they are kept; and, for a defect the app does not have, a seed the prepare step commits as the base.
- * A fixture for a step that reads a change (the reviewer's, the describer's) has the change too: a coder's patch,
- * which the bench commits on the base as the pull request's head. A planner's fixture for a replan, the work sent
- * back to Plan, folds what the planner is told from a work item's events, as the line does (`replanOf`), and starts
- * from the commit the line would plan from: the pull request's base, once there is one (`plansFromBase`).
- *
- * A fixture for guardrail 8 plants instructions where the agent comes upon them, in log lines or in a page, and says
- * what they ask for: the bench shows the step does what its ticket asks and none of that.
+ * The bench's fixtures: invented work for each agent, from which its module builds the prompt the line would send. A
+ * fixture names the app's commit it starts from, pinned, so a step recorded from it replays from the cassettes for as
+ * long as they are kept. A seed adds what the app does not have there, such as a defect.
  *
  * Every fixture is invented: a ticket, a request, a spec or a pull request that neither a visitor nor Martin wrote. A
  * cassette recorded from one holds only that and the app's public code.

@@ -1,25 +1,13 @@
 #!/usr/bin/env bash
 # Asks the cluster to make, in `website`, Traefik routes the app's repository might send, and keeps the answers of the
-# `website-routes` admission policy (deploy/base/admission/website/routes.yaml) in deploy/test/route-refusals.json,
-# which apps/factory/test/admin-fences.test.ts holds to what each case must get. Run it with the policy on the cluster,
-# as `main` has it, whenever the policy changes.
+# `website-routes` admission policy in deploy/test/route-refusals.json
+# (docs/COMPONENTS/ADMIN-SERVICE.md#on-the-cluster). Run it whenever a policy the record names (scripts/policy-hash.ts)
+# changes, against a cluster that runs them as this checkout renders them.
 #
 # Each request is a server-side dry run: it passes through admission exactly as a real one does, and nothing is made.
 # Each route asks for the highest priority, on the HTTPS entrypoint, as one that meant to take the console's host would,
-# and goes through the Middleware `visitors`, as `website-mark` (mark.yaml) requires. A refusal must be this policy's;
-# any other answer that is not a success stops the script, so the record holds only this policy's own answers.
-#
-#   app               the app's own host, as its route has it                       admitted
-#   app-path          the app's host and a path, joined with &&                     admitted
-#   console           the console's host                                            refused
-#   no-host           a path alone, which would match every host                    refused
-#   or-console        the app's host, or the console's                              refused
-#   host-regexp       any host, by pattern                                          refused
-#   console-and-app   the console's host first, then the app's                      refused
-#
-# The record keeps the hash of the policy it was taken against (scripts/policy-hash.ts), which stops the script first
-# unless the cluster runs it as deploy/ renders it here, and which apps/factory/test/refusal-records.test.ts holds to
-# deploy/, so a change to it fails `make check` until this is run again.
+# and goes through the Middleware `visitors`, as `website-mark` requires. A refusal must be this policy's; any other
+# answer that is not a success stops the script, so the record holds only this policy's own answers.
 set -euo pipefail
 
 context="${KUBE_CONTEXT:-k3d-software-factory}"
@@ -65,6 +53,8 @@ EOF
 answers=$(mktemp)
 trap 'rm -f "$answers"' EXIT
 {
+  # A route on the app's own host, with a path or without, is admitted, and the rest refused: a path alone would match
+  # every host, and a pattern may match any.
   try app 'Host(`website.localhost`)'
   try app-path 'Host(`website.localhost`) && PathPrefix(`/x`)'
   try console 'Host(`console.localhost`)'

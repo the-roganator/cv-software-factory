@@ -1,18 +1,6 @@
 /**
- * Test 22's pull requests of Dependabot's, as the harness's reset keeps them on the factory copy (baseline.env's
- * `DEPENDABOT_KEEP_FACTORY`), for the simulation's Dependabot to keep (`../orchestrator/dependabot.ts`):
- *
- * - **Postgres's image**, made again (`DEPENDABOT_REMAKE_FACTORY`): one line of `deploy/base/postgres/statefulset.yaml`,
- *   as the copy's `dependabot.yml` asks Dependabot for it (`staged/factory/95-dependabot-keeps-postgres.patch`, a group
- *   by the image's name, no major), to the newest release on the pin's own line that the world's registry holds, by
- *   its tag and its digest: the same release the scan's move of test 1 makes, so the worker is to close it once that
- *   move has merged.
- * - **Playwright's group**, kept as it is (`DEPENDABOT_AS_IS_FACTORY`): on a base from before the baseline, so some two
- *   hundred files `main` never has every line of, which the worker must leave alone. Its base is an older baseline of
- *   the copy's: the real repository's commit under Dependabot's own merged change of that group, with every real name
- *   as the copy's (`copies.sh`'s `rename`, by `../../bin/rename.pl`); its change is that merged change itself, which
- *   the copy's baseline reverted.
- *
+ * Test 22's two pull requests of Dependabot's, as the harness's reset keeps them on the factory copy (baseline.env's
+ * `DEPENDABOT_KEEP_FACTORY`), for the simulation's Dependabot to keep (README.md, "Dependabot's kept pull requests").
  * Both are kept from before the run, so Dependabot opens each as the simulation starts.
  */
 import { execFileSync } from 'node:child_process';
@@ -39,6 +27,12 @@ export function keptFor22(worldDir: string): DependabotPull[] {
   return [postgres(worldDir), playwright()];
 }
 
+/**
+ * Postgres's image, made again (`DEPENDABOT_REMAKE_FACTORY`): one line of its StatefulSet, moved to the newest release
+ * on the pin's own line that the world's registry holds, as the copy's `dependabot.yml` asks for it
+ * (`staged/factory/95-dependabot-keeps-postgres.patch`). The scan's move of test 1 makes the same release, so the
+ * worker is to close this once that move has merged.
+ */
 function postgres(worldDir: string): DependabotPull {
   const tags = World.load(worldDir, { now: () => 0 }).repository(DOCKER_HUB, 'library/postgres')?.tags ?? {};
   let moved: { from: string; to: string } | undefined;
@@ -68,6 +62,12 @@ function postgres(worldDir: string): DependabotPull {
   };
 }
 
+/**
+ * Playwright's group, kept as it is (`DEPENDABOT_AS_IS_FACTORY`), which the worker must leave alone. It stands on a
+ * base from before the baseline, so it carries some two hundred files, and `main` never has every line of them. Its
+ * change is Dependabot's own merged one, which the copy's baseline reverted, and its base an older baseline
+ * (`olderBaseline`) made from the commit under that one.
+ */
 function playwright(): DependabotPull {
   let change: DependabotPull['edit'] | undefined;
   return {

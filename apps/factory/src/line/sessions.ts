@@ -1,25 +1,11 @@
 /**
- * The pull requests Martin's Claude Code sessions open for a work item, recorded as they open. He starts a session
- * from a work item's sheet in the console, and what it makes is a pull request of his own, whose description names the
- * work item and ends with the session's address. Once a minute, beside the release watch and so while the line is
- * stopped too, the line reads them through the GitHub worker (`sessionPulls`, `github/sessions.ts`), and records each
- * on the work item it names (`session.changed`), so the sheet links the pull request and leads him back into the
- * session.
+ * The pull requests Martin's Claude Code sessions open for a work item, recorded on it as they open, change and end
+ * (`session.changed`, docs/COMPONENTS/ORCHESTRATOR.md#a-sessions-pull-request), so the work item's sheet links each
+ * and leads him back into the session. The pull request stays Martin's: the line builds and merges nothing of it.
  *
- * - **Which work item.** The one the description names by its number, taken or not, with an issue or without: only
- *   one the store has and that is open, and never an attack's or a sample's. A number that is no such work item ties
- *   nothing.
- * - **Once.** A work item's record of a pull request is its latest `session.changed` for it, as the line's role
- *   appended it. The line appends only what differs from it, so the decision is the store's, and a line that starts
- *   again appends nothing twice.
- * - **As GitHub says.** A pull request recorded open that the worker no longer lists is read by its number, and
- *   recorded as merged or closed only when GitHub says so. One still open is left as it is, whatever its description
- *   says now, and a description that loses the session's address takes none away from the record.
- * - **Until the work item closes.** The store takes no event on a closed work item, so a pull request still open
- *   then stays recorded open, and the console says it was open as the work item closed.
- * - **Nothing else.** The tie credits and links. The pull request is Martin's: the line builds, gates and merges
- *   nothing of it, and it is never the work item's own (`pull-request.pushed`), so no release carries the work item
- *   for it. Once its change is released, the work item's own sense looks again, as after any release (`verify.ts`).
+ * A work item's record of a pull request is its latest `session.changed` for it, as the line's role appended it. Only
+ * what differs from that is appended, so the decision is the store's, and a line that starts again appends nothing
+ * twice.
  */
 import type { PayloadOf } from '@software-factory/events';
 import { PAYLOADS } from '@software-factory/events/schemas';

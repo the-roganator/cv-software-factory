@@ -1,16 +1,12 @@
 /**
- * Whether a relayed refusal's public view is what the GitHub worker signed, from the record it names (`signed.ts`). The
- * console's server answers it for the page (`apps/console/src/refusals.ts`), and an event-log folder writes it beside
- * its events (`refusals.json`), since a page reading the folder has no server to ask. Node only.
+ * Whether a relayed refusal's public view is what the GitHub worker signed, from the record it names (`signed.ts`,
+ * docs/COMPONENTS/CONSOLE.md#the-server). Node only.
  *
- * - **verified** when the record's bytes hash to the name the refusal gives them, the signature over them verifies with
- *   the GitHub worker's public key, and the public payload is the payload it signed, with only what a relay adds beside
- *   it;
- * - **redacted** when all of that holds but the public payload is the signed one through the redactor, which replaced
- *   something shaped like a secret: the words differ, but only as the public view changes them (Martin's decision,
- *   2026-10-31: it shows as redacted, and counts);
- * - **unverified** otherwise: no key, no record, a record of another hash, a signature that does not verify, or a
- *   payload that is neither.
+ * - **verified**: the record's bytes hash to the name the refusal gives them, the signature over them verifies with the
+ *   GitHub worker's public key, and the public payload is the one it signed, with only what a relay adds beside it.
+ * - **redacted**: the same, but the public payload is the signed one through the redactor, which replaced something
+ *   shaped like a secret.
+ * - **unverified**: anything else, a missing key or record among it.
  */
 import { createHash, createPublicKey, type KeyObject, verify } from 'node:crypto';
 import { redactDeep } from './public.ts';

@@ -1,16 +1,13 @@
-# `flags` is the only FeatureFlag in `flagd`, and is never deleted. flagd's Role (deploy/base/flagd/flagd.yaml) reads
-# `flags` alone, by name, since its watch selects `flags` by name. This keeps there nothing else whatever flagd's Role
-# reads: a flagd whose watch drops the selector needs a Role with no names, and that Role still finds only `flags`. And
-# flagd keeps serving the last flags it read when its resource goes (at v0.18.2 it only logs the deletion), so a
-# deletion would leave every flag as it was, a kill switch included: off is a change to a flag in `flags`, never a
-# deletion of it.
+# `flags` is the only FeatureFlag in `flagd`, and is never deleted, whoever asks
+# (docs/COMPONENTS/ADMISSION-CONTROL.md#flags). flagd keeps serving the last flags it read when its resource goes, so a
+# deletion would leave every flag as it was, a kill switch included. flagd's Role reads `flags` alone; this keeps
+# nothing else there for it to read, should a flagd ever need a Role with no names.
 #
-# It holds every request, Argo CD's, an administrator's and the admin service's: nothing may make another FeatureFlag
-# in `flagd` or delete `flags`. What the admin service may change in `flags` is held by flag-stages.yaml. The one
-# deletion it lets through is of the namespace's contents as the namespace itself is deleted, which takes flagd with it.
+# What the admin service may change in `flags` is flag-stages.yaml's to hold. The one deletion let through is of the
+# namespace's contents as the namespace itself is deleted, which takes flagd with it.
 #
-# A ValidatingAdmissionPolicy, Kubernetes's own, as the admin service's hold on the Rollout is
-# (../website/rollout-controls.yaml): the API server evaluates it in process, so it holds whether or not Kyverno is up.
+# A ValidatingAdmissionPolicy, Kubernetes's own: the API server evaluates it in process, so it holds whether or not
+# Kyverno is up.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:

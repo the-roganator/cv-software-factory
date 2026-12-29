@@ -1,18 +1,12 @@
 #!/usr/bin/env node
-// The local cluster's one holder: a lock file, ~/.config/software-factory/cluster.lock, naming who holds the cluster
-// (the key a session goes by), the process that holds it, since when, and on which machine. The try-the-line skill's
-// `try begin --holder <key>` takes it and its `try end` gives it back; `try status` prints it; `make up`, `make down`,
-// `make upgrade-cluster` and `make real-store` refuse while another holds it (`check`, below), unless FORCE=1. It is
-// at this one path (CLUSTER_LOCK for the tests) wherever TRY_STATE puts a try's state: one cluster, one lock.
-// Those targets look at the lock and do not hold it: the check is a look at the moment the target starts, meant to stop
-// a session that did not know the cluster was held, not to serialise two that race.
+// The local cluster's one holder: a lock file, ~/.config/software-factory/cluster.lock (CLUSTER_LOCK for the tests),
+// which the try-the-line skill's `try begin` takes and its `try end` gives back, and which the Makefile's
+// `cluster-held` checks. It names the process of the holder's session or terminal, which lasts as long as the hold
+// should, not the command's own.
 //
-// The process is the Claude Code session the command ran under (its nearest `claude` ancestor), or, from a terminal,
-// the shell that ran it: a command's own process ends at once, a session's lasts as long as its hold should. It is
-// named by its pid and its start time, so a pid taken by another process since is not mistaken for the holder. A lock
-// whose process has ended is stale: said wherever it is read, and cleared only by `try end` or `try begin --take-stale`.
-// A lock that cannot be read (not this file's shape, or not readable) is taken as held: nothing takes the cluster over
-// it until someone looks.
+// A lock whose process has ended is stale: said wherever it is read, and cleared only by `try end` or
+// `try begin --take-stale`. One that cannot be read (not this file's shape, or not readable) is taken as held: nothing
+// takes the cluster over it until someone looks.
 //
 //   node scripts/cluster-lock.ts check [--force]
 // Exit 0 when the cluster is free, held by TRY_HOLDER, or held stale (said); 1 when another holds it or the lock cannot

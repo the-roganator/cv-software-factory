@@ -1,22 +1,12 @@
 /**
  * Code scanning: SARIF in, analyses and alerts out, as GitHub keeps them for a repository and answers for them.
  *
- * An upload, by the runner's `upload-sarif` (`RunnerGitHub.uploadSarif`) or by the REST API, is an analysis for each run
- * in the file, in that run's configuration: its ref, its analysis key, its tool and its category (the upload's, or the
- * run's `automationDetails.id` up to its last slash, so `vulnerabilities/01/` is `vulnerabilities/01`). An alert is
- * one tool's rule at one fingerprint (the result's `primaryLocationLineHash`), whichever configuration reports it, as
- * GitHub's is: it has an instance in each configuration that has reported it, open while that configuration's latest
- * analysis has the result and fixed once a later one lacks it. So a result that moves from one category to another
- * keeps its alert, which sarif.ts counts on. On the default branch the alert is fixed when every instance there is,
- * and open again, with the same number, when one sees the result again; a dismissed alert stays dismissed until
- * someone reopens it.
+ * An upload is an analysis for each run in the file, in that run's configuration (`Configuration`). An alert is one
+ * tool's rule at one fingerprint, whichever configuration reports it, as GitHub's is, with an instance in each
+ * configuration whose analyses have it. So a result that moves from one category to another, as sarif.ts's grouping of
+ * the items may move one, keeps its alert.
  *
- * Each analysis keeps its results, so deleting one works the alerts out again from what is left: only the latest of a
- * configuration may be deleted, the last of one only when asked to confirm, and an alert with no instance left is
- * gone. The harness's reset deletes every analysis so, until the list answers 404.
- *
- * Code scanning is read and written with `security_events`, which no anonymous caller has, even of a public repository.
- * Time is the simulation clock's alone.
+ * Each analysis keeps its results, so deleting one works the alerts out again from what is left (`#settle`).
  */
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
@@ -220,10 +210,11 @@ export class Scanning {
   }
 
   /**
-   * Works out again every alert of the configurations given from their analyses, in the order they were made: an
-   * alert for a result none has had, each instance from the latest analysis that reported it, open if that is the
-   * latest of its set and fixed by the one after it otherwise; then each alert's state on the default branch, and
-   * which analyses may be deleted.
+   * Works out again every alert of the configurations given from their analyses, in the order they were made: an alert
+   * for a result none has had, and each instance from the latest analysis that reported it, open if that is the latest
+   * of its set and fixed by the one after it otherwise. Then each alert's state: fixed when every instance on the
+   * default branch is, and open again, with the same number, when one has the result again. A dismissed alert stays
+   * dismissed until someone reopens it, and one with no instance left is gone. Last, which analyses may be deleted.
    */
   #settle(repo: Repository, configurations: Configuration[]): void {
     const byKey = new Map(repo.alerts.map((alert) => [alert.key, alert]));
@@ -409,7 +400,7 @@ export class Scanning {
 
   routes(): Route[] {
     const gh = this.#gh;
-    /** The repository, once the caller may read or write its code scanning. */
+    /** The repository, once the caller may read or write its code scanning: nobody anonymous may, public or not. */
     const scanned = (call: Call, need: 'read' | 'write') => {
       const repo = gh.repo(call.repo as string);
       if (call.caller.kind === 'anonymous' && !repo.private) throw new Refusal(401, 'Requires authentication');
@@ -517,6 +508,7 @@ export class Scanning {
           return conditional(call, this.#analysis(analysisOf(repo, call)));
         },
       },
+      // The harness's reset deletes every analysis by this, until the list of them answers 404.
       {
         method: 'DELETE',
         path: '/repos/{owner}/{repo}/code-scanning/analyses/{analysis_id}',

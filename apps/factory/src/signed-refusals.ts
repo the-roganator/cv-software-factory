@@ -1,18 +1,12 @@
 /**
- * A refusal signed by the mechanism that made it, so that a worker relaying it cannot make one up or change one. The
- * GitHub worker has no role in the event store (deviation 5), so what its guard refuses, what GitHub refuses its
- * token, and the review check's refusal it reads for the red-team harness, are recorded by the worker that asked: the
- * GitHub worker answers each refusal with this, and the line, or the harness for an attack, appends it as
- * `action.refused` only once it verifies.
+ * A refusal as the GitHub worker signs it, so that a worker relaying it cannot make one up or change one
+ * (docs/COMPONENTS/GITHUB-WORKER.md#its-refusals-signed). The line verifies each that answers a request of its own
+ * before it appends it. The red-team harness appends what the attack door answered as it came, and the line verifies
+ * that as it judges the attack (docs/COMPONENTS/RED-TEAM-HARNESS.md#how-the-line-judges-an-attack).
  *
- * The record is the refusal as the artifact store keeps it: its repository, its issue or pull request (or none), when
- * it was refused, and the `action.refused` payload, as JSON with its keys in order, so that the same refusal is always
- * the same bytes. Its hash is the artifact's, and the signature (Ed25519) is over those bytes, so it covers the
- * payload, the repository, the number, the time and, through them, the hash. A relay sends the payload, the repository,
- * the number and the time; the reader makes the bytes again from them, and checks the hash and the signature.
- *
- * The private key is the Secret `refusal-signing-key`, which only the GitHub worker's pod reads; the public key is the
- * ConfigMap `refusal-key` (`make refusal-key`).
+ * The signature (Ed25519) is over the record's bytes (`recordBytes`): the repository, the issue or pull request, the
+ * time and the payload. A relay passes those on, and a reader makes the bytes again from them, then checks the record's
+ * hash and the signature.
  */
 import { createHash, createPrivateKey, createPublicKey, type KeyObject, sign, verify } from 'node:crypto';
 import type { PayloadOf } from '@software-factory/events';

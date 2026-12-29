@@ -1,103 +1,14 @@
 /**
- * `factory line`: stopping and starting the line (guardrail 9: stop the line always works).
+ * `factory line`: the line (docs/COMPONENTS/ORCHESTRATOR.md), and Martin's commands to it from his own command line.
+ * Its settings are docs/COMPONENTS/FACTORY-COMMAND.md#settings.
  *
- *     factory line stop [--reason <why>]
- *     factory line start [--reason <why>]
- *     factory line take (every | next <how many> | one <work item>)
+ *     factory line serve
+ *     factory line (stop | start) [--reason <why>]
+ *     factory line take (every | next <how many> | one <work item> | drop <work item>)
  *     factory line new-work (on | off)
  *     factory line close <work item> [--reason <why>]
- *     factory line serve
  *     factory line bench [<agent> [<fixture>]] [--commit <sha>]
  *     factory line soak-check [--since <time>] [--no-spend] [--json]
- *
- * `serve` runs the line's server (`runners/serve.ts`): the handback for runners' agent pods, and the steps it runs in
- * the `runners` namespace. With LINE_MODE set to `live` or `dry-run`, it also runs the line itself (`line/worker.ts`):
- * it takes tickets and carries them through the agents, the gates and review to Martin's merge, acting in GitHub for
- * real or recording what it would have done. LINE_MODE is `off` by default: the line takes no tickets, and only the
- * step API and the smoke run work, and stopping the line still stops their agents.
- *
- * What the line takes is Martin's to set, in the console's Controls or with `take` (`make take-the-line`): every ticket,
- * the next few, or just one, which the line reads at each pass (`policy/line.ts`). With none set, it takes every ticket.
- * Just one has the line act on the work items Martin chose alone, added one at a time (`take one`): it takes each
- * one's ticket onto the line if it is not there, whatever else is in Plan or Build, carries each to its end however
- * many he adds after it, side by side, and starts no step for any other, reads nothing for it and appends nothing.
- * With one chosen, a soak takes one ticket end to end, one step at a time on the local model. One not yet taken may be
- * taken back (`take drop`). The next few have it take that many work items, by
- * its own rule, from when he chose them, and then no more, while it carries those on it to their end. `take` makes the
- * change the console's Controls would, through the same check (`admin/line.ts`'s `decideChange`), keeping every other
- * control as it stands, and records it as his; from his own command line it needs no passkey. The console's switch for
- * new work stops the line taking tickets and starting agents' steps, as its own. `close` (`make close-work-item`) ends a
- * work item as his, from the same command line, as the console's Close does and by its rules (`admin/close.ts`): a
- * discard, with his reason or none, refused where a hold is open, once its change has merged, and with a reason on
- * one a visitor's report opened. Taken by the line or not, the line then closes its pull request and issue, whatever
- * it takes. A take of Just one left with nothing chosen but the work item closed is said, since the line would then
- * take nothing new.
- *
- * `new-work` (`make new-work`) is the console's switch for new work, from the same command line, through the same check:
- * off, the line takes no ticket onto it and starts no agent's step, while the senses and triage go on opening tickets,
- * which wait in Plan. `make real-store` turns it off on the store it empties, so Martin's first Start starts the line
- * paused, its tickets queued for him to take one, or a few, before he turns it on again.
- *
- * RELEASE_ROLLOUT, the app's Rollout as `<namespace>/<name>`, has the line watch the app's releases: it reads the
- * Rollout and its AnalysisRuns, and each version's figures from Prometheus at PROMETHEUS_URL (required with it), and
- * records each release on the work items it carries. It changes nothing in Kubernetes. With just one, it records a
- * release only when it carries none but those chosen, and leaves one that carries another for the whole line. Unset,
- * as by default, the line watches no release. In `dry-run`, the line answers for the release of each merge the dry
- * run made, by its own word, taking LINE_DRY_RUN_RELEASE_SECONDS (60 by default) over each move: to start after the
- * merge, each step, and promotion.
- *
- * Once a release is promoted, Verify asks the sense that saw each defect to look again: a probe's or the crawler's
- * check through the probes worker at PROBES_URL, an alert's expression through Prometheus at PROMETHEUS_URL, the log
- * watcher's pattern through Loki at LOKI_URL, and its agreement check through Prometheus and Loki, with Tempo at
- * TEMPO_URL for the traces. A sense whose address is unset cannot look, and its work items wait at Verify; without
- * TEMPO_URL, a missing log is judged on the metrics and the log alone, and wrong metrics wait. A dry run's release is
- * verified by the dry run's word. A feature flag at the share stage has its two sides compared on the traffic
- * generator's figures, through Prometheus at PROMETHEUS_URL too; unset, it waits.
- *
- * Before it deletes a step's Jobs, however the step ended, the line keeps each pod's log in the artifact store at
- * ARTIFACTS_DIR (`runners/logs.ts`); unset, it keeps none. Its step API serves a work item's, step by step, at
- * `GET /v1/work-items/<id>/logs`, through a person's port-forward (`runners/serve.ts`).
- *
- * Whatever LINE_MODE is, `serve` records what admission control refuses in the guarded namespaces, read from the
- * cluster's Events, and relays what the GitHub worker refuses its requests, signed, verified with REFUSAL_PUBLIC_KEY
- * (the worker's public key, as PEM), as `action.refused` (`line/refusals.ts`). Without the key, nothing the worker
- * refuses is recorded.
- *
- * Whatever LINE_MODE is, `serve` also counts Martin's security events and the holds started, from the store, for the alerts
- * that reach his phone (`line/security.ts`), and compares what the admin service changes with the events that name it
- * (`line/admin-actions.ts`): the sessions in the store, the app's Rollout at RELEASE_ROLLOUT, and the FeatureFlag at
- * FEATURE_FLAGS (`<namespace>/<name>`, `flagd/flags`), each only read, and neither when its setting is unset.
- *
- * Settings: RUNNER_IMAGE, the `factory-runner` image; GITHUB_WORKER_URL (default http://github:8080);
- * RUNNER_GATEWAY_URL and RUNNER_HANDBACK_URL, how an agent pod reaches the gateway and the handback; PORT (8080) and
- * HANDBACK_PORT (8081); ARTIFACTS_DIR; REFUSAL_PUBLIC_KEY; KUBE_API_URL on a host (what `kubectl proxy` serves); LINE_MODE;
- * RELEASE_ROLLOUT, PROMETHEUS_URL and LINE_DRY_RUN_RELEASE_SECONDS; PROBES_URL, LOKI_URL and TEMPO_URL; FEATURE_FLAGS;
- * FACTORY_PROFILE (default local) and ALL_LOCAL, as the gateway's, with Martin's settings within the profile's policy,
- * read at each pass (`settings.ts`): the cap on a work item's spend, which the line holds at, and where each agent's
- * calls go, so a step on a local model is given longer to finish. A step records the effort the gateway sent. The
- * profile also gives whether alerts reach Martin's phone before he switches them, which the line reports
- * (`line/phone.ts`).
- *
- * `bench` runs one agent's step on this machine, on a fixture's invented work (`line/bench/`), against the gateway at
- * GATEWAY_URL (default http://localhost:8180), and prints what the agent handed back, whether its result fits the
- * agent's schema, how many of its calls the cassettes replayed, and how long it took. A coder's patch meets the scope
- * fence, and one it refuses goes back to the coder, as on the line. Without a fixture, it lists them. It works in the
- * bench's own folder (`BENCH_DIR`), the same on every run so that a run replays.
- *
- * `soak-check` reads the store and the cluster the morning after a soak (`line/soak.ts`): leases held past their
- * expiry, runners' Jobs and volumes left for ended work items and volumes for merged ones, events that are not valid,
- * the spend, and the work items taken since `--since` (an ISO time; by default a day ago), by how each ended, with
- * their minutes in each stage. The spend is as it should be when each work item's is within the highest cap on one in force since `--since` (Martin's, within FACTORY_PROFILE's policy), as on Claude;
- * `--no-spend`, for a soak on the local model, allows nothing at all. It prints a few lines, or the report as JSON, and exits 1 if anything is not as a soak should leave it. On
- * a host it reads the cluster through KUBE_API_URL (what `kubectl proxy` serves).
- *
- * Every worker checks the line before it takes work, so a stopped line finishes what is in hand and takes nothing
- * new; signals wait in the inbox until it starts again. A new store's line has not started: nothing moves until Martin
- * first starts it, and `stop` records nothing there, with nothing to stop. `stop` and `start` each record Martin's reason if he gives one
- * (`stop` has its own words if not). The console's header stops and starts the line too, through the admin service
- * (`admin/line.ts`), with the same events; `stop`, which `make stop-the-line` runs before it aborts the canary in flight,
- * works when neither the console nor the admin service does. `stop`, `start` and `take` connect with DATABASE_URL, or
- * the PG* variables, as Martin's own role (`factory_operator`): only his roles may append his commands, and the workers heed them from no other.
  */
 import { parseArgs } from 'node:util';
 import { type NewEvent, VERSIONS } from '@software-factory/events';
@@ -135,6 +46,7 @@ export async function run(args: string[]): Promise<number> {
     return 2;
   }
   const { DATABASE_URL } = process.env;
+  // `make` gives it Martin's own role, `factory_operator`: the workers heed a stop or a start from none but his roles.
   const sql = connect(DATABASE_URL);
   // Line events carry no artifacts, so the writer never looks in the artifact store.
   const writer = new EventWriter(sql, { kind: 'real', artifacts: new DiskArtifacts('/nonexistent') });
@@ -417,7 +329,7 @@ async function serve(): Promise<number> {
   const events = new EventWriter(sql, { kind: 'real', artifacts: new IndexedArtifacts(sql) });
   const refusals = new LineRefusals({ events, log, key: refusalKey });
   refusals.start();
-  // The smoke run asks for a dry run; the steps Part B runs will say what they want.
+  // The step API's smoke run asks the GitHub worker for a dry run, whatever LINE_MODE is.
   const github = new GitHubWorker(env.GITHUB_WORKER_URL ?? 'http://github:8080', {
     dryRun: true,
     onRefusal: refusals.relay,
@@ -516,6 +428,10 @@ async function serve(): Promise<number> {
   return 0;
 }
 
+/**
+ * Runs one agent's step on this machine, on a fixture's invented work, against the gateway at GATEWAY_URL, or lists the
+ * fixtures when given none (docs/COMPONENTS/AGENT-RUNNERS.md#trying-a-runner).
+ */
 async function bench(args: string[]): Promise<number> {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { commit: { type: 'string' } } });
   const [agent, name] = positionals;
@@ -552,6 +468,11 @@ async function bench(args: string[]): Promise<number> {
   }
 }
 
+/**
+ * Prints what a soak left behind, and exits 1 if anything is not as a soak should leave it
+ * (docs/COMPONENTS/ORCHESTRATOR.md#the-soak-check). `--since` (a day ago by default) bounds the work items taken and
+ * the spend alone. `--no-spend` allows no spend at all.
+ */
 async function soakCheck(args: string[]): Promise<number> {
   const { values } = parseArgs({
     args,

@@ -1,22 +1,14 @@
 /**
- * The code a scenario runs: the harness's built baseline (the state folder's `work/factory` and `work/app`, each copy's
- * tree at its pinned commit), with the code under test on top of the factory's, as the harness puts a change to
- * patching on a baseline as a local patch.
+ * The code a scenario runs: the harness's built baseline (the state folder's `work/factory` and `work/app`), with the
+ * code under test on top of the factory's (README.md, "How it is joined, and why"), and for an app's run the app's own
+ * on the app's (`appSides`).
  *
- * The code under test is this checkout's diff against the `main` it starts from, its tracked files as they stand
- * (uncommitted changes too), renamed as `copies.sh` renames a baseline (`bin/rename.pl`, then `bin/cluster.pl`), and
- * committed on the factory's baseline. The harness's own folder is left out: the copies never run it, and the
- * baseline holds it as the real `main` the baseline starts from had it. The commit is dated as the baseline is, so the
- * same diff on the same baseline is the same commit, and its checkout is made once and kept, in the state folder's
- * `sim/product/`, with its dependencies installed from pnpm's store and nothing else (`--offline`), until `prune`.
- * A baseline built with the change as its local patch, as a pass's is, has that patch taken out first (`localSetUps`).
+ * The factory's code under test is this checkout's diff against the `main` it starts from, its tracked files as they
+ * stand (uncommitted changes too), but for what `PRODUCT` leaves out. Its commit is dated as the baseline is, so the
+ * same diff on the same baseline is the same commit, and its checkout is made once and kept until `prune`.
  *
- * That one checkout is both what the fake GitHub's factory repository is made from and the code the simulation runs in
- * its own process (the GitHub worker, the line), so the workflows, the worker and the catalogue all name the copies
- * and the scratch App, as on the harness's copies. Nothing here writes to `work/`: it is cloned, and read.
- *
- * A mutant (`SIM_MUTANT`, a patch of `mutants/`, which `mutants.ts` names) is one more commit on top: a fault put in
- * the code as it runs, written against that checkout, so the copies' names, to see a scenario fail on it.
+ * Nothing here writes to `work/`: it is cloned, and read. A mutant (`SIM_MUTANT`, `mutants.ts`) is one more commit on
+ * top.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -70,7 +62,8 @@ export interface BaselineOptions {
    * Set-ups a test stands on that the built baseline lacks, as `staged/` holds them (a `# <why>` line, then a diff
    * against the real repository's names): a test's own folder (`staged/factory-x2/`), or
    * one a scenario writes. Each is renamed for the copies and committed on the baseline, in order, before the code
-   * under test, as `applies.sh` commits each.
+   * under test, as `applies.sh` commits each, but for one that writes a file the code under test changes, which goes
+   * on top of it.
    */
   staged?: string[];
   /**
@@ -90,7 +83,10 @@ export function appFrom(): string {
   return from;
 }
 
-/** What the harness leaves out of the code under test: its own folder, which only the Mac runs. */
+/**
+ * What the harness leaves out of the code under test: its own folder, which only the Mac runs. The baseline holds it as
+ * the real `main` it starts from had it.
+ */
 const LEFT_OUT = '.claude/skills/patching-harness';
 /**
  * And the product's own tests and their fixtures, which no step of a simulation runs (the checks that would are stubbed,
@@ -551,16 +547,13 @@ export interface AppSides {
 /**
  * The two clones an app's run makes its repositories from, as the harness's copies stand under an app's test:
  *
- * - the app's calls of the factory's workflows moved to the commit the code under test is, as copies.sh pins the
- *   factory's baseline commit, which holds a change being tried, so the app's scan and gates run the code under test;
- * - the test's own set-up beyond the shared baseline committed on the app's (`staged/app-<name>/`), as copies.sh
- *   applies a set-up;
- * - the factory's `main` one commit past the commit the app calls, as the copy's is past its baseline by the pins of
- *   its images, so Dependabot has the factory's workflows to move to a later commit (test 20). The commit changes no
- *   file.
+ * - the app's, with its code under test and the test's own set-up (`staged/app-<name>/`) committed on it, and its calls
+ *   of the factory's workflows moved to the commit the factory's code under test is, so the app's scan and gates run
+ *   that code;
+ * - the factory's, its `main` one commit past the one the app calls, as the copy's is past its baseline by the pins of
+ *   its images, so Dependabot has a later commit to move the calls to (test 20). That commit changes no file.
  *
- * Each commit is dated as the commit it goes on, so the same code and set-up make the same clones, kept beside the
- * product's checkout and made once.
+ * Each commit is dated as the commit it goes on, so the same code and set-up make the same clones, made once and kept.
  */
 export function appSides(
   baseline: SimBaseline,

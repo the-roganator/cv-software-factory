@@ -1,21 +1,8 @@
 /**
- * The cluster's Kubernetes API, as the factory's own readers ask it (`runners/kube.ts`'s `client(send)`): what the
- * simulation's `Cluster` runs, written as the API server writes it, and nothing else. It answers reads alone; every
- * write is refused, as the line's and the sense's roles are refused one in `website` and across the cluster.
- *
- * - **Pods**, cluster-wide (`/api/v1/pods`) or in a namespace, each with its containers' images and the digest the
- *   runtime resolved each to (`imageID`), as `patching/running.ts` lists them; and in `website`, by the label selector
- *   `job-name=…`, the journeys Jobs' pods `release/read.ts` asks for, of which the simulation runs none.
- * - **The app's Rollout** (`website/website`, `release/rollout.ts`'s `rolloutSchema`): the cluster's, with what Argo
- *   Rollouts adds that the line reads: its revision, counted up for each version it is asked to run; its generation,
- *   observed; the template's image, the app's image of ours as the cluster runs it; the canary's weight at its step;
- *   and an abort, with when, once the cluster's canary is aborted.
- * - **Its AnalysisRuns**, as the website's analysis would leave them: for each version released after the first, a
- *   background run while its canary walks, Running and then Successful with every step's run once it is promoted, or
- *   Failed on its errors when the canary is aborted. Each names the two versions by their pod-template hashes
- *   (`stable-hash`, `canary-hash`), so the line asks Prometheus for each version's figures (`prometheus.ts`), and
- *   measures the journeys, which pass with the canary: their Job is not the simulation's, so no count of their checks
- *   is read, and the measurement names none.
+ * The cluster's Kubernetes API, as the factory's own readers ask it (`runners/kube.ts`'s `client(send)`): the pods the
+ * simulation's `Cluster` runs, the app's Rollout and its AnalysisRuns, written as the API server writes them, and
+ * nothing else. It answers reads alone; every write is refused, as the line's and the sense's roles are refused one in
+ * `website`.
  *
  * The Rollout is read, never watched: a version's release starts, for its runs' times, when this API first sees it.
  */
@@ -99,6 +86,10 @@ export class SimKube {
     return { kind: 'PodList', metadata: {}, items: pods.map(podOf) };
   }
 
+  /**
+   * The app's Rollout, as `release/rollout.ts` reads it: the cluster's, with what Argo Rollouts adds. Its revision
+   * counts up for each version it is asked to run, and its generation is that revision, observed.
+   */
   #rollout(namespace: string, name: string) {
     const rollout = this.#o.cluster.rollout(namespace, name);
     if (!rollout) return undefined;
@@ -222,7 +213,12 @@ function podOf(pod: PodView) {
   };
 }
 
-/** An AnalysisRun of a release, as the website's analysis leaves one: the background run, or a step's. */
+/**
+ * An AnalysisRun of a release, as the website's analysis leaves one: the background run, or a step's. It names the two
+ * versions by their pod-template hashes, by which the line asks Prometheus for each one's figures. An aborted release's
+ * run fails on its errors. The journeys pass, and as their Job is not the simulation's, their measurement gives no
+ * count of their checks.
+ */
 function analysisRun(version: Version, step: number | undefined) {
   const isStep = step !== undefined;
   const name = `website-${version.hash}-${version.revision}${isStep ? `-${step}` : ''}`;

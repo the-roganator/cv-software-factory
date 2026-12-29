@@ -1,15 +1,11 @@
 /**
- * A repository of the fake GitHub, as git holds it: a bare repository on disk, read and written by git's own plumbing,
- * so whatever the API answers about a commit, a tree, a file or a ref is what a process that clones it over `file://`
- * sees.
+ * A repository of the fake GitHub, as git holds it: a bare repository on disk, so whatever the API answers about a
+ * commit, a tree, a file or a ref is what a process that clones it over `file://` sees.
  *
- * Every commit made here is dated by the simulation's clock, never the real one: its author's and committer's dates are
- * the clock's time, given to git as `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE`. A commit, a tree and a blob never
- * change once named, so what is read of one is kept, and so is whatever is worked out from commits named by their sha
- * alone (a merge base, an ancestry, a range, a log, a diff, a merge's tree): nothing can change it. A ref is read from
- * git each time, since a push by another process moves it, and an answer asked by a ref's name is never kept. Git runs
- * synchronously here, holding this process (and the gateway with it) while it runs, so the commits a listing names are
- * read in one `cat-file --batch`, not a process each.
+ * What is read of a commit, a tree or a blob is kept, and so is what is worked out from commits named by their sha, as
+ * neither can change. A ref is read again each time, since a push by another process moves it, and an answer asked by a
+ * ref's name is never kept. Git runs synchronously here, holding this process (and the gateway with it) while it runs,
+ * so the commits a listing names are read in one `cat-file --batch`, not a process each.
  */
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, type Dirent, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';

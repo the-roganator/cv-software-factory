@@ -1,21 +1,13 @@
 /**
  * Dependabot, as the tests meet it: an actor that keeps a repository's pull requests of its own, through the fake
- * GitHub as its own login, as the real one does through GitHub. Each pull request is a spec a scenario gives (its
- * branch, its title, and the edit it makes of `main`'s files), as a baseline keeps them; on each look Dependabot opens
- * one that `main` still needs, brings an open one up to `main` where the edit now differs, and closes its own, with its
- * own words, once `main` has every version it moves. It does not open again a pull request someone else closed, as the
- * real one skips a version a person closed.
- *
- * One kept as it is (`base`, the harness's `DEPENDABOT_AS_IS_FACTORY`) stands on a commit from before `main`: it is
- * opened once, its edit made of that commit's files, and Dependabot then does nothing more with it, as the real one
- * answers nothing asked of a pull request on a base it no longer knows.
+ * GitHub as its own login, so its rulesets and its events are GitHub's. Each is a spec a scenario gives
+ * (`DependabotPull`). On each look it opens one that `main` still needs, unless a person closed it, brings an open one
+ * up to `main` where the edit now differs, and closes its own once `main` has every version it moves. One kept as it is
+ * (`base`) it opens once and leaves.
  *
  * It looks on its schedule (`LOOK_MS`), when a push to `main` changes `.github/dependabot.yml` (how the harness summons
- * it, `copies.sh summon-dependabot`), and when `summon()` asks; and it answers `@dependabot recreate` and
- * `@dependabot rebase` on an open pull request of its own by making the branch again on `main`, a minute later.
- *
- * Its pushes go through the fake GitHub as a `git push` of Dependabot's, so its rulesets and its events are GitHub's;
- * its reads of `main` are of the bare repository.
+ * it, `copies.sh summon-dependabot`), and when `summon()` asks. Asked on one of its open pull requests to `@dependabot
+ * recreate` or `rebase`, it makes the branch again on `main`, or closes it where `main` already has every version.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -55,8 +47,9 @@ export interface DependabotPull {
    */
   edit(tree: Tree): Record<string, string>;
   /**
-   * The commit a pull request kept as it is stands on, asked of the bare repository once, as it is first opened: one
-   * from before `main`, never brought up to it, never closed by Dependabot, and answering nothing asked of it.
+   * The commit a pull request kept as it is stands on (the harness's `DEPENDABOT_AS_IS_FACTORY`), asked of the bare
+   * repository once, as it is first opened: one from before `main`. It is never brought up to `main` or closed by
+   * Dependabot, and answers nothing asked of it, as the real one does on a base it no longer knows.
    */
   base?: (gitDir: string) => string;
 }

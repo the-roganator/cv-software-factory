@@ -1,8 +1,8 @@
 /*
- * The settings page (`?view=settings`): the models and the caps on the left, the passkeys and this session on the
- * right; one column on a phone. A changed field takes a 2px `signal` rule inside its left edge until it is saved or
- * discarded, and so does the bar that lists the changes. The audit log's page (`audit.css`) shares its head and its
- * drop-downs, and the privacy page (`privacy.css`) its head.
+ * The settings page (`?view=settings`): the models and the caps on the left, the line's controls, the passkeys and this
+ * session on the right; one column on a phone. A changed field takes a 2px `signal` rule inside its left edge until it
+ * is saved or discarded, and so does the bar that lists the changes. The audit log's page (`audit.css`) shares its head
+ * and its drop-downs, and the privacy page (`privacy.css`) its head.
  */
 .settings-page {
   padding: 40px 0 0;

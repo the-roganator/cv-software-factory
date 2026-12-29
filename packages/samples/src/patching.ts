@@ -1,20 +1,12 @@
 /**
- * The dependency sense's days, as its role appends them (`factory patching`): both repositories' moves, as each scan's
- * last finished run on main wrote them, the pins that wait, the pull requests and issues that carry each move as the
- * GitHub worker read them, and the rows its look at the cluster's pods made. Two days: the one before, whose moves the
- * last one no longer lists (one merged, one no longer listed, one closed at an older target), and the last morning,
- * when the factory's scan failed with a move due within a day and the app's passed.
+ * The dependency sense's days, as its role appends them (docs/COMPONENTS/PATCHING.md#the-day): the last morning, and
+ * the day before, for the moves that have settled or gone since (`PATCHING_BEFORE`).
  *
- * The last morning holds a move in each state Patching's sheet draws: one for each group of what waits on Martin (a
- * major the level holds, a pull request of Dependabot's for a workflow's pin, a move undone on main holding another
- * with it, changes asked for, a head taken out of the queue, checks failed on every try, a branch someone else holds,
- * a refusal of the pin step, a workflow's pin, the cluster, a line no longer built, an image no pin names), and of
- * what moves by itself (checks running, in the merge queue, not judged yet, waiting its day, a major clearing the
- * rest, nothing to move to, the worker's next pass). A visitor reads the factory's lockfile moves that wait on Martin
- * withheld.
+ * The last morning has a row in each group of what waits on Martin in Patching's sheet, and rows that move by
+ * themselves. The factory's scan failed, with moves due within a day, and the app's passed.
  *
- * Every move is invented: each name is the kind of thing the factory pins, under `example`, and each version, count,
- * digest, date and number is made up. No package or advisory of a finding open on any real day is in it.
+ * Every move is invented, with its versions, counts, digests, dates and numbers: nearly every name is under `example`,
+ * so that the samples publish no finding open on a real day.
  */
 import type { NewEvent } from '@software-factory/events';
 import { commitFor, digestFor, recordFor, uuidFor } from './build.ts';
@@ -555,8 +547,9 @@ const UNLISTED: Day['rows'] = [
 ];
 
 /**
- * The day before: what the last morning no longer lists. A move the worker merged, a lockfile's it merged, one the
- * scan stopped listing with nothing merged, and example-dashboards at an older target, which the worker closed.
+ * The day before, with what the last morning no longer lists: a move the worker merged, a lockfile's it merged, one the
+ * scan stopped listing with nothing merged, and example-dashboards at an older target, which the worker closed. The
+ * other two are listed on both days.
  */
 export const PATCHING_BEFORE: NewEvent<'patching.read'> = {
   id: uuidFor('patching/2026-10-05'),

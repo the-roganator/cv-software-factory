@@ -1,32 +1,15 @@
 #!/usr/bin/env node
 /**
- * Whether the simulation fails on a fault it should catch. Each mutant under `mutants/` is a fault put in the patching
- * code on purpose (a past fix put back, or a guard taken out), as a patch against the checkout the simulation runs (the
- * baseline with the code under test on it, so the copies' names), with a header that says what it breaks and which
- * tests must fail on it:
+ * Whether the simulation fails on a fault it should catch (README.md, "Running it"). Each mutant is a patch of
+ * `mutants/` against the checkout the simulation runs, so with the copies' names, under a header (`readMutant`):
  *
  *     Fault: <what the code then does wrong>
  *     Tests: <the tests the run is of, as SIM_ONLY takes them>
  *     Catches: <the tests whose line must read FAIL, as the run prints them>
  *     Missed: <only where no test of the simulation catches it: why, and what holds it instead>
  *
- * For each mutant named, or every one, it puts the patch on top of the code under test (`baseline.ts`'s `SIM_MUTANT`),
- * runs the scenario of those tests (`scenarios/only.test.ts`, or for an app's the file of their own, `run.ts`'s `OWN`),
- * and reads each test's line. A mutant is caught when every
- * test it names under `Catches` fails, and missed when one of them passes: a filter that passes broken code. It is run
- * by hand, minutes a mutant, not by `make check`:
- *
  *     node .claude/skills/patching-harness/sim/mutants.ts [--jobs <n>] [<mutant>...]
  *     node .claude/skills/patching-harness/sim/mutants.ts --list
- *
- * Every patch chosen is tried first on the checkout the simulation runs, and where any does not apply the command names
- * them all and runs none. It exits non-zero unless every mutant was caught, or missed
- * where its header says it is; one that could not be set up is said, and
- * the others still run. The mutants share one Postgres, the command's own (or `TEST_DATABASE_URL`'s): vitest leaves its
- * container behind when a signal ends it, so the command, stopped by one, ends its runs and removes the container itself.
- *
- * A mutant's checkout is removed once its run ends, by the run that made it; one a run found made is another's, which
- * may still be running on it, and is left.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -119,7 +102,7 @@ export function linesOf(output: string): Map<string, { mark: string; line: strin
   return lines;
 }
 
-/** Whether a mutant was caught, from its run's lines. */
+/** Whether a mutant was caught, from its run's lines: every test under `Catches` failed. One that passed is a miss. */
 export function judged(mutant: Mutant, lines: Map<string, { mark: string }>): Outcome['result'] {
   const marks = mutant.catches.map((id) => lines.get(id)?.mark);
   if (marks.some((mark) => mark === 'PASS')) return 'missed';
@@ -205,6 +188,7 @@ async function run(mutant: Mutant, databaseUrl: string, stop: AbortSignal): Prom
   // The checkout made here, once, so what stops it being made says so before vitest starts.
   const baseline = simBaseline({ mutant: mutant.path });
   const ready = Date.parse(readFileSync(join(baseline.productRoot, '.git', 'sim-ready'), 'utf8').trim());
+  // Removed once the run ends only where this run made it: one found made is another's, which may still run on it.
   const ours = ready >= madeAfter;
   const limit = RUN_LIMIT_MS - 60_000;
   const vitest = ['exec', 'vitest', 'run', '--project', 'simulation'];
@@ -306,6 +290,8 @@ async function main(args: string[]) {
     return 1;
   }
 
+  // vitest leaves its Postgres container behind when a signal ends it, so the mutants share one this command starts (or
+  // `TEST_DATABASE_URL`'s), and the command, stopped by a signal, ends its runs and removes the container it started.
   const stop = new AbortController();
   let stopped: NodeJS.Signals | undefined;
   for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)

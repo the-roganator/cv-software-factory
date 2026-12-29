@@ -1,17 +1,14 @@
 #!/usr/bin/env bash
-# Where the platform check's time goes (.github/workflows/platform.yml): when each Application Argo CD deploys was made,
-# first synced and last turned Healthy, when each pod was made, scheduled and ready, and each image the node pulled,
-# how long it took, with and without the time it waited for the kubelet to start it, and its size.
-# Every time is minutes and seconds after kube-system was made, which is when k3s started.
+# Where the platform check's time goes (docs/COMPONENTS/CI-PIPELINE.md#the-platform-check): when each Application was
+# made, first synced and last turned Healthy; when each pod was made, scheduled and ready; and how long each image took
+# to pull, with and without its wait for the kubelet, and its size. Every time is minutes and seconds after kube-system
+# was made, which is when k3s started. Not in it: a pod gone by the end, such as a Job's deleted, a pull whose event is
+# gone, and a pull that failed.
 #
-# Read from what the cluster keeps: the Applications' status, the pods' conditions, and the kubelet's Pulled events,
-# which last an hour, longer than the check. A pod or a pull that went before the end (a Job's pod deleted, a pull
-# that failed) is not in them. On the cluster (no arguments), it prints the tables and adds them to the step summary
-# ($GITHUB_STEP_SUMMARY); KUBECTL is the kubectl command with its context, each read given READ_TIMEOUT (default 10s). It never fails the check: what it cannot
-# read, it says.
-#
-# With four files, `kubectl get` of the kube-system namespace, and of Applications, pods and events in every
-# namespace, as JSON, it prints the tables from them: the test's way in.
+# On the cluster (no arguments), it prints the tables and adds them to the step summary ($GITHUB_STEP_SUMMARY); KUBECTL
+# is the kubectl command with its context. It never fails the check: what it cannot read, it says. With four files,
+# `kubectl get` of the kube-system namespace, and of Applications, pods and events in every namespace, as JSON, it
+# prints the tables from them: the test's way in.
 set -uo pipefail
 
 # The tables, as Markdown, from the four files.

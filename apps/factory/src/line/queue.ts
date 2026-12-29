@@ -1,38 +1,11 @@
 /**
  * The line's queue in Postgres (0005_line.sql): which work items are on the line, at which stage, and which worker
- * holds each, under a lease as the inbox's signals are held. What a work item has done is in its events; this is
- * only where it waits, who is acting on it, and what the line needs that no event carries.
+ * holds each, under a lease. What a work item has done is in its events; this is only where it waits, who is acting on
+ * it, and what the line needs that no event carries.
  *
- * A ticket comes onto the line only when nothing is in Plan or waiting for Build, so the line pulls work at the
- * pace of its slowest step rather than piling up specs: the oldest open ticket of the highest severity, from the
- * real events only. A spec that waits for overlapping work in flight is at a stage of its own (`waiting`, 0016), which
- * may last until that work is verified, so it holds up no ticket. One decision at a time takes it (an advisory lock),
- * so two workers cannot take the same ticket.
- *
- * An improvement Martin asked for (the console's "+") comes onto the line as a ticket does, behind every open ticket
- * not yet taken, the oldest first: a defect in the app goes before something new. Only one he asked for: its opening
- * (`work-item.opened`, kind improvement) and his request (`improvement.requested`) both appended by one of his roles
- * (`MARTINS_ROLES`), as row security lets no other (0035_improvement-requests.sql). A work item is judged by that
- * opening, so a ticket appended to an improvement does not make it one, and a ticket's work item is never taken as an
- * improvement.
- *
- * What the queue takes (`Takes`) is Martin's take from the console's Controls, read each pass, and every ticket while he
- * has set none:
- *
- * - A queue for the work items Martin chose (`only`: Just one) sees nothing else on the line, and takes each one's
- *   ticket or improvement onto it whatever else is in Plan or Build, side by side: every other work item is left as it
- *   is, so none holds them up.
- * - A queue with a limit (`take`: The next few) takes work by the same rule until that many work items have come onto
- *   the line since the limit was set (`since`), and then no more, while those on it go on to their end. It counts the
- *   line's own rows, which are never deleted, by when each was taken, under the same lock: a restart, or a second
- *   worker, takes none beyond the limit. A ticket whose signal was gone as the line took it, and that closed on that
- *   look before its issue opened or any step started (`closedAtTake`), is one the line looked at, not one it worked on,
- *   and counts for none of the limit.
- *
- * A work item that closed as verified and reopened (triage reopens it when its signal comes back, and a line running
- * live one a dry run verified) is taken back into Plan for a fresh pass (`revive`), whatever else is on the line and
- * whatever the limit: it is one the line took already, and its defect is in the app. It is taken back once for each reopening, from wherever its row was
- * (ended, or not yet ended when it reopened), and until then the line hands it to nobody.
+ * What it takes next (`admit`), and what Martin's take makes of that (`Takes`), is in
+ * docs/COMPONENTS/ORCHESTRATOR.md#taking-work; how a reopened work item comes back (`revive`) is in
+ * docs/COMPONENTS/ORCHESTRATOR.md#a-ticket-that-reopens.
  */
 import { cutTo } from '@software-factory/events';
 import {
@@ -189,7 +162,7 @@ export class Queue {
   }
 
   /**
-   * Takes the next work item into Plan, if nothing is in Plan or waiting for Build: the oldest open ticket of the
+   * Takes the next work item into Plan, if nothing is in Plan or Build: the oldest open ticket of the
    * highest severity that has never been on the line, or, with none, the oldest improvement Martin asked for that has
    * never been on it. Returns its work item, or undefined. A queue of those chosen takes one of their tickets or
    * improvements that is open and not yet on the line, the first chosen first, whatever else is in Plan or Build, and
@@ -201,6 +174,7 @@ export class Queue {
   async admit(): Promise<string | undefined> {
     const take = this.#take;
     return this.#sql.begin(async (tx) => {
+      // One decision at a time, so two workers never take the same ticket, nor one beyond a limit.
       await tx`select pg_advisory_xact_lock(hashtext('line'))`;
       let only = this.#only;
       const now = controlsInForce(await latestControls(tx)).take;
@@ -221,6 +195,7 @@ export class Queue {
             and l.taken_at >= ${take.since}::text::timestamptz`;
         if ((row?.taken ?? 0) >= take.most) return undefined;
       }
+      // The line takes work at the pace of its slowest step, rather than piling up specs.
       const [busy] = only ? [] : await tx`select 1 from line where stage in ('plan', 'build') limit 1`;
       if (only?.length === 0) return undefined;
       if (busy) return undefined;

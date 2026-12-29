@@ -1,7 +1,7 @@
 /**
- * Git, run as a child process in the job's checkout. Only the runner's pods run git in it, and with no settings but
- * their own: not the system's, and not a global file from a home the agent could write. No hook runs, whatever a
- * checkout's own config says, since an agent shares the volume a checkout may be on.
+ * Git, run as a child process in a runner's checkout, or in one the pin step (`pins.ts`) works on. It reads no config
+ * file but the checkout's own: not the system's, and not the global one in a home the agent could write. No hook runs,
+ * whatever a checkout's own config says, since an agent shares the volume a checkout may be on.
  */
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';

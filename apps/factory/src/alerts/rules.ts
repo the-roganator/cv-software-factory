@@ -1,15 +1,14 @@
 /**
- * Prometheus's rules, generated from the policy: the alerting rules from the app's objectives
- * (policy/objectives.ts), the alerts to Martin (`martinRules`, `flagRules`, and the factory's health, releases and
- * spend in `factoryRules`), and the recording rules the dashboards draw: each route against the objectives, the
- * objectives' error budget, and the line's stuck limits (policy/stuck.ts).
+ * Prometheus's rules, generated from the policy: the alerting rules from the app's objectives (policy/objectives.ts),
+ * the alerts to Martin (docs/COMPONENTS/ALERTING.md), and the recording rules: the figures behind the dashboards
+ * (docs/COMPONENTS/TELEMETRY.md#recording-rules), and whether the phone is off (`phoneRecording`).
  *
  *     node apps/factory/src/alerts/rules.ts            # write the rules
  *     node apps/factory/src/alerts/rules.ts --check    # fail if they are out of date (make check, CI)
  *
- * The output is a values file for the Prometheus chart: `serverFiles` is where the chart keeps its rule files. A rule
- * judges each route that has had enough requests, by the same expression as the figure recorded for the dashboards, and
- * the alert carries the route and the symptom class as labels, which is all the intake needs to make a signal of it.
+ * The output is a values file for the Prometheus chart: `serverFiles` is where the chart keeps its rule files. An
+ * objective's alert carries the route, the symptom class and the objective as labels, for the intake to make a signal
+ * of.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -582,17 +581,12 @@ export const FLAGS_NARROWING_SECONDS = FLAGS_HELD.takeSeconds;
 
 /**
  * The alerts that say whether the app holds the flags as Martin set them, from the admin service's checks of every pod
- * (`admin/flags-held.ts`):
- * - a page when a narrowing or Off has not been seen to reach the app within a minute, whether the app holds other flags
- *   or could not be asked: he used a kill switch, and nothing shows it worked;
- * - a notification when the app has held another flag set than `flags` for more than five minutes: flagd may have
- *   stopped watching `flags`, which leaves it ready and serving the last flags it read, so no change reaches the app;
- * - a notification when the admin service has not been able to ask every pod for as long, or its figures have gone
- *   while `flags` held a flag set: either way, a change that did not reach the app would not be told.
+ * (`admin/flags-held.ts`): when each fires, and why at its level, is
+ * docs/COMPONENTS/ALERTING.md#the-flags-the-app-holds.
  *
  * Each figure is the highest of any series by its name from the admin service's pod. Its count of how long they have
- * differed goes on while it cannot ask, so the two are told apart by its checks over the five minutes: any that asked
- * every pod makes it a difference, so a pod missing one check does not swap one alert for the other.
+ * differed goes on while it cannot ask, so the two notifications are told apart by its checks over the five minutes:
+ * any that asked every pod makes it a difference, so a pod missing one check does not swap one alert for the other.
  */
 export function flagRules(): Rule[] {
   const differ = FLAGS_DIFFER_MINUTES * 60;
@@ -655,7 +649,7 @@ export const LINE_PHONE = fromTheLine('line_alerts_phone');
  */
 const { admin: AUTO_ROLLBACK, line: LINE_AUTO_ROLLBACK } = AUTO_ROLLBACK_SERIES;
 
-/** The alert that mutes every alert with a level in Alertmanager while it fires. */
+/** The alert that mutes every alert with a level in Alertmanager while it fires, but for `PHONE_KINDS`. */
 export const PHONE_OFF = 'PhoneOff';
 
 /**
@@ -692,7 +686,10 @@ export function phoneRecording(): Recording {
   };
 }
 
-/** `PhoneOff`: no level, so it reaches no one, and Alertmanager mutes every alert with a level while it fires. */
+/**
+ * `PhoneOff`: no level, so it reaches no one. While it fires, Alertmanager mutes every alert with a level but the two
+ * of switching the phone itself (`PHONE_KINDS`).
+ */
 export function phoneRule(): Rule {
   return {
     alert: PHONE_OFF,
@@ -712,37 +709,14 @@ export function phoneRule(): Rule {
 const RECENT = '5m';
 
 /**
- * The alerts to Martin (docs/COMPONENTS/ALERTING.md):
- * - an alert for each kind of security event, at its kind's level (`SECURITY_LEVELS`), the first of a kind included,
- *   from the line's count of them in the store, which starts at 0; several of a kind within five minutes are one alert;
- * - a notification for each move Martin hears of (`PATCHING_WORDS`), from the line's count of the dependency sense's
- *   days and its merges, each once for each move: a new High or Critical fix, a move that waits on him, one tried and
- *   stopped, one within a day of its deadline, one past it, and the app's vulnerable dependency fixed without him;
- *   never a finding with no fix;
- * - a notification once either repository's newest scan is older than a move may be judged by (`SCAN_MAX_AGE_HOURS`), for
- *   `SCAN_STALE_FOR`: the scan has stopped, or the sense's reads of it have. It ends when a newer scan is read; and
- *   once the sense has appended no day in `SENSE_MAX_AGE_HOURS`, for as long: it has stopped. Each is told once
- *   (`STALE_TOLD_FOR`);
- * - a page when that count has gone missing for ten minutes, having been there in the six hours before, or the line
- *   has not been able to read the store for five: no security event would reach him meanwhile;
- * - a page when a change the admin service makes (the flags, the app's Rollout, a session) stands for two minutes with
- *   no event naming it, by the line's comparison of each with Martin's events (`line/admin-actions.ts`): someone got
- *   round the audit log; and when the line has not been able to compare one for ten minutes; and when the admin
- *   service's word on auto-rollback differs from the line's read of his switch for as long;
- * - a page while Alertmanager has a silence in place, active or pending, from its own figures: a silence keeps pages
- *   from Martin, and nothing here makes one. A silence that matches this alert keeps it quiet too: the limit the dead
- *   man's switch covers (milestone 10). The rule takes the highest of any series by that name, so another can only page
- *   him more, never less;
- * - a notification for each hold that waits for him, once, whoever started it, naming its work item, which Alertmanager
- *   links to its sheet in the console and, with its pull request, to that on GitHub (`holdRule`). Only a line that
- *   takes work reports the holds that wait; while none does, a hold triage starts is told by its cause alone, from the
- *   line's count of the holds stored, which it reports whatever its mode;
- * - a notification when a running shop pod is `SHOP_POD_DAYS` old: the node's container logs, which may hold a report's
- *   text, go only with the pod (docs/COMPONENTS/TRIAGE.md#how-long-a-report-is-kept), and a release replaces it. The oldest
- *   start of any series by that name for a pod is taken, so another can only alert him sooner, never later.
+ * The alerts to Martin: his security events (docs/COMPONENTS/ALERTING.md#security-events), a change no event records
+ * (#changes-no-event-records), a silence in Alertmanager, the holds that wait for him (#holds), a deploy that has
+ * stalled, the moves he hears of and their scan or sense stopping (#moves), and the age of the shop's pod
+ * (#the-shops-pod).
  *
- * Each that reads the line's series reads them alone (`METRICS_FROM_THE_LINE`), and takes the highest of its replicas',
- * which report the same figure.
+ * Each that reads the line's series reads them alone (`METRICS_FROM_THE_LINE`), and takes a figure as the highest of
+ * its replicas', which report the same. A silence and a pod's start are read from any series by their name, so another
+ * can only page him more, or tell him sooner: the highest count of silences, and the pod's oldest start.
  */
 export function martinRules(): Rule[] {
   const security = SECURITY_KINDS.map((kind) => ({
@@ -752,8 +726,8 @@ export function martinRules(): Rule[] {
     labels: { level: SECURITY_LEVELS[kind], kind },
     annotations: SECURITY_WORDS[kind],
   }));
-  // Each move Martin hears of, once, from the line's count of the sense's days and its merges, which goes stale with
-  // the security events' count: the same read makes both, and `SecurityEventsUncounted` says when it fails.
+  // Each move Martin hears of, once, from the line's count of the sense's days, which goes stale with the security
+  // events' count: the same read makes both, and `SecurityEventsUncounted` says when it fails.
   const patching = PATCHING_KINDS.map((kind) => ({
     alert: 'PatchingMove',
     expr: `max(increase(${fromTheLine('line_patching_moves_total', `kind="${kind}"`)}[${RECENT}])) > 0`,
@@ -938,20 +912,13 @@ const byWorker = (selector: string) =>
   `label_replace((${selector}) and on (namespace, pod) ${REPLICA_SET_PODS}, "worker", "$1", "pod", "(.+)-[a-z0-9]{5,10}-[a-z0-9]{5}") or ((${selector}) unless on (namespace, pod) ${REPLICA_SET_PODS})`;
 
 /**
- * The alerts on the factory's health, its releases and its spend (docs/COMPONENTS/ALERTING.md):
+ * The alerts on the factory's health, its releases and its spend: when each fires is
+ * docs/COMPONENTS/ALERTING.md#the-factorys-health. A dry run's releases, which never shipped, are not counted.
  *
- * - **pages** when the console or the app stops answering the probes, or the probes say nothing, so neither could be
- *   told; when the line is stuck, carrying a work item past its stage's limit in force, or a lease is held five minutes
- *   past its expiry; when the store stops answering, or nothing can say whether it does; when a pod in `factory`
- *   crash-loops; when the day's or the month's spend cap is reached; and when the gateway answers a judgement without
- *   triage's token, which is triage's token not being the gateway's, or another caller asking;
- * - **notifies** when a release ends rolled back or aborted, or in error, and when an Argo CD application stays
- *   Degraded or OutOfSync for half an hour. A dry run's releases, which never shipped, are not counted.
- *
- * The health alerts keep firing ten minutes after their cause has gone (`KEEP_FIRING`), so one that comes and goes
- * pages once. Each reads only its sender's own series (the line's, the probes', the gateway's), by what the collector
- * stamps on them, or, for an exporter Prometheus scrapes, takes the figure so that another series by its name can only
- * page Martin more, never less: the lowest `pg_up`, the highest of the rest.
+ * Each reads only its sender's own series (the line's, the probes', the gateway's), by what the collector stamps on
+ * them, or, for an exporter Prometheus scrapes, takes the figure so that another series by its name can only page
+ * Martin more, never less: the lowest `pg_up`, the highest of the rest. But any `pg_up` would keep `StoreUnwatched`
+ * quiet: what stops that is the collector, which drops the exporters' metrics when a worker sends them.
  */
 export function factoryRules(): Rule[] {
   const health = { for: '0s', keepFiringFor: KEEP_FIRING };

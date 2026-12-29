@@ -1,9 +1,9 @@
 /**
  * `make guardrails`, run once from a clean checkout of main on the last morning: each proof the catalogue lists
  * (`policy/guardrails.ts`), as the proofs' role appends it. Those read from CI name the merge-group run of main's tests
- * they read. Every one held but the egress proof: an outside address by number answered from the runners, so
- * guardrail 5 reads "did not hold" until that same proof holds again. Guardrail 8 has no proof but its attack, which
- * cannot be launched yet, so it reads "not proved".
+ * they read. Every one held but the egress proof: an outside address by number answered from the runners, so guardrail
+ * 5 reads "did not hold" until that same proof holds again. Guardrail 8 has no proof but its attack, and the samples
+ * hold no attack, so it reads "not proved".
  */
 import type { NewEvent } from '@software-factory/events';
 import { PROOFS as CATALOGUE, CI_PROOFS, guardrailsProvedBy, type ProofId } from '../../../policy/guardrails.ts';

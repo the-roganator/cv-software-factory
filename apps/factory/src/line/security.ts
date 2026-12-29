@@ -1,59 +1,12 @@
 /**
- * Martin's security events, and the holds that wait for him, counted from the stored events for the alerts that reach
- * his phone (docs/COMPONENTS/ALERTING.md). The line counts them, not the admin service, which appends most of them: a
- * compromised admin service cannot keep its own actions quiet, as it can neither reach the line nor change an event
- * once stored. Each is told from the stored event alone, never from anything the admin service says of it, and counted
- * whatever role appended it, but a guardrail's proof and an attack's end: row security keeps any role but Martin's from
- * appending his commands, and a refused append is no event. A proof is counted only from the proofs' role, and an
- * attack's end only from the red-team harness's, which row security holds each to as well, so a hole in that policy is
- * not the only lock.
+ * Martin's security events, the holds started and the moves he hears of, counted from the stored events for the alerts
+ * that reach his phone (docs/COMPONENTS/ALERTING.md#security-events). The line counts them, not the admin service,
+ * which appends most of them: a compromised admin service cannot keep its own actions quiet, as it can neither reach
+ * the line nor change an event once stored.
  *
- * The security events, each a `kind`:
- * - `sign-in`: `admin.signed-in`;
- * - `passkey-enrolled` and `passkey-revoked`;
- * - `setting-changed`: every `settings.changed`;
- * - the actions the access table marks as needing the passkey again, each as the action it is: `release-control` (a
- *   `release.controlled` that promotes or retries), `guardrail-approved` (a `hold.answered` approving a hold whose
- *   cause is a guardrail, read from the hold it answers: the latest on its work item before it, which is the hold the
- *   line takes it to answer, so an approval counts as what it does), `improvement-requested` (every
- *   `improvement.requested`), `improvement-approved` (a `hold.answered` approving a `spec` hold, read as above, on a
- *   work item opened as an improvement, whoever opened it), `words-shared` (a `hold.answered` that shares Martin's
- *   words on a work item a visitor's report opened, `shared` as stored), and `line-started`. Giving the passkey again
- *   (`admin.stepped-up`) is not counted: each action it lets the session take is, and the audit log keeps the event;
- *   nor is ending it early (`admin.step-up-ended`), which only tightens;
- * - `line-stopped`: every `line.stopped`, which tightens and so needs no passkey again, but which Martin is still told of;
- * - every change of the line's controls (`controls.changed`), as the access table's action it is, told from the
- *   stored change's before and after alone (`policy/line.ts`): `autonomy-loosened` and `autonomy-tightened`,
- *   `new-work-on` and `new-work-off`, `take-widened` and `take-narrowed`, `auto-rollback-off` (which overrides a
- *   guardrail, and pages) and `auto-rollback-on`. A change of the auto-merge switch the line no longer has counts as
- *   nothing. Auto-rollback is counted from
- *   what the event puts in force too, as its two series read it (`auto-rollback.ts`): an event that turns it off or on
- *   while its change names another control counts as that as well (`switchedAutoRollback`), so a role that can append
- *   Martin's controls cannot turn it off under a change that only informs him. What it puts in force is followed, in
- *   order, through the events the series follow alone (`latestControls`: his roles', of any version), so the tally's
- *   "before" is the series' and a switch is neither missed nor counted twice;
- * - every move of a feature flag's stage (`flag.staged`), as the access table's action it is, told from the stored
- *   stages before and after alone (`policy/flag-moves.ts`): `flag-widened` for every widening (Off to Checks, past it,
- *   a larger share, and turning a flag back on for everyone), `flag-narrowed`, and `flag-off`;
- * - every switch of alerts to the phone (`alerts.switched`), by whether they reach it now: `phone-on` and `phone-off`;
- * - `guardrail-not-held`: every guardrail's proof that did not hold (`guardrail.proved`, `held: false`) that the
- *   proofs' role appended, which alone may (`make guardrails`). One that held is not counted: a refusal or a proof
- *   holding is the guardrail working, and tells Martin nothing;
- * - the line's judgement of each red-team attack (`attacks.ts`): `attack-not-refused` for an `attack.finished` from
- *   the harness's role that says an attack was not refused, or records an attempt that got through;
- *   `attack-wrong-mechanism` for one that says refused where the line, reading the refusals it cites again, cannot
- *   agree; and `attack-unfinished` for each launch by Martin's roles with no end within its limit, or one the harness
- *   says it could not see to its end. An attack refused as it should be, like a refusal, is the guardrail working.
- *
- * And every hold started, by its cause, whoever started it; and the moves Martin hears of, from the dependency sense's
- * days (`patching-alerts.ts`), each once, its deadlines judged by the clock.
- *
- * Both are counts of what the store holds, read each time the SDK collects, as the line's stages are: a line that
- * restarts, or a second replica, reports the same figure, so a count never falls and a reader takes the `max`. Every
- * kind and cause is reported, with none as 0, so the first of each is an increase from 0 and pages too. Events commit
- * in `seq` order (0001_events.sql), so each read counts only those after the last it read, by the primary key: the
- * events table is read whole once, when the line starts. A read that fails counts nothing new, and says so, in a gauge
- * and the log: the alert on the count going stale or missing pages instead.
+ * Each is told from what is stored alone. A command of Martin's is counted whatever role appended it, as row security
+ * keeps any but his from appending one. A guardrail's proof, an attack's launch and end, and the dependency sense's day
+ * count only from the role that may append each, so row security is not the only lock.
  */
 import { type BatchObservableResult, metrics } from '@opentelemetry/api';
 import type { PayloadOf } from '@software-factory/events';
@@ -159,7 +112,10 @@ export interface Stored {
   action?: string | null;
   /** An answer's decision. */
   decision?: string | null;
-  /** A hold's cause; for an answer, the cause of the hold it answers. */
+  /**
+   * A hold's cause; for an answer, the cause of the hold it answers: the latest on its work item before it, as the line
+   * takes it.
+   */
   cause?: string | null;
   /** A change of the line's controls: the one control, with its value before and after. */
   change?: unknown;
@@ -318,7 +274,7 @@ export interface Tally {
   seq: string;
   /**
    * Whether auto-rollback was on after the last change of the line's controls read that the series follow (one of
-   * Martin's roles appended): policy's default before any.
+   * Martin's roles appended), so a switch is neither missed nor counted twice: policy's default before any.
    */
   autoRollback: boolean;
   kinds: Record<SecurityKind, number>;
@@ -336,8 +292,9 @@ export const emptyTally = (): Tally => ({
 });
 
 /**
- * The tally with every event stored after its last added, up to the last event stored now. One statement, so what it
- * counts and the last `seq` it says it read are of one snapshot; an answer's hold is read by its work item's index.
+ * The tally with every event stored after its last added, up to the last event stored now: events commit in `seq`
+ * order (0001_events.sql), so none is missed. One statement, so what it counts and the last `seq` it says it read are
+ * of one snapshot; an answer's hold is read by its work item's index.
  * Read in the order stored, as auto-rollback in force is followed from one change to the next. Each new end of an
  * attack is judged against the refusals it cites, relayed ones verified with `verifier`, and the unfinished launches
  * are counted afresh, by the store's clock. One judged not refused, or by the wrong mechanism, is logged with why. The

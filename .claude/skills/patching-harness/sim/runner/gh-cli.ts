@@ -1,20 +1,11 @@
 /**
- * The runner's `gh`: GitHub's command line as far as the workflows' steps and the harness's own tools call it, `gh api`
- * and `gh run download`, answered by the fake GitHub. The real `gh` is a Go binary that honours the refusing proxy and nothing else, so it could reach no fake; this
- * one is Node, which the preload sends to the gateway, so every request goes where any step's goes.
+ * The runner's `gh`: as much of GitHub's command line as the workflows' steps and the harness's forge call. The fake
+ * GitHub answers `gh api` and `gh run download`, and the environment `gh auth token`. The real `gh` is a Go binary that
+ * honours the refusing proxy and nothing else, so it could reach no fake; this one is Node, which the preload sends to
+ * the gateway, so its requests go where any step's go.
  *
- * It does what `gh api` does with what the steps give it: the endpoint (a path under `repos/`, or `graphql`), the
- * method (`-X`, `--method`; POST once a field is given, as gh does), headers (`-H`), fields (`-f` as strings, `-F` typed,
- * `@file` read; a query's string for a GET, the body otherwise, and a query's variables for `graphql`), `--input`,
- * `--paginate` (each page in turn, by the `Link` header) and `--jq` (each page through jq, strings printed raw, as gh
- * prints them). Its token is `GH_TOKEN`, else `GITHUB_TOKEN`. A status of 400 or more is said on stderr as gh says it,
- * the body still printed, and the exit is 1.
- *
- * `gh run download <run> -R <owner/name> -n <artifact> -D <folder>` fetches the run's artifact of that name, as the
- * harness's forge reads a scan's moves, and unpacks it into the folder.
- *
- * `gh auth token` prints the token it would send, `GH_TOKEN` else `GITHUB_TOKEN`, as gh prints the one it is given in
- * those: the forge reads Martin's that way for the pushes it makes as his login (N8).
+ * An option of `gh api`'s it does not do, it refuses, so a step that comes to use one fails rather than run differently
+ * from GitHub's.
  */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -135,7 +126,10 @@ function print(text: string, jq: string | undefined) {
   process.stdout.write(done.stdout);
 }
 
-/** `gh run download`: one artifact of a run, by name, unpacked into a folder. */
+/**
+ * `gh run download`, as the harness's forge reads a scan's moves: one artifact of a run, by name, unpacked into a
+ * folder.
+ */
 async function download(args: string[]) {
   const opt = (...names: string[]) => {
     const at = args.findIndex((arg) => names.includes(arg));
@@ -172,6 +166,7 @@ async function download(args: string[]) {
 async function main() {
   const argv = process.argv.slice(2);
   if (argv[0] === 'run' && argv[1] === 'download') return download(argv);
+  // The harness's forge reads Martin's login this way, for the pushes it makes as his.
   if (argv[0] === 'auth' && argv[1] === 'token') {
     const given = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
     if (!given) fail('no token: the simulation gives a process its login by GH_TOKEN');
@@ -184,6 +179,7 @@ async function main() {
   for (const [name, value] of call.raw) fields[name] = value;
   for (const [name, value] of call.typed) fields[name] = typedValue(value);
   const hasFields = Object.keys(fields).length > 0;
+  // As gh has it, a call with fields is a POST where no method is given, and a GET's fields are its query.
   const method = call.method ?? (hasFields || call.input ? 'POST' : 'GET');
   const graphql = call.endpoint === 'graphql';
   let url = /^https?:\/\//.test(call.endpoint) ? call.endpoint : `${API}/${call.endpoint.replace(/^\//, '')}`;

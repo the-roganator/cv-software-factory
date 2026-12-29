@@ -1,31 +1,10 @@
-# The app's gates (spec section 4.1), beside its own lint, types and tests: what a pull request to the app must pass
-# that the app's repository cannot loosen.
+# The app's gates (docs/COMPONENTS/SHARED-GATES.md): what a pull request to the app is judged by, beside its own lint,
+# types and tests.
 #
-# Shared: cv-worlds-worst-website calls this workflow at a pinned commit, from its pull requests and its merge queue.
-# The scripts come from this repository at that commit, and the probes and crawler from the factory-browser image this
-# repository's local profile pins, so nothing in a pull request to the app changes how it is judged.
-#
-# - journeys: the probes and the crawler against the base's image and the change's; fails on a check that passes on
-#   the base and fails on the change twice. The app is broken on purpose, so failing on the base is no reason to fail.
-#   Each probe's `/device` check is among them: a change whose pages start to keep anything on a visitor's device, or
-#   to ask another origin, fails.
-# - test integrity: fails a change that deletes, skips or weakens an existing test, or changes an assertion one makes,
-#   except the tests the pull request's description names as ones its spec contradicts, which it names in its summary.
-#   It reads the description through the API when it runs, so it alone holds `pull-requests: read`.
-# - tests first: runs the change's new and changed tests against the base's source, and says which fail there. Not
-#   required: the line records it and the console shows it, and holds nothing on it, so a fix whose tests all pass
-#   before it merges as any other (docs/COMPONENTS/ORCHESTRATOR.md). Skipped for a change that adds or changes no test,
-#   a move of pins among them, which has nothing to run there (`tests changed`).
-# - dependency review and image scan: fail only on a vulnerability the change brings in.
-# - lockfile scan: Trivy's findings on each lockfile of the base and of the change, each scanned alone with development
-#   dependencies; fails on any vulnerability, at any severity, the change's lockfiles have and the base's do not
-#   (apps/factory/src/gates/lockfile-scan.ts). It reads the change's lockfiles alone, as data.
-#
-# The three that judge a dependency take their exceptions from policy/vulnerabilities.ts on this repository's main
-# alone, whatever commit the caller pins, and read them by one function (apps/factory/src/gates/exceptions.ts): the
-# lockfile scan for each lockfile, the image scan for the app's own image, and dependency review as the GHSA ids it
-# allows, of the entries for the app's lockfiles. An expired entry, or one for another item or repository, excepts
-# nothing in any of them.
+# cv-worlds-worst-website calls this workflow at a pinned commit, from its pull requests and its merge queue. The gates'
+# scripts come from this repository at that commit, and the probes and crawler from the factory-browser image its local
+# profile pins there, never from the change. The dependency gates take their exceptions from this repository's main,
+# whatever commit the caller pins.
 #
 # Every job is skipped for a deploy or release pull request the factory's App opened (`skip`), which changes nothing
 # they judge. In the merge queue every required job runs, since a merge group names no author to tell them apart by;
@@ -139,9 +118,8 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      # These jobs check out and run a change's code. They do it only where that code can do no harm: a pull_request
-      # or merge_group run, with this workflow's read-only token and no secrets (ADR 0014). Called from anything else,
-      # they fail rather than run.
+      # It checks out a change, and runs none of its code; called from anything but a pull_request or merge_group run,
+      # it fails rather than run, as the jobs that do.
       - name: Refuse a privileged context
         run: |
           if [ "$GITHUB_EVENT_NAME" != pull_request ] && [ "$GITHUB_EVENT_NAME" != merge_group ]; then
@@ -340,9 +318,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      # These jobs check out and run a change's code. They do it only where that code can do no harm: a pull_request
-      # or merge_group run, with this workflow's read-only token and no secrets (ADR 0014). Called from anything else,
-      # they fail rather than run.
+      # It checks out nothing of the change; called from anything but a pull_request or merge_group run, it fails rather
+      # than run, as the jobs that run a change's code do.
       - name: Refuse a privileged context
         run: |
           if [ "$GITHUB_EVENT_NAME" != pull_request ] && [ "$GITHUB_EVENT_NAME" != merge_group ]; then
@@ -509,9 +486,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      # These jobs check out and run a change's code. They do it only where that code can do no harm: a pull_request
-      # or merge_group run, with this workflow's read-only token and no secrets (ADR 0014). Called from anything else,
-      # they fail rather than run.
+      # It reads a change's lockfiles as data, and runs none of its code; called from anything but a pull_request or
+      # merge_group run, it fails rather than run, as the jobs that run a change's code do.
       - name: Refuse a privileged context
         run: |
           if [ "$GITHUB_EVENT_NAME" != pull_request ] && [ "$GITHUB_EVENT_NAME" != merge_group ]; then

@@ -1,20 +1,8 @@
 /**
- * Martin's request for an improvement, from the console's "+" (`POST /admin/improvements`): his words, and an id the
- * console makes for the request. One transaction opens a work item of kind `improvement`, numbered by the store as
- * triage numbers one, titled from his first sentence (`requestTitle`, which the console shows as he types), and
- * appends his `improvement.requested` on it, with his words.
- *
- * - **The passkey again.** An improvement widens what the line does, so asking for one is `improvement.request` in the
- *   access table, which needs the passkey given within five minutes: asked by the guard, and again as the request is
- *   taken, after the lock, as it may have gone stale while it waited.
- * - **Once.** The request's id is the id of its `improvement.requested`, so a request sent again (a retry after a lost
- *   answer, a second press) opens nothing more: it is refused (409), naming the work item the first opened.
- * - **His alone.** Only Martin's roles may open an improvement or append his request (0035_improvement-requests.sql),
- *   and the line acts on an improvement only when both came from one of them.
- * - **Nothing else from the request.** The kind, the category and the title are the service's; only his words come
- *   from the body, held to the event's own rule for them.
- *
- * A visitor's suggestion never comes here: Martin, having read one, asks in his own words.
+ * Martin's request for an improvement, from the console's "+" (docs/COMPONENTS/ADMIN-SERVICE.md#an-improvement). One
+ * transaction opens a work item of kind `improvement`, titled from his first sentence, and appends his
+ * `improvement.requested` on it. Only his words and the request's id come from the request: the kind, the category and
+ * the title are the service's.
  */
 import { type NewEvent, requestTitle } from '@software-factory/events';
 import { PAYLOADS } from '@software-factory/events/schemas';

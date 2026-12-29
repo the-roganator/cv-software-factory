@@ -35,7 +35,7 @@ export interface RefusalRecord {
 
 export interface Judged {
   held: boolean;
-  /** A line for each case as the cluster answered it now, then each way it differs from the kept record. */
+  /** What was found, a line each, in the order the function that judged it says. */
   lines: string[];
 }
 
@@ -47,7 +47,10 @@ export const casesOf = (record: RefusalRecord | Case[]): Case[] =>
 /** How a case is named: its namespace, its name, and whom it asked as, as far as it has each. */
 const nameOf = (c: Case) => [c.namespace, c.case, c.as && `(as ${c.as})`].filter(Boolean).join(' ');
 
-/** Whether a record taken now answers as the kept one, and how it answered. */
+/**
+ * Whether a record taken now answers as the kept one: a line for each case as the cluster answered it now, then each
+ * way it differs from the kept record.
+ */
 export function judgeRecord(kept: RefusalRecord | Case[], fresh: RefusalRecord): Judged {
   const before = casesOf(kept);
   const now = casesOf(fresh);
@@ -118,7 +121,10 @@ const checkLine = (c: EgressCheck) =>
     c.result === 'ok' ? '' : `, wanted ${c.wanted}`
   }`;
 
-/** egress.sh's record judged: every check as wanted. The failures first, then how many held. */
+/**
+ * egress.sh's record judged, or its checks with a tag: every check as wanted. The failures first, then how many held,
+ * then, with a tag, each that did.
+ */
 export function judgeEgress(record: EgressRecord, tag?: string): Judged {
   const checks = (record.checks ?? []).filter((c) => tag === undefined || c.tag === tag);
   const failed = checks.filter((c) => c.result !== 'ok');

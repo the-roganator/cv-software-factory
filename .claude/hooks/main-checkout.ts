@@ -1,31 +1,12 @@
 #!/usr/bin/env node
-// A PreToolUse hook on the Bash tool (.claude/settings.json): keeps a git command that moves HEAD or rewrites the index
-// or tree out of the main checkout, which sessions share; each works in a worktree of its own (scratch/worktrees/<key>).
-// It guards against an accident, not against a command written to get past it. It reads no shell syntax, so no quoting
-// or here-document hides a command from it. It decides from three things:
-//   1. Where the command starts (the call's cwd): the main checkout (git's directory is the common one, and it is the
-//      project's repository), a worktree, another repository, or no repository.
-//   2. Whether the text holds a refused command: `git`, its options, then a refused subcommand (REFUSED) as the next
-//      word; or `gh pr checkout`, `gh pr merge`, `gh repo sync` or a `gh stack` command that may move HEAD. Code and
-//      quoted text alike. If not, the command
-//      passes: reading is never refused, nor is a word like "commit" or "add" anywhere else in the text.
-//   3. Whether the text moves where commands act: cd, pushd, popd, -C, --git-dir, --work-tree, GIT_DIR, GIT_WORK_TREE,
-//      as whole words. A variable in a target is followed only when the command begins by setting it to a literal
-//      absolute path of one plain word, in a statement of its own (`WT=/a/worktree; git -C $WT …`), and nothing after could change it.
-// From a worktree, another repository or none, with no such word, it passes, whatever the text: a commit there is the
-// common case. From the main checkout with none, it refuses, but `git pull --ff-only` (or `… origin main`) alone with
-// HEAD on main. With such words, each target must be a literal path (no variable, no `cd -`, no popd), and only the
-// first may be relative, as the others would be read from a directory the hook cannot know. From elsewhere, a target
-// must not be the main checkout. From the main checkout, every target must exist and be a worktree or another
-// repository, and either the text starts `cd <target> &&` (after the variables it sets) or every refused git command
-// in it has a `-C <target>` and no gh command is refused. A lone `&` with such words is refused too: what follows a backgrounded list runs where it started.
-// A --work-tree or GIT_WORK_TREE target is a checkout directory, judged as a cd target is. Anything else is refused,
-// with what to do instead. Known false refusals: from the main checkout, text that spells a refused command out (a
-// note saying "git commit"); from anywhere, a refused command with a move word whose target is a variable the command
-// does not set first, or a second relative target, or a lone `&`. Known false passes: git reached by another name (an
-// alias, `$GIT checkout`, `eval`), which no session writes by accident.
-// Should the hook throw, it refuses if step 2 matched; should node be missing, Claude Code takes the failed hook as no
-// decision, and the call runs: the hook needs mise's Node on PATH.
+// A PreToolUse hook on the Bash tool (.claude/settings.json): keeps a git or gh command that moves HEAD or rewrites the
+// index or tree out of the main checkout, which sessions share; each works in a worktree of its own
+// (scratch/worktrees/<key>). `judge` says what it refuses.
+// It guards against an accident, not against a command written to get past it: git reached by another name (an alias,
+// `$GIT checkout`, `eval "$X"`) passes. It looks for a refused command anywhere in the text, code and quoted text
+// alike, so from the main checkout a note that says "git commit" is refused too.
+// Should the hook throw, it refuses if the text holds a refused command. Should node be missing, Claude Code takes the
+// failed hook as no decision, and the call runs: the hook needs mise's Node on PATH.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -117,7 +98,16 @@ const branch = (dir: string): string =>
 const ADVICE =
   'Run it from your worktree, or as `cd /full/path/to/worktree && …` or `git -C /full/path/to/worktree …`, the path written out.';
 
-/** Why the command is refused, or undefined to let it run. */
+/**
+ * Why the command is refused, or undefined to let it run. Text with no refused command passes, and so does one with no
+ * word that moves where commands act (`MOVES`) from a worktree, another repository or none: a commit in a worktree is
+ * the common case. From the main checkout that one is refused, but for `git pull --ff-only` (or `… origin main`) alone
+ * with HEAD on main.
+ * With such words, each target must be a literal path (`expand`) that is not the main checkout, and only the first may
+ * be relative, as the others would be read from a directory the hook cannot know. From the main checkout each must also
+ * be there, a worktree or another repository, each `cd` or `pushd` must be followed by `&&`, and either the text starts
+ * with one, or `-C` is its only such word, on every refused git command, and it holds no refused gh command.
+ */
 export function judge(written: string, cwd: string, mainGitDir: string): string | undefined {
   if (!NAMES.test(written)) return undefined;
   const command = expand(written);

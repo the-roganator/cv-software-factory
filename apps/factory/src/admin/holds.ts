@@ -1,38 +1,11 @@
 /**
  * Answering a hold from Needs you: Martin approves it, rejects it, answers it in words, or sends it back to the planner
- * with his words, and the admin service appends his `hold.answered`, which the line or triage acts on as `ANSWERS` says
- * for the hold's cause. One route each, `POST /admin/holds/:workItem/approve`, `/reject`, `/answer` and `/replan`, each
- * naming the hold the card showed (its `hold.started` event's id).
+ * with his words. The admin service appends his `hold.answered`, which the line or triage acts on as `ANSWERS` says for
+ * the hold's cause. Which answers each hold takes, and which need the passkey again, with the reasons, is
+ * docs/COMPONENTS/ADMIN-SERVICE.md#needs-you.
  *
- * - **Only the hold the card showed.** The answer is refused, having changed nothing, unless that hold is the work
- *   item's open one as the answer is taken, as the line reads it: its latest hold, with nothing since that answered
- *   or ended it (an answer, a merge, a close, a reopening, for a deploy a release, for a merge gates that failed, for a
- *   spec a spec written again, which the line holds afresh and an answer to the old card is told of). Words on one of
- *   triage's holds leave it open (`WORDS_LEAVE_HELD`), so it can still be approved or rejected. Answers are taken one
- *   at a time, under the lock every append takes, so two cannot both answer one hold, and a hold the line or triage
- *   appends meanwhile is the one answered next.
- * - **Only an answer that does something.** One the line would only wait after is refused (`answersTo`): approving a
- *   merge, which Martin does on GitHub, a deploy, which a release ends by itself, or a suggestion, which never starts
- *   work: Martin asks for an improvement himself with the console's "+". Sending the work back to the planner is taken
- *   only on the holds before a merge where the spec may be what is wrong (a gate, a review, a merge, tests first), with
- *   his words, which are his reason for it. An answer that takes words is refused without them, and one that takes none
- *   with them. On a work item a visitor's report opened, but on triage's holds, words are taken only shared
- *   (`sharesWords`), as no agent reads them otherwise, and would only hand back the same again: the service takes there
- *   exactly what the console offers. Two answers that take no words and do the same are one (`sameAs`): approving the
- *   planner's rejection, or the coder's finding nothing to fix, is refused, as Close (his rejection) does the same, and
- *   its summary says he closed it, agreeing.
- * - **The cause is the store's.** Approving a hold whose cause is a guardrail is `hold.approve-guardrail` in the access
- *   table, which needs the passkey again; the cause is read from the stored hold, never taken from the request.
- *   Approving the spec of an improvement is `hold.approve-improvement-spec`, which needs it too, as asking for one does:
- *   it sets the line building something new. That is a `spec` hold on a work item whose opening says it is an
- *   improvement, both read from the store, whoever opened it. Sharing his words on a work item a visitor's report
- *   opened is `hold.share-words`, which needs it too: it loosens what such a work item carries. Rejecting, unshared
- *   words, and approving any other hold never ask.
- * - **Words about a visitor's report stay Martin's, unless he shares them.** On a work item a visitor's report opened
- *   (its first signal is a report), the answer is marked `report`, and its public view leaves his words out, at any
- *   stage: a paraphrase of a report would pass any redactor. Martin, their author, shares them (`share`), judging they
- *   do not repeat the visitor: the answer is marked `shared` too, and his words are then read and shown as on any other
- *   work item. Triage's holds there keep his words his, unshared. Sharing words anywhere else is refused.
+ * The hold's cause, and whether its work item is an improvement or came from a visitor's report, are read from the
+ * store, never taken from the request.
  */
 import { randomUUID } from 'node:crypto';
 import {
@@ -238,7 +211,10 @@ const DID: Record<HoldAnswer, (workItem: string) => string> = {
   replanned: (workItem) => `sent the hold on #${workItem} back to the planner`,
 };
 
-/** Martin's answer, as he gave it. */
+/**
+ * Martin's answer, as he gave it. One on a work item a visitor's report opened is marked `report`, so its public view
+ * leaves his words out unless he shared them: a paraphrase of a report would pass any redactor.
+ */
 function answerEvent(
   workItem: string,
   cause: HoldCause,

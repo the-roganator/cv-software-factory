@@ -1,22 +1,10 @@
 /**
- * The gateway: the only way from the factory to a model (spec section 7.1, ADR 0003). A caller names the agent,
- * the work item, the question set and a pinned model, and gives the state and the questions. The gateway checks
- * the request, finds or makes the answer, counts what it cost, and keeps an audit row and a log line for every
- * call: never the state, the questions' text or a provider's body.
+ * Judgements through the gateway (docs/COMPONENTS/LLM-GATEWAY.md#judgements, ADR 0003). `Gateway.judge` checks a
+ * request, finds or makes its answer, and counts what it cost.
  *
- * Modes:
- * - `live`: calls the provider and records nothing.
- * - `record`: calls the provider and records a cassette.
- * - `replay`: answers from cassettes only. A request with none is a `CassetteMissing`. CI runs here.
- * - `replay-record`: replays, and on a miss calls the provider and records. For development.
- *
- * With no API key the gateway replays whatever mode was asked for. A replay costs nothing and is not held back by
- * a spend cap.
- *
- * A model not pinned or not priced, and a spend cap reached, are refusals of a guardrail, and are recorded as the
- * gateway's (`refusals.ts`) on no work item: no job token names one, and the work item a request names is the caller's
- * word. What was refused names the agent alone, so their repeats fold whatever else a request varies. A request it
- * cannot read is not.
+ * It keeps an audit row and a log line for each request it answers or refuses, or that the provider fails, but for one
+ * whose envelope (`judgeRequest`) is not valid, which has neither. Neither holds the state, the questions' text or a
+ * provider's body.
  */
 import { AGENTS, type Agent, cutAt } from '@software-factory/events';
 import type { Sql } from 'postgres';
@@ -38,6 +26,16 @@ import {
   request as typesafeRequest,
 } from './typesafe.ts';
 
+/**
+ * Whether the gateway calls the provider, and what it does with cassettes:
+ *
+ * - `live`: calls the provider and records nothing.
+ * - `record`: calls the provider and records a cassette.
+ * - `replay`: answers from cassettes only, and refuses a request with none. CI runs here.
+ * - `replay-record`: replays, and on a miss calls the provider and records. For development.
+ *
+ * A replay costs nothing, and is not held back by a spend cap.
+ */
 export const MODES = ['live', 'record', 'replay', 'replay-record'] as const;
 export type Mode = (typeof MODES)[number];
 
@@ -192,10 +190,11 @@ export class Gateway {
       const cause = error instanceof SpendCapped ? 'cap' : error instanceof ModelRefused ? 'policy' : undefined;
       if (cause) {
         this.#options.refusals?.refused({
+          // No job token names a judgement's work item, and the one its request names is the caller's word.
           workItem: null,
           cause,
           // Only the agent, one of a few, names it: the question set and work item are the caller's to vary, and would
-          // let a caller with no token open a new fold with each request.
+          // let a caller open a new fold with each request.
           action: `A judgement for the ${agent} agent`,
           output: (error as Error).message,
           at: this.#clock(),

@@ -1,7 +1,7 @@
 /**
  * The canary in flight as the samples end: Martin merged the fix in the morning and his deploy in the afternoon, and
  * v0.9.13 has passed its 25% step and is being measured at 50%, against v0.9.12. The background analysis looks at
- * errors and latency each minute, and the line records each look a pass later: the first before the canary has had
+ * errors and latency each minute, and the line records each look a pass later: the first two before the canary has had
  * the 100 requests that judge them, and the journeys, a Job of their own, once, on their own.
  */
 import { commitFor, digestFor, Item, type LookFigures, started, stepped } from '../build.ts';
@@ -93,9 +93,9 @@ export default new Item('1314', '2026-10-06T09:00:00+01:00')
     cause: 'deploy',
     reason: 'The fix in pull request #1316 is merged, and waits for a deploy pull request to carry it to the shop',
   })
-  // Its build's signing failed, and the deploy watch proposes no build its pipeline did not sign: once signing has had
-  // its half hour, the line says so on the work item, naming the job. Martin runs the job again, and the build is
-  // signed; the App opens the deploy pull request that carries it.
+  // Its build's signing failed, and the deploy watch proposes no build its pipeline did not sign: the line says so on
+  // the work item, naming the job. Martin runs the job again, and the build is signed; the App opens the deploy pull
+  // request that carries it.
   .at(
     '1:46:00',
     'build.unsigned',

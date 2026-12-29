@@ -1,20 +1,14 @@
 /**
- * GitHub Actions, simulated: for each event the fake GitHub says happened, the workflow files of the repository at the
- * event's commit are read from its bare repository and every workflow the event starts is run as GitHub runs it. Its
- * concurrency group first, then its jobs in the order their `needs` allow, each judged by its `if:`, each step by bash
- * or, for the few actions the workflows use, natively; a job that calls a reusable workflow runs that workflow's jobs,
- * read from the repository and commit it names, with the inputs and secrets it passes. Every run, job, check,
- * annotation and artifact is recorded in the fake GitHub through its `RunnerGitHub` methods, so the code under test
- * reads them back through the API as it reads GitHub's.
+ * GitHub Actions, simulated: every workflow an event of the fake GitHub's starts is read from its bare repository, as
+ * it stands at the commit the event runs on, and run as GitHub runs it. Every run, job, check, annotation and artifact
+ * is recorded in the fake GitHub through its `RunnerGitHub` methods, so the code under test reads them back through the
+ * API as it reads GitHub's.
  *
- * Runs are real processes in real time. Time inside them is the simulation's: each process is started with
- * `SIM_CLOCK_OFFSET_MS`, the clock's time less the real time as it starts, which the preload moves `Date` by. Nothing a
- * step starts reaches the network: its fetches go to the gateway, which answers from the fakes or refuses, its proxy
- * refuses, and git may use `file` alone.
- *
- * The jobs whose work is outside the simulation are stubs (`stubs.ts`), each concluding as the orchestrator says.
- * Anything a workflow asks that the runner does not do fails loudly with a `WorkflowError` naming the file, the line and
- * the construct, rather than run differently from GitHub.
+ * A `run:` step is a real process in real time; its clock and its network are the simulation's (README.md, "Time" and
+ * "The rule it keeps"). The few actions the workflows use are done natively (`actions/`). The jobs whose work is
+ * outside the simulation are stubs (`stubs.ts`), each concluding as the orchestrator says. Anything a workflow asks
+ * that the runner does not do fails with a `WorkflowError` naming the file, the line and the construct, rather than run
+ * differently from GitHub.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, globSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';

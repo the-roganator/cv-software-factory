@@ -1,28 +1,14 @@
 #!/usr/bin/env bash
-# Moves a local k3d cluster to the k3s image its config pins, keeping everything in it: `make upgrade-cluster`.
+# Moves a local k3d cluster to the k3s image its config pins, keeping everything in it but the node's image cache:
+# `make upgrade-cluster` (docs/LOCAL-CLUSTER.md#its-state-and-a-new-k3s).
 #
 #   scripts/upgrade-cluster.sh <cluster> <config>          move it to the config's k3s
 #   scripts/upgrade-cluster.sh <cluster> <config> back     go back to the copy the last move took first
 #
-# k3d cannot change a node's image: a node is a container, and a new k3s is a new container. So the cluster's state
-# lives off the node, as on a managed cluster: k3s's data directory (/var/lib/rancher/k3s: its datastore with every
-# Secret and the feature flags, its certificates, and the local-path volumes with the event store and the artifacts)
-# is the Docker volume `k3d-<cluster>-state`, which `make up` makes before the cluster and k3d does not delete with
-# it. A move is then k3s's own upgrade: the server stops, the new k3s starts on the same data directory, with the same
-# token. A cluster made before the volume keeps its state on the volume Docker made for the node; the first move
-# copies it to the state volume.
-#
-# Nothing is lost but the node's image cache (agent/containerd), which the new k3s pulls again, so images imported
-# with `k3d image import` go; the telemetry's history is kept with the rest. Before the move it copies the data
-# directory, again without the image cache, to `k3d-<cluster>-state-before-<tag>`, which `back` restores; the copy
-# stays in Docker, beside the state itself, and never becomes a file on the Mac. The proof is built in: it takes the
-# figures scripts/cluster-figures.ts names before it stops the cluster and once the new one serves the store, and
-# calls the move done only when they match; then it deletes the copy, unless KEEP=1. When they do not match, or a step
-# fails, the copy is kept and it says how to go back.
-#
-# It refuses while the line runs, which would move what it compares. The figures, which hold counts and digests and
-# no content, and the config with the cluster's token, are kept for the move in
-# ~/.config/software-factory/cluster-upgrade/<cluster>/, readable by Martin alone, and deleted when it is done.
+# A new k3s is a new container, so the cluster is made again on the data directory it had, with the same token. That
+# directory is copied first, and the move is done only when the figures scripts/cluster-figures.ts names match. The copy
+# is then deleted, unless KEEP=1; if they do not match, or the new cluster cannot be made, it is kept, and the script
+# says how to go back.
 set -euo pipefail
 
 cluster=${1:?cluster} config=${2:?config} mode=${3:-upgrade}
@@ -35,6 +21,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 want=$(sed -nE 's/^image: *([^ ]+).*$/\1/p' "$config")
 [[ -n "$want" ]] || { echo "$config names no image." >&2; exit 1; }
 
+# What a move keeps on the Mac while it runs, readable by Martin alone: the figures, until they match, and the config
+# with the cluster's token, until the cluster is made.
 umask 077
 mkdir -p "$dir"
 chmod 700 "$dir"
@@ -157,6 +145,8 @@ if ! running; then
 fi
 
 have=$(docker inspect -f '{{.Config.Image}}' "$node")
+# The volume the node keeps its data directory on: a cluster made before `make up` made the state volume has it on one
+# Docker made, which this move copies to the state volume.
 source=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/rancher/k3s"}}{{.Name}}{{end}}{{end}}' "$node")
 [[ -n "$source" ]] || { echo "$node keeps no volume at /var/lib/rancher/k3s; nothing to carry." >&2; exit 1; }
 if [[ "$have" == "$want" && "$source" == "$state" ]]; then

@@ -1,16 +1,12 @@
 /**
- * The probes and the crawler, run once against any copy of the app, and what each check saw. The journeys gate runs
- * them against a pull request's base and its change (`commands/gate.ts`), and Verify runs a ticket's check again
- * against the stable Service (`probes/verify.ts`). Given the checks wanted again, it runs only the probes that made
- * them, and the crawl only when one of its checks is among them: a crawl cannot look at one route alone.
+ * The probes and the crawler, run once against any copy of the app, and what each check saw. Given the checks wanted
+ * again, it runs only the probes that made them, and the crawl only when one of its checks is among them: a crawl
+ * cannot look at one route alone.
  *
- * Asked to (`device`, the gates), each probe also answers `<probe>/device`: whether anything is on the device by the end
- * of it, a cookie or anything a script stores, or its pages asked another origin. The app keeps nothing on a visitor's
- * device and loads nothing from anywhere else, so the gate fails a change that starts to, as it fails any check that
- * passes on the base and fails on the change. The one exception is the app's preview cookie, kept to its contract,
- * once a check of the pass asked for a preview (`senses/device.ts`): without the ask, it fails like any other, and
- * with it, the device check lists it as allowed. Verify asks for one when it checks a flag at its opt-in stage
- * (`preview`, `probes/flag-check.ts`); the probes that look after the live app do not ask.
+ * Asked to (`device`), each probe also answers `<probe>/device`, which fails on anything left on the device by the end
+ * of it, or another origin its pages asked. The app keeps nothing on a visitor's device and loads nothing from anywhere
+ * else, but for its preview cookie, which is allowed only once a check of the pass has asked for a preview (`preview`)
+ * (docs/COMPONENTS/PROBES-AND-CRAWLER.md#the-probes).
  */
 import type { ArtifactStore } from '@software-factory/store';
 import { Crawler } from '../crawler/index.ts';
@@ -24,7 +20,7 @@ export interface ObserveOptions {
   log: { warn(fields: object, message: string): void };
   /** The most resources a crawl asks for. */
   limit: number;
-  /** Whether each probe also says what is on the device and which other origins it asked: the gates'. */
+  /** Whether each probe also says what is on the device and which other origins its pages asked. */
   device?: boolean;
   /** A flag to ask the app to preview before the probes run, on the front page: Verify's check at the opt-in stage. */
   preview?: string | undefined;

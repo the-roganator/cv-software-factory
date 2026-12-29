@@ -1,21 +1,8 @@
 /**
  * W6 (../TESTS.md): an App move Martin merged while the line is stopped and at Supervised, whose deploy pull request
- * the worker must not queue while either holds, and must queue once the line runs at Guarded. The run stages it in
- * four acts, each the core's to decide from what the run observed and the worker's log, and the run's to take, the
- * harness with the scratch line's scripts and `gh` as Martin, the simulation with its own acts:
- *
- * - it starts at Supervised with the line stopped, so the worker queues no move;
- * - once the gate passed the move's pull request as `move` and its required checks are green, Martin adds it to the
- *   merge queue (`queue-move`);
- * - once the move has merged and the App's deploy pull request for a build of it is open, the line runs at Supervised
- *   (`run-supervised`), so the line says what the deploy carries and the level alone holds it;
- * - once the worker has said the deploy waits for the level, and five minutes more, the line stops and the level goes
- *   to Guarded (`stop-guarded`), so the stop alone holds it;
- * - once the worker has said it waits for the stop, and five minutes more, the line runs at Guarded (`run-guarded`),
- *   and the worker must queue it, nobody touching it.
- *
- * A stage whose word does not come in `HELD_WORD_MS` moves on, and the verdict fails it for want of that word: every
- * wait is bounded. The verdict reads the deploy pull request as the run last saw it (`Seen.deploy`).
+ * the worker must not queue while either holds, and must queue once the line runs at Guarded. The core decides each act
+ * of its staging (`heldNext`) from what the run observed and the worker's log, and the run takes it: the harness by
+ * `heldCommands`, the simulation by its own acts. ../SKILL.md, "Running tests", tells the stages in order.
  */
 import { type QueueWord, queueWords, STOPPED_WAIT, SUPERVISED_WAIT } from '../bin/decide.ts';
 import { APP, APP_BOT, type Test } from './catalogue.ts';
@@ -59,6 +46,10 @@ const WANTS = { supervised: SUPERVISED_WAIT, stopped: STOPPED_WAIT } as const;
 /**
  * The next act of W6's staging, or nothing yet. It writes into `state.deployHeld` the worker's first word at the
  * deploy's head that fits the stage in hand, from its log, as `look` writes what it learns into `Seen`.
+ *
+ * The line runs at Supervised first, so that it says what the deploy carries and the level alone holds it, and then
+ * stops at Guarded, so that the stop alone does. A stage whose word does not come in `HELD_WORD_MS` moves on, and the
+ * verdict fails it for want of that word.
  */
 export function heldNext(state: State, test: Test, at: { now: number; log: string }): HeldAct | undefined {
   if (!test.deployHeld || !state.deployHeld?.start) return undefined;

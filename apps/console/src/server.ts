@@ -1,24 +1,10 @@
 /**
- * Starts the console.
+ * Starts the console (docs/COMPONENTS/CONSOLE.md#the-server).
  *
  *     node --import ./src/telemetry.ts src/server.ts
  *
- * Where the events come from, in order of preference:
- *
- * - The event store, when PGHOST or DATABASE_URL is set. The console connects as its read-only role, and serves
- *   artifacts from ARTIFACTS_DIR.
- * - An event-log folder, when EVENT_LOG is set: its events and its artifacts, fixed when the server starts, and
- *   moved so the last event is now. EVENT_LOG_NOW sets that "now" instead, so tests can pin the time.
- * - Otherwise nothing: the console shows an empty store.
- *
- * PORT sets the port (default 8080), and HOST the one address to listen on: unset, as in the cluster, it listens on every
- * address; the browser tests set 127.0.0.1, the address they ask, so they cannot reach another program on the port.
- * REFUSAL_PUBLIC_KEY is the GitHub worker's public key (PEM), from the ConfigMap `refusal-key`, which each relayed
- * refusal in the store is checked with, against its record in ARTIFACTS_DIR (`refusals.ts`); without either, every
- * relayed refusal reads as unverified. An event-log folder holds no records, only the checks made when it was written
- * (`refusals.json`), which the server answers from.
- * GIT_COMMIT is the commit the build was made from, set by the image. FACTORY_PROFILE (default local) and ALL_LOCAL, as
- * the gateway's, are written into the page (`site.ts`).
+ * Its settings are the environment variables read below, each with what it does, and those the page is told
+ * (`site.ts`).
  */
 import { mkdtempSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -35,9 +21,24 @@ import { RecordedChecks, RefusalChecks, refusalKey } from './refusals.ts';
 import { loadSite, pageSettings } from './site.ts';
 import { sendMetrics, shutdownTelemetry } from './telemetry.ts';
 
+/** The port to listen on. */
 const port = Number(process.env.PORT ?? 8080);
+/**
+ * The one address to listen on. Unset, as in the cluster, it listens on every address; the browser tests set 127.0.0.1,
+ * the address they ask, so they cannot reach another program on the port.
+ */
 const host = process.env.HOST || undefined;
+/** The commit the build was made from, set by the image. */
 const commit = process.env.GIT_COMMIT ?? 'dev';
+/**
+ * Where the events come from, in order of preference:
+ *
+ * - The event store, when PGHOST or DATABASE_URL is set. The console connects as its read-only role, and serves
+ *   artifacts from ARTIFACTS_DIR.
+ * - An event-log folder, when EVENT_LOG is set: its events and its artifacts, fixed when the server starts, and
+ *   moved so the last event is now. EVENT_LOG_NOW sets that "now" instead, so tests can pin the time.
+ * - Otherwise nothing: the console shows an empty store.
+ */
 const { DATABASE_URL, PGHOST, EVENT_LOG, EVENT_LOG_NOW } = process.env;
 const logNow = () => (EVENT_LOG_NOW ? Date.parse(EVENT_LOG_NOW) : Date.now());
 

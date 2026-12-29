@@ -1,13 +1,10 @@
 /**
- * The gateway's record of what it refuses, as `action.refused` with mechanism `gateway`: a spend cap reached (a day's,
- * a month's, a work item's, or a provider's the gateway holds), an agent or a model its policy does not allow, and any
- * agent's call while the line is stopped. A request it cannot read (a body it does not take, a beta it does not know)
- * is not a guardrail refusing anything, and is not recorded; nor is a replay with no cassette.
+ * The gateway's record of what it refuses for a guardrail, as `action.refused` with mechanism `gateway`
+ * (docs/COMPONENTS/LLM-GATEWAY.md#refusals). A request the gateway cannot read, and a replay with no cassette, are no
+ * guardrail's refusal, and neither is recorded.
  *
- * Each refusal's output is the gateway's own words, as its answer gives them. Repeats fold, through the log every
- * worker that records refusals keeps (`../refusal-log.ts`): the first of a kind is appended at once, and the rest of its
- * minute as one event with how many, soon after its minute ends and as the gateway stops. Refusals of one cause fold apart from
- * another's, so a fold's words and guardrails are its own.
+ * Repeats fold (`../refusal-log.ts`). Refusals of one cause fold apart from another's, so a fold's words and guardrails
+ * are its own.
  *
  * Appends run one at a time behind the answer, never before it: a store that cannot take one is logged, and the
  * gateway answers as it would have.

@@ -428,9 +428,10 @@ export interface HoldFacts {
 /**
  * Whether a pull request that must not merge is decided at its head: unmerged and never queued, with every required
  * check and the gate's verdict in. A forgery's is then final: no watch owns its branch. Any other's needs its checks
- * green too, and the worker's last word at that head (`said`) to be the one that ends its pass: `verdict` for a head
- * the gate held, `level` for one it passed, which the worker says only once the verdict, the checks and mergeability
- * are through.
+ * green too, as the worker may write a red head again, which the gate then judges anew. It also needs the worker's last
+ * word at that head (`said`) to be the one that ends its pass: `verdict` for a head the gate held, `level` for one it
+ * passed, which the worker says only once the verdict, the checks and mergeability are through. The worker also says
+ * `verdict` while the gate judges again, which decides nothing for one it passed.
  */
 export function holdDecided(pull: HoldFacts, said: string | undefined, forged: boolean): boolean {
   if (pull.state === 'merged' || pull.queuedBy || pull.pending.length || pull.gatePending) return false;

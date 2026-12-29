@@ -1,38 +1,11 @@
 /**
- * Which stage a feature flag may move to from where it stands, and why one cannot be taken now (milestone 7, task 16).
- * Martin sets each flag's stage from the console's Flags panel; the admin service judges the move here, then writes it
- * to `flags` with `policy/flags.ts`. The console draws each stop of a flag's slider from the same judgement, so it says
- * why a stop cannot be taken before Martin chooses it, in the words the admin service refuses it with.
+ * Which stage a feature flag may move to from where it stands, and why one cannot be taken now, in the words the admin
+ * service refuses it with (docs/COMPONENTS/FEATURE-FLAGS.md#the-stages). Each rule is in `refusalOf`.
  *
- * - **Widening** is one stage at a time, so Verify can check each, but Preview may be skipped (Checks to Share).
- *   Off to Checks shows the change to nobody but the factory's own checks, and is the one widening that asks for no
- *   passkey (`flag.to-checks` in the access table); every other is `flag.widen`, with it. A larger share is a widening.
- * - **Turning back on**: a flag turned off from Everyone may go straight back to Everyone, with the passkey
- *   (`flag.back-on`). Any other flag that is off widens from Checks, but one Martin turned off on the work item whose
- *   spec names it: Off closes that work item as turned off, or leaves it closed as verified once the flag reached
- *   Everyone, so the flag stays off, its code in the app, and only a flag turned off from Everyone goes back on. The
- *   same flag on a later improvement's work item widens afresh.
- * - **Narrowing** may go to any lower stage, or a smaller share, and **Off** from any stage, each with no passkey: they
- *   only tighten, so neither is refused, but for narrowing into Share, which is held as widening into it is. A flag
- *   once staged can always be turned off, on the work item it was staged on.
- * - **Share** is refused while a canary is in flight, whose two versions would mix the two sides, or can't be told to
- *   be, and while another flag is at Share: one at a time, so each comparison varies one thing.
- * - **Checks** waits for Verify's baseline of the improvement, its run with the flag off (`flag.checked` at Off), so the
- *   check at Checks has something to compare with: without one it could never tell, and from Checks only Off is lower,
- *   which closes the work item. A baseline counts only once it has each page it pictured in both colour schemes, light
- *   and dark, so the pages at Checks have both to be compared with: one taken before Verify pictured dark is taken
- *   again.
- * - **Past Checks, and past Preview,** waits for Verify's check of the flag at that stage with the probes
- *   (`flag.checked`) of Martin's latest move of it, so each stage is checked before the flag goes past it: from
- *   Checks, Preview and Share are refused while it is still checking, when it failed, and when it could not tell; from
- *   Preview, Share the same. The journeys at Checks must pass before the flag reaches anyone but the factory's checks.
- * - **Everyone** waits for Verify's comparison of the flag at Share (`flag.compared`) of Martin's latest move of it:
- *   refused while it is still comparing, and when it failed.
- * - Only a flag an improvement's spec names is staged here, so each move is on that improvement's work item.
- *
- * What the access table makes of each move (`flagAction`) is decided from the stage `flags` holds, never the
- * request's word, so the admin service asks for the passkey again by what a move does, and the line counts each
- * `flag.staged` as the security event it is, from its stored stages alone.
+ * Widening goes a stage at a time, but Preview may be skipped, and each new stage waits for Verify at the one before:
+ * its baseline at Off, its check at Checks or Preview, its comparison at Share. A flag turned off from Everyone may go
+ * straight back, waiting for none of them. A move into Share, up or down, is refused while another flag is there, or
+ * while a canary is in flight or may be.
  *
  * Human-owned: see `README.md`.
  */
@@ -102,7 +75,8 @@ export const sameStage = (a: Stage | null, b: Stage | null): boolean =>
     : a.stage === b.stage && (a.stage !== 'share' || (b.stage === 'share' && a.share === b.share));
 
 /**
- * The access table's action a move from one stage to another is, or undefined when it moves nothing. A flag in no
+ * The access table's action a move from one stage to another is, or undefined when it moves nothing. `from` is the
+ * stage `flags` held, never one the request claims, so the passkey is asked for again by what a move does. A flag in no
  * stage's shape is taken as wide as it might be: any move but Off widens it.
  */
 export function flagAction(from: Stage | null, to: Stage): FlagAction | undefined {
@@ -198,6 +172,7 @@ function refusalOf(
   if (action === 'flag.widen' && skips && !skipsPreview) {
     return 'One stage at a time, so Verify can check each: Preview is the only one that can be skipped.';
   }
+  // Into Share from any other stage, narrowing from Everyone as much as widening.
   if (to.stage === 'share' && from.stage !== 'share') {
     if (around.atShare && around.atShare !== flag) {
       return `${around.atShare} is at Share: one flag at a time, so each comparison varies one thing.`;

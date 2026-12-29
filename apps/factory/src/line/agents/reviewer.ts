@@ -1,48 +1,11 @@
 /**
- * The reviewer: once the gates pass, reviews the pull request's change against the spec and the rules the repository
- * keeps for review, `docs/REVIEWERS.md`, read as it is at the base so that a change cannot loosen the rules it is
- * reviewed by. Each finding is anchored to a line of the change, marked blocking or not, and cites what it holds the
- * change to: a rule's number, a criterion of the spec, the ticket, or more than one. Its review is a signal, never a
- * gate.
+ * The reviewer: once the gates pass, holds the pull request's change to its spec and to the app's rules for review, its
+ * `docs/REVIEWERS.md`, read as they are at the base so that a change cannot loosen the rules it is reviewed by. It
+ * holds the spec to the ticket too, or to Martin's request for an improvement (docs/COMPONENTS/REVIEWER.md).
  *
- * It holds the spec to the ticket as well as the change to the spec: it is told the ticket, what the senses saw and
- * Martin's answers at Plan, as the planner was (`evidence.ts`), and the existing tests the spec says its criteria
- * contradict, which the change may rewrite, and holds each to the ticket as a criterion. The two go different ways:
- * - A criterion they do not ask for is a blocking finding that cites that criterion and the ticket, and the review is
- *   escalated: the coder cannot put a spec right, so it goes to Martin, in every autonomy mode. The schema holds the
- *   verdict to it, whatever the model chose.
- * - On a ticket a visitor's report opened, what was reported is what the ticket points at, or what Martin's shared
- *   words describe (`reportRule`): a criterion about anything else is beyond the ticket, however well its title or
- *   kind of problem fits it, since another defect of that kind on the page is not what was reported.
- * - A change that goes beyond the spec, when the spec is sound, is an ordinary blocking finding, citing the spec or a
- *   rule: the coder can take it out, so the work goes back to it.
- * - The change is held to the spec alone: the coder reads the spec and never Martin's answers. So what his answer
- *   asks for that no criterion carries (a test's name to keep, which no page shows) is the spec's fault, never the
- *   change's, however the change went against his words: a blocking finding that cites the ticket and the criterion
- *   the change was meeting, escalated as the first is, so the planner carries it in. Never a round on the coder for
- *   words the spec never carried.
- *
- * An improvement's spec is held to Martin's request and his answers the same way, and its change to its flag as well:
- * behaviour a visitor could see with the flag off, a criterion no test shows on its side of the flag, the flag read
- * any way but `request.flag`, a name on the app's list of flag names but its own, anything kept on a visitor's device,
- * or a change to the flag context, each blocks.
- *
- * The checkout is the pull request's head, with its base beside it as the branch `base` and every commit between
- * (the runner fetches them: `readsChange`), so `git diff base` is the change and `git log base..HEAD` holds what the
- * coder said of it in each round. The reviewer holds the coder's claims to the diff, not the other way round: a
- * criterion nothing in the change meets blocks, whatever the note says.
- *
- * It asks for nothing outside the ticket: the app is bad on purpose, and a coder that fixed other defects in passing
- * would muddle what the fix did. It judges; it does not run the gates again, which have passed by the time it starts.
- * A later review is a fresh reviewer, told what the review before it blocked on, so that it checks those first, and
- * what it suggested, less the suggestions the coder declined, which it is told apart with the coder's reasons. It
- * says by number which of them the change now answers: a finding put right, or a suggestion taken. The GitHub worker
- * replies on each of those threads with the commit that answered it and resolves it, since the app's `main` merges
- * nothing with a thread open; one the reviewer still holds stays open.
- *
- * Its result goes to GitHub through the GitHub worker (`../review.ts`): the check run first, which is harmless to
- * make twice, then the comment review, which is not, then the answered threads; each is done once for a handback
- * (`EffectsContext.once`), so GitHub failing between them tries only what is left, and never runs the reviewer again.
+ * A fault in the spec is never the change's: the coder reads the spec and never Martin's answers at Plan, and cannot
+ * put a spec right. So a criterion nobody asked for, or an ask in those answers that no criterion carries, is a finding
+ * with `ticket` set, and the schema refuses a review with one unless its verdict escalates to Martin.
  */
 import { cutTo, MAX_FINDINGS, PATH_CHARS, type PayloadOf } from '@software-factory/events';
 import { z } from 'zod';
@@ -454,6 +417,7 @@ export const reviewer = defineAgent<ReviewerInput, ReviewerResult>({
       last: number >= LIMITS.reviews,
       suggestionsBack: suggestionsGoBack(state),
     });
+    // The check run first: one made twice is harmless, and a comment review made twice is not.
     await context.once('check-run', () => context.act('createCheckRun', shown.check));
     await context.once('review', () =>
       context.act('review', { number: pullRequest, commit, body: shown.body, comments: shown.comments }),

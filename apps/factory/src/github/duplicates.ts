@@ -1,32 +1,10 @@
 /**
- * Dependabot's pull request for versions `main` already has, closed by the worker with one comment: the second thing
- * the factory does to a pull request it did not open (guardrail 10, `issues.ts`), and the only write here.
+ * Dependabot's pull requests for versions `main` already has, each closed by the worker with one comment
+ * (docs/COMPONENTS/GITHUB-WORKER.md#dependabots-duplicates). Dependabot closes its own only when it notices `main` has
+ * the version, which it sometimes never does, and one left open says a move waits that does not.
  *
- * Dependabot proposes moves the factory makes itself (the pin watch here, the line in the app), and closes its own
- * pull request only when it notices `main` has the version, which it sometimes never does. One left open says a move
- * waits that does not.
- *
- * - **What is closed.** A pull request Dependabot opened, by its numeric id, from a `dependabot/` branch of the
- *   repository into `main`, when every change it makes is already in `main`'s files as they stand
- *   (`closeDuplicate`). Its changes are read from GitHub, as the patch of each file it changes: the lines each change
- *   adds must be in `main`'s file, together and in the patch's order, and the lines it removes must be nowhere in it
- *   (`appliedIn`), so a pin moved at one place of a file and not at another like it is not taken for moved. A file
- *   whose patch GitHub does not send, a renamed file, or a count of files that is not the pull
- *   request's own cannot be read whole, and nothing is closed. One that changes no file at all has nothing left to
- *   move. Nothing is read from its title, its body or its branch's name, and no version is compared with another.
- * - **Never one that still moves anything.** A version `main` lacks, in any file, is a line `main` does not have: the
- *   pull request stays, for Dependabot, the factory's own move or Martin.
- * - **At one head of each.** What it changes is judged at the pull request's head and `main`'s head as read then, and
- *   both are read again just before anything is written: a push to either since is a conflict, and the next pass
- *   judges again.
- * - **Once.** The comment begins `MAIN_HAS_IT` and names what brought each version to `main`, where git's blame of
- *   the lines gives it: the pull request, or the commit. A pull request the App closed before, opened again by
- *   anyone, is left as it is: it is not closed or commented on twice.
- * - **For the watch alone.** The guard passes the close for the asker `duplicate-watch`, which `closeDuplicate` says
- *   itself; it is no action of the worker's door (`actions.ts`), so no worker can ask for it, and a dry run, whose
- *   worker runs no such watch, makes none.
- *
- * Closing tells Dependabot not to propose those versions again, which is right while `main` has them.
+ * What a pull request changes is read from GitHub's patch of each of its files: never from its title, its body or its
+ * branch's name, and no version is compared with another. One that cannot be read whole is left open.
  */
 import type { Logger } from 'pino';
 import { z } from 'zod';
@@ -160,7 +138,8 @@ interface Had {
 
 /**
  * Whether `main`, at a commit, has every change a pull request makes, from the patch of each file it changes:
- * the lines it adds, where they are in `main`'s files, or why it cannot be said that `main` has them all.
+ * the lines it adds, where they are in `main`'s files, or why it cannot be said that `main` has them all. One that
+ * changes no file has nothing left to move, so `main` has it all.
  */
 export async function mainHas(
   github: GitHub,
@@ -310,10 +289,13 @@ export type Duplicate =
   | { closed: false; why: string; final?: true };
 
 /**
- * Closes a pull request of Dependabot's when `main` already has every change it makes, with one comment first. See
- * the module's comment for what it holds. Throws `IssueRefused` for one neither Dependabot's nor the App's (the
- * guard's, recorded), `BranchRefused` for one that is not Dependabot's own from its branch into `main`, and a
- * `conflict` when the pull request or `main` moved while it was judged.
+ * Closes a pull request of Dependabot's when `main` already has every change it makes, with one comment first. One the
+ * App closed before, opened again by anyone, is left as it is. It is no action of the worker's door, so no worker can
+ * ask for it.
+ *
+ * Throws `IssueRefused` for one neither Dependabot's nor the App's (the guard's, recorded), `BranchRefused` for one
+ * that is not Dependabot's own from its branch into `main`, and a `conflict` when the pull request or `main` moved
+ * while it was judged.
  */
 export async function closeDuplicate(deps: DuplicateDependencies, repo: string, number: number): Promise<Duplicate> {
   const { github, guard, source } = deps;

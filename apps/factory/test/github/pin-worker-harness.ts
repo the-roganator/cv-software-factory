@@ -1,22 +1,11 @@
 /**
  * One worker over one fake repository (`FakeRepo`), as service.ts wires it: the real pin watch, the real pin queue, and
  * the real HTTP door (`createWorkerServer`) over the live actions and their guards, with `pinHeads`. The gate's verdict
- * and the required checks are stubbed as passing at whatever head a pull request has: what is under test is what the
- * queue and the door add to the gate, not the gate.
+ * and the required checks are stubbed as passing at whatever head a pull request has, unless a test says otherwise
+ * (`Options`): what is under test is what the queue and the door add to the gate, not the gate.
  *
- * What GitHub keeps is the repository's, so a second worker over it is this one restarted: the clock, which each pass
- * of the watch moves on an hour and `wait` by as long as a test says, the label events, the times a pull request closed
- * and merged (each of which a test may set), and, with `queue`, the merge queue.
- *
- * A test may set `lag`: the head GitHub's list of open pull requests names for a branch (a list that has not caught up
- * with a push). `lagging.all`: the gate's verdict, the mergeability and the queue's read name that lagging head too.
- * `realEnqueue`: the enqueue is the worker's own action (`LiveActions.enqueuePullRequest`), and GitHub's mutation takes
- * it only at the head the branch is at. `race.afterWrite`: called after each write the worker sends, as another client
- * racing it would act.
- *
- * With `pulls`, the queue says what it decides of each head there and the watch reads it, as in service.ts; `level`,
- * `rule`, `reviews` and `removed` are then what the queue reads of the level, the gate, Martin's reviews and, in place
- * of the repository's own, the merge queue's record of a removal.
+ * What GitHub keeps is the repository's, so a second worker over it is this one restarted: its clock, which each pass
+ * of the watch moves on an hour, its label events, when each pull request closed and merged, and its merge queue.
  */
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -50,6 +39,7 @@ export const REQUIRED = ['lint, types, tests', 'image builds', 'platform', 'revi
 export { MARTIN };
 
 export interface Options {
+  /** The enqueue is the worker's own action, and GitHub's mutation takes it only at the head the branch is at. */
   realEnqueue?: boolean;
   /**
    * Each enqueue goes into the repository's merge queue, as `realEnqueue`'s always does, so the pull request reads as
@@ -88,10 +78,14 @@ export async function worker(
   closing: (() => void)[] = [],
   options: Options = {},
 ) {
-  /** The head GitHub's list names for a branch, when it lags the branch. */
+  /** The head GitHub's list of open pull requests names for a branch, where it has not caught up with a push. */
   const lag = new Map<string, string>();
+  /**
+   * With `all`, that lagging head is also what a read of the pull request, the gate's verdict, the mergeability and the
+   * queue's read name.
+   */
   const lagging = { all: false };
-  /** Called after each write the worker sent GitHub. */
+  /** Called after each write the worker sends GitHub, as another client racing it would act. */
   const race: { afterWrite?: (sent: Sent) => void } = {};
   /** How often each pull request's events were read. */
   const eventReads = new Map<number, number>();
@@ -201,7 +195,7 @@ export async function worker(
           mergeable: p.mergeable && !repo.conflicts(p.number),
           user: { login: p.user, id: p.user === APP_LOGIN ? APP_USER : 1 },
           labels: p.labels.map((name) => ({ name })),
-          // With `lagAll`, this read lags too: only GitHub's own mutation then knows where the branch is.
+          // With `lagging.all`, this read lags too: only GitHub's own mutation then knows where the branch is.
           head: {
             ref: p.head,
             sha: (lagging.all ? lag.get(p.head) : undefined) ?? headOf(p.head),
@@ -397,7 +391,6 @@ export async function worker(
   };
 }
 
-/** A pull request's `pin` label events: the App's label, then Martin's taking it off. */
 /** Martin's hold: the App's label, and his taking it off, at a time GitHub gives when a test says. */
 export const heldByMartin = (at?: string): LabelEvents => [
   { event: 'labeled', actor: { id: APP_USER }, label: { name: 'pin' } },

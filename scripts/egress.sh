@@ -1,99 +1,12 @@
 #!/usr/bin/env bash
 # Proves the network policies in deploy/, and that no service account of ours may read the scoreboard's Secrets:
-# `make egress`.
-#
-# Only the gateway (TypeSafe, Anthropic) and the GitHub worker (GitHub and GHCR) may reach the internet, over TLS, and
-# only triage and runners' agent pods may reach the gateway. This starts a pod labelled like a worker, which is what a
-# compromised one would be, and shows that it cannot reach TypeSafe, GitHub, the gateway, the GitHub worker, the app or
-# a public address, while the gateway can reach TypeSafe and the GitHub worker can reach GitHub.
-#
-# Then the line, which reaches the Kubernetes API and the probes' verification, and not another address on the API's
-# port, the node's other ports, the probes' page reader or the app.
-#
-# Then the readers of telemetry (triage, the intake, the log watcher and the line), which query Prometheus, Loki and
-# Tempo through the read-only proxy in `telemetry` and cannot write through it: not metrics, not logs, not a reload of
-# Prometheus or a flush of Tempo. They cannot reach the backends themselves, Tempo's intake, Grafana, or a stranger in
-# `telemetry` listening on the backends' ports. And Prometheus, asked directly, will not reload: its lifecycle
-# endpoints are off.
-#
-# Then the runners (ADR 0008): a pod made like an agent pod (its labels, no DNS, the line's two addresses in its hosts)
-# reaches the gateway and the line's handback and nothing else: not GitHub, the Kubernetes API, the cloud metadata
-# address, Postgres, the console, the admin service or the host, nor a name. A pod labelled like a prepare pod reaches GitHub and the npm
-# registry, and none of the cluster.
-#
-# Then the release (milestone 6): the traffic generator reaches the app only through Traefik, its front door; a pod
-# made like the canary's analysis Job reaches the app's stable and canary Services and nothing else; a pod labelled
-# like the Argo Rollouts controller reaches the Kubernetes API and Prometheus and not the internet; and in Kyverno's
-# namespace, a pod labelled like the admission controller reaches GHCR and Sigstore's trust root, while one without
-# that label reaches neither.
-#
-# Then the app's own pods, whose code agents write: a pod labelled like them reaches DNS, the collector and flagd's sync
-# port, and not flagd's other ports (its management port among them, where the kubelet's probes find it ready),
-# Prometheus, Loki, Tempo, Postgres, the gateway, the Kubernetes API or the internet. The app is reached through
-# Traefik and by the probes, the crawler, the admin service and the analysis, and not by another pod beside it, which
-# neither of `website`'s policies selects and so reaches nothing at all, not even DNS; nor does a worker reach flagd.
-# flagd's own fence is seen from outside alone: `flagd-images` admits flagd's image and nothing else, so no pod labelled
-# like it can be started there.
-#
-# Then the pod log collector, which reads every pod's log from the node's files: a pod labelled like it reaches Loki's
-# intake, and nothing else: not Prometheus, Tempo, the collector in `telemetry`, Postgres, the app, the Kubernetes API
-# or the internet.
-#
-# Then the platform's metrics, which Prometheus's server scrapes across the fences: a pod labelled like it reaches
-# Kyverno's two controllers on 8000, Argo Rollouts' controller on 8090, the Postgres exporter on 9187 and the pod log
-# collector on 8888, and the stranger in `telemetry`, labelled otherwise, reaches none of them. And a pod labelled like
-# the exporter reaches Postgres, and nothing else: not the collector, the gateway, the app, the Kubernetes API or the
-# internet.
-#
-# Then Alertmanager (milestone 7), which sends Martin's pages: a pod labelled like it reaches the intake and the
-# internet on 443, for Pushover, and nothing else: not Prometheus, Postgres, the gateway, the admin service, the
-# Kubernetes API, the host, the metadata address or the internet on another port. Only Prometheus's server and Grafana
-# reach it, as anything that did could silence a page: Prometheus's server does, and the stranger in `telemetry`, whose
-# own egress is open, does not, so only Alertmanager's fence stops it. A worker cannot either, though its own fence
-# would stop it first.
-#
-# Then the admin service (milestone 7), which believes forwarded headers from the pod network because only Traefik may
-# reach it: a worker, an agent pod and the scoreboard cannot, nor the stranger in `telemetry`, whose own egress is
-# open, so only the admin service's fence stops it; and it reaches Postgres, the collector and the Kubernetes API, for
-# Martin's controls of the canary, and the app's pods on 8080, each at its own address, to ask which flags it holds, and
-# not the gateway, the node's ingress or the internet. The stranger in `telemetry` does not reach the app's pods, so
-# only the app's fence, which lets the admin service in, stops it.
-#
-# Then the scoreboard, which holds the answer key (milestone 6): it reaches Postgres, and nothing else: not the
-# collector, the gateway, the GitHub worker, the console, the probes, Prometheus, Loki, the app, the Kubernetes API, the
-# host, the metadata address or the internet. Nothing can reach it, as it serves nothing; its fence's ingress is
-# checked in scoreboard-fences.test.ts. And no service account of ours, or of a chart but Argo Rollouts' controller,
-# may read its Secrets or reach them through a pod: each is asked of the API server (`kubectl auth can-i --as`).
-#
-# A worker's own checks run from a probe pod made from its live Deployment, never inside the worker, whose memory a
-# second Node beside its own could run out: the pod keeps what decides what it may reach (namespace, labels, DNS,
-# hosts, image, security contexts), and only idles in place of the worker's code, which makes no call here. So the
-# checks prove the worker's fences, and not that the worker's own code keeps to them.
-#
-# Every pod this starts runs an image the cluster already runs, pinned by digest, so nothing else is pulled and
-# admission control lets it in: the probe pods their worker's own, the pod labelled like a worker the factory image the
-# gateway runs, as does the pod labelled like the Postgres exporter, the runners' pods and the ones in Kyverno's, Argo
-# Rollouts', the pod log collector's and telemetry's namespaces the runner image the line pins (Node is on its PATH),
-# and the analysis Job's and the app's the `factory-browser` image the analysis pins. Each tries an address with Node's
-# `fetch`, or, to name the app's host to Traefik, with `http.get`.
-#
-# A check that must be blocked passes only when the connection is refused, reset, unreachable or never answered, as a
-# policy blocks it: any other failure, such as a name that does not resolve, proves nothing about the fence.
-#
-# A check whose `kubectl exec` fails is a FAIL naming the exit status, and the rest go on. The workers, the proxy and
-# the metrics' targets are rolled out before anything starts, so a run during a rollout waits for it; one Argo CD has
-# yet to sync is not waited for.
-#
-# The controls matter: if the gateway could not reach TypeSafe either, the pod's failure would prove only that the
-# network was down.
+# `make egress` (docs/COMPONENTS/NETWORK-POLICIES.md#make-egress). It starts pods labelled like the fenced parts and
+# tries addresses from them, a group of checks at a time; a check that fails does not stop the rest.
 #
 #     scripts/egress.sh [record.json]
 #
-# Given a file, it also writes there a record of every check, for `make guardrails` to read: the hash of the fences
-# and Roles it was taken against (scripts/policy-hash.ts, which stops it first unless the cluster runs them as deploy/
-# renders them here), when, whether all held, and each check's group, what was tried, from where, what it wanted and
-# what it got. The checks of the readers of telemetry, which show a reader can query and cannot write, are tagged
-# `read-only-telemetry`, for the proof that nothing of ours writes to production but what may.
+# Given a file, it first makes sure the cluster runs the fences and Roles as deploy/ renders them here
+# (scripts/policy-hash.ts), stopping if it does not, and writes there a record of every check, for `make guardrails`.
 set -euo pipefail
 
 context="${KUBE_CONTEXT:-k3d-software-factory}"
@@ -103,6 +16,8 @@ taken=null
 if [ -n "$record" ]; then taken=$(node "$(dirname "$0")/policy-hash.ts" egress); fi
 pod=egress-intruder
 
+# Every pod this starts runs one of these, but a probe pod made from a worker's Deployment, which runs that worker's
+# own: each an image the cluster already runs or pins, so admission control lets it in.
 image=$("${kubectl[@]}" get deployment gateway -o jsonpath='{.spec.template.spec.containers[0].image}')
 runner_image=$("${kubectl[@]}" get deployment line -o jsonpath='{.spec.template.spec.initContainers[0].image}')
 browser_image=$(kubectl --context "$context" get clusteranalysistemplate website-step \
@@ -121,7 +36,7 @@ scraped=(kyverno/kyverno-admission-controller kyverno/kyverno-reports-controller
 # The workers, the read-only proxy the readers query, and what Prometheus scrapes, rolled out first: each probe pod is
 # then made from the template its worker runs, and not one about to replace it, and every Service or pod a check
 # reaches is there, as a worker replaced (by recreating it) has none for a moment. kubectl says why one that has not
-# rolled out has not.
+# rolled out has not. A change Argo CD has yet to sync is not waited for.
 for deployment in "${workers[@]}" telemetry/query "${scraped[@]}"; do
   if ! kubectl --context "$context" -n "${deployment%%/*}" rollout status "deployment/${deployment#*/}" \
     --timeout=3m >/dev/null; then
@@ -167,6 +82,8 @@ checks=$(mktemp)
 # not checked: the Kubernetes API's is the cluster's own, and reaching it at all is what counts. Given a host as well,
 # it names that host over plain HTTP, as a visitor's browser does to Traefik; `fetch` will not send a Host header. A
 # tcp:// address is only connected to, for a server that does not speak HTTP, such as Postgres.
+# Only a connection refused, reset, unreachable or never answered is "blocked", as a policy blocks it: any other
+# failure, such as a name that does not resolve, proves nothing about the fence.
 try='process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 const blocks = ["ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT", "TimeoutError"];
 const names = ["ENOTFOUND", "EAI_AGAIN"];
@@ -314,7 +231,8 @@ start_pod argo-rollouts egress-rollouts "$runner_image" node "app.kubernetes.io/
 start_pod pod-logs egress-pod-logs "$runner_image" node "app.kubernetes.io/name: opentelemetry-collector"
 start_pod kyverno egress-admission "$runner_image" node "app.kubernetes.io/component: admission-controller"
 start_pod kyverno egress-kyverno "$runner_image" node "app.kubernetes.io/component: reports-controller"
-# A pod in `telemetry` that is none of its backends, answering on their query ports, as anything new there might.
+# A pod in `telemetry` that is none of its backends, answering on their query ports, as anything new there might. No
+# policy selects it, so its own egress is open: an address it cannot reach is one the other end's fence closes.
 start_pod telemetry egress-stranger "$runner_image" node "app.kubernetes.io/name: egress-stranger" "" \
   'for (const port of [9090, 3100, 3200]) require("node:http").createServer((q, r) => r.end("stranger")).listen(port)'
 # Prometheus's server by the two labels the fences of what it scrapes select on, and not its instance's: the
@@ -401,6 +319,8 @@ expect() {
 }
 
 group "A pod labelled like a worker (${pod}), the gateway and the GitHub worker"
+# The control: if the gateway could not reach TypeSafe either, that the worker cannot would prove only that the network
+# was down.
 expect "the gateway reaches TypeSafe" egress-gateway https://api.typesafe.ai reached
 expect "the worker cannot reach TypeSafe" "$pod" https://api.typesafe.ai blocked
 expect "the worker cannot reach GitHub" "$pod" https://api.github.com blocked
@@ -466,6 +386,8 @@ reads_telemetry() {
   done
 }
 
+# Tagged for `make guardrails`' proof that nothing of ours writes to production but what may: of this script's checks,
+# it reads these alone.
 group "The readers of telemetry, through the read-only proxy, and Prometheus itself" read-only-telemetry
 # The control: the stranger answers on each port, so a reader's "blocked" there is the policy's doing.
 for port in 9090 3100 3200; do
@@ -473,6 +395,7 @@ for port in 9090 3100 3200; do
 done
 expect "the stranger in telemetry cannot reach Prometheus" telemetry:egress-stranger \
   http://prometheus-server.telemetry/-/healthy blocked
+# Its lifecycle endpoints are off (deploy/base/telemetry/values/prometheus.yaml).
 expect "Prometheus, asked directly, will not reload" argo-rollouts:egress-rollouts \
   "POST http://prometheus-server.telemetry/-/reload" "reached, HTTP 403"
 # An empty write: Prometheus refuses it as malformed, so nothing is written, and that it answers shows the way is open.
@@ -631,6 +554,7 @@ expect "Prometheus's server reaches Alertmanager" telemetry:egress-prometheus "$
 expect "the stranger in telemetry cannot reach Alertmanager" telemetry:egress-stranger "$alertmanager" blocked
 expect "the worker cannot reach Alertmanager" "$pod" "$alertmanager" blocked
 
+# It believes forwarded headers from the pod network, because only Traefik may reach it.
 group "The admin service"
 expect "the admin service reaches Postgres" egress-admin tcp://postgres:5432 reached
 expect "the admin service reaches the collector" egress-admin http://otel-collector.telemetry:4318 reached

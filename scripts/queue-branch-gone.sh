@@ -1,42 +1,14 @@
 #!/usr/bin/env bash
 # Whether the merge queue still holds the entry a run was started for, so that a run on an entry the queue has let go
-# stops instead of working on for nothing. Actions has no event for a queue branch going, and each queue branch's runs
-# have a concurrency group of their own, so nothing else cancels them. It asks anonymously (the repository is public):
-# no token, and no credential helper, reaches git or the API.
+# stops instead of working on for nothing (docs/COMPONENTS/CI-PIPELINE.md#the-jobs).
 #
-#   queue-branch-gone.sh        asks once, and prints one word:
-#     there         the queue's branch is there, at QUEUE_SHA.
-#     merged        it is gone, because the entry merged: QUEUE_SHA is on BASE_REF.
-#     rebuilt       the queue made the entry's group again: its branch holds another commit now, or another queue branch
-#                   holds the same pull request. The new group's runs stand for the entry, so this one's count for
-#                   nothing. Exits 3.
-#     gone          it is gone, QUEUE_SHA is not on BASE_REF, and the pull request's own record says the queue let it
-#                   go: the last of its merge-queue events is a removal. Exits 3.
-#     held          it is gone and QUEUE_SHA is not on BASE_REF, but the pull request's record says it is still in the
-#                   queue. A branch is no proof by itself: GitHub's git has answered without the branch of an entry the
-#                   queue held, and that read stopped runs whose entries then waited out their timeout.
-#     unreachable   git or the API did not answer, or not as expected (BASE_REF missing, a fetch that failed).
-#   queue-branch-gone.sh watch  run as a step of a job. Outside the merge queue it says so and does nothing. In it, it
-#                 leaves a watcher behind that asks once a minute for the rest of the job: it ends on merged, waits on
-#                 there, held and unreachable, and on gone or rebuilt asks once more CONFIRM seconds later and, still
-#                 gone or rebuilt, stops the job's running step: one ::notice:: line in that step's log says why, then
-#                 the step and every process under it get SIGTERM, and SIGKILL KILL_AFTER seconds later whatever of
-#                 them is still there. The moment none is, it ends, and sends nothing more: the runner has gone on to
-#                 the next step, which is not the watcher's to touch. The step fails, so the job and the run end
-#                 failed, never passed, and the steps after it are skipped but those that run always. The first held
-#                 answer puts one ::warning:: line in the running step's log, and stops nothing.
+#   queue-branch-gone.sh        asks once, and prints one word (`ask`); on `gone` or `rebuilt` it exits 3
+#   queue-branch-gone.sh watch  run as a step of a job: leaves a watcher behind that asks for the rest of it (`loop`)
 #
-# The job's steps are the children of the runner's Runner.Worker, an ancestor of the step that runs `watch`; in a job
-# that runs in a container, which hides the runner, they are the processes `docker exec` started there, whose parent is
-# outside it (0). A watcher that finds neither does not start, rather than guess.
-#
-# QUEUE_BRANCH (github.event.merge_group.head_ref), QUEUE_SHA (its head_sha) and BASE_REF (its base_ref) say what to
-# ask about; REMOTE the repository (by default this run's, from GITHUB_SERVER_URL and GITHUB_REPOSITORY), and API its
-# REST API (by default from GITHUB_API_URL and GITHUB_REPOSITORY). INTERVAL (default 60), CONFIRM (default 10) and
-# KILL_AFTER (default 10) are in seconds. The watcher's log is WATCH_LOG (default $RUNNER_TEMP/queue-watch.log): its
-# first line names its process, then a line for each answer, the refs it read for each that is not there, and on a
-# stop each process it signalled and how it ended. On gone or rebuilt it also leaves $RUNNER_TEMP/queue-gone, for a
-# step that runs always to tell it stopped for that.
+# QUEUE_BRANCH (github.event.merge_group.head_ref), QUEUE_SHA (its head_sha) and BASE_REF (its base_ref) say what to ask
+# about; REMOTE is the repository and API its REST API, this run's by default. INTERVAL, CONFIRM and KILL_AFTER are in
+# seconds. The watcher's log is WATCH_LOG. When it stops the job it also leaves $RUNNER_TEMP/queue-gone, for a step that
+# runs always to tell it stopped for that.
 set -uo pipefail
 
 INTERVAL=${INTERVAL:-60}
@@ -91,7 +63,16 @@ queue_record() {
   esac
 }
 
-# One word, as above, on its output; for each that is not there, what it read, on its error output (the watcher's log).
+# Prints one word, and, once it has found the queue's branch not at QUEUE_SHA, the refs it read on its error output (the
+# watcher's log):
+#
+#   there         the queue's branch is there, at QUEUE_SHA
+#   merged        it is gone, and QUEUE_SHA is on BASE_REF: the entry merged
+#   rebuilt       the queue made the entry's group again, whose runs stand for it, so this one's count for nothing
+#   gone          it is gone, QUEUE_SHA is not on BASE_REF, and the pull request's own record says the queue removed it
+#   held          as `gone`, but the record says it is still queued. A branch is no proof by itself: GitHub's git has
+#                 answered without the branch of an entry the queue held
+#   unreachable   git or the API did not answer, or not as expected
 ask() {
   local refs at dir found commits
   if ! refs=$(quiet_git ls-remote "$REMOTE" "$BASE_REF" "${QUEUE_BRANCH%-*}-*" 2>/dev/null); then
@@ -196,6 +177,9 @@ show() {
   [ -z "$1" ] || ps -o pid= -o ppid= -o args= -p "$(tr -s " \n" "," <<<"$1" | sed "s/,$//")" 2>/dev/null | sed 's/^/  /'
 }
 
+# Puts the line in the running step's log, then ends every process of the job's steps: SIGTERM, then, KILL_AFTER seconds
+# later, SIGKILL to whatever is left. The running step fails, so the job and the run end failed, never passed, and the
+# steps after it are skipped but those that run always.
 stop_steps() {
   local root=$1 line=$2 pids still i
   pids=$(under "$root")
@@ -241,6 +225,9 @@ left() {
     }'
 }
 
+# The watcher: asks every INTERVAL seconds until the job ends. It ends on `merged`, goes on at `there`, `held` (the
+# first puts a warning in the running step's log) and `unreachable`, and at `gone` or `rebuilt` asks once more CONFIRM
+# seconds later and, at either again, stops the job.
 loop() {
   local root=$1 state warned='' branch=${QUEUE_BRANCH#refs/heads/} base=${BASE_REF#refs/heads/} pr
   pr=${QUEUE_BRANCH##*/pr-}

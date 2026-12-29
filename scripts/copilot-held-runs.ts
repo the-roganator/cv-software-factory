@@ -1,30 +1,13 @@
 /**
- * Deletes the runs of the review gate's two workflows that GitHub held for Copilot, which leave a red cross behind.
+ * Deletes the runs of the review gate's two workflows that GitHub held for Copilot, which leave a red cross behind
+ * (docs/COMPONENTS/REPOSITORIES-AND-RULESETS.md#the-workflows; ADR 0014 says why GitHub holds them).
  *
  *     node scripts/copilot-held-runs.ts             # in copilot-held-runs.yml, every half hour on main
  *     node scripts/copilot-held-runs.ts --dry-run   # says what it would delete, and deletes nothing
  *
- * GitHub treats Copilot as an outside contributor, so a review of Copilot's that leaves comments starts a run of
- * `pull request` (pull-request.yml) that is held for a maintainer's approval before any job starts, and fails
- * when its pull request closes. That failure starts `review` (review.yml) on main's head commit, as Copilot, held too.
- * Only Martin's reviews count, so neither has anything to judge, and a re-run is no fix: it keeps Copilot as the actor,
- * so the `review` run it starts is held in turn. Deleting a held run removes it and its check suite, and runs nothing.
- *
- * A run is deleted only when all of these hold, read from the run's id, workflow file, actors, status and conclusion,
- * and its count of jobs; nothing else of the run is read, its branch and title least of all:
- *
- * - it is a run of pull-request.yml or review.yml, by its workflow file;
- * - Copilot, by its account's id, login and type, both started it and triggered this attempt of it, so a run Martin
- *   re-ran is his to keep;
- * - it is completed, and was held (`action_required`) or failed (`failure`);
- * - it has no job, in any attempt: GitHub held it before it ran anything.
- *
- * So a held run of anyone else's, a fork's above all, waits for Martin's approval as before, and a run that did
- * something is kept, whatever became of it.
- *
- *     GH_TOKEN             the workflow's token, which may write Actions: list runs and their jobs, and delete runs
- *     GITHUB_REPOSITORY    as Actions sets it
- *     GITHUB_API_URL       as Actions sets it, or GitHub's
+ * A held run of anyone else's, a fork's above all, waits for Martin's approval as before, and a run that did something
+ * is kept, whatever became of it (`toDelete`). GH_TOKEN is the workflow's token, which may write Actions: list runs and
+ * their jobs, and delete runs. GITHUB_REPOSITORY and GITHUB_API_URL are as Actions sets them.
  */
 
 /** Copilot's code review, by its bot account's id, which never changes; its login and type are checked too. */
@@ -65,7 +48,8 @@ const isCopilot = (account: Account | null) =>
 
 /**
  * Whether a run is one GitHub held for Copilot in the review gate's workflows, by everything but its jobs: those it
- * passes are then asked for their jobs, and deleted only with none.
+ * passes are then asked for their jobs, and deleted only with none. Copilot must have both started the run and
+ * triggered this attempt of it, so a run Martin re-ran is his to keep.
  */
 export function heldForCopilot(run: Run): boolean {
   return (
@@ -89,7 +73,9 @@ export interface GitHub {
   runs(file: string, conclusion: string, page: number): Promise<Run[]>;
   /** How many jobs a run has had, in every attempt. */
   jobs(id: number): Promise<number>;
-  /** Deletes a run: true once it is gone, false if it was gone already. */
+  /**
+   * Deletes a run, and its check suite with it, which runs nothing: true once it is gone, false if it was gone already.
+   */
   remove(id: number): Promise<boolean>;
 }
 

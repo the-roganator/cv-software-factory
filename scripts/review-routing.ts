@@ -1,23 +1,11 @@
 /**
- * Approval routing (spec 4.3, ADR 0014): what the review gate decides a pull request's verdict by, from facts it read
- * through GitHub's API (`review-gate.ts` reads them). Pure functions, so each rule and each exception has a test.
+ * Approval routing (ADR 0014): what the review gate decides a pull request's verdict by, from facts `review-gate.ts`
+ * gathers, a move's answer among them (`Facts`). No rule reads anything itself: the checks that must are handed in
+ * (`PinChecks`, `WorkflowPinChecks`). So each rule and each exception has a test.
  *
- * The risk tags come from the diff alone, never from labels:
- *
- * - `dependency-change`: a lockfile or package manifest, anywhere;
- * - `security-headers`: the app's header settings, `src/headers.ts`, or a line added or removed anywhere in the app's
- *   code that names a security header, so a header set outside that file is caught too;
- * - `test-loosening`: each test that test integrity excused as one the pull request's spec contradicts, read from its
- *   check run's annotations, which name the test and its file;
- * - `code-owned`: a path CODEOWNERS on `main` gives Martin;
- * - `release`: release-please's branch, or a change to its files alone;
- * - `improvement`: the app's typed list of flag names changed, or a line of the app's code, added or removed, that
- *   names a flag or asks one, so new behaviour behind a flag already on the list is caught too.
- *
- * The rule, the first that holds: `martin-opened`, `martin-approved-head`, `exact-pin` (the App's, of images signed on
- * main, `exactPin`; or Dependabot's, of the commit the factory's workflows are called at, `workflowPin`), `move` or
- * `major` (the App's, exactly the moves of the scan's run its description names, made by the gate and compared with
- * the pull request, scripts/move.ts), in the app's repository `low-risk` and `lights-out`, or `held` (`route`).
+ * `tagsOf` gives a pull request its risk tags, from its diff, its branch's name, CODEOWNERS on `main` and what test
+ * integrity excused, never from its labels. `route` gives the rule that decides it, the first that holds. Both tables,
+ * and what holds a pull request whatever its tags, are in docs/COMPONENTS/APPROVAL-ROUTING.md#the-gate.
  */
 
 import { APP_REPOSITORY, FACTORY_REPOSITORY, repositoryOfImage } from '../apps/factory/src/repositories.ts';
@@ -905,22 +893,14 @@ const MARTINS =
   "what its caller gives it may have to change with it, so this bump is Martin's, who moves the pin and the caller together";
 
 /**
- * Why a bump of the factory's workflows from one commit to another is not an exact pin by what one of them declares
- * to its callers, or undefined when it declares the same at both: its `on: workflow_call:` declaration (its inputs,
- * secrets and outputs) read at each commit and compared as what it says, not as it is written, so a comment, a
- * description or the order of its keys is no difference. `was` and `now` are the workflow's file at each commit, or
- * undefined where it is not there. A workflow that is gone at the new commit, or declares no `workflow_call` there,
- * differs; where the declaration's lines differ and the gate does not read one of them (`mapOf`), it differs too, as
- * nothing says it does not; and one written with an anchor, an alias or a merge key differs whatever its lines, as
- * what it declares is written outside them.
+ * Why a bump of the factory's workflows is not an exact pin by what one of them declares to its callers
+ * (`declarationOf`), or undefined when it declares the same at both commits. `was` and `now` are the workflow's file at
+ * each, or undefined where it is not there. A caller gives a workflow its inputs and secrets and reads its outputs, and
+ * a bump moves the commit alone: one that needs the caller changed breaks only once it merges, and what breaks may be
+ * the gate that would judge its repair.
  *
- * A caller gives a workflow its inputs and secrets and reads its outputs, and a bump moves the commit alone: one that
- * needs the caller changed breaks only once it merges, and what breaks may be the gate that would judge its repair.
- *
- * The limit of this check: it reads what a workflow declares, not what it needs. A workflow that comes to need
- * something of its caller it does not declare is passed: a trigger the caller must run it on (`review.yml` is run on
- * `workflow_run`, which is the caller's to list), a permission the caller's job must grant, a variable or an
- * environment of the caller's repository, a required check's name its ruleset must hold.
+ * The limit of this check: it reads what a workflow declares, not what it needs of its caller and does not declare
+ * (docs/COMPONENTS/APPROVAL-ROUTING.md#an-exact-pin-of-the-factorys-workflows).
  */
 export function declaresOtherwise(
   workflow: string,
@@ -943,6 +923,8 @@ export function declaresOtherwise(
     return martins(
       `declares its workflow_call at ${short(elsewhere.at)} with an anchor, an alias or a merge key, so what it declares is outside the lines the gate compares`,
     );
+  // Compared as written first, then as what they say: a comment, a description or the order of its keys is no
+  // difference. Lines that differ and that the gate does not read (`mapOf`) count as one, as nothing says they are not.
   if (before.lines === after.lines) return undefined;
   const unread = 'unread' in before ? before.unread : 'unread' in after ? after.unread : undefined;
   if ('unread' in before || 'unread' in after)
@@ -983,27 +965,10 @@ export interface WorkflowPinChecks {
 }
 
 /**
- * Whether a pull request is an exact pin of the factory's workflows: Dependabot's bump of the commit a repository
- * calls them at, and nothing else. Undefined for a change that touches no such call, which is not this rule's to
- * judge; for one that does, its pin, or why it is not an exact one, the first of these that fails:
- *
- * - it is in the app's repository, which calls the factory's workflows by commit: not the factory's own, which calls
- *   none, and no other;
- * - GitHub's Dependabot opened it, from a branch of the repository itself, into `main`;
- * - GitHub lists every file it changes, each a workflow under `.github/workflows/`, modified, whose every changed line
- *   is one call of the factory's workflows (`uses: <the factory>/.github/workflows/<name>.yml@<commit> # main`) that
- *   reads as the line it replaces but for the commit (`callMoves`);
- * - every call it moves goes from one commit to one commit, and no call at its head is left at another (`calls`), nor,
- *   in the merge queue's run, any at the commit that merges: a repository calls every workflow of the factory's at one
- *   commit;
- * - the new commit descends from the old (`compare(old, new)` is `ahead`), so the pin moves forward. That alone does
- *   not say whose commit it is: GitHub answers for any commit in the repository's network, a fork's among them;
- * - the new commit is on the factory's `main` (`compare(new, 'main')` is `ahead` or `identical`: `main` descends from
- *   it, or is it). Nothing is signed here for a certificate to say so, as it does for an image, so it is asked. `main`
- *   takes only what Martin merged or the factory merged within what he set, and is never rewritten;
- * - each workflow called at its head declares the same to its callers at the new commit as at the old
- *   (`declaresOtherwise`, which says what that reading does not catch): a bump that may need its caller changed is
- *   Martin's, as no bump of a commit alone can carry that change.
+ * Whether a pull request is an exact pin of the factory's workflows: Dependabot's bump of the commit the app's
+ * repository calls them at, and nothing else. Undefined for a change with no line GitHub shows that touches such a
+ * call, which is not this rule's to judge; for one that does, its pin, or why it is not an exact one, by the first
+ * condition that fails (docs/COMPONENTS/APPROVAL-ROUTING.md#an-exact-pin-of-the-factorys-workflows).
  *
  * A check that could not be made (GitHub not answering) throws, as `checks` do: that is no judgement of the pin.
  */
@@ -1054,7 +1019,8 @@ export async function workflowPin(
       };
     called.add(call[2] ?? '');
   }
-  // Read at once with the comparisons, so they add no time to a try; each reason is given in the order above.
+  // Read at once with the comparisons, so they add no time to a try; each reason is given in the order they are asked
+  // here.
   const [forward, onMain, declared] = await Promise.all([
     checks.compare(from, to),
     checks.compare(to, 'main'),
@@ -1074,6 +1040,8 @@ export async function workflowPin(
             ? `${short(to)} is the commit it replaces`
             : `${short(to)} does not descend from ${short(from)}, the commit it replaces`,
     };
+  // Descending from the old commit does not say whose the new one is: GitHub answers for any commit in the repository's
+  // network, a fork's among them. Nothing is signed here for a certificate to say so, so `main` is asked.
   if (onMain !== 'ahead' && onMain !== 'identical') return { reason: `${short(to)} is not on the factory's main` };
   for (const { workflow, was, now } of declared) {
     const reason = declaresOtherwise(workflow, { from, to }, was, now);

@@ -4,19 +4,15 @@ import { dirname, matchesGlob, posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * A pull request that changes only files under deploy/ skips the browser tests (check.yml's `manifests` kind), since
- * nothing they run reads from there. This keeps that true, for code added later too.
+ * A change that is `manifests` to scripts/check-kind.sh skips the browser tests, since nothing they run reads from
+ * deploy/. This keeps that true, for code added later too.
  *
- * What they run is found from where check.yml's browser jobs start: the console's build (Vite's config and the page it
- * builds), its Playwright tests (the config, the spec files and the server it starts) and the vitest `browser`
- * project's files. From there every file they import, a page's scripts and a stylesheet's imports, is followed through
- * the workspace's packages, so a new file, helper or package is covered the day it is used; third-party packages are
- * not followed. A file reads from deploy/ if its code, outside comments, names a path there, or `deploy` and one of
- * its folders as `join(…, 'deploy', 'base')` would.
+ * What they run is found from where check.yml's browser jobs start (`entries`). From there every file they import, a
+ * page's scripts and a stylesheet's imports, is followed through the workspace's packages, so a new file, helper or
+ * package is covered the day it is used; third-party packages are not followed.
  *
- * But for one file: CI runs the console's browser tests beside the Postgres its StatefulSet pins, and the live test's
- * own Postgres reads the same pin. The `manifests` kind leaves a change to it as `code`, so that is allowed, and
- * nothing else.
+ * One file under deploy/ may be read: the StatefulSet that pins the Postgres the browser tests run beside. A change to
+ * it is `code`, not `manifests`.
  */
 const POSTGRES = 'deploy/base/postgres/statefulset.yaml';
 

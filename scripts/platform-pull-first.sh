@@ -1,25 +1,21 @@
 #!/usr/bin/env bash
-# Argo CD's images, pulled into the platform check's node before `make up` installs Argo CD, each pull bounded and
-# tried again. The hosted runner's one hang seen with its figures waited on the Argo CD install's hook pod, whose image
-# never started to download (containerd had nothing in flight for half an hour), until the step's own limit; its cause
-# is not known. Pulled here, each try is ended at LIMIT seconds by a timeout inside the node, which cancels the CRI
-# pull itself, and tried again, up to TRIES; the pod then finds its image on the node and pulls nothing. The whole of it,
-# the chart's read included, ends within DEADLINE seconds, which platform.yml's step gives room beyond (a test holds the
-# sum), so it is this script, not the step's limit, that says which image did not pull.
+# Pulls Argo CD's images into the platform check's node before `make up` installs Argo CD, each pull bounded and tried
+# again, since one on a hosted runner can hang (docs/COMPONENTS/CI-PIPELINE.md#the-platform-check).
 #
 #   platform-pull-first.sh
 #
-# Each image's tries, and how long each took, are said in the log. It fails, naming the image, when one never pulled.
-# When Argo CD's images cannot be read (the chart's repository does not answer), it says so and pulls nothing first:
-# `make up` then pulls them as it always has.
+# It fails, naming the image, when one never pulled. When the images cannot be read (the chart's repository does not
+# answer), it says so and pulls nothing: `make up` then pulls them.
 #
 # CLUSTER_NODE is the node's container, TRIES and LIMIT the tries and each one's seconds, DEADLINE the seconds for the
-# whole, IMAGES the images (one a line) in place of the chart's, for the tests.
+# whole, the chart's read included, and IMAGES the images (one a line) in place of the chart's, for the tests.
 set -uo pipefail
 
 node=${CLUSTER_NODE:-k3d-software-factory-server-0}
 tries=${TRIES:-3}
 limit=${LIMIT:-45}
+# Less than platform.yml's step is given (a test holds the sum), so it is this script, not the step's limit, that says
+# which image did not pull.
 deadline=${DEADLINE:-420}
 # A try ends inside the node at its limit; outside, `docker exec` is given MARGIN seconds more, then KILL more to go.
 margin=10

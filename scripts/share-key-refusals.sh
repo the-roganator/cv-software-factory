@@ -1,32 +1,14 @@
 #!/usr/bin/env bash
-# Asks the cluster, as `make share-key`'s user and as others, to make, change and delete the ConfigMap `share-key` in
-# `website`, and keeps the answers of the `website-share-key` admission policy
-# (deploy/base/admission/website/share-key.yaml) in deploy/test/share-key-refusals.json, with what the ConfigMap holds,
-# which apps/factory/test/share-fences.test.ts holds to what each case must get. Run it with the policy on the cluster
-# as `main` has it, and after `make share-key`, whenever the policy changes, with the local kubeconfig's own
-# credentials (`system:admin`, which may impersonate the others), and a few seconds after a change: the API server
-# takes a moment to load a policy.
+# Asks the cluster to make, change and delete the ConfigMap `share-key` in `website`, as `make share-key`'s user and as
+# others, and keeps the answers of the `website-share-key` admission policy in deploy/test/share-key-refusals.json, with
+# what the ConfigMap holds (docs/COMPONENTS/ADMISSION-CONTROL.md#share-key). Run it whenever the policy changes, after
+# `make share-key`, against a cluster that runs the policy as this checkout renders it, with the local kubeconfig's own
+# credentials (`system:admin`, which may impersonate the others), and a few seconds after the change reaches it: the API
+# server takes a moment to load a policy.
 #
 # Each request is a server-side dry run: it passes through admission exactly as a real one does, and nothing is made,
 # changed or deleted. A refusal must be the policy's; any other answer that is not a success (no connection, no
 # `share-key`, an impersonation RBAC refuses) stops the script, so the record holds only the policy's own answers.
-# Argo CD's application controller may do anything anywhere, so as it each request reaches admission.
-#
-#   admin-change     make share-key's user changes it, as the target does each time         admitted
-#   admin-delete     make share-key's user deletes it                                       admitted
-#   argocd-create    Argo CD's application controller makes it                              refused
-#   argocd-change    Argo CD's application controller changes it                           refused
-#   argocd-delete    Argo CD's application controller deletes it                            refused
-#   argocd-other     Argo CD's application controller makes another ConfigMap in website   admitted
-#   master-change    another member of system:masters changes it                            refused
-#   master-delete    another member of system:masters deletes it                            refused
-#
-# Then what share-key holds: its keys, and whether its public key is the public half of the generator's Secret, so
-# the record shows `make share-key` wrote it. The private key goes through a pipe and is never printed or kept.
-#
-# The record keeps the hash of the policy it was taken against (scripts/policy-hash.ts), which stops the script first
-# unless the cluster runs it as deploy/ renders it here, and which apps/factory/test/refusal-records.test.ts holds to
-# deploy/, so a change to it fails `make check` until this is run again.
 set -euo pipefail
 
 context="${KUBE_CONTEXT:-k3d-software-factory}"
@@ -36,6 +18,8 @@ out="${REFUSALS_OUT:-$(dirname "$0")/../deploy/test/share-key-refusals.json}"
 policy="ValidatingAdmissionPolicy 'website-share-key'"
 # The policies as the cluster runs them, or nothing asked (scripts/policy-hash.ts).
 taken=$(node "$(dirname "$0")/policy-hash.ts" share-key-refusals)
+# Argo CD's application controller, and another member of `system:masters`: each may do anything anywhere by RBAC, so
+# its requests reach admission.
 argocd=(--as=system:serviceaccount:argocd:argocd-application-controller)
 master=(--as=share-key-refusal --as-group=system:masters)
 
@@ -88,8 +72,9 @@ trap 'rm -f "$answers"' EXIT
   try master-delete delete "${master[@]}"
 } >"$answers"
 
-# What share-key holds, and whether it is the public half of the generator's key (the shell drops the PEM's last
-# newline, which make share-key keeps).
+# What share-key holds, and whether it is the public half of the generator's key, so the record shows `make share-key`
+# wrote it (the shell drops the PEM's last newline, which make share-key keeps). The private key goes through a pipe,
+# and is never printed or kept.
 held=$("${kubectl[@]}" -n website get configmap share-key -o json)
 public=$("${kubectl[@]}" -n factory get secret share-signing-key -o jsonpath='{.data.private-key}' | base64 -d |
   node "$(dirname "$0")/share-key.ts" public)

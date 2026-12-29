@@ -1,25 +1,13 @@
 /**
- * Moves the toolchain (CONTRIBUTING.md#upgrading-the-toolchain): mise itself, every tool within its range in
- * `mise.toml`, and each tool held to a server to that server's minor release, then checks it and says what moved.
+ * Moves the toolchain by hand: mise itself, each tool held to a server to that server's minor release, and every tool
+ * within its range in `mise.toml`, then checks it and says what moved. The steps, numbered here as there, are
+ * CONTRIBUTING.md#upgrading-the-toolchain.
  *
  *     node scripts/upgrade-toolchain.ts [--dry-run]
  *
- * From a clean worktree of `main`, with mise installed by its own installer (Homebrew's mise refuses `self-update`):
- *
- * 1. mise: the newest release as old as `minimum_release_age`. Its Linux downloads' checksums are read from the
- *    release's `SHASUMS256.txt` and each is checked, with cosign, against the release's packslip: a statement of every
- *    download's digest, signed by jdx/mise's release workflow on that release's tag. `mise self-update` moves this
- *    machine's mise to it first, so mise.lock is written by the mise CI runs; then every workflow's `jdx/mise-action`
- *    `version`, the dev container's version and checksums, and `mise.toml`'s `min_version`.
- * 2. A tool held to a server (`HELD`) moves to the server's minor release: its request in `mise.toml` and its lock.
- * 3. `mise upgrade`: every tool within its range, once its release is as old as `minimum_release_age`.
- * 4. What mise leaves: a `sha512:` checksum in `mise.lock` becomes the download's SHA-256, once its SHA-512 is the one
- *    mise wrote; pnpm's `packageManager` in `package.json`, and `pnpm install`, if pnpm moved.
- * 5. `mise install`, `make check`, and `make e2e` if Node or pnpm moved.
- * 6. What moved, one line a tool, for the pull request's description, and what lies beyond each range
- *    (`mise outdated --bump`), which `mise upgrade --bump --interactive` takes, a tool at a time, by hand.
- *
- * `--dry-run` says what would move and writes nothing. Nothing here commits, pushes or opens a pull request.
+ * It runs from a clean worktree of `main`, with mise installed by its own installer (Homebrew's mise refuses
+ * `self-update`). `--dry-run` says what would move and writes nothing. Nothing here commits, pushes or opens a pull
+ * request.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -206,7 +194,10 @@ function run(command: string, args: string[], cwd?: string) {
 
 const read = (file: string) => readFileSync(file, 'utf-8');
 
-/** mise's release to move to and its two Linux checksums, each checked against the signed packslip. */
+/**
+ * The two Linux checksums of the mise release to move to, each checked, with cosign, against the release's packslip: a
+ * statement of every download's digest, signed by jdx/mise's release workflow on that release's tag.
+ */
 function miseRelease(version: string, dir: string): Record<keyof typeof CONTAINER, string> {
   sh('gh', [
     'release',

@@ -1,28 +1,20 @@
 #!/usr/bin/env bash
-# The few figures that say why platform.yml's cluster did not come up, on one line of at most 200 characters, for the
-# step after `Make the cluster` to carry in its name. A hosted runner that dies after the cluster fails takes its log,
-# its annotations and any artifact it had not yet uploaded with it; what reaches GitHub is each step's name, state and
-# times, which the runner sends as each step starts. So the line goes out in a step's name, while the runner is alive.
+# The few figures that say why platform.yml's cluster did not come up, on one line of at most 200 characters, for a
+# later step to carry in its name: GitHub keeps a step's name even when the runner dies with its log
+# (docs/COMPONENTS/CI-PIPELINE.md#the-platform-check).
 #
 #   platform-fault.sh <why> <measure>
 #
-# <why> is what stopped the cluster: `make <status>`, `watch`, or, said by the step after it, `timed out` (the step's own
-# limit) or `cancelled`. <measure> is the job's measure directory: `memory` (Measure's memory in use, MiB, every five
-# seconds), `make.log` (make's output) and `watch.log` (the watch's). The line:
-#
-#   <why> | mem <now>/<peak>M swap <used>M | disk <use> | oom <kills> | net ghcr <code> gh <code> dns <ok|no> |
-#   docker <ok|no> | pod <the first not running: namespace/name status age> | <make's or the watch's last words>
-#
-# The figures first, so the last words are what 200 characters cut short.
-# A code of 000 is a request that got no answer within five seconds. Every command that asks the system, the network,
-# Docker or the cluster is bounded by `timeout -k`: SIGTERM at its limit, then SIGKILL two seconds later, as a command
-# may catch SIGTERM and go on waiting (the docker CLI catches it to cancel its request), and `timeout` without `-k`
-# waits with it. So it takes about a minute at most, however dead the runner's network, Docker or the cluster, short of
-# a process the kernel holds in an uninterruptible wait, which no signal ends. KUBECTL is the kubectl command with its
+# <why> is what stopped the cluster: `node <status>` or `make <status>` (what failed, and how), `watch`, `timed out` (a
+# step's own limit) or `cancelled`. <measure> is the job's measure directory: `memory` (the memory in use, MiB, every
+# five seconds), `make.log` (make's output) and `watch.log` (the watch's). KUBECTL is the kubectl command with its
 # context.
 set -uo pipefail
 
-# <seconds> <command…>: the command, ended at its limit for certain.
+# <seconds> <command…>: the command, ended at its limit for certain. SIGTERM, then SIGKILL two seconds later, as a
+# command may catch SIGTERM and go on waiting (the docker CLI does, to cancel its request), and `timeout` without `-k`
+# waits with it. Every command that asks the system, the network, Docker or the cluster goes through this, so the whole
+# takes about a minute at most, short of a process the kernel holds in an uninterruptible wait, which no signal ends.
 bounded() { local limit=$1; shift; timeout -k 2 "$limit" "$@"; }
 
 why=${1:?why}
@@ -53,6 +45,8 @@ bounded 10 docker info >/dev/null 2>&1 && docker=ok
 pod=$(bounded 8 "${kubectl[@]}" --request-timeout=5s get pods -A --no-headers 2>/dev/null |
   awk 'NF >= 6 && $4 != "Running" && $4 != "Completed" { print $1 "/" $2, $4, $NF; exit }')
 
+# The figures first, so what was said last is what 200 characters cut short: the watch's first line, or make's last. An
+# HTTP code of 000 is a request that got no answer, given five seconds.
 line="$why | mem ${now:-?}/${peak:-?}M swap ${swap:-?}M | disk ${disk:-?} | oom ${oom:-?} | net ghcr ${ghcr:-000} gh ${gh:-000} dns $dns | docker $docker | pod ${pod:-none} | ${said:-nothing said}"
 # One line, no longer than a step's name is worth.
 line=${line//$'\n'/ }

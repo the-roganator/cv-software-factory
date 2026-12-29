@@ -1,22 +1,13 @@
 #!/usr/bin/env bash
 # Asks the cluster to make a second FeatureFlag in `flagd`, to delete `flags` and to change its flags, and keeps the
-# answers of the `flagd-flags` admission policy (deploy/base/admission/flagd/flags.yaml) in
-# deploy/test/flags-refusals.json, which apps/factory/test/flag-fences.test.ts holds to what each case must get. Run it
-# with the policy and `flags` on the cluster, as `main` has them, whenever the policy changes, with credentials that
-# may make, change and delete FeatureFlags there (Martin's own), and a few seconds after a change: the API server takes
-# a moment to load a policy.
+# answers of the `flagd-flags` admission policy in deploy/test/flags-refusals.json
+# (docs/COMPONENTS/ADMISSION-CONTROL.md#checks). Run it whenever the policy changes, against a cluster that runs it as
+# this checkout renders it, with credentials that may make, change and delete FeatureFlags there (Martin's own), and a
+# few seconds after the change reaches it: the API server takes a moment to load a policy.
 #
 # Each request is a server-side dry run: it passes through admission exactly as a real one does, and nothing is made,
-# changed or deleted. A refusal must be the policy's; any other answer that is not a success (no connection, no
-# `flags`, a change the schema refuses) stops the script, so the record holds only the policy's own answers.
-#
-#   second   another FeatureFlag in flagd, which flagd's watch would read too            refused
-#   delete   flags deleted, which would leave flagd serving the last flags it read        refused
-#   change   a flag added to flags, as the console will                                   admitted
-#
-# The record keeps the hash of the policy it was taken against (scripts/policy-hash.ts), which stops the script first
-# unless the cluster runs it as deploy/ renders it here, and which apps/factory/test/refusal-records.test.ts holds to
-# deploy/, so a change to it fails `make check` until this is run again.
+# changed or deleted. A refusal must be the policy's; any other answer that is not a success (no connection, no `flags`,
+# a change the schema refuses) stops the script, so the record holds only the policy's own answers.
 set -euo pipefail
 
 context="${KUBE_CONTEXT:-k3d-software-factory}"

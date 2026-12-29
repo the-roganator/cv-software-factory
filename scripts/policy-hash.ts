@@ -1,41 +1,14 @@
 /**
- * The policies and Roles a refusal record was taken against, as one hash, so that a record outlives no change to them:
- * a policy loosened without its script run again fails `make check`, and a proof taken against the cluster names what
- * it proved.
+ * The policies and Roles a refusal record was taken against, as one hash, so that a policy loosened without its script
+ * run again fails `make check`, and a proof taken against the cluster names what it proved
+ * (docs/COMPONENTS/ADMISSION-CONTROL.md#checks).
  *
  *     node scripts/policy-hash.ts <record>   checks that the cluster runs what deploy/ renders of the record's objects,
  *                                            and prints {"policyHash", "policies", "revision"}, which the record's
  *                                            script keeps beside its answers; fails, saying why, if it does not
  *
- * `policyHash()` is sha256 over a canonical form of the objects: each as deploy/ renders it for the profile the
- * cluster runs (`kustomize build deploy/overlays/local`), its kind, name and namespace and every field but its
- * metadata and status, keys sorted, objects in order of kind, namespace and name; a ClusterRole keeps its labels too,
- * as an `aggregate-to-*` label grants its rules to every holder of the role it names. What the API server and Argo CD
- * add (defaults, uid, resourceVersion, managedFields, Argo CD's tracking annotation, status) is not deploy/'s, and
- * does not count. Nor do the tags and digests of the third-party images a copy of the image policy admits (its
- * `allowed` variable, ADR 0018): kustomize copies them from the workloads' own pins, refusal-records.test.ts holds
- * each to the workload that pins it, admission.test.ts holds that none is an image a record shows refused, and what a
- * record proves, that admission refuses what it should, does not depend on them. So a Postgres, exporter or flagd
- * bump stales no record; the repositories admitted, how many, whether each is by digest, and every rule still count.
- * The tests compute it from the rendered manifests and hold each record to it (refusal-records.test.ts).
- *
- * The script's check is what makes the hash the cluster's as well as deploy/'s. Each object must be there, with every
- * field deploy/ gives it as deploy/ gives it; no one but Argo CD may have written a field deploy/ does not give it
- * (its managedFields), but the status and, a ClusterRole's labels apart, the metadata; deploy/'s fields applied over
- * it, as a server-side dry run, must leave it as it is; Argo CD's root Application must report it Synced; and deploy/
- * at the revision root is synced to must render it as this checkout does. The first catches a field changed by hand
- * on the cluster; the second a field added by hand, which the first cannot see and Argo CD does not count as a
- * difference; the third a change by hand inside a field the API server keeps whole, such as a selector or a list of
- * rules, which managedFields name only as the whole field; the last a checkout whose policies differ from those the cluster was synced
- * to, whose hash would name policies the answers were not given by. A record that names every NetworkPolicy (egress)
- * also stops on one the cluster holds that deploy/ does not render, which could close a fence deploy/ leaves open;
- * only Argo CD's own, from `make up`'s chart, are let be. One that asks as a service account (`ASKS`) stops on a
- * binding to it, or to a group it is in, that deploy/ does not render, which would grant what the record's Roles do
- * not; only Kubernetes' own defaults are let be. A change elsewhere in deploy/, such as a comment, is no difference.
- *
- * These catch a change made by mistake or by hand, not one hidden on purpose by an administrator of the cluster, who
- * could write as Argo CD's manager; that is admission's and RBAC's to keep from them, not this check's.
- * `KUBE_CONTEXT` names the cluster (`k3d-software-factory` by default).
+ * The check (`unlike`) catches a change made by mistake or by hand, not one hidden on purpose by an administrator of
+ * the cluster, who could write as Argo CD's manager. `KUBE_CONTEXT` names the cluster.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -297,8 +270,8 @@ export function admitted(o: Resource): string[] | undefined {
 }
 
 /**
- * An object as the hash reads it: its canonical form, and in a copy of the image policy the expression of its one
- * `allowed` variable, when it is a list of string literals, replaced by an object listing each reference as
+ * An object as the hash reads it (ADR 0018): its canonical form, and in a copy of the image policy the expression of
+ * its one `allowed` variable, when it is a list of string literals, replaced by an object listing each reference as
  * `repository()` reads it. An object, so no expression, which is always a string, can be read alike. Anything else is
  * read whole, so a rule written there counts as any other rule does.
  */
@@ -474,7 +447,8 @@ function unlike(context: string, record: RecordName, objects: Resource[]): { pro
     }
   }
 
-  // A fence the cluster holds that deploy/ does not render, for a record that names them all.
+  // A fence the cluster holds that deploy/ does not render, which could close what deploy/ leaves open, for a record
+  // that names them all.
   if ((RECORDS[record] as Named[]).some((n) => n.kind === 'NetworkPolicy' && n.name === undefined)) {
     const all = kubectl(['get', 'networkpolicies', '-A', '-o', 'json']);
     if (all.status !== 0) problems.push(`the cluster could not list its NetworkPolicies: ${all.stderr.trim()}`);
@@ -488,7 +462,8 @@ function unlike(context: string, record: RecordName, objects: Resource[]): { pro
     }
   }
 
-  // Argo CD's word that nothing was added to them, at a revision whose deploy/ is this checkout's.
+  // Argo CD's word that each is Synced, at a revision whose deploy/ renders them as this checkout does: were they
+  // different there, the hash would name policies the answers were not given by.
   const app = kubectl(['-n', 'argocd', 'get', 'application', 'root', '-o', 'json']);
   if (app.status !== 0) return { problems: [...problems, `Argo CD's root Application: ${app.stderr.trim()}`] };
   const root = JSON.parse(app.stdout) as {

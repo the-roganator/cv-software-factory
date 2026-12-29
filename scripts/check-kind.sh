@@ -4,33 +4,13 @@
 # the queue's commit for one pull request and the commit that entry is made on, main or the entry ahead of it. It
 # prints one word, and anything it cannot tell is `code`:
 #
-#   release    a pull request into main by the factory's App that changes only the changelog, the release manifest and
-#              the version line of package.json. On a pull request only: the queue runs a release as `code`.
-#   deploy     a change by the factory's App into main whose every changed line is the digest of an image the two pin
-#              files of the local profile pin, on a pull request or in the queue.
-#   manifests  a change, anyone's, that changes only files under deploy/, but for the Postgres the console's browser
-#              tests run beside, on a pull request or in the queue. It goes by the files alone, so the queue tells it
-#              without asking GitHub whose the pull request is. In the queue it stands on the merge queue's ALLGREEN
-#              grouping (scripts/github-settings.ts): an entry made on one ahead skips the browser tests that entry runs
-#              for itself, so a group merges only once every entry's own run has passed.
-#   code       anything else: every check runs. A move of a pin outside deploy/ (scripts/move.ts) is this kind, so the
-#              job that runs its pin (ZAP scan, image builds, tests) runs on it. One under deploy/ is `manifests`, and
-#              `cluster from the change` runs on it.
+#   release    a pull request of the factory's App into main that only makes a release (releases_only)
+#   deploy     a change of the App's into main that only moves the pins of our own images (moves_only_pins)
+#   manifests  a change, anyone's, to files under deploy/ alone, but for the one manifests_only names
+#   code       anything else, a release in the merge queue among it: every check runs
 #
-# `scripts/check-kind.sh platform` says instead whether platform.yml's cluster runs, `cluster` or `none`: `cluster` when
-# HEAD changes from HEAD^1 any input, which is any path outside the classes a cluster is not made from (is_input, below:
-# a path no one listed is an input), unless the kind is `deploy`, whose images were built from commits already merged
-# and whose merge decides nothing (ADR 0027). Anything it cannot tell is `cluster`. In the
-# merge queue, a `cluster` is `matched` instead when platform.yml's own job made one from the same inputs at the queued
-# pull request's head and passed there (passed_at_head, below), and the job is skipped. Its log says the inputs' hash.
-#
-# The pull request's author and base come from the event on a pull request (AUTHOR, GITHUB_BASE_REF), and in the queue,
-# whose event names no pull request, from the API, for the pull request the queue's branch names (QUEUE_BRANCH,
-# GITHUB_REPOSITORY, GH_TOKEN). A queued stack or batch has an entry for each of its pull requests, each on a branch
-# that names it and each made on the entry ahead of it, so the change from HEAD^1 is that one pull request's: an entry
-# is a deploy only when that pull request is the App's, into main, and its change moves only pins. What it is made on
-# is the entry ahead's change, which that entry's own run checks, and which a deploy's tests wait for (check.yml's
-# required check).
+# `scripts/check-kind.sh platform` says instead whether platform.yml makes a cluster: `cluster`, `none`, or `matched`
+# for one it made at the pull request's head already (docs/COMPONENTS/CI-PIPELINE.md#the-platform-check).
 set -uo pipefail
 
 APP='mrogan-software-factory[bot]'
@@ -90,6 +70,8 @@ releases_only() {
 
 # Whether HEAD changes from HEAD^1 only files under deploy/, but not the Postgres the console's browser tests run beside
 # (scripts/ci-images.sh postgres). Both sides of a rename, so that moving a file into deploy/ counts the place it left.
+# In the queue it stands on the ALLGREEN grouping (scripts/github-settings.ts): an entry made on one ahead skips the
+# browser tests that entry runs for itself, so a group may merge only once every entry's own run has passed.
 manifests_only() {
   local files
   files=$(git diff --name-only --no-renames HEAD^1 HEAD) || return 1
@@ -97,7 +79,9 @@ manifests_only() {
     && ! grep -qxF 'deploy/base/postgres/statefulset.yaml' <<< "$files"
 }
 
-# The author and base of the pull request the queue's branch names, as `<login> <base>`.
+# The author and base of the pull request the queue's branch names (QUEUE_BRANCH), as `<login> <base>`. The queue's
+# event names no pull request, so they are read from the API (GITHUB_REPOSITORY, GH_TOKEN). A pull request's own event
+# gives them (AUTHOR, GITHUB_BASE_REF).
 queued() {
   [[ ${QUEUE_BRANCH:-} =~ $QUEUE ]] || return 1
   gh api "repos/$GITHUB_REPOSITORY/pulls/${BASH_REMATCH[2]}" --jq '"\(.user.login) \(.base.ref)"'
@@ -339,6 +323,9 @@ case "${GITHUB_EVENT_NAME:-}" in
     fi
     ;;
   merge_group)
+    # A queued stack or batch has an entry for each of its pull requests, each made on the entry ahead, so the change
+    # from HEAD^1 is that one pull request's. The entry ahead's own run checks its change, and a deploy waits for it
+    # (check.yml's required check).
     if pull=$(queued) && [ "$pull" = "$APP main" ] && moves_only_pins; then
       kind=deploy
     fi
@@ -352,6 +339,7 @@ if [ "$mode" = kind ]; then
   echo "$kind"
   exit 0
 fi
+# A deploy makes no cluster: its images were built from commits already merged, so its merge decides nothing (ADR 0027).
 if [ "$kind" = deploy ] || ! changes_platform; then
   echo none
   exit 0

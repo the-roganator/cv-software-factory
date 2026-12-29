@@ -1,22 +1,13 @@
 /**
  * What a local cluster holds of Martin's, as figures a moved cluster must match: `make upgrade-cluster`
  * (scripts/upgrade-cluster.sh) takes them before it stops the cluster and again once the new one serves the store, and
- * calls the move done only when they match.
+ * calls the move done only when they match (docs/LOCAL-CLUSTER.md#its-state-and-a-new-k3s).
  *
  *     node scripts/cluster-figures.ts take <context> [--upto <seq>]    prints the figures, as JSON
  *     node scripts/cluster-figures.ts compare <before.json> <after.json> says what moved, and exits 1 if anything did
  *
- * The figures are counts and digests, never content: nothing of a report, a key or a credential is in them.
- *
- * - The event store: its last seq, and the count and digest of every event up to a seq (the last, before; the same
- *   seq, after). Martin's settings and controls, and every command of his, are events.
- * - Martin's tables, digested whole but for what a sign-in moves: his passkeys, his sessions, the line's place for
- *   each work item, and whether the store holds samples.
- * - Every other table's count, shown beside the other but not judged: a sense may add to the inbox while the cluster
- *   comes back.
- * - The feature flags (the `FeatureFlag` flagd serves, none on a cluster without flagd), the Secrets in `factory`
- *   (the passwords, keys and tokens made once), and which claim each persistent volume is bound to.
- * - Whether the line is stopped: the move refuses a running line, which would move the tables it is compared on.
+ * They are counts, digests and the volumes' names, never content: nothing of a report, a key or a credential is in
+ * them.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -25,12 +16,25 @@ import { fileURLToPath } from 'node:url';
 
 export interface Figures {
   lastSeq: number;
+  /**
+   * Every event up to a seq: the last, before a move; the same seq, after. Martin's settings, his controls and his
+   * commands are all events.
+   */
   events: { upto: number; count: number; digest: string };
+  /** Each table of `KEPT`. */
   kept: Record<string, { count: number; digest: string }>;
+  /**
+   * Every table's count. A table that is neither `events` nor in `KEPT` is shown by it and not judged: a sense may add
+   * to the inbox while the cluster comes back.
+   */
   counts: Record<string, number>;
+  /** The digest of `flags`, the FeatureFlag flagd serves; null on a cluster without its kind. */
   flags: string | null;
+  /** The digest of the Secrets in `factory`, the passwords, keys and tokens made once among them. */
   secrets: string;
+  /** Which claim each persistent volume is bound to. */
   volumes: string[];
+  /** A move refuses a running line, which would move the tables it is compared on. */
   line: 'started' | 'stopped' | 'never started';
 }
 

@@ -1,53 +1,14 @@
 #!/usr/bin/env bash
 # Asks the cluster to make, in `website`, the Traefik routes, splits and Middlewares the app's repository might send to
 # put back the mark, `x-unmeasured`, that its route removes, and keeps the answers of the `website-mark` admission
-# policy (deploy/base/admission/website/mark.yaml) in deploy/test/mark-refusals.json, with the cluster's Traefik
-# settings that keep a reference from crossing namespaces. apps/factory/test/mark-fences.test.ts holds each case to what
-# it must get. Run it with the policy, and the app's route and Middleware, on the cluster as `main` has them, whenever
-# the policy, the app's route or the cluster's k3s changes.
+# policy in deploy/test/mark-refusals.json, with the Traefik settings that keep a reference from crossing namespaces
+# (docs/COMPONENTS/ADMISSION-CONTROL.md#the-mark). Run it whenever a policy the record names (scripts/policy-hash.ts),
+# the app's route or the cluster's k3s changes, against a cluster that runs the policies as this checkout renders them
+# and has the app's route and Middleware.
 #
-# Each request is a server-side dry run: it passes through admission exactly as a real one does, and nothing is made
-# or changed. A refusal must be this policy's; any other answer that is not a success (no connection, another policy's
-# refusal, a change the schema refuses) stops the script, so the record holds only this policy's own answers. Each
-# route names the app's host, so that the `website-routes` policy (routes.yaml) admits it.
-#
-#   IngressRoutes
-#   route-app            the app's route as its repository has it: `visitors` alone              admitted
-#   route-namespaced     `visitors`, its namespace named, `website`                               admitted
-#   route-bare           no middleware                                                            refused
-#   route-second         `visitors`, then another                                                 refused
-#   route-other          another Middleware in its place                                          refused
-#   route-elsewhere      `visitors` in another namespace                                          refused
-#   route-provider       a Middleware by provider, `website-visitors@kubernetescrd`               refused
-#   route-service-mw     a middleware on the route's service                                      refused
-#   route-internal       Traefik's own API, `api@internal`, as the route's service                refused
-#   route-service-ns     a Service in another namespace                                           refused
-#   route-dropped        the app's route changed to drop `visitors`                               refused
-#   TraefikServices
-#   split-app            the canary's weighted split as the app's repository has it               admitted
-#   split-mw             a middleware on one of its services                                      refused
-#   split-internal       `api@internal` as one of its services                                    refused
-#   split-mirror         a mirroring service                                                      refused
-#   Middlewares
-#   strip                `visitors` as the app's repository has it                                admitted
-#   set                  `headers` setting `x-unmeasured`                                         refused
-#   set-cased            `headers` setting `X-Unmeasured`                                         refused
-#   strip-and-set        removing `x-unmeasured` and setting `X-Unmeasured`                       refused
-#   other-header         `headers` setting another request header                                 refused
-#   strip-and-response   the strip, with a response header beside it                              refused
-#   chain                a chain of others                                                        refused
-#   plugin               a plugin                                                                 refused
-#   forward-auth         `forwardAuth` copying `X-Unmeasured` from the auth server's answer       refused
-#   forward-auth-regex   `forwardAuth` copying every header that matches `.*`                     refused
-#   basic-auth           `basicAuth` writing the user to `x-unmeasured`                           refused
-#   strip-changed        `visitors` changed to set `x-unmeasured`                                 refused
-#
-# Then each IngressRoute, TraefikService and Middleware already in `website`, sent back unchanged as an update, which
-# the policy must admit: it holds what is made and changed, so this shows that what was there before it holds too.
-#
-# The record keeps the hash of the policy it was taken against (scripts/policy-hash.ts), which stops the script first
-# unless the cluster runs it as deploy/ renders it here, and which apps/factory/test/refusal-records.test.ts holds to
-# deploy/, so a change to it fails `make check` until this is run again.
+# Each request is a server-side dry run: it passes through admission exactly as a real one does, and nothing is made or
+# changed. A refusal must be this policy's; any other answer that is not a success (no connection, another policy's
+# refusal, a change the schema refuses) stops the script, so the record holds only this policy's own answers.
 set -euo pipefail
 
 context="${KUBE_CONTEXT:-k3d-software-factory}"
@@ -84,6 +45,7 @@ $2
 EOF
 }
 
+# Each route names the app's host, so that the `website-routes` policy admits it.
 route() { # middlewares service: an IngressRoute on the app's host, with these middlewares and this one service
   send IngressRoute "  entryPoints: [web]
   routes:
@@ -109,6 +71,7 @@ middleware() { # spec: a Middleware
 answers=$(mktemp)
 trap 'rm -f "$answers"' EXIT
 {
+  # The app's route goes through `visitors` alone, its namespace named or not: those two are admitted, the rest refused.
   try route-app route '[{name: visitors}]' "$app"
   try route-namespaced route '[{name: visitors, namespace: website}]' "$app"
   try route-bare route '[]' "$app"
@@ -126,6 +89,7 @@ trap 'rm -f "$answers"' EXIT
   try route-dropped "${kubectl[@]}" -n website patch ingressroute website --type json --dry-run=server -o name \
     -p '[{"op": "remove", "path": "/spec/routes/0/middlewares"}]'
 
+  # The canary's weighted split, as the app's repository has it, is admitted, and the rest refused.
   try split-app split '[{name: website, port: 80, weight: 100}, {name: website-canary, port: 80, weight: 0}]'
   try split-mw split '[{name: website, port: 80, weight: 100, middlewares: [{name: visitors}]}]'
   try split-internal split '[{name: website, port: 80, weight: 100}, {name: api@internal, kind: TraefikService, weight: 1}]'
@@ -134,6 +98,7 @@ trap 'rm -f "$answers"' EXIT
     port: 80
     mirrors: [{name: website-canary, port: 80, percent: 100}]'
 
+  # `visitors`, as the app's repository has it, is admitted, and every other Middleware refused.
   try strip middleware '  headers:
     customRequestHeaders:
       x-unmeasured: ""'
@@ -173,6 +138,8 @@ trap 'rm -f "$answers"' EXIT
     -p '{"spec": {"headers": {"customRequestHeaders": {"x-unmeasured": "1"}}}}'
 } >"$answers"
 
+# Each route, split and Middleware already in `website`, sent back unchanged as an update, which the policy must admit:
+# it is asked only of what is made or changed, so this shows that what was there before it keeps to it too.
 live=$(mktemp)
 trap 'rm -f "$answers" "$live"' EXIT
 for kind in ingressroutes.traefik.io traefikservices.traefik.io middlewares.traefik.io; do

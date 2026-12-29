@@ -1,6 +1,7 @@
 /**
- * Applies the public repositories' GitHub settings, so they are reviewable like code and reproducible. Both get
- * the same rulesets, review environment and security settings; only the checks each requires differ. Safe to run again.
+ * Applies the public repositories' GitHub settings, so they are reviewable like code, and checks the live ones for
+ * drift (docs/COMPONENTS/REPOSITORIES-AND-RULESETS.md#the-drift-check). Safe to run again. It needs the GitHub CLI,
+ * signed in as an admin; for `--check`, which only reads, the drift check App's token as `GH_TOKEN` is enough.
  *
  *     node scripts/github-settings.ts                  # every repository below
  *     node scripts/github-settings.ts <owner/repo>     # one of them
@@ -8,26 +9,6 @@
  *     node scripts/github-settings.ts --check --see-bypass   # and fail on what it could not see
  *     node scripts/github-settings.ts --names          # print `names=<factory>,<app>`, for a token's repositories
  *     node scripts/github-settings.ts --repositories   # print `<owner/factory> <owner/app>`, for make scan-state-key
- *
- * The repositories are the two FACTORY_REPOSITORY and APP_REPOSITORY name (policy/repositories.ts): the real two
- * unless those settings name copies.
- *
- * `--check` reads each repository's rulesets, environments and fork-run approval and compares them with the ones
- * here, and names any ruleset it does not know, such as one added in the browser. It exits 1 if anything it can see differs.
- * drift-check.yml runs it weekly. GitHub shows who may bypass a ruleset only to a reader who may change it: with a
- * token that cannot, such as the drift check App's, `--check` warns that it did not compare that list, and compares
- * the rest; with an admin's `gh`, it compares that too, and fails if anyone may bypass but those a ruleset here names
- * (`BRANCH_WRITERS`, on `branches` alone). `--see-bypass` fails on what it could not see as on drift: `make guardrails`
- * checks so with Martin's `gh`, so its proof cannot pass unread.
- *
- * It also reads each repository's record of the rulesets' verdicts on pushes (rule suites) for the last week, and
- * fails on any push that bypassed a ruleset: anyone the list once named, or who bypassed before it named nobody,
- * shows there. A reader with Administration read may see it, the drift check App among them; one that cannot is
- * warned, as for the list.
- *
- * Needs the GitHub CLI, signed in as an admin of the repository. `--check` changes nothing, so it needs only a read:
- * `GH_TOKEN` set to an installation token of the drift check App (`APPS.driftCheck`) is enough, and is how the
- * workflow runs it.
  */
 import { execFileSync } from 'node:child_process';
 import { APP_REPOSITORY, FACTORY_REPOSITORY } from '../apps/factory/src/repositories.ts';
@@ -39,8 +20,8 @@ export { AUTOMATION_BRANCHES };
 export const PLATFORM_CHECK = 'cluster from the change';
 
 /**
- * Each repository, and the jobs that must pass before anything merges into its main. A job in a shared workflow
- * reports as "<calling job> / <job>".
+ * Each repository, the two `FACTORY_REPOSITORY` and `APP_REPOSITORY` name (policy/repositories.ts), and the jobs that
+ * must pass before anything merges into its main. A job in a shared workflow reports as "<calling job> / <job>".
  */
 export const REPOSITORIES: Record<string, string[]> = {
   [FACTORY_REPOSITORY]: [

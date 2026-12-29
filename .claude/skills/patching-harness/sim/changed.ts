@@ -38,7 +38,7 @@ export const ROWS: readonly Row[] = [
   {
     what: 'the gate and the pin step',
     files: [
-      'scripts/{review-routing,review-gate,move,moves,pins,derive}.ts',
+      'scripts/{review-routing,review-gate,move,move-names,moves,pins,derive}.ts',
       `${FACTORY}/github/pin-branch.ts`,
       `${FACTORY}/patching/move-of.ts`,
       'apps/runner/src/pins.ts',

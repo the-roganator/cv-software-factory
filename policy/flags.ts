@@ -1,28 +1,12 @@
 /**
- * The stages a feature flag goes out in, as the shapes flagd reads (milestone 7, task 16). Martin stages each flag from
- * the console; the admin service writes his stages into the one FeatureFlag, `flags` in `flagd`, rendered here and
- * nowhere else, so it writes typed stages and never flagd's own JSON. The `flagd-flag-stages` admission policy
- * (deploy/base/admission/flagd/flag-stages.yaml) admits the admin service's change only when every flag in it is one of
- * these shapes, and the fence test (apps/factory/test/flag-fences.test.ts) holds the cluster's answers to what this
- * renders, so the two cannot drift apart.
+ * The stages a feature flag goes out in, as the shapes flagd reads (docs/COMPONENTS/FEATURE-FLAGS.md#the-stages). The
+ * admin service writes Martin's stages into the one FeatureFlag, `flags` in `flagd`, rendered here and nowhere else, so
+ * it writes typed stages and never flagd's own JSON.
  *
- * Each stage keeps the ones before it, and is a fixed shape of flagd's targeting over the app's evaluation context
- * (docs/COMPONENTS/FEATURE-FLAGS.md, "The evaluation context"):
- *
- *   off        nobody: the flag is there, its default off, with no targeting. Off is a change, never a deletion.
- *   checks     the factory's own checks' requests, `marked`
- *   preview    also a request whose `preview` names the flag
- *   share      also a share of the signed requests (`signed`), by flagd's `fractional` rule over the signed id
- *              (`targetingKey`), two variants weighted by the share and the rest
- *   everyone   everyone: the default on
- *
- * The share is the only parameter. A flag `flags` does not name is off, by its default in the app.
- *
- * Beside the features, the reserved string flag `flag-set-revision` names the flag set: the admin service sets a new
- * one with every write, and the app reports the one it holds to a marked request (FEATURE-FLAGS.md, "The revision").
- *
- * The admin service reads `flags` back with `readFlags`, changes one flag's stage, and writes the whole of it again
- * with `flagsSpec` and a new revision.
+ * The `flagd-flag-stages` admission policy (deploy/base/admission/flagd/flag-stages.yaml) admits the admin service's
+ * change only when every flag in it is in a shape rendered here, and the fence test
+ * (apps/factory/test/flag-fences.test.ts) holds the cluster's answers to what this renders, so the two cannot drift
+ * apart.
  *
  * Human-owned: see `README.md`.
  */
@@ -44,7 +28,10 @@ export type Stage = { stage: Exclude<StageName, 'share'> } | { stage: 'share'; s
  */
 export const FLAG_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
-/** The reserved flag that names the flag set. Never a feature, and never staged. */
+/**
+ * The reserved flag that names the flag set (docs/COMPONENTS/FEATURE-FLAGS.md#the-revision). Never a feature, and never
+ * staged.
+ */
 export const REVISION_FLAG = 'flag-set-revision';
 
 /**
@@ -91,7 +78,14 @@ const shared = (share: Share) => [
   },
 ];
 
-/** One feature flag at its stage. Throws for a name that is not a flag's, or a share that is not one of `SHARES`. */
+/**
+ * One feature flag at its stage, as flagd's targeting over the app's evaluation context
+ * (docs/COMPONENTS/FEATURE-FLAGS.md#the-evaluation-context). Each stage keeps the ones before it: Checks is the
+ * factory's own checks' requests (`marked`), Preview adds a request whose `preview` names the flag, Share a share of
+ * the `signed` ones, which flagd's `fractional` rule picks by the signed id (`targetingKey`), and Everyone the rest.
+ * Off is a change of the flag, never its deletion. Throws for a name that is not a flag's, or a share that is not one
+ * of `SHARES`.
+ */
 export function flag(name: string, stage: Stage): FlagdFlag {
   if (!isFlagName(name)) throw new Error(`Not a feature flag's name: ${JSON.stringify(name)}`);
   const off = { state: 'ENABLED', variants: { ...VARIANTS }, defaultVariant: 'off' } as const;

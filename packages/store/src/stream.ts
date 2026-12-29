@@ -1,24 +1,24 @@
 /**
  * Events to one browser as server-sent events: every event after the one it last had, then each new one as the caller
- * says there is more. Both streams are this one, the console's public events and the admin service's full ones
- * (`apps/console/src/stream.ts`, `apps/factory/src/admin/stream.ts`). It reads nothing itself: each caller gives it
- * its own `read`, so what a stream can send is what its caller can read, and nothing else.
+ * says there is more. The console's public events and the admin service's full ones both go out by it
+ * (`apps/console/src/stream.ts`, `apps/factory/src/admin/stream.ts`). Each caller gives it its own `read`, so the
+ * events a stream can send are those its caller can read, and no others.
  *
- * Each event goes out with its seq as its ID. A browser that loses the connection reconnects on its own with
- * `Last-Event-ID`, and gets every event it missed, once. A comment every 15 seconds keeps an idle connection open
- * through proxies.
+ * Each event goes out with its seq as its ID, so a browser that loses the connection reconnects on its own with
+ * `Last-Event-ID`, and gets every event it missed, once.
  *
- * Events are written no faster than the browser takes them. A store's history is many times what a socket holds, so
- * a write the socket cannot take waits for it to drain, and a large event goes 64 KB at a time; a browser that has not
- * taken what waits for it within 30 seconds is cut off, to resume from the last event it had. Each stream is logged as it ends: where it began, the last event it sent, how
- * many, and why it ended, as a warning when it was cut off.
+ * Events are written no faster than the browser takes them: a store's history is many times what a socket holds.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 /** How many events a stream asks its caller for at a time. */
 export const STREAM_PAGE = 500;
-/** How long a browser may take to take what waits for it, 64 KB of an event at most, before it is cut off. */
+/**
+ * How long a browser may take to take what waits for it, 64 KB of an event at most, before it is cut off, to resume
+ * from the last event it had.
+ */
 export const STALLED_MS = 30_000;
+/** How often a stream sends a comment, which keeps an idle connection open through proxies. */
 const HEARTBEAT_MS = 15_000;
 /** The most of one event handed to the socket at a time. */
 const PIECE_BYTES = 64 * 1024;

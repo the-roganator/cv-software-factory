@@ -1,16 +1,12 @@
 /**
- * Who may record a refusal (`action.refused`), by its mechanism, and which of spec 6's guardrails each shows. A
- * mechanism with a role of its own in the event store appends its own refusals; one with none (the GitHub worker,
- * admission control, GitHub itself) is relayed by the worker that asked it, which holds a role. Row security holds
- * every refusal to the roles named here (`packages/store/migrations/0040_refusals-by-mechanism.sql`, its table
- * rewritten by `0046_red-team-refusals.sql`), and to the guardrails named here (`0041_refusals-as-they-read.sql`,
- * rewritten by `0042_refusals-before-guardrails.sql`);
- * `packages/store/test/grants.test.ts` fails unless the store's tables equal these, and inserts each mechanism as every
- * role.
+ * Who may record a refusal (`action.refused`), by its mechanism, and which of spec 6's guardrails each shows
+ * (docs/COMPONENTS/EVENT-STORE.md#martins-commands). A mechanism that appends nothing to the store itself, such as the
+ * GitHub worker or admission control, has its refusals recorded by a worker that does: the line or the red-team
+ * harness.
  *
- * The red-team harness's role (`factory_redteam`) relays what the GitHub worker's guard, GitHub and the review check
- * refused an attack, and records the egress attack's own attempts. The others an attack meets are recorded by the
- * mechanism's own role, or the line's, and the harness waits for them.
+ * Row security holds a refusal to the guardrails named here, and to the roles but for a sample from Martin's command
+ * line, by functions of the store's own (`refusal_appenders`, `refusal_guardrails`). A change here needs a migration
+ * that changes them too: `packages/store/test/grants.test.ts` fails until they agree.
  *
  * Human-owned: see `README.md`.
  */

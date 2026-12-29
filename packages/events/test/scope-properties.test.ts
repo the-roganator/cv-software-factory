@@ -1,20 +1,11 @@
 /**
  * Properties of how two scope entries share a file (`sharedPath`, `touches`, `scopesOverlap` in `line.ts`), over
- * entries and paths fast-check makes up. `events.test.ts` holds the examples. The line keeps two specs whose scopes
- * share a file from running at once, and the planner keeps a scope out of the protected paths, by these: a missed
- * overlap lets two patches change one file, or a scope name a path no patch may change, so each property here is held
- * against `inScope`, the one rule for what an entry takes in.
- *
- * Most pairs of entries are made from one path, each by writing some of its segments as `*`, `**` or part of a name,
- * so both take it in and the pair must overlap; the rest are made up apart, and mostly share nothing.
- *
- * The planner's check (`touches`) holds a folder to a pattern that matches anywhere only at the top, so a folder that
- * could hold such a file does not name it: it is held to refusing each path a protected entry takes in, each file or
- * pattern that shares a path with one, each entry that takes in a protected path or a file in a protected folder, and
- * each entry it refused before overlap was exact.
+ * entries and paths fast-check makes up. `events.test.ts` holds the examples. A missed overlap lets two patches change
+ * one file, or a scope name a path no patch may change, so these hold them to `inScope`, the one rule for what an entry
+ * takes in.
  *
  * Most properties run 500 or 1,000 times rather than fast-check's 100, as several test only the pairs that happen to
- * share a path, and the file still takes a fraction of a second. A failure prints the seed and the shrunk
+ * share a path. A failure prints the seed and the shrunk
  * counterexample: `fc.assert(..., { seed, path })` replays it.
  */
 import { processorTime } from '@software-factory/testing';
@@ -94,7 +85,7 @@ const pair = fc.oneof(
 
 /**
  * A scope entry as the regular expression that once matched it, kept here, apart from `pattern`, for `touchedBefore`
- * alone: that reading is frozen, so nothing `pattern` becomes can change it.
+ * and to hold `inScope` to: that reading is frozen, so nothing `pattern` becomes can change it.
  */
 function regexOf(entry: string, anyFolders = '(?:.*/)?'): RegExp {
   const parts = entry.split(/((?<=^|\/)\*\*\/|\*\*|\*)/).filter((part) => part !== '');
@@ -270,11 +261,11 @@ describe("a scope entry's test of a path", () => {
 
   it('answers quickly however many `*` an entry has, a near miss too', async () => {
     // A regular expression tries every way of splitting a near miss between the `*`s: `a*a*…b` against a run of `a`,
-    // which never ends in `b`, took seconds at 6 `*` over 120 characters, and twenty seconds at 12 over 40. The entries here
-    // have 30 to 66, and each answers in well under a millisecond. Each is timed in processor time, so a busy runner
-    // that takes the test off the processor part way cannot come near the limit, which is still far short of what
-    // backtracking would take. The first is small enough that backtracking fails it in seconds; on the larger ones it
-    // would run on for longer than CI waits.
+    // which never ends in `b`, took seconds at 6 `*` over 120 characters, and twenty seconds at 12 over 40. The larger
+    // ones here have 30 to 99, and each answers in well under a millisecond. Each is timed in processor time, so a
+    // busy runner that takes the test off the processor part way cannot come near the limit, which is still far short
+    // of what backtracking would take. The first is small enough that backtracking fails it in seconds; on the larger
+    // ones it would run on for longer than CI waits.
     const limit = 1000;
     const nearMiss = `${'a*'.repeat(6)}b`;
     expect(processorTime(() => expect(inScope('a'.repeat(120), [nearMiss])).toBe(false))).toBeLessThan(limit);

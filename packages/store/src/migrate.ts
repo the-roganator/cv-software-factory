@@ -1,24 +1,11 @@
 /**
- * Applies the numbered SQL migrations in `migrations/` that a database has not had yet, together in one
- * transaction, so a failure leaves the schema as it was, then sets the roles' passwords. In the cluster an Argo CD
- * hook Job runs it before the console starts; on the host:
+ * Applies the numbered SQL migrations in `migrations/` that a database has not had yet, together in one transaction, so
+ * a failure leaves the schema as it was, then sets the roles' passwords (`PASSWORDS`). In the cluster an Argo CD hook
+ * Job runs it before the console starts (docs/COMPONENTS/EVENT-STORE.md#the-table); on the host:
  *
  *     DATABASE_URL=postgres://factory:…@localhost:5432/factory pnpm migrate
  *
- * Each of the variables in `PASSWORDS`, when set, becomes the password of its role: CONSOLE_PASSWORD the console's
- * reader's, SCOREBOARD_PASSWORD the scoreboard's writer's, METRICS_PASSWORD the Postgres exporter's reader's,
- * TRIAGE_PASSWORD, LINE_PASSWORD and the like each worker's own, ADMIN_PASSWORD the admin service's,
- * PROOFS_PASSWORD the proofs' (`make guardrails`), REDTEAM_PASSWORD the red-team harness's, and PATCHING_PASSWORD
- * the dependency sense's. Martin's command
- * line's and the enrolment's are set by the make targets that use them (`operator.ts`), so no pod holds them. It
- * connects as the database's owner, the only role that may change its schema.
- *
- * On a new cluster the Job starts moments after Postgres, and its first connection can be refused or cut while
- * Postgres, its Service or the network policy are still coming up. So it waits for the store first (`waitForStore`),
- * up to five minutes, before the first statement, and only then migrates: a refusal costs the wait, not the Job's
- * backoff. On new clusters the network policy has refused a new pod's connections to Postgres for up to 2.5 minutes
- * (platform run 43268720731); why it takes minutes is not known, so the bound is twice that, and the wait says how long
- * it took.
+ * It connects as the database's owner, the only role that may change its schema.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -53,7 +40,11 @@ export function migrations(dir = MIGRATIONS): Migration[] {
 export const WORKERS = ['triage', 'line', 'gateway', 'probes', 'crawler', 'intake', 'logs'] as const;
 export type Worker = (typeof WORKERS)[number];
 
-/** Each role that logs in, by the name its password goes by here, and the variable that gives it in the cluster. */
+/**
+ * Each role whose password this sets, by the name the password goes by here, and the variable that gives it in the
+ * cluster. Martin's command line's and the enrolment's are set by the make targets that use them (`operator.ts`), so no
+ * pod holds them.
+ */
 export const PASSWORDS = {
   console: { role: 'console_reader', variable: 'CONSOLE_PASSWORD' },
   scoreboard: { role: 'scoreboard_writer', variable: 'SCOREBOARD_PASSWORD' },
@@ -126,10 +117,12 @@ export interface WaitOptions {
 }
 
 /**
- * Waits until the store answers a query, trying about once a second for up to five minutes while its errors are those
- * of a store still coming up (`COMING_UP`), saying each such error's code the first time, a line every fifteen seconds
- * while it waits, and how long it waited once the store answers. Returns how many attempts failed. Any
- * other error, or the last when the time is up, is thrown, as an error of the first attempt would have been.
+ * Waits until the store answers a query, trying again while its errors are those of a store still coming up
+ * (`COMING_UP`), and telling `say` as it goes. Returns how many attempts failed. Any other error, or the last when the
+ * time is up, is thrown, as an error of the first attempt would have been.
+ *
+ * On a new cluster the Job starts moments after Postgres, and the network policy has refused a new pod's connections
+ * for up to 2.5 minutes: the wait is up to twice that, so a refusal costs the wait, not the Job's backoff.
  */
 export async function waitForStore(
   sql: Sql,

@@ -61,6 +61,12 @@ export interface Options {
    * has the queue write the watch's commit again through the live action (`commitAgain`).
    */
   conclusion?: (head: string, check: string) => string | null;
+  /** The required checks GitHub never started at a head, `review` among them: none without it. */
+  absent?: (head: string) => readonly string[];
+  /** What the gate waits to read at a head, its verdict pending: nothing without it. */
+  pending?: (head: string) => string | undefined;
+  /** When the gate's last run at a head ended: not said without it. */
+  judgedAt?: () => string;
   /** The app that posted each required check's run: GitHub Actions without it. */
   app?: string;
   /** Where the queue says what it decides of each head, and the watch reads it. */
@@ -227,7 +233,7 @@ export async function worker(
       only,
       pulls: options.pulls,
       level: async () => options.level?.() ?? ({ autonomy: 'guarded', stopped: false } as const),
-      failed: (repo, at) => checksFailed(queueReads)(repo, at),
+      failed: (...asked) => checksFailed(queueReads)(...asked),
     },
     FACTORY,
   );
@@ -240,16 +246,34 @@ export async function worker(
   // The queue as GitHub gives it, read apart from what the worker is seen to send (`sent`).
   const live = new LiveReads(client(repo.routes()).github);
   const queueReads: DeployQueueDependencies['reads'] = {
-    reviewVerdict: async (_repo, number) => ({
-      number,
-      head: head(number),
-      check: null,
-      verdict: null,
-      judged: { number, head: head(number), rule: options.rule?.(number) ?? 'move', tags: [] },
-      problem: null,
-    }),
+    reviewVerdict: async (_repo, number) => {
+      const at = head(number);
+      const none = options.absent?.(at).includes('review');
+      const pending = options.pending?.(at);
+      const judged = pending
+        ? { number, head: at, rule: 'held' as const, tags: [], pending }
+        : { number, head: at, rule: options.rule?.(number) ?? 'move', tags: [] };
+      return {
+        number,
+        head: at,
+        check: options.judgedAt
+          ? {
+              id: 1,
+              status: 'completed',
+              conclusion: 'failure',
+              title: null,
+              summary: null,
+              completedAt: options.judgedAt(),
+              url: null,
+            }
+          : null,
+        verdict: null,
+        judged: none ? null : judged,
+        problem: none ? 'none' : null,
+      };
+    },
     checkRuns: async (_repo, sha) =>
-      REQUIRED.filter((name) => name !== 'review').map((name, i) => ({
+      REQUIRED.filter((name) => name !== 'review' && !options.absent?.(sha).includes(name)).map((name, i) => ({
         id: i + 1,
         name,
         ...(options.conclusion
@@ -298,12 +322,12 @@ export async function worker(
           return { position: 1, state: 'QUEUED' };
         },
         comment: (repo: string, number: number, body: string) => actions.comment(repo, number, body),
-        commitAgain: (repo: string, branch: string, head: string, run: number) =>
-          actions.commitAgain(repo, branch, head, run),
+        commitAgain: (...asked) => actions.commitAgain(...asked),
       },
       heads,
       level: async () => options.level?.() ?? ({ autonomy: 'guarded', stopped: false } as const),
       log: quiet,
+      now: () => repo.now,
       pulls: options.pulls,
     },
     FACTORY,

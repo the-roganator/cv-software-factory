@@ -279,7 +279,7 @@ describe('the words of a pull request or issue that holds a move', () => {
     if (!row) throw new Error('no row');
     return row;
   };
-  const rowWith = (hold: 'held' | 'conflict' | 'checks-spent', kind: 'pin' | 'dependabot' = 'pin') =>
+  const rowWith = (hold: 'held' | 'conflict' | 'unrecognised' | 'checks-spent', kind: 'pin' | 'dependabot' = 'pin') =>
     rowOf({ kind, rule: 'move', hold });
 
   it('leaves a held one for Martin to add to the queue, even once approved', () => {
@@ -293,6 +293,14 @@ describe('the words of a pull request or issue that holds a move', () => {
     expect(row.waits).toBe(false);
     expect(whyWords(row, { martin: true })).toBe(
       '#1400 conflicts with main, so the worker makes the move again on main’s head within the hour. Nothing is asked of you.',
+    );
+  });
+
+  it('says one whose head the worker does not know is made again by itself, and asks nothing', () => {
+    const row = rowWith('unrecognised');
+    expect(row.waits).toBe(false);
+    expect(whyWords(row, { martin: true })).toBe(
+      'The worker does not know the commit on #1400 as one it wrote, so it queues nothing there until it has made the move again: on its next pass, or from the next scan. Nothing is asked of you.',
     );
   });
 

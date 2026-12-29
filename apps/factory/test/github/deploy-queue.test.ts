@@ -104,7 +104,7 @@ const queue = (over: Partial<MergeQueue> = {}): MergeQueue => ({
  * but that record gives the queue.
  */
 const vouching = (pulls: () => QueuePull[]) => ({
-  get: (_repo: string, branch: string) => pulls().find((p) => p.head.ref === branch)?.head.sha,
+  has: (_repo: string, branch: string, sha: string) => pulls().find((p) => p.head.ref === branch)?.head.sha === sha,
 });
 
 interface Comment {
@@ -183,7 +183,7 @@ describe('the deploy queue watch', () => {
   it('queues each repository’s local deploy, the app’s only for what it carries (deploy-queue-app.test.ts)', () => {
     expect(QUEUED_DEPLOYS).toEqual([FACTORY, APP]);
     const { github } = client([]);
-    const deps = { github, reads: {} as never, actions: {} as never, heads: { get: () => undefined }, log: quiet };
+    const deps = { github, reads: {} as never, actions: {} as never, heads: { has: () => false }, log: quiet };
     expect(() => deployQueueWatch(deps, { ...APP, profile: 'local' })).toThrow(/does not queue/);
   });
 
@@ -198,7 +198,7 @@ describe('the deploy queue watch', () => {
 
   it('adds no head but the commit the deploy watch wrote, whoever moved its branch, and reads nothing for it', async () => {
     for (const written of [undefined, OLDER]) {
-      const { pass, enqueued, sent } = harness({ heads: { get: () => written } });
+      const { pass, enqueued, sent } = harness({ heads: { has: (_repo, _branch, sha) => sha === written } });
       await pass();
       expect(enqueued, String(written)).toEqual([]);
       // The positive check comes first: no verdict, check or event is read for a head that is not the watch's.
@@ -688,7 +688,9 @@ describe('the deploy queue watch', () => {
     {
       method: 'GET',
       path: new RegExp(`^/repos/${REPO}/git/commits/[0-9a-f]{40}$`),
-      answer: () => ({ body: { sha: HEAD, message: message() } }),
+      answer: () => ({
+        body: { sha: HEAD, message: message(), committer: { date: new Date().toISOString() } },
+      }),
     },
   ];
   const red = () => [...green(), run('lint, types, tests', 'failure')];
@@ -777,7 +779,7 @@ describe('the deploy queue watch', () => {
     }
     expect(comments).toHaveLength(1);
     expect(comments[0]?.body).toContain(`in ${RUN_TRIES} runs`);
-    expect(comments[0]?.body).toContain('`lint, types, tests` failed the last time');
+    expect(comments[0]?.body).toContain('`lint, types, tests` the last time');
     expect(comments[0]?.body).toContain(`<!-- factory: checks out of tries ${HEAD} -->`);
   });
 
@@ -1202,7 +1204,7 @@ describe('the pin queue watch', () => {
       github,
       reads: {} as never,
       actions: {} as never,
-      heads: { get: () => undefined },
+      heads: { has: () => false },
       log: quiet,
       level: guarded,
     };
@@ -1223,7 +1225,7 @@ describe('the pin queue watch', () => {
         get: (_t, name) => async () => void sent.push(String(name)),
       });
       const actions = { enqueuePullRequest: async () => ({ position: 1, state: 'QUEUED' }) };
-      const deps = { github, reads, actions, heads: { get: () => undefined }, log: quiet, level: guarded };
+      const deps = { github, reads, actions, heads: { has: () => false }, log: quiet, level: guarded };
       await (none === undefined ? pinQueueWatch(deps, REPO) : pinQueueWatch(deps, REPO, none))();
       expect(sent).toEqual([]);
     }
@@ -1323,7 +1325,7 @@ describe('the pin queue watch', () => {
 
   it('adds no head but the commit the pin watch wrote, whoever moved its branch', async () => {
     for (const written of [undefined, OLDER]) {
-      const { pass, enqueued } = pinHarness({ heads: { get: () => written } });
+      const { pass, enqueued } = pinHarness({ heads: { has: (_repo, _branch, sha) => sha === written } });
       await pass();
       expect(enqueued, String(written)).toEqual([]);
     }

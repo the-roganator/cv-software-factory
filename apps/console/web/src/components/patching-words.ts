@@ -306,7 +306,7 @@ export function whyWords(row: PatchingRow, who: Who): string {
       case 'closed':
         return `${You(who)} closed ${named(pull)} without a merge, so the worker does not open it again for the same moves. A new target, or another move in the same files, opens it again.`;
       case 'checks-spent':
-        return `${passed ? capital(passed) : opener(pull as Pull)}, and its required checks failed ${pull?.checks ? `on each of its ${count(pull.checks.of)} tries` : 'on every try'}, so the worker stopped trying${remade(pull) ? ' this head. It writes the pull request again a day on, once main has moved' : ''}. What failed is in the run.`;
+        return `${passed ? capital(passed) : opener(pull as Pull)}, and its required checks ${pull?.checks && pull.checks.state !== 'failed' ? 'never all answered' : 'failed'} ${pull?.checks ? `on each of its ${count(pull.checks.of)} tries` : 'on every try'}, so the worker stopped trying${remade(pull) ? ' this head. It writes the pull request again a day on, once main has moved' : ''}. What failed is in the run.`;
       case 'queue-spent':
         return `${passed ? capital(passed) : opener(pull as Pull)}, and the merge queue took it out on each try, so the worker stopped adding it.`;
       case 'refused':
@@ -341,6 +341,8 @@ export function whyWords(row: PatchingRow, who: Who): string {
     case 'opened':
       if (pull?.hold === 'conflict')
         return `${named(pull)} conflicts with main, so the worker makes the move again on main’s head within the hour. Nothing is asked of ${you(who)}.${leaves}`;
+      if (pull?.hold === 'unrecognised')
+        return `The worker does not know the commit on ${named(pull)} as one it wrote, so it queues nothing there until it has made the move again: on its next pass, or from the next scan. Nothing is asked of ${you(who)}.${leaves}`;
       return `${pull ? opener(pull) : 'It opened'}${passedIt ? `, and ${passedIt}` : pull?.hold === 'verdict' ? ', and the review gate has not judged its head yet' : ''}.${routine ? ' A routine update, opened apart from the fixes, so it never holds one up.' : ''}${stopped}${leaves}`;
     case 'checks':
       return `${pull ? opener(pull) : 'It opened'}${passedIt ? ` and ${passedIt}` : ''}. Its checks are running${pull?.checks ? `, try ${pull.checks.try} of ${pull.checks.of}` : ''}; it merges by itself once they pass.${stopped}${leaves}`;

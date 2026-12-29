@@ -207,7 +207,7 @@ function harness(
         return { position: 1, state: 'QUEUED' };
       },
     },
-    heads: { get: (_repo, branch) => (branch === APP.branch ? HEAD : undefined) },
+    heads: { has: (_repo, branch, sha) => branch === APP.branch && sha === HEAD },
     proposals: {
       get: (repo, branch) =>
         repo === REPO && branch === APP.branch ? (o.proposal === undefined ? proposal : o.proposal) : null,
@@ -249,7 +249,7 @@ describe("the worker's queue of the app's deploy", () => {
 
   it('is built only with the level and the stop to read', () => {
     const { github } = client([]);
-    const deps = { github, reads: {} as never, actions: {} as never, heads: { get: () => undefined }, log: quiet };
+    const deps = { github, reads: {} as never, actions: {} as never, heads: { has: () => false }, log: quiet };
     expect(() => deployQueueWatch(deps, APP)).toThrow(/level/);
   });
 

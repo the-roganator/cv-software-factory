@@ -285,7 +285,7 @@ export interface Actions {
    * (`pin-guard.ts`) reads each pin from the repository and refuses anything but a version or digest replaced at a pin,
    * and, in a file the scan's pin step wrote, anything but what a move writes there.
    */
-  commitPins(repo: string, commit: PinCommit): Promise<string>;
+  commitPins(repo: string, commit: PinCommit, moving?: (sha: string) => void): Promise<string>;
   openPullRequest(repo: string, draft: PullRequestDraft): Promise<PullRequestRef>;
   /**
    * Retitles or rewrites a pull request the App opened. With `keepCarries`, a deploy pull request's new body keeps the
@@ -362,7 +362,14 @@ export interface Actions {
    * its `Checks-run:` line, which says `run` (`withChecksRun`). Only on a pin move's branch or a deploy branch, and
    * only when the tree it makes is the head's: it writes nothing the branch did not already hold.
    */
-  commitAgain(repo: string, branch: string, head: string, run: number): Promise<string>;
+  commitAgain(
+    repo: string,
+    branch: string,
+    head: string,
+    run: number,
+    /** Told the commit made, just before the branch is moved to it: from then the branch may be at either. */
+    moving?: (sha: string) => void,
+  ): Promise<string>;
 }
 
 /** The line a commit written again carries, saying which run of its pull request's checks it is for. */
@@ -582,7 +589,7 @@ export class LiveActions implements Actions {
     return this.#commit(repo, commit);
   }
 
-  async commitPins(repo: string, commit: PinCommit): Promise<string> {
+  async commitPins(repo: string, commit: PinCommit, moving?: (sha: string) => void): Promise<string> {
     const additions = await pinChanges(repo, commit, this.#pins);
     // Made off to the side, so the pin branch goes from its older commit straight to this one (as `deploys.ts`).
     const next = pinNextBranch(commit.branch);
@@ -593,6 +600,7 @@ export class LiveActions implements Actions {
       message: commit.message,
       changes: { additions, deletions: [] },
     });
+    moving?.(sha);
     await this.#setBranch(repo, commit.branch, sha, { force: true });
     await this.#github.write(repo, 'DELETE', `/repos/${repo}/git/refs/heads/${next}`);
     return sha;
@@ -956,7 +964,13 @@ export class LiveActions implements Actions {
     return { position: entry?.position ?? null, state: entry?.state ?? null };
   }
 
-  async commitAgain(repo: string, branch: string, head: string, run: number): Promise<string> {
+  async commitAgain(
+    repo: string,
+    branch: string,
+    head: string,
+    run: number,
+    moving?: (sha: string) => void,
+  ): Promise<string> {
     const side = againSide(repo, branch);
     const at = await this.#github.read(repo, `/repos/${repo}/git/ref/heads/${branch}`, REF);
     if (at.object.sha !== head) throw branchMoved(branch, at.object.sha, head);
@@ -988,6 +1002,7 @@ export class LiveActions implements Actions {
       // Read again just before it moves: a branch the watch wrote meanwhile is the watch's.
       const now = await this.#github.read(repo, `/repos/${repo}/git/ref/heads/${branch}`, REF);
       if (now.object.sha !== head) throw branchMoved(branch, now.object.sha, head);
+      moving?.(sha);
       await this.#setBranch(repo, branch, sha, { force: true });
       return sha;
     } finally {

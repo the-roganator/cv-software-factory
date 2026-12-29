@@ -11,7 +11,7 @@ import { PIN_NEXT_PREFIX, PIN_PREFIX } from '../../src/github/branches.ts';
 import { readPinScope } from '../../src/github/pins.ts';
 import { calls } from './fake.ts';
 import { heldByMartin, worker } from './pin-worker-harness.ts';
-import { day, FACTORY, FakeRepo, FILES, factoryMoves, pinBranchOf, writes } from './pins-harness.ts';
+import { day, FACTORY, FakeRepo, FILES, factoryMoves, move, pinBranchOf, writes } from './pins-harness.ts';
 
 const closing: (() => void)[] = [];
 afterEach(() => {
@@ -95,6 +95,28 @@ describe('what a restart costs', () => {
           .sort((a, b) => a.number - b.number),
       );
     }
+  });
+
+  it('a restart keeps the head of a chart two Applications of one file pin', async () => {
+    const file = 'deploy/twice.yaml';
+    const app = 'spec:\n  chart: twice\n  targetRevision: 1.0.0\n';
+    const repo = new FakeRepo({ [file]: `# twice\n${app}---\n${app}# end\n` });
+    const scanned = repo.main;
+    const twice = move({
+      name: 'twice',
+      pins: [4, 8].map((line) => ({ file, line })),
+      from: '1.0.0',
+      to: 'chart twice 1.1.0',
+      lane: 'worker',
+    });
+    const today = () => day(scanned, [twice]);
+    const scope = readPinScope('twice');
+    await (await worker(repo, scope, today, closing)).watchOnly();
+    const written = pinHeads(repo);
+    expect(Object.keys(written)).toHaveLength(1);
+    repo.push({ 'README.md': 'moved\n' });
+    await (await worker(repo, scope, today, closing)).watchOnly();
+    expect(pinHeads(repo)).toEqual(written);
   });
 
   it('a restart writes again a branch whose file main has changed since where the two conflict, and only that one', async () => {

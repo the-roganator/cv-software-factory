@@ -57,17 +57,26 @@ export const plainBranch = (branch: string): boolean =>
 /**
  * The commit each of the worker's own watches last wrote to a branch of its own, by repository and branch: what that
  * watch's queue may add to the merge queue, and nothing else. A branch at any other commit, however it got there, is
- * not the watch's work; the watch puts its own back on its next pass. Kept in memory: a worker that starts again knows
- * none, and its queues add nothing until each watch has looked. Each watch then records a head that is already the
+ * not the watch's work; the watch puts its own back on its next pass. While the answer to a move of the branch is not
+ * known, it holds the commit the branch moves from too. Kept in memory: a worker that starts again knows none, and its queues add nothing until each watch has looked. Each watch then records a head that is already the
  * commit it would write (`own-commit.ts`), and writes its own over any other.
  */
 export class WatchedHeads {
-  readonly #heads = new Map<string, string>();
-  set(repo: string, branch: string, sha: string): void {
-    this.#heads.set(`${repo} ${branch}`, sha);
+  readonly #heads = new Map<string, readonly [string, ...string[]]>();
+  /** `or`: the head it may be at instead, while the answer to the move from it is not known. */
+  set(repo: string, branch: string, sha: string, or?: string): void {
+    this.#heads.set(`${repo} ${branch}`, or === undefined ? [sha] : [sha, or]);
   }
   get(repo: string, branch: string): string | undefined {
-    return this.#heads.get(`${repo} ${branch}`);
+    return this.#heads.get(`${repo} ${branch}`)?.[0];
+  }
+  has(repo: string, branch: string, sha: string): boolean {
+    return this.#heads.get(`${repo} ${branch}`)?.includes(sha) ?? false;
+  }
+  /** Whether any is kept of a branch now seen at `sha`: of two it may have been at, that one alone is kept. */
+  seen(repo: string, branch: string, sha: string): boolean {
+    if (this.has(repo, branch, sha)) this.set(repo, branch, sha);
+    return this.get(repo, branch) !== undefined;
   }
   delete(repo: string, branch: string): void {
     this.#heads.delete(`${repo} ${branch}`);

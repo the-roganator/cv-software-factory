@@ -40,3 +40,6 @@ export function pinBranchFor(files: readonly string[], major = false): string {
 /** The other of a set of files' two branches, which a move goes to as the gate begins or ceases to name it `major`. */
 export const otherBranch = (branch: string): string =>
   branch.replace(/(-major)?(-[0-9a-f]{8})$/, (_, major, digest) => (major ? digest : `-major${digest}`));
+
+/** How the gate's words for a wait on a newer scan end (`scripts/moves.ts`): the worker runs no check again for one. */
+export const SCAN_SETTLES = "the next scan's moves settle it";

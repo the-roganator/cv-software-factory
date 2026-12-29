@@ -1146,7 +1146,9 @@ export function deployWatch(deps: Dependencies, target: DeployTarget): Watch {
     // Its branch at any commit but the one it wrote (moved by anyone, or not yet written by this worker): written again,
     // even where the pull request stays as it is below, so the queue never waits on a record a restart lost; unless,
     // not yet written by this worker, it is already the commit the watch would write (`keeps`).
-    let moved = heads !== undefined && (await branchHead()) !== heads.get(repo, target.branch) && (await ours());
+    const at = heads && (await branchHead());
+    const known = at === undefined ? !heads?.get(repo, target.branch) : heads?.has(repo, target.branch, at);
+    let moved = heads !== undefined && !known && (await ours());
     if (states.includes('waiting')) return moved ? keepAsIs(head, commits, files) : undefined;
     const ready = found.filter((_, i) => states[i] === 'signed');
     const refused = found.filter((_, i) => states[i] === 'refused');

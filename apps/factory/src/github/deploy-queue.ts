@@ -74,6 +74,9 @@
  * day old (`SPENT_REMAKE_MS`, pins.ts), while the line runs and a check has failed there still: a new head, with its
  * own runs, and the pull request's one comment said already.
  *
+ * A required check may never answer at a head: GitHub Actions starts no run for it, or the gate ends unable to read
+ * what it judges by. `UNANSWERED_MS` after the head was made, it is taken as a failed one, and the head written again.
+ *
  * In a dry run the watches write nothing to GitHub and record no commit, so no head in GitHub is one a watch wrote: the
  * queues add nothing and record no enqueue. A dry run's own deploy and pin pull requests, which GitHub never had, are
  * not seen here: the dry run's reads merge its deploy on their own clock (`dry-run-reads.ts`).
@@ -144,7 +147,7 @@ import {
   reviewRunsPath,
   verdictOf,
 } from './merging.ts';
-import { otherBranch } from './pin-branch.ts';
+import { otherBranch, SCAN_SETTLES } from './pin-branch.ts';
 import { guardPinBranch } from './pin-guard.ts';
 import { PIN_LABEL, PIN_REPOS, type PinScope } from './pins.ts';
 import type { Watch } from './poller.ts';
@@ -353,12 +356,41 @@ export function checksWait(runs: readonly CheckRun[], required: readonly string[
   return undefined;
 }
 
-/** Whether a required check has failed at a head, as `checksWait` reads it now: what the pin watch asks before it writes a head out of its check runs again. */
+/**
+ * How long after a head was written a required check it has no run of, or the gate's verdict, is waited for before the
+ * head is written again (`writeAgain`); a verdict left pending, from when the gate last ended there. GitHub Actions may never start, and the gate may end unable to read what it
+ * judges by; nothing else runs either again. Of 160 pull requests of the App's in December 2026 the slowest first run
+ * began in a minute, and the slowest verdict came in sixteen.
+ */
+export const UNANSWERED_MS = 60 * 60_000;
+
+/**
+ * The required checks that have not answered at a head: one with no run there, and the gate's, not judged or pending,
+ * but for a verdict only a newer scan settles, which no other run of the gate would give sooner.
+ */
+export function unanswered(
+  verdict: Pick<ReviewVerdict, 'head' | 'judged'>,
+  head: string,
+  runs: readonly CheckRun[],
+  required: readonly string[],
+): string[] {
+  const { judged } = verdict;
+  const ran = new Set(latestRequired(runs, required).map((run) => run.name));
+  const pending = judged?.pending;
+  const waits = verdict.head === head && (judged?.head !== head || (pending && !pending.endsWith(SCAN_SETTLES)));
+  return required.filter((name) => (name === REVIEW_CHECK ? waits : !ran.has(name)));
+}
+
+/** Whether a required check has failed at a head, or not answered, as they are now: what the pin watch asks before it writes a head out of its check runs again. */
 export const checksFailed =
-  (reads: Pick<Reads, 'checkRuns' | 'requiredChecks'>) =>
-  async (repo: string, head: string): Promise<boolean> => {
-    const [runs, required] = await Promise.all([reads.checkRuns(repo, head), reads.requiredChecks(repo, 'main')]);
-    return checksWait(runs, required)?.waits === 'failed';
+  (reads: Pick<Reads, 'checkRuns' | 'requiredChecks' | 'reviewVerdict'>) =>
+  async (repo: string, number: number, head: string): Promise<boolean> => {
+    const [verdict, runs, required] = await Promise.all([
+      reads.reviewVerdict(repo, number),
+      reads.checkRuns(repo, head),
+      reads.requiredChecks(repo, 'main'),
+    ]);
+    return checksWait(runs, required)?.waits === 'failed' || unanswered(verdict, head, runs, required).length > 0;
   };
 
 /** The latest run of each check main requires but the gate's, as `checksWait` reads them: the App's own count for nothing. */
@@ -448,8 +480,8 @@ export function spentRunsComment(head: string, failed: readonly string[], pin = 
     ? "The factory writes this commit again no more. While the checks fail, it makes the move again on `main`'s head once `main` has moved and the head is a day old, and says so here this once; meanwhile it is Martin's to run the checks again or close."
     : "The factory writes it again no more: it is Martin's to run the checks again or close.";
   return (
-    `A required check failed on this pull request in ${RUN_TRIES} runs, the factory writing its commit again for ` +
-    `each: ${failed.map((name) => `\`${name}\``).join(', ')} failed the last time, at ${head.slice(0, 7)}. ` +
+    `A required check failed, or never answered, on this pull request in ${RUN_TRIES} runs, the factory writing its commit again for ` +
+    `each: ${failed.map((name) => `\`${name}\``).join(', ')} the last time, at ${head.slice(0, 7)}. ` +
     `${next}\n\n<!-- factory: checks out of tries ${head} -->`
   );
 }
@@ -484,8 +516,8 @@ async function spentSaid(github: GitHub, repo: string, number: number, head: str
 
 /** A commit's message, as git's data API gives it. */
 const MESSAGE = z.object({ message: z.string() });
-/** The commit a branch is at. */
-const REF = z.object({ object: z.object({ sha: z.string() }) });
+/** When a commit was made. */
+const MADE_AT = z.object({ committer: z.object({ date: z.string() }) });
 
 /**
  * What the queues do with a head of the App's own move, which the gate passed, whose required checks failed: once
@@ -504,6 +536,7 @@ async function writeAgain(
   attempt: Attempt,
   latest: readonly CheckRun[],
   wait: QueueWait,
+  silent: readonly string[] = [],
 ): Promise<void> {
   const { github, actions, heads, log } = deps;
   const { number } = pull;
@@ -518,7 +551,7 @@ async function writeAgain(
   const going = latest.filter((run) => !finished(run)).map((run) => run.name);
   if (going.length)
     return state.wait(number, head, { waits: 'checks', why: `${wait.why}; waiting for ${going.join(', ')}` });
-  const names = failed.map((run) => run.name);
+  const names = [...failed.map((run) => run.name), ...silent];
   const { body: commit } = await github.poll(repo, `/repos/${repo}/git/commits/${head}`, MESSAGE);
   const run = checksRunOf(commit.message);
   if (run >= RUN_TRIES) {
@@ -537,13 +570,11 @@ async function writeAgain(
   }
   let again: string;
   try {
-    again = await actions.commitAgain(repo, pull.head.ref, head, run + 1);
+    // The two hold the same changes, so whichever the branch is at, should the answer be lost, is the watch's.
+    again = await actions.commitAgain(repo, pull.head.ref, head, run + 1, (made) =>
+      heads.set?.(repo, pull.head.ref, made, head),
+    );
   } catch (error) {
-    // GitHub may have moved the branch and its answer been lost: unless it is read still at this head, the record is
-    // forgotten, so the watch looks whether the head there is its own, as it does once restarted.
-    const ref = `/repos/${repo}/git/ref/heads/${pull.head.ref}`;
-    const at = await github.poll(repo, ref, REF).catch(() => undefined);
-    if (at?.body.object.sha !== head && heads.get(repo, pull.head.ref) === head) heads.delete?.(repo, pull.head.ref);
     if (error instanceof GitHubError && PASSING.includes(error.kind) && ++attempt.failures < MAX_TRIES) {
       log.info({ repo, number, head, err: error }, `the ${kind} pull request's head was not written again yet`);
       return;
@@ -581,10 +612,9 @@ export interface DeployQueueDependencies {
   /**
    * The commit each watch last wrote to its branch (`WatchedHeads`): a pull request is added only at that commit, the
    * watch's own work for its move or build, however its branch got anywhere else. A commit the queue writes again for
-   * a failed check is recorded there as the watch's (`set`); without `set`, none is written. One that may have been
-   * written, its answer lost, is forgotten there (`delete`).
+   * a failed check is recorded there as the watch's (`set`); without `set`, none is written.
    */
-  heads: Pick<WatchedHeads, 'get'> & Partial<Pick<WatchedHeads, 'set' | 'delete'>>;
+  heads: Pick<WatchedHeads, 'has'> & Partial<Pick<WatchedHeads, 'set'>>;
   /** Where the pin and workflow pin queues say what they decided of each pull request, for the read `pulls`. */
   pulls?: PullStates | undefined;
   /** The deploy watch's open proposals, which say what the app's deploy runs and what it runs now (`movesOnlyWait`). */
@@ -594,6 +624,8 @@ export interface DeployQueueDependencies {
    * line queued it. The factory's deploy pin runs only what is already merged, and reads neither.
    */
   level?: LevelReader | undefined;
+  /** The clock a head's age is read against. */
+  now?: (() => number) | undefined;
   log: Logger;
 }
 
@@ -628,12 +660,12 @@ export interface WorkflowPinQueueDependencies {
  * before it reads anything more. A head at any other commit, whoever put it there, is not the watch's.
  */
 export function headWait(
-  heads: Pick<WatchedHeads, 'get'>,
+  heads: Pick<WatchedHeads, 'has'>,
   repo: string,
   pull: QueuePull,
   waits: 'not-a-deploy' | 'not-a-pin',
 ): QueueWait | undefined {
-  if (heads.get(repo, pull.head.ref) === pull.head.sha) return undefined;
+  if (heads.has(repo, pull.head.ref, pull.head.sha)) return undefined;
   return { waits, why: `its head is not the commit the watch wrote to ${pull.head.ref}` };
 }
 
@@ -745,7 +777,17 @@ async function queueOne(
     state.note(number, head, { ...(judged ? { rule: judged } : {}), ...(names.length ? { checks } : {}) }, true);
   }
   const gate = verdictWait(verdict, head, rules);
-  if (gate) {
+  // What never answered here, once the head is old enough. A verdict that holds is an answer, and GitHub runs nothing on
+  // a head that conflicts, which its watch makes again.
+  let silent = theirs === undefined && actions.commitAgain ? unanswered(verdict, head, runs, required) : [];
+  if ((gate && !silent.includes(REVIEW_CHECK)) || mergeable.head !== head || mergeable.conflicts !== false) silent = [];
+  if (silent.length) {
+    const { body } = await github.poll(repo, `/repos/${repo}/git/commits/${head}`, MADE_AT);
+    // Since the head was made, or since the gate last ended there with no answer, if that is later.
+    const since = Math.max(Date.parse(body.committer.date), Date.parse(verdict.check?.completedAt ?? '') || 0);
+    if (!((deps.now ?? Date.now)() - since >= UNANSWERED_MS)) silent = [];
+  }
+  if (gate && !silent.length) {
     if (state.noting)
       state.note(number, head, { hold: await gateHold(github, repo, number, verdict, head, theirs !== undefined) });
     return state.wait(number, head, gate);
@@ -754,14 +796,14 @@ async function queueOne(
   const rule = verdict.judged?.rule as QueueRule;
   // A rule the level never queues (a major below Lights-out) waits on Martin whatever else it waits for: said first, as
   // the waits below may return before the level is read for the enqueue. What the queue does is unchanged.
-  if (state.noting && level && !enqueues(await level(), rule)) state.levelHeld(number, head, 'level');
+  if (!gate && state.noting && level && !enqueues(await level(), rule)) state.levelHeld(number, head, 'level');
   const checks = checksWait(runs, required);
   const red = checks?.waits === 'failed';
   if (red && theirs !== undefined) {
     state.note(number, head, { hold: 'checks-spent' });
     return state.wait(number, head, { waits: 'failed', why: `${checks.why}: ${theirs}` });
   }
-  if (checks && !red) {
+  if (checks && !red && !silent.length) {
     state.note(number, head, { hold: 'checks' });
     return state.wait(number, head, checks);
   }
@@ -782,7 +824,10 @@ async function queueOne(
     );
     return;
   }
-  if (checks) return writeAgain(deps, state, repo, kind, pull, attempt, latestRequired(runs, required), checks);
+  const waits = gate ?? checks;
+  // One in the queue is the queue's to answer for: written again, it would leave it.
+  if (waits && silent.length && queue.head === head && queue.queued) return state.wait(number, head, waits);
+  if (waits) return writeAgain(deps, state, repo, kind, pull, attempt, latestRequired(runs, required), waits, silent);
   if (mergeable.head !== head || mergeable.conflicts !== false) {
     const why = mergeable.conflicts ? 'it conflicts with main' : 'GitHub has not said whether it conflicts';
     // GitHub not having said yet is no conflict: it says on a later pass.
@@ -1171,10 +1216,11 @@ export function pinQueueWatch(deps: PinQueueDependencies, repo: string, only: Pi
       const head = pull.head.sha;
       const attempt = state.attempt(number, head);
       if (attempt.done) continue;
-      const notOne = pinPullWait(repo, pull) ?? headWait(deps.heads, repo, pull, 'not-a-pin');
+      const notPin = pinPullWait(repo, pull);
+      const notOne = notPin ?? headWait(deps.heads, repo, pull, 'not-a-pin');
       if (notOne) {
-        // No pin move of the watch's at this head, or not yet one it wrote: nothing is said of it.
-        state.note(number, head, {}, true);
+        // Of what is no pin move of the watch's nothing is said; of one at a head it does not know as its own, that.
+        state.note(number, head, notPin ? {} : { hold: 'unrecognised' }, true);
         state.wait(number, head, notOne);
         continue;
       }
@@ -1245,7 +1291,7 @@ export function workflowPinQueueWatch(deps: WorkflowPinQueueDependencies, repo: 
         deps.actions.enqueuePullRequest(where, number, head, 'workflow-pin-watch'),
     },
     recorder: deps.recorder,
-    heads: { get: () => undefined },
+    heads: { has: () => false },
     pulls: deps.pulls,
     log: deps.log,
   };

@@ -13,7 +13,7 @@ import type { CaseOptions, CaseResult } from './stale.ts';
 export function factoryScenario(
   title: string,
   only: string[],
-  options: Omit<CampaignOptions, 'only' | 'store'> = {},
+  { after, ...options }: Omit<CampaignOptions, 'only' | 'store'> & { after?: (result: CampaignResult) => void } = {},
 ): void {
   let store: Database;
   let result: CampaignResult | undefined;
@@ -39,6 +39,7 @@ export function factoryScenario(
       });
       process.stderr.write(`${summary(result)}\n`);
       expect(result.lines.filter((line) => !/^\S+ +PASS /.test(line))).toEqual([]);
+      after?.(result);
     },
     REAL_LIMIT_MS,
   );

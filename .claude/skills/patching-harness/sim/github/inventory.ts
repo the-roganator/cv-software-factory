@@ -1,15 +1,12 @@
 /**
- * What the fake GitHub must answer: every REST path and GraphQL document the factory's code, its workflows' steps, the
- * scripts they run and the harness (its scripts, and the core's reads through its `Reader`) send to GitHub, found in their source as `--unlisted` finds a pin, so a call added
- * there and not taught here fails `inventory.test.ts` rather than a scenario.
+ * What the fake GitHub must answer: the REST paths and GraphQL documents that the factory's code, its workflows' steps,
+ * the scripts and the harness (`SOURCES`) send to GitHub, read from their source, so a call added there and not taught
+ * here fails `inventory.test.ts` rather than a scenario. What the fake answers is its route table (`FakeGitHub.router`)
+ * and its GraphQL nodes.
  *
- * A path is read wherever a source writes `repos/<owner>/<name>/…` (a template, a `gh api` argument, a shell
- * string), and from the harness's `api(repo, '<path>')`, with each interpolation made a sample segment. A GraphQL
- * document is read from any string that begins `query` or `mutation`. What the fake answers is its route table
- * (`FakeGitHub.router`) and its GraphQL nodes: the table is the inventory.
- *
- * `EXCEPTIONS` names each path the fake does not answer and why: most are another repository's (a tool's releases,
- * k3s's), which the simulation's world answers, not its GitHub.
+ * A path is read wherever a source writes `repos/<owner>/<name>/…` (a template, a `gh api` argument, a shell string),
+ * and from the calls of the helpers that add that part themselves (`pathsIn`). A GraphQL document is read from any
+ * string that begins `query` or `mutation` and has no interpolation.
  */
 import { globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

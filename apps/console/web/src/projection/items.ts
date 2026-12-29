@@ -542,7 +542,8 @@ export function foldItem(events: readonly PublicEvent[]): ItemState | undefined 
             outcome === 'refused'
               ? unconfirmed(state.attack.attack, state.attack.launchedSeq, event.payload, refusals, event.seq)
               : undefined;
-          // An attempt its own record says was not refused got through, whatever its outcome says.
+          // An attempt its own record says was not refused got through, whatever its outcome says. The store refuses a
+          // refused end with one, and this does not lean on that alone.
           const through = attempts.some((attempt) => !attempt.refused);
           const verdict = through ? 'not-refused' : why ? 'unconfirmed' : outcome;
           state.attack.finished = {

@@ -1,27 +1,11 @@
 /**
- * Everything the factory does in GitHub, as the App: branches, signed commits, pull requests, comment reviews and
- * their threads, check runs, issues, and adding its pull requests to the merge queue (`merging.ts`). Two implementations share the interface:
+ * The actions the factory takes in GitHub, as the App (docs/COMPONENTS/GITHUB-WORKER.md#actions), but for releases
+ * (`releases.ts`) and closing Dependabot's duplicates (`duplicates.ts`). `LiveActions` takes them through the client.
+ * `DryRunActions` records each in the artifact store instead, and remembers what it would have made, for the dry run's
+ * reads to answer from (docs/COMPONENTS/GITHUB-WORKER.md#dry-run).
  *
- * - `LiveActions` does it, through the client.
- * - `DryRunActions` does nothing in GitHub. It writes each action it would have taken to the artifact store, as
- *   JSON with the files a commit would have held, and logs the artifact's hash. The unattended passes run with it,
- *   so a night on the local model leaves a record and no trace in either repository. It remembers the branches,
- *   commits and pull requests it would have made, for as long as the worker runs, so the dry run's reads
- *   (`dry-run-reads.ts`) can answer for them.
- *
- * Commits go through GraphQL's `createCommitOnBranch`, never `git push`: GitHub makes the commit and signs it as the
- * App, which `main`'s ruleset requires, and the factory never runs git in a working tree it does not control.
- *
- * Both refuse to move, delete or commit to a branch the factory does not own (`branches.ts`), and to act on an issue
- * or pull request the App did not open (`issues.ts`), whatever they are asked: only opening one takes none. A pin
- * watch's branch is written by `commitPins` alone, whose guard (`pin-guard.ts`) lets a commit replace the version or
- * digest at each pin, and write what a move writes in the files the scan's pin step made, and nothing else; every other
- * action that writes a branch refuses one.
- *
- * A pull request's description is where test integrity reads the tests its spec contradicts (`gates/contradicts.ts`).
- * Only the worker writes that section, rendered from the list the line gives it (`contradicts`), replacing any the
- * body it was given holds; a body it is given with no list keeps no section at all, so no agent's words can name a
- * test. Given a list and no body, it rewrites the section in the body the pull request has.
+ * Both hold an action to the same guards before anything is written: its branch (`branches.ts`), its issue or pull
+ * request (`issues.ts`), a patch's paths (`guard`) and a pin move's lines (`pin-guard.ts`).
  */
 import { createHash } from 'node:crypto';
 import type { ArtifactStore } from '@software-factory/store';
@@ -404,6 +388,10 @@ const ASKED_ISSUE = z.object({
 const NUMBER = z.number().int().positive();
 const ID = z.object({ id: NUMBER });
 
+/**
+ * How every commit is made, never by `git push`: GitHub makes it and signs it as the App, as `main`'s ruleset requires,
+ * and the worker runs git in no working tree.
+ */
 const CREATE_COMMIT = `mutation($input: CreateCommitOnBranchInput!) {
   createCommitOnBranch(input: $input) { commit { oid } }
 }`;
@@ -1337,8 +1325,8 @@ export class DryRunActions implements Actions {
     return { number, url: `dry-run:${repo}#${number}`, nodeId };
   }
 
-  // A dry run's deploy pull requests have no body to read: what it records is the body the watch made. Its own pull
-  // requests' bodies it remembers, so a section given alone is recorded in the description it would have set.
+  // `keepCarries` is dropped: `describeDeploy` only records here, so no body this dry run remembers has a Carries
+  // section to keep.
   async updatePullRequest(
     repo: string,
     number: number,

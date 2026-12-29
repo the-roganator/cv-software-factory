@@ -1,15 +1,11 @@
 /**
- * `factory traffic`: the traffic generator (`traffic/traffic.ts`), which walks the app's public pages and its search
- * at the rate policy/release.ts sets, until it is stopped.
+ * `factory traffic`: the traffic generator, which walks the app's public pages and its search at the rate
+ * `policy/release.ts` sets, until it is stopped (docs/COMPONENTS/TRAFFIC-GENERATOR.md). Its settings are
+ * docs/COMPONENTS/FACTORY-COMMAND.md#settings.
  *
  *     factory traffic [--walk]
  *
- * `--walk` prints the round it would walk, and sends nothing more. Settings, from the environment: APP_URL, the app's
- * public address, such as http://website.localhost:8080; and INGRESS_URL, the ingress to connect to instead, sending
- * APP_URL's host, where that name does not resolve (in the cluster, http://traefik.kube-system); and SHARE_KEY_FILE,
- * the generator's private key (PEM), from its Secret, with which it signs an id on each request for a flag's share
- * stage. With no key there, or one it cannot use, it says so once and sends no id. Run with the preload, it sends its
- * own traces, metrics and logs to the collector, and its figures for each request, by id, as metrics.
+ * `--walk` finds the pages, prints the round it would walk, and sends nothing more.
  */
 import { parseArgs } from 'node:util';
 import { release } from '../../../../policy/release.ts';

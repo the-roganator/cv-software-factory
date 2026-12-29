@@ -1,21 +1,10 @@
-# The settings' drift check: weekly, and by hand, `scripts/github-settings.ts --check` reads both public repositories'
-# rulesets, key environments and fork-run approval and fails if anything it can see differs from what the script makes them, or a ruleset
-# was added beside them. A failed run reaches Martin as any failed scheduled run does, by GitHub's email.
+# The settings' drift check (docs/COMPONENTS/REPOSITORIES-AND-RULESETS.md#the-drift-check): it fails if either public
+# repository's settings differ, in anything `scripts/github-settings.ts --check` can see, from what that script makes
+# them. A failed run reaches Martin as any failed scheduled run does, by GitHub's email.
 #
-# Rulesets, the fork-run approval, environments' branch policies and the names of their secrets need an admin's read, which no workflow token
-# has. The job reads them as the drift check App, installed on both repositories, which may read administration,
-# environments and Actions and nothing else (APPS.driftCheck in scripts/github-settings.ts), so it can change nothing
-# it checks. Its key is the secret DRIFT_CHECK_APP_PRIVATE_KEY and its Client ID the variable DRIFT_CHECK_APP_CLIENT_ID,
-# both in the `drift-check` environment, which only main may use. Until both are there, the run fails, saying so.
-# GitHub shows who may bypass a ruleset only to a reader who may change it, which the App may not, so the check warns
-# (an annotation on the run) that it did not compare that list, and passes on the rest; an admin's `--check`, as
-# `make guardrails` (milestone 7 task 21) is to run, compares it.
-#
-# The workflow's own token may only read this repository's contents, for the checkout.
-#
-# Only `schedule` and `workflow_dispatch` start it, so it never runs for a pull request, and a dispatch from any other
-# branch is refused the environment. It checks out main's copy of the script and the toolchain's pins, and nothing
-# else.
+# It reads as the drift check App, since no workflow token has the reads it needs, and that App may write nothing, so
+# the check can change nothing it checks. The App's key is in the `drift-check` environment, which only main may use,
+# so a dispatch from any other branch is refused it.
 name: drift check
 
 on:

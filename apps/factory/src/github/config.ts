@@ -1,41 +1,6 @@
 /**
- * The GitHub worker's settings, read from the environment.
- *
- *     GITHUB_APP_CLIENT_ID            the App's Client ID; with the key, the worker acts as the App
- *     GITHUB_APP_PRIVATE_KEY          the App's private key, as PEM. Without it the worker reads, writes nothing,
- *                                     and says so
- *     GITHUB_DRY_RUN                  true: write nothing to GitHub, and record each action in the artifact store
- *                                     instead
- *     ARTIFACTS_DIR                   the artifact store, for a dry run's records and the refusals it keeps;
- *                                     a worker with the key will not start without it
- *     REFUSAL_SIGNING_KEY             the Ed25519 private key, as PEM, it signs each refusal with (`refusals.ts`);
- *                                     without it, it answers each unsigned, and no worker records one
- *     SCAN_STATE_KEY_<REPOSITORY>     the key a repository's scan seals its state with (vulnerabilities/state.ts), by
- *                                     its name in capitals, `-` as `_` (SCAN_STATE_KEY_CV_SOFTWARE_FACTORY); without
- *                                     it the worker cannot read that repository's moves, and says so
- *     GITHUB_DRY_RUN_CHECKS_SECONDS   how long after a dry run's commit its checks pass (default 120)
- *     GITHUB_DRY_RUN_MERGE_SECONDS    how long after a dry run's pull request is readied it is merged (default 1200)
- *     GITHUB_REPOSITORIES             the repositories it acts on, separated by commas (default: both of
- *                                     FACTORY_REPOSITORY and APP_REPOSITORY, policy/repositories.ts), written as
- *                                     GitHub names them: one of those two in another case is refused
- *     GITHUB_POLL_SECONDS             how often it polls (default 60)
- *     GITHUB_API_URL, GHCR_URL        GitHub's API and GHCR, for a stand-in
- *     TUF_CACHE_DIR                   where Sigstore's trust root is kept, to check images' signatures (default: the
- *                                     user's cache)
- *     ATTACK_PORT                     the red-team harness's attack door, on a port of its own (github/attacks.ts);
- *                                     unset, it is not served
- *     PATCHING_PORT                   the dependency sense's door, on a port of its own: its one read, and no
- *                                     action (server.ts's PATCHING_READS); unset, it is not served
- *     PGHOST, PGDATABASE, PGUSER,     the store, as factory_github, which reads Martin's controls and nothing else:
- *     PGPASSWORD                      the autonomy level and the line's stop decide which moves the pin queue adds
- *                                     (level.ts). Without PGHOST it reads neither, and queues no move, as at
- *                                     Supervised
- *     PIN_WATCH_ONLY                  the moves the pin watch takes, by name, separated by commas, or * for every
- *                                     one; unset or blank, it takes none, and opens, updates and closes nothing. A
- *                                     name is the factory's move, or `<owner/repo>:<name>` that repository's
- *     PORT                            default 8080
- *     HOST                            the address to listen on (default 127.0.0.1; the cluster's Deployment says
- *                                     0.0.0.0)
+ * The GitHub worker's settings, read from the environment (docs/ON-THE-HOST.md#the-github-worker). `GitHubConfig` names
+ * the variable behind each, and `configFromEnv` holds the defaults.
  */
 import type { KeyObject } from 'node:crypto';
 import { FACTORY_REPOSITORY, REPOSITORIES } from '../repositories.ts';
@@ -63,28 +28,51 @@ export function pinScopeIn(scope: PinScope, repo: string): PinScope {
 export { REPOSITORIES } from '../repositories.ts';
 
 export interface GitHubConfig {
+  /**
+   * `GITHUB_APP_CLIENT_ID`, and `GITHUB_APP_PRIVATE_KEY` as PEM, by which the worker acts as the App. Without the key
+   * it reads, writes nothing, and says so.
+   */
   credentials: AppCredentials | undefined;
+  /** `GITHUB_DRY_RUN`: write nothing to GitHub, and record each action in the artifact store instead. */
   dryRun: boolean;
+  /**
+   * `ARTIFACTS_DIR`: the artifact store, for a dry run's records and the refusals the worker keeps. A worker with the
+   * key, or in a dry run, will not start without it.
+   */
   artifactsDir: string | undefined;
-  /** What it signs each refusal with, or undefined. */
+  /**
+   * `REFUSAL_SIGNING_KEY`, an Ed25519 private key as PEM: what it signs each refusal with (`refusals.ts`). Without it,
+   * it answers each unsigned, and no worker records one.
+   */
   refusalKey: KeyObject | undefined;
-  /** Each repository's key for its scan's state, by `owner/name`: only those the environment gives. */
+  /**
+   * Each repository's key for its scan's state, by `owner/name`, from the variable `stateKeyName` gives: only those the
+   * environment has. The worker cannot read the moves of a repository without one, and says so.
+   */
   stateKeys: Map<string, Buffer>;
-  /** When the dry run's checks pass, and its pull requests merge, so a line in dry-run goes round. */
+  /**
+   * `GITHUB_DRY_RUN_CHECKS_SECONDS` and `GITHUB_DRY_RUN_MERGE_SECONDS`: when the dry run's checks pass, and its pull
+   * requests merge, so a line in dry-run goes round.
+   */
   dryRunTimes: DryRunTimes;
+  /** `GITHUB_REPOSITORIES`, separated by commas: the repositories it acts on, written as GitHub names them. */
   repositories: string[];
+  /** `GITHUB_POLL_SECONDS`: how often it polls. */
   pollMs: number;
+  /** `GITHUB_API_URL` and `GHCR_URL`: GitHub's API and GHCR, or a stand-in for each. */
   api: string;
   ghcr: string;
+  /** `TUF_CACHE_DIR`: where Sigstore's trust root is kept (`signatures.ts`); unset, the user's cache. */
   tufCacheDir: string | undefined;
-  /** The attack door's port, for the red-team harness (github/attacks.ts); unset, the door is not served. */
+  /** `ATTACK_PORT`: the port of the red-team harness's attack door (`attacks.ts`); unset, the door is not served. */
   attackPort: number | undefined;
-  /** The dependency sense's door, which serves its two reads and nothing else; unset, the door is not served. */
+  /** `PATCHING_PORT`: the port of the dependency sense's door (`PATCHING_READS`); unset, the door is not served. */
   patchingPort: number | undefined;
   /** The moves the pin watch takes (`PIN_WATCH_ONLY`): every one (`*`), those named, or, unset, none. */
   pinWatchOnly: PinScope;
   /** Whether it reads the level and the stop from the store (`PGHOST` set); without it, it queues as at Supervised. */
   readsLevel: boolean;
+  /** `PORT` and `HOST`: where it listens, on loopback alone unless `HOST` says otherwise. */
   port: number;
   host: string;
 }

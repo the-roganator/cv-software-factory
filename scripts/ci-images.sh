@@ -1,38 +1,18 @@
 #!/usr/bin/env bash
-# CI's copy of the third-party images the repository pins, in this repository's GHCR: Docker's official images, and
-# Playwright's from Microsoft's registry.
-#
-# Hosted runners share their addresses, and Docker Hub limits anonymous pulls by address, so CI's pulls of the images
-# the repository pins fail now and then; Microsoft's registry is now and then slow, a few minutes for Playwright's
-# image. Every pin names its own registry, as `node:<tag>@<digest>` or `mcr.microsoft.com/playwright:<tag>@<digest>`,
-# which the cluster pulls and Dependabot reads. CI pulls the same digest from this repository's GHCR instead, when it is
-# there, and from its own registry when it is not yet. Only caches.yml writes to GHCR, copying once a day: a handful of
-# requests.
+# CI's copies, in this repository's GHCR, of the third-party images the repository pins and the cluster runs. Hosted
+# runners share their addresses, and a registry that limits anonymous pulls by address now and then refuses one, so CI
+# pulls an image's copy when there is one, and the image from its own registry when there is not. Only caches.yml
+# writes the copies.
 #
 #   ci-images.sh resolve <ref>      the copy of <ref>, by digest, if it can be pulled with no credentials; else <ref>
 #   ci-images.sh postgres           the same, for the Postgres the cluster runs: its one pin is its StatefulSet's
-#   ci-images.sh contexts <name>…   for each, the build contexts that point each FROM its Dockerfile pins at the copy, as
-#                                   the step output <name>, for build-push-action's build-contexts: apps/<name>/Dockerfile,
-#                                   or for `browser`, apps/factory/Dockerfile.browser
-#   ci-images.sh sync               copy into GHCR every pinned digest, each pinned tag's current one, and the newest tag
-#                                   of each pin's line, then each image the cluster runs (`cluster`), with crane, which
-#                                   must be logged in to ghcr.io (caches.yml); every read is crane's, with no credentials
-#   ci-images.sh cluster            each third-party image the cluster runs (scripts/cluster-images.ts), its copy, and
-#                                   whether the copy is there and current, copying nothing; it fails only when an image
-#                                   cannot be listed, read or given a copy, not for a copy not made yet
-#
-# A copy is byte for byte, by digest: Docker Hub's <name>@<digest> at ghcr.io/<repository>/mirror/docker/library/<name>,
-# Microsoft's mcr.microsoft.com/<name>@<digest> at ghcr.io/<repository>/mirror/mcr/<name>. Its one tag,
-# digest-<hex>, never moves, and nothing reads it.
-#
-# The platform check's cluster pulls every image it runs from a registry deploy/k3d/ci-registries.yaml names from the
-# copy that file's rewrite gives (Docker Hub's official images among them, at the same copies), and from the image's
-# own registry when the copy is not there. An image pinned by digest is copied as a pin is; one the cluster pulls by
-# tag (most charts' images) is copied under that tag, and again whenever the tag names another digest upstream, so the
-# copy is what the image's own registry would give, to the day.
+#   ci-images.sh contexts <name>…   the build contexts that point each image's build at the copies, as step outputs
+#   ci-images.sh sync               copies what has no current copy: the pins (`sync`), then what the cluster runs
+#   ci-images.sh cluster            says whether each image the cluster runs has a current copy, copying nothing
 set -uo pipefail
 
-# Microsoft's registry, which the repository pins Playwright's image from, by its whole name.
+# Microsoft's registry, which the repository pins Playwright's image from, by its whole name. That image is copied
+# because the registry is now and then slow: a few minutes for it.
 MCR=mcr.microsoft.com/
 # GHCR's names are lowercase.
 MIRROR=ghcr.io/$(tr '[:upper:]' '[:lower:]' <<< "${GITHUB_REPOSITORY:-the-roganator/cv-software-factory}")/mirror/
@@ -52,7 +32,8 @@ anonymous() { env -u DOCKER_AUTH_CONFIG DOCKER_CONFIG="$ANONYMOUS" crane "$@"; }
 # Where a pin's name comes from, by its whole name: Docker Hub's official images under docker.io/library/.
 upstream_of() { if [[ "$1" == "$MCR"* ]]; then echo "$1"; else echo "docker.io/library/$1"; fi; }
 
-# The copy of a pin, by digest.
+# The copy of a pin, by digest: byte for byte its source, so under the same digest. `sync` tags it digest-<hex>, which
+# never moves and nothing reads.
 mirror_of() {
   local name=${1%@*}
   name=${name%%:*}
@@ -93,6 +74,8 @@ postgres() {
   resolve "$pin"
 }
 
+# For each name, the step output <name>, for build-push-action's build-contexts: each FROM its Dockerfile pins that has
+# a copy, pointed at it.
 contexts() {
   local app dockerfile ref copy
   for app in "$@"; do
@@ -110,8 +93,8 @@ contexts() {
 }
 
 # The newest tag on a pin's line: the same first number, as many numbers, and the same prefix and suffix
-# (24.21.0-alpine3.24 → 24.x.y-alpine3.24, v1.64.1-noble → v1.x.y-noble), the tag Dependabot would move the pin to,
-# outside a major version. Nothing for a tag that is not a version; fails when the tags cannot be listed.
+# (24.21.0-alpine3.24 → 24.x.y-alpine3.24, v1.64.1-noble → v1.x.y-noble), copied so that a pin moved to it, short of a
+# major, finds its copy made. Nothing for a tag that is not a version; fails when the tags cannot be listed.
 newest() {
   local name=$1 tag=$2 prefix version suffix pattern tags
   version=${tag%%-*}
@@ -128,6 +111,7 @@ newest() {
 # substitution would drop its last newline, and so change its digest); pipefail fails the function when crane does.
 current() { anonymous manifest "$(upstream_of "$1")" | sha256sum | sed 's/^/sha256:/; s/ .*//'; }
 
+# Copies into GHCR each pinned digest, each pinned tag's current one and that of the newest tag on its line.
 sync() {
   local failed=() wanted=() pins ref name tag latest digest copy
   pins=$(git grep -hoE "$PIN" -- ':!*.md' | pins | sort -u)
@@ -169,7 +153,8 @@ sync() {
   return 1
 }
 
-# The platform check's cluster's registries, and where each one's copies are.
+# The registries the platform check's cluster pulls from, and where each one's copies are: it pulls the copy first, and
+# from the registry itself when there is none.
 REGISTRIES=deploy/k3d/ci-registries.yaml
 
 # An image as containerd pulls it: its registry, its path there, its tag (`latest` for none) and its digest (`-` for
@@ -215,8 +200,10 @@ refused() {
   tail -n 1 "$1" | grep -qiE 'TOOMANYREQUESTS|\b429\b|too many requests|rate limit|data limit exceeded|\b50[0234]\b|service unavailable|bad gateway'
 }
 
-# Each image the cluster runs, against its copy: `check` says whether each is there and current, `sync` copies each
-# that is not.
+# Each third-party image the cluster runs, against its copy: `check` says whether each is there and current, `sync`
+# copies each that is not. One pinned by digest is copied as a pin is; one pulled by tag is copied under that tag, and
+# again whenever the tag names another digest upstream. `check` fails when an image cannot be listed, read or given a
+# copy, not for a copy not made yet.
 cluster() {
   local mode=$1 failed=() images ref registry path tag digest rewrite copy from target want have
   images=$(node scripts/cluster-images.ts .) || failed+=("the cluster's images could not all be listed: the errors above say which")

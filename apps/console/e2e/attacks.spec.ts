@@ -1,11 +1,10 @@
 /**
- * Launching a red-team attack, end to end (milestone 7, task 22), as it will be once the flag makes the attacks
- * available: policy holds them all back now, so the service here is told every attack may be launched, and the page is
- * too (`attacksAvailable`). The console against the real admin service on a throwaway store holding the attacks' test
- * data, on one origin behind a proxy standing in for Traefik (`admin.ts`), with a
- * virtual passkey. Martin launches an attack from its guardrail's row, with no passkey asked; the service opens its
- * work item and records his launch on it, and its card and its row's Running arrive with those events, every other
- * Launch waiting. Needs Postgres: TEST_DATABASE_URL, or Docker.
+ * Launching a red-team attack, end to end: the console against the real admin service on a throwaway store holding the
+ * attacks' test data, on one origin behind a proxy standing in for Traefik (`admin.ts`), with a virtual passkey. The
+ * service and the page are each told every attack may be launched (`attacksAvailable`), whatever policy holds back.
+ * Martin launches an attack from its guardrail's row, with no passkey asked; the service opens its work item and
+ * records his launch on it, and its card and its row's Running arrive with those events, every other Launch waiting.
+ * Needs Postgres: TEST_DATABASE_URL, or Docker.
  */
 
 import { randomUUID } from 'node:crypto';

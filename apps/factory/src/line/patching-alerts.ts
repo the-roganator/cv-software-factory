@@ -1,43 +1,14 @@
 /**
  * The moves Martin hears of, counted from the dependency sense's days (`patching.read`), for the alerts that reach his
- * phone (docs/COMPONENTS/ALERTING.md). He hears of a move, never of a finding: a finding with no
- * fix is nothing he can act on, and no move carries one, so nothing here counts it. Nor does he hear of a routine
- * update, a pin merely behind that no finding asks to move (`routine`): nothing is due, whoever's lane it is in, and
- * its pull request or its issue is where it waits. Each kind is counted once for each
- * move while the days list it, so nothing repeats on a timer, and a day has at most a message or two for a move; one
- * that leaves a day whose scan judged its moves and comes back, as a pin's next fix does, is counted again (`ended`):
- *
- * - `move-fix`: a move first clears a High or a Critical, which a fix the scan found has given it;
- * - `move-waits`: a move a finding asks for first waits on him: its lane is his cluster's own command, an issue, or no
- *   one's (`none`, a line no longer built, whose issue asks him to mend or remove it), or it is a row the sense made of
- *   what the cluster runs (a k3s the cluster has not moved to, a routine update's too);
- * - `move-stopped`: the factory tried a move and stopped (`stopped`), once for each pull request, issue or pin and
- *   why: a pull request whose required checks failed on every try, or that the merge queue took out on every try (not
- *   one that conflicts with `main`, which the pin watch makes again on its head); an issue for a move the scan's pin step refused (never for a kind that asks nothing of him, `ASKS_NOTHING`: a later day's scan makes that move, and its deadline is what he hears of), whose branch another's pull request stands
- *   on, whose pull request GitHub refused, or whose branch's closed pull requests the watch could not all read; or a pin
- *   a finding with a deadline asks to move that no release is better than. A routine update's never is;
- * - `move-due-soon`: a move still in the sense's last day comes within a day of its deadline. One first seen within a
- *   day of it, or past it, is told by `move-fix` alone, which says it is due; one that passes its deadline unjudged
- *   before (the line was down) is counted here as it is counted overdue, so a line that reads the store again counts
- *   the same;
- * - `move-overdue`: a move still in the sense's last day passes its deadline. The sense's day is the scan's, once a
- *   day: a move merged since the last is still in it until the next, and may be told of until then;
+ * phone. What each kind means, and why nothing else is told, is in docs/COMPONENTS/ALERTING.md#moves. A kind is counted
+ * once for each move, `move-waits` for each of a day's `rows` too, and `move-stopped` for each pull request, issue or
+ * pin and why (`stopped`). Nothing repeats on a timer; `addDay` says when one is counted again.
  *
  * A deadline is judged at the time each day arrives, for the moves of the day before, and at the clock's time for the
- * last day's, so a line that restarts and reads the store again counts what the line before it counted: a move leaves
- * the days only with a day, and each check of the day it left is made at that day's time. Every read of the store, and
- * every count, is the security events' (`security.ts`), whose gauge says when a read fails.
+ * last day's, so a line that restarts and reads the store again counts what the line before it counted.
  *
- * And he hears when the scan stops (`staleScans`): a repository whose newest scan in the sense's days judged its moves
- * more than `SCAN_MAX_AGE_HOURS` ago, by the clock. A scan that says it judged them more than `SCAN_CLOCK_SKEW_MS`
- * after its day arrived is no judgement, as it is none to the review gate: it would never grow old. No day arriving is
- * the same to it as a day with no newer scan, so it says so whether the scan has stopped running, fails before it
- * judges, or the sense can no longer read it. And
- * he hears when the sense stops (`senseStaleFor`): no day has arrived in `SENSE_MAX_AGE_HOURS`, though the sense
- * appends one at least every `KEEP_DAY_HOURS`. Each is a condition, not a count, given as how long it has stood, so its
- * rule tells him once: it ends when a day arrives with a scan judged since, or a day at all. A repository no scan has
- * judged yet is measured from the first day that says so, and a store with no day at all, as a new cluster's is until
- * the sense's first read, has nothing to measure from: nothing is stale there.
+ * He hears too when the scan stops (`staleScans`) and when the sense does (`senseStaleFor`). Each is a condition, not
+ * a count, given as how long it has stood, so its rule tells him once.
  */
 import { asksNothing, type PayloadOf } from '@software-factory/events';
 import { SCAN_CLOCK_SKEW_MS, SCAN_MAX_AGE_HOURS } from '../../../../policy/vulnerabilities.ts';
@@ -240,7 +211,8 @@ export function addDay(tally: PatchingTally, day: Day, at: number): void {
       if (HIS.includes(move.lane) && !routine(move)) once(tally, 'move-waits', key);
       if (move.deadline === undefined) continue;
       const deadline = Date.parse(move.deadline);
-      // A move first seen within a day of its deadline, or past it, is told of by its fix, which says when it is due.
+      // A High or Critical first told within a day of the deadline, or past it, is not told as due soon too: its fix
+      // says when it is due.
       if (first && tally.counted['move-fix'].has(key) && deadline - at <= DAY) {
         tally.counted['move-due-soon'].add(key);
       }

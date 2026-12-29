@@ -14,7 +14,7 @@ metadata:
 spec:
   replicas: 1
   strategy:
-    type: Recreate # one at a time: the volumes are ReadWriteOnce, and two workers must not run the same loop
+    type: Recreate # one at a time: two workers must not run the same loop
   selector:
     matchLabels:
       app.kubernetes.io/name: logs

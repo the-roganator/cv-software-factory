@@ -6,11 +6,10 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
 /**
- * The `retry` function that each call to Sigstore and GHCR runs through: in build.yml's sbom and sign jobs, check.yml's
- * two checks of a deploy's pins, and scripts/image-index.sh, which build.yml's push jobs run. The sbom and sign jobs
- * check out nothing, so the function lives in each step, and is read from there. It runs here in
- * bash as the steps call it, with errexit on, with a stand-in for cosign that fails a given number of times and a
- * `sleep` that notes how long it would wait.
+ * The `retry` function that the steps below, and scripts/image-index.sh, call Sigstore and GHCR through. Each has a
+ * copy of its own, read from there: build.yml's sbom and sign jobs check out nothing to share one from, and every other
+ * copy is held to the sign job's. It runs here in bash as the steps call it, with errexit on, with a stand-in for
+ * cosign that fails a given number of times and a `sleep` that notes how long it would wait.
  */
 interface Step {
   name?: string;

@@ -1,16 +1,12 @@
 /**
- * Whether auto-rollback is on, as a gauge a worker reports: Martin's latest `controls.changed` read from the store, or
- * policy's default, on (`policy/line.ts`), 1 if on, 0 if off. The admin service and the line each report one (their
- * own `auto-rollback.ts`), and the canary's analysis calls a bad verdict inconclusive, so that Argo Rollouts pauses the
- * canary for Martin rather than rolling it back, only while there is exactly one series from each and both read 0 (the
- * release's `analysis.ts`). So the two read it the same way, here. Each is named here without its folder: the browser
- * tests' check of what they reach reads a path from here as a file this starts.
+ * Whether auto-rollback is on, as a gauge a worker reports: 1 if on, 0 if off, from Martin's latest `controls.changed`,
+ * or policy's default. The admin service and the line each report one, read the same way, here; the canary's analysis
+ * believes off only while both say it (docs/COMPONENTS/PROGRESSIVE-DELIVERY.md#auto-rollback).
  *
- * Read each time the SDK collects. A read that fails reports on, and says so once in the log until one succeeds again:
- * the SDK would otherwise go on sending the last figure it had, so a worker that read off once, then lost the store,
- * would keep a bad canary from rolling back on a word nobody can confirm. Off is believed only while it is read. The
- * phone's gauge (`phone.ts`) keeps its last read instead, as Martin chose: there on is noise at night, here on is the
- * safe side, a bad canary rolled back.
+ * Read each time the SDK collects. A read that fails reports on, the safe side, on which a bad canary is rolled back.
+ * The SDK would otherwise go on sending the last figure it had, so a worker that read off once, then lost the store,
+ * would keep a bad canary from rolling back on a word nobody can confirm. The phone's gauge (`phone.ts`) keeps its last
+ * read instead, as Martin chose: there, on is noise at night.
  */
 import { type BatchObservableResult, metrics } from '@opentelemetry/api';
 import { latestControls } from '@software-factory/store';

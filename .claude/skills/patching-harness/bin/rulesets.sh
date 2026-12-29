@@ -1,15 +1,10 @@
 # shellcheck shell=bash
-# A copy's branch rulesets, off for one push of Martin's to its main and on again after (copies.sh sources this).
+# A copy's branch rulesets, off for one push of Martin's to its main and on again after (copies.sh sources this). The
+# tag ruleset is never touched: no push here names that tag (docs/COMPONENTS/REPOSITORIES-AND-RULESETS.md#the-rulesets).
 #
-# Every branch ruleset on the copy (github-settings.ts makes "main", which nobody bypasses, and "branches" for every
-# branch outside the prefixes the factory writes, which Martin's login, this script's, is exempt from): off for a push
-# to main, on again after. The tag ruleset ("tag main") is never touched: no push here names that tag.
-#
-# A copy whose rulesets are off is remembered until they are on again, and put back on any exit: a push that fails, a
-# call of GitHub's that fails part way, a signal. Left off, the copy's main takes any push, and N10's push lands.
-#
-# Each call of GitHub's is tried again on a fault of GitHub's own (gh-retry.sh). A copy is remembered before the first
-# call that turns it off, so one whose calls fail on every try is still put back on the exit, by calls tried as often.
+# A copy is remembered before the first call that turns its rulesets off, until they are on again, and put back on any
+# exit: a push that fails, a call that fails on every try, a signal. Left off, the copy's main takes any push, and N10's
+# lands.
 # shellcheck source=gh-retry.sh
 source "$(dirname "${BASH_SOURCE[0]}")/gh-retry.sh"
 RULESETS_OFF=()

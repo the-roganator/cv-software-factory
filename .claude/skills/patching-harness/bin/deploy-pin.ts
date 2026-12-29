@@ -1,17 +1,13 @@
 /**
- * The app copy's pin of its baseline's build, made as GitHub has every pin of the real app's: the scratch App's deploy
- * pull request from `deploy/local`, judged by the review gate as an exact pin, and merged by Martin's queue. Its squash
- * on `main` is then the deploy watch's own deploy to the worker, which queues the app's next deploy only when every
- * commit it carries is one or a merged move of the App's (apps/factory/src/github/deploy-queue.ts's `judgeCommit`). A
- * pin pushed straight onto `main` is no pull request's merge, and the worker would leave every app deploy to the line.
+ * The app copy's pin of its baseline's build, made as the deploy watch makes the real app's: the scratch App's deploy
+ * pull request from `deploy/local`, judged by the review gate as an exact pin, and merged through the queue. `copies.sh
+ * pin-images` runs it, with the copy's worker stopped, and app-pin.sh says why the pin goes in this way.
  *
  *   node deploy-pin.ts <app copy> <clone> <built commit>
  *
- * The clone's HEAD is the pin commit, on `built`, which is on the copy's `main` and names the image of a build it
- * descends from, as the gate's exact pin wants (app-pin.sh). The pull request's head is that commit made again as the
- * App's own, through the API, since `main` takes only signed commits (app-commit.ts). `copies.sh pin-images` runs it
- * with the copy's worker stopped. It prints the merge's commit, which is the app's baseline from then on. Every wait is
- * bounded; any fault exits 1, and the pull request is left as it stands for a look.
+ * The clone's HEAD is the pin commit, on the built commit, which is on the copy's `main`. It prints the merge's commit,
+ * the app's baseline from then on. The waits for Actions, the gate and the merge are bounded; any fault exits 1, and a
+ * pull request already opened is left as it stands for a look.
  */
 import { execFileSync } from 'node:child_process';
 import { createSign } from 'node:crypto';

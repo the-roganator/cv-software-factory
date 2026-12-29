@@ -1,26 +1,14 @@
 /**
- * Asks the cluster, as the admin service's service account, to write every stage policy/flags.ts renders to `flags`,
- * and changes outside them, and, as other service accounts, to stage a flag at all; and keeps the answers in
- * deploy/test/flag-stages-refusals.json: what the admin service's Role (deploy/base/flagd/admin-stages-flags.yaml) and
- * the `flagd-flag-stages` admission policy (deploy/base/admission/flagd/flag-stages.yaml) let through.
- * apps/factory/test/flag-fences.test.ts holds each answer to what its case must get, and the flags each admitted case
- * sent to what policy/flags.ts renders now, and the policy the cluster answered with to the one in deploy/, so the
- * shapes, the policy and the record cannot drift apart. The record keeps the hash of the Roles and the policy it was
- * taken against (scripts/policy-hash.ts), which stops the script first unless the cluster runs them as deploy/ renders
- * them here, and which apps/factory/test/refusal-records.test.ts holds to deploy/.
+ * Asks the cluster, as the admin service's account, to write every stage policy/flags.ts renders to `flags` and changes
+ * outside those stages, and, as the line's and flagd's accounts, to stage a flag at all; and keeps the answers in
+ * deploy/test/flag-stages-refusals.json (docs/COMPONENTS/ADMISSION-CONTROL.md#checks).
  *
  *     node scripts/flag-stages-refusals.ts
  *
- * Run it with the Role and the policy on the cluster, as the branch that changes either has them, whenever either or
- * policy/flags.ts changes, with credentials that may impersonate a service account (Martin's own), and a few seconds
- * after a change: the API server takes a moment to load a policy. `KUBE_CONTEXT` names the cluster
- * (`k3d-software-factory` by default).
- *
- * Each request is a server-side dry run, sent as the admin service sends its own: the whole of `flags` as it was read,
- * with its flags replaced, conditional on its resourceVersion. It passes through authorisation and admission exactly as
- * a real one does, and nothing is changed. A refusal must be the Role's or the policy's; any other answer that is not a
- * success (no connection, no `flags`, a conflict, a change the schema refuses) stops the script and leaves the record
- * as it was, so it holds only the answers of the two gates it is about.
+ * Run it whenever policy/flags.ts, or a Role or the policy the record names (scripts/policy-hash.ts), changes, against
+ * a cluster that runs them as this checkout renders them, with credentials that may impersonate a service account
+ * (Martin's own), and a few seconds after the change reaches it: the API server takes a moment to load a policy.
+ * `KUBE_CONTEXT` names the cluster.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -301,6 +289,14 @@ export interface FlagStagesRecord {
 const kubectl = (context: string, as: string, args: string[], input?: string) =>
   spawnSync('kubectl', ['--context', context, '--as', as, ...args], { input, encoding: 'utf-8' });
 
+/**
+ * One case's answer, by a server-side dry run, which passes through authorisation and admission exactly as a real
+ * request does and changes nothing. A `replace` is sent as the admin service sends its own: the whole of `flags` as it
+ * was read, its flags replaced, conditional on its resourceVersion.
+ *
+ * A refusal must be the Role's or the policy's. Any other answer that is not a success (no connection, no `flags`, a
+ * conflict, a change the schema refuses) stops the script, so the record holds only the answers of those two.
+ */
 function ask(context: string, read: FeatureFlag, c: Case): Answer {
   const as = c.as ?? ADMIN;
   const dry = `${PATH}?dryRun=All`;

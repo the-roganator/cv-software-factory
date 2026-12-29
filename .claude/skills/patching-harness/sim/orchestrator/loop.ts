@@ -1,22 +1,14 @@
 /**
- * The simulation's discrete-event loop: everything that happens at a time (the GitHub worker's poll, the pin watch's
- * hourly pass, the daily scan's schedule, a stubbed check finishing, a deploy settling, a scenario's own act) is put in
- * here at its virtual time, and run in time order, the clock jumped to each. Nothing sleeps.
+ * The simulation's discrete-event loop: everything that happens at a time (the GitHub worker's poll, the daily scan's
+ * schedule, a stubbed check finishing, a deploy settling, a scenario's own act) is put in here at its virtual time, and
+ * run in time order, the clock jumped to each.
  *
  * Work a real process does (a workflow run, a pin step) takes real time and no virtual time: whatever starts it hands
- * the loop its promise (`track`), and the loop moves the clock on only once every piece of work in flight has ended. A
- * workflow that takes three real minutes therefore ends at the same virtual minute it began, as if GitHub's runners
- * were instant; a check's own time, where a test needs one, is a delay the stand-in puts in the loop. Work that waits
- * on that delay (a stubbed job, `sleep`) does nothing real meanwhile: once every piece of work in flight is either
- * ended or so asleep, the clock moves on, as it would while GitHub's runners ran those jobs. A piece started by
- * `trackRun` is asleep only while a sleep of its own is: one doing real work alone (a gate's run) holds the clock
- * however many sleep in other pieces. Where a piece runs work side by side (a run's jobs, as the runner says with
- * `fork` and `wait`), it counts each strand of it awake until that strand sleeps, waits on others or ends, so a stubbed
- * job asleep beside a real job of the same run (a pull request's checks beside its lockfile scan) holds the clock too. A piece given as a promise (`track`), whose sleeps the loop cannot tell from
- * another's, is asleep while there are as many sleeps as such pieces.
+ * it to the loop (`track`, `trackRun`), which moves the clock on only once every piece of work in flight has ended or
+ * is asleep (`sleep`), as a stubbed job is for the time it takes on GitHub.
  *
- * Two things at one time run in the order they were put in. An act that throws is a fault of the simulation, not of
- * the code under test (a watch that fails is the poller's to log, as in the cluster): the loop stops and says which.
+ * Two things at one time run in the order they were put in. An act that throws is a fault of the simulation, not of the
+ * code under test (a watch that fails is the poller's to log, as in the cluster): the loop stops and says which.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { VirtualClock } from './clock.ts';
@@ -204,9 +196,7 @@ export class EventLoop {
   }
 
   /**
-   * Waits until nothing is in flight but work asleep, work started by work included: every piece either ended, or as
-   * many asleep as there are pieces in flight (a piece's real work beside its own sleep then runs on as the clock
-   * moves, as a runner's other jobs run while one waits).
+   * Waits until nothing is in flight but work asleep (`#asleep`), work started by work included.
    */
   async idle(): Promise<void> {
     // Nothing tracked, put to sleep or run since the last look found the loop idle: it still is, with no turn to wait.
@@ -227,8 +217,9 @@ export class EventLoop {
   }
 
   /**
-   * Whether nothing in flight is doing real work: no piece at all, or each piece of `trackRun`'s with a sleep of its own
-   * waiting, and as many sleeps in all as pieces given as promises.
+   * Whether nothing in flight is known to do real work: no piece at all, or each piece of `trackRun`'s with no strand
+   * awake, and as many sleeps in all as pieces given as promises (`track`), whose own sleeps the loop cannot tell
+   * apart. A promise's real work beside a sleep of its own therefore runs on as the clock moves.
    */
   #asleep(): boolean {
     if (!this.#inFlight.size) return true;
@@ -260,7 +251,8 @@ export class EventLoop {
 
   /**
    * Runs `work` beside other work of the same piece of `trackRun`'s (a run's job beside its others): a strand of its
-   * own, awake until it ends but while it sleeps or waits. Outside such a piece, `work` as it is.
+   * own, awake until it ends but while it sleeps or waits, so a stubbed job asleep beside a real job of its run (a pull
+   * request's checks beside its lockfile scan) holds the clock. Outside such a piece, `work` as it is.
    */
   async fork<T>(work: () => Promise<T>): Promise<T> {
     const piece = this.#strand(1);

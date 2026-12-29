@@ -1,19 +1,12 @@
 /**
  * The simulation's parts joined: the fake GitHub (`github/`), a world (`world/`) and the runner (`runner/`), each made
- * here and handed to the orchestrator's `Simulation` in the shapes it asks for (`orchestrator/needs.ts`). Every
- * adapter between them is in this one module, so no part names another's constructor and each is tested on its own.
+ * here and handed to the orchestrator's `Simulation` in the shapes it asks for (`orchestrator/needs.ts`). Every adapter
+ * between them is in this one module, so no part names another's constructor and each is tested on its own.
  *
- * The copies are set up as `copies.sh` sets up the scratch copies: each repository made from its baseline's clone,
- * the factory's settings applied to both (rulesets, environments, the deploy label), the variables the copies carry
- * (`FACTORY_REPOSITORY`, `APP_REPOSITORY`, `SCRATCH_CONTENT_SEEN_DAYS_AGO`), the review App's key in each `review`
- * environment and each scan's key in its `scan-state` environment, the keys the GitHub worker holds.
- *
- * What reaches what: the runner's gateway stands for every host, the fake GitHub's (`api.github.com`, `github.com`,
- * `uploads.github.com`, the artifact host) and the world's, and refuses the rest. The fake GitHub hands a request for a
- * repository it does not hold to the world, which answers a release's (a tool's, k3s's) and refuses any other. The
- * simulation's own process reaches the same handlers through the gateway's in-process router, redirects followed as
- * `fetch` follows them. A push from a clone goes by `git push` to the bare repository, whose hooks ask the fake
- * through the gateway, with the pusher's token, as a push to GitHub meets its rules.
+ * The runner's gateway stands for every host, the fake GitHub's and the world's, and refuses the rest. The fake GitHub
+ * hands on a request for a repository it does not hold (`foreignOf`). The simulation's own process reaches the same
+ * handlers through the gateway's in-process router (`following`), and a push from a clone goes by `git push`
+ * (`pushFrom`).
  */
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';

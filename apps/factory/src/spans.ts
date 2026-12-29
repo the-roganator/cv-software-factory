@@ -1,19 +1,10 @@
 /**
- * The spans the factory starts itself, and the names of their attributes, so a work item can be followed through
- * the line, its runner's calls to the gateway, and the GitHub worker, in one trace.
+ * The spans the factory starts itself, and the names of their attributes, so a work item can be followed through the
+ * line, its runner's calls to the gateway, and the GitHub worker, in one trace
+ * (docs/COMPONENTS/TELEMETRY.md#the-factorys-own-traces).
  *
- * - The line starts a `step` span for each agent's step, `step effects` for a kept handback's effects tried again,
- *   `release` for each pass of its release watch that reads or records something of a release, and `verify` and
- *   `recheck` for each look by a sense. Its calls to the GitHub worker and the probes are made inside them, so they
- *   join the work item's trace (`instrumentations.ts`).
- * - The line keeps a step's span context with its job token (`runners/steps.ts`), and the gateway starts each
- *   `model call` span as that span's child, linked to the request that carried the call (`gateway/agents.ts`). The
- *   runner, which cannot reach the collector, needs nothing.
- *
- * The attributes are the names the gateway's metrics, its `model call` log line and the store already use, in snake
- * case: Prometheus's labels and Postgres's columns are spelt so, and a dashboard or alert reads them alike. A metric
- * takes the low-cardinality ones only (`agent`, `provider`, `model`, `outcome`); a work item or a job would make a
- * series of each.
+ * The names are those the gateway's metrics, its `model call` log line and the store already use, in snake case, so a
+ * dashboard reads a span, a series and a row alike.
  */
 import { type Attributes, type Span, SpanStatusCode, trace } from '@opentelemetry/api';
 

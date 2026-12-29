@@ -1,25 +1,20 @@
 /**
- * The verdicts of the checks the simulation does not run: lint, types and tests, the browser tests, the image builds,
- * the cluster made from the change, and the app's gates that judge its code. Running them for real takes most of an
- * hour of CI and proves nothing about patching, so the runner stubs their jobs (`../runner/stubs.ts`, `STUBBED`) and
- * asks this module for each one's conclusion, as the job reaches it: the runner records the run, the job and its check
- * as GitHub Actions does, so every required check is posted once, by the job that posts it on GitHub, and what waits
- * for the workflow's run to finish starts as it does there. Each job takes the virtual time it takes on GitHub's
- * runners (`CHECK_MS`, `checkMs`), and the jobs that only gather others' results next to none, so what a change skips
- * (`check.yml`'s `kind` and `platform.yml`'s `which` run for real, and skip as there) costs it nothing: the factory's
- * pin pull request's checks are in five or six minutes and a deploy's in two, and the merge queue's as long after, as
- * the harness's runs on GitHub record them. What the review gate and the worker do meanwhile comes in the order it comes
- * there.
+ * The verdicts of the checks the simulation does not run, and the time each takes (README.md, "The checks"). Running
+ * them for real would take long and prove nothing about patching, so the runner stubs their jobs (`../runner/stubs.ts`,
+ * `STUBBED`) and asks this module for each one's conclusion, as the job reaches it.
  *
  * A verdict is a scenario's: green unless it says otherwise, for a repository, a check, and the pull requests it
- * matches. `red-once` is red the first time the check runs for a pull request, at whatever head and wherever it runs,
- * and green every time after: the GitHub worker runs a pull request's checks again by writing its head again
- * (`Checks-run: N`), a new head that GitHub runs every check on, so "once" counts by the pull request, not the head.
- * `red-always` never passes. `red-first-in-queue` passes on the pull request and fails the first time the merge queue
- * tests it, and passes in the queue after.
+ * matches.
  */
 import type { GitHubEvent } from '../ports.ts';
 
+/**
+ * How a check concludes. `red-once` is red the first time the check runs for a pull request, at whatever head and
+ * wherever it runs, and green every time after: the GitHub worker runs a pull request's checks again by writing its
+ * head again (`Checks-run: N`), a new head, so "once" counts by the pull request. `red-always` never passes.
+ * `red-first-in-queue` passes on the pull request, fails the first time the merge queue tests it, and passes in the
+ * queue after.
+ */
 export type Verdict = 'green' | 'red-once' | 'red-always' | 'red-first-in-queue';
 
 /** What a verdict may be matched by: the pull request the check runs for. */

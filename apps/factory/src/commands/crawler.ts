@@ -1,20 +1,12 @@
 /**
- * `factory crawler`: follows every link, image, script and stylesheet from the app's home page, and checks what it
- * finds by the checks any site should pass.
+ * `factory crawler`: follows every link, image, script and stylesheet from the app's home page on the app's own origin,
+ * up to a cap, and checks what it finds by the checks any site should pass
+ * (docs/COMPONENTS/PROBES-AND-CRAWLER.md#the-crawler). Its settings are docs/COMPONENTS/FACTORY-COMMAND.md#settings.
  *
- *     factory crawler run
- *     factory crawler once
- *
- * `run` crawls every few minutes, and at once when the app's version changes, and leaves a signal in the inbox for
- * each check that has failed twice in a row. `once` crawls one time and prints what it found, writing nothing to the
- * inbox: for developing a check. Its requests carry `UNMEASURED`, so on the app's Service they count in none of the
- * app's figures: the objectives and a canary's analysis judge the visitors' requests and the traffic generator's
- * alone. Through Traefik, whose public route removes the header, as from the host, they count like a visitor's.
- *
- * Settings, from the environment: APP_URL, the app's address; ARTIFACTS_DIR, the artifact store's folder (`once`
- * uses a temporary one without it); DATABASE_URL or the PG* variables, the store's Postgres, as its own role
- * (`factory_crawler`); CRAWL_INTERVAL, seconds between crawls, 300 by default; CRAWL_LIMIT, the most resources a crawl asks for,
- * 150 by default; VERSION_POLL, seconds between looks at the app's version, 15 by default.
+ *     factory crawler run     crawls every few minutes, and at once when the app's version changes, and leaves a
+ *                             signal in the inbox for each check that has failed twice in a row
+ *     factory crawler once    crawls one time and prints what it found, writing nothing to the inbox: for developing
+ *                             a check
  */
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

@@ -1,27 +1,9 @@
 # What CI reads from main rather than making afresh in each run: the third-party images it pulls, copied into this
-# repository's GHCR, and the toolchain's cache. On main alone: no branch can publish a package, and a cache saved
-# elsewhere could be read by its own branch alone.
+# repository's GHCR, and the toolchain's cache. On main alone: a run on a branch publishes no package, and a cache a
+# branch saved could be read by that branch alone.
 #
-# - images: copies the third-party images the repository pins into its GHCR, where CI pulls them
-#   (scripts/ci-images.sh): Docker's official images, since hosted runners share addresses and Docker Hub limits
-#   anonymous pulls by address, and Playwright's from Microsoft's registry, which is now and then slow. Then every
-#   third-party image the cluster runs, for the platform check's cluster (deploy/k3d/ci-registries.yaml), whose
-#   registries limit by address too: ECR Public refused Argo CD's Redis once, and the check failed. Every day, so that
-#   a new version of Docker's images is copied before Dependabot, which waits three days, proposes it (Playwright's
-#   image has no wait, so its pull request may come first, and take it from Microsoft's registry until the next copy);
-#   after each merge, for any pin it brings; and by hand. A pin it has not copied yet still works: CI pulls it from its
-#   own registry, with a warning.
-# - toolchain: main's cache of the toolchain, for each set of tools a workflow installs. A run reads only its own
-#   branch's caches and main's, and check.yml and pull-request.yml run on pull requests and the merge queue alone, so
-#   every use of mise saves its cache on main only: a copy saved on one of their branches, about 100 MB a set, would
-#   serve nobody else, and one for each pull request and queued merge after a move of the toolchain would crowd the
-#   repository's 10 GB. mise-action keys its cache by the tools it is asked for and the files that pin them
-#   (scripts/toolchain.test.ts holds this list to every workflow's), so it runs when those move (`which`, below), by
-#   hand, and daily: the key changes every 30 days (mise-action's cache_max_age_days) and only main saves one, so a day
-#   is the longest check.yml goes without a cache after it does, or after one is evicted.
-#
-# Each has a time of its own each day, so the toolchain's sets are not saved while the images job and the daily scan
-# (vulnerabilities.yml, at 04:17 too) install and save some of the same.
+# Each job has a time of its own each day, so the toolchain's sets are not saved while the images job and the daily scan
+# (vulnerabilities.yml) install and save some of the same.
 name: caches
 
 on:
@@ -35,6 +17,10 @@ on:
 permissions: {}
 
 jobs:
+  # Copies the third-party images the repository pins and the cluster runs (scripts/ci-images.sh says why). It runs
+  # every day, so that a pinned image's newer release, short of a major, is copied before the scan, which waits
+  # (`waitDays` in policy/vulnerabilities.ts), moves the pin to it; after each merge, for any pin it brings; and by
+  # hand. CI pulls a pin not copied yet from its own registry.
   images:
     name: images
     if: github.ref == 'refs/heads/main' && github.event.schedule != '41 4 * * *'
@@ -94,6 +80,13 @@ jobs:
           echo "toolchain: $toolchain"
           echo "toolchain=$toolchain" >> "$GITHUB_OUTPUT"
 
+  # main's cache of the toolchain, for each set of tools a workflow installs (scripts/toolchain.test.ts holds the list
+  # to every workflow's). A run reads only its own branch's caches and main's, so every use of mise saves its cache on
+  # main only: a copy saved on a pull request's branch or the queue's, about 100 MB a set, would serve nobody else, and
+  # one for each after a move of the toolchain would crowd the repository's 10 GB. mise-action keys a cache by the
+  # tools it is asked for and the files that pin them. The key also changes every 30 days (mise-action's
+  # cache_max_age_days), and a cache may be evicted, so the job runs daily too: check.yml, which never runs on main and
+  # saves none, goes without one for a day at most.
   toolchain:
     name: toolchain
     needs: which

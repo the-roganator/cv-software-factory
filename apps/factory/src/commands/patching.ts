@@ -1,25 +1,11 @@
 /**
- * `factory patching`: the dependency sense (apps/factory/src/patching). As it starts, and each hour after, it asks the
- * GitHub worker for both repositories' moves and the pull requests and issues that carry them, compares the images the
- * cluster's pods run with the scan's list, and appends the day as `patching.read` when it differs from the last, or
- * when the last is 12 hours old. It connects to the store as its own role, `factory_patching`, which alone may append
- * that event.
+ * `factory patching`: the dependency sense, which records both repositories' moves, and what the cluster runs that the
+ * scan's list does not say, as `patching.read` (docs/COMPONENTS/PATCHING.md#the-dependency-sense). Its settings are
+ * docs/COMPONENTS/FACTORY-COMMAND.md#settings.
  *
  *     factory patching          the sense, until stopped
- *     factory patching --once   one pass, then out: what it appended, or why not; it exits 0 for a day read, 1 for
- *                               a read that failed, and 75 for a pass the worker's door or the store refused, or
- *                               one that waits for a pin the cluster does not run yet to settle
- *
- * Settings come from the environment:
- *
- *     PGHOST, PGDATABASE, PGUSER, PGPASSWORD   the store, as factory_patching
- *     GITHUB_URL                               the GitHub worker's reads door (its PATCHING_PORT), which serves the
- *                                              sense's two reads and nothing else
- *     KUBE_API_URL                             on a host, what `kubectl proxy` serves; in the cluster the pod's account
- *     PATCHING_REPOSITORIES                    the repositories, comma-separated (both public ones)
- *     PATCHING_NAMESPACES                      the namespaces it lists pods in, comma-separated; unset, every one,
- *                                              as `kubectl proxy` on a host may; an empty item or a name that is
- *                                              not a namespace's is refused
+ *     factory patching --once   one pass, then out: it exits 1 for a read that failed, and 75 for a pass the worker's
+ *                               door or the store refused, or one that waits for a rollout or a scan to settle
  */
 import { REPOSITORIES } from '../github/config.ts';
 

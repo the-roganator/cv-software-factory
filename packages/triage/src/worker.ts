@@ -1,42 +1,10 @@
 /**
- * The triage worker: takes each signal from the inbox once and decides what it becomes.
+ * The triage worker: takes each signal from the inbox and decides what it becomes, and does as Martin answers the holds
+ * it made (docs/COMPONENTS/TRIAGE.md).
  *
- * - A sense's signal with a fingerprint no open ticket has opens a work item with its ticket, unless a ticket closed as
- *   verified has exactly that fingerprint: the same defect came back, so that ticket and its work item reopen. A
- *   signal the sense saw before that close is of the version the fix replaced, and is only counted.
- * - One on an open ticket adds its evidence the first time each sense sees it in each version of the app: the ticket
- *   records every version the defect was seen in, such as each release rolled back on it. Within a version the inbox
- *   counts it, with no event, so the event count grows with tickets and releases, not with the minutes a defect stays
- *   unfixed.
- * - A sense's signal that would open a ticket when that sense has found more new problems than a handful at once
- *   (`BURST`) is held instead, with the others, as one burst: a work item with no ticket, which waits for Martin.
- *   Each new problem the sense finds while it waits joins it. Martin approving it opens their tickets, as the sense's
- *   would have been; his rejection closes it (`settleOne`). A signal that would add evidence to an open ticket counts
- *   as a new problem, and is held as one, unless a release explains it: its version went live at most
- *   `BURST.releaseMinutes` before, and a release has every sense see each open ticket's defect there again.
- * - Before it trusts a sense's signal, triage looks at what that sense reads besides the app, as it stood when the
- *   sense saw it (`ENVIRONMENT`), and records the look with the signal. One that would open or reopen a ticket while
- *   any of it was not healthy or could not be checked is held for Martin as a burst is, with its cause the
- *   environment: no agent can mend a full disk or a backend that stores nothing. A backend that keeps nothing from
- *   then, for a signal that waited longer than it keeps, holds nothing: it says nothing of how things stood.
- * - Every report becomes events, judged by Jev: a new ticket, a repeat that joins an open one, or a work item
- *   that says it was quarantined, parked or discarded.
- * - So does every finding the planner leaves, judged the same way and trusted no more, except that it never opens a
- *   ticket: a defect is parked until a sense sees it or Martin opens one. Another finding with the fingerprint of one
- *   parked joins it, as a repeat joins a ticket, so one defect waits for one answer; one that joins after Martin
- *   answered starts the hold again, since he did not read it. A ticket triage opens with the same
- *   fingerprint closes it into that ticket; Martin approving it opens its ticket, by the policy's table as a sense's
- *   would be, or joins it to an open ticket that has it; his rejection closes it (`settleOne`). Nothing else opens a
- *   ticket from a finding.
- * - A suggestion, a visitor's or the planner's, is parked for Martin, who alone asks for improvements. His rejection
- *   closes it; his words leave it waiting, and nothing acts on his approval: a suggestion never starts work, and Martin
- *   asks for an improvement himself with the console's "+", in his own words.
- * - An answer of Martin's to one of these holds that triage cannot act on, in as many tries as a signal gets, is left:
- *   the hold starts again, with its cause, saying so (`askedAgain`). Needs you asks him again, a restart finds nothing
- *   answered to try, and his next answer is tried afresh.
- *
- * One worker decides at a time (it holds an advisory lock), so two signals with the same new fingerprint cannot
- * open two tickets. It takes nothing while the line is stopped, and no report while the gateway waits on a spend cap.
+ * One worker decides at a time (it holds an advisory lock), so two signals with the same new fingerprint cannot open
+ * two tickets. It takes nothing while the line is stopped, and nothing Jev must judge while the gateway cannot answer,
+ * as when a spend cap is reached.
  */
 
 import { setTimeout as pause } from 'node:timers/promises';

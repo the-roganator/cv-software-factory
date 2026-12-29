@@ -1,17 +1,14 @@
 /**
- * Whether a description's folded sections render, read line by line, with no renderer: the describer's result is
- * read with a synchronous `safeParse`, and `.claude/skills/visual-pr/bin/check.ts` checks Martin's descriptions with
- * the same rule before it asks GitHub's renderer.
+ * Whether a description's folded sections render, read line by line with no renderer, since the describer's result is
+ * read with a synchronous `safeParse`. `.claude/skills/visual-pr/bin/check.ts` reads Martin's descriptions with it too.
  *
- * A folded section is a `<details>` with a `<summary>`. In GitHub Flavored Markdown, as in CommonMark, a line that
- * starts with either tag, opening or closing, starts an HTML block, and only a blank line ends it: every line until
- * then is kept as it is, so Markdown there is shown as text. That is the whole rule. A blank line after `<summary>`,
- * after `</summary>` and after `</details>` is what lets the Markdown beside them render; one before `</summary>` and
- * `</details>` is tidy but not needed, since such a tag may interrupt a paragraph or a list.
+ * A folded section is a `<details>` with a `<summary>`. A line that starts with either tag, opening or closing, starts
+ * an HTML block, and only a blank line ends it: Markdown until then is shown as text. So Markdown after `<summary>`,
+ * `</summary>` or `</details>` needs a blank line before it; plain words, which read the same as text, do not. A blank
+ * line before `</summary>` or `</details>` is not needed, since such a tag may interrupt a paragraph or a list.
  *
- * It is no Markdown parser: it knows code (`code.ts`), where a tag is only text, and nothing else of Markdown. It
- * reads a description written in Markdown, as the describer's and Martin's are, not one written in HTML, as
- * Dependabot's are.
+ * It parses no Markdown beyond code (`code.ts`), where a tag is only text, and a quote's markers. It reads a
+ * description written in Markdown, not one written in HTML, as Dependabot's are.
  */
 import { cutTo } from '@software-factory/events';
 import { type Fence, opens, outsideCode, QUOTED, within } from './code.ts';

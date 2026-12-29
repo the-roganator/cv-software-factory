@@ -1538,8 +1538,8 @@ function tagsOf(list: Move[], run: string | undefined) {
 }
 
 /**
- * The pins merely behind, each a routine move after the findings' (kinds/wait.ts): a pin a finding's move has is not
- * looked up. Nothing here fails the run, or changes what it judged.
+ * The pins merely behind, each a routine move after the findings' (kinds/wait.ts), but those `leftToFindings` names.
+ * Nothing here fails the run, or changes what it judged.
  */
 async function listRoutine(handoff: Handoff, judged: Assessed, context: Context, now: number) {
   try {

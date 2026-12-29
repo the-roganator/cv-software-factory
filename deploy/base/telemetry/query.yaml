@@ -7,7 +7,7 @@
 #
 # Each backend keeps its own port here, so a worker's address names the backend it reads: query.telemetry:9090 is
 # Prometheus, :3100 Loki, :3200 Tempo's query port. nginx, unprivileged, from its maintainers' image, pinned by digest.
-# `telemetry` is not one of the namespaces admission control guards, which run only the factory's signed images.
+# `telemetry` is not one of the namespaces admission control guards, so its policies need not name this image.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

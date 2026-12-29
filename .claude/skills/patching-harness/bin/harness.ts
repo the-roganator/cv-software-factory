@@ -1,35 +1,14 @@
 #!/usr/bin/env node
 /**
- * The patching tests' harness (../TESTS.md): it resets the scratch copies, runs the real scan, and
- * watches each move to the end or to wherever it stops, reading only GitHub and the scratch cluster. One line a test.
+ * The patching tests' harness (../TESTS.md): it resets the scratch copies, runs the real scan, and watches each move to
+ * the end or to wherever it stops. One line a test. ../SKILL.md, "Running tests", says what each run does.
  *
- * Its only acts: `./copies.sh reset`, dispatching `vulnerabilities.yml` on a copy's main, restarting the scratch
- * cluster's GitHub worker and dependency sense so their passes come now and not on the hour, asking Argo CD to look at
- * git now once a watched pull request has merged (a refresh, which hastens its poll and changes nothing in the
- * cluster), `./copies.sh summon-dependabot` for the tests of Dependabot's own pull requests (20, and 22 on the factory
- * copy, between its reset and the worker's start). W5 stages what it stands on as the run goes: it leaves a report
- * through the app's widget and deletes the store's pod. An app run tells the pin watch its tests' moves by name (the
- * ConfigMap `scratch-pin-watch`, `issueWatch`). Three more are a run's own: a factory run's reset holds the pin watch
- * at no move until the scan the run stands on is in, and then gives it the batch's (`./copies.sh pin-watch`); a run
- * whose pull requests the worker queues has the scratch line running, with new work off (`./stop.sh running`), as a
- * stopped line queues no move; and test 25 asks for changes on its pull request, as Martin's login (`gh pr review
- * --request-changes`). W6 stages its own (`core/deploy-held.ts`): it stops the scratch line and sets Supervised
- * (`./stop.sh`, `./level.sh`), adds its move to the merge queue as Martin (`gh pr merge`), and then runs the line at
- * Supervised, stops it at Guarded, and runs it at Guarded, putting the line back Guarded and running on any end. Beyond
- * that it never approves, queues, re-runs a check, answers a hold or sets a variable (a test's `variables` are read,
- * and confirm.sh sets them). Everything else is a read.
+ * What it changes sets a run up, keeps what it stands on, hastens a poll (Argo CD's, the worker's, the sense's) or is a
+ * test's own act (a forgery, 25's review, W5's report and pod, W6's staging). Beyond what `copies.sh` does for it, it
+ * approves nothing, queues only W6's move, answers no hold, re-runs no check and sets no repository variable.
  *
  *     node harness.ts factory [--only 1,2,N5] [--limit 75] [--no-reset] [--no-scan] [--no-kick] [--no-forge] [--once]
- *     node harness.ts only 1,2,N5       the batch.env line for a small run of those tests
- *     node harness.ts variables W2      the repository variables that test needs, for confirm.sh to set
- *     node harness.ts app 20 --with N8a an app run, and the app's forgeries beside its test
- *     node harness.ts app W5            the store restarted under a report: no reset, no scan
- *     node harness.ts batch 1,2 | none  the pin watch's moves for those tests, or none, written to batch.env
- *     node harness.ts listing           whether each copy's scan of its baseline lists what every test stands on
- *     node harness.ts days [<run>]      the dependency sense's days the run kept, judged against GitHub
- *     node harness.ts resume <run>      carry on a run that was stopped
- *     node harness.ts report [<run>]    the lines of a run (the latest by default)
- *     node harness.ts logs [<run>]      every factory pod's log for a run, from Loki, beside those it kept
+ *     node harness.ts                 # prints its other commands
  */
 // biome-ignore-all lint/suspicious/noExplicitAny: it reads GitHub's and the cluster's JSON as each gives it, untyped
 import { execFileSync } from 'node:child_process';
@@ -191,11 +170,6 @@ function graphql<T = any>(repo: string, query: string, vars: Record<string, numb
   }
 }
 /**
- * What a run stands on, checked after its reset and before its scan, so a set-up fault stops the run in its first
- * minutes and is never read as a verdict on the code.
- */
-
-/**
  * For an app run: the pin watch is told the moves of its tests, those the App makes (`pinWatchNames`) and one that
  * ends as an issue of the worker's (24), each named for the app's copy (`issueWatchNames`), and nothing else, in the
  * ConfigMap the worker reads as it starts, which the run's restart of the worker then gives it. The next reset writes
@@ -289,6 +263,10 @@ function guardGroup(state: State, tests: readonly Test[]) {
   save(state);
 }
 
+/**
+ * What a run stands on, checked after its reset and before its scan, so a set-up fault stops the run in its first
+ * minutes and is never read as a verdict on the code.
+ */
 function preflight(state: State, appJustReset: boolean) {
   const wrong: string[] = [];
   // The moves the scratch GitHub worker takes, which a reset writes to the ConfigMap `scratch-pin-watch` from
@@ -611,10 +589,6 @@ function pushScan(repo: string, commit: string, since: string): Scan | undefined
   return undefined;
 }
 /**
- * The warnings of a scan's run that name one of these moves' pins: by the move's name, or the image's repository or
- * its last part, as the scan words a pin it lists no fix for.
- */
-/**
  * The reset's own scan under a run that stands on a later push's (decide.ts's `resetScan`): the scan the push of the
  * baseline started, where the reset's last commit is one past it (the summon for test 22). The baseline's commit is
  * that commit's parent, read from the commit itself, as the copy's `baseline` branch moves at the next build.
@@ -639,6 +613,10 @@ function resetScanOf(state: State, repo: string): Scan | undefined {
   const run = runs.find((r) => r.id === id);
   return run && { id: run.id, createdAt: run.created_at };
 }
+/**
+ * The warnings of a scan's run that name one of these moves' pins: by the move's name, or the image's repository or
+ * its last part, as the scan words a pin it lists no fix for.
+ */
 function scanWarnings(repo: string, scan: Scan, names: string[]): string[] {
   const parts = names.flatMap((name) => {
     const pin = name.includes(': ') ? (name.split(': ').at(-1) ?? name) : name;
@@ -1169,7 +1147,7 @@ const keptDays = (dir: string): KeptDay[] =>
     .map((name) => JSON.parse(readFileSync(join(daysOf(dir), name), 'utf8')) as KeptDay)
     .sort((a, b) => a.read.localeCompare(b.read));
 /**
- * The dependency sense restarted, so it reads the worker's door now and not on its hour: when, for `senseRead`. In a
+ * The dependency sense restarted, so it reads the worker's door now and not on its hour: when, for `sensePassed`. In a
  * run, the pod's log goes with the pod: its error lines since the run's scan are read first, for the look at the
  * cluster.
  */

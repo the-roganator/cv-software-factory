@@ -1,16 +1,11 @@
 /**
  * `copies.sh pin-images`, as the simulation makes it: each copy's overlays pinned to the images the simulation's build
- * makes of its baseline, and the factory's refusal record's two unsigned images (the amd64 manifests inside the
- * factory's build and the app's) to those builds' own, in one commit on `main` that the baseline's push then carries: the
- * app's first, so the factory's record names its build. The two signed as another identity stay as the record has
- * them: no run forges a deploy of them (forge.ts's `--as other-identity` is by hand alone). The harness's
- * clones (`work/`) are pinned to images GitHub built of an earlier baseline, which the simulation's repositories do not
- * hold: a deploy pin from those reads a commit nothing has, and the gate holds it.
+ * makes of its baseline, in one commit on `main`. The harness's clones (`work/`) are pinned to images GitHub built of
+ * an earlier baseline, which the simulation's repositories do not hold: a deploy pin from those reads a commit nothing
+ * has, and the gate holds it.
  *
- * It writes straight into the bare repository, as a push of the baseline before the run, so no event is said: the
- * reset's push (`pushBaseline`) is the first the run sees. A repository whose history already has the simulation's
- * commit (a kept opening taken up) is left as it is; one copies.sh's own pin-images pinned is pinned again, as that
- * names images of another commit than the one the code under test was put on.
+ * The commit is written straight into the bare repository, as a push of the baseline before the run, so no event is
+ * said: the reset's push (`pushBaseline`) is the first the run sees.
  */
 import { execFileSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
@@ -96,12 +91,20 @@ export function pinOverlay(text: string, name: string | undefined, digest: strin
   return text.replace(new RegExp(`(- digest: )sha256:[0-9a-f]{64}(\\n  name: ${escaped}\\n)`), `$1${digest}$2`);
 }
 
-/** The refusal record's line for one image, written to a digest (refusal_images' rule, for the two unsigned). */
+/**
+ * The factory's refusal record's line for one image, written to a digest (refusal_images' rule). Only its two unsigned
+ * images' lines are: the amd64 manifests inside the factory's build and the app's. The two signed as another identity
+ * stay as the record has them, as no run forges a deploy of them (forge.ts's `--as other-identity` is by hand alone).
+ */
 export function pinRefusal(text: string, key: string, digest: string): string {
   return text.replace(new RegExp(`^(${key}=[^@\\n]+@)sha256:[0-9a-f]{64}$`, 'm'), `$1${digest}`);
 }
 
-/** Pins `main` to the build of itself, once; undefined where it was pinned already. */
+/**
+ * Pins `main` to the build of itself, once; undefined where it was pinned already, or there is nothing to pin. A
+ * history with the simulation's own commit (a kept opening taken up) is left as it is. One copies.sh's pin-images
+ * pinned is pinned again, as that names images of another commit than the one the code under test was put on.
+ */
 export function pinBaseline(options: PinOptions): Pinned | undefined {
   const { gitDir, repo } = options;
   const head = git({ gitDir }, ['rev-parse', 'refs/heads/main']).trim();

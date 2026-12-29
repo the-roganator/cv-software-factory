@@ -1,5 +1,5 @@
-# The factory-runner image: what a runner's two pods run (`runner prepare`, `runner agent`). Built from the repository
-# root, so the workspace lockfile is in reach:
+# The factory-runner image: what a runner's pods run (`runner prepare`, `runner agent`, `runner lockfile`). Built from
+# the repository root, so the workspace lockfile is in reach:
 #
 #     docker build --file apps/runner/Dockerfile .
 #
@@ -44,7 +44,7 @@ COPY --from=deps /repo /repo
 WORKDIR /repo
 COPY --chmod=a+rX,go-w apps/runner/src apps/runner/src
 # How the pin step reads an image's registry and orders two versions, which the daily scan does the same way: two
-# files of the factory's, which import nothing.
+# files of the factory's, which import nothing but Node's own modules.
 COPY --chmod=a+rX,go-w apps/factory/src/vulnerabilities/registry.ts apps/factory/src/vulnerabilities/registry.ts
 COPY --chmod=a+rX,go-w apps/factory/src/vulnerabilities/versions.ts apps/factory/src/vulnerabilities/versions.ts
 # The days a move waits, which the pin step holds a release to as the scan does: the policy's table, which imports

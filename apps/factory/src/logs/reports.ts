@@ -1,15 +1,12 @@
 /**
- * Reports. A visitor's report is one structured log record from the app (spec section 3): the app holds no
- * credential and does not know the factory exists. The watcher reads those records from Loki and leaves each in the
- * inbox as a `report` signal, where only triage reads it.
+ * Reports. The app writes a visitor's report as one structured log record. The watcher reads those records from Loki
+ * and leaves each in the inbox as a `report` signal (docs/COMPONENTS/LOG-WATCHER.md#reports).
  *
- * What a report's text touches is kept to one path: the record, then the signal. It is never logged, counted,
- * made a metric label or put in an error message, here or by the callers that handle what this returns.
+ * What a report's text touches is kept to one path: the record, then the signal. It is never logged, counted, made a
+ * metric label or put in an error message, here or by the callers that handle what this returns.
  *
- * The widget's record has not been seen yet (no visitor has used it on the cluster this was written against), so
- * the shape is the one a structured report would have: `event` is `report`, `page` is the path the visitor was on,
- * and `text` is what they wrote, each a field of the record. A record whose JSON body holds `page` and `text` is
- * read the same way.
+ * The record's `event` is `report`, its `page` the path the visitor was on, and its `text` what they wrote, each a
+ * field of the record. One whose JSON body holds `page` and `text` is read the same way.
  */
 import { cutTo, type InboxSignal } from '@software-factory/events';
 import { uuidFrom } from '@software-factory/triage/events';

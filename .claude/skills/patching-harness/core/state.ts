@@ -106,9 +106,9 @@ export interface Seen {
    */
   heldAt?: { head: string; at: string };
   /**
-   * For a test with `majorHeld`: the newest of the App's pull requests for its major, on its files' `-major-` branch or,
-   * where it clears a Critical, their own, opened after its own merged, and the pull request and first head the major's hold was decided at (decide.ts's
-   * `holdDecided`): a newer pull request for the major is decided afresh.
+   * The App's pull request for its major, opened after its own merged, on its files' `-major-` branch or, where it
+   * clears a Critical, their own. For a test with `majorHeld` the newest; for one with `thenMajor` whose major merged
+   * before the confirming scan, that one.
    */
   major?: Pull | undefined;
   /**
@@ -121,6 +121,7 @@ export interface Seen {
    * the last look read it.
    */
   deploy?: Pull | undefined;
+  /** The pull request and first head its major's hold was decided at (`majorsLook`): a newer one is decided afresh. */
   majorHeldAt?: { number: number; head: string; at: string };
   /** For a test with `says`: whether each issue found is the App's and says it. */
   issueSays?: boolean;

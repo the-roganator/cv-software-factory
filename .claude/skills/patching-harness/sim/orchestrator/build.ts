@@ -1,18 +1,11 @@
 /**
  * The build of our images, as `build.yml` makes them on a push to `main`, without Docker: for each image the push would
- * build, an image tagged with the commit, a digest that is the image's and the commit's alone, and the SBOM the sign job
- * attests (what the commit's lockfile installs into it, and what its base image holds), published in the world's GHCR
- * after a virtual build's time, signed on `main`. The deploy watch then sees it, as it sees a real build, and opens the
+ * build, an image tagged with the commit, with the packages its SBOM names, published in the world's GHCR after a
+ * virtual build's time and signed on `main`. The deploy watch then sees it, as it sees a real build, and opens the
  * deploy pin pull request.
  *
- * What a push builds is `build.yml`'s own rule, read from the workflow at the pushed commit: nothing unless a changed
- * file is under one of its `paths`, and in the factory each group (the console, and the factory's three) only if its
- * inputs changed since the commit its last deploy pull request ran (its `changes` job). The images themselves, their
- * Dockerfiles and their workspace packages are `IMAGES`, which a test holds to `build.yml`.
- *
- * Only a push to `main` builds, and not one whose head commit says `[skip ci]`: `build.yml` runs on nothing else, so
- * an image of ours made from any other commit does not exist here, and `builtOnMain` is the signatures' double's word
- * for which digests `build.yml` signed.
+ * What a push builds is `build.yml`'s own rule (`#which`). The images themselves, their Dockerfiles and their workspace
+ * packages are `IMAGES`, which a test holds to `build.yml`.
  */
 import { createHash } from 'node:crypto';
 import { parseAllDocuments } from 'yaml';
@@ -122,7 +115,10 @@ export class Build {
     }
   }
 
-  /** Whether `build.yml` on `main` made and signed this image at this digest. */
+  /**
+   * Whether `build.yml` on `main` made and signed this image at this digest: the signatures' double's word for it. Only
+   * commits of `main` are built here, so an image of ours made from any other does not exist.
+   */
   builtOnMain(image: string, digest: string): boolean {
     return this.#onMain.has(`${image}@${digest}`);
   }
@@ -184,7 +180,10 @@ export class Build {
     for (const build of pending) this.#schedule({ ...build });
   }
 
-  /** The images a push from `before` to `commit` builds, by `build.yml`'s paths and the `changes` job's rule. */
+  /**
+   * The images a push from `before` to `commit` builds, by `build.yml`'s own rule: none unless a changed file is under
+   * one of its `paths`, read from the workflow at `commit`, and in the factory each group by the `changes` job's rule.
+   */
   #which(repo: string, commit: string, before: string | undefined, every: boolean): ImageSpec[] {
     const gitDir = this.#options.github.gitDir(repo);
     const specs: ImageSpec[] = repo === this.#options.repos.factory ? IMAGES.factory : IMAGES.app;

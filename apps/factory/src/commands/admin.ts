@@ -1,17 +1,13 @@
 /**
- * `factory admin`: the admin service, Martin's one way to change the factory from a browser (`admin/`), and
- * `factory admin enrol`, the one way to add a passkey.
+ * `factory admin`: the admin service, Martin's one way to change the factory from a browser
+ * (docs/COMPONENTS/ADMIN-SERVICE.md), and `factory admin enrol`, the only source of a code to add a passkey with.
  *
  *     factory admin
  *     factory admin enrol [--revoke-others]
  *
- * The service serves under `/admin/` on PORT (default 8080), until it is stopped, with its settings from ADMIN_ORIGIN,
- * ADMIN_RP_ID and ADMIN_TRUSTED_PROXIES (`admin/config.ts`). It connects with DATABASE_URL, or the PG* variables, as
- * its own role, `factory_admin`.
- *
- * `enrol` connects as `factory_enrol`, whose password no pod holds: `make enrol` runs it. It prints a one-time code
- * for the console's enrolment page. `--revoke-others` first revokes every passkey and ends every session, to recover
- * from a lost or stolen device.
+ * The service connects to the store as its own role, `factory_admin`, and `enrol` as `factory_enrol`, whose password no
+ * pod holds: `make enrol` runs it. It prints a one-time code for the console's enrolment page. `--revoke-others` first
+ * revokes every passkey and ends every session, to recover from a lost or stolen device.
  */
 import { parseArgs } from 'node:util';
 

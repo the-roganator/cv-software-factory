@@ -1,18 +1,11 @@
 /**
- * Triage's look at what the senses read besides the app (`ENVIRONMENT` in policy/triage.ts): whether Prometheus
- * scrapes the targets the senses read and still takes metrics over OTLP, whether Loki and Tempo still store what they
- * are sent, and whether the cluster's volumes have room. Each is asked as of a time, so a look taken after a signal
- * waited in the inbox says how things stood when the sense saw it.
+ * Triage's look at what the senses read besides the app (docs/COMPONENTS/TRIAGE.md#what-a-sense-reads): Prometheus,
+ * Loki, Tempo, and the room on the cluster's volumes. Each is asked as of a time, so a look taken after a signal waited
+ * in the inbox says how things stood when the sense saw it.
  *
- * Only the backends it has an address for are looked at, and the disk is read through Prometheus. A backend that
- * cannot be asked, or has no measure, is neither healthy nor not (`healthy: null`), which triage counts as could not
- * be checked. One that has nothing from a time older than it keeps is neither too, and says so (`kept: false`): a
- * signal that waited longer than that in the inbox, while the line was stopped, tells nothing of how it stood, and
- * triage holds nothing for it. A look is kept for its minute, so a burst of signals asks once, unless a backend did
- * not answer.
- *
- * "Still storing" is asked as "stored something lately", never as "answers": a Loki on a full disk answers every
- * query, and returns nothing.
+ * A backend that cannot be asked, or has no measure, is neither healthy nor not (`healthy: null`), which triage counts
+ * as could not be checked. So is one with nothing from a time older than it keeps, but it says so (`kept: false`), and
+ * triage holds nothing for it.
  */
 import { cutTo, type Dependency, type Environment } from '@software-factory/events';
 import { ENVIRONMENT } from '../../../policy/triage.ts';
@@ -32,7 +25,7 @@ export interface Backends {
 
 const HOUR = 3_600_000;
 
-/** Looks kept, one a minute: enough for signals that waited a while in the inbox. */
+/** Looks kept, one a minute, so a burst of signals asks once: enough for signals that waited a while in the inbox. */
 const KEPT = 10;
 
 /** A look at the backends given, as of a time, or nothing when none is given. */

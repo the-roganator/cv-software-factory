@@ -1,24 +1,10 @@
 /**
- * What each guardrail has refused in the last seven days, for its opened row in Guardrails: the last three, a line each,
- * and how many in all.
+ * What each guardrail has refused in the last seven days, for its opened row in Guardrails: the last few, and how many
+ * in all (docs/COMPONENTS/CONSOLE.md#what-it-draws, "Refusals · 7 days").
  *
- * - **Under which rows:** those the refusal's own `guardrails` names, which its appender set, knowing why it refused;
- *   never by its mechanism alone (`github-guard` shows under 1 or 10, `gateway` under 6, 7 or 9). Only a guardrail its
- *   mechanism can show (`policy/refusals.ts`) counts it: row security refuses any other, and the reader checks too.
- * - **From whom:** only a role `policy/refusals.ts` lets append its mechanism, by `appended_by`. Any other's is no
- *   refusal at all, and is not shown.
- * - **Relayed:** what the GitHub worker's guard, GitHub and the review check refuse is appended by the worker that asked,
- *   with the record the GitHub worker kept and its signature over it. The console's server checks each against the
- *   worker's public key (`apps/console/src/refusals.ts`, `/api/refusals`): verified counts; **redacted**, whose public
- *   words are the signed ones through the redactor, counts too, the line having checked it when it was recorded; and
- *   **unverified** shows so, and is not counted, as is a relayed one with no signature at all. Any refusal that carries
- *   a signature is held to it, whatever its mechanism. Until the server has answered, one reads as being checked.
- * - **How many:** a folded refusal stands for `count` of them, and counts so.
- *
- * Reading them needs nothing from the store but what the console already holds: every public event, which the fold
- * reads once. `foldRefusals` keeps each guardrail's trusted refusals in time order, with no time applied; the view at t
- * walks each list back from its newest, past any after t, until it leaves the seven days, so a later time reads only
- * the refusals in its window and never the whole store again.
+ * A refusal counts under the guardrails it names itself, never by its mechanism alone: its appender knew why it
+ * refused, and one mechanism can show several. Row security holds each to the roles and guardrails `policy/refusals.ts`
+ * gives its mechanism, and `foldRefusals` checks both again.
  *
  * Plain TypeScript, so Node tests it directly.
  */
@@ -136,7 +122,10 @@ function standingOf(refusal: Refusal, checks: Checks): Standing {
   return check === undefined ? 'checking' : check === 'verified' ? 'counted' : check;
 }
 
-/** A guardrail's refusals in the seven days to t. */
+/**
+ * A guardrail's refusals in the seven days to t. It walks the list back from its newest and stops at the first before
+ * those days, so it reads only their refusals and any after t, not the whole list.
+ */
 export function refusalsAt(list: readonly Refusal[] | undefined, t: number, checks: Checks): RefusalsView {
   const view: RefusalsView = { lines: [], counted: 0, unverified: 0 };
   for (let i = (list?.length ?? 0) - 1; i >= 0; i--) {

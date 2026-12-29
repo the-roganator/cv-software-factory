@@ -28,7 +28,7 @@ Read with Zod:
 The squash commit takes the description as its message, so the schema refuses:
 
 - a closing keyword before an issue, which would close the ticket's issue on merge rather than once the fix is verified, or an improvement's, which stays open while Martin turns its flag on;
-- an @mention outside code, naming each it found. A scoped package's name, such as `@grpc/grpc-js`, is how GitHub mentions a team: before the rule reads the description, the line puts each such name outside code in inline code itself, so only a user's `@name` is refused, as for every agent's words the line publishes ([steps](ORCHESTRATOR.md#steps));
+- an @mention outside code, naming up to three of those it found. A scoped package's name, such as `@grpc/grpc-js`, is how GitHub mentions a team: before the rule reads the description, the line puts each such name outside code in inline code itself, so only a user's `@name` is refused, as for every agent's words the line publishes ([steps](ORCHESTRATOR.md#steps));
 - a `factory:contradicts` marker, since the line writes the section test integrity reads;
 - a folded section that would not render, read line by line (`line/agents/folds.ts`): GitHub shows the Markdown in a `<details>` as text unless a blank line ends the HTML before it.
 

@@ -1,85 +1,13 @@
 /**
- * The planner: turns a ticket into a spec the coder can be held to, or says it cannot. It reads the app's repository
- * at the commit the fix will start from, and hands back the spec in the fixed template (`spec.written`): the outcome,
- * Given/When/Then criteria the coder can write as failing tests, the files that may change, risk tags and a rollout
- * note. Or it rejects the ticket, or asks Martin a question, and the work item holds for him.
+ * The planner: turns a ticket, or an improvement Martin asked for, into a spec the coder can be held to. Or it rejects
+ * the work, or asks Martin a question, and the work item holds for him (docs/COMPONENTS/PLANNER.md).
  *
- * Once Martin has approved its question with no answer (`unanswered`), it is told none will come, and offered no
- * question until it writes a spec or his words reach it, and its schema takes none: it would only ask the same again.
- * It decides from the evidence, a spec or a rejection; a question handed back anyway is a result that does not fit, and
- * fails the step, which is tried again told why, as any other. On a ticket a visitor's report opened, his words reach
- * it only where he shared them, as their author; with none shared, he approves its question or rejects it.
+ * A spec does what the ticket's evidence or Martin asks, and no more. So each criterion quotes the words that ask for
+ * it, and the schema refuses a quote that is not in what the criterion says it is from (`quoteProblem`): a criterion
+ * the planner widened cannot claim words it was never told. Whether they do ask for it is the reviewer's to judge.
+ * Anything else the planner notices goes to triage as a finding (`findingSignal`).
  *
- * What it is told is the ticket's public view and what the senses saw, by their typed fields (`evidence.ts`): never
- * a visitor's words, and never a log message, which may carry them.
- *
- * A fix does what its ticket's evidence asks, and no more: each criterion names what in that evidence it comes from
- * (`from`), and quotes the words there that ask for it (`quote`). The schema refuses a spec whose quote is not in
- * what its criterion names, as the planner was told it, so a criterion the planner widened cannot claim words the
- * evidence never had; whether the words it quotes do ask for the criterion is the reviewer's to judge, with the
- * words in front of it. On a ticket a visitor's report opened, what was reported is what the ticket points at, or what
- * Martin's shared words describe, so those are the only words a criterion may quote there (`sourcesOf`): the ticket's
- * title, class and page, and a sense's signal on the route, fit any defect of that kind there, and a spec that quoted
- * them could fix another. One nothing asks for does not belong in the spec. Anything else the planner notices on the
- * way goes in its `findings`, which the line leaves in triage's inbox as signals from the planner (`findingSignal`).
- * Triage judges them as it judges a visitor's report, and trusts them no more: a visitor can read the app's public
- * code and try to persuade an agent that a line of it holds a bug, so the planner's word alone never opens a ticket.
- *
- * It stops at a diagnosis: the code at fault, and why. Reproducing the defect (a server, requests, a script) is the
- * coder's, whose first step is a failing test. On Qwen, planners that reproduced it found the cause in a few minutes
- * and spent the rest of their 30 to 45 doing so.
- *
- * An improvement Martin asked for is planned from his words, through the redactor, and his answers, with no signal:
- * where the change goes, not a diagnosis, since nothing is broken. Its spec goes behind a flag of its own, which the
- * app reads with `request.flag`, off until he turns it on; so the schema holds it to a title, a fresh flag (none
- * another improvement named, `flagsTaken`), the pages it changes, and criteria on each side of the flag, each from
- * his words (`improvementProblems`). It rejects a change that needs a protected path, the app's flag context among
- * them, or that would keep anything on a visitor's device. A ticket's first plan says nothing of improvements or
- * replans.
- *
- * A criterion can contradict a test the app already has: a fix that makes every asset cacheable contradicts the test
- * that pins one as never cached. The planner names each such test, by its file and its full name (`contradicts`), and
- * the line writes them into the pull request's description, where test integrity reads them: the change may delete,
- * rename or rewrite those tests, and no other. The planner names them, not the coder, so the coder cannot excuse
- * itself. The schema holds each to a test file the scope takes in, as the gate will read it (`contradictsProblems`),
- * and the line refuses a spec that names a test its file does not have at the commit, where it can read the file
- * (`missingTests`). A spec that names one carries `test-loosening` among its risks, which the line adds if the planner
- * left it out (`tagged`): an agent may add a tag, never take one away.
- *
- * Work can come back to Plan: Martin answers a hold that sends it back (the coder needs files outside the scope, the
- * fence kept refusing its patch, the reviewer found the spec beyond the ticket, the coder found nothing to fix, or he
- * answered the spec or a verification in words), a fix's signal persists after its release, or the ticket reopens.
- * The planner is then told it is planning again: its last spec as it wrote it, and why it came back, in plain words
- * (`replanLines`), and to keep what still holds, each criterion it keeps with its `from` and `quote` word for word.
- * After the change built to that spec merged, nothing of it is to keep: it is on main, the planner's checkout, and
- * its criteria are met there. The planner is told the last spec as what shipped, for what was tried, and to write only
- * criteria that fail at this commit, for what the return asks that the shipped change did not do; the schema refuses
- * a criterion that repeats one of the shipped spec's (`repeatsShipped`), an improvement's `off` side aside, which
- * holds at both. Once the work item has a pull request, the planner's checkout is
- * where that pull request's branch left main (`plansFromBase`), which the change's tests are judged against, not the
- * pull request's head: it is told the pull request holds the work so far, and which files it changes, so it does not
- * take that work for another change's. An improvement planned again keeps its flag, which the schema holds it to:
- * Martin's moves, the baseline and the pictures are recorded against it.
- *
- * Only Martin's own words in an answer are his. What the line reads into an answer (that an approval of a scope hold
- * lets the scope take in the files), and what an agent said that he read with it, are told beside them, and no
- * criterion may quote either (`sourcesOf`). What his answer asks for reaches the coder through the spec alone: the
- * coder is never told the answers at Plan, and the last hold's words, which it is told only when he sends the work
- * back to it, are cleared when a spec is written (`MOVES_ON`), so the planner carries each ask into the spec as a
- * criterion from his answer that quotes his words, a constraint on the change itself (a test's name to keep) as much
- * as a behaviour a page shows. The reviewer holds the spec to his words, and the change to the spec alone: a lack it
- * finds holds as `beyond-ticket` and comes back here with the finding, told as a lack only where his words can be
- * read, which on a work item a visitor's report opened they cannot, unless he shared them (they stay his).
- *
- * A finding is an extra for triage: one that does not fit (a page that is not a path, a field too long, one past the
- * most a plan leaves) is left out, logged and counted in the spec's summary, and the result stands.
- *
- * The planner has the checkout's tools, but nothing it changes leaves the sandbox: the line reads only its result,
- * and the coder's step starts from a fresh checkout. Its scope is held to the line's rules here, by the schema: a
- * plain path in the repository, never naming the workflows, the deployment, or a path the app's CODEOWNERS gives
- * Martin, as the repository has them at that commit. A fix that needs one is not the line's to make, and the planner
- * says so by rejecting the ticket. The line's fence holds the coder's patch to the same paths at its commit
- * (`coder.ts`), and the GitHub worker refuses every protected file a patch changes, as the last word.
+ * On a ticket it stops at a diagnosis: the coder reproduces the defect, by writing a failing test first.
  */
 import type { InboxSignal, PayloadOf } from '@software-factory/events';
 import { inScope, PATH_CHARS, pointsAtSomething, RISKS, ticketPoints, touches } from '@software-factory/events';

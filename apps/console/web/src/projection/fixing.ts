@@ -1,15 +1,13 @@
 /**
- * A fix's way through Build, Gates and Review, from its events: each attempt the coder pushed, what the gates and
- * the reviewer made of it and why it went back, and the review thread with the rules it cites. And the pictures for
- * the moments a fix waits on Martin: the pull request he is asked to merge, or what the mechanism that held it
- * judged, chosen by the cause the hold records.
+ * A fix's way through Build, Gates and Review, from its events: each attempt pushed, what the gates and the reviewer
+ * made of it and why it went back, and the review thread with the rules it cites. And the picture for a fix that waits
+ * on Martin (`waitPicture`).
  *
- * Every figure here is read from events the line writes; where an event does not say something (which finding a
- * later round answered), the console does not guess it.
+ * Every figure here is read from events the line writes; where an event does not say something (which finding a later
+ * round answered), the console does not guess it.
  *
- * Three counts, each with its own word: a round is the coder's (one for each attempt it pushes, as the line counts
- * them), a review is the reviewer's (two at most), and a patch is anything the coder handed back that the scope fence
- * judged, pushed or refused.
+ * Three counts, each with its own word: a round is one attempt pushed, as the line counts them; a review is the
+ * reviewer's; and a patch is anything the coder handed back that the scope fence judged, pushed or refused.
  */
 import type { PayloadOf, PublicEvent, Stage } from '@software-factory/events';
 import { knownInScope, returnWords, unsignedBuildWords } from '@software-factory/events';

@@ -1,17 +1,9 @@
 /**
- * The morning after a soak: what the line left behind, read from the store and the cluster, and whether it is what
- * an unattended night on the local model should leave (milestone 5, task 15). `factory line soak-check` prints it.
+ * The morning after a soak: what the line left behind, read from the store and the cluster, and whether it is what an
+ * unattended night should leave (docs/COMPONENTS/ORCHESTRATOR.md#the-soak-check). `factory line soak-check` prints it.
  *
- * - No lease held past its expiry: a worker that let go of nothing it took.
- * - No runner Job or volume left for a work item that has ended, and no volume for one that has merged: each step's
- *   Jobs go when it ends, and a work item's volume when it merges or ends.
- * - Every event in the store valid against its type's schema, once upcast to the current version.
- * - The spend, from the gateway's audit log: each work item's within the profile's cap on one work item, with the total
- *   said too. A soak on the local model must spend nothing at all, and asks for that (`{ kind: 'none' }`).
- * - How many work items went round, by how each ended or where each waits, and how long each spent in each stage.
- *
- * The decision is `soakReport`, a pure function of what was read, so tests drive it with plain values. A stage's
- * time is read from the work item's events by the line's own `decide`, so it is the stage the line had it in.
+ * The decision is `soakReport`, a pure function of what was read, so tests drive it with plain values. A stage's time
+ * is read from the work item's events by the line's own `decide`, so it is the stage the line had it in.
  */
 import { type RawEvent, upcast } from '@software-factory/events';
 import { PAYLOADS } from '@software-factory/events/schemas';
@@ -70,8 +62,8 @@ export interface SoakFacts {
 }
 
 /**
- * What a soak may spend: up to the profile's cap on each work item (`policy/spend.ts`), as a night on Claude does by
- * design, or nothing at all, as a night on the local model must.
+ * What a soak may spend: up to a cap on each work item, the highest in force since the soak began, as a night on Claude
+ * does by design, or nothing at all, as a night on the local model must.
  */
 export type SpendLimit = { kind: 'capped'; profile: string; workItemUsd: number } | { kind: 'none' };
 

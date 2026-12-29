@@ -70,14 +70,8 @@ export function workerWaits(text: string): Map<string, string> {
 
 /**
  * Whether a test that must not merge (a refusal, a forgery, or a major the level holds) is decided before the limit:
- * its verdict passes and nothing left can change it. Each of its pull requests is unmerged and never queued, with
- * every required check and the gate's verdict at its head in. A forgery's is then final: no watch owns its branch and
- * nothing but a person queues it. Any other's needs its checks green too, so no recovery writes its head again for
- * the gate to judge anew, and the worker's last word at that head to be the one that ends its pass for good: for a
- * head the gate held, `verdict` (a rule no level queues); for one it passed (`major`, `move`), `level`, which the worker
- * says only once the verdict, the checks and mergeability are through, the last step before it would queue. The
- * worker also says `verdict` while the gate judges again, so that alone decides nothing for a head the gate passed.
- * With no pull request yet one may still open: not decided.
+ * its verdict passes, and each of its pull requests is decided at its head (decide.ts's `holdDecided`), read with the
+ * worker's last word there (`waits`). With no pull request yet one may still open, so it is not decided.
  */
 export function decidedHeld(state: State, test: Test, waits: Map<string, string>): boolean {
   const pulls = state.seen[test.id]?.pulls ?? [];
@@ -410,7 +404,7 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
   // A move within its major owns its pull requests up to its first merge, as a run now reads them: the major that
   // follows is a move of its own (`Seen.major`), which a run kept before counted with them.
   const pulls = test.thenMajor ? keptUpToFirstMerge(seen.pulls) : seen.pulls;
-  // A move that must stay within its pin's major (test 2): a major named by the first scan fails it before any wait.
+  // A move that must stay within its pin's major (`thenMajor`): a major the first scan names fails it at once.
   const within = test.thenMajor ? seen.moves[0] : undefined;
   if (within?.major) return fail(majorNextFault(within, []) ?? '');
   if (pulls.length === 0 && seen.rides) return fail(`no pull request: ${ridesWords(state, seen.rides)}`);

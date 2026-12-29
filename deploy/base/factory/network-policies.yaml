@@ -1,18 +1,13 @@
-# The cluster's first NetworkPolicies. Everything in `factory` is denied, in and out, and each pod is then allowed what
-# it needs and nothing more. The workers are the pods labelled `app.kubernetes.io/component: worker`.
+# The fences of `factory` (docs/COMPONENTS/NETWORK-POLICIES.md#factory). Everything in it is denied, in and out, and
+# each pod is then allowed what it needs and nothing more. The workers are the pods labelled
+# `app.kubernetes.io/component: worker`.
 #
-# The rule that matters most: only the gateway and the GitHub worker may reach the internet, each holding the one key
-# it needs (TypeSafe's; the factory's GitHub App's), so no other pod can send a report's text, or anything else, out of
-# the cluster. `make egress` proves it.
-# k3s enforces these itself (its embedded network policy controller), so they hold on the local cluster.
+# The rule that matters most: only the gateway and the GitHub worker may reach the internet, so no other pod can send
+# a report's text there, though each may still ask DNS. `make egress` proves it.
 #
-# Policies add: a pod may do whatever any policy that selects it allows. Policies on telemetry are not needed to let
-# traffic in, because that namespace denies nothing; the app's pods in `website` let in only Traefik, the probes, the
-# crawler, the admin service and the analysis (deploy/base/website/network-policy.yaml).
-#
-# The workers that read telemetry reach Prometheus, Loki and Tempo only through the read-only proxy in `telemetry`
-# (deploy/base/telemetry/query.yaml), on each backend's own port, and never the backends themselves: a policy allows a
-# port and not a path, and the proxy passes queries and refuses writes.
+# Policies add: a pod may do whatever any policy that selects it allows. What reads telemetry reaches the read-only
+# proxy (deploy/base/telemetry/query.yaml) and never the backends themselves: a policy allows a port and not a path, and
+# the proxy passes queries and refuses writes.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -44,8 +39,8 @@ spec:
         - { protocol: UDP, port: 53 }
         - { protocol: TCP, port: 53 }
 ---
-# Every worker but the GitHub worker writes to the store, and every one sends its own telemetry. A pod labelled as a
-# worker gets only this, which is why a stray one can reach nothing else.
+# Every worker so labelled writes to the store and sends its own telemetry. The label gives a pod only this and DNS,
+# which is why a stray one can reach nothing else.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -311,10 +306,10 @@ spec:
       ports:
         - { protocol: TCP, port: 443 }
 ---
-# The GitHub worker reaches GitHub and GHCR, over TLS, and nothing else outside the cluster. Their addresses are many
-# and change, so, as for the gateway, the rule is the internet on 443 with the cluster's, the local network's and the
-# host's addresses excepted. Only the line calls it. It sends its telemetry, and reaches Postgres, where its role reads
-# the autonomy level and whether the line is stopped, and nothing else (0054_github-reads-the-level.sql,
+# The GitHub worker reaches GitHub, GHCR and Sigstore's trust root, over TLS. Their addresses are many and change, so,
+# as for the gateway, the rule is the internet on 443 with the cluster's, the local network's and the host's addresses
+# excepted. Only the line calls its main port. It sends its telemetry, and reaches Postgres, where its role reads the
+# autonomy level and whether the line is stopped, and nothing else (0054_github-reads-the-level.sql,
 # 0055_github-reads-the-stop.sql).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -528,8 +523,7 @@ spec:
 # run a ticket's check again, and reads Prometheus and Loki for an alert's expression and the log watcher's pattern on
 # the new version, and Tempo too, for the watcher's agreement check: each through the read-only proxy. The API server
 # listens on the k3d node's own address, which Docker chooses when the cluster is made, on 6443. A policy sees a
-# connection after the `kubernetes` Service has translated it, so 6443 on a private address is all the line needs, and
-# it reaches nothing else on the cluster's or the local network's addresses.
+# connection after the `kubernetes` Service has translated it, so 6443 on a private address is all reaching it takes.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

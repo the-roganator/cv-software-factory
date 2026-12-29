@@ -1,26 +1,14 @@
 /**
- * What the review gate's scripts and the scan's own load when they run: scripts/moves.ts, scripts/pins.ts,
- * scripts/review-gate.ts and the scan's deadlines.ts, and every module they import, import nothing but Node's own
- * modules and files of this repository, by a path written out. So each runs from a checkout with nothing installed,
- * and what it runs is what `main` holds.
+ * What the review gate's scripts and the scan's own (`ENTRIES`) load when they run: they and every module they import
+ * must import nothing but Node's own modules and TypeScript files of this repository, by a path written out. So each
+ * runs from a checkout with nothing installed, and what it runs is what the checkout holds.
  *
- * The imports are read from TypeScript's own syntax tree of each file, never from its text, and followed from the
- * four scripts. Along the way, each of these fails the test, which names the file and the imports that lead to it:
- *
- * - an import, a re-export, an `import()` or a `require()` of anything but a `node:` module (or a builtin by its bare
- *   name) or a relative path to a TypeScript file that is there, in the repository, and under no `node_modules`;
- * - an `import()` or a `require()` of anything but a text written out;
- * - `node:module`, and the names a module is loaded by without an import: `createRequire`, `getBuiltinModule`,
- *   `registerHooks`;
- * - what runs code from a text or a file with no import at all: `node:vm`, `node:worker_threads`, and the names `eval`,
- *   `Function` as a constructor, `dlopen` and `binding`.
- *
- * `import type` and `export type` are left out, as Node erases them. `import { type A } from` is not: Node keeps the
- * import, and loads the module.
+ * The imports are read from TypeScript's own syntax tree of each file, never from its text. What loads a module with no
+ * import to read, or runs code from a text or a file, fails the test too. `import type` and `export type` are left out,
+ * as Node erases them; `import { type A } from` is not: Node keeps the import, and loads the module.
  *
  * Every file found so is one `.github/CODEOWNERS` gives Martin, read as the review gate reads it
- * (scripts/review-routing.ts): what decides a move changes only with his approval, and a module one of the four
- * comes to import fails the test until it has an owner.
+ * (scripts/review-routing.ts): what decides a move changes only with his approval.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import {

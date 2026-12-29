@@ -1,28 +1,13 @@
 /**
- * Pruning the cassettes a recording gateway keeps. On the cluster the gateway records every call and replays none
- * (`record`), so a cassette there is the record of what a call sent and got back, for looking into a run, and it is
- * kept while a run might still be looked into: two weeks (`CASSETTES` in policy/cassettes.ts) after the work items its
- * calls name have closed.
+ * Pruning the cassettes a recording gateway keeps for looking into a run (docs/COMPONENTS/LLM-GATEWAY.md#keeping-them).
  *
- * A cassette is deleted once it has gone two weeks unwritten and
+ * The usual rule keeps a cassette while a work item its calls name is open, and then until `CASSETTES.keepDays` after
+ * the last of its writing, its last call and those work items' closes. The report rule takes one of Jev's too, as it
+ * holds the visitor's report it judged: it goes `REPORT_TEXT.cassetteDays` after its writing and its last call,
+ * whatever work items its calls name. So does a file no call names, which could be one of Jev's.
  *
- * - its calls name work items, and every one of them has been closed for two weeks (the last of a work item's closes
- *   and reopenings is a close, as `lastEnd` in packages/store has it, appended that long ago), and its last call is
- *   that old too;
- * - or its calls name no work item, such as triage judging a visitor's report before there is a ticket, and its last
- *   call is two weeks old;
- * - or no call names it, such as a file left by a write that never finished.
- *
- * Rows in `model_calls` stay: the ledger is never changed, and a call's cassette may name a file that has gone. Only
- * the folder the gateway records in is pruned, never the folders it reads besides, such as the committed evaluation
- * cassettes. A gateway that replays from its folder keeps everything: there a cassette is an answer to give again.
- * One recording with no TypeSafe key replays Jev's calls from it, so it keeps Jev's cassettes, and a file no call
- * names, which could be one of them, for longer.
- *
- * But never past a visitor's report's time (`REPORT_TEXT` in policy/triage.ts): a cassette of Jev's holds the report
- * it judged, so one goes once it has gone `REPORT_TEXT.cassetteDays` unwritten and uncalled, whatever the work items
- * its calls name and in either case; so does a file no call names, which could hold one. Triage judges a report only
- * within `REPORT_TEXT.judgeDays` of its arrival, so the cassette goes within `REPORT_TEXT.keepDays` of it.
+ * Only the folder the gateway records in is pruned, never the others it reads, such as the committed evaluation
+ * cassettes. Rows in `model_calls` stay, so a call may name a file that has gone.
  */
 import { readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -41,8 +26,8 @@ export interface PruneOptions {
   /** The folder the gateway records cassettes in. */
   dir: string;
   /**
-   * Only agents' cassettes: a gateway with no TypeSafe key replays Jev's calls from the folder, so it keeps theirs,
-   * and a file no call names, which could be one of them.
+   * The usual rule for agents' cassettes alone: a gateway with no TypeSafe key replays Jev's calls from the folder, so
+   * theirs, and a file no call names, which could be one of them, go by the report rule only.
    */
   agentsOnly?: boolean;
   now?: Date;

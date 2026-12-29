@@ -1,21 +1,13 @@
 /**
- * Test 32 in the simulation alone, judged after each step by the core's `heldIssue` (`../../core/held.ts`): an issue
- * of the App's for a move it leaves unmade, written for one target, which the App closes once a later scan holds the
- * pin for a later target's content.
+ * Test 32 in the simulation alone, judged by the core's `heldIssue` (`../../core/held.ts`): an issue of the App's for a
+ * move it leaves unmade, written for one target, which the App closes once a later scan holds the pin for a later
+ * target's content.
  *
- *   1. A reset with the worker stopped, and the two scans; the second lists Postgres's move to its newest image that
- *      has waited, T1 (test 1's).
- *   2. The worker, its watch taking that move, merges it, nobody touching it. The worker is stopped.
- *   3. Martin puts the merge back on `main`, and `main` is scanned: the move is listed again, and the worker, started
- *      again, opens an issue for it, which says its merge was undone and the watch leaves it unmade until its target
- *      changes. The worker is stopped.
- *   4. The world changes: an advisory, rated Critical, on `llvm22-libs`, a package T1 brings that the pin has not, so
- *      T1 is no better than the pin, fixed by a newer image T2 published now. `main` is scanned (a run by hand asks
- *      the registry afresh): T1 has waited but is no better, so the fix is T2, inside its seven days, and the scan
- *      holds the pin for T2's content and lists no move of it.
- *   5. The worker, started again, must close the issue, saying the scan holds the pin for a later target.
+ * The issue is had by putting a merged move back on `main`: Postgres's, to a target T1. The world then gives an
+ * advisory on a package T1 brings that the pin has not, so T1 is no better than the pin, and a newer image T2 that
+ * fixes it, published now. T2 is inside its wait, so the scan holds the pin for T2's content and lists no move of it.
  *
- * Every wait has a limit, in virtual time, and one that runs out ends the case with NO VERDICT and what it waited for.
+ * A wait that runs out before the worker's last pass ends the case with NO VERDICT and what it waited for.
  */
 // biome-ignore-all lint/suspicious/noExplicitAny: it reads GitHub's JSON as the fake gives it, untyped
 import { type HeldScan, heldIssue, PIN, type Seen } from '../../core/held.ts';
@@ -38,7 +30,7 @@ export async function runHeld(options: CaseOptions): Promise<CaseResult> {
     return finish();
   };
 
-  // 1. The reset, and the scan that lists Postgres's move.
+  // 1. The reset, and the scan that lists Postgres's move, to T1.
   const reset = await c.reset();
   if ('ranOut' in reset) return noVerdict(reset.ranOut);
   const { s1, t0 } = reset;
@@ -102,6 +94,7 @@ export async function runHeld(options: CaseOptions): Promise<CaseResult> {
   world.publishImage(`${PIN}:${later}`, { contents: fixed });
   c.say(`${ADVISORY} on ${PACKAGE} below ${FIXED}, Critical, which ${PIN}:${t1} brings; ${PIN}:${later} published`);
   const t3 = c.now();
+  // Run by hand, so it asks the registry afresh: a push's scan takes the answers kept earlier in the day, before T2.
   await simulation.dispatchScan(repo);
   const s3 = await c.scanAfter(t3, 25, s2);
   if (s3 === undefined) return noVerdict('the scan after the world changed did not finish in 25 minutes');

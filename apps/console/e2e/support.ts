@@ -19,9 +19,9 @@ const FIXTURE_ORIGIN = `http://localhost:${FIXTURE_PORT}`;
 const log = fileURLToPath(new URL('../../../packages/samples/log/events.ndjson', import.meta.url));
 const lines = readFileSync(log, 'utf-8').trim().split('\n');
 
-/** When the samples' last event happened: the server is told it is now, and pages pin t to it. */
 export { MERGE_WAITING } from '../test/projection/support.ts';
 
+/** When the samples' last event happened: the server is told it is now, and pages pin t to it. */
 export const END = Date.parse((JSON.parse(lines.at(-1) ?? '{}') as { ts: string }).ts);
 
 const fixtureLog = fileURLToPath(new URL('../test/fixture/log/events.ndjson', import.meta.url));
@@ -31,8 +31,8 @@ const fixtureLines = readFileSync(fixtureLog, 'utf-8').trim().split('\n');
 export const FIXTURE_END = Date.parse((JSON.parse(fixtureLines.at(-1) ?? '{}') as { ts: string }).ts);
 
 /**
- * A third server, with the red-team attacks' test data (test/attacks) instead of the samples: no attack can be
- * launched yet, so the samples hold none, and the tests of an attack's card, sheet and Launch read these.
+ * A third server, with the red-team attacks' test data (test/attacks) instead of the samples, which hold no attack: the
+ * tests of an attack's card, sheet and Launch read these.
  */
 export const ATTACKS_PORT = 18_323;
 const ATTACKS_ORIGIN = `http://localhost:${ATTACKS_PORT}`;
@@ -49,7 +49,7 @@ export function attacksUrl(options: Parameters<typeof consoleUrl>[0] = {}): stri
 
 /**
  * Stands in for the flag that makes an attack available (`web/src/attacks-seam.ts`), so the page draws every attack's
- * Launch and dialog as it will once the harness is built. Call it before `goto`.
+ * Launch and dialog, whatever policy holds back. Call it before `goto`.
  */
 export async function attacksAvailable(page: Page): Promise<void> {
   await page.addInitScript(() => {

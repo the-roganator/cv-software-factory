@@ -1,20 +1,11 @@
 /**
- * The environment of every process the runner starts (README.md, "The rule it keeps"). It is built from nothing, never
- * from the Mac's own: a handful of harmless names (the locale, the terminal, the user) are taken across, and everything
- * else is the run's. So no token of Martin's or the App's reaches a step unless the workflow passes it, as GitHub's own
- * runner holds none.
+ * The environment of a step's processes, and of a scenario's own tool (README.md, "The rule it keeps"). It is built
+ * from nothing: of the Mac's own it takes the names in `INHERITED` and where mise keeps its tools, and no more. So no
+ * token of Martin's or the App's reaches a step unless the workflow passes it, as GitHub's own runner holds none.
  *
- * - `PATH`: the fakes' tools first (the world's shims, then the runner's own), then what a step added (`GITHUB_PATH`),
- *   then the Mac's mise tools, then the run's own `bin` with the Mac's `mise` alone linked into it, then the system's.
- *   Nothing a step adds goes before a fake.
- * - The network: every Node process loads the preload, which sends `fetch` to the gateway; any other client is pointed
- *   at a proxy that refuses whatever is not 127.0.0.1, and git may use `file` alone, with `https://github.com/` read
- *   from the simulation's bare repositories.
- * - mise reads the Mac's installed tools, trusts the run's checkouts, and downloads nothing.
- * - `HOME` and `TMPDIR` are the run's, and git reads no configuration of the Mac's.
- *
- * Whatever a workflow sets goes on top, but for the fences above, which it cannot move: the preload stays in
- * `NODE_OPTIONS`, and the proxies, git's protocols and the simulation's own names are this module's.
+ * Nothing a step adds to `PATH` goes before a fake. Whatever a workflow sets goes on top of the rest, but for the
+ * fences, which it cannot move: the preload, the proxies, git's protocols and configuration, and the simulation's own
+ * names.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -202,7 +193,7 @@ export function processEnvironment(
   return environment;
 }
 
-/** The runner's own shims (`date`, `sudo`), after the world's on `PATH`. */
+/** The runner's own shims, after the world's on `PATH`. */
 export const SHIMS = fileURLToPath(new URL('./shims', import.meta.url));
 
 /** The preload every Node process the runner starts loads first. */

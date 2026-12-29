@@ -1,18 +1,11 @@
 #!/usr/bin/env bash
-# Whether admission control can enforce without stopping anything: `make admission-ready` (#173).
+# Whether admission control can enforce without stopping anything: `make admission-ready`
+# (docs/COMPONENTS/ADMISSION-CONTROL.md#checks).
 #
-# Lists every image the guarded namespaces run or will start (their pods; the templates of their Deployments,
-# StatefulSets, DaemonSets, Jobs and CronJobs; image volumes; the runner image the line is pinned to; and, for
-# `website`, the Jobs of the canary's ClusterAnalysisTemplates, which Argo Rollouts starts there), and checks
-# each as the image policies do (deploy/base/admission): by digest; named in the namespace's policy, or ours on GHCR,
-# from a repository that policy admits, signed by `build.yml` on `main` of the repository that builds it. Then it asks
-# Kyverno: any pod a policy that only audits reports as failing is listed too (one that enforces refuses instead, and
-# the images it guards are checked above). Then it says, for each policy, whether it enforces or audits and whether
-# every image its namespaces need would be admitted, signed, or named by digest in the policy: a copy switched to Audit
-# (the `try-the-line` skill) goes back to Deny only once they would. Exits non-zero if anything would be refused.
-#
-# cosign is the same check the deploy pull requests make, but not Kyverno's own code, so an image cosign passes could
-# still be one Kyverno refuses; Kyverno's reports cover the pods it has seen made since it was installed.
+# Checks each image the guarded namespaces run or will start (`images`) as the image policies do (`check`), and lists
+# each pod that a policy which only audits reports as failing. Then it says, for each policy, whether it enforces or
+# audits, and whether every image its namespaces need would be admitted: a copy switched to Audit (the `try-the-line`
+# skill) goes back to Deny only once they would. Exits non-zero if anything would be refused.
 set -euo pipefail
 
 context="${KUBE_CONTEXT:-k3d-software-factory}"
@@ -61,6 +54,9 @@ images() {
 }
 
 failed=0
+# An image as its namespace's policy judges it: by digest, and either named in the policy, or ours, from a repository
+# the policy admits, signed by `build.yml` on `main` of the repository that builds it. The signature is checked by
+# cosign, not by Kyverno's own code, so an image that passes here could still be one Kyverno refuses.
 check() { # namespace policy allowed factory-repositories website-repositories image
   local ns=$1 policy=$2 allowed=$3 factory=$4 website=$5 image=$6 repository repo="" error
   if [[ ! "$image" =~ ^[^@]+@sha256:[0-9a-f]{64}$ ]]; then
@@ -122,6 +118,8 @@ auditing=""
 for policy in factory-images website-images scoreboard-images flagd-images; do
   if [ "$(mode "$policy")" = audits ]; then auditing="$auditing$policy"$'\n'; fi
 done
+# What Kyverno reports of the pods it has seen made since it was installed, for the policies that only audit: one that
+# enforces refuses instead, and the images it guards are checked above.
 reports=$("${kubectl[@]}" get policyreports -A -o json | jq -r --arg auditing "$auditing" '
   ($auditing | split("\n")) as $audits |
   .items[] | select(.metadata.namespace | IN("factory", "runners", "red-team", "website", "scoreboard", "flagd")) | . as $report | .results[]? |

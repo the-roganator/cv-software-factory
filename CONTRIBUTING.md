@@ -34,6 +34,17 @@ The toolchain moves as any pin does: the daily scan lists a move of each tool wi
 
 Patching's files have budgets, each file's lines, its longest and most complex function and its longest comment, in `policy/budgets.ts`; `node scripts/budgets.ts` prints the numbers, and `make check` fails when one rises or a budget is looser than the code, so a budget only comes down ([budgets](docs/COMPONENTS/PATCHING.md#budgets)).
 
+### Comments
+
+A comment says what the code beneath it cannot: a reason, a constraint, or what a name means to its caller. `make check` holds every block of comment to twelve lines (`policy/comments.ts`), and `node scripts/comments.ts` names a file that is over it.
+
+- **It is about the code it sits on.** What another file does is said in that file, and how the parts work together in [`docs/COMPONENTS`](docs/COMPONENTS), which a comment links and never retells.
+- **A file's header** says what the file is for, how to run it if it is run, and links its component's doc. A reason stays beside the line it explains, not gathered in the header.
+- **Nothing another file owns.** A list kept elsewhere (routes, workers, tests, rights) or a value set elsewhere (a duration, a version) is named by its constant or its file, never copied.
+- **As it stands.** No history, and nothing a name or a type already says.
+- **Plain.** One point to a sentence, and each thing named: a reader new to the file follows it at first reading.
+- **A comment that will not fit** is a sign that the code wants a better name, a function of its own, or the file splitting. Change the code before lengthening the comment.
+
 ### Upgrading the toolchain
 
 From a clean worktree of `main`, `make upgrade-toolchain` (`DRY=1` says what would move, and writes nothing):

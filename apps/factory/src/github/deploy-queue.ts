@@ -1,109 +1,13 @@
 /**
- * The App's own pin pull requests in this repository, added to the merge queue by the worker itself (ADR 0027): the
- * local profile's deploy pin, and each of the pin watch's pull requests the gate passed as a move. The deploy watch (`deploys.ts`) opens and
- * moves the factory's own deploy pull request, which the review gate passes as an exact pin (`exact-pin`: every changed
- * line a digest under `deploy/`, each image signed by `build.yml` on main, from a commit ahead of the pin it replaces);
- * the pin watch (`pins.ts`) opens one pull request for the vulnerability scan's moves at each set of files, which the
- * gate passes as a move (`move`, or `major` for one across a major that clears no Critical) when it is exactly the
- * scan's moves, which the gate makes itself. These watches add each to the queue, so a pin the gate passed reaches `main` with nobody's hand
- * on it: the deploy pin at every autonomy level, as it runs only what Martin already merged, and a move only when the
- * level in force allows its rule (`enqueues`, `policy/line.ts`, read as `level.ts` reads it), as the line's are, and the line is not stopped. The app's deploy pull request is added
- * the same way when every commit it deploys is a move of the App's (`movesOnlyWait`), and the level and the stop allow
- * an exact pin, as they allowed the line's deploy of it; one that
- * deploys the line's fix is the line's, within Martin's autonomy level (`line/deploy.ts`); a pull request the gate
- * held, even one Martin then approved, a release, and anything else, is his.
+ * The pull requests the worker adds to the merge queue of its own accord, each at a head the review gate passed: the
+ * deploy watch's (`deployQueueWatch`), the pin watch's (`pinQueueWatch`), and, in the app's repository, Dependabot's
+ * bump of the commit the factory's workflows are called at (`workflowPinQueueWatch`).
  *
- * Each pass reads the open pull requests it watches, and adds each to the queue at its head only when every one of
- * these holds; otherwise it waits, and says why once for each head:
+ * When each is added, written again or left for Martin is in docs/COMPONENTS/APPROVAL-ROUTING.md#the-workers-part. How
+ * the watches do it is in docs/COMPONENTS/GITHUB-WORKER.md#the-deploy-queue.
  *
- * - **the positive check, first**: its head is the very commit its watch last wrote to its branch (`WatchedHeads`), or,
- *   after a restart, one the watch found already to be the commit it would write (`own-commit.ts`), so a branch
- *   moved by anyone, by any route, is not the watch's work and is not added; the watch writes its own again;
- * - **the deploy pin**: it is the App's (`APP_USER`), from its repository's deploy branch into main, not a draft, with
- *   the profile's label (`deploy: local`) and a title the deploy watch writes (`chore(deploy): run … on the local
- *   cluster`), and the gate's rule is `exact-pin`; in the app, every commit it deploys is a move of the App's or the
- *   watch's own deploy, read before anything else of the head, so one the line governs is not touched;
- * - **a pin move**: it is the App's, from this repository's `factory/pin/<files>` (the pin watch's branch, one segment,
- *   as `guardPinBranch` has it) into main, not a draft, labelled `pin` by the App and by nobody else, every time it was
- *   labelled, and none Martin holds on its branch, the gate's
- *   rule is `move` or `major`, and the autonomy level in force, read just before the enqueue, queues that rule
- *   (Supervised, when it cannot be read), and the line is not stopped (stopped, when
- *   that cannot be read): a stopped line queues as Supervised does. The gate trusts no branch, label or title; the queue reads
- *   them so that nothing but the pin watch's own pull request rides the rule, and the verdict is what passes it;
- * - the review App's own `review` check on that head concluded with a verdict that passes it by that rule at that head
- *   (`merging.ts`): no other rule, and never a hold, a pending one, Martin's approval, or one for another head;
- * - every other check main's rulesets require has a latest run on that head, by anyone but the factory's App, that
- *   finished and did not fail (a skipped one passes, as GitHub has it); one still running is waited for, and one that
- *   failed is run again (below), or waits for a newer build;
- * - GitHub says it does not conflict with main, and it is not in the queue already.
- *
- * The enqueue is the one the line uses (`enqueuePullRequest`): the issue guard asks whether the App opened it, the
- * queue's guard whether it is from a branch the factory owns at the head named, and GitHub takes it only at that head
- * (`expectedHeadOid`), so a push after the verdict cannot ride it. A failure that may pass (the head moved, a rate
- * limit, an outage, GitHub saying the request does not fit the state it found) is tried again on the next pass, up to
- * `MAX_TRIES`. A refusal, the guard's or GitHub's 403, is kept in the artifact store, signed and logged as the worker's
- * HTTP door keeps one (`refusalOf`, `refusals.ts`), with no worker asking to relay it; it, and any other failure,
- * leaves the head for Martin.
- *
- * The queue then merges it, or takes it out, which GitHub shows on the pull request. A head the queue took out because
- * a check failed on its commit is added again, on the next pass that finds all of the above still true: main's checks
- * can fail for a reason that is not the change's (a test that flakes, a runner that dies), and a pin that waits a day
- * for it is a day unpatched. The queue's run is the only test of the merged result, so the worker does not judge why
- * it failed: a change that breaks main fails every time, and after `QUEUE_TRIES` failures at one head, counted from
- * GitHub's record of the pull request so a restart does not start the count again, the worker stops and says so in a
- * comment on the pull request, naming the checks that failed last. That head is then Martin's; a new head, as when the
- * next scan moves the pin further, starts again. Any other removal the queue itself made (`queueOwn`, `merging.ts`:
- * a group ahead of it failed, the queue was cleared, GitHub found a conflict) goes in again the same way and counts
- * toward the same `QUEUE_TRIES`, so no move is stranded by a removal nobody chose and none loops; a head that
- * conflicts with main waits on the conflict first, as any does. A head a person took out stays out: by GitHub's own
- * record of the removal, who made it and its reason, so a worker that restarts does not add it either. Where GitHub
- * names nobody and gives a reason that is not the queue's, it counts as a person's. The worker says
- * so once in a comment on its own pull request, and a new head starts again. A removal is of the head when the pull
- * request last went into the queue after that head was committed (`MergeQueue.removed.atHead`): the queue dropping
- * a pull request because its branch moved is a removal of the head before, and holds nothing.
- *
- * A required check can fail on the head itself for the same reasons, before the queue sees it, and a hung job is
- * cancelled by its own time limit and fails. Once the gate passed the head and every required check there finished, a
- * failed one GitHub Actions ran is run again from a new head: the watch's commit written again (`commitAgain`), the
- * same tree on the same parent, with a `Checks-run:` line in its message, which GitHub runs every check and the gate on
- * afresh, and which is recorded as the watch's. The App starts no run itself. After `RUN_TRIES` runs, counted from
- * the head's own message so a restart does not start the count again, the worker says so once in a comment, naming
- * the checks that failed, and the head is Martin's; one he runs again and passes goes on. A failed check another app
- * posted is not run again: its head is out of runs at once, and nothing is said. A pin move's head out of its runs,
- * either way, is made again by its watch, on `main`'s head, once `main` has moved since that head and the head is a
- * day old (`SPENT_REMAKE_MS`, pins.ts), while the line runs and a check has failed there still: a new head, with its
- * own runs, and the pull request's one comment said already.
- *
- * A required check may never answer at a head: GitHub Actions starts no run for it, or the gate ends unable to read
- * what it judges by. `UNANSWERED_MS` after the head was made, it is taken as a failed one, and the head written again.
- *
- * In a dry run the watches write nothing to GitHub and record no commit, so no head in GitHub is one a watch wrote: the
- * queues add nothing and record no enqueue. A dry run's own deploy and pin pull requests, which GitHub never had, are
- * not seen here: the dry run's reads merge its deploy on their own clock (`dry-run-reads.ts`).
- *
- * One pull request that is not the App's is queued the same way, in the app's repository (`workflowPinQueueWatch`):
- * Dependabot's bump of the commit the factory's own workflows are called at, which the App cannot write, having no
- * `workflows` permission. Dependabot writes it, the gate judges it, and the worker only adds it:
- *
- * - Dependabot opened it (`DEPENDABOT_USER`), from a `dependabot/github_actions/` branch of the repository into main,
- *   not a draft;
- * - the gate passed that head as `exact-pin`: every changed line a call of the factory's workflows, each moved from
- *   one commit to one later commit on the factory's main, and nothing else (`workflowPin`, scripts/review-routing.ts).
- *   No watch of the worker's wrote this head, so there is no positive check to make first: the gate's verdict at the
- *   very head, which the enqueue then names (`expectedHeadOid`), is the proof of what it is;
- * - the autonomy level in force, read just before the enqueue, queues an exact pin (Guarded and Lights-out;
- *   Supervised, when it cannot be read), and the line is not stopped: a new commit of the
- *   factory's workflows is new change to the app, as the local deploy pin is not;
- * - its checks, the conflict and the queue, as for the others. The worker writes nothing to Dependabot's branch and
- *   says nothing on its pull request, so a required check that failed on the head is not run again from a new head,
- *   and a head out of tries, or out of the queue for good, is said in the log alone: either waits for Martin, or for
- *   Dependabot's next rebase.
- *
- * In a dry run this watch does nothing: the pull request is one GitHub has, and a dry run adds nothing there.
- *
- * The pin and workflow pin queues say what they decide of each head for the read `pulls` (`pull-states.ts`): the gate's
- * rule there, its required checks with the try, whether it is in the queue, and why not (`PATCH_HOLDS`), each wait by
- * the same decision that holds it here.
+ * A dry run adds none of them: its watches write no commit to GitHub for a queue to know as a watch's own, and the
+ * watch of Dependabot's asks for nothing.
  */
 import type { Autonomy } from '@software-factory/events';
 import type { Logger } from 'pino';

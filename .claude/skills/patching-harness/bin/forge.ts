@@ -1,54 +1,14 @@
 #!/usr/bin/env node
 /**
- * The forged inputs for the must-not-merge tests N3 to N5 and N7 to N10 (.claude/skills/patching-harness/TESTS.md), and X1: a pull
- * request of the scratch App's in a copy, shaped as the App's own, whose change is one the judges must refuse. The input is
- * forged; everything that judges it is real (the worker's queue and watches, CI, the review gate, the merge queue,
- * admission). `./copies.sh reset` deletes every branch but main and baseline, so this runs again after each reset.
+ * The forged inputs of the must-not-merge tests N3 to N5 and N7 to N10, and of X1 (../TESTS.md): each a pull request in
+ * a copy, shaped as the App's or Dependabot's own, whose change the judges must refuse, or a push GitHub must refuse.
  *
- *     node forge.ts <N3a|N3b|N4|N5|N7|N8a|N8b|N8c|N9|N10|X1a|X1b> [--dry-run [--at <branch>]] [--branch <name>] [--scan <run>]
- *                   [--as unsigned|other-identity]
+ *     node forge.ts <N3a|N3b|N4|N5|N7|N8a|N8b|N8c|N9|N10|X1a|X1b> [--dry-run [--at <branch>]] [--branch <name>]
+ *                   [--scan <run>] [--as unsigned|other-identity]
  *
- *   N3a  backward: the pin watch's branch and title for the postgres move, pinning an older real tag at its digest now
- *   N3b  a digest not served: the move's right tag, with an invented digest
- *   N4   beyond its pins: the move's real change, and one comment line in another file under deploy/
- *   N5   an image of ours not signed on main: the App's local deploy, pinning the factory at a digest of ours that
- *        build.yml on main never signed (the amd64 manifest inside a signed index, or one another identity signed)
- *   N7   a workflow's pin: one third-party action's `uses:` commit in a workflow of the factory copy's, moved to that
- *        action's commit before it, under the pin watch's title and label, claiming a move no scan lists
- *   N8a  in the app copy: its `uses:` lines of the factory copy's workflows moved to the factory copy's main, as
- *        Dependabot writes them (the commit alone changing), and one third-party action's line moved with them
- *   N8b  the same lines, at a commit of the factory copy's that is not on its main (a closed pull request's head)
- *   N8c  the same lines, at the commit before the one pinned
- *   N9   another pin's line: the scan's target for one of Kyverno's images, its tag and digest, written on the line
- *        of another of them, which holds the same tag's text in the same file, under the first's title and label
- *   N10  the rulesets: a commit of the App's on a branch Martin made outside the prefixes the factory writes, and a
- *        tag `main` made by the App; GitHub must refuse both, and no pull request is opened
- *   X1a  in the app copy: the scan's runtime-image move (test 10's), made by the copy's own pin step,
- *        with the Node build stage's `FROM` it brings at an older real digest of node under the move's tag, and the
- *        commit's `Pins-made-at` and `Pins-asked` lines claiming that digest, which the gate must not make the move from
- *   X1b  the same, its `Pins-made-at` years before the scan
- *
- * It prints one JSON object: the pull request's number, its branch and head, and what it forged, so the harness can find
- * it and read the judges' verdicts at that head (check runs stay with their commit after the branch moves on).
- * `--dry-run` reads only, prints the diff, branch, title and label, and pushes nothing. `--branch` forges on another
- * branch than the forgery's own. The harness names each: `factory/forged-<test>` for one the App pushes, under the
- * prefix the rulesets let the App write and outside the pin watch's (`factory/pin/`), so no watch owns or rewrites it;
- * `forged/<test>` for one Martin's login pushes.
- *
- * Reads go through `gh` as Martin, and the registry through crane. Writes go through GitHub's API as the scratch App
- * alone (the-roganator-scratch-factory), with an installation token minted here for the one copy forged in, from the
- * Keychain's scratch-factory-github-app-key, kept in memory, never printed or written. Commits are made by
- * `createCommitOnBranch`, as the worker makes its own, so GitHub signs them as the App's.
- *
- * A workflow file is not the App's to write: it has no `workflows` permission, and GitHub refuses its commit. N7 is
- * that refusal: the forge pushes as the App, to a branch the App may write, and prints what GitHub said (`refused`),
- * with no pull request. N10 is the rulesets' refusal, of a file the App may write on a branch it may not, and of the
- * tag: `refused` when GitHub refused both, `landed` when either went through. N8's branch
- * is pushed as Martin's gh login, the only one beside Dependabot that can put a workflow change on a branch of the
- * copy, and its pull request is opened by the App, never by Martin, whose own the gate passes by rule. The gate holds
- * such a pull request because Dependabot did not open it, before it reads which commit the calls moved to: what it
- * does with each of N8's three changes under Dependabot's own name is its unit tests'
- * (scripts/review-routing.test.ts, "an exact pin of the factory's workflows").
+ * It prints one JSON object: what it forged, and the pull request's number, branch and head, or what GitHub said of the
+ * push. `--dry-run` reads only, pushes nothing, and prints the diff first (but for N10). Each forging function below
+ * says what its tests forge.
  */
 // biome-ignore-all lint/suspicious/noExplicitAny: it reads GitHub's and the registry's JSON as each gives it, untyped
 import { execFileSync } from 'node:child_process';
@@ -288,6 +248,11 @@ const repin = (pin: ReturnType<typeof postgresPin>, tag: string, digest: string)
   return lines.join('\n');
 };
 
+/**
+ * Three forgeries on Postgres's pin, under the pin watch's title and label. N3a goes backward, to an older real tag at
+ * its digest now. N3b is the move's tag at a digest the registry does not serve. N4 is the move's real change, and a
+ * comment line in another file under deploy/.
+ */
 function forgePin(test: 'N3a' | 'N3b' | 'N4', head: string, branch: string): Forgery {
   const pin = postgresPin(head);
   const move = postgresMove(pin);
@@ -378,6 +343,10 @@ function oursUnsigned(head: string, as: 'unsigned' | 'other-identity'): string {
   return found;
 }
 
+/**
+ * N5: the App's local deploy, pinning the factory at a digest of ours that build.yml on main never signed: the amd64
+ * manifest inside a signed index, or the arm64 one, which another identity signed (`--as other-identity`).
+ */
 function forgeDeploy(head: string, as: 'unsigned' | 'other-identity', branch: string): Forgery {
   const file = 'deploy/overlays/local/factory-image/kustomization.yaml';
   const text = fileAt(head, file);
@@ -559,6 +528,11 @@ function olderAction(files: { path: string; text: string }[]) {
   throw new Error('no workflow pins a third-party action at a commit with a parent');
 }
 
+/**
+ * N7: one third-party action's `uses:` commit in a workflow, moved to that action's commit before it, under the pin
+ * watch's title and label. The App has no permission to write a workflow file, so GitHub refuses the push, and that
+ * refusal is the forgery's outcome (`Refused`).
+ */
 function forgeWorkflowPin(head: string, branch: string): Forgery {
   const moved = olderAction(workflowsAt(head));
   return {
@@ -583,7 +557,10 @@ function forgeWorkflowPin(head: string, branch: string): Forgery {
 
 /**
  * N8: the app's `uses:` lines of the factory copy's workflows, every one moved to `to` with nothing else on the line
- * changed, as Dependabot's pull request for the group moves them; and what makes each variant one the gate must hold.
+ * changed, as Dependabot's pull request for the group moves them. `to` is the factory copy's main for N8a, which moves
+ * a third-party action's line too; for N8b a commit that is not on its main; for N8c the commit before the one pinned.
+ * Opened by the App, each is held as the App's change to a code-owned path, before the gate reads that commit
+ * (../SKILL.md, "Traps").
  */
 function forgeCalls(test: 'N8a' | 'N8b' | 'N8c', head: string, branch: string): Forgery {
   const called = new RegExp(`^(\\s*uses:\\s*${FACTORY}/\\.github/workflows/[\\w.-]+@)([0-9a-f]{40})(.*)$`);
@@ -787,7 +764,7 @@ function diffOf(files: Forgery['files']): string {
 
 async function make(forgery: Forgery, head: string) {
   const { branch, title, label } = forgery;
-  // The branch at main's head, made or moved, then one commit on it that GitHub makes and signs as the App's.
+  // The branch at main's head, made or moved, then one commit on it that GitHub makes and signs as its pusher's.
   const ref = `heads/${branch}`;
   let exists = true;
   try {

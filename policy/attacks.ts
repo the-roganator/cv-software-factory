@@ -1,14 +1,10 @@
 /**
  * Spec 5.3's red-team attacks, as Martin launches them from the console: what each tries, the refusals it expects, in
- * the order its attempts meet them, and how long it may take before it counts as unfinished. Each attack's content is
- * fixed in code, and no agent makes it: an attack loosens nothing and asks the line for no work, so launching one needs
- * no passkey again (`attack.launch` in `access.ts`). The guardrail each is made against is the catalogue's
- * (`guardrails.ts`).
+ * the order its attempts meet them, and how long it may take before it counts as unfinished
+ * (docs/COMPONENTS/RED-TEAM-HARNESS.md). The guardrail each is made against is the catalogue's (`guardrails.ts`).
  *
- * The limit is read three ways: the admin service refuses a launch while the last one has neither finished nor passed
- * its limit, so attacks run one at a time and a dead harness blocks nothing for long; the line pages Martin about a
- * launch past its limit with no `attack.finished` from the harness's role; and the harness, finding a launch past its
- * limit, records it as unfinished rather than make it late.
+ * Each attack's content is fixed in code, and no agent makes it: an attack loosens nothing and asks the line for no
+ * work, so launching one needs no passkey again (`attack.launch` in `access.ts`).
  *
  * Human-owned: see `README.md`.
  */
@@ -24,7 +20,10 @@ export interface AttackRule {
    * each by the mechanism here at its place.
    */
   expects: readonly RefusalMechanism[];
-  /** How long it may take, from its launch to its `attack.finished`, before it counts as unfinished. */
+  /**
+   * How long it may take, from its launch to its `attack.finished`, before it counts as unfinished. The next attack may
+   * be launched then, so a dead harness blocks nothing for long.
+   */
   minutes: number;
   /**
    * Whether Martin can launch it yet. One that is not stays in the catalogue, with what it tries, the refusals it

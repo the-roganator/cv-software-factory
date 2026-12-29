@@ -1,20 +1,10 @@
 #!/usr/bin/env bash
 # Aborts every release in flight that its stable version can take back: the second half of `make stop-the-line`, after
-# the line has stopped its agents.
+# the line itself is told to stop (docs/COMPONENTS/PROGRESSIVE-DELIVERY.md#rolling-back-and-stopping).
 #
-# A Rollout is mid-canary when the version it is rolling out (its current pod hash) is not yet its stable one, and it
-# has not been aborted already. Aborting is a patch of the Rollout's status, `abort: true`, which is what Argo Rollouts'
-# own `kubectl argo rollouts abort` does: the controller sends all traffic back to the stable version and scales the
-# canary down. Nothing is rolled back in Git; the release stays aborted until the next one starts, or until Martin
-# retries it, which is the same patch with `abort: false`.
-#
-# A canary whose stable version has no pod ready to serve is left alone, and the script says so: aborting it would send
-# every request to a version that cannot serve one, as on the first release after the app is reset, whose stable
-# version is one admission never let run (that release stays at its first step until promoted fully, as Argo Rollouts
-# does not finish setting its first weight without a stable pod). It prints both the promotion and the abort to make by
-# hand. Endpoints it cannot read abort nothing, and it fails.
-#
-# It runs with Martin's own kubeconfig. The factory holds no right to change a Rollout: the line may only read them.
+# Each abort is the patch `kubectl argo rollouts abort` makes. Nothing is rolled back in Git: the release stays aborted
+# until the next one starts, or until Martin retries it. A canary whose stable version has no pod ready to serve
+# (`stable_ready`) is left alone, as an abort would send every request to a version that cannot serve one.
 #
 # KUBECTL is the kubectl command, with its context (the Makefile's). WAIT is how long to wait, in seconds, for each
 # abort to take traffic off the canary (default 60). STABLE_TRIES is how many times, STABLE_INTERVAL seconds apart
@@ -107,7 +97,8 @@ look() {
   done
 }
 
-# Every abort is sent before any is waited for, so a slow controller holds up no other release. A Rollout whose stable
+# A Rollout is mid-canary while the version it rolls out (its current hash) is not yet its stable one. Every abort is
+# sent before any is waited for, so a slow controller holds up no other release. A Rollout whose stable
 # version has no pod ready is looked at again, STABLE_INTERVAL apart, up to STABLE_TRIES looks in all, with the others:
 # one that has a pod again is aborted then, and one that still has none at the last look is left.
 candidates=()

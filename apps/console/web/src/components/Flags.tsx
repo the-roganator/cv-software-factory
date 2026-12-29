@@ -1,17 +1,13 @@
 /**
- * The feature flags, in a panel of their own under Controls: a row per flag, with its name, its work item's link, the
- * preview eye from Preview up, and its stages as a slider of five stops, Off to Everyone. Martin sets a stage by
- * clicking a stop, or by dragging the handle and letting go on one; either opens one confirmation, which says the move
- * and who gets the flag on there, or why that stop can't be taken now. Under the flags, whether the app holds them as
- * set, from the admin service's last check of it.
+ * The feature flags, in a panel of their own under Controls: a row per flag, its stages as a slider, and under them
+ * whether the app holds them as set (docs/COMPONENTS/CONSOLE.md#what-it-draws, "Flags").
  *
- * Every stop is judged by `policy/flag-moves.ts`, the rules the admin service refuses a move by (`projection/flags.ts`),
- * but the service decides: it judges the move again from the stage `flags` holds, asks for the passkey again where the
- * move widens past Checks, and says why when it refuses. A move shows as its event arrives: the slider moves.
+ * Every stop is judged by `policy/flag-moves.ts`, the rules the admin service refuses a move by, but the service
+ * decides: it judges the move again from the stage `flags` holds, and asks for the passkey again where the move widens
+ * past Checks. A move shows as its event arrives: the slider moves.
  *
- * The drag never renders: each frame of it moves the handle through its element's style, and the slider's state
- * changes only when the drag ends, as the reel's does (`renders.ts` counts, and a test reads the count). A visitor
- * sees every slider read-only, with no handle and nothing to press, and the same line about the app.
+ * The drag never renders: each frame of it moves the handle through its element's style, and the slider's state changes
+ * only when the drag ends (`renders.ts` counts, and a test reads the count).
  */
 import { stageWords } from '@software-factory/policy/flag-moves';
 import { FLAGS_HELD } from '@software-factory/policy/flags';

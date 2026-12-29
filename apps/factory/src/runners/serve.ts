@@ -1,13 +1,11 @@
 /**
- * The line's server, as far as runners go: the handback for agent pods on one port, and on another, the steps it
- * runs. The step API has no token: it listens on loopback only, so nothing in the cluster can reach it, and a person
- * reaches it through `kubectl port-forward`, which needs their own rights in the cluster. It takes only JSON, so a web
- * page on the same machine cannot drive it, and bodies of a megabyte at most.
+ * The line's server, as far as runners go: the handback for agent pods on one port, and on another, the steps it runs
+ * (docs/COMPONENTS/AGENT-RUNNERS.md#the-lines-side).
  *
  *     :8081  POST /v1/handback      a job's result, with its token (agent pods)
  *     :8080  POST /v1/steps         run one step (`StepRequest`) and answer with how it went
  *            DELETE /v1/work-items/<id>  the work item merged or is over: delete its volume
- *            GET  /v1/work-items/<id>/logs  what its runners' pods printed, as the line kept them (`logs.ts`); 404 if none
+ *            GET  /v1/work-items/<id>/logs  what its runners' pods printed, as the line kept it (`logs.ts`), or 404
  *            POST /v1/smoke         the smoke run, from a commit of the app (`smoke.ts`)
  *            GET  /health
  */
@@ -68,6 +66,8 @@ export function lineServers({
 } {
   const send = (res: ServerResponse, status: number, body: unknown) =>
     void res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+  // The step API has no token: the line has it listen on loopback alone, so no other pod can reach it, and a person
+  // reaches it through `kubectl port-forward`, which needs their own rights in the cluster.
   const api = createServer((req, res) => {
     void (async () => {
       const { pathname } = new URL(req.url ?? '/', 'http://line');
@@ -92,6 +92,8 @@ export function lineServers({
         return void res.end();
       }
       if (req.method !== 'POST') return send(res, 404, { error: 'not found' });
+      // Only JSON, so a web page on the same machine cannot drive it: a browser sends JSON to another origin only where
+      // that origin allows it, and this one never does.
       if (!/^application\/json(;|$)/i.test(req.headers['content-type'] ?? '')) {
         return send(res, 415, { error: 'Send the body as application/json.' });
       }

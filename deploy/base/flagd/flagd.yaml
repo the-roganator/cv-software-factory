@@ -1,17 +1,12 @@
-# flagd, which answers for the app's feature flags. It watches one FeatureFlag, `flags` (flags.yaml), through the
-# Kubernetes API, and serves the flag set on its sync port to the app, whose OpenFeature provider keeps a copy in
-# process and evaluates each request itself, so no request waits on flagd. In a namespace of its own, not in or beside
-# the app, so the app's pods hold no token and no route to the API, and nothing the app's repository may write in
-# `website` can touch flagd, its account or its state.
+# flagd (docs/COMPONENTS/FEATURE-FLAGS.md), which answers for the app's feature flags. It runs in a namespace of its
+# own, not in or beside the app, so the app's pods hold no token and no route to the API, and nothing the app's
+# repository may write in `website` can touch flagd, its account or its state.
 #
-# What it reads, at v0.18.2 (core/pkg/sync/kubernetes/kubernetes_sync.go): an informer on `featureflags` in its own
-# namespace, which lists and watches with a field selector on `metadata.name`, so `flags` alone, and a `get` of `flags`
-# by name when the informer's cache misses. Kubernetes authorizes a list or watch with that selector against a Role's
-# names, so its Role grants get, list and watch on `flags` alone, by name, and writes nothing; admission keeps `flags`
-# the only one there all the same (deploy/base/admission/flagd/flags.yaml). No test here sees flagd's selector: a flagd
-# whose watch dropped it would start on its `get`, and be ready, but be refused its list and watch, and follow no change
-# to `flags` (caught only by the admin service's check on the revision the app holds). So a new flagd is tried on the
-# cluster before it merges, until it follows a staged change.
+# flagd lists and watches `featureflags` with a field selector on `metadata.name`, so `flags` alone, which Kubernetes
+# authorizes against a Role's names: so its Role grants get, list and watch on `flags` alone, by name, and writes
+# nothing. No test here sees flagd's selector: a flagd whose watch dropped it would start on its `get`, and be ready,
+# but be refused its list and watch, and follow no change to `flags`. So a new flagd is tried on the cluster before it
+# merges, until it follows a staged change.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -46,16 +41,8 @@ subjects:
     name: flagd
     namespace: flagd
 ---
-# Its readiness, as v0.18.2 has it (flagd/pkg/runtime/runtime.go and the kubernetes sync above): `/readyz` on the
-# management port answers 200 once the first flag set it read is in its evaluator and its watch has started, and 412
-# before. flagd reads `flags` before it serves anything, and exits if it cannot: the resource missing, its Role or
-# binding missing, or the API out of reach. So a flagd that starts without its watch restarts until it has one, and is
-# never ready, and a first flag set its evaluator refuses leaves it unready. Once ready, it stays ready: the sync
-# marks itself ready once and never again unready, its informer retries a broken watch (its binding gone, the API out
-# of reach) for ever, and a later flag set its evaluator refuses is logged and dropped, while flagd serves the last
-# flags it took. A watch broken after start is caught from outside, not by readiness: the admin service compares the
-# revision in `flags` with the one the app reports, every 60 seconds, and Martin is alerted when they have differed
-# for more than 5 minutes (milestone 7, task 16).
+# It is ready once it has taken its first flag set from `flags`, and then stays ready whatever becomes of its watch: a
+# watch broken after start is caught from outside, not by readiness (docs/COMPONENTS/FEATURE-FLAGS.md#readiness).
 #
 # Telemetry: its logs are its container's, as JSON, which the pod log collector reads; its traces and metrics go to the
 # collector over OTLP, which flagd's exporters take from the standard variables.

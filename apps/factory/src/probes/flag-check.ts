@@ -1,32 +1,13 @@
 /**
- * A feature flag checked with the probes, for the line's Verify by variant (milestone 7, task 17): the probes worker,
- * which has the browser the line's image lacks, runs the journeys and the `/device` check against the stable Service,
- * and pictures the pages the improvement's spec names, each in both colour schemes. Every request it makes carries the
- * mark (`UNMEASURED`), which the flag's targeting turns it on for from Checks: so with the flag at Off it sees the flag
- * off, and from Checks on.
+ * A feature flag checked with the probes, for the line's Verify by variant
+ * (docs/COMPONENTS/PROBES-AND-CRAWLER.md#a-flags-check): the journeys and the `/device` check run against the stable
+ * Service, and at Off and Checks each page asked for is pictured in both colour schemes.
  *
  *     POST /v1/flag-check   { "flag": "gift-note", "stage": "checks", "revision": "r12", "pages": ["/"], "base": {...} }
  *       ->  202 while it runs; then 200 <FlagCheckAnswer>
  *
- * Asked and polled as `/v1/verify` is (`probes/verify.ts`), one run at a time with the verifications, and asking again
- * with the same request joins the run.
- *
- * - **At Off**, the baseline: the journeys, and each page with the flag off. Given the version a baseline was last taken
- *   of (`have`), and the app still on it, nothing is run.
- * - **At Checks**: the journeys compared with the baseline's by the journeys gate's rule (`gates/journeys.ts`), the
- *   `/device` check among them, so a check that passed cleanly with the flag off and fails twice with it on regressed;
- *   and each page with the flag on, against the baseline's picture of it in the same colour scheme.
- *
- * Each page is pictured twice, with the browser saying it prefers a light colour scheme and then a dark one
- * (`prefers-color-scheme`), so a change that answers to either shows in its pictures. The pictures are evidence for
- * Martin, never judged: the journeys run once, in the browser's default.
- * - **At Preview**: a probe first asks the app to preview the flag, as the console's link does, and the journeys are
- *   compared as at Checks; the `/device` check lists the preview cookie as allowed when it keeps to its contract.
- *
- * Each run first reads the revision of the flag set the app holds (`x-flags-revision`, as the admin service reads it)
- * and the version it runs, and reads both again after: a revision other than the one asked for (Martin's latest move
- * has not reached the app, or another came since) or a version that moved says the run may not have seen the stage it
- * was asked about, and nothing is judged.
+ * It is served, asked and polled as `/v1/verify` is (`probes/verify.ts`), one run at a time with the verifications. A
+ * run that may not have seen the stage it was asked about judges nothing (`not-held`).
  */
 import { COLOR_SCHEMES, type ColorScheme, cutAt, cutTo, type Screenshot } from '@software-factory/events';
 import type { ArtifactStore } from '@software-factory/store';

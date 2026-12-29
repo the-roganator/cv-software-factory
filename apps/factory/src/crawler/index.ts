@@ -1,18 +1,12 @@
 /**
- * The crawler: a sense that follows every link, image, script and stylesheet from the home page, and checks what it
- * finds by the checks any site should pass (`judge.ts`). The runner treats it as it does the probes: a finding
- * becomes a signal only when it has failed twice in a row.
+ * The crawler: a sense that follows every link, image, script, stylesheet and icon from the home page on the same
+ * origin, up to a cap, and checks what it finds by the checks any site should pass
+ * (docs/COMPONENTS/PROBES-AND-CRAWLER.md#the-crawler).
  *
  * A check here is a symptom class on a route, named `<symptom>@<route>`, such as `missing-header@/about`. Every route
- * crawled has one for every class the crawler looks for, so a class that stops being found passes, and its streak
- * ends. The exception is what only a page can show (`OF_A_PAGE` in `judge.ts`): it is checked on the routes where a
- * page was opened, and is trouble on those where a link led to no page, so that a route the crawl could not see
- * into never passes. A class found on every page crawled is one finding on `*` instead of one on each route.
- *
- * Every request the crawl makes, from the browser and without it, carries `UNMEASURED`: a crawl is not a visit, and
- * must not weigh on the figures a canary or its baseline is judged on. The one exception is a second ask for each
- * static asset, without it, whose caching is judged as a visitor's browser would read it (`crawl.ts`): the app answers
- * every marked request `private, no-store`. Those few requests are counted as a visitor's.
+ * crawled has one for every class the crawler looks for, but for the exceptions `pass` names, so a class that stops
+ * being found passes, and its streak ends. What only an opened page can show (`OF_A_PAGE`) is trouble on a route where
+ * no page was opened and a link led to none, so a route the crawl could not see into never passes.
  */
 import { cutAt, type Evidence, type SymptomClass } from '@software-factory/events';
 import type { ArtifactStore } from '@software-factory/store';

@@ -1,55 +1,12 @@
 /**
- * The app's deploy pull request, as each work item held for a deploy sees it. After a fix merges, the line holds the
- * work item at Release until a release carries it (`machine.ts`), and the deploy pull request that will carry it is
- * opened by the App's deploy watch (`github/deploys.ts`), once main has a newer signed build. Until it is open and its
- * checks have passed, there is nothing to merge; so the line records where that pull request stands for each held work
- * item it carries (`deploy.changed`), and the console says what the wait waits for, and links it.
+ * The app's deploy pull request, as each work item held for a deploy sees it
+ * (docs/COMPONENTS/RELEASE-AND-VERIFY.md#the-deploy-pull-requests-state). Until it is open and its checks have passed
+ * there is nothing to merge, so the line records where it stands (`recordDeploys`), and before that whether the build
+ * it waits for is signed (`recordBuilds`): the console then says what the wait waits for, and links it. Once its checks
+ * have passed, the line adds it to the merge queue itself, or records why it waits for Martin (`queueDeploy`).
  *
- * Once a minute, beside telling the pull request what it carries, the line reads the watch's open proposal, works out
- * the held work items it carries (`carried`, as the Carries section does), and reads the pull request and the checks on
- * its head through the GitHub worker, judged as the gates are (`judge`): its checks running, all passed, or one that
- * failed; merged; or closed unmerged. A newer build moves the same pull request to a new head, whose checks run again.
- * A work item's record is the latest `deploy.changed` since its hold started; a state that differs is appended, so the
+ * A work item's record is the latest since its hold started, and only a state that differs from it is appended, so the
  * decision is the store's, and a line that restarts appends nothing twice.
- *
- * Once its checks have passed, the line adds it to the merge queue itself (`queueDeploy`), at that head, when every one
- * of these holds; otherwise it waits for Martin to merge it, and its record says why (`waits`):
- *
- * - the review gate's verdict on that head, read through the GitHub worker from the review App's own `review` check
- *   alone, as for a fix (`merging.ts`), passed it as an exact pin (`exact-pin`): every changed line a digest of an
- *   image `build.yml` signed on main. No other rule, and never a hold or one for another head. While the gate's check
- *   on the head runs, or concluded with a hold marked `pending` less than `PENDING_LIMIT_MS` ago, it is still being
- *   judged, and the record says its checks are running (`gateJudging`): the gate is not among the checks `judge` waits
- *   for;
- * - the autonomy level adds to the queue by that rule (`ENQUEUES`, `policy/line.ts`): at Guarded and Lights-out,
- *   never at Supervised;
- * - it does not conflict with main, and the GitHub worker and GitHub add it.
- *
- * It does so once for each head: once it has added it (`queued`), the queue merges it, which the read of the pull
- * request records, or takes it out (`dequeued`, with GitHub's reason and the checks that failed on the queue's commit),
- * and it waits for Martin. But for a check that failed on the queue's commit, which may be a flake: then the line adds
- * the head again at once, `QUEUE_TRIES` times in all by GitHub's count, as the GitHub worker adds its own
- * (`github/deploy-queue.ts`), and the last time it records it and says so on the pull request. Nor does it try again a head the worker or GitHub refused (`waits: 'refused'`): the worker
- * signs a refusal, which is relayed as for any action (`refusals.ts`), on the first held work item the pull request
- * carries, as the action is for that one. A newer build's head is judged afresh. A refusal for a head that moved since
- * (409) is no refusal: nothing is recorded, and the next pass reads the new head.
- *
- * Only the app's deploy pull requests: the line does not watch the factory's own, whose local one the GitHub worker
- * adds to the queue itself (`github/deploy-queue.ts`), as it adds the app's that deploys only the App's moves, which
- * carries no work item of the line's. Acting on one work item (`only`), the line adds one only when it
- * carries no other (`worker.ts`). A pull request recorded for a work item that is no longer the proposal (merged and gone, closed, or not known yet to a
- * GitHub worker that restarted) is read by its number, and only what GitHub says of it is recorded: an empty proposal
- * is never taken for a merge or a close. A dry run's deploy pull request, which GitHub never had, is never recorded.
- *
- * Before there is a pull request to carry it, a held work item waits for its build to be signed. The watch proposes
- * only a build its pipeline signed, so one still unsigned once signing has had its time, or whose signatures its check
- * refuses,
- * is never proposed, and the wait would look like any slow build. So the line also reads the watch's newest build
- * (`deployBuild`), and records it as not signed (`build.unsigned`, `recordBuilds`) on each held work item it carries
- * and no deploy pull request does (the open proposal, or one recorded open for it), once for each build, and again
- * when the job that failed on that commit is found or the kind of refusal changes; and,
- * once a later look finds a build that carries it signed, that it is (`build.signed`), so the console says why it
- * waits until it no longer does.
  */
 import type { PayloadOf } from '@software-factory/events';
 import { cutAt, cutTo, unsignedBuildWords } from '@software-factory/events';
@@ -454,10 +411,11 @@ async function queueDeploy(
 }
 
 /**
- * Records where the deploy pull request stands for each work item held for a deploy: the proposal's, for each it
- * carries (`carried`, the work items its range carries); else the one recorded, while it has not merged or closed.
- * Each pull request is read once in a pass, and the proposal's added to the queue at most once. A work item whose reads
- * fail is tried again on the next pass.
+ * Records where the deploy pull request stands for each work item held for a deploy. First the one last recorded for
+ * it, unless that has merged or closed, or is the proposal that carries it; then the proposal, if it carries the work
+ * item (`carried`, the work items its range carries) and the one last recorded has not merged. One pass can record
+ * both. Each pull request is read once in a pass, and the proposal's added to the queue at most once. A work item
+ * whose reads fail is tried again on the next pass.
  */
 export async function recordDeploys(
   o: DeployContext,

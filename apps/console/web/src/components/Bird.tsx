@@ -1,18 +1,13 @@
 /**
  * The canary bird: while a release is in flight it leaves the Release station's cage and keeps the Canary panel
- * company, reacting to each release event as it arrives (`projection/bird.ts` says which reaction each calls for). It
- * is decoration: the panel and the station say everything it does in words, so the whole layer is hidden from
+ * company, reacting to each release event as it arrives (docs/COMPONENTS/CONSOLE.md#what-it-draws, "the canary bird").
+ * It is decoration: the panel and the station say everything it does in words, so the whole layer is hidden from
  * assistive tech.
  *
- * Every movement is a Web Animation, which the browser runs by itself. Script runs only between them, at the ends of
- * a flight, a walk or a pause, and reads where the station and the panel are only then, so nothing writes to the page
- * every frame and the console's components never render for it. A reaction that arrives while it is in the air waits
- * for it to land.
- *
- * On opening the console, a release already in flight has the bird on the panel, without a flight: it flies only for a
- * `release.started` that arrives while the page is open. With motion off (the switch, or reduced motion), and at 720px
- * and narrower, where the panel is a screen away from the station, it never flies or walks: it sits on the panel and
- * its notes fade in place.
+ * The browser runs every movement by itself: each is a Web Animation, but for the wing, the walk's bob and a turn on
+ * the panel, which are `bird.css`'s. Script runs only between them, at the ends of a flight, a walk or a pause, and
+ * reads where the station and the panel are only then, so nothing writes to the page every frame and no component
+ * renders as it moves.
  */
 import type { PublicEvent } from '@software-factory/events';
 import { useEffect, useLayoutEffect, useRef } from 'react';
@@ -145,6 +140,10 @@ class Flyer {
     return { x: clamp(x, perch.lo, perch.hi), y: perch.y };
   }
 
+  /**
+   * Whether it never flies or walks: with motion off (the switch, or reduced motion), and on a page too narrow, where
+   * the panel is a screen away from the station.
+   */
   #still() {
     return !this.#page.motion() || narrow();
   }

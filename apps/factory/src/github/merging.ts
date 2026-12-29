@@ -1,27 +1,7 @@
 /**
- * What the line needs from GitHub to merge through the queue (ADR 0014, approval routing): the review gate's verdict
- * on a pull request's head, the merge queue's state for it with the queue's own checks, whether it conflicts with its
- * base, and the one write, adding it to the queue.
- *
- * - **The verdict** is read only from the check run named `review` that the review App (`REVIEW_APP`) posted for the
- *   pull request's current head, the latest of them. Nothing else counts: the factory's App holds `checks: write` too,
- *   and its reviewer's check carries a model's words. Its summary's block is parsed by the gate's own module
- *   (`policy/review-verdict.ts`). When the gate held the pull request, the answer carries the refusal, kept and signed
- *   as `review-gate` (`refusals.ts`), once for each run of the check, for the line to record.
- * - **The queue** is read through GraphQL, which alone has it: the entry while the pull request is queued, with its
- *   position and the queue's commit, and the last time it left the queue, with GitHub's reason (`merged`,
- *   `failed_checks`, …) and the commit it was tested on. The checks on that commit come with it, each failed one with
- *   what it said, so a failure in the queue is something the line can say, not an unexplained wait.
- * - **A conflict** is GitHub's `mergeable_state` of `dirty`, read with the pull request's own conditional request.
- * - **Adding it to the queue** (`enqueuePullRequest`) names the head the line was told the gate judged, and GitHub
- *   takes it only at that head (`expectedHeadOid`), so a push after the verdict cannot ride it. It is guarded as every
- *   action on a pull request is: the App's own (`issues.ts`), from a branch of this repository the factory owns
- *   (`branches.ts`), and never a red-team attack's; or Dependabot's, from its GitHub Actions branch of this
- *   repository into `main`, the one pull request of anyone else's the factory queues (`guardQueue`).
- *
- * The line asks again on each pass: the factory has no webhook, and a conditional request that finds nothing changed
- * costs nothing against the rate limit. The queue's GraphQL read is not conditional, so the line asks it only of a pull
- * request it has queued.
+ * What merging a pull request through the queue goes by (ADR 0014, docs/COMPONENTS/GITHUB-WORKER.md#to-merge): the
+ * review gate's verdict on its head, its place in the merge queue, whether it conflicts with its base, and the guard on
+ * adding it (`guardQueue`). The shapes and the rules are here; `reads.ts` and `actions.ts` ask GitHub.
  */
 import { z } from 'zod';
 import { type Judged, readVerdict, type Verdict } from '../../../../policy/review-verdict.ts';
@@ -33,7 +13,8 @@ import type { CheckRun } from './reads.ts';
 
 /**
  * The review App (ADR 0014), the only one whose `review` check run counts: `REVIEW_APP` in
- * `scripts/github-settings.ts`, which the ruleset requires the check from.
+ * `scripts/github-settings.ts`, which the ruleset requires the check from. The factory's App can post check runs too,
+ * and its reviewer's carries a model's words.
  */
 export const REVIEW_APP = 5470762;
 

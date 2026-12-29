@@ -1,18 +1,13 @@
 # shellcheck shell=bash
-# A call of gh's that sets a run up, a write or a read, tried again when the fault is GitHub's or the network's
-# (rulesets.sh sources this, and copies.sh through it): `gh_retry <gh's arguments>`.
-#
-# A pass is hours long and makes hundreds of these calls: a variable set, a ruleset off or on, a label, a pull request
-# closed, a ref deleted, and the reads a reset or a build stands on (a list of pull requests, a head, a run). One answer of GitHub's in the 500s, or a connection that drops, is not the call's failure, so
-# the call is made again: three tries in all, GH_RETRY_PAUSE seconds (5) after the first and twice that after the
-# second, each failure said on standard error with what gh said. Anything else fails at once, as gh alone would: a 4xx
-# is the call's own fault, and a second try would say the same: a read's 404 is its answer, and the caller's to test.
+# `gh_retry <gh's arguments>`: a call of gh's, a write or a read, made again when the fault is GitHub's or the network's
+# (GH_RETRIED), three tries in all. A pass is hours long and makes hundreds of these calls, and one answer in the 500s
+# or a dropped connection is not the call's failure. Anything else fails at once, as gh alone would: a second try of a
+# 4xx would say the same, and a read's 404 is its answer, the caller's to test.
 #
 # gh's standard output is the caller's, the last try's alone and once gh has ended, so a read that failed part way
-# through its pages gives the caller nothing twice; its standard error is passed on whole. Its standard input is /dev/null:
-# a call that reads one (a secret, a body from a pipe) cannot be made twice and is not made through this. A call
-# GitHub took before it answered 5xx is made again, so only one that may be made twice comes here: a set, a PUT, a
-# close or a delete, whose second answer is the first's or a 4xx, or a read.
+# through its pages gives the caller nothing twice. Its standard input is /dev/null: a call that reads one (a secret, a
+# body from a pipe) cannot be made twice, and is plain `gh`. A call GitHub took before it answered 5xx is made again, so
+# only a call that does no harm made twice belongs here.
 GH_RETRIED='HTTP 5[0-9][0-9]|dial tcp|connection reset|connection refused|i/o timeout|TLS handshake timeout|unexpected EOF|EOF$|no such host|server misbehaving|context deadline exceeded|error connecting to'
 gh_retry() {
   local try=1 tries=3 pause=${GH_RETRY_PAUSE:-5} status said out why

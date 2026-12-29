@@ -1,16 +1,13 @@
 /**
- * young.ts's set-up (TESTS.md 35, 37 and 38), made on a world: the pick is `../bin/young.ts`'s (`chosen` and `fixOf`),
- * over the world's npm answers at the simulation's clock, and its patch, `99-young.patch`, is written against the
- * harness's built baseline, for `simBaseline` to stand on.
+ * young.ts's set-up (TESTS.md 35, 37 and 38), made on a world (README.md, "Young releases"): the pick is
+ * `../bin/young.ts`'s (`chosen` and `fixOf`), over the world's npm answers at the simulation's clock, and its patch,
+ * `99-young.patch`, is written against the harness's built baseline, for `simBaseline` to stand on. The releases after
+ * each pin are the world's, at the ages the form asks (`stageReleases`), so the tests give a verdict on any day, never
+ * reading npm.
  *
- * Each package is a real one, pinned at a real release, and the releases after the pin are the world's, at the ages the
- * form asks (`stageReleases`), so the tests give a verdict on any day, never reading npm. Two things are the
- * simulation's own. Its checkout installs offline from the Mac's pnpm store, so a package is pinned at a release the
- * store holds (`PINNED`); a release after it is only resolved, from its manifest, as the pin step's and the gate's pnpm
- * write the lockfile alone. And the lockfile's entries are written here,
- * from the world's own record of each release (its integrity): every candidate is a release with no dependency, no
- * install script and no platform, whose entry is its key, its integrity and its snapshot, which the checkout's frozen
- * install then holds to the manifest.
+ * The lockfile's entries are written here, from the world's own record of each release (its integrity): each pin is a
+ * release with no dependency, no install script and no platform, whose entry is its key, its integrity and its
+ * snapshot, which the checkout's frozen install then holds to the manifest.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

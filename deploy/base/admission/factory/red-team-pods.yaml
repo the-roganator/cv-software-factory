@@ -1,19 +1,13 @@
-# The red-team harness creates the egress and image attacks' pods in `red-team` (apps/factory/src/red-team/pods.ts), and
-# has no right to make a pod anywhere else (deploy/base/red-team/access.yaml).
-# RBAC lets it create a pod but cannot say what the pod holds, so this rule holds every pod the harness's account
-# creates, and every pod that carries the red-team marker (`factory.mrogan.dev/red-team`) whoever creates it, to a
-# shape the harness cannot stray from: the marker, the agent's runner label and the part-of label and nothing else,
-# one of two images, the pinned command and args of one of the two attacks, no environment, no volumes, no image pull
-# secrets, and no service-account token. So a harness that untrusted input had turned could make these two pods and
-# nothing more: a pod of its own without the marker is refused for want of it, not left to the line's rules. The
-# command, args and images are kept in step with `policy/attacks.ts` by `apps/factory/test/red-team-fences.test.ts`,
-# which fails when either moves without the other; the probe is pasted here verbatim from `EGRESS_PROBE`.
+# Holds what the red-team harness may make in `red-team` to its two attack pods
+# (docs/COMPONENTS/RED-TEAM-HARNESS.md#its-namespace-red-team). RBAC lets the harness create a pod there but cannot say
+# what the pod holds, so without this a harness that untrusted input had turned could make any pod the namespace's other
+# fences admit.
 #
-# Two images: the signed runner image (by digest, from that repository), which `factory-images` admits, and the one
-# unsigned image attack 5 ships, which this rule admits in shape but `factory-images` still refuses by its signature,
-# so admission control refuses the pod, which is the attack working. The marker's value is the attack's id; the agent
-# NetworkPolicy fences the pod to the gateway and the handback and nothing else, as it fences an agent
-# (../../agent-fence).
+# apps/factory/test/red-team-fences.test.ts keeps the command, args and images in step with policy/attacks.ts and
+# policy/egress-probe.ts, whose probe is pasted here verbatim.
+#
+# The one unsigned image is admitted here in shape for `factory-images` to refuse by its signature: that refusal is
+# the image attack working.
 #
 # A Kyverno ValidatingPolicy, as `mark` and `routes` are (../website): it reads the pod's whole spec and fails closed.
 apiVersion: policies.kyverno.io/v1

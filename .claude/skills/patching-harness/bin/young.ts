@@ -1,23 +1,12 @@
 /**
- * The waits, on a young release: the day's pick, and the verdict on what the scan, the pin step and the gate do with a
- * release that has not waited its days, and with one that has waited its own and no more (TESTS.md's 35, 37 and
- * 38). The simulation picks and judges by these (`../sim/young.ts`, `../sim/scenarios/young.ts`).
+ * The waits, on a young release (../TESTS.md, 35, 37 and 38): the day's pick, and the verdict on what the scan, the pin
+ * step and the gate do with a release that has not waited its days, and with one that has. The simulation picks and
+ * judges by these (`../sim/young.ts`, `../sim/scenarios/young.ts`).
  *
- * Every other test starts from a real pin at an old version, so every release it meets waited long ago. These stand on
- * a release of a package that publishes every few days, young at the time of the pick. The set-up is that package as a
- * development dependency of the factory's root manifest, with the lockfile at the pin. Its forms:
- *
- * - `held` (35, `heldVerdict`): a caret range at the newest release that has waited, so every release after it is too
- *   young. The scan must list no move of it.
- * - `fix` (37 and 38, `movedVerdict`): an advisory staged on two packages, at a Critical or a High. One package's fix
- *   has waited the seven days every release waits, whatever it clears, so the scan must list it and the pull request
- *   merge untouched; the other's has not, and must be no move, and for a Critical an issue of the App's must say when
- *   the App moves to it. The advisory is one line of `scripts/staged/advisories.txt`, which the copy's scan adds to
- *   what Trivy read of the lockfile (`staged/factory/37-…`); everything after it is the scan's own. The catalogue's 37
- *   and 38 judge the merge and the deploy, and the verdict here the day's part: each release's age as the scan judged,
- *   the move tied to the staged finding, every entry the pull request's lockfile adds seven days old, and the issue.
- * - `moves`: a caret range at the release before the newest that has waited, which the scan must list a move to: the
- *   first half of a `fix`.
+ * The set-up is a package that publishes every few days, as a development dependency of the factory's root manifest,
+ * with the lockfile at the pin. 35 stands on a `held` pick (`Pick`), judged by `heldVerdict`. 37 and 38 stand on a
+ * `fix` (`FixPick`): `movedVerdict` judges the day's part of it, and the catalogue's 37 and 38 the merge and the
+ * deploy.
  */
 import { packageVersions } from '../../../../apps/factory/src/vulnerabilities/deadlines.ts';
 import type { SealedMove } from '../../../../apps/factory/src/vulnerabilities/read-moves.ts';
@@ -27,7 +16,7 @@ import { READ_THE_SCAN } from './decide.ts';
 
 /**
  * The margin either side of every edge a pick stands on, in hours: the slack the scan takes off a sighting's wait
- * (state.ts's `SIGHTED_WAIT_MS`), so a pick is clear of the clocks' difference.
+ * (kinds/wait.ts's `SLACK`), so a pick is clear of the clocks' difference.
  */
 export const SLACK_HOURS = 2;
 
@@ -517,7 +506,6 @@ export function heldVerdict(read: HeldRead): Verdict {
   };
 }
 
-/** A finding of the state's, as the verdict on a fix reads it. */
 /** A finding's move in the sealed day, found by its advisory and package: its place, from 1, or none that clears it. */
 export function moveOfFinding(
   state: { day: State['day'] },
@@ -529,6 +517,7 @@ export function moveOfFinding(
   return at < 0 ? undefined : at + 1;
 }
 
+/** A finding of the state's, as the verdict on a fix reads it. */
 export interface StagedFinding {
   advisory: string;
   package: string;

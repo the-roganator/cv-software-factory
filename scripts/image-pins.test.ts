@@ -5,14 +5,14 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Docker's official images are pinned by digest, and the scan's moves move the pins. Node is pinned in four
- * Dockerfiles, which a move of Node moves together; a pin left behind runs a different image from the others. Postgres
- * has one pin, its StatefulSet's, which everything else that runs it reads, so that the move of it is the whole
- * update. Pins of one image share a name, a major version and a tag suffix (node 24's alpine3.24 and
- * trixie-slim are two images, and so are Postgres 18 and 19 side by side during an upgrade). Prose is left out.
- * Each is named on Docker Hub, with no registry, as a Dockerfile's FROM or a manifest's image: scripts/ci-images.sh
- * finds them the same way, with Playwright's (below), to copy them into CI's GHCR. The patching harness's folder is
- * left out: its pins are a scratch copy's, or a simulated world's, never this checkout's.
+ * Docker's official images are pinned by digest, and every pin of one image must be the same: one a move left behind
+ * runs a different image from the others. Pins of one image share a name, a major version and a tag suffix (node 24's
+ * alpine3.24 and trixie-slim are two images, and so are Postgres 18 and 19 side by side during an upgrade). Postgres
+ * has one pin, its StatefulSet's, which everything else that runs it reads, so that the move of it is the whole update.
+ *
+ * Each is named on Docker Hub, with no registry, as a Dockerfile's FROM or a manifest's image, as scripts/ci-images.sh
+ * finds them. Prose is left out, and so is the patching harness's folder: its pins are a scratch copy's, or a simulated
+ * world's, never this checkout's.
  */
 const PIN = /(?:^FROM|image:) +(([a-z0-9._-]+)(?::([A-Za-z0-9._-]+))?@(sha256:[0-9a-f]{64}))/gm;
 const POSTGRES = 'deploy/base/postgres/statefulset.yaml';
@@ -149,17 +149,13 @@ describe("Playwright's pins", () => {
 
 /**
  * Node is one release on a laptop, in CI and in the dev container, which take it from mise.toml, and in the images,
- * which pin it. The scan's move of Node writes mise.toml and the images' pins together (the pin step's `moveNode`); a
- * change that moves one without the other fails here.
+ * which pin it. The scan's move of Node writes both together; a change that moves one without the other fails here.
+ * Dockerfile.browser is checked with them: it puts the Node image's in place of the one Playwright's image carries.
  *
  * The distroless runtime under the console and the factory carries a Node of its own that its tag does not name, so
- * nothing here can check it: the scan's move of it by digest brings the Node it runs (the pin step's `moveImage`). When
- * Node moves by hand, see what its pin runs (`docker run --rm --entrypoint /nodejs/bin/node <pin> --version`) and take
- * the digest that runs the new release into the same change.
- *
- * Playwright's image, which the factory's browser image is built on, carries a Node of its own too, and that moves a
- * major when Playwright's does. So Dockerfile.browser takes that Node out and puts in the Node image's, which is
- * pinned like any other, and checked here with them.
+ * nothing here can check it. When Node moves by hand, see what its pin runs
+ * (`docker run --rm --entrypoint /nodejs/bin/node <pin> --version`) and take the digest that runs the new release into
+ * the same change.
  */
 const MISE_NODE = /^node = "(\d+\.\d+\.\d+)"$/m;
 

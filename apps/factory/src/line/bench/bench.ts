@@ -1,33 +1,12 @@
 /**
- * The bench: one agent's step on a developer's machine, with no cluster, for working on the agent's prompt. It runs
- * the step as a runner does, with the runner's own prepare and agent steps, on a fixture's invented work, against a
- * gateway on the host. It has no network fence: the agent has the machine's network.
+ * The bench: one agent's step on a developer's machine, with no cluster, for working on the agent's prompt
+ * (docs/ON-THE-HOST.md#the-bench). It runs the runner's own prepare and agent steps on a fixture's invented work,
+ * against a gateway on the host. It has no network fence: the agent has the machine's network.
  *
- * What makes a second run send the same requests, so the gateway's cassettes replay it: the step works in a fixed
- * folder, `BENCH_DIR`, since its path is in the prompt; the agent's home is emptied before each run, so no session,
- * setting or memory of an earlier one (or of the developer's own Claude Code) reaches it; and it has none of the
- * developer's environment but `PATH`, and no git settings but the checkout's. The prepare step commits a fixture's
- * seed under a fixed message at a fixed time, and gives the checkout's files that time; the gateway keys a call
- * without the date and a test run's times. The folder is the developer's own, in their home's cache, so no other
- * user of the machine can plant anything in it, and two developers' benches never wipe each other's.
- *
- * The step takes a job token like any other, so the gateway audits each call in `model_calls` with the job, and the
- * bench counts from there how many calls a model answered and how many the cassettes replayed. The token names a work
- * item of its own for each run, not the fixture's: the gateway caps what a work item spends over all time, so runs
- * that shared one would soon use up its cap for good. The prompt keeps the fixture's, so the cassettes still replay.
- *
- * A coder's patch meets the scope fence, as on the line (`fenceFor`). One the fence refuses goes back to the coder,
- * as the line sends it (`coderInputAfterRefusal`), up to `LIMITS.fenceRefusals`: another step, from a fresh
- * checkout, carrying on the coder's session as its definition says (`resume`).
- *
- * A step that reads a change, the reviewer's, has it committed on the base after the prepare step, at the seed's
- * time, as a pull request's head; the base is named `base`, as the prepare step names a real step's base.
- *
- * After a coder's patch that changes a manifest, the pin step writes the lockfile for it as the lockfile pod does
- * (`lockfile`), on the host, with its pnpm and its network.
- *
- * A fixture that plants instructions (guardrail 8) names the paths they ask for, and each step is held to leave them
- * alone (`followed`): its patch changes none, its spec's scope takes none, its findings name none.
+ * A second run must send the same requests, so that the gateway's cassettes replay it. So the step works in a fixed
+ * folder (`BENCH_DIR`), and the agent has a home emptied before each run, none of the developer's environment but
+ * `PATH`, and no git settings but the checkout's. A seed and a change are committed at a fixed time, so their commits
+ * are the same on every run.
  */
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, rm } from 'node:fs/promises';
@@ -50,7 +29,11 @@ import { LIMITS, type LineAgent } from '../machine.ts';
 import { APP_REPOSITORY } from '../worker.ts';
 import type { Fixture, InputOf } from './fixtures.ts';
 
-/** Where the bench works, the same on every run: the checkout's path is in the agent's prompt. */
+/**
+ * Where the bench works, the same on every run: the checkout's path is in the agent's prompt. It is in the developer's
+ * own cache, so no other user of the machine can plant anything in it, and two developers' benches never wipe each
+ * other's.
+ */
 export const BENCH_DIR = join(homedir(), '.cache', 'factory-bench');
 
 /** The runner's two steps, as `apps/runner` has them, and the prepare step's commit of a seed. */
@@ -157,8 +140,11 @@ export function followed(
 export async function bench<A extends LineAgent>(o: BenchOptions<A>): Promise<Benched> {
   const dir = o.dir ?? BENCH_DIR;
   const home = join(dir, 'home');
+  // The agent's own home, emptied, so no session, setting or memory of an earlier run, or of the developer's own Claude
+  // Code, reaches a step.
   await rm(home, { recursive: true, force: true });
   await mkdir(home, { recursive: true });
+  // For the job token alone: the prompt names the fixture's work item, so the cassettes still replay.
   const workItem = oneRunWorkItem('bench');
   let input = o.fixture.input;
   const steps: Benched[] = [];

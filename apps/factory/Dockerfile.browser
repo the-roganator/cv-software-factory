@@ -1,33 +1,24 @@
-# The factory's browser image: the probes and the crawler (`factory probes run`, `factory crawler run`). The same code
-# as Dockerfile, on the pinned Playwright image, which carries Chromium and the system libraries it needs. Built
-# from the repository root:
+# The factory's browser image, for the probes, the crawler and the canary's journeys: the same code as Dockerfile, on
+# the pinned Playwright image, which carries Chromium and the system libraries it needs. Built from the repository root:
 #
 #     docker build --file apps/factory/Dockerfile.browser .
 #
-# The Playwright package in the lockfile and the browsers in the image must be the same release. This is the
-# Playwright image's one pin: `make e2e` runs the browser tests in the `playwright` stage below, and the pull request
-# checks in the image itself, with mise.toml's Node put first. The scan's move of it brings the package, in one pull
-# request, and scripts/image-pins.test.ts fails while they disagree.
-#
-# Playwright's image carries a Node of its own, which its tag does not name and which moves to Node's next major
-# when Playwright's does (1.65 moved it from 24 to 26, with no corepack). The probes run on the repository's Node
-# instead, mise.toml's, from the Node image pinned below, which scripts/image-pins.test.ts holds to mise.toml as it
-# does every other image's: the image's own Node is taken out, so there is one.
-#
-# It runs as an unprivileged user, never root. Chromium cannot use its own sandbox without privileges that the
-# restricted Pod Security Standard refuses, so Playwright starts it with the sandbox off (its default), and the pod's
-# fences carry that instead: a non-root user, no capabilities, a read-only filesystem and a network policy that
-# lets it reach only the app and Postgres.
+# Chromium runs without its own sandbox, so the pod's fences hold it instead
+# (docs/COMPONENTS/WORKERS-AND-IMAGES.md#images).
 
 # The Node, with its corepack, that the Playwright image's own is replaced with: the runner's, on Debian, whose
 # glibc build runs on the Playwright image's Ubuntu.
 FROM node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS node
 
+# The Playwright image's one pin, which the pull request checks and `make e2e` read from here. Its browsers and the
+# lockfile's Playwright package must be one release: the scan moves both in one pull request, and
+# scripts/image-pins.test.ts fails while they disagree.
 FROM mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 AS browsers
 
-# Playwright's browsers on mise.toml's Node. `make e2e` runs the browser tests in this stage too. The image's Node is
-# its Debian package, and npm's global packages (npm itself and yarn) beside it; dpkg takes the package out with no
-# network.
+# Playwright's browsers on mise.toml's Node, in place of the image's own, which its tag does not name and which moves to
+# another major when Playwright's does. The image's Node is its Debian package, and npm's global packages (npm itself
+# and yarn) beside it; dpkg takes the package out with no network. `make e2e` builds this stage too, by name and from
+# this file alone, with nothing of the repository to copy.
 FROM browsers AS playwright
 RUN dpkg --purge nodejs && rm -rf /usr/lib/node_modules /usr/bin/npm /usr/bin/npx /usr/bin/yarn /usr/bin/yarnpkg
 COPY --from=node /usr/local/bin/node /usr/local/bin/node

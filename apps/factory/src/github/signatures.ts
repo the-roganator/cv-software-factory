@@ -1,18 +1,13 @@
 /**
- * Whether an image was signed by the pipeline that should have built it: cosign's keyless signature, made by the
- * repository's `build.yml` on main with the workflow's own OIDC identity, and kept beside the image in GHCR.
+ * Whether an image was signed by the pipeline that should have built it: cosign's keyless signature, kept beside the
+ * image in GHCR (docs/COMPONENTS/GITHUB-WORKER.md#signatures).
  *
  *     verify(image, digest, signer)   resolves if a signature by the signer covers the digest; throws UnsignedError
  *                                     with the reason if none does
  *
- * Cosign keeps each signature as a Sigstore bundle in an artifact that refers to the image. The bundle holds a DSSE
- * envelope around an in-toto statement naming the image's digest, the certificate Fulcio gave the workflow, and
- * Rekor's proof that it was logged. Sigstore's own verifier checks the bundle against Sigstore's trust root, fetched
- * and kept current through TUF; this module finds the bundles, says whose signature to accept, and checks that the
- * signed statement is a signature of this digest, not of another image or an attestation.
- *
- * Checked here, in Node, with Sigstore's JavaScript verifier rather than the cosign binary: it adds a few small
- * packages to the factory image instead of a hundred megabytes of Go, and its tests run offline on a real bundle.
+ * Sigstore's JavaScript verifier checks each bundle, rather than the cosign binary: it adds a few small packages to the
+ * factory image instead of a hundred megabytes of Go, and its tests run offline on a real bundle. This module finds the
+ * bundles, and holds each to its signer and to this digest.
  */
 import { bundleFromJSON } from '@sigstore/bundle';
 import type { TrustedRoot } from '@sigstore/protobuf-specs';

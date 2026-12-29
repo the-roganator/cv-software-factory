@@ -1,37 +1,13 @@
 /**
- * <sf-station>: one stage of the factory line, drawn as a small machine on a length of belt.
+ * <sf-station>: one stage of the factory line, drawn as a small machine on a length of belt. Its attributes, and what
+ * each part of it says, are in the README beside it (docs/design/system/README.md#stations).
  *
- *   <sf-station kind="build" status="working"></sf-station>
+ *     <sf-station kind="build" status="working"></sf-station>
  *
- * The tool on top says what the stage does (kind). The face, beacon, hatch and belt say how
- * it is doing (status). Eight stations side by side make one continuous 1344px conveyor.
- *
- * Attributes
- *   kind     sense | triage | plan | build | gates | review | release | verify   (default build)
- *   status   idle | working | returning | passing | blocked | failed            (default idle)
- *   beacon   needs-you | failed: a person should look while the machine works on. The beacon flashes,
- *            and for a failure the machine rattles and sparks; the tool, face, hatch and belt still say
- *            what it is doing. Only working and returning show it: blocked and failed light their own.
- *   motion   "off" draws the still pose. Motion also stops under prefers-reduced-motion.
- *   bird     "out" empties the Release station's cage: the console draws its bird elsewhere while a
- *            release is in flight, and the cage keeps its bars, its perch and its note.
- *   belt     start | end: the station is at that end of the line, so its belt wraps round the roller there
- *            and the belt reads as one loop. Without it, both ends stop at the rollers, to meet the next.
- *   label    Accessible name; defaults to "<Stage>: <state>".
- *   decorative  Present when something else (a button, a caption) already names the station.
- *
- * Hover: lift the machine, never the belt, so the line stays continuous:
- *   button:hover sf-station::part(machine) { transform: translateY(-3px); }
- * The legs are tucked 4px under the body, so a lift of up to 4px reads as stretching.
- *
- * Colour comes from the design system's CSS custom properties (tokens.css, or properties.css in the console), which
- * inherit into the shadow tree, so the station follows the Paper or Ink theme of its container.
- *
- * This TypeScript module is the source, and the console imports it as it is. Its styles are one
- * constructed stylesheet shared by every station, and its drawing uses classes and presentation
- * attributes, never a <style> element or a style attribute, so it runs under a content security
- * policy that allows neither. build.ts writes station.js from it: the same element as a classic
- * script, for design pages opened from disk, exposing globalThis.SFStation.
+ * This TypeScript module is the source: the console imports it as it is, and build.ts writes station.js from it, for
+ * design pages opened from disk. Its styles are one constructed stylesheet shared by every station, and its drawing
+ * uses classes and presentation attributes, never a <style> element or a style attribute, so it runs under a content
+ * security policy that allows neither.
  */
 
 export const KINDS = ['sense', 'triage', 'plan', 'build', 'gates', 'review', 'release', 'verify'] as const;

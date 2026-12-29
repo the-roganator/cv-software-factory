@@ -1,12 +1,12 @@
 /**
  * The journeys gate: the probes and the crawler, run against a pull request's base and its change, and compared.
- * The app is broken on purpose, so a check that fails on both says nothing about the change; the gate fails only on
- * a check that passes on the base and fails on the change, and fails on the change again when run a second time (a
- * check that fails once can be the network). A check that passes on the base and cannot finish on the change (it
- * times out, or what it needs has gone) is as bad as one that fails: it fails the gate the same way, when it happens
- * twice. A check the base could not tell about is reported, not failed on.
+ * The app is broken on purpose, so a check that fails on both says nothing about the change; the gate fails only on a
+ * check that passes on the base, or was not made there, and fails on the change, and fails on the change again when run
+ * a second time (a check that fails once can be the network). A check that passes on the base and cannot finish on the
+ * change (it times out, or what it needs has gone) is as bad as one that fails: it fails the gate the same way, when it
+ * happens twice. A check the base could not tell about is reported, not failed on.
  *
- * The base and the change are observed at once, and only what failed on the change is observed again.
+ * The base and the change are observed at once, and only what could fail the gate is observed again.
  */
 import { cutAt, cutTo, DEFECT_SYMPTOMS, type DefectSymptom, type Evidence } from '@software-factory/events';
 import { z } from 'zod';
@@ -34,7 +34,7 @@ export interface Seen {
 }
 
 export interface Comparison {
-  /** Pass on the base, and fail or cannot finish on the change, twice: these fail the gate. */
+  /** Pass on the base, or were not made there, and fail or cannot finish on the change, twice: these fail the gate. */
   regressions: Seen[];
   /** Fail on the base, pass on the change. */
   fixed: Seen[];

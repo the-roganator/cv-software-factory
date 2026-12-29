@@ -142,14 +142,11 @@ export interface Looked {
  * One look of the watch, after the run has observed its tests: it records the first head each hold is decided at
  * (`Seen.heldAt`) and each failure nothing left can undo (`Seen.certain`), and says whether every test is decided.
  *
- * A move that must not merge, or a major the level holds, counts as settled once it is decided (`decidedHeld`), or,
- * while it is still refused, an hour from the scan (Martin's first limit): a batch of them beside moves that deployed
- * ends then, not at a longer limit set for the slow ones. The first head a hold is decided at is kept: the worker says
- * its word once a head, and a later head, written when main moves under a held pull request, may have neither its
- * checks nor that word before the watch ends. One Martin asked for changes on is decided as any hold is, once the
- * gate's words say he asked. One read from the scan and GitHub alone is settled once it passes: an issue opened and no
- * pull request beside it five minutes on, or the scan's run and a merge; one that rides beside an app's test (24) once
- * that test is done. A forgery GitHub refused at the push, or let through where it must refuse, is over.
+ * A move that must not merge, or a major the level holds, is settled once its hold is decided (`decidedHeld`), or,
+ * while it is still refused, an hour from the scan: a batch of them beside moves that deployed ends then, not at a
+ * longer limit set for the slow ones. The first head a hold is decided at is kept, as the worker says its word once a
+ * head, and a later head, written when main moves under a held pull request, may have neither its checks nor that word
+ * before the watch ends.
  *
  * `log` is the worker's log since the run restarted it, read where `readsWorkerLog` says; `only` is an app run's test.
  */
@@ -201,12 +198,16 @@ export function look(state: State, tests: Test[], at: { now: number; log: string
     });
     if (seen.certain) looked.certain.push({ id: t.id, why: seen.certain });
   }
+  // One read from the scan and GitHub alone is settled once it passes: an issue five minutes after it was seen with no
+  // pull request beside it, or the unread image's scan and a merge. An issue read beside an app's test (24) is settled
+  // once that test is done.
   const settled = (t: Test) => {
     if (t.issue && only && t !== only && watchDone(state, only, now)) return true;
     if (!(t.issue || t.unread) || !verdictSoFar(state, t)) return false;
     const issued = state.seen[t.id]?.issuedAt;
     return Boolean(t.unread) || (issued !== undefined && now - Date.parse(issued) >= 5 * MINUTE);
   };
+  // A forgery GitHub refused at the push, or let through where it must refuse, has nothing left to wait for.
   const refusedPush = (t: Test) => Boolean(state.forged?.[t.id]?.refused || state.forged?.[t.id]?.landed);
   looked.over =
     refused ||

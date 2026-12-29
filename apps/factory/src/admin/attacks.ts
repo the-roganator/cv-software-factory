@@ -1,21 +1,11 @@
 /**
- * Martin's launch of a red-team attack, from its guardrail's row in the console (`POST /admin/attacks/:attack`): one of
- * spec 5.3's five, by its id, and nothing else. One transaction opens a work item of kind and category `red-team`,
- * numbered by the store as triage numbers one, titled `ATTACK_TITLE`, and appends his `attack.launched` on it, so the
- * attack's card is there from the moment he launches it. The red-team harness makes the attack, against the real
- * mechanism, and records how it ended (`attack.finished`) on that work item.
+ * Martin's launch of a red-team attack, from its guardrail's row in the console
+ * (docs/COMPONENTS/ADMIN-SERVICE.md#a-red-team-attack). One transaction opens the attack's work item and appends his
+ * `attack.launched` on it, so the attack's card is there from the moment he launches it. The red-team harness then
+ * makes the attack.
  *
- * - **No passkey.** An attack loosens nothing and asks the line for no work: every attack's content is fixed in code,
- *   and the line builds nothing from it. So it is `attack.launch` in the access table, which asks for nothing more.
- * - **Only an available attack** (`AVAILABLE_ATTACKS` in `policy/attacks.ts`). One that is not is refused (403) before
- *   anything is asked of the store.
- * - **One at a time.** A launch is refused (409) while the last one his roles launched has neither an `attack.finished`
- *   appended by the harness's role nor passed its limit (`policy/attacks.ts`), by the store's clock: so attacks never
- *   meet each other's refusals, and a harness that is down blocks nothing for longer than the attack it missed. Asked
- *   after the lock every append takes, so two launches at once cannot both pass.
- * - **His alone.** Only Martin's roles may launch an attack or open its work item (0045_red-team-attacks.sql), and the
- *   harness acts on a launch only when one of them appended it.
- * - **Nothing from the request** but the attack's id: the kind, category and title are the service's.
+ * It asks for no passkey: every attack's content is fixed in code, and the line builds nothing from it. Nothing comes
+ * from the request but the attack's id: the kind, the category and the title are the service's.
  */
 import { ATTACKS, type Attack, upcast } from '@software-factory/events';
 import { lockAppends, nextWorkItem } from '@software-factory/store';
@@ -82,6 +72,8 @@ export async function launchAttack(
   const { workItem } = await store.record(
     async (tx) => {
       await lockAppends(tx);
+      // One at a time, so no attack meets another's refusals, and for no longer than the last one's limit, so a harness
+      // that is down blocks nothing for long. Asked after the lock, so two launches at once cannot both pass.
       const last = await lastLaunch(tx);
       if (last && !last.finished && last.ageMs < attackLimitMs(last.attack)) {
         const minutes = Math.ceil((attackLimitMs(last.attack) - last.ageMs) / 60_000);

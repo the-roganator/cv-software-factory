@@ -1,20 +1,14 @@
 /**
- * What a runner's job is told, through its environment, and what it hands back. The line writes the first and reads
- * the second (`apps/factory/src/runners`); the shapes are here so both sides agree.
+ * What a runner's job is told, through its environment, and what it hands back (docs/COMPONENTS/AGENT-RUNNERS.md). The
+ * line writes the first and reads the second; the shapes are here so both sides agree.
  *
  *     RUNNER_STEP   the step, as JSON (`Step`)
- *     WORK          the job's volume, which lives until the work item merges or ends (default /work)
+ *     WORK          the work item's volume, or for the lockfile step a folder of its own (default /work)
  *     PREPARE       the prepare pod's own folder, empty each time, for what it must not share with the agent
  *     RUNNER_JOB, RUNNER_WORK_ITEM   the step's job and work item, which each line it prints names (`log.ts`)
  *
- * The agent pod also has ANTHROPIC_BASE_URL (the gateway), ANTHROPIC_API_KEY (its job token, which is not a key) and
- * HANDBACK_URL (the line's handback endpoint). The prepare pod has neither.
- *
- * A step that asks for a result has the agent write it as JSON to `$WORK/out/result.json`: on the volume, outside the
- * checkout, so it is never part of the patch. The agent pod reads it and hands it back beside the patch; the line
- * checks it against the agent's own schema. A field of prose, such as a pull request's description, the agent writes
- * as a file of its own beside the result (`resultFiles`): Markdown is easier to write well as a file than inside a
- * JSON string. The agent pod reads each into its field.
+ * The agent pod alone has ANTHROPIC_BASE_URL (the gateway), ANTHROPIC_API_KEY (its job token, which is not a key) and
+ * HANDBACK_URL (the line's handback endpoint).
  */
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -51,7 +45,10 @@ export interface Step {
   commits?: { message: string; patch: string }[];
   /** Whether the step ends with a structured result, written to `resultPath`. */
   result?: boolean;
-  /** Fields of the result the agent writes as files of their own beside it, by field: their file names in `out/`. */
+  /**
+   * Fields of the result the agent writes as files of their own beside it, by field: their file names in `out/`. For
+   * prose, such as a pull request's description: Markdown is easier to write well as a file than in a JSON string.
+   */
   resultFiles?: Record<string, string>;
   /** For the lockfile step (`runner lockfile`): the coder's patch, whose manifests the lockfile is written for. */
   change?: string;
@@ -82,7 +79,7 @@ export const RESULT_FILES = 4;
 
 export const work = (env = process.env) => env.WORK ?? '/work';
 export const repoDir = (env = process.env) => join(work(env), 'repo');
-/** Where the agent writes its result: on the volume, beside the checkout and not in it. */
+/** Where the agent writes its result: on the volume, beside the checkout and not in it, so it is never in the patch. */
 export const resultPath = (env = process.env) => join(work(env), 'out', 'result.json');
 /** Where the agent writes a field of its result that is a file of its own. */
 export const resultFilePath = (name: string, env = process.env) => join(work(env), 'out', name);

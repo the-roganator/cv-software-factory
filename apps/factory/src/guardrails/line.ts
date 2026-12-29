@@ -1,20 +1,10 @@
 /**
- * Guardrail 9's proofs, from the store as the proofs' role reads it, and the drill.
+ * Two of guardrail 9's proofs, read from the store as the proofs' role: `rollback`, the last real rollback of a canary,
+ * and `stop-the-line`, a drill of stopping the line, then the last real canary a stop aborted
+ * (docs/COMPONENTS/GUARDRAILS.md#the-proofs). With no such canary in the store, neither holds.
  *
- * - `rollback`: the last real rollback of a canary, by the line's role alone (which alone may append it), with its
- *   analysis's verdict verbatim, who rolled it back and how long ago. None, and it does not hold: the drill that makes
- *   one is the rollback switch's (task 25).
- * - `stop-the-line`, in two parts. The drill, against the line as it is, after Martin says yes: `make stop-the-line`;
- *   then the line's stop is recorded by one of his roles, no pod of the line's is left in `runners` but those already
- *   finished at the prompt, which their Jobs keep for an hour, and the line took no work item while it was stopped; then `make start-the-line`, whatever happened. Only a running line is drilled: one that is
- *   stopped, or not yet started, as on a new store, is not taken, since starting it after would be a start Martin
- *   never chose. And the last real canary a stop aborted, by
- *   the line's role, and how long ago: none, and it does not hold.
- *
- * Stopping loses the step in hand, which runs again from its last event when the line starts (`line/worker.ts`):
- * Martin is told how many agents are running before he says yes. The gateway's refusal of an agent's call while the
- * line is stopped is not looked for here: the stop ends the pods that would call it, often before they call again, so
- * the drill would race it. `ci:stopped-line` proves it instead.
+ * The drill stops the line as it is, once Martin says yes, and starts it again whatever happened
+ * (docs/COMPONENTS/GUARDRAILS.md#the-drill).
  */
 import { randomUUID } from 'node:crypto';
 import { upcast } from '@software-factory/events';

@@ -64,7 +64,7 @@ A provider refusing because the account's credit is spent or the workspace's lim
 
 ## Modes and cassettes
 
-Modes are `live`, `record`, `replay` and `replay-record`. Without a provider's key it replays that provider only.
+Modes are `live`, `record`, `replay` and `replay-record` (`MODES` in `gateway/gateway.ts` says what each does). Without TypeSafe's key it replays every judgement, whatever the mode. Without Anthropic's, it replays agents' calls to Claude in `replay` and `replay-record`, and refuses them in the other two.
 
 A cassette is named by a SHA-256:
 
@@ -79,15 +79,12 @@ So a step run again replays up to its first changed call.
 
 ### Keeping them
 
-In `record`, as on the cluster, nothing is replayed from the folder: a cassette is the record of what a call sent and got back, for looking into a run. The gateway deletes one two weeks after the last thing it was for, as it starts and every six hours (`CASSETTES` in `policy/cassettes.ts`, human-owned; `gateway/pruning.ts` applies it):
+In `record`, as on the cluster, nothing is replayed from the folder but Jev's calls when there is no TypeSafe key: a cassette is the record of what a call sent and got back, for looking into a run. The gateway deletes those no longer kept as it starts and every six hours (`gateway/pruning.ts`):
 
-- **calls for work items:** once every work item they name has been closed two weeks;
-- **calls for none,** such as triage judging a report before there is a ticket: two weeks after the last;
-- **a file no call names:** two weeks after it was written.
+- **An agent's** goes two weeks after every work item its calls name has closed, and never within two weeks of its last call or its writing (`CASSETTES` in `policy/cassettes.ts`, human-owned).
+- **Jev's, and a file no call names,** which could be one of Jev's, goes seven days after its last call and its writing (`REPORT_TEXT.cassetteDays` in `policy/triage.ts`), whatever the work items its calls name and with or without a TypeSafe key. It holds the visitor's report it judged, so it is not kept past [a report's time](TRIAGE.md#how-long-a-report-is-kept). Triage judges a report only within 22 days of its arrival, so its cassette is due to go by 29 days, inside the 30 promised.
 
-A file written in the last two weeks always stays. Rows in `model_calls` are never changed, so a call may name a cassette that has gone. A gateway that replays from its folder keeps every cassette; one in `record` with no TypeSafe key replays Jev's calls from it, so it keeps Jev's cassettes, and a file no call names, for longer.
-
-But a cassette of Jev's holds the visitor's report it judged, so none is kept past [a report's time](TRIAGE.md#how-long-a-report-is-kept): one goes seven days after its last call and its writing (`REPORT_TEXT.cassetteDays` in `policy/triage.ts`), whatever the work items its calls name and with or without a TypeSafe key. So does a file no call names, which could be one. Triage judges a report only within 22 days of its arrival, so its cassette is gone within 29.
+Rows in `model_calls` are never changed, so a call may name a cassette that has gone. Only a gateway in `record` prunes: one in any other mode keeps every cassette.
 
 ## Settings
 
@@ -99,12 +96,12 @@ Martin chooses each agent's model and effort, and the spend caps, from the conso
 His choice is a `settings.changed` event, which the [admin service](ADMIN-SERVICE.md#the-settings) appends. The gateway reads the latest that one of [Martin's roles](EVENT-STORE.md#martins-commands) appended (`apps/factory/src/settings.ts`), and checks it against policy as it reads it (`policy/settings.ts`, the one check the line and the admin service make too): anything outside policy is not in force, and policy's default is, field by field: an agent left on a model no longer offered runs on its default model, at the effort Martin chose if that is within policy, and the console says so beside it. Zero, null and anything not a finite number are never "no cap".
 
 - **From an agent's next step.** A job runs under the settings in force when its token was issued, read at its first call and kept for the job, never changed part-way through it. The step's `model.called` records the model and effort.
-- **The caps** are read again at every check, a few seconds old at most, so a cap Martin raises or lowers applies from the next call, and a day's or month's cap raised past the spend clears its `spend.capped` at the next call or within a minute, which wakes the line. Patching Postgres restarts it: a count that could not reach the store, while it has been away under a minute, is a warning in the gateway's log, and the count that reaches it again says how long it was away; away for longer, and any other failure, is an error.
+- **The caps** are read again at every check, a few seconds old at most, so a cap Martin lowers applies within those seconds. Before the gateway refuses a call at a cap it reads them again, so one he raises applies from the next call, and a day's or month's cap raised past the spend clears its `spend.capped` at the next call or within a minute, which wakes the line. Patching Postgres restarts it: a count that could not reach the store, while it has been away under a minute, is a warning in the gateway's log, and the count that reaches it again says how long it was away; away for longer, and any other failure, is an error.
 - **`ALL_LOCAL=true`** sends every agent to the profile's local model whatever the settings say, so no agent spends anything. Triage's judgements still go to TypeSafe, and cost money, while the gateway has its key.
 
 ## Spend
 
-- **One cap across every provider** (the day's and the month's [in force](#settings)), counted from the `model_calls` table: the audit log of every call, with its tokens, cache reads and writes, cost and job.
+- **One cap across every provider** (the day's and the month's [in force](#settings)), counted from the `model_calls` table: the audit log of the calls the gateway takes, each with its tokens, cache reads and writes, cost and job.
 - **At a day or month cap** the gateway refuses, and appends `spend.capped` to the line; `spend.cleared` follows when the window ends, or the cap is raised past the spend.
 - **Each work item** has a cap of its own ([the line](ORCHESTRATOR.md#spend)).
 - **Prices** include the cache's (`gateway/prices.ts`), and a long prompt's where a model has one: a Claude Haiku 5.5 call whose prompt (fresh, cached and written to the cache) is over 100K tokens is priced whole at the long rate, five times the other.

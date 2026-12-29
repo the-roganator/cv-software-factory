@@ -1,26 +1,8 @@
 /**
- * The admin service's settings, from its environment. Everything a check compares a request with comes from here and
- * never from the request: the console's origin, which `Origin` must match exactly and WebAuthn's ceremonies must name,
- * the relying party a passkey belongs to, and the proxies whose forwarded headers are believed.
- *
- * - ADMIN_ORIGIN: the console's origin as the browser sees it, such as `https://console.localhost:8443`. Required, and
- *   `https` but for `localhost` itself, as WebAuthn requires.
- * - ADMIN_RP_ID: the relying party's id, a passkey's host; by default the origin's host name.
- * - ADMIN_TRUSTED_PROXIES: the addresses, or CIDR ranges, of the proxy in front (Traefik's, locally), comma-separated.
- *   `X-Forwarded-For` is believed from these alone; with none, it never is.
- * - RELEASE_ROLLOUT: the app's Rollout, as `<namespace>/<name>`, as the line is given it: the one the Canary panel's
- *   controls change, through the admin service's own Role (deploy/base/analysis/admin-controls-release.yaml). Unset,
- *   the controls are refused, and nothing here reaches Kubernetes.
- * - FEATURE_FLAGS: the FeatureFlag flagd watches, as `<namespace>/<name>` (`flagd/flags`): the one Martin's stages are
- *   written to, through the admin service's own Role (deploy/base/flagd/admin-stages-flags.yaml). Unset, every move of
- *   a flag is refused. Moving a flag into Share reads RELEASE_ROLLOUT's canary too, and without it is refused.
- * - FACTORY_PROFILE: local, do or aws (default local), as the gateway's and the line's: the bounds Martin's settings
- *   are held to (`policy/settings.ts`), and their defaults, and whether alerts reach his phone before he switches them
- *   (`policy/phone.ts`).
- * - GRAFANA_URL, ARGOCD_URL: this deployment's Grafana and Argo CD, each an http or https address, which Martin's
- *   session names so his account menu links to them. Only a signed-in session is told them: a public deployment's
- *   internal hosts never reach a visitor's page. Unset, the menu has no link to that tool.
- * - PORT: where it listens (8080).
+ * The admin service's settings, from its environment (docs/COMPONENTS/ADMIN-SERVICE.md#settings). Everything a check
+ * compares a request with comes from here and never from the request: the console's origin, which `Origin` must match
+ * exactly and WebAuthn's ceremonies must name, the relying party a passkey belongs to, and the proxies whose forwarded
+ * headers are believed.
  */
 import { BlockList, isIP } from 'node:net';
 import type { Attack } from '@software-factory/events';

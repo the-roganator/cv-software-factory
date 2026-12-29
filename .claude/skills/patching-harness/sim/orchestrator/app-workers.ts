@@ -1,27 +1,12 @@
 /**
- * The factory's workers beside the GitHub worker, in the simulation's own process: the dependency sense, triage and the
- * line, each the product's own, built as its command builds it (`commands/patching.ts`, `commands/triage.ts`,
- * `commands/line.ts`) from what the simulation hands their constructors, and run by the event loop at the product's own
- * times. No move goes through them: the sense reads both repositories' moves and what the cluster runs and appends the
- * day (`patching.read`); triage and the line take no signal of a move, and the line, running with new work off, takes
- * no ticket; its steps fail as needing a model (`line.ts`).
+ * The factory's workers an app's run needs beside the GitHub worker, in the simulation's own process: the dependency
+ * sense, triage and the line (README.md, "The app's runs"). Each is the product's own, built as its command builds it
+ * from what the simulation hands its constructor, with its own role in the run's store, and run by the event loop at
+ * the product's own times.
  *
- * - The sense makes a pass as it starts, and then when its own schedule says (`patching/schedule.ts`'s `waitAfter`):
- *   an hour on, or shortly after a refused pass, or five minutes on while a rollout settles.
- * - Triage looks every `IDLE_MS` (`packages/triage`): each look takes signals and settles Martin's answers until
- *   nothing is left, as its `run` does.
- * - The line makes a pass every `WAKE_MS` (`line/worker.ts`), and at once after triage took a signal, as an append
- *   wakes it. The steps a pass starts carry on after it, as in the cluster; the loop waits for them (`line.idle()`)
- *   before it moves the clock, so a step takes real time and no virtual time.
- *
- * Each runs as its own role in the run's store (`packages/store/test/postgres.ts`'s `Database`), logs to the run's
- * `Logs` under its name, and reads the time from `Date`, which the simulation's clock answers. What is not the
- * product's: triage calls no model (a visitor's report would, and fails here) and reads no page; the line's steps are
- * `SimSteps`.
- *
- * What Postgres stamps itself (`clock_timestamp()`: a lease, a signal's `not_before`, the time a work item moved) is
- * the simulation's time too once the simulation has put its store on its clock (`store-clock.ts`), as `Simulation`
- * does; a store handed here without that stamps the Mac's.
+ * Triage has no model (a visitor's report would need one, and fails here) and reads no page, and the line's steps are
+ * what the caller gives (`SimSteps`). The caller also puts the store's clock on the simulation's first
+ * (`store-clock.ts`), as `Simulation` does: without that, what Postgres stamps is the Mac's time.
  */
 import type { KeyObject } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';

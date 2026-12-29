@@ -1,15 +1,11 @@
 /**
- * A move's target that moves on after its pull request opened, on the factory's side (TESTS.md 21 is the app's line's;
- * SKILL.md's batch D reads the same thing): a release published mid-run moves the next scan's target; the gate, which
- * makes each move from the newest scan, holds a head that names the old one, the worker says it waits for the gate's
- * verdict, and the pin watch writes the same pull request again for the new target, which passes the gate, merges and
- * deploys, nobody touching it.
+ * A move's target that moves on after its pull request opened, on the factory's side (../TESTS.md, 21, whose app's side
+ * is the line's unit tests'). A release published mid-run moves the next scan's target. The gate, which makes each move
+ * from the newest scan, holds a head that names the old one, and the pin watch writes the same pull request again for
+ * the new target, which must pass the gate, merge and deploy, nobody touching it.
  *
- * Judged from what the run saw: the pull request as it opened and as it ended, what held the head for the old target
- * (decide.ts's reading of a target that moved under it, `movedUnder`, the reading batch D waits by, where the gate
- * held the head itself; or the merge queue's run of the gate, where the gate had passed the head before the target
- * moved), and the verdict of the test whose move it is, read on the scan that lists the new target, as that test's
- * line is judged in any run.
+ * Judged from what the run saw: the pull request as it opened and as it ended, what held the head for the old target,
+ * and the verdict of the test whose move it is, read on the scan that lists the new target.
  */
 import { NO_VERDICT } from '../bin/decide.ts';
 

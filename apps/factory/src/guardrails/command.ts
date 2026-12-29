@@ -1,6 +1,6 @@
 /**
- * `factory guardrails`, as `commands/guardrails.ts` describes it: run on the Mac alone, with the whole checkout, so the
- * factory's image holds none of it.
+ * `factory guardrails`, as `commands/guardrails.ts` describes it. It runs on the Mac alone, with the whole checkout: it
+ * imports the repository's `scripts/`, which the factory's image leaves out.
  */
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';

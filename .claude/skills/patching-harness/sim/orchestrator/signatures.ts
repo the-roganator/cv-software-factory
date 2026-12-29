@@ -1,12 +1,12 @@
 /**
  * The simulation's check of an image's signature, in the worker's `Signatures` place (`github/signatures.ts`): an image
- * of ours is signed by `build.yml` on `main` when the simulation's own build made it from a push to `main`
- * (`build.ts`), and by nothing otherwise. There is no Sigstore here, and no key: what the real check proves (the
- * repository's workflow, on `main`, signed this digest), the simulation knows from having made the image.
+ * of ours is signed by `build.yml` on `main` when the simulation's own build made it (`build.ts`), and by nothing
+ * otherwise. There is no Sigstore here, and no key: what the real check proves (the repository's workflow, on `main`,
+ * signed this digest), the simulation knows from having made the image.
  *
  * It refuses as the real one does, with the product's own `UnsignedError` (taken from the loaded product, so the
- * worker's `instanceof` holds): `unsigned` for an image nothing signed, `refused` for one signed by another signer
- * than the one asked, as a build on a branch is signed by the same workflow at another ref.
+ * worker's `instanceof` holds): `unsigned` for an image nothing signed, `refused` for one signed by another signer than
+ * the one asked.
  */
 import type { Signer } from '../../../../../apps/factory/src/github/signatures.ts';
 import type { Product } from './product.ts';
@@ -18,8 +18,8 @@ import type { Product } from './product.ts';
 export type SignedBy = (image: string, digest: string) => { repo: string; ref: string } | undefined;
 
 /**
- * What the simulation's build signed, as `SignedBy`: an image `build.yml` made from a push to `main` of either
- * repository. The worker names an image as GHCR's path (`<owner>/<repository>/console`), the build as its full
+ * What the simulation's build signed, as `SignedBy`: an image it made of a commit on `main` of either repository, as
+ * `build.yml` would. The worker names an image as GHCR's path (`<owner>/<repository>/console`), the build as its full
  * reference (`ghcr.io/…`): either is read.
  */
 export function signedByBuild(

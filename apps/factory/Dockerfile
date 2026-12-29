@@ -1,12 +1,11 @@
-# The factory image: the gateway, triage, the intake and the log watcher run from it, each as a command of the one
-# CLI (`factory gateway`, `factory triage`, ...). Built from the repository root, so the workspace lockfile, the shared
+# The factory image: the workers that need no browser, and the scoreboard, each as a command of the one CLI
+# (docs/COMPONENTS/WORKERS-AND-IMAGES.md#images). Built from the repository root, so the workspace lockfile, the shared
 # packages and the policy files are in reach:
 #
 #     docker build --file apps/factory/Dockerfile .
 #
 # It is TypeScript that Node runs as it is, with its production dependencies only, in the repository's own layout so
-# that `policy/` is found where the code imports it. The probes and the crawler need a browser and run from
-# Dockerfile.browser instead. The migrations are not here: the console's image applies them.
+# that `policy/` is found where the code imports it. The migrations are not here: the console's image applies them.
 
 FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS base
 WORKDIR /repo

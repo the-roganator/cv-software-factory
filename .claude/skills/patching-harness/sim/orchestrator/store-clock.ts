@@ -1,25 +1,15 @@
 /**
- * The store's clock, put on the simulation's. What Postgres stamps itself (a column's default of `clock_timestamp()`
- * or `now()`: when a signal reached the inbox, when the line took a work item, when an event was appended) and what
- * the product's queries ask it for the time (a lease's end, a signal's `not_before`, how long ago the line's gates
- * passed) are otherwise the Mac's real time, while everything the workers write from `Date` is virtual: the two meet in
- * one row (a signal received in real time and triaged in virtual time) and in the harness's own reads of the store,
- * which compare the store's stamps with a scan's time. So the run's database answers the simulation's time instead.
+ * The store's clock, put on the simulation's (README.md, "Time"). What Postgres stamps itself, and the time the
+ * product's queries ask it for, would otherwise be the Mac's, while what the workers write from `Date` is virtual, and
+ * the two meet in one row (a signal received in real time and triaged in virtual time).
  *
- * Done on the run's own database, never on the template or the product: a schema `sim` with a one-row table of the
- * virtual time and its own `clock_timestamp()` and `now()` reading it; the database's `search_path` putting `sim`
- * before `pg_catalog`, so every session started after it calls them where the product's SQL says
- * `clock_timestamp()`; and each column default that stamps the time written again to call them, as a default is bound
- * to `pg_catalog`'s function when its table is made. The table is moved with the loop's clock (`EventLoop.onMove`),
- * before anything runs at the new time, so Postgres reads the time `Date` does. Nothing the product reads names the
- * schema, and no query of its changes: within one act the time stands still in both, as it does in `Date`.
- *
- * A function that sets its own `search_path` (a security definer's) still reads the real clock: none of them is on the
- * path of a patching test.
+ * It is done on the run's own database, never on the template or the product: nothing the product reads names the
+ * schema `sim`, and no query of its changes. A function that sets its own `search_path` (a security definer's) still
+ * reads the real clock: none of them is on the path of a patching test.
  */
 import type { Sql } from './deps.ts';
 
-/** The columns whose default stamps the time, and the default each gets in its place. */
+/** The calls that stamp the time in a column's default, each replaced by the simulation's own. */
 const STAMPS = /\b(clock_timestamp|now)\(\)/g;
 
 export interface StoreClock {
@@ -47,6 +37,8 @@ export async function storeOnClock(sql: Sql, database: string, at: number): Prom
     await tx.unsafe('grant usage on schema sim to public');
     await tx.unsafe('grant select on sim.virtual_time to public');
   });
+  // A default is bound to `pg_catalog`'s function when its table is made, whatever the `search_path` says after:
+  // each that stamps the time is written again.
   const defaults = await sql<{ schema: string; table: string; column: string; expression: string }[]>`
     select n.nspname as schema, c.relname as table, a.attname as column, pg_get_expr(d.adbin, d.adrelid) as expression
     from pg_attrdef d

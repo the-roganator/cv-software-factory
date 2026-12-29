@@ -5,8 +5,8 @@
  * step's `moveTool`, read a release's day here as they read it on GitHub.
  *
  * It answers as GitHub's REST API answers a reader who is not a maintainer: a draft, and a release not yet published,
- * are not there; the list is newest first and paged, with GitHub's `Link` header; every answer carries GitHub's rate
- * limit headers; and a repository or release it does not know is GitHub's own 404. A scenario's fault on
+ * are not there; the list is newest first and paged, with GitHub's `Link` header; every JSON answer carries GitHub's
+ * rate limit headers; and a repository or release it does not know is GitHub's own 404. A scenario's fault on
  * `api.github.com` reaches it (`faulted`), as a rate limit does any request of GitHub's.
  */
 import type { HostHandler } from '../../ports.ts';

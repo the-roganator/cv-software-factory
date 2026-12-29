@@ -1,15 +1,8 @@
 /**
- * Guardrails (milestone 7, tasks 22 and 23): its summary in the bottom row, how many hold, the eleven as a strip, the
- * last proof and the last attack, opening its sheet, as Controls' line on the guardrails does; and in the sheet the
- * checklist's head and rows, one row open at a time in place, a guardrail
- * that did not hold and why, each guardrail's refusals in the last seven days, and each attack in its guardrail's row. Against the samples, as the cluster is now: no attack can
- * be launched (`policy/attacks.ts`): every one is, and the samples launch none, so each card says it has not been
- * launched yet, with Launch for Martin and a label for a visitor.
- * Against the attacks' test data, with every attack available as the flag will make them (`attacksAvailable`): its last
- * run and Launch; for a visitor Launch is a label, whose dialog says Martin launches it, with only Close; for Martin,
- * with a stand-in for the admin service, Launch waits while an attack is in flight, says the service's refusal in its
- * words, and closes once launched. The launch against the real service is `attacks.spec.ts`'s. Snapshots are
- * `visual.spec.ts`'s.
+ * Guardrails: its summary in the bottom row, and its checklist in the sheet (docs/COMPONENTS/CONSOLE.md#what-it-draws,
+ * "Guardrails"). It is read from the samples, which hold no attack, and from the attacks' test data (`attacksUrl`),
+ * with a stand-in for the admin service where Martin is signed in. The launch against the real service is
+ * `attacks.spec.ts`'s. Snapshots are `visual.spec.ts`'s.
  */
 import { AxeBuilder } from '@axe-core/playwright';
 import type { Page } from '@playwright/test';

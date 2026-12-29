@@ -43,7 +43,7 @@ One pass runs at a time, and a wake during a pass runs one more after it (`score
 
 It counts entries, by the tickets that match them: an entry two tickets match, such as two reports about different parts of a page with one fingerprint, is found once, verified fixed while either is, its time the quicker's, and neither is a false positive. Only a ticket matches an entry: an [improvement Martin asked for](ORCHESTRATOR.md#an-improvement) has no ticket, so it counts for nothing: not as found, not as a false positive, however it closes. Patching's measure is on its own panel.
 
-A ticket is verified fixed while its last close is as verified on a real look: Verify's after its own fix's release, or a look again that found its signal cleared on a release that carried another's fix ([held and waiting work items](RELEASE-AND-VERIFY.md#held-and-waiting-work-items)). One a dry run verified, whose fix never shipped, is not.
+A ticket is verified fixed while its last close is as verified on a real look: Verify's after its own fix's release, or a look again that found its signal cleared on a release that carried another's fix ([held and waiting work items](RELEASE-AND-VERIFY.md#held-and-waiting-work-items)). So is one whose Verify hold Martin approved, which closes it as verified. One a dry run verified, whose fix never shipped, is not.
 
 It never names a ticket.
 

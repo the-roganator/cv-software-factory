@@ -1,21 +1,11 @@
 /**
  * Batch D, the stop and the level (TESTS.md 26 and "By autonomy level"): three phases on one reset, on tests 2 and 4's
- * moves. Supervised with the line stopped, watched until the deploy pin's pull request has merged and every move's pull
- * request has its checks in and the worker's word on why it waits: the deploy pin must merge, as neither the level nor
- * the stop governs it, and no move be queued. Then Guarded with the line still stopped, which is 26: the worker
- * restarted once the level is Guarded, only its words from then counting, and five minutes more with no move queued, as
- * Guarded alone would queue prometheus's. Then Supervised with the line running, until each waits for the level.
+ * moves, each read and watched by the core (`../../core/phases.ts`).
  *
- * Each phase is read and watched by the core (`../../core/phases.ts`), through the simulation's `Reader` and the
- * worker's log, on the virtual clock.
- *
- * The first deploy pull request after a reset is red, on GitHub and here (its base reached `main` by a force-push, and
- * `lint, types, tests` finds no merge-queue run of it: `../orchestrator/checks.ts`'s `standsOnBase`), so the worker is
- * kept stopped from the reset, and once the first scan is in a docs pull request of Martin's goes through the queue
- * (`queuedBase`): the scan of its merge's push is the one D stands on, and the worker starts once it is in, so the
- * deploy watch writes its pull request on a base the queue ran. The deploy pin is read from the reset on. The phases'
- * watch starts once the reset's images are built, as on GitHub, where the queued base and its scan take longer than the
- * build, so the deploy pull request opens as the worker starts and has the first phase's 35 minutes to merge.
+ * The first deploy pull request after a reset is red, on GitHub and here (`../orchestrator/checks.ts`'s
+ * `standsOnBase`). So the worker is kept stopped from the reset until a docs pull request of Martin's has gone through
+ * the queue (`queuedBase`) and the scan of its merge is in: the deploy watch then writes its pull request on a base the
+ * queue ran.
  *
  * The simulation runs the dependency sense only beside the app's workers, which batch D does not start, so the sense's
  * day is not read here.
@@ -143,7 +133,8 @@ export async function runBatchD(options: BatchDOptions): Promise<CampaignResult>
   const lacking = notListed(scanNeeds(tests), fileOf(scan));
   if (lacking.length) say(`scan ${scan.id} lacks the move of ${lacking.join(', ')}`);
 
-  // The reset's images built (`build.yml`, some twelve minutes), which on GitHub they are before D's worker starts.
+  // The reset's images built, as on GitHub, where the queued base and its scan take longer than the build: the deploy
+  // pull request then opens as the worker starts, with the whole of the first phase to merge in.
   const built = await simulation.run(() => simulation.build.built.some((b) => b.commit === main), BUILD_MS * 2);
   if (!built.reached) say(`the reset's images were not built in ${(2 * BUILD_MS) / 60_000} minutes`);
 
@@ -190,7 +181,8 @@ export async function runBatchD(options: BatchDOptions): Promise<CampaignResult>
     for (const detail of phase.details) say(detail);
   };
 
-  // Supervised and stopped: until the deploy pin has merged and every move waits for the stop or the level.
+  // Supervised and stopped: until the deploy pin has merged, which neither the level nor the stop governs, and every
+  // move waits for one or the other.
   say(`D: Supervised and the line stopped, no move queued ${iso()}`);
   const stopped = await watchPhase({
     ...PHASES.stopped,
@@ -203,7 +195,8 @@ export async function runBatchD(options: BatchDOptions): Promise<CampaignResult>
   say(deploy.line);
   print(stopped);
 
-  // 26: Guarded, the line still stopped, the worker restarted so that only what it says having read Guarded counts.
+  // 26: Guarded, which alone would queue prometheus's move, the line still stopped, and the worker restarted so that
+  // only what it says having read Guarded counts.
   await simulation.setLevel('guarded');
   const saidSince = iso();
   await simulation.kick();

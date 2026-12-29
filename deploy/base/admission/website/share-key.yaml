@@ -1,16 +1,10 @@
-# `share-key` in `website` holds the traffic generator's public key, which the app checks a share's signed ids with
-# (docs/COMPONENTS/FEATURE-FLAGS.md). It is made by `make share-key`, from the generator's Secret, and by nothing in
-# Git: the app's repository, which agents write, may make ConfigMaps in `website` (deploy/base/website/project.yaml),
-# and a ConfigMap of its own named `share-key` would let the app's code sign its own ids, and put a share of anyone's
-# choosing in the figures Verify judges a flag on. So no one may make, change or delete it but the user `make share-key`
-# runs as, the local kubeconfig's: `system:admin`, the cluster's own administrator, whose credential k3s makes and k3d
-# writes to the Mac. Not Argo CD, for either repository, not another member of `system:masters`, and no service
-# account. The one deletion it lets through is of the namespace's contents as the namespace itself is deleted.
+# Only `make share-key`'s user may make, change or delete `share-key` in `website`, the public key the app checks a
+# share's signed ids with (docs/COMPONENTS/ADMISSION-CONTROL.md#share-key). The app's repository, which agents write,
+# may make ConfigMaps there, and one of its own of that name would let the app's code sign ids for itself. The one
+# deletion let through is of the namespace's contents as the namespace itself is deleted.
 #
 # This holds the key, not the app's use of it: which ConfigMap the app's pods mount, and how its flag context checks a
-# signature, are the app's repository's. A key the app does not hold stops a forgery, not a bypass, so the flag
-# context is code-owned there, and the app's Rollout reading `share-key` comes with it (milestone 7, task 14's app
-# pull request).
+# signature, are the app's repository's.
 #
 # A ValidatingAdmissionPolicy, Kubernetes's own, as `flags` is held (../flagd/flags.yaml): the API server evaluates it
 # in process, so it holds whether or not Kyverno is up.

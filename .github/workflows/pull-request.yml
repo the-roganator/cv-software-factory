@@ -1,22 +1,12 @@
-# What a pull request's own events start, apart from its code's checks (check.yml, platform.yml): its title checked,
-# and main's review gate (review.yml) asked to judge it.
-#
-# - title: pull requests are squash-merged, so the title becomes the commit on main: it must be a Conventional Commit.
-#   A required check, so it runs on every event this workflow runs on, a review's included, and is never skipped: a
-#   skipped job passes a required check, and would stand over a title that failed at the same head.
-# - review requested: asks main's review gate to judge a pull request, into any branch: when it opens, its head moves,
-#   it is reopened, made ready or edited (its base changed, as when the pull request below it in a stack merges), when
-#   a label is removed from it (a risk label removed by anyone but Martin holds it), when someone reviews it, and when
-#   the merge queue tests it, whose commit needs the `review` check too. A stacked pull request, into the branch of the
-#   one below it, is held to main's required checks, `review` among them, so it asks too. It does nothing but finish:
-#   this workflow's run is what starts review.yml, from main, through `workflow_run`.
+# What a pull request's own events start, apart from its code's checks: its title checked, and main's review gate
+# (review.yml) asked to judge it (docs/architecture/adr/0014-merge-queue-and-review-gate.md).
 #
 # It runs as the pull request or the queue's commit has it, so it holds no token that can write and no secret. A copy
 # changed by a pull request, or another workflow given its name, can only make the honest gate look again, or leave the
 # check missing, which holds the pull request as a failing check does.
 #
-# Shared: cv-worlds-worst-website calls this workflow at a pinned commit, so both repositories keep one title rule, out
-# of reach of anything that can write to the app's repository, and ask their gates alike.
+# cv-worlds-worst-website calls this workflow at a pinned commit, so both repositories keep one title rule, out of
+# reach of anything that can write to the app's repository, and ask their gates alike.
 name: pull request
 # A run on the merge queue's commit is named by the queue's branch, which names its pull request; on a pull request,
 # an empty name leaves GitHub's own, the pull request's title. Not by the queue's commit message: GitHub adds a
@@ -36,6 +26,9 @@ on:
 permissions: {}
 
 jobs:
+  # Pull requests are squash-merged, so the title becomes the commit on main: it must be a Conventional Commit. The
+  # check is required, so it runs on every event this workflow runs on, a review's included, and is never skipped: a
+  # skipped job passes a required check, and would stand over a title that failed at the same head.
   title:
     name: title
     runs-on: ubuntu-24.04
@@ -87,6 +80,10 @@ jobs:
 
   requested:
     name: review requested
+    # It does nothing but finish: this workflow's run is what starts review.yml, from main, through `workflow_run`. It
+    # asks on a pull request into any branch, since one stacked on another is held to main's required checks too; when
+    # a label is removed, since a risk label removed by anyone but Martin holds the pull request; and in the merge
+    # queue, whose commit needs the `review` check as well.
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions: {}

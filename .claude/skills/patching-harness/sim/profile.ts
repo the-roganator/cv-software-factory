@@ -1,16 +1,13 @@
 /**
- * Where the simulation's real time goes: a tally of every workflow run, job, step and action, every request the gateway
- * answers, every fake tool's call and every git command the simulation's own process runs, each by name, with how
- * often it came, its total and its longest, and the moments a scenario marks on the way (each scan in, the watch
- * over). It is what `profile.md` in the state folder is written from, and what to read before making the simulation
- * faster.
+ * Where the simulation's real time goes: a tally of the workflow runs, jobs, steps and actions, the requests the
+ * gateway answers, the fake tools' calls and the git commands this process runs, and the moments a scenario marks on
+ * the way. It is off unless `SIM_PROFILE` is set, and then costs a clock read a span; a campaign writes it beside its
+ * verdicts, as `profile.json`. `SIM_PROFILE=cpu` also samples this process's CPU into `cpu.cpuprofile`, which Chrome's
+ * DevTools open.
  *
- * It is off unless `SIM_PROFILE` is set (`make sim SIM_PROFILE=1`), and then costs a clock read a span; a campaign
- * writes it beside its verdicts, as `profile.json`. `SIM_PROFILE=cpu` also samples this process's own CPU, as
- * `--cpu-prof` does, into `cpu.cpuprofile` beside it, which Chrome's DevTools open. Time is the real time, from `performance`, never the virtual
- * clock's. Spans nest and overlap (a step's time holds the gateway's requests it made, and runs side by side each count
- * their own), so the tallies are where time is spent, not parts of one whole. Git's commands run synchronously in this
- * process, so their total is time nothing else here could run: the gateway answered no one meanwhile.
+ * Spans nest and overlap, so the tallies are where time is spent, not parts of one whole. Git's commands run
+ * synchronously in this process, so their total is time nothing else here could run: the gateway answered no one
+ * meanwhile.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { Session } from 'node:inspector';

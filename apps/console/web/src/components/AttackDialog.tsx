@@ -1,16 +1,11 @@
 /**
- * Launching a red-team attack, from its guardrail's row in Guardrails: what it does, in a ruled box; what should refuse
- * it, and that its refusal goes on its card; that if nothing refuses it his phone hears and the guardrail reads "did
- * not hold"; and what it costs. Its code arrives when the dialog first opens.
+ * Launching a red-team attack, from its guardrail's row in Guardrails: what it does, what should refuse it, what it
+ * means if nothing does, and what it costs (docs/COMPONENTS/CONSOLE.md#what-it-draws, "Launch"). For a visitor it is
+ * the same dialog, with Launch a label.
  *
- * For Martin, **Launch** is one write, `POST /admin/attacks/<attack>`, with no passkey: an attack loosens nothing and
- * asks the line for no work (`attack.launch` in `policy/access.ts`). The admin service opens the attack's work item and
- * records his launch on it, and the attack's card arrives with those events; the dialog closes. Attacks run one at a
- * time, so while one is in flight Launch is disabled here too, and the service's refusal (a 409, when another got there
- * first) is shown in its words.
- *
- * For a visitor it is the same dialog, read-only: Launch a label, saying Martin launches it, signed in, and that
- * milestone 8 opens the attacks to visitors, with only Close.
+ * Launch asks for no passkey, as an attack loosens nothing and asks the line for no work. Attacks run one at a time, so
+ * while one is in flight Launch is disabled here too; when another got there first, the service refuses and its words
+ * are shown.
  */
 import type { Attack } from '@software-factory/events';
 import type { Admin } from '../admin.ts';

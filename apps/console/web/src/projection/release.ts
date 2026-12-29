@@ -179,7 +179,7 @@ export type CanaryView = { state: 'none' } | { state: 'shown'; release: Release 
 
 /**
  * The analysis's measures, as the panel names them, each with its rule in `policy/release.ts`'s terms. The console's
- * image is built without policy/, so it keeps these words, and a test holds them to the policy's figures.
+ * image is built without that file, so it keeps these words, and a test holds them to the policy's figures.
  */
 export const MEASURES = [
   ['enough-requests', 'Requests', 'at least 100 in the window'],
@@ -206,12 +206,9 @@ export const BACKGROUND = { minRequests: 100, intervalMs: 60_000, failures: 2, w
 
 /**
  * What the analysis saw of a measure that failed a release, against its limit, in the analysis's own terms
- * (`apps/factory/src/release/analysis.ts`): the requests the split sent the canary, against the fewest it needs; the
- * canary's share of 5xx answers above the baseline's, against the most it may be; how far its p99 went past the most
- * it may be, to the millisecond but never as none, since any excess fails. A limit the analysis did not record is not
- * said. A measure with no value says it in its own words, unless those are the rollback's or Argo Rollouts' ("Metric …
- * assessed Failed due to …"): the journeys report no number, and errors and latency with none had no figures to
- * compare, which the analysis counts as infinitely worse.
+ * (`apps/factory/src/release/analysis.ts`). A measure with no value says it in its own words, unless those are the
+ * rollback's or Argo Rollouts' (`ownWords`): the journeys report no number, and errors and latency with none had no
+ * figures to compare, which the analysis counts as infinitely worse.
  *
  * Errors and latency say each version's own figure first, where the rollback's series has both at the moment the
  * analysis failed (`versionsAt`): "p99 415 ms against 39 ms: 276 ms over its limit". Each figure is rounded on its
@@ -231,7 +228,7 @@ export function sawOf(failed: Failed, reason: string): string {
   const against = (words: string) => (limit === null ? '' : `, against ${words}`);
   const both = versionsAt(failed);
   if (name === 'latency') {
-    // In µs first, so a float such as 1.0005 s is not read as 1000.4999… ms.
+    // In µs first, so a float such as 1.0005 s is not read as 1000.4999… ms. Never as none, since any excess fails.
     const over = `${Math.max(1, Math.round(Math.round((value - (limit ?? 0)) * 1e6) / 1000))} ms over its limit`;
     return both ? `p99 ${Math.round(both.canary)} ms against ${Math.round(both.baseline)} ms: ${over}` : `p99 ${over}`;
   }
@@ -1044,8 +1041,8 @@ export function canaryView(all: readonly Release[]): CanaryView {
 
 /**
  * One of Martin's controls of the canary, as the panel offers it: the action, its label, what it does, whether it asks
- * for the passkey again (`policy/access.ts`'s `release.promote` and `release.retry`; the console's image is built
- * without policy/, so it keeps this copy, and a test holds the two together), and why it cannot be pressed now, if it
+ * for the passkey again (`policy/access.ts`'s `release.promote` and `release.retry`; the page is built without that
+ * file, so `STEP_UP` keeps a copy, and a test holds the two together), and why it cannot be pressed now, if it
  * cannot.
  */
 export interface Control {

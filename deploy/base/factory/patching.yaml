@@ -1,15 +1,14 @@
 # The dependency sense (apps/factory/src/patching, `factory patching`): as it starts, and each hour after, it asks the
 # GitHub worker for both repositories' moves and the pull requests and issues that carry them, compares the images
 # every pod runs with the scan's list, and appends the day as `patching.read` when it differs from the last, or the
-# last is 12 hours old. It connects to the store as its own role,
-# `factory_patching`, which alone may append that event and appends nothing else (0050_patching.sql). It is no member
-# of the workers' role: its NetworkPolicy gives it the store, the collector, the API server and the GitHub worker's
-# door for its reads, and nothing else (network-policies.yaml).
+# last is 12 hours old. It connects to the store as its own role, `factory_patching`, which alone may append that
+# event, but for a sample of Martin's, and appends nothing else (0050_patching.sql). It is no member of the workers'
+# role: its NetworkPolicy gives it the store, the collector, the API server and the GitHub worker's door for its reads,
+# and nothing else (network-policies.yaml).
 #
 # An image the list lacks may run in any namespace, so its account may list pods, and nothing else: not get or watch
-# them, nor read their logs, nor anything but pods. It may in every namespace but `red-team` and `scoreboard`, each bound
-# by a RoleBinding of its own (../patching-reads-pods): those two admit only signed images, so no image the list lacks
-# runs there.
+# them, nor read their logs, nor anything but pods. It may in every namespace but `red-team` and `scoreboard`, by a
+# RoleBinding in each: ../patching-reads-pods/bindings.yaml says why not those two.
 apiVersion: v1
 kind: ServiceAccount
 metadata:

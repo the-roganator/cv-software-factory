@@ -1,17 +1,10 @@
 /**
- * Writes the samples to their event log: log/events.ndjson, beside the screenshots in log/artifacts, with each relayed
- * refusal's signed record there too, the key they are signed with beside the events (log/refusal-key.pem), and how each
- * checks against it (log/refusals.json), for a page that reads the folder with no server to ask.
+ * Writes the samples to their event log (docs/COMPONENTS/SAMPLES.md#how-they-are-kept): each event's public view, with
+ * the role that would append it (log/events.ndjson), its own summary and payload where the public view changes them
+ * (log/private.ndjson), and how each relayed refusal checks against its signed record (log/refusals.json).
  *
  *     node packages/samples/src/export.ts            # write it
  *     node packages/samples/src/export.ts --check    # fail if it is out of date (make check, CI)
- *
- * Every event is validated as the store would validate it, and written as its public view, so events.ndjson holds
- * nothing a visitor may not see: no report text, no visitor's key, no withheld package. Each carries the role that
- * would append it. Beside it, log/private.ndjson holds each event's own summary and payload where its public view
- * changes them, so `make samples` appends a sample as a real event is appended: its payload checked against its
- * schema, and its public view made at the append, never read from the log. The samples are invented, so the private
- * half holds nothing private to anyone; the export refuses one that holds anything shaped like a secret or an address.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -93,7 +86,7 @@ if (import.meta.main) {
   );
   const written = new Map<string, Uint8Array | string>([
     [join(LOG, REFUSAL_CHECKS_FILE), `${JSON.stringify(checks, null, 2)}\n`],
-    // Invented, so public as it is: the private half `make samples` loads (above).
+    // Invented, so public as it is: the private half `make samples` loads.
     [join(LOG, PRIVATE_FILE), formatPrivate(privateHalves())],
   ]);
   const same = (path: string, body: Uint8Array | string) =>

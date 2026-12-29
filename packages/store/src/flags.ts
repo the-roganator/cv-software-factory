@@ -1,17 +1,11 @@
 /**
- * The feature flags as the store tells them: the one reader of a flag's state that the admin service, judging a move,
- * and the line, judging each flag at its stage (Verify by variant), share, so both read the same thing from the same
- * sources. The console reads the same events from the public log, and folds them with the same `flagsFrom`.
+ * The feature flags as the store tells them: one reader for the admin service, judging a move, and the line, judging
+ * each flag at its stage, so both read the same thing (docs/COMPONENTS/RELEASE-AND-VERIFY.md#verify-by-variant).
  *
- * - **Martin's moves:** `flag.staged`, appended by one of his roles, on a work item. A move another role appended is
- *   none of his, and an event stored before the store recorded who appended each says nothing of who did.
- * - **Verify's comparisons:** `flag.compared`, appended by the line's role.
- * - **Verify's checks with the probes:** `flag.checked`, appended by the line's role, at Off, Checks and Preview.
- * - **Which flag is whose:** the latest spec the line's role wrote for each improvement, and the flag and the pages it
- *   names; of two improvements whose latest specs name the same flag, the later spec's. An improvement is one Martin
- *   asked for: its opening and its request (`improvement.requested`) both appended by one of his roles, as row
- *   security lets no other (0035_improvement-requests.sql). A work item a worker opened as an improvement before then,
- *   or one with no request, names no flag.
+ * An event counts by the role that appended it: a move by one of Martin's roles, and Verify's comparisons and checks,
+ * and the specs that name flags, by the line's. A move stored before the store recorded who appended each says nothing
+ * of who did, so it does not count. A spec names a flag only for an improvement Martin asked for (`askedByMartin`),
+ * never one a worker opened.
  *
  * Samples are never read: a sample's flag is no flag of the app's.
  */
@@ -39,7 +33,9 @@ export interface StoredFlagCheck {
 }
 
 export interface FlagEvents {
-  /** Each flag an improvement's latest spec names, and that improvement's work item. */
+  /**
+   * Each flag an improvement's latest spec names, and that improvement's work item: the later spec's, when two name it.
+   */
   named: Record<string, string>;
   /** The pages that spec names, by its flag: none for a spec that names none, whose pages are the front page. */
   pages: Record<string, string[]>;

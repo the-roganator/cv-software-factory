@@ -1,33 +1,12 @@
 /**
- * The describer: once review has approved a fix, writes about it with a fresh context, because the coder's is full of
- * dead ends. It writes the pull request's title and description, which the line publishes as it makes the pull request
- * ready for Martin, and the work item's summary for the console: a title, two lines for its card and the paragraph at
- * the top of its sheet, the story of the work item from the ticket to the wait for Martin's merge.
+ * The describer: once review has approved a change, or Martin has in its place, writes the pull request's title and
+ * description, and the work item's summary for the console (docs/COMPONENTS/DESCRIBER.md). Its context is fresh,
+ * because the coder's is full of dead ends.
  *
- * It reads what a reviewer of the pull request would want explained: the ticket and what the senses saw, by their
- * typed fields (`evidence.ts`), never a visitor's words; the spec; the final diff and the coder's commit messages, from
- * the checkout, whose base is the branch `base`; and the review thread, round by round, with each time the work went
- * back to Build.
- *
- * It names the runner's `visual-pr` skill, which says how to fit a description to its change: a line if a line will
- * do, a diagram when the change has a shape worth seeing, and the repository's pull request template read as the
- * questions a reviewer there expects answered, not headings to fill. The description is Markdown, so the agent writes
- * it as a file of its own beside the result, not inside the JSON.
- *
- * An improvement's description says what Martin asked for, what the change adds behind which flag and on which pages,
- * and that it ships off; its title is a feature's, and its issue stays open past the merge, while he turns the flag on.
- *
- * The line publishes the description as the agent wrote it, and the squash commit takes it as its message, so the
- * schema refuses what would act from the App's account: a closing keyword, which would close the ticket's issue on
- * merge, before the fix is verified in production, and an @mention, which would notify someone, naming each it found
- * for the next attempt. A scoped package's name, such as `@grpc/grpc-js`, is a team's mention outside code: the line
- * puts it in code itself, since a change may name its packages, and refuses only what is left. It refuses a folded
- * section that would not render, too (`folds.ts`): the skill folds what supports the story into `<details>`, which a
- * missing blank line breaks, leaving its Markdown as text in the published description. The line adds the
- * line that refers to the issue itself, and the section that names the tests the spec contradicts, which test
- * integrity reads: the describer names those tests among the risks, and the GitHub worker takes any section of its
- * own out, so its words cannot excuse a test. The title and the description are set before the pull request leaves draft,
- * each once for a handback (`EffectsContext.once`).
+ * The line publishes the description from the App's account, and the squash commit takes it as its message. So the
+ * schema refuses a closing keyword before an issue, which would close the issue on merge, and an @mention outside code,
+ * which would notify someone. It refuses a `factory:contradicts` marker too, since the GitHub worker writes the section
+ * test integrity reads, and a folded section that would not render (`folds.ts`).
  */
 import type { PayloadOf, Stage } from '@software-factory/events';
 import { PAYLOADS } from '@software-factory/events/schemas';

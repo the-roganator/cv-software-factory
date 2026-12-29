@@ -23,7 +23,7 @@ export interface ProbeOptions {
   app: string;
   store: ArtifactStore;
   log: { warn(fields: object, message: string): void };
-  /** Whether to say what each probe's pages left on the device and which other origins they asked: the gates'. */
+  /** Whether to say what each probe's pages left on the device and which other origins they asked. */
   device?: boolean;
   /**
    * A flag to ask the app to preview, as the console's "Preview it" link does, before the probes run: Verify's check

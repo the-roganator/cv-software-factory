@@ -1,17 +1,10 @@
 /**
- * The repository's open Dependabot pull requests, each with the pin and version its branch names, so the line's move
- * can name the one it replaces (`line/moves.ts`).
+ * The repository's open Dependabot pull requests, each with the pin and version its branch names, or, for a group's,
+ * the lines it rewrites. The pin watch tells from them which carry a pin of the day
+ * (docs/COMPONENTS/GITHUB-WORKER.md#for-patching).
  *
- * Dependabot names a branch `dependabot/<ecosystem>/<directory>/<dependency>-<version>`, the directory left out at the
- * root, and a scoped npm package without its `@`: `dependabot/npm_and_yarn/grpc/grpc-js-1.14.7` is `@grpc/grpc-js`
- * at 1.14.7 in `/`. A group's branch names the group and a hash instead (`dependabot/npm_and_yarn/tooling-7ddd2f2d32`,
- * and `dependabot/<group>-<hash>` for a group across ecosystems), and names no pin, so its pins are read from its
- * changes instead: each line its files rewrite in place, at its place in the base, with the text before and after
- * (`changed`), which a move's pins are matched against (`groupMovesTo`). A file whose patch GitHub does not send (too
- * large to show) is named in `unread`, so a reader knows it cannot tell what moves there. The directory and the
- * dependency are told apart by the directories `.github/dependabot.yml` names on the default branch, the longest
- * first. Only a pull request Dependabot opened, from a branch of its own in the repository, is listed; its title and
- * body, which are Dependabot's prose, are never read.
+ * Only a pull request Dependabot opened, from a branch of its own in the repository, is listed. Its title and body are
+ * Dependabot's prose, and are never read.
  */
 import { parse } from 'yaml';
 import { z } from 'zod';
@@ -147,7 +140,16 @@ function nameAndVersion(tail: string): [string, string] | undefined {
   return [tail.slice(0, at), tail.slice(at + 1)];
 }
 
-/** The pin and version a Dependabot branch names, or nulls for a group's or one this cannot read for sure. */
+/**
+ * The pin and version a Dependabot branch names, or nulls for a group's or one this cannot read for sure.
+ *
+ * Dependabot names a branch `dependabot/<ecosystem>/<directory>/<dependency>-<version>`. It leaves the directory out at
+ * the root, and the `@` out of a scoped npm package: `dependabot/npm_and_yarn/grpc/grpc-js-1.14.7` is `@grpc/grpc-js`
+ * at 1.14.7 in `/`. The directories `dependabot.yml` names tell a directory from a dependency.
+ *
+ * A group's branch names the group and a hash: `dependabot/npm_and_yarn/tooling-7ddd2f2d32`, or
+ * `dependabot/<group>-<hash>` for one across ecosystems.
+ */
 export function branchPin(
   ref: string,
   ecosystems: Ecosystems,

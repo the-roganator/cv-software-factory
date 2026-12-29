@@ -1,5 +1,4 @@
-# The workers that others call. Alertmanager posts to `intake` (deploy/base/telemetry/values/prometheus.yaml); triage
-# calls `gateway` and `probes`; the line will call `github`. The network policies say who may.
+# The workers that others call. The network policies say who may (network-policies.yaml).
 apiVersion: v1
 kind: Service
 metadata:

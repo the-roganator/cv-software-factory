@@ -1,5 +1,5 @@
 /**
- * The gateway over HTTP, for the workers in the cluster.
+ * The gateway over HTTP, for the workers in the cluster (docs/COMPONENTS/LLM-GATEWAY.md#two-endpoints).
  *
  *     POST /v1/judgements   a judgement request as JSON (`JudgeRequest`), with triage's token; the answers, cost and
  *                           cassette key out
@@ -8,14 +8,7 @@
  *     GET  /v1/spend        today's and this month's spend against the caps
  *     GET  /health          for the cluster's probes
  *
- * The Messages API answers its errors in Anthropic's shape (`agents.ts`). The judgements' errors keep their meaning: a spend cap is 429 with the cap and when it resets (and `Retry-After`), a request
- * with no cassette in replay is 409, a provider that failed is 502, a request the gateway will not send is 400
- * (413 when it is too big). No error body echoes the request, which may hold a report's text.
- *
- * Judgements are triage's alone: a request without its token (`authorization: Bearer <token>`) is 401, before its body
- * is read. That is no guardrail's refusal, and is not recorded as one, as a token that is no running job's is not; it is
- * counted, and pages Martin. With no token configured, every judgement is 401: the route is never open to any caller the
- * network policy lets in.
+ * An agent's call gets its errors in Anthropic's shape (`apiError`), and a judgement gets them as `wire.ts` has them.
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';

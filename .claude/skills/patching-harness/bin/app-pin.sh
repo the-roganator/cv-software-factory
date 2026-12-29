@@ -1,19 +1,15 @@
 # shellcheck shell=bash
-# The app copy's pin of its baseline's build (copies.sh sources this).
-#
-# The pin goes in as every pin of the real app's does: the scratch App's deploy pull request, passed by the review gate
-# as an exact pin and merged by Martin's queue (deploy-pin.ts), since the worker queues the app's next deploy only when
-# every commit it carries is such a merge or a merged move of the App's, and a pin pushed straight on main is neither.
-#
-# The gate passes a deploy as an exact pin only when the image it runs was built from a commit that descends from the
-# one the image it replaces was built from. A baseline built again descends from no earlier baseline's commit, so the
-# image its overlay names as built is no ancestor's, and a pull request that replaces it is held. So the baseline's
-# own build is pinned by a commit pushed on main, as the factory's pin is; that commit is built in its turn; and the
-# pull request moves the pin from the first build to the second, which descends from it.
-#
-# The caller gives WORK, STATE and APP_COPY, and `die`, `commit`, `pin_overlays` (which reads images.env),
-# `push_baseline`, `build_on` (a dispatched build's run), `run_ok`, `digest` (a reference's), `pin_factory` and
-# `deploy_pin` (deploy-pin.ts, which prints the merge).
+# The copies' pins of the images their own builds made, for `copies.sh pin-images`, which sources this (../SKILL.md, "A
+# baseline"). The caller gives WORK, STATE and APP_COPY, and `die`, `commit`, `pin_overlays`, `push_baseline`,
+# `build_on`, `run_ok`, `digest`, `pin_factory` and `deploy_pin`.
+
+# The app's pin goes in as the scratch App's deploy pull request (deploy-pin.ts), as the worker queues the app's next
+# deploy only when every commit it carries is such a merge or a merged move of the App's: a pin pushed on main is
+# neither.
+# The gate passes a deploy as an exact pin only when the new image's commit descends from the commit of the image it
+# replaces, and a baseline built again descends from no earlier baseline. So the baseline's own build is pinned by a
+# commit pushed on main, that commit is built in its turn, and the pull request moves the pin from the first build to
+# the second.
 pin_app() { # <the baseline as built, whose image images.env names>: leaves the clone at the merge
   local built=$1 dir="$WORK/app" first run second merged
   git -C "$dir" checkout -q -f --detach "$built"

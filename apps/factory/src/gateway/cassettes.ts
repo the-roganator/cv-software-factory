@@ -1,15 +1,11 @@
 /**
- * Cassettes: a provider's response, recorded so that it can be replayed exactly. Jev does not promise the same
- * answer to the same request, so a cassette is the only exact replay (ADR 0003).
+ * Cassettes: a provider's response to a judgement, recorded so that it can be replayed exactly
+ * (docs/COMPONENTS/LLM-GATEWAY.md#modes-and-cassettes). Jev does not promise the same answer to the same request, so a
+ * cassette is the only exact replay (ADR 0003).
  *
- * A cassette is one file, `<key>.json`. Its key is the SHA-256 of the provider, the pinned model, the questions
- * and the state, in that order, written with `JSON.stringify`. The order of keys inside the questions is part of
- * the key, because the order of a Choice's options can change its answer. So callers build a request the same
- * way every time: question sets are typed code that does.
- *
- * A cassette keeps the raw body of the response, as it came over the wire. Replaying parses and checks it exactly
- * as a live response is. Committed cassettes come only from invented reports; recordings of real reports stay on
- * the cluster's volume.
+ * A cassette is one file, `<key>.json` (`cassetteKey`), and keeps the raw body of the response, as it came over the
+ * wire. Replaying parses and checks it exactly as a live response is. Committed cassettes come only from invented
+ * reports, never a visitor's.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -29,7 +25,10 @@ const cassetteFile = z.strictObject({
 
 export type Cassette = z.infer<typeof cassetteFile>;
 
-/** The key of a request: see the top of this file. */
+/**
+ * The key of a request. The order of keys inside the questions is part of it, because the order of a Choice's options
+ * can change its answer, so callers build a request the same way every time: question sets are typed code that does.
+ */
 export function cassetteKey(provider: string, sent: TypeSafeRequest): string {
   return createHash('sha256')
     .update(JSON.stringify([provider, sent.model, sent.questions, sent.state]))

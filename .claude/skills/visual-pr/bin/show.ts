@@ -1,17 +1,11 @@
-// Writes an SVG that shows how a picture changed, as fits the change:
+// Writes an SVG that shows how a picture changed, for a pull request's description (../SKILL.md), as fits the change:
 // node show.ts <before.png> <after.png> <out.svg>
 // A change in a few small places blinks, Before over After, 0.8s each, long enough to read a line, under a band that
-// says which is showing, so the change is what moves; a reader who asks for reduced motion sees After, still. A change
-// over much of the picture, such as a list reordered, is too much to follow in a blink: it is shown two-up, Before
-// beside After (above it when the pictures are wider than tall), each under its band, with what changed outlined on
-// both.
-// It prints which it chose, and whether a two-up is outlined, for the caption. The PNGs are embedded, so the SVG
-// stands alone when GitHub shows it in a description.
-//
-// What changed is found as the factory finds it (`apps/factory/src/pictures/compare.ts`): pixelmatch at its default
-// threshold, which ignores anti-aliasing, over where the pictures overlap; what only one of them has counts as changed.
-// The outlines are drawn as the console marks an element on a screenshot (`.mk` in its `pictures.css`): dashed, in
-// the design system's `attn`.
+// says which is showing; a reader who asks for reduced motion sees After, still. A change over much of the picture,
+// such as a list reordered, is too much to follow in a blink: it is shown two-up, Before beside After (above it when
+// the pictures are wider than tall), with what changed outlined on both, unless that is most of either.
+// It prints which it chose, and whether a two-up is outlined, for the caption. The PNGs are embedded, so the SVG stands
+// alone when GitHub shows it in a description.
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';

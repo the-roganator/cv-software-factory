@@ -1,20 +1,10 @@
-# Deletes the runs of the review gate's workflows that GitHub held for Copilot (scripts/copilot-held-runs.ts), every
-# half hour and by hand, so none leaves a red cross on a pull request's commit or on main.
+# Deletes the runs of the review gate's workflows that GitHub held for Copilot (scripts/copilot-held-runs.ts), so none
+# leaves a red cross on a pull request's commit or on main (docs/COMPONENTS/REPOSITORIES-AND-RULESETS.md#the-workflows).
+# GitHub holds each before any of its jobs starts, so no condition in a workflow can stop it.
 #
-# GitHub treats Copilot as an outside contributor, so a review of Copilot's that leaves comments starts a run of
-# `pull request` that is held for approval before any job starts, and fails when its pull request closes; that run
-# starts `review` on main's head as Copilot, held too. Neither has anything to judge, as only Martin's reviews count,
-# and no condition in a workflow can stop them. The script deletes a run only of those two workflows, by their files,
-# started and triggered by Copilot's account, held or failed, with no job: a fork's held run waits for Martin's approval
-# as before. It reads the runs' ids, workflow files, actors and conclusions through the API, and nothing of a run
-# reaches a shell.
-#
-# The token may write Actions, which deleting a run needs, and read this public repository's contents, for the
-# checkout; nothing else, and no secret or App. Of the steps, only GitHub's checkout and the script hold it. It checks
-# out main's copy of the script and the toolchain's pins, and nothing else. Only `schedule` and `workflow_dispatch`
-# start it, so it never runs for a pull request. The schedule runs main's copy; a dispatch elsewhere would run that
-# branch's, which only someone who may push a workflow can make, so the job refuses any ref but main's to keep the
-# two alike.
+# The token may delete any run, so of the steps only GitHub's checkout and the script hold it. A dispatch from another
+# branch would run that branch's copy, which only someone who may push a workflow can make, so the job refuses any ref
+# but main's to keep the two alike.
 #
 # Not named for the review gate: review.yml's `workflow_run` matches the workflow it follows by name.
 name: copilot held runs

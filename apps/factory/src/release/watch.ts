@@ -1,68 +1,12 @@
 /**
- * The app's releases, as events. The line reads the Rollout and its AnalysisRuns about every thirty seconds
- * (`read.ts`) and appends what they say that it has not recorded: a release starting, each step's analysis, and its
- * promotion or how else it ended. `releaseEvents` is the decision, a pure function of the Rollout, its runs, what is
- * recorded, and what the line read about the new image, as `gateEvents` is for the gates: reading the same state again
- * appends nothing, and a line started again carries on from what it recorded.
+ * The app's releases, as the events the line appends for them
+ * (docs/COMPONENTS/RELEASE-AND-VERIFY.md#the-release-watch). Each pass, `releaseNeeds` says what the line must read,
+ * and `releaseEvents` decides the events. Both are pure functions of the Rollout and its AnalysisRuns (`Observed`),
+ * what is recorded, and the time; `releaseEvents` also takes what the line read for it (`Facts`). It drafts only what
+ * is not recorded yet, so a line started again carries on from what it recorded.
  *
- * A release is named by the canary's pod-template hash and the Rollout's revision (`releaseName`). Argo Rollouts gives
- * the same pod template the same hash, and counts the revision up on every new rollout, so pinning an image released
- * before starts a release of its own. Its events go on every work item it carries, each of them getting what it has
- * not had yet; one that carries none has them on the line. Which work items a release carries is decided once, when
- * it starts: those whose fixes merged after the commit the stable version runs, up to the one the new image runs
- * (`line/release.ts`).
- *
- * - **It starts** when the canary's pods are available, so the image was admitted; or it is recorded as refused when
- *   the Rollout says it could not make them. The line records a release only once it knows the version before it.
- * - **Each step** is a step AnalysisRun that ended, in the order they were made: the n-th recorded is the n-th run.
- * - **Each look** of the background analysis, as it lands, is a `canary.measuring`: the measurements of the release's
- *   newest background run (its latest attempt's, unless an abort ended it) that ended and no look has recorded
- *   (`looksOf`), those that ended within a few seconds of each other taken as one look. Argo Rollouts keeps a run's
- *   latest measurements, so a line that missed a few minutes records the looks it missed, and one that is behind by
- *   more records those it still has.
- *   Only a release in flight has looks, so a release found live has none.
- * - **Promoted before its last step was measured** (Martin promoted it fully), it has looks on after the promotion, for as
- *   long as its steps take (`afterLooksOf`): a `canary.measuring` with no measures, since nothing is judged,
- *   and the figures of the version that has all of the traffic, beside those of the version it replaced.
- * - **It is promoted** when it is the stable version.
- * - **It rolls back** when the Rollout is aborted and an AnalysisRun of the release has failed. Only a run whose phase
- *   is Failed fails a release.
- * - **It pauses for Martin** with auto-rollback off, when a run of the release judged it bad: Argo Rollouts calls a bad
- *   figure Inconclusive then, ends the run so, and pauses the Rollout (`pauseConditions`, `InconclusiveAnalysisRun`).
- *   Once the Rollout says so, and no run of the attempt was made since that one ended, each work item it carries is
- *   held for him (`hold.started`, cause `canary`), once in the attempt; its end, whatever it is, ends the hold
- *   (`line/machine.ts`).
- *   His abort of it then is a rollback all the same (`release.rolled-back`, `by: martin`), with what the analysis judged
- *   bad as what condemned it; Stop the line's stays an abort.
- * - **It errs** when the Rollout is aborted, no run of the release has failed, and one ended in Error in the minute
- *   before Argo Rollouts acted on the abort: the analysis could not judge the canary, and aborted the Rollout itself.
- *   That says neither that the canary was worse nor that anybody stopped it, so it is an end of its own, with the run's
- *   words and the measures it could not take, and no signal.
- * - **It is aborted** when the Rollout is aborted, no run of the release has failed or erred, and it was not his abort of
- *   a canary judged bad: Martin aborted it, from the console's Canary panel, by stopping the line (`make stop-the-line`)
- *   or by hand. His abort terminates the runs, which fails none (and a terminated step run is no step). To Argo Rollouts each is the same patch of the
- *   Rollout's status, so who aborted it is the line's to say (`Facts.abortedBy`), from his control's own event
- *   (`release.controlled`), or else from whether the line was stopped then. His abort within the minute
- *   after a run ended in Error, before Argo Rollouts acted on the Error, reads as the Error's: the time is all the
- *   Rollout keeps of either.
- * - **Retried after a rollback, an Error or an abort**, a release starts again, under the same name (a retry keeps the
- *   revision), and goes on as before; only a run that fails or errs after that start ends it again.
- *
- * The stable version is the last release of its hash the line recorded that was promoted, or is still in flight
- * (`namedReleases`): the Rollout's revision is that of the version it asks for, and a Rollout sent back to its stable
- * version, with no canary, counts its revision up without releasing anything. An image released again while the line
- * was not looking is a release of its own, found live: its runs at the revision say so, or, where Argo Rollouts kept
- * none, the line's record, whose last promotion is then of another image. The revision is read only once the Rollout's
- * status has caught up with its spec. A release recorded before releases were named by revision is named by its hash
- * alone, and read as it was then: it has every run of its hash, and until it ends it is the release in flight.
- *
- * A stable version the line has no record of, with no release in flight, is recorded as found live: started and
- * promoted at once, by the factory, `watched: false`, on every merged work item no release has carried whose fix is
- * already in it. So the work items that merged before the line watched releases go on to Verify, and the line knows
- * the version the next release replaces.
- *
- * A dry run's merge never shipped, so no Rollout will carry it: in a dry run, `dryRunEvents` releases it by the dry
- * run's word, marked `dryRun`, so a soak goes round.
+ * A release's events go on each work item it carries, settled as it starts, or on the line when it carries none. Each
+ * of these targets has a record of its own, and gets what that record lacks.
  */
 
 import { cutShort, cutTo, measurementOf, type PayloadOf } from '@software-factory/events';
@@ -321,15 +265,12 @@ const LOOK_MS = 5_000;
 export const lookKey = (look: Pick<Look, 'run' | 'at'>) => `${look.run.metadata.name}@${look.at}`;
 
 /**
- * A release's background looks that no look has recorded (each of a run's measurements that ended, as Argo Rollouts
- * kept them, and `looked` has not), oldest first. A measurement that has not ended is no look yet. Each is known by its
+ * A release's background looks that no look has recorded, oldest first: the measurements of its newest background run
+ * that have ended and are not in `looked`; those that ended together (`LOOK_MS`) are one look. Each is known by its
  * measure and its end (`measurementOf`), not by a time the looks have reached: Argo Rollouts keeps the time to the
- * second, and a measurement written a pass after a look can have ended in the same second as it.
- *
- * A look is what the line finds ended together. Argo Rollouts takes the measures due together in one pass and writes
- * them in one status, so errors and latency land as one look; the journeys, a Job, end on their own, and are a look of
- * their own. A line that reads between two writes a moment apart records the second as a look of its own a pass later:
- * nothing is lost or recorded twice, and a reader takes each measure's latest.
+ * second, and a measurement written a pass after a look can have ended in the same second as it. A line that reads
+ * between two writes a moment apart records the second as a look of its own a pass later: nothing is lost or recorded
+ * twice, and a reader takes each measure's latest.
  *
  * `inFlight` says the Rollout has neither aborted the release nor promoted it. Then a background run that an abort
  * ended (`endedAttempt`) is an earlier attempt's, retried a moment before Argo Rollouts made the new one: what it wrote
@@ -610,6 +551,7 @@ function forTarget(
     retried = true;
   }
   const ran = stepsOf(o, name);
+  // The runs are in the order they were made, so how many steps are recorded says which are new.
   const steps = ran.slice(record.steps);
   // Each step and look in the order they ended, so a pass that finds several records them as they happened.
   const timed: { at: number; draft: Draft }[] = [];

@@ -1,7 +1,6 @@
 /**
  * The admin service, as a browser and a passkey use it: a software authenticator answers its ceremonies, and each test
  * is a request the service must refuse or a flow it must allow. Martin's sign-in path is held to this list:
- *
  * - every write route refuses no session, an expired one, a revoked one, the wrong origin and a missing token;
  * - enrolment refuses no code, a used one, an expired one and a sixth try;
  * - the cookie's flags, and a new id at sign-in;

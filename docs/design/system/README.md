@@ -89,10 +89,10 @@ One station per stage, in the order and names of [`TERMS.md`](../../TERMS.md): S
 
 | Attribute | Values |
 |---|---|
-| `kind` | `sense` `triage` `plan` `build` `gates` `review` `release` `verify` |
-| `status` | `idle` `working` `returning` `passing` `blocked` `failed` |
+| `kind` | `sense` `triage` `plan` `build` `gates` `review` `release` `verify` (`build` when left off) |
+| `status` | `idle` `working` `returning` `passing` `blocked` `failed` (`idle` when left off) |
 | `beacon` | `needs-you` `failed`: a person should look while the machine works on (below) |
-| `motion` | `off` draws the still pose |
+| `motion` | `off` draws the still pose, as `prefers-reduced-motion` does |
 | `belt` | `start` `end`: the station is at that end of the line, so its belt wraps round the roller there; the stations between leave it off, and their belts meet |
 | `bird` | `out` empties the Release station's cage, while the console draws its bird elsewhere (below) |
 | `label` | Overrides the accessible name |
@@ -144,7 +144,7 @@ The figure in each caption counts the items in the stage (`2 PRs`), gives a cana
 - **Returns** are drawn as a dashed `signal` arc over the stations, from the sender back to the receiver, with a one-line label in a small pill (return icon, `t-data`). There are two kinds: a stage sending work back (Review → Build, Gates → Build, Verify → Plan when a signal persists), and Verify feeding new tickets from production back to Sense.
 - **A return stays only while it is true.** It is drawn until its work item moves on: its next event that moves it to a stage, a hold, or its close. After that it is a row in the sender's panel, and no longer an arc.
 - **One return at a time.** Returns queue newest first and show for about five seconds each, fading in and out. While its arc shows, the sender's station and caption switch to `returning`. With motion off, the newest return holds still. Under Stop the line, none show. Returns are fleeting, so each one is also written as a row in the sender's stage panel.
-- **The whole station is the hit target** (a `<button>` wrapping station and caption). Hover lifts the machine 3px through `::part(machine)`; the legs and belt never move, so the line stays continuous. When the stage panel is open, the stage name gets a 2px underline.
+- **The whole station is the hit target** (a `<button>` wrapping station and caption). Hover lifts the machine 3px through `::part(machine)`; the legs and belt never move, so the line stays continuous. The legs are tucked 4px under the body, so a lift of up to 4px reads as stretching. When the stage panel is open, the stage name gets a 2px underline.
 - **Entry points sit on the stage they feed.** Admin sees a round `signal` + on Plan (request an improvement), repeated as a button in the Plan panel. Triage's panel lists what it takes work from, after its work: the six senses as rows (the probes, the crawler, metrics and logs watch the stable version; reports are what visitors send; the canary is a release's analysis, which signals when it rolls a release back), each with the signals that became events and the tickets they opened, counted from events alone (so live and replay agree), reports broken down by where triage sent them, and a line saying a sense's repeats within a version are counted by the inbox, not here. A zero is written as `0`, in `text-muted`. Sources that aren't built for the demo (Slack, Linear or Jira) are shown with a dashed border and "not in the demo".
 - **A stage panel lists the work first**, the same at every station: the header and blurb, then one list of rows with no group labels, then the station's reference material under a hairline (Triage's sources, Plan's note that tickets wait for the planner). Of the items in the stage now, the list gives what the station is working on, then what is held or failed there, then what waits for it to take it; after them, under a `line-strong` hairline, those that left it today. Each group is newest first, by work-item number. A work item is one row, with its state now; an earlier state it went through today is kept in the row, struck through ("~~sent back~~ · verified"), and read to a screen reader as "earlier". A spend cap that holds is a row with the work, ruled as held; one that cleared today sits with what left today, written as returns are, so anyone who missed it can still see it happened.
 - **Each row has a status icon** under its number (or "cap", or a release's version), left-aligned with its first character, 3px below it: 12px, drawn as the console's glyphs are (round caps and joins, 1.5px stroke), the shapes solid and the tick stroked. It is hidden from a screen reader, since the note says the state in words. They are media-player signs, so they read without a key:
@@ -164,7 +164,7 @@ The figure in each caption counts the items in the stage (`2 PRs`), gives a cana
 
 ### In the app
 
-`station.ts` is a dependency-free custom element, used from the console's JSX as it is (ADR 0007): one constructed stylesheet shared by every station, and a drawing of classes and presentation attributes. The console's policy refuses styles written into markup, but allows those set through the CSSOM: a constructed stylesheet, or an element's `style` property. Each kind in each state, in both themes, has a visual-regression snapshot (96 images), and axe checks the line.
+`station.ts` is a dependency-free custom element, used from the console's JSX as it is (ADR 0007): one constructed stylesheet shared by every station, and a drawing of classes and presentation attributes. Its colours are the design system's custom properties, which inherit into its shadow tree, so it follows the Paper or Ink theme of its container. The console's policy refuses styles written into markup, but allows those set through the CSSOM: a constructed stylesheet, or an element's `style` property. Each kind in each state, in both themes, has a visual-regression snapshot (96 images), and axe checks the line.
 
 ## The reel and the sheet
 

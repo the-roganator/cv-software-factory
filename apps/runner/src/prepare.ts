@@ -1,35 +1,12 @@
 /**
- * The prepare step, in the prepare pod: the one of a runner's two pods that may reach GitHub and the npm registry.
- * It checks out the step's commit onto the job's volume and installs its dependencies there, so the agent pod,
- * which reaches nothing but the gateway and the handback, finds everything it needs.
+ * The prepare step, in the prepare pod (docs/COMPONENTS/AGENT-RUNNERS.md#the-prepare-pod). It checks out the step's
+ * commit onto the job's volume and installs its dependencies there, so the agent pod, which reaches nothing but the
+ * gateway and the handback, finds everything it needs. `lockfile` is the lockfile step, in a prepare pod of its own.
  *
- * The volume is the agent's too, so the agent may have left anything there. This pod has the internet, so it runs
- * nothing from the volume: each step it deletes the checkout and makes a fresh one at the commit the line names (the
- * branch's head on GitHub), with git, pnpm and pnpm's store, home and settings of its own (`PREPARE`, an empty
- * folder each time). No lifecycle script or pnpmfile runs. The agent's session, in its own home on the volume, stays,
- * so a later round resumes it.
- *
- * A step that reads a change (the reviewer's) names its base as well as its commit. Both are fetched with the commits
- * between them and none before, and the base is the checkout's branch `base`: `git diff base` is the change,
- * `git log base..HEAD` its commits, every round's, and `git show base:<path>` a file as it was before it, such as the
- * rules a review holds the change to.
- *
- * A dry run's pull request has commits GitHub never had: the step names the real commit they went on, and each of
- * them as a patch and its message, and they are committed here on it, after the base is fetched, as the pull
- * request's own commits.
- *
- * A seed is committed by a fixed author, under a fixed message, at a fixed time, so the same seed on the same commit
- * makes the same base every time: its sha can reach the agent's prompt (Claude Code shows it the latest commits), and
- * the gateway's cassettes replay only what is sent again exactly. The message says nothing of what the seed is, since
- * real work never comes with such a hint. For the same reason every file of the checkout is given that time too,
- * since the agent's searches list files by when they changed.
- *
- * `runner lockfile` (`lockfile`) is the pin step (`pins.ts`) after a coder's step that changed a manifest, in a
- * prepare pod of its own: it prints only the lockfile pnpm wrote.
- *
- * pnpm is the image's own, this repository's (`apps/runner/Dockerfile`), whatever the checkout's `packageManager`
- * names: the app pins pnpm on its own, and nothing here may fetch another. The step says which it runs beside the one
- * the checkout names, and stops at a different major, which the lockfile may not be read by.
+ * The volume is the agent's too, so the agent may have left anything there, and this pod has the internet. So it runs
+ * nothing the agent could have left: it deletes the checkout and makes a fresh one, with git, pnpm, and pnpm's store,
+ * home and settings of its own (`PREPARE`, an empty folder each time), and runs no lifecycle script or pnpmfile. The
+ * agent's session, in its own home on the volume, stays, so a later round resumes it.
  */
 import { execFile } from 'node:child_process';
 import { lutimes, mkdir, readFile, rm } from 'node:fs/promises';
@@ -42,9 +19,16 @@ import { repoDir, stepFrom } from './step.ts';
 
 const exec = promisify(execFile);
 
-/** When every seed is committed. */
+/**
+ * When every seed, and every commit of a dry run, is committed: one time, so the same patch on the same commit makes
+ * the same sha on every run. The sha can reach the agent's prompt, since Claude Code shows it the latest commits, and
+ * the gateway's cassettes replay only what is sent again exactly.
+ */
 const SEED_DATE = '2026-01-01T00:00:00Z';
-/** The seed's commit message, which the agent sees among the latest commits: it says nothing of what the seed is. */
+/**
+ * The seed's commit message, which the agent sees among the latest commits: it says nothing of what the seed is, since
+ * real work never comes with such a hint.
+ */
 export const SEED_MESSAGE = 'chore: the starting point';
 
 /** Prepares the checkout, printing a JSON line as each part is done (`log.ts`) to `write`. */
@@ -150,7 +134,10 @@ export async function namedPnpm(dir: string): Promise<string | undefined> {
   return typeof pnpm?.version === 'string' ? pnpm.version : undefined;
 }
 
-/** Fails, saying so, when the pnpm a checkout names is of another major than the one that runs. */
+/**
+ * Fails, saying so, when the pnpm a checkout names is of another major than the one that runs, which may not read its
+ * lockfile. The one that runs is the image's own (`apps/runner/Dockerfile`), whatever the checkout names.
+ */
 export function samePnpmMajor(named: string | undefined, runs: string): void {
   const major = (version: string) => /\d+/.exec(version)?.[0];
   if (!named || major(named) === major(runs)) return;

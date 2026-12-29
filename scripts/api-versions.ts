@@ -1,15 +1,11 @@
 /**
  * The API versions Argo CD renders the cluster's charts with, as a record the review gate and the vulnerability scan
- * render with too (`deploy/k3d/api-versions.json`, apps/factory/src/vulnerabilities/scan.ts). platform.yml takes it on
- * its cluster made from the change, and checks it against the record the change carries:
+ * render with too (`deploy/k3d/api-versions.json`). platform.yml takes the list on its cluster made from the change,
+ * and checks it against the record the change carries, which is retaken from the run's artifact and never written by
+ * hand (docs/COMPONENTS/CI-PIPELINE.md#the-platform-check):
  *
  *   node scripts/api-versions.ts take <file>     # Argo CD's own list, from its cluster cache (`argocd --core`)
  *   node scripts/api-versions.ts check <file>    # the taken list against the record, naming each difference
- *
- * Argo CD passes `helm template` one `--api-versions` for each `group/version` and each `group/version/Kind` of its
- * cluster cache (APIResourcesToStrings), which is also the cluster's `info.apiVersions`: that list is read, never one
- * from `kubectl`, whose discovery has APIs Argo CD's cache leaves out. A record is retaken from the run's artifact,
- * never written by hand.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -24,7 +20,11 @@ export interface Record {
   apiVersions: string[];
 }
 
-/** The record of a cluster's `info`, as `argocd cluster get -o json` gives it, or why it says none yet. */
+/**
+ * The record of a cluster's `info`, as `argocd cluster get -o json` gives it, or why it says none yet. Its
+ * `apiVersions` are those Argo CD passes `helm template`, each `group/version` and `group/version/Kind` of its cluster
+ * cache: never a list from `kubectl`, whose discovery has APIs that cache leaves out.
+ */
 export function recordOf(cluster: unknown): Record | string {
   const info = (cluster as { info?: { apiVersions?: unknown; connectionState?: { status?: unknown } } })?.info;
   if (info?.connectionState?.status !== 'Successful') return 'Argo CD is not connected to its cluster yet';

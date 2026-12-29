@@ -1,31 +1,9 @@
 /**
- * Visual regression, in the pinned Playwright image (`make e2e`; UPDATE=1 rewrites the snapshots) with motion off
- * and t fixed: every station in every state in both themes, Triage's, Plan's, Review's and Verify's tools paused
- * at a moment of their motion, and the line, one card per picture, the sheet and a wipe opened from it at full size at
- * all three widths. Milestone 4's states come from its test data: a card for each new picture and outcome, the line
- * with tickets waiting and with a spend cap, Triage's panel, a ticket's and a quarantined report's sheets, and an
- * empty store for real events. Milestone 5's come from the samples: a card for each wait and hold, Review's panel,
- * Plan's with a ticket in hand, and a fix's spec, rounds, review, gates and models, the sheet in Ink too. Milestone 6's
- * come from the samples too: the Canary panel in each state, a reopened card and one waiting for Martin's deploy, a
- * sheet's releases, the scrubber for work that goes round three times, and the timeline's versions, a release with no
- * work item's among them. Milestone 7's from a stand-in for the admin service: the sign-in and enrolment doors, a code
- * refused, Martin's account menu, a visitor's report quoted on his sheet, Preview as visitor, the settings for Martin
- * with a change unsaved and for a visitor, and the bottom row: Needs you (Waiting on Martin for a visitor, his words
- * being written for him, the passkey asked for on a guardrail's Approve, and nothing waiting) beside Controls, Flags and
- * Spend; and the audit log, whole and narrowed to a visitor's report; and the privacy page. Part B's flags from the
- * samples, with the admin service's check of the app stood in for: the Flags panel, each confirmation, a flag's card,
- * and the sheet, its card and slider for Martin; a held work item's sheet, its card at its head; and the "+" on Plan,
- * for Martin and a visitor, an improvement's spec in Needs you and its sheet's request.
- * Part C's canary paused for Martin, with auto-rollback off: the Canary panel, its card in Needs you, and the switch.
- * Task 22's Guardrails, in its sheet: the checklist with a guardrail that did not hold opened, for a visitor and for
- * Martin, task 23's refusals in a row, the attack in flight in its row, and Launch's dialog for each, at all three
- * widths and in Ink; and an attack's card for each way one stands (refused twice, a refusal cut at five lines, not
- * refused, running), and a sheet's refusals whole. Task 32's Patching from the samples' day, in its sheet, in Paper and
- * Ink at all three widths, for Martin and for a visitor, a row opened, and each repository's open findings under the rows; its summary in the
- * left column under Needs you, where the two columns are narrowest; and its cards in Needs you, a held pin's for Martin and a
- * running pod's for a visitor, the same. The summaries themselves are in the bottom row's. Part D's move of the app's
- * lockfile, its card and sheet before its issue opened and after, in Paper and Ink. And a stage panel's row for a work
- * item closed in its stage, in Paper and Ink.
+ * Visual regression, in the pinned Playwright image (`make e2e`; UPDATE=1 rewrites the snapshots), with t fixed and
+ * motion off, but for some stations' tools, also paused at a moment of their motion (`MOMENTS`).
+ *
+ * The states come from the samples, the console's test data (`test/fixture` and `test/attacks`) and an empty store, and
+ * what the admin service would answer from a stand-in.
  */
 import type { Page } from '@playwright/test';
 import { STAGES as KINDS, type RawEvent } from '@software-factory/events';
@@ -1533,9 +1511,9 @@ async function settled(page: Page) {
 }
 
 /**
- * Task 22: Guardrails' sheet, opened at a row (`?open=`), for a visitor or for Martin: from the samples, where no
- * attack can be launched, or from the attacks' test data with every attack available, as the flag will make them. The
- * sheet holds the row in view; the snapshot is the screen.
+ * Guardrails' sheet, opened at a row (`?open=`), for a visitor or for Martin: from the samples, which hold no attack,
+ * or from the attacks' test data with every attack available (`attacksAvailable`). The sheet holds the row in view; the
+ * snapshot is the screen.
  */
 async function guardrailsAt(
   page: Page,

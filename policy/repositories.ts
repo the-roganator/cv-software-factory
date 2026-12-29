@@ -1,14 +1,7 @@
 /**
- * The two repositories the factory looks after: its own, and the app's. Everything that decides by a repository's name
- * (which one the line works in, which the review gate routes as the app, whose `build.yml` signs which image) takes
- * these two, so the same code runs against scratch copies of both.
- *
- * Each is a setting, `FACTORY_REPOSITORY` and `APP_REPOSITORY`: in the environment of the factory's processes, and as
- * repository variables of the same names for the workflows, which only Martin sets. Unset or empty, each is the real
- * repository, as it is everywhere but in a try against copies. Both are under `the-roganator`, where the factory's
- * Apps are installed, in lower case, as GHCR names their images, and with no dot, which `make scan-state-key` cannot
- * read a Secret's key by. A setting is the name exactly: one with a space is refused, as a workflow's condition reads
- * the variable as it is. One that is not a name, or two that are the same, stops whatever reads them.
+ * The two repositories the factory looks after, its own and the app's, each a setting, so the same code runs against
+ * scratch copies of both: `FACTORY_REPOSITORY` and `APP_REPOSITORY`, in the environment of the factory's processes, and
+ * as repository variables of the same names for the workflows, which only Martin sets.
  *
  * It imports nothing: the daily scan reads it in a sparse checkout, and the console's browser code imports it by name.
  */
@@ -29,7 +22,11 @@ export interface Repositories {
   app: string;
 }
 
-/** A name a setting may give: a repository under OWNER, in lower case, with no dot. */
+/**
+ * A name a setting may give: a repository under `OWNER`, in lower case, as GHCR names its images, and with no dot,
+ * which `make scan-state-key` cannot read a Secret's key by. It is the name exactly: one with a space is refused, as a
+ * workflow's condition reads the variable as it is.
+ */
 const NAME = new RegExp(`^${OWNER}/[a-z0-9][a-z0-9_-]*$`);
 
 /** The two from an environment, `FACTORY_REPOSITORY` and `APP_REPOSITORY`, each the real one when unset or empty. */

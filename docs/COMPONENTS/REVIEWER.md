@@ -9,10 +9,11 @@ An agent: reviews the fix, or the improvement, once the gates pass. Part of the 
 ## What it holds the change to
 
 - **The rules as they are at the base,** so a change cannot loosen them.
-- **The diff,** against the coder's claims.
+- **The diff,** against the coder's claims: a criterion nothing in the change meets blocks, whatever its commit messages say.
 - **The spec, against the ticket,** with Martin's answers as part of the ticket (his own words; what the line reads into an approval is told as the line's), as well as the diff against the spec. Each criterion comes with the words the planner quoted for it, which the line found where it said; the reviewer judges whether they ask for it. The diff is held to the spec alone, since the coder reads the spec and never his answers: what his answer asks for that no criterion carries (a test's name to keep, which no page shows) is the spec's fault, never the change's, however the change went against his words, and goes to him as a criterion beyond the ticket does; never a round on the coder for words the spec never carried.
 - **On a ticket a visitor's report opened,** that what was reported is what the ticket points at, the passage or element triage chose ([what a report's ticket points at](TRIAGE.md#what-a-reports-ticket-points-at)), or what Martin's own words describe, shared: a criterion about anything else is beyond the ticket, however well its title, its class or its page fit it, since another defect of that kind on the page is not what was reported. The planner's quotes there come from those words alone ([a spec](PLANNER.md#a-spec)); the reviewer judges whether a criterion is about them.
 - **The tests the spec contradicts,** which the change may delete, rename or rewrite and no other, each by its file and full name, quoted as data. Each is held to the ticket as a criterion is: a test no criterion the ticket asks for needs changed is a contradiction the ticket does not ask for, blocking and citing the criterion said to contradict it and the ticket; a named test changed further than its criteria need blocks too, and goes back to the coder.
+- **Only what was asked.** It asks for nothing outside the ticket or the request, nor outside the spec's scope, as the coder [leaves alone](CODER.md#its-prompt) what else it notices. It does not run the gates again, which have passed by the time it starts.
 
 | It finds | Finding | Goes to |
 |---|---|---|

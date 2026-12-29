@@ -1,27 +1,13 @@
 /**
  * The traffic generator: a steady walk through the app's public pages and its search, so that a canary has enough
- * requests to be judged, and the objectives have traffic too. It goes in through the front door, the ingress, so the
- * canary's traffic split applies to it as to any visitor.
+ * requests to be judged, and the objectives have traffic too (docs/COMPONENTS/TRAFFIC-GENERATOR.md). It goes in through
+ * the ingress, so the canary's traffic split applies to it as to any visitor.
  *
  * It only ever GETs: it never sends a report or the contact form, so nothing it does becomes a signal but what the
  * app's own telemetry says about the requests.
  *
- * The walk is the same every round, in the same order, and its length shares no factor with 100. The ingress shares
- * requests between the stable version and the canary by weighted round robin, in a percentage of each hundred: a round
- * whose length shared a factor with that split's period would deal some pages only to one version, and the comparison
- * would be between two different mixes of pages. As it is, every page reaches both versions in proportion, and a
- * route that fails on purpose fails as often in each.
- *
- * Given its key, it sends each request with one of its ids, signed (share.ts), for a flag's share stage: the ids turn
- * one a request, and there are 101 of them, a prime, so a round's length is also made to share no factor with that.
- * Then every page meets every id equally, once in each stretch of the round's length times 101 requests, and so each
- * side of a share gets the same mix of pages. And since 101 shares no factor with 100 either, the ids turn
- * independently of the canary's split: each id reaches both versions in proportion, and a flag left at the share stage
- * gives a canary's two sides the same mix of on and off.
- *
- * It measures each request itself, its status and how long it took, by id, so that Verify can compare a share's two
- * sides on figures the code being judged did not write. Which side an id is on is Verify's to work out, with flagd's
- * own rule; the generator never asks flagd.
+ * Given its key, it sends each request with one of its ids, signed (share.ts). It measures each request itself, by id,
+ * so that Verify can compare a share's two sides on figures the code being judged did not write.
  */
 import { request } from 'node:http';
 import type { Logger } from '../log.ts';
@@ -78,7 +64,10 @@ const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 
 /**
  * The walk as one round, made a length that shares no factor with 100, nor with the number of ids, by visiting the
- * front door again.
+ * front door again. The ingress shares requests between the stable version and the canary by weighted round robin, in a
+ * percentage of each hundred: a length that shared a factor with that could deal some pages more to one version, and
+ * the comparison would be between two different mixes of pages. One that shared a factor with the number of ids would
+ * give a page only some of the ids, and a share's two sides different mixes.
  */
 export function round(pages: readonly string[]): string[] {
   const walk = pages.length ? [...pages] : ['/'];

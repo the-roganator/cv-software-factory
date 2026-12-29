@@ -45,12 +45,11 @@ config:
     # Only the collector says which pod a record came from. k8s_attributes leaves alone an attribute a record already
     # carries, so without these the app's own code could name another pod, or claim the stable version's hash for the
     # canary's telemetry and pass its analysis; and a worker could claim to be the line, whose counts page Martin
-    # (k8s_attributes/factory). Both run first in every pipeline that runs k8s_attributes: the first
-    # on what a record says of its source, the second on a data point's, span's or log's own attributes, which
-    # Prometheus puts before the source's when both give a series the same label. Prometheus turns every character but
-    # an ASCII letter or digit into an underscore and keeps case, so the pattern takes any run of those between `k8s`
-    # and `pod`, and no case-folding, which in Go would let a non-ASCII `ſ` or `K` through. Nothing else in the cluster
-    # sets these, or a namespace's.
+    # (k8s_attributes/factory). Both run before k8s_attributes in every pipeline that runs it: the first on what a
+    # record says of its source, the second on a data point's, span's or log's own attributes, which Prometheus puts
+    # before the source's when both give a series the same label. Prometheus turns every character but an ASCII letter
+    # or digit into an underscore and keeps case, so the pattern takes any run of those between `k8s` and `pod`, and no
+    # case-folding, which in Go would let a non-ASCII `ſ` or `K` through.
     resource/drop-pod-claims:
       attributes:
         - pattern: ^k8s[^a-zA-Z0-9]+(pod|namespace)[^a-zA-Z0-9]
@@ -72,9 +71,9 @@ config:
     # Each record from the app gains its pod's name and its rollouts-pod-template-hash label, which Argo Rollouts gives
     # the stable version's pods and the canary's each their own: the canary's analysis tells the two apart by it. The
     # pod is found by the address its record came from, so this runs before batching, which forgets it. Only the app's
-    # namespace is watched, and only it may be read (collector-reads-website.yaml); telemetry from anywhere else passes
-    # through unchanged. So these stamps also say which records are the app's: any worker may name itself `website`,
-    # and the senses read only stamped records as the app's (apps/factory/src/provenance.ts).
+    # namespace is watched here (collector-reads-website.yaml); telemetry from anywhere else passes through unchanged.
+    # So these stamps also say which records are the app's: any worker may name itself `website`, and the senses read
+    # only stamped records as the app's (apps/factory/src/provenance.ts).
     k8s_attributes:
       filter:
         namespace: website
@@ -90,9 +89,9 @@ config:
     # Each metric from a factory worker's pod gains its namespace and its `app.kubernetes.io/name` label, found the same
     # way, so the alerts to Martin read the line's counts of his security events and holds as the line's alone, and the
     # admin service's figures of the flags the app holds as its own (apps/factory/src/provenance.ts): any worker may
-    # name itself `line`. Only `factory` is watched, and only it may be
-    # read (collector-reads-factory.yaml). Metrics only: the logs and traces have no reader that needs it, and Loki would
-    # make a stream label of the namespace. Not the pod's name, which marks the app's logs as the app's.
+    # name itself `line`. Only `factory` is watched here (collector-reads-factory.yaml). Metrics only: the logs and
+    # traces have no reader that needs it, and Loki would make a stream label of the namespace. Not the pod's name,
+    # which marks the app's logs as the app's.
     k8s_attributes/factory:
       filter:
         namespace: factory

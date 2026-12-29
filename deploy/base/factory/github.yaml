@@ -1,8 +1,9 @@
 # The GitHub worker: the factory's identity in GitHub, and the only pod that holds the App's key. It commits, opens pull
 # requests, reviews, reports check runs and opens issues as the App, for the other workers, and polls GitHub and GHCR.
-# Without the key (`make up` creates the Secret from the Keychain) it reads and writes nothing. It signs each refusal it
-# answers (its guard's, and GitHub's 403s) with the Secret refusal-signing-key, which `make refusal-key` makes once and no
-# other pod reads, so the line can record it and not make one up (apps/factory/src/github/refusals.ts).
+# Without the key (`make up` creates the Secret from the Keychain) it writes nothing, and serves the line's reads of
+# public repositories alone (docs/COMPONENTS/GITHUB-WORKER.md#without-a-key). It signs each refusal it answers (its
+# guard's, and GitHub's 403s) with the Secret refusal-signing-key, which `make refusal-key` makes once and no other pod
+# reads, so the line can record it and not make one up (apps/factory/src/github/refusals.ts).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -11,7 +12,8 @@ metadata:
     app.kubernetes.io/name: github
     app.kubernetes.io/part-of: software-factory
     # Not `worker`: that would give the pod with the App's key and the internet the workers' path to Postgres. Its own
-    # policy gives it the collector, and Postgres for the autonomy level alone (network-policies.yaml).
+    # policy gives it the collector, and Postgres for the autonomy level and the line's stop alone
+    # (network-policies.yaml).
     app.kubernetes.io/component: github
   annotations:
     # With the other workers, after the artifacts volume it records dry runs to.

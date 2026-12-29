@@ -1,14 +1,8 @@
 /**
- * Frees the Mac's Docker disk of what the tests, scans and builds leave behind, which the local clusters share: their
- * nodes see the same disk, and evict pods when it runs low. It removes
- *
- * - each image no container uses, running or stopped, that this checkout names by neither its tag nor its digest: an
- *   image of a pin that has moved, or one built or pulled once. The images the repository pins now stay, so a run after
- *   pulls nothing;
- * - build cache unused for a week, and then the oldest until 10 GB of it is no image's;
- * - each anonymous volume no container holds: a throwaway Postgres's data, from a run killed before it could remove it.
- *
- * Named volumes stay, the clusters' state and the scan's cache among them, and so does every container.
+ * Frees the Mac's Docker disk, which the local clusters share, of what the tests, scans and builds leave behind
+ * (docs/LOCAL-CLUSTER.md#its-disk): images (`unwanted`), build cache, and each anonymous volume no container holds,
+ * such as a throwaway Postgres's data from a run killed before it could remove it. Named volumes stay, the clusters'
+ * state and the scan's cache among them, and so does every container.
  *
  *     node scripts/tidy.ts [--dry-run]
  */
@@ -27,7 +21,10 @@ const CACHE = '10GB';
 /** `docker.io/library/postgres:18` and `postgres:18` are one name; the repository may write either. */
 const short = (reference: string) => reference.replace(/^docker\.io\/(library\/)?/, '');
 
-/** The images to remove: each no container uses whose tags and digests the checkout names none of. */
+/**
+ * The images to remove: each no container uses, running or stopped, whose tags and digests the checkout names none of.
+ * The images the repository pins now stay, so a run after pulls none of them again.
+ */
 export function unwanted(images: Image[], inUse: ReadonlySet<string>, named: (text: string) => boolean): Image[] {
   return images.filter(
     (image) =>

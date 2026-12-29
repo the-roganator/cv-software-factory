@@ -1,34 +1,12 @@
 /**
- * Martin's stages of the feature flags, from the console's Flags panel: `POST /admin/flags/:flag/stage`, with the stage
- * the slider showed the flag at, the stage he chose, and his reason, which turning it off requires. The admin service
- * writes `flags`, the one FeatureFlag flagd watches, as its own service account, whose Role may get and update that
- * one object (deploy/base/flagd/admin-stages-flags.yaml), and whose every change an admission policy holds to the
- * stages' shapes (deploy/base/admission/flagd/flag-stages.yaml), rendered by `policy/flags.ts`.
+ * Martin's stages of the feature flags, from the console's Flags panel, written to `flags`, the one FeatureFlag flagd
+ * watches (docs/COMPONENTS/ADMIN-SERVICE.md#the-flags-stages). `policy/flag-moves.ts` says what a move is and whether
+ * it can be taken now, from where `flags`, the store and the app's Rollout say the flag stands, never the request.
  *
- * - **Judged from what is so.** The flag's stage is read from `flags`, never the request's word; a move from a stage
- *   other than the one the slider showed is refused, as a release control naming another release is; but for Off,
- *   which only ever tightens, so a kill switch is never blocked by a record that lags `flags` (a move made and never
- *   recorded): Off is taken from whatever stage `flags` holds, and that stage, not the slider's, is recorded as its
- *   `from`. What the move
- *   is (`flag.to-checks`, `flag.widen`, `flag.back-on`, `flag.narrow` or `flag.off`), and whether it can be taken now,
- *   is `policy/flag-moves.ts`'s, which the console draws each stop from too: the passkey again when that action needs
- *   it, a canary in flight read from the app's Rollout (`rollout.ts`), another flag at Share read from `flags`, and
- *   Martin's last move of the flag and Verify's comparison and check since, from the store. A move to where the flag is already
- *   records nothing.
- * - **The write.** `flags` is read, the one flag changed and every other flag kept at its stage, read back through
- *   `readFlags` and rendered again, so a flag in no stage's shape is never written back (it is dropped, which turns it
- *   off, and both the answer and the move's `flag.staged` name it), with a new `flag-set-revision`, and replaced whole, conditional on the
- *   `resourceVersion` it read. When `flags` changed in between, it is read again and the move judged again, up to
- *   three times, so two moves at once never lose one.
- * - **Recorded once made,** as a control of the canary is: `flag.staged` is checked before the write, and appended
- *   after it, in a transaction of its own, so a write Kubernetes refuses leaves no event (502), and no connection to
- *   the store waits on Kubernetes. A write whose answer never came is read back, and counts as made if `flags` holds
- *   the revision it wrote with the flag at its stage; as not made (502) if it does not; and, if it cannot be read back
- *   either, the answer says whether it was made can't be told (504), and nothing is recorded. An append that fails is tried once more, and if that fails too, the move stands in `flags`,
- *   is logged, and the answer says it was not recorded (500). Martin's last move then lags `flags`, and what depends
- *   on it (turning back on, Everyone) is refused until a move is recorded again.
- * - **Checked once written:** the app is asked soon whether it holds the new flag set (`flags-held.ts`), and a
- *   narrowing or Off it has not taken within a minute pages Martin.
+ * A move's event is checked before the write and appended after it, so a write Kubernetes refuses leaves no event. When
+ * the append fails twice, the stage stands in `flags` and no event names it. Martin's last move then lags `flags`, and
+ * what depends on it is refused until a move is recorded again: turning back on, Everyone, and a widening past Checks
+ * or Preview.
  */
 import type { NewEvent } from '@software-factory/events';
 import { PAYLOADS } from '@software-factory/events/schemas';
@@ -161,6 +139,8 @@ export class FlagStages {
     if (!read) throw new Refused('flags', 503, 'There is no `flags` for the admin service to write.');
     const held = readFlags(read.spec);
     const stage: Stage | null = held.outside.includes(flag) ? null : (held.stages[flag] ?? { stage: 'off' });
+    // Off only ever tightens, so it is taken from whatever stage `flags` holds, whatever the slider showed: a record
+    // that lags `flags` never blocks the kill switch.
     if (asked.to.stage !== 'off' && !sameStage(stage, asked.from as Stage | null)) {
       throw new Refused(
         'flag',

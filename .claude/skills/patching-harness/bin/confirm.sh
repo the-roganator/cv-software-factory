@@ -1,17 +1,14 @@
 #!/usr/bin/env bash
-# The confirming pass: every test the harness runs, on one code baseline, in batches of a few, at Guarded.
+# The confirming pass: every test the harness runs, on one baseline, in batches of a few, at Guarded but where W6 sets
+# another level (../SKILL.md, "Running tests"). It prints one section a step, and `harness.ts summary` at the end.
 #   ./confirm.sh <a directory for its baseline logs>
 #   STEPS="A W" ./confirm.sh <dir> runs some of its steps (A B apps W; all by default).
 #   KEEP_BASELINE=1 runs them on the baseline as built; without it the baseline is built first, and what its scans
 #   list is held to what the tests stand on (LISTING=no leaves that check out).
 #   APP_TESTS="12 20" names the app tests the apps step runs, in that order (all three by default).
-#   LIMIT=90 gives every run that limit in place of its own, 75 minutes for a factory batch and 60 for an app's test.
-#   A limit is a cap, not a wait: a run ends once every test is decided.
-# It prints one section a step, and `harness.ts summary` at the end. One baseline (every staged set-up)
-# serves them all: a batch differs only in the moves the pin watch takes, which the harness's reset of the factory copy
-# gives the scratch worker. A batch's PIN_WATCH_ONLY is written to the state folder's batch.env (copies.sh), never to a
-# tracked file. The app's tests run with the factory copy at rest: at its baseline, the pin watch taking no
-# move (at_rest).
+#   W_APPS="W2 W6" names the tests the W step runs (W5, W2 and W6 by default).
+#   LIMIT=90 gives every run that limit, in minutes, in place of its own. It is a cap, not a wait: a run's watch ends
+#   once every test is decided.
 H="$(cd "$(dirname "$0")" && pwd)"
 STATE="${PATCHING_HARNESS_STATE:-$(dirname "$(git -C "$H" rev-parse --path-format=absolute --git-common-dir)")/scratch/patching-harness}"
 R=the-roganator/cv-software-factory-scratch

@@ -1,20 +1,12 @@
 /**
- * The GitHub worker, in the simulation's own process: the real worker of `apps/factory/src/github/service.ts`, built by
- * its `buildGitHubWorker` from a `GitHubConfig` the simulation writes, with the fakes handed to its constructors (the
- * in-process router as its `fetch`, the simulation's signatures, a connection to the run's store) and none read from
- * a setting.
+ * The GitHub worker, in the simulation's own process: the real one (`apps/factory/src/github/service.ts`), built by its
+ * `buildGitHubWorker` from a `GitHubConfig` the simulation writes, with the fakes handed to its constructors and none
+ * read from a setting.
  *
  * Its watches run when the loop says, never by the poller's own timer: one entry in the loop every `pollMs` runs the
- * poller's `tick()`, every watch once in order, which is what the poller's own loop does between its sleeps (a tick
- * takes real time and no virtual time, so the two keep the same beat). The pin watch's hourly pass (`pins.ts`'s
- * `PASS_MS`) is its own, read from `Date.now()`, which the simulation's clock answers (`clock.ts`'s `fakeDate`).
- *
- * A restart is a new worker, as a pod's is: everything it remembered (the pin watch's last pass, the conditional
- * answers, the heads it wrote) goes, and its first tick is at once. The harness restarts the cluster's worker so its
- * passes come now; a scenario calls `restart()` for the same.
- *
- * release-please (`releases.ts`) asks GitHub with a client of its own, which no `fetch` handed in reaches: the release
- * watches are taken off the poller before its first tick, so nothing the worker does can leave the process by them.
+ * poller's `tick()`, every watch once in order, which is what the poller's own loop does between its sleeps. The pin
+ * watch's hourly pass (`pins.ts`'s `PASS_MS`) is its own, read from `Date.now()`, which the simulation's clock answers
+ * (`clock.ts`'s `fakeDate`).
  */
 import { generateKeyPairSync, type KeyObject } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -36,7 +28,10 @@ export const POLL_MS = 60_000;
 export const API = 'https://api.github.com';
 export const GHCR = 'https://ghcr.io';
 
-/** The watches whose client is not the worker's, and which the simulation therefore never runs. */
+/**
+ * The release watches, which are taken off the poller before its first tick: release-please (`releases.ts`) asks GitHub
+ * with a client of its own, which no `fetch` handed in reaches.
+ */
 const OUTSIDE = /^releases in /;
 
 export interface SimWorkerOptions {
@@ -170,7 +165,10 @@ export class SimWorker {
     return this.built.poller.tick();
   }
 
-  /** As a pod restarts: the worker made anew, remembering nothing, its first tick at once. */
+  /**
+   * As a pod restarts: the worker made anew, remembering nothing, its first tick at once. The harness restarts the
+   * cluster's worker so its passes come now.
+   */
   async restart(): Promise<void> {
     await this.#halt();
     await this.start();

@@ -1,16 +1,9 @@
-# The line (apps/factory/src/line): carries work items from triage's tickets through the agents, the gates and review
-# to Martin's merge. LINE_MODE is `live` here: it acts in GitHub through the GitHub worker; `off`, its default, takes no
-# tickets, and only the step API and the smoke run work. On a new store it takes nothing until Martin first starts the
-# line. What it takes is Martin's to set in the console's Controls, or with `make take-the-line` (every ticket, the next
-# few, or just one), which it reads each pass; with none set, it takes every ticket.
-# It starts each step's Jobs in `runners` (apps/factory/src/runners), with its own service account, which may do that
-# (deploy/base/runners/line-access.yaml) and read the app's Rollout and its AnalysisRuns, and list its pods, in
-# `website` (deploy/base/analysis/line-reads-release.yaml), and list the Events admission's denials are in
-# (deploy/base/line-reads-admission), and nothing else, and takes the agent pods' handbacks on
-# :8081. Its step API on :8080 is reached only through a person's port-forward. Before it deletes a step's Jobs, it
-# keeps each pod's log in the artifact store, which it mounts with the other workers that write there. The step API
-# serves a work item's logs, read from the line's own process (a second Node process in this pod would pass its memory
-# limit and restart the line):
+# The line (docs/COMPONENTS/ORCHESTRATOR.md): carries work items from triage's tickets through the agents, the gates and
+# review to Martin's merge. LINE_MODE is `live` here: it acts in GitHub through the GitHub worker. On a new store it
+# takes nothing until Martin first starts the line.
+#
+# Its step API, on :8080, is reached only through a person's port-forward. A work item's logs are read there, from the
+# line's own process, since a second Node process in this pod would pass its memory limit and restart the line:
 #
 #   kubectl -n factory port-forward svc/line 8092:8080 & curl localhost:8092/v1/work-items/<id>/logs
 apiVersion: v1
@@ -42,8 +35,9 @@ spec:
       labels: *labels
     spec:
       serviceAccountName: line
-      # The one worker that talks to the Kubernetes API, to start runners, read the app's release, read the flags, and
-      # read admission's denials.
+      # It uses the Kubernetes API: to start runners (deploy/base/runners/line-access.yaml), read the app's release
+      # (deploy/base/analysis/line-reads-release.yaml) and the flags (deploy/base/flagd/line-reads-flags.yaml), and list
+      # the Events admission's denials are in (deploy/base/line-reads-admission).
       automountServiceAccountToken: true
       securityContext:
         runAsNonRoot: true

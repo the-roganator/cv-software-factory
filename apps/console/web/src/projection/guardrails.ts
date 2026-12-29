@@ -1,23 +1,11 @@
 /**
- * The Guardrails checklist at t: spec 6's eleven, each with what holds it, its last proof and whether it held, and the
- * attack made against it, if one is, with its last run (`policy/guardrails.ts` is the catalogue).
+ * The Guardrails checklist at t: spec 6's eleven, each with what holds it, its last proof, what it refused lately and
+ * the attack made against it, if one is (docs/COMPONENTS/CONSOLE.md#what-it-draws, "Guardrails").
+ * `policy/guardrails.ts` is the catalogue.
  *
- * How a guardrail reads (deviation 6): each of its proofs' latest result counts, its attack's among them. It reads
- * **did not hold** while any proof's latest result failed, showing that one; otherwise **held**, showing the newest.
- * A failure stands until that same proof holds again: a later pass of another cannot hide it. A guardrail nothing has
- * proved yet reads as **not proved**, which is neither.
- *
- * - **A proof** is a `guardrail.proved` appended by the proofs' role, `make guardrails`'s, under each guardrail it
- *   names: one from any other role proves nothing.
- * - **An attack's result** is how its latest run ended, as `attacks.ts` reads it: refused holds; not refused, or a
- *   refused the stream does not bear out, fails. One running, or unfinished, proves nothing either way, and leaves the
- *   attack's result before it standing.
- * - **An attack not available yet** (`available` in `policy/attacks.ts`) proves nothing, and its row shows no run of
- *   it: its guardrail reads by its other proofs alone. One of its launches still in flight, recorded before it was held
- *   back, still makes every Launch wait, as the admin service does.
- *
- * Each row also says what it refused in the seven days to t (`refusals.ts`), and the row that the last rollback proves
- * (9's) says what that rollback was, and whether auto-rollback is off.
+ * Each of a guardrail's proofs counts by its latest result, its attack's among them. It reads as not held while any of
+ * them failed, until that same proof holds again: a later pass of another cannot hide it. Otherwise it reads as held,
+ * by the newest, or as unproved when nothing has proved it yet.
  *
  * Plain TypeScript, so Node tests it directly.
  */
@@ -132,7 +120,10 @@ function proofResult(event: PublicEvent<'guardrail.proved'>): ProofResult {
   };
 }
 
-/** Whether an attack's result proves anything: refused holds, and not refused or not confirmed fails. */
+/**
+ * Whether an attack's result proves anything: refused holds, and not refused or not confirmed fails. One running or
+ * unfinished proves nothing either way, and leaves the result before it standing.
+ */
 const proves = (verdict: Verdict) => verdict === 'refused' || verdict === 'not-refused' || verdict === 'unconfirmed';
 
 /** The checklist at t. */
@@ -162,6 +153,7 @@ export function guardrailsView(
     };
     runs.set(attack.attack, [...(runs.get(attack.attack) ?? []), run]);
   }
+  // Every attack's, one not available among them: a launch made before it was held back may still be in flight.
   let running: GuardrailsView['running'];
   for (const [attack, list] of runs) {
     for (const run of list) if (run.blocks && (!running || run.at > running.at)) running = { ...run, attack };

@@ -1,16 +1,7 @@
 /**
- * The "+" on Plan: Martin asks for an improvement in his own words, one field, and the line takes it from there. Its
- * code arrives when the dialog first opens.
- *
- * For Martin it is a form: his words (600 characters, counted), the title they will give the work item until the
- * planner names it (`requestTitle`, the admin service's own rule), what happens to it, and **Request**, with the key
- * while his passkey is not fresh. Requesting is one write, `POST /admin/improvements` with his words and an id made
- * for them, so the same words sent again (a press after a lost answer) open nothing more, and the service's word that
- * they were made already closes the dialog as a success would; when the service asks for the passkey, the browser's
- * own sheet opens from the same button, as a flag's widening does, and the request is sent again.
- *
- * For everyone else it is the same dialog, read-only, titled How Martin asks: his latest request, disabled, with when
- * he asked, and only Close.
+ * The "+" on Plan: Martin asks for an improvement in his own words, one field, and the line takes it from there. For
+ * everyone else it is the same dialog, read-only, showing his latest request (docs/COMPONENTS/CONSOLE.md#what-it-draws,
+ * "The +"). Its code arrives when the dialog first opens.
  */
 import { REQUEST_WORDS, requestTitle } from '@software-factory/events';
 import { useId, useState } from 'react';

@@ -1,16 +1,11 @@
 /**
  * The settings (`?view=settings`): each agent's model and effort and the spend caps, within the bounds policy sets for
- * the profile, the line's controls, and for Martin his passkeys and this session. "Settings" from his account menu,
- * "Models and spend" for a visitor, who sees the models, the caps and the line's controls read only, and who changes
- * them.
+ * the profile, the line's controls, and for Martin his passkeys and this session. A visitor sees the models, the caps
+ * and the line's controls read only (docs/COMPONENTS/CONSOLE.md#what-it-draws, "The settings").
  *
- * The line's controls are Controls' own (`LineControls`), not a copy: each change acts at once, with no draft, and
- * shows here and in Controls as its event arrives.
- *
- * What is in force comes from the events, through policy's own check (`projection/settings.ts`). A change is a draft
- * until saved: each changed field takes a `signal` rule, and the bar under the caps says what changes, in words, and
- * whether saving asks for the passkey. The admin service checks the save against policy again, and the gateway and
- * the line again as they read it; the page's check only keeps Martin from asking for what would be refused.
+ * What is in force comes from the events, through policy's own check (`projection/settings.ts`). A change of a model,
+ * an effort or a cap is a draft until saved. The admin service checks the save against policy again, and the gateway
+ * and the line again as they read it; the page's check only keeps Martin from asking for what would be refused.
  */
 import { EFFORTS, type Effort, MODEL_AGENTS, MODELS, type ModelAgent } from '@software-factory/policy/models';
 import { CAP_NAMES, CAPS, type CapField, changesBetween, inForce } from '@software-factory/policy/settings';

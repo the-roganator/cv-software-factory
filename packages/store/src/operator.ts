@@ -1,15 +1,8 @@
 /**
  * Readies one of Martin's own roles in the store for a make target on the host, as the database's owner: it gives the
- * role the password read from stdin, so no pod need hold it, and prints the role to connect as.
- *
- * - `factory_operator` (`as-operator` in the Makefile: `make stop-the-line`, `make start-the-line`, `make take-the-line`,
- *   `make samples`). A
- *   store not yet migrated to 0023 has no such role and guards none of Martin's commands, so it prints the owner's
- *   own, which it connected as: `make stop-the-line` stops the line either way, and the next sync's migrate Job gives
- *   the store his role. On a store migrated to 0023 whose role cannot append, it fails: a command the owner appended
- *   there is one the factory ignores.
- * - `factory_enrol` (`make enrol`). A store not yet migrated to 0025 cannot record what the enrolment revokes, so it
- *   fails: there is no other role to enrol with.
+ * role the password read from stdin, so no pod need hold it, and prints the role to connect as
+ * (docs/COMPONENTS/EVENT-STORE.md#roles). `factory_operator`, the default, is his command line's, and `factory_enrol`
+ * is `make enrol`'s.
  *
  *     printf %s "$password" | PGHOST=… PGUSER=factory PGPASSWORD=… node packages/store/src/operator.ts [factory_enrol]
  */
@@ -40,7 +33,12 @@ export async function readyRole(sql: Sql, role: MartinsRole, password: string): 
   return true;
 }
 
-/** Gives Martin's role this password, as the owner, and says which role to connect as: his, or the owner's. */
+/**
+ * Gives Martin's role this password, as the owner, and says which role to connect as: his, or the owner's on a store
+ * not yet migrated to 0023, which has no such role and guards none of his commands, so `make stop-the-line` stops the
+ * line either way. On a store migrated to 0023 whose role cannot append, it fails: a command the owner appended there
+ * is one the factory ignores.
+ */
 export async function readyOperator(sql: Sql, password: string): Promise<string> {
   if (await readyRole(sql, 'factory_operator', password)) return 'factory_operator';
   const [store] = await sql<{ migrated: boolean; owner: string }[]>`
@@ -69,6 +67,8 @@ if (import.meta.main) {
     } else if (await readyRole(sql, role as MartinsRole, password)) {
       console.log(role);
     } else {
+      // A store not yet migrated to 0025 cannot record what the enrolment revokes, and there is no other role to enrol
+      // with.
       throw new Error('This store cannot enrol a passkey yet (migration 0025): deploy the image that migrates it.');
     }
   } catch (error) {

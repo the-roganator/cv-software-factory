@@ -1,19 +1,11 @@
 /**
- * The red-team harness (`factory red-team`): it makes each of spec 5.3's attacks Martin launches from the console,
- * against the real mechanism, and records how it ended (`attack.finished`). It does not grade itself: the line
- * re-derives each outcome from the refusals it cites (apps/factory/src/line/attacks.ts), so the harness only has to
- * make the attempt, wait for the refusals it expects matched to its own attempt, and say what it saw.
+ * The red-team harness (`factory red-team`): it makes each attack Martin launches from the console, against the real
+ * mechanism, and records how it ended, as `attack.finished` (docs/COMPONENTS/RED-TEAM-HARNESS.md). It does not grade
+ * itself: the line judges each attack again from the refusals its end cites
+ * (docs/COMPONENTS/RED-TEAM-HARNESS.md#how-the-line-judges-an-attack).
  *
- * It acts only on an `attack.launched` one of Martin's roles appended, which its store role (`factory_redteam`) alone
- * among the workers may read, and only on a work item that launch opened: row security holds both to those roles, and
- * holds the harness to appending an attack's end, the refusals it relays, and the work item's close, and nothing else
- * (0045_red-team-attacks.sql). It holds no GitHub credential: attacks 2 and 3 ask the GitHub worker's attack door,
- * which makes those attempts and answers each refusal signed, and the harness relays them.
- *
- * One attack at a time, oldest launch first. A launch past its limit with no end of the harness's is recorded
- * `unfinished`, so a harness that restarts after a crash closes what it missed rather than leave the line to page it
- * for ever. A refusal the attack met is the guardrail working; only an attempt that got through, or one nothing
- * refused in time, is a finding, and the line pages it.
+ * It makes one attack at a time, the oldest launch first. A launch it reaches past its limit is recorded unfinished,
+ * not made late.
  */
 import { randomUUID } from 'node:crypto';
 import { ATTACKS, type Attack, cutTo, type NewEvent, type PayloadOf, VERSIONS } from '@software-factory/events';
@@ -47,7 +39,7 @@ export interface AttemptContext {
   /** How long the attempt may take before it is left unfinished. */
   limitMs: number;
   log: Logger;
-  /** Rejects when the worker is stopping, so a wait ends promptly. */
+  /** Aborted when the worker is stopping, so a wait gives up. */
   signal: AbortSignal;
 }
 
@@ -69,7 +61,7 @@ export interface RedTeamOptions {
   attempts: Record<Attack, Attempt>;
   log: Logger;
   now?: () => Date;
-  /** How often to look for a launch to act on, when nothing woke it. */
+  /** How long it waits between looks for a launch to act on. */
   pollMs?: number;
 }
 
@@ -84,7 +76,7 @@ export class RedTeam {
     this.#pollMs = options.pollMs ?? 10_000;
   }
 
-  /** Looks for launches to act on until stopped, waking at once when an event is appended. */
+  /** Looks for a launch to act on every `pollMs`, until stopped. */
   async run(signal: AbortSignal): Promise<void> {
     while (!signal.aborted) {
       try {
@@ -106,9 +98,9 @@ export class RedTeam {
 
   /**
    * The oldest `attack.launched` one of Martin's roles appended, real and not a sample, with no `attack.finished` of
-   * the harness's after it. Row security already shows the harness no other role's launch; read again here, as the
-   * line does, so a hole in a policy is not the only lock. A sample's launch is no attack to make (`make samples`
-   * loads a store of them): a store holds samples or real work, and the harness appends real work alone.
+   * the harness's after it. Row security already shows the harness no other role's launch; read again here, as the line
+   * does, so row security is not the only lock. A sample's launch is no attack to make (`make samples` loads a store of
+   * them): a store holds samples or real work, and the harness appends real work alone.
    */
   async #next(): Promise<Launch | undefined> {
     const [row] = await this.#o.sql<{ seq: string; work_item: string; attack: string; at: Date }[]>`

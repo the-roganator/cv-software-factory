@@ -1,28 +1,14 @@
 /**
- * The line's OpenTelemetry metrics: how work items move through it, and Release and Verify. Until `telemetry.ts`
- * starts an SDK these are no-ops, so tests need none. Every attribute is from a closed list (a stage, an agent, a
- * provider, an outcome, a cause, a sense): never a work item, a job or a release, which would make a series of each.
+ * The line's OpenTelemetry metrics: how work items move through it, and Release and Verify
+ * (docs/COMPONENTS/TELEMETRY.md#the-lines-metrics). Until `telemetry.ts` starts an SDK these are no-ops, so tests need
+ * none.
  *
- * But two. `line.deploy.moving.age` has a series for each deploy that should be moving by itself, named the same way,
- * for the page that one has stalled (`deployStalledRule`). And `line.hold.age` has a series for each hold that waits for Martin, named by its work item and, where he
- * answers it on GitHub, its pull request, so the alert for a new hold can say which and link it. Those series are as
- * many as the holds that waited for him since the line started, a handful, and each ends with its hold, reading 0, and goes when the line next
- * starts; both labels are numbers the store assigned, never a title, a reason or anything a visitor wrote. Each hold's
- * alert reads it, and makes links of those numbers (`alerts/rules.ts`, `holdRule`).
+ * Every label is from a closed list, never a work item, a job or a release, which would make a series of each. But the
+ * two gauges `observeHolds` reports name a work item and its pull request, by numbers the store or GitHub assigned,
+ * never by words anyone wrote, as an alert makes links of them.
  *
- * - What happened is counted where the line records it, and only once the store has taken the event, so a series and
- *   the events cannot disagree: holds and verifications in the line's append, releases in the release watch's.
- * - How many work items are at each stage, and how long the oldest has been there, are read from the store's `line`
- *   table each time the SDK collects, not counted in the process: a line that restarts reports the same, and two
- *   replicas report the same figure, so a reader takes the `max` of them, never the `sum`.
- * - How long a work item spent at a stage is recorded as it leaves it, by whichever worker moves it.
- * - Each count starts at 0 as the line starts, for every label set it can count (`zeroCounts`): Prometheus's
- *   `increase` and `changes` read nothing into a series' first sample, so a series that started at 1 would lose the
- *   first step, hold, release or verification of each kind after every restart.
- * - What the line is carrying, the work items it has taken and should be moving, by stage, with the oldest's time
- *   there and the stage's limit in force (`observeTaken`), and how long any lease has been held past its expiry
- *   (`observeLeases`), are read from the store too: the alerts that the line is stuck read them
- *   (`alerts/rules.ts`, `factoryRules`).
+ * Holds, verifications and releases are counted only once the store has taken their event, so a series and the events
+ * cannot disagree. What stands at each stage is read from the store, so a line that restarts reports the same.
  */
 import { type Attributes, type BatchObservableResult, metrics, type ObservableGauge } from '@opentelemetry/api';
 import { HOLD_CAUSES, type HoldCause, type PayloadOf, SENSES, STAGES } from '@software-factory/events';
@@ -53,20 +39,16 @@ const EVERY_STAGE: Record<OpenStage, true> = {
 export const OPEN_STAGES = Object.keys(EVERY_STAGE) as OpenStage[];
 
 /**
- * How a step ended, as the line counts it:
+ * How a step ended, as the line counts it. A result whose effects wait to be tried again has not ended yet.
  * - `done`: its result was acted on, and recorded;
- * - `failed` or `max-turns`: it counts against the step (it handed back nothing, ended failing, its result was
- *   refused, or it ran out of turns), and it runs again up to a limit;
- * - `capped`: it ended at a spend cap set while it ran, and runs again when the cap clears;
- * - `stopped`: the line stopped it, and it runs again when the line starts;
- * - `held`: the pin step's move needs a file only Martin may change, so no agent ran, and the work item waits for him;
- * - `stale`: something was recorded meanwhile that made its result out of date, and it runs again;
- * - `effects-failed`: its result could not be put in GitHub or the store as often as the line tries, and the work item
- *   holds;
- * - `errored`: something outside the agent failed (a read of GitHub, the runners, the store), the line logs it, and the
- *   next pass tries the step again.
- *
- * A result whose effects failed and wait to be tried again has not ended yet: it is counted when they end.
+ * - `failed`, `max-turns`: it handed back nothing, ended failing, had its result refused, or ran out of turns; it
+ *   counts against the step, which runs again up to a limit;
+ * - `capped`: it ended at a spend cap, and runs again when the cap clears;
+ * - `stopped`: the line stopping, or Martin closing its work item, ended it;
+ * - `held`: no step ends so;
+ * - `stale`: something recorded meanwhile made its result out of date, and it runs again;
+ * - `effects-failed`: GitHub or the store failed its effects as often as the line tries, and the work item holds;
+ * - `errored`: something outside the agent failed (GitHub, the runners, the store), and the next pass tries again.
  */
 export type StepEnding =
   'done' | 'failed' | 'max-turns' | 'capped' | 'stopped' | 'held' | 'stale' | 'effects-failed' | 'errored';
@@ -263,27 +245,15 @@ const deployMovingAge = meter.createObservableGauge('line.deploy.moving.age', {
 });
 
 /**
- * Reports each hold that waits for Martin (`holds.ts`), as the store has it, each time the SDK collects, until the
- * function it gives back is called: one series per hold, by `work_item`, `cause` and, where there is one,
- * `pull_request`, whose value is how long it has waited. A hold that is answered, or that stops waiting for him (a
- * deploy pull request's checks running again), reads 0 from then. The process remembers each series it reported
- * while its hold waits, only to say once that it has ended, and then forgets it: what waits is the store's alone.
+ * Reports each hold that waits for Martin and each deploy that should be moving by itself (`holds.ts`), from one read
+ * of the store each time the SDK collects, until the function it gives back is called: a series for each, whose value
+ * is how long it has waited (docs/COMPONENTS/TELEMETRY.md#the-lines-metrics). One that no longer waits reads 0 from
+ * then until the line next starts: the SDK sends an attribute set it has seen at every collection, and no gauge can
+ * remove one.
  *
- * An ended series stays, at 0, until the line next starts: the SDK (`@opentelemetry/sdk-metrics` 3.0) keeps an
- * attribute set it has seen once in the reader's cumulative storage, and sends it each collection whether or not the
- * callback observed it again, and neither an observable nor a synchronous gauge can remove one. Only delta temporality
- * drops a set not observed, and temporality is the reader's, chosen by instrument type, not by instrument or view:
- * it would change every worker's observable gauges, and mean building the OTLP reader by hand. The series kept are
- * one for each hold that waited for Martin while the line ran, and every deploy of the factory starts it again; the
- * SDK's own limit of 2000 sets an instrument folds any beyond it into one overflow series. A line that starts again
- * reports only what waits then. A read that fails observes nothing that time: the SDK sends the last values again.
- *
- * From the same read, each deploy that should be moving by itself (`movingDeploy`, `holds.ts`), as
- * `line.deploy.moving.age`: one series per work item and what it waits on (`waits`), with its deploy pull request once
- * there is one, whose value is how long it has waited on that, the time the line was told to stand left out (counted
- * from its last start). One that moves on, becomes Martin's or ends reads 0 from then, and none is reported while the
- * line is stopped, when it queues no deploy: the page that a deploy has stalled (`DeployStalled`) reads these against
- * `DEPLOY_STALLED` (`policy/stuck.ts`).
+ * A deploy's time is counted from the line's last start at the earliest, so the time it was told to stand is left out.
+ * While the line is stopped no deploy is reported as waiting, as it then adds none to the merge queue. A read that
+ * fails observes nothing that time: the SDK sends the last values again.
  */
 export function observeHolds(sql: Sql): () => void {
   const holds = ages(holdAge);
@@ -425,22 +395,15 @@ export interface Carrying {
 const STEP_STAGES = new Set<OpenStage>(Object.values(STAGE_OF));
 
 /**
- * Reports what the line is carrying each time the SDK collects, until the function it gives back is called: for each
- * stage, how many of the work items it has taken stand there, how long the oldest has, and the stage's limit in force.
- * "Stuck" is the line not moving a work item it should be moving, so what it should not move reads as none:
+ * Reports what the line is carrying each time the SDK collects, until the function it gives back is called: at each
+ * stage, how many work items it has taken, how long the oldest has been there, and the stage's limit, if it has one.
+ * What it should not move reads as none: everything, while it is stopped; Plan, Build and Review, where only a step
+ * moves a work item on, while a day's or a month's cap is reached or agents take no new work; and, under Just one,
+ * every work item not chosen. The hours it was told to stand are left out too (the query says from when each stage's
+ * time runs), so a line that starts again does not page at once for them.
  *
- * - everything, while the line is stopped;
- * - Plan, Build and Review, where only a step moves a work item on, while a day's or a month's cap is reached, when it
- *   starts no step, or agents take no new work: gates, Release and Verify go on;
- * - every work item but those chosen, under Just one.
- *
- * And the time a pause lasted does not count: a work item's time runs from the later of its move to the stage and the
- * line's last start, and at Plan, Build and Review from the last day's or month's cap cleared, or change of Martin's
- * controls, too, so a line that starts again does not page at once for the hours it was told to stand.
- *
- * Every stage is reported, none as 0, so a figure falls when the line is told to stop rather than standing at its last
- * value, which the SDK would otherwise send again. The limits are reported whatever the line carries. A read that
- * fails reports nothing that time, and the SDK sends the last figures again.
+ * Every stage is reported, none as 0: the SDK would otherwise send its last value again. The limits are reported
+ * whatever the line carries. A read that fails reports nothing that time, and the SDK sends the last figures again.
  */
 export function observeTaken(sql: Sql, carrying: () => Carrying): () => void {
   const callback = async (result: BatchObservableResult) => {

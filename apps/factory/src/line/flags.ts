@@ -1,45 +1,11 @@
 /**
- * Verify by variant (milestone 7, task 17): the line's pass over the feature flags, judging each improvement's work
- * item at the stage Martin set its flag at. It is driven by the flags' state, as the admin service records Martin's
- * moves (`flag.staged`) and the line's own judgements of them, never by the ticket machine (`machine.ts`): the machine
- * carries an improvement to its release, and hands it over (`hand-over`), and its flag is judged here from its spec
- * on. So it runs as a pass of its own, beside the release watch, about every thirty seconds while the line runs, live
- * and in a dry run (a flag is real there too), and takes no lease: it appends only what the flags' events call for,
- * which the next pass reads.
+ * Verify by variant (docs/COMPONENTS/RELEASE-AND-VERIFY.md#verify-by-variant): the line's pass over the feature flags,
+ * judging each improvement at the stage Martin set its flag at. The flags' state drives it, never the ticket machine
+ * (`machine.ts`), which carries an improvement to its release and hands it over. So it is a pass of its own, beside the
+ * release watch, while the line runs.
  *
- * - **Read from the store** (`flagEvents`, the reader the admin service judges a move by): Martin's moves from his
- *   roles alone, the line's comparisons, and which improvement's spec names each flag, and the pages it names; and,
- *   for each work item a flag was last staged on, whether it is an improvement Martin asked for (its opening and his
- *   request both appended by one of his roles, as `flagEvents` and the queue judge one), not a sample, and still
- *   open. Any other work item a flag was staged on is left out, and logged once.
- * - **Decided here, purely** (`flagsNext`): given that, what the pass does for each flag.
- *   - **Turned off**: a flag Martin turned off, at any stage, closes the improvement it was staged on as turned off,
- *     with his reason, and its issue as not planned, saying so (in a dry run, as the GitHub worker records one). It is
- *     no rollback: the code stays in the app, off. Closed once, as the work item is then closed;
- *     a flag turned back on from Everyone after it closed stays on, on a closed work item, and turning it off again
- *     closes nothing more.
- *   - **At Everyone**: a flag Martin widened to Everyone closes the improvement it was staged on as verified, and its
- *     issue as completed, saying it is on for everyone, once the app has had the minute to hold his move that a
- *     comparison at Share waits for too (`FLAGS_HELD`). Everyone is reached only once Verify's comparison at Share
- *     passed (`policy/flag-moves.ts`), so the close judges nothing of its own. The flag stays Martin's: the store
- *     takes its events on the closed improvement, and turning it off then closes nothing more, nor does turning it
- *     back on.
- *   - **At Share**: a flag Martin set at the share stage has its two sides compared on the traffic generator's own
- *     requests (`compare.ts`), from a minute after his move, the time the app has to hold it (`FLAGS_HELD`), less every
- *     canary's time in flight, as the line recorded its releases, padded by how often it reads them. Until the window is
- *     long enough and each side has enough requests, it waits and appends nothing; then it appends `flag.compared`,
- *     passed or failed, once for that move. Everyone waits on it (`policy/flag-moves.ts`). Without Prometheus
- *     (`PROMETHEUS_URL`, Verify's), it waits.
- *   - **Checked with the probes** (`flag-checks.ts`): while an open improvement's flag is at Off, the probes take a
- *     baseline of the stable version, once for each version and flag set it runs with: the journeys and the `/device` check, and
- *     pictures of the spec's pages in light and dark, all with the flag off (and again for a baseline missing a page in
- *     either, as one taken before Verify pictured dark is), since every probe request carries the mark, which the flag
- *     is on for from Checks. At Checks and at Preview, the same again, compared with the latest baseline, once for each
- *     of Martin's moves there; at Preview a probe first asks to preview the flag. Each is asked once a pass, and the
- *     probes join the run already going; each run checks the app held the flag set Martin's latest move wrote, before
- *     and after, or it is tried again on the next pass. Then it appends `flag.checked`. Without the probes
- *     (`PROBES_URL`, Verify's), it waits.
- * - **With just one** (`only`), it acts on the work items Martin chose alone.
+ * Each pass reads the flags' events from the store, decides purely what each flag needs (`flagsNext`), and does it
+ * (`FlagPass`). It takes no lease: it appends only what those events call for, which the next pass reads.
  */
 import { inBothSchemes, VERSIONS } from '@software-factory/events';
 import { redactSecrets } from '@software-factory/events/public';

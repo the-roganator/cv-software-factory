@@ -1,23 +1,11 @@
 /**
- * Verify by variant at the share stage (milestone 7, task 17): a flag's two sides compared on the traffic generator's
- * own requests, flag on against flag off, with the canary's thresholds (`policy/release.ts`). The pass over the flags
- * (`flags.ts`) asks for a comparison; everything it is made of is here, and pure, but for the one question to
- * Prometheus.
+ * Verify by variant at the share stage: a flag's two sides compared on the traffic generator's own requests, flag on
+ * against flag off, with the canary's thresholds (docs/COMPONENTS/RELEASE-AND-VERIFY.md#share). The pass over the
+ * flags (`flags.ts`) asks Prometheus and appends the judgement; everything the comparison is made of is here, and pure.
  *
- * - **The sides, by flagd's own rule.** Each of the generator's 101 ids is on the side the app would put it: the flag
- *   rendered as the admin service writes it (`policy/flags.ts`), evaluated with flagd's evaluation library, the one
- *   the app's in-process provider evaluates with and at its version, in the context the app builds for a signed
- *   request. Which ids are on depends on the flag's name as well as its share.
- * - **The generator's own figures, by id** (`factory_traffic_request_duration_seconds`, TRAFFIC-GENERATOR.md), and only
- *   the series the collector stamped as from the generator's pod (`provenance.ts`): the app may send the collector
- *   metrics of any name and job, but not those labels, so the code being judged cannot mark its own work, and visitors
- *   are never in them. Requests
- *   are the `+Inf` bucket; errors are 5xx answers and no answer at all; the 99th percentile is interpolated over each
- *   side's buckets as `histogram_quantile` does, after summing them, so the window's pieces join exactly.
- * - **The window**: from when the app holds Martin's move to now, less every canary's time in flight, whose two
- *   versions would mix with the two sides. One question to Prometheus for each piece left.
- * - **The judgement**: the canary's, flag on as the canary and flag off as its baseline, once each side has enough
- *   requests and the window is long enough; until then, nothing.
+ * The figures come only from the series the collector stamped as from the generator's pod (`provenance.ts`): the app
+ * may send the collector metrics of any name and job, but not those labels, so the code being judged cannot mark its
+ * own work, and visitors are never in them.
  */
 import { FlagdCore } from '@openfeature/flagd-core';
 import type { Share } from '../../../../policy/flags.ts';

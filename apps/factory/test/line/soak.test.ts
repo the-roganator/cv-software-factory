@@ -122,7 +122,7 @@ describe('an event’s validity', () => {
   });
 });
 
-/** The local profile's cap on a work item, as `policy/spend.ts` has it while milestone 5 measures. */
+/** A cap on a work item. `soak-check` gives the report the highest in force since the soak began. */
 const CAPPED: SpendLimit = { kind: 'capped', profile: 'local', workItemUsd: 5 };
 const NONE: SpendLimit = { kind: 'none' };
 

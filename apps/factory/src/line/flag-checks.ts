@@ -1,17 +1,10 @@
 /**
- * Verify by variant's checks of a feature flag with the probes (milestone 7, task 17), as the line records them: what it
- * asks the probes worker (`probes/flag-check.ts`) for a flag at Off, Checks or Preview, and the `flag.checked` it makes
- * of the answer. Pure, so a test drives it with answers; the pass that asks and appends is `flags.ts`'s.
+ * Verify by variant's checks of a feature flag with the probes, as the line records them
+ * (docs/COMPONENTS/RELEASE-AND-VERIFY.md#the-probes-checks): what it asks the probes worker (`probes/flag-check.ts`)
+ * for a flag at Off, Checks or Preview, and the `flag.checked` it makes of the answer. Pure, so a test drives it with
+ * answers; the pass that asks and appends is in `flags.ts`.
  *
- * - **Off**, the baseline: what the probes saw with the flag off, recorded as it is, for the stages after to compare with.
- * - **Checks**: failed when a check that passed cleanly with the flag off failed twice with it on (the journeys gate's
- *   rule, the `/device` check among them); unsure with no baseline to compare with; passed otherwise.
- * - **Preview**: as Checks, and failed too unless the `/device` check allowed the preview cookie, which a probe asked
- *   for, as kept to its contract. So it passes only with the preview cookie allowed and nothing kept that the run with
- *   the flag off did not keep.
- *
- * The pages are those the improvement's latest spec names (`spec.written`'s `pages`), up to six, or the front page when
- * it names none (`flags.ts`), each pictured in both colour schemes, light and dark, and compared scheme by scheme.
+ * Off is the baseline: recorded as the probes saw it, and not judged, for Checks and Preview to be compared with.
  */
 import type { ArtifactRef, PayloadOf, Screenshot } from '@software-factory/events';
 import { cutAt, cutTo } from '@software-factory/events';

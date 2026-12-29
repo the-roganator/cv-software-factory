@@ -1,92 +1,14 @@
 /**
- * The line after triage: takes tickets, and the improvements Martin asks for, into Plan and carries each work item
- * through its agents' steps, the gates and review, to the merge queue or Martin's merge, and on to Release and Verify. What to do next is
- * decided from the work item's events (`machine.ts`); this module does it, and appends what happened. A merged work
- * item is held at Release until a release carries it, and waits there while the release runs; a promoted one waits at
- * Verify.
+ * The line after triage (docs/COMPONENTS/ORCHESTRATOR.md#the-line): takes tickets, and the improvements Martin asks
+ * for, into Plan, and carries each work item through its agents' steps, the gates and review to its merge, and on
+ * through Release and Verify (docs/COMPONENTS/RELEASE-AND-VERIFY.md). What to do next is decided from the work item's
+ * events (`machine.ts`); this module does it, and appends what happened.
  *
- * - A step runs in a runner (`Steps`), and its handback becomes events: the agent's result read through its schema,
- *   what the result does in GitHub (both in the agent's module, `agents/`), and one `model.called` with the step's
- *   calls. A step that hands back nothing, ends unfinished, or hands back a result its schema refuses, has failed;
- *   the step runs again, as a new job, up to a limit.
- * - Only that counts against a step. When GitHub or the store fails while a handback's effects are done, the handback
- *   is kept (`Queue.keep`) and its effects are tried again later, without running the agent again; each write is
- *   recorded as it is begun and done, so none is done twice. After `LIMITS.effects` tries the work item holds.
- * - At most one step at a time in each of Plan, Build and Review, and a ticket comes onto the line only when nothing
- *   is in Plan or waiting for Build (`queue.ts`). Each work item is leased while it is acted on.
- * - At most one step at a time on the local model, whatever its stage: LM Studio answers one prediction at a time, so
- *   two steps on it would each take about twice as long. A step whose agent `policy/models.ts` sends there waits
- *   while another such step runs, and the next pass tries again. Steps on Claude never wait on it.
- * - It reads its pull requests' gates and merges through the GitHub worker about once a minute (`gates.ts`).
- * - About as often, for a change that passed its gates and review, it reads the review gate's verdict on its head and
- *   whether it conflicts with main, and adds it to the merge queue when the verdict and Martin's autonomy level
- *   allow, or holds it for his merge, saying why (`merging.ts`). A verdict that held it is recorded as the
- *   gate's refusal, once for each head, signed by the GitHub worker and verified with its key. Once it is in the queue,
- *   the line reads the queue as it reads the gates, and records the queue taking it out without merging it.
- * - About as often, it tells the app's deploy pull request which work items it carries: those whose fixes merged
- *   between the commit the app runs and the one the pull request runs, as a release starting records them. It says
- *   so only when the list, or the pull request, has changed since it last did. Not with `only`: a soak of one work
- *   item says nothing of the others. And it records, on each work item held for a deploy that the pull request
- *   carries, where that pull request stands: its checks running, passed or failed, merged, or closed (`deploy.ts`),
- *   with `only` too, for that work item. Once its checks have passed, it adds that pull request to the merge queue
- *   itself, once for each head, when the review gate passed the head as an exact pin and Martin's autonomy level
- *   allows it, and records the queue taking it out; otherwise it waits for Martin, saying why.
- * - An improvement, once a release that carries it is promoted, is handed over: one comment on its issue says it is in
- *   the app behind its flag, off, and that Martin widens it from the console, and its row on the line ends. No sense
- *   looks at it: it has no signal. The work item stays open, for the flag pass below.
- * - About every thirty seconds, while the line runs, it judges each improvement's work item at the stage Martin set its
- *   flag at, from the flags' events, not the ticket machine (`flags.ts`): a flag turned off closes its improvement as
- *   turned off, and its issue as not planned, and a flag at Share has its two sides compared on the traffic
- *   generator's requests, through Verify's Prometheus (`compare.ts`). Live and in a dry run, and with `only`, for that
- *   work item alone.
- * - About every thirty seconds, it reads the app's Rollout and its AnalysisRuns, and records each release on the work
- *   items it carries, or on the line when it carries none (`release.ts`). It changes nothing in Kubernetes. In a dry
- *   run, it answers for the releases of the dry run's merges, which never shipped.
- * - Once a release is promoted, it asks the sense that saw each work item's defect to look again (`verify.ts`), one
- *   look at a time for each work item, beside the steps. A look that cannot tell yet is tried again a few minutes
- *   later. A cleared signal closes the work item as verified, and its issue as completed with what cleared it; one
- *   that persists sends the work back to Plan, and the coder starts afresh, not from its old session.
- * - After each real release is promoted, and once as a hold or a wait starts, it asks the sense that saw each held or
- *   waiting work item's defect to look again at the version the stable Service runs (`lookDue`), one such look at a
- *   time across the line, beside Verify's, and takes no pictures: there is no fix to compare. A look that cannot tell
- *   is tried again a few minutes later, until the policy's wait. A cleared signal on a hold the line made itself, or on
- *   a waiting work item, closes it as verified: its issue as completed, and its pull request, if it has one open,
- *   unmerged, each saying what cleared it and on which release. A hold that waits on Martin's judgement records the
- *   look and stays; his closing its pull request while the clearance stands closes it as verified.
- * - As it takes a ticket whose signal was last seen on a version before the one the stable Service runs, before its
- *   issue opens and the planner starts, the sense looks again the same way (`atTake`); and as Verify clears a fix, at
- *   each open ticket it has not taken of the same sense and symptom (`#besideFix`; not with `only`). A cleared signal
- *   closes the ticket as verified, with no issue opened and nothing spent, naming the fixes the releases since its
- *   signal carried (`#carriedSince`), which every look again credits.
- * - After Plan, a work item whose spec's scope shares a file with the spec of another in flight waits, at its own
- *   stage, until each it waits on is verified or closed; then its sense looks again, and it closes as verified or goes
- *   on to Build. It holds up no other ticket. Not with `only`: a queue of one sees nothing else.
- * - A verified work item whose ticket triage reopened, because its signal came back, comes back into Plan for a fresh
- *   pass once its issue is open again, with a comment saying what came back.
- * - As it starts live, it ends what a dry run left on real tickets (`dryRunLeft`), which it could not carry on from:
- *   a work item whose pull request was the dry run's, merged or not, closes with no change, so the next signal of its
- *   defect opens a fresh ticket; a ticket the dry run verified, whose fix never shipped, reopens, and comes back into
- *   Plan as any reopened ticket does.
- * - What it takes is Martin's take (`policy/line.ts`), read each pass: every ticket, as with none set, the next few
- *   from when he chose them, or just one (`queue.ts`).
- * - With just one (`only`), it acts on that one work item, taking its ticket onto the line if it is not there: it
- *   starts no step for any other, reads nothing for it and appends nothing, so a soak can take one ticket end to end.
- *   It still watches the app's releases, and records one that carries that work item or none.
- * - With Martin's switch for new work off, it takes no new ticket and starts no agent's step; a step in hand finishes,
- *   and the rest goes on: Release, Verify, the looks again, and a kept handback's effects. Unlike stopping the line,
- *   it aborts nothing, and starting new work again needs no passkey.
- * - When the line stops, it stops every step in hand, wherever it is, and takes nothing new; their work is lost and
- *   nothing of it is recorded, so starting again runs those steps afresh from the last event. It still watches the
- *   app's releases, which only reads and records, so the abort Stop the line makes is recorded as it happens; a dry
- *   run's releases wait for the line to start again.
- * - A work item's runners' volume is deleted when it merges, as nothing after a merge needs it (a return to Plan
- *   starts afresh from main), so the work items waiting at Release and Verify hold none of the runners' quota; and
- *   when it ends, closed, if it has one still.
+ * `run` makes a pass (`tick`) at every append to the store, and every `WAKE_MS`. A pass starts steps and looks and
+ * does not wait for them (`#inFlight`), and each work item is leased while it is acted on (`queue.ts`).
  *
- * In a dry run, a pull request's head is a commit GitHub never had: the GitHub worker says which real commit it went
- * on and what the dry run's commits were, and the runner makes them before the step starts.
- *
- * It acts in GitHub only through the GitHub worker, and every agent's model through the gateway: it holds no key.
+ * It acts in GitHub only through the GitHub worker, and its agents reach a model only through the gateway: it holds no
+ * key to either.
  */
 import type { KeyObject } from 'node:crypto';
 import { hostname } from 'node:os';
@@ -2238,7 +2160,8 @@ export class Line {
             log,
           );
         }
-        // In the merge queue, the queue's word on it: taken out without a merge is recorded, and holds it for Martin.
+        // In the merge queue, the queue's word on it: taken out without a merge is recorded, and what the line does
+        // then is `merging.ts`'s to say.
         if (!drafts.length && state.enqueued && pr.state === 'open') {
           const out = await this.#dequeued(item.workItem, state.enqueued);
           // Out of the queue, its head's checks are the line's to judge again: what they did while it was there is
@@ -2328,7 +2251,7 @@ export class Line {
         log,
         append: (workItem, drafts) => this.#append(workItem, drafts),
         now: this.#o.now,
-        // The app's deploy pull request alone may go to the merge queue by the line: the factory's are Martin's. Acting
+        // The app's deploy pull request alone may go to the merge queue by the line, never the factory's own. Acting
         // on those Martin chose, the line adds it only when it carries no other, as the release watch leaves a release
         // that carries another to the whole line.
         ...(repo === APP_REPOSITORY ? { merging: this.#merging } : {}),

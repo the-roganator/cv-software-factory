@@ -1,29 +1,12 @@
 /**
- * The gates and Martin's merge, as events. GitHub never calls the factory, so the line reads each of its pull
- * requests through the GitHub worker, about once a minute, and appends what changed: the checks starting on a
- * commit (`gates.started`), each one finishing (`gate.finished`), all of them done (`gates.finished`), and the merge
- * (`pull-request.merged`), after whatever the gates on the pull request's head did since the last read. A pull request
- * closed without a merge closes its work item: as verified, when a look again found its signal cleared on a release
- * that did not carry it and nothing since says the defect is back (as when the line closed it for that reason, or
- * Martin did while it was held), and with no change otherwise.
- *
- * A check that failed is recorded with what it said was wrong (its annotations, which the worker reads with the
- * runs), so the coder is told why when the work comes back to it, not only which. A scan gate's run is recorded with
- * what it counted, by severity, on the base and on the change: from its own notice alone (`../gates/counts.ts`), on
- * GitHub Actions' run of it, which the worker reads for the head; a run with no notice that parses records none.
+ * The gates and the merge, as events (docs/COMPONENTS/ORCHESTRATOR.md#build-gates-and-review). GitHub never calls the
+ * factory, so the line reads each of its pull requests through the GitHub worker every `gatesEveryMs` (`worker.ts`),
+ * and appends what changed: the checks starting on a commit, each one finishing, their round ending, the merge, or a
+ * close without one.
  *
  * `gateEvents` is the decision, a pure function of what GitHub says and what the work item has already recorded, so
- * reading the same state again appends nothing. The gates are done when every check the ruleset requires has
- * finished on the commit, and every other check that started there, or at a merge, on the checks that have finished;
- * they pass when every required one that finished passed. A check run again on the same commit is recorded again
- * when it concludes otherwise than it was last recorded, and so is the round: the branch has not moved, and nothing
- * else would say a failure is over, or that a check that passed now fails. So a round that fails after it passed
- * sends the work back as any failed round does. Not while the pull request is in the merge queue at that commit: there
- * the queue's own checks decide, and the line leaves the change to it. Merged, the round is recorded with the merge;
- * taken out, on the read that records it.
- * The factory's own check runs (the reviewer's) are not
- * gates, and are left out; nor is the review gate's (ADR 0014), which is Martin's say, not a gate a change can pass:
- * it waits for his approval, which comes after the gates.
+ * reading the same state again appends nothing. The factory's own check runs (`APP_SLUG`) and the review gate's
+ * (`REVIEW_GATE_CHECK`) are not gates.
  */
 import {
   cutAt,

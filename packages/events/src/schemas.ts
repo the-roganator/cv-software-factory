@@ -2101,8 +2101,8 @@ export const PAYLOADS = {
   /**
    * The dependency sense's day (docs/COMPONENTS/PATCHING.md#the-day): both repositories' moves, as the GitHub worker
    * read them from each scan's last finished run on the default branch, and a row for each image or pin where what the
-   * cluster runs differs from the scans' lists. Only the sense's role appends it (`0050_patching.sql`), save samples from Martin's
-   * command line.
+   * cluster runs differs from the scans' lists. Only the sense's role appends it (`0050_patching.sql`), save samples
+   * from Martin's command line.
    */
   'patching.read': z
     .strictObject({

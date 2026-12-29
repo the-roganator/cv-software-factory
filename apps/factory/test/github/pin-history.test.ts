@@ -468,7 +468,8 @@ class World {
    *   answers 502; where it `is lost`, GitHub did what it asked all the same.
    * - `scan` reads main a day later, and `week` a week later. `scan x` finds a newer release of `x`, `scan unmade` has
    *   nothing made by the pin step, and `scan critical` finds a Critical that a major clears.
-   * - `young x` is a scan that first sees a fix of each pin of `x`, and lists no move to it until it has waited its days.
+   * - `young x` is a scan that first sees a fix of each pin of `x`, and lists no move to it until it has waited its
+   *   days.
    * - `top x` and `end x` change the first or the last line of `x`'s file on main.
    */
   async play(event: string): Promise<void> {

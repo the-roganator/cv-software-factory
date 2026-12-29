@@ -267,7 +267,7 @@ const PATCHING_WORDS: Record<PatchingKind, { summary: string; description: strin
   'move-stopped': {
     summary: 'A move was tried and stopped',
     description:
-      'The factory tried a move and cannot take it further by itself: its pull request’s checks failed on every try, the merge queue took it out on every try, or it conflicts with main; the scan’s pin step refused it, its branch is held, or GitHub refused its pull request; or no release is better than the pin, and the finding has a deadline. Patching in the console has it under Tried and stopped.',
+      'The factory tried a move and cannot take it further by itself: its pull request’s checks failed on every try, or the merge queue took it out on every try; the scan’s pin step refused it, its branch is held, or GitHub refused its pull request; or no release is better than the pin, and the finding has a deadline. Patching in the console has it under Tried and stopped.',
   },
   'move-due-soon': {
     summary: 'A move is due within a day',

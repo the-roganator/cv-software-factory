@@ -265,10 +265,17 @@ export function standingOf(repository: Repository, move: ScanMove): Standing {
   }
 }
 
-/** Where a pin that waits stands: its wait, by itself; no release better than the pin, on Martin. */
+/** Whether a pin that waits is k3s, which only the cluster's own command applies: the scan's grammar for its target says so. */
+export const waitsForCluster = (waiting: Pick<Waiting, 'to'>) => waiting.to?.startsWith('k3s ') === true;
+
+/**
+ * Where a pin that waits stands: its wait, with the issue that tells of a Critical's; no release better than the pin,
+ * on Martin. A k3s fix inside its wait asks nothing of him yet: its move does, once the scan lists it.
+ */
 export function waitingStanding(repository: Repository, waiting: Waiting): Standing {
   const { open } = pullsFor(repository, waiting.name, false, undefined);
-  if (open) return openStanding(open, 'worker');
+  if (open?.issue === 'refused' && open.refusal === 'young' && waiting.why === 'content') return moves('day', open);
+  if (open) return openStanding(open, waitsForCluster(waiting) ? 'cluster' : 'worker');
   return waiting.why === 'content' ? moves('day') : waits('no-better');
 }
 

@@ -61,7 +61,7 @@ export const BUDGETS: Record<string, Budget> = {
   'apps/runner/src/pins.ts': { lines: 1098, function: 65, complexity: 27, comment: 12 },
   'policy/vulnerabilities.ts': { lines: 147, function: 7, complexity: 5, comment: 12 },
   'scripts/derive.ts': { lines: 175, function: 42, complexity: 11, comment: 12 },
-  'scripts/move.ts': { lines: 371, function: 30, complexity: 26, comment: 12 },
+  'scripts/move.ts': { lines: 355, function: 30, complexity: 26, comment: 12 },
   'scripts/moves.ts': { lines: 292, function: 48, complexity: 6, comment: 12 },
   'scripts/pins.ts': { lines: 200, function: 54, complexity: 7, comment: 12 },
   'scripts/review-gate.ts': { lines: 1183, function: 120, complexity: 28, comment: 12 },

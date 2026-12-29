@@ -3598,7 +3598,7 @@ const MOVES = [
     why: 'The app’s move goes down the line as a work item, #1338: its pins are written, then its gates and review, as any change.',
     pins: [['pnpm-lock.yaml', '4.2.0 → 4.2.3']] },
   { key: 'redis', st: 'day', name: 'Redis image', pin: 'deploy/base/cache/redis.yaml:17', from: '8.2.2', to: '8.2.3', c: [0, 1, 2, 0], due: 'in 6 days', h: 140, route: 'worker',
-    why: 'A fix exists, but its release is inside its wait. A release waits before it is a move, least where what it clears is most urgent, so one pulled soon after it is published never runs here. It is listed from 12 Nov 04:10 UTC.',
+    why: 'A fix exists, but its release is inside its wait. Every release waits seven days before it is a move, whatever it clears, so one pulled soon after it is published never runs here. It is listed from 12 Nov 04:10 UTC.',
     pins: [['deploy/base/cache/redis.yaml:17', 'image redis 8.2.2 → 8.2.3']] },
   { key: 'syft', st: 'opened', routine: true, name: 'Syft’s image', pin: 'deploy/images/syft/Dockerfile:6', from: 'v1.54.0', to: 'v1.55.1', c: [0, 0, 0, 0], clrNote: 'nothing: a routine update', due: 'none', route: 'worker', pr: 1339,
     why: 'A routine update, its release seven days old. The worker opened #1339 apart from the fixes, so it never holds one up; Dependabot’s own pull request for it is closed once main has the version.',

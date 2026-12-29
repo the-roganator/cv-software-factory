@@ -93,7 +93,9 @@ export function routeWords(row: PatchingRow, who: Who): string {
   if (row.state.kind === 'waits' && row.state.why === 'withheld') return 'Martin’s approval';
   if (source.kind === 'unlisted-image' || source.kind === 'unscanned-digest' || source.kind === 'not-running')
     return `${Your(who)} cluster`;
-  const cluster = source.kind === 'move' && source.lane === 'cluster';
+  const cluster = source.kind === 'move' ? source.lane === 'cluster' : source.cluster;
+  // A wait names nobody but the cluster: the move's own row says who, once the scan lists it.
+  if (row.state.kind === 'day') return cluster ? `${Your(who)} cluster` : 'After its wait';
   if (pull) {
     if (pull.kind === 'dependabot') return 'Dependabot';
     if (pull.kind === 'issue') {
@@ -104,8 +106,7 @@ export function routeWords(row: PatchingRow, who: Who): string {
       return `${Your(who)} approval`;
     return 'The worker';
   }
-  // A wait names no lane, so nobody is named for it: the move's own row says who, once the scan lists it.
-  if (source.kind === 'waiting') return source.why === 'content' ? 'After its wait' : 'None yet';
+  if (source.kind === 'waiting') return 'None yet';
   switch (source.lane) {
     case 'worker':
       return 'The worker';
@@ -250,6 +251,16 @@ const laterWords = (pull: Pull | undefined, routine: boolean, who: Who) => {
   return `${refusedWords(pull, routine)} Nothing is asked of ${you(who)}: the worker makes the move on a later day’s scan, ${asksNothing(kind) ? REFUSAL_ENDS[kind] : 'once it can'}, and closes its issue.`;
 };
 
+/** What a row says of a fix inside its wait: when it is listed, the issue that tells of it, and what is asked then. */
+const dayWords = ({ source, pull, until }: PatchingRow, routine: boolean, who: Who) => {
+  const issue = pull ? ` Issue ${named(pull)} says so, and asks nothing.` : '';
+  const cluster =
+    source.kind === 'waiting' && source.cluster
+      ? ` Nothing is asked of ${you(who)} until then; the move is then ${yours(who)}, as only the cluster’s own command applies k3s.`
+      : '';
+  return `${routine ? 'A newer release exists' : 'A fix exists'}, but its release is inside its wait. Every release waits seven days before it is a move, whatever it clears, so one pulled soon after it is published never runs here. It is listed ${until !== undefined ? `from ${when(until)}` : 'once it has waited'}.${cluster}${issue}`;
+};
+
 /** The sense's rows, why each waits. */
 const RUNNING_WHY = {
   'unlisted-image':
@@ -349,7 +360,7 @@ export function whyWords(row: PatchingRow, who: Who): string {
     case 'queue':
       return `${passed ? capital(passed) : pull ? opener(pull) : 'It opened'}, its checks passed, and the worker added it to the merge queue.${leaves}`;
     case 'day':
-      return `${routine ? 'A newer release exists' : 'A fix exists'}, but its release is inside its wait. A release waits before it is a move, least where what it clears is most urgent, so one pulled soon after it is published never runs here. It is listed ${row.until !== undefined ? `from ${when(row.until)}` : 'once it has waited'}.`;
+      return dayWords(row, routine, who);
     case 'later':
       return laterWords(pull, routine, who);
     case 'none':

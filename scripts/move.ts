@@ -20,6 +20,7 @@ import type { ScannedImage } from '../apps/factory/src/vulnerabilities/moves.ts'
 import type { ReadMove } from '../apps/factory/src/vulnerabilities/read-moves.ts';
 import { splitReference } from '../apps/factory/src/vulnerabilities/reference.ts';
 import type { Move as PinStepMove } from '../apps/runner/src/pins.ts';
+import { namesOf, shortTarget } from './move-names.ts';
 import type { MoveResult } from './review-routing.ts';
 
 export type { MoveResult } from './review-routing.ts';
@@ -299,12 +300,12 @@ function differs(
 /** The verdict on moves the gate made and found the same: `move`, or `major` with why. */
 function passed(moves: readonly ScanMove[]): MoveResult {
   const major = moves.filter(namedMajor);
-  const names = moves.map((move) => (move.lockfile ? move.name : `${move.name} to ${shortTarget(move.to)}`));
-  const title = `${moves.length === 1 ? 'The scan’s move' : `The scan’s ${plural(moves.length, 'move')}`} of ${names.join(', ')}, made by the gate on main and the same as the pull request`;
+  const names = namesOf(moves, (move) => `${move.name} to ${shortTarget(move.to)}`);
+  const title = `${moves.length === 1 ? 'The scan’s move' : `The scan’s ${plural(moves.length, 'move')}`} of ${names}, made by the gate on main and the same as the pull request`;
   if (!major.length) return { rule: 'move', title };
   return {
     rule: 'major',
-    title: `${title}; a major that clears no Critical by Trivy’s rating: ${major.map((m) => m.name).join(', ')}`,
+    title: `${title}; a major that clears no Critical by Trivy’s rating: ${namesOf(major, (move) => move.name)}`,
   };
 }
 
@@ -351,21 +352,4 @@ export async function proveMove(
   const hidden = new Set(steps.some((each) => each.ecosystem === 'npm') ? derived.keys() : []);
   const reason = differs(byPath, new Map([...derived, ...edited.files]), hidden);
   return reason ? { reason } : passed(moves);
-}
-
-/** A target as a title names it: a tag without its digest, a chart's or a package's version. */
-function shortTarget(to: string): string {
-  const target = readTarget(to);
-  switch (target?.kind) {
-    case 'image':
-      return target.tag;
-    case 'chart':
-      return target.version;
-    case 'k3s':
-      return target.release;
-    case 'version':
-      return target.versions.join(' and ');
-    default:
-      return to;
-  }
 }

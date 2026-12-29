@@ -195,7 +195,7 @@ export async function worker(
           mergeable: p.mergeable && !repo.conflicts(p.number),
           user: { login: p.user, id: p.user === APP_LOGIN ? APP_USER : 1 },
           labels: p.labels.map((name) => ({ name })),
-          // With `lagAll`, this read lags too: only GitHub's own mutation then knows where the branch is.
+          // With `lagging.all`, this read lags too: only GitHub's own mutation then knows where the branch is.
           head: {
             ref: p.head,
             sha: (lagging.all ? lag.get(p.head) : undefined) ?? headOf(p.head),
@@ -391,7 +391,6 @@ export async function worker(
   };
 }
 
-/** A pull request's `pin` label events: the App's label, then Martin's taking it off. */
 /** Martin's hold: the App's label, and his taking it off, at a time GitHub gives when a test says. */
 export const heldByMartin = (at?: string): LabelEvents => [
   { event: 'labeled', actor: { id: APP_USER }, label: { name: 'pin' } },

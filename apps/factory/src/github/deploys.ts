@@ -776,10 +776,8 @@ export async function brings(
 
 /**
  * The build workflow's latest job on a commit that did not succeed, from the check runs GitHub Actions posted there,
- * among the pin's `jobs` by name, each by its latest run, judged failed as the gates judge a check (`outcomeOf`); undefined when none of them
- * failed. Read with the App's Checks permission: it has no
- * Actions permission, so it cannot list the workflow's runs, and a job's check run says which run it is of only in its
- * address.
+ * among the pin's `jobs` by name, each by its latest run, judged failed as the gates judge a check (`outcomeOf`);
+ * undefined when none of them failed. A job's check run says which run it is of only in its address.
  */
 export async function failedJob(
   github: GitHub,

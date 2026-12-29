@@ -1,8 +1,7 @@
-# The red-team harness (apps/factory/src/red-team, `factory red-team`): it makes each of spec 5.3's attacks Martin
-# launches from the console, against the real mechanism, and records how it ended. It connects to the store as its own
-# role, `factory_redteam`, which alone may read his launches and append an attack's end. It is no member of the
-# workers' role: its NetworkPolicy and its Role grant exactly what the attacks need and nothing else
-# (network-policies.yaml, ../red-team/access.yaml).
+# The red-team harness (docs/COMPONENTS/RED-TEAM-HARNESS.md): it makes each of the attacks Martin launches from the
+# console, against the real mechanism, and records how it ended. It connects to the store as its own role,
+# `factory_redteam`, and is no member of the workers' role: its NetworkPolicy and its Role grant exactly what the
+# attacks need and nothing else (network-policies.yaml, ../red-team/access.yaml).
 #
 # It creates the egress and image attacks' pods in `red-team`, a namespace of their own (../red-team), so it holds a
 # service-account token; the red-team admission rule (../admission/factory/red-team-pods.yaml) holds those pods to a

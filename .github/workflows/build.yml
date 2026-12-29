@@ -296,11 +296,11 @@ jobs:
       - id: push
         run: scripts/image-index.sh factory factory-browser factory-runner
 
-  # Syft's image is pinned once, by version and digest, in deploy/images/syft/Dockerfile, and the sbom job runs it by that
-  # digest, as the dependency graph does: read here from this workflow's own commit, so Dependabot's bump of that file is
-  # the whole change. A job of its own, so that no checkout happens where Syft runs or where the OIDC token can be asked
-  # for: a sparse checkout of that one file, with no credentials, and nothing of it runs. Only the image's name, tag and
-  # digest leave it.
+  # Syft's image is pinned once, by version and digest, in deploy/images/syft/Dockerfile, and the sbom job runs it by
+  # that digest, as the dependency graph does: read here from this workflow's own commit, so a move of that file is the
+  # whole change. A job of its own, so that no checkout happens where Syft runs or where the OIDC token can be asked
+  # for: a sparse checkout of that one file, with no credentials, and nothing of it runs. Only the image's name, tag
+  # and digest leave it.
   syft-image:
     name: Syft's image
     runs-on: ubuntu-24.04

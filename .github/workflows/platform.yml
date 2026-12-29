@@ -1,22 +1,13 @@
-# The platform check, `cluster from the change`: a change to what the cluster runs is run on a cluster made from the change, before it merges.
-# A chart, a value, a third-party image, k3s, k3d or Argo CD's pin can be proved only by a cluster, so this makes one,
-# as `make up` makes the local one, from the change's own files: k3d from its deploy/k3d/cluster.yaml, at the k3d its
-# mise.toml pins; Argo CD by the Makefile's own line; root, and every chart's values, at its commit. It passes when
-# every Application is Synced and Healthy, every image policy enforces, and `make admission-ready` passes. Then it
-# takes each refusal record with its script, and uploads them, for the record a change stales to be taken from the
-# change's own cluster rather than edited.
+# The platform check, `cluster from the change` (docs/COMPONENTS/CI-PIPELINE.md#the-platform-check): a change to what
+# the cluster runs is run, before it merges, on a cluster `make up` makes from the change's own files. A chart, a value,
+# a third-party image, k3s, k3d or Argo CD's pin can be proved only by a cluster.
 #
-# It runs the change's own scripts and manifests, so it holds nothing worth taking: its token reads the contents and
-# nothing else, no job names a secret, and the cluster gets none of the keys `make up` takes from the Keychain, so it
-# opens nothing and attempts nothing outside. It runs on a pull request and on the merge queue's commit, as check.yml's jobs do, and
-# refuses any other event. Which changes run it is scripts/check-kind.sh's to say (`platform`): any change to an input,
-# which is every path but a few classes no cluster is made from (docs, tests, the sources of images built on main and
-# pinned by digest, other workflows, .claude/, .devcontainer/, the lockfile and manifests), so a file no one listed
-# makes one; but never the factory's App's deploy pin of our own images, which were built from commits already merged
-# (ADR 0027). Otherwise the job is skipped, which the ruleset counts as passed.
-# In the merge queue it is skipped too when this workflow's `cluster from the change` made a cluster from the same inputs at the pull
-# request's head and passed there, within a day: check-kind.sh says how it tells, from git and GitHub's check runs alone.
-# The repository variable PLATFORM_SKIP set to `off` makes a cluster in the queue every time.
+# It runs the change's own scripts and manifests, so it holds nothing worth taking: the cluster job's token reads the
+# contents and nothing else, no job names a secret, and the cluster gets none of the keys `make up` takes from the
+# Keychain.
+#
+# scripts/check-kind.sh says which changes make a cluster. For any other the job is skipped, which the ruleset counts
+# as passed.
 name: platform
 # A run on the merge queue's commit is named by the queue's branch, which names its pull request; on a pull request,
 # an empty name leaves GitHub's own, the pull request's title. Not by the queue's commit message: GitHub adds a
@@ -152,15 +143,13 @@ jobs:
             exit "$status"
           }
       # `make up`, at the change's commit, pulling each third-party image from CI's copy in GHCR where there is one
-      # (deploy/k3d/ci-registries.yaml), with none of the keys it would take from the Keychain, which the runner has
-      # not: every Secret they make is optional, so the cluster comes up whole without them, and opens nothing. A key of
-      # any kind would have it try: the GitHub worker, given one, acts as the App and polls GitHub each pass, and
-      # Alertmanager, given Pushover's, sends each alert with a level that fires while the cluster comes up.
-      # scripts/platform-watch.sh watches it, and stops it at the 12-minute ceiling, or sooner on what waiting will not
-      # mend: an Application Argo CD cannot render, or one Degraded for five minutes. A healthy cluster comes up in 4 to
-      # 8. The step's own limit, 15 minutes, ends one whose watch is stuck too: a hosted runner can hang with the Argo CD
-      # install's hook pod never pulling its image, its watch stuck short of the ceiling. The runner times the step and
-      # ends it as a failure, so the merge queue's and the GitHub worker's recoveries start then.
+      # (deploy/k3d/ci-registries.yaml). It is given none of the keys it would take from the Keychain, which the runner
+      # has not: the Secret each makes is optional, so the cluster comes up whole without them. With Pushover's,
+      # Alertmanager would send Martin the alerts that fire while the cluster comes up.
+      # scripts/platform-watch.sh watches it, and stops it at its ceiling, or sooner on what waiting will not mend. The
+      # step's own limit ends one whose watch is stuck too: a hosted runner can hang with the Argo CD install's hook pod
+      # never pulling its image, its watch stuck short of the ceiling. The runner times the step and ends it as a
+      # failure, so the merge queue's and the GitHub worker's recoveries start then.
       - name: Make the cluster
         id: make
         timeout-minutes: 15
@@ -191,13 +180,9 @@ jobs:
             exit 1
           fi
           wait "$make" || { status=$?; fault "make $status"; exit "$status"; }
-      # Why the cluster did not come up, in this step's name. A hosted runner has died after `make up` failed (the Argo
-      # CD install's five minutes run out with its hook's pod never started), and a dead runner keeps no log, annotation,
-      # step summary or artifact not yet uploaded; GitHub keeps each step's name, state and times, which the runner sends
-      # as the step starts. A runner that lives says it in the log, the summary and the `cluster` artifact as well.
-      # A stop while the cluster hangs (either step's own time limit, the job's, or a cancel) gives the step seconds, too
-      # few for the figures, so the step after `Make the cluster` takes them, unless the merge queue let the entry go.
-      # After a step's own limit it says so first, for the `cluster` artifact to be skipped.
+      # A stop while the cluster hangs (either step's own time limit, the job's, or a cancel) gives that step seconds,
+      # too few for the figures, so this one takes them, unless the merge queue let the entry go. After a step's own
+      # limit it says so first, for the `cluster` artifact to be skipped.
       - name: Why it was stopped
         if: ${{ (cancelled() || steps.node.outcome == 'failure' || steps.make.outcome == 'failure') && env.PLATFORM_FAULT == '' }}
         timeout-minutes: 2
@@ -211,6 +196,10 @@ jobs:
           echo "$line"
           echo "PLATFORM_FAULT=$line" >> "$GITHUB_ENV"
           printf '## Why the cluster did not come up\n\n%s\n' "$line" >> "$GITHUB_STEP_SUMMARY"
+      # Why the cluster did not come up, in this step's name. A hosted runner can die after `make up` fails, and a dead
+      # runner keeps no log, annotation, step summary or artifact not yet uploaded; GitHub keeps each step's name, state
+      # and times, which the runner sends as the step starts. A runner that lives says it in the log, the summary and,
+      # but after a step's own limit, the `cluster` artifact as well.
       - name: "Why: ${{ env.PLATFORM_FAULT }}"
         if: ${{ (failure() || cancelled()) && env.PLATFORM_FAULT != '' }}
         run: echo "$PLATFORM_FAULT"
@@ -327,12 +316,13 @@ jobs:
           echo "--- Alertmanager's log"
           kubectl --context k3d-software-factory -n telemetry logs statefulset/prometheus-alertmanager -c alertmanager --tail=40 || true
       # On every outcome but success, cancellation included, but a run the merge queue let go, which made nothing worth
-      # reading (the step above prints the watch's log), so its job ends at once, or one stopped by `Make the
-      # cluster`'s own limit: in the hangs seen, the runner stopped answering in this upload, past its five minutes, and
-      # the job waited for its own limit. It holds Argo CD's, the pods' and the events' states, the
-      # runner's figures, every failed pod's log and Postgres's, and each pod the end found not running: its description, which shows an env value a manifest
-      # writes and only the name of a Secret another is read from, and its logs. No Secret is read, and the cluster
-      # holds no key: its passwords and keys are made on the runner, and go with it.
+      # reading (the step above prints the watch's log), so its job ends at once, or one stopped by the node step's own
+      # limit or `Make the cluster`'s: in the hangs seen, the runner stopped answering in this upload, past its five
+      # minutes, and the job waited for its own limit. It holds Argo CD's, the pods' and the events' states, the
+      # runner's figures, every failed pod's log and Postgres's, and each pod the end found not running: its
+      # description, which shows an env value a manifest writes and only the name of a Secret another is read from, and
+      # its logs. No Secret is read, and the cluster holds no key: its passwords and keys are made on the runner, and go
+      # with it.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ (failure() || cancelled()) && env.QUEUE_GONE != 'true' && env.PLATFORM_TIMED_OUT != 'true' }}
         timeout-minutes: 5

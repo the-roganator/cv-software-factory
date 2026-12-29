@@ -1,5 +1,5 @@
-# The crawler: every page reachable from the home page, checked for what any site should get right. Like the probes it runs
-# from the browser image and reaches only the app and Postgres.
+# The crawler: every page reachable from the home page, checked for what any site should get right. Like the probes it
+# runs from the browser image. It reaches only the app, Postgres, the collector and DNS (network-policies.yaml).
 apiVersion: apps/v1
 kind: Deployment
 metadata:

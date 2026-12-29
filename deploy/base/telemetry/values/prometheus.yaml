@@ -1,34 +1,15 @@
 # Prometheus takes the collector's metrics over OTLP and Tempo's service graph over remote write, and still scrapes the
-# cluster itself. Its alerting and recording rules are generated from policy/objectives.ts and policy/stuck.ts into
+# cluster itself. Its alerting and recording rules are generated (apps/factory/src/alerts/rules.ts) into
 # prometheus-rules.yaml, which the Application loads after this file.
 #
-# Among what it scrapes is Traefik, k3s's ingress: its pod asks to be scraped on its metrics port alone (9100, with
-# `prometheus.io/` annotations), which the chart's `kubernetes-pods` job does. The canary's analysis counts the
-# requests the traffic split sends the canary there (`traefik_service_requests_total`, release/analysis.ts).
-#
-# The platform's components ask the same way, each through its chart's settings, so their own metrics are kept too: the
-# collector, Loki, Tempo and Alertmanager here; the pod log collector (pod-logs/values.yaml), Argo Rollouts
-# (rollouts/values.yaml), Kyverno (admission/values) and Argo CD (deploy/argocd/values.yaml). Prometheus scrapes itself
-# in its own job.
-#
-# Alertmanager sends each alert by the level its rule gives it, in a `level` label (docs/COMPONENTS/ALERTING.md):
-#
-# - `page`, `notify` and `inform` go to Martin's phone through Pushover, at high priority (sounding through quiet
-#   hours), at normal priority, and at low priority (with no sound or vibration);
-# - an alert with none of them is for the dashboards only, and goes to a receiver that sends nothing;
-# - the app's objective alerts, which carry no level, go to the factory's intake, which turns each into a signal. An
-#   alert with a level never reaches it: an alert to Martin is not a signal for the senses.
-#
-# Pushover's application token and Martin's user key are in the `pushover` Secret, which `make up` makes from the
-# Keychain (`make pushover-key`). It is mounted optional, so a cluster with no Pushover account still comes up and still
-# routes to the intake; each message to Martin then fails to send, which Alertmanager's own metrics count. Alertmanager
-# reads the files each time it sends, so a key added later is used without a restart. Until the intake is deployed,
-# deliveries to it fail and Alertmanager retries them. The sub-chart's defaults already meet the restricted Pod Security
-# Standard.
-#
-# Its first NetworkPolicy, alertmanager-fence.yaml, lets it reach the intake, DNS and the internet on 443, and lets in
-# only Prometheus and Grafana: anything that reached it could silence a page.
+# Traefik, k3s's ingress, asks to be scraped on its metrics port alone, with `prometheus.io/` annotations on its pod,
+# which the chart's `kubernetes-pods` job reads. The canary's analysis counts the requests the traffic split sends the
+# canary there (`traefik_service_requests_total`, release/analysis.ts). The platform's components ask the same way, each
+# through its chart's settings (docs/COMPONENTS/TELEMETRY.md#the-platforms-own-metrics).
 alertmanager:
+  # It sends each alert by the level its rule gives it (docs/COMPONENTS/ALERTING.md#levels-and-routes), and
+  # ../alertmanager-fence.yaml says who reaches it. The sub-chart's defaults already meet the restricted Pod Security
+  # Standard.
   enabled: true
   # Its own metrics, among them the deliveries that failed, by receiver, on its HTTP port.
   podAnnotations:
@@ -38,6 +19,9 @@ alertmanager:
   extraArgs:
     cluster.listen-address: ""
   extraSecretMounts:
+    # Pushover's application token and Martin's user key, which `make up` takes from the Keychain. Optional, so a
+    # cluster with no Pushover account still comes up and still routes to the intake. Alertmanager reads the files each
+    # time it sends, so a key added later is used without a restart.
     - name: pushover
       mountPath: /etc/pushover
       # The chart writes a subPath for every mount: empty, the whole Secret is the folder.
@@ -257,25 +241,11 @@ server:
     limits:
       memory: 1Gi
 
-# What asks to be scraped, by pod or by Service, is scraped only in the namespaces the platform runs in: Traefik and
-# CoreDNS in kube-system, Argo CD, Argo Rollouts, Kyverno, the telemetry stack, the pod log collector, and the Postgres
-# exporter in factory, whose pods are built from this repository. Not `website`, whose pods come from the app's
-# repository, which the line changes, nor `runners`, where agents run, nor `scoreboard`. A pod there that asked would
-# be a target behind a fence Prometheus cannot pass, down for as long as it asked; and one Prometheus could reach would
-# keep the labels it sent (`honor_labels`, the chart's default), the one that marks the app's own metrics among them
-# (provenance.ts). A namespace the platform starts to run a target in is a name here. And whatever is scraped, that
-# label is dropped from it, as are the two that mark the line's own counts, which page Martin: only the collector
-# stamps them, on what arrives over OTLP.
-#
-# `target_info` is a service that sends metrics over OTLP, and triage counts those to see that metrics still arrive
-# (environment.ts). The collector also serves its own where it is scraped, as may any SDK's exporter, which would be
-# counted after OTLP had stopped, so each job that scrapes what asks to be scraped drops it. The rest stays.
-#
-# Two kinds of series are dropped as they are scraped, since nothing reads them and they are much of what Prometheus
-# keeps: every histogram's buckets from the nodes' endpoint, the kubelet's and, on k3s, the control plane's, one series
-# for each bucket of each operation (about 6,800 of 46,000 head series on 19 October; their `_count` and `_sum` stay,
-# enough for rates and mean latencies), and the Postgres exporter's `pg_settings_*`, Postgres's configuration,
-# constant and 284 series, of which only `max_connections` is read, against the connections in use.
+# What asks to be scraped, by pod or by Service, is scraped only in the namespaces the platform runs a target in
+# (docs/COMPONENTS/TELEMETRY.md#the-platforms-own-metrics), and one it starts to run a target in is a name here. Not
+# `website`, whose pods come from the app's repository, which the line changes, nor `runners`, where agents run, nor
+# `scoreboard`: a pod there that asked, and that Prometheus could reach, would keep the labels it sent (`honor_labels`,
+# the chart's default).
 #
 # The chart's two jobs for Services that ask to be probed (`kubernetes-services`, through a blackbox exporter, and
 # `prometheus-pushgateway`) are off: neither a blackbox exporter nor a Pushgateway runs here, so a Service that asked
@@ -287,14 +257,20 @@ scrapeConfigs:
         namespaces:
           names: &platform [argo-rollouts, argocd, factory, kube-system, kyverno, pod-logs, telemetry]
     metric_relabel_configs: &scraped
+      # `target_info` is a service that sends metrics over OTLP, and triage counts those to see that metrics still
+      # arrive (environment.ts). The collector also serves its own where it is scraped, as may any SDK's exporter, which
+      # would be counted after OTLP had stopped.
       - source_labels: [__name__]
         regex: target_info
         action: drop
+      # The labels that say whose metrics these are, the app's and a factory worker's (provenance.ts): only the
+      # collector stamps them, on what arrives over OTLP, and the line's own counts page Martin.
       - regex: k8s_pod_label_rollouts_pod_template_hash
         action: labeldrop
       - regex: k8s_namespace_name|k8s_pod_label_app_kubernetes_io_name
         action: labeldrop
-      # Every `pg_settings_*` but `max_connections`: marked, dropped unless marked, and the mark taken off.
+      # Every `pg_settings_*`, Postgres's configuration, but `max_connections`, the only one read: marked, dropped
+      # unless marked, and the mark taken off.
       - source_labels: [__name__]
         regex: pg_settings_max_connections
         target_label: keep_setting
@@ -324,6 +300,8 @@ scrapeConfigs:
     metric_relabel_configs: *scraped
   kubernetes-nodes:
     metric_relabel_configs:
+      # The buckets of the kubelet's histograms and, on k3s, the control plane's: nothing reads them, and they are much
+      # of what Prometheus would keep. Their `_count` and `_sum` stay, enough for rates and mean latencies.
       - source_labels: [__name__]
         regex: .+_bucket
         action: drop

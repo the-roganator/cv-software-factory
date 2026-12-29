@@ -1,98 +1,13 @@
-# The review gate (ADR 0014), which is the approval-routing check (spec 4.3): posts the `review` check, as the review
-# App, on a pull request's head and on the merge queue's commit for it (scripts/review-gate.ts). It passes, by the first
-# rule that holds (scripts/review-routing.ts): when Martin opened the pull request, or approved its head after the last
-# push; an exact pin of the factory's App's, every changed line a digest of an image build.yml signed on main, from a
-# commit that descends from the one it replaces, or of Dependabot's in the app's repository, which calls these
-# workflows, every changed line a call of them, each moved from one commit to one later commit on this repository's
-# main, each workflow called declaring to its callers at the later commit what it declared at the earlier, or the bump
-# is Martin's (it reads what a workflow declares, not what it needs: ADR 0027); a move, the factory's App's pull request
-# in either repository, exactly the moves of the scan of main its description names and nothing else (below), named
-# `major` when one crosses a major and clears no Critical; and, in the app's repository alone, the App's pull request with no risk tags, which the
-# gate works out from the diff and test integrity's run, or, while the caller's AUTONOMY variable is `lights-out`, one
-# whose tags are not a release, an improvement or a path CODEOWNERS on main gives Martin. Anything else is held for
-# Martin, and so is anything at all while his latest review asks for changes. Its summary names the rule and the tags
-# in a block the line reads (policy/review-verdict.ts). This applies
-# whatever the pull request's base: a stacked one, into the branch below it, is held to main's required checks. A check
-# on a commit is every open pull request's whose head it is, so the head is judged on all of them, and passes only when
-# each does, whichever pull request asked. A pull request it finds open always gets a verdict. The queue's commit is
-# judged on the pull request its branch names, down to main: a queued stack has an entry for each pull request, with a
-# branch of the ordinary name, built on the entry below it, so the commit for one into another branch carries the
-# changes below it, and is judged on it and every pull request below it, each afresh at its own head, passing only when
-# each does. A merge queue branch it cannot read, or a stack it cannot follow down to main, fails the queue's commit,
-# saying why. The ruleset requires the check from the review App alone, so no workflow, this one's own job included, can
-# stand in for it.
+# The review gate: posts the `review` check, as the review App, on a pull request's head and on the merge queue's commit
+# for it (scripts/review-gate.ts). docs/COMPONENTS/APPROVAL-ROUTING.md#the-gate says what it passes, and
+# docs/architecture/adr/0014-merge-queue-and-review-gate.md how it runs.
 #
-# AUTONOMY is the caller's repository variable, `vars.AUTONOMY`: GitHub gives a called workflow its caller's variables,
-# and only an admin of that repository (Martin) can set one; neither the factory's App nor any worker's credential may
-# write variables. It is read here, in main's copy, never from an input, so neither a pull request nor the caller's
-# own file can say Lights-out. The gate heeds it in the app's repository alone, and for no move.
+# Only main's copy runs with the App's key: `workflow_run` runs the workflow as main has it, and the key is in the
+# `review` environment, which only main may use. What asks is pull-request.yml, which runs as the change has it and
+# holds nothing that can write; its run starts this one.
 #
-# A move (scripts/move.ts) is checked by the `move` job below: it takes the scan's moves from the state that
-# vulnerabilities.yml's last finished run on main sealed, and what its pin step made (scripts/moves.ts), makes each move
-# the pull request's description names, of those its group carries, on main's tip as its maker does (the pin watch's
-# edit, or the pin step for a lockfile's package, a tool mise pins and an image that brings another pin with it), and
-# compares the result with what the merge makes, byte for byte.
-# Anything that differs is no move, and the gate says what. A move is written only on the pin the scan named: a line
-# main has since given another pin is refused. A scan judged more than SCAN_MAX_AGE_HOURS ago
-# (policy/vulnerabilities.ts) is no judgement, and what would pass by it waits for the next. Whether a move crosses a
-# major, and what it clears, are the
-# scan's, never the pull request's. The level is not the gate's: policy/line.ts's ENQUEUES says at which level a `move`
-# and a `major` are queued. Working a move out reads the pull request's head, as data, which the job holding the App's
-# key never does: the `move` job does it, with no key of the App's and read-only permissions, from main's whole checkout
-# with no dependency installed, and hands the gate one answer for each pull request it would judge, `<number>@<head>`.
-# It holds one secret, the scan's state key, from the `scan-state` environment, which only main may use; a caller passes it
-# by name, as it passes the review App's. A missing or unreadable answer is no move. Whether the checks pass is not the
-# gate's either: the merge queue requires every required check.
-#
-# Only main's copy runs with the App's key. `workflow_run` runs the workflow as main has it, with GITHUB_REF main, and
-# the key is in the `review` environment, which only main may use: a run on any other ref, a pull request's merge ref
-# included, is refused it. It reads the pull request's metadata through the API and never checks out, builds or runs its
-# code: the diff, the files an exact pin changes and CODEOWNERS come through the API, the images' signatures from GHCR
-# through cosign. The move job, which holds no key of the App's, fetches the pull request's two commits as data, and
-# runs none of them. A pull request opened, pushed to, edited or unlabelled, a review, and the merge queue each run
-# pull-request.yml, which runs on `pull_request`, `pull_request_review` or `merge_group` as the change has it and holds
-# nothing that can write; its run starts this one, here, from main. Nothing here runs on `pull_request_target`, which
-# GitHub's default event policy blocks in public repositories.
-#
-# The review App is the-roganator's, App ID 5470762, installed on every repository there. Until its key is in the
-# `review` environment, as the secret REVIEW_APP_PRIVATE_KEY, the gate says its verdict and posts nothing.
-#
-# Shared: cv-worlds-worst-website calls this workflow at a pinned commit from its own review.yml, with a `review`
-# environment of its own, so both repositories keep one rule. A caller pinned here does as this repository does: a
-# workflow of its own that calls pull-request.yml runs on `pull_request`, `pull_request_review` and `merge_group` and
-# holds nothing that can write, and its review.yml runs on `workflow_run` after it, with `workflow_call` to this file. This copy judges
-# only a `workflow_run`, so a caller moves its pin and its triggers in the same change: pinned here and still started by
-# `pull_request_target`, it would judge nothing. The app is such a caller: its pin carries the gate's judging of a
-# stacked pull request and of a queued stack down to `main`, and its workflow that asks has no base filter, so its
-# stacks are judged as this repository's are. A caller passes REVIEW_APP_PRIVATE_KEY by name, or with
-# `secrets: inherit`: GitHub's docs say a called job with `environment:` uses the caller's environment of that name, but
-# resolves a secret to empty unless the caller passes it, and a secret held only in the environment may be passed by
-# name. Unpassed, the gate says its verdict and posts nothing, as before the key exists. A caller grants the job
-# `checks: read` too, for test integrity's run, and `actions: read`, which the move job asks for to read the scan's
-# moves, as GitHub refuses a called job more than its caller grants; and it lists its gates' workflow beside the one
-# that asks in its `workflow_run`, so the gate judges again when they finish: low-risk waits for test integrity's run at
-# the head.
-#
-# When the check is missing, the pull request waits, as it does for a failing one: the queue takes it only once every
-# required check has passed. That is how each of these ends:
-#
-# - A review by Copilot that leaves comments, which GitHub treats as an outside contributor's: its run of
-#   pull-request.yml is held for a maintainer's approval, and when its pull request closes, the run that one starts
-#   here. GitHub holds them before it reads any job, so no condition here can stop them. Only Martin's reviews count,
-#   so neither has anything to judge, and nothing waits on them; a re-run keeps Copilot as the actor, so its run here is
-#   held in turn. copilot-held-runs.yml deletes both every half hour, so neither leaves a red cross for long.
-# - A pull request from an outside contributor's fork: its runs of pull-request.yml are held for approval, and
-#   the run each starts here may be held too, as Copilot's is. It has no `review` check until Martin approves them, and
-#   his approval of the pull request reaches the gate once he approves that review's runs too, or re-runs this
-#   workflow's last run for the pull request, which reads his reviews afresh.
-# - Dependabot's: GitHub gives a run Dependabot starts no Actions secrets, and its docs disagree on whether a
-#   `workflow_run` after one counts as Dependabot's. If it does, the gate says its verdict on Dependabot's opening and
-#   pushes and posts nothing. Most of its pull requests wait for Martin's approval either way, and his review's run is
-#   his, so the check posts then. Those the gate passes without him (in the app's repository an exact pin of these
-#   workflows, ADR 0027; in either, a change that is exactly the scan's moves) have a check only from a run that is
-#   given the key.
-# - A pull request with a merge conflict: GitHub runs no `pull_request` workflow on it until the conflict is resolved,
-#   which is a push, and that run asks the gate.
+# cv-worlds-worst-website calls this workflow at a pinned commit, from a review.yml of its own, so both repositories
+# keep one rule. It judges only a `workflow_run`, so a caller moves its pin and its triggers in the same change.
 name: review
 # Named by the run that asked: its title (a pull request's, or the queue's commit's) and its workflow's name, which the
 # event's `workflow` holds (the run's own `name` is its title). A caller's run is named by the caller.
@@ -102,6 +17,10 @@ on:
   workflow_run:
     workflows: [pull request]
     types: [completed]
+  # A caller passes each secret by name, or with `secrets: inherit`: a called job with `environment:` uses the caller's
+  # environment of that name, but GitHub resolves a secret to empty unless the caller passes it. It grants the
+  # permissions the jobs below ask for, as GitHub refuses a called job more than its caller grants, and lists the
+  # workflow of its gates beside the one that asks in its own `workflow_run`, so the gate judges again when they finish.
   workflow_call:
     secrets:
       REVIEW_APP_PRIVATE_KEY:
@@ -125,8 +44,8 @@ concurrency:
     github.event.workflow_run.head_branch }}
 
 jobs:
-  # The moves the gate would judge, worked out with the scan's state key alone: main's code, the scan's moves and the
-  # state it sealed from main's last scan, and the pull request's two commits as data. The key is in the `scan-state`
+  # The moves the gate would judge (scripts/moves.ts), worked out with the scan's state key alone, from main's code,
+  # what main's last scan sealed, and the pull request's two commits as data. The key is in the `scan-state`
   # environment, which only main may use, as the review App's is in `review`. Nothing here can post a check; its one
   # output is the answers, which name no package a lockfile's move withholds.
   move:
@@ -137,7 +56,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      # To read the scan's moves, the artifact `moves` of vulnerabilities.yml's last run on main.
+      # To read the artifacts `state` and `pins` of the last scan of main that kept a state.
       actions: read
     outputs:
       answers: ${{ steps.moves.outputs.answers }}
@@ -170,6 +89,9 @@ jobs:
           SCAN_STATE_KEY: ${{ secrets.SCAN_STATE_KEY }}
         run: node scripts/moves.ts --moves
 
+  # The gate. It holds the review App's key, so it reads the pull request through the API alone and never checks out,
+  # builds or runs its code; what needs the pull request's commits is the move job's. With no key it says its verdict
+  # and posts nothing.
   review:
     name: review gate
     needs: [move]
@@ -229,6 +151,9 @@ jobs:
           APP_REPOSITORY: ${{ vars.APP_REPOSITORY }}
           GH_TOKEN: ${{ github.token }}
           CHECKS_TOKEN: ${{ steps.app.outputs.token }}
+          # The caller's repository variable, which only an admin there may set, and never an input: neither a pull
+          # request nor the caller's own file can say Lights-out. The gate heeds it in the app's repository alone, and
+          # for no move.
           AUTONOMY: ${{ vars.AUTONOMY }}
           MOVES: ${{ needs.move.outputs.answers }}
         run: node scripts/review-gate.ts

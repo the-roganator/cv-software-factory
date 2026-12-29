@@ -1,6 +1,6 @@
-# The collector reads the app's pods, and only those, to say which pod each record came from (k8s_attributes in
-# values/otel-collector.yaml). A Role in the app's namespace rather than the chart's ClusterRole, so it cannot list the
-# pods of any other namespace.
+# The collector reads the app's pods, to say which pod each record came from (k8s_attributes in
+# values/otel-collector.yaml). A Role in the app's namespace rather than the chart's ClusterRole, so it lists the pods
+# of no namespace but this one and `factory` (collector-reads-factory.yaml).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:

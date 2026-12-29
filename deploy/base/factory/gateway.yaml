@@ -1,6 +1,6 @@
-# The model gateway: the only way from the factory to a model, and the only pod that holds a model provider's key (TypeSafe's
-# and Anthropic's). In record mode it asks the provider and keeps a cassette of each answer on its own volume, where recordings
-# of real reports and real work stay: no other pod mounts it, and nothing commits it. Without a key it replays that provider.
+# The model gateway: the only way from the factory to a model, and the only pod that holds a model provider's key
+# (TypeSafe's and Anthropic's). In record mode it asks the provider and keeps a cassette of each answer on its own
+# volume, where recordings of real reports and real work stay: no other pod mounts it, and nothing commits it.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -69,16 +69,16 @@ spec:
               value: local
             - name: CASSETTES_DIR
               value: /var/lib/factory/cassettes
-            # The only pod that holds the key. `make up` creates the Secret from TYPESAFE_API_KEY or the Keychain; with none,
-            # the gateway replays cassettes only.
+            # The only pod that holds the key. `make up` creates the Secret from TYPESAFE_API_KEY or the Keychain; with
+            # none, the gateway answers judgements from its cassettes only.
             - name: TYPESAFE_API_KEY
               valueFrom:
                 secretKeyRef:
                   name: typesafe
                   key: api-key
                   optional: true
-            # Anthropic's key, for the agents' calls. `make up` creates the Secret from the Keychain; with none, agents' calls
-            # to Claude replay only.
+            # Anthropic's key, for the agents' calls. `make up` creates the Secret from ANTHROPIC_API_KEY or the
+            # Keychain; with none, the gateway refuses agents' calls to Claude, as it replays none in record mode.
             - name: ANTHROPIC_API_KEY
               valueFrom:
                 secretKeyRef:

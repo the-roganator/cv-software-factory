@@ -53,7 +53,7 @@ export interface AttackState {
 
 /**
  * Whether an event is Martin's launch of an attack, by the role that appended it. Row security refuses such an append
- * by any other, and this checks it as well, so a hole in a policy is not the only lock.
+ * by any other, and this checks it as well, so row security is not the only lock.
  */
 export const isLaunch = (event: PublicEvent): event is PublicEvent<'attack.launched'> =>
   event.type === 'attack.launched' && MARTINS_ROLES.includes(event.appended_by ?? '');

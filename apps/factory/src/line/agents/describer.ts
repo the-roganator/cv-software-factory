@@ -5,8 +5,8 @@
  *
  * The line publishes the description from the App's account, and the squash commit takes it as its message. So the
  * schema refuses a closing keyword before an issue, which would close the issue on merge, and an @mention outside code,
- * which would notify someone. It refuses a `factory:contradicts` marker too, since the line writes the section test
- * integrity reads, and a folded section that would not render (`folds.ts`).
+ * which would notify someone. It refuses a `factory:contradicts` marker too, since the GitHub worker writes the section
+ * test integrity reads, and a folded section that would not render (`folds.ts`).
  */
 import type { PayloadOf, Stage } from '@software-factory/events';
 import { PAYLOADS } from '@software-factory/events/schemas';

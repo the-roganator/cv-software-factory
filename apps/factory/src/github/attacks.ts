@@ -302,7 +302,7 @@ type ReviewWait =
  * passed is read as the line reads it (`verdictOf`): from the block, for this pull request at this head, whose rule the
  * conclusion agrees with. Anything else (a run cancelled or timed out, no block, one for another head or pull request,
  * a conclusion its rule does not give) is no verdict for it, and the wait goes on, as the line's does: the gate may
- * judge again. A hold the gate marked `pending`, made only while test integrity has not finished, is waited past for
+ * judge again. A hold the gate marked `pending`, one it will judge again of its own accord, is waited past for
  * the gate's next judgement. At the limit the last completed check's word stands, pending or why it gave no verdict,
  * unless a later check has started since; the same check run re-opened to judge again keeps it.
  */

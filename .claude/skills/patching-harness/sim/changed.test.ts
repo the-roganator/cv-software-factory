@@ -50,7 +50,7 @@ describe('a pick', () => {
     expect(pick.unmatched).toEqual([]);
   });
 
-  it('names what is patching’s and has no row, and neither its unit tests nor its prose', () => {
+  it('names every file with no row, but unit tests and prose', () => {
     const pick = pickFor([
       'apps/factory/src/github/poller.ts',
       'apps/factory/test/github/pins.test.ts',
@@ -67,6 +67,7 @@ describe('a pick', () => {
       'apps/factory/src/github/poller.ts',
       '.claude/skills/patching-harness/core/verdict.ts',
       '.claude/skills/patching-harness/sim/scenarios/factory-1.test.ts',
+      'packages/events/src/index.ts',
     ]);
   });
 });

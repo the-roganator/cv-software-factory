@@ -54,8 +54,8 @@ the state folder's `sim/runs/<id>/`: its verdict lines, its `state.json` (the ha
 log and the workers' logs; a campaign given a `root` keeps its bare repositories and every job's files there too.
 
 `make sim CHANGED=1` picks the tests from the files this branch changes since it left `origin/main`, uncommitted and new
-ones too (`changed.ts`): it prints each row that matched and its tests, and names each file of patching's no row matches,
-for which it picks nothing. `run.ts` runs one group or file for each two cores and each 4 GB of the Mac's at once, or
+ones too (`changed.ts`): it prints each row that matched and its tests, and names every other file changed but
+prose and unit tests, for which it picks nothing. `run.ts` runs one group or file for each two cores and each 4 GB of the Mac's at once, or
 `JOBS=<n>`; the rest wait, and a group's limit counts from its own start. `make sim` alone is limited by vitest.
 
 Runs go side by side on purpose, from one worktree or several: each has its own checkouts, database and folders, and

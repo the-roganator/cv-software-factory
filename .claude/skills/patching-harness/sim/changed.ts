@@ -10,7 +10,6 @@
  */
 import { execFileSync } from 'node:child_process';
 import { matchesGlob } from 'node:path';
-import { BUDGETS } from '../../../../policy/budgets.ts';
 import { harnessAlone, TESTS } from '../core/catalogue.ts';
 import { CHECKOUT } from './baseline.ts';
 
@@ -80,22 +79,16 @@ export const ROWS: readonly Row[] = [
   },
 ];
 
-/** What is patching's, or runs in its simulation, whether a row has it or not: a change here no row matches is named. */
-const PATCHING = [
-  ...Object.keys(BUDGETS),
-  `${FACTORY}/github/**`,
-  `${FACTORY}/gates/lockfile-scan.ts`,
-  '.github/workflows/**',
-  'policy/{branches,repositories}.ts',
-  '.claude/skills/patching-harness/**',
-];
-/** Of those, what no simulation runs: prose, and unit tests, which `make check` runs. A scenario is no unit test. */
+/** What no simulation runs: prose, and unit tests, which `make check` runs. A scenario is no unit test. */
 const unread = (file: string) =>
   file.endsWith('.md') || (file.endsWith('.test.ts') && !file.includes('/sim/scenarios/')) || file.includes('/test/');
 
 const matches = (file: string, globs: readonly string[]) => globs.some((glob) => matchesGlob(file, glob));
 
-/** The tests of the files changed, why each row was picked, and the files of patching's that no row matches. */
+/**
+ * The tests of the files changed, why each row was picked, and every other file changed: the simulation runs most of the
+ * factory's code, so a file with no row is named, whatever it is, and never taken for one that needs no test.
+ */
 export function pickFor(changed: readonly string[], rows: readonly Row[] = ROWS) {
   const files = changed.filter((file) => !unread(file));
   const picked = rows.flatMap((row) => {
@@ -108,7 +101,7 @@ export function pickFor(changed: readonly string[], rows: readonly Row[] = ROWS)
       const proof = row.tests.length ? [...new Set(row.tests)].join(' ') : `no test: ${row.by}`;
       return `${row.what} (${of.join(', ')}): ${proof}`;
     }),
-    unmatched: files.filter((file) => matches(file, PATCHING) && !rows.some((row) => matches(file, row.files))),
+    unmatched: files.filter((file) => !rows.some((row) => matches(file, row.files))),
   };
 }
 

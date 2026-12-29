@@ -1,29 +1,10 @@
 /**
- * What a dry run reads back: the branches, commits and pull requests it would have made, answered as GitHub would
- * have answered for them, and everything else read from GitHub as it is. Without this, a line in `dry-run` reads a
- * pull request numbered past a billion, which GitHub has never heard of, and waits at Gates for ever.
+ * What a dry run reads back: the branches, commits and pull requests it would have made, answered as GitHub would have
+ * answered for them, and everything else as GitHub has it (docs/COMPONENTS/GITHUB-WORKER.md#dry-run). Without this, a
+ * line in `dry-run` would read a pull request GitHub has never heard of, and wait at Gates for ever.
  *
- * A pull request the dry run opened reads as open, its head the last commit it would have pushed. Each commit it
- * would have made has every check main's ruleset requires, each passing once `checksAfterMs` has passed since the
- * commit; and the pull request reads as merged, by the App, `mergeAfterMs` after the line added it to the merge queue,
- * or, one it never added, `mergeAfterMs` after it was ready for review, standing in for Martin's merge, so the work item
- * ends and a soak goes round at every autonomy level. A soak tells the two apart by the line's `pull-request.enqueued`
- * before the merge. One it added that has since moved to another head is out of the queue, and merges only once added
- * again. A draft the line never added is never merged: GitHub cannot merge one, and Martin merges only what
- * the describer has readied. A merged one cannot be added to the queue (`DryRunActions`). Nothing ran: each check's title says so, and the gate's summary carries
- * it. Each check reads as GitHub Actions' own, as the real ones are: the line takes a scan's check from no other app
- * (`../line/gates.ts`), and one of the dry run's with no notice records no counts. A comparison of a commit the dry run made is taken against the real commit its first one went on, from the
- * files as they really are there and as the dry run left them. A step that starts from such a commit checks out that
- * real commit and makes the dry run's commits on it (`checkout`), so the reviewer, the describer and a later round of
- * the coder see the change as GitHub would have held it.
- *
- * To merge, the gate's verdict on one of its pull requests is the review App's `review` check, passing once its checks
- * do, with a verdict of `exact-pin` for a deploy pull request and `low-risk` for any other, and the summary saying
- * nothing ran. One the dry run added to the merge queue reads as queued there, on a commit of the queue's own with
- * every required check, until it merges as above, then as having left the queue merged. None conflicts with its base.
- *
- * Its memory is the dry run's (`DryRunActions`), and lasts as long as the worker: a worker started again has
- * forgotten the pull requests it opened, and GitHub answers that it has none at those numbers.
+ * Its memory is `DryRunActions`'s, and lasts as long as the worker. One started again has forgotten the pull requests
+ * it opened.
  */
 import { createHash } from 'node:crypto';
 import { structuredPatch } from 'diff';
@@ -41,7 +22,10 @@ import type { SessionPull } from './sessions.ts';
 export interface DryRunTimes {
   /** How long after a commit the dry run's checks on it pass. */
   checksAfterMs: number;
-  /** How long after a pull request is readied (or opens ready) the dry run merges it. */
+  /**
+   * How long after a pull request is added to the merge queue the dry run merges it, or, for one never added, after it
+   * is readied (or opens ready).
+   */
   mergeAfterMs: number;
 }
 

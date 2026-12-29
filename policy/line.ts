@@ -28,7 +28,7 @@ import type { Rule } from './review-verdict.ts';
  * (`martin-opened`) is his to merge, at every level. The gate passes by a rule only when its own reading of the diff
  * allows it, so the stricter of the two always wins.
  *
- * The level governs new change. The factory's local deploy pin, which runs only what Martin already merged, is not new
+ * The level governs new change. The factory's local deploy pin, which runs only what is already on `main`, is not new
  * change: the GitHub worker queues it at every level (`apps/factory/src/github/deploy-queue.ts`).
  */
 export const ENQUEUES: Readonly<Record<Autonomy, readonly Rule[]>> = {

@@ -1,26 +1,12 @@
 /**
- * The pin watch's and its queue's rules, held over any history: events fast-check puts in any order, over one fake
- * repository that remembers what GitHub does (`FakeRepo`) and the real watch, queue and actions. The other tests beside
- * this one hold the examples. What the rules expect is written here from the design (docs/COMPONENTS/PATCHING.md, ADR
- * 0027), never asked of the code.
+ * The pin watch's and its queue's rules, held over any history: events fast-check puts in any order (`World.play`),
+ * over one fake repository that remembers what GitHub does (`FakeRepo`) and the real watch, queue and actions. The
+ * other tests beside this one hold the examples. What the rules expect is written here from the design
+ * (docs/COMPONENTS/PATCHING.md, ADR 0027), never asked of the code.
  *
- * The seed is fixed, so a change is judged on the same histories each time. `HISTORIES=20000` tries that many of each, on
- * another seed. A failure prints its seed and path, and the shortest history that breaks the rule, which `play` takes.
- *
- * A history starts at a scan that lists a move at each of its places, before any pass. Its events:
- *
- * - `scan` reads main, a day later, with nothing newer out; `scan x` with a newer release of `x`; `scan unmade` with
- *   nothing made by the pin step; `scan critical` with a Critical that a major clears;
- * - `young x` is a scan with a fix of `x` first seen that day, so it says `x` waits until seven days on, and lists no
- *   move of it before then; `week` is a scan of main a week later;
- * - `pass` is an hour's pass of the watch and the queue; `pass, request 7 fails` one whose request after seven others
- *   answers 502, and `is lost` the same where GitHub did what was asked; `restart` starts the worker again;
- * - `top x` and `end x` change the first or the last line of the file `x` is in, on main;
- * - `fails x` fails a required check at the head of `x`'s pull request, and `broken x` at every head of it from now on;
- * - `silent x`: GitHub starts nothing at that head; `unread x`: the gate could not read what it judges that head by;
- * - `merges x` and `removes x` are the merge queue's, the second for a check that failed there;
- * - `asks x`, `stops`, `starts`, `dequeues x`, `closes x` and `reverts x` are Martin's, and `holds x`: he takes the label
- *   off `x`'s pull request, and it out of the queue.
+ * The seed is fixed, so a change is judged on the same histories each time. `HISTORIES=20000` tries that many of each,
+ * on another seed. A failure prints its seed and path, and the shortest history that breaks the rule, which `play`
+ * takes.
  */
 import { setImmediate } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
@@ -475,7 +461,16 @@ class World {
     }
   }
 
-  /** Plays one event: one with nothing to act on does nothing. */
+  /**
+   * Plays one event: one with nothing to act on does nothing. `x` is a place, but in `scan x` a pin.
+   *
+   * - `pass` is an hour's pass of the watch and the queue. In `pass, request 7 fails`, the request after seven others
+   *   answers 502; where it `is lost`, GitHub did what it asked all the same.
+   * - `scan` reads main a day later, and `week` a week later. `scan x` finds a newer release of `x`, `scan unmade` has
+   *   nothing made by the pin step, and `scan critical` finds a Critical that a major clears.
+   * - `young x` is a scan that first sees a fix of each pin of `x`, and lists no move to it until it has waited its days.
+   * - `top x` and `end x` change the first or the last line of `x`'s file on main.
+   */
   async play(event: string): Promise<void> {
     const { repo } = this;
     const [verb = '', what = ''] = event.split(' ');
@@ -519,6 +514,10 @@ class World {
         return this.#revert(PLACES[what as Place].file);
     }
     if (!pull) return;
+    // What comes to `x`'s pull request. `fails` fails a required check at its head, and `broken` at every head of it
+    // from now on. `silent`: GitHub starts nothing at that head. `unread`: the gate cannot read what it judges that
+    // head by. `merges` and `removes` are the merge queue's, the second for a check that failed there. The rest are
+    // Martin's: `holds` takes the pull request's label off, and it out of the queue.
     const { number } = pull;
     const head = this.headOf(pull);
     if (verb === 'fails') this.#failing.add(head);

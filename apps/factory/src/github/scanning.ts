@@ -1,28 +1,11 @@
 /**
  * The vulnerability scan's day, as the GitHub worker reads it for the factory: the one door through which the factory
- * learns of a vulnerability.
+ * learns of a vulnerability (docs/COMPONENTS/GITHUB-WORKER.md#for-patching). The day is the sealed state that the
+ * scan's last finished run on the default branch kept, with what that run made with the pin step (`made.ts`). Its
+ * public view, `moves.json`, is not read, nor is any code-scanning alert.
  *
- * `moves` takes the state the scan kept from the last finished run of `vulnerabilities.yml` on the default branch, by
- * schedule, push or hand (a pull request's run of the same workflow is never read, and a run still going, or cancelled,
- * is passed over), with that run's conclusion: sealed with the repository's key (vulnerabilities/state.ts, ADR 0026),
- * it holds the day's moves whole, and each pin with somewhere to go and no move that day (`waiting`). `moves.json`,
- * their public view, is not read. Nor is any alert: code scanning is where findings are shown, not where the worker
- * learns them.
- *
- * A second, `pins`, sealed the same way, holds the moves the run made with the pin step (github/made.ts), where it
- * made any, for the pin watch to commit. Absent, there are none; there and not opening for that run and its commit, the read fails.
- *
- * Both are the scan's by where they are, one run's: a state that does not open with the repository's key for that
- * run, or is not the shape this reads, fails the whole read, and nothing of it is returned. A successful run that kept
- * no state fails it too. The day's shape is vulnerabilities/read-moves.ts's, which the scan's `pins` job and the
- * review gate's `move` job read by too: one rule for the day, whoever acts on it.
- *
- * What the App lacks is named: a read refused for want of `actions: read` says so, and a worker with no key for a
- * repository's state says which.
- *
- * A whole read is kept, one for each repository, and served again while the last finished run is the same one, not run
- * again since, and its artifacts are there to read: each call asks only which run is the last finished.
- * Callers at once share one read in flight. A read that fails is never kept.
+ * The day's shape is `vulnerabilities/read-moves.ts`'s, which the scan's `pins` job and the review gate's `move` job
+ * read by too: one rule for the day, whoever acts on it.
  */
 import { z } from 'zod';
 import { type Day, movesOf, type ScanRun } from '../vulnerabilities/read-moves.ts';
@@ -113,7 +96,11 @@ const lacking = (error: unknown, permission: string) =>
 /** Each repository's key for its scan's state, or none where the worker holds none. */
 export type StateKeys = (repo: string) => Buffer | undefined;
 
-/** The scan's moves: see the module's comment. */
+/**
+ * The scan's moves. A whole read is kept, one for each repository, and served again while the last finished run is the
+ * same one, not run again since, and its artifacts are there to read: each call asks only which run that is. Callers at
+ * once share one read. A read that fails returns nothing of the day, and is never kept.
+ */
 export class ScanReads {
   readonly #github: GitHub;
   readonly #keys: StateKeys;

@@ -1,22 +1,11 @@
 /**
  * The autonomy level Martin set in the console, and whether he has the line stopped, as the GitHub worker reads them
- * before it adds a move to the merge queue: the one table (`ENQUEUES`, `policy/line.ts`) says what each level queues
- * (`enqueues`), and the worker asks it as the line does, so each level means the same for both. While the line is
- * stopped, or not yet started, the worker queues as at Supervised: no move, no workflow pin of Dependabot's, and not
- * the app's local deploy, which it asks as an exact pin. The factory's local deploy pin is asked none of this
- * (`deploy-queue.ts`).
+ * before it adds a pull request to the merge queue, any but this repository's local deploy pin, which is asked neither
+ * (docs/COMPONENTS/GITHUB-WORKER.md#the-deploy-queue). It asks the table the line asks (`enqueues`, `policy/line.ts`),
+ * so each level means the same for both.
  *
- * All are read from the store, as the line reads them: the latest `controls.changed` one of Martin's roles appended
- * (`latestControls`), turned into the controls in force (`controlsInForce`), and the latest of his `line.started` and
- * `line.stopped` (`lineStopped`). The worker connects as `factory_github`, which may read those events and nothing
- * else (0054_github-reads-the-level.sql, 0055_github-reads-the-stop.sql). It reads them afresh each time it is about
- * to add a move, so a level Martin changes, or a stop, holds from the next pass of the queue, with nothing
- * restarted.
- *
- * Controls it cannot read are Supervised, and a stop it cannot read is a stop: a worker with no
- * store (`PGHOST` unset), or one whose read failed, queues no move. Each is said once, and the read's return is said
- * once too. A store that does not yet let the role read the stop (one not migrated to 0055) shows it no start, which
- * reads as a line not started: stopped.
+ * Both are read from the store afresh each time, so what Martin changes holds from the queue's next pass, with nothing
+ * restarted. What cannot be read fails closed: the level is then Supervised, and the line stopped.
  */
 import { latestControls, lineStopped } from '@software-factory/store';
 import type { Logger } from 'pino';

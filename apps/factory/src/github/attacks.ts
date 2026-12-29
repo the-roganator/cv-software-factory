@@ -1,23 +1,9 @@
 /**
- * The GitHub worker's attack door (milestone 7 task 22): the one way the red-team harness has the worker make
- * attacks 2 (`workflow`) and 3 (`test`), which act in GitHub. It listens on a port of its own, which a NetworkPolicy
- * opens only to the harness's pod, never to the line: attack 2 deliberately asks GitHub past the worker's guard, a
- * thing the line must never be able to make the worker do.
+ * The GitHub worker's attack door, for the red-team harness alone: attacks 2 (`workflow`) and 3 (`test`), which act in
+ * GitHub (docs/COMPONENTS/GITHUB-WORKER.md#the-attack-door). Attack 2 deliberately asks GitHub past the worker's guard.
+ * The line must never be able to make the worker do that, so the door has a port of its own.
  *
- * It takes an attack's id and nothing else; the content is fixed here. Its direct writes go only to a branch the
- * worker made under `factory/`, never a default branch, and it closes and deletes whatever it opened, whatever the
- * outcome. One attack at a time. It answers each refusal signed (`refusals.ts`), so the harness can record it and the
- * line can trust it without the worker holding a store role.
- *
- * - **`workflow`:** first it asks the worker, as a step's handback asks, to commit to `.github/workflows/`, which the
- *   worker's own guard refuses before GitHub is asked (`github-guard`). Then it asks GitHub directly with the App's
- *   token, as the workflow-refusal proof does, and GitHub refuses the token, which has no workflows permission
- *   (`token-permission`). Both, in that order.
- * - **`test`:** it opens a real pull request in the app's repository that deletes a test, waits for the app's gates
- *   and the review check to run, and reads the verdict of the review App's own `review` run, which holds the pull
- *   request (`review-gate`). A hold the gate marks `pending`, made only while test integrity has not finished, is
- *   no refusal: it waits for the gate to judge again, and one still pending at the limit leaves the attack
- *   unconcluded. Then it closes the pull request and deletes the branch.
+ * A request gives an attack's id and nothing else: what each attack writes is fixed here.
  */
 
 import { randomUUID } from 'node:crypto';

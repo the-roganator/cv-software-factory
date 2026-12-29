@@ -153,7 +153,7 @@ export function chartPinAt(lines: readonly string[], line: number, chart: string
  * - an image's line writes the move's repository before the tag, and after it the digest the scan read at that pin
  *   (`scanned`, the day's list of the images read: the one at this pin with the move's repository and tag). A
  *   values file's line, which writes a tag alone, is known by that digest or not at all;
- * - a chart's is the `targetRevision` nearest its `chart:` (`chartPinAt`);
+ * - a chart's is the chart's pin at the move's version (`chartPinAt`);
  * - a version's line names what it is a version of.
  */
 export function ownEdit(

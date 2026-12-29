@@ -1,26 +1,13 @@
 /**
- * GitHub's REST and GraphQL APIs, with `fetch`, as the factory's App.
+ * GitHub's REST and GraphQL APIs, with `fetch`, as the factory's App
+ * (docs/COMPONENTS/GITHUB-WORKER.md#talking-to-github).
  *
- * Every call names the repository it is about, and carries an installation token for that repository alone
- * (`app.ts`). Without the App's key there are no tokens: calls go unauthenticated, which reads public repositories
- * and nothing more, and a write fails with a `GitHubError` of kind `read-only` before it is sent.
+ * Every call names the repository it is about, and carries an installation token for that repository alone (`app.ts`).
+ * Without the App's key a read goes unauthenticated, which reaches public repositories and nothing more. A write, or
+ * any GraphQL call, then fails before it is sent (`read-only`).
  *
- * A body is read only through a Zod schema (`read`, `write`, `poll`, `graphql`): what GitHub answers is checked
- * where it enters, and an answer that is not what the factory expects is a `GitHubError` of kind `malformed`.
- *
- * `poll` is a conditional GET: the client keeps each answer's ETag and asks again with `If-None-Match`, so an
- * answer that has not changed costs a 304 and nothing against the rate limit. It keeps the answer as GitHub sent it,
- * and reads it through the caller's schema each time, 304 or not: two callers may poll one path with different
- * schemas, and a schema drops the fields it does not name, so a body kept after one had read it would lack the
- * other's.
- *
- * A request is tried again after a rate limit, which GitHub answers before doing anything. After a timeout or a
- * server error it is tried again only if doing it twice is harmless: a GET, PATCH, PUT or DELETE. A POST that timed
- * out may have made its issue, comment or commit already. GitHub's 422 for something it made a moment ago and does not
- * know yet (`NOT_YET`: a new pull request's label) did nothing, so it is a `server` error tried again whatever it asks.
- *
- * Failures are `GitHubError`s with a kind the caller can act on. They carry GitHub's own message, which says what
- * was refused and why; a token never appears in one, or in a log line.
+ * A failure is a `GitHubError` with a kind the caller can act on, and GitHub's own message where it gave one. A token
+ * is never in an error or a log line.
  */
 import type { Logger } from 'pino';
 import type { z } from 'zod';
@@ -51,6 +38,10 @@ export interface GitHubOptions {
 /** The longest the client waits for a rate limit to lift before it gives up and lets the caller try later. */
 const MAX_WAIT_MS = 60_000;
 const BACKOFF_MS = 1_000;
+/**
+ * GitHub's 422 for something it made a moment ago and does not know yet, such as a new pull request it is asked to
+ * label. It did nothing, so the failure is of kind `server`, and is tried again even for a POST.
+ */
 const NOT_YET = /Could not resolve to a node with the global id/;
 /**
  * Conditional answers kept, and their text in all, in UTF-16 code units: the polled set is small, so these are guards
@@ -80,7 +71,11 @@ export class GitHub {
   readonly #now: () => number;
   readonly #timeoutMs: number;
   readonly #maxRetries: number;
-  /** Each polled path's last answer a caller could read: its ETag, and its body as GitHub sent it. */
+  /**
+   * Each polled path's last answer a caller could read: its ETag, and its body as GitHub sent it. Two callers may poll
+   * one path with different schemas, and a schema drops the fields it does not name, so a body kept as one had read it
+   * would lack the other's.
+   */
   readonly #etags = new Map<string, { etag: string; text: string }>();
   #cachedLength = 0;
 
@@ -295,7 +290,7 @@ export class GitHub {
       throw new GitHubError('refused', `${method} ${path} would name another path than it says: not sent.`);
     }
     const url = built;
-    // Doing it twice is harmless: anything but a POST.
+    // Doing it twice is harmless: anything but a POST, which may have made its issue or comment before it timed out.
     const repeatable = method !== 'POST';
     for (let attempt = 0; ; attempt++) {
       const headers: Record<string, string> = {
@@ -330,6 +325,7 @@ export class GitHub {
 
       const failure = await errorOf(method, path, response, this.#now());
       const wait = failure.kind === 'rate-limited' ? failure.waitMs : BACKOFF_MS * 2 ** attempt;
+      // GitHub answers a rate limit before it does anything, so even a POST is tried again after one.
       const retry =
         (failure.kind === 'rate-limited' || (failure.kind === 'server' && (repeatable || failure.status === 422))) &&
         wait <= MAX_WAIT_MS;

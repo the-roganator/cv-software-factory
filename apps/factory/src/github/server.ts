@@ -1,28 +1,13 @@
 /**
- * The GitHub worker over HTTP, for the other workers in the cluster: the only way they act in GitHub, since this is
- * the only pod with the App's key.
+ * The GitHub worker over HTTP, for the other workers in the cluster (docs/COMPONENTS/GITHUB-WORKER.md#actions).
  *
- *     POST /v1/actions/<action>   one of `Actions`, with its arguments as JSON; its result out. With the header
- *                                 `x-factory-dry-run: true` it is recorded in the artifact store and not done;
- *                                 `x-factory-work-item` and `x-factory-agent` name what it is for, in its log
- *     POST /v1/reads/<read>       one of `Reads` (`reads.ts`), with its arguments as JSON; what GitHub says out.
- *                                 With `x-factory-dry-run: true`, what the dry run made reads as it would have
- *                                 been (`dry-run-reads.ts`), and anything else as GitHub says
+ *     POST /v1/actions/<action>   one of `Actions`, with its arguments as JSON; its result out
+ *     POST /v1/reads/<read>       one of `Reads`, with its arguments as JSON; what GitHub says out
  *     GET  /health                whether it can write, whether it is a dry run, and what it is watching
  *
- * A body must say it is JSON: a web page cannot send that without the browser asking first, and the worker answers
- * no browser, so a page open on the same machine cannot make it act. Each body is checked with Zod at the door, and names a repository the worker is configured for, or it is refused.
- * A GitHub failure keeps its meaning: refused 403, not found 404, conflict 409, rate limited 429, GitHub or the
- * network failing 502, and a write with no key 503. A patch that will not apply, a branch the factory does not
- * own, or a deploy pull request or image that is not one, is 422. GHCR failing is 502. An issue the App did not
- * open is 403 (`issue-refused`), as GitHub answers one the App may not change.
- *
- * An action refused by the worker's guard (a patch to a protected path, a branch, a deploy, an issue or pull request
- * not the App's, a pull request for the merge queue from a fork or a red-team branch, a pull request from a pin branch,
- * a `pin` label, or any action on the pin watch's pull requests, which only it takes) or by GitHub with a 403 is kept,
- * logged and signed (`refusals.ts`), and the answer carries it as `refusal`, for the worker that asked to record as
- * `action.refused` (`../signed-refusals.ts`). Its status is as it would be without it. A read refuses nothing, but the
- * gate's verdict that holds a pull request (`reviewVerdict`) carries the gate's refusal the same way, in its result.
+ * With the header `x-factory-dry-run: true` an action is recorded in the artifact store and not done, and a read
+ * answers for what the dry run made as if it had been. `x-factory-work-item` and `x-factory-agent` name what a request
+ * is for, in the worker's log.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Logger } from 'pino';
@@ -660,6 +645,8 @@ export function createWorkerServer({
     if (!known)
       return send(res, 404, { error: 'not-found', message: `No such ${kind === 'reads' ? 'read' : 'action'}.` });
     if (req.method !== 'POST') return send(res, 405, { error: 'bad-request', message: 'Use POST.' });
+    // A web page cannot send JSON without the browser asking first, and the worker answers no browser, so a page open
+    // on the same machine cannot make it act.
     if (!/^application\/json(;|$)/i.test(req.headers['content-type'] ?? '')) {
       return send(res, 415, { error: 'bad-request', message: 'Send the body as application/json.' });
     }

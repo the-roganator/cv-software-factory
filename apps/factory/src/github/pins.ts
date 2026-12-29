@@ -1086,8 +1086,8 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
   };
 
   /**
-   * Whether a group's open pull request is committed to: its branch at a head the watch did not write, or one that
-   * holds the day's edits but conflicts with main or is out of its check runs. Its label and words are mended first.
+   * Whether a group's open pull request is committed to: its branch is at a head the watch did not write, it lacks the
+   * day's edits, it conflicts with main, or its head is out of its check runs. Its title and body are mended first.
    */
   const writesAgain = async (
     pass: Pass,

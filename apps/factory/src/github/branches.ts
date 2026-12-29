@@ -1,16 +1,7 @@
 /**
- * The branches the factory owns, and so the only ones the GitHub worker will move, delete or commit to. Everything
- * the line makes is under `factory/` (a fix is `factory/1296-prices`, the smoke run's base is `factory/smoke`, and the
- * deploy watch commits new pins on `factory/deploy/local` before moving the deploy branch to them); each deploy pull
- * request is on its repository's deploy branch, `deploy/local` (`deploys.ts`). Anything else, `main`
- * and Martin's branches above all, is refused before GitHub is asked, as a patch to a protected path is: the rulesets
- * guard `main` too, and this does not lean on them.
- *
- * The pin watch's branches (`factory/pin/<files>`, and `factory/pin-next/<files>` where each commit is made before its
- * branch moves to it) are written by one action alone, `commitPins`, whose guard lets a commit replace the version or
- * digest at each pin, and write what a move writes in the files the scan's pin step made, and nothing else
- * (`pin-guard.ts`): every other action that moves, deletes or commits to a branch refuses them, so no patch, commit or
- * branch move asked of the worker can put anything else on one.
+ * The branches the factory owns, and so the only ones the GitHub worker will move, delete or commit to: those under
+ * `factory/`, and the deploy branches (docs/COMPONENTS/GITHUB-WORKER.md#its-branches-only). Any other, `main` and
+ * Martin's above all, is refused before GitHub is asked. The rulesets guard `main` too, and this does not lean on them.
  */
 import { DEPLOYS } from './deploys.ts';
 import { PIN_PREFIX } from './pin-branch.ts';

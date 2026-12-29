@@ -1,19 +1,8 @@
 /**
- * What the GitHub worker refuses, and what GitHub refuses it, kept and signed, so the worker that asked can record it
- * (`../signed-refusals.ts`). The worker has no role in the event store: it keeps each refusal as a record in the artifact
- * store, logs it with the record's hash (for Loki: a relay that drops one is caught there), and answers it signed.
- *
- * - **Its guard's** (`github-guard`): a patch that changes a protected path (a patch it cannot read or apply is the
- *   coder's failure, not a refusal), a branch the factory does not own, a deploy pull request or image that is not one,
- *   and an issue or pull request the App did not open (`issues.ts`).
- * - **GitHub's** (`token-permission`): a write GitHub answered 403, which is GitHub refusing the App's token. A 401 is a
- *   bad or expired token, and a 403 that is a rate limit is GitHub asking it to wait: neither refuses anything.
- * - **The review check's** (`review-gate`): the `review` check run the review App posted on a pull request's head,
- *   failing it, read when the line reads the gate's verdict on its pull request (`merging.ts`, a verdict whose rule is
- *   `held`), or when the red-team harness asks for its verdict on the pull request its attack opened (`attacks.ts`).
- *   Its words are the check's own: its title, and its summary.
- *
- * Without the signing key it still keeps and logs each refusal, and answers it unsigned, which no reader trusts.
+ * What the GitHub worker refuses, and what GitHub refuses it, kept and signed
+ * (docs/COMPONENTS/GITHUB-WORKER.md#its-refusals-signed). The worker may append nothing to the event store, so the
+ * worker that asked records each refusal there. It is signed, so that worker cannot make one up
+ * (`../signed-refusals.ts`).
  */
 
 import type { KeyObject } from 'node:crypto';

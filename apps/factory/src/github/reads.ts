@@ -1,27 +1,10 @@
 /**
- * What the other workers may read from GitHub through the worker: a pull request's state, the check runs on a commit
- * (with what each that failed said was wrong), the checks a branch's ruleset requires, a branch's head, the paths no
- * patch may change at a commit, a file at a commit, and how a commit compares with a branch. The line reads them to
- * see its pull requests through their gates and to Martin's merge, and appends what it sees as events; holds a spec's
- * scope to the protected paths, and the tests it says it contradicts to those their files have; and gives the
- * reviewer the base its change is measured from, and anchors its findings to lines the change shows. The worker
- * itself touches no store.
+ * What the other workers may read of GitHub and GHCR through the worker (docs/COMPONENTS/GITHUB-WORKER.md#reads):
+ * `Reads` says what each read gives, and `LiveReads` asks for it.
  *
- * To merge, the line reads the review gate's verdict on a pull request's head, its place in the merge queue with the
- * queue's checks, and whether it conflicts with its base (`merging.ts`).
- *
- * After the merge, the line reads what a release is made of through the worker too, since only it reaches GitHub and
- * GHCR: the commits between two commits, and whether one is an ancestor of the other; the commit an image was built
- * from, and whether its pipeline signed it; and the open deploy pull request, as the deploy watch last saw it.
- *
- * For patching, the factory learns of vulnerabilities only through the worker: the scan's moves, from its `moves`
- * artifact and the state it kept, checked one against the other (`scanning.ts`); and the open Dependabot pull
- * requests, each with the pin its branch names (`dependabot.ts`), which a line's move names as the one it replaces.
- *
- * Every read is a conditional request (an artifact, which never changes, is downloaded once), so asking again about
- * something that has not changed costs nothing against the rate limit, and every answer is read through a Zod schema.
- * Reading is harmless, so a dry run reads as a live worker does; and a worker with no key reads the public repositories
- * as anyone may.
+ * What can be asked of GitHub with a conditional request is, so asking again about something that has not changed costs
+ * nothing against the rate limit. The merge queue cannot be: only GraphQL has it. Reading is harmless, so a dry run
+ * reads as a live worker does, but for what it made itself (`dry-run-reads.ts`).
  */
 import { z } from 'zod';
 import { ACTIONS_APP, scanOfCheck } from '../gates/counts.ts';

@@ -1,20 +1,10 @@
 /**
- * The pull requests Martin's Claude Code cloud sessions open in a repository, read and never acted on. He starts a
- * session on a work item from its sheet in the console (`claude-code.ts` there), and what the session makes is a pull
- * request of his own: opened by his user, from a `claude/` branch of the repository, into `main`. The factory holds no
- * credential for Claude, so this read is how it learns of one: the line asks for it, and records each on the work item
- * its description names (`line/sessions.ts`), for the sheet to link.
+ * The pull requests Martin's Claude Code cloud sessions open in a repository, read and never acted on
+ * (docs/COMPONENTS/GITHUB-WORKER.md#martins-sessions).
  *
- * - **Whose.** Only one Martin opened, by his numeric id, from a `claude/` branch of the repository itself, into its
- *   default branch. Anyone else's, a fork's, or one from another branch is not read at all.
- * - **What of it.** The description is a session's words, and so untrusted, whoever opened the pull request. Two
- *   things are taken from it, each by a pattern that admits nothing else, and the rest never leaves this module: the
- *   work item it names (the first line that is exactly `Work item <number>`, as the console's prompt asks for it),
- *   and the session's address (the last line that is exactly one, wherever it sits: a session ends its description
- *   with a line of its own after whatever it was asked for). No title, no branch's name, no other word. The issue a
- *   description refers to (`Refs #57`) is for GitHub's own cross-reference, and is not read.
- * - **Nothing done.** Guardrail 10 holds every action to the App's own issues and pull requests (`issues.ts`). This
- *   asks for none: no comment, label, review, check or merge is ever made on a pull request of Martin's.
+ * A description is a session's words, and so untrusted, whoever opened the pull request. Two things are taken from it,
+ * each by a pattern that admits nothing else: the work item it names and the session's address. The rest of it, the
+ * title and the branch's name never leave this module.
  */
 import { SESSION_LINK } from '@software-factory/events';
 import { z } from 'zod';
@@ -38,7 +28,10 @@ export interface SessionPull {
 
 const WORK_ITEM = /^Work item ([1-9]\d{0,8})$/;
 
-/** What a description says of its work item and its session: only this is taken from it. */
+/**
+ * What a description says of its work item, on the first line that names one, and of its session, on the last that is
+ * an address: a session ends its description with a line of its own, after whatever it was asked for.
+ */
 export function sessionOf(body: string | null | undefined): Omit<SessionPull, 'number'> {
   // As GitHub keeps a body, whatever ends its lines; a line is read whole, but for the space that trails it.
   const lines = (body ?? '').split(/\r?\n/).map((line) => line.trimEnd());

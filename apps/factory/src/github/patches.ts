@@ -1,15 +1,10 @@
 /**
  * Applying a runner's patch outside the sandbox (ADR 0008). The patch is data: a unified diff, as `git diff` writes
- * one. It is read and applied here in memory, to files read from GitHub at the commit it goes on, and nothing runs git
- * in a working tree a sandbox has touched, where a planted hook or config would run with the worker's rights.
+ * one. It is applied here in memory, to files read from GitHub at the commit it goes on. Nothing runs git in a working
+ * tree a sandbox has touched, where a planted hook or config would run with the worker's rights.
  *
- * Plain text changes only: a file added, changed or deleted, as an ordinary file (mode 100644), at a plain relative
- * path, once in the patch. A binary file, a rename, an executable or a symlink, a change of mode, a path `plainPath`
- * refuses (one with `..`, `.` or an empty segment, a backslash or a control character, or one longer than an event
- * records, among others), a file named twice, a block with no change in it, hunks that overlap or are out of order, a
- * git header that says otherwise than the lines under it, text that is not a unified diff, and a patch that does not
- * apply cleanly are refused, each with a `PatchRefused`; so is a patch that changes no file, when it is to be applied.
- * What applies is what the patch says, line endings and all.
+ * It may change a text file, or add or delete an ordinary one (mode 100644), each at a plain path (`plainPath`) and
+ * named once. Anything else is refused whole, with a `PatchRefused` that says why (`filesIn`, `applyTo`).
  */
 import { PATH_CHARS } from '@software-factory/events';
 import { applyPatch, parsePatch, type StructuredPatch } from 'diff';

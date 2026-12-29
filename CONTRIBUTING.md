@@ -42,6 +42,7 @@ A comment says what the code beneath it cannot: a reason, a constraint, or what 
 - **A file's header** says what the file is for, how to run it if it is run, and links its component's doc. A reason stays beside the line it explains, not gathered in the header.
 - **Nothing another file owns.** A list kept elsewhere (routes, workers, tests, rights) or a value set elsewhere (a duration, a version) is named by its constant or its file, never copied.
 - **As it stands.** No history, and nothing a name or a type already says.
+- **Plain.** One point to a sentence, and each thing named: a reader new to the file follows it at first reading.
 - **A comment that will not fit** is a sign that the code wants a better name, a function of its own, or the file splitting. Change the code before lengthening the comment.
 
 ### Upgrading the toolchain

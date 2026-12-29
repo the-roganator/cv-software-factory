@@ -1,6 +1,6 @@
 /**
  * The most lines a block of comment may run to, in any tracked TypeScript, CSS, YAML or shell file, a Makefile or a
- * Dockerfile ([comments](../CONTRIBUTING.md#comments)), and the files that hold a longer one, each with its longest.
+ * Dockerfile (CONTRIBUTING.md#comments), and the files that hold a longer one, each with its longest.
  * `scripts/comments.test.ts` fails when a file not named here goes over the limit, when a file named here grows, and
  * when its number is looser than the file: a number only ever comes down, and its line goes when the file is within
  * the limit. `node scripts/comments.ts` prints them.

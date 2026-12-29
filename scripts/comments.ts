@@ -1,6 +1,6 @@
 /**
  * Every tracked file's longest block of comment, which `policy/comments.ts` holds to a limit and
- * `scripts/comments.test.ts` checks ([comments](../CONTRIBUTING.md#comments)).
+ * `scripts/comments.test.ts` checks (CONTRIBUTING.md#comments).
  *
  *     node scripts/comments.ts        # the files over the limit, as policy/comments.ts writes them
  */

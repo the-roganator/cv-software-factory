@@ -6,6 +6,8 @@
 
 | Commit | Pull request | Puts back | For |
 |---|---|---|---|
+| `48d4183e` | #1535 | Biome 2.6.12 -> back | the reverts below, whose lockfile lines it rewrote; staged/factory/05-… puts it where main has it |
+| `df9c6f61` | #1531 | the Claude Agent SDK in the lockfile -> back | the reverts below, whose lockfile lines it rewrote |
 | `efdba9c4` | #1528 | the Claude Agent SDK 0.3.355 -> back | the reverts below, whose lockfile lines it rewrote |
 | `5b673aca` | #1525 | the Claude Agent SDK 0.3.354 -> back | the reverts below, whose lockfile lines it rewrote |
 | `9efc60ec` | #1519 | vite 8.4.5 in the lockfile -> back | the reverts below, whose lockfile lines it rewrote |

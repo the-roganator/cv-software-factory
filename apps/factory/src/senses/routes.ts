@@ -1,16 +1,13 @@
 /**
- * Route templates. The app names a route as a template, such as `/products/:slug`, and a sense reports each finding
- * on the route that way, so that every product page is one route and not thirty. A sense only sees URLs, so the
- * template is worked out from the shapes of the URLs it has seen, by two rules:
+ * Route templates. The app names a route as a template, such as `/products/:slug`, and a sense reports each finding on
+ * the route that way, so that every product page is one route and not thirty. A sense only sees URLs, so the template
+ * is worked out from the URLs it has seen, by two rules. Anything else is its own template, and the query is never part
+ * of one.
  *
- * 1. A collection: the first segment of paths that have a second segment, when two or more different second
- *    segments have been seen under it, or the collection's own page `/<name>` has. The second segment becomes a
- *    parameter. It is named `:slug` under `products` (as the probes name it) and otherwise for the collection's
- *    singular, so `/departments/home` is `/departments/:department`.
- * 2. Files: a path whose last segment has an extension, in a folder that holds two or more such files, becomes
- *    `<folder>/:file`, so every drawing is one route.
- *
- * Anything else is its own template. The query is never part of one.
+ * - Files: a path whose last segment has an extension, in a folder where two or more such files have been seen, becomes
+ *   `<folder>/:file`.
+ * - A collection: the second segment of a path of two becomes a parameter, when two or more have been seen under the
+ *   first, or the collection's own page `/<name>` has.
  */
 
 /** Returns a function that maps a path of the app to its template, given every path seen. */
@@ -45,6 +42,10 @@ export function templater(paths: Iterable<string>): (path: string) => string {
   };
 }
 
+/**
+ * A collection's parameter: `:slug` under `products`, as the probes name it, and otherwise the collection's singular,
+ * so `/departments/home` is `/departments/:department`.
+ */
 const parameterFor = (collection: string): string =>
   collection === 'products' ? 'slug' : collection.replace(/s$/, '');
 

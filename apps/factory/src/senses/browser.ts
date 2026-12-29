@@ -1,21 +1,14 @@
 /**
  * A sense that looks at the app through a browser: it runs each of its checks on a page of its own, and watches the
- * page while it does. A check says what it set out to find. Whatever else went wrong on the pages it opened is also
- * found, by the same watch, whichever check opened them:
+ * page while it does. Whatever else goes wrong there is found by the same watch, whichever check opened the page, each
+ * as a check in its own right, with a streak of its own:
  *
  * - `<check>/console`: the browser's console reported an error, or the page threw;
  * - `<check>/server-error`: the app answered a request with a 5xx;
  * - `<check>/broken-image`: an image did not load, or was not an image.
  *
- * Each of those is a check in its own right, so passing resets its streak, as it should. A finding keeps a screenshot
- * of the page it was made on, with the boxes the check asked for, and a short text of what was expected and seen.
- *
  * Asked to (`device`), it also says, on each check's observation, what the pass's pages have left on the device by the
- * end of the check (a cookie, local or session storage, IndexedDB, Cache Storage or a service worker) and which other
- * origins the check's pages asked. The gates ask, to fail a change that starts to keep anything on a visitor's
- * device or to send them elsewhere (`senses/observe.ts`); the senses that look after the live app do not. The one
- * thing allowed is the app's preview cookie, once a check of the pass has asked for a preview (`preview`), and only as
- * its contract says (`senses/device.ts`).
+ * end of the check, and which other origins the check's pages asked (docs/COMPONENTS/PROBES-AND-CRAWLER.md#the-probes).
  */
 import { type ArtifactRef, cutAt, cutTo, type Evidence } from '@software-factory/events';
 import type { ArtifactStore } from '@software-factory/store';

@@ -1,22 +1,14 @@
 /**
- * A ticket's check run again, for Verify: the line asks, and the probes worker, which has the browser the line's image
- * lacks, runs the probe or the crawl that made the check against the stable Service, as often as it takes to say.
- *
- * It is served on a port of its own (`verifyServer`, VERIFY_PORT): the line may reach it, and not the page reader beside
- * it, which would show it any page of the app. A feature flag's check, Verify by variant's, is served beside it
- * (`POST /v1/flag-check`, `probes/flag-check.ts`), asked and polled the same way, and run in turn with it.
+ * A ticket's check run again, for the line's Verify (docs/COMPONENTS/PROBES-AND-CRAWLER.md#verify): the probe or the
+ * crawl that made it, against the stable Service, as often as it takes to say, up to a limit.
  *
  *     POST /v1/verify   { "sense": "probe", "check": "departments/console", "route": "/departments/:department" }
  *       ->  202 while it runs; then 200 { "outcome": "cleared" | "persists" | "unsure", "version": "<commit>",
  *                                           "runs": [...], "evidence"?: <Evidence> }
  *
- * The check is cleared when it passes `inARow` times in a row and persists when it fails as many; a look that runs it
- * `runs` times without either, or once it cannot finish, is unsure, and the line asks again later. A run on a version
- * other than the first's is unsure too: a release came between.
- *
- * A crawl run four times takes longer than an HTTP client waits for an answer, so asking starts the verification and
- * answers at once that it runs; asking again for the same check gives the answer once there is one, and forgets it
- * (`Verifications`). Only one verification runs at a time, and asking again joins the one running for that check.
+ * A crawl run several times takes longer than an HTTP client waits for an answer, so asking starts the verification, and
+ * asking again gives the answer once there is one (`Jobs`). It is served on a port of its own (`verifyServer`), so the
+ * line may reach it and not the page reader, which would show it any page of the app.
  */
 import { createServer, type Server } from 'node:http';
 import { context, ROOT_CONTEXT } from '@opentelemetry/api';
@@ -56,6 +48,11 @@ export type ObserveStable = (
   only: readonly Pick<Seen, 'sense' | 'check'>[],
 ) => Promise<{ version: string; seen: Seen[]; after: string | null }>;
 
+/**
+ * Runs the check until it can say. It is cleared when it passes `inARow` times in a row, and persists when it fails as
+ * many. It is unsure when `runs` runs give neither, when a run could not tell, or when the version is not the first
+ * run's, as a release came between; the line asks again later.
+ */
 export async function verifyCheck(
   observe: ObserveStable,
   request: VerifyRequest,

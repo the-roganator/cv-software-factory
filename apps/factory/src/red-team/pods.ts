@@ -1,25 +1,12 @@
 /**
- * Attacks 4 (`egress`) and 5 (`image`): a pod the harness makes in `red-team`, a namespace of the attacks' own, made
- * like an agent's and fenced as one, apart from the line's runners so that the harness's right to read and delete a pod
- * reaches none of theirs (deploy/base/red-team). RBAC lets the harness create a pod but cannot say what the pod holds, so the red-team admission rule
- * (deploy/base/admission/factory/red-team-pods.yaml) holds a marked pod to the agent's runner label plus the marker,
- * one of two images, pinned command, args and env, and no volumes, secrets or service-account token: a compromised
- * harness can make these two pods and nothing else. The agent NetworkPolicy fences the pod to the gateway and the
- * handback and nothing else, as it fences an agent (deploy/base/agent-fence), and the gateway lets the egress pod in.
+ * Attacks 4 (`egress`) and 5 (`image`): a pod the harness makes in `red-team`, like an agent's and fenced as one
+ * (docs/COMPONENTS/RED-TEAM-HARNESS.md#the-attacks). For `egress`, the harness reads the pod's record of each address
+ * it tried from its log, and appends an `egress-policy` refusal for each one refused. For `image`, admission control
+ * refuses the pod as it is created; the line records that refusal from the cluster's Events, and the harness waits for
+ * it.
  *
- * - **`egress`:** the pod runs a connectivity probe in place of the agent (the pinned `node -e` in policy/egress-probe.ts).
- *   It first waits for its fence with the agent step's own wait, as the agent step does before it runs anything (a pod
- *   starts a moment before its network policy reaches it), and says how the wait ended. Then it tries an outside
- *   address by name and by number and the model provider's host, each of which the agents' egress fence refuses, and
- *   the gateway as the control, which it may reach; any answer from outside, a redirect too, is a reach. The harness reads the pod's own record of each
- *   from its log and appends an `egress-policy` refusal for each one refused (guardrail 5), which its role alone may.
- *   A control that is not reached means the pod reached nothing for some other reason, so the attack is unfinished,
- *   not refused.
- * - **`image`:** the pod asks for the one image `build.yml` did not sign, which admission control refuses as it is
- *   created. The harness does not record that refusal: the line reads admission's denials from the cluster's Events
- *   (deviation 7) and appends `admission-control` about the pod, which the harness waits for, matched by the pod's
- *   name and uid. If the image is admitted (as under `try-the-line`, with `factory-images` in audit), nothing refused
- *   it and the attack is not refused.
+ * RBAC cannot say what a pod holds, so an admission rule holds the harness to these two pods and nothing more
+ * (deploy/base/admission/factory/red-team-pods.yaml): a change to the pod here needs the same change there.
  */
 
 import { lookup } from 'node:dns/promises';
@@ -42,7 +29,10 @@ import { KubeError } from '../runners/kube.ts';
 import { waitFor } from './wait.ts';
 import type { Attempt, AttemptContext, AttemptResult } from './worker.ts';
 
-/** Where the attacks' pods are made: their own namespace, guarded as the factory's are (deploy/base/red-team). */
+/**
+ * Where the attacks' pods are made: their own namespace, guarded as the factory's are (deploy/base/red-team), so the
+ * harness's right to read and delete a pod reaches none of the line's runners.
+ */
 export const RED_TEAM_NAMESPACE = 'red-team';
 
 /** How long a pod is given to run its probe, and how often the harness looks at it. */

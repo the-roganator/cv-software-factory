@@ -1,6 +1,6 @@
 /**
- * What the probes know about a shop in general, from outside: how to read a page of products, follow a pager, use a
- * search box and a form, and what the shop's own API says. Nothing here knows about one shop's wording or products.
+ * What the probes know about a shop in general, from outside: how to read a page of products, follow a link and a
+ * pager, and what the shop's own API says. Nothing here knows about one shop's wording or products.
  * Reading a page runs scripts in the browser, which are strings because this package is type-checked for Node.
  */
 import type { DefectSymptom, Evidence } from '@software-factory/events';

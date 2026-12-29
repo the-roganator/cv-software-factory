@@ -83,8 +83,8 @@ export interface Unlisted {
 }
 
 /**
- * Files that name an image only for admission control to refuse it, so nothing runs it: an unsigned build of ours, or
- * one signed by another identity, which the guardrail proofs and the red-team's image attack depend on being refused.
+ * Files that name an image only for admission control to refuse it, so nothing runs it: the guardrail proofs and the
+ * red-team's image attack depend on its being refused.
  */
 const NAMED_TO_BE_REFUSED: Record<string, string> = {
   'deploy/base/admission/factory/red-team-pods.yaml': "the red-team's image attack, which factory-images refuses",

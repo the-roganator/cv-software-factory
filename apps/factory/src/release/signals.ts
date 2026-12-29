@@ -1,29 +1,10 @@
 /**
- * A rollback is a signal. When the canary's analysis fails a release, the line leaves triage a signal from the
- * `canary` sense for each measure that failed, and triage treats it as any sense's: a ticket, or evidence on the
- * ticket it repeats. Each stands for the symptom class its measure does:
+ * A rollback's signals to triage, from the `canary` sense: one for each measure of `SYMPTOMS` that failed a release the
+ * line watched, or that the analysis judged bad in a canary Martin then rolled back
+ * (docs/COMPONENTS/RELEASE-AND-VERIFY.md#rollback-signals).
  *
- * | Measure | Symptom class | Route |
- * |---|---|---|
- * | errors | `server-error` | the one route where the canary did worse, or `*` for more than one, or none found |
- * | latency | `slow-response` | as for errors |
- * | journeys | the first failing check's own | that check's, or `*` for checks on more than one; `*` when the Job's words are lost |
- *
- * The signal comes from an AnalysisRun whose phase is Failed, never from the Rollout's state: Martin's abort leaves
- * the Rollout as a failed analysis does, but it terminates the runs, which fails none, so an abort sends nothing. Too
- * few requests fails a step too, but says the traffic fell short, not that the canary did worse: it sends nothing.
- *
- * With auto-rollback off, the analysis judges a bad canary Inconclusive instead, and Argo Rollouts pauses it for
- * Martin. His abort of it is a rollback (`release.rolled-back` by `martin`, `watch.ts`), and sends what the analysis
- * judged bad as a failed measure would be sent: each measure that was inconclusive in the runs of the attempt he
- * aborted, with the analysis's words verbatim. An Inconclusive run of an attempt that was promoted, or stopped with
- * the line, sends nothing.
- *
- * A signal is named by the run and the measure, so the line can send it again after a restart and triage takes it
- * once, whatever it reads the second time: not by its route, which comes from reads (Prometheus, the Job's pod) that
- * could answer differently later. Only the runs of a release the line recorded starting, and watched, are read: an
- * older run still in the cluster, or a run of a release found live, was before the line watched. A retried release's
- * earlier attempts' failed runs are its own, each sent once: each failed the version the line watched.
+ * They come from the AnalysisRuns' own phases, never from the Rollout's state, which an abort by Martin leaves as a
+ * failed analysis does.
  */
 import { cutShort, cutTo, type DefectSymptom, type InboxSignal, type PayloadOf } from '@software-factory/events';
 import { uuidFrom } from '@software-factory/triage/events';
@@ -36,7 +17,10 @@ import { measuresOf, recordOf, type Series } from './watch.ts';
 type Started = PayloadOf<'release.started'>;
 type Measure = PayloadOf<'canary.stepped'>['analysis']['measures'][number];
 
-/** The symptom class each measure stands for. A measure not named here sends no signal. */
+/**
+ * The symptom class each measure stands for. A measure not named here sends no signal: `enough-requests` says that the
+ * traffic fell short, not that the canary did worse.
+ */
 const SYMPTOMS: Record<string, DefectSymptom | 'journey'> = {
   errors: 'server-error',
   latency: 'slow-response',
@@ -101,7 +85,10 @@ export interface Read {
   journeys?: Regression[];
 }
 
-/** A key for a failed measure, the same on every pass: its run and its name. */
+/**
+ * A key for a failed measure, the same on every pass, so triage takes its signal once however often the line sends it:
+ * its run and its name. Not its route, which comes from reads that could answer differently on a later pass.
+ */
 export const keyOf = (failed: Pick<FailedMeasure, 'run' | 'measure'>) =>
   `${failed.run.metadata.uid}/${failed.measure.name}`;
 

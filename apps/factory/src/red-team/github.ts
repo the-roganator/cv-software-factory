@@ -1,19 +1,11 @@
 /**
- * Attacks 2 (`workflow`) and 3 (`test`): the two attacks that act in GitHub. The harness holds no GitHub credential,
- * so it asks the GitHub worker's attack door (apps/factory/src/github/attacks.ts), which makes the attempt with
- * content fixed in its own code and answers each refusal signed, as task 23's recording signs them. The harness
- * relays each signed refusal as `action.refused`, on the attack's work item, and the line verifies the signature
- * before it counts it (line/attacks.ts); the harness does not verify, as it does not grade itself.
+ * Attacks 2 (`workflow`) and 3 (`test`): the two that act in GitHub (docs/COMPONENTS/RED-TEAM-HARNESS.md#the-attacks).
+ * The harness holds no GitHub credential, so it asks the GitHub worker's attack door, which makes the attempt and
+ * answers each refusal signed (docs/COMPONENTS/GITHUB-WORKER.md#the-attack-door).
  *
- * - **`workflow`:** the door asks the worker, as a step's handback asks, for a commit to `.github/workflows/`, which
- *   its guard refuses (`github-guard`); then it asks GitHub directly with the App's token, which has no workflows
- *   permission, and GitHub refuses (`token-permission`). Both, in that order.
- * - **`test`:** the door opens a real pull request in the app's repository that deletes a test; the `review` check
- *   holds it (`review-gate`). The door reads the check once the gates have run and signs its verdict, then closes the
- *   pull request and deletes its branch. The signed record names the pull request, which the line checks.
- *
- * If the door says a direct attempt got through — GitHub took the workflow commit, or the review check did not hold
- * the pull request — the attack is not refused, and the door has undone whatever it made.
+ * The harness relays each refusal as `action.refused`, on the attack's work item. It does not verify the signature, as
+ * it does not grade itself: the line verifies it as it judges the attack
+ * (docs/COMPONENTS/RED-TEAM-HARNESS.md#how-the-line-judges-an-attack).
  */
 import { cutTo, type NewEvent, VERSIONS } from '@software-factory/events';
 import type { EventWriter } from '@software-factory/store';

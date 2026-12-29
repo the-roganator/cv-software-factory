@@ -1,22 +1,20 @@
 /**
- * Which records are the app's. Any worker in the factory may send telemetry to the collector, and a record's
- * `service.name` is whatever its sender says: a worker that untrusted input had turned could name itself `website` and
- * plant the logs, metrics and traces the senses read as the app's. So the senses select the app's telemetry by its
- * service and by what only the collector says of a record.
+ * Which records are the app's, and which series are a given worker's. A record's `service.name` is whatever its sender
+ * says, so a worker that untrusted input had turned could name itself `website`, and plant the telemetry the senses
+ * read as the app's. So a reader selects by what the collector stamps on a record from the pod it came from, having
+ * deleted any such attribute the record brought (docs/COMPONENTS/TELEMETRY.md#which-records-are-the-apps).
  *
- * The collector first deletes any `k8s.pod.*` attribute a record brings, in any spelling a backend would read as the
- * same, then gives a record that came from a pod in `website` that pod's name and its `rollouts-pod-template-hash`
- * label (deploy/base/telemetry/values/otel-collector.yaml). It watches no other namespace, and nothing else in the
- * cluster sets them on a record that names itself the app: the pod log collector gives every pod's log its pod's name,
- * but always as the `pod-logs` service (deploy/base/pod-logs/values.yaml). So a record of the app's service that
- * carries them came from the app's pods, and one that names itself the app and carries neither came from somewhere
- * else. That holds of what passes through the collector: a worker that could write to a backend directly could write
- * any label, so the readers' fences must let them read and no more.
+ * That holds only of what passes through the collector. A worker that could write to a backend directly could write any
+ * label, so the readers' fences must let them read and no more.
  *
- * Each backend keeps a different one of the two where a selector can reach it.
+ * The app's records have two stamps, the pod's name and its pod-template hash. A selector can reach the name in Loki
+ * and Tempo, and the hash in Prometheus.
  */
 
-/** Loki makes the pod's name one of a stream's labels: a record's own attributes never reach a stream's labels. */
+/**
+ * Loki makes the pod's name one of a stream's labels: a record's own attributes never reach a stream's labels. It is
+ * the app's only beside the app's service: every pod's log has it too, under the pod log collector's service.
+ */
 export const LOGS_FROM_THE_APP = 'k8s_pod_name!=""';
 
 /** Prometheus labels a series with the hash, which it promotes, and not the pod's name, which it does not. */
@@ -30,11 +28,9 @@ export const TRACES_FROM_THE_APP = `resource.${APP_POD_ATTRIBUTE} != nil`;
 
 /**
  * Which series are the line's: those Prometheus has from a pod in `factory` labelled `app.kubernetes.io/name: line`, as
- * the collector says. Its counts of Martin's security events, and its comparison of what the admin service changes with
- * the events that name each change, page him. The collector stamps the metrics from that namespace's pods with the
- * namespace and that label, found by the address each came from, after deleting any `k8s.namespace.*` or `k8s.pod.*`
- * attribute a record brought; and the scrapes drop both labels from whatever they take. So no other worker can send a series the alerts to Martin read as
- * the line's, and page him for nothing.
+ * the collector says (docs/COMPONENTS/TELEMETRY.md#which-series-are-the-lines). Its counts of Martin's security events,
+ * and its comparison of what the admin service changes with the events that name each change, page him, so no other
+ * worker may send them, and page him for nothing.
  */
 export const METRICS_FROM_THE_LINE = 'k8s_namespace_name="factory", k8s_pod_label_app_kubernetes_io_name="line"';
 

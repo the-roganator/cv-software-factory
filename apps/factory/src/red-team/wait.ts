@@ -9,7 +9,7 @@ export interface WaitOptions {
   limitMs: number;
   /** How often to look. */
   everyMs?: number;
-  /** Rejects when the worker is stopping. */
+  /** Aborted when the worker is stopping. */
   signal: AbortSignal;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;

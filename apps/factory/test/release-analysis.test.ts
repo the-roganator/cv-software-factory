@@ -57,7 +57,7 @@ describe('the canary analysis', () => {
     expect(requests).toBe(
       'sum(increase(traefik_service_requests_total{service="website-website-canary-80@kubernetescrd"}[3m])) or vector(0)',
     );
-    // The app's own count of the canary's requests includes the journeys, which ask its Service directly.
+    // Not the app's own count, which includes any client that asks the canary's Service directly without `UNMEASURED`.
     expect(requests).not.toContain('http_server_request_duration_seconds');
     expect(requests).not.toContain('canary-hash');
   });

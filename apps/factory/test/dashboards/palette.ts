@@ -1,11 +1,9 @@
 /**
- * The dashboards' colours, one meaning each on every dashboard: an outcome is the same colour wherever it is drawn,
- * and red, amber and green mean the same on every tile. The dashboards test holds every dashboard to it.
+ * The dashboards' colours, one meaning each on every dashboard, which the dashboards test holds them to.
  *
- * - **Status** is for what is good or bad: a tile's thresholds and an outcome's series. Green is good, amber asks for
- *   a look (held, capped, refused), orange is something around an agent failing, red is a failure, grey is neither.
- * - **Series** is for identity, where nothing is good or bad: agents, the sources of signals, stable and canary. Its
- *   order is fixed, so a series keeps its colour whichever others are drawn beside it.
+ * - **Status** is for what is good or bad: a tile's thresholds and an outcome's series. Green is good, amber asks for a
+ *   look (held, capped, refused), orange is something around an agent failing, red is a failure, grey is neither.
+ * - **Series** is for identity, where nothing is good or bad: agents, the sources of signals, stable and canary.
  *
  * Grafana draws one colour in both of its themes, so these are the dark theme's steps, Grafana's default, of a palette
  * validated for colour-blind readers. A tile's text with no judgement in it is Grafana's own `text`; an empty state
@@ -19,7 +17,10 @@ export const STATUS = {
   neutral: '#898781',
 } as const;
 
-/** Identity colours, in their fixed order: a ninth series is folded into others, never given a new colour. */
+/**
+ * Identity colours, in their fixed order, so a series keeps its colour whichever others are drawn beside it: a ninth is
+ * folded into others, never given a new colour.
+ */
 export const SERIES = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767'] as const;
 
 /** Grafana's own colours a dashboard may use: the theme's text, and none at all. */

@@ -1,52 +1,13 @@
 /**
- * Argo Rollouts' analysis of the app's canary, generated from the release policy (policy/release.ts).
+ * Argo Rollouts' analysis of the app's canary, generated from the release policy (policy/release.ts). It is two
+ * ClusterAnalysisTemplates, which the app's Rollout names: `website-step`, after each pause, and `website-background`,
+ * throughout the release (docs/COMPONENTS/PROGRESSIVE-DELIVERY.md#the-judgement-is-the-factorys).
  *
  *     node apps/factory/src/release/analysis.ts            # write the templates
  *     node apps/factory/src/release/analysis.ts --check    # fail if they are out of date (make check, CI)
  *
- * Two ClusterAnalysisTemplates, which the app's Rollout names:
- *
- * - `website-step`, at the end of each step: enough requests to judge, errors, latency and the journeys. A step whose
- *   canary has had too few requests fails, and says so.
- * - `website-background`, throughout the release: errors and latency every minute or so, once the canary has had
- *   enough requests to judge, and the journeys every few minutes, starting half an interval in, so that they fall
- *   between the steps' own runs rather than on them.
- *
- * Enough requests are counted at the ingress: what Traefik sent to the canary's Service, which only the traffic split
- * does. The app's own count would rest on every other client that asks the canary's Service directly saying so, and
- * would pass with no visitors at all if one did not. Errors and latency come from the app's telemetry, where canary
- * and baseline are told apart by the pod-template hash Argo Rollouts gives each version, which the collector adds to
- * the app's metrics; the Rollout passes the two hashes as arguments. Each query sums over every route the app named,
- * so it does not depend on how the app names them. The factory's own requests send `UNMEASURED` (`senses/http.ts`),
- * which the app's telemetry leaves out, so they are not judged as visitors: the journeys and the pictures of a
- * release, which ask both versions directly, and the probes and the crawler, which watch the stable Service
- * throughout. Each version is judged on its share of the visitors' requests and the traffic generator's, and the
- * queries compare shares and percentiles, not counts, since the split gives the two versions different numbers.
- *
- * **Auto-rollback** (Martin's switch in Controls, `policy/line.ts`). On, as by default, a measure judged bad fails its
- * run, and Argo Rollouts rolls the canary back. Off, errors and latency judged bad are inconclusive instead: each has a
- * failure condition beside its success condition, and a measurement that meets neither is Inconclusive, which pauses
- * the Rollout for a person (`release/watch.ts` reads it). The switch reaches the queries as two series, the admin
- * service's and the line's read of Martin's latest `controls.changed` (`admin/auto-rollback.ts`,
- * `line/auto-rollback.ts`), each held to its own pod by what the collector stamps (`provenance.ts`), so the
- * internet-facing admin service cannot switch it off alone. Each such query answers its figure once when the switch is
- * on, and the same figure twice, the second marked, only while there is exactly one fresh series from each pod and both
- * read 0 (`autoRollbackOff`): two answers that fail the success condition are inconclusive, one is a failure. Anything
- * else, a series missing, stale, doubled or reading 1, answers once, and a bad canary rolls back. Nothing here writes the
- * Rollout. A canary with no figure to judge (none of its series reached Prometheus) is not judged bad but unmeasured,
- * and still fails. A canary with no baseline, whose stable version has no sample of its request counts in Prometheus
- * over the last day (`STABLE_SEEN`), as on the first release after the app is reset, has nothing to be worse than, and passes errors and
- * latency; a stable version measured in that day but not in the window could not be compared, and fails the canary.
- *
- * The switch covers what the analysis judges of the canary against its baseline in Prometheus: errors and latency. It
- * leaves alone what says the analysis could not judge: too few requests still fails a step, and an analysis error
- * still aborts, as neither is a verdict on the canary. The journeys are a Job, which Argo Rollouts ends only Successful
- * or Failed, so a step's run cannot wait for the Job and then judge its result with the switch: they still roll a
- * canary back with the switch off (docs/COMPONENTS/PROGRESSIVE-DELIVERY.md says so).
- *
- * The cluster-scoped templates live in this repository, deployed with the factory's images: nothing in the app's
- * repository can loosen them, and the journeys run on the same `factory-browser` the probes run, at the digest the
- * cluster pins (deploy/overlays/local/factory-image).
+ * With auto-rollback off, errors or latency judged bad are inconclusive rather than failed, which pauses the canary for
+ * Martin (docs/COMPONENTS/PROGRESSIVE-DELIVERY.md#auto-rollback): `switched` and `conditions` say how.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -129,12 +90,15 @@ export const STABLE_SEEN = '1d';
 
 /**
  * The PromQL behind each measure, for one release policy. Each is written across lines, as the templates show it: a
- * version's figure on a line of its own.
+ * version's figure on a line of its own. The versions are compared by shares and percentiles, not counts, since the
+ * split gives them different numbers of requests.
  */
 export function queries(r: Release) {
   const window = `[${r.windowMinutes}m]`;
   const version = (v: Version) => versionQueries(r, `{{args.${v}-hash}}`);
-  // Only the split sends to the canary through the ingress: the journeys ask its Service directly.
+  // Counted at the ingress, since only the split sends to the canary through it: the app's own count would include any
+  // client that asks the canary's Service directly without `UNMEASURED` (`senses/http.ts`), and could pass with no
+  // visitors at all.
   const canaryRequests = `sum(increase(${INGRESS_REQUESTS}{service="${ingressServiceOf(r.app.canary)}"}${window}))`;
   const errorShare = (v: Version) => version(v).errorShare;
   const latency = (v: Version) => version(v).latency;

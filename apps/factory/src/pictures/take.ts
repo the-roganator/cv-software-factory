@@ -1,21 +1,11 @@
 /**
- * Pictures of a release, taken while both its versions run. During a canary the stable Service and the canary Service
- * answer `/version` with different commits; then the probes worker screenshots every page of the app on each, and
- * compares each pair pixel by pixel (`compare.ts`). After full rollout the old version is gone, so the pictures cannot
- * wait for Verify, which reads them from the index (`index.ts`) as "every page against the version before".
+ * Pictures of a release, taken while both its versions run (docs/COMPONENTS/PROBES-AND-CRAWLER.md#pictures). During a
+ * canary the stable Service and the canary Service answer `/version` with different commits; then the probes worker
+ * screenshots the app's pages on each, and compares each pair pixel by pixel. After full rollout the old version is
+ * gone, so the pictures cannot wait for Verify, which reads them from the index (`index.ts`).
  *
- * It is an extra pass beside the senses, not a change to what they watch: they look at the stable Service alone.
- *
- * - Once for each canary and the stable version it replaces. A canary retried after a rollback has them already.
- * - Every page the app's front door leads to, as the traffic generator finds them, and every page a sense boxed an
- *   element on lately (`looks`), with those elements boxed on both versions: the ticket's own page, for the sheet. A
- *   page may carry the boxes of more than one check; each box keeps its selector, for the line to keep a ticket's own.
- * - Either version moving while a page was taken (a promotion, a rollback) drops that page and ends the pass: its
- *   "before" might be of the after. Pages taken before stand; those missed are tried again, a few times.
- * - Once the canary is promoted, each page with a box is taken again on the stable Service: the page after rollout.
- * - Between releases, the pictures no release needs any more are deleted, once for each stable version: all but the
- *   last few releases' (`policy/release.ts`), keeping those a work item waits at Verify for and every image an event
- *   or a waiting signal names.
+ * It is an extra pass beside the senses, which look at the stable Service alone. It is made for each canary and the
+ * stable version it replaces, so a canary retried after a rollback has its pictures already.
  */
 import type { Screenshot } from '@software-factory/events';
 import type { ArtifactStore, DiskArtifacts } from '@software-factory/store';

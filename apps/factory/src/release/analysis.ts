@@ -237,7 +237,7 @@ function journeys(r: Release) {
           containers: [
             {
               name: 'journeys',
-              // Pinned by digest with the factory's images (kustomize `images:`).
+              // Pinned by digest with the factory's images (kustomize `images:`, deploy/overlays/local/factory-image).
               image: 'factory-browser',
               args: ['src/cli.ts', 'gate', 'journeys', '--base', r.app.stable, '--change', r.app.canary],
               env: [{ name: 'COMPARISON_FILE', value: JOURNEYS_MESSAGE }],

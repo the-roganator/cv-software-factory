@@ -1,59 +1,14 @@
 /**
- * The coder: reads the spec, the ticket's evidence and the app's `AGENTS.md`, writes a test that fails because of the
- * defect, then the fix, inside the spec's scope, and hands back the patch. Its result is the pull request's title and
- * the commit's note: what was wrong, which test shows it, and what changed.
+ * The coder: writes a test that fails because of the defect, then the fix, inside the spec's scope; or builds an
+ * improvement, tests first, behind its spec's flag. Its result is the change's title and note, or what it says in place
+ * of a change (`coderResult`, docs/COMPONENTS/CODER.md).
  *
- * It applies no coding standards or design rules beyond the repository's invariants in `AGENTS.md`: the reviewer
- * holds it to those, so they do not compete with the work for its context. Nor does it fix what else it notices: the
- * app is bad on purpose, and a fix that mends other defects in passing would muddle what the ticket's fix did.
+ * Its prompt names no coding standards or design rules beyond the app's `AGENTS.md`, so that they do not compete with
+ * the work for its context: the reviewer holds the change to those (the app's `docs/REVIEWERS.md`).
  *
- * The scope is a fence, not a request: the line refuses a patch that changes a file outside it, or a path no patch may
- * change (the workflows, the deployment, and what the app's CODEOWNERS gives a person at the step's commit), whole,
- * before it reaches GitHub. The refusal is recorded with the fence's output (`action.refused`), and the next step
- * comes back here with it; the checkout is fresh, since nothing of a refused patch is kept. A later round, sent back
- * by the gates or the reviewer, starts from the pull request's head, with the review's blocking findings and its
- * suggestions when it was the reviewer that sent it. Either way the coder resumes its own session when it has one,
- * which holds the spec and what it tried; without one, it is told everything a first step is. This module decides
- * both, from its input alone (`resume`, `prompt`), so the line and the bench agree.
- *
- * An improvement is built, not fixed: from Martin's words and its spec, every new behaviour behind the spec's flag,
- * read the one way the app reads a flag (`await request.flag(...)`), and its tests run each criterion with the flag
- * on or off as the criterion says, stubbed as the app's tests stub it. Its name goes on the app's typed list of flag
- * names (`FLAG_NAMES_FILE`), which `request.flag` takes its names from, and nowhere else: one the flag service does not
- * name is off, and the flag context is a protected path. Its title is a feature's (`feat`).
- *
- * Suggestions do not block, and the coder answers them as the factory asks of any agent answering a review: it takes
- * each, changing the code for it, or declines it with a reason (`declined`). The GitHub worker answers each declined
- * suggestion's thread with the reason and resolves it once the change is pushed; one taken is the next reviewer's to
- * find taken, and its thread is resolved then. An approval that leaves suggestions sends the work back for them alone
- * (`machine.ts`): a coder that declines them all changes nothing, and says only what it declined. One that writes a
- * title and a note as well, and hands back no change, has declined them all just the same.
- *
- * Changing nothing can be the right answer: a gate that fails on a defect the change uncovered and did not cause, a
- * finding the change already meets, or code that already does what the spec asks. The coder then says so, and why,
- * instead of handing back a change (`{"unchanged"}`), and the work item holds for Martin with its reason
- * (`unchangedHold`). A step that hands back no change and says nothing of why has failed.
- *
- * So can a change the criteria need in a file outside the scope: an existing test the change rightly makes wrong, say.
- * The coder never changes one, and its prompt never tells it to try: it names each such file, and why (`needs`), and
- * the line holds the work item as `scope` at once, whatever else the round did, pushing nothing of it (`needsHold`).
- * Martin's approval sends the files to the planner, which may widen the scope to them, but never to a path no scope
- * may name. A file the scope already takes in is not one it needs.
- *
- * A spec written again once there is a pull request can drop criteria the branch was built to, whose tests and code are
- * still on it. The line knows both specs from the events (`builtTo`, the spec in force at the latest push), so the
- * coder is told each criterion the new spec no longer has (`dropped`), and to take out the work that serves only them:
- * what serves only them is its judgment, and the reviewer, who holds work beyond the spec, is the check. Such a round
- * has work to do: in place of finding the cause it takes that work out, then checks the change still meets each
- * criterion. Its first attempt may not change nothing (`pressed`), and the step fails, to be tried again, told why. An
- * attempt after a failure, his words or a review may, saying why, and holds for Martin as any unchanged round does. Work in a file
- * the new scope leaves out is named in `needs`, never changed, since the fence holds the round to the new scope.
- *
- * It is told the test integrity rule before its first round: add tests, but delete, rename or skip none, and change
- * or take out none of an existing test's assertions. The tests the spec names as ones its criteria contradict are the
- * exception, which it may delete, rename or rewrite to match the criteria (`contradictedLines`). The line writes them
- * into the pull request's description, where the gate reads them, before each push, and with the pull request as it
- * opens: the coder never writes the description, so it can excuse no test of its own.
+ * The line refuses a patch that changes a file outside the scope, or a protected path, whole, before any of it reaches
+ * GitHub (`fenceFor`). The coder never writes the pull request's description, where test integrity reads which existing
+ * tests a change may rewrite, so it can excuse no test itself.
  */
 import {
   cutTo,

@@ -499,7 +499,7 @@ export function unmentioningAll(action: string, args: unknown, found = action ==
   }
 }
 
-/** Refuses Markdown that mentions someone outside code, naming each mention it found for the next attempt. */
+/** Refuses Markdown that mentions someone outside code, naming up to three of the mentions for the next attempt. */
 export function refuseMentions(markdown: string, ctx: z.RefinementCtx, path: PropertyKey[] = []): void {
   const named = [...new Set(mentionsIn(markdown))];
   if (!named.length) return;
@@ -508,13 +508,12 @@ export function refuseMentions(markdown: string, ctx: z.RefinementCtx, path: Pro
 }
 
 /**
- * Words of an agent's that the line publishes on GitHub from the App's account as Markdown: a spec's outcome, criteria
- * and rollout in a pull request's description, a review's note and comments, a declined suggestion's reply. Held to
- * the describer's rule in the result's schema, where a refusal is the step's failure and the next attempt is told
- * why, and where the event keeps the words as GitHub has them: a scoped package's name is put in code
- * (`scopedNamesInCode`), counted in the most the words may be, and any mention left is refused (`refuseMentions`),
- * in the words alone and as the line writes them (`written`), where what stands before them on their line can make a
- * mention of what alone is code.
+ * Words of an agent's that the line publishes on GitHub from the App's account as Markdown: a review's note and
+ * comments, and a declined suggestion's reply. Held to the describer's rule in the result's schema, where a refusal is
+ * the step's failure and the next attempt is told why, and where the event keeps the words as GitHub has them: a scoped
+ * package's name is put in code (`scopedNamesInCode`), counted in the most the words may be, and any mention left is
+ * refused (`refuseMentions`), in the words alone and as the line writes them (`written`), where what stands before them
+ * on their line can make a mention of what alone is code.
  */
 export const publicWords = (max: number, written: (words: string) => string = (words) => words) =>
   z

@@ -16,15 +16,14 @@ import {
 } from '../../../../../apps/factory/src/vulnerabilities/state.ts';
 import { advisoriesFromFindings, affects, ecosystemOf, findingsFor, osEcosystem } from './advisories.ts';
 import { Blobs, digestOf } from './blobs.ts';
-import { chartIndex } from './hosts/charts.ts';
 import { makeImage, nodeLayer, parseReference } from './oci.ts';
 import {
   ageSealedState,
   ageSightings,
-  chartsAsRecorded,
   daysAgo,
   imageNotServed,
   npmReleaseAged,
+  npmReleasesAfter,
   releasesAnswered,
   releasesUnanswered,
 } from './scenario.ts';
@@ -183,18 +182,26 @@ describe('edits', () => {
     expect(world.data.downloads['https://registry.npmjs.org/left/-/left-1.1.0.tgz']).toBeDefined();
   });
 
-  it('serves a chart index as recorded, whatever the clock, where the repository dates every version at once', () => {
-    const repo = 'https://charts.example/r';
+  it("sets a package's releases after one of its own, whatever it had published since", () => {
     const world = World.empty(clockAt(NOW));
-    world.publishChart(repo, 'kept', '3.9.1', { at: NOW + 3 * 86_400_000 });
-    world.publishChart(repo, 'kept', '3.9.0', { at: NOW - 86_400_000 });
-    expect(chartIndex(world, repo).entries.kept?.map((v) => v.version)).toEqual(['3.9.0']);
-    chartsAsRecorded(world, repo);
-    const served = chartIndex(world, repo).entries.kept ?? [];
-    expect(served.map((v) => [v.version, v.created])).toEqual([
-      ['3.9.1', new Date(NOW).toISOString()],
-      ['3.9.0', new Date(NOW - 86_400_000).toISOString()],
-    ]);
+    for (const [version, days] of [
+      ['1.0.8', 30],
+      ['1.0.9', 20],
+      ['1.0.10', 9],
+      ['1.1.0', 1],
+      ['2.0.0-rc.1', 1],
+    ] as const)
+      npmReleaseAged(world, 'left', version, days, { provenance: 'trusted' });
+    npmReleasesAfter(world, 'left', '1.0.9', [8, 3]);
+    const pkg = world.npmPackage('left');
+    expect(Object.keys(pkg?.versions ?? {})).toEqual(['1.0.8', '1.0.9', '1.0.10', '1.0.11']);
+    expect(pkg?.time).toMatchObject({
+      '1.0.10': new Date(daysAgo(world, 8)).toISOString(),
+      '1.0.11': new Date(daysAgo(world, 3)).toISOString(),
+    });
+    expect(pkg?.time).not.toHaveProperty('1.1.0');
+    expect(pkg?.['dist-tags']).toEqual({ latest: '1.0.11' });
+    expect(() => npmReleasesAfter(world, 'left', '1.0.7', [3])).toThrow('the world’s npm has no left@1.0.7');
   });
 
   it("publishes a tool's release as its last one's downloads named for the new version", () => {

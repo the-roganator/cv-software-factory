@@ -45,7 +45,7 @@ import { realNow } from '../orchestrator/clock.ts';
 import { SCRATCH } from '../orchestrator/product.ts';
 import { Simulation } from '../orchestrator/simulation.ts';
 import { World } from '../world/world.ts';
-import { awaitScan, type CampaignResult, describeRun, keep, RUNS, worldFor } from './campaign.ts';
+import { awaitScan, type CampaignResult, describeRun, keep, RUNS, runId, worldFor } from './campaign.ts';
 
 /** The moves batch D stands on: test 2's and test 4's two charts', each within its major, which Guarded would queue. */
 export const D_TESTS = ['2', '4a', '4b'];
@@ -107,7 +107,7 @@ export async function runBatchD(options: BatchDOptions): Promise<CampaignResult>
     },
   };
   const state: State = {
-    id: `sim-${new Date(realNow()).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-factory-D`,
+    id: runId('factory-D'),
     campaign: 'factory',
     only: D_TESTS,
     limitMin: 35,

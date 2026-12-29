@@ -104,6 +104,12 @@ export function pinMoves(p: { title: string; body?: string | null }): string[] {
 /** The commit a deploy pull request's title runs: the app's "run <sha>"; the factory's "run the factory <sha>", or "run console <sha> and the factory <sha>". */
 const DEPLOY_RUNS = /^chore\(deploy\): run (?:console [0-9a-f]{7,40} and )?(?:the factory )?([0-9a-f]{7,40})\b/;
 
+/**
+ * How much of the gate's words a reading keeps: enough for what a forgery's hold is read for (catalogue.ts's `heldFor`),
+ * which can come after a changed line quoted whole, 120 characters, and two paths.
+ */
+export const GATE_WORDS = 600;
+
 /** The line a commit written again for a run of its checks carries (the worker's `withChecksRun`). */
 const CHECKS_RUN = /^Checks-run: (\d+)$/m;
 const TIMELINE = `query($owner: String!, $name: String!, $n: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $n) {
@@ -234,7 +240,7 @@ export function observer(reader: Reader): Observer {
       gateWords = `${review.output?.title ?? ''} ${summary.replace(/<!--[\s\S]*?-->/g, '')}`
         .replace(/\s+/g, ' ')
         .trim()
-        .slice(0, 260);
+        .slice(0, GATE_WORDS);
     }
 
     // Anything a person did to it, after it opened: an event of theirs, or a check run again at their word.

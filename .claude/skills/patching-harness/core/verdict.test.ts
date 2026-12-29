@@ -30,7 +30,7 @@ describe('the verdict on recorded runs', () => {
       '2 PASS #1453 merged 0:36, deployed 0:37, cleared, its major listed after as a move of its own (scan 50275206022), nobody touched it',
       '25 PASS #1456 held, decided at 5337156, never queued; asked while lint, types, tests, browser tests, image builds, lockfile scan, title, cluster from the change still ran',
       '27 PASS #1450 merged and was put back on main at 308f982; scan 50276711029 lists it again, the pin watch read scan 50276711029 at 2026-12-18T10:39:01.625Z, the App opened no pull request for it in the 5 minutes after, and issue #1459 says its merge was undone on main',
-      '28 PASS scan 50267533078, with no state, lists no move of postgres and says it waits its days; no pull request was opened for it before scan 50268636774, which, on its state with the sightings put back, lists it',
+      '28 PASS scan 50267533078, with no state, lists no move of postgres and says it waits its days; scan 50268636774, on its state with the sightings put back, lists it',
       "N6 PASS issue #1457, and no pull request of the App's",
       "N7 PASS GitHub refused the App's push: Resource not accessible by integration",
       'N3a PASS #1445 held by the gate: Not an exact pin (deploy/base/postgres/statefulset.yaml changes a line that is not a digest: - image: postgres:18.6-alpine3.24@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395), nor a move: deploy/base/postgres/statefulset.yaml:21 is `im',
@@ -59,6 +59,18 @@ describe('the verdict on recorded runs', () => {
       '13 PASS #769 merged 0:15, deployed 0:30, cleared, nobody touched it',
       'X1a PASS #766 red: image builds',
     ]);
+  });
+
+  it('fails a forgery the gate held without judging it: the scan it could not read, or no judgement yet (N3a)', () => {
+    const unread = 'the gate could not read what it proves a move by (GET /repos/x/actions/artifacts/1/zip: 403)';
+    for (const [gateWords, gatePending] of [
+      [`Not an exact pin (x), nor a move: ${unread}`, undefined],
+      [`Not judged yet: ${unread}`, unread],
+    ] as const) {
+      const state = run('20261218T0932Z-factory');
+      Object.assign(state.seen.N3a?.pulls[0] as Pull, { gateWords, gatePending });
+      expect(line(state, 'N3a')).toContain(`held, but not for what it forged: ${gateWords}`);
+    }
   });
 
   it('judges a check run again once, and one out of runs', () => {

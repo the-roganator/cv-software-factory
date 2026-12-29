@@ -39,11 +39,12 @@ const KNOWN: Record<string, string[]> = {
     "// The patching simulation's scenarios (.claude/skills/patching-harness/sim/README.md): minutes, not seconds, so",
     "include: ['.claude/skills/*/sim/scenarios/**/*.test.ts', '.claude/skills/*/sim/**/*.db.test.ts'],",
     "'.claude/skills/*/sim/**/*.db.test.ts',",
+    "globalSetup: ['.claude/skills/patching-harness/sim/inputs.ts', 'packages/store/test/postgres.ts'],",
   ],
   'tsconfig.json': ['".claude/skills/*/sim/**/*.ts",'],
   Makefile: [
-    'sim: node_modules ## Run the patching simulation\'s scenarios (.claude/skills/patching-harness/sim), in minutes; TESTS="1 7a" runs those tests alone; ARGS goes to vitest',
-    '$(if $(TESTS),node .claude/skills/patching-harness/sim/run.ts $(TESTS),pnpm exec vitest run --project simulation $(ARGS))',
+    'sim: node_modules ## Run the patching simulation\'s scenarios (.claude/skills/patching-harness/sim), in minutes; TESTS="1 7a" runs those tests alone, CHANGED=1 those of the files changed, JOBS=4 at once; ARGS goes to vitest',
+    '$(if $(TESTS)$(CHANGED),node .claude/skills/patching-harness/sim/run.ts $(if $(CHANGED),--changed) $(if $(JOBS),--jobs $(JOBS)) $(TESTS),pnpm exec vitest run --project simulation $(ARGS))',
   ],
 };
 

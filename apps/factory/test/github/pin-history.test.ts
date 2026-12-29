@@ -11,6 +11,8 @@
  *
  * - `scan` reads main, a day later, with nothing newer out; `scan x` with a newer release of `x`; `scan unmade` with
  *   nothing made by the pin step; `scan critical` with a Critical that a major clears;
+ * - `young x` is a scan with a fix of `x` first seen that day, so it says `x` waits until seven days on, and lists no
+ *   move of it before then; `week` is a scan of main a week later;
  * - `pass` is an hour's pass of the watch and the queue; `pass, request 7 fails` one whose request after seven others
  *   answers 502, and `is lost` the same where GitHub did what was asked; `restart` starts the worker again;
  * - `top x` and `end x` change the first or the last line of the file `x` is in, on main;
@@ -26,13 +28,15 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { type MadeGroup, TOOLCHAIN_FILES } from '../../src/github/made.ts';
 import { PullStates } from '../../src/github/pull-states.ts';
-import type { Moves, ReadMove } from '../../src/github/scanning.ts';
+import type { Moves, ReadMove, ReadWaiting } from '../../src/github/scanning.ts';
 import { MARTIN, REQUIRED, worker } from './pin-worker-harness.ts';
 import { day, FACTORY, type FakePull, FakeRepo, move, trivyCritical } from './pins-harness.ts';
 
 const HISTORIES = Number(process.env.HISTORIES ?? 0);
 const TIMEOUT = HISTORIES ? 0 : 60_000;
 const DAY = 24 * 60 * 60_000;
+/** The days every release waits, less the two hours a daily scan's first sight of one is given. */
+const WAIT = 7 * DAY - 2 * 60 * 60_000;
 
 const chart = (name: string) => `spec:\n  chart: ${name}\n  targetRevision: 1.0.0\n`;
 /** Each place's file, and what it pins: a chart alone, two in one file, one whose moves are majors, one whose first pin's are, and a package. */
@@ -53,6 +57,8 @@ const PLACES = {
 } as const;
 type Place = keyof typeof PLACES;
 const LOCK = PLACES.lock.file;
+/** The package's mark, the same on every scan. */
+const LOCK_MARK = '3f9a1c0b7e2d';
 
 /** Where a text writes a pin's version: after a chart's name, or the package's own. */
 const written = (name: string) =>
@@ -76,6 +82,8 @@ class World {
   readonly #places: readonly Place[];
   readonly #closing: (() => void)[] = [];
   readonly #latest = new Map<string, number>();
+  /** When each pin's newest release will have waited, where it was first seen too young. */
+  readonly #due = new Map<string, number>();
   readonly #failing = new Set<string>();
   readonly #silent = new Set<string>();
   readonly #unread = new Set<string>();
@@ -102,6 +110,10 @@ class World {
   readonly #forgotten = new Set<string>();
   /** The lockfile's heads whose description names a later target, the commit of it not made. */
   readonly #reworded = new Set<string>();
+  /** The passes that read a scan which said a pin waits, with no pull request open for that pin. */
+  waited = 0;
+  /** The pull requests opened for a release that had waited its days after a scan said it waits. */
+  listed = 0;
   /** The pull requests the last pass left as they stand (`#left`). */
   standing: readonly number[] = [];
   #pulls!: PullStates;
@@ -155,14 +167,22 @@ class World {
     return moved && this.#file(moved.name);
   }
 
-  /** The scan's day: a move for each pin of main's that is behind, and what the pin step made of the package's. */
+  /**
+   * The scan's day: a move for each pin of main's that is behind, or its wait where the release has not waited its
+   * days, and what the pin step made of the package's move.
+   */
   #scan(made = true): void {
     const { repo } = this;
+    const waiting: ReadWaiting[] = [];
     const moves = this.#names.flatMap((name): ReadMove[] => {
       const file = this.#file(name);
       const lines = repo.file('main', file)?.split('\n') ?? [];
       const [from, to] = [versionIn(lines.join('\n'), name), `${this.#latest.get(name)}.0.0`];
       if (from === to) return [];
+      if (repo.now < (this.#due.get(name) ?? 0)) {
+        waiting.push(this.#wait(name, lines, waiting.length + 1));
+        return [];
+      }
       if (name === 'lock')
         return [
           move({
@@ -172,7 +192,7 @@ class World {
             to: '',
             lockfile: true,
             lane: 'worker',
-            mark: '3f9a1c0b7e2d',
+            mark: LOCK_MARK,
             withheld: { package: 'lock', from, to: `version ${to}`, pins: [{ file: LOCK, line: 3 }] },
           }),
         ];
@@ -208,8 +228,50 @@ class World {
     });
     this.#day = {
       ...read,
+      waiting,
       made: { version: 1, repository: FACTORY, run: String(this.#run), commit: repo.main, groups },
     };
+  }
+
+  /**
+   * A pin whose newest release has not waited, as the scan's state gives it (moves.ts's `waiting`, read-moves.ts): the
+   * finding its release fixes, a Critical once there is one, the target and the day it comes due. A package's names its
+   * file alone, and the package and target are withheld.
+   */
+  #wait(name: string, lines: readonly string[], index: number): ReadWaiting {
+    const [from, to] = [versionIn(lines.join('\n'), name), `${this.#latest.get(name)}.0.0`];
+    const lockfile = name === 'lock';
+    const line = lockfile ? 3 : lines.findIndex((each) => each.endsWith(`chart: ${name}`)) + 2;
+    const pins = [{ file: this.#file(name), line }];
+    const severity = this.#critical ? 'CRITICAL' : 'HIGH';
+    const none = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
+    const until = new Date(this.#due.get(name) as number).toISOString().replace(/\.\d+Z$/, 'Z');
+    const common = {
+      index,
+      lockfile,
+      why: 'content' as const,
+      until,
+      deadline: until,
+      clears: { ...none, [severity]: 1 },
+      leaves: none,
+      findings: [{ advisory: 'CVE-2026-0002', package: 'libexample', severity } as const],
+    };
+    if (lockfile)
+      return {
+        ...common,
+        name: `a package in \`${LOCK}\``,
+        pins: [{ file: LOCK, line: 0 }],
+        from: '',
+        mark: LOCK_MARK,
+        withheld: { package: name, from, to: `version ${to}`, pins },
+      };
+    const major = name === 'delta' || name === 'epsilon';
+    return { ...common, name, pins, from, to: `chart ${name} ${to}${major ? ' (a major)' : ''}` };
+  }
+
+  /** The pins the scan's day says wait. */
+  get #waiting(): Set<string> {
+    return new Set(this.#day.waiting.map((each) => each.withheld?.package ?? each.name));
   }
 
   /** Whether the day's move of a pin waits on its file's branch for majors. */
@@ -260,6 +322,10 @@ class World {
     const w = this.#worker;
     Object.assign(w.failing, { after, lost, failed: undefined });
     const before = w.taken.length;
+    const waits = [...this.#waiting].filter(
+      (name) => !this.open.some((pull) => this.moved(this.headOf(pull)).some((each) => each.name === name)),
+    );
+    if (waits.length) this.waited++;
     let clean = true;
     for (const half of [w.watchOnly, w.queueOnly]) {
       const words = new Map(this.open.map((pull) => [this.headOf(pull), pull.body]));
@@ -375,10 +441,14 @@ class World {
         );
   }
 
-  /** Holds a pull request the worker opened to Martin's closes. */
+  /** Holds a pull request the worker opened to Martin's closes, and to what the scan says waits. */
   #new(pull: FakePull): void {
     this.#opened.add(pull.number);
-    const moved = this.moved(this.headOf(pull)).map(told).join();
+    const moves = this.moved(this.headOf(pull));
+    const early = moves.filter(({ name }) => this.#waiting.has(name));
+    if (early.length) this.#breaks('waits', `#${pull.number} opens ${early.map(told)}, which the scan says waits`);
+    else if (moves.some(({ name }) => this.#due.has(name))) this.listed++;
+    const moved = moves.map(told).join();
     if (this.#closed.has(moved)) this.#breaks('closed', `#${pull.number} opens ${moved} again`);
   }
 
@@ -416,8 +486,20 @@ class World {
       case 'scan':
         repo.tick(DAY);
         if (this.#latest.has(what)) this.#latest.set(what, (this.#latest.get(what) as number) + 1);
+        // The newer release is one that has waited.
+        this.#due.delete(what);
         if (what === 'critical') this.#critical = true;
         return this.#scan(what !== 'unmade');
+      case 'young':
+        repo.tick(DAY);
+        for (const name of PLACES[what as Place].pins) {
+          this.#latest.set(name, (this.#latest.get(name) as number) + 1);
+          this.#due.set(name, repo.now + WAIT);
+        }
+        return this.#scan();
+      case 'week':
+        repo.tick(7 * DAY);
+        return this.#scan();
       case 'pass':
         return this.#pass();
       case 'restart':
@@ -634,6 +716,7 @@ const holds = (rule: string, kind: fc.Arbitrary<History>, runs: number) =>
   );
 
 const ANY = histories([RESTARTS, FAILURES]);
+const YOUNG = histories([RESTARTS, FAILURES, fc.constant('week'), fc.nat(1).map((slot) => `young ${slot}`)]);
 const HOLDS = histories(
   [RESTARTS, FAILURES, ...['holds epsilon', 'merges epsilon', 'scan zeta', 'scan critical'].map(fc.constant)],
   ['epsilon'],
@@ -654,6 +737,27 @@ describe('the pin watch and its queue, over any history', () => {
   it(
     'held: a move Martin holds by its label is not queued until a pull request that makes it merges',
     () => holds('held', HOLDS, 100),
+    TIMEOUT,
+  );
+
+  it(
+    'waits: a move the scan says waits, and does not list, opens no pull request',
+    async () => {
+      // Shown by histories that reach it: a pass with nothing open for a pin that waits, and one after its days.
+      let [waited, listed] = [0, 0];
+      const plays = fc.asyncProperty(YOUNG, async (history) => {
+        const world = await play(history);
+        expect(world.broken.filter((each) => each.startsWith('waits: '))).toEqual([]);
+        if (world.waited) waited++;
+        if (world.listed) listed++;
+      });
+      const runs = 300;
+      await fc.assert(plays, HISTORIES ? { numRuns: HISTORIES } : { numRuns: runs, seed: 7 });
+      // Of the fixed seed's histories alone: a few of another seed's may reach neither.
+      if (HISTORIES) return;
+      expect(waited).toBeGreaterThan(runs / 10);
+      expect(listed).toBeGreaterThan(runs / 50);
+    },
     TIMEOUT,
   );
 

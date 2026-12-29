@@ -1,0 +1,17 @@
+Fault: the review gate opens the scan's sealed state under another name than its repository's, so it never reads the scan's moves, and holds every pull request of the App's that names one, the scan's own move too, having compared nothing.
+Tests: N3a, N3b, N4, N9
+Catches: N3a, N3b, N4, N9
+
+diff --git a/scripts/moves.ts b/scripts/moves.ts
+index 6b39d79..115a22f 100644
+--- a/scripts/moves.ts
++++ b/scripts/moves.ts
+@@ -136,7 +136,7 @@ export async function scanMoves(repo: string, token: string, keyText = SCAN_KEY,
+   const key = readKey(keyText);
+   const kept = await latest(api, repo, 'main');
+   if (!kept) throw new StateError(`no finished scan of main in ${repo} kept a state`);
+-  const state = openKept(kept, key, repo);
++  const state = openKept(kept, key, `${repo}.git`);
+   const at = { id: Number(kept.run), event: '', conclusion: null, headSha: '', updatedAt: '', url: '' };
+   const made = await madeIn(api, repo, kept.run, key);
+   const { moves } = movesOf(at, state, key);

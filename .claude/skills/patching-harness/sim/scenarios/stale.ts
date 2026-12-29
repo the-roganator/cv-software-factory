@@ -28,7 +28,7 @@ import { realNow } from '../orchestrator/clock.ts';
 import { SCRATCH } from '../orchestrator/product.ts';
 import { Simulation } from '../orchestrator/simulation.ts';
 import { World } from '../world/world.ts';
-import { type CampaignResult, describeRun, keep, RUNS, scanOf, worldFor } from './campaign.ts';
+import { type CampaignResult, describeRun, keep, RUNS, runId, scanOf, worldFor } from './campaign.ts';
 
 export const MINUTE = 60_000;
 /** How often a wait looks, in virtual time. */
@@ -85,7 +85,7 @@ export async function startCase(options: CaseOptions, name: string, only: string
     options.say?.(line);
   };
   const state: State = {
-    id: `sim-${new Date(realNow()).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-${name}`,
+    id: runId(name),
     campaign: 'factory',
     only,
     limitMin: 0,

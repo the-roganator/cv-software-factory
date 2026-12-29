@@ -8,9 +8,9 @@
  * have opened what it opens (`HELD_LIMIT_MIN`), and 15's line is said, not judged. 37's and 38's are the core's line
  * and `movedVerdict`'s.
  *
- * The pick is `../young.ts`'s `pickOn`, over the world's npm at the clock. A pick stands on what the world publishes
- * and when, never on the real day's npm: a release the recording holds, at the age it has at the clock, or one a
- * scenario publishes at a chosen time.
+ * The run stands on the world recorded for the baseline in use and starts when that was recorded, as every campaign
+ * does. The releases it turns on are published on that world at their ages then (`../young.ts`'s `stageReleases`), and
+ * the pick is `pickOn`'s over them.
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -43,17 +43,8 @@ import { simBaseline } from '../baseline.ts';
 import { SCRATCH } from '../orchestrator/product.ts';
 import { npmDocument } from '../world/hosts/npm.ts';
 import { World } from '../world/world.ts';
-import { type Form, lineOfPick, pickOn, youngPatch } from '../young.ts';
-import { type CampaignResult, keep, runFactory, summary, WORLDS } from './campaign.ts';
-
-/** The world these stand on: the one recorded for the harness's baseline (campaign.ts's `worldFor`). */
-const WORLD = join(WORLDS, '6da1fe56-d922f98');
-
-/**
- * The candidates whose pins pnpm's store holds (the checkout installs offline from it): young.ts's own two of its
- * three, at the versions the harness's own set-ups have put there. `baseline-browser-mapping`'s pins it does not hold.
- */
-export const STORED = ['electron-to-chromium', 'caniuse-lite'] as const;
+import { type Form, lineOfPick, pickOn, stageReleases, youngPatch } from '../young.ts';
+import { type CampaignResult, keep, runFactory, summary, worldFor } from './campaign.ts';
 
 /**
  * How long 35's run watches, in virtual minutes from the scan: ten minutes for the pin watch's pass and five more for
@@ -71,11 +62,6 @@ export interface YoungOptions {
   form: Form;
   /** The campaign's tests: 15 for 35, the test itself for 37 and 38. */
   only: string[];
-  /** The virtual time the run starts at: the recording's by default. */
-  start?: number;
-  /** Releases a scenario publishes before the pick, each at its chosen time. */
-  edit?: (world: World) => void;
-  candidates?: readonly string[];
   /** Minutes from the scan to the end of the watch: the harness's for a campaign, `HELD_LIMIT_MIN` for 35. */
   limitMin?: number;
   /** The run's folder, kept after it (campaign.ts's `root`). */
@@ -95,10 +81,12 @@ export interface YoungResult {
  */
 export async function runYoung(options: YoungOptions & { store: Database; say?: (line: string) => void }) {
   const say = options.say ?? (() => {});
-  const start = options.start ?? World.load(WORLD, { now: () => 0 }).data.recordedAt;
-  const world = World.load(WORLD, { now: () => start });
-  options.edit?.(world);
-  const { pick, passed } = pickOn(world, options.form, options.candidates ?? STORED);
+  const recorded = worldFor(simBaseline());
+  const start = World.recordedAt(recorded);
+  const edit = (on: World) => stageReleases(on, options.form);
+  const world = World.load(recorded, { now: () => start });
+  edit(world);
+  const { pick, passed } = pickOn(world, options.form);
   for (const line of passed) say(`young: passed over ${line}`);
   if (!pick)
     throw new Error(
@@ -119,9 +107,8 @@ export async function runYoung(options: YoungOptions & { store: Database; say?: 
     only: options.only,
     store: options.store,
     baseline,
-    world: WORLD,
-    start,
-    ...(options.edit ? { edit: options.edit } : {}),
+    world: recorded,
+    edit,
     ...(pick.side === 'fix' ? { young: pick } : {}),
     say,
     label: `${options.only.join('-')}-young-${id}`,

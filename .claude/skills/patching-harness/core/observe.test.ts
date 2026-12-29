@@ -52,8 +52,7 @@ const reads = (pull: Pull): Record<string, unknown> => ({
         conclusion: 'success',
         output: {
           title: pull.gateWords,
-          // The rest of the gate's words, past the 260 characters a reading keeps, which the run recorded.
-          summary: `<!-- review-verdict v1\n${JSON.stringify({ judged: [{ number: pull.number, rule: pull.rule }] })}\n-->and why`,
+          summary: `<!-- review-verdict v1\n${JSON.stringify({ judged: [{ number: pull.number, rule: pull.rule }] })}\n-->`,
         },
       },
     ],
@@ -144,6 +143,8 @@ const as = (seen: Seen | undefined): Seen => {
   const kept = structuredClone(seen) as Seen;
   if (kept.deployedAt) kept.deployedAt = new Date(NOW).toISOString();
   if (kept.issuedAt) kept.issuedAt = new Date(NOW).toISOString();
+  // The words are kept to a length (`GATE_WORDS`), which may end at a space.
+  for (const pull of kept.pulls) if (pull.gateWords) pull.gateWords = pull.gateWords.trimEnd();
   return kept;
 };
 

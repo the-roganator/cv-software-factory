@@ -14,7 +14,7 @@
  */
 import { execFile, execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -62,6 +62,7 @@ import type { DependabotPull } from '../orchestrator/dependabot.ts';
 import { SCRATCH } from '../orchestrator/product.ts';
 import { Simulation } from '../orchestrator/simulation.ts';
 import { cpuProfile, mark, PROFILING, profile, profileTo } from '../profile.ts';
+import { refuseUnpublished } from '../world/hosts/npm.ts';
 import { World } from '../world/world.ts';
 import { findOpening, keep as keepOpening, Lock, openingKey, rulesText, storeCounts, unkeepable } from './opening.ts';
 
@@ -69,7 +70,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
 /** The world recorded for the harness's baseline, by the two commits it is of: `<factory>-<app>`, short. */
-export const WORLDS = join(STATE, 'sim', 'worlds');
+const WORLDS = join(STATE, 'sim', 'worlds');
 
 /** How long a scan may take in virtual time before the run says it never finished: its job's own limit. */
 const SCAN_LIMIT_MS = 3 * HOUR;
@@ -104,7 +105,7 @@ export interface CampaignOptions {
    * (`dependabot-kept.ts`). It looks as the simulation starts, so each is open before the baseline's push.
    */
   dependabot?: DependabotPull[];
-  /** The virtual time the run starts at: the world's recording's by default. */
+  /** The virtual time the run starts at: the world's recording's by default. Never before a release the baseline pins. */
   start?: number;
   /** What the run's folder is named for, after its time: its tests by default. */
   label?: string;
@@ -223,6 +224,8 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
       ((clock) => {
         const world = World.load(worldDir, clock);
         options.edit?.(world);
+        for (const side of [baseline.factory, baseline.app])
+          refuseUnpublished(world, readFileSync(join(side, 'pnpm-lock.yaml'), 'utf8'));
         return world;
       }),
     stateKeys,
@@ -253,8 +256,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   const repo = SCRATCH.factory;
   const iso = () => new Date(simulation.clock.now()).toISOString();
   const state: State = {
-    // The harness's own form, `<start>-factory`, with the real time it began and the tests, as runs share a world's start.
-    id: `sim-${new Date(realNow()).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-factory-${options.label ?? (options.only.length > 4 ? 'campaign' : options.only.join('-'))}`,
+    id: runId(`factory-${options.label ?? (options.only.length > 4 ? 'campaign' : options.only.join('-'))}`),
     campaign: 'factory',
     only: options.only,
     limitMin: options.limitMin ?? LIMIT_MIN.factory,
@@ -287,6 +289,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
     mark('the opening taken up');
   } else
     try {
+      say('the opening: the scan with no state, then the scan after it, each a minute or more');
       const said: string[] = [];
       const saying = (line: string) => {
         said.push(line);
@@ -607,6 +610,13 @@ async function majorsNow(
 
 /** Where the simulation keeps its runs, beside the harness's: the state folder's `sim/runs/`. */
 export const RUNS = join(STATE, 'sim', 'runs');
+
+/**
+ * A run's id, which its folder is named by: the harness's own form, `<start>-factory`, with the real time it began, as
+ * runs share a world's start, the tests, and the process, as runs of the same tests may begin in the same second.
+ */
+export const runId = (name: string): string =>
+  `sim-${new Date(realNow()).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-${name}-${process.pid}`;
 
 /** The run's lines with how long it took, as a scenario prints them. */
 export function summary(result: CampaignResult): string {

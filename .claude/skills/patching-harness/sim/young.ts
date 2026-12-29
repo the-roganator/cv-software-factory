@@ -3,10 +3,11 @@
  * over the world's npm answers at the simulation's clock, and its patch, `99-young.patch`, is written against the
  * harness's built baseline, for `simBaseline` to stand on.
  *
- * So a young release is whatever the world says it is at the clock: one it recorded, or one a scenario published at a
- * chosen time (`world/scenario.ts`'s `npmReleaseAged`), and the tests give a verdict on any day, never reading npm. Two
- * things are the simulation's own. Its checkout installs offline from the Mac's pnpm store, so a pick stands only on a
- * pin the store holds: a scenario names the candidates whose pins it does. And the lockfile's entries are written here,
+ * Each package is a real one, pinned at a real release, and the releases after the pin are the world's, at the ages the
+ * form asks (`stageReleases`), so the tests give a verdict on any day, never reading npm. Two things are the
+ * simulation's own. Its checkout installs offline from the Mac's pnpm store, so a package is pinned at a release the
+ * store holds (`PINNED`); a release after it is only resolved, from its manifest, as the pin step's and the gate's pnpm
+ * write the lockfile alone. And the lockfile's entries are written here,
  * from the world's own record of each release (its integrity): every candidate is a release with no dependency, no
  * install script and no platform, whose entry is its key, its integrity and its snapshot, which the checkout's frozen
  * install then holds to the manifest.
@@ -33,10 +34,31 @@ import {
   withDevDependency,
 } from '../bin/young.ts';
 import { npmDocument } from './world/hosts/npm.ts';
+import { npmReleasesAfter } from './world/scenario.ts';
 import type { World } from './world/world.ts';
 
 /** What a pick is asked for: a release that has not waited (35), a fix (37, 38). */
 export type Form = { side: 'held' } | { side: 'fix'; rating: Rating };
+
+/**
+ * The packages a pick stands on, each at a release pnpm's store holds. Each is browser data a robot publishes every few
+ * days, its releases with no dependency, no install script and provenance, so the set-up adds one entry to the lockfile
+ * and pnpm's guards (`pnpm-workspace.yaml`: no install scripts, `trustPolicy: no-downgrade`) have nothing to say of it.
+ * The pick holds each to that again (`unfit`).
+ */
+export const PINNED = { 'electron-to-chromium': '1.5.501', 'caniuse-lite': '1.0.30001832' } as const;
+
+/** The ages, in days, of the releases a form publishes after a package's pin: either side of the wait's seven. */
+const AGES: Record<Form['side'], Partial<Record<keyof typeof PINNED, readonly number[]>>> = {
+  held: { 'electron-to-chromium': [3] },
+  fix: { 'electron-to-chromium': [8], 'caniuse-lite': [3] },
+};
+
+/** Sets the releases a form's pick stands on, at their ages at the world's clock. */
+export function stageReleases(world: World, form: Form) {
+  for (const [name, ages] of Object.entries(AGES[form.side]))
+    npmReleasesAfter(world, name, PINNED[name as keyof typeof PINNED], ages);
+}
 
 /** The pick's patch's name: the set-up `youngStands` looks for in a baseline. */
 const YOUNG = '99-young';
@@ -45,17 +67,17 @@ const YOUNG = '99-young';
 const RUN_HOURS = 4;
 
 /**
- * The day's pick on a world: young.ts's `chosen` or `fixOf` over each candidate's document as the world's registry
- * serves it at its clock, with young.ts's waits and margin and the baseline's pnpm age. `passed` says why each
- * candidate passed over gave none.
+ * The pick on a world: young.ts's `chosen` or `fixOf` over the document of each package the form sets the releases of,
+ * as the world's registry serves it at its clock, with young.ts's waits and margin and the baseline's pnpm age.
+ * `passed` says why each package passed over gave none.
  */
 export function pickOn(
   world: World,
   form: Form,
-  candidates: readonly string[],
+  packages: readonly string[] = Object.keys(AGES[form.side]),
   workspace = readFileSync(join(WORK, 'factory', 'pnpm-workspace.yaml'), 'utf8'),
 ): { pick?: Staged | undefined; passed: string[] } {
-  const answers = candidates.map((name) => {
+  const answers = packages.map((name) => {
     const body = npmDocument(world, name);
     return body ? { name, body: body as unknown as NpmAnswer } : { name, error: 'the world’s npm has no such package' };
   });

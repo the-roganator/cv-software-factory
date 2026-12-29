@@ -39,7 +39,7 @@ import { git, gitEnv } from '../orchestrator/git.ts';
 import { SCRATCH } from '../orchestrator/product.ts';
 import { Simulation } from '../orchestrator/simulation.ts';
 import { World } from '../world/world.ts';
-import { awaitScan, type CampaignResult, keep, RUNS, runForge, worldFor } from './campaign.ts';
+import { awaitScan, type CampaignResult, keep, RUNS, runForge, runId, worldFor } from './campaign.ts';
 
 const MINUTE = 60_000;
 /** How often the watch looks, in virtual time: the harness's poll. */
@@ -102,7 +102,7 @@ export async function runDependabotForged(options: DependabotForgedOptions): Pro
   const [first, ...beside] = options.only;
   const state: State = {
     // The harness's own form for an app run, `<start>-app-<test>`, its forgeries beside it as `--with` names them.
-    id: `sim-${new Date(realNow()).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-app-${first}`,
+    id: runId(`app-${first}`),
     campaign: 'app',
     test: first,
     ...(beside.length ? { with: beside } : {}),

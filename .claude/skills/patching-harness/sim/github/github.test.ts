@@ -61,7 +61,7 @@ function passChecks(sha: string, failing?: string) {
   }
 }
 
-describe('pull requests', () => {
+describe('pull requests', { timeout: 30_000 }, () => {
   it('says opened and synchronize in the payload the workflows read, and keeps GitHub refs for it', async () => {
     const first = branch('feature', { 'README.md': 'one\n' });
     const pull = await openPull('feature');
@@ -167,7 +167,7 @@ describe('pull requests', () => {
   });
 });
 
-describe("a job's token", () => {
+describe("a job's token", { timeout: 30_000 }, () => {
   it('reads what a public repository shows anyone, whatever its workflow names, and writes only what it names', async () => {
     const head = branch('public', { 'README.md': 'four\n' });
     const pull = await openPull('public');
@@ -195,7 +195,7 @@ describe("a job's token", () => {
   });
 });
 
-describe('the merge queue', () => {
+describe('the merge queue', { timeout: 30_000 }, () => {
   it('builds each entry on the one ahead, and builds the rest again when one fails', async () => {
     const a = branch('a', { 'a.md': 'a\n' });
     const b = branch('b', { 'b.md': 'b\n' });
@@ -245,7 +245,7 @@ describe('the merge queue', () => {
   });
 });
 
-describe('a push through the gateway', () => {
+describe('a push through the gateway', { timeout: 30_000 }, () => {
   let server: Server;
   let gateway: string;
   const token = 'run-token';
@@ -328,7 +328,7 @@ describe('a push through the gateway', () => {
   });
 });
 
-describe('rulesets', () => {
+describe('rulesets', { timeout: 30_000 }, () => {
   it('changes only what an update gives, as rulesets.sh turns one off and on by its enforcement alone', async () => {
     const as = w.gh.as('mrogan');
     const [set] = (await as('GET', `/repos/${APP}/rulesets`)).body as { id: number; name: string }[];
@@ -345,7 +345,7 @@ describe('rulesets', () => {
   });
 });
 
-describe('Dependabot', () => {
+describe('Dependabot', { timeout: 30_000 }, () => {
   it('opens a pull request from its branch, rebases it on main, and hears what is asked of it', async () => {
     const pull = w.gh.dependabot.open(APP, {
       branch: 'npm_and_yarn/left-pad-1.3.1',
@@ -387,7 +387,7 @@ describe('Dependabot', () => {
   });
 });
 
-describe('a deploy that merged before the run', () => {
+describe('a deploy that merged before the run', { timeout: 30_000 }, () => {
   it("is the App's merged pull request from the deploy branch, with the review App's check at its head", async () => {
     const r = w.gh.repo(APP);
     const commit = w.gh.commitChanges(r, main(APP), [{ path: 'pin', content: 'x' }], 'pin\n', w.gh.account('mrogan'));

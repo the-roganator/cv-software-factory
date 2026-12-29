@@ -3,12 +3,12 @@ Tests: 6, 7a, 9
 Catches: 6, 7a, 9
 
 diff --git a/scripts/moves.ts b/scripts/moves.ts
-index e11b06f..9a3bea1 100644
+index 6b39d79..e4c06c3 100644
 --- a/scripts/moves.ts
 +++ b/scripts/moves.ts
-@@ -249,7 +249,11 @@ async function proveOn(each: Run, pr: PullRequest, github: GitHub, work: string)
+@@ -252,7 +252,11 @@ async function proveOn(each: Run, pr: PullRequest, github: GitHub): Promise<Move
    if (!mark) return { none: 'its description names no run of the scan and no moves of it' };
-   const day = read.get(each.repo) ?? (await scanMoves(each.repo, each.read));
+   const day = read.get(each.repo) ?? (await scanMoves(each.repo, each.read).catch(lasting));
    read.set(each.repo, day);
 -  const named = namedMoves(day.moves, mark.names, carriedOn(pr.head.ref, day.made));
 +  const marked = new Set(

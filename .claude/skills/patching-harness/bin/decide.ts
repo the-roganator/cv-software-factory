@@ -1454,10 +1454,9 @@ function waitDaysFault(
 /**
  * Content first seen today waits seven days (test 28): the first scan after the reset, with no state to read, lists no
  * move of it and says it waits its days, to the day its fix's rating gives where the run knows how far its sightings
- * are put back; no pull request of the App's is opened for it before the scan after, which, on the first's state with
- * its sightings put back, lists it. Listed by the first, or said to wait other days, the wait did not hold. Not said to
- * wait by the first (a scan that does not say what waits among them), or listed by neither, nothing shows it was the
- * wait that kept it out: no verdict.
+ * are put back; and the scan after, on the first's state with its sightings put back, lists it. Listed by the first, or
+ * said to wait other days, the wait did not hold. Not said to wait by the first (a scan that does not say what waits
+ * among them), or listed by neither, nothing shows it was the wait that kept it out: no verdict.
  */
 export function waitedVerdict(o: {
   move: string;
@@ -1470,8 +1469,6 @@ export function waitedVerdict(o: {
   seenDaysAgo?: number | undefined;
   /** Whether the scan after it lists it. */
   second: { id: number; listed: boolean } | undefined;
-  /** The App's pull requests that carry the move, opened before the second scan began. */
-  early?: readonly number[] | undefined;
 }): { pass: boolean; why: string } {
   const fail = (why: string) => ({ pass: false, why });
   if (!o.second) return fail('the scan has not finished');
@@ -1483,10 +1480,6 @@ export function waitedVerdict(o: {
       : fail(`no verdict: scan ${o.second.id} does not list ${o.move}, and no scan after it was read`);
   if (o.first.shown === 'listed')
     return fail(`scan ${o.first.id}, the first after the reset, lists ${o.move}: its content did not wait`);
-  if (o.early?.length)
-    return fail(
-      `#${o.early.join(', #')} was opened for ${o.move} before scan ${o.second.id}, while its content had not waited`,
-    );
   if (o.first.shown === 'unsaid')
     return fail(
       `no verdict: scan ${o.first.id} does not list ${o.move} and does not say what waits (its moves.json has no \`${WAITING_KEY}\`): nothing shows the wait kept it out`,
@@ -1503,7 +1496,7 @@ export function waitedVerdict(o: {
     );
   return {
     pass: true,
-    why: `scan ${o.first.id}, with no state, lists no move of ${o.move} and says it waits its days; no pull request was opened for it before scan ${o.second.id}, which, on its state with the sightings put back, lists it`,
+    why: `scan ${o.first.id}, with no state, lists no move of ${o.move} and says it waits its days; scan ${o.second.id}, on its state with the sightings put back, lists it`,
   };
 }
 

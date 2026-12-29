@@ -39,7 +39,7 @@ import { SCRATCH } from '../orchestrator/product.ts';
 import { Simulation } from '../orchestrator/simulation.ts';
 import { releasesAnswered, releasesUnanswered } from '../world/scenario.ts';
 import { World } from '../world/world.ts';
-import { awaitScan, type CampaignResult, describeRun, keep, RUNS, type RunOf, worldFor } from './campaign.ts';
+import { awaitScan, type CampaignResult, describeRun, keep, RUNS, type RunOf, runId, worldFor } from './campaign.ts';
 
 const MINUTE = 60_000;
 /** k3d's repository, whose releases the step asks GitHub's API for. */
@@ -96,7 +96,7 @@ export async function runUnanswered(options: UnansweredOptions): Promise<Unanswe
   const repo = SCRATCH.factory;
   const iso = () => new Date(simulation.clock.now()).toISOString();
   const state: State = {
-    id: `sim-${new Date(realNow()).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z-unanswered${answer === 'none' ? '' : `-${answer}`}`,
+    id: runId(`unanswered${answer === 'none' ? '' : `-${answer}`}`),
     campaign: 'factory',
     only: ['40'],
     limitMin: LIMIT_MIN.factory,

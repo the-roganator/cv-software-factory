@@ -33,14 +33,6 @@ export const SLACK_HOURS = 2;
 
 // ── The pick ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/**
- * The packages a pick is looked for in: browser data, published by a robot every few days, each release with no
- * dependencies, no install script and provenance, so the set-up adds one entry to the lockfile and pnpm's guards
- * (`pnpm-workspace.yaml`: no install scripts, `trustPolicy: no-downgrade`) have nothing to say of it. Each is held to
- * that again on the day, from npm's own answer (`unfit`), and passed over where it no longer holds.
- */
-export const CANDIDATES = ['electron-to-chromium', 'caniuse-lite', 'baseline-browser-mapping'] as const;
-
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 

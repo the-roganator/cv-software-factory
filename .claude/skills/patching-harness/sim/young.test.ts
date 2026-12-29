@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { directs } from '../../../../apps/factory/src/vulnerabilities/kinds/package.ts';
 import { World } from './world/world.ts';
-import { lockedWith, pickOn } from './young.ts';
+import { lockedWith, PINNED, pickOn, stageReleases } from './young.ts';
 
 /** A lockfile as pnpm writes the factory's: the package manager's document, then the workspace's. */
 const LOCKFILE = `---
@@ -152,6 +152,55 @@ describe('pickOn', () => {
     expect(pick.moves).toMatchObject({ package: 'robot', range: '^1.0.1', target: { version: '1.0.2' } });
     expect(pick.waits).toMatchObject({ package: 'other', range: '^2.0.1', target: { version: '2.0.2' } });
     expect([pick.moves.advisory, pick.waits.advisory]).toEqual(['SCRATCH-37-MOVES', 'SCRATCH-37-WAITS']);
+  });
+
+  describe('on the releases the form sets', () => {
+    /** The two packages as a recording has them: the pin, one before it, and later releases of any age. */
+    const recorded = () => {
+      const made = World.empty({ now: () => now });
+      for (const [name, pin] of Object.entries(PINNED)) {
+        const [, line, patch] = /^(.*)\.(\d+)$/.exec(pin) as RegExpExecArray;
+        for (const [after, days] of [
+          [-1, 14],
+          [0, 12],
+          [1, 11],
+          [2, 7.05],
+          [3, 0.1],
+        ] as const)
+          made.publishNpm(name, `${line}.${Number(patch) + after}`, { at: now - days * DAY, provenance: 'trusted' });
+      }
+      return made;
+    };
+
+    it('gives a fix eight days old and one three days old, whatever was recorded after the pins', () => {
+      const made = recorded();
+      stageReleases(made, { side: 'fix', rating: 'high' });
+      const { pick } = pickOn(made, { side: 'fix', rating: 'high' }, undefined, workspace);
+      expect(pick).toMatchObject({
+        moves: {
+          package: 'electron-to-chromium',
+          pin: { version: '1.5.501' },
+          target: { version: '1.5.502', published: new Date(now - 8 * DAY).toISOString() },
+        },
+        waits: {
+          package: 'caniuse-lite',
+          pin: { version: '1.0.30001832' },
+          target: { version: '1.0.30001833', published: new Date(now - 3 * DAY).toISOString() },
+        },
+      });
+    });
+
+    it('gives a routine update three days old, the pin before it waited', () => {
+      const made = recorded();
+      stageReleases(made, { side: 'held' });
+      const { pick } = pickOn(made, { side: 'held' }, undefined, workspace);
+      expect(pick).toMatchObject({
+        side: 'held',
+        package: 'electron-to-chromium',
+        pin: { version: '1.5.501' },
+        after: [{ version: '1.5.502', published: new Date(now - 3 * DAY).toISOString() }],
+      });
+    });
   });
 
   it('gives no pick on a day with none, and says why', () => {

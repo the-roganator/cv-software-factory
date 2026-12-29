@@ -172,7 +172,17 @@ pin_watch() {
   echo "  the scratch pin watch takes: ${only:-no move}"
 }
 
+# The simulation reads work/ all through a run (../sim/live.ts), so what writes it says no while one is under way.
+# One that starts while this writes is void at its end: the clones' commits are among what it holds still (../sim/inputs.ts).
+not_read() {
+  local running
+  running=$(cd "$REPO" && mise exec -- node "$SKILL/sim/live.ts") || die "could not tell whether a simulation is running"
+  [[ -z "$running" ]] || die "a simulation is reading work/; let it end first:
+$running"
+}
+
 build() {
+  not_read
   mkdir -p "$WORK"
   say "factory baseline from $FACTORY_FROM"
   clone "$FACTORY_REAL" "$WORK/factory" "$FACTORY_FROM"
@@ -510,6 +520,7 @@ source "$HERE/app-pin.sh"
 
 # Each copy's build, on its main, makes its own images, signed by its own build.yml; the overlays then name them.
 pin_images() {
+  not_read
   local f a
   f=$(git ls-remote "https://github.com/$FACTORY_COPY" refs/heads/main | cut -f1)
   a=$(git ls-remote "https://github.com/$APP_COPY" refs/heads/main | cut -f1)

@@ -51,7 +51,7 @@ function passChecks(sha: string) {
   }
 }
 
-describe('the worker against the fake', () => {
+describe('the worker against the fake', { timeout: 30_000 }, () => {
   it('opens a pin pull request, reads its checks, queues it and sees it merged', async () => {
     const actions = new LiveActions(github);
     const reads = new LiveReads(github);

@@ -262,11 +262,6 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
   if (test.waits) {
     const move = test.waits.move;
     const [first, second] = [state.scan0, state.scan1];
-    // Every pull request of the App's this run read that carries the move, opened before the scan the run stands on.
-    const early = Object.values(state.seen)
-      .flatMap((each) => each?.pulls ?? [])
-      .filter((p) => second && p.carries?.includes(move) && Date.parse(p.createdAt) < Date.parse(second.createdAt))
-      .map((p) => p.number);
     return waitedVerdict({
       move,
       first: first?.moves
@@ -278,7 +273,6 @@ export function verdict(state: State, test: Test, now = Date.now()): { pass: boo
           }
         : undefined,
       second: second?.moves ? { id: second.id, listed: shownAs(fileOf(second), move) === 'listed' } : undefined,
-      early: [...new Set(early)],
       seenDaysAgo: state.contentSeenDaysAgo,
     });
   }

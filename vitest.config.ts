@@ -58,7 +58,9 @@ export default defineConfig({
         test: {
           name: 'simulation',
           include: ['.claude/skills/*/sim/scenarios/**/*.test.ts', '.claude/skills/*/sim/**/*.db.test.ts'],
-          globalSetup: ['packages/store/test/postgres.ts'],
+          // The first fails a run whose own files changed under it. vitest ends them last to first and stops at one that
+          // throws, so it is first, and the Postgres is gone by then.
+          globalSetup: ['.claude/skills/patching-harness/sim/inputs.ts', 'packages/store/test/postgres.ts'],
           testTimeout: 15 * 60_000,
           hookTimeout: 15 * 60_000,
         },

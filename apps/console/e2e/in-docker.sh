@@ -9,7 +9,10 @@
 set -euo pipefail
 
 mkdir -p /work
-tar -C /src --exclude=./node_modules --exclude='*/node_modules' --exclude=./.git --exclude=./apps/console/dist -cf - . | tar -C /work -xf -
+# Files alone, listed by name: a build on the host makes dist while this copies, and tar stops at a folder that changes
+# under it. It still stops at a file that changes, or goes, once listed.
+(cd /src && find . \( -name node_modules -o -path ./.git -o -path ./apps/console/dist \) -prune -o ! -type d -print0) |
+  tar -C /src --null --no-recursion --files-from=- -cf - | tar -C /work -xf -
 cd /work
 corepack enable >/dev/null
 pnpm install --frozen-lockfile --ignore-scripts --reporter=silent

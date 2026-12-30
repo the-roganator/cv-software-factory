@@ -78,17 +78,19 @@ export const NO_ROLLOUT =
 /**
  * Stops the line with Martin's reason, then aborts the canary in flight; or refuses a line already stopped, or not yet
  * started. The stop is appended first, so the agents stop even when Kubernetes cannot be reached. An abort that fails
- * leaves the line stopped, and the answer says so.
+ * leaves the line stopped, and the answer says so. The abort is the stop's own, so it is made even if the session ends
+ * once the stop is recorded.
  */
 export async function stopLine(
   store: AdminStore,
   controls: ReleaseControls | undefined,
   log: Logger,
+  session: Session,
   reason: string,
 ): Promise<Stopped> {
   await store.record(
+    session,
     async (tx) => {
-      await lockAppends(tx);
       const state = await lineState(tx);
       if (state === 'stopped') throw new Refused('line', 409, 'The line is stopped already.');
       if (state === 'not-started')
@@ -121,8 +123,8 @@ export async function stopLine(
 /** Starts the line with Martin's reason, the passkey given again; or refuses a line already running. */
 export async function startLine(store: AdminStore, session: Session, reason: string): Promise<{ started: true }> {
   await store.record(
+    session,
     async (tx) => {
-      await lockAppends(tx);
       if ((await lineState(tx)) === 'running') throw new Refused('line', 409, 'The line is running already.');
       // Asked again as the start is taken, after the lock: the passkey given may have gone stale while it waited.
       if (!(await steppedUpNow(tx, session))) throw new Refused('step-up', 403, 'This needs your passkey again.');
@@ -314,6 +316,7 @@ export const changedEvent = (controls: Controls, change: ControlChange) =>
 /** Makes one change of the line's controls, or refuses having changed nothing. */
 export async function changeControls(store: AdminStore, session: Session, asked: Change): Promise<Changed> {
   return store.record(
+    session,
     async (tx) => {
       const decided = await decideChange(tx, asked);
       // Asked as the change is taken, after the lock, from the controls in force: the passkey given may have gone

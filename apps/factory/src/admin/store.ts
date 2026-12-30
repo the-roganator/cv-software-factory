@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { type NewEvent, type PayloadOf, VERSIONS } from '@software-factory/events';
 import { validate } from '@software-factory/events/schemas';
-import { DiskArtifacts, EventWriter } from '@software-factory/store';
+import { DiskArtifacts, EventWriter, lockAppends } from '@software-factory/store';
 import type { Sql, TransactionSql } from 'postgres';
 import { ENROLMENT_CODE, PASSKEYS, STEP_UP } from '../../../../policy/access.ts';
 import { sha256 } from './secrets.ts';
@@ -188,11 +188,21 @@ export class AdminStore {
 
   /**
    * Does the writes of an action and appends the events that record it, in one transaction: an action is done and
-   * recorded, or neither.
+   * recorded, or neither. The lock every append takes comes first, before any row's, so actions are taken one at a time
+   * and what `act` reads stands until it commits.
+   *
+   * An action in a session is refused if the session ended while it waited, so whoever makes one names it: `null` is
+   * for signing in and enrolling, which have none, and signing out, which asks for nothing more than its end.
    */
-  async record<T>(act: (tx: TransactionSql) => Promise<T>, events: (result: T) => NewEvent[]): Promise<T> {
+  async record<T>(
+    session: Session | null,
+    act: (tx: TransactionSql) => Promise<T>,
+    events: (result: T) => NewEvent[],
+  ): Promise<T> {
     try {
       return (await this.#sql.begin(async (tx) => {
+        await lockAppends(tx);
+        if (session) await refuseEnded(tx, session);
         const result = await act(tx);
         await appendMartins(this.#sql, tx, events(result));
         return result;
@@ -303,10 +313,13 @@ const ifLive = (tx: Sql | TransactionSql, session: Session) => tx`
   where s.id_sha256 = ${session.hash} and s.ended_at is null and s.expires_at > clock_timestamp()
     and p.revoked_at is null`;
 
-/** Whether a session is live, by the store's clock, as the action is taken. */
-export async function liveNow(tx: Sql | TransactionSql, session: Session): Promise<boolean> {
+/**
+ * Refuses an action whose session is live no longer, by the store's clock, as the action is taken. `record` asks it for
+ * an action in the store; one made outside it (a patch of the Rollout, a write of `flags`) asks it just before.
+ */
+export async function refuseEnded(tx: Sql | TransactionSql, session: Session): Promise<void> {
   const [live] = await ifLive(tx, session);
-  return live !== undefined;
+  if (!live) throw new Refused('session', 401, 'Sign in first: the session has ended.');
 }
 
 /** Whether a session is live and its passkey was given again within `STEP_UP.minutes`, as the action is taken. */

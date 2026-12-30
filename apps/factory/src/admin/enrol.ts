@@ -3,6 +3,7 @@
  * one-time code for the console's enrolment page, and, with `--revoke-others`, every passkey and session revoked first.
  * The store keeps the code's hash and sets its ten minutes; the code itself is printed once and kept nowhere.
  */
+import { lockAppends } from '@software-factory/store';
 import type { Sql } from 'postgres';
 import { ENROLMENT_CODE, PASSKEYS } from '../../../../policy/access.ts';
 import { codeHash, newCode } from './secrets.ts';
@@ -23,6 +24,8 @@ export async function enrol(sql: Sql, { revokeOthers = false } = {}): Promise<En
   return (await sql.begin(async (tx) => {
     let revoked: string[] = [];
     if (revokeOthers) {
+      // First, as each of the admin service's actions takes it, so neither holds a row the other waits for.
+      await lockAppends(tx);
       await lockSessions(tx);
       const rows = await tx<{ name: string }[]>`
         update passkeys set revoked_at = now() where revoked_at is null returning name`;

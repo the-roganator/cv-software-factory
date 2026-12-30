@@ -6,7 +6,7 @@
  */
 import { type NewEvent, requestTitle } from '@software-factory/events';
 import { PAYLOADS } from '@software-factory/events/schemas';
-import { lockAppends, nextWorkItem } from '@software-factory/store';
+import { nextWorkItem } from '@software-factory/store';
 import { z } from 'zod';
 import { type AdminStore, adminEvent, Refused, type Session, steppedUpNow } from './store.ts';
 
@@ -26,8 +26,8 @@ export async function requestImprovement(store: AdminStore, session: Session, as
   const { words } = asked;
   const title = requestTitle(words);
   const { workItem } = await store.record(
+    session,
     async (tx) => {
-      await lockAppends(tx);
       const [made] = await tx<
         { work_item: string | null }[]
       >`select work_item from events where id = ${asked.id} and type = 'improvement.requested'`;

@@ -661,6 +661,30 @@ describe('what the provider answers', () => {
     expect(readdirSync(cassettesDir).filter((f) => f.endsWith('.json'))).toEqual([]);
   });
 
+  it('a reply read whole that breaks off, an error’s included, is audited as failed, and answered as the provider’s', async () => {
+    const { sql, token } = await start();
+    provider.script(
+      { status: 200, body: { type: 'message', usage: { input_tokens: 10, output_tokens: 3 } }, drop: true },
+      {
+        status: 429,
+        body: { type: 'error', error: { type: 'rate_limit_error', message: 'slow down' } },
+        headers: { 'retry-after': '12' },
+        drop: true,
+      },
+    );
+    const broken = await call(token, { ...agentRequest(), stream: false });
+    const limited = await call(token, agentRequest('2026-10-06'));
+    const rows = await sql`select outcome, output_tokens from model_calls order by at`;
+    expect(rows.map((r) => [r.outcome, r.output_tokens])).toEqual([
+      ['failed', 0],
+      ['failed', 0],
+    ]);
+    expect([broken.status, await broken.json()]).toMatchObject([502, { type: 'error', error: { type: 'api_error' } }]);
+    expect([limited.status, limited.headers.get('retry-after')]).toEqual([429, '12']);
+    expect(await limited.json()).toMatchObject({ type: 'error', error: { type: 'api_error' } });
+    expect(readdirSync(cassettesDir).filter((f) => f.endsWith('.json'))).toEqual([]);
+  });
+
   it('passes a rate limit or an overload through with its retry-after, for the SDK to wait out', async () => {
     const { token } = await start();
     provider.script(

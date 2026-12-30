@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.20.0](https://github.com/the-roganator/cv-software-factory/compare/v0.19.0...v0.20.0) (2026-12-30)
+
+
+### Features
+
+* **admin:** hand the full stream to the next pod when the service stops ([#1442](https://github.com/the-roganator/cv-software-factory/issues/1442)) ([5536a95](https://github.com/the-roganator/cv-software-factory/commit/5536a95c81bc4ca057cdb53adf966a33f971cc6e))
+* **deploy:** replace the admin service's pod with a rolling update ([#1443](https://github.com/the-roganator/cv-software-factory/issues/1443)) ([9b6f1f3](https://github.com/the-roganator/cv-software-factory/commit/9b6f1f396c15a3dcc33e5b5b3167cf076a5ba32b))
+* **patching:** hold every wait where a move is made, with one home for each kind of pin ([#1474](https://github.com/the-roganator/cv-software-factory/issues/1474)) ([310629a](https://github.com/the-roganator/cv-software-factory/commit/310629a9a5a7aede5d2327106ff29ad4a0a79917))
+* **patching:** hold patching's rules over generated histories ([#1521](https://github.com/the-roganator/cv-software-factory/issues/1521)) ([17a7c10](https://github.com/the-roganator/cv-software-factory/commit/17a7c105138690f33b1a2a7d281c1e0fe655728d))
+* **policy:** every wait in one table, ahead of the scan that reads it ([#1471](https://github.com/the-roganator/cv-software-factory/issues/1471)) ([234658c](https://github.com/the-roganator/cv-software-factory/commit/234658c2ec05901283f8476001095fe6c2c73ea0))
+* **scan:** a move's days are the days the scan held its target ([#1477](https://github.com/the-roganator/cv-software-factory/issues/1477)) ([aa19026](https://github.com/the-roganator/cv-software-factory/commit/aa190269b79402f6cc13a5145f04becbe878f730))
+
+
+### Bug Fixes
+
+* **admin:** refuse a settings save whose session ended while it waited ([#1555](https://github.com/the-roganator/cv-software-factory/issues/1555)) ([dfb0cd7](https://github.com/the-roganator/cv-software-factory/commit/dfb0cd7991f07d899230448eb940cdd33c2f18a0))
+* **alerts:** keep the phone switched off over a gap ([#1517](https://github.com/the-roganator/cv-software-factory/issues/1517)) ([5b513cd](https://github.com/the-roganator/cv-software-factory/commit/5b513cd6228ac7c1c667ae909dc8a734c69b4ab5))
+* **cluster:** give a new local cluster time to pull its images ([#1562](https://github.com/the-roganator/cv-software-factory/issues/1562)) ([61ce5aa](https://github.com/the-roganator/cv-software-factory/commit/61ce5aa0d3a7c810088bd90528aae77ca0c26837))
+* **console:** ask for the events once in Safari ([#1437](https://github.com/the-roganator/cv-software-factory/issues/1437)) ([9a981d0](https://github.com/the-roganator/cv-software-factory/commit/9a981d020c734e11fce4f276ce7798e3a429dbf3))
+* **console:** send both event streams no faster than the browser reads ([#1434](https://github.com/the-roganator/cv-software-factory/issues/1434)) ([3bff77c](https://github.com/the-roganator/cv-software-factory/commit/3bff77cb68d3ba0afb9b0be863317517f9d057a8))
+* **deps:** lift css-select's css-what to 8.1.0 ([#1413](https://github.com/the-roganator/cv-software-factory/issues/1413)) ([c79426a](https://github.com/the-roganator/cv-software-factory/commit/c79426a45a071ac1ff3054503f4a165feb0c2c98))
+* **design:** delete an unused variable in the console mockup ([#1507](https://github.com/the-roganator/cv-software-factory/issues/1507)) ([f6fb4f9](https://github.com/the-roganator/cv-software-factory/commit/f6fb4f940bc44c08a8b28c3e1bc487b8deb95fc6))
+* **gateway:** audit an agent's call whose reply breaks off as it is read ([#1558](https://github.com/the-roganator/cv-software-factory/issues/1558)) ([11cdbe5](https://github.com/the-roganator/cv-software-factory/commit/11cdbe5d5e51f43aea3bf4a61f51a9d179d134c4))
+* **gateway:** say when an agent's call is refused for want of a key ([#1559](https://github.com/the-roganator/cv-software-factory/issues/1559)) ([f956133](https://github.com/the-roganator/cv-software-factory/commit/f9561339b133543019f14bb447bb35d043dc9b11))
+* **line:** count a hyphenated word in a quote as its parts ([#1512](https://github.com/the-roganator/cv-software-factory/issues/1512)) ([a288247](https://github.com/the-roganator/cv-software-factory/commit/a2882473532e491838b2f1ed044c98d463a5e821))
+* **line:** redact Martin's words in the comments that close an issue and answer a review ([#1561](https://github.com/the-roganator/cv-software-factory/issues/1561)) ([2e2920f](https://github.com/the-roganator/cv-software-factory/commit/2e2920fbf6db184c38cd6b18aa95290897813f95))
+* **patching:** a kept fix stands only on its route, and a later held target ends an issue ([#1425](https://github.com/the-roganator/cv-software-factory/issues/1425)) ([d0eb375](https://github.com/the-roganator/cv-software-factory/commit/d0eb375c574ca18a62289a36c77a5c8c383d7253))
+* **patching:** move on or explain every pull request that stands ([#1527](https://github.com/the-roganator/cv-software-factory/issues/1527)) ([bf2fd95](https://github.com/the-roganator/cv-software-factory/commit/bf2fd95188cb7dd76b3ba7e503e7ad434aa7bd59))
+* **patching:** say what a wait, a stop and a lockfile's moves are ([#1547](https://github.com/the-roganator/cv-software-factory/issues/1547)) ([eb9d434](https://github.com/the-roganator/cv-software-factory/commit/eb9d434dc3d573cff881fb403b987fed9aba4e5e))
+* **runner:** open a connection for each check of the fence ([#1514](https://github.com/the-roganator/cv-software-factory/issues/1514)) ([50adc4c](https://github.com/the-roganator/cv-software-factory/commit/50adc4c50b687b4a43987c366225e48ef5f74949))
+* **runner:** read no ignore or attributes file from the agent's home ([#1556](https://github.com/the-roganator/cv-software-factory/issues/1556)) ([7e4705d](https://github.com/the-roganator/cv-software-factory/commit/7e4705d7ab660c5993ac9dbd799826e360cd9b66))
+* **samples:** give [#1314](https://github.com/the-roganator/cv-software-factory/issues/1314)'s signing the hour the deploy watch gives it ([#1563](https://github.com/the-roganator/cv-software-factory/issues/1563)) ([142ba34](https://github.com/the-roganator/cv-software-factory/commit/142ba349ea16dda94c9c02fd9dded6660865f8a5))
+* **triage:** a move's newer target opens a new ticket, and the scan's artifacts are asked for again ([#1439](https://github.com/the-roganator/cv-software-factory/issues/1439)) ([fbc821f](https://github.com/the-roganator/cv-software-factory/commit/fbc821f8e1c4fe17ffa68ad28543e620e7699383))
+* **vulnerabilities:** read digests from CI's copy when a registry refuses, and move kubectl ([#1508](https://github.com/the-roganator/cv-software-factory/issues/1508)) ([ead2dff](https://github.com/the-roganator/cv-software-factory/commit/ead2dffb7d61bb61a80b38667d11d56bdb126589))
+
 ## [0.19.0](https://github.com/the-roganator/cv-software-factory/compare/v0.18.0...v0.19.0) (2026-12-11)
 
 

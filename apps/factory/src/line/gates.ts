@@ -1,8 +1,8 @@
 /**
  * The gates and the merge, as events (docs/COMPONENTS/ORCHESTRATOR.md#build-gates-and-review). GitHub never calls the
- * factory, so the line reads each of its pull requests through the GitHub worker every `gatesEveryMs` (`pull-requests.ts`),
- * and appends what changed: the checks starting on a commit, each one finishing, their round ending, the merge, or a
- * close without one.
+ * factory, so the line reads each of its pull requests through the GitHub worker every `gatesEveryMs`
+ * (`pull-requests.ts`), and appends what changed: the checks starting on a commit, each one finishing, their round
+ * ending, the merge, or a close without one.
  *
  * `gateEvents` is the decision, a pure function of what GitHub says and what the work item has already recorded, so
  * reading the same state again appends nothing. The factory's own check runs (`APP_SLUG`) and the review gate's

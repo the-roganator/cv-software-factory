@@ -54,11 +54,11 @@ const left = () => readdirSync(dir).sort();
 const file = (key: string) => `${key}.json`;
 
 describe('pruning the cassettes', () => {
-  it('keeps agents’ cassettes longer than Jev’s, as the usual rule could else delete Jev’s early', () => {
+  it('keeps agents’ cassettes longer than Jev’s, as a shorter keepDays would delete Jev’s early', () => {
     // With no TypeSafe key the gateway replays Jev's calls from the folder, and the usual rule applies to them too.
     expect(
       CASSETTES.keepDays,
-      'CASSETTES.keepDays must stay above REPORT_TEXT.cassetteDays, or Jev’s cassettes go before their own time',
+      'CASSETTES.keepDays must stay above REPORT_TEXT.cassetteDays: below it, Jev’s cassettes go before their time',
     ).toBeGreaterThan(REPORT_TEXT.cassetteDays);
   });
 

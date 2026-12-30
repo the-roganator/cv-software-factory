@@ -158,11 +158,12 @@ export function createAdminApp({
   const signIn = async (
     passkey: { id: string; name: string },
     replaces: string | undefined,
-    act: Parameters<AdminStore['record']>[0],
+    act: Parameters<AdminStore['record']>[1],
     recorded: ReturnType<typeof adminEvent>[],
   ): Promise<Reply> => {
     const id = newSessionId();
     const { ended } = await store.record(
+      null,
       async (tx) => {
         await act(tx);
         return store.startSession(tx, passkey.id, sessionHash(id), replaces);
@@ -181,7 +182,7 @@ export function createAdminApp({
   };
 
   /** A control of the canary: made, and recorded, or refused having changed nothing. */
-  const control = async (action: ReleaseControl, body: unknown): Promise<Reply> => {
+  const control = async (action: ReleaseControl, { body, session }: Context): Promise<Reply> => {
     const given = (
       action === 'promote' || action === 'promote-fully'
         ? releaseOf.extend({ fully: z.boolean().optional() })
@@ -189,7 +190,7 @@ export function createAdminApp({
     ).safeParse(body);
     if (!given.success) return refused(400, 'body', 'Send the release the panel shows.');
     if (!controls) return refused(503, 'rollout', 'The admin service has no Rollout to control.');
-    const done = await controls.control(action, given.data.release);
+    const done = await controls.control(session as Session, action, given.data.release);
     return { status: 200, body: done };
   };
 
@@ -330,13 +331,13 @@ export function createAdminApp({
       if (!passkey || signCount === undefined) return refused(403, 'passkey', "That is not this session's passkey.");
       // Recorded with the passkey's use, in one transaction, and neither stays if the session ended meanwhile.
       const stepped = await store.record(
+        live,
         async (tx) => {
           await store.used(tx, passkey.id, signCount);
-          const [row] = await tx<{ stepped_up_at: Date }[]>`
+          const [row] = await tx<[{ stepped_up_at: Date }]>`
             update sessions set stepped_up_at = now()
-            where id_sha256 = ${live.hash} and ended_at is null and expires_at > now()
+            where id_sha256 = ${live.hash}
             returning stepped_up_at`;
-          if (!row) throw new Refused('session', 401, 'Sign in first: the session has ended.');
           return row.stepped_up_at;
         },
         () => [adminEvent('admin.stepped-up', 'Martin gave his passkey again', { passkey: passkey.name })],
@@ -348,10 +349,10 @@ export function createAdminApp({
     'step-up.end': async ({ session }) => {
       const live = session as Session;
       const { count } = await store.record(
+        live,
         (tx) => tx`
           update sessions set stepped_up_at = null
-          where id_sha256 = ${live.hash} and ended_at is null and expires_at > now()
-            and stepped_up_at > now() - make_interval(mins => ${STEP_UP.minutes})`,
+          where id_sha256 = ${live.hash} and stepped_up_at > now() - make_interval(mins => ${STEP_UP.minutes})`,
         ({ count }) =>
           count ? [adminEvent('admin.step-up-ended', 'Martin ended his passkey’s five minutes early', {})] : [],
       );
@@ -362,6 +363,7 @@ export function createAdminApp({
       const live = session as Session;
       // One that signing in again, from another tab, ended meanwhile was recorded then, and is not again here.
       await store.record(
+        null,
         (tx) => tx`update sessions set ended_at = now(), ended_by = 'sign-out'
                    where id_sha256 = ${live.hash} and ended_at is null`,
         ({ count }) => (count ? [adminEvent('admin.signed-out', 'Martin signed out', { everywhere: false })] : []),
@@ -370,8 +372,9 @@ export function createAdminApp({
       return { status: 200, body: { signedOut: 'here' }, cookie: clearedCookie };
     },
 
-    'sign-out-everywhere': async () => {
+    'sign-out-everywhere': async ({ session }) => {
       await store.record(
+        session as Session,
         async (tx) => {
           await lockSessions(tx);
           await tx`update sessions set ended_at = now(), ended_by = 'sign-out-everywhere' where ended_at is null`;
@@ -382,17 +385,17 @@ export function createAdminApp({
       return { status: 200, body: { signedOut: 'everywhere' }, cookie: clearedCookie };
     },
 
-    'release.promote': ({ body }) =>
-      control((body as { fully?: unknown }).fully === true ? 'promote-fully' : 'promote', body),
-    'release.pause': ({ body }) => control('pause', body),
-    'release.resume': ({ body }) => control('resume', body),
-    'release.abort': ({ body }) => control('abort', body),
-    'release.retry': ({ body }) => control('retry', body),
+    'release.promote': (context) =>
+      control((context.body as { fully?: unknown }).fully === true ? 'promote-fully' : 'promote', context),
+    'release.pause': (context) => control('pause', context),
+    'release.resume': (context) => control('resume', context),
+    'release.abort': (context) => control('abort', context),
+    'release.retry': (context) => control('retry', context),
 
-    'line.stop': async ({ body }) => {
+    'line.stop': async ({ body, session }) => {
       const given = REASON.safeParse(body);
       if (!given.success) return refused(400, 'body', 'Give a reason, for the audit log.');
-      return { status: 200, body: await stopLine(store, controls, log, given.data.reason) };
+      return { status: 200, body: await stopLine(store, controls, log, session as Session, given.data.reason) };
     },
     'line.start': async ({ body, session }) => {
       const given = REASON.safeParse(body);
@@ -433,9 +436,12 @@ export function createAdminApp({
       return { status: 200, body: await requestImprovement(store, session as Session, given.data) };
     },
 
-    'attack.launch': async ({ values, body }) => {
+    'attack.launch': async ({ values, body, session }) => {
       if (!LAUNCH.safeParse(body).success) return refused(400, 'body', 'Send nothing but the attack, in the path.');
-      return { status: 200, body: await launchAttack(store, values.attack ?? '', config.attackAvailable) };
+      return {
+        status: 200,
+        body: await launchAttack(store, session as Session, values.attack ?? '', config.attackAvailable),
+      };
     },
 
     'hold.approve': (context) => answer('approved', context),
@@ -443,19 +449,20 @@ export function createAdminApp({
     'hold.answer': (context) => answer('answered', context),
     'hold.replan': (context) => answer('replanned', context),
 
-    'work-item.close': async ({ values, body }) => {
+    'work-item.close': async ({ values, body, session }) => {
       const workItem = values.workItem ?? '';
       const given = CLOSE.safeParse(body);
       if (!WORK_ITEM.test(workItem) || !given.success) {
         return refused(400, 'body', `Send your reason, up to ${CLOSE_REASON_CHARS} characters, or nothing.`);
       }
-      return { status: 200, body: await closeWorkItem(store, workItem, given.data.words) };
+      return { status: 200, body: await closeWorkItem(store, session as Session, workItem, given.data.words) };
     },
 
     'passkey.revoke': async ({ values, session }) => {
       const live = session as Session;
       const passkey = values.id ?? '';
       const [revoked] = await store.record(
+        live,
         (tx) => tx<{ name: string; sessions: string[] }[]>`
           with revoked as (
             update passkeys set revoked_at = now() where id = ${passkey} and revoked_at is null returning id, name

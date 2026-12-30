@@ -6,7 +6,8 @@
  * bad.
  *
  * A control's event is checked before its first patch and appended once that patch is made, before any resume. So a
- * first patch that Kubernetes refuses leaves no event, and no connection to the store waits on Kubernetes.
+ * first patch that Kubernetes refuses leaves no event, and no connection to the store waits on Kubernetes. Martin's
+ * session is asked again just before that patch: it may have ended while the Rollout was read.
  */
 import type { NewEvent, ReleaseControl } from '@software-factory/events';
 import { lineStopped } from '@software-factory/store';
@@ -25,7 +26,7 @@ import {
 import { namedReleases, observe, podHashes, rolloutSchema } from '../release/rollout.ts';
 import type { RolloutRef } from '../release/rollout-ref.ts';
 import { KubeError, type KubeWriter } from '../runners/kube.ts';
-import { adminEvent, appendMade, checked, Refused } from './store.ts';
+import { adminEvent, appendMade, checked, Refused, refuseEnded, type Session } from './store.ts';
 
 /**
  * The Rollout, as the line reads it (`release/rollout.ts`), and what the controls read besides: what a conditional patch
@@ -271,8 +272,8 @@ export class ReleaseControls {
   }
 
   /** Makes a control of the release the panel showed, and records it; or refuses, having changed nothing. */
-  control(action: ReleaseControl, release: string): Promise<Answered> {
-    return this.#tried(() => this.#once(action, release));
+  control(session: Session, action: ReleaseControl, release: string): Promise<Answered> {
+    return this.#tried(() => this.#once(session, action, release));
   }
 
   /**
@@ -327,7 +328,7 @@ export class ReleaseControls {
     return { canary, record: record?.started.dryRun ? undefined : record, names, stable: observed.stable };
   }
 
-  async #once(action: ReleaseControl, release: string): Promise<Answered> {
+  async #once(session: Session, action: ReleaseControl, release: string): Promise<Answered> {
     const { canary, record, names } = await this.#read();
     if (canary.release !== release) {
       throw new Refused('release', 409, 'That release is no longer the one in the Rollout: look again.');
@@ -359,6 +360,7 @@ export class ReleaseControls {
         version: record.started.version,
       }),
     );
+    await refuseEnded(this.#sql, session);
     await this.#first(plan, canary);
     // Made: recorded at once, in a transaction of its own, so no connection waits on Kubernetes, and the line finds
     // Martin's control before it says who made what the Rollout did. Then the resume, if one follows, whatever the

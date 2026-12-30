@@ -350,16 +350,22 @@ describe('the deploy queue watch', () => {
     return { ...h, said };
   };
 
-  it('adds a head the queue took out for failed checks again, QUEUE_TRIES times in all, then says so once', async () => {
+  it('adds a head the queue took out for failed checks again, three times in all, then says so once', async () => {
+    // Three is written out here, so a change to `QUEUE_TRIES` fails this test.
+    const three = [
+      [973, HEAD],
+      [973, HEAD],
+      [973, HEAD],
+    ];
     const { pass, enqueued, said } = failing();
-    for (let i = 0; i < QUEUE_TRIES; i++) await pass();
-    expect(enqueued).toEqual(Array.from({ length: QUEUE_TRIES }, () => [973, HEAD]));
+    for (let i = 0; i < 3; i++) await pass();
+    expect(enqueued).toEqual(three);
     expect(said).toEqual([]);
     for (let i = 0; i < 3; i++) await pass();
-    expect(enqueued).toHaveLength(QUEUE_TRIES);
+    expect(enqueued).toEqual(three);
     expect(said).toHaveLength(1);
     expect(said[0]?.[0]).toBe(973);
-    expect(said[0]?.[1]).toContain(`out ${QUEUE_TRIES} times at aaaaaaa`);
+    expect(said[0]?.[1]).toContain('out 3 times at aaaaaaa');
     expect(said[0]?.[1]).toContain('`lint, types, tests` failed');
     expect(said[0]?.[1]).not.toContain('browser tests');
   });

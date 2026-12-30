@@ -26,7 +26,7 @@ import {
 } from '../../../../policy/settings.ts';
 import { type Profile, SPEND } from '../../../../policy/spend.ts';
 import { latestChosen } from '../settings.ts';
-import { type AdminStore, adminEvent, Refused, type Session } from './store.ts';
+import { type AdminStore, adminEvent, Refused, type Session, steppedUpNow } from './store.ts';
 
 /** What a save may give: any of the agents' models and efforts, and any of the caps, as the page has them. */
 export const SAVE = z.strictObject({
@@ -172,7 +172,8 @@ export async function saveSettings(store: AdminStore, profile: Profile, session:
         if (outside.length) throw new Refused('policy', 422, `That is outside policy: ${outside.join('; ')}.`);
         const after = inForce(profile, asked(profile, before, save));
         const { changes, actions } = changesBetween(profile, before, after);
-        if (actions.some((action) => ACCESS[action].stepUp) && !session.steppedUp) {
+        // Asked again as the save is taken, after the lock: the passkey given may have gone stale while it waited.
+        if (actions.some((action) => ACCESS[action].stepUp) && !(await steppedUpNow(tx, session))) {
           throw new Refused('step-up', 403, 'This needs your passkey again.');
         }
         const raised = after.caps.workItemUsd > before.caps.workItemUsd;

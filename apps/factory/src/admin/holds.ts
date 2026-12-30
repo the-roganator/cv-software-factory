@@ -77,7 +77,7 @@ interface Holds {
 
 /**
  * The work item's open hold, if it has one: its latest `hold.started`, and nothing since that answers or ends it, as the
- * line's `fold` (`line/machine.ts`) reads them. The admin service keeps its own reading, of these few events, rather
+ * line's `fold` (`line/state.ts`) reads them. The admin service keeps its own reading, of these few events, rather
  * than take in the line's code, its GitHub and Kubernetes clients with it; `admin.test.ts` holds the two to each other
  * case by case. Only Martin's roles' answers count, as the line and triage count them, and only the line's specs, as
  * the line reads them: a spec written while a `spec` hold is open ends that hold, since what Martin read is not what

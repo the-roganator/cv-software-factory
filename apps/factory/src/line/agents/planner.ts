@@ -91,9 +91,9 @@ export const planner = defineAgent<PlannerInput, PlannerResult>({
     persisted: state.persisted,
     reopened: state.reopened.filter((r) => !r.dryRun),
     failure,
-    // Martin approved its last question with no answer: none will come (`machine.ts`).
+    // Martin approved its last question with no answer: none will come (`state.ts`).
     ...(state.unanswered ? { unanswered: true } : {}),
-    // Martin's words there are public only shared, so a question asks nothing of the report (`machine.ts`).
+    // Martin's words there are public only shared, so a question asks nothing of the report (`state.ts`).
     ...(state.firstSense === 'report' ? { aboutReport: true } : {}),
     ...(state.request ? { flagsTaken: await flagsTaken() } : {}),
     ...(state.lastSpec ? { lastSpec: state.lastSpec, ...(state.shipped ? { shipped: true } : {}) } : {}),

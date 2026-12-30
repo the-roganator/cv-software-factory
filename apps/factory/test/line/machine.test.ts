@@ -14,21 +14,19 @@ import { type Answer, type Judge, judgeReport, type PageView, reportEvents } fro
 import { describe, expect, it } from 'vitest';
 import { DRY_RUN_NUMBERS_FROM } from '../../src/github/actions.ts';
 import {
-  acceptedFindings,
   atTake,
   closesWhenCleared,
   decide,
   dryRunLeft,
   type Facts,
-  fold,
   LIMITS,
-  type LineEvent,
   needsHold,
   recordFirst,
   UNDESCRIBED_ASKS,
   unchangedHold,
   undescribed,
 } from '../../src/line/machine.ts';
+import { acceptedFindings, fold, type LineEvent } from '../../src/line/state.ts';
 
 const SHA = 'a'.repeat(40);
 const OTHER = 'b'.repeat(40);

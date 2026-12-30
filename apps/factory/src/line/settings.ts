@@ -10,7 +10,7 @@ import type { Sql } from 'postgres';
 import { type InForce, inForce } from '../../../../policy/settings.ts';
 import { latestChosen, type SettingsReader } from '../settings.ts';
 import type { LineAgent } from './machine.ts';
-import type { LineSettings } from './worker.ts';
+import type { LineSettings } from './ports.ts';
 
 /** Where an agent's calls go under these settings, or to the local model under `ALL_LOCAL`. */
 export const providerUnder = (settings: InForce, allLocal: boolean) => (agent: LineAgent) =>

@@ -16,7 +16,8 @@ import { droppedCriteria } from '../agents/coder.ts';
 import type { Request, Signal } from '../agents/evidence.ts';
 import type { AGENTS } from '../agents/index.ts';
 import type { PlannerInput } from '../agents/planner-prompt.ts';
-import { fenceHold, fold, LIMITS, type LineAgent, type LineEvent, needsHold } from '../machine.ts';
+import { fenceHold, LIMITS, type LineAgent, needsHold } from '../machine.ts';
+import { fold, type LineEvent } from '../state.ts';
 
 /** What an agent's step is given, as its definition takes it. */
 export type InputOf<A extends LineAgent> = (typeof AGENTS)[A] extends AgentDefinition<infer I, unknown> ? I : never;

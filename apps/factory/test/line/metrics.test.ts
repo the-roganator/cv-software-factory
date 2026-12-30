@@ -32,7 +32,7 @@ const { endingsIn, limitsFor, observeHolds, observeLeases, observeStages, observ
   '../../src/line/metrics.ts'
 );
 const { openHolds } = await import('../../src/line/holds.ts');
-const { fold } = await import('../../src/line/machine.ts');
+const { fold } = await import('../../src/line/state.ts');
 
 afterAll(async () => {
   await meterProvider.shutdown();

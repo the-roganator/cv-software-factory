@@ -51,7 +51,7 @@ import { sha256, tokenOf } from '../../src/admin/secrets.ts';
 import { type AdminService, startAdmin } from '../../src/admin/service.ts';
 import type { Session } from '../../src/admin/store.ts';
 import { appendMartins } from '../../src/admin/store.ts';
-import { fold, type LineEvent } from '../../src/line/machine.ts';
+import { fold, type LineEvent } from '../../src/line/state.ts';
 import { KubeError, type KubeWriter } from '../../src/runners/kube.ts';
 import { settingsNow } from '../../src/settings.ts';
 import { CANARY, commitOf, digestOf, type RolloutState, releaseOf, rollout, STABLE } from '../release/fixtures.ts';

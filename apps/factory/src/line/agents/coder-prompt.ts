@@ -7,8 +7,8 @@
  */
 import { GATE_ANNOTATION_CHARS, NEED_REASON_CHARS, PATH_CHARS, type PayloadOf } from '@software-factory/events';
 import { protectedWords } from '../../github/paths.ts';
-import type { GateFailure, Rebuild } from '../machine.ts';
 import { cites, type Finding } from '../review.ts';
+import type { GateFailure, Rebuild } from '../state.ts';
 import { FLAG_NAMES_FILE, failedAttemptLines, oneLine } from './agent.ts';
 import { UNCHANGED_MAX } from './coder-result.ts';
 import { type Asked, askedLines, askedName, askedTitle, type Signal, seen } from './evidence.ts';

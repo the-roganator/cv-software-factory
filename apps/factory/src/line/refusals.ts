@@ -185,7 +185,6 @@ const EVENTS = z.object({ items: z.array(EVENT) });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A runner's Job (`../runners/jobs.ts`): its agent, its work item, its round and step, and its part. */
 const RUNNER_JOB = new RegExp(`^(?:${AGENTS.join('|')})-([1-9]\\d{0,8})-\\d+-\\d+-(?:prepare|agent)$`);
-/** A webhook's or the API server's own answer refusing a request. */
 /** How the API server words a request admission denied, in an Event's message or an error's. */
 export const DENIED =
   /admission webhook "[^"]+" denied the request|ValidatingAdmissionPolicy '[^']+' with binding '[^']+' denied request/;

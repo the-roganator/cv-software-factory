@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type DescriberInput, describer, describerResult } from '../../src/line/agents/describer.ts';
 import { FIXTURES } from '../../src/line/bench/fixtures.ts';
-import { fold } from '../../src/line/machine.ts';
+import { fold } from '../../src/line/state.ts';
 
 const input: DescriberInput =
   FIXTURES.describer['off-by-one']?.input ??

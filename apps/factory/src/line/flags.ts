@@ -23,8 +23,8 @@ import { type CheckAsked, checkedDraft, FRONT_PAGE, requestOf } from './flag-che
 import { asEvent } from './gates.ts';
 import { closeIssue } from './issues.ts';
 import { countRecorded } from './metrics.ts';
+import type { GitHubPort } from './ports.ts';
 import type { FlagChecksPort } from './verify.ts';
-import type { GitHubPort } from './worker.ts';
 
 /** A work item a flag was last staged on, as the pass needs it. */
 export interface FlagItem {

@@ -2,7 +2,7 @@
 
 The line after the merge: which release ships a fix, and whether the defect has gone from production. Part of the [factory plane](README.md#factory-plane).
 
-- **v1:** part of [the line](ORCHESTRATOR.md), as pure functions of the events and what it reads (`release/watch.ts`, `line/verify.ts`), with the reads and appends in `line/release.ts` and `line/worker.ts`.
+- **v1:** part of [the line](ORCHESTRATOR.md), as pure functions of the events and what it reads (`release/watch.ts`, `line/verify.ts`), with the reads and appends in `line/release.ts`, `line/deploy-pass.ts` and `line/looks.ts`.
 - **v1:** Martin's controls of a release in flight (promote, pause, resume, abort and retry) through the [admin service](ADMIN-SERVICE.md#the-canarys-controls); the line records what the Rollout then does.
 - **v1:** an improvement behind its feature flag judged at each stage Martin sets it at, in a pass of the line's own (`line/flags.ts`): [Verify by variant](#verify-by-variant).
 

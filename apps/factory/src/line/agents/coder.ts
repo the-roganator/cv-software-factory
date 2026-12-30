@@ -12,8 +12,9 @@ import { filesIn, PatchRefused } from '../../github/patches.ts';
 import { GitHubWorkerError } from '../../github/worker-client.ts';
 import { type Fenced, fence } from '../../runners/scope.ts';
 import type { Draft } from '../gates.ts';
-import { needsHold, unchangedHold, type WorkItemState } from '../machine.ts';
+import { needsHold, unchangedHold } from '../machine.ts';
 import { answerThreads, type Finding, lineage, threadAnswers } from '../review.ts';
+import type { WorkItemState } from '../state.ts';
 import {
   answerOf,
   askedOf,

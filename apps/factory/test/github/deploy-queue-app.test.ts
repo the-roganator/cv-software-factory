@@ -322,7 +322,7 @@ describe("the worker's queue of the app's deploy", () => {
   });
 
   it('says, while the line acts on chosen work items and so says nothing of the deploy, that the line has not said what it carries', async () => {
-    // At Just one the line never describes the deploy (line/worker.ts's `#deploy`), so its body has no mark of the
+    // At Just one the line never describes the deploy (`line/deploy-pass.ts`), so its body has no mark of the
     // line's: the deploy waits for Martin, and the worker says why, once a head.
     const lines: { msg: string; waits?: string; why?: string }[] = [];
     const log = pino({ level: 'info' }, { write: (line: string) => void lines.push(JSON.parse(line)) });

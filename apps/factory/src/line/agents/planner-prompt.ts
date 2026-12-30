@@ -9,7 +9,8 @@ import type { PayloadOf } from '@software-factory/events';
 import { PATH_CHARS, pointsAtSomething, RISKS, ticketPoints } from '@software-factory/events';
 import { MOST_CONTRADICTED } from '../../gates/contradicts.ts';
 import { protectedWords } from '../../github/paths.ts';
-import { type Answer, LIMITS, type Replan, timesOf } from '../machine.ts';
+import { LIMITS, timesOf } from '../machine.ts';
+import type { Answer, Replan } from '../state.ts';
 import { FLAG_NAMES_FILE, failedAttemptLines, heAnswered } from './agent.ts';
 import {
   type Asked,

@@ -1,5 +1,5 @@
 /**
- * The line's runners, in the simulation (`Steps`, as `apps/factory/src/line/worker.ts` asks them). The line takes no
+ * The line's runners, in the simulation (`Steps`, as `apps/factory/src/line/ports.ts` has them). The line takes no
  * move (the App makes every move, in both repositories), so no app test of `TESTS.md` stands on a step of the line's,
  * and every step it might start would need a model: each fails, saying so, and no call is recorded, so no step spends.
  * A step the line stops before it ends is stopped.

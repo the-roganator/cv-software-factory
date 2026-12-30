@@ -1,5 +1,5 @@
 /**
- * The holds that wait for Martin now, one each, as the line folds each work item's events (`machine.ts`): what the
+ * The holds that wait for Martin now, one each, as the line folds each work item's events (`state.ts`): what the
  * alert for each new hold is made from (`line.hold.age`, `metrics.ts`). Read from the store, never from what a worker
  * remembers, so a line that restarts, or a second replica, reports the same holds, each from the same moment.
  *
@@ -14,7 +14,7 @@ import { type HoldCause, type RawEvent, upcast } from '@software-factory/events'
 import { fromMartin, lastEnd } from '@software-factory/store';
 import type { Sql } from 'postgres';
 import { type DeployChange, waitsForMartin as deployWaitsForMartin, latestDeploy } from './deploy.ts';
-import { fold, type LineEvent } from './machine.ts';
+import { fold, type LineEvent } from './state.ts';
 
 /** A hold that waits for Martin. */
 export interface OpenHold {

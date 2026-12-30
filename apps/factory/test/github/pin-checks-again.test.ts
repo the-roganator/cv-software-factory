@@ -69,23 +69,30 @@ describe('a failed check on a pin move’s own head', () => {
     expect(w.enqueued).toEqual([{ number: pull.number, head: again }]);
   });
 
-  it('is written again no more after RUN_TRIES runs, and the pull request is told once, across a restart', async () => {
-    const { repo, today, w, pull } = await opened(() => 'failure');
+  it('has its checks run three times in all, and the pull request is told once, across a restart', async () => {
+    // Each head the checks ran at. Three is written out here, so a change to `RUN_TRIES` fails this test.
+    const ran = new Set<string>();
+    const conclusion = (head: string) => {
+      ran.add(head);
+      return 'failure';
+    };
+    const { repo, today, w, pull } = await opened(conclusion);
     for (let i = 0; i < RUN_TRIES + 2; i++) await w.pass();
     const last = repo.refs.get(DASHBOARDS) as string;
-    expect(checksRunOf(repo.messages.get(last) as string)).toBe(RUN_TRIES);
+    expect(checksRunOf(repo.messages.get(last) as string)).toBe(3);
     // A worker started again takes the head as the watch's own, writes it no more, and says nothing twice.
-    const next = await worker(repo, ONLY, today, closing, { conclusion: () => 'failure' });
+    const next = await worker(repo, ONLY, today, closing, { conclusion });
     next.sent.length = 0;
     await next.pass();
     await next.pass();
     expect(repo.refs.get(DASHBOARDS)).toBe(last);
+    expect(ran.size).toBe(3);
     expect(next.heads.get(FACTORY, DASHBOARDS)).toBe(last);
     const said = [...w.sent, ...next.sent].filter(
       (s) => s.method === 'POST' && s.path.endsWith(`/issues/${pull.number}/comments`),
     );
     expect(said).toHaveLength(1);
-    expect(JSON.stringify(said[0]?.body)).toContain(`in ${RUN_TRIES} runs`);
+    expect(JSON.stringify(said[0]?.body)).toContain('in 3 runs');
     // What happens next is said as it is: the watch makes the move again, and when.
     expect(JSON.stringify(said[0]?.body)).toContain('once `main` has moved and the head is a day old');
     expect([...w.enqueued, ...next.enqueued]).toEqual([]);

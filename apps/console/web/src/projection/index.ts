@@ -268,8 +268,8 @@ export const foldOf = (view: View): Fold => {
 
 /**
  * The console at t, from a fold of the events by t: what depends on the time. `available` says which attacks Martin can
- * launch: policy's (`attackAvailable`), unless a browser test stands in for the flag (`attacks-seam.ts`). `checks` are
- * the server's word on each relayed refusal (`/api/refusals`), as far as it has answered.
+ * launch: policy's (`attackAvailable`), unless a test holds some back. `checks` are the server's word on each relayed
+ * refusal (`/api/refusals`), as far as it has answered.
  */
 export function viewAt(
   folded: Fold,

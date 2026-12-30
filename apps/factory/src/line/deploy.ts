@@ -20,7 +20,7 @@ import { type CheckRun, finished, outcomeOf, type PullRequestState } from '../gi
 import { GitHubWorkerError, issueGone } from '../github/worker-client.ts';
 import { type Draft, judge, latestRuns } from './gates.ts';
 import { PENDING_LIMIT_MS } from './merging.ts';
-import type { GitHubPort } from './worker.ts';
+import type { GitHubPort } from './ports.ts';
 
 export type DeployChange = PayloadOf<'deploy.changed'>;
 

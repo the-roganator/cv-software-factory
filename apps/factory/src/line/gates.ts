@@ -1,6 +1,6 @@
 /**
  * The gates and the merge, as events (docs/COMPONENTS/ORCHESTRATOR.md#build-gates-and-review). GitHub never calls the
- * factory, so the line reads each of its pull requests through the GitHub worker every `gatesEveryMs` (`worker.ts`),
+ * factory, so the line reads each of its pull requests through the GitHub worker every `gatesEveryMs` (`pull-requests.ts`),
  * and appends what changed: the checks starting on a commit, each one finishing, their round ending, the merge, or a
  * close without one.
  *

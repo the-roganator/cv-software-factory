@@ -36,8 +36,8 @@ type KubeModule = typeof import('../../../../../apps/factory/src/runners/kube.ts
 type PrometheusModule = typeof import('../../../../../apps/factory/src/clients/prometheus.ts');
 
 export type Line = InstanceType<LineModule['Line']>;
-export type GitHubPort = import('../../../../../apps/factory/src/line/worker.ts').GitHubPort;
-export type Steps = import('../../../../../apps/factory/src/line/worker.ts').Steps;
+export type GitHubPort = import('../../../../../apps/factory/src/line/ports.ts').GitHubPort;
+export type Steps = import('../../../../../apps/factory/src/line/ports.ts').Steps;
 export type Triage = InstanceType<TriageModule['Triage']>;
 export type PatchingSense = ReturnType<PatchingWorker['patchingWorker']>['sense'];
 

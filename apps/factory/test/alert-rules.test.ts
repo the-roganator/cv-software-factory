@@ -42,8 +42,8 @@ import { reviewer } from '../src/line/agents/reviewer.ts';
 import { DEPLOY_MOVES } from '../src/line/holds.ts';
 import { NUMBER_PATTERN, OPEN_STAGES } from '../src/line/metrics.ts';
 import { PATCHING_KINDS } from '../src/line/patching-alerts.ts';
+import { leaseFor } from '../src/line/queue.ts';
 import { SECURITY_KINDS } from '../src/line/security.ts';
-import { leaseFor } from '../src/line/worker.ts';
 import { METRICS_FROM_THE_LINE } from '../src/provenance.ts';
 
 describe('alerting rules', () => {

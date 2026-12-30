@@ -1,7 +1,7 @@
 /**
  * What the line knows of each agent: one module per agent, holding what its step is given, its prompt, the skill it
  * names, its bounds, the schema of the result it hands back, and what that result does. The line runs every agent
- * the same way (`../worker.ts`), through `defineAgent`; everything that makes one agent unlike another is in its
+ * the same way (`../agent-steps.ts`), through `defineAgent`; everything that makes one agent unlike another is in its
  * module.
  *
  * A prompt is built from typed fields only: a ticket's category and fingerprint, a spec, a pull request's number,

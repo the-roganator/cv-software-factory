@@ -23,6 +23,15 @@ import type { Draft } from './gates.ts';
 import type { LineAgent, QueueStage } from './machine.ts';
 import { leftStage } from './metrics.ts';
 
+/** How long a work item stays leased for an action that is not a step. */
+export const ACTION_LEASE_SECONDS = 300;
+/** A step's lease: its deadline, ten minutes to prepare, and some to spare. */
+export const leaseFor = (deadlineSeconds: number) => deadlineSeconds + 900;
+/** The lease for a handback's effects, renewed before them: a few writes in GitHub, each up to two minutes. */
+export const EFFECTS_LEASE_SECONDS = 900;
+/** The lease for a look at Verify: the probes' half hour for a crawl run up to four times, and some to spare. */
+export const VERIFY_LEASE_SECONDS = 2700;
+
 /** A handback whose effects are not all done yet, kept so they can be tried again without the agent. */
 export interface Pending {
   agent: LineAgent;

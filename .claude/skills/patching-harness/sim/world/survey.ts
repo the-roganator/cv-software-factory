@@ -481,7 +481,7 @@ export const TOOLS: Readonly<Record<string, ToolEntry>> = {
         file: 'apps/runner/src/git.ts',
         where: 'git and gitInput, for apps/runner/src/pins.ts: ls-files, update-index, apply --index, diff --cached',
         called: ['<ls-files|update-index|apply|diff> …'],
-        env: "the process's, with GIT_CONFIG_COUNT=3 (core.hooksPath, core.excludesFile, core.attributesFile) in place of the simulation's own GIT_CONFIG_COUNT: its calls are local, and a fetch through it would lose the insteadOf, though GIT_ALLOW_PROTOCOL=file still holds",
+        env: "the process's, with GIT_CONFIG_COUNT=1 (core.hooksPath) in place of the simulation's own GIT_CONFIG_COUNT: its calls are local, and a fetch through it would lose the insteadOf, though GIT_ALLOW_PROTOCOL=file still holds",
       },
     ],
     steps: [

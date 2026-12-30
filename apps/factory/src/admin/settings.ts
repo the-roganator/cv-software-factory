@@ -26,7 +26,7 @@ import {
 } from '../../../../policy/settings.ts';
 import { type Profile, SPEND } from '../../../../policy/spend.ts';
 import { latestChosen } from '../settings.ts';
-import { type AdminStore, adminEvent, Refused, type Session, steppedUpNow } from './store.ts';
+import { type AdminStore, adminEvent, liveNow, Refused, type Session, steppedUpNow } from './store.ts';
 
 /** What a save may give: any of the agents' models and efforts, and any of the caps, as the page has them. */
 export const SAVE = z.strictObject({
@@ -167,6 +167,8 @@ export async function saveSettings(store: AdminStore, profile: Profile, session:
         // One save at a time, each against what is in force as it is taken, and under the lock every append takes, so
         // a spend hold the line appends lands wholly before this save (and is answered) or after it (and reads its cap).
         await lockAppends(tx);
+        // Asked again after the lock, whatever the save does: the session may have ended while it waited.
+        if (!(await liveNow(tx, session))) throw new Refused('session', 401, 'Sign in first: the session has ended.');
         const before = inForce(profile, await latestChosen(tx));
         const outside = outsidePolicy(profile, before, save);
         if (outside.length) throw new Refused('policy', 422, `That is outside policy: ${outside.join('; ')}.`);

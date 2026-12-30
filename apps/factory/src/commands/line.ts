@@ -500,7 +500,7 @@ async function soakCheck(args: string[]): Promise<number> {
       await soakFacts({ sql, kube: () => kubeFrom(process.env), now, since }),
       values['no-spend']
         ? { kind: 'none' }
-        : { kind: 'capped', profile, workItemUsd: await highestWorkItemCap(sql, profile, since) },
+        : { kind: 'capped', workItemUsd: await highestWorkItemCap(sql, profile, since) },
     );
     console.log(values.json ? JSON.stringify(report, null, 2) : soakText(report));
     return report.ok ? 0 : 1;

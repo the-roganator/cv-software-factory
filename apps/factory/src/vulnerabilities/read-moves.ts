@@ -7,7 +7,7 @@
  */
 import { dayText, readTarget, targetText } from './fixes.ts';
 import type { Kind } from './inventory.ts';
-import { copiesOf, markOf } from './marks.ts';
+import { copiesOf, type MarkedCopy, markOf } from './marks.ts';
 import {
   type Counts,
   type Judged,
@@ -93,8 +93,8 @@ export interface ReadMove extends SealedMove {
    * says nothing of the package to anyone without the state's key (`markOf`).
    */
   mark?: string | undefined;
-  /** A mark for each copy of the package a lockfile's move is of, with what it moves to, as secret as `mark`. */
-  copies?: string[] | undefined;
+  /** Each copy of the package a lockfile's move moves, with a mark as secret as `mark`. */
+  copies?: MarkedCopy[] | undefined;
 }
 
 /** A pin that waits as a reader acts on it: its place among those that wait, from 1, and a lockfile's mark. */

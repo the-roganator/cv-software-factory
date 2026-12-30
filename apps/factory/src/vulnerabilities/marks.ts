@@ -17,16 +17,22 @@ export function markOf(key: Buffer, repo: string, withheld: Withheld): string {
   return digest(key, 'lockfile move', repo, withheld.package, files).slice(0, 12);
 }
 
+/** A copy of a package that a lockfile's move moves: its mark, and what it moves to. */
+export interface MarkedCopy {
+  mark: string;
+  to: string[];
+}
+
 /**
- * A mark for each copy a lockfile's move is of (`ReadMove.copies`): its version and what it moves to, the target on its
- * own line, or the whole of it where none is, as a major's. It stays while that target does, whatever the lockfile's
- * other copies of the package become.
+ * The copies a lockfile's move moves (`ReadMove.copies`), as the pin step does (`movePackage`, apps/runner/src/pins.ts):
+ * each that has a target on its own line, to that, or, where none has, each to the whole target, as a major's. A copy's
+ * mark is of its version and target alone, whatever the lockfile's other copies of the package become.
  */
-export function copiesOf(key: Buffer, repo: string, { package: name, from, to }: Withheld): string[] {
+export function copiesOf(key: Buffer, repo: string, { package: name, from, to }: Withheld): MarkedCopy[] {
   const target = readTarget(to);
   const versions = target?.kind === 'version' ? target.versions : [];
-  return from.split(', ').map((copy) => {
-    const own = versions.filter((version) => lineOf(version) === lineOf(copy));
-    return digest(key, 'lockfile copy', repo, name, copy, own.length ? own : versions);
-  });
+  const all = from.split(', ').map((copy) => ({ copy, to: versions.filter((each) => lineOf(each) === lineOf(copy)) }));
+  const own = all.filter((each) => each.to.length);
+  const moved = own.length ? own : all.map(({ copy }) => ({ copy, to: versions }));
+  return moved.map((each) => ({ mark: digest(key, 'lockfile copy', repo, name, each.copy, each.to), to: each.to }));
 }

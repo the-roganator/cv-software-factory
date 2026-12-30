@@ -24,7 +24,7 @@ import {
 // The kind of a refusal is read beside the record that holds it (made.ts), and named here as it always was.
 export { kindOf, pastOf, type RefusalKind } from './made.ts';
 
-import { backOf, isClosed, type MadeMove, madeOf, marksIn, undoneBy } from './made-marks.ts';
+import { isClosed, type MadeMove, madeOf, marksIn, undoneBy } from './made-marks.ts';
 import { isOwnPin, linesAt } from './own-commit.ts';
 import { PatchRefused } from './patches.ts';
 import {
@@ -705,13 +705,13 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
   };
 
   /**
-   * Which of a group's moves were undone on `main`, by their marks (`backOf`), each with the merged pull request that
+   * Which of a group's moves were undone on `main`, by their marks (`undoneBy`), each with the merged pull request that
    * made it: one of the App's from either of its files' branches names the very move, and its merge is still in
    * `main`'s history. That the watch can make the move again at all says `main` holds what it moved from, so `main`
    * took the move and someone put it back. Read from GitHub, so a restart finds the same.
    */
   const undoneOn = async (pulls: readonly Pull[], made: readonly MadeMove[], head: string) => {
-    const marks = made.flatMap(backOf);
+    const marks = made.flatMap((each) => each.back);
     const undone = new Map<string, number>();
     for (const pull of pulls) {
       if (!pull.merged_at || !pull.merge_commit_sha) continue;

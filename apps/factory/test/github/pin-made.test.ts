@@ -1326,16 +1326,28 @@ describe('Martin’s stops on a package the lockfile has at several versions', (
     expect(await madeAfter('closes', first, then)).toBe(false);
   });
 
-  it('leaves a move he reverted unmade where another copy has moved', async () => {
-    expect(await madeAfter('reverts', OLD, { ...OLD, before: ['5.7.3', '7.8.5'], after: ['5.7.3', '7.8.6'] })).toBe(
-      false,
-    );
+  const THERE = { ...OLD, before: ['5.7.2', '7.8.5', '7.8.6'], after: ['5.7.2', '7.8.6'] };
+  it.each<[string, Of, Of]>([
+    ['another copy has moved', OLD, { ...OLD, before: ['5.7.3', '7.8.5'], after: ['5.7.3', '7.8.6'] }],
+    [
+      'so has another, and main had the target all along',
+      THERE,
+      { ...THERE, before: ['5.7.3', '7.8.5', '7.8.6'], after: ['5.7.3', '7.8.6'] },
+    ],
+    ['the move is of one copy more', OLD, BOTH],
+  ])('leaves a move he reverted unmade where %s', async (_, first, then) => {
+    expect(await madeAfter('reverts', first, then)).toBe(false);
   });
 
   it.each<[string, Of, Of]>([
     ['a later target', OLD, { ...OLD, to: '7.8.7', after: ['5.7.2', '7.8.7'] }],
     ['the copy on another line', OLD, { ...OLD, from: '5.7.2', to: '5.7.3', after: ['5.7.3', '7.8.5'] }],
     ['one copy more', OLD, BOTH],
+    [
+      'the major of a copy the move left where it was',
+      { ...OLD, from: '5.7.2, 7.8.5' },
+      { from: '5.7.2', to: '7.8.6', before: ['5.7.2'], after: ['7.8.6'], major: true },
+    ],
     [
       'the fix of a copy whose major he closed',
       { from: '5.7.2', to: '7.8.6', before: ['5.7.2', '7.8.5'], after: ['7.8.5', '7.8.6'], major: true },
@@ -1348,6 +1360,9 @@ describe('Martin’s stops on a package the lockfile has at several versions', (
   it('makes the fix of a copy a merged move left behind, or that came after it', async () => {
     const left = { from: '7.8.5', to: '7.8.6', before: ['7.8.5'], after: ['7.8.5', '7.8.6'] };
     expect(await madeAfter('keeps', left, { ...left, before: ['7.8.5', '7.8.6'], after: ['7.8.6'] })).toBe(true);
+    // And beside the fix of a copy the merge had nothing to do with.
+    const both = { ...BOTH, before: ['5.7.2', '7.8.5', '7.8.6'] };
+    expect(await madeAfter('keeps', { ...OLD, after: both.before }, both)).toBe(true);
   });
 
   it('holds what he closed or put back by the mark of a description written before each copy had one', async () => {

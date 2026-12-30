@@ -994,7 +994,7 @@
       "id": 19,
       "type": "timeseries",
       "title": "Model calls by outcome",
-      "description": "Calls the gateway took: answered by a provider, replayed from a cassette, refused (a cap, or no cassette to replay), or failed. Each bar is its interval’s calls.",
+      "description": "Calls the gateway took: answered by a provider, replayed from a cassette, refused (a cap, no key, or no cassette to replay), or failed. Each bar is its interval’s calls.",
       "gridPos": { "x": 0, "y": 33, "w": 12, "h": 7 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "interval": "5m",

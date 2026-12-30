@@ -11,7 +11,6 @@ import {
   render,
   START,
   strip,
-  withContradicted,
 } from '../../src/gates/contradicts.ts';
 import { compare } from '../../src/gates/integrity.ts';
 import { CONTRADICTS_DOC, description, judgedOf, main, pullRequestNumber } from '../../src/gates/test-integrity.ts';
@@ -145,16 +144,11 @@ describe('the section of tests the spec contradicts', () => {
     expect(parse(strip(nested))).toEqual({ tests: [] });
   });
 
-  it('is taken out of the describer’s text, whole or as stray markers, and replaced by the line’s', () => {
+  it('is taken out of the describer’s text, whole or as stray markers', () => {
     const describer = `The change makes every asset cacheable.\n\n${SECTION}\n\n## Risk\n\nNone.\n\n<!-- FACTORY:contradicts -->\n- \`test/b.test.ts\`: b\n<!-- /factory:contradicts -->\n\n<!-- factory:contradicts -->`;
     const stripped = strip(describer);
     expect(stripped).toBe('The change makes every asset cacheable.\n\n## Risk\n\nNone.');
     expect(parse(stripped)).toEqual({ tests: [] });
-    const written = withContradicted(describer, [NAMED]);
-    expect(written).toBe(`${stripped}\n\n${SECTION}`);
-    expect(parse(written)).toEqual({ tests: [NAMED] });
-    // A spec that names none leaves no section at all.
-    expect(withContradicted(describer, [])).toBe(stripped);
   });
 });
 

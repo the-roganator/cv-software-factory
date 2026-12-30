@@ -171,6 +171,8 @@ export interface Options {
   policy?: SpendPolicy;
   allLocal?: boolean;
   local?: string;
+  /** Whether the gateway has Anthropic's key. */
+  key?: boolean;
   /** Martin's settings from the store, read afresh at every look, in place of `policy`. */
   settings?: boolean;
   /** The gateway's clock, for a test that moves it on. */
@@ -186,6 +188,7 @@ export async function start({
   policy = { dayUsd: 20, monthUsd: null, workItemUsd: 5 },
   allLocal = false,
   local,
+  key = true,
   settings: fromStore = false,
   clock,
   listening = true,
@@ -210,7 +213,7 @@ export async function start({
     log: captured.log,
   });
   const providers: Partial<Record<ProviderName, Anthropic | LocalModels>> = {
-    anthropic: new Anthropic({ apiKey: 'sk-ant-real-key', base: provider.url }),
+    ...(key && { anthropic: new Anthropic({ apiKey: 'sk-ant-real-key', base: provider.url }) }),
     local: new LocalModels({ base: local ?? provider.url }),
   };
   caps = new ProviderCaps({

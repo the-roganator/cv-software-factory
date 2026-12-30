@@ -375,6 +375,14 @@ export class AgentCalls {
       return { status: 200, headers: { 'content-type': contentType(stored.stream) }, body: stored.response };
     }
     const target = providers[provider];
+    if (!target && !replaying) {
+      await audit('refused', undefined, 'no key');
+      return apiError(
+        400,
+        'invalid_request_error',
+        `The gateway has no key for ${provider}, and in ${mode} mode it replays no calls.`,
+      );
+    }
     if (mode === 'replay' || !target) {
       await audit('refused', undefined, 'no cassette');
       return apiError(

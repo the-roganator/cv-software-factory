@@ -340,6 +340,22 @@ describe('agents through the gateway', () => {
     expect(response.status).toBe(400);
   });
 
+  it.each([
+    ['live', 'no key', /^The gateway has no key for anthropic, and in live mode it replays no calls\.$/],
+    ['record', 'no key', /^The gateway has no key for anthropic, and in record mode it replays no calls\.$/],
+    ['replay', 'no cassette', /^No cassette [0-9a-f]{64} holds this call, and the gateway may only replay/],
+    ['replay-record', 'no cassette', /^No cassette [0-9a-f]{64} holds this call, and the gateway may only replay/],
+  ] as const)('with no Anthropic key in %s, refuses a call to Claude for %s', async (mode, reason, message) => {
+    provider.requests.length = 0;
+    const { token } = await start({ mode, key: false });
+    const response = await call(token, agentRequest());
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { message: expect.stringMatching(message) } });
+    const audited = captured.lines.map((line) => JSON.parse(line)).findLast((line) => line.outcome === 'refused');
+    expect(audited).toMatchObject({ reason });
+    expect(provider.requests).toHaveLength(0);
+  });
+
   it('counts tokens with the provider, or estimates', async () => {
     const { token } = await start({ mode: 'replay' });
     const response = await call(

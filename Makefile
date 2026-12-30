@@ -242,7 +242,7 @@ gateway-key:
 		if [ -n "$$key" ]; then \
 			printf %s "$$key" | $(KUBECTL) -n factory create secret generic anthropic --from-file=api-key=/dev/stdin --dry-run=client -o yaml | \
 				$(apply-secret) >/dev/null && echo "  The gateway has the Anthropic key, so agents' calls reach Claude."; \
-		else echo "  No Anthropic key (ANTHROPIC_API_KEY, or the Keychain's anthropic-api-key): agents' calls to Claude replay only."; fi
+		else echo "  No Anthropic key (ANTHROPIC_API_KEY, or the Keychain's anthropic-api-key): agents' calls to Claude are refused, unless the cluster has one already."; fi
 
 # The factory's GitHub App key, from the environment (GITHUB_APP_PRIVATE_KEY, as PEM) or the macOS Keychain (base64,
 # because the Keychain prints a value with newlines as hex), goes to the cluster the same way: through stdin, decoded on

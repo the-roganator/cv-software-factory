@@ -391,7 +391,7 @@ test.describe('a fix’s sheet in Ink', () => {
 const PANEL = { 'in-flight': undefined, ...CANARY };
 
 /** #1314's merge waiting for its deploy, whose checks run. */
-const DEPLOY_WAIT = ['1314', Date.parse('2026-10-06T10:07:00Z')] as const;
+const DEPLOY_WAIT = ['1314', Date.parse('2026-10-06T10:34:00Z')] as const;
 
 /** Milestone 6's cards: a ticket open again, and a merge waiting for its deploy. */
 const SHIPPED_CARDS = { reopened: ['1306'], 'deploy-wait': DEPLOY_WAIT } as const;

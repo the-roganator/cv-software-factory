@@ -291,7 +291,7 @@ test.describe('the Canary panel', () => {
     page,
   }) => {
     // #1314's, merged, as its deploy pull request's checks ran.
-    await page.goto(consoleUrl({ at: Date.parse('2026-10-06T10:07:00Z') }));
+    await page.goto(consoleUrl({ at: Date.parse('2026-10-06T10:34:00Z') }));
     await shown(page);
     await page.getByRole('button', { name: /^Release: .*, 1 waiting[.,] / }).click();
     await expect(page.getByRole('dialog', { name: 'Release' })).toContainText('Merged · deploy #1330’s checks running');
@@ -509,12 +509,12 @@ test.describe('a sheet’s releases', () => {
 
   test('says a wait for Martin’s deploy, and a return from Verify, in the design’s words', async ({ page }) => {
     // Before #1314's deploy pull request opened, its build was not signed: the sheet says so, and names the build.
-    await page.goto(consoleUrl({ item: '1314', sheet: true, at: Date.parse('2026-10-06T09:50:00Z') }));
+    await page.goto(consoleUrl({ item: '1314', sheet: true, at: Date.parse('2026-10-06T10:20:00Z') }));
     await expect(page.getByRole('dialog').locator('.deploy-wait')).toContainText('Merged · its build not signed');
     await expect(page.locator('.facts-dl')).toContainText('not signed');
     await expect(page.locator('.facts-dl').getByRole('link', { name: /on GitHub/ })).toHaveCount(0);
     // Its deploy pull request then passed its checks, and waited for Martin, before he merged it.
-    await page.goto(consoleUrl({ item: '1314', sheet: true, at: Date.parse('2026-10-06T10:30:00Z') }));
+    await page.goto(consoleUrl({ item: '1314', sheet: true, at: Date.parse('2026-10-06T10:57:00Z') }));
     await expect(page.getByRole('dialog').locator('.deploy-wait')).toContainText(
       'Merged · waiting for Martin’s deploy',
     );
@@ -522,7 +522,7 @@ test.describe('a sheet’s releases', () => {
     await expect(page.locator('.facts-dl').getByRole('link', { name: '#1330 on GitHub' })).toHaveCount(0);
     await expect(page.locator('.facts-dl')).toContainText('#1330');
     // Before that, its checks ran.
-    await page.goto(consoleUrl({ item: '1314', sheet: true, at: Date.parse('2026-10-06T10:07:00Z') }));
+    await page.goto(consoleUrl({ item: '1314', sheet: true, at: Date.parse('2026-10-06T10:34:00Z') }));
     await expect(page.getByRole('dialog').locator('.deploy-wait')).toContainText(
       'Merged · deploy #1330’s checks running',
     );

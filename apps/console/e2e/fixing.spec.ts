@@ -266,7 +266,7 @@ test.describe('tool marks', () => {
       ['1314', 'Deploy', 1330],
     ] as const) {
       if (verb === 'Deploy') {
-        const checking = Date.parse('2026-10-06T10:07:00Z');
+        const checking = Date.parse('2026-10-06T10:34:00Z');
         await page.goto(consoleUrl({ at: checking }));
         await ready(page);
         await expect(card(workItem)).toHaveCount(0);

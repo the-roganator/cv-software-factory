@@ -276,7 +276,7 @@ for (const viewport of [WIDTHS.phone, { width: 320, height: 640 }]) {
 
     for (const [item, at, state] of [
       ['1310', MERGE_WAITING, 'Merged · waiting for release'],
-      ['1314', Date.parse('2026-10-06T09:50:00Z'), 'Merged · waiting for its deploy'],
+      ['1314', Date.parse('2026-10-06T10:20:00Z'), 'Merged · waiting for its deploy'],
     ] as const) {
       test(`keeps #${item}'s state before its release clear of its buttons`, async ({ page }) => {
         await page.goto(consoleUrl({ item, sheet: true, at }));

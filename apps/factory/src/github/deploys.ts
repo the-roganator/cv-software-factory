@@ -1,7 +1,7 @@
 /**
- * The deploy watch: the App's deploy pull requests (ADR 0005, docs/COMPONENTS/GITHUB-WORKER.md#deploys). Argo CD deploys
- * only what is in git, so a new image reaches a cluster through a pull request that pins its digest. The build workflow
- * opens none: `deployWatch` sees each new image in GHCR and proposes it.
+ * The deploy watch: the App's deploy pull requests (ADR 0005, docs/COMPONENTS/GITHUB-WORKER.md#deploys). Argo CD
+ * deploys only what is in git, so a new image reaches a cluster through a pull request that pins its digest. The build
+ * workflow opens none: `deployWatch` sees each new image in GHCR and proposes it.
  *
  * A deploy moves one or more pin files (`DEPLOYS`), each pinning images built together from one commit.
  */

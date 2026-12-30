@@ -89,8 +89,16 @@ describe('the admin service’s series of it', () => {
 });
 
 describe('a switch', () => {
-  // The passkey is asked for only to switch them off, and these switch nothing off: no session is read.
-  const session = { hash: 'none' } as unknown as Session;
+  // The passkey is asked for only to switch them off, and these switch nothing off: a session signed in is enough.
+  const session = { hash: 'a'.repeat(64) } as Session;
+  beforeEach(async () => {
+    const code = 'b'.repeat(64);
+    await database.owner`insert into enrolment_codes (code_sha256) values (${code})`;
+    await database.owner`
+      insert into passkeys (id, public_key, sign_count, transports, name, enrolled_with)
+      values ('passkey-on-the-laptop', ${Buffer.from('key')}, 0, '{}', 'Laptop', ${code})`;
+    await database.owner`insert into sessions (id_sha256, passkey) values (${session.hash}, 'passkey-on-the-laptop')`;
+  });
 
   it('to what the profile’s default already is records nothing', async () => {
     const store = new AdminStore(database.admin);

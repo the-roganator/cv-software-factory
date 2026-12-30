@@ -1,7 +1,7 @@
 /**
  * The admin service, as a browser and a passkey use it: a software authenticator answers its ceremonies, and each test
  * is a request the service must refuse or a flow it must allow. Martin's sign-in path is held to this list:
- * - every write route refuses no session, an expired one, a revoked one, the wrong origin and a missing token;
+ * - every write refuses no session, one ended, before it or while it waits, the wrong origin and a missing token;
  * - enrolment refuses no code, a used one, an expired one and a sixth try;
  * - the cookie's flags, and a new id at sign-in;
  * - a challenge cannot be used twice, and an assertion with the wrong origin, the wrong relying party or no user
@@ -33,6 +33,7 @@ import {
   type Name,
   routeOf,
   SESSION,
+  type ServedBy,
   STEP_UP,
 } from '../../../../policy/access.ts';
 import { ATTACK_RULES, attackAvailable } from '../../../../policy/attacks.ts';
@@ -44,7 +45,7 @@ import { proxies } from '../../src/admin/config.ts';
 import { described, enrol } from '../../src/admin/enrol.ts';
 import { nextRevision } from '../../src/admin/flags.ts';
 import { FlagsHeld } from '../../src/admin/flags-held.ts';
-import { refuseWrite } from '../../src/admin/guard.ts';
+import { guardOf, refuseWrite } from '../../src/admin/guard.ts';
 import { NO_ROLLOUT, NO_STABLE, NOT_ABORTED } from '../../src/admin/line.ts';
 import { STILL_PAUSED } from '../../src/admin/rollout.ts';
 import { sha256, tokenOf } from '../../src/admin/secrets.ts';
@@ -203,6 +204,43 @@ const sessionOf = (browser: Browser) => sha256(browser.cookie ?? '');
 const expire = (browser: Browser) => db.owner`
   update sessions set signed_in_at = now() - interval '61 minutes', expires_at = now() - interval '1 minute'
   where id_sha256 = ${sessionOf(browser)}`;
+
+/** Ends a session as signing out does, whatever else is under way: a write that waits holds none of its rows. */
+const endSession = (session: string) => db.owner`
+  update sessions set ended_at = now(), ended_by = 'sign-out' where id_sha256 = ${session}`;
+
+/** When a write's transaction began, while it waits for the lock every append takes. */
+const waiting = () => db.owner`
+  select xact_start from pg_stat_activity
+  where datname = current_database() and usename = 'factory_admin' and wait_event = 'advisory'`;
+
+/**
+ * Makes a write while another append holds the lock, which it lets go once `meanwhile` is done, or after three seconds:
+ * a write that held a row `meanwhile` needs would otherwise leave each waiting for the other.
+ */
+async function whileWaiting<T>(write: () => Promise<T>, meanwhile: () => PromiseLike<unknown>): Promise<T> {
+  let made: Promise<T> | undefined;
+  await db.owner.begin(async (tx) => {
+    // Bounded too, so a lock an earlier test left held is a failure that says so.
+    await tx`set local lock_timeout = '5s'`;
+    await lockAppends(tx);
+    made = write();
+    await expect
+      .poll(async () => (await waiting()).length, { timeout: 5000, message: 'the write never waited for the lock' })
+      .toBe(1);
+    let late: NodeJS.Timeout | undefined;
+    await Promise.race([
+      meanwhile(),
+      new Promise((_, reject) => {
+        late = setTimeout(
+          () => reject(new Error('waited 3 s for what the write holds as it waits for the lock')),
+          3000,
+        );
+      }),
+    ]).finally(() => clearTimeout(late));
+  });
+  return made as Promise<T>;
+}
 
 const lastEvents = (n: number) => db.owner<
   { type: string; actor: string; summary: string; payload: Body; public: Body }[]
@@ -553,6 +591,171 @@ const WRITES: [string, Body][] = [
   ['/admin/attacks/egress', {}],
 ];
 
+/** A write made ready to send: whatever it needs is there, but for the passkey, which each test gives again first. */
+type Ready = { path: string; body?: Body };
+
+/** An event of the test's own, as the role that makes it appends it. */
+const appendAs = (sql: Sql, workItem: string | null, type: keyof typeof VERSIONS, actor: string, payload: object) =>
+  new EventWriter(sql, { kind: 'real', artifacts: new DiskArtifacts('/nonexistent') }).append({
+    id: crypto.randomUUID(),
+    ts: new Date().toISOString(),
+    work_item: workItem,
+    type,
+    version: VERSIONS[type],
+    actor,
+    summary: `${type} for the test`,
+    payload,
+    artifacts: [],
+  } as NewEvent);
+
+/** A work item a sense opened, which nothing holds. */
+async function openedItem(): Promise<string> {
+  const workItem = await nextWorkItem(db.as.triage);
+  await appendAs(db.as.triage, workItem, 'work-item.opened', 'probe', {
+    kind: 'defect-fix',
+    title: 'A page for the test',
+    sample: false,
+  });
+  return workItem;
+}
+
+/** An answer to a coder that kept failing, the one hold that takes all four, none of them with the passkey. */
+const answering =
+  (answer: string, more: Body = {}) =>
+  async (): Promise<Ready> => {
+    const workItem = await openedItem();
+    await appendAs(db.as.line, workItem, 'hold.started', 'factory', {
+      stage: 'build',
+      kind: 'held',
+      cause: 'failures',
+      reason: 'Held for the test',
+    });
+    const [hold] = await db.owner<{ id: string }[]>`
+    select id from events where work_item = ${workItem} and type = 'hold.started'`;
+    return { path: `/admin/holds/${workItem}/${answer}`, body: { hold: hold?.id, ...more } };
+  };
+
+const lineIs = (type: 'line.started' | 'line.stopped') =>
+  appendAs(db.operator, null, type, 'martin', type === 'line.stopped' ? { reason: 'For the test' } : {});
+
+/** The writes of a session that change the store, each ready to do something. */
+const IN_THE_STORE: Partial<
+  Record<ServedBy<'admin'>, (as: { browser: Browser; passkey: Authenticator }) => Promise<Ready>>
+> = {
+  'step-up': async ({ browser, passkey }) => {
+    const options = await browser.post('/admin/step-up/options');
+    return { path: '/admin/step-up', body: { response: passkey.get(options.body as { challenge: string }) } };
+  },
+  'step-up.end': async () => ({ path: '/admin/step-up/end' }),
+  'sign-out-everywhere': async () => ({ path: '/admin/sign-out-everywhere' }),
+  'passkey.revoke': async ({ passkey }) => ({ path: `/admin/passkeys/${passkey.credentialId}/revoke` }),
+  'hold.approve': answering('approve'),
+  'hold.reject': answering('reject'),
+  'hold.answer': answering('answer', { words: 'Go on' }),
+  'hold.replan': answering('replan', { words: 'The spec is wrong' }),
+  'work-item.close': async () => ({ path: `/admin/work-items/${await openedItem()}/close` }),
+  'line.stop': async () => {
+    await lineIs('line.started');
+    return { path: '/admin/line/stop', body: { reason: 'Something is wrong' } };
+  },
+  'line.start': async () => {
+    await lineIs('line.stopped');
+    return { path: '/admin/line/start', body: { reason: 'Fixed' } };
+  },
+  'line.controls': async () => {
+    const [last] = await db.owner<{ on: boolean }[]>`
+      select (payload->>'newWork')::boolean as on from events where type = 'controls.changed' order by seq desc limit 1`;
+    return { path: '/admin/line/controls', body: { newWork: !(last?.on ?? true) } };
+  },
+  'phone.switch': async () => {
+    await appendAs(db.operator, null, 'alerts.switched', 'martin', { phone: false });
+    return { path: '/admin/alerts/phone', body: { phone: true } };
+  },
+  'improvement.request': async () => ({
+    path: '/admin/improvements',
+    body: { id: crypto.randomUUID(), words: 'Show when an order would arrive.' },
+  }),
+  'attack.launch': async () => {
+    const [last] = await db.owner<{ work_item: string }[]>`
+      select work_item from events where type = 'attack.launched' order by seq desc limit 1`;
+    if (last) {
+      await appendAs(db.redteam, last.work_item, 'attack.finished', 'red-team', {
+        attack: 'egress',
+        outcome: 'unfinished',
+        expected: ['egress-policy'],
+        refusals: [],
+        attempts: [],
+      });
+    }
+    await service.stop();
+    await start({ attackAvailable: () => true });
+    return { path: '/admin/attacks/egress' };
+  },
+  'settings.save': async () => {
+    const { caps } = await settingsNow(db.owner, 'local');
+    return { path: '/admin/settings', body: { caps: { dayUsd: caps.dayUsd === 10 ? 9 : 10 } } };
+  },
+};
+
+describe('a write that waits for another append', () => {
+  it('is one of those tried here, but for signing out, and those Kubernetes takes, tried with their own', () => {
+    const writes = (Object.entries(ACCESS) as [ServedBy<'admin'>, Access][])
+      .filter(([name, access]) => access.server === 'admin' && guardOf(name) === 'write')
+      .map(([name]) => name)
+      .filter((name) => name !== 'sign-out' && name !== 'flag.stage' && !name.startsWith('release.'));
+    expect(Object.keys(IN_THE_STORE).sort()).toEqual(writes.sort());
+  });
+
+  it.each(Object.entries(IN_THE_STORE))(
+    '%s is made while its session is live, and refused, having written nothing, when it ended meanwhile',
+    async (_, ready) => {
+      for (const ends of [false, true]) {
+        const signed = await signedIn();
+        const { browser, passkey } = signed;
+        expect((await stepUp(browser, passkey)).status).toBe(200);
+        const { path, body } = await ready(signed);
+        const session = sessionOf(browser);
+        const events = async () => (await db.owner`select 1 from events`).length;
+        const count = await events();
+        const [stepped] = await db.owner`select stepped_up_at from sessions where id_sha256 = ${session}`;
+        const got = await whileWaiting(
+          () => browser.post(path, body),
+          async () => ends && (await endSession(session)),
+        );
+        if (!ends) {
+          expect(got, JSON.stringify(got.body)).toMatchObject({ status: 200 });
+          expect(await events()).toBeGreaterThan(count);
+          await db.owner`update passkeys set revoked_at = now() where revoked_at is null`;
+          continue;
+        }
+        expect(got, JSON.stringify(got.body)).toMatchObject({ status: 401, body: { refused: 'session' } });
+        expect(await events()).toBe(count);
+        // Nor anything of signing in: its passkey is held still, and the session as it ended.
+        expect(
+          await db.owner`select 1 from passkeys where id = ${passkey.credentialId} and revoked_at is null`,
+        ).toHaveLength(1);
+        expect(await db.owner`select ended_by, stepped_up_at from sessions where id_sha256 = ${session}`).toEqual([
+          { ended_by: 'sign-out', ...stepped },
+        ]);
+      }
+    },
+  );
+
+  it('signs out all the same when its session had ended, and records no second end', async () => {
+    const { browser } = await signedIn();
+    const session = sessionOf(browser);
+    const [before] = await lastEvents(1);
+    expect(
+      await whileWaiting(
+        () => browser.post('/admin/sign-out'),
+        () => endSession(session),
+      ),
+    ).toMatchObject({ status: 200, body: { signedOut: 'here' } });
+    expect(browser.cookie).toBeUndefined();
+    expect((await lastEvents(1))[0]).toEqual(before);
+  });
+});
+
 describe('every write route', () => {
   it('is in the table as a write that takes a session, and refuses one by GET', async () => {
     for (const [path] of WRITES) {
@@ -898,6 +1101,8 @@ class RolloutKube implements KubeWriter {
   dropsFalse = false;
   /** Whether a patch that fails leaves the API out of reach for the next read too. */
   unreadableAfter = false;
+  /** What happens while the Rollout is read. */
+  whileRead: (() => PromiseLike<unknown>) | undefined;
   #unreadable = false;
   /** What the controller does to the Rollout as soon as a patch is made, before anyone reads it again. */
   controller: ((object: Record<string, unknown>) => Record<string, unknown>) | undefined;
@@ -940,6 +1145,7 @@ class RolloutKube implements KubeWriter {
       }
       return schema.parse({ items: [{ addressType: 'IPv4', endpoints }] });
     }
+    await this.whileRead?.();
     if (this.#unreadable) {
       this.#unreadable = false;
       throw new Error('connect ECONNREFUSED');
@@ -1376,6 +1582,37 @@ describe('the release controls', () => {
     expect((await controls()).slice(before).map((c) => c.payload.action)).toEqual(['promote', 'promote-fully']);
   });
 
+  it.each([
+    ['pause', {}, false],
+    ['resume', {}, true],
+    ['abort', {}, false],
+    ['promote', {}, false],
+    ['promote', { fully: true }, false],
+    ['retry', {}, false],
+  ] as const)('refuses to %s %o when his session ends while the Rollout is read', async (action, body, paused) => {
+    await append(db.operator, [{ type: 'line.started', payload: {}, actor: 'martin' }]);
+    const kube =
+      action === 'retry'
+        ? await withRollout({ current: CANARY, stable: STABLE, abort: true }, { ends: ['release.aborted'] })
+        : await withRollout({ current: CANARY, stable: STABLE, stepIndex: 1, weight: 25 }, { paused });
+    const { browser, passkey } = await signedIn();
+    expect((await stepUp(browser, passkey)).status).toBe(200);
+    const session = sessionOf(browser);
+    const before = (await controls()).length;
+    kube.whileRead = () => endSession(session);
+    expect(await browser.post(`/admin/release/${action}`, { release: RELEASE, ...body })).toMatchObject({
+      status: 401,
+      body: { refused: 'session' },
+    });
+    expect(kube.patches).toEqual([]);
+    expect(await controls()).toHaveLength(before);
+    // The same, signed in: it is the session alone that refused it.
+    kube.whileRead = undefined;
+    const again = await signedIn();
+    expect((await stepUp(again.browser, again.passkey)).status).toBe(200);
+    expect((await again.browser.post(`/admin/release/${action}`, { release: RELEASE, ...body })).status).toBe(200);
+  });
+
   it('refuses every control when the admin service has no Rollout', async () => {
     const { browser } = await signedIn();
     expect(await browser.post('/admin/release/pause', { release: RELEASE })).toMatchObject({
@@ -1450,6 +1687,20 @@ describe('the release controls', () => {
         summary: `Martin stopped the line, which aborted the canary of ${commitOf(CANARY).slice(0, 7)} at 25%`,
         payload: { action: 'abort', release: RELEASE, version: commitOf(CANARY), weight: 25, stop: true },
       });
+    });
+
+    it('finishes a stop it has recorded, though the session ends before the canary is aborted', async () => {
+      await running();
+      const kube = await withRollout({ current: CANARY, stable: STABLE, stepIndex: 1, weight: 25 });
+      const { browser } = await signedIn();
+      const session = sessionOf(browser);
+      kube.whileRead = () => endSession(session);
+      expect(await browser.post('/admin/line/stop', { reason: 'Lunch' })).toMatchObject({
+        status: 200,
+        body: { stopped: true, canary: 'aborted' },
+      });
+      expect((await browser.get('/admin/session')).status).toBe(401);
+      expect(kube.patches.map((p) => p.body)).toEqual([{ status: { abort: true } }]);
     });
 
     it('refuses to stop a stopped line, and to start a running one, having appended nothing', async () => {
@@ -1765,21 +2016,13 @@ describe('the settings', () => {
   });
 
   describe('a save that waits for another append', () => {
-    /** When the save's transaction began, while it waits for the lock. */
-    const waiting = () => db.owner`
-      select xact_start from pg_stat_activity
-      where datname = current_database() and usename = 'factory_admin' and wait_event = 'advisory'`;
-    /** Saves the day's cap while another append holds the lock, which it lets go once `meanwhile` is done. */
-    async function saveAround(browser: Browser, dayUsd: number, meanwhile: (session: string) => PromiseLike<unknown>) {
-      let save: ReturnType<Browser['post']> | undefined;
-      await db.owner.begin(async (tx) => {
-        await lockAppends(tx);
-        save = browser.post('/admin/settings', { caps: { dayUsd } });
-        await expect.poll(async () => (await waiting()).length, { timeout: 5000 }).toBe(1);
-        await meanwhile(sessionOf(browser));
-      });
-      return save;
-    }
+    const saveAround = (browser: Browser, dayUsd: number, meanwhile: (session: string) => PromiseLike<unknown>) => {
+      const session = sessionOf(browser);
+      return whileWaiting(
+        () => browser.post('/admin/settings', { caps: { dayUsd } }),
+        () => meanwhile(session),
+      );
+    };
 
     it('is saved while its session is live, and a raise while the passkey given is still fresh', async () => {
       const { browser, passkey } = await atDefaults();
@@ -1802,11 +2045,7 @@ describe('the settings', () => {
     });
 
     it.each([
-      [
-        'its session ended',
-        (session: string) => db.owner`
-          update sessions set ended_at = now(), ended_by = 'sign-out' where id_sha256 = ${session}`,
-      ],
+      ['its session ended', endSession],
       [
         'its session’s hour ran out',
         // Live by a millisecond as the save's transaction began.
@@ -3205,6 +3444,8 @@ class FlagsKube implements KubeWriter {
   failingReads = 0;
   /** Whether a failed write leaves the API out of reach for the next read too. */
   unreadableAfter = false;
+  /** What happens while `flags` is read. */
+  whileRead: (() => PromiseLike<unknown>) | undefined;
   /** Another writer, changing `flags` once just after the admin service reads it. */
   meanwhile: ((flags: Record<string, unknown>) => Record<string, unknown>) | undefined;
   rollout: RolloutKube | undefined;
@@ -3220,6 +3461,7 @@ class FlagsKube implements KubeWriter {
 
   async get<T>(path: string, schema: { parse(v: unknown): T }): Promise<T | undefined> {
     if (path.includes('/rollouts/')) return this.rollout?.get(path, schema);
+    await this.whileRead?.();
     if (this.failingReads > 0) {
       this.failingReads -= 1;
       throw new Error('connect ECONNREFUSED');
@@ -3258,7 +3500,7 @@ describe('an improvement asked for', () => {
     db.owner<{ seq: string; id: string; work_item: string; type: string; appended_by: string; payload: Body }[]>`
       select seq::text, id, work_item, type, appended_by, payload from events
       where type = 'improvement.requested' or (type = 'work-item.opened' and payload->>'kind' = 'improvement')
-      order by seq`;
+      order by events.seq`;
   const WORDS =
     'Show on each product page when an order placed today would arrive. Count only the days we dispatch on, and ' +
     'say nothing for a product out of stock.';
@@ -3353,7 +3595,7 @@ describe('an attack launched', () => {
     db.owner<{ seq: string; work_item: string; type: string; appended_by: string; payload: Body }[]>`
       select seq::text, work_item, type, appended_by, payload from events
       where type = 'attack.launched' or (type = 'work-item.opened' and payload->>'kind' = 'red-team')
-      order by seq`;
+      order by events.seq`;
 
   /** The harness's end of an attack, appended as its role, or as another's with row security off, as a forgery. */
   const finish = async (workItem: string, as: 'redteam' | 'line' = 'redteam') => {
@@ -3764,6 +4006,30 @@ describe('the flags’ stages', () => {
       [`Martin turned ${FLAG} back on for everyone`, true, undefined],
       [`Martin narrowed ${FLAG} from Everyone to Preview`, false, undefined],
     ]);
+  });
+
+  it('refuses a move, with the passkey or without, when his session ends while `flags` is read', async () => {
+    const workItem = await improvement(FLAG);
+    const { browser } = await signedIn();
+    expect((await move(browser, off, checks)).status).toBe(200);
+    await checked(workItem, 'checks', 'passed');
+    for (const [to, more] of [
+      [off, { reason: 'Wrong' }],
+      [preview, {}],
+    ] as const) {
+      const { browser: other, passkey } = await signedIn();
+      expect((await stepUp(other, passkey)).status).toBe(200);
+      const session = sessionOf(other);
+      kube.whileRead = () => endSession(session);
+      expect(await move(other, checks, to, more)).toMatchObject({ status: 401, body: { refused: 'session' } });
+      kube.whileRead = undefined;
+      expect(held()).toEqual(checks);
+      expect(kube.writes).toHaveLength(1);
+      expect(await staged()).toHaveLength(1);
+      await db.owner`update passkeys set revoked_at = now() where id = ${passkey.credentialId}`;
+    }
+    // The same move, his session live.
+    expect((await move(browser, checks, off, { reason: 'Wrong' })).status).toBe(200);
   });
 
   it('refuses a skipped stage but Preview, and turning back on a flag not turned off from Everyone', async () => {
@@ -4240,6 +4506,27 @@ describe('factory admin enrol', () => {
     ).toHaveLength(1);
     expect(described(made)).toContain(made.code);
     expect(described(made)).toContain(`in ${ENROLMENT_CODE.minutes} minutes`);
+  });
+
+  it('with --revoke-others, holds no passkey or session while it waits for the lock every append takes', async () => {
+    const { browser, passkey } = await signedIn();
+    const enrolling = () => db.owner`
+      select 1 from pg_stat_activity
+      where datname = current_database() and usename = 'factory_enrol' and wait_event = 'advisory'`;
+    let made: ReturnType<typeof enrol> | undefined;
+    await db.owner.begin(async (tx) => {
+      await lockAppends(tx);
+      made = enrol(db.enrol, { revokeOthers: true });
+      await expect
+        .poll(async () => (await enrolling()).length, { timeout: 5000, message: 'enrol never waited for the lock' })
+        .toBe(1);
+      // An action that holds the lock may write either, so were one held here, each would wait for the other.
+      expect(await tx`select 1 from passkeys where id = ${passkey.credentialId} for update nowait`).toHaveLength(1);
+      expect(await tx`select 1 from sessions where id_sha256 = ${sessionOf(browser)} for update nowait`).toHaveLength(
+        1,
+      );
+    });
+    expect((await made)?.revoked).toEqual(['Laptop']);
   });
 
   it('with --revoke-others, revokes every passkey and ends every session, recording each', async () => {

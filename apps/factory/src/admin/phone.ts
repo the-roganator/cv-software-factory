@@ -3,7 +3,7 @@
  * console's Controls and told to Prometheus (docs/COMPONENTS/ADMIN-SERVICE.md#alerts-to-the-phone). What mutes the
  * alerts, and what a missing series does, is docs/COMPONENTS/ALERTING.md#alerts-to-the-phone.
  */
-import { latestPhone, lockAppends } from '@software-factory/store';
+import { latestPhone } from '@software-factory/store';
 import { z } from 'zod';
 import { ACCESS } from '../../../../policy/access.ts';
 import { phoneAction, phoneInForce } from '../../../../policy/phone.ts';
@@ -27,8 +27,8 @@ export async function switchPhone(
   asked: Switch,
 ): Promise<{ phone: boolean; changed: boolean }> {
   const changed = await store.record(
+    session,
     async (tx) => {
-      await lockAppends(tx);
       if (phoneInForce(profile, await latestPhone(tx)) === asked.phone) return false;
       if (ACCESS[phoneAction(asked.phone)].stepUp && !(await steppedUpNow(tx, session))) {
         throw new Refused('step-up', 403, 'This needs your passkey again.');

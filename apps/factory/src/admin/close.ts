@@ -4,11 +4,11 @@
  * line does with one, is docs/COMPONENTS/ADMIN-SERVICE.md#closing-a-work-item.
  */
 import { MARTIN_CLOSE_CHARS } from '@software-factory/events';
-import { lastEnd, lockAppends } from '@software-factory/store';
+import { lastEnd } from '@software-factory/store';
 import type { TransactionSql } from 'postgres';
 import { z } from 'zod';
 import { openedByReport, openHold } from './holds.ts';
-import { type AdminStore, adminEvent, Refused } from './store.ts';
+import { type AdminStore, adminEvent, Refused, type Session } from './store.ts';
 
 /** The longest reason a close takes. */
 export const CLOSE_REASON_CHARS = MARTIN_CLOSE_CHARS;
@@ -86,14 +86,13 @@ export async function decideClose(
 /** Closes the work item as Martin's, from the console, or refuses having changed nothing. */
 export async function closeWorkItem(
   store: AdminStore,
+  session: Session,
   workItem: string,
   words: string | undefined,
 ): Promise<{ workItem: string; closed: true }> {
   await store.record(
-    async (tx) => {
-      await lockAppends(tx);
-      return decideClose(tx, workItem, words, 'console');
-    },
+    session,
+    (tx) => decideClose(tx, workItem, words, 'console'),
     (event) => [event],
   );
   return { workItem, closed: true };

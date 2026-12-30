@@ -9,7 +9,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { type NewEvent, VERSIONS } from '@software-factory/events';
-import { fromMartin, lockAppends } from '@software-factory/store';
+import { fromMartin } from '@software-factory/store';
 import type { TransactionSql } from 'postgres';
 import { z } from 'zod';
 import { ACCESS } from '../../../../policy/access.ts';
@@ -26,7 +26,7 @@ import {
 } from '../../../../policy/settings.ts';
 import { type Profile, SPEND } from '../../../../policy/spend.ts';
 import { latestChosen } from '../settings.ts';
-import { type AdminStore, adminEvent, liveNow, Refused, type Session, steppedUpNow } from './store.ts';
+import { type AdminStore, adminEvent, Refused, type Session, steppedUpNow } from './store.ts';
 
 /** What a save may give: any of the agents' models and efforts, and any of the caps, as the page has them. */
 export const SAVE = z.strictObject({
@@ -163,12 +163,10 @@ function holdAnswered(workItem: string, hold: string, capUsd: number, spentUsd: 
 export async function saveSettings(store: AdminStore, profile: Profile, session: Session, save: Save): Promise<Saved> {
   return store
     .record(
+      session,
       async (tx) => {
-        // One save at a time, each against what is in force as it is taken, and under the lock every append takes, so
-        // a spend hold the line appends lands wholly before this save (and is answered) or after it (and reads its cap).
-        await lockAppends(tx);
-        // Asked again after the lock, whatever the save does: the session may have ended while it waited.
-        if (!(await liveNow(tx, session))) throw new Refused('session', 401, 'Sign in first: the session has ended.');
+        // Under `record`'s lock, each save is against what is in force as it is taken, and a spend hold the line appends
+        // lands wholly before it (and is answered) or after it (and reads its cap).
         const before = inForce(profile, await latestChosen(tx));
         const outside = outsidePolicy(profile, before, save);
         if (outside.length) throw new Refused('policy', 422, `That is outside policy: ${outside.join('; ')}.`);

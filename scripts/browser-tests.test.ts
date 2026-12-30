@@ -282,7 +282,7 @@ describe('what the browser tests run', () => {
     const outputs = new Set(
       browser.flatMap((job) => [...job.matchAll(/needs\.kind\.outputs\.(\w+)/g)].map(([, o]) => o)),
     );
-    expect(outputs).toEqual(new Set(['kind', 'postgres', 'playwright']));
+    expect(outputs).toEqual(new Set(['kind', 'tested', 'postgres', 'playwright']));
     // Those two images: the Postgres from its pin, by ci-images.sh, and Playwright's from Dockerfile.browser.
     const kind = all.get('kind') ?? '';
     expect(kind).toContain('echo "image=$(scripts/ci-images.sh postgres)"');

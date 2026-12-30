@@ -11,6 +11,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { everyPage, lastPage } from './pages.ts';
 import { category, LIMITS } from './sarif.ts';
 
 /** An alert as code scanning's API gives it, as far as this reads it. */
@@ -66,7 +67,8 @@ export function changes(alerts: Alert[], excepted: Record<string, string>): Chan
 
 /** GitHub's REST API, as far as this uses it, so the tests give it recorded answers. */
 export interface Api {
-  get(path: string): Promise<{ body: unknown; next?: string | undefined }>;
+  /** An answer, and how many pages its list has, where it has more than one. */
+  get(path: string): Promise<{ body: unknown; last?: number | undefined }>;
   patch(path: string, body: Record<string, string>): Promise<unknown>;
 }
 
@@ -80,17 +82,13 @@ export async function alertsIn(
   state: 'open' | 'dismissed' | 'fixed',
   options: { query?: string; while?: (alert: Alert) => boolean } = {},
 ) {
-  const alerts: Alert[] = [];
-  let path: string | undefined =
-    `/repos/${repository}/code-scanning/alerts?tool_name=Trivy&state=${state}&per_page=100${options.query ?? ''}`;
-  while (path) {
-    const page: { body: unknown; next?: string | undefined } = await api.get(path);
-    if (!Array.isArray(page.body)) throw new Error(`code scanning answered ${path} with something other than a list`);
-    const kept = options.while ? (page.body as Alert[]).filter(options.while) : (page.body as Alert[]);
-    alerts.push(...kept);
-    path = kept.length === page.body.length ? page.next : undefined;
-  }
-  return alerts;
+  const first = `/repos/${repository}/code-scanning/alerts?tool_name=Trivy&state=${state}&per_page=100${options.query ?? ''}`;
+  return everyPage(first, async (path) => {
+    const { body, last = 1 } = await api.get(path);
+    if (!Array.isArray(body)) throw new Error(`code scanning answered ${path} with something other than a list`);
+    const items = options.while ? (body as Alert[]).filter(options.while) : (body as Alert[]);
+    return { items, last, more: items.length === body.length };
+  });
 }
 
 /**
@@ -133,7 +131,7 @@ export async function hold(api: Api, repository: string, excepted: Record<string
   return todo;
 }
 
-/** The API through fetch, with the token, following each `Link: rel="next"`. */
+/** The API through fetch, with the token; a list's last page is its `Link: rel="last"`'s. */
 export function realApi(token: string, base = process.env.GITHUB_API_URL ?? 'https://api.github.com'): Api {
   const ask = async (method: string, path: string, body?: Record<string, string>) => {
     const response = await fetch(path.startsWith('http') ? path : `${base}${path}`, {
@@ -153,7 +151,7 @@ export function realApi(token: string, base = process.env.GITHUB_API_URL ?? 'htt
   return {
     async get(path) {
       const { body, link } = await ask('GET', path);
-      return { body, next: /<([^>]+)>;\s*rel="next"/.exec(link)?.[1] };
+      return { body, last: lastPage(link) };
     },
     patch: async (path, body) => (await ask('PATCH', path, body)).body,
   };

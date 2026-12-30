@@ -36,18 +36,25 @@ jobs:
   #   merge queue stands for it.
   # - `manifests` builds no image, since none copies anything from deploy/ (scripts/dockerfiles.test.ts), and runs no
   #   browser test, since none reads it (scripts/browser-tests.test.ts) but Postgres's pin, whose change is `code`.
+  # In the merge queue, `tested` skips the tests, the browser tests and the image builds of a change this workflow passed
+  # on, on the same files, at the pull request's head (docs/COMPONENTS/CI-PIPELINE.md#the-queue-and-the-head).
   # Anything else, a release in the merge queue or this job failing is `code` and runs everything: the job writes the
   # kind last, once it has it, so a job that fails has none.
   kind:
     name: which checks apply
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 5
     permissions:
+      # In the queue, the check runs, workflow runs and jobs at the pull request's head (`tested`).
+      actions: read
+      checks: read
       contents: read
-      # The queue's pull request, for its author and base.
+      # The queue's pull request, for its author, base, head and events.
       pull-requests: read
     outputs:
       kind: ${{ steps.which.outputs.kind }}
+      # `tested` when the queue's files are those this workflow passed on at the pull request's head.
+      tested: ${{ steps.which.outputs.tested }}
       base: ${{ steps.which.outputs.base }}
       postgres: ${{ steps.postgres.outputs.image }}
       playwright: ${{ steps.playwright.outputs.image }}
@@ -79,12 +86,14 @@ jobs:
         env:
           AUTHOR: ${{ github.event.pull_request.user.login }}
           QUEUE_BRANCH: ${{ github.event.merge_group.head_ref }}
+          CHECK_SKIP: ${{ vars.CHECK_SKIP }}
           GH_TOKEN: ${{ github.token }}
         run: |
           base=$(git rev-parse HEAD^1)
           kind=$(scripts/check-kind.sh)
-          echo "$kind"
-          printf 'kind=%s\nbase=%s\n' "$kind" "$base" >> "$GITHUB_OUTPUT"
+          tested=$(scripts/check-kind.sh tested)
+          echo "$kind, $tested"
+          printf 'kind=%s\nbase=%s\ntested=%s\n' "$kind" "$base" "$tested" >> "$GITHUB_OUTPUT"
 
   # `make check` in two halves side by side, the tests in three parts, each on a runner of its own. A part that fails
   # stops none of the others, so a run shows every failure.
@@ -114,8 +123,9 @@ jobs:
   tests:
     name: tests
     needs: kind
-    # Skipped only for a release or a deploy: the required check below stands on its base's tests instead.
-    if: ${{ !cancelled() && !contains(fromJSON('["release", "deploy"]'), needs.kind.outputs.kind) }}
+    # Skipped only for a release or a deploy, where the required check below stands on its base's tests instead, and
+    # for a change the queue need not test again.
+    if: ${{ !cancelled() && !contains(fromJSON('["release", "deploy"]'), needs.kind.outputs.kind) && needs.kind.outputs.tested != 'tested' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -183,10 +193,13 @@ jobs:
           BASE: ${{ needs.kind.outputs.base }}
           STATIC: ${{ needs.static.result }}
           TESTS: ${{ needs.tests.result }}
+          TESTED: ${{ needs.kind.result == 'success' && needs.kind.outputs.tested || '' }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          echo "kind: $KIND, static: $STATIC, tests: $TESTS"
+          echo "kind: $KIND, static: $STATIC, tests: $TESTS${TESTED:+, $TESTED}"
           [ "$STATIC" = success ] || exit 1
+          # The same files passed this check at the pull request's head.
+          [ "$TESTED" != tested ] || exit 0
           case "$KIND" in
             release | deploy) ;;
             *) [ "$TESTS" = success ]; exit ;;
@@ -307,12 +320,13 @@ jobs:
     needs: kind
     # Skipped only for a release, deploy or manifests pull request, and a deploy in the merge queue: they change nothing
     # a browser test could see.
-    if: ${{ !cancelled() && !contains(fromJSON('["release", "deploy", "manifests"]'), needs.kind.outputs.kind) }}
+    if: ${{ !cancelled() && !contains(fromJSON('["release", "deploy", "manifests"]'), needs.kind.outputs.kind) && needs.kind.outputs.tested != 'tested' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     # The console's tests in four shards, each on a runner of its own, and the speed test on another: it is timed, so
-    # it runs alone, with no other test's browser on its CPU. Playwright shards by count of tests, in file order, not
-    # by how long they take, so the slowest shard, whichever tests it draws, sets the job's time. A part that fails
+    # it runs alone, with no other test's browser on its CPU. Playwright cuts the tests, in file order, into shards by
+    # count, and the slow ones come early, so the weights below, each shard's share of the tests, even out the time.
+    # Every test runs whatever they say; they need moving only when one shard is long behind the others. A part that fails
     # stops none of the others, so a run shows every failure.
     strategy:
       fail-fast: false
@@ -367,6 +381,8 @@ jobs:
         working-directory: apps/console
         env:
           TESTS: ${{ matrix.tests }}
+          # One for each shard, the same in every part. Playwright's own, undocumented: without it the shards are equal.
+          PWTEST_SHARD_WEIGHTS: "170:255:290:228"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         timeout-minutes: 5
@@ -381,7 +397,7 @@ jobs:
   senses-browser:
     name: senses browser
     needs: kind
-    if: ${{ !cancelled() && !contains(fromJSON('["release", "deploy", "manifests"]'), needs.kind.outputs.kind) }}
+    if: ${{ !cancelled() && !contains(fromJSON('["release", "deploy", "manifests"]'), needs.kind.outputs.kind) && needs.kind.outputs.tested != 'tested' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     container:
@@ -416,7 +432,7 @@ jobs:
   zap:
     name: ZAP scan
     needs: kind
-    if: ${{ !cancelled() && !contains(fromJSON('["release", "deploy", "manifests"]'), needs.kind.outputs.kind) }}
+    if: ${{ !cancelled() && !contains(fromJSON('["release", "deploy", "manifests"]'), needs.kind.outputs.kind) && needs.kind.outputs.tested != 'tested' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -464,7 +480,7 @@ jobs:
   browser:
     name: browser tests
     needs: [kind, console-browser, senses-browser, zap]
-    if: ${{ !cancelled() && !contains(fromJSON('["release", "deploy", "manifests"]'), needs.kind.outputs.kind) }}
+    if: ${{ !cancelled() && !contains(fromJSON('["release", "deploy", "manifests"]'), needs.kind.outputs.kind) && needs.kind.outputs.tested != 'tested' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
@@ -483,7 +499,7 @@ jobs:
   image:
     name: image builds
     needs: kind
-    if: ${{ !cancelled() && needs.kind.outputs.kind != 'release' }}
+    if: ${{ !cancelled() && needs.kind.outputs.kind != 'release' && needs.kind.outputs.tested != 'tested' }}
     runs-on: ubuntu-24.04
     # Room for the builds, and for every try of the pins' checks: a deploy moves up to four images, each read from GHCR
     # with up to 105 seconds of waiting between tries, and each image's two cosign calls take up to four one-minute

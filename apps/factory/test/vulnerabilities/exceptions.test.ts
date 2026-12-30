@@ -350,9 +350,9 @@ describe('the alerts, on code scanning’s recorded answers', () => {
     const asked: string[] = [];
     const patched: { path: string; body: Record<string, string> }[] = [];
     const base = `/repos/${FACTORY}/code-scanning/alerts?tool_name=Trivy`;
-    const pages: Record<string, { body: unknown; next?: string }> = {
-      [`${base}&state=open&per_page=100`]: { body: recorded('open-1'), next: 'https://api.github.com/page-2' },
-      'https://api.github.com/page-2': { body: recorded('open-2') },
+    const pages: Record<string, { body: unknown; last?: number }> = {
+      [`${base}&state=open&per_page=100`]: { body: recorded('open-1'), last: 2 },
+      [`${base}&state=open&per_page=100&page=2`]: { body: recorded('open-2') },
       [`${base}&state=dismissed&per_page=100`]: { body: recorded('dismissed') },
     };
     const api: Api = {
@@ -372,7 +372,7 @@ describe('the alerts, on code scanning’s recorded answers', () => {
     expect(asked).toEqual([
       `${base}&state=dismissed&per_page=100`,
       `${base}&state=open&per_page=100`,
-      'https://api.github.com/page-2',
+      `${base}&state=open&per_page=100&page=2`,
     ]);
     expect(patched).toEqual([
       {

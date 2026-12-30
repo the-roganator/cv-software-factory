@@ -45,7 +45,7 @@ export const HOSTS: readonly HostEntry[] = [
     named: 'source',
     paths: 'everything but the releases of the repositories the world holds',
     reachedBy: [
-      'apps/factory/src/vulnerabilities/alerts.ts realApi: code scanning alerts, GET by page (each `Link: rel="next"` followed as given) and PATCH',
+      'apps/factory/src/vulnerabilities/alerts.ts realApi: code scanning alerts, GET by page (as many as `Link: rel="last"` names, eight at once) and PATCH',
       'apps/factory/src/vulnerabilities/deadlines.ts realSources.alerts: realApi, open, dismissed and fixed alerts',
       "apps/factory/src/vulnerabilities/state.ts realStateApi: the scan's runs and their artifacts, and an artifact's `zip` (GitHub redirects that one to its storage)",
       'scripts/review-gate.ts api (apiUrl): the pull request, its files and reviews, compare, checks, runs and artifacts, labels, and the check it posts',

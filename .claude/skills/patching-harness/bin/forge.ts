@@ -362,7 +362,7 @@ function forgeDeploy(head: string, as: 'unsigned' | 'other-identity', branch: st
   return {
     test: 'N5',
     branch,
-    // The deploy watch's title (deploys.ts's deployTitle) for the factory's pin alone, at main's head.
+    // The deploy watch's title (deploy-words.ts's deployTitle) for the factory's pin alone, at main's head.
     title: `chore(deploy): run the factory ${head.slice(0, 7)} on the local cluster`,
     label: 'deploy: local',
     files: [{ path: file, before: text, after: lines.join('\n') }],

@@ -13,9 +13,9 @@
 import { createHash } from 'node:crypto';
 import { APP_LOGIN } from '../../src/github/actions.ts';
 import { DEPENDABOT } from '../../src/github/dependabot.ts';
-import type { LabelEvents } from '../../src/github/deploy-queue.ts';
 import { APP_USER, MARTIN } from '../../src/github/issues.ts';
 import { QUEUE_BOTS } from '../../src/github/merging.ts';
+import type { LabelEvents } from '../../src/github/pin-queue.ts';
 import { branchOf } from '../../src/github/pins.ts';
 import type { Moves, ReadMove } from '../../src/github/scanning.ts';
 import type { MovesFile } from '../../src/vulnerabilities/moves.ts';

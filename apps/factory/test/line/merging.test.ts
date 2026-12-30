@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { ENQUEUES } from '../../../../policy/line.ts';
 import { RULES, type Rule } from '../../../../policy/review-verdict.ts';
 import { STUCK } from '../../../../policy/stuck.ts';
-import { QUEUE_TRIES } from '../../src/github/deploy-queue.ts';
+import { QUEUE_TRIES } from '../../src/github/queue-comments.ts';
 import { atMerge, decide, type Facts, fold, type LineEvent } from '../../src/line/machine.ts';
 import type { MergeFacts } from '../../src/line/merging.ts';
 

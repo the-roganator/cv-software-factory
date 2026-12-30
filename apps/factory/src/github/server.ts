@@ -17,8 +17,8 @@ import type { SignedRefusal } from '../signed-refusals.ts';
 import type { Actions } from './actions.ts';
 import { BranchRefused, guardWritable, pinBranch, plainBranch } from './branches.ts';
 import { GitHubError } from './client.ts';
-import { QUEUED_DEPLOYS, QUEUES_DEPLOYS_IN } from './deploy-queue.ts';
-import { DeployRefused, deployLabel, MAX_CARRIES, scratchBranch } from './deploys.ts';
+import { DeployRefused, deployLabel, QUEUED_DEPLOYS, QUEUES_DEPLOYS_IN, scratchBranch } from './deploy-targets.ts';
+import { MAX_CARRIES } from './deploy-words.ts';
 import { IssueRefused } from './issues.ts';
 import { REVIEW_CHECK } from './merging.ts';
 import { PatchRefused } from './patches.ts';
@@ -178,7 +178,7 @@ const ARGS = {
 
 /**
  * The actions only the worker's own watches take, never served: the pin watch's commit (`pins.ts`), and the queues'
- * writing of a watch's commit again (`deploy-queue.ts`). No worker that asks can write a pin branch, even within the
+ * writing of a watch's commit again (`queue-one.ts`). No worker that asks can write a pin branch, even within the
  * pin guard.
  */
 export type WatchOnly = 'commitPins' | 'commitAgain';
@@ -236,7 +236,7 @@ const isPinLabel = (label: string): boolean => labelAsRead(label) === PIN_LABEL;
 
 /**
  * Throws `BranchRefused` for what only the pin watch does with a pull request: open one from a pin branch, or give one
- * the `pin` label. The merge queue's pin watch (`deploy-queue.ts`) takes a pull request the App opened from a pin
+ * the `pin` label. The merge queue's pin watch (`pin-queue.ts`) takes a pull request the App opened from a pin
  * branch and labelled `pin` as the pin watch's own, so no worker that asks may make one, even from a branch the watch
  * wrote.
  */

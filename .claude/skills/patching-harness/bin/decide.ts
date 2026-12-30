@@ -970,9 +970,9 @@ export function changesVerdict(o: {
 
 // ── What the worker says a pull request waits for ───────────────────────────────────────────────────────────────────
 
-/** The worker's wait while the line is stopped (deploy-queue.ts's `QueueWait` and `levelWait`). */
+/** The worker's wait while the line is stopped (queue-waits.ts's `QueueWait` and `levelWait`). */
 export const STOPPED_WAIT = { waits: 'stopped', why: /the line is stopped/ };
-/** The worker's wait for the autonomy level, at Supervised (deploy-queue.ts's `levelWait`). */
+/** The worker's wait for the autonomy level, at Supervised (queue-waits.ts's `levelWait`). */
 export const SUPERVISED_WAIT = { waits: 'level', why: /at Supervised / };
 /** A wait's words for a rule the level would queue at Guarded: a move, as `levelWait` names the rule. */
 export const OF_A_MOVE = /\ba move waits\b/;
@@ -1024,7 +1024,7 @@ export function waitsFault(
 /** `waitsFault`'s word when every pull request waits for the stop and none is a move, which Guarded would queue. */
 const NO_MOVE_STOPPED = 'none of them is a move Guarded would queue, so the stop is not what holds them';
 
-/** The worker's wait for the gate's verdict: a head the gate held, or has not judged (deploy-queue.ts's `QueueWait`). */
+/** The worker's wait for the gate's verdict: a head the gate held, or has not judged (queue-waits.ts's `QueueWait`). */
 export const VERDICT_WAIT = 'verdict';
 /** How long a reading of batch D waits for the worker's word on the head that replaces one whose target moved. */
 export const MOVED_WAIT_MS = 10 * 60_000;
@@ -1729,7 +1729,7 @@ export function rowFault(row: DayRow | undefined, pull: Pick<DayAsk, 'state' | '
 }
 /**
  * Why an open row does not wait for the level. The level's hold of a rule it never queues is said first and stands
- * whatever the checks do (deploy-queue.ts's `levelHeld`), as when the pin watch writes a held major's head again and
+ * whatever the checks do (queue-one.ts's `levelHeld`), as when the pin watch writes a held major's head again and
  * its checks run anew.
  */
 export const holdFault = (row: DayRow, hold: 'level') =>
@@ -1859,7 +1859,7 @@ export function dayLines(day: KeptDay): { lines: string[]; faults: number } {
 
 /**
  * The title of the App's deploy pull request that pins the app copy to its build of `built`, as the deploy watch writes
- * one (`deployTitle`, apps/factory/src/github/deploys.ts): its squash on `main` is then the watch's own deploy to the
+ * one (`deployTitle`, apps/factory/src/github/deploy-words.ts): its squash on `main` is then the watch's own deploy to the
  * worker, which queues the app's next deploy only when every commit it carries is one or a merged move of the App's.
  */
 export const deployPinTitle = (built: string): string => `chore(deploy): run ${built.slice(0, 7)} on the local cluster`;

@@ -10,29 +10,17 @@ import { describe, expect, it } from 'vitest';
 import { ENQUEUES, enqueues } from '../../../../policy/line.ts';
 import { DryRunActions, withChecksRun } from '../../src/github/actions.ts';
 import { GitHubError } from '../../src/github/client.ts';
-import {
-  checksWait,
-  type DeployQueueDependencies,
-  deployPullWait,
-  deployQueueWatch,
-  type LabelEvents,
-  labelWait,
-  MAX_TRIES,
-  pinPullWait,
-  pinQueueWatch,
-  QUEUE_TRIES,
-  QUEUED_DEPLOYS,
-  type QueuePull,
-  RUN_TRIES,
-  removedComment,
-  verdictWait,
-} from '../../src/github/deploy-queue.ts';
-import { DEPLOYS, type DeployTarget } from '../../src/github/deploys.ts';
+import { deployPullWait, deployQueueWatch } from '../../src/github/deploy-queue.ts';
+import { DEPLOYS, type DeployTarget, QUEUED_DEPLOYS } from '../../src/github/deploy-targets.ts';
 import { APP_USER, IssueGuard } from '../../src/github/issues.ts';
 import { type LevelReader, mergingWait, noLevel, storeLevel } from '../../src/github/level.ts';
 import { type MergeQueue, queueOwn, type ReviewVerdict } from '../../src/github/merging.ts';
 import { PatchRefused } from '../../src/github/patches.ts';
+import { type LabelEvents, labelWait, pinPullWait, pinQueueWatch } from '../../src/github/pin-queue.ts';
 import type { PinScope } from '../../src/github/pins.ts';
+import { QUEUE_TRIES, RUN_TRIES, removedComment } from '../../src/github/queue-comments.ts';
+import { type DeployQueueDependencies, MAX_TRIES } from '../../src/github/queue-one.ts';
+import { checksWait, type QueuePull, verdictWait } from '../../src/github/queue-waits.ts';
 import type { CheckRun } from '../../src/github/reads.ts';
 import { RefusalRecorder } from '../../src/github/refusals.ts';
 import { calls, client, quiet, type Route, type Sent } from './fake.ts';

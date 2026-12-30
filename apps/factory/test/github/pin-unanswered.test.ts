@@ -4,10 +4,11 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { checksRunOf } from '../../src/github/actions.ts';
-import { RUN_TRIES, UNANSWERED_MS } from '../../src/github/deploy-queue.ts';
 import { SCAN_SETTLES } from '../../src/github/pin-branch.ts';
 import { readPinScope } from '../../src/github/pins.ts';
 import { PullStates } from '../../src/github/pull-states.ts';
+import { RUN_TRIES } from '../../src/github/queue-comments.ts';
+import { UNANSWERED_MS } from '../../src/github/queue-waits.ts';
 import { type Options, REQUIRED, worker } from './pin-worker-harness.ts';
 import { day, FACTORY, FakeRepo, FILES, factoryMoves, pinBranchOf } from './pins-harness.ts';
 

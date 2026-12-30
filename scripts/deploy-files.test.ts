@@ -39,8 +39,8 @@ describe('the files a deploy changes', () => {
       '.github/workflows/app-gates.yml',
       // The image check, which confirms each pin was built and signed on main.
       '.github/workflows/check.yml',
-      // The GitHub worker, which writes the deploys.
-      'apps/factory/src/github/deploys.ts',
+      // The GitHub worker's list of what it deploys.
+      'apps/factory/src/github/deploy-targets.ts',
       // In a comment, saying where the journeys' image is pinned.
       'apps/factory/src/release/analysis.ts',
       // The images admission must admit, by name: each pin's `newName`, never its digest.

@@ -54,7 +54,9 @@ export const ROWS: readonly Row[] = [
   {
     what: "the pin watch and the worker's queue",
     files: [
-      `${FACTORY}/github/{pins,pin-guard,pin-branch,pin-words,own-commit,deploy-queue,deploys,merging,made}.ts`,
+      `${FACTORY}/github/{pins,pin-guard,pin-branch,pin-words,own-commit,merging,made}.ts`,
+      `${FACTORY}/github/{deploys,deploy-targets,deploy-words,deploy-proposals}.ts`,
+      `${FACTORY}/github/{deploy-queue,pin-queue,workflow-pin-queue,queue-one,queue-waits,queue-comments}.ts`,
       `${FACTORY}/github/{duplicates,dependabot,issues}.ts`,
     ],
     tests: [...A, ...B, 'C', '26', '27', '32', 'W1a', 'W1b', ...APP],

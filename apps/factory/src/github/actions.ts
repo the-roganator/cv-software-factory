@@ -14,16 +14,8 @@ import { z } from 'zod';
 import { type Contradicted, render, strip } from '../gates/contradicts.ts';
 import { guardBranch, guardWritable, pinBranch } from './branches.ts';
 import { type GitHub, GitHubError } from './client.ts';
-import {
-  carriesIn,
-  carriesSection,
-  type Deploy,
-  DeployRefused,
-  deployTarget,
-  deployTitle,
-  scratchBranch,
-  withCarries,
-} from './deploys.ts';
+import { DeployRefused, deployTarget, scratchBranch } from './deploy-targets.ts';
+import { carriesIn, carriesSection, type Deploy, deployTitle, withCarries } from './deploy-words.ts';
 import { MARK_PAGES, workItemMarkOf } from './issue-mark.ts';
 import { APP_USER, type IssueAction, IssueGuard, type Opener, openedBy, type QueueAsker } from './issues.ts';
 import { type Enqueued, guardQueue, type QueueCandidate } from './merging.ts';
@@ -277,7 +269,7 @@ export interface Actions {
    */
   updatePullRequest(repo: string, number: number, change: PullRequestChange): Promise<void>;
   /**
-   * Says what a deploy pull request carries, in its body's Carries section (`deploys.ts`), when the pull request is
+   * Says what a deploy pull request carries, in its body's Carries section (`deploy-words.ts`), when the pull request is
    * open and still for `commit`; any other pull request is refused. Gives back whether the body changed: saying the
    * same again changes nothing.
    */

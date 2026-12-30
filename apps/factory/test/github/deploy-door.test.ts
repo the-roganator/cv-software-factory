@@ -18,13 +18,11 @@ import { exactPin } from '../../../../scripts/review-routing.ts';
 import { APP_LOGIN, LiveActions } from '../../src/github/actions.ts';
 import { WatchedHeads } from '../../src/github/branches.ts';
 import { GitHubError } from '../../src/github/client.ts';
-import {
-  type DeployQueueDependencies,
-  deployQueueWatch,
-  pinHeadsOf,
-  QUEUED_DEPLOYS,
-} from '../../src/github/deploy-queue.ts';
+import { deployQueueWatch } from '../../src/github/deploy-queue.ts';
+import { QUEUED_DEPLOYS } from '../../src/github/deploy-targets.ts';
 import { APP_USER, IssueGuard, openedBy } from '../../src/github/issues.ts';
+import { pinHeadsOf } from '../../src/github/pin-queue.ts';
+import type { DeployQueueDependencies } from '../../src/github/queue-one.ts';
 import type { PullRequestState, Reads } from '../../src/github/reads.ts';
 import { RefusalRecorder } from '../../src/github/refusals.ts';
 import { createWorkerServer } from '../../src/github/server.ts';

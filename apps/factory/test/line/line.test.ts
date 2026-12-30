@@ -9,7 +9,7 @@ import { listenLocal } from '@software-factory/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { DryRunActions } from '../../src/github/actions.ts';
 import { GitHubError } from '../../src/github/client.ts';
-import type { DeployBuild } from '../../src/github/deploys.ts';
+import type { DeployBuild } from '../../src/github/deploy-proposals.ts';
 import { DryRunReads } from '../../src/github/dry-run-reads.ts';
 import { APP_USER, IssueGuard } from '../../src/github/issues.ts';
 import type { Reads } from '../../src/github/reads.ts';

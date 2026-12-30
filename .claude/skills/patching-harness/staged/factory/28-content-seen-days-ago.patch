@@ -69,7 +69,7 @@ index cbfc9071..f1d3bd70 100644
 +          writeFileSync(movesFile, `${JSON.stringify(moves, null, 2)}\n`);
 +          console.log(`Put ${put} sightings ${days} days back in the state, and ${until} waits in its day and moves.json, for the patching tests.`);
 +          JS
-       # The moves, as the log printed them: their public view, which nothing acts on (docs/COMPONENTS/PATCHING.md).
+       # The moves, as the log printed them: their public view. The GitHub worker reads the sealed state, never this.
        - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
          timeout-minutes: 5
 diff --git a/scripts/workflows.test.ts b/scripts/workflows.test.ts

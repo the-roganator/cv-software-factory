@@ -104,7 +104,6 @@ import { FlagPass } from './flags.ts';
 import { asEvent, type Draft, gateEvents, gateRecord } from './gates.ts';
 import { closeIssue, rejectedPullComment } from './issues.ts';
 import {
-  acceptedFindings,
   atMerge,
   atTake,
   closesOnAnswer,
@@ -112,15 +111,12 @@ import {
   decide,
   dryRunLeft,
   type Facts,
-  fold,
   LIMITS,
   type LineAgent,
-  type LineEvent,
   lookDue,
   type Next,
   recordFirst,
   STAGE_OF,
-  type WorkItemState,
 } from './machine.ts';
 import type { MergeFacts } from './merging.ts';
 import {
@@ -140,6 +136,7 @@ import { type Pending, Queue, type QueueItem, type Takes, takesOf } from './queu
 import { type Carried, carried, Releases, type ReleaseWatchOptions } from './release.ts';
 import { acceptedThreads, resolveThreads } from './review.ts';
 import { recordSessions } from './sessions.ts';
+import { acceptedFindings, fold, type LineEvent, type WorkItemState } from './state.ts';
 import { type FirstSignal, type FlagChecksPort, type Look, look, type Target, type VerifyClients } from './verify.ts';
 import {
   closingComment,

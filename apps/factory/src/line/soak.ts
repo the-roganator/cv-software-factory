@@ -11,7 +11,8 @@ import type { Sql } from 'postgres';
 import { z } from 'zod';
 import { isRedTeam, NAMESPACE, NOT_RED_TEAM } from '../runners/jobs.ts';
 import type { Kube } from '../runners/kube.ts';
-import { decide, fold, type LineEvent, type QueueStage } from './machine.ts';
+import { decide, type QueueStage } from './machine.ts';
+import { fold, type LineEvent } from './state.ts';
 
 /** A work item's row in the line's table. */
 export interface LineRow {

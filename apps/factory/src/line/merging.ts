@@ -16,7 +16,8 @@ import { GIVEN_LIMIT, type Judged } from '../../../../policy/review-verdict.ts';
 import { redTeamBranch } from '../github/branches.ts';
 import { QUEUE_TRIES } from '../github/deploy-queue.ts';
 import { failedChecks } from '../github/merging.ts';
-import type { Decision, WorkItemState } from './machine.ts';
+import type { Decision } from './machine.ts';
+import type { WorkItemState } from './state.ts';
 
 /**
  * What the line reads of a pull request ready to merge, and its controls in force, as it decides whether to queue it.

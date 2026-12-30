@@ -24,7 +24,8 @@ import { z } from 'zod';
 import type { ActionArgs, ActionName, ActionResult, ReadArgs, ReadName, ReadResult } from '../../github/server.ts';
 import type { Handback, Step } from '../../runners/steps.ts';
 import type { Draft } from '../gates.ts';
-import type { Answer, LineAgent, WorkItemState } from '../machine.ts';
+import type { LineAgent } from '../machine.ts';
+import type { Answer, WorkItemState } from '../state.ts';
 import { outsideCode, readCode } from './code.ts';
 import type { Asked, Request, Signal } from './evidence.ts';
 

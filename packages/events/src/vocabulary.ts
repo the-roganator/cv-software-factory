@@ -245,8 +245,8 @@ export const PROVIDER_CAPS = ['credit', 'workspace-limit', 'unreachable'] as con
 export type ProviderCap = (typeof PROVIDER_CAPS)[number];
 
 /**
- * Why a work item is held for Martin, so the line knows what his answer means (the line's `machine.ts` has a rule for
- * each). `unknown` is a hold that recorded no cause.
+ * Why a work item is held for Martin, so the line knows what his answer means (`ANSWERS` has a rule for each).
+ * `unknown` is a hold that recorded no cause.
  */
 export const HOLD_CAUSES = [
   /** Triage parked a suggestion, a visitor's or the planner's: only Martin asks for improvements. */

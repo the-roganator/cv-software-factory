@@ -11,7 +11,7 @@ import {
 } from '../../src/line/agents/coder.ts';
 import { FIXTURES } from '../../src/line/bench/fixtures.ts';
 import { gateEvents, gateRecord } from '../../src/line/gates.ts';
-import { fold, type LineEvent, type WorkItemState } from '../../src/line/machine.ts';
+import { fold, type LineEvent, type WorkItemState } from '../../src/line/state.ts';
 import { client, REPO, SHA } from '../github/fake.ts';
 
 const input: CoderInput =

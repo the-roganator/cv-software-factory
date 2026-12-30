@@ -10,7 +10,7 @@
 import { cutTo, MAX_FINDINGS, PATH_CHARS, type PayloadOf } from '@software-factory/events';
 import { z } from 'zod';
 import { plainPath } from '../../github/paths.ts';
-import { type Answer, LIMITS, suggestionsGoBack, type WorkItemState } from '../machine.ts';
+import { LIMITS, suggestionsGoBack } from '../machine.ts';
 import {
   answerThreads,
   cites,
@@ -21,6 +21,7 @@ import {
   suggestionsLeft,
   threadAnswers,
 } from '../review.ts';
+import type { Answer, WorkItemState } from '../state.ts';
 import {
   askedOf,
   defineAgent,

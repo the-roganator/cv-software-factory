@@ -28,8 +28,9 @@ import { plainPath, protectedWords } from '../../github/paths.ts';
 import { GitHubWorkerError } from '../../github/worker-client.ts';
 import { type Fenced, fence } from '../../runners/scope.ts';
 import type { Draft } from '../gates.ts';
-import { type GateFailure, needsHold, type Rebuild, unchangedHold, type WorkItemState } from '../machine.ts';
+import { needsHold, unchangedHold } from '../machine.ts';
 import { answerThreads, cites, type Finding, lineage, threadAnswers } from '../review.ts';
+import type { GateFailure, Rebuild, WorkItemState } from '../state.ts';
 import {
   answerOf,
   askedOf,

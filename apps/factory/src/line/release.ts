@@ -59,8 +59,8 @@ import {
 import type { Kube } from '../runners/kube.ts';
 import { ATTRIBUTES as A, inSpan } from '../spans.ts';
 import { asEvent, type Draft } from './gates.ts';
-import { fold, type LineEvent } from './machine.ts';
 import { type Counted, countReleaseEnd, type Ending, endingsIn } from './metrics.ts';
+import { fold, type LineEvent } from './state.ts';
 import type { GitHubPort } from './worker.ts';
 
 /** Where the line reads the app's releases. */

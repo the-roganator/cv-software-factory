@@ -5,8 +5,9 @@ import { ENQUEUES } from '../../../../policy/line.ts';
 import { RULES, type Rule } from '../../../../policy/review-verdict.ts';
 import { STUCK } from '../../../../policy/stuck.ts';
 import { QUEUE_TRIES } from '../../src/github/deploy-queue.ts';
-import { atMerge, decide, type Facts, fold, type LineEvent } from '../../src/line/machine.ts';
+import { atMerge, decide, type Facts } from '../../src/line/machine.ts';
 import type { MergeFacts } from '../../src/line/merging.ts';
+import { fold, type LineEvent } from '../../src/line/state.ts';
 
 const HEAD = 'a'.repeat(40);
 const PUSHED = 'b'.repeat(40);

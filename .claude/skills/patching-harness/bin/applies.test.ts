@@ -67,7 +67,7 @@ function fixture() {
       'bash',
       [
         '-c',
-        `set -euo pipefail\ndie() { printf 'copies.sh: %s\\n' "$*" >&2; exit 1; }\nSKILL="${root}/skill" STATE="${root}/state"\nsource "${join(import.meta.dirname, 'applies.sh')}"\n${script}`,
+        `set -euo pipefail\ndie() { printf 'copies.sh: %s\\n' "$*" >&2; exit 1; }\nSKILL="${root}/skill" HERE="${import.meta.dirname}" STATE="${root}/state"\nsource "${join(import.meta.dirname, 'applies.sh')}"\n${script}`,
       ],
       { encoding: 'utf8', env },
     );
@@ -195,6 +195,40 @@ describe('a baseline’s reverts and set-up patches, on a clone', { timeout: 30_
     expect(staged.status).toBe(1);
     expect(staged.err).toContain('copies.sh: staged/side/02-wrong.patch does not apply');
     expect(staged.out).not.toContain('90-local');
+  });
+
+  describe('a revert of a pin main has since written a comment beside', () => {
+    /** A Dockerfile whose image moved from 1 to 2, then as `after` has it, and the revert of that move. */
+    function commented(after: string) {
+      const made = fixture();
+      const docker = (text: string) => {
+        writeFileSync(join(made.side, 'Dockerfile'), text);
+        made.git('add', '-A');
+        made.git('commit', '-q', '-m', 'the image');
+        return made.git('rev-parse', 'HEAD');
+      };
+      docker('FROM image:1\nRUN one\n');
+      const move = docker('FROM image:2\nRUN one\n');
+      docker(after);
+      const ran = made.run(`EVERY=1; revert_all "${made.side}" ${move}; echo "FAILED \${#FAILED[@]}"`);
+      return { ...made, ran, text: readFileSync(join(made.side, 'Dockerfile'), 'utf8') };
+    }
+
+    it('keeps the comment, puts the pin back and says so', () => {
+      const { ran, text, git } = commented('# Why this image.\nFROM image:2\nRUN one\n');
+      expect(ran.out).toContain('FAILED 0');
+      expect(ran.out).toMatch(/settled beside main's comments: the revert of \w+ in Dockerfile\n/);
+      expect(text).toBe('# Why this image.\nFROM image:1\nRUN one\n');
+      expect(git('status', '--short')).toBe('');
+    });
+
+    it('fails where main changed the code too, and leaves the tree as it was', () => {
+      const after = '# Why this image.\nFROM image:3\nRUN one\n';
+      const { ran, text, git } = commented(after);
+      expect(ran.out).toContain('FAILED 1');
+      expect(text).toBe(after);
+      expect(git('status', '--short')).toBe('');
+    });
   });
 
   it('builds with no test’s own folder, and says which are local', () => {

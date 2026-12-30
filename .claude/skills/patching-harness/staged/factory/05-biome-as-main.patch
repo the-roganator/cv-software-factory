@@ -71,11 +71,11 @@ index cfc177f1..666071cc 100644
  const percent = (rate: number | null) => (rate === null ? 'none' : `${(rate * 100).toFixed(2)}%`);
  const ms = (seconds: number) => `${Math.round(seconds * 1000)} ms`;
 diff --git a/apps/factory/src/line/metrics.ts b/apps/factory/src/line/metrics.ts
-index 89673017..6c71cd2d 100644
+index d37bee01..e3b434d2 100644
 --- a/apps/factory/src/line/metrics.ts
 +++ b/apps/factory/src/line/metrics.ts
-@@ -69,15 +69,7 @@ export const OPEN_STAGES = Object.keys(EVERY_STAGE) as OpenStage[];
-  * A result whose effects failed and wait to be tried again has not ended yet: it is counted when they end.
+@@ -51,15 +51,7 @@ export const OPEN_STAGES = Object.keys(EVERY_STAGE) as OpenStage[];
+  * - `errored`: something outside the agent failed (GitHub, the runners, the store), and the next pass tries again.
   */
  export type StepEnding =
 -  | 'done'

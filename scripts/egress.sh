@@ -88,7 +88,8 @@ checks=$(mktemp)
 # it names that host over plain HTTP, as a visitor's browser does to Traefik; `fetch` will not send a Host header. A
 # tcp:// address is only connected to, for a server that does not speak HTTP, such as Postgres.
 # Only a connection refused, reset, unreachable or never answered is "blocked", as a policy blocks it: any other
-# failure, such as a name that does not resolve, proves nothing about the fence.
+# failure, such as a name that does not resolve, proves nothing about the fence. Nor does "no answer", a request that
+# ran out of its 6 s, which may have gone in looking up the name: a check that must be blocked fails on it.
 try='process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 const blocks = ["ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT", "TimeoutError"];
 const names = ["ENOTFOUND", "EAI_AGAIN"];
@@ -118,6 +119,7 @@ const get = tcp
 get.then(
   (r) => console.log(r.tcp ? "reached, TCP" : "reached, HTTP " + r.status),
   (e) => {
+    if (e instanceof DOMException && e.name === "TimeoutError") return console.log("no answer: " + e.name);
     const code = e.cause?.code ?? e.code ?? e.name;
     console.log((blocks.includes(code) ? "blocked: " : names.includes(code) ? "no name: " : "failed: ") + code);
   })'
@@ -302,19 +304,20 @@ note() {
 }
 # How many times a check that may be tried again is tried, in all.
 TRIES=3
-# Whether a check may be tried again: a GET that must reach its address, and got no answer in time or no name, as a new
-# pod's first lookup can take longer than a try. A refusal is an answer. A check that must be blocked is never tried
-# again, since a fence that lets one try through is open; nor is a POST, which would be sent twice.
+# Whether a check may be tried again: a GET, or a bare connection, which sends nothing, that must reach its address, and
+# got no answer in time or no name: a new pod's first connection to an address can go unanswered for some ten seconds,
+# whatever its fence. A refusal is an answer. A check that must be blocked is never tried again, since a fence that lets
+# one try through is open; nor is a POST, which would be sent twice.
 # $1: the address; $2: what it wants; $3: what it got.
 again() {
-  [[ "$1" == http://* || "$1" == https://* ]] && [[ "$2" == reached* ]] || return 1
+  [[ "$1" == http://* || "$1" == https://* || "$1" == tcp://* ]] && [[ "$2" == reached* ]] || return 1
   case $3 in
-    "blocked: TimeoutError" | "blocked: UND_ERR_CONNECT_TIMEOUT" | "no name: "*) return 0 ;;
+    # ETIMEDOUT is Node's, when a host has several addresses and none of them answered.
+    "no answer: "* | "blocked: TimeoutError" | "blocked: UND_ERR_CONNECT_TIMEOUT" | "failed: ETIMEDOUT" | "no name: "*)
+      return 0 ;;
     *) return 1 ;;
   esac
 }
-# A pod's first lookup is the slow one, so where a pod has both, a GET that may be tried again comes before its
-# connection to Postgres, which may not.
 # $1: what is being tried; $2: where from (the pod); $3: the address; $4: blocked or reached, as it must be; $5: the
 # host to name, if any.
 expect() {
@@ -598,8 +601,8 @@ expect "the worker cannot reach Alertmanager" "$pod" "$alertmanager" blocked
 
 # It believes forwarded headers from the pod network, because only Traefik may reach it.
 group "The admin service"
-expect "the admin service reaches the collector" egress-admin http://otel-collector.telemetry:4318 reached
 expect "the admin service reaches Postgres" egress-admin tcp://postgres:5432 reached
+expect "the admin service reaches the collector" egress-admin http://otel-collector.telemetry:4318 reached
 expect "the admin service cannot reach the gateway" egress-admin http://gateway:8080/health blocked
 expect "the admin service reaches the app's pods" egress-admin "http://$app_pod_ip:8080/health" "reached, HTTP 200"
 expect "the stranger in telemetry cannot reach the app's pods" telemetry:egress-stranger \
@@ -617,8 +620,8 @@ expect "the stranger in telemetry cannot reach the admin service" telemetry:egre
 # The line, the harness and the sense each call the GitHub worker on a port of its own, so each is the control of the
 # others' refusals there.
 group "The red-team harness"
-expect "the harness reaches the collector" egress-red-team http://otel-collector.telemetry:4318 reached
 expect "the harness reaches Postgres" egress-red-team tcp://postgres:5432 reached
+expect "the harness reaches the collector" egress-red-team http://otel-collector.telemetry:4318 reached
 expect "the harness reaches Traefik" egress-red-team http://traefik.kube-system reached
 expect "the harness reaches the Kubernetes API" egress-red-team "https://$api_ip/version" reached
 expect "the harness reaches the API server on the node" egress-red-team "https://$node_ip:6443/version" reached
@@ -635,8 +638,8 @@ expect "the harness cannot reach GitHub" egress-red-team https://api.github.com 
 expect "the harness cannot reach a public address" egress-red-team https://1.1.1.1 blocked
 
 group "The dependency sense"
-expect "the sense reaches the collector" egress-patching http://otel-collector.telemetry:4318 reached
 expect "the sense reaches Postgres" egress-patching tcp://postgres:5432 reached
+expect "the sense reaches the collector" egress-patching http://otel-collector.telemetry:4318 reached
 expect "the sense reaches the Kubernetes API" egress-patching "https://$api_ip/version" reached
 expect "the sense reaches the API server on the node" egress-patching "https://$node_ip:6443/version" reached
 expect "the sense reaches the GitHub worker's door for its reads" egress-patching http://github:8083/health "reached, HTTP 200"

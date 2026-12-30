@@ -1,10 +1,12 @@
 import { execFile } from 'node:child_process';
 import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { listenLocal } from '@software-factory/testing';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 /**
  * Which of `make egress`' checks are tried again, against a kubectl whose pods get the answers given here. What the
@@ -12,14 +14,22 @@ import { beforeAll, describe, expect, it } from 'vitest';
  */
 const SCRIPT = fileURLToPath(new URL('./egress.sh', import.meta.url));
 
+/** The pod runs the script it was given, against a server that takes the connection and never answers. */
+const STALLS = 'stalls';
+const NO_ANSWER = 'no answer: TimeoutError';
+const silent = createServer(() => {});
+
 /** What each address gets from a pod, try after try, the last again after that. Any other is refused. */
 const ANSWERS: Record<string, string[]> = {
-  'egress-github https://ghcr.io/v2/': ['blocked: TimeoutError', 'reached, HTTP 401'],
+  'egress-github https://ghcr.io/v2/': [STALLS, 'reached, HTTP 401'],
   'egress-github https://api.github.com': ['no name: EAI_AGAIN', 'blocked: ECONNREFUSED'],
   'egress-gateway https://api.typesafe.ai': ['blocked: UND_ERR_CONNECT_TIMEOUT'],
-  'egress-line http://website.website': ['blocked: TimeoutError', 'reached, HTTP 200'],
+  'egress-prepare https://registry.npmjs.org': ['failed: ETIMEDOUT', 'reached, HTTP 200'],
+  'egress-migrate tcp://postgres:5432': ['blocked: TimeoutError', 'reached, TCP'],
+  'egress-postgres-exporter tcp://postgres:5432': ['blocked: ECONNREFUSED', 'reached, TCP'],
+  'egress-line http://website.website': [STALLS, 'reached, HTTP 200'],
   'egress-line http://gateway:8080/health': ['no name: EAI_AGAIN', 'blocked: ECONNREFUSED'],
-  'egress-tempo POST http://prometheus-server.telemetry/api/v1/write': ['blocked: TimeoutError', 'reached, HTTP 400'],
+  'egress-tempo POST http://prometheus-server.telemetry/api/v1/write': [STALLS, 'reached, HTTP 400'],
   'egress-traffic http://traefik.kube-system/health': ['reached, HTTP 503', 'reached, HTTP 200'],
 };
 
@@ -55,6 +65,7 @@ let migrate: { metadata: { labels: Record<string, string> }; spec: { containers:
 
 beforeAll(async () => {
   const dir = await mkdtemp(join(tmpdir(), 'egress-'));
+  const { url } = await listenLocal(silent);
   const answers = Object.entries(ANSWERS).map(
     ([asked, gets]) => `  ${JSON.stringify(asked)}) set -- ${gets.map((g) => JSON.stringify(g)).join(' ')} ;;`,
   );
@@ -72,8 +83,9 @@ ${answers.join('\n')}
   *) set -- 'blocked: ECONNREFUSED' ;;
   esac
   if [ "$tries" -gt "$#" ]; then tries=$#; fi
-  echo "\${!tries}"
-  exit
+  if [ "\${!tries}" != ${STALLS} ]; then echo "\${!tries}"; exit; fi
+  script=\${args[$((i + 5))]}
+  exec '${process.execPath}' -e "\${script//6000/300}" '${url}'
 done
 case "$*" in
   *"apply -f -"*)
@@ -109,6 +121,10 @@ esac`,
   calls = (await readFile(join(dir, 'calls'), 'utf-8')).trim().split('\n');
 }, 120_000);
 
+afterAll(() => {
+  silent.close();
+});
+
 const tries = (asked: keyof typeof ANSWERS) => calls.filter((c) => c === asked).length;
 const checked = (check: string) => record.checks.find((c) => c.check === check);
 const line = (check: string) => out.split('\n').find((l) => l.includes(` ${check} `));
@@ -119,11 +135,30 @@ describe('a check of `make egress`', () => {
     expect(checked('the GitHub worker reaches GHCR')).toMatchObject({
       got: 'reached, HTTP 401',
       result: 'ok',
-      earlier: ['blocked: TimeoutError'],
+      earlier: [NO_ANSWER],
     });
     expect(line('the GitHub worker reaches GHCR')).toMatch(
-      /^ {2}ok .* reached, HTTP 401 \(try 2; before it, blocked: TimeoutError\)$/,
+      /^ {2}ok .* reached, HTTP 401 \(try 2; before it, no answer: TimeoutError\)$/,
     );
+  });
+
+  it('that must connect to Postgres is tried again after a timeout, and not after a refusal', () => {
+    expect(tries('egress-migrate tcp://postgres:5432')).toBe(2);
+    expect(checked('the migrations reach Postgres')).toMatchObject({
+      got: 'reached, TCP',
+      result: 'ok',
+      earlier: ['blocked: TimeoutError'],
+    });
+    expect(tries('egress-postgres-exporter tcp://postgres:5432')).toBe(1);
+    expect(checked('the exporter reaches Postgres')).toMatchObject({ result: 'fail' });
+  });
+
+  it('is tried again when none of its host’s several addresses answered in time', () => {
+    expect(tries('egress-prepare https://registry.npmjs.org')).toBe(2);
+    expect(checked('the prepare pod reaches the npm registry')).toMatchObject({
+      result: 'ok',
+      earlier: ['failed: ETIMEDOUT'],
+    });
   });
 
   it('is tried again when its name was not found, and stops at a refusal', () => {
@@ -144,9 +179,9 @@ describe('a check of `make egress`', () => {
     expect(line('the gateway reaches TypeSafe')).toMatch(/^ {2}FAIL .*\(try 3; before it, .*\(wanted reached\)$/);
   });
 
-  it('that must be blocked is tried once, whatever it got', () => {
+  it('that must be blocked is tried once, and fails when it got no answer or no name', () => {
     expect(tries('egress-line http://website.website')).toBe(1);
-    expect(checked('the line cannot reach the app')).toMatchObject({ got: 'blocked: TimeoutError', result: 'ok' });
+    expect(checked('the line cannot reach the app')).toMatchObject({ got: NO_ANSWER, result: 'fail' });
     expect(tries('egress-line http://gateway:8080/health')).toBe(1);
     expect(checked('the line cannot reach the gateway')).toMatchObject({ got: 'no name: EAI_AGAIN', result: 'fail' });
   });
@@ -159,6 +194,8 @@ describe('a check of `make egress`', () => {
       'the gateway reaches TypeSafe',
       'the GitHub worker reaches GitHub',
       'the GitHub worker reaches GHCR',
+      'the prepare pod reaches the npm registry',
+      'the migrations reach Postgres',
     ]);
   });
 });

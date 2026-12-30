@@ -5,9 +5,9 @@
  * it with nothing installed): every object holds the keys the scan writes and no other, and what is read is made
  * again key by key, so nothing the readers did not check is passed on.
  */
-import { createHmac } from 'node:crypto';
 import { dayText, readTarget, targetText } from './fixes.ts';
 import type { Kind } from './inventory.ts';
+import { copiesOf, markOf } from './marks.ts';
 import {
   type Counts,
   type Judged,
@@ -93,6 +93,8 @@ export interface ReadMove extends SealedMove {
    * says nothing of the package to anyone without the state's key (`markOf`).
    */
   mark?: string | undefined;
+  /** A mark for each copy of the package a lockfile's move is of, with what it moves to, as secret as `mark`. */
+  copies?: string[] | undefined;
 }
 
 /** A pin that waits as a reader acts on it: its place among those that wait, from 1, and a lockfile's mark. */
@@ -318,15 +320,6 @@ export const SEALED_DAY = held(
     day.totals.fixed === day.moves.reduce((sum, move) => sum + total(move.clears), 0),
 );
 
-/** A lockfile's move's mark (`ReadMove.mark`): its repository, package and files, digested with the state's key. */
-export function markOf(key: Buffer, repo: string, withheld: Withheld): string {
-  const files = [...new Set(withheld.pins.map((pin) => pin.file))].sort();
-  return createHmac('sha256', key)
-    .update(JSON.stringify(['lockfile move', repo, withheld.package, files]))
-    .digest('hex')
-    .slice(0, 12);
-}
-
 const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** What the public view of a lockfile's move or wait withholds, sealed beside it (`Withheld`, `markOf`). */
@@ -372,7 +365,10 @@ export function movesOf(run: ScanRun, state: State, key: Buffer): Day {
     repository,
     run,
     file: { version: MOVES_VERSION, repository, run: state.run, ...rest },
-    moves: moves.map(placed),
+    moves: moves.map(placed).map((move) => ({
+      ...move,
+      ...(move.withheld ? { copies: copiesOf(key, repository, move.withheld) } : {}),
+    })),
     waiting: waiting.map(placed),
   };
 }

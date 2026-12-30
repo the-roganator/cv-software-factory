@@ -3,6 +3,7 @@
  * pins, and Playwright's image with its library in the lockfile, committed whole as the scan made them, one pull request for each group, and the review gate's rule passing it
  * by asking the same step for the same moves on main.
  */
+import { createHash } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -42,6 +43,7 @@ import {
 } from '../../src/github/pins.ts';
 import { RefusalRecorder } from '../../src/github/refusals.ts';
 import type { Moves, ReadMove } from '../../src/github/scanning.ts';
+import { copiesOf } from '../../src/vulnerabilities/marks.ts';
 import { client, quiet, type Sent } from './fake.ts';
 import { day, digest, FakeRepo, FILES, move, NONE, day as today, trivyCritical, writes } from './pins-harness.ts';
 
@@ -62,6 +64,14 @@ const MISE_LOCK = ['[[tools.k3d]]', 'version = "5.8.3"', 'backend = "aqua:k3d-io
 const MISE_MOVED = MISE_LOCK.replace('5.8.3', '5.9.0');
 const files = () => ({ ...FILES, 'pnpm-lock.yaml': LOCK, 'mise.lock': MISE_LOCK, 'mise.toml': '[tools]\nk3d = "5"\n' });
 
+const KEY = Buffer.alloc(32, 7);
+/** What the state withholds of a lockfile's move, its target in the scan's grammar: `versions 5.7.2 and 7.5.2` for two. */
+const withheld = (name: string, from: string, to: string, line: number) => ({
+  package: name,
+  from,
+  to: to.includes(', ') ? `versions ${to.split(', ').join(' and ')}` : `version ${to}`,
+  pins: [{ file: 'pnpm-lock.yaml', line }],
+});
 /** A lockfile's move, as the worker reads it: the public name, and what the state withholds. */
 const npm = (index: number, name: string, from: string, to: string, line: number): ReadMove =>
   move({
@@ -76,13 +86,8 @@ const npm = (index: number, name: string, from: string, to: string, line: number
     lockfile: true,
     lane: 'worker',
     mark: `mark${index}`.padEnd(12, '0'),
-    withheld: {
-      package: name,
-      from,
-      // The scan's grammar for a target: `versions 5.7.2 and 7.5.2` for a package at two.
-      to: to.includes(', ') ? `versions ${to.split(', ').join(' and ')}` : `version ${to}`,
-      pins: [{ file: 'pnpm-lock.yaml', line }],
-    },
+    withheld: withheld(name, from, to, line),
+    copies: copiesOf(KEY, day('', []).repository, withheld(name, from, to, line)),
     clears: { CRITICAL: 0, HIGH: 0, MEDIUM: 4 + index, LOW: 0, UNKNOWN: 0 },
   });
 /** One of k3d's images, which mise.lock's k3d pins: two of the scan's moves at one line. */
@@ -1238,6 +1243,7 @@ describe('a move the pin step made, whose merge was undone on main', () => {
     // A later release of the package undone is another move: the group is made, and both issues close.
     group = lockGroup({ changed: [{ path: 'pnpm-lock.yaml', text: MOVED.replace('a@1.0.1', 'a@1.0.2') }] });
     group.steps = [{ ...(group.steps[0] as MadeGroup['steps'][number]), after: ['1.0.2'] }, ...group.steps.slice(1)];
+    moves = [npm(1, 'example-a', '1.0.0', '1.0.2', 5), ...moves.slice(1)];
     await w.pass();
     expect(openPins(repo).map((p) => p.head)).toEqual([LOCK_BRANCH]);
     expect(repo.issues.filter((i) => i.state === 'open')).toEqual([]);
@@ -1262,6 +1268,91 @@ describe('a move the pin step made, whose merge was undone on main', () => {
     expect(repo.issues.filter((i) => i.state === 'open').map((i) => i.body.includes('a move you closed'))).toEqual([
       true,
     ]);
+  });
+});
+
+describe('Martin’s stops on a package the lockfile has at several versions', () => {
+  /** The scan's move of the package: the copies it is of, their target, and the package's versions before and after. */
+  interface Of {
+    from: string;
+    to: string;
+    before: string[];
+    after: string[];
+    major?: boolean;
+  }
+  const lockOf = (versions: string[]) =>
+    ["lockfileVersion: '9.0'", '', 'packages:', '', ...versions.map((v) => `  semver@${v}: {}`), ''].join('\n');
+  /** Whether the move is made on `main`, once Martin closed the first one, or merged it and put it back. */
+  async function madeAfter(stop: 'closes' | 'reverts' | 'keeps', first: Of, then: Of, old = false) {
+    const repo = new FakeRepo({ ...files(), 'pnpm-lock.yaml': lockOf(first.before) });
+    let of = first;
+    let scanned = repo.main;
+    const today = () => {
+      const major = of.major ?? false;
+      const step = { move: 1, ecosystem: 'npm' as const, name: 'semver', before: of.before, after: of.after };
+      const changed = [{ path: 'pnpm-lock.yaml', text: lockOf(of.after) }];
+      const group = lockGroup({ major, moves: [1], changed, steps: [step] });
+      return made(scanned, [{ ...npm(1, 'semver', of.from, of.to, 5), major }], [group]);
+    };
+    const w = harness(repo, today);
+    await w.pass();
+    const [pull] = openPins(repo);
+    if (!pull) throw new Error('The watch opened no pull request.');
+    // A description from before a copy had a mark of its own.
+    const whole = createHash('sha256')
+      .update(JSON.stringify(['semver', first.before, first.after]))
+      .digest('hex');
+    if (old) pull.body = pull.body.replace(/pin-made [0-9a-f,]+/, `pin-made ${whole}`);
+    if (stop === 'closes') repo.close(pull.number);
+    else {
+      const sha = repo.push({ 'pnpm-lock.yaml': lockOf(first.after) });
+      Object.assign(pull, { state: 'closed', merged_at: '2026-11-11T09:00:00Z', merge_commit_sha: sha });
+    }
+    repo.push({ 'pnpm-lock.yaml': lockOf(then.before) });
+    of = then;
+    scanned = repo.main;
+    await w.pass();
+    return openPins(repo).length === 1;
+  }
+  const OLD = { from: '7.8.5', to: '7.8.6', before: ['5.7.2', '7.8.5'], after: ['5.7.2', '7.8.6'] };
+  const BOTH = { from: '5.7.2, 7.8.5', to: '5.7.3, 7.8.6', before: OLD.before, after: ['5.7.3', '7.8.6'] };
+
+  it.each<[string, Of, Of]>([
+    ['another copy has moved', OLD, { ...OLD, before: ['5.7.3', '7.8.5'], after: ['5.7.3', '7.8.6'] }],
+    ['another copy has gone', OLD, { ...OLD, before: ['7.8.5'], after: ['7.8.6'] }],
+    ['another copy has its target', OLD, { ...OLD, before: ['7.8.5', '7.8.6'], after: ['7.8.6'] }],
+    ['one of the two copies it is of has gone', BOTH, { ...OLD, before: ['7.8.5'], after: ['7.8.6'] }],
+  ])('leaves a move he closed closed where %s', async (_, first, then) => {
+    expect(await madeAfter('closes', first, then)).toBe(false);
+  });
+
+  it('leaves a move he reverted unmade where another copy has moved', async () => {
+    expect(await madeAfter('reverts', OLD, { ...OLD, before: ['5.7.3', '7.8.5'], after: ['5.7.3', '7.8.6'] })).toBe(
+      false,
+    );
+  });
+
+  it.each<[string, Of, Of]>([
+    ['a later target', OLD, { ...OLD, to: '7.8.7', after: ['5.7.2', '7.8.7'] }],
+    ['the copy on another line', OLD, { ...OLD, from: '5.7.2', to: '5.7.3', after: ['5.7.3', '7.8.5'] }],
+    ['one copy more', OLD, BOTH],
+    [
+      'the fix of a copy whose major he closed',
+      { from: '5.7.2', to: '7.8.6', before: ['5.7.2', '7.8.5'], after: ['7.8.5', '7.8.6'], major: true },
+      { ...OLD, major: true },
+    ],
+  ])('makes %s, where he closed the move', async (_, first, then) => {
+    expect(await madeAfter('closes', first, then)).toBe(true);
+  });
+
+  it('makes the fix of a copy a merged move left behind, or that came after it', async () => {
+    const left = { from: '7.8.5', to: '7.8.6', before: ['7.8.5'], after: ['7.8.5', '7.8.6'] };
+    expect(await madeAfter('keeps', left, { ...left, before: ['7.8.5', '7.8.6'], after: ['7.8.6'] })).toBe(true);
+  });
+
+  it('holds what he closed or put back by the mark of a description written before each copy had one', async () => {
+    expect(await madeAfter('closes', BOTH, BOTH, true)).toBe(false);
+    expect(await madeAfter('reverts', BOTH, BOTH, true)).toBe(false);
   });
 });
 

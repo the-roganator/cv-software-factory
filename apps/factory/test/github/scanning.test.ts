@@ -322,6 +322,20 @@ describe('the scan’s moves', () => {
     expect(elsewhere.moves[1]?.mark).not.toBe(lockfile?.mark);
   });
 
+  it('mark each copy a lockfile’s move is of by its version and its target on its own line', async () => {
+    const copies = async (over: Partial<Withheld>) => {
+      const sealed = withDay((day) => Object.assign(day.moves[1]?.withheld ?? {}, over));
+      return (await read({ state: sealed })).moves[1]?.copies ?? [];
+    };
+    const both = await copies({ from: '5.7.2, 7.8.5', to: 'versions 5.7.3 and 7.8.6' });
+    expect(both).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/), expect.stringMatching(/^[0-9a-f]{64}$/)]);
+    expect(both[0]).not.toBe(both[1]);
+    // A copy is marked the same with the other or without it, and otherwise at another target.
+    expect(await copies({ from: '7.8.5', to: 'version 7.8.6' })).toEqual([both[1]]);
+    expect(await copies({ from: '7.8.5', to: 'version 7.8.7' })).not.toEqual([both[1]]);
+    expect((await read()).moves[0]).not.toHaveProperty('copies');
+  });
+
   it('pass over a run whose source repository GitHub does not name', async () => {
     const runs = fixture('runs.json');
     for (const run of runs.workflow_runs) if (run.id === RUN) run.head_repository = null;

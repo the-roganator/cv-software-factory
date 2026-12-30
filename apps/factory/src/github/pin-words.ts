@@ -10,6 +10,7 @@ import { isRoutine } from '../vulnerabilities/moves.ts';
 import { libraryOf, REFUSAL_KINDS } from '../vulnerabilities/registry.ts';
 import { SEVERITIES } from '../vulnerabilities/sarif.ts';
 import { filesOf, type MadeGroup, namedBy, namedMajor, namedMark, type RefusalKind } from './made.ts';
+import { madeLine, madeOf } from './made-marks.ts';
 import { DIGEST_UNNAMED, type PinEdit, SEVERAL_VERSIONS } from './pin-edit.ts';
 import { segmentOf } from './pin-guard.ts';
 import { namedMove, type PatchIssue, type PinRefusal, type PullMove } from './pull-states.ts';
@@ -26,27 +27,6 @@ export const NOT_WRITABLE = "is not a version or digest a pin's line writes";
 export const EDITS_MARK = /<!-- factory: pin-edits ([0-9a-f]{64}) -->/;
 export const editsHash = (edits: readonly PinEdit[]) =>
   createHash('sha256').update(JSON.stringify(edits)).digest('hex');
-
-/**
- * The mark that names each move a pull request makes, by a digest of the move's name, what it moves from and what it
- * moves to (`madeMark`): so one put back on `main` since a merged pull request made it, or that Martin closed, is known
- * again, whatever else has changed in its files.
- */
-export const MADE_MARK = /<!-- factory: pin-made ([0-9a-f]{64}(?:,[0-9a-f]{64})*) -->/;
-const madeMark = (name: string, from: string | readonly string[], to: string | readonly string[]) =>
-  createHash('sha256')
-    .update(JSON.stringify([name, from, to]))
-    .digest('hex');
-
-/** Each move a pull request makes, as `MADE_MARK` names it, with its place in the day. */
-export function madeOf(carried: readonly Carried[], written?: Written): { mark: string; move: number }[] {
-  if (written)
-    return written.made.steps.map((step) => ({ mark: madeMark(step.name, step.before, step.after), move: step.move }));
-  return carried.map(({ move }) => ({ mark: madeMark(move.name, move.from, move.to), move: move.index }));
-}
-
-const madeLine = (made: readonly { mark: string }[]) =>
-  made.length ? [`<!-- factory: pin-made ${[...new Set(made.map((each) => each.mark))].sort().join(',')} -->`] : [];
 
 /** The moves a pull request's description names (made.ts's `namedMark`); none when it has no mark the App wrote. */
 export const carriedBy = (body: string | null | undefined): string[] => namedBy(body)?.names ?? [];

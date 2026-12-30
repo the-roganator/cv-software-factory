@@ -12,9 +12,11 @@ import { setImmediate } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { lockedVersions } from '../../../runner/src/pins.ts';
 import { type MadeGroup, TOOLCHAIN_FILES } from '../../src/github/made.ts';
 import { PullStates } from '../../src/github/pull-states.ts';
 import type { Moves, ReadMove, ReadWaiting } from '../../src/github/scanning.ts';
+import { copiesOf } from '../../src/vulnerabilities/marks.ts';
 import { MARTIN, REQUIRED, worker } from './pin-worker-harness.ts';
 import { day, FACTORY, type FakePull, FakeRepo, move, trivyCritical } from './pins-harness.ts';
 
@@ -25,7 +27,10 @@ const DAY = 24 * 60 * 60_000;
 const WAIT = 7 * DAY - 2 * 60 * 60_000;
 
 const chart = (name: string) => `spec:\n  chart: ${name}\n  targetRevision: 1.0.0\n`;
-/** Each place's file, and what it pins: a chart alone, two in one file, one whose moves are majors, one whose first pin's are, and a package. */
+/**
+ * Each place's file, and what it pins: a chart alone, two in one file, one whose moves are majors, one whose first
+ * pin's are, and a package, whose other copy, on a line of its own, is no move's.
+ */
 const PLACES = {
   alpha: { file: 'deploy/alpha.yaml', text: `# alpha\n${chart('alpha')}# end\n`, pins: ['alpha'] },
   beta: {
@@ -39,12 +44,20 @@ const PLACES = {
     text: `# mixed\n${chart('epsilon')}---\n${chart('zeta')}# end\n`,
     pins: ['epsilon', 'zeta'],
   },
-  lock: { file: 'pnpm-lock.yaml', text: '# lock\npackages:\n  lock@1.0.0: {}\n# end\n', pins: ['lock'] },
+  lock: {
+    file: 'pnpm-lock.yaml',
+    text: '# lock\npackages:\n  lock@1.0.0: {}\n  lock@0.1.0: {}\n# end\n',
+    pins: ['lock'],
+  },
 } as const;
 type Place = keyof typeof PLACES;
 const LOCK = PLACES.lock.file;
 /** The package's mark, the same on every scan. */
 const LOCK_MARK = '3f9a1c0b7e2d';
+
+/** Its copies' marks, as the scan's state gives them. */
+const copies = (from: string, to: string) =>
+  copiesOf(Buffer.alloc(32, 7), FACTORY, { package: 'lock', from, to: `version ${to}`, pins: [] });
 
 /** Where a text writes a pin's version: after a chart's name, or the package's own. */
 const written = (name: string) =>
@@ -179,6 +192,7 @@ class World {
             lockfile: true,
             lane: 'worker',
             mark: LOCK_MARK,
+            copies: copies(from, to),
             withheld: { package: 'lock', from, to: `version ${to}`, pins: [{ file: LOCK, line: 3 }] },
           }),
         ];
@@ -201,14 +215,17 @@ class World {
     const groups = read.moves.flatMap(({ index, withheld }): MadeGroup[] => {
       if (!withheld || !made) return [];
       const to = `${this.#latest.get('lock')}.0.0`;
+      const text = repo.file('main', LOCK) ?? '';
+      const moved = withVersion(text, 'lock', to);
+      const [before, after] = [text, moved].map((each) => lockedVersions(each, 'lock')) as [string[], string[]];
       return [
         {
           files: [...TOOLCHAIN_FILES],
           major: false,
           moves: [index],
           refused: [],
-          changed: [{ path: LOCK, text: withVersion(repo.file('main', LOCK) ?? '', 'lock', to) }],
-          steps: [{ move: index, ecosystem: 'npm', name: 'lock', before: [withheld.from], after: [to] }],
+          changed: [{ path: LOCK, text: moved }],
+          steps: [{ move: index, ecosystem: 'npm', name: 'lock', before, after }],
         },
       ];
     });
@@ -470,7 +487,8 @@ class World {
    *   nothing made by the pin step, and `scan critical` finds a Critical that a major clears.
    * - `young x` is a scan that first sees a fix of each pin of `x`, and lists no move to it until it has waited its
    *   days.
-   * - `top x` and `end x` change the first or the last line of `x`'s file on main.
+   * - `top x` and `end x` change the first or the last line of `x`'s file on main, and `copy x` the package's other
+   *   copy in the lockfile.
    */
   async play(event: string): Promise<void> {
     const { repo } = this;
@@ -505,6 +523,13 @@ class World {
         const { file } = PLACES[what as Place];
         const text = repo.file('main', file) as string;
         repo.push({ [file]: verb === 'top' ? `# more\n${text}` : `${text}# more\n` });
+        return;
+      }
+      case 'copy': {
+        const { file } = PLACES[what as Place];
+        const text = repo.file('main', file) as string;
+        const other = (_: string, minor: string) => `lock@0.${Number(minor) + 1}.0`;
+        if (file === LOCK) repo.push({ [file]: text.replace(/lock@0\.(\d+)\.0/, other) });
         return;
       }
       case 'stops':
@@ -647,7 +672,7 @@ const histories = (more: fc.Arbitrary<string>[] = [], names = EACH): fc.Arbitrar
     { weight: 6, arbitrary: fc.constantFrom('scan', 'scan gamma', 'scan unmade', 'scan critical') },
     { weight: 2, arbitrary: fc.constantFrom('starts', 'stops') },
     { weight: 6, arbitrary: at('merges') },
-    { weight: 6, arbitrary: at('top', 'end') },
+    { weight: 6, arbitrary: at('top', 'end', 'copy') },
     { weight: 6, arbitrary: at('fails', 'broken', 'removes', 'silent', 'unread') },
     { weight: 10, arbitrary: at('asks', 'dequeues', 'closes', 'reverts') },
     ...more.map((arbitrary) => ({ weight: 5, arbitrary })),
@@ -785,6 +810,18 @@ describe('faults the rules found', () => {
       'pass; closes alpha; top alpha; scan; pass',
     ],
     ['a close holds once the lockfile changes elsewhere', 'closed', 'lock', 'pass; closes lock; end lock; scan; pass'],
+    [
+      'a close holds once another copy of the package changes',
+      'closed',
+      'lock',
+      'pass; closes lock; copy lock; scan; pass',
+    ],
+    [
+      'a revert holds once another copy of the package changes',
+      'reverted',
+      'lock',
+      'pass; merges lock; reverts lock; copy lock; scan; pass',
+    ],
     [
       'a close holds once a Critical moves a major to the other branch',
       'closed',

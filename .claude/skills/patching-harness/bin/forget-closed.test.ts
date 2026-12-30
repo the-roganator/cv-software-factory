@@ -3,7 +3,8 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
-import { EDITS_MARK, MADE_MARK } from '../../../../apps/factory/src/github/pin-words.ts';
+import { MADE_MARK } from '../../../../apps/factory/src/github/made-marks.ts';
+import { EDITS_MARK } from '../../../../apps/factory/src/github/pin-words.ts';
 
 /**
  * copies.sh's `forget_closed`, taken from the script by its name, beside a `gh` that stands for GitHub: the App's closed

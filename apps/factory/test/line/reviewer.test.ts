@@ -448,6 +448,21 @@ describe('Martin’s acceptance of a held review', () => {
       ['**Blocking**', 'Martin accepted this in the console at 2026-10-28 14:02 UTC'],
     ]);
   });
+
+  it('redacts anything secret-shaped in his words before they are public', () => {
+    const blocked = { path: 'src/a.ts', line: 1, blocking: true, comment: 'Escape it.' };
+    const taste = { path: 'src/a.ts', line: 2, blocking: false, comment: 'A shorter name.' };
+    const threads = acceptedThreads(
+      [{ pullRequest: 12, verdict: 'escalated', note: 'Martin decides.', findings: [blocked, taste] }],
+      { blocking: [blocked], suggestions: [taste] },
+      new Date('2026-10-28T14:02:31Z'),
+      'Fine as it is, token=abc123def456',
+    );
+    expect(threads.map((t) => t.reply.split('\n').at(-1))).toEqual([
+      'He said: “Fine as it is, token=[redacted]”',
+      'He said: “Fine as it is, token=[redacted]”',
+    ]);
+  });
 });
 
 describe('the reviewer, given Martin’s answers', () => {

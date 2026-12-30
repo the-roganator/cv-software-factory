@@ -706,6 +706,12 @@ describe('what cleared a work item, on its issue', () => {
     );
   });
 
+  it('redacts anything secret-shaped in his words before they are public', () => {
+    expect(whatCleared(undefined, 'The page loads with token=abc123def456 now')).toBe(
+      'Martin judged it cleared, saying: The page loads with token=[redacted] now',
+    );
+  });
+
   it('says what a look again found cleared, on a release that did not carry the fix, and what it carried', () => {
     const looked = {
       for: 'release' as const,

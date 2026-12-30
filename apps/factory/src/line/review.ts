@@ -11,6 +11,7 @@
  * is found by its comment, as this module wrote it, and the line it was made on.
  */
 import type { PayloadOf } from '@software-factory/events';
+import { redactSecrets } from '@software-factory/events/public';
 import type { CheckRunReport, ReviewComment, ThreadAnswer } from '../github/actions.ts';
 import type { Comparison } from '../github/reads.ts';
 import { GitHubWorkerError } from '../github/worker-client.ts';
@@ -110,7 +111,7 @@ export function acceptedThreads(
   words: string | undefined,
 ): ThreadAnswer[] {
   const when = `${at.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
-  const said = words ? `\n\nHe said: “${words}”` : '';
+  const said = words ? `\n\nHe said: “${redactSecrets(words)}”` : '';
   const accepted = `Martin accepted this in the console at ${when}, in place of the factory’s reviewer’s approval.${said}`;
   const unasked = `Martin approved the change in the console at ${when}, in place of the factory’s reviewer’s approval, with no round for its suggestions: this one is not taken.${said}`;
   // Each thread by what it was: an earlier finding that blocked, held again as a suggestion, was accepted all the same.

@@ -1764,49 +1764,72 @@ describe('the settings', () => {
     });
   });
 
-  describe('a raise that waits for another append', () => {
+  describe('a save that waits for another append', () => {
     /** When the save's transaction began, while it waits for the lock. */
     const waiting = () => db.owner`
       select xact_start from pg_stat_activity
       where datname = current_database() and usename = 'factory_admin' and wait_event = 'advisory'`;
-    /** Raises the day's cap while another append holds the lock, which it lets go once `meanwhile` is done. */
-    async function raiseAround(browser: Browser, meanwhile: (session: string) => PromiseLike<unknown>) {
-      let raise: ReturnType<Browser['post']> | undefined;
+    /** Saves the day's cap while another append holds the lock, which it lets go once `meanwhile` is done. */
+    async function saveAround(browser: Browser, dayUsd: number, meanwhile: (session: string) => PromiseLike<unknown>) {
+      let save: ReturnType<Browser['post']> | undefined;
       await db.owner.begin(async (tx) => {
         await lockAppends(tx);
-        raise = browser.post('/admin/settings', { caps: { dayUsd: 25 } });
+        save = browser.post('/admin/settings', { caps: { dayUsd } });
         await expect.poll(async () => (await waiting()).length, { timeout: 5000 }).toBe(1);
         await meanwhile(sessionOf(browser));
       });
-      return raise;
+      return save;
     }
 
-    it('is saved while the passkey given is still fresh', async () => {
+    it('is saved while its session is live, and a raise while the passkey given is still fresh', async () => {
+      const { browser, passkey } = await atDefaults();
+      expect(await saveAround(browser, 10, async () => {})).toMatchObject({ status: 200 });
+      expect((await stepUp(browser, passkey)).status).toBe(200);
+      expect(await saveAround(browser, 25, async () => {})).toMatchObject({ status: 200 });
+    });
+
+    it('asks for the passkey again when a raise’s five minutes ran out meanwhile', async () => {
       const { browser, passkey } = await atDefaults();
       expect((await stepUp(browser, passkey)).status).toBe(200);
-      expect(await raiseAround(browser, async () => {})).toMatchObject({ status: 200 });
+      const before = await settingsEvents();
+      // Fresh by a millisecond as the save's transaction began, and so stale by the time it has the lock.
+      const stale = (session: string) => db.owner`
+        update sessions set stepped_up_at =
+          (${waiting()}) - make_interval(mins => ${STEP_UP.minutes}) + interval '1 millisecond'
+        where id_sha256 = ${session}`;
+      expect(await saveAround(browser, 25, stale)).toMatchObject({ status: 403, body: { refused: 'step-up' } });
+      expect(await settingsEvents()).toBe(before);
     });
 
     it.each([
       [
-        'its five minutes ran out',
-        // Fresh by a millisecond as the save's transaction began, and so stale by the time it has the lock.
-        (session: string) => db.owner`
-          update sessions set stepped_up_at =
-            (${waiting()}) - make_interval(mins => ${STEP_UP.minutes}) + interval '1 millisecond'
-          where id_sha256 = ${session}`,
-      ],
-      [
-        'the session ended',
+        'its session ended',
         (session: string) => db.owner`
           update sessions set ended_at = now(), ended_by = 'sign-out' where id_sha256 = ${session}`,
       ],
-    ])('asks for the passkey again when %s meanwhile', async (_, meanwhile) => {
-      const { browser, passkey } = await atDefaults();
-      expect((await stepUp(browser, passkey)).status).toBe(200);
-      const before = await settingsEvents();
-      expect(await raiseAround(browser, meanwhile)).toMatchObject({ status: 403, body: { refused: 'step-up' } });
-      expect(await settingsEvents()).toBe(before);
+      [
+        'its session’s hour ran out',
+        // Live by a millisecond as the save's transaction began.
+        (session: string) => db.owner`
+          update sessions set expires_at = (${waiting()}) + interval '1 millisecond' where id_sha256 = ${session}`,
+      ],
+      [
+        'its passkey was revoked',
+        (session: string) => db.owner`
+          update passkeys set revoked_at = now()
+          where id = (select passkey from sessions where id_sha256 = ${session})`,
+      ],
+    ])('is refused, raising or lowering, when %s meanwhile', async (_, meanwhile) => {
+      for (const dayUsd of [10, 25]) {
+        const { browser, passkey } = await atDefaults();
+        expect((await stepUp(browser, passkey)).status).toBe(200);
+        const before = await settingsEvents();
+        expect(await saveAround(browser, dayUsd, meanwhile), `$${dayUsd}`).toMatchObject({
+          status: 401,
+          body: { refused: 'session' },
+        });
+        expect(await settingsEvents()).toBe(before);
+      }
     });
   });
 

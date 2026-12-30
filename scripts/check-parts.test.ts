@@ -69,16 +69,16 @@ describe('make check in CI', () => {
     expect(check).toMatch(/^ {4}needs: \[kind, static, tests\]$/m);
     // Otherwise a part that failed, or a run cancelled, would skip the check, and a skipped job counts as passed.
     expect(check).toMatch(/^ {4}if: \$\{\{ always\(\) \}\}$/m);
-    // The tests are skipped for a release, a deploy or a change the queue need not test again, and nothing else.
+    // The tests are skipped for a release or a deploy and nothing else: the queue's run proves six guardrails.
     expect(jobs.get('tests')).toMatch(
-      /^ {4}if: \$\{\{ !cancelled\(\) && !contains\(fromJSON\('\["release", "deploy"\]'\), needs\.kind\.outputs\.kind\) && needs\.kind\.outputs\.tested != 'tested' \}\}$/m,
+      /^ {4}if: \$\{\{ !cancelled\(\) && !contains\(fromJSON\('\["release", "deploy"\]'\), needs\.kind\.outputs\.kind\) \}\}$/m,
     );
   });
 });
 
 /** The required check's script, run with its parts' results, and `gh` answering as the queue's run of it would. */
 function required(
-  env: { KIND: string; STATIC: string; TESTS: string; BASE?: string; TESTED?: string },
+  env: { KIND: string; STATIC: string; TESTS: string; BASE?: string },
   queue: { run?: string; state?: string; fails?: number } = {},
 ) {
   const script = jobs.get('check')?.match(/run: \|\n((?: {10}.*\n|\s*\n)+)/)?.[1] ?? '';
@@ -108,7 +108,6 @@ function required(
       PATH: `${bin}:${process.env.PATH}`,
       GITHUB_REPOSITORY: 'the-roganator/cv-software-factory',
       BASE: 'abc123',
-      TESTED: '',
       QUEUE_RUN: queue.run ?? '',
       QUEUE_STATE: queue.state ?? '',
       GH_FAILS: String(queue.fails ?? 0),
@@ -134,17 +133,6 @@ describe('the required check', () => {
     expect(status({ KIND: 'code', STATIC: 'failure', TESTS: 'success' })).toBe(1);
     const passed = { run: '42', state: 'completed success' };
     expect(status({ KIND: kind, STATIC: 'cancelled', TESTS: 'skipped' }, passed)).toBe(1);
-  });
-
-  it('passes a change tested at the pull request’s head without its tests, and never without its static half', () => {
-    const queued = { KIND: 'code', TESTS: 'skipped' };
-    expect(status({ ...queued, STATIC: 'success', TESTED: 'tested' })).toBe(0);
-    expect(status({ ...queued, STATIC: 'failure', TESTED: 'tested' })).toBe(1);
-    for (const said of ['untested', '']) expect(status({ ...queued, STATIC: 'success', TESTED: said })).toBe(1);
-    // Read only from a `kind` job that succeeded.
-    expect(jobs.get('check')).toContain(
-      `TESTED: $\{{ needs.kind.result == 'success' && needs.kind.outputs.tested || '' }}`,
-    );
   });
 
   it('passes a pull request whose parts all passed', () => {

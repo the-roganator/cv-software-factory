@@ -501,6 +501,12 @@ export const TOOLS: Readonly<Record<string, ToolEntry>> = {
     ],
     why: "The checkouts' overlays name only local bases; a remote one would be fetched by kustomize itself (by git, which GIT_ALLOW_PROTOCOL=file refuses, or HTTP).",
   },
+  'scripts/check-kind.sh': {
+    answeredBy: 'real',
+    spawnedBy: [],
+    steps: ['vulnerabilities.yml coverage "Whether the proof is needed": scripts/check-kind.sh scan'],
+    why: "The change's own script, on its own checkout: `scan` runs git and yq there, and asks GitHub nothing.",
+  },
   yq: {
     answeredBy: 'real',
     spawnedBy: [

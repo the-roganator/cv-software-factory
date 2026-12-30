@@ -9,9 +9,7 @@
 #   manifests  a change, anyone's, to files under deploy/ alone, but for the one manifests_only names
 #   code       anything else, a release in the merge queue among it: every check runs
 #
-# Its other questions: `platform`, whether platform.yml makes a cluster (`cluster`, `none` or `matched`); `tested`, whether
-# the queue need not run check.yml's tests again; `scan`, whether the scan's proving run is needed. Each is said below,
-# and in docs/COMPONENTS/CI-PIPELINE.md.
+# Its other questions are `platform`, `tested` and `scan`, each said below and in docs/COMPONENTS/CI-PIPELINE.md.
 set -uo pipefail
 
 APP='mrogan-software-factory[bot]'
@@ -326,19 +324,22 @@ as_scan_reads() {
   esac
 }
 changes_scan() {
-  local files watched path pattern before after
-  files=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$files" ] || return 0
+  local files watched path pattern before after seen=''
+  # Git quotes a path with a quote, a backslash or a control character in it, which no pattern would match.
+  files=$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$files" ] || return 0
+  ! grep -q '^"' <<< "$files" || { why 'a path git quotes'; return 0; }
   watched=$(git show "HEAD:$SCAN_WORKFLOW" | yq '.on.pull_request.paths[]') && [ -n "$watched" ] || return 0
   while IFS= read -r path; do
     while IFS= read -r pattern; do
       # A `/**` at a pattern's end is every file below it, as Actions reads it: here `*` matches a `/` too.
       # shellcheck disable=SC2053
       [[ $path == $pattern ]] || continue
+      seen=1
       before=$(as_scan_reads HEAD^1 "$path") && after=$(as_scan_reads HEAD "$path") &&
         [ -n "$before" ] && [ "$before" = "$after" ] || { why "$path"; return 0; }
     done <<< "$watched"
   done <<< "$files"
-  return 1
+  [ -z "$seen" ]
 }
 
 mode=${1:-kind}
@@ -399,19 +400,18 @@ fi
 if [ "$mode" = tested ]; then
   every_path=1
   pass_workflow=$CHECK_WORKFLOW pass_check=$CHECK_CHECK pass_switch=CHECK_SKIP pass_did='run every check' pass_done='ran every check'
-  # A pull request that ran light (a release or a deploy) skipped its tests, and one of manifests its browser tests: a
-  # skipped job is no pass here, so what the queue would run must have run there.
+  # Of `code` alone, the one kind that runs them all in the queue. A pull request that ran light skipped some: a skipped
+  # job is no pass here, so what the queue would run must have run there.
   pass_shows='any(.jobs[]; (.name | startswith("tests (")) and .conclusion == "success")
-    and any(.jobs[]; .name == "image builds" and .conclusion == "success")'
-  [ "$kind" = manifests ] ||
-    pass_shows+=' and any(.jobs[]; .name == "browser tests" and .conclusion == "success")'
-  if [ "${GITHUB_EVENT_NAME:-}" != merge_group ] || [ "$kind" = deploy ]; then
+    and any(.jobs[]; .name == "image builds" and .conclusion == "success")
+    and any(.jobs[]; .name == "browser tests" and .conclusion == "success")'
+  if [ "${GITHUB_EVENT_NAME:-}" != merge_group ] || [ "$kind" != code ]; then
     echo untested
   elif hashed=$(inputs_hash HEAD) && passed_at_head "$hashed"; then
-    echo "The tests do not run again: the files are those at $matched. To run them every time, set the repository variable CHECK_SKIP to off." >&2
+    echo "The browser tests and image builds do not run again: the files are those at $matched. To run them every time, set the repository variable CHECK_SKIP to off." >&2
     echo tested
   else
-    echo "The tests run in the queue: ${reason:-it could not tell why}." >&2
+    echo "The browser tests and image builds run in the queue: ${reason:-it could not tell why}." >&2
     echo untested
   fi
   exit 0

@@ -1332,7 +1332,7 @@ describe('the queue’s cluster, made once already', () => {
   });
 });
 
-describe('the queue’s tests, run once already (scripts/check-kind.sh tested)', () => {
+describe('the queue’s browser tests and image builds, run once already (scripts/check-kind.sh tested)', () => {
   const REPO = 'the-roganator/cv-software-factory';
   const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString().replace(/\.\d+Z$/, 'Z');
   type Files = Record<string, string>;
@@ -1461,15 +1461,10 @@ describe('the queue’s tests, run once already (scripts/check-kind.sh tested)',
     expect(tested({ jobs: { [job]: conclusion } }).said).toBe('untested');
   });
 
-  it('needs no browser tests of a change of manifests, which runs none in the queue either', () => {
-    const change = { 'deploy/base/console/deployment.yaml': 'kind: Deployment\nspec: {}\n' };
-    expect(tested({ change, jobs: { 'browser tests': 'skipped' } }).said).toBe('tested');
-    expect(tested({ change, jobs: { 'browser tests': 'skipped', 'tests (1/3)': 'skipped' } }).said).toBe('untested');
-  });
-
-  it('is never said of a pull request’s own run, the App’s deploy, another workflow’s pass, or when turned off', () => {
+  it('is never said of a pull request’s own run, a light kind, another workflow’s pass, or when turned off', () => {
     expect(tested({ event: 'pull_request' }).said).toBe('untested');
     expect(tested({ change: { [CONSOLE]: moved(CONSOLE) }, author: APP }).said).toBe('untested');
+    expect(tested({ change: { 'deploy/base/console/deployment.yaml': 'kind: X\n' } }).said).toBe('untested');
     expect(tested({ path: '.github/workflows/platform.yml' }).said).toBe('untested');
     expect(tested({ skip: 'off' }).log).toContain('CHECK_SKIP is off');
   });
@@ -1515,6 +1510,8 @@ describe('the scan’s proving run (scripts/check-kind.sh scan)', () => {
     ['a script of the scan’s', { 'apps/factory/src/vulnerabilities/kinds/image.ts': 'export {};\n' }],
     ['a scanner’s pin', { 'deploy/images/trivy/Dockerfile': 'FROM x\n' }],
     ['nothing at all', {}],
+    ['a script whose name is not ASCII', { 'apps/factory/src/vulnerabilities/kinds/é.ts': 'export {};\n' }],
+    ['a script whose name git quotes', { 'apps/factory/src/vulnerabilities/kinds/"q".ts': 'export {};\n' }],
   ])('is needed for %s', (_, change) => {
     expect(scan(change)).toBe('proof');
   });

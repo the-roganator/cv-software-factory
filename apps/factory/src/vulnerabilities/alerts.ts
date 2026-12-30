@@ -67,7 +67,7 @@ export function changes(alerts: Alert[], excepted: Record<string, string>): Chan
 
 /** GitHub's REST API, as far as this uses it, so the tests give it recorded answers. */
 export interface Api {
-  /** An answer, and how many pages its list has, where it has more than one. */
+  /** An answer, and its list's last page, where it is not that page's own. */
   get(path: string): Promise<{ body: unknown; last?: number | undefined }>;
   patch(path: string, body: Record<string, string>): Promise<unknown>;
 }
@@ -84,7 +84,7 @@ export async function alertsIn(
 ) {
   const first = `/repos/${repository}/code-scanning/alerts?tool_name=Trivy&state=${state}&per_page=100${options.query ?? ''}`;
   return everyPage(first, async (path) => {
-    const { body, last = 1 } = await api.get(path);
+    const { body, last } = await api.get(path);
     if (!Array.isArray(body)) throw new Error(`code scanning answered ${path} with something other than a list`);
     const items = options.while ? (body as Alert[]).filter(options.while) : (body as Alert[]);
     return { items, last, more: items.length === body.length };

@@ -10,7 +10,7 @@ function list(last: number, stop = Number.POSITIVE_INFINITY) {
     state.most = Math.max(state.most, ++state.now);
     await new Promise((resolve) => setTimeout(resolve, (last - page) % 5));
     state.now--;
-    return { items: page > stop ? [] : [page], last, more: page < stop };
+    return { items: page > stop ? [] : [page], last: page < last ? last : undefined, more: page < stop };
   };
   return { state, read };
 }
@@ -32,6 +32,12 @@ describe('a list read several pages at once', () => {
     },
   );
 
+  it('reads a page the list gained while it was read', async () => {
+    const { read } = list(4);
+    const grown = async (path: string) => ({ ...(await read(path)), ...(path === 'list?a=b' && { last: 3 }) });
+    expect(await everyPage('list?a=b', grown)).toEqual(upTo(4));
+  });
+
   it('fails when any page does', async () => {
     const { read } = list(20);
     const broken = (path: string) => (path.endsWith('=13') ? Promise.reject(new Error('502')) : read(path));
@@ -40,10 +46,12 @@ describe('a list read several pages at once', () => {
 });
 
 describe('how many pages a list has', () => {
-  it('is what its Link header says, one with none, and an error when it has more and does not say', () => {
+  it('is what its Link header says, nothing on its last page, and an error when it has more and does not say', () => {
     const at = (page: number, rel: string) => `<https://api.github.com/x?per_page=100&page=${page}>; rel="${rel}"`;
     expect(lastPage(`${at(2, 'next')}, ${at(142, 'last')}`)).toBe(142);
-    expect(lastPage('')).toBe(1);
+    expect(lastPage('')).toBeUndefined();
+    // As GitHub answers the last page itself, asked of code scanning's 326th.
+    expect(lastPage(`${at(325, 'prev')}, ${at(1, 'first')}`)).toBeUndefined();
     expect(() => lastPage(at(2, 'next'))).toThrow(/does not say how many/);
   });
 });

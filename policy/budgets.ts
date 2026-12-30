@@ -48,7 +48,7 @@ export const BUDGETS: Record<string, Budget> = {
   'apps/factory/src/vulnerabilities/memo.ts': { lines: 153, function: 37, complexity: 9, comment: 12 },
   'apps/factory/src/vulnerabilities/moves.ts': { lines: 703, function: 48, complexity: 23, comment: 12 },
   'apps/factory/src/vulnerabilities/node.ts': { lines: 222, function: 59, complexity: 30, comment: 10 },
-  'apps/factory/src/vulnerabilities/pages.ts': { lines: 37, function: 12, complexity: 5, comment: 1 },
+  'apps/factory/src/vulnerabilities/pages.ts': { lines: 47, function: 17, complexity: 9, comment: 4 },
   'apps/factory/src/vulnerabilities/proof.ts': { lines: 13, function: 0, complexity: 0, comment: 6 },
   'apps/factory/src/vulnerabilities/read-moves.ts': { lines: 378, function: 20, complexity: 17, comment: 7 },
   'apps/factory/src/vulnerabilities/reference.ts': { lines: 91, function: 12, complexity: 4, comment: 10 },

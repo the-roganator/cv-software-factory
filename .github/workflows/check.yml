@@ -36,7 +36,7 @@ jobs:
   #   merge queue stands for it.
   # - `manifests` builds no image, since none copies anything from deploy/ (scripts/dockerfiles.test.ts), and runs no
   #   browser test, since none reads it (scripts/browser-tests.test.ts) but Postgres's pin, whose change is `code`.
-  # In the merge queue, `tested` skips the tests, the browser tests and the image builds of a change this workflow passed
+  # In the merge queue, `tested` skips the browser tests and the image builds of a change this workflow passed
   # on, on the same files, at the pull request's head (docs/COMPONENTS/CI-PIPELINE.md#the-queue-and-the-head).
   # Anything else, a release in the merge queue or this job failing is `code` and runs everything: the job writes the
   # kind last, once it has it, so a job that fails has none.
@@ -123,9 +123,9 @@ jobs:
   tests:
     name: tests
     needs: kind
-    # Skipped only for a release or a deploy, where the required check below stands on its base's tests instead, and
-    # for a change the queue need not test again.
-    if: ${{ !cancelled() && !contains(fromJSON('["release", "deploy"]'), needs.kind.outputs.kind) && needs.kind.outputs.tested != 'tested' }}
+    # Skipped only for a release or a deploy: the required check below stands on its base's tests instead. The queue's
+    # run is what proves six guardrails (apps/factory/src/guardrails/ci.ts), so `tested` skips none of it.
+    if: ${{ !cancelled() && !contains(fromJSON('["release", "deploy"]'), needs.kind.outputs.kind) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -193,13 +193,10 @@ jobs:
           BASE: ${{ needs.kind.outputs.base }}
           STATIC: ${{ needs.static.result }}
           TESTS: ${{ needs.tests.result }}
-          TESTED: ${{ needs.kind.result == 'success' && needs.kind.outputs.tested || '' }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          echo "kind: $KIND, static: $STATIC, tests: $TESTS${TESTED:+, $TESTED}"
+          echo "kind: $KIND, static: $STATIC, tests: $TESTS"
           [ "$STATIC" = success ] || exit 1
-          # The same files passed this check at the pull request's head.
-          [ "$TESTED" != tested ] || exit 0
           case "$KIND" in
             release | deploy) ;;
             *) [ "$TESTS" = success ]; exit ;;

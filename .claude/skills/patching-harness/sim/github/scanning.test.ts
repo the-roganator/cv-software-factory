@@ -168,7 +168,7 @@ it('answers the scan’s own reader: alerts held to the policy by the key sarif.
   expect(await alertsIn(api, FACTORY, 'dismissed')).toEqual([]);
 });
 
-it('pages a list with an absolute Link to the next', async () => {
+it('pages a list by the last page its Link names', async () => {
   const { w } = setUp();
   scan([A, B, C]);
   vi.stubGlobal('fetch', (input: string | URL | Request, init?: RequestInit) =>
@@ -186,7 +186,7 @@ it('pages a list with an absolute Link to the next', async () => {
   const open = await alertsIn(api, FACTORY, 'open', { query: '&sort=created&direction=asc' });
   expect(open.map((a) => a.number)).toEqual([1, 2, 3]);
   expect(asked).toHaveLength(2);
-  expect(asked[1]).toMatch(/^https:\/\/api\.github\.com\/repos\/.*\/code-scanning\/alerts\?.*page=2/);
+  expect(asked[1]).toMatch(/^\/repos\/.*\/code-scanning\/alerts\?.*&page=2$/);
 });
 
 it('takes a gzipped, Base64 upload by REST from a job with security-events: write', async () => {

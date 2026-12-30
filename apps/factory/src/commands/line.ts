@@ -19,7 +19,7 @@ import { rolloutRefOf } from '../release/rollout-ref.ts';
 
 export const USAGE = `  factory line stop [--reason <why>]
   factory line start [--reason <why>]
-  factory line take (every | next <how many> | one <work item>)
+  factory line take (every | next <how many> | one <work item> | drop <work item>)
   factory line new-work (on | off)
   factory line close <work item> [--reason <why>]
   factory line serve

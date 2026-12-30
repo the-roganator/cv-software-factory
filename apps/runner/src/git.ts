@@ -1,7 +1,8 @@
 /**
  * Git, run as a child process in a runner's checkout, or in one the pin step (`pins.ts`) works on. It reads no config
- * file but the checkout's own: not the system's, and not the global one in a home the agent could write. No hook runs,
- * whatever a checkout's own config says, since an agent shares the volume a checkout may be on.
+ * file but the checkout's own: not the system's, and not the global one in a home the agent could write, nor the ignore
+ * and attributes files there. No hook runs, whatever a checkout's own config says, since an agent shares the volume a
+ * checkout may be on.
  */
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -21,10 +22,14 @@ const options = (cwd: string, env: Record<string, string>) => ({
     GIT_TERMINAL_PROMPT: '0',
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_CONFIG_GLOBAL: '/dev/null',
-    // Given on the command line's level, over any file's.
-    GIT_CONFIG_COUNT: '1',
+    // Given on the command line's level, over any file's. Unset, the last two are files in the home's `.config/git/`.
+    GIT_CONFIG_COUNT: '3',
     GIT_CONFIG_KEY_0: 'core.hooksPath',
     GIT_CONFIG_VALUE_0: '/dev/null',
+    GIT_CONFIG_KEY_1: 'core.excludesFile',
+    GIT_CONFIG_VALUE_1: '/dev/null',
+    GIT_CONFIG_KEY_2: 'core.attributesFile',
+    GIT_CONFIG_VALUE_2: '/dev/null',
   },
 });
 

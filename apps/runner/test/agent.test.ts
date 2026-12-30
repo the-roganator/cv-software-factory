@@ -2,13 +2,16 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PLUGIN, readResult, runAgent } from '../src/agent.ts';
 import { RESULT_BYTES, stepFrom } from '../src/step.ts';
 import { ANSWERING_MODEL, type ScriptedModel, scriptedModel, type Turn } from './model.ts';
 
 let model: ScriptedModel | undefined;
-afterEach(() => model?.close());
+afterEach(() => {
+  model?.close();
+  vi.unstubAllEnvs();
+});
 
 /** A job's volume with a checkout of a tiny app in it, as the prepare pod leaves one. */
 function volume(): string {
@@ -115,6 +118,27 @@ describe('a runner’s agent', () => {
     ]);
     expect(handback.patch).toContain('+export const count = (xs: unknown[]) => xs.length;');
     expect(handback.patch).not.toContain('.claude');
+  });
+
+  it.each([
+    ['ignore', '*.ts'],
+    ['attributes', '*.ts binary'],
+  ])('hands back its whole patch, whatever git’s %s file in its home says', async (file, line) => {
+    const work = volume();
+    // The pod's one home, the agent's and the runner's git's.
+    vi.stubEnv('HOME', join(work, 'home'));
+    vi.stubEnv('XDG_CONFIG_HOME', undefined);
+    const handback = await run(
+      [
+        bash(`mkdir -p ~/.config/git && echo '${line}' > ~/.config/git/${file}`),
+        bash("sed -i.bak 's/ - 1;/;/' src/count.ts && rm src/count.ts.bak && echo 'export {};' > src/new.ts"),
+        { text: 'Fixed the count.' },
+      ],
+      { work },
+    );
+    expect(readFileSync(join(work, 'home/.config/git', file), 'utf8')).toBe(`${line}\n`);
+    expect(handback.patch).toContain('+export const count = (xs: unknown[]) => xs.length;');
+    expect(handback.patch).toContain('+++ b/src/new.ts\n@@ -0,0 +1 @@\n+export {};');
   });
 
   it('hands back a change outside its scope as it is: the line’s fence judges it, not the runner', async () => {

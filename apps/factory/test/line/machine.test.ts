@@ -1,4 +1,5 @@
 import {
+  ALWAYS_HELD,
   ANSWERS,
   answersTo,
   CLOSE_AGREES,
@@ -1294,16 +1295,20 @@ describe('Martin’s answer to a hold', () => {
     expect(decide(unchanged, facts).next).toEqual({ do: 'step', agent: 'reviewer', round: 2 });
   });
 
-  it('holds only the out-of-scope specs written under the rule, not one in the store from before it', () => {
-    const before: LineEvent = {
-      type: 'spec.written',
-      payload: {
-        ...(spec.payload as PayloadOf<'spec.written'>),
-        criteria: [{ given: 'a query with a quote', when: 'it is searched', expect: 'the page lists matches' }],
-        risks: ['out-of-scope'],
-      },
-    };
-    expect(decide([ticket, before, pushed(), started()], facts).next).toEqual({ do: 'wait', for: 'gates' });
+  it('holds a spec tagged with a risk that is always held, whether or not its criteria say where they come from', () => {
+    const sourced = { given: 'a query', when: 'it is searched', expect: 'the page lists matches', from: 'the ticket' };
+    const { from: _from, ...unsourced } = sourced;
+    for (const risk of ALWAYS_HELD) {
+      for (const criteria of [[sourced], [unsourced], [sourced, unsourced]]) {
+        const risky: LineEvent = {
+          type: 'spec.written',
+          payload: { ...(spec.payload as PayloadOf<'spec.written'>), criteria, risks: [risk] },
+        };
+        const hold = { do: 'hold', hold: { stage: 'plan', kind: 'approval', cause: 'spec' } };
+        expect(decide([ticket, risky], facts).next).toMatchObject(hold);
+        expect(decide([ticket, risky, pushed(), started()], facts).next).toMatchObject(hold);
+      }
+    }
   });
 
   it('holds a review that cites the ticket as beyond it, and sends his answer to the planner, never the coder', () => {

@@ -268,10 +268,7 @@ export function decide(events: readonly LineEvent[], facts: Facts): Decision {
       'The spec of an improvement Martin asked for: it waits for his approval before any code is written, in every autonomy mode';
     return { stage: 'held', next: { do: 'hold', hold: { stage: 'plan', kind: 'approval', cause: 'spec', reason } } };
   }
-  // The rule holds the specs written under it: the planner's since its criteria named where each comes from. One in
-  // the store from before carries on as it was.
-  const underRule = s.spec.criteria.some((criterion) => criterion.from !== undefined);
-  const held = underRule ? s.spec.risks.filter((risk) => ALWAYS_HELD.includes(risk)) : [];
+  const held = s.spec.risks.filter((risk) => ALWAYS_HELD.includes(risk));
   if (held.length && !s.specApproved) {
     const reason = `The spec is tagged ${held.join(', ')}: the fix changes behaviour beyond what the ticket is about, which needs Martin in every autonomy mode`;
     return { stage: 'held', next: { do: 'hold', hold: { stage: 'plan', kind: 'approval', cause: 'spec', reason } } };

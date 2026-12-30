@@ -331,9 +331,14 @@ describe('the event loop', () => {
   });
 
   it('refuses a run that never ends', async () => {
-    const loop = loopAt();
-    const again = () => void loop.after(0, 'again', again);
+    const loop = new EventLoop(new VirtualClock(T0), 1000);
+    let acts = 0;
+    const again = () => {
+      acts++;
+      loop.after(0, 'again', again);
+    };
     loop.after(0, 'again', again);
-    await expect(loop.run(() => false, HOUR)).rejects.toThrow(/without reaching its end/);
-  }, 30_000);
+    await expect(loop.run(() => false, HOUR)).rejects.toThrow(/ran 1000 acts without reaching its end/);
+    expect(acts).toBe(1000);
+  });
 });

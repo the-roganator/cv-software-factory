@@ -1,12 +1,11 @@
 /**
  * The admin service, as a browser and a passkey use it: a software authenticator answers its ceremonies, and each test
  * is a request the service must refuse or a flow it must allow. Martin's sign-in path is held to this list:
- * - every write route refuses no session, an expired one, a revoked one, the wrong origin and a missing token;
+ * - every write refuses no session, one ended, before it or while it waits, the wrong origin and a missing token;
  * - enrolment refuses no code, a used one, an expired one and a sixth try;
  * - the cookie's flags, and a new id at sign-in;
  * - a challenge cannot be used twice, and an assertion with the wrong origin, the wrong relying party or no user
  *   verification is refused;
- * - a write whose session ends while it waits is refused, whichever write it is;
  * - step-up is enforced on every action the table marks, and on a save of the settings that raises anything;
  * - signing out, revoking and expiry close an open full-event stream;
  * - forwarded headers from anywhere but the proxy are ignored.

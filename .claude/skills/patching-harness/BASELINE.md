@@ -6,6 +6,10 @@
 
 | Commit | Pull request | Puts back | For |
 |---|---|---|---|
+| `d4dd7d1a` | #1545 | argo-cd 10.20.13 -> back to 10.20.12 in the Makefile | test 17, and the argo-cd reverts below |
+| `af6bcd6f` | #1540 | loki 22.6.0 -> back to 21.6.7 | test 4, and the loki reverts below |
+| `d17a09a8` | #1542 | node 24.24.0-trixie-slim's newer digest, at both its images -> back | tests 29 and 30, and the node reverts below |
+| `1824d70e` | #1541 | prometheus 31.3.1 -> back to 31.3.0 | test 2, and the prometheus reverts below |
 | `48d4183e` | #1535 | Biome 2.6.12 -> back | the reverts below, whose lockfile lines it rewrote; staged/factory/05-… puts it where main has it |
 | `df9c6f61` | #1531 | the Claude Agent SDK in the lockfile -> back | the reverts below, whose lockfile lines it rewrote |
 | `efdba9c4` | #1528 | the Claude Agent SDK 0.3.355 -> back | the reverts below, whose lockfile lines it rewrote |

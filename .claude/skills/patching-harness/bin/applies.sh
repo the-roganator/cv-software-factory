@@ -5,7 +5,7 @@
 # conflicts is given up and the next is tried on the tree without it, and a patch that does not apply leaves the tree
 # as it was, so one named after another may fail only for want of the first.
 #
-# The caller gives SKILL (the skill's folder), STATE (the state folder) and `die`.
+# The caller gives SKILL (the skill's folder), HERE (its bin/), STATE (the state folder) and `die`.
 FAILED=()
 fails() { # <a revert or a patch>: it does not apply
   [[ -n ${EVERY:-} ]] || die "$* does not apply"
@@ -13,10 +13,24 @@ fails() { # <a revert or a patch>: it does not apply
   echo "  DOES NOT APPLY: $*"
 }
 
+# A revert that conflicts only where main has since written a comment beside the pin it moves is settled, and said:
+# main's comment, the revert's pin (comments-apart.pl). Any other conflict fails.
+settle() { # <dir> <commit>: its revert, under way
+  local dir=$1 file files
+  files=$(git -C "$dir" diff --name-only --diff-filter=U)
+  [[ -n $files ]] || return 1
+  while IFS= read -r file; do
+    perl "$HERE/comments-apart.pl" "$dir/$file" && git -C "$dir" add -- "$file" || return 1
+  done <<<"$files"
+  git -C "$dir" -c core.editor=true revert --continue >/dev/null || return 1
+  echo "  settled beside main's comments: the revert of $2 in ${files//$'\n'/, }"
+}
+
 revert_all() { # <dir> <commits…>
   local dir=$1 c; shift
   for c in "$@"; do
-    git -C "$dir" revert --no-edit "$c" >/dev/null && continue
+    git -C "$dir" -c merge.conflictStyle=diff3 revert --no-edit "$c" >/dev/null && continue
+    settle "$dir" "$c" && continue
     fails "revert of $c in the $(basename "$dir") baseline"
     git -C "$dir" revert --abort 2>/dev/null || git -C "$dir" reset -q --hard
   done

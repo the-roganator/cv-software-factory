@@ -125,9 +125,7 @@ export async function startGateway(config: GatewayConfig, env: NodeJS.ProcessEnv
   void agents.start();
   // Only in `record`, where nothing is replayed from the folder, but Jev's calls with no TypeSafe key.
   const pruner =
-    config.mode === 'record' && config.cassettesDir
-      ? startPruning({ sql, dir: config.cassettesDir, agentsOnly: gateway.mode !== 'record' }, log)
-      : undefined;
+    config.mode === 'record' && config.cassettesDir ? startPruning({ sql, dir: config.cassettesDir }, log) : undefined;
 
   /**
    * Stops the ledger, the caps, the pruner and the listening for appends, and records the refusals still folding, each

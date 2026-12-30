@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type Database, freshDatabase } from '../../../../packages/store/test/database.ts';
+import { CASSETTES } from '../../../../policy/cassettes.ts';
+import { REPORT_TEXT } from '../../../../policy/triage.ts';
 import { pruneCassettes, startPruning } from '../../src/gateway/pruning.ts';
 
 const NOW = new Date('2026-10-19T12:00:00.000Z');
@@ -52,6 +54,14 @@ const left = () => readdirSync(dir).sort();
 const file = (key: string) => `${key}.json`;
 
 describe('pruning the cassettes', () => {
+  it('keeps agents’ cassettes longer than Jev’s, as the usual rule could else delete Jev’s early', () => {
+    // With no TypeSafe key the gateway replays Jev's calls from the folder, and the usual rule applies to them too.
+    expect(
+      CASSETTES.keepDays,
+      'CASSETTES.keepDays must stay above REPORT_TEXT.cassetteDays, or Jev’s cassettes go before their own time',
+    ).toBeGreaterThan(REPORT_TEXT.cassetteDays);
+  });
+
   it('deletes a work item’s cassettes two weeks after it closed, and not before', async () => {
     const closedLongAgo = cassette(30);
     await call(closedLongAgo, 30, '1000');
@@ -122,20 +132,17 @@ describe('pruning the cassettes', () => {
     });
   });
 
-  it('prunes only agents’ cassettes where Jev’s calls are replayed from the folder, until a report’s time', async () => {
+  it('keeps Jev’s cassettes, and files no call names, until a report’s time and no longer', async () => {
     const agents = cassette(30);
     await call(agents, 20, null);
     const judged = cassette(30);
     await call(judged, 5, null, 'triage/v2');
     const unnamed = cassette(5);
-    // A report's time is up: what Jev was asked, and a file that could be one of its, go however they are replayed.
+    // A report's time is up: what Jev was asked goes, and a file that could be one of its.
     const judgedLongAgo = cassette(40);
     await call(judgedLongAgo, 10, null, 'triage/v2');
     cassette(10); // and a file no call names, as old
-    expect(await pruneCassettes({ sql: database.as.gateway, dir, now: NOW, agentsOnly: true })).toEqual({
-      deleted: 3,
-      failed: 0,
-    });
+    expect(await pruneCassettes({ sql: database.as.gateway, dir, now: NOW })).toEqual({ deleted: 3, failed: 0 });
     expect(left()).toEqual([judged, unnamed].map(file).sort());
   });
 

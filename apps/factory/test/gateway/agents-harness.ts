@@ -59,7 +59,8 @@ export const sse = (text: string) =>
     .join('');
 
 type Step =
-  | { status: number; body: unknown; headers?: Record<string, string> }
+  /** An answer read whole, or if `drop`, all but its last character and then the connection dropped. */
+  | { status: number; body: unknown; headers?: Record<string, string>; drop?: boolean }
   | 'drop'
   /** A stream as given, and then the connection dropped if `drop`. */
   | { sse: string; drop?: boolean };
@@ -82,8 +83,11 @@ async function fakeProvider() {
       return void res.end();
     }
     if (step) {
+      const text = JSON.stringify(step.body);
       res.writeHead(step.status, { 'content-type': 'application/json', ...step.headers });
-      return void res.end(JSON.stringify(step.body));
+      if (!step.drop) return void res.end(text);
+      res.write(text.slice(0, -1));
+      return void setTimeout(() => res.destroy(), 20);
     }
     if (body.stream) {
       res.writeHead(200, { 'content-type': 'text/event-stream' });

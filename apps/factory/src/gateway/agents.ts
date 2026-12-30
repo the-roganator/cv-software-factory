@@ -4,8 +4,7 @@
  * token where an API key would go.
  *
  * A call writes one audit row in `model_calls`, answered or not, unless the gateway refuses it before taking its
- * request (for its token, its agent, a stopped line, a beta or its body) or fails itself, or a reply that is not a
- * stream, an error's included, breaks off as it is read.
+ * request (for its token, its agent, a stopped line, a beta or its body) or fails itself.
  *
  * Errors keep Anthropic's shape (`apiError`), so the Agent SDK reads them as it would Anthropic's: it tries a 429 again
  * after `retry-after`, and gives up on a 400 or a 403.
@@ -39,7 +38,7 @@ export interface Reply {
   body: string | AsyncIterable<Uint8Array>;
 }
 
-const json = (status: number, body: unknown, headers: Record<string, string> = {}): Reply => ({
+const json = (status: number, body: unknown, headers: Record<string, string> = {}) => ({
   status,
   headers: { 'content-type': 'application/json', ...headers },
   body: JSON.stringify(body),
@@ -433,7 +432,9 @@ export class AgentCalls {
     if (!response.ok) {
       // Counted before the body is read, which can break off too.
       providerError(`${response.status}`);
-      const errorBody = await response.text();
+      const errorBody = await response
+        .text()
+        .catch((error: unknown) => apiError(response.status, 'api_error', brokeOff(provider, error)).body);
       const refusal = capOf(response.status, errorBody);
       await audit('failed', undefined, `${provider} answered ${response.status}`);
       if (refusal) {
@@ -474,10 +475,16 @@ export class AgentCalls {
       }
     };
     if (!stream || !response.body) {
-      const raw = await response.text().catch((error: unknown) => {
+      let raw: string;
+      try {
+        raw = await response.text();
+      } catch (error) {
         if (!gone?.aborted) providerError(signal.aborted ? 'timeout' : 'broken');
-        throw error;
-      });
+        // Its usage is lost with it, so the row costs nothing, whatever the provider billed.
+        const message = brokeOff(provider, error);
+        await audit('failed', undefined, message);
+        return apiError(502, 'api_error', message);
+      }
       const usage = usageOf(raw, false);
       if (!usage) {
         providerError('malformed');
@@ -646,6 +653,10 @@ const causeOf = (error: unknown) => {
   const cause = (error as Error)?.cause as (Error & { code?: string }) | undefined;
   return cause?.code ?? cause?.message ?? (error as Error)?.message ?? 'unknown';
 };
+
+/** What is said of a reply read whole that broke off part way. */
+const brokeOff = (provider: ProviderName, error: unknown) =>
+  cutTo(`${provider}'s answer broke off (${causeOf(error)})`, 300);
 
 const contentType = (stream: boolean) => (stream ? 'text/event-stream; charset=utf-8' : 'application/json');
 

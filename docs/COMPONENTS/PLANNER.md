@@ -4,7 +4,7 @@ An agent: writes a spec for each ticket the line takes, unless its sense finds t
 
 - **Reads:** tickets; Martin's improvement requests.
 - **Produces:** a spec per work item: outcome, acceptance criteria, scope, the existing tests the criteria contradict, risk, rollout; and for an improvement, its title, its flag and its pages.
-- **v1:** `line/agents/planner.ts`, in a [runner](AGENT-RUNNERS.md) at the commit the fix starts from, with 30 turns and 15 minutes: main's head, or, planned again once the work item has a pull request, where that pull request's branch left main, which the change's tests are judged against (below).
+- **v1:** `line/agents/planner.ts`, with its prompt in `planner-prompt.ts` and its result's schema in `planner-result.ts`, in a [runner](AGENT-RUNNERS.md) at the commit the fix starts from, with 30 turns and 15 minutes: main's head, or, planned again once the work item has a pull request, where that pull request's branch left main, which the change's tests are judged against (below).
 
 ## Its prompt
 

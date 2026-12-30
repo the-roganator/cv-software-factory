@@ -4,17 +4,9 @@ import { describe, expect, it } from 'vitest';
 import * as GATE from '../../src/gates/contradicts.ts';
 import type { EffectsContext } from '../../src/line/agents/agent.ts';
 import { evidenceLines, seen, ticketLines } from '../../src/line/agents/evidence.ts';
-import {
-  findingSignal,
-  MAX_PLANNER_FINDINGS,
-  missingTests,
-  type PlannerInput,
-  planner,
-  plannerResult,
-  quoteProblem,
-  sourcesOf,
-  tagged,
-} from '../../src/line/agents/planner.ts';
+import { findingSignal, missingTests, planner, tagged } from '../../src/line/agents/planner.ts';
+import { type PlannerInput, sourcesOf } from '../../src/line/agents/planner-prompt.ts';
+import { MAX_PLANNER_FINDINGS, plannerResult, quoteProblem } from '../../src/line/agents/planner-result.ts';
 import { FIXTURES } from '../../src/line/bench/fixtures.ts';
 import type { Handback } from '../../src/runners/steps.ts';
 

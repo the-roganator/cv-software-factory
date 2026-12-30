@@ -8,6 +8,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { MarkedCopy } from '../vulnerabilities/marks.ts';
+import { compareVersions, lineOf } from '../vulnerabilities/versions.ts';
 import type { Carried, Written } from './pin-words.ts';
 
 /** The mark in a description that names each move the pull request makes. */
@@ -19,28 +20,29 @@ export interface MadeMove {
   /** Its name, what it moves from and what it moves to. */
   whole: string;
   copies: readonly string[];
-  /** The marks that say, on a merged pull request, that `main` is back where that one found it (`backAs`). */
+  /** Each copy's mark that says, on a merged pull request, that `main` is back where that one found it (`backAs`). */
   back: readonly string[];
 }
 
 const digest = (...said: unknown[]) => createHash('sha256').update(JSON.stringify(said)).digest('hex');
 
 /**
- * A copy's mark with whether `main` has its target already. After a revert that is as the merged pull request found it.
- * A copy the merge left behind, or one that came after it, is beside the target the merge brought: its fix goes on.
+ * A copy's mark with whether `main` has a later copy on the line it moves to. After a revert that is as the merged pull
+ * request found it. A copy the merge left behind, or one that came after it, is beside what the merge brought, which
+ * may be short of the target: its fix goes on.
  */
-const backAs = ({ mark, to }: MarkedCopy, before: readonly string[]) =>
-  digest(
-    mark,
-    to.some((version) => before.includes(version)),
-  );
+function backAs({ mark, from, to }: MarkedCopy, before: readonly string[]): string {
+  const lines = new Set(to.map(lineOf));
+  const later = before.some((version) => lines.has(lineOf(version)) && compareVersions(version, from) > 0);
+  return digest(mark, later);
+}
 
 /** Each move a pull request makes, as its marks name it. */
 export function madeOf(carried: readonly Carried[], written?: Written): MadeMove[] {
   if (!written)
     return carried.map(({ move }) => {
       const whole = digest(move.name, move.from, move.to);
-      return { move: move.index, whole, copies: [], back: [whole] };
+      return { move: move.index, whole, copies: [], back: [] };
     });
   return written.made.steps.map(({ move, name, before, after }) => {
     const whole = digest(name, before, after);
@@ -49,14 +51,14 @@ export function madeOf(carried: readonly Carried[], written?: Written): MadeMove
       move,
       whole,
       copies: copies.map((copy) => copy.mark),
-      back: [whole, ...copies.map((copy) => backAs(copy, before))],
+      back: copies.map((copy) => backAs(copy, before)),
     };
   });
 }
 
 /** The line of a description that holds its moves' marks, where it has any. */
 export function madeLine(made: readonly MadeMove[]): string[] {
-  const marks = new Set(made.flatMap((each) => [...each.copies, ...each.back]));
+  const marks = new Set(made.flatMap((each) => [each.whole, ...each.copies, ...each.back]));
   return marks.size ? [`<!-- factory: pin-made ${[...marks].sort().join(',')} -->`] : [];
 }
 
@@ -71,13 +73,14 @@ export const isClosed = ({ whole, copies }: MadeMove, closed: ReadonlySet<string
   closed.has(whole) || (copies.length > 0 && copies.every((copy) => closed.has(copy)));
 
 /**
- * The moves put back, by their place, each with the merged pull request `undone` gives for one of its marks: one copy
- * put back holds its move, which would move it again.
+ * The moves put back, by their place, each with a merged pull request `undone` gives for its marks: every copy of it, as
+ * `isClosed` has it, so a copy that never moved is not kept from its fix by one put back.
  */
 export const undoneBy = (made: readonly MadeMove[], undone: ReadonlyMap<string, number>) =>
   new Map(
     made.flatMap((each): [number, number][] => {
-      const by = each.back.flatMap((mark) => undone.get(mark) ?? []);
-      return by[0] === undefined ? [] : [[each.move, by[0]]];
+      const by = each.back.map((mark) => undone.get(mark));
+      const merged = undone.get(each.whole) ?? (by.includes(undefined) ? undefined : by[0]);
+      return merged === undefined ? [] : [[each.move, merged]];
     }),
   );

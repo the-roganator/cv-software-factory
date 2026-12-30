@@ -16,7 +16,7 @@ export interface Budget {
 
 export const BUDGETS: Record<string, Budget> = {
   'apps/factory/src/github/made.ts': { lines: 436, function: 43, complexity: 31, comment: 12 },
-  'apps/factory/src/github/made-marks.ts': { lines: 83, function: 12, complexity: 2, comment: 8 },
+  'apps/factory/src/github/made-marks.ts': { lines: 86, function: 12, complexity: 5, comment: 8 },
   'apps/factory/src/github/pin-words.ts': { lines: 540, function: 45, complexity: 27, comment: 8 },
   'apps/factory/src/github/pin-guard.ts': { lines: 480, function: 27, complexity: 33, comment: 12 },
   'apps/factory/src/github/pins.ts': { lines: 1402, function: 671, complexity: 28, comment: 8 },
@@ -46,7 +46,7 @@ export const BUDGETS: Record<string, Budget> = {
   'apps/factory/src/vulnerabilities/kinds/tool.ts': { lines: 89, function: 29, complexity: 7, comment: 12 },
   'apps/factory/src/vulnerabilities/kinds/wait.ts': { lines: 263, function: 30, complexity: 15, comment: 11 },
   'apps/factory/src/vulnerabilities/kinds/worth.ts': { lines: 88, function: 30, complexity: 10, comment: 7 },
-  'apps/factory/src/vulnerabilities/marks.ts': { lines: 38, function: 6, complexity: 2, comment: 5 },
+  'apps/factory/src/vulnerabilities/marks.ts': { lines: 39, function: 6, complexity: 2, comment: 5 },
   'apps/factory/src/vulnerabilities/memo.ts': { lines: 153, function: 37, complexity: 9, comment: 12 },
   'apps/factory/src/vulnerabilities/moves.ts': { lines: 703, function: 48, complexity: 23, comment: 12 },
   'apps/factory/src/vulnerabilities/node.ts': { lines: 222, function: 59, complexity: 30, comment: 10 },

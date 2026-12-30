@@ -17,9 +17,10 @@ export function markOf(key: Buffer, repo: string, withheld: Withheld): string {
   return digest(key, 'lockfile move', repo, withheld.package, files).slice(0, 12);
 }
 
-/** A copy of a package that a lockfile's move moves: its mark, and what it moves to. */
+/** A copy of a package that a lockfile's move moves: its mark, its version, and what it moves to. */
 export interface MarkedCopy {
   mark: string;
+  from: string;
   to: string[];
 }
 
@@ -34,5 +35,5 @@ export function copiesOf(key: Buffer, repo: string, { package: name, from, to }:
   const all = from.split(', ').map((copy) => ({ copy, to: versions.filter((each) => lineOf(each) === lineOf(copy)) }));
   const own = all.filter((each) => each.to.length);
   const moved = own.length ? own : all.map(({ copy }) => ({ copy, to: versions }));
-  return moved.map((each) => ({ mark: digest(key, 'lockfile copy', repo, name, each.copy, each.to), to: each.to }));
+  return moved.map(({ copy, to }) => ({ mark: digest(key, 'lockfile copy', repo, name, copy, to), from: copy, to }));
 }

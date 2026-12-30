@@ -711,7 +711,7 @@ export function pinWatch(deps: PinWatchDependencies, repo: string): Watch {
    * took the move and someone put it back. Read from GitHub, so a restart finds the same.
    */
   const undoneOn = async (pulls: readonly Pull[], made: readonly MadeMove[], head: string) => {
-    const marks = made.flatMap((each) => each.back);
+    const marks = made.flatMap((each) => [each.whole, ...each.back]);
     const undone = new Map<string, number>();
     for (const pull of pulls) {
       if (!pull.merged_at || !pull.merge_commit_sha) continue;

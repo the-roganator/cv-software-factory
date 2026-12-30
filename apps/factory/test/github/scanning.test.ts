@@ -330,8 +330,8 @@ describe('the scan’s moves', () => {
     const both = await copies({ from: '5.7.2, 7.8.5', to: 'versions 5.7.3 and 7.8.6' });
     const mark = expect.stringMatching(/^[0-9a-f]{64}$/);
     expect(both).toEqual([
-      { mark, to: ['5.7.3'] },
-      { mark, to: ['7.8.6'] },
+      { mark, from: '5.7.2', to: ['5.7.3'] },
+      { mark, from: '7.8.5', to: ['7.8.6'] },
     ]);
     expect(both[0]?.mark).not.toBe(both[1]?.mark);
     // A copy is marked the same with the other or without it, and otherwise at another target.
@@ -339,7 +339,7 @@ describe('the scan’s moves', () => {
     expect((await copies({ from: '7.8.5', to: 'version 7.8.7' }))[0]?.mark).not.toBe(both[1]?.mark);
     // The pin step leaves a copy with no target on its line, but where none has one: a major.
     expect(await copies({ from: '5.7.2, 7.8.5', to: 'version 7.8.6' })).toEqual([both[1]]);
-    expect(await copies({ from: '5.7.2', to: 'version 7.8.6' })).toEqual([{ mark, to: ['7.8.6'] }]);
+    expect(await copies({ from: '5.7.2', to: 'version 7.8.6' })).toEqual([{ mark, from: '5.7.2', to: ['7.8.6'] }]);
     expect((await read()).moves[0]).not.toHaveProperty('copies');
   });
 

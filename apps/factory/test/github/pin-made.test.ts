@@ -1334,7 +1334,7 @@ describe('Martin’s stops on a package the lockfile has at several versions', (
       THERE,
       { ...THERE, before: ['5.7.3', '7.8.5', '7.8.6'], after: ['5.7.3', '7.8.6'] },
     ],
-    ['the move is of one copy more', OLD, BOTH],
+    ['one of the two copies it is of has gone', BOTH, { ...OLD, before: ['7.8.5'], after: ['7.8.6'] }],
   ])('leaves a move he reverted unmade where %s', async (_, first, then) => {
     expect(await madeAfter('reverts', first, then)).toBe(false);
   });
@@ -1357,9 +1357,16 @@ describe('Martin’s stops on a package the lockfile has at several versions', (
     expect(await madeAfter('closes', first, then)).toBe(true);
   });
 
+  it('makes a move he reverted once it is of one copy more', async () => {
+    expect(await madeAfter('reverts', OLD, BOTH)).toBe(true);
+  });
+
   it('makes the fix of a copy a merged move left behind, or that came after it', async () => {
     const left = { from: '7.8.5', to: '7.8.6', before: ['7.8.5'], after: ['7.8.5', '7.8.6'] };
     expect(await madeAfter('keeps', left, { ...left, before: ['7.8.5', '7.8.6'], after: ['7.8.6'] })).toBe(true);
+    // Where a parent's range stopped the merge at the fix, short of the target.
+    const short = { ...left, to: '7.9.0' };
+    expect(await madeAfter('keeps', short, { ...short, before: ['7.8.5', '7.8.6'], after: ['7.8.6'] })).toBe(true);
     // And beside the fix of a copy the merge had nothing to do with.
     const both = { ...BOTH, before: ['5.7.2', '7.8.5', '7.8.6'] };
     expect(await madeAfter('keeps', { ...OLD, after: both.before }, both)).toBe(true);

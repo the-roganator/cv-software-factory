@@ -1028,6 +1028,7 @@ describe('what the analysis saw of a measure that failed', () => {
     expect(sawOf(failed('latency', 0.273, 0.1), reason)).toBe('p99 173 ms over its limit');
     // A limit the analysis did not record is not said.
     expect(sawOf(failed('errors', 0.024, null), reason)).toBe('5xx share 2.40 points above the baseline’s');
+    expect(sawOf(failed('latency', 0.2738, null), reason)).toBe('p99 at least 273 ms above the baseline’s');
     expect(sawOf(failed('other', 3, null), reason)).toBe('3');
   });
 
@@ -1048,6 +1049,7 @@ describe('what the analysis saw of a measure that failed', () => {
       expect(versionsAt(latency)).toEqual({ canary: 415.2, baseline: 38.96 });
       // Rounded as the figures are, the excess agrees with them: 415 less 39 and its 100 ms margin.
       expect(sawOf(latency, reason)).toBe('p99 415 ms against 39 ms: 276 ms over its limit');
+      expect(sawOf({ ...latency, limit: null }, reason)).toBe('p99 415 ms against 39 ms');
       const errors = withSeries(failed('errors', 0.024, 0.01), series('%', [0.5, 3.4], [0.9, 1]));
       expect(sawOf(errors, reason)).toBe(
         '5xx share 3.40% against 1.00%: 2.40 points above, at most 1.00 points allowed',

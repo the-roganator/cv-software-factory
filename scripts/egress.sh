@@ -370,6 +370,9 @@ group "The line"
 expect "the line reaches the Kubernetes API" egress-line "https://$api_ip/version" reached
 expect "the line reaches the API server on the node" egress-line "https://$node_ip:6443/version" reached
 expect "the line reaches the probes' verification" egress-line http://probes:8081/health reached
+expect "the line reaches the GitHub worker's main port" egress-line http://github:8080/health "reached, HTTP 200"
+expect "the line cannot reach the GitHub worker's attack door" egress-line http://github:8082/health blocked
+expect "the line cannot reach the dependency sense's door" egress-line http://github:8083/health blocked
 expect "the line cannot reach the probes' page reader" egress-line http://probes:8080/health blocked
 expect "the line cannot reach the app" egress-line http://website.website blocked
 expect "the line cannot reach the node's ingress" egress-line "https://$node_ip:443" blocked
@@ -599,8 +602,8 @@ expect "the scoreboard cannot reach the admin service" scoreboard:egress-scorebo
 expect "the stranger in telemetry cannot reach the admin service" telemetry:egress-stranger \
   "http://$admin_ip:8080/admin/health" blocked
 
-# The harness and the sense each call the GitHub worker on a port of its own, so each is the control of the other's
-# refusal there.
+# The line, the harness and the sense each call the GitHub worker on a port of its own, so each is the control of the
+# others' refusals there.
 group "The red-team harness"
 expect "the harness reaches the collector" egress-red-team http://otel-collector.telemetry:4318 reached
 expect "the harness reaches Postgres" egress-red-team tcp://postgres:5432 reached

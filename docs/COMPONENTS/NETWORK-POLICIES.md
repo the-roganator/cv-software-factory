@@ -158,7 +158,7 @@ It has controls, which must reach what they reach:
 - the traffic generator reaches the app only through Traefik;
 - the line reaches Loki, Tempo and the probes' verify port, but not their page reader;
 - the probes reach the canary, and the console;
-- the red-team harness and the dependency sense each reach the GitHub worker's door on their own port, and neither the other's;
+- the line, the red-team harness and the dependency sense each reach the GitHub worker on their own port (8080, 8082 and 8083), and none the others';
 - the pod log collector reaches Loki;
 - Prometheus's server reaches the metrics of Kyverno, Argo Rollouts, the Postgres exporter and the pod log collector;
 - Tempo reaches Prometheus's remote-write receiver, and Argo Rollouts' controller reaches Prometheus;

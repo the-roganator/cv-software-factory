@@ -1,19 +1,36 @@
 /**
- * Deploy pull requests, opened by the App (ADR 0005, docs/COMPONENTS/GITHUB-WORKER.md#deploys). Argo CD deploys only
- * what is in git, so a new image reaches a cluster through a pull request that pins its digest. The build workflow
+ * The deploy watch: the App's deploy pull requests (ADR 0005, docs/COMPONENTS/GITHUB-WORKER.md#deploys). Argo CD deploys
+ * only what is in git, so a new image reaches a cluster through a pull request that pins its digest. The build workflow
  * opens none: `deployWatch` sees each new image in GHCR and proposes it.
  *
- * A deploy moves one or more pin files (`DEPLOYS`), each pinning images built together from one commit. Its pull
- * request also lists the pull requests it brings (`bringsSection`) and, for the app's, the line's work items it carries
- * (`carriesSection`).
+ * A deploy moves one or more pin files (`DEPLOYS`), each pinning images built together from one commit.
  */
 import type { Logger } from 'pino';
 import { parse } from 'yaml';
 import { z } from 'zod';
-import { APP_REPOSITORY, FACTORY_REPOSITORY } from '../repositories.ts';
 import type { Actions } from './actions.ts';
 import type { WatchedHeads } from './branches.ts';
 import { type GitHub, GitHubError } from './client.ts';
+import {
+  type DeployBuild,
+  type DeployProposal,
+  DeployProposals,
+  type FailedJob,
+  type Move,
+  type Proposal,
+} from './deploy-proposals.ts';
+import { type DeployTarget, deployLabel, type Pin, scratchBranch } from './deploy-targets.ts';
+import {
+  type Brings,
+  bringsIn,
+  deployBody,
+  deployCommit,
+  deployTitle,
+  type Runs,
+  said,
+  titleNames,
+  titleRuns,
+} from './deploy-words.ts';
 import { isOwnCommit } from './own-commit.ts';
 import { type PinSource, treeSource } from './pin-guard.ts';
 import type { Watch } from './poller.ts';
@@ -21,467 +38,11 @@ import { finished, outcomeOf } from './reads.ts';
 import type { Registry } from './registry.ts';
 import { pipeline, type Signatures, UnsignedError } from './signatures.ts';
 
-/** One pin file of a deploy and the images it pins, which are built together from one commit. */
-export interface Pin {
-  /** What the title says it runs: `console`, `the factory`, or nothing for the app's one image. */
-  what: string;
-  /** The kustomization that pins the images. */
-  file: string;
-  /** Each image as kustomize names it, and where it is in GHCR. */
-  images: { name: string; image: string }[];
-  /**
-   * The build workflow's jobs that build, push and sign its images, as GitHub's check runs on a commit name them: where
-   * the watch looks for the job that failed when a build of it is not signed (`DeployBuild`). Only a deploy of one pin
-   * file keeps that record.
-   */
-  jobs?: readonly string[];
-}
-
-/** A repository's deploy to one profile: its one branch, and the pin files its pull request moves. */
-export interface DeployTarget {
-  repo: string;
-  profile: 'local';
-  branch: string;
-  /** In the order the title names them. */
-  pins: Pin[];
-}
-
-export const DEPLOYS: DeployTarget[] = [
-  {
-    repo: FACTORY_REPOSITORY,
-    profile: 'local',
-    branch: 'deploy/local',
-    pins: [
-      {
-        what: 'console',
-        file: 'deploy/overlays/local/console-image/kustomization.yaml',
-        images: [{ name: 'console', image: `${FACTORY_REPOSITORY}/console` }],
-      },
-      {
-        what: 'the factory',
-        file: 'deploy/overlays/local/factory-image/kustomization.yaml',
-        images: [
-          { name: 'factory', image: `${FACTORY_REPOSITORY}/factory` },
-          { name: 'factory-browser', image: `${FACTORY_REPOSITORY}/factory-browser` },
-          { name: 'factory-runner', image: `${FACTORY_REPOSITORY}/factory-runner` },
-        ],
-      },
-    ],
-  },
-  {
-    repo: APP_REPOSITORY,
-    profile: 'local',
-    branch: 'deploy/local',
-    pins: [
-      {
-        what: '',
-        file: 'deploy/overlays/local/image/kustomization.yaml',
-        images: [{ name: 'website', image: APP_REPOSITORY }],
-        jobs: ['build and push', 'SBOM', 'sign and attest'],
-      },
-    ],
-  },
-];
-
-/** A deploy pull request, or an image a deploy pins, that is not one: asked of the worker, refused. */
-export class DeployRefused extends Error {
-  override name = 'DeployRefused';
-}
-
-/** The target a repository's branch is the deploy branch of; any other branch is refused. */
-export function deployTarget(repo: string, branch: string): DeployTarget {
-  const target = DEPLOYS.find((t) => t.repo === repo && t.branch === branch);
-  if (!target) throw new DeployRefused(`${branch} is not a deploy branch of ${repo}.`);
-  return target;
-}
-
-/** An image one of a repository's deploys pins, as GHCR names it; any other is refused. */
-export function deployedImage(repo: string, image: string): string {
-  if (!DEPLOYS.some((t) => t.repo === repo && t.pins.some((p) => p.images.some((i) => i.image === image)))) {
-    throw new DeployRefused(`${image} is not an image ${repo} deploys.`);
-  }
-  return image;
-}
-
 /**
  * How long after it first sees a build with no signature the watch warns of it: longer than the jobs after the push
  * can take, the SBOMs' (30 minutes at most) and the signing's (20), in either repository's build.yml.
  */
 export const SIGNING_GRACE_MS = 60 * 60_000;
-
-/** Where a deploy's new pins are committed before its deploy branch moves to them. */
-export const scratchBranch = (target: DeployTarget) => `factory/${target.branch}`;
-
-/** The label that marks a deploy pull request apart from the release pull request and Martin's own. */
-export const deployLabel = (target: DeployTarget) => `deploy: ${target.profile}`;
-
-/** A pin and the commit a deploy pull request runs it at. */
-export interface Runs {
-  pin: Pin;
-  commit: string;
-}
-
-/** How a title names one pin at its commit: `console 1f14f44`, or the commit alone for the app's one image. */
-const named = ({ pin, commit }: Runs) => `${pin.what ? `${pin.what} ` : ''}${commit.slice(0, 7)}`;
-
-/**
- * A deploy pull request's title, naming each pin it moves at its commit, as the build workflow's `changes` job reads
- * them back: `chore(deploy): run console 1f14f44 and the factory 9e0b2d1 on the local cluster`.
- */
-export const deployTitle = (target: DeployTarget, runs: readonly Runs[]) =>
-  `chore(deploy): run ${runs.map(named).join(' and ')} on the ${target.profile} cluster`;
-
-/**
- * A deploy pull request's title as `deployTitle` writes it, to any profile: what it runs, each pin at its commit as
- * `named` writes it, and where.
- */
-const NAMED = '(?:[a-z][a-z ]* )?[0-9a-f]{7}';
-const DEPLOY_TITLE = new RegExp(`^chore\\(deploy\\): run (${NAMED}(?: and ${NAMED})*) on the (\\S+) cluster$`);
-
-/** What a deploy pull request's title says it runs, each pin at its commit as `named` writes it. */
-const said = (target: DeployTarget, title: string): string[] => {
-  const runs = DEPLOY_TITLE.exec(title);
-  return runs?.[2] === target.profile ? (runs[1] ?? '').split(' and ') : [];
-};
-
-/** Whether a title is one `deployTitle` writes for this target: its profile, and each run one of its pins at a commit. */
-export const isDeployTitle = (target: DeployTarget, title: string): boolean => {
-  const runs = said(target, title);
-  const ofPin = (run: string) =>
-    target.pins.some(
-      (pin) =>
-        /^[0-9a-f]{7}$/.test(pin.what ? run.slice(pin.what.length + 1) : run) &&
-        (!pin.what || run.startsWith(`${pin.what} `)),
-    );
-  return runs.length > 0 && runs.every(ofPin);
-};
-
-/** Whether a deploy pull request's title says it runs this pin at this commit, alone or beside another. */
-export const titleRuns = (target: DeployTarget, title: string, runs: Runs): boolean =>
-  said(target, title).includes(named(runs));
-
-/** Whether a deploy pull request's title says it runs this pin, at any commit. */
-const titleNames = (target: DeployTarget, title: string, pin: Pin): boolean =>
-  said(target, title).some((run) => !pin.what || run.startsWith(`${pin.what} `));
-
-/** What a deploy proposes: the commit, and each image's digest built from it. */
-export interface Proposal {
-  commit: string;
-  /** The commit the pinned images were built from, when their labels say. */
-  pinned?: string | undefined;
-  digests: { name: string; image: string; digest: string }[];
-}
-
-/** A newer build of one of a deploy's pins, which its pull request moves the pin to. */
-export interface Move {
-  pin: Pin;
-  proposal: Proposal;
-  /** The pin file on main's head, which the move changes. */
-  pinFile: string;
-}
-
-/** A deploy of one pin file's open pull request, as its watch last saw or made it. */
-export interface DeployProposal {
-  number: number;
-  /** The commit it runs, and the one pinned on main now, when the pinned images' labels say. */
-  commit: string;
-  pinned: string | null;
-  digests: { name: string; image: string; digest: string }[];
-}
-
-/**
- * The open deploy pull request of each deploy of one pin file, by repository and branch, as the watches last saw or
- * made them: what the line reads to say what the app's deploy carries. The watch of a deploy of several pin files,
- * which has no one range of commits, keeps none. It lives as long as the worker; a worker started again knows each one after its watch's
- * first pass that finds the newest build signed. For a minute after Martin merges one, it is still here, until the
- * watch's next pass.
- */
-export class DeployProposals {
-  readonly #open = new Map<string, DeployProposal>();
-  readonly #builds = new Map<string, DeployBuild>();
-
-  set(target: DeployTarget, proposal: DeployProposal | undefined): void {
-    const key = `${target.repo} ${target.branch}`;
-    if (proposal) this.#open.set(key, proposal);
-    else this.#open.delete(key);
-  }
-
-  get(repo: string, branch: string): DeployProposal | null {
-    return this.#open.get(`${repo} ${branch}`) ?? null;
-  }
-
-  /**
-   * The newest build of a deploy of one pin file, and whether it is signed (`DeployBuild`), which the line reads to say
-   * why a work item no pull request carries yet waits; none when main has no build newer than the pin.
-   */
-  setBuild(target: DeployTarget, build: DeployBuild | undefined): void {
-    const key = `${target.repo} ${target.branch}`;
-    if (build) this.#builds.set(key, build);
-    else this.#builds.delete(key);
-  }
-
-  build(repo: string, branch: string): DeployBuild | null {
-    return this.#builds.get(`${repo} ${branch}`) ?? null;
-  }
-}
-
-/** The build workflow's job on a commit that did not succeed, by its run's and its own ids, as its check run gives them. */
-export interface FailedJob {
-  run: number;
-  id: number;
-  name: string;
-}
-
-/**
- * The newest build main has of a deploy of one pin file, beyond the commit it pins, and whether its pipeline signed
- * it, as the watch last found it: `signing` while a signature may yet come, `signed`, `unsigned` once it has waited
- * `SIGNING_GRACE_MS` with none, or `refused` when it has signatures but none the check accepts as its pipeline's. For a build not signed, the image without its
- * signature and what the check said, and the build's job that failed, once the watch has read the check runs.
- */
-export interface DeployBuild {
-  commit: string;
-  pinned: string | null;
-  signature: 'signing' | 'signed' | 'unsigned' | 'refused';
-  /** The image the signature is checked on, and its digest: the first without one, or the first of a signed build. */
-  image: string;
-  digest: string;
-  reason?: string;
-  job?: FailedJob;
-}
-
-/** A work item a deploy carries: its ticket's number and title, its issue, and the pull request that merged its fix. */
-export interface Carry {
-  workItem: string;
-  title: string;
-  issue: number | null;
-  pullRequest: number;
-}
-
-/** What a deploy pull request is told it carries, for the commit it runs: at most `MAX_CARRIES`, and how many more. */
-export interface Deploy {
-  commit: string;
-  carries: Carry[];
-  more?: number;
-}
-
-/** The most work items a Carries section lists by name: the rest are counted. */
-export const MAX_CARRIES = 50;
-
-/** Where the Carries section starts and ends in a deploy pull request's body, so it can be found and replaced. */
-const CARRIES_START = '<!-- factory: carries -->';
-const CARRIES_END = '<!-- factory: /carries -->';
-
-/**
- * A ticket's title as plain text in a table: on one line, without a pipe, and with nothing GitHub would read as
- * markdown, an HTML tag, a reference or a mention (a bare `www.` address may still show as a link). The title is the
- * factory's own, but a cell is no place for markup.
- */
-const plain = (title: string) =>
-  title
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/[\\`*_[\]|~#:]/g, (c) => `\\${c}`)
-    // After the escapes, which would break the entities.
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/@/g, '&#64;');
-
-/** The mark of the commit a Carries section was said for, and how many work items it counts. */
-const CARRIED_MARK = /<!-- factory: carried ([0-9a-f]{40}) (\d+) -->/;
-
-/**
- * The Carries section of a deploy pull request's body: the work items its commits bring, or that they bring none.
- * Given the commit the line said it of, it marks it, with how many it counts (`lineCarries`).
- */
-export function carriesSection(carries: readonly Carry[], more = 0, commit?: string): string {
-  const rows = carries.map(
-    (c) => `| ${c.workItem} | ${plain(c.title)} | ${c.issue ? `#${c.issue}` : '–'} | #${c.pullRequest} |`,
-  );
-  if (more) rows.push(`| | and ${more} more | | |`);
-  const all = carries.length + more;
-  const said = all
-    ? `It carries ${all === 1 ? 'one work item' : `${all} work items`} of the line’s, whose fixes merged since the pinned commit:
-
-| Ticket | Title | Issue | Pull request |
-|---|---|---|---|
-${rows.join('\n')}`
-    : 'None of what it brings is the line’s: no fix of the line’s merged since the pinned commit.';
-  const mark = commit ? `\n<!-- factory: carried ${commit} ${all} -->` : '';
-  return `${CARRIES_START}${mark}
-### Carries
-
-${said}
-${CARRIES_END}`;
-}
-
-/** The Carries section a body holds, markers and all, if it holds one. */
-export function carriesIn(body: string | null | undefined): string | undefined {
-  const start = body?.indexOf(CARRIES_START) ?? -1;
-  const end = body?.indexOf(CARRIES_END, start) ?? -1;
-  if (!body || start === -1 || end === -1) return undefined;
-  return body.slice(start, end + CARRIES_END.length);
-}
-
-/**
- * What the line last said a deploy pull request carries, by its body: the commit it said it of, and how many of its
- * work items, or undefined where it has said nothing the App marked.
- */
-export function lineCarries(body: string | null | undefined): { commit: string; count: number } | undefined {
-  const [, commit, count] = CARRIED_MARK.exec(carriesIn(body) ?? '') ?? [];
-  return commit && count ? { commit, count: Number(count) } : undefined;
-}
-
-/** A body with its Carries section replaced by `section`, or with it added at the end where it has none. */
-export function withCarries(body: string, section: string): string {
-  const kept = carriesIn(body);
-  return kept ? body.replace(kept, () => section) : `${body.trimEnd()}\n\n${section}`;
-}
-
-/** A commit of main's that a deploy brings: its message, and each of the deploy's pins whose range holds it. */
-export interface Brought {
-  sha: string;
-  message: string;
-  reaches: Pin[];
-}
-
-/**
- * The commits a deploy brings, newest first: every one read, and how many there are in all, leaving out the deploy
- * pull requests among them.
- */
-export interface Brings {
-  /** The pins whose range was read: each pin moved from a commit its pinned images' labels name. */
-  pins: Pin[];
-  /** The pins it moves from no commit it knows, whose changes are not listed. */
-  unranged: Pin[];
-  commits: Brought[];
-  /** How many commits it brings: exact when every range was read whole, at least this many when not. */
-  count: number;
-  /** How many of the worker's own deploy pull requests merged in its ranges, left out of `commits` and `count`. */
-  deploys: number;
-  whole: boolean;
-}
-
-/** The most pull requests a deploy pull request lists: the rest are counted. */
-export const MAX_BROUGHT = 50;
-
-/**
- * The most pages of a range's commits read, a hundred to a page: the first, which says how many there are, then the
- * newest. A deploy brings tens of commits; a range of more than a thousand is listed from its newest, and counted.
- */
-export const MAX_RANGE_PAGES = 10;
-
-/** Where the list of pull requests starts and ends in a deploy pull request's body, so a pass can tell it is there. */
-const BRINGS_START = '<!-- factory: brings -->';
-const BRINGS_END = '<!-- factory: /brings -->';
-
-/** Whether a body lists the pull requests its deploy brings. */
-export const bringsIn = (body: string | null | undefined): boolean =>
-  !!body && body.includes(BRINGS_START) && body.includes(BRINGS_END);
-
-/** A squash commit's first line, without the pull request's number it ends with, and that number. */
-export function squashed(message: string): { number: number | null; rest: string } {
-  const line = message.split('\n', 1)[0]?.trim() ?? '';
-  const numbered = /^(.*?)\s*\(#(\d+)\)$/.exec(line);
-  return { number: numbered ? Number(numbered[2]) : null, rest: numbered?.[1] ?? line };
-}
-
-/**
- * Whether a commit of main's is one of the worker's own deploy pull requests, by the title `deployTitle` gives it. A
- * person's `chore(deploy)` change is not one: it may change more than a pin.
- */
-export const deployCommit = (message: string): boolean => DEPLOY_TITLE.test(squashed(message).rest);
-
-/**
- * A squash commit's subject, `type(scope)!: subject (#N)`, in its parts; one that is not a Conventional Commit keeps
- * its whole first line as the subject, and its pull request's number if it ends with one.
- */
-export function conventional(message: string): {
-  number: number | null;
-  type: string | null;
-  scope: string | null;
-  breaking: boolean;
-  subject: string;
-} {
-  const { number, rest } = squashed(message);
-  const parts = /^([a-z]+)(?:\(([^()]+)\))?(!)?: (.+)$/i.exec(rest);
-  if (!parts) return { number, type: null, scope: null, breaking: false, subject: rest };
-  return {
-    number,
-    type: parts[1] as string,
-    scope: parts[2] ?? null,
-    breaking: parts[3] === '!',
-    subject: parts[4] as string,
-  };
-}
-
-/**
- * The section of a deploy pull request's body that lists the pull requests it brings, newest first: each one's
- * number, the pins it reaches when the deploy moves more than one, and its type, scope and subject. A breaking change
- * is marked as its commit marks it, `feat!`. A commit with no pull request's number is named by its commit. The
- * worker's own deploy pull requests are not in it, nor in its counts; one that brings nothing else says so.
- */
-export function bringsSection(target: DeployTarget, brings: Brings): string {
-  const url = `https://github.com/${target.repo}`;
-  // A pin with no range still counts: the column says which of the deploy's pins each pull request reaches.
-  const several = brings.pins.length + brings.unranged.length > 1;
-  const shown = brings.commits.slice(0, MAX_BROUGHT);
-  const more = brings.count - shown.length;
-  const head = several
-    ? ['Pull request', 'Reaches', 'Type', 'Scope', 'Subject']
-    : ['Pull request', 'Type', 'Scope', 'Subject'];
-  const rows = shown.map(({ sha, message, reaches }) => {
-    const { number, type, scope, breaking, subject } = conventional(message);
-    const cells = [
-      number ? `#${number}` : `[\`${sha.slice(0, 7)}\`](${url}/commit/${sha})`,
-      ...(several ? [reaches.map((p) => p.what).join(', ')] : []),
-      type ? `${plain(type)}${breaking ? '!' : ''}` : '–',
-      scope ? plain(scope) : '–',
-      plain(subject) || '–',
-    ];
-    return `| ${cells.join(' | ')} |`;
-  });
-  if (more > 0) {
-    const cells = head.map(() => '');
-    cells[head.length - 1] = `and ${brings.whole ? '' : 'at least '}${more} more`;
-    rows.push(`| ${cells.join(' | ')} |`.replace(/ {2}/g, ' '));
-  }
-  // The app's one pin has no name of its own: it is the deploy.
-  const names = (pins: readonly Pin[]) =>
-    new Intl.ListFormat('en', { type: 'conjunction' }).format(pins.map((p) => p.what || 'the deploy'));
-  const { pins: ranged, unranged } = brings;
-  const said: string[] = [];
-  if (ranged.length) {
-    // With a pin it cannot list, it speaks only for the others, by name, so no sentence speaks for the whole deploy.
-    const many = ranged.length > 1;
-    const [who, since] = unranged.length
-      ? [
-          names(ranged).replace(/^./, (c) => c.toUpperCase()),
-          `the commit${many ? 's' : ''} pinned for ${names(ranged)}`,
-        ]
-      : ['It', many ? 'the commits pinned now' : 'the pinned commit'];
-    const all = `${brings.whole ? '' : 'at least '}${brings.count === 1 ? 'one pull request' : `${brings.count} pull requests`}`;
-    const bring = who === 'It' || !many ? 'brings' : 'bring';
-    said.push(
-      brings.count
-        ? `${who} ${bring} ${all} merged since ${since}, newest first:\n\n| ${head.join(' | ')} |\n|${head.map(() => '---').join('|')}|\n${rows.join('\n')}`
-        : brings.whole
-          ? `${who} ${bring} no pull request: ${brings.deploys ? 'only deploy pull requests' : 'nothing'} merged since ${since}.`
-          : `${who} ${bring} no pull request among the commits read since ${since}, which were only deploy pull requests; the rest were not read.`,
-    );
-  }
-  if (unranged.length) {
-    const many = unranged.length > 1;
-    said.push(
-      `What ${names(unranged)} ${many ? 'bring' : 'brings'} is not listed: no commit is pinned for ${many ? 'them' : 'it'} to compare with.`,
-    );
-  }
-  return `${BRINGS_START}
-### Pull requests
-
-${said.join('\n\n')}
-${BRINGS_END}`;
-}
 
 const PIN_FILE = z
   .object({
@@ -537,47 +98,6 @@ export function repin(file: string, proposal: Proposal): string {
     next = next.replace(old, () => digest);
   }
   return next;
-}
-
-/**
- * What a deploy pull request says: the commit each pin file runs, linked, with the changes since the one pinned now;
- * each image with the start of its digest, since the diff holds them in full; where Argo CD deploys them from; and,
- * when they were read, the pull requests it brings. With the body it had, it keeps that body's Carries section, until
- * the line says what the newer build carries.
- */
-export function deployBody(
-  target: DeployTarget,
-  moves: readonly Pick<Move, 'pin' | 'proposal'>[],
-  before?: string | null,
-  brings?: Brings,
-): string {
-  const url = `https://github.com/${target.repo}`;
-  const short = (sha: string) => sha.slice(0, 7);
-  const at = ({ commit }: Proposal) => `[\`${short(commit)}\`](${url}/commit/${commit})`;
-  const since = ({ commit, pinned }: Proposal) =>
-    pinned ? `: [the changes since \`${short(pinned)}\`](${url}/compare/${pinned}...${commit})` : '';
-  const [first] = moves;
-  // One pin says its commit in a sentence; several are listed, each at its own commit.
-  const runs =
-    moves.length === 1 && first
-      ? `Runs ${at(first.proposal)} on the ${target.profile} cluster${since(first.proposal)}.`
-      : `Runs on the ${target.profile} cluster:
-
-${moves.map(({ pin, proposal }) => `- ${pin.what} at ${at(proposal)}${since(proposal)}`).join('\n')}`;
-  const digests = moves.flatMap((m) => m.proposal.digests);
-  const rows = digests.map((d) => `| \`${d.name}\` | \`${d.digest.slice(0, 'sha256:'.length + 12)}…\` |`);
-  const overlays = [...new Set(moves.map((m) => `\`${m.pin.file.split('/').slice(0, 3).join('/')}\``))];
-  const them = digests.length === 1 ? 'it' : 'them';
-  const body = `${runs}
-
-| Image | Digest |
-|---|---|
-${rows.join('\n')}
-
-Argo CD deploys ${them} from ${overlays.join(' and ')} once this merges. A newer build moves this pull request on rather than opening another.`;
-  const listed = brings ? `${body}\n\n${bringsSection(target, brings)}` : body;
-  const carries = carriesIn(before);
-  return carries ? `${listed}\n\n${carries}` : listed;
 }
 
 interface Dependencies {
@@ -680,6 +200,12 @@ export async function newerBuild(
   );
   return { commit, pinned: pinnedCommit, digests };
 }
+
+/**
+ * The most pages of a range's commits read, a hundred to a page: the first, which says how many there are, then the
+ * newest. A deploy brings tens of commits; a range of more than a thousand is listed from its newest, and counted.
+ */
+export const MAX_RANGE_PAGES = 10;
 
 /**
  * The commits one pin's move brings, `pinned...commit` as GitHub compares them, oldest first a hundred to a page: the

@@ -17,32 +17,27 @@ import { createAttackServer } from './attacks.ts';
 import { WatchedHeads } from './branches.ts';
 import { GitHub } from './client.ts';
 import { type GitHubConfig, pinScopeIn, REPOSITORIES, stateKeyName } from './config.ts';
-import {
-  carriesOther,
-  checksFailed,
-  deployQueueWatch,
-  type Judgement,
-  pinHeadsOf,
-  pinQueueWatch,
-  QUEUED_DEPLOYS,
-  WORKFLOW_PIN_REPOS,
-  workflowPinQueueWatch,
-} from './deploy-queue.ts';
-import { DEPLOYS, DeployProposals, deployWatch } from './deploys.ts';
+import { DeployProposals } from './deploy-proposals.ts';
+import { carriesOther, deployQueueWatch, type Judgement } from './deploy-queue.ts';
+import { DEPLOYS, QUEUED_DEPLOYS } from './deploy-targets.ts';
+import { deployWatch } from './deploys.ts';
 import { DryRunReads } from './dry-run-reads.ts';
 import { duplicateWatch } from './duplicates.ts';
-import { IssueGuard, openedBy, outsideIssuesWatch } from './issues.ts';
+import { IssueGuard, openedBy, outsideIssuesWatch, WORKFLOW_PIN_REPOS } from './issues.ts';
 import { noLevel, storeLevel } from './level.ts';
 import { treeSource } from './pin-guard.ts';
+import { pinHeadsOf, pinQueueWatch } from './pin-queue.ts';
 import { PIN_REPOS, pinWatch } from './pins.ts';
 import { Poller } from './poller.ts';
 import { PullStates, pullSources } from './pull-states.ts';
+import { checksFailed } from './queue-waits.ts';
 import { LiveReads } from './reads.ts';
 import { RefusalRecorder } from './refusals.ts';
 import { Registry } from './registry.ts';
 import { quietReleasePlease, releaseWatch } from './releases.ts';
 import { createWorkerServer, PATCHING_READS } from './server.ts';
 import { Signatures } from './signatures.ts';
+import { workflowPinQueueWatch } from './workflow-pin-queue.ts';
 
 /**
  * What a caller may make itself and hand in, in place of what the worker makes from its settings: each is given to a

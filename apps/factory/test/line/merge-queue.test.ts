@@ -6,7 +6,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import type { PayloadOf } from '@software-factory/events';
 import pino from 'pino';
 import { describe, expect, it } from 'vitest';
-import { QUEUE_TRIES, spentComment } from '../../src/github/deploy-queue.ts';
+import { QUEUE_TRIES, spentComment } from '../../src/github/queue-comments.ts';
 import { GitHubWorkerError } from '../../src/github/worker-client.ts';
 import { recordBytes, recordHash, type SignedRefusal, signRecord } from '../../src/signed-refusals.ts';
 import { clock, database, event, line, martin, payloads, stage, ticket, types, withLineStore } from './harness.ts';

@@ -147,7 +147,7 @@ export interface PinWatchDependencies {
   /** What keeps, logs and signs a refusal of the guard's; without it, a refusal is only logged. */
   recorder?: RefusalRecorder | undefined;
   /**
-   * Where the watch records the commit it wrote to each pin branch, for the pin queue (`deploy-queue.ts`). Given, a
+   * Where the watch records the commit it wrote to each pin branch, for the pin queue (`pin-queue.ts`). Given, a
    * branch at any other commit, moved by anyone, is written again; one this worker has not yet written is recorded as
    * it is when its head is already the commit the watch would write (`alreadyWritten`), and written again otherwise.
    */
@@ -166,7 +166,7 @@ export interface PinWatchDependencies {
    */
   pulls?: PullStates | undefined;
   /** The level and the line's stop, and whether a required check has failed at a head, as the pin queue reads each
-   * (`deploy-queue.ts`): read before a head out of its check runs is written again, which without both it never is. */
+   * (`pin-queue.ts`): read before a head out of its check runs is written again, which without both it never is. */
   level?: LevelReader | undefined;
   failed?: ((repo: string, number: number, head: string) => Promise<boolean>) | undefined;
 }

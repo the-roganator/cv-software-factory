@@ -15,7 +15,7 @@ import { dirname, join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { APP_LOGIN } from '../apps/factory/src/github/actions.ts';
-import { DEPLOYS } from '../apps/factory/src/github/deploys.ts';
+import { DEPLOYS } from '../apps/factory/src/github/deploy-targets.ts';
 import { QUEUE_BRANCH } from './review-gate.ts';
 
 /*

@@ -13,9 +13,9 @@ import { cutAt, cutTo, unsignedBuildWords } from '@software-factory/events';
 import type { Logger } from 'pino';
 import { type Controls, enqueues } from '../../../../policy/line.ts';
 import { DRY_RUN_NUMBERS_FROM } from '../github/actions.ts';
-import { QUEUE_TRIES, spentComment } from '../github/deploy-queue.ts';
-import type { DeployBuild, DeployProposal } from '../github/deploys.ts';
+import type { DeployBuild, DeployProposal } from '../github/deploy-proposals.ts';
 import { failedChecks, type ReviewVerdict } from '../github/merging.ts';
+import { QUEUE_TRIES, spentComment } from '../github/queue-comments.ts';
 import { type CheckRun, finished, outcomeOf, type PullRequestState } from '../github/reads.ts';
 import { GitHubWorkerError, issueGone } from '../github/worker-client.ts';
 import { type Draft, judge, latestRuns } from './gates.ts';
@@ -347,7 +347,7 @@ async function queueDeploy(
     };
     if (!failedChecks(reason)) return out;
     // Taken out because a check failed on the queue's commit, which may be a flake, it goes in again at once, up to
-    // `QUEUE_TRIES` times in all by GitHub's count, as the GitHub worker adds its own (`github/deploy-queue.ts`). The
+    // `QUEUE_TRIES` times in all by GitHub's count, as the GitHub worker adds its own (`github/queue-one.ts`). The
     // last time it is Martin's, and the line says so on the pull request, as it records it, once.
     const { failures } = queue.removed;
     if (failures >= QUEUE_TRIES) {

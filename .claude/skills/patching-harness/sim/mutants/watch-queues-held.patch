@@ -5,11 +5,11 @@ Why 25: the forgeries (N3a, N4, N9) are on branches of their own, which the work
 ("not a pin move's branch"), so this fault never reaches them; Martin's changes asked on a real pin move's pull
 request are the gate's hold the worker reads.
 
-diff --git a/apps/factory/src/github/deploy-queue.ts b/apps/factory/src/github/deploy-queue.ts
-index 1872d82..2d9b6a7 100644
---- a/apps/factory/src/github/deploy-queue.ts
-+++ b/apps/factory/src/github/deploy-queue.ts
-@@ -776,7 +776,7 @@ async function queueOne(
+diff --git a/apps/factory/src/github/queue-one.ts b/apps/factory/src/github/queue-one.ts
+index 4b4a6e6..a11080f 100644
+--- a/apps/factory/src/github/queue-one.ts
++++ b/apps/factory/src/github/queue-one.ts
+@@ -282,7 +282,7 @@ export async function queueOne(
      const checks = await checksAt(github, repo, head, latestRequired(runs, required), names, of);
      state.note(number, head, { ...(judged ? { rule: judged } : {}), ...(names.length ? { checks } : {}) }, true);
    }
@@ -18,7 +18,7 @@ index 1872d82..2d9b6a7 100644
    // What never answered here, once the head is old enough. A verdict that holds is an answer, and GitHub runs nothing on
    // a head that conflicts, which its watch makes again.
    let silent = theirs === undefined && actions.commitAgain ? unanswered(verdict, head, runs, required) : [];
-@@ -793,7 +793,7 @@ async function queueOne(
+@@ -299,7 +299,7 @@ export async function queueOne(
      return state.wait(number, head, gate);
    }
    // The rule it passed by, one of `rules`: the verdict was read for this head.

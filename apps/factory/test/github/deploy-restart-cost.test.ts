@@ -10,8 +10,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { APP_LOGIN, LiveActions } from '../../src/github/actions.ts';
 import { WatchedHeads } from '../../src/github/branches.ts';
-import { headWait, type QueuePull } from '../../src/github/deploy-queue.ts';
-import { DEPLOYS, type DeployTarget, deployWatch, type Pin } from '../../src/github/deploys.ts';
+import { DEPLOYS, type DeployTarget, type Pin } from '../../src/github/deploy-targets.ts';
+import { deployWatch } from '../../src/github/deploys.ts';
+import { headWait, type QueuePull } from '../../src/github/queue-waits.ts';
 import type { Registry } from '../../src/github/registry.ts';
 import { type Signatures, UnsignedError } from '../../src/github/signatures.ts';
 import { client, quiet, type Route, type Sent } from './fake.ts';

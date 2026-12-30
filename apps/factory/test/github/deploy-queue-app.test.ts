@@ -8,23 +8,16 @@
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 import { type Judged, verdictBlock } from '../../../../policy/review-verdict.ts';
-import {
-  type DeployQueueDependencies,
-  deployQueueWatch,
-  movesOnlyWait,
-  type QueuePull,
-} from '../../src/github/deploy-queue.ts';
-import {
-  carriesSection,
-  DEPLOYS,
-  type DeployProposal,
-  type DeployTarget,
-  deployTitle,
-} from '../../src/github/deploys.ts';
+import type { DeployProposal } from '../../src/github/deploy-proposals.ts';
+import { deployQueueWatch, movesOnlyWait } from '../../src/github/deploy-queue.ts';
+import { DEPLOYS, type DeployTarget } from '../../src/github/deploy-targets.ts';
+import { carriesSection, deployTitle } from '../../src/github/deploy-words.ts';
 import { APP_USER } from '../../src/github/issues.ts';
 import type { Merging } from '../../src/github/level.ts';
 import { namedMark } from '../../src/github/made.ts';
 import { type MergeQueue, REVIEW_APP, type ReviewVerdict, reviewRunsPath } from '../../src/github/merging.ts';
+import type { DeployQueueDependencies } from '../../src/github/queue-one.ts';
+import type { QueuePull } from '../../src/github/queue-waits.ts';
 import type { CheckRun } from '../../src/github/reads.ts';
 import { client, quiet } from './fake.ts';
 

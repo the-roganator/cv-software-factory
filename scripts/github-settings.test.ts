@@ -8,7 +8,7 @@ import {
   PIN_PREFIX,
   RED_TEAM_PREFIX,
 } from '../apps/factory/src/github/branches.ts';
-import { DEPLOYS, scratchBranch } from '../apps/factory/src/github/deploys.ts';
+import { DEPLOYS, scratchBranch } from '../apps/factory/src/github/deploy-targets.ts';
 import { REFUSAL_BRANCH } from '../apps/factory/src/github/refusal.ts';
 import { branchFor } from '../apps/factory/src/line/agents/coder.ts';
 import { APP_SLUG } from '../apps/factory/src/line/gates.ts';

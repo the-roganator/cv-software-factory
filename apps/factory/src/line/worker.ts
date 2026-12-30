@@ -55,10 +55,12 @@ import { type Controls, controlsInForce, takeSet } from '../../../../policy/line
 import { release as RELEASE } from '../../../../policy/release.ts';
 import { sendCounts } from '../counts.ts';
 import { DRY_RUN_NUMBERS_FROM } from '../github/actions.ts';
-import { spentComment } from '../github/deploy-queue.ts';
-import { type Carry, DEPLOYS, type DeployProposal, MAX_CARRIES } from '../github/deploys.ts';
+import type { DeployProposal } from '../github/deploy-proposals.ts';
+import { DEPLOYS } from '../github/deploy-targets.ts';
+import { type Carry, MAX_CARRIES } from '../github/deploy-words.ts';
 import { workItemMark } from '../github/issue-mark.ts';
 import { failedChecks } from '../github/merging.ts';
+import { spentComment } from '../github/queue-comments.ts';
 import { finished, outcomeOf } from '../github/reads.ts';
 import type {
   ActingFor,

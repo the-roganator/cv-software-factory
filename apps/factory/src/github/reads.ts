@@ -12,7 +12,8 @@ import type { SignedRefusal } from '../signed-refusals.ts';
 import { APP_LOGIN } from './actions.ts';
 import { type GitHub, GitHubError } from './client.ts';
 import { type DependencyPull, dependencyPulls } from './dependabot.ts';
-import { type DeployBuild, type DeployProposal, type DeployProposals, deployedImage } from './deploys.ts';
+import type { DeployBuild, DeployProposal, DeployProposals } from './deploy-proposals.ts';
+import { deployedImage } from './deploy-targets.ts';
 import {
   conflictsOf,
   heldFor,

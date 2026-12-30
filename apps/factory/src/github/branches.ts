@@ -3,7 +3,7 @@
  * `factory/`, and the deploy branches (docs/COMPONENTS/GITHUB-WORKER.md#its-branches-only). Any other, `main` and
  * Martin's above all, is refused before GitHub is asked. The rulesets guard `main` too, and this does not lean on them.
  */
-import { DEPLOYS } from './deploys.ts';
+import { DEPLOYS } from './deploy-targets.ts';
 import { PIN_PREFIX } from './pin-branch.ts';
 
 /** Where every branch the line makes starts. */

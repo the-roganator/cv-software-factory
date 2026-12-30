@@ -11,18 +11,11 @@ import { verdictBlock } from '../../../../policy/review-verdict.ts';
 import { LiveActions } from '../../src/github/actions.ts';
 import { GitHubError } from '../../src/github/client.ts';
 import type { DependencyPull } from '../../src/github/dependabot.ts';
-import {
-  type DeployQueueDependencies,
-  type LabelEvents,
-  pinQueueWatch,
-  type QueuePull,
-  RUN_TRIES,
-  workflowPinQueueWatch,
-} from '../../src/github/deploy-queue.ts';
 import { APP_USER, DEPENDABOT_USER, IssueGuard, MARTIN, openedBy } from '../../src/github/issues.ts';
 import type { LevelReader } from '../../src/github/level.ts';
 import { namedMark } from '../../src/github/made.ts';
 import { type MergeQueue, REVIEW_APP, type ReviewVerdict } from '../../src/github/merging.ts';
+import { type LabelEvents, pinQueueWatch } from '../../src/github/pin-queue.ts';
 import {
   BRANCH_HELD,
   HISTORY_UNREAD,
@@ -52,8 +45,12 @@ import {
   pullSources,
   type Seen,
 } from '../../src/github/pull-states.ts';
+import { RUN_TRIES } from '../../src/github/queue-comments.ts';
+import type { DeployQueueDependencies } from '../../src/github/queue-one.ts';
+import type { QueuePull } from '../../src/github/queue-waits.ts';
 import { actionsRunOf, type CheckRun } from '../../src/github/reads.ts';
 import type { Moves, ReadMove } from '../../src/github/scanning.ts';
+import { workflowPinQueueWatch } from '../../src/github/workflow-pin-queue.ts';
 import { APP_REPOSITORY } from '../../src/repositories.ts';
 import { client, quiet, type Route } from './fake.ts';
 import { day, FACTORY, FakeRepo, FILES, move } from './pins-harness.ts';

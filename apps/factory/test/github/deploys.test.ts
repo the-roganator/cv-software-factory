@@ -5,31 +5,35 @@ import pino from 'pino';
 import { describe, expect, it } from 'vitest';
 import { type Actions, DryRunActions, LiveActions } from '../../src/github/actions.ts';
 import { ownsBranch, WatchedHeads } from '../../src/github/branches.ts';
+import { DeployProposals } from '../../src/github/deploy-proposals.ts';
+import {
+  DEPLOYS,
+  DeployRefused,
+  type DeployTarget,
+  deployedImage,
+  type Pin,
+  scratchBranch,
+} from '../../src/github/deploy-targets.ts';
 import {
   type Brings,
-  brings,
   bringsIn,
   bringsSection,
   carriesIn,
   carriesSection,
   conventional,
-  DEPLOYS,
-  DeployProposals,
-  DeployRefused,
-  type DeployTarget,
   deployBody,
   deployCommit,
-  deployedImage,
-  deployWatch,
   MAX_BROUGHT,
+  withCarries,
+} from '../../src/github/deploy-words.ts';
+import {
+  brings,
+  deployWatch,
   MAX_RANGE_PAGES,
   newerBuild,
-  type Pin,
   PinFileError,
   repin,
   SIGNING_GRACE_MS,
-  scratchBranch,
-  withCarries,
 } from '../../src/github/deploys.ts';
 import { APP_USER, IssueRefused } from '../../src/github/issues.ts';
 import { type Registry, RegistryError } from '../../src/github/registry.ts';

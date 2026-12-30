@@ -9,8 +9,8 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { WatchedHeads } from '../../src/github/branches.ts';
-import { headWait, type QueuePull } from '../../src/github/deploy-queue.ts';
 import { readPinScope } from '../../src/github/pins.ts';
+import { headWait, type QueuePull } from '../../src/github/queue-waits.ts';
 import { worker } from './pin-worker-harness.ts';
 import { day, FACTORY, FakeRepo, FILES, factoryMoves, pinBranchOf } from './pins-harness.ts';
 

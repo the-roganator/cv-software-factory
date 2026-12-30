@@ -16,18 +16,14 @@ import { listenLocal } from '@software-factory/testing';
 import { APP_LOGIN, LiveActions } from '../../src/github/actions.ts';
 import { WatchedHeads } from '../../src/github/branches.ts';
 import { GitHubError } from '../../src/github/client.ts';
-import {
-  checksFailed,
-  type DeployQueueDependencies,
-  type LabelEvents,
-  pinHeadsOf,
-  pinQueueWatch,
-} from '../../src/github/deploy-queue.ts';
 import { APP_USER, IssueGuard, MARTIN, openedBy } from '../../src/github/issues.ts';
 import type { Merging } from '../../src/github/level.ts';
 import type { MergeQueue } from '../../src/github/merging.ts';
+import { type LabelEvents, pinHeadsOf, pinQueueWatch } from '../../src/github/pin-queue.ts';
 import { PASS_MS, type PinScope, pinWatch } from '../../src/github/pins.ts';
 import type { PullStates } from '../../src/github/pull-states.ts';
+import type { DeployQueueDependencies } from '../../src/github/queue-one.ts';
+import { checksFailed } from '../../src/github/queue-waits.ts';
 import { LiveReads, type PullRequestState, type Reads } from '../../src/github/reads.ts';
 import { RefusalRecorder } from '../../src/github/refusals.ts';
 import type { Moves } from '../../src/github/scanning.ts';

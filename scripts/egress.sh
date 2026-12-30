@@ -27,7 +27,7 @@ runners=(kubectl --context "$context" -n runners)
 # The workers whose own checks run from a probe pod made from their Deployment (start_probe), as
 # <namespace>/<deployment>.
 workers=(factory/gateway factory/github factory/triage factory/intake factory/logs factory/line factory/traffic
-  factory/probes factory/crawler factory/admin scoreboard/scoreboard)
+  factory/probes factory/crawler factory/admin factory/red-team factory/patching scoreboard/scoreboard)
 
 # What Prometheus's server scrapes beyond `telemetry`, behind fences that let in its server alone.
 scraped=(kyverno/kyverno-admission-controller kyverno/kyverno-reports-controller argo-rollouts/argo-rollouts
@@ -572,6 +572,43 @@ expect "the scoreboard cannot reach the admin service" scoreboard:egress-scorebo
 expect "the stranger in telemetry cannot reach the admin service" telemetry:egress-stranger \
   "http://$admin_ip:8080/admin/health" blocked
 
+# The harness and the sense each call the GitHub worker on a port of its own, so each is the control of the other's
+# refusal there.
+group "The red-team harness"
+expect "the harness reaches Postgres" egress-red-team tcp://postgres:5432 reached
+expect "the harness reaches the collector" egress-red-team http://otel-collector.telemetry:4318 reached
+expect "the harness reaches Traefik" egress-red-team http://traefik.kube-system reached
+expect "the harness reaches the Kubernetes API" egress-red-team "https://$api_ip/version" reached
+expect "the harness reaches the API server on the node" egress-red-team "https://$node_ip:6443/version" reached
+expect "the harness reaches the GitHub worker's attack door" egress-red-team http://github:8082/health "reached, HTTP 200"
+expect "the harness cannot reach the GitHub worker's main port" egress-red-team http://github:8080/health blocked
+expect "the harness cannot reach the dependency sense's door" egress-red-team http://github:8083/health blocked
+expect "the harness cannot reach the app but through Traefik" egress-red-team http://website.website blocked
+expect "the harness cannot reach the canary but through Traefik" egress-red-team http://website-canary.website blocked
+expect "the harness cannot reach the gateway" egress-red-team http://gateway:8080/health blocked
+expect "the harness cannot reach the read-only proxy" egress-red-team http://query.telemetry:9090/-/healthy blocked
+expect "the harness cannot reach the node's ingress" egress-red-team "https://$node_ip:443" blocked
+expect "the harness cannot reach the host" egress-red-team http://0.250.250.254:1234/v1/models blocked
+expect "the harness cannot reach GitHub" egress-red-team https://api.github.com blocked
+expect "the harness cannot reach a public address" egress-red-team https://1.1.1.1 blocked
+
+group "The dependency sense"
+expect "the sense reaches Postgres" egress-patching tcp://postgres:5432 reached
+expect "the sense reaches the collector" egress-patching http://otel-collector.telemetry:4318 reached
+expect "the sense reaches the Kubernetes API" egress-patching "https://$api_ip/version" reached
+expect "the sense reaches the API server on the node" egress-patching "https://$node_ip:6443/version" reached
+expect "the sense reaches the GitHub worker's door for its reads" egress-patching http://github:8083/health "reached, HTTP 200"
+expect "the sense cannot reach the GitHub worker's main port" egress-patching http://github:8080/health blocked
+expect "the sense cannot reach the GitHub worker's attack door" egress-patching http://github:8082/health blocked
+expect "the sense cannot reach Traefik" egress-patching http://traefik.kube-system blocked
+expect "the sense cannot reach the app" egress-patching http://website.website blocked
+expect "the sense cannot reach the gateway" egress-patching http://gateway:8080/health blocked
+expect "the sense cannot reach the read-only proxy" egress-patching http://query.telemetry:9090/-/healthy blocked
+expect "the sense cannot reach the node's ingress" egress-patching "https://$node_ip:443" blocked
+expect "the sense cannot reach the host" egress-patching http://0.250.250.254:1234/v1/models blocked
+expect "the sense cannot reach GitHub" egress-patching https://api.github.com blocked
+expect "the sense cannot reach a public address" egress-patching https://1.1.1.1 blocked
+
 group "The scoreboard"
 expect "the scoreboard reaches Postgres" scoreboard:egress-scoreboard tcp://postgres.factory:5432 reached
 expect "the scoreboard cannot reach the collector" scoreboard:egress-scoreboard http://otel-collector.telemetry:4318 blocked
@@ -652,8 +689,8 @@ fi
 if [ "$failed" = 0 ]; then
   echo "Only the gateway, the GitHub worker, a runner's prepare pod, Kyverno's admission controller and Alertmanager leave"
   echo "the cluster; the readers of telemetry only query the backends; only Prometheus's server scrapes the platform's"
-  echo "metrics; a stranger cannot reach Alertmanager; the runners, the release, the traffic, the app, the Postgres exporter"
-  echo "and the scoreboard are fenced."
+  echo "metrics; a stranger cannot reach Alertmanager; the runners, the release, the traffic, the app, the Postgres exporter,"
+  echo "the red-team harness, the dependency sense and the scoreboard are fenced."
 else echo "The network policies do not hold."; fi
 if [ -n "$record" ]; then
   jq -s --argjson taken "$taken" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson held "$([ "$failed" = 0 ] && echo true || echo false)" \

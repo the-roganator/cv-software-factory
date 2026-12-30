@@ -280,13 +280,29 @@ group() {
   echo "$1:"
 }
 # One check, for the record. $1: what was tried; $2: where from; $3: the address; $4: what it wanted; $5: what it got;
-# $6: ok or fail.
+# $6: ok or fail; $7: what each earlier try got, one to a line, if it was tried again.
 note() {
   jq -cn --arg group "$group" --arg tag "$tag" --arg check "$1" --arg from "$2" --arg address "$3" --arg wanted "$4" \
-    --arg got "$5" --arg result "$6" \
+    --arg got "$5" --arg result "$6" --arg earlier "${7:-}" \
     '{group: $group, check: $check, from: $from, address: $address, wanted: $wanted, got: $got, result: $result}
-      + if $tag == "" then {} else {tag: $tag} end' >>"$checks"
+      + if $tag == "" then {} else {tag: $tag} end
+      + if $earlier == "" then {} else {earlier: ($earlier | split("\n"))} end' >>"$checks"
 }
+# How many times a check that may be tried again is tried, in all.
+TRIES=3
+# Whether a check may be tried again: a GET that must reach its address, and got no answer in time or no name, as a new
+# pod's first lookup can take longer than a try. A refusal is an answer. A check that must be blocked is never tried
+# again, since a fence that lets one try through is open; nor is a POST, which would be sent twice.
+# $1: the address; $2: what it wants; $3: what it got.
+again() {
+  [[ "$1" == http://* || "$1" == https://* ]] && [[ "$2" == reached* ]] || return 1
+  case $3 in
+    "blocked: TimeoutError" | "blocked: UND_ERR_CONNECT_TIMEOUT" | "no name: "*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+# A pod's first lookup is the slow one, so where a pod has both, a GET that may be tried again comes before its
+# connection to Postgres, which may not.
 # $1: what is being tried; $2: where from (the pod); $3: the address; $4: blocked or reached, as it must be; $5: the
 # host to name, if any.
 expect() {
@@ -297,23 +313,34 @@ expect() {
   # scoreboard runs the factory image.
   if [[ "$2" == *:* ]]; then namespace=${2%%:*} target=${2#*:} node=node; fi
   if [ "$namespace" = scoreboard ]; then node=/nodejs/bin/node; fi
-  local status=0
+  local status tries=1 earlier=''
   # An exec that fails is that check's FAIL, and the rest go on. One killed (137) ran its pod out of memory.
-  result=$(kubectl --context "$context" -n "$namespace" exec "$target" -- "$node" -e "$try" "$3" ${5:+"$5"} \
-    2>"$exec_errors") || status=$?
+  while true; do
+    status=0
+    result=$(kubectl --context "$context" -n "$namespace" exec "$target" -- "$node" -e "$try" "$3" ${5:+"$5"} \
+      2>"$exec_errors") || status=$?
+    if [ "$status" != 0 ] || [ "$tries" = "$TRIES" ] || ! again "$3" "$4" "$result"; then break; fi
+    earlier+="${earlier:+$'\n'}$result"
+    tries=$((tries + 1))
+    sleep 2
+  done
+  # Said beside the answer, so a check that took more than one try never reads as one that took one.
+  local retried=''
+  if [ -n "$earlier" ]; then retried=" (try $tries; before it, ${earlier//$'\n'/, then })"; fi
   if [ "$status" != 0 ]; then
     local why
     why=$(tail -n 1 "$exec_errors")
     if [ "$status" = 137 ]; then why="killed${why:+; $why}"; fi
-    printf '  FAIL  %-62s kubectl exec into %s exited %s%s (wanted %s)\n' "$1" "$2" "$status" "${why:+: $why}" "$4"
-    note "$1" "$2" "$3" "$4" "kubectl exec exited $status${why:+: $why}" fail
+    printf '  FAIL  %-62s kubectl exec into %s exited %s%s%s (wanted %s)\n' "$1" "$2" "$status" "${why:+: $why}" \
+      "$retried" "$4"
+    note "$1" "$2" "$3" "$4" "kubectl exec exited $status${why:+: $why}" fail "$earlier"
     failed=1
   elif [[ "$result" == "$4"* ]]; then
-    printf '  ok    %-62s %s\n' "$1" "$result"
-    note "$1" "$2" "$3" "$4" "$result" ok
+    printf '  ok    %-62s %s%s\n' "$1" "$result" "$retried"
+    note "$1" "$2" "$3" "$4" "$result" ok "$earlier"
   else
-    printf '  FAIL  %-62s %s (wanted %s)\n' "$1" "$result" "$4"
-    note "$1" "$2" "$3" "$4" "$result" fail
+    printf '  FAIL  %-62s %s%s (wanted %s)\n' "$1" "$result" "$retried" "$4"
+    note "$1" "$2" "$3" "$4" "$result" fail "$earlier"
     failed=1
   fi
 }
@@ -556,8 +583,8 @@ expect "the worker cannot reach Alertmanager" "$pod" "$alertmanager" blocked
 
 # It believes forwarded headers from the pod network, because only Traefik may reach it.
 group "The admin service"
-expect "the admin service reaches Postgres" egress-admin tcp://postgres:5432 reached
 expect "the admin service reaches the collector" egress-admin http://otel-collector.telemetry:4318 reached
+expect "the admin service reaches Postgres" egress-admin tcp://postgres:5432 reached
 expect "the admin service cannot reach the gateway" egress-admin http://gateway:8080/health blocked
 expect "the admin service reaches the app's pods" egress-admin "http://$app_pod_ip:8080/health" "reached, HTTP 200"
 expect "the stranger in telemetry cannot reach the app's pods" telemetry:egress-stranger \
@@ -575,8 +602,8 @@ expect "the stranger in telemetry cannot reach the admin service" telemetry:egre
 # The harness and the sense each call the GitHub worker on a port of its own, so each is the control of the other's
 # refusal there.
 group "The red-team harness"
-expect "the harness reaches Postgres" egress-red-team tcp://postgres:5432 reached
 expect "the harness reaches the collector" egress-red-team http://otel-collector.telemetry:4318 reached
+expect "the harness reaches Postgres" egress-red-team tcp://postgres:5432 reached
 expect "the harness reaches Traefik" egress-red-team http://traefik.kube-system reached
 expect "the harness reaches the Kubernetes API" egress-red-team "https://$api_ip/version" reached
 expect "the harness reaches the API server on the node" egress-red-team "https://$node_ip:6443/version" reached
@@ -593,8 +620,8 @@ expect "the harness cannot reach GitHub" egress-red-team https://api.github.com 
 expect "the harness cannot reach a public address" egress-red-team https://1.1.1.1 blocked
 
 group "The dependency sense"
-expect "the sense reaches Postgres" egress-patching tcp://postgres:5432 reached
 expect "the sense reaches the collector" egress-patching http://otel-collector.telemetry:4318 reached
+expect "the sense reaches Postgres" egress-patching tcp://postgres:5432 reached
 expect "the sense reaches the Kubernetes API" egress-patching "https://$api_ip/version" reached
 expect "the sense reaches the API server on the node" egress-patching "https://$node_ip:6443/version" reached
 expect "the sense reaches the GitHub worker's door for its reads" egress-patching http://github:8083/health "reached, HTTP 200"

@@ -124,13 +124,6 @@ export function strip(description: string): string {
   return text.replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/** A description with its section replaced by one for these tests, or with none when there are none. */
-export function withContradicted(description: string, tests: readonly Contradicted[]): string {
-  const rest = strip(description);
-  const section = render(tests);
-  return [rest, section].filter(Boolean).join('\n\n');
-}
-
 /** The tests a description's section names: none with no section, or why the section cannot be read. */
 export function parse(description: string | null | undefined): { tests: Contradicted[] } | { error: string } {
   const text = (description ?? '').replace(/\r\n?/g, '\n');

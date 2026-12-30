@@ -26,7 +26,8 @@ import {
   titleFor,
   words,
 } from './agent.ts';
-import { contradictedList, flagLine, refersTo, side } from './coder.ts';
+import { refersTo } from './coder.ts';
+import { contradictedList, flagLine, side } from './coder-prompt.ts';
 import { type Asked, askedLines, askedName, askedTitle, type Signal, seen } from './evidence.ts';
 import { unrenderedFolds } from './folds.ts';
 

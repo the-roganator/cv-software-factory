@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ADMIN_TYPES, AGENTS, KINDS, type PublicEvent } from '@software-factory/events';
 import { describe, expect, it } from 'vitest';
+import { SIGNING_GRACE_MS } from '../../../apps/factory/src/github/deploys.ts';
 import { mayAppend } from '../../../policy/refusals.ts';
 import { MARTINS_ROLES, STORE_GRANTS } from '../../../policy/store-grants.ts';
 import { ARTIFACTS, LOG } from '../src/captures.ts';
@@ -108,6 +109,16 @@ describe('the samples', () => {
     expect(of('line.stopped').length).toBeGreaterThan(0);
     expect(of('release.aborted').map((event) => event.payload.by)).toEqual(['stop', 'martin']);
     expect(of('release.errored').map((event) => event.payload.weight)).toEqual([25]);
+  });
+
+  it('say a build was never signed only once its signing has had its hour, as the deploy watch does', () => {
+    const unsigned = of('build.unsigned').filter((event) => event.payload.signature === 'unsigned');
+    expect(unsigned).not.toEqual([]);
+    for (const { ts, payload } of unsigned) {
+      const merged = of('pull-request.merged').find((event) => event.payload.commit === payload.commit);
+      // The watch counts from its first sight of the image, which is built after the merge.
+      expect(Date.parse(ts) - Date.parse(merged?.ts ?? '')).toBeGreaterThan(SIGNING_GRACE_MS);
+    }
   });
 
   it('mark a dry run’s release and its verification, and nothing else', () => {

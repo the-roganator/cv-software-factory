@@ -978,7 +978,7 @@ describe('Needs you', () => {
     // A sample's pull request never existed: the card's way names it, and links nowhere, as the sheet does.
     expect(merge?.way).toEqual({ verb: 'Merge', pullRequest: 1312, href: undefined, there: 'merge' });
     // Earlier, #1314's merge waited for its deploy, whose checks ran.
-    const deploying = project(SAMPLES, Date.parse('2026-10-06T10:07:00Z')).needs;
+    const deploying = project(SAMPLES, Date.parse('2026-10-06T10:34:00Z')).needs;
     expect(deploying.holds.find((need) => need.cause === 'deploy')?.way).toEqual({
       verb: 'Deploy',
       pullRequest: 1330,

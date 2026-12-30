@@ -42,7 +42,7 @@ describe('Release and Verify on the sheet', () => {
   });
 
   it('shows the wait for a deploy as the merge and the deploy pull request, on the card and the sheet', () => {
-    const view = project(SAMPLES, Date.parse('2026-10-06T10:07:00Z'));
+    const view = project(SAMPLES, Date.parse('2026-10-06T10:34:00Z'));
     const picture = view.cards.find((c) => c.number === '1314')?.picture;
     expect(picture).toMatchObject({
       type: 'deploy',
@@ -52,7 +52,7 @@ describe('Release and Verify on the sheet', () => {
       waitsForMartin: false,
     });
     // Earlier, #1314's build was not signed, so no deploy pull request carried it, and it was not Martin's to merge.
-    const unsigned = project(SAMPLES, Date.parse('2026-10-06T09:50:00Z')).cards.find((c) => c.number === '1314');
+    const unsigned = project(SAMPLES, Date.parse('2026-10-06T10:20:00Z')).cards.find((c) => c.number === '1314');
     expect(unsigned).toMatchObject({
       outcome: 'deploying',
       picture: {
@@ -62,7 +62,7 @@ describe('Release and Verify on the sheet', () => {
       },
     });
     // Its job run again, the build was signed; then its deploy pull request had passed its checks, and waited for Martin.
-    const before = project(SAMPLES, Date.parse('2026-10-06T10:30:00Z')).cards.find((c) => c.number === '1314');
+    const before = project(SAMPLES, Date.parse('2026-10-06T10:57:00Z')).cards.find((c) => c.number === '1314');
     expect(before?.picture).toMatchObject({ type: 'deploy', deploy: { pullRequest: 1330, state: 'passed' } });
     expect(before).toMatchObject({ outcome: 'needs-you', picture: { waitsForMartin: true } });
     const waiting = projectSheet(view, '1314');
@@ -112,7 +112,7 @@ describe('a work item that goes round more than once', () => {
   });
 
   it('ends a fix waiting for Martin’s deploy at the waiting ring, after its merge', () => {
-    const chapters = sheet('1314', Date.parse('2026-10-06T10:07:00Z'))?.chapters ?? [];
+    const chapters = sheet('1314', Date.parse('2026-10-06T10:34:00Z'))?.chapters ?? [];
     expect(chapters.slice(-2).map((c) => c.label)).toEqual(['MERGED', 'WAITING']);
     expect(chapters.at(-1)?.waiting).toBe(true);
   });

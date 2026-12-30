@@ -93,11 +93,11 @@ export default new Item('1314', '2026-10-06T09:00:00+01:00')
     cause: 'deploy',
     reason: 'The fix in pull request #1316 is merged, and waits for a deploy pull request to carry it to the shop',
   })
-  // Its build's signing failed, and the deploy watch proposes no build its pipeline did not sign: the line says so on
-  // the work item, naming the job. Martin runs the job again, and the build is signed; the App opens the deploy pull
-  // request that carries it.
+  // Its build's signing failed, and the deploy watch proposes no build its pipeline did not sign: once signing has had
+  // its hour, the line says so on the work item, naming the job. Martin runs the job again, and the build is signed; the
+  // App opens the deploy pull request that carries it.
   .at(
-    '1:46:00',
+    '2:13:00',
     'build.unsigned',
     'factory',
     `The build of ${commitFor('1314/merge').slice(0, 7)} that carries it was never signed: sign and attest did not succeed, so no deploy pull request carries it`,
@@ -111,14 +111,14 @@ export default new Item('1314', '2026-10-06T09:00:00+01:00')
     },
   )
   .at(
-    '2:03:00',
+    '2:30:00',
     'build.signed',
     'factory',
     `A build that carries it, of ${commitFor('1314/merge').slice(0, 7)}, is signed by its pipeline`,
     { commit: commitFor('1314/merge'), digest: digestFor('1314/merge') },
   )
-  .deploy('2:05:00', 1330, 1, 'checking')
-  .deploy('2:09:30', 1330, 1, 'passed')
+  .deploy('2:32:00', 1330, 1, 'checking')
+  .deploy('2:36:30', 1330, 1, 'passed')
   .deploy('6:16:00', 1330, 1, 'merged')
   .at(
     '6:18:00',

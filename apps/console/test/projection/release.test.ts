@@ -68,7 +68,7 @@ describe('the Canary panel, from the samples', () => {
     expect(canary.release.until).toBe(at('2026-10-06T14:24:00Z'));
     expect(station).toMatchObject({ status: 'working', beacon: undefined, figure: '50%', queued: 0 });
     // Earlier, a merge waited for its deploy, whose checks ran: not Martin's yet.
-    const waiting = shown(Date.parse('2026-10-06T10:07:00Z'));
+    const waiting = shown(Date.parse('2026-10-06T10:34:00Z'));
     expect(waiting.station).toMatchObject({ status: 'idle', figure: '1 waiting', queued: 1 });
     expect(waiting.view.panels.release.rows).toContainEqual(
       expect.objectContaining({

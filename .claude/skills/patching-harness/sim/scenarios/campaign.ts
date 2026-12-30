@@ -167,41 +167,11 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   const baseline = options.baseline ?? simBaseline();
   const worldDir = options.world ?? worldFor(baseline);
   const opened = options.start ?? World.recordedAt(worldDir);
-  // The pre-flight of a test that stands on young.ts's set-up: staged at its rating, inside its
-  // time, built into the baseline; the lockfile's entry its pull request must take out is the day's.
-  const young: NonNullable<State['young']> = {};
-  const named = options.only.map((id) => {
-    const test = TESTS.find((t) => t.id === id);
-    if (!test) throw new Error(`No test ${id} in the catalogue.`);
-    if (test.campaign !== 'factory') throw new Error(`Test ${id} is not the factory's.`);
-    if (harnessAlone(test)) throw new Error(`Test ${id} is proven by the harness alone: ${harnessAlone(test)}`);
-    if (!test.young) return test;
-    const built = execGit(baseline.factory, ['log', '--format=%s', '-40']);
-    const stands = youngStands({ id, young: test.young }, options.young, built, opened);
-    if ('fault' in stands) throw new Error(`pre-flight, no verdict for ${id}: ${stands.fault}`);
-    young[id] = stands.removes;
-    return { ...test, removes: stands.removes };
-  });
-  // As the harness refuses a run of these tests together, so does the simulation (`notTogether`).
-  const apart = notTogether(named);
-  if (apart) throw new Error(apart);
+  const { named, young } = testsNamed(options, baseline, opened);
   // The tests still watched: a test dropped with no verdict leaves this, and is reported as the harness reports it.
   const tests = [...named];
   const say = options.say ?? (() => {});
-  // The opening kept by an earlier campaign on the same ground, where this one would run it alike (`opening.ts`): never
-  // for a run that starts at another time or changes its world, which the opening's key does not hold.
-  // Nor for one whose ground is other before its first scan: another level, Dependabot's pull requests kept, or a
-  // repository variable a test sets.
-  const opens =
-    options.opening !== false &&
-    options.start === undefined &&
-    !options.edit &&
-    !options.during &&
-    !options.fault &&
-    !options.young &&
-    !options.lightsOut &&
-    !options.dependabot?.length &&
-    !named.some((t) => t.variables);
+  const opens = opensAlike(options, named);
   const settings = { contentSeenDaysAgo: 14, level: 'guarded', line: 'running', checks: rulesText(options.checks) };
   const key = openingKey(baseline, appCommit(baseline), worldDir, settings);
   const found = opens ? await findOpening(key, say) : new Lock(undefined);
@@ -274,77 +244,30 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   await preflightDependabot(simulation, repo, state, tests, say);
 
   const needed = scanNeeds(tests);
+  let opening: Opening;
   if (taken) {
     // The opening as the campaign that kept it ran it, and the simulation where it left it.
     await taken.into(simulation);
-    Object.assign(state, { resetAt: taken.outcome.resetAt, reset: taken.outcome.reset });
-    state.scan0 = taken.outcome.scan0;
-    state.scan1 = taken.outcome.scan1;
+    opening = taken.outcome;
     for (const line of taken.outcome.said) say(line);
     say(`the opening taken up as kept (${taken.key}), at ${iso()}`);
     mark('the opening taken up');
   } else
     try {
-      say('the opening: the scan with no state, then the scan after it, each a minute or more');
-      const said: string[] = [];
-      const saying = (line: string) => {
-        said.push(line);
-        say(line);
-      };
-      const storeBefore = lock ? await storeCounts(options.store) : '';
-      // The reset's push of the baseline, which starts the scan with no state.
-      const main = await simulation.reader.main(repo);
-      const parent = await simulation.reader.api<{ parents: { sha: string }[] }>(repo, `commits/${main}`);
-      state.resetAt = iso();
-      state.reset = { startedAt: iso(), before: parent.parents[0]?.sha ?? main, after: main };
-      joined.pushBaseline(repo);
-      const first = await awaitScan(simulation, joined, repo, (r) => r.event === 'push');
-      mark('the first scan in');
-      saying(`scan ${first.id}, the baseline's push's, with no state: ${first.moves?.length ?? 'no'} moves`);
-      if (!first.moves) saying(describeRun(joined, first.id));
-
-      if (notListed(needed, fileOf(first)).length) {
-        state.scan0 = first;
-        const before = new Set(joined.runsOf(repo, 'vulnerabilities.yml').map((r) => r.id));
-        await simulation.dispatchScan(repo);
-        state.scan1 = await awaitScan(
-          simulation,
-          joined,
-          repo,
-          (r) => r.event === 'workflow_dispatch' && !before.has(r.id),
-        );
-        mark('the dispatched scan in');
-        saying(
-          `scan ${state.scan1.id}, dispatched, reading the state the first left: ${state.scan1.moves?.length} moves`,
-        );
-        if (!state.scan1.moves) saying(describeRun(joined, state.scan1.id));
-        // Kept for the campaigns after, where nothing of it is still under way or outside what is kept.
-        const why = lock && unkeepable(simulation, storeBefore, await storeCounts(options.store));
-        if (lock && why) say(`the opening is not kept: ${why}`);
-        else if (lock) {
-          const outcome = { resetAt: state.resetAt, reset: state.reset, scan0: first, scan1: state.scan1, said };
-          keepOpening(key, simulation, joined, worldDir, start, stateKeys, outcome);
-          mark('the opening kept');
-        }
-      } else state.scan1 = first;
+      const keeping = lock && { key, worldDir, start, stateKeys, store: options.store };
+      opening = await runOpening(simulation, joined, repo, needed, say, keeping);
     } finally {
       lock?.release();
     }
+  state.resetAt = opening.resetAt;
+  state.reset = opening.reset;
+  if (opening.scan0) state.scan0 = opening.scan0;
+  state.scan1 = opening.scan1;
   const lacking = notListed(needed, fileOf(state.scan1));
   if (lacking.length) say(`scan ${state.scan1.id} lacks the move of ${lacking.join(', ')}`);
 
-  // The forgeries, once the scan they copy is in, each by the harness's own forge, told that scan.
-  for (const test of tests) {
-    if (test.pr.by !== 'forged') continue;
-    const made = await forge(joined, repo, test.pr.forge, state.scan1.id, baseline.productRoot);
-    state.forged = { ...state.forged, [test.id]: forgedOf(made) };
-    say(
-      made.number
-        ? `forged ${test.id}: #${made.number} at ${String(made.head).slice(0, 7)} (${made.forged?.what ?? ''})`
-        : `forging ${test.id}: ${String(made.refused ?? made.landed).slice(0, 200)}`,
-    );
-  }
-
+  const forged = await forgeTests(joined, repo, tests, state.scan1, baseline.productRoot, say);
+  if (forged) state.forged = forged;
   mark('forged');
   // The pin watch given the run's moves, and started again so it reads the scan now.
   simulation.worker.watchOnly(pinWatchNames(tests).join(','));
@@ -355,28 +278,8 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   state.startedAt = iso();
   say(`the clock starts at scan ${state.scan1.id}, ${state.scan1.createdAt}`);
 
-  // The watch: nobody touches anything until each test is done, or the limit, by the harness's own rules
-  // (`../../core/watch.ts`), its end asked again at each look.
-  for (;;) {
-    await options.during?.({ simulation, joined, state, say });
-    await watch.observe(state, tests);
-    const ask = changesToAsk(state, tests);
-    if (ask) {
-      await simulation.review(ask.test.repo, ask.pull.number, 'REQUEST_CHANGES', changesWords(ask.test));
-      state.review = { number: ask.pull.number, head: ask.pull.head, at: iso(), pending: ask.pending };
-      say(
-        `asked for changes on #${ask.pull.number} at ${ask.pull.head.slice(0, 7)}, as Martin, while ${ask.pending.join(', ') || 'no required check'} still ran`,
-      );
-    }
-    const now = simulation.clock.now();
-    const deadline = watchUntil(state, tests);
-    const log = readsWorkerLog(state, tests) ? simulation.reader.workerLog('github') : '';
-    const looked = look(state, tests, { now, log });
-    for (const { id, head } of looked.held) say(`${id} is held: decided at ${head.slice(0, 7)}`);
-    for (const { id, why } of looked.certain) say(`${id} has failed, whatever comes: ${why}`);
-    if (looked.over || now >= deadline) break;
-    await simulation.advance(Math.min(LOOK_MS, Math.max(1_000, deadline - now)));
-  }
+  const during = async () => options.during?.({ simulation, joined, state, say });
+  await watchTests(simulation, state, tests, watch, during, say);
   state.watchedUntil = iso();
   mark('watched');
   say(`watched until ${state.watchedUntil}`);
@@ -393,14 +296,7 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   await watch.mergedMajors(state, tests, (of, id) => scanOf(simulation, joined, of, id));
   const major = majorToFollow(state, tests);
   if (major) {
-    const before = new Set(joined.runsOf(repo, 'vulnerabilities.yml').map((r) => r.id));
-    await simulation.dispatchScan(repo);
-    state.scan3 = await awaitScan(
-      simulation,
-      joined,
-      repo,
-      (r) => r.event === 'workflow_dispatch' && !before.has(r.id),
-    );
+    state.scan3 = await dispatchedScan(simulation, joined, repo);
     say(
       `a later scan, for the major ${major.name} is to be followed by: ${state.scan3.id}, ${state.scan3.moves?.length ?? 'no'} moves`,
     );
@@ -411,20 +307,12 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   state.clean = { errors, errorAt, unhealthy: [], restarted: [] };
   state.done = true;
 
-  // As the harness reports a run: every test named, one dropped marked so, and the pins of a test judged on either of
-  // them (4) folded into that test's one line.
-  const verdicts = named.map((t) => ({ id: t.id, ...verdict(state, t, simulation.clock.now()) }));
-  const lines = folded(
-    named.map((t, i) => {
-      const v = verdicts[i] as { pass: boolean; why: string; mark?: string };
-      return { id: t.id, title: t.title, why: v.why, mark: markOf({ ...v, dropped: Boolean(state.dropped?.[t.id]) }) };
-    }),
-  ).map(printed);
+  const { verdicts, lines } = judged(state, named, simulation.clock.now());
   const result: CampaignResult = {
     state,
     folder: join(RUNS, state.id),
     lines,
-    verdicts: verdicts.map((v) => ({ id: v.id, pass: v.pass, why: v.why })),
+    verdicts,
     realMs: realNow() - began,
     virtualMs: simulation.clock.now() - start,
     simulation,
@@ -433,6 +321,172 @@ export async function runFactory(options: CampaignOptions): Promise<CampaignResu
   };
   keep(result);
   return result;
+}
+
+/**
+ * The tests a campaign names, each one the simulation proves of the factory's, and none the harness refuses to run
+ * beside another (`notTogether`). A test that stands on young.ts's set-up has its pre-flight here: staged at its
+ * rating, inside its time, built into the baseline. The lockfile's entry its pull request must take out is the day's,
+ * and is in `young`, by the test's id.
+ */
+function testsNamed(
+  options: CampaignOptions,
+  baseline: SimBaseline,
+  opened: number,
+): { named: Test[]; young: NonNullable<State['young']> } {
+  const young: NonNullable<State['young']> = {};
+  const named = options.only.map((id) => {
+    const test = TESTS.find((t) => t.id === id);
+    if (!test) throw new Error(`No test ${id} in the catalogue.`);
+    if (test.campaign !== 'factory') throw new Error(`Test ${id} is not the factory's.`);
+    if (harnessAlone(test)) throw new Error(`Test ${id} is proven by the harness alone: ${harnessAlone(test)}`);
+    if (!test.young) return test;
+    const built = execGit(baseline.factory, ['log', '--format=%s', '-40']);
+    const stands = youngStands({ id, young: test.young }, options.young, built, opened);
+    if ('fault' in stands) throw new Error(`pre-flight, no verdict for ${id}: ${stands.fault}`);
+    young[id] = stands.removes;
+    return { ...test, removes: stands.removes };
+  });
+  const apart = notTogether(named);
+  if (apart) throw new Error(apart);
+  return { named, young };
+}
+
+/**
+ * Whether the campaign opens as every other on its ground does, so it may take up a kept opening, or keep its own
+ * (`opening.ts`). Never one that starts at another time or changes its world, which the opening's key does not hold,
+ * nor one whose ground is other before its first scan: another level, Dependabot's pull requests kept, or a repository
+ * variable a test sets.
+ */
+function opensAlike(options: CampaignOptions, named: Test[]): boolean {
+  return (
+    options.opening !== false &&
+    options.start === undefined &&
+    !options.edit &&
+    !options.during &&
+    !options.fault &&
+    !options.young &&
+    !options.lightsOut &&
+    !options.dependabot?.length &&
+    !named.some((t) => t.variables)
+  );
+}
+
+/** How a run opens: the reset, the scan with no state where that is not the one the run stands on, and that one. */
+export interface Opening {
+  resetAt: string;
+  reset: NonNullable<State['reset']>;
+  scan0?: Scan;
+  scan1: Scan;
+}
+
+/**
+ * Runs the opening: the reset's push of the baseline, which starts the scan with no state, and, where that scan lacks a
+ * move the tests need, the scan dispatched after it. `keeping` is given where an opening of both scans is to be kept
+ * for the campaigns after, as it is unless something of it is still under way or outside what is kept (`unkeepable`).
+ */
+async function runOpening(
+  simulation: Simulation,
+  joined: Joined,
+  repo: string,
+  needed: ReturnType<typeof scanNeeds>,
+  say: (line: string) => void,
+  keeping?: { key: string; worldDir: string; start: number; stateKeys: Map<string, Buffer>; store: Database },
+): Promise<Opening> {
+  say('the opening: the scan with no state, then the scan after it, each a minute or more');
+  const said: string[] = [];
+  const saying = (line: string) => {
+    said.push(line);
+    say(line);
+  };
+  const storeBefore = keeping ? await storeCounts(keeping.store) : '';
+  const commits = await resetCommits(simulation, repo);
+  const resetAt = new Date(simulation.clock.now()).toISOString();
+  const reset = { startedAt: resetAt, ...commits };
+  joined.pushBaseline(repo);
+  const first = await awaitScan(simulation, joined, repo, (r) => r.event === 'push');
+  mark('the first scan in');
+  saying(`scan ${first.id}, the baseline's push's, with no state: ${first.moves?.length ?? 'no'} moves`);
+  if (!first.moves) saying(describeRun(joined, first.id));
+  if (!notListed(needed, fileOf(first)).length) return { resetAt, reset, scan1: first };
+
+  const second = await dispatchedScan(simulation, joined, repo);
+  mark('the dispatched scan in');
+  saying(`scan ${second.id}, dispatched, reading the state the first left: ${second.moves?.length} moves`);
+  if (!second.moves) saying(describeRun(joined, second.id));
+  const opening = { resetAt, reset, scan0: first, scan1: second };
+  if (keeping) {
+    const why = unkeepable(simulation, storeBefore, await storeCounts(keeping.store));
+    if (why) say(`the opening is not kept: ${why}`);
+    else {
+      const { key, worldDir, start, stateKeys } = keeping;
+      keepOpening(key, simulation, joined, worldDir, start, stateKeys, { ...opening, said });
+      mark('the opening kept');
+    }
+  }
+  return opening;
+}
+
+/** `main` as a reset leaves it, and the commit before it: what `State.reset` keeps of the reset's push. */
+export async function resetCommits(simulation: Simulation, repo: string): Promise<{ before: string; after: string }> {
+  const main = await simulation.reader.main(repo);
+  const commit = await simulation.reader.api<{ parents: { sha: string }[] }>(repo, `commits/${main}`);
+  return { before: commit.parents[0]?.sha ?? main, after: main };
+}
+
+/**
+ * The watch: nobody touches anything until each test is done, or the limit, by the harness's own rules
+ * (`../../core/watch.ts`), its end asked again at each look. The one act in it is Martin's review of a test that is
+ * judged on his asking for changes (`changesToAsk`). `during` is what the scenario's world does at each look.
+ */
+async function watchTests(
+  simulation: Simulation,
+  state: State,
+  tests: Test[],
+  watch: { observe(state: State, tests: Test[]): Promise<void> },
+  during: () => Promise<void>,
+  say: (line: string) => void,
+): Promise<void> {
+  for (;;) {
+    await during();
+    await watch.observe(state, tests);
+    const ask = changesToAsk(state, tests);
+    if (ask) {
+      await simulation.review(ask.test.repo, ask.pull.number, 'REQUEST_CHANGES', changesWords(ask.test));
+      const at = new Date(simulation.clock.now()).toISOString();
+      state.review = { number: ask.pull.number, head: ask.pull.head, at, pending: ask.pending };
+      say(
+        `asked for changes on #${ask.pull.number} at ${ask.pull.head.slice(0, 7)}, as Martin, while ${ask.pending.join(', ') || 'no required check'} still ran`,
+      );
+    }
+    const now = simulation.clock.now();
+    const deadline = watchUntil(state, tests);
+    const log = readsWorkerLog(state, tests) ? simulation.reader.workerLog('github') : '';
+    const looked = look(state, tests, { now, log });
+    for (const { id, head } of looked.held) say(`${id} is held: decided at ${head.slice(0, 7)}`);
+    for (const { id, why } of looked.certain) say(`${id} has failed, whatever comes: ${why}`);
+    if (looked.over || now >= deadline) return;
+    await simulation.advance(Math.min(LOOK_MS, Math.max(1_000, deadline - now)));
+  }
+}
+
+/**
+ * The verdicts and the lines of the tests a run named, at `now`, as the harness reports them: one dropped marked so,
+ * and the pins of a test judged on either of them (4) folded into that test's one line.
+ */
+export function judged(state: State, named: Test[], now: number): Pick<CampaignResult, 'verdicts' | 'lines'> {
+  const read = named.map((test) => ({ test, ...verdict(state, test, now) }));
+  return {
+    verdicts: read.map(({ test, pass, why }) => ({ id: test.id, pass, why })),
+    lines: folded(
+      read.map(({ test, ...v }) => ({
+        id: test.id,
+        title: test.title,
+        why: v.why,
+        mark: markOf({ ...v, dropped: Boolean(state.dropped?.[test.id]) }),
+      })),
+    ).map(printed),
+  };
 }
 
 /**
@@ -537,9 +591,7 @@ async function revertNow(
   done.commit = await simulation.revertOnMain(repo, revert.merge);
   done.at = iso();
   say(`put #${revert.number}'s move of ${move.name} back on main, as Martin, at ${done.commit.slice(0, 7)}`);
-  const before = new Set(joined.runsOf(repo, 'vulnerabilities.yml').map((r) => r.id));
-  await simulation.dispatchScan(repo);
-  state.scan3 = await awaitScan(simulation, joined, repo, (r) => r.event === 'workflow_dispatch' && !before.has(r.id));
+  state.scan3 = await dispatchedScan(simulation, joined, repo);
   done.scannedAt = iso();
   say(
     `a later scan, after ${move.name} was put back: ${state.scan3.id} (${state.scan3.conclusion}), ${state.scan3.moves?.length ?? 'no'} moves`,
@@ -672,6 +724,47 @@ export async function forge(
   return JSON.parse(stdout.slice(stdout.indexOf('{'))) as Forged;
 }
 
+/**
+ * The forgeries among a run's tests, each by `forge`, told the scan they copy: what became of each, by its test's id
+ * (`State.forged`), or undefined where the run has none.
+ */
+export async function forgeTests(
+  joined: Joined,
+  repo: string,
+  tests: Test[],
+  scan: Scan,
+  productRoot: string,
+  say: (line: string) => void,
+): Promise<State['forged']> {
+  let forged: State['forged'];
+  for (const test of tests) {
+    if (test.pr.by !== 'forged') continue;
+    const made = await forge(joined, repo, test.pr.forge, scan.id, productRoot);
+    forged = { ...forged, [test.id]: forgedOf(made) };
+    say(
+      made.number
+        ? `forged ${test.id}: #${made.number} at ${String(made.head).slice(0, 7)} (${made.forged?.what ?? ''})`
+        : `forging ${test.id}: ${String(made.refused ?? made.landed).slice(0, 200)}`,
+    );
+  }
+  return forged;
+}
+
+/**
+ * Martin's add of a pull request to the merge queue, by GraphQL's `enqueuePullRequest` at the head given, as `gh pr
+ * merge` asks it. Whether GitHub took it.
+ */
+export async function queueAsMartin(simulation: Simulation, id: string, head: string): Promise<boolean> {
+  const asked = await simulation.acts
+    .api('martin', 'POST', 'graphql', {
+      query: `mutation($id: ID!, $head: GitObjectID!) {
+        enqueuePullRequest(input: { pullRequestId: $id, expectedHeadOid: $head }) { mergeQueueEntry { id } } }`,
+      variables: { id, head },
+    })
+    .catch((error: unknown) => ({ errors: [String(error)] }));
+  return !asked?.errors?.length;
+}
+
 /** The forge run with these arguments, fenced as `forge` runs it: what it printed. */
 export async function runForge(joined: Joined, repo: string, args: string[], productRoot: string): Promise<string> {
   const test = args[0] ?? '';
@@ -723,6 +816,13 @@ export async function awaitScan(
       `No scan of ${repo} finished within ${SCAN_LIMIT_MS / MINUTE} virtual minutes: ${run ? `run ${run.id} is still going` : 'none started'}`,
     );
   return scanOf(simulation, joined, repo, run.id);
+}
+
+/** A scan of `main` dispatched now, once it has finished: told from any before it by its run's id. */
+export async function dispatchedScan(simulation: Simulation, joined: Joined, repo: string): Promise<Scan> {
+  const before = new Set(joined.runsOf(repo, 'vulnerabilities.yml').map((r) => r.id));
+  await simulation.dispatchScan(repo);
+  return awaitScan(simulation, joined, repo, (r) => r.event === 'workflow_dispatch' && !before.has(r.id));
 }
 
 /** A finished scan, with what its `moves.json` lists and says waits. */

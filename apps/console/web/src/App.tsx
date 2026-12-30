@@ -6,10 +6,10 @@
  * under the console's own header. The audit log reads the public events for everyone, Martin included, so it is the
  * same log whoever reads it.
  */
+import { attackAvailable } from '@software-factory/policy/attacks';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type Admin, type Door, stillSignedIn, useAdmin } from './admin.ts';
 import { OriginContext } from './artifacts.ts';
-import { attacksOffered } from './attacks-seam.ts';
 import { Bird } from './components/Bird.tsx';
 import { Canary } from './components/Canary.tsx';
 import { Footer } from './components/Footer.tsx';
@@ -141,7 +141,7 @@ function Console({ from, admin: signedIn, theme, onTheme: setTheme, motion, onMo
   const t = useTime(latest, from.kind === 'live');
   // Whether each relayed refusal Guardrails shows is what the GitHub worker signed, as the server checks it.
   const checks = useRefusalChecks(source.events, from);
-  const view = useMemo(() => project(source.events, t, attacksOffered, checks), [source.events, t, checks]);
+  const view = useMemo(() => project(source.events, t, attackAvailable, checks), [source.events, t, checks]);
   // Whether the canary bird is out of its cage, keeping the Canary panel company.
   const [birdOut, setBirdOut] = useState(false);
   const flying = view.canary.state === 'shown' && !view.canary.release.end ? view.canary.release : undefined;

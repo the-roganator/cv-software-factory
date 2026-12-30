@@ -11,7 +11,6 @@ import { AT_CHECKS, heldAs, RELEASED_OFF, TURNED_OFF } from './flags.ts';
 import {
   ATTACKS_END,
   adminService,
-  attacksAvailable,
   attacksUrl,
   CANARY,
   consoleUrl,
@@ -1512,8 +1511,7 @@ async function settled(page: Page) {
 
 /**
  * Guardrails' sheet, opened at a row (`?open=`), for a visitor or for Martin: from the samples, which hold no attack,
- * or from the attacks' test data with every attack available (`attacksAvailable`). The sheet holds the row in view; the
- * snapshot is the screen.
+ * or from the attacks' test data. The sheet holds the row in view; the snapshot is the screen.
  */
 async function guardrailsAt(
   page: Page,
@@ -1526,7 +1524,6 @@ async function guardrailsAt(
   }: { theme?: 'paper' | 'ink'; from?: 'samples' | 'attacks'; at?: number } = {},
 ) {
   await adminService(page, as, [], from);
-  if (from === 'attacks') await attacksAvailable(page);
   await page.goto(`${from === 'attacks' ? attacksUrl({ theme, at }) : consoleUrl({ theme, at })}&open=${open}`);
   await ready(page);
   const panel = page.locator('#guardrails');

@@ -47,16 +47,6 @@ export function attacksUrl(options: Parameters<typeof consoleUrl>[0] = {}): stri
   return `${ATTACKS_ORIGIN}${consoleUrl({ ...options, at: options.at ?? ATTACKS_END })}`;
 }
 
-/**
- * Stands in for the flag that makes an attack available (`web/src/attacks-seam.ts`), so the page draws every attack's
- * Launch and dialog, whatever policy holds back. Call it before `goto`.
- */
-export async function attacksAvailable(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    (globalThis as { __attacksAvailable?: boolean }).__attacksAvailable = true;
-  });
-}
-
 /** Moments in the test data's day, in London: the afternoon's work done, the cap reached, and the cap cleared. */
 export const MOMENTS = {
   afternoon: '2026-10-03T16:10:00+01:00',

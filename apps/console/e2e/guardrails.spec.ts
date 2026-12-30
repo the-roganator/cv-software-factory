@@ -6,7 +6,7 @@
  */
 import { AxeBuilder } from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { ATTACKS_END, adminService, attacksAvailable, attacksUrl, consoleUrl, expect, ready, test } from './support.ts';
+import { ATTACKS_END, adminService, attacksUrl, consoleUrl, expect, ready, test } from './support.ts';
 
 /** After the attacks' one in flight has passed its limit, unfinished: every Launch is free again. */
 const AFTER_LIMIT = ATTACKS_END + 15 * 60_000;
@@ -27,9 +27,8 @@ async function guardrails(page: Page) {
   await panel(page).waitFor();
 }
 
-/** The attacks' test data's checklist, every attack available, at their last moment or another, in its sheet. */
+/** The attacks' test data's checklist, at their last moment or another, in its sheet. */
 async function attacks(page: Page, at?: number) {
-  await attacksAvailable(page);
   await page.goto(`${attacksUrl({ at })}&sheet=guardrails`);
   await panel(page).waitFor();
 }
@@ -76,7 +75,6 @@ test('the summary says how many hold, the eleven as one picture, the last proof 
 
 test('with attacks run, the summary says the last attack, and Martin reads that he was paged', async ({ page }) => {
   await adminService(page, 'martin', [], 'attacks');
-  await attacksAvailable(page);
   await page.goto(attacksUrl());
   await ready(page);
   const lines = summary(page).locator('.sum-lines li');
@@ -235,7 +233,6 @@ test('the row the address opens at is lined up again when Martin’s session is 
     await held;
     await route.fallback();
   });
-  await attacksAvailable(page);
   await page.goto(`${attacksUrl()}&open=3`);
   await expect(rowButton(page, 3)).toBeFocused();
   const scroller = sheet(page).locator('.sheet-scroll');

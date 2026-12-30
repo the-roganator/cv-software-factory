@@ -1,7 +1,6 @@
 /**
  * Launching a red-team attack, end to end: the console against the real admin service on a throwaway store holding the
- * attacks' test data, on one origin behind a proxy standing in for Traefik (`admin.ts`), with a virtual passkey. The
- * service and the page are each told every attack may be launched (`attacksAvailable`), whatever policy holds back.
+ * attacks' test data, on one origin behind a proxy standing in for Traefik (`admin.ts`), with a virtual passkey.
  * Martin launches an attack from its guardrail's row, with no passkey asked; the service opens its work item and
  * records his launch on it, and its card and its row's Running arrive with those events, every other Launch waiting.
  * Needs Postgres: TEST_DATABASE_URL, or Docker.
@@ -14,7 +13,7 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { DiskArtifacts, EventWriter } from '@software-factory/store';
 import { enrolThroughTheDoor, type Harness, startHarness, virtualPasskey } from './admin.ts';
-import { attacksAvailable, expect, test } from './support.ts';
+import { expect, test } from './support.ts';
 
 const PORT = 18_342;
 
@@ -57,7 +56,6 @@ async function endTheAttackInFlight() {
 
 test('Martin launches an attack from its guardrail’s row, and every other Launch waits for it', async ({ page }) => {
   await endTheAttackInFlight();
-  await attacksAvailable(page);
   await virtualPasskey(page);
   await enrolThroughTheDoor(page, await harness.code());
   // Guardrails' sheet, from its summary.

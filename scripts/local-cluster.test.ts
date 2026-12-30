@@ -59,6 +59,20 @@ describe('the local cluster', () => {
 });
 
 /*
+ * Root syncs only once nearly every image is pulled. The Mac pulls each from its own registry, over its own connection,
+ * and CI from copies beside its runners, so the Mac's wait is never the shorter.
+ */
+describe("make up's wait for Argo CD to sync", () => {
+  it("is at least as long for a new cluster on the Mac as for CI's", () => {
+    const workflow = readFileSync('.github/workflows/platform.yml', 'utf-8');
+    const mac = Number(/^SYNC_TIMEOUT \?= (\d+)m$/m.exec(makefile)?.[1]);
+    const ci = Number(/ SYNC_TIMEOUT=(\d+)m /.exec(workflow)?.[1]);
+    expect(ci).toBeGreaterThan(0);
+    expect(mac).toBeGreaterThanOrEqual(ci);
+  });
+});
+
+/*
  * `make up REVISION=` deploys deploy/ and every chart's values from one revision, a branch or the commit platform.yml
  * makes a cluster from: the Makefile writes it into root, and root's patch points each Application's values there.
  */

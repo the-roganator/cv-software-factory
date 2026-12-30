@@ -81,9 +81,9 @@ empty-flags = { held= && \
 	{ [ -z "$$held" ] || $(KUBECTL) -n flagd patch featureflags.core.openfeature.dev flags --type json \
 		-p '[{"op":"replace","path":"/spec/flagSpec/flags","value":{}}]' $(1) >/dev/null; }; }
 
-# How long `make up` waits for root, and then every Application, to sync: a cluster that pulls every image afresh, as
-# platform.yml's does, takes longer than one that has them.
-SYNC_TIMEOUT ?= 5m
+# How long `make up` waits for root, and then every Application, to sync: long enough for a new cluster, which pulls
+# about 3 GB of images before root syncs, 15 minutes' worth at 30 Mbit/s. One that has them syncs in moments.
+SYNC_TIMEOUT ?= 15m
 
 # $(deployed): wait for Argo CD to have deployed everything, then say where it is. An Application reads healthy before
 # it has deployed anything, so wait for each to sync before its health; root syncs first, and then every other
